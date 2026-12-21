@@ -36,6 +36,14 @@ def test_icon_key_rules(client: TestClient) -> None:
     assert (big.status_code, big.json()["detail"]["code"]) == (413, "file_too_large")
 
 
+def test_register_refuses_an_svg_that_can_run_script(client: TestClient) -> None:
+    response = post_icon(client, "scripted", data=b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"code": "image_invalid", "reason": "svg_unsafe"}
+    assert client.get("/api/icons/scripted/image", headers=as_user("qa.member")).status_code == 404
+
+
 def test_promote_requires_admin(client: TestClient, sysadmin: None) -> None:
     post_icon(client, "mask")
 

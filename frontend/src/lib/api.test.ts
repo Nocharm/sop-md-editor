@@ -228,6 +228,13 @@ describe("describeApiError", () => {
     expect(describeApiError(new Error("boom"), translate)).toBe(MESSAGES.en["error.network"]);
   });
 
+  it("prefers the rule.<code>.<reason> text when the server sends a reason that has one", () => {
+    const unsafe = new ApiError(422, "image_invalid", { reason: "svg_unsafe" }, "x");
+    expect(describeApiError(unsafe, translate)).toBe("This SVG has a script, an event attribute or a link to another file. Save it as a plain drawing and upload it again.");
+    const other = new ApiError(422, "image_invalid", { reason: "no_such_reason" }, "x");
+    expect(describeApiError(other, translate)).toBe(MESSAGES.en["rule.image_invalid"]);
+  });
+
   it("uses the generic text for an unknown status", () => {
     expect(describeApiError(new ApiError(418, null, {}, "x"), translate)).toBe(MESSAGES.en["error.generic"]);
   });

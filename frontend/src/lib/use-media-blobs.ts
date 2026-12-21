@@ -1,5 +1,5 @@
-// 그림 blob 주소 저장소 — 미리보기 HTML의 그림(img[data-asset-id] · img.md-icon[data-icon-key]) · 원문 :icon[키] 옆 그림 · 아이콘 고르기 창이 함께 쓴다.
-// 인증 헤더로 받아 object URL로(<img src>로는 헤더를 못 싣는다), 주소마다 한 번, 화면을 떠날 때 놓는다. effect는 이 파일에만 둔다(ESLint).
+// 그림 주소 저장소 — 미리보기 HTML의 그림(img[data-asset-id] · img.md-icon[data-icon-key]) · 원문 :icon[키] 옆 그림 · 아이콘 고르기 창이 함께 쓴다.
+// 인증 헤더로 받아(<img src>로는 헤더를 못 싣는다) PNG · JPEG는 object URL, 그 밖(SVG)은 data: URL로, 주소마다 한 번, 화면을 떠날 때 놓는다. effect는 이 파일에만 둔다(ESLint).
 import type { EditorView } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
@@ -9,13 +9,16 @@ import { refreshIconPreview } from "./cm-icon-preview";
 
 const MEDIA_SELECTOR = "img[data-asset-id], img.md-icon[data-icon-key]";
 const FAILED_CLASS = "md-media-failed"; // preview.css가 경고 상자로 그린다
+// blob: 주소는 만든 문서(앱)의 origin을 물려받고 서버 응답의 sandbox CSP는 따라오지 않는다 — SVG를 "새 탭에서 이미지 열기"하면 그 안 스크립트가
+// 앱 origin에서 돈다. 그래서 스크립트가 없는 그림 종류만 blob:로, 나머지(SVG · 모르는 종류)는 불투명 origin인 data:로 쓴다
+const OBJECT_URL_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg"]);
 
 export interface MediaLoader {
   fill: (root: HTMLElement) => void; // 미리보기 그림에 주소를 꽂는다 — 받는 중이면 받은 뒤 그 뿌리에 꽂는다
   getUrl: (path: string) => string | null | undefined; // 받은 주소, 못 받았으면 null, 아직이면 undefined
   request: (path: string) => void; // 아직 받지 않은 주소를 받기 시작한다
   subscribe: (listener: () => void) => () => void; // 받기가 하나 끝날 때마다(성공 · 실패)
-  dispose: () => void; // 받은 주소를 모두 놓는다 — 그 뒤에도 다시 쓸 수 있다(개발 모드 React는 effect를 두 번 돈다)
+  dispose: () => void; // 받은 object URL을 모두 놓는다 — 그 뒤에도 다시 쓸 수 있다(개발 모드 React는 effect를 두 번 돈다)
 }
 
 function readMediaPath(img: HTMLImageElement): string | null {
@@ -23,6 +26,25 @@ function readMediaPath(img: HTMLImageElement): string | null {
   if (assetId) return buildAssetImagePath(assetId);
   if (iconKey && img.classList.contains("md-icon")) return buildIconImagePath(iconKey);
   return null;
+}
+
+function readDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => (typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("FileReader gave no text")));
+    reader.onerror = () => reject(reader.error ?? new Error("FileReader failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function createImageUrl(blob: Blob): Promise<string> {
+  const type = blob.type.split(";")[0].trim().toLowerCase();
+  return OBJECT_URL_TYPES.has(type) ? URL.createObjectURL(blob) : readDataUrl(blob);
+}
+
+// data: 주소는 놓을 것이 없다 — object URL만 놓는다
+function releaseUrl(url: string | null): void {
+  if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
 }
 
 function showUrl(img: HTMLImageElement, url: string | null): void {
@@ -44,13 +66,13 @@ export function createMediaLoader(): MediaLoader {
     let url: string | null = null;
     try {
       const { blob } = await apiFetchBlob(path);
-      url = URL.createObjectURL(blob);
+      url = await createImageUrl(blob);
     } catch (error) {
       // 그림 주소에는 원문이 없지만 로그에는 상태 코드만 남긴다
       console.warn("media: a picture could not be loaded", { status: error instanceof ApiError ? error.status : null });
     }
     if (started !== generation) {
-      if (url !== null) URL.revokeObjectURL(url);
+      releaseUrl(url);
       return;
     }
     loading.delete(path);
@@ -89,9 +111,7 @@ export function createMediaLoader(): MediaLoader {
     },
     dispose() {
       generation += 1;
-      for (const url of urls.values()) {
-        if (url !== null) URL.revokeObjectURL(url);
-      }
+      for (const url of urls.values()) releaseUrl(url);
       urls.clear();
       loading.clear();
       roots.clear();

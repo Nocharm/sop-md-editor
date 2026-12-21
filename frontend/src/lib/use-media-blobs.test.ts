@@ -1,4 +1,5 @@
-// 미리보기 그림 받기 시험 — 주소마다 한 번 인증 헤더로 받아 object URL을 꽂고, 못 받은 그림은 표시, 끝나면 놓는다.
+// 미리보기 그림 받기 시험 — 주소마다 한 번 인증 헤더로 받아 PNG는 object URL · SVG는 data: URL을 꽂고, 못 받은 그림은 표시, 끝나면 놓는다.
+// 답은 Content-Type 머리로 종류를 준다 — jsdom의 Blob을 Response 본문에 넣으면 Node가 "[object Blob]" 글로 바꿔 종류를 잃는다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMediaLoader } from "./use-media-blobs";
@@ -19,7 +20,7 @@ function makeRoot(html: string): HTMLElement {
 
 function stubPictures(status = 200) {
   const fetchMock = vi.fn<typeof fetch>(async () =>
-    status === 200 ? new Response(new Blob(["png"], { type: "image/png" }), { status }) : new Response("{}", { status }),
+    status === 200 ? new Response("png", { status, headers: { "Content-Type": "image/png" } }) : new Response("{}", { status }),
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -120,6 +121,27 @@ describe("createMediaLoader", () => {
     expect(loader.getUrl("/api/icons/goggles/image")).toBe("blob:test/1");
     expect(listener).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives an SVG a data: URL, not a blob: URL that would carry the app's origin, and revokes only blob: URLs", async () => {
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) =>
+        new Response(String(input).includes("vector") ? svg : "png", {
+          status: 200,
+          headers: { "Content-Type": String(input).includes("vector") ? "image/svg+xml" : "image/png" },
+        }),
+      ),
+    );
+    const loader = createMediaLoader();
+    const root = makeRoot('<img class="md-icon" data-icon-key="vector" alt="v"><img class="md-icon" data-icon-key="mark" alt="m">');
+    loader.fill(root);
+    // FileReader가 끝나는 때는 틱 수로 정해지지 않는다 — 두 그림이 꽂힐 때까지 기다린다
+    await vi.waitFor(() => expect(readSources(root)).toEqual([`data:image/svg+xml;base64,${btoa(svg)}`, "blob:test/1"]));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    loader.dispose();
+    expect(revokeObjectURL.mock.calls.map(([url]) => url)).toEqual(["blob:test/1"]);
   });
 
   it("works again after dispose — React runs effects twice in development", async () => {
