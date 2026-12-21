@@ -31,7 +31,7 @@ function KeycloakLogin({ info }: { info: AuthModeInfo }) {
 
   async function handleSignin() {
     setHasStartFailed(false);
-    const next = sanitizeReturnPath(new URLSearchParams(window.location.search).get("next"));
+    const next = sanitizeReturnPath(new URLSearchParams(window.location.search).get("next"), window.location.origin);
     try {
       await auth.signinRedirect({ state: { next } });
     } catch (error) {

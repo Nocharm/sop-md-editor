@@ -30,7 +30,7 @@ let returnPathAfterLogin = "/";
 
 function readNextFromState(user: User | void): string {
   const state: unknown = user ? user.state : null;
-  return sanitizeReturnPath(typeof state === "object" && state !== null && "next" in state ? state.next : null);
+  return sanitizeReturnPath(typeof state === "object" && state !== null && "next" in state ? state.next : null, window.location.origin);
 }
 
 // 조용한 갱신 iframe의 콜백은 user가 없다 — 그때는 돌아갈 경로를 건드리지 않는다

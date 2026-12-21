@@ -27,9 +27,18 @@ export function getUserManager(info: AuthModeInfo, origin: string): UserManager 
   return cachedManager.manager;
 }
 
-/** 로그인 뒤 돌아갈 앱 안 경로. 밖으로 나가는 주소(//host · https://…)와 /login 자신은 홈으로 */
-export function sanitizeReturnPath(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return "/";
-  if (value === LOGIN_PATH || value.startsWith(`${LOGIN_PATH}?`) || value.startsWith(`${LOGIN_PATH}#`)) return "/";
-  return value;
+// 제어 문자(0~31 · 127)와 역슬래시 — 브라우저는 탭 · 줄바꿈을 지우고 \를 /로 읽어 "/<탭>/evil"이 //evil이 된다
+const UNSAFE_PATH_CHARS = /[\x00-\x1f\x7f\\]/;
+
+/** 로그인 뒤 돌아갈 앱 안 경로. 같은 origin으로 풀리지 않는 값과 /login 자신은 홈으로 */
+export function sanitizeReturnPath(value: unknown, origin: string): string {
+  if (typeof value !== "string" || !value.startsWith("/") || UNSAFE_PATH_CHARS.test(value)) return "/";
+  let url: URL;
+  try {
+    url = new URL(value, origin);
+  } catch {
+    return "/";
+  }
+  if (url.origin !== origin || url.pathname === LOGIN_PATH) return "/";
+  return url.pathname + url.search + url.hash;
 }

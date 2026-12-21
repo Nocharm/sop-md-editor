@@ -1105,7 +1105,7 @@ def test_compare_api_snapshot_vs_revision(client): ...   # snap-<id> 대 rev-<id
 
 - [x] **Step 1: 실패하는 시험** — `keycloak-login.test.ts`(subtle 없음 → `disablePKCE: true`, redirect `<origin>/login`), `bash ci/test-deploy.sh`(가드 넷이 거절)
 - [x] **Step 2: 구현** · **Step 3: 확인** — frontend 전부, `bash ci/test-deploy.sh`
-- [ ] **Step 4: 로컬 compose로 한 번** — 맥 docker:
+- [x] **Step 4: 로컬 compose로 한 번** (controller ran it 2026-12-21) — 맥 docker:
 ```bash
 T=$(mktemp -d)   # 스크래치 .env: APP_PORT=4787, AUTH_MODE=dev, DEV_USER=dev.admin, APP_SYSADMINS=dev.admin, POSTGRES_PASSWORD=<임의>
 docker compose -p smde-local --env-file "$T/.env" up -d --build

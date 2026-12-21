@@ -39,18 +39,24 @@ describe("buildOidcSettings", () => {
 });
 
 describe("sanitizeReturnPath", () => {
+  const ORIGIN = "http://localhost:3787";
+
   it("keeps an in-app path with query and hash", () => {
-    expect(sanitizeReturnPath("/documents/3?lang=ko#x")).toBe("/documents/3?lang=ko#x");
+    expect(sanitizeReturnPath("/docs?x=1#h", ORIGIN)).toBe("/docs?x=1#h");
+    expect(sanitizeReturnPath("/documents/3?lang=ko#x", ORIGIN)).toBe("/documents/3?lang=ko#x");
   });
 
   it("falls back to the home page for anything that could leave the app", () => {
-    for (const bad of ["//evil.test/x", "/\\evil.test", "https://evil.test/x", "documents/3", "", null, undefined, 3]) {
-      expect(sanitizeReturnPath(bad), String(bad)).toBe("/");
-    }
+    const bad = ["//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/\x7f/x", "https://evil.example", "javascript:alert(1)", "docs/3", "", null, undefined, 3];
+    for (const value of bad) expect(sanitizeReturnPath(value, ORIGIN), JSON.stringify(value)).toBe("/");
+  });
+
+  it("keeps an encoded tab as an ordinary same-origin path", () => {
+    expect(sanitizeReturnPath("/%09/evil.example", ORIGIN)).toBe("/%09/evil.example");
   });
 
   it("never returns to the login page itself", () => {
-    expect(sanitizeReturnPath("/login")).toBe("/");
-    expect(sanitizeReturnPath("/login?code=abc&state=def")).toBe("/");
+    expect(sanitizeReturnPath("/login", ORIGIN)).toBe("/");
+    expect(sanitizeReturnPath("/login?code=abc&state=def", ORIGIN)).toBe("/");
   });
 });
