@@ -46,7 +46,8 @@ def _decode_keycloak_token(token: str) -> str:
             issuer=settings.keycloak_issuer,
             # 빈 문자열(미설정·compose 기본 ${VAR:-})도 None과 동일하게 aud 검증 생략 — 아니면 토큰이 항상 깨짐
             audience=settings.keycloak_audience or None,
-            options={"verify_aud": bool(settings.keycloak_audience)},
+            # exp·iat·iss 필수 — PyJWT는 기본으로 없어도 통과시켜 만료 없는 토큰이 영원히 유효해진다
+            options={"verify_aud": bool(settings.keycloak_audience), "require": ["exp", "iat", "iss"]},
         )
     except jwt.PyJWTError as exc:
         # 실패 사유는 서버 로그에만 — 응답에 검증 내부를 싣지 않는다. 토큰 원문은 로그에도 남기지 않는다.
@@ -69,7 +70,13 @@ def _decode_keycloak_token(token: str) -> str:
         )
         raise HTTPException(status_code=401, detail="token was issued to another client")
 
-    username = claims.get("preferred_username") or claims.get("sub")
+    # ID 토큰은 같은 azp · 서명으로 나온다 — 접근 토큰(typ Bearer)만 API 호출에 쓸 수 있다.
+    if claims.get("typ") != "Bearer":
+        logger.warning("keycloak token rejected: not an access token typ=%r", claims.get("typ"))
+        raise HTTPException(status_code=401, detail="token is not an access token")
+
+    # sub는 UUID라 employees의 login_id와 맞지 않는다 — preferred_username으로만 신원을 정한다(대체 없음).
+    username = claims.get("preferred_username")
     if not username:
-        raise HTTPException(status_code=401, detail="token has no subject")
+        raise HTTPException(status_code=401, detail="token has no username")
     return username

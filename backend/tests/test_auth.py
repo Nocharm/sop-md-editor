@@ -24,7 +24,11 @@ class _Keycloak:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
     def sign(self, **claims: object) -> str:
-        body = {"iss": ISSUER, "exp": now() + timedelta(minutes=5), **claims}
+        """기본은 정상 접근 토큰 — 시험이 claim을 덮어쓰거나(값) 뺀다(None)."""
+        body: dict[str, object] = {
+            "iss": ISSUER, "typ": "Bearer", "exp": now() + timedelta(minutes=5), "iat": now(), **claims,
+        }
+        body = {k: v for k, v in body.items() if v is not None}
         return jwt.encode(body, self.key, algorithm="RS256")
 
 
@@ -71,6 +75,28 @@ def test_keycloak_rejects_token_of_another_client(client: TestClient, keycloak: 
     ok = keycloak.sign(azp=CLIENT_ID, preferred_username="qa.member")
     assert client.get("/api/me", headers={"Authorization": f"Bearer {ok}"}).json()["login_id"] == "qa.member"
     assert client.get("/api/me").status_code == 401
+
+
+def test_keycloak_rejects_an_id_token(client: TestClient, keycloak: _Keycloak) -> None:
+    id_token = keycloak.sign(typ="ID", azp=CLIENT_ID, preferred_username="qa.member")
+
+    r = client.get("/api/me", headers={"Authorization": f"Bearer {id_token}"})
+
+    assert r.status_code == 401 and r.json()["detail"] == "token is not an access token"
+
+
+def test_keycloak_rejects_token_without_exp(client: TestClient, keycloak: _Keycloak) -> None:
+    token = keycloak.sign(exp=None, azp=CLIENT_ID, preferred_username="qa.member")
+
+    assert client.get("/api/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_keycloak_rejects_token_without_username(client: TestClient, keycloak: _Keycloak) -> None:
+    token = keycloak.sign(azp=CLIENT_ID, sub="0b7e-uuid")
+
+    r = client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert r.status_code == 401 and r.json()["detail"] == "token has no username"
 
 
 def test_keycloak_rejects_forged_signature(client: TestClient, keycloak: _Keycloak) -> None:
