@@ -18,7 +18,16 @@
 
 ## Commands
 
-코드가 생기면 채운다. 틀은 sop-archivist와 같다 — backend `.venv`(Python 3.11) · pytest · ruff, frontend npm · lint · tsc · vitest. 로컬 포트는 frontend **3787** · backend **8787**(맥은 3000 · 8000을 db-viewer가, 3777 · 8777을 sop-archivist가 쓴다).
+틀은 sop-archivist와 같다 — backend `.venv`(Python 3.11) · pytest · ruff, frontend npm · lint · tsc · vitest(frontend는 아직 없다). 로컬 포트는 frontend **3787** · backend **8787**(맥은 3000 · 8000을 db-viewer가, 3777 · 8777을 sop-archivist가 쓴다).
+
+```bash
+# backend/ — 배포 런타임과 같은 Python 3.11 venv
+/opt/homebrew/bin/python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q -n auto      # 작업자마다 DB 파일이 따로. 한 파일만 볼 때는 -n 없이
+.venv/bin/ruff check app tests
+.venv/bin/uvicorn app.main:app --reload --port 8787
+.venv/bin/alembic revision --autogenerate --rev-id "<다음 번호>" -m "<설명>"   # 생성물을 직접 검토
+```
 
 ## 일 크기에 맞는 절차
 

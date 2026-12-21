@@ -30,4 +30,18 @@ rules/      코드 · git · 문서 규칙
 
 ## 설치 · 실행
 
-코드가 생기면 채운다(bash와 PowerShell 병기).
+backend(Python 3.11, `backend/`에서):
+
+```bash
+/opt/homebrew/bin/python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+.venv/bin/uvicorn app.main:app --reload --port 8787   # http://localhost:8787/api/health
+```
+
+```powershell
+py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\uvicorn app.main:app --reload --port 8787
+```
+
+설정은 `.env.example`을 `.env`로 복사해 고친다(기본은 sqlite 파일이라 없어도 뜬다). frontend는 아직 없다.

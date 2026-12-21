@@ -1,0 +1,28 @@
+# backend/CLAUDE.md
+
+backend(FastAPI) 구조와 backend에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실린다. 개요 · 명령 · 배포 제약은 루트 [`CLAUDE.md`](../CLAUDE.md). 경로는 `backend/` 기준.
+
+## 구조 (작업이 모듈을 더할 때 한 줄씩)
+
+- `app/main.py` — FastAPI 앱(`/api` 아래), lifespan이 Alembic `upgrade head`를 스레드에서 돌린다, 422 본문은 type · loc · msg만, `GET /api/health`.
+- `app/settings.py` — pydantic-settings `Settings`(`database_url`). 새 env는 settings · `.env.example` · compose 세 곳.
+- `app/db.py` — 비동기 엔진 · `SessionLocal` · `get_session` · `run_migrations`. sqlite는 연결마다 `PRAGMA foreign_keys=ON`.
+- `app/models.py` — `Base`(제약 이름 규칙 고정 — sqlite 배치 ALTER용). 표를 더하면 리비전 필수.
+- `app/clock.py` — `now()` · `KST`. 시각은 이것만(ruff banned-api).
+- `app/errors.py` — `raise_rule(status, code, **context)`.
+- `alembic/` — 기준선 `0001`(표 없음). 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
+- `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`.
+
+## 불변식
+
+- 배포 런타임 Python 3.11(`ruff.toml` `target-version = "py311"`), 단일 워커, 기동 때 `upgrade head`.
+- 시각은 `app.clock.now()`(KST, tz-aware)만.
+- **원문 글자를 로그에 남기지 않는다** — id · 수 · 상태 코드 · 예외 클래스 이름만. DB 엔진은 `hide_parameters=True`.
+- 방언 해석 · 판정은 backend 한 곳. 화면은 서버가 보낸 값을 그린다.
+- API의 글 위치는 UTF-16 code unit, 줄은 0부터, 원문 줄바꿈은 `\n`만.
+- 업무 규칙 거절은 `raise_rule`만 — 화면 문구는 `rule.<code>`(en · ko).
+- 모델을 바꾸면 Alembic 리비전. 불리언 `server_default`는 `sa.false()` · `sa.true()`.
+- 실서버 IP · 사내 호스트명 · 시크릿 · `.env` 금지. 시험 자료는 합성.
+
+@../rules/languages/python.md
+@../rules/backend/config.md
