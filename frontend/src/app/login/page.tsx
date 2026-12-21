@@ -42,7 +42,7 @@ function KeycloakLogin({ info }: { info: AuthModeInfo }) {
 
   return (
     <div className="flex flex-1 items-center justify-center">
-      <div data-testid="login-card" className="w-full max-w-sm space-y-4 rounded-lg border border-line bg-surface p-6">
+      <div data-testid="login-card" className="w-full max-w-sm space-y-4 rounded-md border border-line bg-surface p-6">
         <h1 className="text-lg font-semibold">{t("login.title")}</h1>
         <p className="text-sm text-ink-2">{t("login.subtitle")}</p>
         <Button data-testid="login-keycloak" variant="primary" className="w-full" disabled={!isReady} onClick={() => void handleSignin()}>

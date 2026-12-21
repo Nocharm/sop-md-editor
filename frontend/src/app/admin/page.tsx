@@ -29,7 +29,8 @@ export default function AdminPage() {
             key={value}
             role="tab"
             aria-selected={tab === value}
-            variant={tab === value ? "primary" : "secondary"}
+            variant="ghost"
+            className="aria-selected:bg-accent-soft aria-selected:text-accent-soft-ink" // 고른 탭은 soft(설계 개편 6.2) — 검정은 주 단추에만
             data-testid={`admin-tab-${value}`}
             onClick={() => setTab(value)}
           >

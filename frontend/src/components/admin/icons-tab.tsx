@@ -132,7 +132,7 @@ export function IconsTab() {
       {isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
       {data && rows.length === 0 ? <p data-testid="admin-icons-empty" className="text-ink-3">{t("admin.icons.empty")}</p> : null}
       {rows.length > 0 ? (
-        <ul data-testid="admin-icons-list" className="divide-y divide-line rounded-lg border border-line bg-surface">
+        <ul data-testid="admin-icons-list" className="divide-y divide-line rounded-md border border-line bg-surface">
           {rows.map((icon) => (
             <li key={icon.key} data-testid={`admin-icon-${icon.key}`} className="flex items-center gap-3 px-4 py-2">
               <IconImage loader={loader} iconKey={icon.key} />

@@ -39,7 +39,7 @@ export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSour
         {document.revisions.map((revision) => {
           const latestUpdate = revision.sources.map((source) => source.updated_at).sort().at(-1);
           return (
-          <li key={revision.id} data-testid={`revision-row-${revision.id}`} className="rounded-lg border border-line bg-surface p-4">
+          <li key={revision.id} data-testid={`revision-row-${revision.id}`} className="rounded-md border border-line bg-surface p-4">
             <div className="flex items-center gap-3">
               <span className="font-medium">{formatRevisionLabel(revision, t)}</span>
               <StatusChip state={revision.state} testId={`revision-state-${revision.id}`} />

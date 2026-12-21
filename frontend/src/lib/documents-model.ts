@@ -31,6 +31,11 @@ export function filterDocuments(rows: DocumentRow[], query: string): DocumentRow
   return rows.filter((row) => row.title.toLowerCase().includes(needle) || (row.doc_no ?? "").toLowerCase().includes(needle));
 }
 
+/** 종류 거르기 — null이면 모두. 화면 편의일 뿐 서버 판정이 아니다 */
+export function filterDocumentsByKind(rows: readonly DocumentRow[], kind: string | null): DocumentRow[] {
+  return kind === null ? [...rows] : rows.filter((row) => row.kind === kind);
+}
+
 /** 날짜 표시 — 서버는 KST로 보내지만 브라우저 시간대와 무관하게 Asia/Seoul로 못박는다 */
 export function formatDateTime(iso: string, lang: "en" | "ko"): string {
   return new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-GB", {

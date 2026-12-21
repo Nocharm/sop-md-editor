@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentRow, RevisionSummary } from "./api-documents";
-import { buildCreateInput, displayPersonName, displayPersonNameForLang, filterDocuments, formatRevisionLabel, formatTime } from "./documents-model";
+import { buildCreateInput, displayPersonName, displayPersonNameForLang, filterDocuments, filterDocumentsByKind, formatRevisionLabel, formatTime } from "./documents-model";
 import { MESSAGES } from "./i18n-messages";
 
 const translate = (key: string, args?: Record<string, string | number>) => {
@@ -15,8 +15,8 @@ function makeRevision(overrides: Partial<RevisionSummary> = {}): RevisionSummary
   return { id: 1, seq: 1, state: "draft", rev: "4", authors: [], updated_at: "2026-12-21T10:00:00+09:00", ...overrides };
 }
 
-function makeRow(id: number, docNo: string | null, title: string): DocumentRow {
-  return { id, doc_no: docNo, title, kind: "sop", dept_code: null, revision: makeRevision({ id }) };
+function makeRow(id: number, docNo: string | null, title: string, kind = "sop"): DocumentRow {
+  return { id, doc_no: docNo, title, kind, dept_code: null, revision: makeRevision({ id }) };
 }
 
 describe("buildCreateInput", () => {
@@ -75,6 +75,22 @@ describe("filterDocuments", () => {
 
   it("returns nothing when no row matches", () => {
     expect(filterDocuments(rows, "zzz")).toEqual([]);
+  });
+});
+
+describe("filterDocumentsByKind", () => {
+  const rows = [makeRow(1, "SOP-QA-001", "Cleaning of Rooms", "SOP"), makeRow(2, "WI-QA-002", "Cleaning of Tools", "WI"), makeRow(3, "SOP-QA-003", "Gowning", "SOP")];
+
+  it("keeps every row when no kind is picked", () => {
+    expect(filterDocumentsByKind(rows, null)).toEqual(rows);
+  });
+
+  it("keeps only the rows of the picked kind", () => {
+    expect(filterDocumentsByKind(rows, "SOP").map((row) => row.id)).toEqual([1, 3]);
+  });
+
+  it("keeps only the rows that match both the search and the kind", () => {
+    expect(filterDocumentsByKind(filterDocuments(rows, "cleaning"), "WI").map((row) => row.id)).toEqual([2]);
   });
 });
 
