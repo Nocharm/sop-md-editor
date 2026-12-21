@@ -9,18 +9,30 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.db import engine, run_migrations
+from app.db import SessionLocal, engine, run_migrations
+from app.dev_users import seed_dev_directory
+from app.routers import auth, directory, me
+from app.settings import settings
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Alembic env.py가 asyncio.run을 쓰므로 실행 중인 루프를 막지 않게 스레드에서 돌린다.
     await asyncio.to_thread(run_migrations)
+    # dev 모드만 가짜 부서 · 사용자를 시드한다 — keycloak은 실제 디렉터리를 쓴다
+    if settings.resolved_auth_mode() == "dev":
+        async with SessionLocal() as session:
+            await seed_dev_directory(session)
     yield
     await engine.dispose()
 
 
 app = FastAPI(title="SOP MD Editor", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+
+
+app.include_router(auth.router)
+app.include_router(me.router)
+app.include_router(directory.router)
 
 
 @app.exception_handler(RequestValidationError)

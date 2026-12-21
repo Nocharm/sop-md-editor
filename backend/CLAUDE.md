@@ -5,13 +5,16 @@ backend(FastAPI) 구조와 backend에만 걸리는 규칙. 이 폴더의 파일�
 ## 구조 (작업이 모듈을 더할 때 한 줄씩)
 
 - `app/main.py` — FastAPI 앱(`/api` 아래), lifespan이 Alembic `upgrade head`를 스레드에서 돌린다, 422 본문은 type · loc · msg만, `GET /api/health`.
-- `app/settings.py` — pydantic-settings `Settings`(`database_url`). 새 env는 settings · `.env.example` · compose 세 곳.
+- `app/settings.py` — pydantic-settings `Settings`(`database_url` · 인증 `auth_mode` · `keycloak_*` · `dev_user` · `app_sysadmins`, `resolved_auth_mode()` · `sysadmin_login_ids()`). 새 env는 settings · `.env.example` · compose 세 곳.
 - `app/db.py` — 비동기 엔진 · `SessionLocal` · `get_session` · `run_migrations`. sqlite는 연결마다 `PRAGMA foreign_keys=ON`.
 - `app/models.py` — `Base`(제약 이름 규칙 고정 — sqlite 배치 ALTER용). 표를 더하면 리비전 필수.
 - `app/clock.py` — `now()` · `KST`. 시각은 이것만(ruff banned-api).
+- `app/auth.py` — `get_current_user`: dev는 `X-Dev-User`(없으면 `DEV_USER`), keycloak은 RS256 · issuer · `azp == KEYCLOAK_CLIENT_ID`(다른 앱 토큰 거절). `app/sysadmin.py` — `is_sysadmin` · `require_sysadmin`(403 `not_admin`).
+- `app/directory.py` — `find_employees` · `get_active_employee` · `list_departments`. `app/dev_users.py` — dev 부서 · 사용자 시드(lifespan, dev 모드만). 표 `employees` · `departments`(리비전 `0002`).
+- `app/routers/` — `auth`(`/api/auth/mode`) · `me`(`/api/me`) · `directory`(`/api/directory/employees` · `departments`).
 - `app/errors.py` — `raise_rule(status, code, **context)`.
-- `alembic/` — 기준선 `0001`(표 없음). 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
-- `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`.
+- `alembic/` — 기준선 `0001`(표 없음), `0002` 디렉터리. 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
+- `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`, `sysadmin` 픽스처(`APP_SYSADMINS=dev.admin`).
 
 ## 불변식
 
