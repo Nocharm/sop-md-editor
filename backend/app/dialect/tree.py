@@ -1,0 +1,206 @@
+"""문서 나무(D6) — 토큰을 JSON 나무로. 미리보기 HTML(Python)과 PDF(Typst)가 같은 나무를 그린다."""
+
+import re
+from collections.abc import Iterator, Sequence
+from typing import Any
+
+from markdown_it.token import Token
+
+from app.dialect.labels import get_container_label
+from app.dialect.tables import BR_RE
+from app.dialect.types import DocTree, ParsedDocument, TableGrid
+
+ASSET_REF_RE = re.compile(r"asset:(a-[a-z0-9]{8})")  # D19 — 그림 주소는 앱 자산 id("a-" + 8자)만
+SAFE_HREF_RE = re.compile(r"(?:https?|mailto):", re.IGNORECASE)  # 그 밖의 링크 주소는 null — 글만 그린다
+SPANS = {"strong_open": "strong", "em_open": "em", "s_open": "strike", "link_open": "link"}
+FLOWCHART_LANG = "mermaid"
+
+Node = dict[str, Any]
+
+
+def build_doc_tree(parsed: ParsedDocument) -> DocTree:
+    meta = dict(parsed.front_matter)
+    lang = meta.get("lang", "")
+    return {"meta": meta, "lang": lang, "blocks": _TreeReader(parsed.tokens, lang).read_blocks(None)}
+
+
+def read_asset_id(src: object) -> str | None:
+    found = ASSET_REF_RE.fullmatch(src) if isinstance(src, str) else None
+    return found.group(1) if found else None
+
+
+class _TreeReader:
+    def __init__(self, tokens: Sequence[Token], lang: str) -> None:
+        self.tokens = tokens
+        self.pos = 0
+        self.lang = lang
+
+    def read_blocks(self, close: str | None) -> list[Node]:
+        blocks: list[Node] = []
+        while self.pos < len(self.tokens):
+            token = self.tokens[self.pos]
+            if token.type == close:
+                self.pos += 1
+                break
+            block = self.read_block(token)
+            if block is not None:
+                blocks.append(block)
+        return blocks
+
+    def read_block(self, token: Token) -> Node | None:
+        kind = token.type
+        line = token.map[0] if token.map else 0
+        block_id = token.attrs.get("id")
+        if kind in ("heading_open", "paragraph_open"):
+            inline = self.tokens[self.pos + 1]
+            self.pos += 3
+            if kind == "heading_open":
+                return {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": _read_inlines(inline.children)}
+            return _read_paragraph(inline.children or [], line, block_id)
+        if kind in ("bullet_list_open", "ordered_list_open"):
+            return self.read_list(token, line)
+        if kind == "blockquote_open":
+            self.pos += 1
+            return {"t": "quote", "line": line, "blocks": self.read_blocks("blockquote_close")}
+        if kind.startswith("container_") and kind.endswith("_open"):
+            box = kind[len("container_") : -len("_open")]
+            self.pos += 1
+            label = get_container_label(box, self.lang)
+            return {"t": "box", "line": line, "kind": box, "label": label, "blocks": self.read_blocks(f"container_{box}_close")}
+        if kind == "table_open":
+            return self.read_table(token, line, block_id)
+        self.pos += 1
+        if kind == "fence":
+            info = token.info.strip()
+            lang = info.split(maxsplit=1)[0] if info else ""
+            if lang == FLOWCHART_LANG:
+                return {"t": "flowchart", "line": line, "id": block_id, "v": _drop_final_newline(token.content)}
+            return {"t": "code", "line": line, "id": block_id, "lang": lang, "v": _drop_final_newline(token.content)}
+        if kind == "code_block":
+            return {"t": "code", "line": line, "id": None, "lang": "", "v": _drop_final_newline(token.content)}
+        if kind == "hr":
+            return {"t": "hr", "line": line}
+        if kind == "html_block":
+            return {"t": "raw", "line": line, "v": _drop_final_newline(token.content)}
+        return None  # front_matter — 뿌리의 meta로 간다
+
+    def read_list(self, token: Token, line: int) -> Node:
+        ordered = token.type == "ordered_list_open"
+        self.pos += 1
+        items: list[Node] = []
+        while self.tokens[self.pos].type == "list_item_open":
+            item = self.tokens[self.pos]
+            self.pos += 1
+            items.append({"line": item.map[0] if item.map else line, "blocks": self.read_blocks("list_item_close")})
+        self.pos += 1
+        start = int(token.attrs.get("start", 1)) if ordered else None
+        return {"t": "list", "line": line, "ordered": ordered, "start": start, "items": items}
+
+    def read_table(self, token: Token, line: int, block_id: object) -> Node:
+        """칸 인라인은 markdown-it 칸 토큰에서, 병합은 격자에서 — 덮인 칸은 버린다."""
+        grid: TableGrid = token.meta["grid"]
+        rows: list[Node] = []
+        cells: list[Node] = []
+        r = c = -1
+        self.pos += 1
+        while self.tokens[self.pos].type != "table_close":
+            part = self.tokens[self.pos]
+            if part.type == "tr_open":
+                r, c, cells = r + 1, 0, []
+                rows.append({"line": part.map[0] if part.map else line, "cells": cells})
+            elif part.type in ("th_open", "td_open"):
+                cell = grid.rows[r][c]
+                if not cell.covered:
+                    inlines = _read_inlines(self.tokens[self.pos + 1].children, in_cell=True)
+                    cells.append({"c": inlines, "cs": cell.colspan, "rs": cell.rowspan})
+                c += 1
+            self.pos += 1
+        self.pos += 1
+        return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": grid.header_rows, "rows": rows}
+
+
+def _read_paragraph(children: list[Token], line: int, block_id: object) -> Node:
+    if len(children) == 1 and children[0].type == "image":  # 그림 하나뿐인 문단 = 캡션 있는 그림
+        image = children[0]
+        asset = read_asset_id(image.attrs.get("src"))
+        return {"t": "figure", "line": line, "id": block_id, "asset": asset, "c": _read_inlines(image.children)}
+    return {"t": "para", "line": line, "id": block_id, "c": _read_inlines(children)}
+
+
+def _read_inlines(children: Sequence[Token] | None, *, in_cell: bool = False) -> list[Node]:
+    root: list[Node] = []
+    stack = [root]
+    for token in children or []:
+        out = stack[-1]
+        kind = token.type
+        if kind in ("text", "text_special"):
+            if token.content:
+                out.append({"t": "text", "v": token.content})
+        elif kind == "code_inline":
+            out.append({"t": "code", "v": token.content})
+        elif kind == "softbreak":
+            out.append({"t": "soft"})
+        elif kind == "hardbreak":
+            out.append({"t": "br"})
+        elif kind == "html_inline":
+            is_cell_break = in_cell and BR_RE.fullmatch(token.content) is not None
+            out.append({"t": "br"} if is_cell_break else {"t": "raw", "v": token.content})
+        elif kind == "icon":
+            out.append({"t": "icon", "key": token.meta["key"]})
+        elif kind == "image":
+            out.append({"t": "img", "asset": read_asset_id(token.attrs.get("src")), "alt": _read_plain(token.children)})
+        elif kind in SPANS:
+            node: Node = {"t": SPANS[kind], "c": []}
+            if kind == "link_open":
+                href = token.attrs.get("href")
+                node["href"] = href if isinstance(href, str) and SAFE_HREF_RE.match(href) else None
+            out.append(node)
+            stack.append(node["c"])
+        elif kind.endswith("_close") and len(stack) > 1:
+            stack.pop()
+    return root
+
+
+def _read_plain(children: Sequence[Token] | None) -> str:
+    return "".join(
+        token.content if token.type in ("text", "text_special", "code_inline") else _read_plain(token.children)
+        for token in children or []
+    )
+
+
+def _drop_final_newline(text: str) -> str:
+    return text[:-1] if text.endswith("\n") else text
+
+
+def iter_text_nodes(tree: DocTree) -> Iterator[tuple[str, int]]:
+    """찍히는 글마다 (글, 블록 줄) — 글꼴 검사가 쓴다. 문서 머리 값은 줄 0."""
+    for value in tree["meta"].values():
+        yield value, 0
+    yield from _iter_blocks(tree["blocks"])
+
+
+def _iter_blocks(blocks: Sequence[Node]) -> Iterator[tuple[str, int]]:
+    for block in blocks:
+        line = block["line"]
+        kind = block["t"]
+        if kind == "box":
+            yield block["label"], line
+        if kind in ("code", "flowchart", "raw"):
+            yield block["v"], line
+        if "c" in block:
+            yield from _iter_inlines(block["c"], line)
+        if "blocks" in block:
+            yield from _iter_blocks(block["blocks"])
+        for item in block.get("items", ()):
+            yield from _iter_blocks(item["blocks"])
+        for row in block.get("rows", ()):
+            for cell in row["cells"]:
+                yield from _iter_inlines(cell["c"], row["line"])
+
+
+def _iter_inlines(nodes: Sequence[Node], line: int) -> Iterator[tuple[str, int]]:
+    for node in nodes:
+        if "v" in node:
+            yield node["v"], line
+        if "c" in node:
+            yield from _iter_inlines(node["c"], line)

@@ -1,0 +1,80 @@
+"""방언 자료형 — 파서 · 표지 · 표 · 나무 · 검사가 함께 쓰는 값(순수, DB 없음)."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from markdown_it.token import Token
+
+Severity = Literal["block", "warn"]
+BlockKind = Literal["heading", "paragraph", "table", "fence"]
+Align = Literal["", "left", "center", "right"]
+DocTree = dict[str, Any]  # JSON 나무(D6) — 미리보기 HTML(Python)과 PDF(Typst)가 같은 값을 그린다
+
+
+@dataclass(frozen=True)
+class TextEdit:
+    start: int  # Python 글자 위치 — API로 낼 때 offsets.to_utf16_edit
+    end: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Issue:
+    code: str  # 첫 인자 글자 그대로 쓴다 — T11 시험이 AST로 모아 check.<code> 문구를 대조한다
+    severity: Severity
+    line: int
+    args: Mapping[str, str | int] = field(default_factory=dict)
+    block_id: str | None = None
+    fix: tuple[TextEdit, ...] = ()
+
+
+@dataclass(frozen=True)
+class BlockRef:
+    kind: BlockKind
+    id: str | None
+    line_start: int
+    line_end: int  # 제외(markdown-it map)
+    marker: tuple[int, int] | None  # 지울 때의 자리 — 제목 · 문단: 앞 공백부터 "}"까지, 표 · 울타리: 표지 줄 전체와 "\n"
+
+
+@dataclass(frozen=True)
+class StrayMarker:
+    id: str
+    span: tuple[int, int]  # 지울 자리 — 문단 가운데 표지 · 표나 울타리 앞이 아닌 표지 줄
+    line: int
+
+
+@dataclass(frozen=True)
+class IconView:
+    key: str
+    resolved_key: str
+    status: Literal["official", "provisional", "merged"]
+    name: str
+
+
+@dataclass(frozen=True)
+class GridCell:
+    text: str  # 표 칸 글 — "\|"는 "|", "<br>"은 줄바꿈으로 읽는다(format_table이 되돌린다)
+    colspan: int = 1
+    rowspan: int = 1
+    covered: bool = False
+
+
+@dataclass(frozen=True)
+class TableGrid:
+    aligns: tuple[Align, ...]
+    rows: tuple[tuple[GridCell, ...], ...]
+    header_rows: int = 1
+
+
+@dataclass(frozen=True)
+class ParsedDocument:
+    source: str  # 줄바꿈을 "\n"으로 바꾼 원문 — 모든 위치의 기준
+    lines: tuple[str, ...]
+    line_starts: tuple[int, ...]
+    front_matter: Mapping[str, str]
+    tokens: Sequence[Token]
+    blocks: tuple[BlockRef, ...]
+    strays: tuple[StrayMarker, ...]
+    issues: tuple[Issue, ...]  # 파싱 중에 난 것(front matter · 표 병합)

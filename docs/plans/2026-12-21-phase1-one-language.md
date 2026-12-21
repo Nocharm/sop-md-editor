@@ -300,7 +300,7 @@ format_table: 덮인 칸은 owner와 같은 열이면 "^^", 아니면 ""(길이 
 
 **검사 코드**(`check_dialect`): `raw_html` block · `indented_code` block · `code_fence` block(`lang`) · `flowchart_pending` block · `image_not_asset` block(`src`) · `why_outside_list` warn(번호 목록 항목 밖의 `::: why`) · `icon_malformed` warn(`:icon[`가 글로 남음) · `front_matter_invalid` block · `table_merge_no_left` · `table_merge_no_above` · `table_merge_not_rectangle` block. 표지 중복 · stray는 저장이 고치므로 검사로 내지 않는다.
 
-- [ ] **Step 1: 실패하는 시험** (대표 단언 — 파일마다 같은 꼴로)
+- [x] **Step 1: 실패하는 시험** (대표 단언 — 파일마다 같은 꼴로)
 
 ```python
 def test_parse_reads_trailing_markers():
@@ -379,10 +379,10 @@ def test_utf16():
 ```
 Run: `.venv/bin/python -m pytest tests/dialect -q` — Expected: FAIL
 
-- [ ] **Step 2: 구현** — 위 Interfaces · 알고리즘 · 꼴. `app/dialect`는 DB · FastAPI를 들이지 않는다.
-- [ ] **Step 3: 통과 확인** — `pytest tests/dialect -q` · `ruff check app tests`
-- [ ] **Step 4: 설계 §6.2 고치기** — 블록 표지 행을 D1로(날짜와 함께, 지우지 않고), 표 행에 `<br>`(D2), 문서 머리 행에 칸 목록(D3), 장 · 조항 행에 단계 규칙(D4), 방언 밖 줄에 D5.
-- [ ] **Step 5: 커밋** — `feat(dialect): one parser for markers, merged tables, icons and the doc tree — 표지 · 병합 표 · 아이콘 · 문서 나무를 한 파서로`
+- [x] **Step 2: 구현** — 위 Interfaces · 알고리즘 · 꼴. `app/dialect`는 DB · FastAPI를 들이지 않는다.
+- [x] **Step 3: 통과 확인** — `pytest tests/dialect -q` · `ruff check app tests`
+- [x] **Step 4: 설계 §6.2 고치기** — 블록 표지 행을 D1로(날짜와 함께, 지우지 않고), 표 행에 `<br>`(D2), 문서 머리 행에 칸 목록(D3), 장 · 조항 행에 단계 규칙(D4), 방언 밖 줄에 D5.
+- [x] **Step 5: 커밋** — `feat(dialect): one parser for markers, merged tables, icons and the doc tree — 표지 · 병합 표 · 아이콘 · 문서 나무를 한 파서로`
 
 ## Task 4: 템플릿 규칙 · 조항 번호
 
