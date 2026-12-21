@@ -141,7 +141,7 @@ nginx/default.conf · docker-compose.yml · ci/(deploy.sh · test-deploy.sh) · 
 - `app.main.app` — `FastAPI(title="SOP MD Editor", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=…)`, `GET /api/health -> {"status": "ok"}`, 422 본문은 `type · loc · msg`만
 - `tests/conftest.py` — DB `backend/test_smde_<작업자>.db`, `client`(세션 범위 `TestClient`, lifespan 포함), 마커 `slow` 등록
 
-- [ ] **Step 1: venv와 실패하는 시험**
+- [x] **Step 1: venv와 실패하는 시험**
 
 ```python
 # tests/test_skeleton.py
@@ -156,10 +156,10 @@ def test_models_match_migrations(client):
 ```
 Run: `cd backend && /opt/homebrew/bin/python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest -q` — Expected: FAIL(모듈 없음)
 
-- [ ] **Step 2: 뼈대 구현** — 위 Interfaces 그대로. `ruff.toml`은 sop-archivist 것에서 `extend-immutable-calls`를 FastAPI 것만 남긴다.
-- [ ] **Step 3: 통과 확인** — `.venv/bin/python -m pytest -q && .venv/bin/ruff check app tests` — Expected: 3 passed, ruff 깨끗
-- [ ] **Step 4: `backend/CLAUDE.md`** — 역할 · 구조 목록(이후 작업이 한 줄씩) · 불변식(Global Constraints의 backend 몫) · `@../rules/languages/python.md` · `@../rules/backend/config.md`. 루트 `CLAUDE.md` Commands와 `README.md`에 venv · 시험 · `uvicorn app.main:app --reload --port 8787`(bash · PowerShell).
-- [ ] **Step 5: 커밋** — `feat(backend): FastAPI skeleton with an Alembic baseline — FastAPI 뼈대와 Alembic 기준선`
+- [x] **Step 2: 뼈대 구현** — 위 Interfaces 그대로. `ruff.toml`은 sop-archivist 것에서 `extend-immutable-calls`를 FastAPI 것만 남긴다.
+- [x] **Step 3: 통과 확인** — `.venv/bin/python -m pytest -q && .venv/bin/ruff check app tests` — Expected: 3 passed, ruff 깨끗
+- [x] **Step 4: `backend/CLAUDE.md`** — 역할 · 구조 목록(이후 작업이 한 줄씩) · 불변식(Global Constraints의 backend 몫) · `@../rules/languages/python.md` · `@../rules/backend/config.md`. 루트 `CLAUDE.md` Commands와 `README.md`에 venv · 시험 · `uvicorn app.main:app --reload --port 8787`(bash · PowerShell).
+- [x] **Step 5: 커밋** — `feat(backend): FastAPI skeleton with an Alembic baseline — FastAPI 뼈대와 Alembic 기준선`
 
 ## Task 2: 인증 · 직원 · `/api/me`
 
