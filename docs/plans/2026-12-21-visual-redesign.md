@@ -92,12 +92,12 @@
 **Interfaces:**
 - Produces: `fontMono`(`--font-jetbrains`), `--font-mono: var(--font-jetbrains), var(--font-pretendard), monospace`, 문서 전용 토큰 `--doc-ink` · `--doc-ink-2` · `--doc-line` · `--doc-rule`(Why 띠 — PDF `luma(60%)` ≈ `#999999`) · `--doc-sunken` · `--font-doc-mono`(`ui-monospace, "SF Mono", Consolas, monospace`).
 
-- [ ] **Step 1: 미리보기 흑백 지킴 시험** — `preview-css.test.ts`가 `preview.css`를 읽어: `var(--accent`가 없다, `var(--font-mono)`가 없다(`--font-doc-mono`만), 상태 색 토큰(`--status-`)이 없다. 실패 메시지에 고치는 법("use the --doc-* tokens: the preview must look like the greyscale PDF — design V4").
-- [ ] **Step 2:** 그 시험 FAIL 확인.
-- [ ] **Step 3:** `preview.css`의 링크 · Why 상자 띠(2px `--doc-rule`) · 코드 글꼴을 문서 토큰으로. 검사 표시(임시 아이콘 점선 · 빠진 그림 경고)는 `warn` · `danger` 그대로(설계 6.3 — 편집 도움 표시).
-- [ ] **Step 4:** `fonts.ts`에 `fontMono`(`display: "swap"`), `layout.tsx` `<html className>`에 두 변수, `licenses/README.md`에 출처 · 버전.
-- [ ] **Step 5:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json && npm run build` — 초록, build 경고 0(next dev를 먼저 내린다).
-- [ ] **Step 6: Commit** — `feat(ui): JetBrains Mono for the source pane and a greyscale preview — 원문 칸 고정폭 · 흑백 미리보기`.
+- [x] **Step 1: 미리보기 흑백 지킴 시험** — `preview-css.test.ts`가 `preview.css`를 읽어: `var(--accent`가 없다, `var(--font-mono)`가 없다(`--font-doc-mono`만), 상태 색 토큰(`--status-`)이 없다. 실패 메시지에 고치는 법("use the --doc-* tokens: the preview must look like the greyscale PDF — design V4").
+- [x] **Step 2:** 그 시험 FAIL 확인.
+- [x] **Step 3:** `preview.css`의 링크 · Why 상자 띠(2px `--doc-rule`) · 코드 글꼴을 문서 토큰으로. 검사 표시(임시 아이콘 점선 · 빠진 그림 경고)는 `warn` · `danger` 그대로(설계 6.3 — 편집 도움 표시).
+- [x] **Step 4:** `fonts.ts`에 `fontMono`(`display: "swap"`), `layout.tsx` `<html className>`에 두 변수, `licenses/README.md`에 출처 · 버전.
+- [x] **Step 5:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json && npm run build` — 초록, build 경고 0(next dev를 먼저 내린다).
+- [x] **Step 6: Commit** — `feat(ui): JetBrains Mono for the source pane and a greyscale preview — 원문 칸 고정폭 · 흑백 미리보기`.
 
 ### Task 3: 왼쪽 막대 · 화면 머리
 
