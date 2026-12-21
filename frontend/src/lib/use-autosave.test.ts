@@ -192,6 +192,28 @@ describe("startAutosave", () => {
     expect(editor.status()).toMatchObject({ state: "idle", failure: null });
   });
 
+  it("does not retry a refused save but tries again on the next edit or save", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    const refusal = new ApiError(422, null, {}, "x");
+    editor.answers[0].reject(refusal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.status()).toMatchObject({ state: "error", failure: refusal });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS * 3);
+    expect(editor.calls).toHaveLength(1);
+
+    editor.type(2, "?");
+    expect(editor.status()?.state).toBe("error");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(editor.calls[1]).toEqual({ source: "가!?\n", base_version: 1 });
+
+    editor.answers[1].reject(refusal);
+    await vi.advanceTimersByTimeAsync(0);
+    editor.controller.saveNow();
+    expect(editor.calls).toHaveLength(3);
+  });
+
   it("sends unsaved text once when stopped and only logs a late failure", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const editor = setUp();

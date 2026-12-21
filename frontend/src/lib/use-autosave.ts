@@ -12,6 +12,7 @@ import {
   classifySaveFailure,
   isSaveShortcut,
   nextSaveState,
+  shouldRetrySave,
   shouldWarnOnLeave,
   type SaveEvent,
   type SaveState,
@@ -135,7 +136,7 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
     }
     const event = classifySaveFailure(error);
     report(event, { failure: error, currentVersion: event.type === "conflict" ? event.currentVersion : null });
-    if (status.state === "error") schedule(AUTOSAVE_RETRY_MS);
+    if (status.state === "error" && shouldRetrySave(error)) schedule(AUTOSAVE_RETRY_MS);
   }
 
   function handleUpdate(update: ViewUpdate): void {
@@ -145,7 +146,8 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
       if (inFlight !== null) inFlight.changesSinceSend = inFlight.changesSinceSend.compose(transaction.changes);
       if (transaction.annotation(serverEditAnnotation)) continue;
       report({ type: "edit" });
-      if (status.state === "dirty") schedule(AUTOSAVE_DELAY_MS);
+      // 다시 시도를 기다리는 실패가 아니면(거절된 글) 고친 글을 조용해진 뒤 다시 보낸다
+      if (status.state === "dirty" || (status.state === "error" && !shouldRetrySave(status.failure))) schedule(AUTOSAVE_DELAY_MS);
     }
   }
 

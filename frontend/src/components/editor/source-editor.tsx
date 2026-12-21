@@ -76,7 +76,7 @@ export function SourceEditor({ revisionId, revisionState, source, onReload }: So
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center justify-end">
-        <SaveStatus state={autosave.state} savedAt={autosave.savedAt} sourceUpdatedAt={source.updated_at} />
+        <SaveStatus state={autosave.state} savedAt={autosave.savedAt} sourceUpdatedAt={source.updated_at} failure={autosave.failure} />
       </div>
       {autosave.state === "conflict" ? (
         <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={() => view?.state.doc.toString() ?? ""} />

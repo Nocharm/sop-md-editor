@@ -1,4 +1,4 @@
-// 자동 저장의 순수 판단 — 저장 상태 차례 · 떠날 때 경고 · 저장 실패 가르기 · 저장 단축키. 타이머와 요청은 use-autosave.ts가 든다.
+// 자동 저장의 순수 판단 — 저장 상태 차례 · 떠날 때 경고 · 저장 실패 가르기 · 다시 보낼지 · 저장 단축키. 타이머와 요청은 use-autosave.ts가 든다.
 import { ApiError } from "./api";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saving-dirty" | "conflict" | "readonly" | "error";
@@ -12,7 +12,7 @@ export type SaveEvent =
   | { type: "readonly" };
 
 export const AUTOSAVE_DELAY_MS = 3000; // 마지막 타자 뒤 기다림 — 줄이면 저장 기록 · 요청이 늘어난다
-export const AUTOSAVE_RETRY_MS = 10000; // 실패 뒤 다시 시도 간격 — 줄이면 서버가 멈췄을 때 요청이 쌓인다
+export const AUTOSAVE_RETRY_MS = 10000; // 닿지 못함 · 서버 오류 뒤 다시 시도 간격 — 줄이면 서버가 멈췄을 때 요청이 쌓인다
 
 const ANSWER_FOR: Record<Exclude<SaveEvent["type"], "edit" | "send">, SaveState> = {
   saved: "idle",
@@ -48,6 +48,11 @@ export function classifySaveFailure(error: unknown): SaveEvent {
   if (error.code === "version_conflict") return { type: "conflict", currentVersion: Number(error.context.current_version) };
   if (error.status === 403 || error.code === "revision_not_draft") return { type: "readonly" };
   return { type: "failed" };
+}
+
+/** 다시 보내면 될 수 있는 실패 — 서버에 닿지 못함(0) · 서버 오류(5xx). 그 밖의 거절(4xx)은 같은 글을 또 거절하므로 기다려 다시 보내지 않는다 */
+export function shouldRetrySave(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500);
 }
 
 export type ShortcutKey = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey">;

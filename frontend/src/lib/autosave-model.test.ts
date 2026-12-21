@@ -2,7 +2,15 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
-import { classifySaveFailure, isSaveShortcut, nextSaveState, shouldWarnOnLeave, type SaveEvent, type SaveState } from "./autosave-model";
+import {
+  classifySaveFailure,
+  isSaveShortcut,
+  nextSaveState,
+  shouldRetrySave,
+  shouldWarnOnLeave,
+  type SaveEvent,
+  type SaveState,
+} from "./autosave-model";
 
 const ALL_STATES: SaveState[] = ["idle", "dirty", "saving", "saving-dirty", "conflict", "readonly", "error"];
 const ALL_EVENTS: SaveEvent[] = [
@@ -74,10 +82,26 @@ describe("classifySaveFailure", () => {
     expect(classifySaveFailure(new ApiError(409, "revision_not_draft", {}, "x"))).toEqual({ type: "readonly" });
   });
 
-  it("retries anything else", () => {
+  it("fails anything else", () => {
     expect(classifySaveFailure(new ApiError(0, null, {}, "x"))).toEqual({ type: "failed" });
     expect(classifySaveFailure(new ApiError(500, null, {}, "x"))).toEqual({ type: "failed" });
+    expect(classifySaveFailure(new ApiError(422, null, {}, "x"))).toEqual({ type: "failed" });
     expect(classifySaveFailure(new Error("boom"))).toEqual({ type: "failed" });
+  });
+});
+
+describe("shouldRetrySave", () => {
+  it("retries when the server was not reached or broke", () => {
+    expect(shouldRetrySave(new ApiError(0, null, {}, "x"))).toBe(true);
+    expect(shouldRetrySave(new ApiError(500, null, {}, "x"))).toBe(true);
+    expect(shouldRetrySave(new ApiError(503, null, {}, "x"))).toBe(true);
+  });
+
+  it("does not retry what the server refused — the same text would be refused again", () => {
+    expect(shouldRetrySave(new ApiError(422, null, {}, "x"))).toBe(false);
+    expect(shouldRetrySave(new ApiError(413, null, {}, "x"))).toBe(false);
+    expect(shouldRetrySave(new ApiError(401, null, {}, "x"))).toBe(false);
+    expect(shouldRetrySave(new Error("boom"))).toBe(false);
   });
 });
 

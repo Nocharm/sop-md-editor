@@ -112,6 +112,14 @@ describe("SourceEditor", () => {
     expect(readTestId("editor-readonly-reason")).toBe(MESSAGES.en["rule.not_author"]);
   });
 
+  it("shows why a refused save was not saved", async () => {
+    stubFetch(422, { detail: [{ type: "string_too_long", loc: ["body", "source"], msg: "too long" }] });
+    const view = await mount();
+    await typeAndSave(view);
+    expect(readTestId("editor-save-status")).toBe(`Not saved — ${MESSAGES.en["status.422"]}`);
+    expect(view.state.readOnly).toBe(false);
+  });
+
   it("shows the conflict bar and reopens the saved text only after confirming", async () => {
     stubFetch(409, { detail: { code: "version_conflict", current_version: 5 } });
     const onReload = vi.fn();
