@@ -1,8 +1,9 @@
-/* 미리보기 꼴 — 서버 HTML(backend app/dialect/html.py)의 태그 · md-* 클래스를 미리보기 글(.md-doc) 안에서만 칠한다. 색은 tokens.css 토큰만.
+/* 미리보기 꼴 — 서버 HTML(backend app/dialect/html.py)의 태그 · md-* 클래스를 미리보기 글(.md-doc) 안에서만 칠한다.
+   색은 흑백 PDF와 같게 tokens.css의 --doc-* 토큰만(설계 V4) — 편집 도움 표시(임시 아이콘 · 빠진 그림 · 방언 밖 글)만 경고 · 막음 색. preview-css.test.ts가 지킨다.
    Tailwind preflight가 제목 크기 · 목록 점 · 표 테두리를 지우므로 여기서 다시 준다. 인쇄 꼴(PDF)과 같은 모양을 노리지 않는다 — 읽기 쉬운 화면용. */
 
 .md-doc {
-  color: var(--ink);
+  color: var(--doc-ink);
   font-size: 14px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -65,28 +66,28 @@
 
 .md-doc blockquote {
   margin: 0.6em 0;
-  border-left: 3px solid var(--line-2);
+  border-left: 3px solid var(--doc-line);
   padding-left: 0.8em;
-  color: var(--ink-2);
+  color: var(--doc-ink-2);
 }
 
 .md-doc a {
-  color: var(--accent);
+  color: var(--doc-ink);
   text-decoration: underline;
 }
 
 .md-doc code {
   border-radius: 3px;
-  background: var(--sunken);
+  background: var(--doc-sunken);
   padding: 0 0.25em;
-  font-family: var(--font-mono);
+  font-family: var(--font-doc-mono);
   font-size: 0.9em;
 }
 
 .md-doc hr {
   margin: 1em 0;
   border: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--doc-line);
 }
 
 .md-doc .md-table {
@@ -96,14 +97,14 @@
 
 .md-doc .md-table th,
 .md-doc .md-table td {
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--doc-line);
   padding: 0.3em 0.6em;
   text-align: left;
   vertical-align: top;
 }
 
 .md-doc .md-table th {
-  background: var(--sunken);
+  background: var(--doc-sunken);
   font-weight: 600;
 }
 
@@ -114,7 +115,7 @@
 
 .md-doc .md-figure figcaption {
   margin-top: 0.3em;
-  color: var(--ink-3);
+  color: var(--doc-ink-2);
   font-size: 0.9em;
 }
 
@@ -158,21 +159,18 @@
   min-height: 1.25em;
 }
 
+/* 상자(Why · 참고 · 주의)는 PDF처럼 모두 같은 회색 굵은 띠 — 상자 종류는 이름표가 알린다 */
 .md-doc .md-box {
   margin: 0.6em 0;
-  border: 1px solid var(--line-2);
-  border-left: 3px solid var(--accent);
+  border: 1px solid var(--doc-line);
+  border-left: 2px solid var(--doc-rule);
   border-radius: 4px;
-  background: var(--sunken);
+  background: var(--doc-sunken);
   padding: 0.5em 0.8em;
 }
 
-.md-doc .md-box-warning {
-  border-left-color: var(--warn-ink);
-}
-
 .md-doc .md-box-label {
-  color: var(--ink-3);
+  color: var(--doc-ink-2);
   font-size: 0.8em;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -184,11 +182,11 @@
 .md-doc .md-code {
   margin: 0.6em 0;
   overflow-x: auto;
-  border: 1px dashed var(--line-2);
+  border: 1px dashed var(--doc-line);
   border-radius: 4px;
-  background: var(--sunken);
+  background: var(--doc-sunken);
   padding: 0.6em 0.8em;
-  font-family: var(--font-mono);
+  font-family: var(--font-doc-mono);
   font-size: 0.9em;
   white-space: pre-wrap;
 }
@@ -196,7 +194,7 @@
 /* 방언 밖 글(원시 HTML 등)은 글자 그대로 — 검사 칸이 막는다 */
 .md-doc .md-raw {
   color: var(--danger-ink);
-  font-family: var(--font-mono);
+  font-family: var(--font-doc-mono);
   font-size: 0.9em;
   white-space: pre-wrap;
 }
@@ -209,12 +207,12 @@
 
 .md-doc .md-meta th,
 .md-doc .md-meta td {
-  border: 1px solid var(--line);
+  border: 1px solid var(--doc-line);
   padding: 0.15em 0.6em;
   text-align: left;
 }
 
 .md-doc .md-meta th {
-  color: var(--ink-3);
+  color: var(--doc-ink-2);
   font-weight: 500;
 }

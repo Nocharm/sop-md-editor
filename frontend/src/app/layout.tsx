@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./preview.css";
 
-import { fontUi } from "@/app/fonts";
+import { fontMono, fontUi } from "@/app/fonts";
 import { Providers } from "@/components/providers";
 import { TopBar } from "@/components/top-bar";
 
@@ -20,7 +20,7 @@ interface RootLayoutProps {
 export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
   return (
     // lang은 I18nProvider가 저장값에 맞춰 바꾸므로 그 속성 차이만 허용한다
-    <html lang="en" className={fontUi.variable} suppressHydrationWarning>
+    <html lang="en" className={`${fontUi.variable} ${fontMono.variable}`} suppressHydrationWarning>
       <body className="flex min-h-screen flex-col">
         <Providers>
           <TopBar />
