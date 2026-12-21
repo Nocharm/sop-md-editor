@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 
 import { RevisionList } from "@/components/documents/revision-list";
 import { describeApiError } from "@/lib/api";
@@ -15,6 +15,7 @@ export default function DocumentPage() {
   const t = useT();
   const params = useParams<{ id: string }>();
   const { me } = useMe();
+  const router = useRouter();
   const documentId = Number(params.id);
   const { data, error, isLoading, reload } = useApiResource(`document-${documentId}`, () => getDocument(documentId));
 
@@ -30,7 +31,13 @@ export default function DocumentPage() {
             <h1 className="text-xl font-semibold">{data.title}</h1>
             <span className="text-xs uppercase text-ink-2">{data.kind}</span>
           </header>
-          <RevisionList document={data} me={me} onChanged={reload} />
+          <RevisionList
+            document={data}
+            me={me}
+            onChanged={reload}
+            onOpenedNext={(revisionId) => router.push(`/documents/${documentId}/revisions/${revisionId}`)}
+            onOpenSource={(revisionId, blocker) => router.push(`/documents/${documentId}/revisions/${revisionId}?lang=${blocker.lang}&line=${blocker.line}`)}
+          />
         </>
       ) : null}
     </section>

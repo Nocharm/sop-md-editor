@@ -1065,8 +1065,8 @@ def test_compare_api_snapshot_vs_revision(client): ...   # snap-<id> 대 rev-<id
 - Produces: `BlockDiff`(T14 `BlockDiffOut` 그대로) · `freezeRevision` · `unfreezeRevision` · `publishRevision` · `openNextRevision` · `compareSources(lang, oldRef, newRef)` · `listEvents(rid)` · `groupUnchanged(blocks: BlockDiff[], keep = 1): (BlockDiff | { folded: number })[]`(같은 블록이 이어지면 앞뒤 `keep`개만 남기고 접기)
 - 화면: 편집 화면 머리에 상태 띠(Draft · Frozen · Published) + `revision-action-<action>` 단추(서버 `actions` 그대로). 얼림이 409 `checks_blocking`이면 막힘 창(`freeze-blocked` — 언어 · 줄 · 문구, 누르면 그 언어 원문 그 줄로). 발행 창은 승인일 · 시행일. 발행 판은 읽기 전용 + 띠 `published-banner` — en "For reference only — the current version is in EQUIS." · ko "참고용 — 현행본은 EQUIS". 기록 칸(`history-panel` — 저장 기록 목록 · 사건 목록, 기록마다 "지금과 비교" · 작성자만 "되돌리기" `history-restore-<id>` 확인 창). 비교 화면 `/documents/[id]/compare?lang&old&new` — 왼쪽 옛 · 오른쪽 새, 보기 둘 `compare-mode-source`(원문 낱말) · `compare-mode-preview`(미리보기 HTML), 블록 상태 색 띠(토큰 색), 낱말 `<ins>` · `<del>`, 접힌 같은 블록 "n개 같음" 펴기.
 
-- [ ] **Step 1: 실패하는 시험** — `groupUnchanged`(같음 5개 사이 바뀜 하나, keep 1 → `[same, {folded: 3}, same, changed, …]`), 판 단추가 `actions`만 따르는지(빈 배열이면 단추 없음)
-- [ ] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 커밋** — `feat(revisions-ui): revision actions, history and block compare screens — 판 단추 · 기록 · 블록 비교 화면`
+- [x] **Step 1: 실패하는 시험** — `groupUnchanged`(같음 5개 사이 바뀜 하나, keep 1 → `[same, {folded: 3}, same, changed, …]`), 판 단추가 `actions`만 따르는지(빈 배열이면 단추 없음)
+- [x] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 커밋** — `feat(revisions-ui): revision actions, history and block compare screens — 판 단추 · 기록 · 블록 비교 화면`
 
 ## Task 16: 관리 화면 — 템플릿 · 아이콘
 

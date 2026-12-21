@@ -7,6 +7,7 @@ export interface UseCodeMirrorOptions {
   initial: string; // 만들 때 한 번만 읽는다 — 다른 글로 다시 열려면 부르는 쪽이 key로 새로 마운트한다
   readOnly: boolean;
   extensions: Extension[]; // 만들 때 한 번만 읽는다
+  initialSelection?: number; // 만들 때 커서를 둘 자리(글 위치) — 있으면 그 자리가 보이게 굴린다
   onDocChange: (update: ViewUpdate) => void;
 }
 
@@ -20,7 +21,7 @@ function buildReadOnly(readOnly: boolean): Extension {
   return EditorState.readOnly.of(readOnly);
 }
 
-export function useCodeMirror({ initial, readOnly, extensions, onDocChange }: UseCodeMirrorOptions): UseCodeMirrorResult {
+export function useCodeMirror({ initial, readOnly, extensions, initialSelection, onDocChange }: UseCodeMirrorOptions): UseCodeMirrorResult {
   const [view, setView] = useState<EditorView | null>(null);
   const docChangeRef = useRef(onDocChange); // CodeMirror 듣기는 effect 밖에서 불리므로 ref로 최신 처리기를 읽는다
   const [readOnlySlot] = useState(() => new Compartment());
@@ -31,6 +32,7 @@ export function useCodeMirror({ initial, readOnly, extensions, onDocChange }: Us
       parent,
       state: EditorState.create({
         doc: initial,
+        selection: initialSelection === undefined ? undefined : { anchor: Math.min(initialSelection, initial.length) },
         extensions: [
           extensions,
           readOnlySlot.of(buildReadOnly(readOnly)),
@@ -40,6 +42,7 @@ export function useCodeMirror({ initial, readOnly, extensions, onDocChange }: Us
         ],
       }),
     });
+    if (initialSelection !== undefined) created.dispatch({ effects: EditorView.scrollIntoView(created.state.selection.main.head, { y: "center" }) });
     setView(created);
     return () => {
       created.destroy();

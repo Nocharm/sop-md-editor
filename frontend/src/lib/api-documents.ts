@@ -5,6 +5,8 @@ import { apiFetch } from "./api";
 /** 문서 언어 — 화면 언어(Lang)와 따로다 */
 export type DocLang = "ko" | "en";
 export type RevisionState = "draft" | "frozen" | "published";
+/** 서버 판정(list_revision_actions) — 판 단추는 이 목록만 보고 그린다 */
+export type RevisionAction = "freeze" | "unfreeze" | "publish" | "open_next";
 
 export interface Author {
   lang: DocLang;
@@ -51,6 +53,7 @@ export interface RevisionDetail {
   approved_on: string | null;
   effective_on: string | null;
   sources: SourceMeta[];
+  actions: RevisionAction[];
 }
 
 export interface DocumentDetail {
@@ -140,7 +143,8 @@ export function listDocuments(params: { q?: string; kind?: string } = {}): Promi
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
   if (params.kind) query.set("kind", params.kind);
-  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  const queryText = query.toString(); // URLSearchParams.size는 새 API라 오래된 브라우저에서 질의를 조용히 버린다
+  const suffix = queryText ? `?${queryText}` : "";
   return apiFetch<DocumentRow[]>(`/api/documents${suffix}`);
 }
 

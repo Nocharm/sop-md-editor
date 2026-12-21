@@ -1,0 +1,206 @@
+// 블록 비교 화면 — /documents/[id]/compare?lang&old&new. 왼쪽 옛 · 오른쪽 새, 보기 둘(원문 낱말 · 미리보기 HTML), 블록 상태 색 띠, 같은 블록은 접는다. 비교는 서버가 한 것을 그리기만 한다.
+"use client";
+
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { describeApiError } from "@/lib/api";
+import type { DocLang } from "@/lib/api-documents";
+import { compareSources, type BlockDiff, type BlockStatus } from "@/lib/api-revisions";
+import { groupUnchanged, isFolded, locateGroups, pickWordsForSide } from "@/lib/compare-model";
+import { useT } from "@/lib/i18n";
+import { sanitizePreviewHtml } from "@/lib/preview-html";
+import { useApiResource } from "@/lib/use-api-resource";
+import { useMediaBlobs, useMediaLoader, type MediaLoader } from "@/lib/use-media-blobs";
+
+type CompareMode = "source" | "preview";
+type Side = "old" | "new";
+
+const REF_PATTERN = /^(rev|snap)-\d+$/; // backend COMPARE_REF_PATTERN
+const STATUS_BAND: Record<BlockStatus, string> = {
+  same: "border-line",
+  changed: "border-warn",
+  added: "border-accent",
+  removed: "border-danger",
+  moved: "border-ink-3",
+};
+const WORD_CLASS = { del: "bg-sunken text-danger line-through", add: "bg-sunken text-accent underline" } as const;
+
+function isDocLang(value: string | null): value is DocLang {
+  return value === "ko" || value === "en";
+}
+
+function PreviewHtml({ html }: { html: string }) {
+  const safeHtml = useMemo(() => sanitizePreviewHtml(html), [html]);
+  // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
+  return <div className="md-doc" dangerouslySetInnerHTML={{ __html: safeHtml }} />;
+}
+
+interface CellProps {
+  block: BlockDiff;
+  side: Side;
+  mode: CompareMode;
+  testId: string;
+}
+
+function Cell({ block, side, mode, testId }: CellProps) {
+  const source = side === "old" ? block.old_source : block.new_source;
+  const html = side === "old" ? block.old_html : block.new_html;
+  let content = null;
+  if (mode === "preview") {
+    content = html ? <PreviewHtml html={html} /> : null;
+  } else if (block.words) {
+    content = pickWordsForSide(block.words, side).map(([op, text], index) =>
+      op === "del" ? (
+        <del key={index} className={WORD_CLASS.del}>
+          {text}
+        </del>
+      ) : op === "add" ? (
+        <ins key={index} className={WORD_CLASS.add}>
+          {text}
+        </ins>
+      ) : (
+        <span key={index}>{text}</span>
+      ),
+    );
+  } else {
+    content = source;
+  }
+  return (
+    <div
+      data-testid={testId}
+      className={`min-w-0 whitespace-pre-wrap break-words px-3 py-2 ${mode === "source" ? "font-mono text-xs" : ""} ${source === null && html === null ? "bg-sunken" : ""}`}
+    >
+      {content}
+    </div>
+  );
+}
+
+interface CompareViewProps {
+  documentId: string;
+  lang: DocLang;
+  oldRef: string;
+  newRef: string;
+}
+
+function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
+  const t = useT();
+  const [mode, setMode] = useState<CompareMode>("source");
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
+  const { data, error } = useApiResource(`compare-${lang}-${oldRef}-${newRef}`, () => compareSources(lang, oldRef, newRef));
+  const mediaLoader: MediaLoader = useMediaLoader();
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useMediaBlobs(mediaLoader, root, mode === "preview" && data ? `${data.blocks.length}-${opened.size}` : "");
+
+  const entries = useMemo(() => (data ? locateGroups(groupUnchanged(data.blocks)) : []), [data]);
+  const newRevision = /^rev-(\d+)$/.exec(newRef);
+  const backHref = newRevision ? `/documents/${documentId}/revisions/${newRevision[1]}?lang=${lang}` : `/documents/${documentId}`;
+
+  function openFolded(start: number) {
+    setOpened((previous) => new Set(previous).add(start));
+  }
+
+  return (
+    <section className="flex flex-col gap-3">
+      <Link href={backHref} data-testid="compare-back" className="text-sm text-accent hover:underline">
+        {t("compare.back")}
+      </Link>
+      <header className="flex flex-wrap items-center gap-3">
+        <h1 className="text-lg font-semibold">{t("compare.title")}</h1>
+        <span className="text-sm text-ink-3">{t(`lang.${lang}`)}</span>
+        <span className="ml-auto flex items-center gap-2 text-sm text-ink-3">
+          {t("compare.mode")}
+          <Button data-testid="compare-mode-source" aria-pressed={mode === "source"} variant={mode === "source" ? "primary" : "secondary"} onClick={() => setMode("source")}>
+            {t("compare.mode.source")}
+          </Button>
+          <Button data-testid="compare-mode-preview" aria-pressed={mode === "preview"} variant={mode === "preview" ? "primary" : "secondary"} onClick={() => setMode("preview")}>
+            {t("compare.mode.preview")}
+          </Button>
+        </span>
+      </header>
+      {error ? (
+        <p data-testid="compare-error" className="text-danger">
+          {describeApiError(error, t)}
+        </p>
+      ) : null}
+      {!data && !error ? (
+        <p data-testid="compare-loading" className="text-ink-3">
+          {t("common.loading")}
+        </p>
+      ) : null}
+      {data ? (
+        <div ref={setRoot} className="rounded-md border border-line bg-surface">
+          <div className="grid grid-cols-2 border-b border-line text-sm font-medium">
+            <p className="px-3 py-2">
+              <span className="mr-2 text-xs font-normal text-ink-3">{t("compare.old")}</span>
+              <span data-testid="compare-old-label">{data.old.label}</span>
+            </p>
+            <p className="px-3 py-2">
+              <span className="mr-2 text-xs font-normal text-ink-3">{t("compare.new")}</span>
+              <span data-testid="compare-new-label">{data.new.label}</span>
+            </p>
+          </div>
+          {data.blocks.length === 0 ? (
+            <p data-testid="compare-empty" className="px-3 py-3 text-sm text-ink-3">
+              {t("compare.empty")}
+            </p>
+          ) : null}
+          {entries.flatMap(({ item, start }) => {
+            if (isFolded(item)) {
+              if (!opened.has(start)) {
+                return [
+                  <button
+                    key={`folded-${start}`}
+                    type="button"
+                    data-testid={`compare-folded-${start}`}
+                    title={t("compare.folded.open")}
+                    onClick={() => openFolded(start)}
+                    className="w-full border-b border-line bg-sunken px-3 py-1 text-left text-xs text-ink-3 hover:bg-hover"
+                  >
+                    {t("compare.folded", { count: item.folded })}
+                  </button>,
+                ];
+              }
+              return data.blocks.slice(start, start + item.folded).map((block, offset) => (
+                <BlockRow key={start + offset} index={start + offset} block={block} mode={mode} />
+              ));
+            }
+            return [<BlockRow key={start} index={start} block={item} mode={mode} />];
+          })}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function BlockRow({ index, block, mode }: { index: number; block: BlockDiff; mode: CompareMode }) {
+  const t = useT();
+  return (
+    <div data-testid={`compare-block-${index}`} data-status={block.status} className={`border-b border-l-4 border-b-line last:border-b-0 ${STATUS_BAND[block.status]}`}>
+      <p className="px-3 pt-1 text-xs text-ink-3">{t(`compare.status.${block.status}`)}</p>
+      <div className="grid grid-cols-2 divide-x divide-line">
+        <Cell block={block} side="old" mode={mode} testId={`compare-old-${index}`} />
+        <Cell block={block} side="new" mode={mode} testId={`compare-new-${index}`} />
+      </div>
+    </div>
+  );
+}
+
+export default function ComparePage() {
+  const t = useT();
+  const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const lang = searchParams.get("lang");
+  const oldRef = searchParams.get("old") ?? "";
+  const newRef = searchParams.get("new") ?? "";
+  if (!isDocLang(lang) || !REF_PATTERN.test(oldRef) || !REF_PATTERN.test(newRef)) {
+    return (
+      <p data-testid="compare-invalid" className="text-danger">
+        {t("compare.invalid")}
+      </p>
+    );
+  }
+  return <CompareView documentId={params.id} lang={lang} oldRef={oldRef} newRef={newRef} />;
+}

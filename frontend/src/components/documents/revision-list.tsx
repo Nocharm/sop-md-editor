@@ -1,4 +1,4 @@
-// 판 목록 — 판마다 상태 · Rev. · 날짜, 언어별 작성자(넘기기 단추는 지금 작성자나 관리자에게만)와 열기.
+// 판 목록 — 판마다 상태 · Rev. · 날짜 · 판 단추(서버 actions), 언어별 작성자(넘기기 단추는 초안의 지금 작성자나 관리자에게만)와 열기.
 "use client";
 
 import Link from "next/link";
@@ -7,7 +7,10 @@ import { useState } from "react";
 import type { DocLang, DocumentDetail } from "@/lib/api-documents";
 import { displayPersonName, formatDateTime, formatRevisionLabel } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
+import type { FreezeBlocker } from "@/lib/api-revisions";
 import type { Me } from "@/lib/use-me";
+
+import { RevisionActions } from "@/components/revisions/revision-actions";
 
 import { AuthorChangeModal } from "./author-change-modal";
 
@@ -15,6 +18,8 @@ interface RevisionListProps {
   document: DocumentDetail;
   me: Me | null;
   onChanged: () => void;
+  onOpenedNext: (revisionId: number) => void;
+  onOpenSource?: (revisionId: number, blocker: FreezeBlocker) => void; // 얼림이 막혔을 때 그 줄로 — 없으면 막힘 목록만 보인다
 }
 
 interface HandoverTarget {
@@ -22,7 +27,7 @@ interface HandoverTarget {
   lang: DocLang;
 }
 
-export function RevisionList({ document, me, onChanged }: RevisionListProps) {
+export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSource }: RevisionListProps) {
   const t = useT();
   const [uiLang] = useLang();
   const [target, setTarget] = useState<HandoverTarget | null>(null);
@@ -37,10 +42,18 @@ export function RevisionList({ document, me, onChanged }: RevisionListProps) {
             <div className="flex items-baseline gap-3">
               <span className="font-medium">{formatRevisionLabel(revision, t)}</span>
               {latestUpdate ? <span className="text-xs text-ink-3">{formatDateTime(latestUpdate, uiLang)}</span> : null}
+              <span className="flex-1" />
+              <RevisionActions
+                revision={revision}
+                onChanged={onChanged}
+                onOpenedNext={onOpenedNext}
+                onSelectBlocker={(blocker) => onOpenSource?.(revision.id, blocker)}
+                testIdSuffix={String(revision.id)}
+              />
             </div>
             <ul className="mt-2 flex flex-col gap-1 text-sm">
               {revision.sources.map((source) => {
-                const canHandOver = me !== null && (me.login_id === source.author_login || me.is_sysadmin);
+                const canHandOver = revision.state === "draft" && me !== null && (me.login_id === source.author_login || me.is_sysadmin); // 초안만 — 아니면 서버가 409 revision_not_draft
                 return (
                   <li key={source.lang} className="flex items-center gap-3">
                     <span className="w-16 text-ink-3">{t(`lang.${source.lang}`)}</span>
