@@ -16,3 +16,4 @@
 ## 목록
 
 - [specs/2026-12-21-sop-md-editor-design.md](specs/2026-12-21-sop-md-editor-design.md) — 설계(목적 · 결정 · 방언 · 화면 · 두 언어 · 검토 · PDF · 차례)
+- [plans/2026-12-21-phase1-one-language.md](plans/2026-12-21-phase1-one-language.md) — 1단계 구현 계획(한 언어로 끝까지, T1~T18 · 결정 D1~D22)
