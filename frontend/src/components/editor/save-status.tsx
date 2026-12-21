@@ -1,4 +1,4 @@
-// 저장 상태 한 줄 — Saved hh:mm · Saving… · Unsaved · Offline — retrying · Not saved — 까닭 · Read only.
+// 저장 상태 한 줄 — Saved hh:mm · Saving… · Unsaved · Offline — retrying · Not saved — 까닭(거절 · 로그인 끝) · Read only.
 "use client";
 
 import { describeApiError } from "@/lib/api";
@@ -14,6 +14,7 @@ const LABEL_KEYS: Record<SaveState, string> = {
   conflict: "editor.status.unsaved",
   readonly: "editor.status.readonly",
   error: "editor.status.offline",
+  auth: "editor.status.refused",
 };
 
 interface SaveStatusProps {
@@ -27,10 +28,11 @@ export function SaveStatus({ state, savedAt, sourceUpdatedAt, failure }: SaveSta
   const t = useT();
   const [lang] = useLang();
   const time = savedAt ? formatTime(savedAt, lang) : formatDateTime(sourceUpdatedAt, lang);
-  const tone = state === "error" || state === "conflict" ? "text-warn" : "text-ink-3";
+  const tone = state === "error" || state === "conflict" || state === "auth" ? "text-warn" : "text-ink-3";
+  const isRefused = state === "auth" || (state === "error" && !shouldRetrySave(failure));
   return (
     <span data-testid="editor-save-status" data-state={state} role="status" className={`text-xs ${tone}`}>
-      {state === "error" && !shouldRetrySave(failure)
+      {isRefused
         ? t("editor.status.refused", { reason: describeApiError(failure, t) })
         : t(LABEL_KEYS[state], { time })}
     </span>

@@ -34,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("apiFetch", () => {
@@ -155,6 +156,7 @@ describe("apiFetch 401 renewal", () => {
   });
 
   it("gives the 401 when the renewal fails or returns no token", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     setTokenSource(async () => "old");
     for (const renewer of [async () => null, async () => Promise.reject(new Error("login_required"))]) {
       const fetchMock = mockFetchSequence([401, 200]);
@@ -162,6 +164,20 @@ describe("apiFetch 401 renewal", () => {
       await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 401 });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("logs only the error name when the renewal throws — never the token", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockFetchSequence([401]);
+    setTokenSource(async () => "secret-token");
+    class ErrorResponse extends Error {
+      override name = "ErrorResponse";
+    }
+    setTokenRenewer(async () => Promise.reject(new ErrorResponse("login_required secret-token")));
+    await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 401 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("renew"), { error: "ErrorResponse" });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-token");
   });
 
   it("does not renew without a token source (dev mode) or on other statuses", async () => {

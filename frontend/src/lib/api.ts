@@ -40,7 +40,11 @@ export function setTokenRenewer(renewer: TokenRenewer | null): void {
 function renewToken(): Promise<string | null> {
   if (!tokenRenewer) return Promise.resolve(null);
   renewal ??= tokenRenewer()
-    .catch(() => null)
+    .catch((error: unknown) => {
+      // 오류 이름만 남긴다 — 메시지 · 토큰에는 Keycloak 답이나 토큰 글이 실릴 수 있다
+      console.warn("auth: the silent token renewal failed", { error: error instanceof Error ? error.name : typeof error });
+      return null;
+    })
     .finally(() => {
       renewal = null;
     });

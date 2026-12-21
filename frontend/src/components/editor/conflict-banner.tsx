@@ -5,10 +5,9 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { copyText } from "@/lib/clipboard";
 import { useT } from "@/lib/i18n";
 
-type CopyResult = "copied" | "failed";
+import { CopyTextButton } from "./copy-text-button";
 
 interface ConflictBannerProps {
   currentVersion: number | null;
@@ -19,12 +18,6 @@ interface ConflictBannerProps {
 export function ConflictBanner({ currentVersion, onReload, readText }: ConflictBannerProps) {
   const t = useT();
   const [isConfirming, setIsConfirming] = useState(false);
-  const [copyResult, setCopyResult] = useState<CopyResult | null>(null);
-
-  async function handleCopy() {
-    // copyText는 첫 await 앞에서 복사한다 — 평문 HTTP의 execCommand 폴백은 누른 그 순간에만 된다
-    setCopyResult((await copyText(readText())) ? "copied" : "failed");
-  }
 
   function handleReload() {
     setIsConfirming(false);
@@ -34,14 +27,7 @@ export function ConflictBanner({ currentVersion, onReload, readText }: ConflictB
   return (
     <div data-testid="editor-conflict" role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-line-2 bg-surface px-3 py-2 text-sm">
       <span className="flex-1 text-danger">{t("editor.conflict.message", { version: currentVersion ?? "—" })}</span>
-      {copyResult ? (
-        <span data-testid="editor-conflict-copy-result" className="text-xs text-ink-3">
-          {t(copyResult === "copied" ? "editor.conflict.copied" : "editor.conflict.copy-failed")}
-        </span>
-      ) : null}
-      <Button data-testid="editor-conflict-copy" onClick={handleCopy}>
-        {t("editor.conflict.copy")}
-      </Button>
+      <CopyTextButton testId="editor-conflict-copy" readText={readText} />
       <Button variant="primary" data-testid="editor-conflict-reload" onClick={() => setIsConfirming(true)}>
         {t("editor.conflict.reload")}
       </Button>

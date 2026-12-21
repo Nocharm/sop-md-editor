@@ -1,4 +1,4 @@
-// 자동 저장 모델 단위 시험 — 저장 상태 차례 · 떠날 때 경고 · 저장 실패 가르기 · 저장 단축키.
+// 자동 저장 모델 단위 시험 — 저장 상태 차례 · 떠날 때 경고 · 저장 실패 가르기(로그인 끝 포함) · 저장 단축키.
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
@@ -12,7 +12,7 @@ import {
   type SaveState,
 } from "./autosave-model";
 
-const ALL_STATES: SaveState[] = ["idle", "dirty", "saving", "saving-dirty", "conflict", "readonly", "error"];
+const ALL_STATES: SaveState[] = ["idle", "dirty", "saving", "saving-dirty", "conflict", "readonly", "error", "auth"];
 const ALL_EVENTS: SaveEvent[] = [
   { type: "edit" },
   { type: "send" },
@@ -20,6 +20,7 @@ const ALL_EVENTS: SaveEvent[] = [
   { type: "conflict", currentVersion: 4 },
   { type: "failed" },
   { type: "readonly" },
+  { type: "auth" },
 ];
 
 describe("nextSaveState", () => {
@@ -55,6 +56,14 @@ describe("nextSaveState", () => {
     expect(nextSaveState("dirty", { type: "edit" })).toBe("dirty");
   });
 
+  it("waits in auth after the sign-in ended — typing stays there, an explicit send tries again", () => {
+    expect(nextSaveState("saving", { type: "auth" })).toBe("auth");
+    expect(nextSaveState("saving-dirty", { type: "auth" })).toBe("auth");
+    expect(nextSaveState("auth", { type: "edit" })).toBe("auth");
+    expect(nextSaveState("auth", { type: "send" })).toBe("saving");
+    expect(nextSaveState("dirty", { type: "auth" })).toBe("dirty");
+  });
+
   it("never leaves conflict or read-only", () => {
     for (const event of ALL_EVENTS) {
       expect(nextSaveState("conflict", event), event.type).toBe("conflict");
@@ -66,7 +75,7 @@ describe("nextSaveState", () => {
 describe("shouldWarnOnLeave", () => {
   it("warns while text is not on the server", () => {
     const warned = ALL_STATES.filter((state) => shouldWarnOnLeave(state));
-    expect(warned).toEqual(["dirty", "saving", "saving-dirty", "conflict", "error"]);
+    expect(warned).toEqual(["dirty", "saving", "saving-dirty", "conflict", "error", "auth"]);
   });
 });
 
@@ -80,6 +89,10 @@ describe("classifySaveFailure", () => {
     expect(classifySaveFailure(new ApiError(403, "not_author", {}, "x"))).toEqual({ type: "readonly" });
     expect(classifySaveFailure(new ApiError(403, null, {}, "x"))).toEqual({ type: "readonly" });
     expect(classifySaveFailure(new ApiError(409, "revision_not_draft", {}, "x"))).toEqual({ type: "readonly" });
+  });
+
+  it("tells a 401 apart — the silent renewal already failed, so only signing in again helps", () => {
+    expect(classifySaveFailure(new ApiError(401, null, {}, "x"))).toEqual({ type: "auth" });
   });
 
   it("fails anything else", () => {
