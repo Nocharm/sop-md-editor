@@ -1,5 +1,5 @@
-/* 디자인 토큰 — 색 · 글꼴만(라이트). 원시 값은 이 파일에만 둔다.
-   출처: sop-archivist frontend/src/styles/tokens.css (2026-12-21 복사 후 줄임) */
+/* 디자인 토큰 — 색 · 글꼴 · 모서리(라이트, 모노 아연). 원시 값은 이 파일에만 둔다.
+   색은 모두 #rrggbb — tokens.test.ts가 이 파일을 읽어 대비(4.5:1)를 잰다. 설계: docs/specs/2026-12-21-visual-redesign-design.md 6.1 · 6.2 · 6.5 */
 
 :root {
   color-scheme: light;
@@ -7,30 +7,101 @@
   --font-ui: var(--font-pretendard), -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Consolas, var(--font-pretendard), monospace;
 
-  --bg: oklch(.965 .004 250);
-  --surface: #fff;
-  --sunken: oklch(.978 .0032 250);
-  --scrim: oklch(.25 .012 255 / .45);
+  --radius: 4px; /* 단추 · 입력 · 칩 · 상자 · 창 모두(설계 V9) — rounded-full만 예외 */
 
-  --ink: oklch(.25 .012 255);
-  --ink-2: oklch(.39 .009 255);
-  --ink-3: oklch(.49 .0066 255);
-  --ink-4: oklch(.56 .0054 255);
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --sunken: #f7f7f8; /* 미리보기 바탕 · 코드 · 입력 칸 안 */
+  --scrim: #09090b; /* 창 뒤 — 쓰는 쪽이 /45로 흐리게 */
 
-  --line: oklch(.915 .0064 250);
-  --line-2: oklch(.85 .008 250);
-  --hover: oklch(.94 .005 250);
-  --focus: oklch(.45 .125 250);
+  --ink: #09090b;
+  --ink-2: #3f3f46;
+  --ink-3: #71717a; /* 흐린 글 — 흰 바탕 4.8:1 */
+  --ink-4: #a1a1aa; /* 글자에 쓰지 않는다(흰 바탕 2.6:1) — 줄 번호 · 장식 · 비활성 테두리만 */
 
-  --accent: oklch(.45 .125 250);
-  --accent-hover: oklch(.40 .125 250);
-  --on-accent: #fff;
+  --line: #ececef;
+  --line-2: #d9d9de;
+  --hover: #f4f4f5;
 
-  --chrome: oklch(.27 .008 260);
-  --chrome-ink: oklch(.97 .008 255);
-  --chrome-ink-2: oklch(.80 .008 255);
-  --chrome-line: oklch(.40 .008 260);
+  --rail: #fafafa; /* 왼쪽 막대 */
+  --rail-line: #ececef;
 
-  --warn-ink: oklch(.50 .145 48);
-  --danger-ink: oklch(.49 .175 27);
+  --primary: #09090b; /* 주 단추 — 포인트 색이 아니라 검정(설계 V2) */
+  --primary-hover: #27272a;
+  --on-primary: #ffffff;
+
+  --chrome: #09090b; /* 상단 막대 — T3에서 왼쪽 막대로 바뀌면 지운다 */
+  --chrome-ink: #fafafa;
+  --chrome-ink-2: #a1a1aa;
+  --chrome-line: #27272a;
+
+  --warn-ink: #a24200;
+  --danger-ink: #ae2322;
+
+  /* 상태 칩(설계 6.5) — 흐린 바탕 · 진한 글 · 1px 테두리. 포인트 색과 따로 */
+  --status-draft-bg: #fdf4e3;
+  --status-draft-ink: #92400e;
+  --status-draft-line: #f1d7a0;
+  --status-frozen-bg: #eef1f5;
+  --status-frozen-ink: #334155;
+  --status-frozen-line: #cbd5e1;
+  --status-published-bg: #e8f5ee;
+  --status-published-ink: #166534;
+  --status-published-line: #b9e1c8;
+}
+
+/* 포인트 색 견본 여섯(설계 6.2) — <html data-accent="…">로 고른다. :root는 남보라(기본) */
+:root,
+[data-accent="indigo"] {
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --on-accent: #ffffff;
+  --accent-soft: #eef0ff;
+  --accent-soft-ink: #3730a3;
+  --focus: #4f46e5;
+}
+
+[data-accent="green"] {
+  --accent: #15803d;
+  --accent-hover: #166534;
+  --on-accent: #ffffff;
+  --accent-soft: #e8f5ee;
+  --accent-soft-ink: #14532d;
+  --focus: #15803d;
+}
+
+[data-accent="amber"] {
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --on-accent: #ffffff;
+  --accent-soft: #fdf4e3;
+  --accent-soft-ink: #78350f;
+  --focus: #b45309;
+}
+
+[data-accent="rose"] {
+  --accent: #be123c;
+  --accent-hover: #9f1239;
+  --on-accent: #ffffff;
+  --accent-soft: #fdecef;
+  --accent-soft-ink: #881337;
+  --focus: #be123c;
+}
+
+[data-accent="slate"] {
+  --accent: #475569;
+  --accent-hover: #334155;
+  --on-accent: #ffffff;
+  --accent-soft: #eef1f5;
+  --accent-soft-ink: #1e293b;
+  --focus: #475569;
+}
+
+[data-accent="mono"] {
+  --accent: #09090b;
+  --accent-hover: #27272a;
+  --on-accent: #ffffff;
+  --accent-soft: #ececef;
+  --accent-soft-ink: #09090b;
+  --focus: #09090b;
 }

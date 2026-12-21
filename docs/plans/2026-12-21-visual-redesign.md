@@ -62,7 +62,7 @@
 - Produces: `StatusChip({ state: RevisionState; testId?: string }): JSX.Element` — `<span data-testid={testId} data-state={state}>` + `t("revision.state.<state>")`.
 - `chrome-*` 토큰은 T3까지 남긴다(상단 막대가 아직 쓴다) — 값만 모노 아연에 맞춰(검정 막대).
 
-- [ ] **Step 1: 대비 시험을 먼저 쓴다** — `tokens.test.ts`가 `node:fs`로 `tokens.css`를 읽어 선택자 블록마다 `--이름: #hex`를 모은다(hex 아닌 값이면 실패 — "tokens.css colour values must be #rrggbb so the contrast test can read them"). WCAG 상대 휘도로 잰다:
+- [x] **Step 1: 대비 시험을 먼저 쓴다** — `tokens.test.ts`가 `node:fs`로 `tokens.css`를 읽어 선택자 블록마다 `--이름: #hex`를 모은다(hex 아닌 값이면 실패 — "tokens.css colour values must be #rrggbb so the contrast test can read them"). WCAG 상대 휘도로 잰다:
   ```ts
   it.each(["--ink", "--ink-2", "--ink-3"])("%s on --bg is at least 4.5:1", (name) => expect(contrast(root[name], root["--bg"])).toBeGreaterThanOrEqual(4.5));
   it.each(ACCENT_IDS)("accent %s passes text, button and soft contrast", (id) => {
@@ -76,12 +76,12 @@
   it("has exactly the six accent blocks", () => expect(Object.keys(accentBlocks).sort()).toEqual([...ACCENT_IDS].sort()));
   ```
   `ACCENT_IDS`는 이 시험 안의 배열로 둔다(T4가 `lib/accent.ts`로 옮겨 시험이 그것을 import).
-- [ ] **Step 2:** `npx vitest run src/styles/tokens.test.ts` — FAIL(블록 · 토큰 없음, oklch 값).
-- [ ] **Step 3: 토큰을 쓴다** — 설계 6.1 표 · 6.2 견본 시작 값, `warn` · `danger`도 hex로 옮긴다(지금 색에 가깝게). 상태 칩: draft 호박 · frozen 회청 · published 초록(흐린 바탕 · 진한 글 · 테두리). `globals.css` `@theme`에 새 이름과 반지름.
-- [ ] **Step 4:** `button.tsx` primary → `bg-primary text-on-primary`(포인트 색 아님), 호버는 `--primary` 기준 한 단계(토큰 `--primary-hover`를 더해도 된다).
-- [ ] **Step 5: 상태 칩** — `status-chip.test.tsx`: 세 상태의 `data-state` · en 글(Draft · Frozen · Published). 편집 화면 머리의 `revision-state` testid · `data-state`는 그대로(스모크가 기다린다).
-- [ ] **Step 6:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
-- [ ] **Step 7: Commit** — `feat(ui): mono zinc tokens, status chips and a black primary button — 모노 아연 토큰 · 상태 칩 · 검정 주 단추`(+ PROGRESS 한 줄).
+- [x] **Step 2:** `npx vitest run src/styles/tokens.test.ts` — FAIL(블록 · 토큰 없음, oklch 값).
+- [x] **Step 3: 토큰을 쓴다** — 설계 6.1 표 · 6.2 견본 시작 값, `warn` · `danger`도 hex로 옮긴다(지금 색에 가깝게). 상태 칩: draft 호박 · frozen 회청 · published 초록(흐린 바탕 · 진한 글 · 테두리). `globals.css` `@theme`에 새 이름과 반지름.
+- [x] **Step 4:** `button.tsx` primary → `bg-primary text-on-primary`(포인트 색 아님), 호버는 `--primary` 기준 한 단계(토큰 `--primary-hover`를 더해도 된다).
+- [x] **Step 5: 상태 칩** — `status-chip.test.tsx`: 세 상태의 `data-state` · en 글(Draft · Frozen · Published). 편집 화면 머리의 `revision-state` testid · `data-state`는 그대로(스모크가 기다린다).
+- [x] **Step 6:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
+- [x] **Step 7: Commit** — `feat(ui): mono zinc tokens, status chips and a black primary button — 모노 아연 토큰 · 상태 칩 · 검정 주 단추`(+ PROGRESS 한 줄).
 
 ### Task 2: 원문 칸 JetBrains Mono · 흑백 미리보기
 

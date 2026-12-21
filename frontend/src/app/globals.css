@@ -20,12 +20,35 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-ink: var(--accent-soft-ink);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-rail: var(--rail);
+  --color-rail-line: var(--rail-line);
   --color-chrome: var(--chrome);
   --color-chrome-ink: var(--chrome-ink);
   --color-chrome-ink-2: var(--chrome-ink-2);
   --color-chrome-line: var(--chrome-line);
   --color-warn: var(--warn-ink);
   --color-danger: var(--danger-ink);
+  --color-status-draft-bg: var(--status-draft-bg);
+  --color-status-draft-ink: var(--status-draft-ink);
+  --color-status-draft-line: var(--status-draft-line);
+  --color-status-frozen-bg: var(--status-frozen-bg);
+  --color-status-frozen-ink: var(--status-frozen-ink);
+  --color-status-frozen-line: var(--status-frozen-line);
+  --color-status-published-bg: var(--status-published-bg);
+  --color-status-published-ink: var(--status-published-ink);
+  --color-status-published-line: var(--status-published-line);
+
+  /* 모서리는 하나(설계 V9) — rounded-full만 예외 */
+  --radius-xs: var(--radius);
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
 }
 
 body {

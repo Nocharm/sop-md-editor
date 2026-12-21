@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { StatusChip } from "@/components/ui/status-chip";
 import { listDocuments } from "@/lib/api-documents";
 import { describeApiError } from "@/lib/api";
 import { filterDocuments, formatDateTime, formatRevisionLabel } from "@/lib/documents-model";
@@ -53,7 +54,8 @@ export function DocumentList() {
                   <span className="font-medium">{row.title}</span>
                   <span className="rounded border border-line-2 px-1.5 text-xs uppercase text-ink-2">{row.kind}</span>
                 </span>
-                <span className="text-xs text-ink-3">
+                <span className="flex items-center gap-2 text-xs text-ink-3">
+                  <StatusChip state={row.revision.state} testId={`docs-state-${row.id}`} />
                   {formatRevisionLabel(row.revision, t)}
                   {" · "}
                   {row.revision.authors.map((author) => `${author.lang.toUpperCase()} ${author.name || author.login_id}`).join(", ")}
