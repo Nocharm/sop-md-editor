@@ -781,8 +781,8 @@ export function useMe(): { me: Me | null; error: unknown; reload: () => void }
 - `apiFetch`: dev 모드면 `X-Dev-User: readDevUser()`, 토큰 소스가 있으면 `Authorization: Bearer`.
 - 상단 막대(`top-bar-*` testid): 이름 `app.name`(가칭 "SOP Editor") · `APP_VERSION` · dev 모드 사용자 고르기 · 언어 · 내 이름.
 
-- [ ] **Step 1: 설치와 Next 16 문서 읽기** — `npm install` 뒤 `node_modules/next/dist/docs/`의 app router · layout · `next/font/local` 부분을 읽는다(sop-archivist `frontend/AGENTS.md` — 학습한 Next와 다르다). sop-archivist `docs/lessons/react-ts-patterns.md`도.
-- [ ] **Step 2: 실패하는 시험**
+- [x] **Step 1: 설치와 Next 16 문서 읽기** — `npm install` 뒤 `node_modules/next/dist/docs/`의 app router · layout · `next/font/local` 부분을 읽는다(sop-archivist `frontend/AGENTS.md` — 학습한 Next와 다르다). sop-archivist `docs/lessons/react-ts-patterns.md`도.
+- [x] **Step 2: 실패하는 시험**
 
 ```ts
 it("falls back without randomUUID", () => { vi.stubGlobal("crypto", { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) }); expect(genId()).toMatch(/^[0-9a-f]{32}$/); });
@@ -795,9 +795,9 @@ it("returns undefined for 204", ...); it("uses the token source when set", ...);
 it("has the same keys in en and ko", () => { expect(Object.keys(MESSAGES.ko).sort()).toEqual(Object.keys(MESSAGES.en).sort()); });
 it("round-trips the dev user", ...);
 ```
-- [ ] **Step 3: 구현** · **Step 4: 확인** — `npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run && npm run build`(빌드 경고 0)
-- [ ] **Step 5: `frontend/CLAUDE.md`** — 역할 · 구조 · 불변식(판정 사본 금지 · effect는 공용 훅 · genId/copyText · testid · en/ko 한 쌍) · `@../rules/languages/typescript.md` · `@../rules/frontend/identifiers.md`. 루트 Commands · README에 `npm install && npm run dev`(:3787).
-- [ ] **Step 6: 커밋** — `feat(frontend): Next.js skeleton with dev auth, API client and en/ko messages — dev 인증 · API 클라이언트 · en/ko 문구를 갖춘 Next 뼈대`
+- [x] **Step 3: 구현** · **Step 4: 확인** — `npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run && npm run build`(빌드 경고 0)
+- [x] **Step 5: `frontend/CLAUDE.md`** — 역할 · 구조 · 불변식(판정 사본 금지 · effect는 공용 훅 · genId/copyText · testid · en/ko 한 쌍) · `@../rules/languages/typescript.md` · `@../rules/frontend/identifiers.md`. 루트 Commands · README에 `npm install && npm run dev`(:3787).
+- [x] **Step 6: 커밋** — `feat(frontend): Next.js skeleton with dev auth, API client and en/ko messages — dev 인증 · API 클라이언트 · en/ko 문구를 갖춘 Next 뼈대`
 
 ## Task 10: 문서 목록 · 만들기 · 작성자 넘기기
 

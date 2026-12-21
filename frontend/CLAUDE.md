@@ -1,0 +1,28 @@
+# frontend/CLAUDE.md
+
+frontend(Next.js 16 · React 19 · Tailwind 4) 구조와 frontend에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실린다. 개요 · 명령 · 배포 제약은 루트 [`CLAUDE.md`](../CLAUDE.md). 경로는 `frontend/` 기준.
+Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/next/dist/docs/`의 해당 절을 읽는다. 이 폴더의 교훈은 sop-archivist `docs/lessons/react-ts-patterns.md`(읽기 전용 형제 저장소).
+
+## 구조 (작업이 모듈을 더할 때 한 줄씩)
+
+- `src/app/` — `layout.tsx`(글꼴 변수 · `Providers` · `TopBar`) · `page.tsx`(임시 홈, T10이 문서 목록으로) · `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard, 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
+- `src/styles/tokens.css` — 색 · 글꼴 토큰(라이트). 원시 값(hex · oklch)은 이 파일에만.
+- `src/lib/api.ts` — `apiFetch`(JSON, 204 → undefined) · `apiFetchBlob`(파일 + 서버가 지은 이름) · `ApiError{status, code, context}` · `setTokenSource`(keycloak 모드에서 T17이 꽂는다 — 꽂혀 있으면 `X-Dev-User`를 보내지 않는다) · `describeApiError`(`rule.<code>` → `status.<n>` → `error.generic`, 서버 원문은 보이지 않는다). 경로는 `/api`부터 적는다.
+- `src/lib/auth-mode.ts` — `fetchAuthMode`(실패하면 가장 엄격한 keycloak). `dev-auth.ts` — `LOCAL_USERS`(backend `DEV_USERS`와 같은 값) · `readDevUser` · `writeDevUser`(`smde.devUser`).
+- `src/lib/i18n-messages.ts` — `MESSAGES` en · ko(`rule.<code>`는 backend `raise_rule` 코드마다). `i18n.tsx` — `I18nProvider` · `useT` · `useLang`(`smde.lang`, 기본 en, 외부 저장소로 읽어 effect 없음).
+- `src/lib/use-me.ts` — `useMe`(`GET /api/me`). `id.ts` `genId` · `clipboard.ts` `copyText`.
+- `src/components/` — `providers.tsx` · `top-bar.tsx`(`top-bar-*` testid) · `ui/button.tsx` · `ui/modal.tsx`(네이티브 `<dialog>`).
+
+## 불변식
+
+- **판정 사본을 두지 않는다** — 방언 해석 · 검사 · 고침 · `can_write`는 서버가 보낸 값을 그린다.
+- **effect · 타이머는 `src/lib/use-*.ts` 공용 훅에만**(ESLint가 막는다, 시험 파일 제외). 파생값은 렌더 중에, 동작은 이벤트 처리기에서.
+- **`crypto.randomUUID` · `crypto.subtle` · `navigator.clipboard`를 직접 쓰지 않는다** — 서버는 평문 HTTP다. `genId()` · `copyText()`.
+- **인터랙티브 요소에 `data-testid`**(`surface-role`). 맨 `fetch(`는 `api.ts` · `auth-mode.ts`에만.
+- **문구는 en · ko 한 쌍**(`i18n-messages.test.ts`가 키 · {변수} 집합을 본다). 새 `raise_rule` 코드는 `rule.<code>`를 같은 커밋에서.
+- 포트 **3787**, `/api`는 `BACKEND_URL`(기본 :8787)로 프록시.
+
+## 규칙 — frontend에서 불러오는 것
+
+@../rules/languages/typescript.md
+@../rules/frontend/identifiers.md

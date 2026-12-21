@@ -18,7 +18,7 @@
 
 ## Commands
 
-틀은 sop-archivist와 같다 — backend `.venv`(Python 3.11) · pytest · ruff, frontend npm · lint · tsc · vitest(frontend는 아직 없다). 로컬 포트는 frontend **3787** · backend **8787**(맥은 3000 · 8000을 db-viewer가, 3777 · 8777을 sop-archivist가 쓴다).
+틀은 sop-archivist와 같다 — backend `.venv`(Python 3.11) · pytest · ruff, frontend npm · lint · tsc · vitest. 로컬 포트는 frontend **3787** · backend **8787**(맥은 3000 · 8000을 db-viewer가, 3777 · 8777을 sop-archivist가 쓴다).
 
 ```bash
 # backend/ — 배포 런타임과 같은 Python 3.11 venv
@@ -27,6 +27,10 @@
 .venv/bin/ruff check app tests
 .venv/bin/uvicorn app.main:app --reload --port 8787
 .venv/bin/alembic revision --autogenerate --rev-id "<다음 번호>" -m "<설명>"   # 생성물을 직접 검토
+# frontend/
+npm install && npm run dev                  # :3787, /api는 BACKEND_URL(기본 :8787)로 프록시
+npm run build                               # 경고 0이어야 한다
+npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 전 필수
 ```
 
 ## 일 크기에 맞는 절차

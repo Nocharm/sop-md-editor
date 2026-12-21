@@ -1,0 +1,36 @@
+/* 디자인 토큰 — 색 · 글꼴만(라이트). 원시 값은 이 파일에만 둔다.
+   출처: sop-archivist frontend/src/styles/tokens.css (2026-12-21 복사 후 줄임) */
+
+:root {
+  color-scheme: light;
+
+  --font-ui: var(--font-pretendard), -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Consolas, var(--font-pretendard), monospace;
+
+  --bg: oklch(.965 .004 250);
+  --surface: #fff;
+  --sunken: oklch(.978 .0032 250);
+  --scrim: oklch(.25 .012 255 / .45);
+
+  --ink: oklch(.25 .012 255);
+  --ink-2: oklch(.39 .009 255);
+  --ink-3: oklch(.49 .0066 255);
+  --ink-4: oklch(.56 .0054 255);
+
+  --line: oklch(.915 .0064 250);
+  --line-2: oklch(.85 .008 250);
+  --hover: oklch(.94 .005 250);
+  --focus: oklch(.45 .125 250);
+
+  --accent: oklch(.45 .125 250);
+  --accent-hover: oklch(.40 .125 250);
+  --on-accent: #fff;
+
+  --chrome: oklch(.27 .008 260);
+  --chrome-ink: oklch(.97 .008 255);
+  --chrome-ink-2: oklch(.80 .008 255);
+  --chrome-line: oklch(.40 .008 260);
+
+  --warn-ink: oklch(.50 .145 48);
+  --danger-ink: oklch(.49 .175 27);
+}

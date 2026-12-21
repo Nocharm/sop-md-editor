@@ -44,4 +44,16 @@ py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\uvicorn app.main:app --reload --port 8787
 ```
 
-설정은 `.env.example`을 `.env`로 복사해 고친다(기본은 sqlite 파일이라 없어도 뜬다). frontend는 아직 없다.
+설정은 `.env.example`을 `.env`로 복사해 고친다(기본은 sqlite 파일이라 없어도 뜬다). 
+
+frontend(Node, `frontend/`에서):
+
+```bash
+npm install && npm run dev   # http://localhost:3787, /api는 backend(:8787)로 프록시
+npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run && npm run build
+```
+
+```powershell
+npm install; npm run dev
+npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
+```
