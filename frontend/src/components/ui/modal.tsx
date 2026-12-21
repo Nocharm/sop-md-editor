@@ -7,12 +7,20 @@ import { useT } from "@/lib/i18n";
 
 import { Button } from "./button";
 
+type ModalSize = "md" | "wide";
+
+const SIZE_CLASS: Record<ModalSize, string> = {
+  md: "max-w-md",
+  wide: "max-w-5xl", // 표 격자 — 칸이 많아도 창 안에서 가로로 굴린다
+};
+
 interface ModalProps {
   title: string;
   onClose: () => void;
   testId: string;
   children: ReactNode;
   footer?: ReactNode;
+  size?: ModalSize;
 }
 
 function openOnMount(element: HTMLDialogElement | null): void {
@@ -20,7 +28,7 @@ function openOnMount(element: HTMLDialogElement | null): void {
   if (element && !element.open) element.showModal();
 }
 
-export function Modal({ title, onClose, testId, children, footer }: ModalProps) {
+export function Modal({ title, onClose, testId, children, footer, size = "md" }: ModalProps) {
   const t = useT();
   return (
     <dialog
@@ -30,7 +38,7 @@ export function Modal({ title, onClose, testId, children, footer }: ModalProps) 
         event.preventDefault(); // 닫기는 부모가 정한다(열림 상태는 부모가 든다)
         onClose();
       }}
-      className="m-auto w-full max-w-md rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-scrim"
+      className={`m-auto w-full ${SIZE_CLASS[size]} rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-scrim`}
     >
       <header className="flex items-center justify-between border-b border-line px-4 py-3">
         <h2 className="text-base font-semibold">{title}</h2>

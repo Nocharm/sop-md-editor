@@ -1,7 +1,8 @@
-// 미리보기 · 번호 다시 매기기 · PDF · 그림 API 호출과 응답 꼴 — backend app/checks/router.py(PreviewOut · IssueOut · RenumberOut) · app/pdf/router.py · app/media/router.py 그대로.
+// 미리보기 · 번호 다시 매기기 · 표 격자 · PDF · 그림 API 호출과 응답 꼴 — backend app/checks/router.py(PreviewOut · IssueOut · RenumberOut · ParseTableOut) · app/pdf/router.py · app/media/router.py 그대로.
 // 글 위치(TextEdit)와 줄(0부터)은 보낸 글(줄바꿈 \n) 기준 UTF-16 — CodeMirror 글과 같아 바꾸지 않는다.
 import { apiFetch, apiFetchBlob } from "./api";
 import type { DocLang, TextEdit } from "./api-documents";
+import type { TableGrid } from "./table-grid-model";
 
 export type IssueSeverity = "block" | "warn";
 
@@ -32,6 +33,11 @@ export interface RenumberOut {
   edits: TextEdit[];
 }
 
+export interface ParseTableOut {
+  grid: TableGrid;
+  issues: Issue[]; // 병합 표시가 틀린 표 — 그 표는 병합 없이 온다
+}
+
 function buildSourceInit(lang: DocLang, source: string, signal?: AbortSignal): RequestInit {
   return { method: "POST", body: JSON.stringify({ lang, source }), signal };
 }
@@ -43,6 +49,17 @@ export function createPreview(revisionId: number, lang: DocLang, source: string,
 
 export function createRenumberEdits(revisionId: number, lang: DocLang, source: string): Promise<RenumberOut> {
   return apiFetch<RenumberOut>(`/api/revisions/${revisionId}/renumber`, buildSourceInit(lang, source));
+}
+
+/** 맨 위 표 하나(앞의 표지 줄은 된다)를 격자로 — 목록 · 인용 · 상자 안 표 · 들여쓴 표 · 표 밖 글은 422 not_a_table(글로 고친다) */
+export function parseTable(markdown: string): Promise<ParseTableOut> {
+  return apiFetch<ParseTableOut>("/api/dialect/tables/parse", { method: "POST", body: JSON.stringify({ markdown }) });
+}
+
+/** 격자를 파이프 표로 — 서버가 이스케이프 · 병합 표시 · 열 너비를 쓴다. 꼴이 틀리면 422 grid_invalid */
+export async function formatTables(grids: readonly TableGrid[]): Promise<string[]> {
+  const { markdown } = await apiFetch<{ markdown: string[] }>("/api/dialect/tables/format", { method: "POST", body: JSON.stringify({ grids }) });
+  return markdown;
 }
 
 /** 초안은 DRAFT 물자국으로 그때그때 조판, 얼린 · 발행 판은 보관본. 저장 이름은 서버가 짓는다 */

@@ -972,7 +972,7 @@ export function convertPastedHtml(html: string): { markdown: string; droppedImag
 - 그림(`image-dialog` · 파일 끌어 놓기 · 붙여넣은 그림): `POST /api/documents/{id}/assets` → `![<캡션>](asset:<id>)`. 작성자가 아니면 단추가 없다.
 - 붙여넣기: 그림 파일 → 자산, `text/html` → `convertPastedHtml`(버린 그림 수 알림 `paste-dropped-images`), 변환이 던지면 글만 붙이고 알림. 글만 오면 손대지 않는다.
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```ts
 it("reads list content indent", () => { expect(readListContentIndent("1. 단계")).toBe(3); expect(readListContentIndent("10. x")).toBe(4); expect(readListContentIndent("- x")).toBe(2); expect(readListContentIndent("x")).toBeNull(); });
@@ -989,7 +989,7 @@ it("converts a Word table with merged cells to rows", () => {
 it("counts dropped images", () => { expect(convertPastedHtml('<p>a<img src="data:x"></p>').droppedImages).toBe(1); });
 ```
 (병합 칸이 든 Word 표는 병합을 풀어 칸마다 같은 글을 두지 않고 owner 칸에만 글 — 사용자가 표 창에서 다시 병합한다. 시험 하나 더.)
-- [ ] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 설계 §6.3 붙여넣기 줄(D22)** · **Step 5: 커밋** — `feat(editor): insert toolbar, slash menu, table grid, icons, images and paste — 넣기 막대 · / 메뉴 · 표 격자 · 아이콘 · 그림 · 붙여넣기`
+- [x] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 설계 §6.3 붙여넣기 줄(D22)** · **Step 5: 커밋** — `feat(editor): insert toolbar, slash menu, table grid, icons, images and paste — 넣기 막대 · / 메뉴 · 표 격자 · 아이콘 · 그림 · 붙여넣기`
 
 ## Task 14: 얼림 · 발행 · 다음 판 · 블록 비교 API
 

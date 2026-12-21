@@ -20,6 +20,7 @@ export interface PreviewStatus {
 export interface EditTracker {
   readonly source: string; // 따라가기를 시작한 때의 글 — 이것을 서버에 보낸다
   mapEdits: (edits: readonly TextEdit[]) => ChangeSpec[];
+  mapRange: (from: number, to: number) => { from: number; to: number } | null; // 범위 안쪽을 고쳤으면 null, 양 끝에 붙은 글(표 위 표지 줄 등)은 범위 밖
   findLinePos: (line: number) => number;
   stop: () => void;
 }
@@ -33,6 +34,7 @@ export interface PreviewOptions {
 export interface PreviewController {
   mapEdits: (edits: readonly TextEdit[]) => ChangeSpec[]; // 보인 미리보기 글 기준 고침 → 지금 글(친 글과 닿는 고침은 버린다)
   findLinePos: (line: number) => number | null; // 보인 미리보기 글의 줄 → 지금 글의 그 줄 머리, 보인 것이 없으면 null
+  readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — 렌더 밖(편집기 확장 · 창)에서 최신을 읽는다
   trackEdits: () => EditTracker;
   stop: () => void;
 }
@@ -51,6 +53,13 @@ function mapTrackedEdits(tracked: TrackedText, edits: readonly TextEdit[]): Chan
 function findTrackedLinePos(tracked: TrackedText, line: number): number {
   const number = Math.min(Math.max(Math.floor(line), 0) + 1, tracked.doc.lines);
   return tracked.changes.mapPos(tracked.doc.line(number).from, -1); // 줄 머리에 친 글은 그 줄 안 — 머리는 친 글 앞
+}
+
+// 양 끝에 붙은 글(표 위에 단 표지 줄 등)은 범위 밖으로 두고, 안쪽이 고쳐졌으면 null
+function mapTrackedRange(tracked: TrackedText, from: number, to: number): { from: number; to: number } | null {
+  const isTouched = to - from > 1 ? tracked.changes.touchesRange(from + 1, to - 1) : tracked.changes.touchesRange(from, to);
+  if (isTouched) return null;
+  return { from: tracked.changes.mapPos(from, 1), to: tracked.changes.mapPos(to, -1) };
 }
 
 function isSameStatus(a: PreviewStatus, b: PreviewStatus): boolean {
@@ -132,11 +141,13 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
   return {
     mapEdits: (edits) => (shown === null ? [] : mapTrackedEdits(shown, edits)),
     findLinePos: (line) => (shown === null ? null : findTrackedLinePos(shown, line)),
+    readBlocks: () => status.result?.blocks ?? [],
     trackEdits() {
       const text = trackNow();
       return {
         source: text.doc.toString(),
         mapEdits: (edits) => mapTrackedEdits(text, edits),
+        mapRange: (from, to) => mapTrackedRange(text, from, to),
         findLinePos: (line) => findTrackedLinePos(text, line),
         stop: () => tracked.delete(text),
       };
@@ -167,6 +178,7 @@ export interface UsePreviewResult {
   isLoaded: boolean; // 첫 미리보기가 왔다 — 그전에만 "불러오는 중"
   mapEdits: (edits: readonly TextEdit[]) => ChangeSpec[];
   findLinePos: (line: number) => number | null;
+  readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — blocks와 같되 낡은 렌더의 함수에서도 최신
   trackEdits: () => EditTracker | null; // 편집기가 없으면 null
 }
 
@@ -197,6 +209,7 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
     isLoaded: status.result !== null,
     mapEdits: (edits) => controllerRef.current?.mapEdits(edits) ?? [],
     findLinePos: (line) => controllerRef.current?.findLinePos(line) ?? null,
+    readBlocks: () => controllerRef.current?.readBlocks() ?? [],
     trackEdits: () => controllerRef.current?.trackEdits() ?? null,
   };
 }

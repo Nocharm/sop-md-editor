@@ -7,7 +7,7 @@ import { useMemo, useState, type MouseEvent } from "react";
 import { describeApiError } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { sanitizePreviewHtml } from "@/lib/preview-html";
-import { useMediaBlobs } from "@/lib/use-media-blobs";
+import { useMediaBlobs, type MediaLoader } from "@/lib/use-media-blobs";
 import { useScrollSync } from "@/lib/use-scroll-sync";
 
 interface PreviewPaneProps {
@@ -16,14 +16,15 @@ interface PreviewPaneProps {
   isLoaded: boolean;
   error: unknown;
   view: EditorView | null;
+  mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
 }
 
-export function PreviewPane({ html, pending, isLoaded, error, view, onSelectLine }: PreviewPaneProps) {
+export function PreviewPane({ html, pending, isLoaded, error, view, mediaLoader, onSelectLine }: PreviewPaneProps) {
   const t = useT();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const safeHtml = useMemo(() => sanitizePreviewHtml(html), [html]);
-  useMediaBlobs(root, safeHtml);
+  useMediaBlobs(mediaLoader, root, safeHtml);
   useScrollSync(view, root, safeHtml);
 
   function handleClick(event: MouseEvent<HTMLDivElement>) {
