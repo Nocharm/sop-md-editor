@@ -1,9 +1,9 @@
-// 떠 있는 메뉴 — 연 단추(trigger)와 판. 판은 role="dialog"(안에 select가 있어 menu 역할이 아니다), 바깥 누름 · Escape로 닫고 Escape면 연 단추로 포커스를 돌린다.
+// 떠 있는 메뉴 — 연 단추(trigger)와 판. 판은 role="dialog"(안에 select가 있어 menu 역할이 아니다), 바깥 누름 · Escape · 포커스가 밖으로 나가면(Tab) 닫는다. 판 안에 포커스가 있던 채 닫으면 연 단추로 포커스를 돌린다.
 "use client";
 
-import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from "react";
 
-import { isFocusInside, useDismiss } from "@/lib/use-dismiss";
+import { isFocusInside, useDismiss, useRefocusingClose } from "@/lib/use-dismiss";
 
 export type MenuPlacement = "below" | "above" | "right";
 export type MenuAlign = "start" | "end";
@@ -38,8 +38,13 @@ export function Menu({ trigger, children, label, testId, align = "start", placem
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
 
-  function close() {
-    setIsOpen(false);
+  // 항목이 닫을 때 포커스를 연 단추로 — 안 그러면 항목이 사라져 포커스가 body로 가고, 그 항목이 연 창을 닫은 뒤에도 거기 남는다
+  const close = useRefocusingClose(boxRef, triggerRef, () => setIsOpen(false));
+
+  // relatedTarget이 없으면(빈 곳 누름 · 창 밖) 바깥 누름이 맡는다 — 판 안 빈 곳을 눌러도 닫히지 않게
+  function handleBlur(event: FocusEvent<HTMLDivElement>) {
+    const next = event.relatedTarget;
+    if (isOpen && next instanceof Node && !event.currentTarget.contains(next)) setIsOpen(false);
   }
 
   useDismiss(boxRef, isOpen, (reason) => {
@@ -49,7 +54,7 @@ export function Menu({ trigger, children, label, testId, align = "start", placem
   });
 
   return (
-    <div ref={boxRef} className="relative inline-flex">
+    <div ref={boxRef} className="relative inline-flex" onBlur={handleBlur}>
       {trigger({
         ref: triggerRef,
         "aria-expanded": isOpen,

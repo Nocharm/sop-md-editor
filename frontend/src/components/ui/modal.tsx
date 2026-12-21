@@ -1,4 +1,4 @@
-// 창 한 벌 — 네이티브 <dialog>(showModal)라 Esc · 초점 가두기 · 열었던 곳으로 돌아가기를 브라우저가 한다(effect 없음).
+// 창 한 벌 — 네이티브 <dialog>(showModal)라 Esc · 초점 가두기 · 열었던 곳으로 돌아가기를 브라우저가 한다(effect 없음). 돌아가기는 창이 닫힐(close) 때만 일어나므로, 부모가 거두기 전에 ref 정리에서 닫는다.
 "use client";
 
 import type { ReactNode } from "react";
@@ -23,9 +23,13 @@ interface ModalProps {
   size?: ModalSize;
 }
 
-function openOnMount(element: HTMLDialogElement | null): void {
-  // ref 콜백은 다시 그릴 때도 불리므로 이미 열렸으면 건드리지 않는다
-  if (element && !element.open) element.showModal();
+function openOnMount(element: HTMLDialogElement | null): (() => void) | undefined {
+  if (!element) return undefined;
+  if (!element.open) element.showModal(); // 함수가 모듈에 하나라 다시 그릴 때는 불리지 않지만, 혹시 불려도 열린 창은 건드리지 않는다
+  // React 19 ref 정리 — 창이 DOM에서 빠지기 전에 닫아야 브라우저가 열었던 단추로 포커스를 돌린다(열린 채 빠지면 body로 간다)
+  return () => {
+    if (element.open) element.close();
+  };
 }
 
 export function Modal({ title, onClose, testId, children, footer, size = "md" }: ModalProps) {

@@ -91,6 +91,9 @@ export function installDomHarness(): void {
     HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
       this.setAttribute("open", "");
     };
+    HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
+      this.removeAttribute("open"); // Modal이 거두기 전에 닫는다 — 닫힘만 표시한다
+    };
   });
   afterEach(async () => {
     await act(async () => root?.unmount());

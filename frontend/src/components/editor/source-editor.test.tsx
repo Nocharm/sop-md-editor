@@ -202,6 +202,9 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute("open", "");
   };
+  HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
+    this.removeAttribute("open"); // Modal이 거두기 전에 닫는다
+  };
   // jsdom에는 글 범위의 자리 재기가 없다 — CodeMirror가 커서 자리로 굴릴 때(scrollIntoView) 다음 틀에서 잰다
   Range.prototype.getClientRects ??= () => document.createElement("span").getClientRects();
   Range.prototype.getBoundingClientRect ??= () => document.createElement("span").getBoundingClientRect();
