@@ -8,7 +8,7 @@ export function groupChecks(checks: readonly Issue[]): { block: Issue[]; warn: I
 }
 
 /** check.<code>에 서버가 보낸 값을 끼운다. 이 화면이 모르는 코드(서버가 먼저 올라간 때)는 코드 이름으로 */
-export function describeCheck(issue: Issue, t: Translate): string {
+export function describeCheck(issue: Pick<Issue, "code" | "args">, t: Translate): string {
   const key = `check.${issue.code}`;
   if (!(key in MESSAGES.en)) return t("check-panel.unknown", { code: issue.code });
   return t(key, issue.args);

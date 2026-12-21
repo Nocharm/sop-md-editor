@@ -5,7 +5,7 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
 const SHARED_HOOKS = "src/lib/use-*.ts";
-const TESTS = ["src/**/*.test.ts", "src/**/*.test.tsx"];
+const TESTS = ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test-utils/**"]; // 시험 도우미도 시험 파일처럼
 
 const EFFECT_MESSAGE =
   "useEffect/useLayoutEffect is limited to shared hooks (src/lib/use-*.ts). " +

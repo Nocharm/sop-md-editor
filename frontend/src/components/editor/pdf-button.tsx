@@ -8,15 +8,17 @@ import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
 import { fetchRevisionPdf } from "@/lib/api-preview";
 import { useT } from "@/lib/i18n";
+import type { FlushResult } from "@/lib/use-autosave";
 import { useFileSave } from "@/lib/use-file-save";
 
 interface PdfButtonProps {
   revisionId: number;
   lang: DocLang;
   isDraft: boolean; // 초안 PDF에는 서버가 DRAFT 물자국을 찍는다 — 단추에도 알린다
+  flush?: () => Promise<FlushResult>; // 서버는 저장된 글로 조판한다 — 받기 앞에서 친 글을 먼저 보낸다
 }
 
-export function PdfButton({ revisionId, lang, isDraft }: PdfButtonProps) {
+export function PdfButton({ revisionId, lang, isDraft, flush }: PdfButtonProps) {
   const t = useT();
   const saveFile = useFileSave();
   const [isBusy, setIsBusy] = useState(false);
@@ -26,6 +28,11 @@ export function PdfButton({ revisionId, lang, isDraft }: PdfButtonProps) {
     setIsBusy(true);
     setFailure(null);
     try {
+      const saved = flush ? await flush() : { ok: true as const };
+      if (!saved.ok) {
+        setFailure(saved.failure);
+        return;
+      }
       const { blob, fileName } = await fetchRevisionPdf(revisionId, lang);
       saveFile(blob, fileName ?? `revision-${revisionId}-${lang}.pdf`);
     } catch (error) {

@@ -1,0 +1,81 @@
+// 판 흐름(얼림 · 얼림 풀기 · 발행 · 다음 판) · 블록 비교 · 사건 API 호출과 응답 꼴 — backend app/documents/router.py · schemas.py 그대로.
+import { ApiError, apiFetch } from "./api";
+import type { DocLang, RevisionDetail } from "./api-documents";
+
+/** 얼림이 409 checks_blocking으로 막힐 때 서버가 주는 한 줄 — 언어 · 코드 · 줄(0부터) · 문구 변수 */
+export interface FreezeBlocker {
+  lang: DocLang;
+  code: string;
+  line: number;
+  args: Record<string, string | number>;
+}
+
+export type BlockStatus = "same" | "changed" | "added" | "removed" | "moved";
+export type WordOp = "same" | "add" | "del";
+export type Word = [WordOp, string];
+
+/** backend BlockDiffOut — words는 changed만, 이어 붙이면 양쪽 원문. 한도를 넘은 블록은 del 하나 + add 하나로 온다 */
+export interface BlockDiff {
+  status: BlockStatus;
+  block_id: string | null;
+  old_source: string | null;
+  new_source: string | null;
+  old_html: string | null;
+  new_html: string | null;
+  words: Word[] | null;
+}
+
+export interface CompareResult {
+  old: { label: string };
+  new: { label: string };
+  blocks: BlockDiff[];
+}
+
+export interface RevisionEvent {
+  kind: string;
+  actor: string;
+  at: string;
+  payload: Record<string, unknown>;
+}
+
+export interface PublishDates {
+  approved_on: string; // YYYY-MM-DD
+  effective_on: string;
+}
+
+function postJson(body?: unknown): RequestInit {
+  return body === undefined ? { method: "POST" } : { method: "POST", body: JSON.stringify(body) };
+}
+
+export function freezeRevision(revisionId: number): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(`/api/revisions/${revisionId}/freeze`, postJson());
+}
+
+export function unfreezeRevision(revisionId: number, reason: string): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(`/api/revisions/${revisionId}/unfreeze`, postJson({ reason }));
+}
+
+export function publishRevision(revisionId: number, dates: PublishDates): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(`/api/revisions/${revisionId}/publish`, postJson(dates));
+}
+
+export function openNextRevision(documentId: number): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(`/api/documents/${documentId}/revisions`, postJson());
+}
+
+/** oldRef · newRef는 `rev-<판 id>`(그 판의 지금 원문) 또는 `snap-<기록 id>` */
+export function compareSources(lang: DocLang, oldRef: string, newRef: string): Promise<CompareResult> {
+  const query = new URLSearchParams({ lang, old: oldRef, new: newRef });
+  return apiFetch<CompareResult>(`/api/compare?${query.toString()}`);
+}
+
+export function listEvents(revisionId: number): Promise<RevisionEvent[]> {
+  return apiFetch<RevisionEvent[]>(`/api/revisions/${revisionId}/events`);
+}
+
+/** 얼림 거절이 막는 검사 때문이면 그 목록(쓸 수 없는 목록은 빈 목록), 다른 거절이면 null */
+export function readFreezeBlockers(error: unknown): FreezeBlocker[] | null {
+  if (!(error instanceof ApiError) || error.code !== "checks_blocking") return null;
+  const { issues } = error.context;
+  return Array.isArray(issues) ? (issues as FreezeBlocker[]) : [];
+}

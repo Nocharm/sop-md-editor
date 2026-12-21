@@ -200,3 +200,21 @@
   font-size: 0.9em;
   white-space: pre-wrap;
 }
+
+/* 비교 화면의 문서 머리 — 서버가 칸 이름 · 값 표(md-meta)로 낸다 */
+.md-doc .md-meta {
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+
+.md-doc .md-meta th,
+.md-doc .md-meta td {
+  border: 1px solid var(--line);
+  padding: 0.15em 0.6em;
+  text-align: left;
+}
+
+.md-doc .md-meta th {
+  color: var(--ink-3);
+  font-weight: 500;
+}

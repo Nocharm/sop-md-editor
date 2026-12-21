@@ -38,8 +38,15 @@ export interface AutosaveOptions {
   onStatus: (status: AutosaveStatus) => void;
 }
 
+/** 저장을 끝까지 기다린 결과 — 서버가 받았으면 ok, 아니면 까닭(떠나서 끊긴 때는 null) */
+export type FlushResult = { ok: true } | { ok: false; failure: unknown };
+
 export interface AutosaveController {
   saveNow: () => void;
+  /** 저장 안 된 글을 지금 보내고 서버가 받을 때까지(또 친 글까지) 기다린다 — 얼림 · PDF · 되돌리기 앞에서 */
+  flush: () => Promise<FlushResult>;
+  /** 서버가 지금 가진 원문 version — 되돌리기의 base_version */
+  readVersion: () => number;
   stop: () => void;
 }
 
@@ -65,6 +72,7 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
   let timer: ReturnType<typeof setTimeout> | null = null;
   let isSendAfterAnswer = false;
   let isStopped = false;
+  let waiters: ((result: FlushResult) => void)[] = []; // flush를 기다리는 호출
   const listener = new Compartment();
 
   function report(event: SaveEvent, patch: Partial<Omit<AutosaveStatus, "state">> = {}): void {
@@ -72,6 +80,18 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
     if (isSameStatus(next, status)) return; // 타자마다 다시 그리지 않게
     status = next;
     if (!isStopped) onStatus(next);
+    settleWaiters();
+  }
+
+  function settleWaiters(): void {
+    if (waiters.length === 0) return;
+    let result: FlushResult | null = null;
+    if (status.state === "idle") result = { ok: true };
+    else if (status.state === "error" || status.state === "conflict" || status.state === "readonly") result = { ok: false, failure: status.failure };
+    if (!result) return;
+    const settled = waiters;
+    waiters = [];
+    for (const resolve of settled) resolve(result);
   }
 
   function clearTimer(): void {
@@ -153,15 +173,31 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
 
   view.dispatch({ effects: StateEffect.appendConfig.of(listener.of(EditorView.updateListener.of(handleUpdate))) });
 
+  function saveNow(): void {
+    if (isStopped) return;
+    if (inFlight !== null) isSendAfterAnswer = true;
+    else send();
+  }
+
   return {
-    saveNow() {
-      if (isStopped) return;
-      if (inFlight !== null) isSendAfterAnswer = true;
-      else send();
+    saveNow,
+    flush() {
+      if (isStopped) return Promise.resolve({ ok: false, failure: null });
+      if (status.state === "idle" && inFlight === null) return Promise.resolve({ ok: true });
+      // 충돌 · 읽기 전용은 끝 상태 — 보낼 길이 없다
+      if (status.state === "conflict" || status.state === "readonly") return Promise.resolve({ ok: false, failure: status.failure });
+      return new Promise<FlushResult>((resolve) => {
+        waiters.push(resolve);
+        saveNow();
+      });
     },
+    readVersion: () => version,
     stop() {
       if (isStopped) return;
       isStopped = true;
+      const leaving = waiters; // 떠나는 화면은 더 기다리지 않는다
+      waiters = [];
+      for (const resolve of leaving) resolve({ ok: false, failure: null });
       clearTimer();
       view.dispatch({ effects: listener.reconfigure([]) });
       send();
@@ -181,6 +217,8 @@ export interface UseAutosaveResult {
   state: SaveState;
   savedAt: string | null;
   saveNow: () => void;
+  flush: () => Promise<FlushResult>; // 편집기가 없거나 쓸 수 없는 원문이면 보낼 글이 없어 곧바로 ok
+  readVersion: () => number | null;
   currentVersion: number | null; // 충돌일 때 서버의 지금 판 번호
   failure: unknown;
 }
@@ -236,6 +274,8 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite }
     state,
     savedAt: status.savedAt,
     saveNow: () => controllerRef.current?.saveNow(),
+    flush: () => controllerRef.current?.flush() ?? Promise.resolve({ ok: true }),
+    readVersion: () => controllerRef.current?.readVersion() ?? null,
     currentVersion: status.currentVersion,
     failure: status.failure,
   };

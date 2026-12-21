@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SourceView } from "@/lib/api-documents";
+import type { RevisionAction, RevisionDetail, SourceView } from "@/lib/api-documents";
 import type { Issue, PreviewOut } from "@/lib/api-preview";
 import { I18nProvider } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
@@ -74,12 +74,43 @@ async function settle() {
   });
 }
 
-async function mount(source: SourceView = SOURCE, onReload: () => void = () => {}) {
+function makeRevision(actions: RevisionAction[] = []): RevisionDetail {
+  return {
+    id: 7,
+    document: { id: 3, doc_no: null, title: "Gloves", kind: "SOP" },
+    seq: 1,
+    state: "draft",
+    rev: null,
+    rule_set: { id: 1, version: 1 },
+    frozen_at: null,
+    published_at: null,
+    approved_on: null,
+    effective_on: null,
+    sources: [],
+    actions,
+  };
+}
+
+interface MountOptions {
+  actions?: RevisionAction[];
+  initialLine?: number;
+  onOpenSource?: (lang: "ko" | "en", line: number) => void;
+}
+
+async function mount(source: SourceView = SOURCE, onReload: () => void = () => {}, options: MountOptions = {}) {
   await act(async () => {
     root = createRoot(host);
     root.render(
       <I18nProvider>
-        <SourceEditor documentId={3} revisionId={7} revisionState="draft" source={source} onReload={onReload} />
+        <SourceEditor
+          revision={makeRevision(options.actions)}
+          source={source}
+          initialLine={options.initialLine}
+          onReload={onReload}
+          onRevisionChanged={() => {}}
+          onOpenedNext={() => {}}
+          onOpenSource={options.onOpenSource ?? (() => {})}
+        />
       </I18nProvider>,
     );
   });
@@ -506,5 +537,146 @@ describe("SourceEditor — inserting", () => {
     const body = findCall(fetchMock, "POST /api/icons")?.body;
     expect(body instanceof FormData ? [body.get("key"), body.get("name_ko"), body.get("name_en")] : null).toEqual(["mask", "마스크", "Mask"]);
     expect(view.state.doc.toString()).toBe(":icon[mask]");
+  });
+});
+
+describe("SourceEditor — flushing before freeze and PDF", () => {
+  const FREEZE = "POST /api/revisions/7/freeze";
+  const SAVED = { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" };
+
+  function listCallKeys(fetchMock: ReturnType<typeof stubApi>): string[] {
+    return fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`).filter((key) => key !== PREVIEW);
+  }
+
+  it("saves the unsaved typing before it asks the server to freeze", async () => {
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [FREEZE]: () => json(200, makeRevision()) });
+    const view = await mount(SOURCE, () => {}, { actions: ["freeze"] });
+    await typeAt(view, 1, "!");
+    await clickTestId("revision-action-freeze");
+    expect(listCallKeys(fetchMock)).toEqual([SAVE, FREEZE]);
+    expect(JSON.parse(String(findCall(fetchMock, SAVE)?.body))).toEqual({ source: "가!\n", base_version: 1 });
+  });
+
+  it("does not freeze when the typing could not be saved and shows why", async () => {
+    const fetchMock = stubApi({ [SAVE]: () => json(409, { detail: { code: "version_conflict", current_version: 5 } }) });
+    const view = await mount(SOURCE, () => {}, { actions: ["freeze"] });
+    await typeAt(view, 1, "!");
+    await clickTestId("revision-action-freeze");
+    expect(listCallKeys(fetchMock)).toEqual([SAVE]);
+    expect(readTestId("revision-action-note")).toContain("(5)");
+  });
+
+  it("saves the unsaved typing before it makes the PDF", async () => {
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [PDF]: () => new Response(new Blob(["%PDF"]), { status: 200 }) });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const view = await mount();
+    await typeAt(view, 1, "!");
+    await clickTestId("pdf-download");
+    expect(listCallKeys(fetchMock)).toEqual([SAVE, PDF]);
+  });
+
+  it("does not make the PDF of older saved text when the typing could not be saved", async () => {
+    const fetchMock = stubApi({ [SAVE]: () => json(422, { detail: [{ type: "string_too_long", loc: ["body", "source"], msg: "too long" }] }) });
+    const view = await mount();
+    await typeAt(view, 1, "!");
+    await clickTestId("pdf-download");
+    expect(listCallKeys(fetchMock)).toEqual([SAVE]);
+    expect(readTestId("pdf-error")).toContain(MESSAGES.en["status.422"]);
+  });
+});
+
+describe("SourceEditor — freeze blockers", () => {
+  const FREEZE = "POST /api/revisions/7/freeze";
+  const THREE_LINES: SourceView = { ...SOURCE, source: "가\n나\n다\n" };
+
+  function stubBlocked(lang: "ko" | "en", line: number) {
+    stubApi({ [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
+  }
+
+  it("moves the cursor to the line of a blocker in this language", async () => {
+    stubBlocked("ko", 2);
+    const view = await mount(THREE_LINES, () => {}, { actions: ["freeze"] });
+    await clickTestId("revision-action-freeze");
+    await clickTestId("freeze-blocked-item-0");
+    expect(view.state.selection.main.head).toBe(4);
+  });
+
+  it("asks the page to open the other language at that line", async () => {
+    stubBlocked("en", 1);
+    const onOpenSource = vi.fn();
+    await mount(THREE_LINES, () => {}, { actions: ["freeze"], onOpenSource });
+    await clickTestId("revision-action-freeze");
+    await clickTestId("freeze-blocked-item-0");
+    expect(onOpenSource).toHaveBeenCalledWith("en", 1);
+  });
+
+  it("starts with the cursor on the line the page asked for", async () => {
+    stubApi({});
+    const view = await mount(THREE_LINES, () => {}, { initialLine: 1 });
+    expect(view.state.selection.main.head).toBe(2);
+  });
+});
+
+describe("SourceEditor — read-only in the middle of a session", () => {
+  function stubClipboard() {
+    const copied: string[] = [];
+    const execCommand = vi.fn(() => {
+      copied.push(document.querySelector("textarea")?.value ?? "");
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+    return copied;
+  }
+
+  it("offers to copy the typed text when the server refused it and the editor locked", async () => {
+    const copied = stubClipboard();
+    stubApi({ [SAVE]: () => json(403, { detail: { code: "not_author" } }) });
+    const view = await mount();
+    await typeAndSave(view);
+    expect(view.state.readOnly).toBe(true);
+    await clickTestId("editor-readonly-copy");
+    expect(copied).toEqual(["가!\n"]);
+    expect(readTestId("editor-readonly-copy-result")).toBe(MESSAGES.en["editor.conflict.copied"]);
+  });
+
+  it("offers no copy when the source was read-only from the start", async () => {
+    stubApi({});
+    await mount({ ...SOURCE, can_write: false });
+    expect(host.querySelector('[data-testid="editor-readonly-copy"]')).toBeNull();
+  });
+});
+
+describe("SourceEditor — history", () => {
+  const SNAPSHOTS = "GET /api/revisions/7/sources/ko/snapshots";
+  const EVENTS = "GET /api/revisions/7/events";
+  const RESTORE = "POST /api/revisions/7/sources/ko/restore";
+
+  it("restores a saved record after saving the typing, on the version that save made, then reloads the text", async () => {
+    const fetchMock = stubApi({
+      [SNAPSHOTS]: () => json(200, [{ id: 12, version: 1, reason: "created", saved_by: "writer.one", saved_at: "2026-12-21T12:00:00+09:00" }]),
+      [EVENTS]: () => json(200, []),
+      [SAVE]: () => json(200, { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" }),
+      [RESTORE]: () => json(200, { version: 3, id_edits: [], saved_at: "2026-12-21T13:06:00+09:00" }),
+    });
+    const onReload = vi.fn();
+    const view = await mount(SOURCE, onReload);
+    await clickTestId("history-toggle");
+    await typeAt(view, 1, "!");
+    await clickTestId("history-restore-12");
+    await clickTestId("history-restore-confirm");
+
+    const keys = fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`);
+    expect(keys.indexOf(SAVE)).toBeGreaterThan(-1);
+    expect(keys.indexOf(RESTORE)).toBeGreaterThan(keys.indexOf(SAVE));
+    expect(readJsonBody(fetchMock, RESTORE)).toEqual({ snapshot_id: 12, base_version: 2 });
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives no restore button when the source is not writable", async () => {
+    stubApi({ [SNAPSHOTS]: () => json(200, [{ id: 12, version: 1, reason: "created", saved_by: "writer.one", saved_at: "2026-12-21T12:00:00+09:00" }]), [EVENTS]: () => json(200, []) });
+    await mount({ ...SOURCE, can_write: false });
+    await clickTestId("history-toggle");
+    expect(host.querySelector('[data-testid="history-snapshot-12"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="history-restore-12"]')).toBeNull();
   });
 });

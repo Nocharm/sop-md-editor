@@ -1,4 +1,4 @@
-// 원문 편집 화면 — 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기 · 아래 검사 칸, 위 줄에 번호 다시 매기기 · PDF · 저장 상태 · 넣기 막대.
+// 원문 편집 화면 — 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기 · 아래 검사 칸, 위 줄에 번호 다시 매기기 · PDF · 판 단추 · 기록 · 저장 상태 · 넣기 막대.
 // 자동 저장 상태 · 충돌 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기는 서버가 계산한 것을 얹기만 한다.
 "use client";
 
@@ -10,13 +10,15 @@ import { useImperativeHandle, useState, type Ref } from "react";
 
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
-import type { RevisionState, SourceView } from "@/lib/api-documents";
+import type { DocLang, RevisionDetail, SourceView } from "@/lib/api-documents";
+import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
+import { copyText } from "@/lib/clipboard";
 import { formatMessage, useT } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findTableRange } from "@/lib/table-grid-model";
@@ -24,6 +26,9 @@ import { useAutosave } from "@/lib/use-autosave";
 import { useCodeMirror } from "@/lib/use-codemirror";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
+
+import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
+import { RevisionActions } from "@/components/revisions/revision-actions";
 
 import { CheckPanel } from "./check-panel";
 import { ConflictBanner } from "./conflict-banner";
@@ -56,15 +61,16 @@ function ignoreDocChange(): void {}
 
 interface CodeMirrorPaneProps {
   initial: string;
+  initialSelection?: number;
   readOnly: boolean;
   viewRef: Ref<EditorView | null>;
   extraExtensions: readonly Extension[]; // 마운트 때 한 번 — 편집기를 다시 짜지 않는다
 }
 
-function CodeMirrorPane({ initial, readOnly, viewRef, extraExtensions }: CodeMirrorPaneProps) {
+function CodeMirrorPane({ initial, initialSelection, readOnly, viewRef, extraExtensions }: CodeMirrorPaneProps) {
   const t = useT();
   const [extensions] = useState(() => buildExtensions(extraExtensions));
-  const { ref, view } = useCodeMirror({ initial, readOnly, extensions, onDocChange: ignoreDocChange });
+  const { ref, view } = useCodeMirror({ initial, initialSelection, readOnly, extensions, onDocChange: ignoreDocChange });
   // 만든 편집기를 부모의 자동 저장에 넘긴다 — 읽기 전용은 자동 저장의 답에 따라 부모가 정해 다시 내려 준다
   useImperativeHandle<EditorView | null, EditorView | null>(viewRef, () => view, [view]);
   return (
@@ -82,22 +88,41 @@ type RenumberNote = { type: "none" } | { type: "failed"; error: unknown };
 
 type InsertDialog = { kind: "table"; target: TableTarget | null } | { kind: "image" } | { kind: "icon" } | { kind: "icon-register" };
 
+type CopyResult = "copied" | "failed";
+
+/** 0부터 줄의 첫 글자 자리 — 줄이 글보다 많으면 끝 */
+function findLineStart(text: string, line: number): number {
+  let pos = 0;
+  for (let index = 0; index < line; index += 1) {
+    const next = text.indexOf("\n", pos);
+    if (next === -1) return text.length;
+    pos = next + 1;
+  }
+  return pos;
+}
+
 interface SourceEditorProps {
-  documentId: number;
-  revisionId: number;
-  revisionState: RevisionState;
+  revision: RevisionDetail;
   source: SourceView;
-  onReload: () => void;
+  initialLine?: number; // 열 때 커서를 둘 줄(0부터) — 얼림 막힘 목록에서 다른 언어로 올 때
+  onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
+  onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행) — 판을 다시 읽는다
+  onOpenedNext: (revisionId: number) => void;
+  onOpenSource: (lang: DocLang, line: number) => void; // 다른 언어 원문의 그 줄로
 }
 
 /** 다른 원문 · 다른 판으로 다시 열 때는 부르는 쪽이 key를 바꿔 새로 마운트한다(편집기 · 자동 저장 · 미리보기가 함께 처음부터) */
-export function SourceEditor({ documentId, revisionId, revisionState, source, onReload }: SourceEditorProps) {
+export function SourceEditor({ revision, source, initialLine, onReload, onRevisionChanged, onOpenedNext, onOpenSource }: SourceEditorProps) {
   const t = useT();
+  const { id: revisionId, state: revisionState } = revision;
+  const documentId = revision.document.id;
   const [view, setView] = useState<EditorView | null>(null);
   const [isRenumbering, setIsRenumbering] = useState(false);
   const [renumberNote, setRenumberNote] = useState<RenumberNote | null>(null);
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [copyResult, setCopyResult] = useState<CopyResult | null>(null);
   const autosave = useAutosave({ revisionId, lang: source.lang, view, initialVersion: source.version, canWrite: source.can_write });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
@@ -123,6 +148,30 @@ export function SourceEditor({ documentId, revisionId, revisionState, source, on
     if (autosave.failure !== null) readOnlyReason = describeApiError(autosave.failure, t);
     else if (revisionState !== "draft") readOnlyReason = t("editor.readonly.not-draft", { state: t(`revision.state.${revisionState}`) });
     else readOnlyReason = t("editor.readonly.not-author", { name: source.author_name || source.author_login });
+  }
+
+  // 서버가 편집기 밖에서 잠근 뒤에도(남이 얼림 · 403) 친 글이 사라지지 않게 — 거절된 저장이 있으면 그 글이 서버에 없다
+  async function handleCopyText() {
+    // copyText는 첫 await 앞에서 복사한다 — 평문 HTTP의 execCommand 폴백은 누른 그 순간에만 된다
+    setCopyResult((await copyText(view?.state.doc.toString() ?? "")) ? "copied" : "failed");
+  }
+
+  async function prepareRestore(): Promise<RestorePreparation> {
+    const saved = await autosave.flush();
+    if (!saved.ok) return saved;
+    return { ok: true, version: autosave.readVersion() ?? source.version };
+  }
+
+  // 막힘 목록의 줄 — 이 언어면 지금 원문의 그 줄로, 다른 언어면 그 원문을 그 줄에서 열도록 부른 쪽에 맡긴다
+  function handleSelectBlocker(blocker: FreezeBlocker) {
+    if (blocker.lang !== source.lang) {
+      onOpenSource(blocker.lang, blocker.line);
+      return;
+    }
+    if (!view) return;
+    const pos = view.state.doc.line(Math.min(blocker.line + 1, view.state.doc.lines)).from;
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    view.focus();
   }
 
   // 미리보기 · 검사의 줄은 보인 미리보기 글 기준 — 그 뒤 친 글만큼 옮긴 자리로 간다
@@ -229,7 +278,17 @@ export function SourceEditor({ documentId, revisionId, revisionState, source, on
         <Button data-testid="renumber-run" disabled={isReadOnly || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
           {t("editor.renumber")}
         </Button>
-        <PdfButton revisionId={revisionId} lang={source.lang} isDraft={revisionState === "draft"} />
+        <PdfButton revisionId={revisionId} lang={source.lang} isDraft={revisionState === "draft"} flush={autosave.flush} />
+        <RevisionActions
+          revision={revision}
+          flush={autosave.flush}
+          onChanged={onRevisionChanged}
+          onOpenedNext={onOpenedNext}
+          onSelectBlocker={handleSelectBlocker}
+        />
+        <Button data-testid="history-toggle" aria-pressed={isHistoryOpen} onClick={() => setIsHistoryOpen((isOpen) => !isOpen)}>
+          {t("history.toggle")}
+        </Button>
         {renumberNote ? (
           <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
             {renumberNote.type === "failed"
@@ -253,12 +312,27 @@ export function SourceEditor({ documentId, revisionId, revisionState, source, on
         <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={() => view?.state.doc.toString() ?? ""} />
       ) : null}
       {readOnlyReason ? (
-        <p data-testid="editor-readonly-reason" className="text-sm text-ink-2">
-          {readOnlyReason}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+          <p data-testid="editor-readonly-reason">{readOnlyReason}</p>
+          {autosave.failure !== null ? (
+            <>
+              <Button data-testid="editor-readonly-copy" onClick={handleCopyText}>
+                {t("editor.conflict.copy")}
+              </Button>
+              {copyResult ? (
+                <span data-testid="editor-readonly-copy-result" className="text-xs text-ink-3">
+                  {t(copyResult === "copied" ? "editor.conflict.copied" : "editor.conflict.copy-failed")}
+                </span>
+              ) : null}
+            </>
+          ) : null}
+        </div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <CodeMirrorPane initial={source.source} readOnly={isReadOnly} viewRef={setView} extraExtensions={insertExtensions} />
+        <CodeMirrorPane
+          initial={source.source}
+          initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
+          readOnly={isReadOnly} viewRef={setView} extraExtensions={insertExtensions} />
         <PreviewPane
           mediaLoader={mediaLoader}
           html={preview.html}
@@ -270,6 +344,17 @@ export function SourceEditor({ documentId, revisionId, revisionState, source, on
         />
       </div>
       <CheckPanel checks={preview.checks} canFix={!isReadOnly} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
+      {isHistoryOpen ? (
+        <HistoryPanel
+          documentId={documentId}
+          revisionId={revisionId}
+          lang={source.lang}
+          canRestore={source.can_write}
+          prepareRestore={prepareRestore}
+          onRestored={onReload}
+          refreshKey={`${revisionState}-${source.version}`}
+        />
+      ) : null}
       {dialog?.kind === "table" ? <TableGridDialog target={dialog.target} onClose={closeDialog} onApply={handleTableApply} /> : null}
       {dialog?.kind === "image" ? <ImageDialog documentId={documentId} onInsert={handleImageInsert} onClose={closeDialog} /> : null}
       {dialog?.kind === "icon" ? (

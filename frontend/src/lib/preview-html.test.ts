@@ -83,3 +83,11 @@ describe("sanitizePreviewHtml", () => {
     expect(out).toContain("under");
   });
 });
+
+describe("sanitizePreviewHtml — compare front matter", () => {
+  it("keeps the md-meta table the compare screen shows for the document head", () => {
+    const out = parseHtml(sanitizePreviewHtml('<table class="md-meta"><tbody><tr><th>doc_no</th><td>SOP-001</td></tr></tbody></table>'));
+    expect(out.querySelector("table.md-meta th")?.textContent).toBe("doc_no");
+    expect(out.querySelector("table.md-meta td")?.textContent).toBe("SOP-001");
+  });
+});

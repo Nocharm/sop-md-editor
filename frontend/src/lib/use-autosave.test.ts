@@ -249,3 +249,82 @@ describe("startAutosave", () => {
     expect(editor.calls).toEqual([]);
   });
 });
+
+describe("startAutosave — flush", () => {
+  it("resolves at once when everything is saved", async () => {
+    const editor = setUp();
+    await expect(editor.controller.flush()).resolves.toEqual({ ok: true });
+    expect(editor.calls).toEqual([]);
+  });
+
+  it("sends the unsaved text now and resolves only after the server answered", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    let result: unknown = null;
+    const pending = editor.controller.flush().then((value) => (result = value));
+    expect(editor.calls).toEqual([{ source: "가!\n", base_version: 1 }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result).toBeNull();
+
+    editor.answers[0].resolve(answer(2));
+    await pending;
+    expect(result).toEqual({ ok: true });
+    expect(editor.status()?.state).toBe("idle");
+  });
+
+  it("waits for the text typed while a save was in flight too", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    editor.type(2, "?");
+    let result: unknown = null;
+    const pending = editor.controller.flush().then((value) => (result = value));
+
+    editor.answers[0].resolve(answer(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result).toBeNull();
+    expect(editor.calls[1]).toEqual({ source: "가!?\n", base_version: 2 });
+
+    editor.answers[1].resolve(answer(3));
+    await pending;
+    expect(result).toEqual({ ok: true });
+  });
+
+  it("gives the reason instead when the save is refused or the text conflicts", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    const pending = editor.controller.flush();
+    const conflict = new ApiError(409, "version_conflict", { current_version: 5 }, "x");
+    editor.answers[0].reject(conflict);
+    await expect(pending).resolves.toEqual({ ok: false, failure: conflict });
+
+    await expect(editor.controller.flush()).resolves.toEqual({ ok: false, failure: conflict });
+  });
+
+  it("gives the reason when the server cannot be reached", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    const pending = editor.controller.flush();
+    const offline = new ApiError(0, null, {}, "x");
+    editor.answers[0].reject(offline);
+    await expect(pending).resolves.toEqual({ ok: false, failure: offline });
+  });
+
+  it("does not leave a waiting caller hanging when the editor is closed", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    const pending = editor.controller.flush();
+    editor.controller.stop();
+    await expect(pending).resolves.toEqual({ ok: false, failure: null });
+  });
+
+  it("tells the version the server holds now", async () => {
+    const editor = setUp();
+    expect(editor.controller.readVersion()).toBe(1);
+    editor.type(1, "!");
+    const pending = editor.controller.flush();
+    editor.answers[0].resolve(answer(4));
+    await pending;
+    expect(editor.controller.readVersion()).toBe(4);
+  });
+});
