@@ -58,11 +58,33 @@ describe("CheckPill", () => {
   it("closes on Escape and gives the focus back to the pill", async () => {
     await mountPill();
     await clickTestId("check-pill");
+    findTestId("check-item-0").focus();
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(hasTestId("check-panel")).toBe(false);
     expect(document.activeElement).toBe(findTestId("check-pill"));
+  });
+
+  it("closes on Escape from the editor and leaves the focus there", async () => {
+    await mountPill();
+    await clickTestId("check-pill");
+    const editor = document.createElement("textarea"); // 항목을 눌러 원문으로 간 뒤 — 포커스는 판 밖
+    document.body.append(editor);
+    editor.focus();
+    await act(async () => {
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(hasTestId("check-panel")).toBe(false);
+    expect(document.activeElement).toBe(editor);
+    editor.remove();
+  });
+
+  it("puts the panel after the pill so Tab goes from the pill into the list", async () => {
+    await mountPill();
+    await clickTestId("check-pill");
+    const order = findTestId("check-pill").compareDocumentPosition(findTestId("check-panel"));
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("caps the panel height and scrolls inside it", async () => {

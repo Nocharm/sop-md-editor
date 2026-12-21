@@ -1,6 +1,6 @@
 # 화면 모양 개편 — 배치 C + 모노 아연 (설계)
 
-> 상태: 승인(2026-12-21). 구현 계획 [`docs/plans/2026-12-21-visual-redesign.md`](../plans/2026-12-21-visual-redesign.md). 시안: 배치 비교 https://claude.ai/artifact/97mnFkVGHzQGjdS9NgLGcF · 테마 넷 https://claude.ai/artifact/4eMS8cp65DXoJ2wFUhymi8 · 모노 아연 세부 https://claude.ai/artifact/PaUeSVyubvDRBjNHERGcif (사용자 계정에서만 열린다).
+> 상태: 구현 끝(2026-12-22, T1~T7 · 최종 검토 — `main`). 승인 2026-12-21. 구현 계획 [`docs/plans/2026-12-21-visual-redesign.md`](../plans/2026-12-21-visual-redesign.md). 시안: 배치 비교 https://claude.ai/artifact/97mnFkVGHzQGjdS9NgLGcF · 테마 넷 https://claude.ai/artifact/4eMS8cp65DXoJ2wFUhymi8 · 모노 아연 세부 https://claude.ai/artifact/PaUeSVyubvDRBjNHERGcif (사용자 계정에서만 열린다).
 > 제품 설계는 [`2026-12-21-sop-md-editor-design.md`](2026-12-21-sop-md-editor-design.md). 이 문서는 겉모양과 화면 틀만 다룬다 — 기능 · API · DB는 그대로.
 
 ## 1. 왜

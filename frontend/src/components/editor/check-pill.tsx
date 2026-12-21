@@ -7,7 +7,7 @@ import { Icon } from "@/components/ui/icons";
 import type { Issue } from "@/lib/api-preview";
 import { groupChecks } from "@/lib/check-model";
 import { useT } from "@/lib/i18n";
-import { useDismiss } from "@/lib/use-dismiss";
+import { isFocusInside, useDismiss } from "@/lib/use-dismiss";
 
 import { CheckPanel } from "./check-panel";
 
@@ -36,13 +36,15 @@ export function CheckPill({ checks, canFix, onSelect, onFix }: CheckPillProps) {
   const severity: PillSeverity = block.length > 0 ? "block" : warn.length > 0 ? "warn" : "none";
 
   useDismiss(boxRef, isOpen, (reason) => {
+    // 항목을 눌러 원문으로 간 뒤 친 Escape면 포커스는 원문에 둔다 — 알약으로 옮기면 다음 타자가 원문에 들어가지 않는다
+    const shouldRefocus = reason === "escape" && isFocusInside(boxRef.current);
     setIsOpen(false);
-    if (reason === "escape") pillRef.current?.focus();
+    if (shouldRefocus) pillRef.current?.focus();
   });
 
   return (
-    <div ref={boxRef} className="fixed right-8 bottom-4 z-30 flex flex-col items-end gap-2">
-      {isOpen ? <CheckPanel id={panelId} checks={checks} canFix={canFix} onSelect={onSelect} onFix={onFix} /> : null}
+    // 판은 알약 뒤에 둬 Tab이 알약에서 목록으로 간다 — 보이기는 flex-col-reverse로 알약 위
+    <div ref={boxRef} className="fixed right-8 bottom-4 z-30 flex flex-col-reverse items-end gap-2">
       <button
         ref={pillRef}
         type="button"
@@ -61,6 +63,7 @@ export function CheckPill({ checks, canFix, onSelect, onFix }: CheckPillProps) {
         <span data-testid="check-count-warn">{t("check-panel.count-warn", { count: warn.length })}</span>
         <Icon name={isOpen ? "chevron-down" : "chevron-up"} />
       </button>
+      {isOpen ? <CheckPanel id={panelId} checks={checks} canFix={canFix} onSelect={onSelect} onFix={onFix} /> : null}
     </div>
   );
 }

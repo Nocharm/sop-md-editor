@@ -7,7 +7,7 @@ UI 요소에 안정적인 식별자(`data-testid`)를 부여해, 나중에 디�
 ## 규칙
 
 - **인터랙티브·상태 요소에 `data-testid`를 부여한다** — 사용자가 조작하거나 동작/상태가 바뀌는 요소.
-- **형식: `surface-role`** — 화면·컴포넌트 이름과 역할을 소문자 케밥으로 잇는다(이 저장소의 관례). 예: `editor-source`, `new-doc-submit`, `top-bar-user`.
+- **형식: `surface-role`** — 화면·컴포넌트 이름과 역할을 소문자 케밥으로 잇는다(이 저장소의 관례). 예: `editor-source`, `new-doc-submit`, `rail-user`.
 - **리스트 항목은 식별 키를 덧붙인다** — `docs-row-${doc.id}`, `checks-item-${key}` 처럼 인스턴스를 유일하게 구분.
 - **식별 전용으로만 쓴다** — `data-testid`로 스타일링하거나 동작을 분기하지 않는다. 스타일은 `className`, 동작은 props로.
 

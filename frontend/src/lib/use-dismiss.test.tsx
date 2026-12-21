@@ -60,6 +60,16 @@ describe("useDismiss", () => {
     expect(onClose).toHaveBeenCalledWith("escape");
   });
 
+  it("leaves an Escape another widget already handled (CodeMirror closing its own popup)", async () => {
+    const onClose = vi.fn();
+    await renderUi(<Probe isOpen onClose={onClose} />);
+    findTestId("outside").addEventListener("keydown", (event) => event.preventDefault());
+    await act(async () => {
+      findTestId("outside").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("ignores other keys", async () => {
     const onClose = vi.fn();
     await renderUi(<Probe isOpen onClose={onClose} />);

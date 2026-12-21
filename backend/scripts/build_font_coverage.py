@@ -4,6 +4,7 @@
 """
 
 import json
+import unicodedata
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
@@ -15,8 +16,11 @@ def compute_font_coverage(font_dir: Path) -> list[list[int]]:
     codes: set[int] = set()
     for path in sorted(font_dir.glob("*.[ot]tf")):  # TrueType(Nanum · Noto)과 CFF OpenType(Pretendard) 둘 다
         with TTFont(path, lazy=True) as font:
-            # .notdef에 이어진 글자는 글꼴에 모양이 없다 — 덮었다고 치지 않는다
-            codes.update(code for code, glyph in font.getBestCmap().items() if glyph != ".notdef")
+            # .notdef에 이어진 글자는 글꼴에 모양이 없다 — 덮었다고 치지 않는다.
+            # 사설 영역(Co)도 넣지 않는다 — Word Symbol · Wingdings에서 온 U+F0xx는 글꼴마다 다른 모양으로 찍혀 늘 알려야 한다
+            codes.update(
+                code for code, glyph in font.getBestCmap().items() if glyph != ".notdef" and unicodedata.category(chr(code)) != "Co"
+            )
     ranges: list[list[int]] = []
     for code in sorted(codes):
         if ranges and ranges[-1][1] + 1 == code:

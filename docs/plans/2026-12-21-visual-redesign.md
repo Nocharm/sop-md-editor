@@ -203,9 +203,9 @@
 
 ### Task 8: 끝까지 확인 · 문서 정리 · 최종 검토 (메인 세션)
 
-- [ ] **Step 1:** backend `pytest -n auto` · ruff, frontend `vitest` · lint · tsc · `npm run build`(경고 0), `ci/test-deploy.sh` — 모두 초록.
-- [ ] **Step 2:** 새 sqlite로 backend :8787 · frontend :3787을 띄워 `SHOTS=1 node frontend/scripts/pw-smoke.mjs` — 8/8.
-- [ ] **Step 3: 화면 그림** — 1600px · 1080px에서 문서 목록 · 문서 · 편집(초안 · 얼림 · 발행) · 검사 판 펼침 · 비교 · 관리 · "나" 메뉴, 견본 여섯 가운데 셋(indigo · amber · mono), 120자 제목 · 40자 번호 문서(Review Focus 1 · 2), 검사 100개 문서(Review Focus 5). 겹침이 보이면 이 단계에서 고친다.
-- [ ] **Step 4: 문서** — 설계 §6.3 화면 그림(위 막대 → 배치 C), `frontend/CLAUDE.md` 구조 줄, README가 화면을 말하면 그 절, 화면 개편 설계 머리 상태를 "구현 끝(날짜)"로, PROGRESS를 브랜치마다 한 줄로 합침.
-- [ ] **Step 5: 최종 검토** — 가장 강한 model의 새 검토자 하나가 T1 앞 `main`부터 끝까지 diff를 한 번(설계 V1~V10 · Global Constraints · Review Focus 기준). 고칠 것은 한 번에 모아 고친 뒤 그 고침만 다시 본다.
+- [x] **Step 1:** backend `pytest -n auto` · ruff, frontend `vitest` · lint · tsc · `npm run build`(경고 0), `ci/test-deploy.sh` — 모두 초록.
+- [x] **Step 2:** 새 sqlite로 backend :8787 · frontend :3787을 띄워 `SHOTS=1 node frontend/scripts/pw-smoke.mjs` — 8/8.
+- [x] **Step 3: 화면 그림** — 1600px · 1080px에서 문서 목록 · 문서 · 편집(초안 · 얼림 · 발행) · 검사 판 펼침 · 비교 · 관리 · "나" 메뉴, 견본 여섯 가운데 셋(indigo · amber · mono), 120자 제목 · 40자 번호 문서(Review Focus 1 · 2), 검사 100개 문서(Review Focus 5). 겹침이 보이면 이 단계에서 고친다.
+- [x] **Step 4: 문서** — 설계 §6.3 화면 그림(위 막대 → 배치 C), `frontend/CLAUDE.md` 구조 줄, README가 화면을 말하면 그 절, 화면 개편 설계 머리 상태를 "구현 끝(날짜)"로, PROGRESS를 브랜치마다 한 줄로 합침.
+- [x] **Step 5: 최종 검토** — 가장 강한 model의 새 검토자 하나가 T1 앞 `main`부터 끝까지 diff를 한 번(설계 V1~V10 · Global Constraints · Review Focus 기준). 고칠 것은 한 번에 모아 고친 뒤 그 고침만 다시 본다.
 - [ ] **Step 6: 보고** — 지금(`.dev/smoke/before/`)/새로 나란히 놓은 HTML 아티팩트, 이 계획의 결정을 설계로 옮기고 계획 파일을 지우는 것은 사용자 확인 뒤(1단계와 같다).

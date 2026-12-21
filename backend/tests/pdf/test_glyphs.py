@@ -1,6 +1,8 @@
 """Glyph coverage tests — the coverage table matches the fonts, and the check flags only what no font prints."""
 
 import json
+import re
+import unicodedata
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
@@ -26,8 +28,30 @@ def test_font_coverage_file_matches_fonts() -> None:
 
 
 def _cmap_codes(path: Path) -> set[int]:
+    # 사설 영역(Co)은 표에 넣지 않는다 — 글꼴마다 모양이 달라 늘 알려야 한다
     with TTFont(path, lazy=True) as font:
-        return {code for code, glyph in font.getBestCmap().items() if glyph != ".notdef"}
+        return {code for code, glyph in font.getBestCmap().items() if glyph != ".notdef" and unicodedata.category(chr(code)) != "Co"}
+
+
+def _read_family(path: Path) -> str:
+    with TTFont(path, lazy=True) as font:
+        names = font["name"]
+        return str(names.getDebugName(16) or names.getDebugName(1))
+
+
+def test_every_font_is_in_the_body_and_the_code_font_lists() -> None:
+    # 덮는 글자 표 하나로 본문과 코드를 함께 본다 — 어느 목록에 빠진 글꼴이 있으면 그 글꼴에만 있는 글자가 검사를 지나 빈 네모로 찍힌다
+    families = {_read_family(path) for path in FONT_DIR.glob("*.[ot]tf")}
+    styles = PDF_DIR / "styles"
+    code_list = re.search(r"#let code-fonts = \((.*)\)", (styles / "lib.typ").read_text(encoding="utf-8"))
+    assert code_list is not None
+    lists = {"lib.typ code-fonts": code_list.group(1)}
+    for name in ("sop.typ", "wi.typ"):
+        body = re.search(r"#set text\(font: \((.*?)\)", (styles / name).read_text(encoding="utf-8"))
+        assert body is not None, name
+        lists[name] = body.group(1)
+    for where, fonts in lists.items():
+        assert [family for family in sorted(families) if f'"{family}"' not in fonts] == [], where
 
 
 def test_font_coverage_never_drops_a_font_file() -> None:
@@ -65,6 +89,13 @@ def test_glyph_check_flags_uncovered() -> None:
         ("glyph_missing", 0, {"char": "𝄞", "code": "U+1D11E"})
     ]
     assert check_glyphs(tree_of("25℃ 10㎖ 5㎎ μ ① é ≒\n")) == []
+
+
+def test_glyph_check_flags_private_use_characters() -> None:
+    # Word Symbol · Wingdings에서 온 글자(U+F044 = 그 글꼴의 Δ)는 사설 영역이라 어느 글꼴로 찍어도 다른 모양이다
+    issues = check_glyphs(tree_of(f"델타 {chr(0xF044)}\n"))
+
+    assert [(i.code, dict(i.args)) for i in issues] == [("glyph_missing", {"char": chr(0xF044), "code": "U+F044"})]
 
 
 def test_glyph_check_reports_each_char_once_at_its_first_line() -> None:
