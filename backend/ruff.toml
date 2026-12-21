@@ -6,7 +6,7 @@ target-version = "py311"
 
 [lint]
 # 기본(E4·E7·E9·F)에 더해: B 흔한 버그 꼴, BLE 모든 예외 삼키기(경계에서만 `# noqa: BLE001 -- 사유`), UP 3.11 문법, TID 금지 import.
-# extend-select = ["B", "BLE", "UP", "TID"]
+extend-select = ["B", "BLE", "UP", "TID"]
 
 [lint.flake8-bugbear]
 # FastAPI 의존성 선언은 기본값 자리의 호출이 정상이다.
