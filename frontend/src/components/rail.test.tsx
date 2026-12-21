@@ -30,6 +30,27 @@ beforeEach(() => {
 });
 
 describe("Rail", () => {
+  it("offers the six accent swatches, the chosen one pressed", async () => {
+    await mountRail(MEMBER);
+    await clickTestId("rail-me");
+    for (const id of ["indigo", "green", "amber", "rose", "slate", "mono"]) {
+      const swatch = findTestId(`rail-accent-${id}`);
+      expect(swatch.getAttribute("aria-label")).toBeTruthy();
+      expect(swatch.getAttribute("aria-pressed")).toBe(id === "indigo" ? "true" : "false");
+    }
+  });
+
+  it("switches the accent on <html> when a swatch is pressed", async () => {
+    await mountRail(MEMBER);
+    await clickTestId("rail-me");
+    await clickTestId("rail-accent-amber");
+    expect(document.documentElement.dataset.accent).toBe("amber");
+    expect(findTestId("rail-accent-amber").getAttribute("aria-pressed")).toBe("true");
+    expect(findTestId("rail-accent-indigo").getAttribute("aria-pressed")).toBe("false");
+    expect(window.localStorage.getItem("smde.accent")).toBe("amber");
+  });
+
+
   it("shows the admin link only to an administrator", async () => {
     await mountRail(MEMBER);
     expect(hasTestId("rail-documents")).toBe(true);

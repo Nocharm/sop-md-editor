@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const ACCENT_IDS = ["indigo", "green", "amber", "rose", "slate", "mono"] as const;
+import { ACCENT_IDS } from "@/lib/accent";
+
 const NON_COLOUR = /^--(font|radius)/; // 글꼴 · 모서리 토큰은 색이 아니다
 
 type Tokens = Record<string, string>;
