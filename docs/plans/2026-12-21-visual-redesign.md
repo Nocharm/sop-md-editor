@@ -180,7 +180,7 @@
 **Interfaces:**
 - Consumes: `compute_font_coverage(font_dir) -> list[list[int]]` · `load_font_coverage() -> frozenset[int]`(그대로).
 
-- [ ] **Step 1: 시험 먼저**
+- [x] **Step 1: 시험 먼저**
   ```python
   def test_coverage_table_is_up_to_date():
       assert load_font_coverage() == expand(compute_font_coverage(FONT_DIR))  # expand: 구간 → 글자 집합
@@ -195,11 +195,11 @@
           assert '("Pretendard", "NanumGothic", "Noto Sans KR")' in (STYLES_DIR / name).read_text(encoding="utf-8")
   ```
   조판 시험: 한글 · 영문 · `≒ ㎖ ℃ ①` 한 문단을 조판한 PDF 바이트에 `Pretendard` 글꼴 이름이 있다.
-- [ ] **Step 2:** `.venv/bin/python -m pytest tests/pdf -q` — FAIL.
-- [ ] **Step 3:** 글꼴 파일 · 라이선스, `.typ` 두 파일, 덮는 글자 스크립트(`*.otf`도), `.venv/bin/python -m scripts.build_font_coverage`로 표를 다시 뽑는다.
-- [ ] **Step 4:** `.venv/bin/python -m pytest tests/ -q -n auto && .venv/bin/ruff check app/ tests/ scripts/` — 초록.
-- [ ] **Step 5:** 설계 §6.8 글꼴 줄 · D7 행을 "2026-12-21 화면 개편(V8)에서 본문 첫 글꼴을 Pretendard로, Nanum · Noto는 뒤로 남김(Noto에 없고 Nanum에만 있는 글자 65자)"로 고친다.
-- [ ] **Step 6: Commit** — `feat(pdf): Pretendard first for the PDF body, Nanum and Noto kept as fallbacks — PDF 본문 Pretendard`.
+- [x] **Step 2:** `.venv/bin/python -m pytest tests/pdf -q` — FAIL.
+- [x] **Step 3:** 글꼴 파일 · 라이선스, `.typ` 두 파일, 덮는 글자 스크립트(`*.otf`도), `.venv/bin/python -m scripts.build_font_coverage`로 표를 다시 뽑는다.
+- [x] **Step 4:** `.venv/bin/python -m pytest tests/ -q -n auto && .venv/bin/ruff check app/ tests/ scripts/` — 초록.
+- [x] **Step 5:** 설계 §6.8 글꼴 줄 · D7 행을 "2026-12-21 화면 개편(V8)에서 본문 첫 글꼴을 Pretendard로, Nanum · Noto는 뒤로 남김(Noto에 없고 Nanum에만 있는 글자 65자)"로 고친다.
+- [x] **Step 6: Commit** — `feat(pdf): Pretendard first for the PDF body, Nanum and Noto kept as fallbacks — PDF 본문 Pretendard`.
 
 ### Task 8: 끝까지 확인 · 문서 정리 · 최종 검토 (메인 세션)
 

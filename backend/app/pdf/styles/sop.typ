@@ -10,7 +10,7 @@
 #let lang = if tree.lang in ("ko", "en") { tree.lang } else { "en" }
 
 #set document(title: field("title"))
-#set text(font: ("NanumGothic", "Noto Sans KR"), fallback: false, size: 10pt, lang: lang)
+#set text(font: ("Pretendard", "NanumGothic", "Noto Sans KR"), fallback: false, size: 10pt, lang: lang)
 #set page(
   paper: "a4",
   margin: (top: 30mm, rest: 20mm),
