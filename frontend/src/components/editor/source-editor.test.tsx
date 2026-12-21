@@ -22,6 +22,7 @@ const SOURCE: SourceView = {
 };
 
 const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], blocks: [] };
+const HEADER = { crumbs: [], title: "Gloves", meta: null }; // 판 화면이 지어 넘기는 머리
 const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
 const RENUMBER = "POST /api/revisions/7/renumber";
@@ -105,6 +106,7 @@ async function mount(source: SourceView = SOURCE, onReload: () => void = () => {
         <SourceEditor
           revision={makeRevision(options.actions)}
           source={source}
+          header={HEADER}
           initialLine={options.initialLine}
           onReload={onReload}
           onRevisionChanged={() => {}}
@@ -307,6 +309,7 @@ describe("SourceEditor — preview and checks", () => {
     const view = await mount({ ...SOURCE, source: "a\nb\nc\n" });
     expect(readTestId("check-count-block")).toBe("Blocking 1");
     expect(readTestId("check-count-warn")).toBe("Warnings 1");
+    await clickTestId("check-pill");
     expect(readTestId("check-item-0")).toContain("Line 3");
     expect(readTestId("check-item-0")).toContain(MESSAGES.en["check.code_fence"]);
     expect(readTestId("check-item-1")).toContain(MESSAGES.en["check.why_outside_list"]);
@@ -318,6 +321,7 @@ describe("SourceEditor — preview and checks", () => {
   it("says when there is nothing to fix", async () => {
     stubApi({});
     await mount();
+    await clickTestId("check-pill");
     expect(readTestId("check-empty")).toBe(MESSAGES.en["check-panel.empty"]);
   });
 
@@ -327,6 +331,7 @@ describe("SourceEditor — preview and checks", () => {
     const view = await mount({ ...SOURCE, source: "x :icon[old] y\n" });
     await typeAt(view, 0, "AB");
 
+    await clickTestId("check-pill");
     await clickTestId("check-fix-0");
     expect(view.state.doc.toString()).toBe("ABx :icon[new] y\n");
     expect(readTestId("editor-save-status")).toBe(MESSAGES.en["editor.status.unsaved"]);
@@ -338,6 +343,7 @@ describe("SourceEditor — preview and checks", () => {
     const merged = makeIssue("icon_merged", "warn", 0, { args: { key: "old", into: "new" }, fix: [{ start: 8, end: 11, text: "new" }] });
     stubApi({ [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, checks: [merged] }) });
     await mount({ ...SOURCE, source: "x :icon[old] y\n", can_write: false });
+    await clickTestId("check-pill");
     expect(host.querySelector('[data-testid="check-item-0"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="check-fix-0"]')).toBeNull();
     expect(host.querySelector<HTMLButtonElement>('[data-testid="renumber-run"]')?.disabled).toBe(true);
@@ -431,6 +437,7 @@ describe("SourceEditor — inserting", () => {
   it("gives someone who is not the author no picture button and no working insert buttons", async () => {
     stubApi({});
     await mount({ ...SOURCE, can_write: false });
+    await clickTestId("insert-more");
     expect(host.querySelector('[data-testid="insert-image"]')).toBeNull();
     expect(findTestId<HTMLButtonElement>("insert-why").disabled).toBe(true);
   });
@@ -678,5 +685,27 @@ describe("SourceEditor — history", () => {
     await clickTestId("history-toggle");
     expect(host.querySelector('[data-testid="history-snapshot-12"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="history-restore-12"]')).toBeNull();
+  });
+});
+
+describe("SourceEditor — frame", () => {
+  it("draws the page header with the save status, history, PDF and the revision button", async () => {
+    stubApi({});
+    await mount(SOURCE, () => {}, { actions: ["freeze"] });
+    const header = findTestId("editor-header");
+    expect(header.textContent).toContain("Gloves");
+    for (const id of ["editor-save-status", "history-toggle", "pdf-download", "revision-action-freeze"]) {
+      expect(header.querySelector(`[data-testid="${id}"]`), id).not.toBeNull();
+    }
+  });
+
+  it("hides the preview with the preview toggle and keeps counting the checks", async () => {
+    stubApi({ [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, checks: [makeIssue("code_fence", "block", 0)] }) });
+    await mount();
+    expect(findTestId("preview-toggle").getAttribute("aria-pressed")).toBe("true");
+    await clickTestId("preview-toggle");
+    expect(findTestId("preview-toggle").getAttribute("aria-pressed")).toBe("false");
+    expect(findTestId("preview-pane").hidden).toBe(true);
+    expect(readTestId("check-count-block")).toBe("Blocking 1");
   });
 });

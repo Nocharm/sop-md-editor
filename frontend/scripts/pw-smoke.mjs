@@ -223,7 +223,8 @@ async function step2InsertBlocks() {
   await byId(page, "table-grid-apply").click();
   await byId(page, "table-grid").waitFor({ state: "detached" });
   await focusEditorEnd(page);
-  // figure: upload as the document's asset
+  // figure: upload as the document's asset — the picture helper sits in the "+ Insert" menu
+  await byId(page, "insert-more").click();
   await byId(page, "insert-image").click();
   await byId(page, "image-dialog").waitFor();
   await byId(page, "image-dialog-file").setInputFiles(IMAGE_FILE);
@@ -257,9 +258,14 @@ async function step3Renumber() {
   const page = state.page;
   await focusEditorEnd(page);
   await selectHeading(page, 2, "9.9 Wrong number");
+  await byId(page, "check-pill").click();
   const issue = byId(page, "check-panel").getByText(/Out of order/);
   await issue.first().waitFor();
   await byId(page, "renumber-run").click();
+  // pressing outside closes the checks panel: open it again so "hidden" means the check went away, not the panel
+  await byId(page, "check-panel").waitFor({ state: "detached" });
+  await byId(page, "check-pill").click();
+  await byId(page, "check-panel").waitFor();
   await issue.first().waitFor({ state: "hidden" });
   const text = await readEditorText(page);
   assert(!text.includes("9.9"), "the wrong number is still in the source");

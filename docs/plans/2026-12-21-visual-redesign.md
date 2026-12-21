@@ -148,13 +148,13 @@
 - Produces: `CheckPill({ checks; canFix; onSelect; onFix })` — `check-pill` 단추(`check-count-block` · `check-count-warn` testid는 알약 안으로), 누르면 `check-panel`(지금 `CheckPanel` 내용 그대로 — `check-item-<i>` · `check-fix-<i>` · `check-empty`). 막음이 있으면 알약 테두리 · 글 `danger`. 판은 화면 오른쪽 아래 고정, 높이 한도(`max-h-[60vh]`) · 안에서 굴림, 항목을 눌러도 열린 채, Escape · 바깥 누름으로 닫힘(`useDismiss`).
 - 넣기 막대: 밖 — `insert-heading`(select 그대로) · `insert-numbered` · `insert-bullet` · `insert-why` · `insert-table` · `insert-icon`, 안(`insert-more` → `Menu`) — `insert-note` · `insert-warning` · `insert-image`(작성자만) · `insert-hr`. 오른쪽 `renumber-run` · `preview-toggle`(`aria-pressed`, 끄면 미리보기 칸을 숨기고 원문이 넓어진다 — 미리보기 계산 · 검사는 계속).
 
-- [ ] **Step 1: 시험 먼저** — `revision-actions-model.test.ts`: `["unfreeze","publish"]` → 주 `publish` · 나머지 `["unfreeze"]`, `["open_next"]` → 주 `open_next`, `[]` → 주 null. `check-pill.test.tsx`: 막음 1 · 경고 2면 알약 글과 `data-severity="block"`, 누르면 `check-panel`, 항목을 눌러도 열림, Escape로 닫힘 · 포커스가 알약으로, 판에 `max-h-[60vh]`와 `overflow-auto`. `insert-toolbar.test.tsx`: 밖 단추 여섯, `insert-more` 안에 넷(작성자 아니면 `insert-image` 없음), `disabled`면 밖 단추와 `insert-more` 모두 막힘. `revision-actions.test.tsx`에 split: 주 단추는 primary, `revision-more` 안에 `revision-action-unfreeze`.
-- [ ] **Step 2:** FAIL 확인.
-- [ ] **Step 3:** 구현. 편집 화면 높이는 창 높이에 맞춰(머리 · 도구 줄을 뺀 나머지), 두 칸 아래에 알약 높이만큼 여백(Review Focus 2). 띠들(남긴 글 · 로그인 끝 · 충돌 · 읽기 전용 · 발행 판)은 머리 아래 지금 차례 그대로.
-- [ ] **Step 4:** `source-editor.test.tsx`의 검사 · 넣기 · 판 단추 시험을 새 자리로(알약 열기 · `insert-more` 열기) — **기대값은 그대로**.
-- [ ] **Step 5: 스모크** — `insert-image` 앞에 `insert-more` 누르기(지금 224줄), `check-panel`에서 글을 찾기 전에 `check-pill` 누르기(지금 257줄). 단계 · 기대값 그대로.
-- [ ] **Step 6:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
-- [ ] **Step 7: Commit** — `feat(editor): header actions, folded insert menu and a checks pill — 편집 화면 틀(배치 C)`.
+- [x] **Step 1: 시험 먼저** — `revision-actions-model.test.ts`: `["unfreeze","publish"]` → 주 `publish` · 나머지 `["unfreeze"]`, `["open_next"]` → 주 `open_next`, `[]` → 주 null. `check-pill.test.tsx`: 막음 1 · 경고 2면 알약 글과 `data-severity="block"`, 누르면 `check-panel`, 항목을 눌러도 열림, Escape로 닫힘 · 포커스가 알약으로, 판에 `max-h-[60vh]`와 `overflow-auto`. `insert-toolbar.test.tsx`: 밖 단추 여섯, `insert-more` 안에 넷(작성자 아니면 `insert-image` 없음), `disabled`면 밖 단추와 `insert-more` 모두 막힘. `revision-actions.test.tsx`에 split: 주 단추는 primary, `revision-more` 안에 `revision-action-unfreeze`.
+- [x] **Step 2:** FAIL 확인.
+- [x] **Step 3:** 구현. 편집 화면 높이는 창 높이에 맞춰(머리 · 도구 줄을 뺀 나머지), 두 칸 아래에 알약 높이만큼 여백(Review Focus 2). 띠들(남긴 글 · 로그인 끝 · 충돌 · 읽기 전용 · 발행 판)은 머리 아래 지금 차례 그대로.
+- [x] **Step 4:** `source-editor.test.tsx`의 검사 · 넣기 · 판 단추 시험을 새 자리로(알약 열기 · `insert-more` 열기) — **기대값은 그대로**.
+- [x] **Step 5: 스모크** — `insert-image` 앞에 `insert-more` 누르기(지금 224줄), `check-panel`에서 글을 찾기 전에 `check-pill` 누르기(지금 257줄). 단계 · 기대값 그대로.
+- [x] **Step 6:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
+- [x] **Step 7: Commit** — `feat(editor): header actions, folded insert menu and a checks pill — 편집 화면 틀(배치 C)`.
 
 ### Task 6: 문서 목록 표 · 나머지 화면 맞추기
 

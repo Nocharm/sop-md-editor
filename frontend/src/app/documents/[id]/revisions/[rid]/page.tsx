@@ -1,9 +1,9 @@
-// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문). 왼쪽 원문 · 오른쪽 미리보기 · 아래 검사 칸은 SourceEditor가 그린다.
+// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문). 머리의 경로 · 제목 · 메타는 여기서 짓고, 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
-import { SourceEditor } from "@/components/editor/source-editor";
+import { SourceEditor, type EditorHeader } from "@/components/editor/source-editor";
 import { PageHeader } from "@/components/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
 import { PublishedBanner } from "@/components/revisions/published-banner";
@@ -15,6 +15,7 @@ import { useApiResource } from "@/lib/use-api-resource";
 
 interface RevisionSourceProps {
   revision: RevisionDetail;
+  header: EditorHeader;
   lang: DocLang;
   initialLine?: number;
   onRevisionChanged: () => void;
@@ -22,16 +23,32 @@ interface RevisionSourceProps {
   onOpenSource: (lang: DocLang, line: number) => void;
 }
 
-function RevisionSource({ revision, lang, initialLine, onRevisionChanged, onOpenedNext, onOpenSource }: RevisionSourceProps) {
+function RevisionSource({ revision, header, lang, initialLine, onRevisionChanged, onOpenedNext, onOpenSource }: RevisionSourceProps) {
   const t = useT();
   // 상태가 바뀌면(얼림 · 풀기 · 발행) can_write도 바뀐다 — 상태를 key에 넣어 원문을 다시 읽는다
   const { data, error, reload } = useApiResource(`source-${revision.id}-${lang}-${revision.state}`, () => getSource(revision.id, lang));
-  if (error) return <p data-testid="editor-error" className="text-danger">{describeApiError(error, t)}</p>;
-  if (!data) return <p data-testid="editor-loading" className="text-ink-3">{t("common.loading")}</p>;
+  if (!data) {
+    return (
+      <>
+        <PageHeader testId="editor-header" {...header} />
+        {revision.state === "published" ? <PublishedBanner /> : null}
+        {error ? (
+          <p data-testid="editor-error" className="text-danger">
+            {describeApiError(error, t)}
+          </p>
+        ) : (
+          <p data-testid="editor-loading" className="text-ink-3">
+            {t("common.loading")}
+          </p>
+        )}
+      </>
+    );
+  }
   return (
     <SourceEditor
       key={`${revision.id}-${lang}-${revision.state}-${data.version}`}
       revision={revision}
+      header={header}
       source={data}
       initialLine={initialLine}
       onReload={reload}
@@ -54,48 +71,51 @@ export default function RevisionEditorPage() {
   const requestedLine = searchParams.get("line"); // 0부터 — 얼림 막힘 목록이 다른 언어 원문의 그 줄로 보낼 때
   const initialLine = requestedLine !== null && /^\d+$/.test(requestedLine) ? Number(requestedLine) : undefined;
 
+  const header: EditorHeader | null = revision
+    ? {
+        crumbs: [
+          { label: t("rail.documents"), href: "/" },
+          { label: revision.document.doc_no ?? t("docs.no-number"), href: `/documents/${params.id}`, testId: "editor-back" },
+        ],
+        title: revision.document.title,
+        meta: (
+          <>
+            <span className="font-mono text-xs [overflow-wrap:anywhere]">{revision.document.doc_no ?? t("docs.no-number")}</span>
+            <span aria-hidden="true">·</span>
+            <span>{formatRevisionLabel(revision, t)}</span>
+            {lang ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span data-testid="editor-lang">{t(`lang.${lang}`)}</span>
+              </>
+            ) : null}
+            <StatusChip state={revision.state} testId="revision-state" />
+          </>
+        ),
+      }
+    : null;
+
   return (
     <section className="flex flex-col gap-3">
       {error ? <p data-testid="editor-error" className="text-danger">{describeApiError(error, t)}</p> : null}
       {isLoading ? <p data-testid="editor-loading" className="text-ink-3">{t("common.loading")}</p> : null}
-      {revision ? (
-        <>
-          <PageHeader
-            testId="editor-header"
-            crumbs={[
-              { label: t("rail.documents"), href: "/" },
-              { label: revision.document.doc_no ?? t("docs.no-number"), href: `/documents/${params.id}`, testId: "editor-back" },
-            ]}
-            title={revision.document.title}
-            meta={
-              <>
-                <span className="font-mono text-xs [overflow-wrap:anywhere]">{revision.document.doc_no ?? t("docs.no-number")}</span>
-                <span aria-hidden="true">·</span>
-                <span>{formatRevisionLabel(revision, t)}</span>
-                {lang ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span data-testid="editor-lang">{t(`lang.${lang}`)}</span>
-                  </>
-                ) : null}
-                <StatusChip state={revision.state} testId="revision-state" />
-              </>
-            }
+      {revision && header ? (
+        lang ? (
+          <RevisionSource
+            revision={revision}
+            header={header}
+            lang={lang}
+            initialLine={initialLine}
+            onRevisionChanged={reload}
+            onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}
+            onOpenSource={(nextLang, line) => router.push(`/documents/${params.id}/revisions/${revisionId}?lang=${nextLang}&line=${line}`)}
           />
-          {revision.state === "published" ? <PublishedBanner /> : null}
-          {lang ? (
-            <RevisionSource
-              revision={revision}
-              lang={lang}
-              initialLine={initialLine}
-              onRevisionChanged={reload}
-              onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}
-              onOpenSource={(nextLang, line) => router.push(`/documents/${params.id}/revisions/${revisionId}?lang=${nextLang}&line=${line}`)}
-            />
-          ) : (
+        ) : (
+          <>
+            <PageHeader testId="editor-header" {...header} />
             <p data-testid="editor-no-source" className="text-ink-3">{t("rule.source_not_found")}</p>
-          )}
-        </>
+          </>
+        )
       ) : null}
     </section>
   );

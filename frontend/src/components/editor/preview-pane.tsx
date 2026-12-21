@@ -16,11 +16,12 @@ interface PreviewPaneProps {
   isLoaded: boolean;
   error: unknown;
   view: EditorView | null;
+  isHidden?: boolean; // 미리보기 끄기 — 칸만 숨기고 붙어 있는 굴림 맞춤 · 그림 채우기는 그대로 둔다
   mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
 }
 
-export function PreviewPane({ html, pending, isLoaded, error, view, mediaLoader, onSelectLine }: PreviewPaneProps) {
+export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = false, mediaLoader, onSelectLine }: PreviewPaneProps) {
   const t = useT();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const safeHtml = useMemo(() => sanitizePreviewHtml(html), [html]);
@@ -40,11 +41,12 @@ export function PreviewPane({ html, pending, isLoaded, error, view, mediaLoader,
     // 실패 줄은 칸 안에 둔다 — 칸 밖에 두면 원문 칸과 높이가 어긋난다
     <div
       ref={setRoot}
+      hidden={isHidden}
       role="region"
       aria-label={t("editor.preview")}
       aria-busy={pending}
       data-testid="preview-pane"
-      className="h-[60vh] min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4"
+      className="h-full min-h-0 min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4"
     >
       {error ? (
         <p data-testid="preview-error" role="status" className="mb-2 text-xs text-warn">
