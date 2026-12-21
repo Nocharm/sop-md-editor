@@ -99,7 +99,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
 ```
 
 3. 브라우저에서 `http://<server-ip>:<APP_PORT>/`를 연다 → `/login`으로 가면 로그인 단추 → Keycloak 로그인 → 돌아와 문서 목록이 보이면 된다.
-4. `APP_SYSADMINS`에 넣은 계정으로 상단 막대에 `Admin`이 보이는지 본다.
+4. `APP_SYSADMINS`에 넣은 계정으로 왼쪽 막대에 관리(Admin) 아이콘이 보이는지 본다.
 
 문제 해결 — 로그인 단추가 비활성이고 "로그인할 수 없습니다"가 보이면 `/api/auth/mode`의 issuer · client id가 비어 있다(`.env` 확인). 로그인 뒤 `No matching state found`나 CORS 오류는 A3의 Web origins · Redirect URIs 누락이다. 배포가 `APP_PORT`나 `AUTH_MODE`로 거절되면 메시지가 어느 칸인지 말해 준다.
 

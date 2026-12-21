@@ -14,7 +14,7 @@ import { useRedirect } from "@/lib/use-redirect";
 
 function DevLogin() {
   const t = useT();
-  useRedirect("/"); // dev 모드는 상단 막대에서 사용자를 고른다 — 로그인 화면이 없다
+  useRedirect("/"); // dev 모드는 왼쪽 막대 "나" 메뉴에서 사용자를 고른다 — 로그인 화면이 없다
   return (
     <p data-testid="login-dev" className="p-4 text-sm text-ink-2">
       {t("login.dev")}
