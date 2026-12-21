@@ -29,7 +29,7 @@ from app.templates.models import TemplateRuleSet
 from app.templates.rules import build_skeleton
 from app.templates.service import get_active_rule_set
 
-SNAPSHOT_COALESCE = timedelta(minutes=10)  # 같은 사람의 자동 저장 기록을 덮는 창(D11) — 늘리면 기록이 성기고, 줄이면 행이 는다
+SNAPSHOT_COALESCE = timedelta(minutes=10)  # 자동 저장 기록 하나가 덮는 창(D11, 기록을 처음 만든 때부터) — 늘리면 기록이 성기고, 줄이면 행이 는다
 
 
 @dataclass(frozen=True)
@@ -304,23 +304,25 @@ async def _write_source(
 
 
 async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime) -> None:
-    """이 사람의 마지막 autosave 기록이 창 안이면 그 행을 덮고, 아니면 새 행. 시각 비교는 SQL에서 — sqlite는 tz 없이 돌려준다."""
+    """이 사람의 마지막 autosave 기록의 창이 아직 열려 있으면(창 시작이 at - 10분보다 뒤) 그 행을 덮고, 아니면 새 행.
+    창 시작은 처음 만들 때 고정 — 덮을 때 saved_at만 바꾼다. 창 비교는 SQL에서(sqlite는 시각을 tz 없이 돌려준다)."""
+    is_open = (SourceSnapshot.window_started_at > at - SNAPSHOT_COALESCE).label("is_open")
     query = (
-        select(SourceSnapshot)
-        .where(
-            SourceSnapshot.source_id == source_id,
-            SourceSnapshot.reason == "autosave",
-            SourceSnapshot.saved_by == actor,
-            SourceSnapshot.saved_at > at - SNAPSHOT_COALESCE,
-        )
+        select(SourceSnapshot, is_open)
+        .where(SourceSnapshot.source_id == source_id, SourceSnapshot.reason == "autosave", SourceSnapshot.saved_by == actor)
         .order_by(SourceSnapshot.saved_at.desc(), SourceSnapshot.id.desc())
         .limit(1)
     )
-    recent = (await session.execute(query)).scalar_one_or_none()
-    if recent is None:
-        session.add(SourceSnapshot(source_id=source_id, version=version, source=text, reason="autosave", saved_by=actor, saved_at=at))
+    last = (await session.execute(query)).one_or_none()
+    if last is not None and last.is_open:
+        snapshot = last.SourceSnapshot
+        snapshot.source, snapshot.version, snapshot.saved_at = text, version, at
         return
-    recent.source, recent.version, recent.saved_at = text, version, at
+    session.add(
+        SourceSnapshot(
+            source_id=source_id, version=version, source=text, reason="autosave", saved_by=actor, saved_at=at, window_started_at=at
+        )
+    )
 
 
 async def _copy_front_matter(session: AsyncSession, revision: Revision, front_matter: Mapping[str, str]) -> None:

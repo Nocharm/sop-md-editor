@@ -55,7 +55,7 @@
 | D8 | 판 상태 draft → frozen → published. 얼림 풀기 = frozen → draft(사유 · 지운 PDF를 사건에). 새 판은 마지막 판이 발행됐을 때만. "검토 중"은 3단계 | 설계 §6.1 |
 | D9 | 작성자는 원문(언어)마다 하나(`revision_sources.author_login`). 넘기기는 지금 작성자나 관리자 | 설계 §6.4 "언어마다 작성자" — 2단계가 리비전 없이 받는다 |
 | D10 | **(사용자 확인 2026-12-21) 권한 1단계**: 로그인한 사람은 누구나 모든 문서 · 판을 읽고 문서를 만든다. 원문 쓰기는 그 원문의 작성자만, 얼림 · 얼림 풀기 · 발행 표시는 그 판 원문의 작성자나 관리자, 발행된 판에서 새 판 열기는 누구나(연 사람이 작성자), 관리(템플릿 규칙 · 아이콘 정식화 · 합치기 · 남의 작성자 넘기기)는 `APP_SYSADMINS`. 부서 단위 읽기 제한 · 권한 표는 3단계(검토) 계획에서 | 설계 §6.11 "그 밖의 직원: 발행된 판 읽기"보다 넓다 — HR 동기화 전에는 부서를 모른다 |
-| D11 | 저장: 마지막 입력 3초 뒤 자동 + 창을 가릴 때, 저장 안 된 채 떠나면 브라우저 경고. 낙관적 동시성 `version`(409 `version_conflict` → 다시 읽기 · 내 글 복사). 저장 기록: 같은 사람의 마지막 자동 기록이 10분 안이면 덮고 아니면 새로, 되돌리기 · 작성자 넘기기 · 얼림 전에는 늘 새로, 보관은 1단계 무기한 | 설계 §7 "쌓는 단위 · 보관 기간" |
+| D11 | 저장: 마지막 입력 3초 뒤 자동 + 창을 가릴 때, 저장 안 된 채 떠나면 브라우저 경고. 낙관적 동시성 `version`(409 `version_conflict` → 다시 읽기 · 내 글 복사). 저장 기록: 같은 사람의 마지막 자동 기록의 창이 열려 있으면 덮고 아니면 새로 — 창은 그 기록을 처음 만든 때(`window_started_at`)부터 10분으로 고정(덮어도 그대로라 쉬지 않고 써도 10분마다 기록이 쌓인다, 2026-12-21 T5 검토 전 결정), 되돌리기 · 작성자 넘기기 · 얼림 전에는 늘 새로, 보관은 1단계 무기한 | 설계 §7 "쌓는 단위 · 보관 기간" |
 | D12 | 표지는 서버가 저장 때 단다(`ensure_block_ids`). 응답의 고침을 화면이 그 뒤 친 글 위로 옮겨 달고, 사람이 건드린 자리의 고침은 버린다. 같은 표지가 둘이면 먼저 나온 것이 지킨다. 편집기는 표지를 흐린 원자 범위로 보인다 | 설계 §6.2 "편집기가 붙이고 흐리게, 사람은 손대지 않는다" |
 | D13 | API 글 위치 UTF-16 · 줄 0부터 · 원문 `\n`만(CRLF는 저장 · 미리보기 때 바꾼다) | CodeMirror와 같은 단위 |
 | D14 | 초안 PDF는 언제든 뽑히고 쪽마다 "DRAFT" 물자국, 검사로 막지 않는다. 얼릴 때 막는 검사가 없어야 하고 그때 뽑은 PDF를 판에 보관한다. "참고용 — 현행본은 EQUIS"는 앱의 발행 판 화면 띠이고 PDF에는 넣지 않는다 | 설계 §6.8 · U14 — PDF는 EQUIS에 올릴 정식 사본 |
@@ -492,7 +492,7 @@ def test_admin_new_version(client, sysadmin):   # dev.admin → 201 version 2 ·
     - `documents`: `id` · `kind` str(20) · `dept_code` str(100)? · `doc_no` str(100)? · `title` str(300) · `created_by` · `created_at`
     - `revisions`: `id` · `document_id` · `seq`(유일 `(document_id, seq)`) · `state` CHECK `draft|frozen|published` · `rule_set_id` FK `template_rule_sets` · `rev_label` str(50)? · `created_by` · `created_at` · `frozen_at`? · `frozen_by`? · `published_at`? · `approved_on` Date? · `effective_on` Date?
     - `revision_sources`: `id` · `revision_id` · `lang` CHECK `ko|en`(유일 `(revision_id, lang)`) · `source` Text · `version` int(1부터) · `author_login` · `updated_by` · `updated_at`
-    - `source_snapshots`: `id` · `source_id` · `version` · `source` Text · `reason` CHECK `created|autosave|restore|author|freeze` · `saved_by` · `saved_at`(색인 `(source_id, saved_at)`)
+    - `source_snapshots`: `id` · `source_id` · `version` · `source` Text · `reason` CHECK `created|autosave|restore|author|freeze` · `saved_by` · `saved_at`(색인 `(source_id, saved_at)`) · `window_started_at`?(autosave 창 시작 — 처음 만들 때만 정한다)
     - `revision_events`: `id` · `revision_id` · `kind` CHECK `created|author|restore|freeze|unfreeze|publish` · `actor` · `at` · `payload` JSON(원문 글 금지)
   - 서비스(`Lang = Literal["ko", "en"]`, `SNAPSHOT_COALESCE = timedelta(minutes=10)`):
     ```python
@@ -526,7 +526,7 @@ def test_admin_new_version(client, sysadmin):   # dev.admin → 201 version 2 ·
 3 state != draft → 409 revision_not_draft / 작성자 아님 → 403 not_author / version != base → 409 version_conflict {current_version}
 4 parsed = parse_document(글); edits = ensure_block_ids(parsed); 최종 = apply_edits(글, edits)
 5 UPDATE … SET source, version = base + 1 WHERE id = ? AND version = base — 0행이면 409 version_conflict
-6 저장 기록: 이 사람의 마지막 autosave 기록이 now - 10분보다 뒤면 그 행을 덮고(source · version · saved_at), 아니면 autosave 새 행
+6 저장 기록: 이 사람의 마지막 autosave 기록의 window_started_at이 now - 10분보다 뒤면 그 행을 덮고(source · version · saved_at = now, window_started_at은 그대로), 아니면 autosave 새 행(window_started_at = now)
 7 사본: revision.rev_label = fm.rev or None, 이 판이 문서의 마지막 판이면 document.doc_no = fm.doc_no or None · title = fm.title[:300]
 8 commit → SaveResult(id_edits = edits)
 ```
@@ -570,7 +570,7 @@ def test_save_rejects_unstorable(client):   # "\u0000" → 422, 본문 '{"source
 
 def test_save_updates_list_caches(client):  # fm doc_no "SOP-QA-001" · rev "4" → 목록 doc_no · revision.rev
 
-def test_snapshots_coalesce(client, monkeypatch):   # service.now를 t0, t0+5분, t0+16분으로 → autosave 기록 1, 1, 2 (created 1 따로)
+def test_snapshots_coalesce(client, monkeypatch):   # service.now를 t0, t0+5분, t0+9분, t0+11분으로 → autosave 기록 1, 1, 1, 2(창은 첫 기록부터 고정) · t0, t0+5분, t0+16분 → 1, 1, 2 (created 1 따로)
 
 def test_restore_snapshot(client):   # created 기록으로 되돌리면 글이 처음과 같고 version +1, reason restore 기록이 되돌리기 전 글을 갖는다
 

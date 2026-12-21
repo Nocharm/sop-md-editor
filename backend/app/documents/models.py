@@ -81,7 +81,7 @@ class RevisionSource(Base):
 
 
 class SourceSnapshot(Base):
-    """원문 저장 기록 — 자동 저장은 같은 사람의 10분 안 기록을 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 전에는 늘 새로(D11)."""
+    """원문 저장 기록 — 자동 저장은 같은 사람의 기록을 창(처음 만든 때부터 10분) 안에서만 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 전에는 늘 새로(D11)."""
 
     __tablename__ = "source_snapshots"
     __table_args__ = (
@@ -96,6 +96,8 @@ class SourceSnapshot(Base):
     reason: Mapped[str] = mapped_column(String(20))
     saved_by: Mapped[str] = mapped_column(String(100))
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # autosave 기록만 — 처음 만들 때 정하고 덮어도 바꾸지 않는다. saved_at으로 창을 재면 쉬지 않고 쓰는 동안 기록이 하나뿐이다
+    window_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class RevisionEvent(Base):

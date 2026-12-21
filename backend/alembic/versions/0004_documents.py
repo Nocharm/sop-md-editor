@@ -83,6 +83,7 @@ def upgrade() -> None:
     sa.Column("reason", sa.String(length=20), nullable=False),
     sa.Column("saved_by", sa.String(length=100), nullable=False),
     sa.Column("saved_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("window_started_at", sa.DateTime(timezone=True), nullable=True),
     sa.CheckConstraint("reason IN ('created', 'autosave', 'restore', 'author', 'freeze')", name=op.f("ck_source_snapshots_reason")),
     sa.ForeignKeyConstraint(["source_id"], ["revision_sources.id"], name=op.f("fk_source_snapshots_source_id_revision_sources"), ondelete="CASCADE"),
     sa.PrimaryKeyConstraint("id", name=op.f("pk_source_snapshots"))

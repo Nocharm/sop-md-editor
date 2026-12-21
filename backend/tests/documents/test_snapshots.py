@@ -10,23 +10,31 @@ from app.documents import service
 from tests.documents import SRC, as_user, get_source, list_events, list_snapshots, post_doc, save_and_read, source_url
 
 
-def test_snapshots_coalesce(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("minutes", "counts"),
+    [
+        ((0, 5, 9, 11), [1, 1, 1, 2]),  # 창은 첫 기록 때 고정 — 쉬지 않고 써도 10분이 지나면 새 기록
+        ((0, 5, 16), [1, 1, 2]),
+    ],
+)
+def test_snapshots_coalesce(client: TestClient, monkeypatch: pytest.MonkeyPatch, minutes: tuple[int, ...], counts: list[int]) -> None:
     ids = post_doc(client, "qa.member")
     t0 = now() - timedelta(days=1)  # 지난 시각 — 목록의 updated_at 차례를 다른 시험보다 앞으로 끌어오지 않는다
-    counts: list[int] = []
+    seen: list[int] = []
 
-    for minutes in (0, 5, 16):
-        monkeypatch.setattr(service, "now", lambda m=minutes: t0 + timedelta(minutes=m))
-        save_and_read(client, ids, SRC + f"{minutes}분 뒤 글\n")
-        counts.append(sum(1 for s in list_snapshots(client, ids) if s["reason"] == "autosave"))
+    for minute in minutes:
+        monkeypatch.setattr(service, "now", lambda m=minute: t0 + timedelta(minutes=m))
+        save_and_read(client, ids, SRC + f"{minute}분 뒤 글\n")
+        seen.append(sum(1 for s in list_snapshots(client, ids) if s["reason"] == "autosave"))
 
     snapshots = list_snapshots(client, ids)
-    assert counts == [1, 1, 2]
+    last, before_last = len(minutes) + 1, len(minutes)  # version은 만들 때 1, 저장마다 1씩
+    assert seen == counts
     assert set(snapshots[0]) == {"id", "version", "reason", "saved_by", "saved_at"}
     assert [(s["reason"], s["version"], s["saved_by"]) for s in snapshots] == [
         ("created", 1, "qa.member"),
-        ("autosave", 4, "qa.member"),
-        ("autosave", 3, "qa.member"),
+        ("autosave", last, "qa.member"),
+        ("autosave", before_last, "qa.member"),
     ]
 
 
