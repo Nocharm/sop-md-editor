@@ -1,7 +1,7 @@
 // 관리 화면 모델 단위 시험 — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
 import { describe, expect, it } from "vitest";
 
-import { filterIcons, groupRuleSetsByKind, listMergeTargets, parseRulesJson } from "./admin-model";
+import { filterIcons, getNextVersion, groupRuleSetsByKind, listMergeTargets, parseRulesJson } from "./admin-model";
 import type { RuleSetEntry } from "./api-admin";
 import type { IconEntry } from "./api-media";
 
@@ -73,5 +73,12 @@ describe("groupRuleSetsByKind", () => {
     const groups = groupRuleSetsByKind([makeSet(1, "SOP", 1), makeSet(2, "WI", 1), makeSet(3, "SOP", 2)]);
     expect(groups.map((group) => group.kind)).toEqual(["SOP", "WI"]);
     expect(groups[0].versions.map((set) => set.version)).toEqual([2, 1]);
+  });
+});
+
+describe("getNextVersion", () => {
+  it("is the newest version plus one, whichever version is on screen", () => {
+    const sets = [1, 3, 2].map((version) => ({ id: version, kind: "SOP", version, rules: {}, skeleton: {}, created_by: "dev.admin", created_at: "2026-12-21T09:00:00+09:00" }));
+    expect(getNextVersion(sets)).toBe(4);
   });
 });

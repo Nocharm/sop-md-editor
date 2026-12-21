@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ApiError, describeApiError } from "@/lib/api";
 import { createRuleSetVersion, listRuleSets, type RuleSetEntry } from "@/lib/api-admin";
-import { groupRuleSetsByKind, parseRulesJson } from "@/lib/admin-model";
+import { getNextVersion, groupRuleSetsByKind, parseRulesJson } from "@/lib/admin-model";
 import { formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { useApiResource } from "@/lib/use-api-resource";
@@ -17,11 +17,12 @@ const PRE_CLASS = "max-h-72 overflow-auto rounded-md border border-line bg-hover
 
 interface NewVersionModalProps {
   base: RuleSetEntry;
+  nextVersion: number;
   onClose: () => void;
   onSaved: () => void;
 }
 
-function NewVersionModal({ base, onClose, onSaved }: NewVersionModalProps) {
+function NewVersionModal({ base, nextVersion, onClose, onSaved }: NewVersionModalProps) {
   const t = useT();
   const [rulesText, setRulesText] = useState(() => JSON.stringify(base.rules, null, 2));
   const [skeletonText, setSkeletonText] = useState(() => JSON.stringify(base.skeleton, null, 2));
@@ -57,7 +58,7 @@ function NewVersionModal({ base, onClose, onSaved }: NewVersionModalProps) {
 
   return (
     <Modal
-      title={t("admin.templates.new-title", { kind: base.kind, version: base.version + 1 })}
+      title={t("admin.templates.new-title", { kind: base.kind, version: nextVersion })}
       onClose={onClose}
       testId="admin-template-modal"
       size="wide"
@@ -168,6 +169,7 @@ export function TemplatesTab() {
               <NewVersionModal
                 key={base.id}
                 base={base}
+                nextVersion={getNextVersion(group.versions)}
                 onClose={() => setEditingKind(null)}
                 onSaved={() => {
                   setEditingKind(null);

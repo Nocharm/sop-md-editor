@@ -44,6 +44,11 @@ export interface RuleSetGroup {
   versions: RuleSetEntry[]; // 새 판이 앞
 }
 
+/** 새 판의 번호 — 서버는 보고 있는 판이 아니라 가장 새 판 + 1로 매긴다(service.py) */
+export function getNextVersion(versions: RuleSetEntry[]): number {
+  return Math.max(0, ...versions.map((set) => set.version)) + 1;
+}
+
 export function groupRuleSetsByKind(sets: RuleSetEntry[]): RuleSetGroup[] {
   const groups = new Map<string, RuleSetEntry[]>();
   for (const set of sets) groups.set(set.kind, [...(groups.get(set.kind) ?? []), set]);
