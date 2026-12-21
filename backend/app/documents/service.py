@@ -1,0 +1,382 @@
+"""문서 서비스 — 만들기 · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import and_, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
+
+from app.clock import now
+from app.dialect import TextEdit, apply_edits, ensure_block_ids, normalize_source, parse_document
+from app.directory import get_active_employee
+from app.documents.models import (
+    Document,
+    EventKind,
+    Lang,
+    Revision,
+    RevisionEvent,
+    RevisionSource,
+    SnapshotReason,
+    SourceSnapshot,
+)
+from app.errors import raise_rule
+from app.models import Department, Employee
+from app.sysadmin import is_sysadmin
+from app.templates.models import TemplateRuleSet
+from app.templates.rules import build_skeleton
+from app.templates.service import get_active_rule_set
+
+SNAPSHOT_COALESCE = timedelta(minutes=10)  # 같은 사람의 자동 저장 기록을 덮는 창(D11) — 늘리면 기록이 성기고, 줄이면 행이 는다
+
+
+@dataclass(frozen=True)
+class SaveResult:
+    version: int
+    source: str
+    id_edits: list[TextEdit]  # 서버가 단 표지 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
+    saved_at: datetime
+
+
+@dataclass(frozen=True)
+class SourceMeta:
+    """원문 글 없이 읽은 원문 칸 — 목록 · 판 보기는 글을 싣지 않는다(한 벌이 50만 자까지)."""
+
+    lang: str
+    version: int
+    author_login: str
+    author_name: str
+    updated_at: datetime
+    updated_by: str
+
+
+@dataclass(frozen=True)
+class DocumentRow:
+    document: Document
+    revision: Revision  # 문서의 마지막 판
+    sources: tuple[SourceMeta, ...]
+    updated_at: datetime  # 마지막 판 원문 가운데 가장 늦게 고친 시각
+
+
+@dataclass(frozen=True)
+class RevisionView:
+    revision: Revision
+    document: Document
+    rule_set_version: int
+    sources: tuple[SourceMeta, ...]
+
+
+def can_write_source(revision: Revision, source: RevisionSource, login_id: str) -> bool:
+    """원문 쓰기 판정 한 곳(D10) — draft 판의 그 원문 작성자만. 관리자도 남의 원문은 쓰지 못한다."""
+    return revision.state == "draft" and source.author_login == login_id
+
+
+async def create_document(
+    session: AsyncSession, *, actor: str, kind: str, lang: Lang, title: str, dept_code: str | None
+) -> tuple[Document, Revision]:
+    """활성 규칙의 뼈대로 판 1(draft)과 원문 하나를 만든다 — 표지를 달아 두어 첫 저장의 고침이 없다."""
+    rule_set = await get_active_rule_set(session, kind)
+    if rule_set is None:
+        raise_rule(422, "kind_unknown", kind=kind)
+    dept_name = ""
+    if dept_code is not None:
+        department = await session.get(Department, dept_code)
+        if department is None:
+            raise_rule(422, "unknown_department", dept_code=dept_code)
+        dept_name = _get_department_name(department, lang)
+    parsed = parse_document(build_skeleton(rule_set.skeleton[lang], title=title, lang=lang, kind=kind, dept=dept_name))
+    text = apply_edits(parsed.source, ensure_block_ids(parsed))
+    at = now()
+    document = Document(kind=kind, dept_code=dept_code, title=title, created_by=actor, created_at=at)
+    session.add(document)
+    await session.flush()
+    revision = Revision(document_id=document.id, seq=1, state="draft", rule_set_id=rule_set.id, created_by=actor, created_at=at)
+    session.add(revision)
+    await session.flush()
+    source = RevisionSource(revision_id=revision.id, lang=lang, source=text, version=1, author_login=actor, updated_by=actor, updated_at=at)
+    session.add(source)
+    await session.flush()
+    await _copy_front_matter(session, revision, parsed.front_matter)
+    _add_snapshot(session, source, reason="created", actor=actor, at=at)
+    await record_event(session, revision.id, "created", actor, {})
+    await session.commit()
+    return document, revision
+
+
+async def list_documents(session: AsyncSession, *, q: str | None, kind: str | None) -> list[DocumentRow]:
+    """문서마다 마지막 판 하나 — 그 판 원문을 가장 늦게 고친 차례(내림차순). q는 문서 번호 · 제목에 대소문자 없이 포함."""
+    latest = select(Revision.document_id, func.max(Revision.seq).label("seq")).group_by(Revision.document_id).subquery()
+    touched = (
+        select(RevisionSource.revision_id, func.max(RevisionSource.updated_at).label("updated_at"))
+        .group_by(RevisionSource.revision_id)
+        .subquery()
+    )
+    query = (
+        select(Document, Revision, touched.c.updated_at)
+        .join(latest, latest.c.document_id == Document.id)
+        .join(Revision, and_(Revision.document_id == Document.id, Revision.seq == latest.c.seq))
+        .join(touched, touched.c.revision_id == Revision.id)
+        .order_by(touched.c.updated_at.desc(), Document.id.desc())
+    )
+    needle = (q or "").strip()
+    if needle:
+        # autoescape: q의 % _ 를 패턴이 아닌 글자로
+        query = query.where(Document.doc_no.icontains(needle, autoescape=True) | Document.title.icontains(needle, autoescape=True))
+    if kind:
+        query = query.where(Document.kind == kind)
+    rows = (await session.execute(query)).all()
+    metas = await _load_source_metas(session, [revision.id for _, revision, _ in rows])
+    return [DocumentRow(document, revision, metas.get(revision.id, ()), updated_at) for document, revision, updated_at in rows]
+
+
+async def load_document(session: AsyncSession, document_id: int) -> Document:
+    document = await session.get(Document, document_id)
+    if document is None:
+        raise_rule(404, "document_not_found")
+    return document
+
+
+async def load_revision(session: AsyncSession, revision_id: int) -> Revision:
+    revision = await session.get(Revision, revision_id)
+    if revision is None:
+        raise_rule(404, "revision_not_found")
+    return revision
+
+
+async def load_source(session: AsyncSession, revision_id: int, lang: Lang) -> RevisionSource:
+    await load_revision(session, revision_id)
+    query = select(RevisionSource).where(RevisionSource.revision_id == revision_id, RevisionSource.lang == lang)
+    source = (await session.execute(query)).scalar_one_or_none()
+    if source is None:
+        raise_rule(404, "source_not_found")
+    return source
+
+
+async def list_revisions(session: AsyncSession, document_id: int) -> list[Revision]:
+    query = select(Revision).where(Revision.document_id == document_id).order_by(Revision.seq.desc())
+    return list((await session.execute(query)).scalars())
+
+
+async def load_revision_views(session: AsyncSession, document: Document, revisions: Sequence[Revision]) -> list[RevisionView]:
+    """판 보기 재료 — 규칙 판 번호와 원문 칸(글 없이)을 한 번씩 읽는다."""
+    rule_set_ids = {revision.rule_set_id for revision in revisions}
+    versions = dict((await session.execute(select(TemplateRuleSet.id, TemplateRuleSet.version).where(TemplateRuleSet.id.in_(rule_set_ids)))).tuples().all())
+    metas = await _load_source_metas(session, [revision.id for revision in revisions])
+    return [RevisionView(revision, document, versions[revision.rule_set_id], metas.get(revision.id, ())) for revision in revisions]
+
+
+async def load_source_meta(session: AsyncSession, source: RevisionSource) -> SourceMeta:
+    employee = await session.get(Employee, source.author_login)
+    return SourceMeta(
+        source.lang, source.version, source.author_login, _format_name(employee), source.updated_at, source.updated_by
+    )
+
+
+async def load_author_name(session: AsyncSession, login_id: str) -> str:
+    return _format_name(await session.get(Employee, login_id))
+
+
+async def save_source(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, source: str, base_version: int) -> SaveResult:
+    """저장 차례(이 차례가 판정이다): 줄바꿈 → 잠금 → draft · 작성자 · version → 표지 → 조건부 UPDATE → 기록 → 사본 → commit."""
+    text = normalize_source(source)
+    revision, row = await _lock_source(session, revision_id, lang)
+    _check_writable(revision, row, actor, base_version)
+    result = await _write_source(session, revision=revision, source=row, actor=actor, text=text, base_version=base_version, at=now())
+    await session.commit()
+    return result
+
+
+async def restore_snapshot(
+    session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, snapshot_id: int, base_version: int
+) -> SaveResult:
+    """저장과 같은 가드 → 지금 글을 restore 기록으로 남기고 → 그 기록의 글로 저장 차례 4부터."""
+    revision, row = await _lock_source(session, revision_id, lang)
+    _check_writable(revision, row, actor, base_version)
+    snapshot = await load_snapshot(session, snapshot_id)
+    if snapshot.source_id != row.id:  # 다른 원문(다른 문서 · 언어)의 기록은 이 원문 아래에 없다
+        raise_rule(404, "snapshot_not_found")
+    at = now()
+    _add_snapshot(session, row, reason="restore", actor=actor, at=at)
+    result = await _write_source(session, revision=revision, source=row, actor=actor, text=snapshot.source, base_version=base_version, at=at)
+    await record_event(session, revision.id, "restore", actor, {"snapshot_id": snapshot.id})
+    await session.commit()
+    return result
+
+
+async def change_author(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, new_author: str) -> RevisionSource:
+    """작성자 넘기기 — draft만, 지금 작성자나 관리자만(D10), 넘겨받는 사람은 재직자. 바꾸기 전 글을 author 기록으로."""
+    revision, row = await _lock_source(session, revision_id, lang)
+    if revision.state != "draft":
+        raise_rule(409, "revision_not_draft")
+    if not can_write_source(revision, row, actor) and not is_sysadmin(actor):
+        raise_rule(403, "not_author")
+    if await get_active_employee(session, new_author) is None:
+        raise_rule(422, "unknown_employee", login_id=new_author)
+    if new_author == row.author_login:
+        return row
+    previous = row.author_login
+    _add_snapshot(session, row, reason="author", actor=actor, at=now())
+    row.author_login = new_author
+    await record_event(session, revision.id, "author", actor, {"from": previous, "to": new_author})
+    await session.commit()
+    return row
+
+
+async def list_snapshots(session: AsyncSession, *, revision_id: int, lang: Lang) -> list[SourceSnapshot]:
+    """저장 기록 목록(새것부터) — 글은 읽지 않는다(raiseload: 목록에서 글을 건드리면 바로 오류)."""
+    source = await load_source(session, revision_id, lang)
+    query = (
+        select(SourceSnapshot)
+        .where(SourceSnapshot.source_id == source.id)
+        .options(defer(SourceSnapshot.source, raiseload=True))
+        .order_by(SourceSnapshot.saved_at.desc(), SourceSnapshot.id.desc())
+    )
+    return list((await session.execute(query)).scalars())
+
+
+async def load_snapshot(session: AsyncSession, snapshot_id: int) -> SourceSnapshot:
+    snapshot = await session.get(SourceSnapshot, snapshot_id)
+    if snapshot is None:
+        raise_rule(404, "snapshot_not_found")
+    return snapshot
+
+
+async def list_events(session: AsyncSession, revision_id: int) -> list[RevisionEvent]:
+    await load_revision(session, revision_id)
+    query = select(RevisionEvent).where(RevisionEvent.revision_id == revision_id).order_by(RevisionEvent.at.desc(), RevisionEvent.id.desc())
+    return list((await session.execute(query)).scalars())
+
+
+async def record_event(session: AsyncSession, revision_id: int, kind: EventKind, actor: str, payload: Mapping[str, Any]) -> None:
+    """판 사건 한 줄 — payload에는 id · 사람 · 날짜 · 사유만(원문 글 금지). commit은 부르는 쪽이 한다."""
+    session.add(RevisionEvent(revision_id=revision_id, kind=kind, actor=actor, at=now(), payload=dict(payload)))
+
+
+async def _lock_source(session: AsyncSession, revision_id: int, lang: Lang) -> tuple[Revision, RevisionSource]:
+    """판 → 원문 차례로 잠근다(PG FOR UPDATE, sqlite는 FOR UPDATE를 쓰지 않는다 — 그때는 조건부 UPDATE가 지킨다).
+    얼림 같은 판 상태 바꾸기도 판부터 잠가 차례가 엇갈리지 않는다."""
+    revision = await session.get(Revision, revision_id, with_for_update=True, populate_existing=True)
+    if revision is None:
+        raise_rule(404, "revision_not_found")
+    query = (
+        select(RevisionSource)
+        .where(RevisionSource.revision_id == revision_id, RevisionSource.lang == lang)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    source = (await session.execute(query)).scalar_one_or_none()
+    if source is None:
+        raise_rule(404, "source_not_found")
+    return revision, source
+
+
+def _check_writable(revision: Revision, source: RevisionSource, actor: str, base_version: int) -> None:
+    if revision.state != "draft":
+        raise_rule(409, "revision_not_draft")
+    if not can_write_source(revision, source, actor):
+        raise_rule(403, "not_author")
+    if source.version != base_version:
+        raise_rule(409, "version_conflict", current_version=source.version)
+
+
+async def _write_source(
+    session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
+) -> SaveResult:
+    """저장 차례 4~7 — 표지 달기 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본."""
+    parsed = parse_document(text)
+    edits = ensure_block_ids(parsed)
+    final = apply_edits(parsed.source, edits)
+    version = base_version + 1
+    written = await session.execute(
+        update(RevisionSource)
+        .where(RevisionSource.id == source.id, RevisionSource.version == base_version)
+        .values(source=final, version=version, updated_by=actor, updated_at=at)
+        .execution_options(synchronize_session="evaluate")
+    )
+    if written.rowcount == 0:
+        current = (await session.execute(select(RevisionSource.version).where(RevisionSource.id == source.id))).scalar_one()
+        raise_rule(409, "version_conflict", current_version=current)
+    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at)
+    await _copy_front_matter(session, revision, parsed.front_matter)
+    return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
+
+
+async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime) -> None:
+    """이 사람의 마지막 autosave 기록이 창 안이면 그 행을 덮고, 아니면 새 행. 시각 비교는 SQL에서 — sqlite는 tz 없이 돌려준다."""
+    query = (
+        select(SourceSnapshot)
+        .where(
+            SourceSnapshot.source_id == source_id,
+            SourceSnapshot.reason == "autosave",
+            SourceSnapshot.saved_by == actor,
+            SourceSnapshot.saved_at > at - SNAPSHOT_COALESCE,
+        )
+        .order_by(SourceSnapshot.saved_at.desc(), SourceSnapshot.id.desc())
+        .limit(1)
+    )
+    recent = (await session.execute(query)).scalar_one_or_none()
+    if recent is None:
+        session.add(SourceSnapshot(source_id=source_id, version=version, source=text, reason="autosave", saved_by=actor, saved_at=at))
+        return
+    recent.source, recent.version, recent.saved_at = text, version, at
+
+
+async def _copy_front_matter(session: AsyncSession, revision: Revision, front_matter: Mapping[str, str]) -> None:
+    """목록용 사본(D3) — 판의 Rev.는 늘, 문서 번호 · 제목은 이 판이 문서의 마지막 판일 때만.
+    제목 칸은 비울 수 없어 머리의 제목이 비면 앞 사본을 둔다."""
+    revision.rev_label = _clip_text(front_matter.get("rev"), 50)
+    latest_seq = (await session.execute(select(func.max(Revision.seq)).where(Revision.document_id == revision.document_id))).scalar_one()
+    if revision.seq != latest_seq:
+        return
+    document = await load_document(session, revision.document_id)
+    document.doc_no = _clip_text(front_matter.get("doc_no"), 100)
+    title = _clip_text(front_matter.get("title"), 300)
+    if title is not None:
+        document.title = title
+
+
+def _add_snapshot(session: AsyncSession, source: RevisionSource, *, reason: SnapshotReason, actor: str, at: datetime) -> None:
+    session.add(SourceSnapshot(source_id=source.id, version=source.version, source=source.source, reason=reason, saved_by=actor, saved_at=at))
+
+
+async def _load_source_metas(session: AsyncSession, revision_ids: Sequence[int]) -> dict[int, tuple[SourceMeta, ...]]:
+    if not revision_ids:
+        return {}
+    query = (
+        select(
+            RevisionSource.revision_id,
+            RevisionSource.lang,
+            RevisionSource.version,
+            RevisionSource.author_login,
+            RevisionSource.updated_at,
+            RevisionSource.updated_by,
+            Employee,
+        )
+        .outerjoin(Employee, Employee.login_id == RevisionSource.author_login)
+        .where(RevisionSource.revision_id.in_(revision_ids))
+        .order_by(RevisionSource.revision_id, RevisionSource.lang)
+    )
+    metas: dict[int, list[SourceMeta]] = {}
+    for revision_id, lang, version, author_login, updated_at, updated_by, employee in await session.execute(query):
+        metas.setdefault(revision_id, []).append(SourceMeta(lang, version, author_login, _format_name(employee), updated_at, updated_by))
+    return {revision_id: tuple(found) for revision_id, found in metas.items()}
+
+
+def _format_name(employee: Employee | None) -> str:
+    """사람 이름 한 칸 — 한국어 이름, 없으면 영어 이름. 직원 표에 없는 사람(HR 동기화 전)은 빈 글."""
+    if employee is None:
+        return ""
+    return employee.korean_name or employee.name
+
+
+def _get_department_name(department: Department, lang: Lang) -> str:
+    """원문 머리 dept — 원문 언어의 부서 이름(없으면 다른 언어, 그래도 없으면 코드)."""
+    names = (department.name_ko, department.name) if lang == "ko" else (department.name, department.name_ko)
+    return next((name for name in names if name), department.dept_code)
+
+
+def _clip_text(value: str | None, limit: int) -> str | None:
+    text = (value or "").strip()[:limit]
+    return text or None

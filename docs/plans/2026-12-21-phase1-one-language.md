@@ -532,7 +532,7 @@ def test_admin_new_version(client, sysadmin):   # dev.admin → 201 version 2 ·
 ```
 `create_document`: 활성 규칙(없으면 422 `kind_unknown`)의 뼈대 → `build_skeleton` → 표지 달기 → 판 1(draft) · 원문(작성자 = actor) · 기록 `created` · 사건 `created`. `change_author`: draft만(409 `revision_not_draft`), 지금 작성자나 관리자만(403 `not_author`), 활성 직원만(422 `unknown_employee`), 바꾸기 전 기록 `author`, 사건 `author {from, to}`. `restore_snapshot`: 저장과 같은 가드, 지금 글을 기록 `restore`로 먼저 남기고 그 기록의 글로 저장 차례 4부터, 사건 `restore {snapshot_id}`.
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```python
 def test_create_document_from_skeleton(client):
@@ -580,9 +580,9 @@ def test_change_author(client, sysadmin):
 
 def test_validation_error_hides_input(client):   # title 400자 → 422 detail 항목 키가 {"type", "loc", "msg"}뿐
 ```
-- [ ] **Step 2: 구현** — 리비전 `0004`(CHECK 제약 이름 · FK cascade를 생성물에서 확인)
-- [ ] **Step 3: 통과 확인** — 전체 `pytest -q -n auto` · ruff
-- [ ] **Step 4: 커밋** — `feat(documents): documents, revisions and per-language sources with optimistic saves — 문서 · 판 · 언어별 원문과 낙관적 저장`
+- [x] **Step 2: 구현** — 리비전 `0004`(CHECK 제약 이름 · FK cascade를 생성물에서 확인)
+- [x] **Step 3: 통과 확인** — 전체 `pytest -q -n auto` · ruff
+- [x] **Step 4: 커밋** — `feat(documents): documents, revisions and per-language sources with optimistic saves — 문서 · 판 · 언어별 원문과 낙관적 저장`
 
 ## Task 6: 아이콘 사전 · 그림 자산
 
