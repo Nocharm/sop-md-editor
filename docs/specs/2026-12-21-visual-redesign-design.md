@@ -1,6 +1,6 @@
 # 화면 모양 개편 — 배치 C + 모노 아연 (설계)
 
-> 상태: 구현 끝(2026-12-22, T1~T7 · 최종 검토 — `main`). 승인 2026-12-21. 구현 계획 [`docs/plans/2026-12-21-visual-redesign.md`](../plans/2026-12-21-visual-redesign.md). 시안: 배치 비교 https://claude.ai/artifact/97mnFkVGHzQGjdS9NgLGcF · 테마 넷 https://claude.ai/artifact/4eMS8cp65DXoJ2wFUhymi8 · 모노 아연 세부 https://claude.ai/artifact/PaUeSVyubvDRBjNHERGcif (사용자 계정에서만 열린다).
+> 상태: 구현 끝(2026-12-22, T1~T8 · 최종 검토 — `main`). 승인 2026-12-21. 구현 계획(T1~T8)은 끝나고 지웠다(git 기록에 남는다) — 계획과 구현 중에 정한 것은 §9. 시안: 배치 비교 https://claude.ai/artifact/97mnFkVGHzQGjdS9NgLGcF · 테마 넷 https://claude.ai/artifact/4eMS8cp65DXoJ2wFUhymi8 · 모노 아연 세부 https://claude.ai/artifact/PaUeSVyubvDRBjNHERGcif (사용자 계정에서만 열린다).
 > 제품 설계는 [`2026-12-21-sop-md-editor-design.md`](2026-12-21-sop-md-editor-design.md). 이 문서는 겉모양과 화면 틀만 다룬다 — 기능 · API · DB는 그대로.
 
 ## 1. 왜
@@ -92,11 +92,11 @@
 - **화면**: Pretendard 가변(지금 파일 그대로).
 - **원문 칸**: JetBrains Mono(woff2, OFL)를 `src/app/fonts/`에 더해 `--font-mono`를 `JetBrains Mono → Pretendard → monospace`로. 한글은 Pretendard로 이어 그려져 폭이 섞인다 — 받아들인다(시안에서 확인).
 - **PDF 본문**: Pretendard Regular · Bold(Typst가 읽는 OTF/TTF 정적 굵기)를 `backend/app/pdf/fonts/`에 더하고 `sop.typ` · `wi.typ`의 본문 글꼴 차례를 **Pretendard → NanumGothic → Noto Sans KR**로. NanumGothic은 빼지 않는다 — Noto Sans KR에 없고 Nanum에만 있는 글자가 65자(≒ ≐ ◈ Ł 등)라, 빼면 지금 얼릴 수 있는 초안이 `glyph_missing`으로 막힐 수 있다(빌더 검토 2026-12-21, 내 판단). 덮는 글자 표 `font_coverage.json`을 `scripts.build_font_coverage`로 다시 뽑되 **표가 줄지 않아야 한다**(6.8). 결과로 설계 §6.8 글꼴 줄과 D7을 날짜와 함께 고친다.
-- 코드 블록(`lib.typ` `code-fonts` — DejaVu Sans Mono → NanumGothic → Noto Sans KR)은 이번 범위 밖 — 그대로.
+- 코드 블록(`lib.typ` `code-fonts`)은 처음에 범위 밖으로 두었으나, 덮는 글자 표 하나를 본문 · 코드가 같이 쓰므로 **DejaVu Sans Mono → Pretendard → NanumGothic → Noto Sans KR**로 맞췄다 — 빠뜨리면 Pretendard에만 있는 글자가 검사를 지나 코드에서 빈 네모로 찍힌다(최종 검토 2026-12-22, 시험이 글꼴 파일과 두 목록을 대조한다).
 
 ### 6.5 상태 칩
 
-판 상태를 보이는 모든 자리(문서 목록 · 판 목록 · 편집 화면 머리 · 기록 · 비교)를 공용 부품 하나(`StatusChip`)로. Draft 호박 · Frozen 회청 · Published 초록 — 흐린 바탕 + 진한 글 + 1px 테두리, 글은 i18n 문구. 색 값은 `tokens.css`의 `status-*` 토큰.
+판 상태를 보이는 모든 자리(문서 목록 · 판 목록 · 편집 화면 머리)를 공용 부품 하나(`StatusChip`)로 — 기록 · 비교는 판 상태를 보이지 않아 칩이 없다(2026-12-22). Draft 호박 · Frozen 회청 · Published 초록 — 흐린 바탕 + 진한 글 + 1px 테두리, 글은 i18n 문구. 색 값은 `tokens.css`의 `status-*` 토큰.
 
 ### 6.6 배치 C
 
@@ -107,7 +107,7 @@
 │S │ Documents / SOP-QA-001                    Saved 16:16  History  PDF  [Freeze]  ⋯ │
 │📄│ 칭량 장비 점검                                                  │
 │⚙ │ SOP-QA-001 · Rev. 1 · 한국어 · (Draft)                           │
-│  │ [+ Insert ▾] │ H  1.  •  Why  Table  Icon            Renumber  Preview ✓ │
+│  │ H  1.  •  Why  Table  Icon  [+ Insert ▾]              Renumber  Preview ✓ │
 │  │ ┌ 원문 ─────────────────────┐ ┌ 미리보기(흑백) ───────────────┐ │
 │  │ │ ## 2.1 대상 장비          │ │ 2.1 대상 장비                │ │
 │  │ │ ...                       │ │ ...                          │ │
@@ -118,8 +118,8 @@
 - **왼쪽 막대(56px, 모든 화면)**: 지금 상단 막대(`top-bar.tsx`)를 대신한다. 위: 앱 표시(버전은 툴팁), 문서 목록, 관리(관리자만). 아래 "나" 메뉴: 내 이름, 화면 언어, 포인트 색(6.2), dev 모드 사용자 고르기. 상단 막대에 있던 것은 모두 옮기고 새 기능은 더하지 않는다. 아이콘만 있는 항목은 호버 툴팁 + aria-label, 지금 화면 항목은 soft 바탕.
 - **화면 머리(공용 `PageHeader`)**: 작은 경로 → 큰 제목(약 28px) → 메타 줄(번호 · Rev. · 언어 · 상태 칩) → 오른쪽 단추 자리. 목록 · 문서 · 편집 · 비교 · 관리가 같은 부품을 쓴다.
 - **편집 화면**: 머리 오른쪽에 저장 상태 · History · PDF, 그리고 **주 단추 하나** — 서버 `actions` 가운데 지금 상태의 다음 걸음(draft → Freeze, frozen → Publish, published → 다음 판 열기). `⋯` 메뉴에는 서버 `actions` 가운데 주 단추가 아닌 것(지금은 얼림 풀기 등)만 — 어느 단추가 보이는지는 여전히 서버 `actions`가 정한다. 되돌리기는 History 판 안에, 작성자 넘기기는 문서 페이지(판 목록)에 지금처럼 둔다 — 편집 화면으로 옮기면 서버 `actions`에 없는 판정을 화면에 베껴야 한다(내 판단, 빌더 검토 2026-12-21).
-- **도구 줄**: `+ Insert ▾`가 넣기 도우미 전부를 담고, 자주 쓰는 것(제목 · 번호 목록 · 점 목록 · Why · 표 · 아이콘)만 밖에 둔다. 오른쪽에 번호 다시 매기기 · 미리보기 켜고 끄기. `/` 메뉴는 그대로.
-- **검사 알약**: 오른쪽 아래 고정 `Checks · Blocking n · Warnings n ▲`. 막는 검사가 있으면 danger 테두리 · 글, 없으면 검정. 누르면 위로 펼치는 판에 지금 검사 칸의 내용(목록 · 고침 단추 · 줄로 가기) 그대로, Esc · 바깥 누름으로 닫고, 항목을 눌러 줄로 가도 판은 열린 채. 얼림이 막히면 지금처럼 막힘 창이 뜬다.
+- **도구 줄**: 자주 쓰는 것(제목 · 번호 목록 · 점 목록 · Why · 표 · 아이콘)을 밖에 두고, 그 뒤 `+ Insert ▾`가 나머지 넷(Note · Warning · Picture(작성자만) · 가로줄)을 담는다 — 밖에 둔 것을 메뉴에 또 넣지 않는다(빌더 몫 §7, 2026-12-22). 오른쪽에 번호 다시 매기기 · 미리보기 켜고 끄기. `/` 메뉴는 그대로.
+- **검사 알약**: 오른쪽 아래 고정 `Checks · Blocking n · Warnings n ▲`. 막는 검사가 있으면 danger 테두리 · 글, 없으면 검정. 누르면 위로 펼치는 판(화면 높이의 60%까지, 안에서 굴러감)에 지금 검사 칸의 내용(목록 · 고침 단추 · 줄로 가기) 그대로, Esc · 바깥 누름으로 닫고, 항목을 눌러 줄로 가도 판은 열린 채. Tab은 알약에서 판 목록으로 간다. 얼림이 막히면 지금처럼 막힘 창이 뜬다.
 - **띠들**(충돌 · 읽기 전용 · 로그인 끝 · 남긴 글 · 발행 판 "참고용")은 머리 아래 한 줄씩 지금처럼.
 - **문서 목록**: 큰 "Documents" 제목 + 오른쪽 New document(주 단추), 찾기 · 종류 거르기, 표(번호 · 제목 · 종류 · Rev. · 상태 칩 · 작성자 · 고친 때).
 - **시안이 없는 화면**(문서 하나의 판 목록 · 비교 · 로그인 · 창들): 같은 머리 · 토큰 · 부품으로 맞춘다. 꼴은 빌더 몫(7).
@@ -147,3 +147,25 @@
 ## 8. 아직 모르는 것
 
 - 회사 Word 템플릿 원본이 오면 PDF 글꼴은 그 템플릿을 따를 수 있다(설계 §8-1) — V8은 그때까지의 결정.
+
+## 9. 계획 · 구현에서 정한 것 (2026-12-22)
+
+구현 계획(T1~T8)과 실행 중에 정한 것 가운데, 화면을 다시 고칠 때 알아야 할 것만 옮긴다. 대비 시험 · 미리보기 CSS 시험은 6.8보다 엄격하다(경고 · 위험 글, hover 위 글까지 잰다).
+
+| 자리 | 정한 것 | 까닭 |
+|---|---|---|
+| 토큰 | `:root`가 남보라 견본 블록을 겸한다. 배경막은 `--scrim` #09090b에 45% 투명 | 머리 스크립트 전에도 포인트 색이 있다. "모두 6자리 hex"에 투명도를 못 넣는다 |
+| 판 이름 | "Rev. N"에 상태를 넣지 않고 옆 `StatusChip`이 상태를 보인다 | 상태를 두 번 말하지 않게 |
+| 미리보기 | 경고 상자의 띠도 회색 — 경고 · 위험색은 편집 도움 표시에만 | 경고 상자는 문서 내용이고, PDF는 모든 상자를 같은 회색 띠로 찍는다(6.3) |
+| 막대 | 앱 표시는 툴팁(이름 + 버전), 버전은 "나" 메뉴에도. "나" 메뉴가 열린 동안 툴팁 숨김. `next.config` `devIndicators: false` | 키보드로도 버전에 닿게. Next 개발 표시 "N"이 "나" 단추를 가렸다(개발 전용) |
+| 포인트 색 | 견본 단추는 `data-accent`로 제 블록이 칠한다. 브라우저가 저장을 거절하면 `console.warn`(화면은 기본색) | 날 색은 `tokens.css` 안에만. 조용히 삼키지 않기 |
+| 편집 틀 | 높이 `100dvh - 3rem`, 최소 36rem, 두 창 아래 여백에 알약. History 판은 두 창 위. 미리보기 끄기는 `hidden`(붙은 채라 검사가 돈다), 켜진 도구(History · Preview)는 soft 바탕 | 아주 작은 창에서는 창을 줄이는 대신 페이지가 굴러간다. 아래에 두면 창 높이 판에 가려진다 |
+| 판 단추 | 주 단추는 freeze → publish → open_next 차례에서 서버 `actions`에 있는 첫째, 나머지는 `⋯` | 판정은 서버 그대로 — 화면은 놓는 자리만 정한다 |
+| 검사 알약 | 막는 것이 있으면 danger, 경고만 · 없음이면 검정 | 6.6 "없으면 검정" |
+| 닫기 | 바깥 누름 · Escape로 닫고, Escape일 때 포커스가 판 안이었으면 연 단추로 돌린다. 다른 부품이 먼저 쓴 Escape(CodeMirror가 자동 완성 · `/` 메뉴를 닫을 때)는 두고 간다 | 원문에서 친 Escape가 포커스를 빼앗아 다음 타자가 원문에 안 들어갔다(최종 검토) |
+| 문서 목록 | 행 어디를 눌러도 열린다 — 제목 링크의 `::after`가 행을 덮는다(행마다 진짜 링크 하나) | `tr` onClick 없이 키보드 · 새 탭 열기가 그대로 |
+| 고른 것 | 고른 관리 탭 · 템플릿 판 · 비교 방식은 soft 바탕, 검정은 주 단추만. 비교의 더함은 `status-published-ink`(초록) | 6.2. 포인트 색은 사람마다 달라 빼기 · 바꿈 색과 부딪힐 수 있다 |
+| 로그인 | 카드 꼴 유지, 막대는 `/login`에도 보인다 | 옛 상단 막대와 같게 |
+| PDF 글꼴 | Pretendard가 ㎖ ㎎ ℃ μ ① é를 찍고, ≒ 같은 글자는 NanumGothic이 받는다(fontTools로 잼). 사설 영역 글자(Word Symbol · Wingdings의 U+F0xx)는 덮는 글자 표에 넣지 않는다 | 사설 영역은 글꼴마다 다른 모양으로 찍혀 늘 알려야 한다(최종 검토) |
+
+받아들인 한계: Safari에서 `tr`의 `position: relative`가 안 먹으면 제목만 눌린다(사내 PC는 Chrome) · 포인트 색은 열린 다른 탭에 바로 옮지 않는다(다시 읽으면 맞음) · CodeMirror 기본 테마 색(선택 영역 등)은 토큰 밖(1단계부터).
