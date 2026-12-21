@@ -5,18 +5,13 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
 import { SourceEditor } from "@/components/editor/source-editor";
+import { StatusChip } from "@/components/ui/status-chip";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { describeApiError } from "@/lib/api";
-import { getRevision, getSource, type DocLang, type RevisionDetail, type RevisionState } from "@/lib/api-documents";
+import { getRevision, getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { useApiResource } from "@/lib/use-api-resource";
-
-const STATE_CLASS: Record<RevisionState, string> = {
-  draft: "border-line-2 text-ink-2",
-  frozen: "border-warn text-warn",
-  published: "border-accent text-accent",
-};
 
 interface RevisionSourceProps {
   revision: RevisionDetail;
@@ -73,9 +68,7 @@ export default function RevisionEditorPage() {
             <h1 className="text-lg font-semibold">{revision.document.title}</h1>
             <span className="text-sm text-ink-2">{formatRevisionLabel(revision, t)}</span>
             {lang ? <span data-testid="editor-lang" className="text-sm text-ink-3">{t(`lang.${lang}`)}</span> : null}
-            <span data-testid="revision-state" data-state={revision.state} className={`rounded-sm border px-1.5 text-xs ${STATE_CLASS[revision.state]}`}>
-              {t(`revision.state.${revision.state}`)}
-            </span>
+            <StatusChip state={revision.state} testId="revision-state" />
           </header>
           {revision.state === "published" ? <PublishedBanner /> : null}
           {lang ? (

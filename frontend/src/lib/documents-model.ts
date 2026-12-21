@@ -21,8 +21,8 @@ export function buildCreateInput(form: NewDocumentForm): { input: CreateDocument
   return { input: { kind: form.kind, lang: form.lang, title, dept_code: form.deptCode || null } };
 }
 
-export function formatRevisionLabel(rev: Pick<RevisionSummary, "rev" | "state">, t: Translate): string {
-  return t("revision.label", { rev: rev.rev ?? "—", state: t(`revision.state.${rev.state}`) });
+export function formatRevisionLabel(rev: Pick<RevisionSummary, "rev">, t: Translate): string {
+  return t("revision.label", { rev: rev.rev ?? "—" }); // 상태는 옆의 StatusChip이 보인다
 }
 
 export function filterDocuments(rows: DocumentRow[], query: string): DocumentRow[] {

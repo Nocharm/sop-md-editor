@@ -1,0 +1,90 @@
+// 토큰 대비 시험 — tokens.css의 색을 읽어 흰 바탕 위 글 · 견본 여섯 · 상태 칩 · 주 단추가 WCAG 4.5:1 이상인지 잰다(설계 6.8).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const ACCENT_IDS = ["indigo", "green", "amber", "rose", "slate", "mono"] as const;
+const NON_COLOUR = /^--(font|radius)/; // 글꼴 · 모서리 토큰은 색이 아니다
+
+type Tokens = Record<string, string>;
+
+/** 선택자마다 --이름: 값을 모은다. "a, b { … }"는 a와 b 모두에 얹는다 */
+function readTokenBlocks(css: string): Map<string, Tokens> {
+  const blocks = new Map<string, Tokens>();
+  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const block of withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const declared: Tokens = {};
+    for (const decl of block[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) declared[decl[1]] = decl[2].trim();
+    for (const selector of block[1].split(",").map((part) => part.trim())) {
+      blocks.set(selector, { ...blocks.get(selector), ...declared });
+    }
+  }
+  return blocks;
+}
+
+function readChannel(hex: string, offset: number): number {
+  const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function readLuminance(hex: string): number {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`not a #rrggbb colour: ${hex}`);
+  return 0.2126 * readChannel(hex, 1) + 0.7152 * readChannel(hex, 3) + 0.0722 * readChannel(hex, 5);
+}
+
+function measureContrast(foreground: string, background: string): number {
+  const [light, dark] = [readLuminance(foreground), readLuminance(background)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+const blocks = readTokenBlocks(readFileSync(resolve(import.meta.dirname, "tokens.css"), "utf8"));
+const root = blocks.get(":root") ?? {};
+const accentBlocks = Object.fromEntries(
+  [...blocks].flatMap(([selector, tokens]) => {
+    const found = /^\[data-accent="([\w-]+)"\]$/.exec(selector);
+    return found ? [[found[1], tokens]] : [];
+  }),
+);
+
+describe("tokens.css colour values", () => {
+  it("are all #rrggbb so this test can read them", () => {
+    const wrong = [...blocks].flatMap(([selector, tokens]) =>
+      Object.entries(tokens)
+        .filter(([name, value]) => !NON_COLOUR.test(name) && !/^#[0-9a-f]{6}$/i.test(value))
+        .map(([name, value]) => `${selector} ${name}: ${value}`),
+    );
+    expect(wrong, "tokens.css colour values must be #rrggbb so the contrast test can read them").toEqual([]);
+  });
+});
+
+describe("tokens.css contrast (WCAG 4.5:1 for text)", () => {
+  it.each(["--ink", "--ink-2", "--ink-3", "--warn-ink", "--danger-ink"])("%s on --bg is at least 4.5:1", (name) => {
+    expect(measureContrast(root[name], root["--bg"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(ACCENT_IDS)("accent %s passes text, button and soft contrast", (id) => {
+    const accent = { ...root, ...accentBlocks[id] };
+    expect(measureContrast(accent["--accent"], "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    expect(measureContrast(accent["--on-accent"], accent["--accent"])).toBeGreaterThanOrEqual(4.5);
+    expect(measureContrast(accent["--on-accent"], accent["--accent-hover"])).toBeGreaterThanOrEqual(4.5);
+    expect(measureContrast(accent["--accent-soft-ink"], accent["--accent-soft"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(["draft", "frozen", "published"])("status %s chip text is at least 4.5:1", (state) => {
+    expect(measureContrast(root[`--status-${state}-ink`], root[`--status-${state}-bg`])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("primary button text is at least 4.5:1, also on hover", () => {
+    expect(measureContrast(root["--on-primary"], root["--primary"])).toBeGreaterThanOrEqual(4.5);
+    expect(measureContrast(root["--on-primary"], root["--primary-hover"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("has exactly the six accent blocks", () => {
+    expect(Object.keys(accentBlocks).sort()).toEqual([...ACCENT_IDS].sort());
+  });
+
+  it("gives :root the indigo accent, so a page without data-accent still has one", () => {
+    expect(root["--accent"]).toBe(accentBlocks.indigo?.["--accent"]);
+  });
+});

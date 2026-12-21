@@ -11,6 +11,7 @@ import type { FreezeBlocker } from "@/lib/api-revisions";
 import type { Me } from "@/lib/use-me";
 
 import { RevisionActions } from "@/components/revisions/revision-actions";
+import { StatusChip } from "@/components/ui/status-chip";
 
 import { AuthorChangeModal } from "./author-change-modal";
 
@@ -39,8 +40,9 @@ export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSour
           const latestUpdate = revision.sources.map((source) => source.updated_at).sort().at(-1);
           return (
           <li key={revision.id} data-testid={`revision-row-${revision.id}`} className="rounded-lg border border-line bg-surface p-4">
-            <div className="flex items-baseline gap-3">
+            <div className="flex items-center gap-3">
               <span className="font-medium">{formatRevisionLabel(revision, t)}</span>
+              <StatusChip state={revision.state} testId={`revision-state-${revision.id}`} />
               {latestUpdate ? <span className="text-xs text-ink-3">{formatDateTime(latestUpdate, uiLang)}</span> : null}
               <span className="flex-1" />
               <RevisionActions

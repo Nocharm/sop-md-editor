@@ -51,13 +51,13 @@ describe("buildCreateInput", () => {
 });
 
 describe("formatRevisionLabel", () => {
-  it("joins the revision number and the state", () => {
-    expect(formatRevisionLabel(makeRevision({ rev: "4", state: "draft" }), translate)).toBe("Rev. 4 · Draft");
-    expect(formatRevisionLabel(makeRevision({ rev: "2", state: "published" }), translate)).toBe("Rev. 2 · Published");
+  it("shows the revision number only — the state is a chip beside it", () => {
+    expect(formatRevisionLabel(makeRevision({ rev: "4", state: "draft" }), translate)).toBe("Rev. 4");
+    expect(formatRevisionLabel(makeRevision({ rev: "2", state: "published" }), translate)).toBe("Rev. 2");
   });
 
   it("shows a dash while the revision has no number", () => {
-    expect(formatRevisionLabel(makeRevision({ rev: null }), translate)).toBe("Rev. — · Draft");
+    expect(formatRevisionLabel(makeRevision({ rev: null }), translate)).toBe("Rev. —");
   });
 });
 

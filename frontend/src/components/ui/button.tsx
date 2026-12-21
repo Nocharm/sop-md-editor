@@ -4,7 +4,7 @@ import type { ButtonHTMLAttributes } from "react";
 type ButtonVariant = "primary" | "secondary" | "ghost";
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-on-accent hover:bg-accent-hover",
+  primary: "bg-primary text-on-primary hover:bg-primary-hover", // 주 단추는 검정 — 포인트 색이 아니다(설계 V2)
   secondary: "border border-line-2 bg-surface text-ink hover:bg-hover",
   ghost: "text-ink-2 hover:bg-hover",
 };
