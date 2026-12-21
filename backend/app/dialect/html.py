@@ -1,0 +1,174 @@
+"""미리보기 HTML — 문서 나무를 이스케이프한 HTML로(블록마다 data-line · data-block-id, 클래스 접두 md-)."""
+
+from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
+from html import escape
+from typing import Any
+
+from app.dialect.types import DocTree, IconView
+
+Node = dict[str, Any]
+SPAN_TAGS = {"strong": "strong", "em": "em", "strike": "s"}
+
+
+def render_html(tree: DocTree, *, icons: Mapping[str, IconView], asset_ids: AbstractSet[str] | None = None) -> str:
+    """asset_ids가 None이면 모든 그림이 있다고 본다. 모든 글 · 속성은 이스케이프하고 원시 HTML은 글로 보인다."""
+    out: list[str] = []
+    _HtmlWriter(out, icons, asset_ids).write_blocks(tree["blocks"])
+    return "".join(out)
+
+
+def _escape(value: object) -> str:
+    return escape(str(value), quote=True)
+
+
+def _format_block_attrs(block: Node) -> str:
+    attrs = f' data-line="{_escape(block["line"])}"'
+    if block.get("id"):
+        attrs += f' data-block-id="{_escape(block["id"])}"'
+    return attrs
+
+
+class _HtmlWriter:
+    def __init__(self, out: list[str], icons: Mapping[str, IconView], asset_ids: AbstractSet[str] | None) -> None:
+        self.out = out
+        self.icons = icons
+        self.asset_ids = asset_ids
+
+    def write_blocks(self, blocks: Sequence[Node]) -> None:
+        for block in blocks:
+            self.write_block(block)
+
+    def write_block(self, block: Node) -> None:
+        kind = block["t"]
+        attrs = _format_block_attrs(block)
+        out = self.out
+        if kind == "heading":
+            out.append(f"<h{block['level']}{attrs}>")
+            self.write_inlines(block["c"])
+            out.append(f"</h{block['level']}>")
+        elif kind == "para":
+            out.append(f"<p{attrs}>")
+            self.write_inlines(block["c"])
+            out.append("</p>")
+        elif kind == "figure":
+            out.append(f'<figure class="md-figure"{attrs}>')
+            self.write_image(block["asset"], _read_plain(block["c"]))
+            if block["c"]:
+                out.append("<figcaption>")
+                self.write_inlines(block["c"])
+                out.append("</figcaption>")
+            out.append("</figure>")
+        elif kind == "list":
+            self.write_list(block, attrs)
+        elif kind == "quote":
+            out.append(f"<blockquote{attrs}>")
+            self.write_blocks(block["blocks"])
+            out.append("</blockquote>")
+        elif kind == "box":
+            out.append(f'<div class="md-box md-box-{_escape(block["kind"])}"{attrs}><div class="md-box-label">{_escape(block["label"])}</div>')
+            self.write_blocks(block["blocks"])
+            out.append("</div>")
+        elif kind == "table":
+            self.write_table(block, attrs)
+        elif kind in ("flowchart", "code"):
+            out.append(f'<pre class="md-{kind}"{attrs}>{_escape(block["v"])}</pre>')
+        elif kind == "hr":
+            out.append(f"<hr{attrs}>")
+        elif kind == "raw":
+            out.append(f'<div class="md-raw"{attrs}>{_escape(block["v"])}</div>')
+
+    def write_list(self, block: Node, attrs: str) -> None:
+        tag = "ol" if block["ordered"] else "ul"
+        start = f' start="{_escape(block["start"])}"' if block["ordered"] and block["start"] != 1 else ""
+        self.out.append(f"<{tag}{attrs}{start}>")
+        for item in block["items"]:
+            self.out.append(f'<li data-line="{_escape(item["line"])}">')
+            self.write_blocks(item["blocks"])
+            self.out.append("</li>")
+        self.out.append(f"</{tag}>")
+
+    def write_table(self, block: Node, attrs: str) -> None:
+        """덮인 칸이 빠진 줄에서 칸마다 열을 다시 센다(위 줄 rowspan이 차지한 자리를 건너뛴다) — 열 맞춤을 붙이려고."""
+        aligns = block["aligns"]
+        header_rows = block["header_rows"]
+        rows = block["rows"]
+        out = self.out
+        out.append(f'<table class="md-table"{attrs}>')
+        occupied: set[tuple[int, int]] = set()
+        for r, row in enumerate(rows):
+            if r == 0:
+                out.append("<thead>")
+            if r == header_rows:
+                out.append("<tbody>")
+            tag = "th" if r < header_rows else "td"
+            out.append(f'<tr data-line="{_escape(row["line"])}">')
+            c = 0
+            for cell in row["cells"]:
+                while (r, c) in occupied:
+                    c += 1
+                occupied.update((r + dr, c + dc) for dr in range(cell["rs"]) for dc in range(cell["cs"]))
+                cell_attrs = f' colspan="{cell["cs"]}"' if cell["cs"] > 1 else ""
+                cell_attrs += f' rowspan="{cell["rs"]}"' if cell["rs"] > 1 else ""
+                align = aligns[c] if c < len(aligns) else ""
+                cell_attrs += f' style="text-align:{_escape(align)}"' if align else ""
+                out.append(f"<{tag}{cell_attrs}>")
+                self.write_inlines(cell["c"])
+                out.append(f"</{tag}>")
+                c += cell["cs"]
+            out.append("</tr>")
+            if r == header_rows - 1:
+                out.append("</thead>")
+        if len(rows) > header_rows:
+            out.append("</tbody>")
+        out.append("</table>")
+
+    def write_inlines(self, nodes: Sequence[Node]) -> None:
+        out = self.out
+        for node in nodes:
+            kind = node["t"]
+            if kind == "text":
+                out.append(_escape(node["v"]))
+            elif kind in SPAN_TAGS:
+                out.append(f"<{SPAN_TAGS[kind]}>")
+                self.write_inlines(node["c"])
+                out.append(f"</{SPAN_TAGS[kind]}>")
+            elif kind == "code":
+                out.append(f"<code>{_escape(node['v'])}</code>")
+            elif kind == "link":
+                if node["href"] is not None:
+                    out.append(f'<a href="{_escape(node["href"])}" rel="noopener noreferrer" target="_blank">')
+                self.write_inlines(node["c"])
+                if node["href"] is not None:
+                    out.append("</a>")
+            elif kind == "icon":
+                self.write_icon(node["key"])
+            elif kind == "img":
+                self.write_image(node["asset"], node["alt"])
+            elif kind == "br":
+                out.append("<br>")
+            elif kind == "soft":
+                out.append("\n")
+            elif kind == "raw":
+                out.append(f'<span class="md-raw">{_escape(node["v"])}</span>')
+
+    def write_icon(self, key: str) -> None:
+        view = self.icons.get(key)
+        if view is None:
+            self.out.append(f'<span class="md-icon-missing" data-icon-key="{_escape(key)}">:icon[{_escape(key)}]</span>')
+            return
+        self.out.append(
+            f'<img class="md-icon" data-icon-key="{_escape(view.resolved_key)}" data-icon-status="{_escape(view.status)}" alt="{_escape(view.name)}">'
+        )
+
+    def write_image(self, asset: str | None, alt: str) -> None:
+        if asset is None:
+            self.out.append(f'<span class="md-missing">{_escape(alt)}</span>')
+        elif self.asset_ids is not None and asset not in self.asset_ids:
+            self.out.append(f'<span class="md-missing" data-asset-id="{_escape(asset)}">{_escape(alt)}</span>')
+        else:
+            self.out.append(f'<img class="md-img" data-asset-id="{_escape(asset)}" alt="{_escape(alt)}">')
+
+
+def _read_plain(nodes: Sequence[Node]) -> str:
+    return "".join(node.get("v", "") + _read_plain(node.get("c", ())) for node in nodes)

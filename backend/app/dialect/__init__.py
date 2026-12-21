@@ -1,0 +1,61 @@
+"""SOP 방언 핵심(순수 — DB · FastAPI · 설정을 들이지 않는다). 미리보기 · 검사 · PDF가 이 한 해석을 쓴다."""
+
+from app.dialect.check import check_dialect
+from app.dialect.front_matter import read_front_matter
+from app.dialect.html import render_html
+from app.dialect.inline_icons import ICON_KEY_PATTERN
+from app.dialect.labels import CONTAINER_LABELS
+from app.dialect.markers import MARKER_LINE_RE, apply_edits, ensure_block_ids, new_block_id
+from app.dialect.offsets import from_utf16_index, to_utf16_edit, to_utf16_index
+from app.dialect.parser import normalize_source, parse_document
+from app.dialect.tables import format_table, read_table_grid, split_table_row, validate_grid
+from app.dialect.tree import build_doc_tree, iter_text_nodes
+from app.dialect.types import (
+    Align,
+    BlockKind,
+    BlockRef,
+    DocTree,
+    GridCell,
+    IconView,
+    Issue,
+    ParsedDocument,
+    Severity,
+    StrayMarker,
+    TableGrid,
+    TextEdit,
+)
+
+__all__ = [
+    "CONTAINER_LABELS",
+    "ICON_KEY_PATTERN",
+    "MARKER_LINE_RE",
+    "Align",
+    "BlockKind",
+    "BlockRef",
+    "DocTree",
+    "GridCell",
+    "IconView",
+    "Issue",
+    "ParsedDocument",
+    "Severity",
+    "StrayMarker",
+    "TableGrid",
+    "TextEdit",
+    "apply_edits",
+    "build_doc_tree",
+    "check_dialect",
+    "ensure_block_ids",
+    "format_table",
+    "from_utf16_index",
+    "iter_text_nodes",
+    "new_block_id",
+    "normalize_source",
+    "parse_document",
+    "read_front_matter",
+    "read_table_grid",
+    "render_html",
+    "split_table_row",
+    "to_utf16_edit",
+    "to_utf16_index",
+    "validate_grid",
+]

@@ -10,3 +10,5 @@
 - 계획 승인(가정 D10 권한 · D15 아이콘 합치기 · D17 화면 언어 · D1/D2 방언 꼴 그대로, 실행은 Subagent-driven).
 - backend 뼈대(T1): FastAPI + Alembic 기준선(표 없음) + 시험 틀. sop-archivist의 settings · db · main · alembic · conftest를 복사해 v1 스키마 가드 · AI · 인증을 빼고 고쳤다. 제약 이름 규칙을 처음부터 고정해(sqlite 배치 ALTER) 뒤 리비전이 이름 없는 제약에 걸리지 않게 했다. dev 의존성에 `httpx2`(TestClient용, Starlette이 httpx를 폐기 예정)를 2.3.0으로 고정.
 - 인증 · 직원 · `/api/me`(T2): sop-archivist `auth.py`를 그대로 옮기되 활동 기록용 `request.state` 줄만 뺐다. Keycloak은 realm을 다른 앱과 나눠 쓰므로 `azp` 대조를 유지(다른 앱 토큰 거절 · exp/iat/iss 필수 · typ Bearer만 · 신원은 preferred_username만). 권한 표 없이 `APP_SYSADMINS`만(관리자 판정 한 곳), 직원 · 부서 표는 sop-archivist 칸의 부분 집합이고 dev 모드에서만 시드한다.
+- 방언 핵심(T3, `app/dialect` 순수): 표지 줄은 파싱 전에 글자만 지워 줄 번호를 지키고, 병합 표시는 칸 토큰에 남지 않아 markdown-it 표 규칙을 감싸 컨테이너 머리를 뗀 날 줄을 함께 남겼다(목록 표시 줄에서 시작하는 표 때문). 외톨이 표지 줄은 지우면 두 문단이 붙는 자리면 빈 줄로 남기고, 울타리 코드 안 표지 모양 줄은 글로 다시 읽어 `ensure_block_ids`가 한 번에 고정점이 되게 했다.
+- 표 칸 글(`GridCell.text`)은 `\|` → `|`, `<br>` → 줄바꿈으로 읽는다 — 브리프의 `format_table` 이스케이프와 맞아야 격자 창이 열고 닫을 때 `\`가 쌓이지 않는다. 설계 §6.2에 D1~D5를 날짜와 함께 적었다.
