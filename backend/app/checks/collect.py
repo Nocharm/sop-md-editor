@@ -1,0 +1,146 @@
+"""검사 모음 — 방언 · 템플릿 · 아이콘 · 그림 검사를 한 목록으로, 그리고 한 원문의 미리보기 결과(HTML + 검사 + 블록)."""
+
+import re
+from collections.abc import Iterator, Mapping
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dialect import (
+    ICON_KEY_PATTERN,
+    BlockRef,
+    DocTree,
+    IconView,
+    Issue,
+    ParsedDocument,
+    TextEdit,
+    build_doc_tree,
+    check_dialect,
+    parse_document,
+    render_html,
+)
+from app.documents import service as documents
+from app.documents.models import Revision
+from app.media.assets import load_asset_ids
+from app.media.icons import load_icon_views
+from app.templates.rules import RuleSet, check_template, parse_rules
+from app.templates.service import get_rule_set
+
+_ICON_RE = re.compile(r":icon\[(" + ICON_KEY_PATTERN + r")\]")
+
+
+@dataclass(frozen=True)
+class _Spot:
+    node: Mapping[str, Any]
+    line: int
+    block_id: str | None
+
+
+def check_icons(tree: DocTree, icons: Mapping[str, IconView], source: str) -> list[Issue]:
+    """사전에 없음 · 임시 · 합쳐짐 — 키마다 이슈 하나, 줄은 그 키가 처음 나온 자리."""
+    first: dict[str, _Spot] = {}
+    for spot in _iter_spots(tree["blocks"]):
+        if spot.node["t"] == "icon":
+            first.setdefault(spot.node["key"], spot)
+    issues: list[Issue] = []
+    for key, spot in first.items():
+        view = icons.get(key)
+        if view is None:
+            issues.append(Issue("icon_unknown", "block", spot.line, {"key": key}, spot.block_id))
+        elif view.status == "provisional":
+            issues.append(Issue("icon_provisional", "warn", spot.line, {"key": key}, spot.block_id))
+        elif view.status == "merged":
+            issues.append(
+                Issue("icon_merged", "warn", spot.line, {"key": key, "into": view.resolved_key}, spot.block_id, _replace_icon(source, key, view.resolved_key))
+            )
+    return issues
+
+
+def check_assets(tree: DocTree, asset_ids: AbstractSet[str]) -> list[Issue]:
+    """올리지 않은 그림 — 같은 그림이 한 블록에 여럿이어도 하나. 앱 그림이 아닌 주소는 방언 검사(image_not_asset)가 맡는다."""
+    issues: list[Issue] = []
+    seen: set[tuple[str, int]] = set()
+    for spot in _iter_spots(tree["blocks"]):
+        asset = spot.node.get("asset")
+        if spot.node["t"] in ("img", "figure") and asset is not None and asset not in asset_ids and (asset, spot.line) not in seen:
+            seen.add((asset, spot.line))
+            issues.append(Issue("asset_missing", "block", spot.line, {"asset": asset}, spot.block_id))
+    return issues
+
+
+def collect_checks(
+    parsed: ParsedDocument,
+    tree: DocTree,
+    *,
+    lang: str,
+    kind: str,
+    rules: RuleSet,
+    icons: Mapping[str, IconView],
+    asset_ids: AbstractSet[str],
+) -> list[Issue]:
+    issues = [
+        *check_dialect(parsed),
+        *check_template(parsed, rules, lang=lang, kind=kind),
+        *check_icons(tree, icons, parsed.source),
+        *check_assets(tree, asset_ids),
+    ]
+    return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
+
+
+@dataclass(frozen=True)
+class SourceContext:
+    lang: str
+    kind: str
+    rules: RuleSet
+    icons: Mapping[str, IconView]
+    asset_ids: AbstractSet[str]
+
+
+async def load_source_context(session: AsyncSession, revision: Revision, lang: str) -> SourceContext:
+    """검사에 필요한 DB 쪽 값 — 규칙은 판이 쥔 묶음(옛 판은 옛 규칙)."""
+    document = await documents.load_document(session, revision.document_id)
+    rule_set = await get_rule_set(session, revision.rule_set_id)
+    return SourceContext(
+        lang=lang,
+        kind=document.kind,
+        rules=parse_rules(rule_set.rules),
+        icons=await load_icon_views(session, lang),
+        asset_ids=await load_asset_ids(session, document.id),
+    )
+
+
+@dataclass(frozen=True)
+class PreviewResult:
+    source: str  # 줄바꿈을 "\n"으로 바꾼 글 — 검사 · 고침의 모든 위치가 이 글 기준
+    html: str
+    issues: list[Issue]
+    blocks: tuple[BlockRef, ...]
+
+
+def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
+    parsed = parse_document(source)
+    tree = build_doc_tree(parsed)
+    issues = collect_checks(parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids)
+    return PreviewResult(parsed.source, render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids), issues, parsed.blocks)
+
+
+def _replace_icon(source: str, key: str, into: str) -> tuple[TextEdit, ...]:
+    return tuple(TextEdit(found.start(1), found.end(1), into) for found in _ICON_RE.finditer(source) if found.group(1) == key)
+
+
+def _iter_spots(blocks: list[Any]) -> Iterator[_Spot]:
+    """나무에서 아이콘 · 그림 노드를 — 가장 가까운 블록의 줄과 표지 id를 달아 — 차례대로."""
+    stack: list[tuple[Any, int, str | None]] = [(blocks, 0, None)]
+    while stack:
+        item, line, block_id = stack.pop()
+        if isinstance(item, list):
+            stack.extend((child, line, block_id) for child in reversed(item))
+            continue
+        line = item.get("line", line)
+        block_id = item["id"] if "id" in item else block_id
+        if item.get("t") in ("icon", "img", "figure"):
+            yield _Spot(item, line, block_id)
+        children = [value for key, value in item.items() if key in ("c", "blocks", "items", "rows", "cells") and isinstance(value, list)]
+        stack.extend((child, line, block_id) for child in reversed(children))

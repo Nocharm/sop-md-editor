@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.checks import router as checks_router
 from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.documents import router as documents_router
@@ -42,6 +43,7 @@ app.include_router(directory.router)
 app.include_router(templates_router.router)
 app.include_router(documents_router.router)
 app.include_router(media_router.router)
+app.include_router(checks_router.router)
 
 
 @app.exception_handler(RequestValidationError)

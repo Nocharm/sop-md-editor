@@ -652,7 +652,7 @@ def test_images_served_sandboxed(client):        # GET 아이콘 · 자산 → C
   - `POST /api/dialect/tables/parse {markdown ≤ 100,000자}` → `{grid: GridOut, issues: [IssueOut]}`(표 하나 — 앞의 표지 줄은 된다, 아니면 422 `not_a_table`) · `POST /api/dialect/tables/format {grids: [GridIn] ≤ 50}` → `{markdown: [str]}`(`validate_grid`가 걸리면 422 `grid_invalid`)
   - `IssueOut{code, severity, line, args, block_id, fix: [TextEditOut]}` · `GridOut`/`GridIn{aligns, header_rows, rows: [[{text, colspan, rowspan, covered}]]}` — 모든 위치는 요청 글 기준 UTF-16
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```python
 def test_collect_orders_and_combines():   # 사전에 없는 아이콘 · 빠진 장 · 원시 HTML → (line, severity) 차례
@@ -673,7 +673,7 @@ def test_preview_long_document_fast(client):   # Review Focus 4
 
 def test_preview_rejects_oversize(client):     # 500_001자 → 422
 ```
-- [ ] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff, `-m slow`도 한 번) · **Step 4: 커밋** — `feat(checks): preview, checks, renumber and table grid endpoints — 미리보기 · 검사 · 번호 다시 매기기 · 표 격자 API`
+- [x] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff, `-m slow`도 한 번) · **Step 4: 커밋** — `feat(checks): preview, checks, renumber and table grid endpoints — 미리보기 · 검사 · 번호 다시 매기기 · 표 격자 API`
 
 ## Task 8: PDF
 

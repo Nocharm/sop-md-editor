@@ -2,7 +2,9 @@
 
 import pytest
 
-from app.dialect import TextEdit, from_utf16_index, to_utf16_edit, to_utf16_index
+import time
+
+from app.dialect import TextEdit, from_utf16_index, to_utf16_edit, to_utf16_edits, to_utf16_index
 
 
 def test_utf16() -> None:
@@ -24,3 +26,27 @@ def test_utf16_rejects_bad_positions() -> None:
         from_utf16_index("가", 2)
     with pytest.raises(ValueError):
         to_utf16_index("가", 2)
+
+
+def test_utf16_batch_equals_per_edit() -> None:
+    text = "😀 가나 𝄞 :icon[a] 😀😀 끝\n"
+    edits = [TextEdit(i, min(i + 2, len(text)), "x") for i in range(len(text) + 1)] + [TextEdit(len(text), len(text), "z")]
+
+    assert to_utf16_edits(text, edits) == [to_utf16_edit(text, edit) for edit in edits]
+    assert to_utf16_edits(text, []) == []
+
+
+def test_utf16_batch_rejects_bad_positions() -> None:
+    with pytest.raises(ValueError):
+        to_utf16_edits("가", [TextEdit(0, 2, "")])
+
+
+def test_utf16_batch_is_linear_on_a_long_text() -> None:
+    text = "😀 :icon[a] 가나다\n" * 30_000
+    edits = [TextEdit(i, i + 1, "b") for i in range(0, len(text) - 1, 40)]
+    started = time.perf_counter()
+
+    converted = to_utf16_edits(text, edits)
+
+    assert len(converted) == len(edits) > 5_000 and time.perf_counter() - started < 0.5
+    assert converted[-1] == to_utf16_edit(text, edits[-1])
