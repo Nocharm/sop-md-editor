@@ -114,6 +114,18 @@ def test_compare_words_on_a_long_table() -> None:
         assert "".join(text for side, text in diff.words if side != "del") == diff.new_source
 
 
+def test_compare_words_skip_line_matching_on_a_huge_block() -> None:
+    """줄 수의 곱이 한도를 넘는 블록은 줄 비교도 건너뛴다 — 같은 줄이 많으면 줄 비교도 제곱으로 느려져 한 요청이 단일 워커를 붙든다."""
+    lines = ["가"] * 5000
+    old = parse_document("\n".join(lines) + " {#b-p001}\n")
+    new = parse_document("\n".join([*lines[:2500], "나", *lines[2501:]]) + " {#b-p001}\n")
+
+    [_, block] = compare_documents(old, new, icons={})
+
+    assert block.status == "changed"
+    assert block.words == [("del", block.old_source), ("add", block.new_source)]
+
+
 def test_render_block_html_keeps_the_list_around_a_step() -> None:
     parsed = parse_document("1. 가 {#b-s001}\n2. 나 :icon[goggles] {#b-s002}\n")
     icons = {"goggles": IconView("goggles", "goggles", "official", "보안경")}

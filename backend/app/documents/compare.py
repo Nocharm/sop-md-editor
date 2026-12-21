@@ -23,7 +23,8 @@ Node = dict[str, Any]
 
 FRONT_MATTER_ID = "front-matter"  # 문서 머리의 가짜 블록 표지 — 방언 표지(b-…)와 겹치지 않는다
 WORD_RE = re.compile(r"\s+|[^\s]+")  # 낱말 = 공백 덩이 또는 공백 아닌 덩이 — 이어 붙이면 원문 그대로
-WORD_DIFF_LIMIT = 1_000_000  # 바뀐 줄 덩이의 낱말 수 곱 한도 — 넘으면 낱말 비교 없이 통째로 지움 · 더함(SequenceMatcher는 제곱으로 느려진다, 300줄 표 낱말 비교 ≈ 2초 — 2026-12-21 측정)
+LINE_DIFF_LIMIT = 4_000_000  # 한 블록 두 쪽 줄 수의 곱 한도 — 넘으면 줄 비교 없이 블록 통째로 지움 하나 · 더함 하나. 같은 줄이 많은 최악(2,000줄 × 2,000줄)이 ≈ 0.3초, 5,000줄이면 2초(2026-12-21 측정) — 올리면 큰 표 · 울타리 비교가 단일 워커를 오래 붙든다
+WORD_DIFF_LIMIT = 1_000_000  # 바뀐 줄 덩이의 낱말 수 곱 한도 — 넘으면 낱말 비교 없이 그 덩이를 지움 하나 · 더함 하나로(SequenceMatcher는 제곱으로 느려진다, 300줄 표 낱말 비교 ≈ 2초 — 2026-12-21 측정). 올리면 느려지고 내리면 큰 덩이의 낱말 표시가 빠진다
 LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart"})  # 나무에서 표지 블록(BlockRef)이 되는 노드
 CONTAINER_KINDS = frozenset({"list", "quote", "box"})  # 안의 블록을 감싸는 노드 — 블록 미리보기에 그 블록으로 가는 길만 남긴다
 
@@ -228,8 +229,10 @@ def _find_in_order(values: Sequence[int]) -> set[int]:
 
 def _compare_words(old: str, new: str) -> list[Word]:
     """원문 낱말 비교 — 줄로 먼저 짝짓고 바뀐 줄 덩이 안에서만 낱말을 본다(같은 줄은 낱말 비교를 건너뛴다).
-    낱말 하나가 한 항목이라 이어 붙이면 양쪽 원문이 그대로 나온다."""
+    낱말 하나가 한 항목이라 이어 붙이면 양쪽 원문이 그대로 나온다. 줄 · 낱말 비교가 한도를 넘는 덩이는 지움 하나 · 더함 하나."""
     old_lines, new_lines = old.splitlines(keepends=True), new.splitlines(keepends=True)
+    if len(old_lines) * len(new_lines) > LINE_DIFF_LIMIT:
+        return _replace_whole(old, new)
     words: list[Word] = []
     for tag, a1, a2, b1, b2 in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
         old_words = WORD_RE.findall("".join(old_lines[a1:a2]))
@@ -238,9 +241,19 @@ def _compare_words(old: str, new: str) -> list[Word]:
             continue
         new_words = WORD_RE.findall("".join(new_lines[b1:b2]))
         if len(old_words) * len(new_words) > WORD_DIFF_LIMIT:
-            words.extend([*(("del", word) for word in old_words), *(("add", word) for word in new_words)])
+            words.extend(_replace_whole("".join(old_lines[a1:a2]), "".join(new_lines[b1:b2])))
             continue
         words.extend(_compare_word_lists(old_words, new_words))
+    return words
+
+
+def _replace_whole(old: str, new: str) -> list[Word]:
+    """비교하기에 너무 큰 덩이 — 지움 하나 · 더함 하나(빈 쪽은 뺀다). 이어 붙이면 양쪽 원문 그대로라 화면이 같은 꼴로 그린다."""
+    words: list[Word] = []
+    if old:
+        words.append(("del", old))
+    if new:
+        words.append(("add", new))
     return words
 
 
