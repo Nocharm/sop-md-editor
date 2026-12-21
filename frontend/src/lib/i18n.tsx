@@ -37,6 +37,12 @@ export function interpolateMessage(template: string, args?: Record<string, strin
   return text;
 }
 
+/** React 밖(CodeMirror 확장)에서 지금 화면 언어로 — 편집기 확장은 만들 때 한 번 짜여 화면 언어가 바뀌어도 다시 짜지 않는다 */
+export function formatMessage(key: string, args?: Record<string, string | number>): string {
+  const lang = typeof window === "undefined" ? DEFAULT_LANG : readLang();
+  return interpolateMessage(MESSAGES[lang][key] ?? key, args);
+}
+
 interface I18nValue {
   lang: Lang;
   setLang: (lang: Lang) => void;

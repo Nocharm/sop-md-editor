@@ -1,16 +1,21 @@
-// 미리보기 그림 — 서버 HTML의 그림(img[data-asset-id] · img.md-icon[data-icon-key])을 인증 헤더로 받아 object URL을 꽂는다(<img src>로는 헤더를 못 싣는다).
-// 주소마다 한 번 받고 미리보기가 바뀌어도 다시 쓴다, 미리보기를 떠날 때 놓는다. effect는 이 파일에만 둔다(ESLint).
-import { useLayoutEffect, useRef } from "react";
+// 그림 blob 주소 저장소 — 미리보기 HTML의 그림(img[data-asset-id] · img.md-icon[data-icon-key]) · 원문 :icon[키] 옆 그림 · 아이콘 고르기 창이 함께 쓴다.
+// 인증 헤더로 받아 object URL로(<img src>로는 헤더를 못 싣는다), 주소마다 한 번, 화면을 떠날 때 놓는다. effect는 이 파일에만 둔다(ESLint).
+import type { EditorView } from "@codemirror/view";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { ApiError, apiFetchBlob } from "./api";
 import { buildAssetImagePath, buildIconImagePath } from "./api-preview";
+import { refreshIconPreview } from "./cm-icon-preview";
 
 const MEDIA_SELECTOR = "img[data-asset-id], img.md-icon[data-icon-key]";
 const FAILED_CLASS = "md-media-failed"; // preview.css가 경고 상자로 그린다
 
 export interface MediaLoader {
-  fill: (root: HTMLElement) => void;
-  dispose: () => void;
+  fill: (root: HTMLElement) => void; // 미리보기 그림에 주소를 꽂는다 — 받는 중이면 받은 뒤 그 뿌리에 꽂는다
+  getUrl: (path: string) => string | null | undefined; // 받은 주소, 못 받았으면 null, 아직이면 undefined
+  request: (path: string) => void; // 아직 받지 않은 주소를 받기 시작한다
+  subscribe: (listener: () => void) => () => void; // 받기가 하나 끝날 때마다(성공 · 실패)
+  dispose: () => void; // 받은 주소를 모두 놓는다 — 그 뒤에도 다시 쓸 수 있다(개발 모드 React는 effect를 두 번 돈다)
 }
 
 function readMediaPath(img: HTMLImageElement): string | null {
@@ -20,25 +25,21 @@ function readMediaPath(img: HTMLImageElement): string | null {
   return null;
 }
 
+function showUrl(img: HTMLImageElement, url: string | null): void {
+  if (url === null) img.classList.add(FAILED_CLASS);
+  else if (img.getAttribute("src") !== url) img.src = url;
+}
+
 /** 시험을 위해 React 밖에 둔다. null은 못 받은 주소 — 다시 묻지 않는다(미리보기가 바뀔 때마다 같은 404를 묻지 않게, 새로 열면 다시) */
 export function createMediaLoader(): MediaLoader {
   const urls = new Map<string, string | null>();
   const loading = new Set<string>();
-  let isDisposed = false;
+  const roots = new Set<HTMLElement>();
+  const listeners = new Set<() => void>();
+  let generation = 0; // dispose마다 하나 — 그 전에 나간 요청의 늦은 답은 놓고 버린다
 
-  function show(img: HTMLImageElement, url: string | null): void {
-    if (url === null) img.classList.add(FAILED_CLASS);
-    else if (img.getAttribute("src") !== url) img.src = url;
-  }
-
-  // 받는 동안 미리보기가 다시 그려졌을 수 있다 — 그때 뿌리에 있는 같은 주소의 그림에 모두 꽂는다
-  function showLoaded(root: HTMLElement, path: string, url: string | null): void {
-    for (const img of root.querySelectorAll<HTMLImageElement>(MEDIA_SELECTOR)) {
-      if (readMediaPath(img) === path) show(img, url);
-    }
-  }
-
-  async function load(root: HTMLElement, path: string): Promise<void> {
+  async function load(path: string): Promise<void> {
+    const started = generation;
     loading.add(path);
     let url: string | null = null;
     try {
@@ -46,54 +47,98 @@ export function createMediaLoader(): MediaLoader {
       url = URL.createObjectURL(blob);
     } catch (error) {
       // 그림 주소에는 원문이 없지만 로그에는 상태 코드만 남긴다
-      console.warn("preview: a picture could not be loaded", { status: error instanceof ApiError ? error.status : null });
-    } finally {
-      loading.delete(path);
+      console.warn("media: a picture could not be loaded", { status: error instanceof ApiError ? error.status : null });
     }
-    if (isDisposed) {
+    if (started !== generation) {
       if (url !== null) URL.revokeObjectURL(url);
       return;
     }
+    loading.delete(path);
     urls.set(path, url);
-    showLoaded(root, path, url);
+    // 받는 동안 미리보기가 다시 그려졌을 수 있다 — 그때 뿌리에 있는 같은 주소의 그림에 모두 꽂는다
+    for (const root of roots) {
+      for (const img of root.querySelectorAll<HTMLImageElement>(MEDIA_SELECTOR)) {
+        if (readMediaPath(img) === path) showUrl(img, url);
+      }
+    }
+    for (const listener of [...listeners]) listener();
+  }
+
+  function request(path: string): void {
+    if (!urls.has(path) && !loading.has(path)) void load(path);
   }
 
   return {
     fill(root) {
-      if (isDisposed) return;
+      roots.add(root);
       for (const img of root.querySelectorAll<HTMLImageElement>(MEDIA_SELECTOR)) {
         const path = readMediaPath(img);
         if (path === null) continue;
         const url = urls.get(path);
-        if (url !== undefined) show(img, url);
-        else if (!loading.has(path)) void load(root, path);
+        if (url !== undefined) showUrl(img, url);
+        else request(path);
       }
     },
+    getUrl: (path) => urls.get(path),
+    request,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     dispose() {
-      isDisposed = true;
+      generation += 1;
       for (const url of urls.values()) {
         if (url !== null) URL.revokeObjectURL(url);
       }
       urls.clear();
+      loading.clear();
+      roots.clear();
     },
   };
 }
 
+/** 원문 :icon[키] 옆 그림의 주소 읽기 — 아직 받지 않았으면 받기를 시작하고 null */
+export function createIconUrlReader(loader: MediaLoader): (key: string) => string | null {
+  return (key) => {
+    const path = buildIconImagePath(key);
+    const url = loader.getUrl(path);
+    if (url === undefined) loader.request(path);
+    return url ?? null;
+  };
+}
+
+/** 편집 화면 하나의 그림 저장소 — 미리보기 · 원문 아이콘 그림 · 아이콘 고르기 창이 같은 주소를 한 번만 받는다. 떠날 때 놓는다 */
+export function useMediaLoader(): MediaLoader {
+  const [loader] = useState(createMediaLoader);
+  useLayoutEffect(() => () => loader.dispose(), [loader]);
+  return loader;
+}
+
 /** html이 바뀌어 미리보기가 다시 그려지면 그림을 다시 꽂는다 — 그리기 전에(layout effect) 꽂아 받아 둔 그림이 깜빡이지 않게 */
-export function useMediaBlobs(root: HTMLElement | null, html: string): void {
-  const loaderRef = useRef<MediaLoader | null>(null);
-
-  // 아래 effect보다 먼저 선언한다 — 같은 종류의 effect는 선언 차례로 돈다
+export function useMediaBlobs(loader: MediaLoader, root: HTMLElement | null, html: string): void {
   useLayoutEffect(() => {
-    const loader = createMediaLoader();
-    loaderRef.current = loader;
-    return () => {
-      loaderRef.current = null;
-      loader.dispose();
-    };
-  }, []);
+    if (root && html) loader.fill(root);
+  }, [loader, root, html]);
+}
 
-  useLayoutEffect(() => {
-    if (root && html) loaderRef.current?.fill(root);
-  }, [root, html]);
+/** 그림 하나의 주소 — 받기 전 · 못 받으면 null, 받으면 다시 그린다 */
+export function useMediaUrl(loader: MediaLoader, path: string): string | null {
+  useEffect(() => {
+    loader.request(path);
+  }, [loader, path]);
+  return useSyncExternalStore(
+    loader.subscribe,
+    () => loader.getUrl(path) ?? null,
+    () => null,
+  );
+}
+
+/** 그림을 하나 받을 때마다 원문의 아이콘 그림 장식을 다시 계산하게 한다 */
+export function useIconPreviewRefresh(view: EditorView | null, loader: MediaLoader): void {
+  useEffect(() => {
+    if (!view) return;
+    return loader.subscribe(() => view.dispatch({ effects: refreshIconPreview.of(null) }));
+  }, [view, loader]);
 }

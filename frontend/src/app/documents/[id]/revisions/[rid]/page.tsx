@@ -24,6 +24,7 @@ function RevisionSource({ revision, lang }: RevisionSourceProps) {
   return (
     <SourceEditor
       key={`${revision.id}-${lang}-${data.version}`}
+      documentId={revision.document.id}
       revisionId={revision.id}
       revisionState={revision.state}
       source={data}

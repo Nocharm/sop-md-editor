@@ -1,0 +1,143 @@
+// 붙여넣기 · 끌어 놓기 — 그림 파일은 문서 자산으로 올려 그림 줄로, 서식 글(text/html)은 방언 마크다운으로(paste-model), 글만 오면 CodeMirror에 맡긴다.
+// Word는 서식 글과 함께 그 글을 찍은 그림을 싣기도 해 서식 글이 있으면 그것을 쓰고, 그림만 남는 서식 글(웹 "그림 복사")일 때만 그림 파일을 올린다.
+import { StateEffect, StateField, type Extension } from "@codemirror/state";
+import { ViewPlugin, type EditorView } from "@codemirror/view";
+
+import { dispatchInsertion } from "./cm-slash-menu";
+import { formatImageMarkdown } from "./insert-model";
+import { convertPastedHtml } from "./paste-model";
+
+export type PasteNote =
+  | { kind: "dropped-images"; count: number }
+  | { kind: "convert-failed" }
+  | { kind: "uploading" }
+  | { kind: "upload-failed"; error: unknown }
+  | { kind: "readonly" };
+
+export interface PasteOptions {
+  canUploadImages: boolean; // 그 원문의 작성자일 때만 — 서버가 다시 본다(403 not_author)
+  uploadImage: (file: File) => Promise<string>; // 자산 id
+  onNote: (note: PasteNote | null) => void;
+}
+
+interface UploadSpot {
+  id: number;
+  pos: number;
+}
+
+const addSpot = StateEffect.define<UploadSpot>();
+const removeSpot = StateEffect.define<number>();
+
+// 올리는 동안 친 글을 따라 그림이 들어갈 자리를 옮긴다
+const uploadSpots = StateField.define<readonly UploadSpot[]>({
+  create: () => [],
+  update(spots, tr) {
+    // 같은 자리에 먼저 들어간 그림 뒤로 간다 — 여러 장이 고른 차례대로 놓인다
+    let next = tr.docChanged ? spots.map((spot) => ({ id: spot.id, pos: tr.changes.mapPos(spot.pos, 1) })) : spots;
+    for (const effect of tr.effects) {
+      if (effect.is(addSpot)) next = [...next, effect.value];
+      else if (effect.is(removeSpot)) next = next.filter((spot) => spot.id !== effect.value);
+    }
+    return next;
+  },
+});
+
+function readImageFiles(files: ArrayLike<File> | null | undefined): File[] {
+  return Array.from(files ?? []).filter((file) => file.type.startsWith("image/"));
+}
+
+function insertPasted(view: EditorView, text: string): void {
+  view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
+}
+
+export function pasteExtension({ canUploadImages, uploadImage, onNote }: PasteOptions): Extension {
+  let lastSpotId = 0;
+
+  const plugin = ViewPlugin.fromClass(
+    class {
+      isDestroyed = false;
+
+      constructor(readonly view: EditorView) {}
+
+      destroy() {
+        this.isDestroyed = true;
+      }
+
+      upload(files: readonly File[], pos: number) {
+        for (const file of files) {
+          lastSpotId += 1;
+          const id = lastSpotId;
+          this.view.dispatch({ effects: addSpot.of({ id, pos }) });
+          onNote({ kind: "uploading" });
+          uploadImage(file).then(
+            (assetId) => this.finish(id, formatImageMarkdown("", assetId), null),
+            (error: unknown) => this.finish(id, null, error),
+          );
+        }
+      }
+
+      finish(id: number, markdown: string | null, error: unknown) {
+        if (this.isDestroyed) return;
+        const spot = this.view.state.field(uploadSpots).find((found) => found.id === id);
+        this.view.dispatch({ effects: removeSpot.of(id) });
+        if (markdown === null) {
+          onNote({ kind: "upload-failed", error });
+          return;
+        }
+        const isInserted = spot !== undefined && dispatchInsertion(this.view, "image", { at: spot.pos, payload: markdown });
+        onNote(isInserted ? null : { kind: "readonly" });
+      }
+
+      handlePaste(event: ClipboardEvent): boolean {
+        const data = event.clipboardData;
+        if (!data || this.view.state.readOnly) return false;
+        const images = canUploadImages ? readImageFiles(data.files) : [];
+        const html = data.getData("text/html");
+        if (html) {
+          let converted;
+          try {
+            converted = convertPastedHtml(html);
+          } catch (error) {
+            // 붙인 글은 원문이라 로그에 싣지 않는다
+            console.warn("paste: the formatted text could not be converted", { error: error instanceof Error ? error.name : typeof error });
+            insertPasted(this.view, data.getData("text/plain"));
+            onNote({ kind: "convert-failed" });
+            return true;
+          }
+          if (converted.markdown.trim() !== "") {
+            insertPasted(this.view, converted.markdown);
+            onNote(converted.droppedImages > 0 ? { kind: "dropped-images", count: converted.droppedImages } : null);
+            return true;
+          }
+          if (images.length === 0 && converted.droppedImages > 0) {
+            onNote({ kind: "dropped-images", count: converted.droppedImages });
+            return true;
+          }
+        }
+        if (images.length === 0) return false;
+        this.upload(images, this.view.state.selection.main.head);
+        return true;
+      }
+
+      handleDrop(event: DragEvent): boolean {
+        const images = canUploadImages ? readImageFiles(event.dataTransfer?.files) : [];
+        if (images.length === 0 || this.view.state.readOnly) return false;
+        const pos = this.view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? this.view.state.selection.main.head;
+        this.upload(images, pos);
+        return true;
+      }
+    },
+    {
+      // true를 돌려주면 CodeMirror가 기본 붙여넣기 · 놓기를 막는다
+      eventHandlers: {
+        paste(event) {
+          return this.handlePaste(event);
+        },
+        drop(event) {
+          return this.handleDrop(event);
+        },
+      },
+    },
+  );
+  return [uploadSpots, plugin];
+}

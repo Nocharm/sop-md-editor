@@ -26,6 +26,11 @@ const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
 const RENUMBER = "POST /api/revisions/7/renumber";
 const PDF = "GET /api/revisions/7/pdf?lang=ko";
+const TABLE_PARSE = "POST /api/dialect/tables/parse";
+const TABLE_FORMAT = "POST /api/dialect/tables/format";
+const ICONS = "GET /api/icons";
+const ASSETS = "POST /api/documents/3/assets";
+const ICON_IMAGE_RE = /^GET \/api\/icons\/[^/]+\/image$/; // 원문의 :icon[키] 옆 작은 그림
 
 type Route = (init: RequestInit | undefined) => Response | Promise<Response>;
 
@@ -37,11 +42,15 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
+function picture(): Response {
+  return new Response(new Blob(["png"], { type: "image/png" }), { status: 200 });
+}
+
 /** "METHOD /path" → 답. 미리보기는 따로 주지 않으면 빈 미리보기 */
 function stubApi(routes: Record<string, Route>) {
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
-    const route = routes[key] ?? (key === PREVIEW ? () => json(200, EMPTY_PREVIEW) : undefined);
+    const route = routes[key] ?? (key === PREVIEW ? () => json(200, EMPTY_PREVIEW) : ICON_IMAGE_RE.test(key) ? () => picture() : undefined);
     if (!route) throw new Error(`no stub for ${key}`);
     return route(init);
   });
@@ -70,7 +79,7 @@ async function mount(source: SourceView = SOURCE, onReload: () => void = () => {
     root = createRoot(host);
     root.render(
       <I18nProvider>
-        <SourceEditor revisionId={7} revisionState="draft" source={source} onReload={onReload} />
+        <SourceEditor documentId={3} revisionId={7} revisionState="draft" source={source} onReload={onReload} />
       </I18nProvider>,
     );
   });
@@ -113,6 +122,44 @@ function readTestId(id: string): string | null {
   return host.querySelector(`[data-testid="${id}"]`)?.textContent ?? null;
 }
 
+function findTestId<T extends HTMLElement>(id: string): T {
+  const element = host.querySelector<T>(`[data-testid="${id}"]`);
+  if (!element) throw new Error(`${id} is not on the screen`);
+  return element;
+}
+
+/** React가 듣는 입력 사건으로 값을 바꾼다 — 값 setter를 거쳐야 React가 바뀜을 본다 */
+async function changeValue(id: string, value: string) {
+  const element = findTestId<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(id);
+  const proto = Object.getPrototypeOf(element) as object;
+  Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(element, value);
+  await act(async () => {
+    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+  await settle();
+}
+
+async function paste(view: EditorView, data: Record<string, string>, files: File[] = []) {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: (type: string) => data[type] ?? "", files } });
+  await act(async () => {
+    view.contentDOM.dispatchEvent(event);
+  });
+  await settle();
+}
+
+function readJsonBody(fetchMock: ReturnType<typeof stubApi>, key: string): unknown {
+  return JSON.parse(String(findCall(fetchMock, key)?.body));
+}
+
+function makeGrid(rows: string[][]) {
+  return {
+    aligns: rows[0].map(() => ""),
+    header_rows: 1,
+    rows: rows.map((row) => row.map((text) => ({ text, colspan: 1, rowspan: 1, covered: false }))),
+  };
+}
+
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
   window.localStorage.clear();
@@ -125,6 +172,8 @@ beforeEach(() => {
   // jsdom에는 글 범위의 자리 재기가 없다 — CodeMirror가 커서 자리로 굴릴 때(scrollIntoView) 다음 틀에서 잰다
   Range.prototype.getClientRects ??= () => document.createElement("span").getClientRects();
   Range.prototype.getBoundingClientRect ??= () => document.createElement("span").getBoundingClientRect();
+  URL.createObjectURL = vi.fn(() => "blob:test/picture");
+  URL.revokeObjectURL = vi.fn();
 });
 
 afterEach(async () => {
@@ -323,5 +372,139 @@ describe("SourceEditor — PDF", () => {
     await mount();
     await clickTestId("pdf-download");
     expect(readTestId("pdf-error")).toBe(`Could not download the PDF — ${MESSAGES.en["rule.pdf_failed"]}`);
+  });
+});
+
+describe("SourceEditor — inserting", () => {
+  it("inserts a heading of the chosen level under the cursor line", async () => {
+    stubApi({});
+    const view = await mount();
+    await changeValue("insert-heading", "2");
+    expect(view.state.doc.toString()).toBe("가\n\n## \n");
+    expect(view.state.selection.main.head).toBe(6);
+    expect(findTestId<HTMLSelectElement>("insert-heading").value).toBe("");
+  });
+
+  it("puts a why box inside the numbered step and can take it back with one undo", async () => {
+    stubApi({});
+    const view = await mount({ ...SOURCE, source: "1. 칭량한다" });
+    await act(async () => {
+      view.dispatch({ selection: { anchor: 7 } });
+    });
+    await clickTestId("insert-why");
+    expect(view.state.doc.toString()).toBe("1. 칭량한다\n\n   ::: why\n   \n   :::");
+    await pressUndo(view);
+    expect(view.state.doc.toString()).toBe("1. 칭량한다");
+  });
+
+  it("gives someone who is not the author no picture button and no working insert buttons", async () => {
+    stubApi({});
+    await mount({ ...SOURCE, can_write: false });
+    expect(host.querySelector('[data-testid="insert-image"]')).toBeNull();
+    expect(findTestId<HTMLButtonElement>("insert-why").disabled).toBe(true);
+  });
+
+  it("converts pasted formatted text and says how many pictures were left out", async () => {
+    stubApi({});
+    const view = await mount({ ...SOURCE, source: "" });
+    await paste(view, { "text/html": '<h2>Scope</h2><p>a<img src="data:x">b</p>', "text/plain": "Scope ab" });
+    expect(view.state.doc.toString()).toBe("## Scope\n\nab");
+    expect(readTestId("paste-dropped-images")).toBe("Pictures left out of the pasted text: 1. Add them with Picture.");
+  });
+
+  it("leaves a plain-text paste to the editor as it is", async () => {
+    stubApi({});
+    const view = await mount({ ...SOURCE, source: "" });
+    await paste(view, { "text/plain": "*x* | y" });
+    expect(view.state.doc.toString()).toBe("*x* | y");
+    expect(host.querySelector('[data-testid="paste-dropped-images"]')).toBeNull();
+  });
+
+  it("uploads a pasted picture to the document and puts it under the line", async () => {
+    const fetchMock = stubApi({ [ASSETS]: () => json(201, { id: "a-abcd1234", media_type: "image/png", filename: "p.png", size: 3 }) });
+    const view = await mount({ ...SOURCE, source: "x" });
+    await paste(view, {}, [new File(["png"], "p.png", { type: "image/png" })]);
+    expect(findCall(fetchMock, ASSETS)?.body).toBeInstanceOf(FormData);
+    expect(view.state.doc.toString()).toBe("x\n\n![](asset:a-abcd1234)");
+  });
+
+  it("edits the table under the cursor in the grid window and writes it back in one change", async () => {
+    const fetchMock = stubApi({
+      [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, blocks: [{ id: null, kind: "table", line_start: 0, line_end: 3 }] }),
+      [TABLE_PARSE]: () => json(200, { grid: makeGrid([["a", "b"], ["1", "2"]]), issues: [] }),
+      [TABLE_FORMAT]: () => json(200, { markdown: ["| a | b |\n| --- | --- |\n| 1 | 9 |"] }),
+    });
+    const view = await mount({ ...SOURCE, source: "| a | b |\n| --- | --- |\n| 1 | 2 |\ntail\n" });
+    await clickTestId("insert-table");
+    expect(readJsonBody(fetchMock, TABLE_PARSE)).toEqual({ markdown: "| a | b |\n| --- | --- |\n| 1 | 2 |" });
+
+    await changeValue("table-grid-cell-1-1", "9");
+    await clickTestId("table-grid-apply");
+    expect(readJsonBody(fetchMock, TABLE_FORMAT)).toEqual({ grids: [makeGrid([["a", "b"], ["1", "9"]])] });
+    expect(view.state.doc.toString()).toBe("| a | b |\n| --- | --- |\n| 1 | 9 |\ntail\n");
+    expect(host.querySelector('[data-testid="table-grid"]')).toBeNull();
+  });
+
+  it("says to edit a table as text when the grid window cannot take it", async () => {
+    stubApi({
+      [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, blocks: [{ id: null, kind: "table", line_start: 0, line_end: 2 }] }),
+      [TABLE_PARSE]: () => json(422, { detail: { code: "not_a_table" } }),
+    });
+    await mount({ ...SOURCE, source: "> | a |\n> | --- |\n" });
+    await clickTestId("insert-table");
+    expect(readTestId("table-grid-not-table")).toBe(MESSAGES.en["table-grid.not-table"]);
+  });
+
+  it("makes a new table of the chosen size under the line", async () => {
+    const fetchMock = stubApi({ [TABLE_FORMAT]: () => json(200, { markdown: ["| h |  |\n| --- | --- |"] }) });
+    const view = await mount({ ...SOURCE, source: "x" });
+    await clickTestId("insert-table");
+    await changeValue("table-grid-rows", "1");
+    await changeValue("table-grid-cols", "2");
+    await clickTestId("table-grid-create");
+    await changeValue("table-grid-cell-0-0", "h");
+    await clickTestId("table-grid-apply");
+    expect(readJsonBody(fetchMock, TABLE_FORMAT)).toEqual({ grids: [makeGrid([["h", ""]])] });
+    expect(view.state.doc.toString()).toBe("x\n\n| h |  |\n| --- | --- |");
+  });
+
+  it("lists dictionary icons without merged ones and inserts the chosen key", async () => {
+    stubApi({
+      [ICONS]: () =>
+        json(200, [
+          { key: "goggles", name_ko: "보안경", name_en: "Goggles", status: "official", merged_into: null, created_by: "x" },
+          { key: "old-goggles", name_ko: "옛 보안경", name_en: "Old goggles", status: "merged", merged_into: "goggles", created_by: "x" },
+        ]),
+    });
+    const view = await mount({ ...SOURCE, source: "Wear " });
+    await act(async () => {
+      view.dispatch({ selection: { anchor: 5 } });
+    });
+    await clickTestId("insert-icon");
+    expect(host.querySelector('[data-testid="icon-picker-item-old-goggles"]')).toBeNull();
+    await clickTestId("icon-picker-item-goggles");
+    expect(view.state.doc.toString()).toBe("Wear :icon[goggles]");
+  });
+
+  it("registers a missing icon as provisional and inserts it right away", async () => {
+    const fetchMock = stubApi({
+      [ICONS]: () => json(200, []),
+      "POST /api/icons": () => json(201, { key: "mask", name_ko: "마스크", name_en: "Mask", status: "provisional", merged_into: null, created_by: "writer.one" }),
+    });
+    const view = await mount({ ...SOURCE, source: "" });
+    await clickTestId("insert-icon");
+    await clickTestId("icon-register-open");
+    await changeValue("icon-register-key", "mask");
+    await changeValue("icon-register-name-ko", "마스크");
+    await changeValue("icon-register-name-en", "Mask");
+    const input = findTestId<HTMLInputElement>("icon-register-file");
+    Object.defineProperty(input, "files", { value: [new File(["<svg/>"], "mask.svg", { type: "image/svg+xml" })] });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await clickTestId("icon-register-submit");
+    const body = findCall(fetchMock, "POST /api/icons")?.body;
+    expect(body instanceof FormData ? [body.get("key"), body.get("name_ko"), body.get("name_en")] : null).toEqual(["mask", "마스크", "Mask"]);
+    expect(view.state.doc.toString()).toBe(":icon[mask]");
   });
 });

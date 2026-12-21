@@ -1,5 +1,5 @@
-// 원문 편집 화면 — 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기 · 아래 검사 칸, 위 줄에 번호 다시 매기기 · PDF · 저장 상태.
-// 자동 저장 상태 · 충돌 막대 · 읽기 전용 까닭도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호는 서버가 계산한 것을 얹기만 한다.
+// 원문 편집 화면 — 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기 · 아래 검사 칸, 위 줄에 번호 다시 매기기 · PDF · 저장 상태 · 넣기 막대.
+// 자동 저장 상태 · 충돌 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기는 서버가 계산한 것을 얹기만 한다.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
@@ -11,18 +11,30 @@ import { useImperativeHandle, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import type { RevisionState, SourceView } from "@/lib/api-documents";
+import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
+import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
-import { useT } from "@/lib/i18n";
+import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
+import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
+import { formatMessage, useT } from "@/lib/i18n";
+import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
+import { findTableRange } from "@/lib/table-grid-model";
 import { useAutosave } from "@/lib/use-autosave";
 import { useCodeMirror } from "@/lib/use-codemirror";
+import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
 
 import { CheckPanel } from "./check-panel";
 import { ConflictBanner } from "./conflict-banner";
+import { IconPicker } from "./icon-picker";
+import { IconRegisterDialog } from "./icon-register-dialog";
+import { ImageDialog } from "./image-dialog";
+import { InsertToolbar } from "./insert-toolbar";
 import { PdfButton } from "./pdf-button";
 import { PreviewPane } from "./preview-pane";
 import { SaveStatus } from "./save-status";
+import { TableGridDialog, type TableTarget } from "./table-grid-dialog";
 
 const EDITOR_THEME = EditorView.theme({
   "&": { height: "100%", fontSize: "14px" },
@@ -33,8 +45,10 @@ const EDITOR_THEME = EditorView.theme({
 const CHECK_FIX_EVENT = "check.fix";
 const RENUMBER_EVENT = "check.renumber";
 
-function buildExtensions(): Extension[] {
-  return [basicSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME];
+const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "image", "icon"]); // 고르기 창을 거쳐 넣는다
+
+function buildExtensions(extra: readonly Extension[]): Extension[] {
+  return [basicSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -44,11 +58,12 @@ interface CodeMirrorPaneProps {
   initial: string;
   readOnly: boolean;
   viewRef: Ref<EditorView | null>;
+  extraExtensions: readonly Extension[]; // 마운트 때 한 번 — 편집기를 다시 짜지 않는다
 }
 
-function CodeMirrorPane({ initial, readOnly, viewRef }: CodeMirrorPaneProps) {
+function CodeMirrorPane({ initial, readOnly, viewRef, extraExtensions }: CodeMirrorPaneProps) {
   const t = useT();
-  const [extensions] = useState(buildExtensions);
+  const [extensions] = useState(() => buildExtensions(extraExtensions));
   const { ref, view } = useCodeMirror({ initial, readOnly, extensions, onDocChange: ignoreDocChange });
   // 만든 편집기를 부모의 자동 저장에 넘긴다 — 읽기 전용은 자동 저장의 답에 따라 부모가 정해 다시 내려 준다
   useImperativeHandle<EditorView | null, EditorView | null>(viewRef, () => view, [view]);
@@ -65,7 +80,10 @@ function CodeMirrorPane({ initial, readOnly, viewRef }: CodeMirrorPaneProps) {
 
 type RenumberNote = { type: "none" } | { type: "failed"; error: unknown };
 
+type InsertDialog = { kind: "table"; target: TableTarget | null } | { kind: "image" } | { kind: "icon" } | { kind: "icon-register" };
+
 interface SourceEditorProps {
+  documentId: number;
   revisionId: number;
   revisionState: RevisionState;
   source: SourceView;
@@ -73,13 +91,31 @@ interface SourceEditorProps {
 }
 
 /** 다른 원문 · 다른 판으로 다시 열 때는 부르는 쪽이 key를 바꿔 새로 마운트한다(편집기 · 자동 저장 · 미리보기가 함께 처음부터) */
-export function SourceEditor({ revisionId, revisionState, source, onReload }: SourceEditorProps) {
+export function SourceEditor({ documentId, revisionId, revisionState, source, onReload }: SourceEditorProps) {
   const t = useT();
   const [view, setView] = useState<EditorView | null>(null);
   const [isRenumbering, setIsRenumbering] = useState(false);
   const [renumberNote, setRenumberNote] = useState<RenumberNote | null>(null);
+  const [dialog, setDialog] = useState<InsertDialog | null>(null);
+  const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const autosave = useAutosave({ revisionId, lang: source.lang, view, initialVersion: source.version, canWrite: source.can_write });
   const preview = usePreview({ revisionId, lang: source.lang, view });
+  const mediaLoader = useMediaLoader();
+  // 확장은 마운트 때 한 번 짜인다 — 안에서 부르는 것은 늘 최신을 읽는 것만(setState · preview의 ref 함수 · 이 마운트 동안 바뀌지 않는 작성자 여부 · 문서 id)
+  const [insertExtensions] = useState(() => [
+    slashMenuExtension({
+      readItems: () => INSERT_ITEMS.filter((item) => source.can_write || item.kind !== "image"),
+      readLabel: (item) => describeInsertItem(item, formatMessage),
+      onPick: (pickedView, item, slash) => runInsert(pickedView, item, slash),
+    }),
+    pasteExtension({
+      canUploadImages: source.can_write,
+      uploadImage: async (file) => (await createAsset(documentId, file)).id,
+      onNote: setInsertNote,
+    }),
+    iconPreviewExtension(createIconUrlReader(mediaLoader)),
+  ]);
+  useIconPreviewRefresh(view, mediaLoader);
   const isReadOnly = autosave.state === "readonly";
 
   let readOnlyReason: string | null = null;
@@ -97,10 +133,73 @@ export function SourceEditor({ revisionId, revisionState, source, onReload }: So
     view.focus();
   }
 
-  // 읽기 전용은 사람의 입력만 막으므로(EditorState.readOnly) 서버 고침도 여기서 막는다. 한 번의 거래 = 한 번의 되돌리기
-  function applyEdits(changes: ChangeSpec[], userEvent: string) {
-    if (!view || isReadOnly || changes.length === 0) return;
+  // 읽기 전용은 사람의 입력만 막으므로(EditorState.readOnly) 서버 고침도 여기서 막는다 — 렌더 값이 아니라 편집기 상태로(답을 기다리는 사이 바뀐다). 한 번의 거래 = 한 번의 되돌리기
+  function applyEdits(changes: ChangeSpec[], userEvent: string): boolean {
+    if (!view || view.state.readOnly || changes.length === 0) return false;
     view.dispatch({ changes, userEvent });
+    return true;
+  }
+
+  // 표 안이면 보인 미리보기의 표 자리(서버 판정)로 그 줄들을, 밖이면 새 표
+  function openTableDialog(targetView: EditorView) {
+    const range = findTableRange(preview.readBlocks(), targetView.state.selection.main.head, preview.findLinePos, targetView.state.doc);
+    const tracker = range ? preview.trackEdits() : null;
+    if (!range || !tracker) {
+      setDialog({ kind: "table", target: null });
+      return;
+    }
+    setDialog({ kind: "table", target: { ...range, markdown: targetView.state.sliceDoc(range.from, range.to), tracker } });
+  }
+
+  // 넣기 막대와 / 메뉴가 함께 쓴다 — slash는 / 메뉴에서 지울 "/…"
+  function runInsert(targetView: EditorView, item: InsertItem, slash?: { from: number; to: number }) {
+    if (targetView.state.readOnly) {
+      setInsertNote({ kind: "readonly" });
+      return;
+    }
+    setInsertNote(null);
+    if (!DIALOG_KINDS.has(item.kind)) {
+      dispatchInsertion(targetView, item.kind, { level: item.level, remove: slash });
+      targetView.focus();
+      return;
+    }
+    if (slash) targetView.dispatch({ changes: slash, userEvent: "delete" });
+    if (item.kind === "table") openTableDialog(targetView);
+    else setDialog({ kind: item.kind === "image" ? "image" : "icon" });
+  }
+
+  function closeDialog() {
+    if (dialog?.kind === "table") dialog.target?.tracker.stop();
+    setDialog(null);
+    view?.focus();
+  }
+
+  // 넣고 창을 닫는다 — 넣지 못했으면(읽기 전용 · 표가 바뀜) 창을 둔다
+  function finishInsert(isInserted: boolean): boolean {
+    if (isInserted) closeDialog();
+    else setInsertNote({ kind: "readonly" });
+    return isInserted;
+  }
+
+  function handleTableApply(markdown: string): boolean {
+    if (!view || dialog?.kind !== "table") return false;
+    const { target } = dialog;
+    if (!target) return finishInsert(dispatchInsertion(view, "table", { payload: markdown }));
+    const range = target.tracker.mapRange(target.from, target.to);
+    if (!range) return false;
+    return finishInsert(applyEdits([{ ...range, insert: markdown }], INSERT_EVENT));
+  }
+
+  function handleIconPick(key: string) {
+    if (view) finishInsert(dispatchInsertion(view, "icon", { payload: formatIconMarkdown(key) }));
+  }
+
+  function handleIconCreated(icon: IconEntry) {
+    handleIconPick(icon.key);
+  }
+
+  function handleImageInsert(markdown: string) {
+    if (view) finishInsert(dispatchInsertion(view, "image", { payload: markdown }));
   }
 
   function handleFix(issue: Issue) {
@@ -142,6 +241,14 @@ export function SourceEditor({ revisionId, revisionState, source, onReload }: So
           <SaveStatus state={autosave.state} savedAt={autosave.savedAt} sourceUpdatedAt={source.updated_at} failure={autosave.failure} />
         </span>
       </div>
+      <InsertToolbar
+        disabled={isReadOnly || !view}
+        canInsertImages={source.can_write}
+        note={insertNote}
+        onInsert={(item) => {
+          if (view) runInsert(view, item);
+        }}
+      />
       {autosave.state === "conflict" ? (
         <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={() => view?.state.doc.toString() ?? ""} />
       ) : null}
@@ -151,8 +258,9 @@ export function SourceEditor({ revisionId, revisionState, source, onReload }: So
         </p>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <CodeMirrorPane initial={source.source} readOnly={isReadOnly} viewRef={setView} />
+        <CodeMirrorPane initial={source.source} readOnly={isReadOnly} viewRef={setView} extraExtensions={insertExtensions} />
         <PreviewPane
+          mediaLoader={mediaLoader}
           html={preview.html}
           pending={preview.pending}
           isLoaded={preview.isLoaded}
@@ -162,6 +270,12 @@ export function SourceEditor({ revisionId, revisionState, source, onReload }: So
         />
       </div>
       <CheckPanel checks={preview.checks} canFix={!isReadOnly} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
+      {dialog?.kind === "table" ? <TableGridDialog target={dialog.target} onClose={closeDialog} onApply={handleTableApply} /> : null}
+      {dialog?.kind === "image" ? <ImageDialog documentId={documentId} onInsert={handleImageInsert} onClose={closeDialog} /> : null}
+      {dialog?.kind === "icon" ? (
+        <IconPicker loader={mediaLoader} onPick={handleIconPick} onRegister={() => setDialog({ kind: "icon-register" })} onClose={closeDialog} />
+      ) : null}
+      {dialog?.kind === "icon-register" ? <IconRegisterDialog onCreated={handleIconCreated} onClose={closeDialog} /> : null}
     </div>
   );
 }

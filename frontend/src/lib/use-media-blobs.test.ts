@@ -106,4 +106,32 @@ describe("createMediaLoader", () => {
 
     expect(revokeObjectURL.mock.calls.map(([url]) => url).sort()).toEqual(["blob:test/1", "blob:test/2"]);
   });
+
+  it("hands a loaded address to other readers and tells subscribers when it lands", async () => {
+    const fetchMock = stubPictures();
+    const loader = createMediaLoader();
+    const listener = vi.fn();
+    loader.subscribe(listener);
+    expect(loader.getUrl("/api/icons/goggles/image")).toBeUndefined();
+
+    loader.request("/api/icons/goggles/image");
+    loader.request("/api/icons/goggles/image");
+    await settle();
+    expect(loader.getUrl("/api/icons/goggles/image")).toBe("blob:test/1");
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("works again after dispose — React runs effects twice in development", async () => {
+    const fetchMock = stubPictures();
+    const loader = createMediaLoader();
+    loader.fill(makeRoot('<img class="md-img" data-asset-id="a1" alt="x">'));
+    await settle();
+    loader.dispose();
+    const root = makeRoot('<img class="md-img" data-asset-id="a1" alt="x">');
+    loader.fill(root);
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(readSources(root)).toEqual(["blob:test/2"]);
+  });
 });
