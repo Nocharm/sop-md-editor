@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
-from app.checks.collect import PreviewResult, load_source_context, preview_source
+from app.checks.collect import SourceContext, load_source_context, preview_source
 from app.db import get_session
 from app.dialect import (
     Align,
@@ -20,7 +20,7 @@ from app.dialect import (
     format_table,
     normalize_source,
     parse_document,
-    to_utf16_edit,
+    to_utf16_edits,
     validate_grid,
 )
 from app.documents import service as documents
@@ -34,6 +34,12 @@ router = APIRouter(prefix="/api", tags=["checks"])
 
 MAX_TABLE_MARKDOWN_CHARS = 100_000  # 표 하나를 편집 창에 올릴 때 보내는 글의 한도 — 원문 한도(50만)의 1/5
 MAX_FORMAT_GRIDS = 50  # 한 번에 쓰는 표 수 — 원문 한 벌의 표를 한 번에 다시 쓰는 데 넉넉하다
+MAX_GRID_ROWS = 1_000  # 표 하나의 줄 수 한도 — 넘으면 422(경계에서 막아 쓰기 쪽이 무한정 일하지 않게)
+MAX_GRID_COLUMNS = 100  # 표 하나의 열 수 한도
+TABLE_TOKEN_TYPES = frozenset(
+    {"table_open", "table_close", "thead_open", "thead_close", "tbody_open", "tbody_close", "tr_open", "tr_close",
+     "th_open", "th_close", "td_open", "td_close", "inline"}
+)  # 최상위 표 하나가 내는 토큰 — 그 밖의 토큰(인용 · 목록 · 상자 · 머리 칸 · 문단)이 있으면 표 편집 창이 다룰 표가 아니다
 
 
 class IssueOut(BaseModel):
@@ -88,9 +94,9 @@ class GridCellIn(BaseModel):
 
 
 class GridIn(BaseModel):
-    aligns: list[Literal["", "left", "center", "right"]]
+    aligns: Annotated[list[Literal["", "left", "center", "right"]], Field(max_length=MAX_GRID_COLUMNS)]
     header_rows: int = 1
-    rows: list[list[GridCellIn]]
+    rows: Annotated[list[Annotated[list[GridCellIn], Field(max_length=MAX_GRID_COLUMNS)]], Field(max_length=MAX_GRID_ROWS)]
 
 
 class ParseTableIn(BaseModel):
@@ -116,8 +122,7 @@ async def create_preview(
 ) -> PreviewOut:
     revision = await documents.load_revision(session, revision_id)
     ctx = await load_source_context(session, revision, body.lang)
-    result = await run_in_threadpool(preview_source, body.source, ctx)  # 긴 문서의 해석이 다른 요청을 막지 않게
-    return _build_preview_out(result)
+    return await run_in_threadpool(_build_preview_out, body.source, ctx)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
 
 
 @router.post("/revisions/{revision_id}/renumber", response_model=RenumberOut)
@@ -125,33 +130,54 @@ async def create_renumber_edits(
     revision_id: int, body: PreviewIn, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RenumberOut:
     await documents.load_revision(session, revision_id)
-    parsed = await run_in_threadpool(parse_document, body.source)
-    return RenumberOut(edits=[_convert_edit(parsed.source, edit) for edit in renumber_clauses(parsed)])
+    return RenumberOut(edits=await run_in_threadpool(_build_renumber_edits, body.source))
 
 
 @router.post("/dialect/tables/parse", response_model=ParseTableOut)
 async def parse_table(body: ParseTableIn, _: str = Depends(get_current_user)) -> ParseTableOut:
-    """표 하나(앞의 표지 줄은 된다)를 격자로 — 표가 아니거나 표 밖 글이 있으면 422 not_a_table."""
-    parsed = parse_document(body.markdown)
-    tables = [token for token in parsed.tokens if token.type == "table_open"]
-    if len(parsed.blocks) != 1 or parsed.blocks[0].kind != "table" or len(tables) != 1:
-        raise_rule(422, "not_a_table")
-    grid: TableGrid = tables[0].meta["grid"]
-    return ParseTableOut(grid=_build_grid_out(grid), issues=[_build_issue_out(issue, parsed.source) for issue in check_dialect(parsed)])
+    """최상위 표 하나(앞의 표지 줄은 된다)를 격자로 — 표가 아니거나 표 밖 글 · 머리 칸 · 인용 · 목록 · 상자 안 표 · 들여쓴 표면 422 not_a_table.
+    표 편집 창은 맨 위 표의 줄 범위만 덮어쓰므로 안에 든 표를 꺼내 쓰면 표가 제자리를 잃는다 — 그런 표는 글로 고친다."""
+    return await run_in_threadpool(_build_parse_table_out, body.markdown)
 
 
 @router.post("/dialect/tables/format", response_model=FormatTablesOut)
 async def format_tables(body: FormatTablesIn, _: str = Depends(get_current_user)) -> FormatTablesOut:
     """격자를 파이프 표로. 칸 글의 앞뒤 공백 · 줄바꿈 표기는 다시 읽을 때 사라지므로 미리 떼어 읽어도 같은 격자가 되게 하고,
-    칸 글 안에 직접 쓴 "<br>"은 다시 읽을 때 줄바꿈이 된다(방언 D2). 꼴이 틀리면 422 grid_invalid."""
+    칸 글 안에 직접 쓴 "<br>"은 다시 읽을 때 줄바꿈이 된다(방언 D2). 꼴이 틀리거나 칸 글이 모두 원문 한도를 넘으면 422 grid_invalid."""
+    total = sum(len(cell.text) for grid in body.grids for row in grid.rows for cell in row)
+    if total > MAX_SOURCE_CHARS:
+        raise_rule(422, "grid_invalid", reason="the cell text is over the source limit")
+    return FormatTablesOut(markdown=await run_in_threadpool(_build_format_markdown, body.grids))
+
+
+def _build_renumber_edits(source: str) -> list[TextEditOut]:
+    parsed = parse_document(source)
+    return _convert_edits(parsed.source, renumber_clauses(parsed))
+
+
+def _build_parse_table_out(markdown: str) -> ParseTableOut:
+    parsed = parse_document(markdown)
+    tables = [token for token in parsed.tokens if token.type == "table_open"]
+    if len(parsed.blocks) != 1 or parsed.blocks[0].kind != "table" or len(tables) != 1 or tables[0].level != 0:
+        raise_rule(422, "not_a_table")
+    if any(token.type not in TABLE_TOKEN_TYPES for token in parsed.tokens) or parsed.front_matter:
+        raise_rule(422, "not_a_table")
+    block = parsed.blocks[0]
+    if any(line[:1] in (" ", "\t") for line in parsed.lines[block.line_start : block.line_end]):
+        raise_rule(422, "not_a_table")
+    grid: TableGrid = tables[0].meta["grid"]
+    return ParseTableOut(grid=_build_grid_out(grid), issues=_build_issue_outs(check_dialect(parsed), parsed.source))
+
+
+def _build_format_markdown(grids: list[GridIn]) -> list[str]:
     markdown: list[str] = []
-    for index, grid_in in enumerate(body.grids):
+    for index, grid_in in enumerate(grids):
         grid = _read_grid_in(grid_in)
         problems = validate_grid(grid)
         if problems:
             raise_rule(422, "grid_invalid", grid=index, reason="; ".join(problems[:5]))
         markdown.append(format_table(grid))
-    return FormatTablesOut(markdown=markdown)
+    return markdown
 
 
 def _read_grid_in(grid: GridIn) -> TableGrid:
@@ -169,25 +195,31 @@ def _build_grid_out(grid: TableGrid) -> GridOut:
     )
 
 
-def _build_preview_out(result: PreviewResult) -> PreviewOut:
+def _build_preview_out(source: str, ctx: SourceContext) -> PreviewOut:
+    result = preview_source(source, ctx)
     return PreviewOut(
         html=result.html,
-        checks=[_build_issue_out(issue, result.source) for issue in result.issues],
+        checks=_build_issue_outs(result.issues, result.source),
         blocks=[BlockOut(id=b.id, kind=b.kind, line_start=b.line_start, line_end=b.line_end) for b in result.blocks],
     )
 
 
-def _build_issue_out(issue: Issue, source: str) -> IssueOut:
-    return IssueOut(
-        code=issue.code,
-        severity=issue.severity,
-        line=issue.line,
-        args=dict(issue.args),
-        block_id=issue.block_id,
-        fix=[_convert_edit(source, edit) for edit in issue.fix],
-    )
+def _build_issue_outs(issues: list[Issue], source: str) -> list[IssueOut]:
+    """고침 위치를 한 번에 UTF-16으로 — 고침이 수천 개여도 글을 한 번만 훑는다."""
+    fixes = [edit for issue in issues for edit in issue.fix]
+    converted = iter(_convert_edits(source, fixes))
+    return [
+        IssueOut(
+            code=issue.code,
+            severity=issue.severity,
+            line=issue.line,
+            args=dict(issue.args),
+            block_id=issue.block_id,
+            fix=[next(converted) for _ in issue.fix],
+        )
+        for issue in issues
+    ]
 
 
-def _convert_edit(source: str, edit: TextEdit) -> TextEditOut:
-    converted = to_utf16_edit(source, edit)
-    return TextEditOut(start=converted.start, end=converted.end, text=converted.text)
+def _convert_edits(source: str, edits: list[TextEdit]) -> list[TextEditOut]:
+    return [TextEditOut(start=e.start, end=e.end, text=e.text) for e in to_utf16_edits(source, edits)]

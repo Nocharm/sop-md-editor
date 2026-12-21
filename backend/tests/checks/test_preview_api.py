@@ -182,3 +182,37 @@ def test_tables_format_limits(client: TestClient) -> None:
     assert format_tables(client, [one] * 50).status_code == 200
     assert format_tables(client, [one] * 51).status_code == 422
     assert format_tables(client, []).json() == {"markdown": []}
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "> | a |\n> |---|\n> | b |\n",
+        "- | a |\n  |---|\n  | b |\n",
+        "---\ntitle: x\n---\n| a |\n|---|\n| b |\n",
+        "  | a |\n  |---|\n  | b |\n",
+        "::: note\n| a |\n|---|\n| b |\n:::\n",
+    ],
+)
+def test_tables_parse_only_takes_a_top_level_table(client: TestClient, markdown: str) -> None:
+    response = parse_table(client, markdown)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (422, "not_a_table")
+
+
+def test_tables_parse_takes_a_marked_table(client: TestClient) -> None:
+    assert parse_table(client, "{#b-tab1}\n| a |\n|---|\n| b |\n").status_code == 200
+
+
+def test_tables_format_bounds_the_size(client: TestClient) -> None:
+    cell = {"text": "x"}
+    too_many_rows = {"aligns": [""], "rows": [[cell]] * 1_001}
+    too_many_columns = {"aligns": [""] * 101, "rows": [[cell] * 101, [cell] * 101]}
+    ok = {"aligns": [""], "rows": [[cell]] * 1_000}
+    big_cell = {"aligns": [""], "rows": [[{"text": "가" * 100_000}], [cell]]}
+
+    assert format_tables(client, [too_many_rows]).status_code == 422
+    assert format_tables(client, [too_many_columns]).status_code == 422
+    assert format_tables(client, [ok]).status_code == 200
+    spread = format_tables(client, [big_cell] * 6)  # 600,000 chars in all — over MAX_SOURCE_CHARS
+    assert (spread.status_code, spread.json()["detail"]["code"]) == (422, "grid_invalid")

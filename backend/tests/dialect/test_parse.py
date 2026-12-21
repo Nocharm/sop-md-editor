@@ -110,7 +110,7 @@ def test_normalize_source_and_line_starts() -> None:
 
 def test_dialect_is_pure() -> None:
     allowed = {"markdown_it", "mdit_py_plugins", "yaml", "app"}
-    stdlib_ok = {"__future__", "collections", "dataclasses", "html", "re", "secrets", "typing", "unicodedata"}
+    stdlib_ok = {"__future__", "bisect", "collections", "dataclasses", "html", "re", "secrets", "typing", "unicodedata"}
     root = pathlib.Path(__file__).resolve().parents[2] / "app" / "dialect"
     for path in root.glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

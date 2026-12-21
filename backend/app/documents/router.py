@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
-from app.dialect import normalize_source, to_utf16_edit
+from app.dialect import normalize_source, to_utf16_edits
 from app.documents import service
 from app.documents.models import Document, SourceSnapshot
 from app.documents.schemas import (
@@ -227,7 +227,7 @@ def _build_snapshot_out(snapshot: SourceSnapshot) -> SnapshotOut:
 
 def _build_save_out(base_text: str, result: service.SaveResult) -> SaveSourceOut:
     """서버가 단 표지를 UTF-16 위치로 — base_text는 고침을 만든 글(저장: 보낸 글, 되돌리기: 그 기록의 글)."""
-    edits = [to_utf16_edit(base_text, edit) for edit in result.id_edits]
+    edits = to_utf16_edits(base_text, result.id_edits)
     return SaveSourceOut(
         version=result.version,
         id_edits=[TextEditOut(start=edit.start, end=edit.end, text=edit.text) for edit in edits],
