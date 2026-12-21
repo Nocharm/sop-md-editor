@@ -165,11 +165,11 @@
 - Produces: `filterDocumentsByKind(rows: readonly DocumentListRow[], kind: string | null): DocumentListRow[]`(null = 모두) — 화면 편의, 서버 판정 아님. 종류 목록은 이미 읽는 종류 API에서.
 - 목록 표 열: 번호 · 제목 · 종류 · Rev. · 상태 칩 · 작성자(언어마다) · 고친 때 — 모두 지금 `row.revision`에 있는 값. 행 전체가 고리(`docs-row-<id>` 그대로), 종류 거르기 `docs-kind-filter`, New document는 머리 오른쪽 주 단추(`docs-new` 등 기존 testid 그대로).
 
-- [ ] **Step 1: 시험 먼저** — `documents-model.test.ts`에 `filterDocumentsByKind`(null → 전부, "SOP" → SOP만, 찾기와 함께 쓰면 둘 다 맞는 것만).
-- [ ] **Step 2:** FAIL 확인.
-- [ ] **Step 3:** 목록 표 · 거르기, 문서 페이지 판 목록 · 비교 · 관리 · 로그인 · 모달을 토큰 · `PageHeader` · `StatusChip`으로. 작성자 넘기기는 문서 페이지에 그대로(설계 6.6).
-- [ ] **Step 4:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
-- [ ] **Step 5: Commit** — `feat(ui): document table with a kind filter and the remaining screens on the new header — 문서 목록 표 · 나머지 화면`.
+- [x] **Step 1: 시험 먼저** — `documents-model.test.ts`에 `filterDocumentsByKind`(null → 전부, "SOP" → SOP만, 찾기와 함께 쓰면 둘 다 맞는 것만).
+- [x] **Step 2:** FAIL 확인.
+- [x] **Step 3:** 목록 표 · 거르기, 문서 페이지 판 목록 · 비교 · 관리 · 로그인 · 모달을 토큰 · `PageHeader` · `StatusChip`으로. 작성자 넘기기는 문서 페이지에 그대로(설계 6.6).
+- [x] **Step 4:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
+- [x] **Step 5: Commit** — `feat(ui): document table with a kind filter and the remaining screens on the new header — 문서 목록 표 · 나머지 화면`.
 
 ### Task 7: PDF 본문 Pretendard
 

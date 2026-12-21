@@ -22,11 +22,11 @@ const REF_PATTERN = /^(rev|snap)-\d+$/; // backend COMPARE_REF_PATTERN
 const STATUS_BAND: Record<BlockStatus, string> = {
   same: "border-line",
   changed: "border-warn",
-  added: "border-accent",
+  added: "border-status-published-ink", // 포인트 색이 아니다 — 사람마다 바뀌어 장미 · 호박이면 지움 · 바뀜과 헷갈린다
   removed: "border-danger",
   moved: "border-ink-3",
 };
-const WORD_CLASS = { del: "bg-sunken text-danger line-through", add: "bg-sunken text-accent underline" } as const;
+const WORD_CLASS = { del: "bg-sunken text-danger line-through", add: "bg-sunken text-status-published-ink underline" } as const;
 
 function isDocLang(value: string | null): value is DocLang {
   return value === "ko" || value === "en";
@@ -114,10 +114,10 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
         actions={
           <span className="flex items-center gap-2 text-sm text-ink-3">
             {t("compare.mode")}
-            <Button data-testid="compare-mode-source" aria-pressed={mode === "source"} variant={mode === "source" ? "primary" : "secondary"} onClick={() => setMode("source")}>
+            <Button data-testid="compare-mode-source" aria-pressed={mode === "source"} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setMode("source")}>
               {t("compare.mode.source")}
             </Button>
-            <Button data-testid="compare-mode-preview" aria-pressed={mode === "preview"} variant={mode === "preview" ? "primary" : "secondary"} onClick={() => setMode("preview")}>
+            <Button data-testid="compare-mode-preview" aria-pressed={mode === "preview"} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setMode("preview")}>
               {t("compare.mode.preview")}
             </Button>
           </span>

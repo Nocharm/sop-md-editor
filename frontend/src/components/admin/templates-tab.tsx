@@ -123,14 +123,16 @@ export function TemplatesTab() {
       {groups.map((group) => {
         const current = group.versions.find((set) => set.version === selected[group.kind]) ?? group.versions[0];
         return (
-          <section key={group.kind} data-testid={`admin-kind-${group.kind}`} className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4">
+          <section key={group.kind} data-testid={`admin-kind-${group.kind}`} className="flex flex-col gap-2 rounded-md border border-line bg-surface p-4">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold">{group.kind}</h2>
               <span className="flex-1" />
               {group.versions.map((set) => (
                 <Button
                   key={set.id}
-                  variant={set.id === current.id ? "primary" : "secondary"}
+                  variant="ghost"
+                  aria-pressed={set.id === current.id}
+                  className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" // 고른 판은 soft(설계 개편 6.2)
                   data-testid={`admin-version-${group.kind}-${set.version}`}
                   onClick={() => setSelected((prev) => ({ ...prev, [group.kind]: set.version }))}
                 >

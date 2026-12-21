@@ -38,7 +38,7 @@ export function Modal({ title, onClose, testId, children, footer, size = "md" }:
         event.preventDefault(); // 닫기는 부모가 정한다(열림 상태는 부모가 든다)
         onClose();
       }}
-      className={`m-auto w-full ${SIZE_CLASS[size]} rounded-lg border border-line bg-surface p-0 text-ink backdrop:bg-scrim/45`}
+      className={`m-auto w-full ${SIZE_CLASS[size]} rounded-md border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-scrim/45`}
     >
       <header className="flex items-center justify-between border-b border-line px-4 py-3">
         <h2 className="text-base font-semibold">{title}</h2>
