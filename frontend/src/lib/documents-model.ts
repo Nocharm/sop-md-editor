@@ -40,6 +40,16 @@ export function formatDateTime(iso: string, lang: "en" | "ko"): string {
   }).format(new Date(iso));
 }
 
+/** 시각만(24시간) — 저장 상태 "Saved 13:05"처럼 같은 날 안의 표시에 쓴다. 날짜와 같이 Asia/Seoul로 못박는다 */
+export function formatTime(iso: string, lang: "en" | "ko"): string {
+  return new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-GB", {
+    timeZone: "Asia/Seoul",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
 /** 사람 이름 — 직원 행이 없으면 서버가 이름 칸을 ""로 주므로 로그인 id까지 내려간다 */
 export function displayPersonName(person: { korean_name: string; name: string; login_id: string }): string {
   return person.korean_name || person.name || person.login_id;

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentRow, RevisionSummary } from "./api-documents";
-import { buildCreateInput, displayPersonName, filterDocuments, formatRevisionLabel } from "./documents-model";
+import { buildCreateInput, displayPersonName, filterDocuments, formatRevisionLabel, formatTime } from "./documents-model";
 import { MESSAGES } from "./i18n-messages";
 
 const translate = (key: string, args?: Record<string, string | number>) => {
@@ -75,6 +75,13 @@ describe("filterDocuments", () => {
 
   it("returns nothing when no row matches", () => {
     expect(filterDocuments(rows, "zzz")).toEqual([]);
+  });
+});
+
+describe("formatTime", () => {
+  it("shows the 24-hour time in Seoul whatever the browser zone", () => {
+    expect(formatTime("2026-12-21T04:05:00Z", "en")).toBe("13:05");
+    expect(formatTime("2026-12-21T13:05:00+09:00", "ko")).toBe("13:05");
   });
 });
 
