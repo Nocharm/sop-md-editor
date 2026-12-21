@@ -31,6 +31,7 @@
 npm install && npm run dev                  # :3787, /api는 BACKEND_URL(기본 :8787)로 프록시
 npm run build                               # 경고 0이어야 한다
 npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 전 필수
+node frontend/scripts/pw-smoke.mjs           # 한 언어 한 바퀴 스모크(새 sqlite DB의 backend :8787 + frontend :3787 필요, 실행법 frontend/scripts/README.md)
 ```
 
 ## 일 크기에 맞는 절차
