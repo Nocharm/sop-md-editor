@@ -1,4 +1,4 @@
-// 자동 저장 — 조용해지면 원문을 보내고, 서버가 단 표지를 그 사이 친 글 위에 얹고, 충돌 · 읽기 전용 · 실패를 상태로 알린다.
+// 자동 저장 — 조용해지면 원문을 보내고, 서버가 단 표지를 그 사이 친 글 위에 얹고, 충돌 · 읽기 전용 · 로그인 끝 · 실패를 상태로 알린다.
 // 타이머 · 창 이벤트(떠날 때 · 탭 숨김 · Ctrl/Cmd+S)는 이 파일에만 둔다(ESLint — effect · 타이머는 공용 훅에만).
 import { ChangeSet, Compartment, StateEffect, type ChangeSpec } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
@@ -36,6 +36,7 @@ export interface AutosaveOptions {
   baseVersion: number;
   save: (body: SaveBody) => Promise<SaveSourceResult>;
   onStatus: (status: AutosaveStatus) => void;
+  onSaved?: (source: string) => void; // 서버가 받은 글(보낸 그대로) — 다시 로그인 전 남긴 글이 이제 서버에 있는지 본다
 }
 
 /** 저장을 끝까지 기다린 결과 — 서버가 받았으면 ok, 아니면 까닭(떠나서 끊긴 때는 null) */
@@ -51,7 +52,7 @@ export interface AutosaveController {
 }
 
 interface InFlight {
-  sentLength: number;
+  sentText: string;
   changesSinceSend: ChangeSet; // 보낸 뒤의 고침 — 답의 표지를 그 위로 옮긴다
 }
 
@@ -65,7 +66,7 @@ function isSameStatus(a: AutosaveStatus, b: AutosaveStatus): boolean {
  * 편집기 하나의 자동 저장 — 한 번에 요청 하나. stop()은 떠날 때 부른다: 저장 안 된 글을 한 번 보내고(보내는 중이면 그 답 뒤에 남은 글을),
  * 그 뒤로는 상태를 알리지 않는다. 시험을 위해 React 밖에 둔다.
  */
-export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOptions): AutosaveController {
+export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: AutosaveOptions): AutosaveController {
   let status = INITIAL_STATUS;
   let version = baseVersion;
   let inFlight: InFlight | null = null;
@@ -87,7 +88,9 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
     if (waiters.length === 0) return;
     let result: FlushResult | null = null;
     if (status.state === "idle") result = { ok: true };
-    else if (status.state === "error" || status.state === "conflict" || status.state === "readonly") result = { ok: false, failure: status.failure };
+    else if (status.state === "error" || status.state === "conflict" || status.state === "readonly" || status.state === "auth") {
+      result = { ok: false, failure: status.failure };
+    }
     if (!result) return;
     const settled = waiters;
     waiters = [];
@@ -109,13 +112,13 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
   }
 
   function send(): void {
-    if (inFlight !== null || (status.state !== "dirty" && status.state !== "error")) return;
+    if (inFlight !== null || (status.state !== "dirty" && status.state !== "error" && status.state !== "auth")) return;
     clearTimer();
     sendText(view.state.doc.toString());
   }
 
   function sendText(text: string): void {
-    const flight: InFlight = { sentLength: text.length, changesSinceSend: ChangeSet.empty(text.length) };
+    const flight: InFlight = { sentText: text, changesSinceSend: ChangeSet.empty(text.length) };
     inFlight = flight;
     isSendAfterAnswer = false;
     report({ type: "send" });
@@ -127,14 +130,25 @@ export function startAutosave({ view, baseVersion, save, onStatus }: AutosaveOpt
 
   function handleSaved(flight: InFlight, result: SaveSourceResult): void {
     inFlight = null;
-    version = result.version;
-    const changes = mapServerEdits(result.id_edits, flight.sentLength, flight.changesSinceSend);
+    version = result.version; // 서버는 받았다 — 표지를 얹지 못해도 다음 저장은 새 version 위에
+    try {
+      placeSaved(flight, result);
+    } catch (error) {
+      // 표지를 얹다 깨지면 "저장 중"에 멈추지 않게 실패로 — 글은 그대로 두고 다음 고침 · Ctrl/Cmd+S가 다시 보낸다(서버가 표지를 다시 단다). 원문은 싣지 않는다
+      console.warn("autosave: the server markers could not be placed", { error: error instanceof Error ? error.name : null });
+      if (!isStopped) report({ type: "failed" }, { failure: error, currentVersion: null });
+    }
+  }
+
+  function placeSaved(flight: InFlight, result: SaveSourceResult): void {
+    const changes = mapServerEdits(result.id_edits, flight.sentText.length, flight.changesSinceSend);
     if (isStopped) {
       sendRestAfterStop(flight, changes);
       return;
     }
     if (changes.length > 0) view.dispatch(buildServerEditSpec(changes));
     report({ type: "saved", version: result.version }, { savedAt: result.saved_at, currentVersion: null, failure: null });
+    onSaved?.(flight.sentText);
     if (status.state !== "dirty") return;
     if (isSendAfterAnswer) send();
     else schedule(AUTOSAVE_DELAY_MS);
@@ -211,6 +225,7 @@ export interface UseAutosaveOptions {
   view: EditorView | null;
   initialVersion: number;
   canWrite: boolean; // 서버 판정(SourceView.can_write) — 거짓이면 처음부터 읽기 전용
+  onSaved?: (source: string) => void; // 저장이 받아들여질 때마다 보낸 글로
 }
 
 export interface UseAutosaveResult {
@@ -223,10 +238,12 @@ export interface UseAutosaveResult {
   failure: unknown;
 }
 
-export function useAutosave({ revisionId, lang, view, initialVersion, canWrite }: UseAutosaveOptions): UseAutosaveResult {
+export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, onSaved }: UseAutosaveOptions): UseAutosaveResult {
   const [status, setStatus] = useState<AutosaveStatus>(INITIAL_STATUS);
   const controllerRef = useRef<AutosaveController | null>(null);
   const state = canWrite ? status.state : "readonly";
+  // 부르는 쪽의 최신 처리기를 부른다 — 바뀔 때마다 제어기를 다시 만들지 않게
+  const handleSaved = useEffectEvent((source: string) => onSaved?.(source));
 
   useEffect(() => {
     if (!view || !canWrite) return;
@@ -235,6 +252,7 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite }
       baseVersion: initialVersion,
       save: (body) => saveSource(revisionId, lang, body),
       onStatus: setStatus,
+      onSaved: (source) => handleSaved(source),
     });
     controllerRef.current = controller;
     return () => {

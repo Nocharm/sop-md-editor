@@ -44,6 +44,15 @@ def test_asset_upload_by_author_only(client: TestClient) -> None:
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "document_not_found")
 
 
+def test_asset_upload_refuses_an_svg_with_a_script(client: TestClient) -> None:
+    ids = post_doc(client, "qa.member")
+
+    response = upload(client, ids.document_id, "qa.member", b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "x.svg")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"code": "image_invalid", "reason": "svg_unsafe"}
+
+
 async def freeze_revision(revision_id: int) -> None:
     """얼리기 API는 아직 없다 — 판 상태를 직접 바꿔 draft가 아닌 판을 만든다."""
     engine = create_async_engine(settings.database_url, hide_parameters=True)

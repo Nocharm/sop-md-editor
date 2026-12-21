@@ -34,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("apiFetch", () => {
@@ -155,6 +156,7 @@ describe("apiFetch 401 renewal", () => {
   });
 
   it("gives the 401 when the renewal fails or returns no token", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     setTokenSource(async () => "old");
     for (const renewer of [async () => null, async () => Promise.reject(new Error("login_required"))]) {
       const fetchMock = mockFetchSequence([401, 200]);
@@ -162,6 +164,20 @@ describe("apiFetch 401 renewal", () => {
       await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 401 });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("logs only the error name when the renewal throws — never the token", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockFetchSequence([401]);
+    setTokenSource(async () => "secret-token");
+    class ErrorResponse extends Error {
+      override name = "ErrorResponse";
+    }
+    setTokenRenewer(async () => Promise.reject(new ErrorResponse("login_required secret-token")));
+    await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 401 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("renew"), { error: "ErrorResponse" });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-token");
   });
 
   it("does not renew without a token source (dev mode) or on other statuses", async () => {
@@ -226,6 +242,13 @@ describe("describeApiError", () => {
     expect(describeApiError(new ApiError(403, "no_such_rule", {}, "x"), translate)).toBe(MESSAGES.en["status.403"]);
     expect(describeApiError(new ApiError(0, null, {}, "x"), translate)).toBe(MESSAGES.en["error.network"]);
     expect(describeApiError(new Error("boom"), translate)).toBe(MESSAGES.en["error.network"]);
+  });
+
+  it("prefers the rule.<code>.<reason> text when the server sends a reason that has one", () => {
+    const unsafe = new ApiError(422, "image_invalid", { reason: "svg_unsafe" }, "x");
+    expect(describeApiError(unsafe, translate)).toBe("This SVG has a script, an event attribute or a link to another file. Save it as a plain drawing and upload it again.");
+    const other = new ApiError(422, "image_invalid", { reason: "no_such_reason" }, "x");
+    expect(describeApiError(other, translate)).toBe(MESSAGES.en["rule.image_invalid"]);
   });
 
   it("uses the generic text for an unknown status", () => {

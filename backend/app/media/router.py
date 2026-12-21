@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
+from app.ids import PathId
 from app.media import assets, icons
 from app.media.images import IMAGE_HEADERS, MAX_ASSET_BYTES, MAX_ICON_BYTES
 from app.media.models import Icon
@@ -88,7 +89,7 @@ async def merge_icon(
 
 @router.post("/documents/{document_id}/assets", response_model=AssetOut, status_code=201)
 async def create_asset(
-    document_id: int,
+    document_id: PathId,
     file: Annotated[UploadFile, File()],
     actor: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),

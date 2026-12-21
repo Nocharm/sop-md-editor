@@ -40,13 +40,14 @@ from app.documents.schemas import (
     UnfreezeIn,
 )
 from app.errors import raise_rule
+from app.ids import PathId
 from app.media.icons import load_icon_views
 from app.sysadmin import is_sysadmin
 from app.text_input import StoredText
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
-COMPARE_REF_PATTERN = r"^(rev|snap)-[0-9]{1,18}$"  # 판의 지금 원문(rev-<판 id>) 또는 저장 기록(snap-<기록 id>)
+COMPARE_REF_PATTERN = r"^(rev|snap)-[0-9]{1,10}$"  # 판의 지금 원문(rev-<판 id>) 또는 저장 기록(snap-<기록 id>) — 10자리는 32비트 id를 덮고, 넘는 값은 load_compare_text가 404로
 
 
 @router.post("/documents", response_model=CreatedDocumentOut, status_code=201)
@@ -88,7 +89,7 @@ async def get_documents(
 
 @router.get("/documents/{document_id}", response_model=DocumentOut)
 async def get_document(
-    document_id: int, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    document_id: PathId, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> DocumentOut:
     document = await service.load_document(session, document_id)
     views = await service.load_revision_views(session, document, await service.list_revisions(session, document.id))
@@ -107,7 +108,7 @@ async def get_document(
 
 @router.post("/documents/{document_id}/revisions", response_model=RevisionOut, status_code=201)
 async def open_next_revision(
-    document_id: int, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    document_id: PathId, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
     revision = await lifecycle.open_next_revision(session, document_id=document_id, actor=actor)
     return await _load_revision_out(session, revision, actor)
@@ -115,14 +116,14 @@ async def open_next_revision(
 
 @router.get("/revisions/{revision_id}", response_model=RevisionOut)
 async def get_revision(
-    revision_id: int, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
     return await _load_revision_out(session, await service.load_revision(session, revision_id), login_id)
 
 
 @router.post("/revisions/{revision_id}/freeze", response_model=RevisionOut)
 async def freeze_revision(
-    revision_id: int, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
     """막는 검사가 있으면 409 checks_blocking {issues: [{lang, code, line, args}]} — 화면은 언어 · 줄 · 문구를 그린다."""
     revision = await lifecycle.freeze_revision(session, revision_id=revision_id, actor=actor)
@@ -131,7 +132,7 @@ async def freeze_revision(
 
 @router.post("/revisions/{revision_id}/unfreeze", response_model=RevisionOut)
 async def unfreeze_revision(
-    revision_id: int, body: UnfreezeIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, body: UnfreezeIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
     revision = await lifecycle.unfreeze_revision(session, revision_id=revision_id, actor=actor, reason=body.reason)
     return await _load_revision_out(session, revision, actor)
@@ -139,7 +140,7 @@ async def unfreeze_revision(
 
 @router.post("/revisions/{revision_id}/publish", response_model=RevisionOut)
 async def publish_revision(
-    revision_id: int, body: PublishIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, body: PublishIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
     revision = await lifecycle.publish_revision(
         session, revision_id=revision_id, actor=actor, approved_on=body.approved_on, effective_on=body.effective_on
@@ -167,7 +168,7 @@ async def get_compare(
 
 @router.get("/revisions/{revision_id}/sources/{lang}", response_model=SourceOut)
 async def get_source(
-    revision_id: int,
+    revision_id: PathId,
     lang: service.Lang,
     login_id: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -187,7 +188,7 @@ async def get_source(
 
 @router.put("/revisions/{revision_id}/sources/{lang}", response_model=SaveSourceOut)
 async def save_source(
-    revision_id: int,
+    revision_id: PathId,
     lang: service.Lang,
     body: SaveSourceIn,
     actor: str = Depends(get_current_user),
@@ -199,7 +200,7 @@ async def save_source(
 
 @router.put("/revisions/{revision_id}/sources/{lang}/author", response_model=SourceMetaOut)
 async def change_author(
-    revision_id: int,
+    revision_id: PathId,
     lang: service.Lang,
     body: ChangeAuthorIn,
     actor: str = Depends(get_current_user),
@@ -211,14 +212,14 @@ async def change_author(
 
 @router.get("/revisions/{revision_id}/sources/{lang}/snapshots", response_model=list[SnapshotOut])
 async def get_snapshots(
-    revision_id: int, lang: service.Lang, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, lang: service.Lang, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> list[SnapshotOut]:
     return [_build_snapshot_out(snapshot) for snapshot in await service.list_snapshots(session, revision_id=revision_id, lang=lang)]
 
 
 @router.get("/snapshots/{snapshot_id}", response_model=SnapshotDetailOut)
 async def get_snapshot(
-    snapshot_id: int, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    snapshot_id: PathId, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> SnapshotDetailOut:
     snapshot = await service.load_snapshot(session, snapshot_id)
     return SnapshotDetailOut(**_build_snapshot_out(snapshot).model_dump(), source=snapshot.source)
@@ -226,7 +227,7 @@ async def get_snapshot(
 
 @router.post("/revisions/{revision_id}/sources/{lang}/restore", response_model=SaveSourceOut)
 async def restore_snapshot(
-    revision_id: int,
+    revision_id: PathId,
     lang: service.Lang,
     body: RestoreSnapshotIn,
     actor: str = Depends(get_current_user),
@@ -242,7 +243,7 @@ async def restore_snapshot(
 
 @router.get("/revisions/{revision_id}/events", response_model=list[EventOut])
 async def get_events(
-    revision_id: int, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> list[EventOut]:
     return [
         EventOut(kind=event.kind, actor=event.actor, at=event.at, payload=event.payload)

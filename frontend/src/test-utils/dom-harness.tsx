@@ -86,6 +86,7 @@ export function installDomHarness(): void {
   beforeEach(() => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
     window.localStorage.clear();
+    window.sessionStorage.clear(); // 다시 로그인 전 남긴 글(smde.keptText.*)이 다음 시험으로 넘어가지 않게
     // jsdom에는 <dialog>.showModal이 없을 수 있다 — 창은 열림만 표시한다
     HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
       this.setAttribute("open", "");

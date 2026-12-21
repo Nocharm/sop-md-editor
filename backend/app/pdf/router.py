@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.db import get_session
 from app.documents.models import Lang
+from app.ids import PathId
 from app.pdf import service
 
 router = APIRouter(prefix="/api", tags=["pdf"])
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/api", tags=["pdf"])
 
 @router.get("/revisions/{revision_id}/pdf")
 async def get_revision_pdf(
-    revision_id: int, lang: Lang, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, lang: Lang, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> Response:
     pdf = await service.render_revision_pdf(session, revision_id=revision_id, lang=lang)
     # filename*만 — 문서 번호에 한글이 올 수 있어 RFC 5987 UTF-8 꼴로 싣는다

@@ -1,4 +1,4 @@
-// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트 + 토큰 공급(setTokenSource · setTokenRenewer)을 씌운다.
+// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트 + 토큰 공급(setTokenSource · setTokenRenewer) + 다시 로그인(SignInAgainContext)을 씌운다.
 // 출처: sop-archivist frontend/src/components/providers.tsx (2026-12-21 복사 후 줄임 — 세션 · 앱 셸 · 로그아웃 · 자동 prompt=none 로그인을 뺐다)
 "use client";
 
@@ -11,6 +11,7 @@ import { setTokenRenewer, setTokenSource } from "@/lib/api";
 import type { AuthModeInfo } from "@/lib/auth-mode";
 import { useT } from "@/lib/i18n";
 import { getUserManager, sanitizeReturnPath } from "@/lib/keycloak-login";
+import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
 import { useAuthModeLoader } from "@/lib/use-auth-mode";
 import { useRedirect } from "@/lib/use-redirect";
 
@@ -78,9 +79,14 @@ function KeycloakAuth({ modeInfo, children }: { modeInfo: AuthModeInfo; children
     setTokenRenewer(async () => ((await manager.getUser()) ? ((await manager.signinSilent())?.access_token ?? null) : null));
     return manager;
   });
+  // 세션이 끝나 조용한 갱신도 실패하면 react-oidc-context는 로그인된 채로 남는다 — 저장된 사용자를 지우면 게이트가 /login?next=<지금 화면>으로
+  // 보내고, 로그인 뒤 그 next로 돌아온다(로그인 단추가 state에 싣는 경로)
+  const [signInAgain] = useState<SignInAgain>(() => () => userManager.removeUser());
   return (
     <OidcAuthProvider userManager={userManager} onSigninCallback={handleSigninCallback}>
-      <AuthGate>{children}</AuthGate>
+      <SignInAgainContext.Provider value={signInAgain}>
+        <AuthGate>{children}</AuthGate>
+      </SignInAgainContext.Provider>
     </OidcAuthProvider>
   );
 }

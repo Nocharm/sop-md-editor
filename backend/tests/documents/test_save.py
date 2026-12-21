@@ -24,6 +24,7 @@ from tests.documents import (
     list_docs,
     post_doc,
     put_source,
+    record_loop_use,
     save_and_read,
     source_url,
     utf16_len,
@@ -100,6 +101,21 @@ def test_save_returns_utf16_id_edits(client: TestClient) -> None:
 
     edits = response.json()["id_edits"]
     assert set(response.json()) == {"version", "id_edits", "saved_at"} and set(edits[0]) == {"start", "end", "text"}
+    assert apply_utf16_edits(sent, edits) == get_source(client, ids, "qa.member")["source"]
+    assert edits[0]["start"] == utf16_len(sent.rstrip("\n"))
+
+
+def test_save_marks_blocks_off_the_event_loop_and_still_returns_utf16_id_edits(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """50만 자 원문의 해석 · 표지 달기는 0.25초쯤 — 단일 워커의 이벤트 루프를 막지 않게 스레드 풀에서."""
+    ids = post_doc(client, "qa.member")
+    seen = record_loop_use(monkeypatch)
+    sent = FRONT + "😀 새 문단\n"
+
+    response = put_source(client, ids, "qa.member", sent, base=1)
+
+    assert response.status_code == 200, response.text
+    assert seen == {"parse_document": [False], "ensure_block_ids": [False], "apply_edits": [False]}
+    edits = response.json()["id_edits"]
     assert apply_utf16_edits(sent, edits) == get_source(client, ids, "qa.member")["source"]
     assert edits[0]["start"] == utf16_len(sent.rstrip("\n"))
 

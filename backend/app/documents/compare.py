@@ -15,6 +15,7 @@ from app.dialect import BlockRef, IconView, ParsedDocument, build_doc_tree, rend
 from app.documents.models import Lang, Revision, RevisionSource
 from app.documents.service import load_revision, load_snapshot, load_source
 from app.errors import raise_rule
+from app.ids import is_row_id
 
 DiffStatus = Literal["same", "changed", "added", "removed", "moved"]
 WordOp = Literal["same", "add", "del"]
@@ -57,11 +58,17 @@ class _Side:
 async def load_compare_text(session: AsyncSession, ref: str, lang: Lang) -> CompareText:
     """비교할 글 하나 — rev-<id>는 그 판의 지금 원문, snap-<id>는 그 저장 기록의 글. 기록이 다른 언어 원문의 것이면 이 언어 아래에 없다(404)."""
     kind, _, raw_id = ref.partition("-")
+    ref_id = int(raw_id)
+    is_known_id = is_row_id(ref_id)  # 32비트 id 칸 밖이면 그런 행은 없다 — DB에 물으면 Postgres가 500
     if kind == "rev":
-        revision = await load_revision(session, int(raw_id))
+        if not is_known_id:
+            raise_rule(404, "revision_not_found")
+        revision = await load_revision(session, ref_id)
         source = await load_source(session, revision.id, lang)
         return CompareText(revision.document_id, _format_revision_label(revision), source.source)
-    snapshot = await load_snapshot(session, int(raw_id))
+    if not is_known_id:
+        raise_rule(404, "snapshot_not_found")
+    snapshot = await load_snapshot(session, ref_id)
     owner = (await session.execute(select(RevisionSource.revision_id, RevisionSource.lang).where(RevisionSource.id == snapshot.source_id))).one()
     if owner.lang != lang:
         raise_rule(404, "snapshot_not_found")

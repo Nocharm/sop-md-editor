@@ -40,7 +40,11 @@ export function setTokenRenewer(renewer: TokenRenewer | null): void {
 function renewToken(): Promise<string | null> {
   if (!tokenRenewer) return Promise.resolve(null);
   renewal ??= tokenRenewer()
-    .catch(() => null)
+    .catch((error: unknown) => {
+      // 오류 이름만 남긴다 — 메시지 · 토큰에는 Keycloak 답이나 토큰 글이 실릴 수 있다
+      console.warn("auth: the silent token renewal failed", { error: error instanceof Error ? error.name : typeof error });
+      return null;
+    })
     .finally(() => {
       renewal = null;
     });
@@ -147,15 +151,23 @@ function hasMessage(key: string): boolean {
   return key in MESSAGES.en;
 }
 
-/** 오류를 사람이 읽는 문구로: rule.<code> → (네트워크) error.network → status.<n> → error.generic. 서버 원문은 보이지 않는다 */
+// 까닭(reason)마다 따로 쓴 문구가 있으면 그것 — 없는 까닭(글로 된 사유 등)은 코드 문구로
+function pickRuleKey(error: ApiError): string | null {
+  const { reason } = error.context;
+  if (typeof reason === "string" && hasMessage(`rule.${error.code}.${reason}`)) return `rule.${error.code}.${reason}`;
+  return hasMessage(`rule.${error.code}`) ? `rule.${error.code}` : null;
+}
+
+/** 오류를 사람이 읽는 문구로: rule.<code>.<reason> → rule.<code> → (네트워크) error.network → status.<n> → error.generic. 서버 원문은 보이지 않는다 */
 export function describeApiError(error: unknown, t: Translate): string {
   if (!(error instanceof ApiError)) return t("error.network");
-  if (error.code !== null && hasMessage(`rule.${error.code}`)) {
+  const ruleKey = error.code !== null ? pickRuleKey(error) : null;
+  if (ruleKey !== null) {
     const args: Record<string, string | number> = {};
     for (const [name, value] of Object.entries(error.context)) {
       if (typeof value === "string" || typeof value === "number") args[name] = value;
     }
-    return t(`rule.${error.code}`, args);
+    return t(ruleKey, args);
   }
   if (error.status === 0) return t("error.network");
   if (hasMessage(`status.${error.status}`)) return t(`status.${error.status}`);

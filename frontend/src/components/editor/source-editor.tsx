@@ -1,5 +1,5 @@
 // 원문 편집 화면 — 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기 · 아래 검사 칸, 위 줄에 번호 다시 매기기 · PDF · 판 단추 · 기록 · 저장 상태 · 넣기 막대.
-// 자동 저장 상태 · 충돌 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기는 서버가 계산한 것을 얹기만 한다.
+// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기는 서버가 계산한 것을 얹기만 한다.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
@@ -18,24 +18,29 @@ import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
-import { copyText } from "@/lib/clipboard";
 import { formatMessage, useT } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
+import { keepText } from "@/lib/kept-text";
+import { useSignInAgain } from "@/lib/sign-in-again";
 import { findTableRange } from "@/lib/table-grid-model";
 import { useAutosave } from "@/lib/use-autosave";
 import { useCodeMirror } from "@/lib/use-codemirror";
+import { useKeptText } from "@/lib/use-kept-text";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
 
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
 import { RevisionActions } from "@/components/revisions/revision-actions";
 
+import { AuthBanner } from "./auth-banner";
 import { CheckPanel } from "./check-panel";
 import { ConflictBanner } from "./conflict-banner";
+import { CopyTextButton } from "./copy-text-button";
 import { IconPicker } from "./icon-picker";
 import { IconRegisterDialog } from "./icon-register-dialog";
 import { ImageDialog } from "./image-dialog";
 import { InsertToolbar } from "./insert-toolbar";
+import { KeptTextBanner } from "./kept-text-banner";
 import { PdfButton } from "./pdf-button";
 import { PreviewPane } from "./preview-pane";
 import { SaveStatus } from "./save-status";
@@ -88,8 +93,6 @@ type RenumberNote = { type: "none" } | { type: "failed"; error: unknown };
 
 type InsertDialog = { kind: "table"; target: TableTarget | null } | { kind: "image" } | { kind: "icon" } | { kind: "icon-register" };
 
-type CopyResult = "copied" | "failed";
-
 /** 0부터 줄의 첫 글자 자리 — 줄이 글보다 많으면 끝 */
 function findLineStart(text: string, line: number): number {
   let pos = 0;
@@ -122,8 +125,16 @@ export function SourceEditor({ revision, source, initialLine, onReload, onRevisi
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [copyResult, setCopyResult] = useState<CopyResult | null>(null);
-  const autosave = useAutosave({ revisionId, lang: source.lang, view, initialVersion: source.version, canWrite: source.can_write });
+  const signInAgain = useSignInAgain();
+  const keptText = useKeptText(revisionId, source.lang, source.source);
+  const autosave = useAutosave({
+    revisionId,
+    lang: source.lang,
+    view,
+    initialVersion: source.version,
+    canWrite: source.can_write,
+    onSaved: keptText.handleSaved,
+  });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
   // 확장은 마운트 때 한 번 짜인다 — 안에서 부르는 것은 늘 최신을 읽는 것만(setState · preview의 ref 함수 · 이 마운트 동안 바뀌지 않는 작성자 여부 · 문서 id)
@@ -150,10 +161,15 @@ export function SourceEditor({ revision, source, initialLine, onReload, onRevisi
     else readOnlyReason = t("editor.readonly.not-author", { name: source.author_name || source.author_login });
   }
 
-  // 서버가 편집기 밖에서 잠근 뒤에도(남이 얼림 · 403) 친 글이 사라지지 않게 — 거절된 저장이 있으면 그 글이 서버에 없다
-  async function handleCopyText() {
-    // copyText는 첫 await 앞에서 복사한다 — 평문 HTTP의 execCommand 폴백은 누른 그 순간에만 된다
-    setCopyResult((await copyText(view?.state.doc.toString() ?? "")) ? "copied" : "failed");
+  function readEditorText(): string {
+    return view?.state.doc.toString() ?? "";
+  }
+
+  // 로그인이 끝나 저장이 401 — 지금 글을 이 탭에 남긴 뒤 로그인으로(돌아오면 남긴 글 막대가 보인다). 남기지 못하면 떠나지 않는다
+  function handleSignInAgain(): boolean {
+    if (!signInAgain || !keepText(revisionId, source.lang, readEditorText())) return false;
+    void signInAgain();
+    return true;
   }
 
   async function prepareRestore(): Promise<RestorePreparation> {
@@ -308,24 +324,14 @@ export function SourceEditor({ revision, source, initialLine, onReload, onRevisi
           if (view) runInsert(view, item);
         }}
       />
-      {autosave.state === "conflict" ? (
-        <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={() => view?.state.doc.toString() ?? ""} />
-      ) : null}
+      {keptText.text !== null ? <KeptTextBanner text={keptText.text} onDiscard={keptText.discard} /> : null}
+      {autosave.state === "auth" ? <AuthBanner readText={readEditorText} onSignIn={signInAgain ? handleSignInAgain : null} /> : null}
+      {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={readEditorText} /> : null}
       {readOnlyReason ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
           <p data-testid="editor-readonly-reason">{readOnlyReason}</p>
-          {autosave.failure !== null ? (
-            <>
-              <Button data-testid="editor-readonly-copy" onClick={handleCopyText}>
-                {t("editor.conflict.copy")}
-              </Button>
-              {copyResult ? (
-                <span data-testid="editor-readonly-copy-result" className="text-xs text-ink-3">
-                  {t(copyResult === "copied" ? "editor.conflict.copied" : "editor.conflict.copy-failed")}
-                </span>
-              ) : null}
-            </>
-          ) : null}
+          {/* 서버가 편집기 밖에서 잠근 뒤에도(남이 얼림 · 403) 친 글이 사라지지 않게 — 거절된 저장이 있으면 그 글이 서버에 없다 */}
+          {autosave.failure !== null ? <CopyTextButton testId="editor-readonly-copy" readText={readEditorText} /> : null}
         </div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

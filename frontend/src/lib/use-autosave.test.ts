@@ -1,4 +1,4 @@
-// 자동 저장 제어기 단위 시험 — 진짜 EditorView(jsdom) 위에서 기다림 · 한 번에 하나 · 표지 얹기 · 충돌 · 읽기 전용 · 다시 시도 · 떠날 때.
+// 자동 저장 제어기 단위 시험 — 진짜 EditorView(jsdom) 위에서 기다림 · 한 번에 하나 · 표지 얹기 · 충돌 · 읽기 전용 · 로그인 끝 · 다시 시도 · 떠날 때.
 import { EditorState, Transaction, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,7 @@ function setUp(doc = "가\n", extensions: Extension[] = []) {
   const calls: { source: string; base_version: number }[] = [];
   const answers: Deferred<SaveSourceResult>[] = [];
   const statuses: AutosaveStatus[] = [];
+  const saved: string[] = [];
   const controller = startAutosave({
     view,
     baseVersion: 1,
@@ -46,10 +47,12 @@ function setUp(doc = "가\n", extensions: Extension[] = []) {
       return deferred.promise;
     },
     onStatus: (status) => statuses.push(status),
+    onSaved: (source) => saved.push(source),
   });
   return {
     view,
     calls,
+    saved,
     answers,
     controller,
     type: (from: number, insert: string) => view.dispatch({ changes: { from, insert } }),
@@ -212,6 +215,66 @@ describe("startAutosave", () => {
     await vi.advanceTimersByTimeAsync(0);
     editor.controller.saveNow();
     expect(editor.calls).toHaveLength(3);
+  });
+
+  it("tells which sent text the server saved, and not a failed one", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    editor.type(2, "?");
+    editor.answers[0].resolve(answer(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.saved).toEqual(["가!\n"]);
+
+    editor.controller.saveNow();
+    editor.answers[1].reject(new ApiError(0, null, {}, "x"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.saved).toEqual(["가!\n"]);
+  });
+
+  it("stops sending on each edit once the sign-in has ended, but tries again on Ctrl+S and flush", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    const signedOut = new ApiError(401, null, {}, "x");
+    editor.answers[0].reject(signedOut);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.status()).toMatchObject({ state: "auth", failure: signedOut });
+
+    editor.type(2, "?");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS * 3);
+    expect(editor.calls).toHaveLength(1);
+    expect(editor.status()?.state).toBe("auth");
+    expect(editor.view.state.doc.toString()).toBe("가!?\n");
+
+    editor.controller.saveNow();
+    expect(editor.calls[1]).toEqual({ source: "가!?\n", base_version: 1 });
+    editor.answers[1].reject(signedOut);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const pending = editor.controller.flush();
+    expect(editor.calls).toHaveLength(3);
+    editor.answers[2].reject(signedOut);
+    await expect(pending).resolves.toEqual({ ok: false, failure: signedOut });
+    expect(editor.status()?.state).toBe("auth");
+  });
+
+  it("does not stay saving when placing the server markers throws — moves to error and keeps the text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    editor.answers[0].resolve(answer(2, [{ start: 99, end: 99, text: " {#b-aaaa}" }]));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(editor.status()?.state).toBe("error");
+    expect(editor.status()?.failure).toBeInstanceOf(RangeError);
+    expect(editor.view.state.doc.toString()).toBe("가!\n");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("autosave"), { error: "RangeError" });
+
+    editor.type(2, "?");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(editor.calls[1]).toEqual({ source: "가!?\n", base_version: 2 });
   });
 
   it("sends unsaved text once when stopped and only logs a late failure", async () => {

@@ -1,7 +1,8 @@
 // 자동 저장의 순수 판단 — 저장 상태 차례 · 떠날 때 경고 · 저장 실패 가르기 · 다시 보낼지 · 저장 단축키. 타이머와 요청은 use-autosave.ts가 든다.
+// auth = 로그인이 끝나 저장이 401(api.ts의 조용한 갱신도 실패한 뒤)이다 — 고침마다 다시 보내지 않고, Ctrl/Cmd+S · flush만 한 번 더 해 본다.
 import { ApiError } from "./api";
 
-export type SaveState = "idle" | "dirty" | "saving" | "saving-dirty" | "conflict" | "readonly" | "error";
+export type SaveState = "idle" | "dirty" | "saving" | "saving-dirty" | "conflict" | "readonly" | "error" | "auth";
 
 export type SaveEvent =
   | { type: "edit" }
@@ -9,7 +10,8 @@ export type SaveEvent =
   | { type: "saved"; version: number }
   | { type: "conflict"; currentVersion: number }
   | { type: "failed" }
-  | { type: "readonly" };
+  | { type: "readonly" }
+  | { type: "auth" };
 
 export const AUTOSAVE_DELAY_MS = 3000; // 마지막 타자 뒤 기다림 — 줄이면 저장 기록 · 요청이 늘어난다
 export const AUTOSAVE_RETRY_MS = 10000; // 닿지 못함 · 서버 오류 뒤 다시 시도 간격 — 줄이면 서버가 멈췄을 때 요청이 쌓인다
@@ -19,6 +21,7 @@ const ANSWER_FOR: Record<Exclude<SaveEvent["type"], "edit" | "send">, SaveState>
   conflict: "conflict",
   failed: "error",
   readonly: "readonly",
+  auth: "auth",
 };
 
 /** 충돌 · 읽기 전용은 끝 상태다 — 다시 열기(새로 마운트)만 벗어난다. 저장 답은 보내는 중일 때만 받는다 */
@@ -29,7 +32,7 @@ export function nextSaveState(state: SaveState, event: SaveEvent): SaveState {
       if (state === "idle") return "dirty";
       return state === "saving" ? "saving-dirty" : state;
     case "send":
-      return state === "dirty" || state === "error" ? "saving" : state;
+      return state === "dirty" || state === "error" || state === "auth" ? "saving" : state;
     default:
       if (state !== "saving" && state !== "saving-dirty") return state;
       if (event.type === "saved" && state === "saving-dirty") return "dirty";
@@ -42,10 +45,11 @@ export function shouldWarnOnLeave(state: SaveState): boolean {
   return state !== "idle" && state !== "readonly";
 }
 
-/** 저장 거절을 상태 사건으로 — 판이 바뀜(409 version_conflict) · 쓸 수 없음(403, draft 아님) · 그 밖은 다시 시도 */
+/** 저장 거절을 상태 사건으로 — 판이 바뀜(409 version_conflict) · 쓸 수 없음(403, draft 아님) · 로그인 끝(401) · 그 밖은 다시 시도 */
 export function classifySaveFailure(error: unknown): SaveEvent {
   if (!(error instanceof ApiError)) return { type: "failed" };
   if (error.code === "version_conflict") return { type: "conflict", currentVersion: Number(error.context.current_version) };
+  if (error.status === 401) return { type: "auth" };
   if (error.status === 403 || error.code === "revision_not_draft") return { type: "readonly" };
   return { type: "failed" };
 }
