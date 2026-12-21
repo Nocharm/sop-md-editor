@@ -1,0 +1,100 @@
+// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트 + 토큰 공급(setTokenSource · setTokenRenewer)을 씌운다.
+// 출처: sop-archivist frontend/src/components/providers.tsx (2026-12-21 복사 후 줄임 — 세션 · 앱 셸 · 로그아웃 · 자동 prompt=none 로그인을 뺐다)
+"use client";
+
+import type { User } from "oidc-client-ts";
+import { AuthProvider as OidcAuthProvider, useAuth } from "react-oidc-context";
+import { usePathname } from "next/navigation";
+import { createContext, useContext, useState, type ReactNode } from "react";
+
+import { setTokenRenewer, setTokenSource } from "@/lib/api";
+import type { AuthModeInfo } from "@/lib/auth-mode";
+import { useT } from "@/lib/i18n";
+import { getUserManager, sanitizeReturnPath } from "@/lib/keycloak-login";
+import { useAuthModeLoader } from "@/lib/use-auth-mode";
+import { useRedirect } from "@/lib/use-redirect";
+
+const LOGIN_PATH = "/login";
+
+const AuthModeContext = createContext<AuthModeInfo | null>(null);
+
+/** /login 페이지가 모드(dev · keycloak)를 알기 위해 읽는다. AuthProvider 안에서만 */
+export function useAuthModeInfo(): AuthModeInfo {
+  const info = useContext(AuthModeContext);
+  if (info === null) throw new Error("useAuthModeInfo needs <AuthProvider> above it");
+  return info;
+}
+
+// 로그인 단추가 signinRedirect의 state에 실어 보낸 돌아갈 경로 — 콜백이 끝나면 게이트가 여기로 보낸다
+let returnPathAfterLogin = "/";
+
+function readNextFromState(user: User | void): string {
+  const state: unknown = user ? user.state : null;
+  return sanitizeReturnPath(typeof state === "object" && state !== null && "next" in state ? state.next : null);
+}
+
+// 조용한 갱신 iframe의 콜백은 user가 없다 — 그때는 돌아갈 경로를 건드리지 않는다
+function handleSigninCallback(user: User | void): void {
+  if (user) returnPathAfterLogin = readNextFromState(user);
+}
+
+function AuthLoading() {
+  const t = useT();
+  return (
+    <div data-testid="auth-loading" className="p-4 text-sm text-ink-2">
+      {t("auth.loading")}
+    </div>
+  );
+}
+
+function AuthGate({ children }: { children: ReactNode }) {
+  const auth = useAuth();
+  const pathname = usePathname();
+  const isLoginPage = pathname === LOGIN_PATH;
+  const isSettled = !auth.isLoading && !auth.activeNavigator;
+  // 조용한 갱신은 /login을 숨은 iframe으로 불러온다 — 그 안에서 홈으로 이동하면 부모가 받을 응답이 사라진다
+  const isInFrame = window.self !== window.top;
+
+  let redirectTo: string | null = null;
+  if (isSettled && !auth.isAuthenticated && !isLoginPage) {
+    redirectTo = `${LOGIN_PATH}?next=${encodeURIComponent(pathname + window.location.search)}`;
+  } else if (isSettled && auth.isAuthenticated && isLoginPage && !isInFrame) {
+    redirectTo = returnPathAfterLogin;
+  }
+  useRedirect(redirectTo);
+
+  if (isLoginPage) {
+    // 콜백을 처리하는 중이거나 이미 로그인됐으면(이동 대기) 로그인 카드가 끼어들지 않게 한다
+    return auth.isLoading || auth.isAuthenticated ? <AuthLoading /> : <>{children}</>;
+  }
+  return auth.isAuthenticated ? <>{children}</> : <AuthLoading />;
+}
+
+function KeycloakAuth({ modeInfo, children }: { modeInfo: AuthModeInfo; children: ReactNode }) {
+  // 토큰 공급자는 렌더 중에 꽂는다 — 자식 화면의 첫 요청이 이 컴포넌트의 effect보다 먼저 나가기 때문(effect는 자식이 먼저 돈다)
+  const [userManager] = useState(() => {
+    const manager = getUserManager(modeInfo, window.location.origin);
+    setTokenSource(async () => (await manager.getUser())?.access_token ?? null);
+    setTokenRenewer(async () => ((await manager.getUser()) ? ((await manager.signinSilent())?.access_token ?? null) : null));
+    return manager;
+  });
+  return (
+    <OidcAuthProvider userManager={userManager} onSigninCallback={handleSigninCallback}>
+      <AuthGate>{children}</AuthGate>
+    </OidcAuthProvider>
+  );
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const modeInfo = useAuthModeLoader();
+  if (modeInfo === null) return <AuthLoading />; // 모드가 정해지기 전에 자식을 그리면 인증 없이 API를 부르는 창이 생긴다
+  if (modeInfo.mode === "dev") {
+    setTokenSource(null);
+    setTokenRenewer(null);
+  }
+  return (
+    <AuthModeContext.Provider value={modeInfo}>
+      {modeInfo.mode === "dev" ? children : <KeycloakAuth modeInfo={modeInfo}>{children}</KeycloakAuth>}
+    </AuthModeContext.Provider>
+  );
+}

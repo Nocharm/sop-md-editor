@@ -1,7 +1,7 @@
 // api 단위 시험 — apiFetch의 인증 헤더 · 오류 본문 해석 · 204 · Blob 이름 · describeApiError를 fetch 스텁으로 확인한다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, apiFetch, apiFetchBlob, describeApiError, setTokenSource } from "./api";
+import { ApiError, apiFetch, apiFetchBlob, describeApiError, setTokenRenewer, setTokenSource } from "./api";
 import { MESSAGES } from "./i18n-messages";
 
 function mockFetch(status: number, body?: unknown, headers: Record<string, string> = {}) {
@@ -29,6 +29,7 @@ const translate = (key: string, args?: Record<string, string | number>) => {
 beforeEach(() => {
   window.localStorage.clear();
   setTokenSource(null);
+  setTokenRenewer(null);
 });
 
 afterEach(() => {
@@ -95,6 +96,102 @@ describe("apiFetch", () => {
     const abort = new DOMException("aborted", "AbortError");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort));
     await expect(apiFetch("/api/x")).rejects.toBe(abort);
+  });
+});
+
+describe("apiFetch headers", () => {
+  it("keeps the caller's headers whatever shape they come in, without a duplicate content type", async () => {
+    const fetchMock = mockFetch(200, {});
+    await apiFetch("/api/x", { method: "POST", body: "{}", headers: new Headers({ "content-type": "text/plain", "X-Trace": "1" }) });
+    let { headers } = lastRequest(fetchMock);
+    expect(headers.get("Content-Type")).toBe("text/plain");
+    expect(headers.get("X-Trace")).toBe("1");
+    expect(headers.get("X-Dev-User")).toBe("dev.admin");
+
+    await apiFetch("/api/x", { method: "POST", body: "{}", headers: [["x-trace", "2"], ["content-type", "application/merge-patch+json"]] });
+    ({ headers } = lastRequest(fetchMock));
+    expect(headers.get("X-Trace")).toBe("2");
+    expect(headers.get("Content-Type")).toBe("application/merge-patch+json");
+  });
+
+  it("does not overwrite a dev user the caller set", async () => {
+    const fetchMock = mockFetch(200, {});
+    await apiFetch("/api/x", { headers: { "X-Dev-User": "qa.member" } });
+    expect(lastRequest(fetchMock).headers.get("X-Dev-User")).toBe("qa.member");
+  });
+});
+
+describe("apiFetch 401 renewal", () => {
+  // 호출 차례마다 다른 상태를 주는 fetch — Response 본문은 한 번만 읽히므로 매번 새로 만든다
+  function mockFetchSequence(statuses: number[]) {
+    let call = 0;
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      const status = statuses[Math.min(call, statuses.length - 1)];
+      call += 1;
+      return new Response(JSON.stringify({ ok: status === 200 }), { status });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("renews silently on 401 and retries once with the new token", async () => {
+    const fetchMock = mockFetchSequence([401, 200]);
+    setTokenSource(async () => "old");
+    const renew = vi.fn(async () => "new");
+    setTokenRenewer(renew);
+    await expect(apiFetch("/api/x")).resolves.toEqual({ ok: true });
+    expect(renew).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer old");
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("Authorization")).toBe("Bearer new");
+  });
+
+  it("retries only once — a second 401 is the answer", async () => {
+    const fetchMock = mockFetchSequence([401, 401, 200]);
+    setTokenSource(async () => "old");
+    setTokenRenewer(async () => "new");
+    await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the 401 when the renewal fails or returns no token", async () => {
+    setTokenSource(async () => "old");
+    for (const renewer of [async () => null, async () => Promise.reject(new Error("login_required"))]) {
+      const fetchMock = mockFetchSequence([401, 200]);
+      setTokenRenewer(renewer);
+      await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 401 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("does not renew without a token source (dev mode) or on other statuses", async () => {
+    const renew = vi.fn(async () => "new");
+    setTokenRenewer(renew);
+    const devFetch = mockFetchSequence([401, 200]);
+    await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 401 });
+    expect(devFetch).toHaveBeenCalledTimes(1);
+
+    setTokenSource(async () => "old");
+    mockFetchSequence([403, 200]);
+    await expect(apiFetch("/api/x")).rejects.toMatchObject({ status: 403 });
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it("shares one renewal between requests that fail together", async () => {
+    mockFetchSequence([401, 401, 200, 200]);
+    setTokenSource(async () => "old");
+    const renew = vi.fn(async () => "new");
+    setTokenRenewer(renew);
+    await Promise.all([apiFetch("/api/a"), apiFetch("/api/b")]);
+    expect(renew).toHaveBeenCalledTimes(1);
+  });
+
+  it("also renews for file downloads", async () => {
+    const fetchMock = mockFetchSequence([401, 200]);
+    setTokenSource(async () => "old");
+    setTokenRenewer(async () => "new");
+    await apiFetchBlob("/api/x");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

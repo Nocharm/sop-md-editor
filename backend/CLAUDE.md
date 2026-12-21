@@ -25,6 +25,7 @@ backend(FastAPI) 구조와 backend에만 걸리는 규칙. 이 폴더의 파일�
 - `scripts/` — 개발용 생성 스크립트(서버에서 안 돌림): `build_font_coverage`(fontTools — dev 의존성).
 - `tests/test_invariants.py` — `app/` 아래 `raise_rule` 둘째 인자 · `Issue` 첫 인자를 AST로 모아 frontend `src/lib/i18n-messages.ts` en · ko에 `rule.<code>` · `check.<code>`가 있는지, 문구의 {변수}가 그 코드를 내는 모든 자리가 보내는 값인지 본다(코드는 글자 그대로 쓴다).
 - `alembic/` — 기준선 `0001`(표 없음), `0002` 디렉터리, `0003` 템플릿 규칙, `0004` 문서, `0005` 아이콘 · 그림, `0006` PDF 보관본. 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
+- `tests/test_deploy_config.py` — Settings의 모든 칸이 compose backend `environment:` · `.env.example`에 있는지, compose의 안전 설정(env_file 없음 · 메모리 상한 · APP_PORT 필수 · db 상태 검사) · 베이스 이미지 태그 · `# syntax=` 없음을 본다. 새 env는 이 시험이 세 곳을 대조한다.
 - `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`, `sysadmin` 픽스처(`APP_SYSADMINS=dev.admin`). `tests/documents/__init__.py` — 문서 API 시험 도우미(`post_doc` · `put_source` · `apply_utf16_edits` · `run_async` …). `tests/pdf/__init__.py` — PDF 글 · 그림 읽기(pypdf, dev 의존성) · 판 얼리기 도우미.
 
 ## 불변식
