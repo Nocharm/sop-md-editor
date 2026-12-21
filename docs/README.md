@@ -18,5 +18,6 @@
 ## 목록
 
 - [specs/2026-12-21-sop-md-editor-design.md](specs/2026-12-21-sop-md-editor-design.md) — 설계(목적 · 결정 · 방언 · 화면 · 두 언어 · 검토 · PDF · 차례 · 1단계 결정 D1~D22)
+- [specs/2026-12-21-visual-redesign-design.md](specs/2026-12-21-visual-redesign-design.md) — 화면 모양 개편 설계(배치 C · 모노 아연 · 사람마다 포인트 색 · 흑백 미리보기 · PDF 글꼴 Pretendard, V1~V10)
 - [qa/2026-12-21-phase1-deferred.md](qa/2026-12-21-phase1-deferred.md) — 1단계에서 미룬 작은 것(작업별 Minor · 최종 검토 판정)
 - [deploy/setup-once.md](deploy/setup-once.md) — 서버 첫 배포 준비(`.env` 칸 · Keycloak 클라이언트 · GitLab 러너 · 첫 배포 확인)
