@@ -12,13 +12,24 @@ from app.documents.service import can_write_source, load_document
 from app.errors import raise_rule
 from app.media.images import ASSET_TYPES, MAX_ASSET_BYTES, sniff_image
 from app.media.models import Asset
+from app.text_input import has_unstorable_char
 
 _ID_ALPHABET = string.ascii_lowercase + string.digits  # 방언의 asset:a-[a-z0-9]{8}과 같은 글자
+FILENAME_MAX = 255  # assets.filename 칸 길이 — 넘으면 Postgres가 거절한다
+DEFAULT_FILENAME = "image"
 _ID_TRIES = 5  # 36^8 가운데 겹칠 일은 사실상 없다 — 겹치면 새로 뽑는 횟수
 
 
-def new_asset_id() -> str:
+def generate_asset_id() -> str:
     return "a-" + "".join(secrets.choice(_ID_ALPHABET) for _ in range(8))
+
+
+def clean_filename(filename: str) -> str:
+    """저장할 파일 이름 — 경로를 떼고, NUL 같은 못 담는 글자가 있거나 비면 기본 이름, 칸 길이로 자른다."""
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    if not name or has_unstorable_char(name):
+        return DEFAULT_FILENAME
+    return name[:FILENAME_MAX]
 
 
 async def _is_draft_author(session: AsyncSession, document_id: int, login_id: str) -> bool:
@@ -39,13 +50,13 @@ async def create_asset(session: AsyncSession, *, actor: str, document_id: int, f
     media_type = sniff_image(data)
     if media_type not in ASSET_TYPES:
         raise_rule(422, "image_invalid")
-    asset_id = new_asset_id()
+    asset_id = generate_asset_id()
     for _ in range(_ID_TRIES):
         if await session.get(Asset, asset_id) is None:
             break
-        asset_id = new_asset_id()
+        asset_id = generate_asset_id()
     asset = Asset(
-        id=asset_id, document_id=document_id, filename=filename[:255], media_type=media_type, data=data,
+        id=asset_id, document_id=document_id, filename=clean_filename(filename), media_type=media_type, data=data,
         sha256=hashlib.sha256(data).hexdigest(), size=len(data), created_by=actor,
     )  # fmt: skip
     session.add(asset)

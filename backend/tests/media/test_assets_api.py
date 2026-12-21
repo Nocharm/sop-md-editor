@@ -8,6 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.documents.models import Revision
+from app.media.assets import clean_filename
 from app.media.images import MAX_ASSET_BYTES
 from app.settings import settings
 from tests.documents import post_doc
@@ -76,3 +77,20 @@ def test_asset_images_served_sandboxed(client: TestClient) -> None:
     assert response.headers["x-content-type-options"] == "nosniff"
     missing = client.get("/api/assets/a-zzzzzzzz", headers=as_user("prod.member"))
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "asset_not_found")
+
+
+def test_clean_filename_drops_unstorable_names() -> None:
+    # httpx가 헤더의 NUL을 %00으로 바꿔 보내므로 NUL 이름은 서비스 함수에서 직접 본다(Starlette은 NUL을 그대로 돌려준다)
+    assert clean_filename("a\x00b.png") == "image"
+    assert clean_filename("dir/") == "image"
+    assert clean_filename("x" * 300) == "x" * 255
+
+
+def test_asset_filename_is_made_storable(client: TestClient) -> None:
+    ids = post_doc(client, "qa.member")
+
+    long = upload(client, ids.document_id, "qa.member", make_png(), "x" * 300 + ".png")
+    assert (long.status_code, len(long.json()["filename"])) == (201, 255)
+
+    path = upload(client, ids.document_id, "qa.member", make_png(), "C:\\dir\\pic.png")
+    assert path.json()["filename"] == "pic.png"

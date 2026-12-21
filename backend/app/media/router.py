@@ -94,8 +94,7 @@ async def create_asset(
     session: AsyncSession = Depends(get_session),
 ) -> AssetOut:
     data = await file.read(MAX_ASSET_BYTES + 1)
-    filename = (file.filename or "image").replace("\\", "/").rsplit("/", 1)[-1] or "image"
-    asset = await assets.create_asset(session, actor=actor, document_id=document_id, filename=filename, data=data)
+    asset = await assets.create_asset(session, actor=actor, document_id=document_id, filename=file.filename or "", data=data)
     return AssetOut(id=asset.id, media_type=asset.media_type, filename=asset.filename, size=asset.size)
 
 
