@@ -54,3 +54,9 @@ export function formatTime(iso: string, lang: "en" | "ko"): string {
 export function displayPersonName(person: { korean_name: string; name: string; login_id: string }): string {
   return person.korean_name || person.name || person.login_id;
 }
+
+/** 화면 언어를 따르는 이름 — 한국어 화면은 한국어 이름, 영어 화면은 영어 이름을 먼저, 둘 다 비면 로그인 id */
+export function displayPersonNameForLang(person: { korean_name: string; name: string; login_id: string }, lang: "en" | "ko"): string {
+  const [first, second] = lang === "ko" ? [person.korean_name, person.name] : [person.name, person.korean_name];
+  return first || second || person.login_id;
+}
