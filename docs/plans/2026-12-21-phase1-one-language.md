@@ -813,8 +813,8 @@ it("round-trips the dev user", ...);
 - `documents-model.ts`: `buildCreateInput(form: NewDocumentForm): { input: CreateDocumentInput } | { error: "kind" | "lang" | "title" }`(언어 기본값 없음 — D21, 제목 앞뒤 공백 떼고 1..300) · `formatRevisionLabel(rev: RevisionSummary, t: Translate): string`("Rev. 4 · Draft", rev 없으면 "Rev. — · Draft") · `filterDocuments(rows, q): DocumentRow[]`(문서 번호 · 제목, 대소문자 없이)
 - 화면: `/` 목록(`docs-list` · `docs-row-<id>` · 찾기 `docs-search` · `new-doc-open`) → 만들기 창(`new-doc-kind` · `new-doc-lang-ko` · `new-doc-lang-en` · `new-doc-title` · `new-doc-dept` · `new-doc-submit`) → 만들면 `/documents/<id>/revisions/<rid>`로. `/documents/[id]`: 머리(번호 · 제목 · 종류) · 판 목록(`revision-row-<rid>` — 상태 · Rev. · 날짜 · 언어별 작성자 · 열기) · 작성자 바꾸기(`author-change-<rid>-<lang>` → 직원 찾기 창, 지금 작성자나 관리자에게만 보인다 — 거절은 서버가 한다)
 
-- [ ] **Step 1: 실패하는 시험** — `buildCreateInput`(언어 안 고름 → `{error: "lang"}`, 공백 제목 → `{error: "title"}`), `formatRevisionLabel`, `filterDocuments`
-- [ ] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 커밋** — `feat(documents-ui): document list, new document and author handover — 문서 목록 · 새 문서 · 작성자 넘기기`
+- [x] **Step 1: 실패하는 시험** — `buildCreateInput`(언어 안 고름 → `{error: "lang"}`, 공백 제목 → `{error: "title"}`), `formatRevisionLabel`, `filterDocuments`
+- [x] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 커밋** — `feat(documents-ui): document list, new document and author handover — 문서 목록 · 새 문서 · 작성자 넘기기`
 
 ## Task 11: 편집기 · 자동 저장 · 충돌 · 읽기 전용
 

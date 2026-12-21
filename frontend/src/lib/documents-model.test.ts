@@ -1,0 +1,87 @@
+// 문서 목록 모델 단위 시험 — 만들기 입력 검증 · 판 이름표 · 찾기 · 사람 이름 표시.
+import { describe, expect, it } from "vitest";
+
+import type { DocumentRow, RevisionSummary } from "./api-documents";
+import { buildCreateInput, displayPersonName, filterDocuments, formatRevisionLabel } from "./documents-model";
+import { MESSAGES } from "./i18n-messages";
+
+const translate = (key: string, args?: Record<string, string | number>) => {
+  const text = MESSAGES.en[key];
+  if (text === undefined) return key;
+  return Object.entries(args ?? {}).reduce((acc, [name, value]) => acc.replaceAll(`{${name}}`, String(value)), text);
+};
+
+function makeRevision(overrides: Partial<RevisionSummary> = {}): RevisionSummary {
+  return { id: 1, seq: 1, state: "draft", rev: "4", authors: [], updated_at: "2026-12-21T10:00:00+09:00", ...overrides };
+}
+
+function makeRow(id: number, docNo: string | null, title: string): DocumentRow {
+  return { id, doc_no: docNo, title, kind: "sop", dept_code: null, revision: makeRevision({ id }) };
+}
+
+describe("buildCreateInput", () => {
+  const valid = { kind: "sop", lang: "ko" as const, title: "  Cleaning  ", deptCode: "" };
+
+  it("builds the input with a trimmed title and no department", () => {
+    expect(buildCreateInput(valid)).toEqual({ input: { kind: "sop", lang: "ko", title: "Cleaning", dept_code: null } });
+  });
+
+  it("keeps a chosen department", () => {
+    expect(buildCreateInput({ ...valid, deptCode: "QA" })).toEqual({
+      input: { kind: "sop", lang: "ko", title: "Cleaning", dept_code: "QA" },
+    });
+  });
+
+  it("refuses when no language was chosen — there is no default", () => {
+    expect(buildCreateInput({ ...valid, lang: null })).toEqual({ error: "lang" });
+  });
+
+  it("refuses when no kind was chosen", () => {
+    expect(buildCreateInput({ ...valid, kind: "" })).toEqual({ error: "kind" });
+  });
+
+  it("refuses a blank title", () => {
+    expect(buildCreateInput({ ...valid, title: "   " })).toEqual({ error: "title" });
+  });
+
+  it("refuses a title over 300 characters but accepts exactly 300", () => {
+    expect(buildCreateInput({ ...valid, title: "a".repeat(301) })).toEqual({ error: "title" });
+    expect(buildCreateInput({ ...valid, title: "a".repeat(300) })).toHaveProperty("input");
+  });
+});
+
+describe("formatRevisionLabel", () => {
+  it("joins the revision number and the state", () => {
+    expect(formatRevisionLabel(makeRevision({ rev: "4", state: "draft" }), translate)).toBe("Rev. 4 · Draft");
+    expect(formatRevisionLabel(makeRevision({ rev: "2", state: "published" }), translate)).toBe("Rev. 2 · Published");
+  });
+
+  it("shows a dash while the revision has no number", () => {
+    expect(formatRevisionLabel(makeRevision({ rev: null }), translate)).toBe("Rev. — · Draft");
+  });
+});
+
+describe("filterDocuments", () => {
+  const rows = [makeRow(1, "SOP-QA-001", "Cleaning of Rooms"), makeRow(2, null, "Gowning"), makeRow(3, "WI-MFG-010", "Filling")];
+
+  it("matches the document number or the title regardless of case", () => {
+    expect(filterDocuments(rows, "sop-qa").map((row) => row.id)).toEqual([1]);
+    expect(filterDocuments(rows, "GOWN").map((row) => row.id)).toEqual([2]);
+  });
+
+  it("returns every row for a blank query", () => {
+    expect(filterDocuments(rows, "  ")).toEqual(rows);
+  });
+
+  it("returns nothing when no row matches", () => {
+    expect(filterDocuments(rows, "zzz")).toEqual([]);
+  });
+});
+
+describe("displayPersonName", () => {
+  it("prefers the Korean name, then the name, then the login id", () => {
+    expect(displayPersonName({ korean_name: "홍길동", name: "Gildong", login_id: "gd.hong" })).toBe("홍길동");
+    expect(displayPersonName({ korean_name: "", name: "Gildong", login_id: "gd.hong" })).toBe("Gildong");
+    expect(displayPersonName({ korean_name: "", name: "", login_id: "gd.hong" })).toBe("gd.hong");
+  });
+});

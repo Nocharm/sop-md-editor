@@ -1,0 +1,46 @@
+// 문서 목록 화면의 순수 판정 — 만들기 입력 검증 · 판 이름표 · 찾기 · 사람 이름 표시(서버 판정은 여기서 되풀이하지 않는다).
+import type { CreateDocumentInput, DocLang, DocumentRow, RevisionSummary } from "./api-documents";
+import type { Translate } from "./i18n-messages";
+
+export const MAX_TITLE_LENGTH = 300; // backend CreateDocumentIn.title max_length
+
+export interface NewDocumentForm {
+  kind: string;
+  lang: DocLang | null; // 기본값 없음(D21) — 만드는 사람이 고른다
+  title: string;
+  deptCode: string; // "" = 부서 없음
+}
+
+export type CreateInputError = "kind" | "lang" | "title";
+
+export function buildCreateInput(form: NewDocumentForm): { input: CreateDocumentInput } | { error: CreateInputError } {
+  if (!form.kind) return { error: "kind" };
+  if (form.lang === null) return { error: "lang" };
+  const title = form.title.trim();
+  if (title.length < 1 || title.length > MAX_TITLE_LENGTH) return { error: "title" };
+  return { input: { kind: form.kind, lang: form.lang, title, dept_code: form.deptCode || null } };
+}
+
+export function formatRevisionLabel(rev: Pick<RevisionSummary, "rev" | "state">, t: Translate): string {
+  return t("revision.label", { rev: rev.rev ?? "—", state: t(`revision.state.${rev.state}`) });
+}
+
+export function filterDocuments(rows: DocumentRow[], query: string): DocumentRow[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return rows;
+  return rows.filter((row) => row.title.toLowerCase().includes(needle) || (row.doc_no ?? "").toLowerCase().includes(needle));
+}
+
+/** 날짜 표시 — 서버는 KST로 보내지만 브라우저 시간대와 무관하게 Asia/Seoul로 못박는다 */
+export function formatDateTime(iso: string, lang: "en" | "ko"): string {
+  return new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-GB", {
+    timeZone: "Asia/Seoul",
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(iso));
+}
+
+/** 사람 이름 — 직원 행이 없으면 서버가 이름 칸을 ""로 주므로 로그인 id까지 내려간다 */
+export function displayPersonName(person: { korean_name: string; name: string; login_id: string }): string {
+  return person.korean_name || person.name || person.login_id;
+}
