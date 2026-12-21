@@ -4,10 +4,28 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.clock import now
+from app.db import SessionLocal
 from app.documents import service
-from tests.documents import SRC, as_user, get_source, list_events, list_snapshots, post_doc, save_and_read, source_url
+from app.documents.models import RevisionSource, SourceSnapshot
+from tests.documents import (
+    FRONT,
+    SRC,
+    DocIds,
+    apply_utf16_edits,
+    as_user,
+    get_source,
+    list_events,
+    list_snapshots,
+    post_doc,
+    record_loop_use,
+    run_async,
+    save_and_read,
+    source_url,
+    utf16_len,
+)
 
 
 @pytest.mark.parametrize(
@@ -55,6 +73,32 @@ def test_restore_snapshot(client: TestClient) -> None:
     assert {"kind": "restore", "actor": "qa.member", "payload": {"snapshot_id": created["id"]}} in [
         {key: event[key] for key in ("kind", "actor", "payload")} for event in list_events(client, ids)
     ]
+
+
+async def add_unmarked_snapshot(ids: DocIds, text: str) -> int:
+    """표지가 없는 기록 — 되돌리기가 표지를 달아 id_edits를 낸다."""
+    async with SessionLocal() as session:
+        query = select(RevisionSource).where(RevisionSource.revision_id == ids.revision_id, RevisionSource.lang == "ko")
+        source = (await session.execute(query)).scalar_one()
+        snapshot = SourceSnapshot(source_id=source.id, version=source.version, source=text, reason="author", saved_by="qa.member", saved_at=now())
+        session.add(snapshot)
+        await session.commit()
+        return snapshot.id
+
+
+def test_restore_marks_blocks_off_the_event_loop_and_returns_utf16_id_edits(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = post_doc(client, "qa.member")
+    unmarked = FRONT + "😀 새 문단\n"
+    snapshot_id = run_async(client, lambda: add_unmarked_snapshot(ids, unmarked))
+    seen = record_loop_use(monkeypatch)
+
+    r = client.post(source_url(ids) + "/restore", headers=as_user("qa.member"), json={"snapshot_id": snapshot_id, "base_version": 1})
+
+    assert r.status_code == 200, r.text
+    assert seen == {"parse_document": [False], "ensure_block_ids": [False], "apply_edits": [False]}
+    edits = r.json()["id_edits"]
+    assert apply_utf16_edits(unmarked, edits) == get_source(client, ids, "qa.member")["source"]
+    assert edits[0]["start"] == utf16_len(unmarked.rstrip("\n"))
 
 
 def test_restore_guards(client: TestClient) -> None:

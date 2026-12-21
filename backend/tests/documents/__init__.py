@@ -1,11 +1,15 @@
 """Document API test helpers — make a document, read and save its source through the HTTP API."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
 import httpx2
+import pytest
 from fastapi.testclient import TestClient
+
+from app.documents import service
 
 # 표지가 없는 짧은 원문 — 저장이 제목 · 문단에 표지를 단다
 FRONT = '---\ndoc_no: ""\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: ""\ndept: ""\n---\n\n'
@@ -90,3 +94,28 @@ def apply_utf16_edits(text: str, edits: list[dict[str, Any]]) -> str:
     for edit in sorted(edits, key=lambda e: (e["start"], e["end"]), reverse=True):
         data = data[: edit["start"] * 2] + edit["text"].encode("utf-16-le") + data[edit["end"] * 2 :]
     return data.decode("utf-16-le")
+
+
+MARKING_STEPS = ("parse_document", "ensure_block_ids", "apply_edits")  # 저장 · 되돌리기가 원문마다 도는 해석 · 표지 달기
+
+
+def _is_on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def record_loop_use(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[bool]]:
+    """service의 해석 · 표지 달기가 불릴 때마다 이벤트 루프 위였는지 적는다 — 스레드 풀이면 False."""
+    seen: dict[str, list[bool]] = {name: [] for name in MARKING_STEPS}
+    for name in MARKING_STEPS:
+        real = getattr(service, name)
+
+        def recording(*args: Any, _name: str = name, _real: Callable[..., Any] = real) -> Any:
+            seen[_name].append(_is_on_event_loop())
+            return _real(*args)
+
+        monkeypatch.setattr(service, name, recording)
+    return seen

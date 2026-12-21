@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.clock import now
-from app.dialect import TextEdit, apply_edits, ensure_block_ids, normalize_source, parse_document
+from app.dialect import ParsedDocument, TextEdit, apply_edits, ensure_block_ids, normalize_source, parse_document
 from app.directory import get_active_employee
 from app.documents.models import (
     Document,
@@ -285,9 +286,8 @@ async def _write_source(
     session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
 ) -> SaveResult:
     """저장 차례 4~7 — 표지 달기 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본."""
-    parsed = parse_document(text)
-    edits = ensure_block_ids(parsed)
-    final = apply_edits(parsed.source, edits)
+    # 해석 · 표지 달기는 50만 자면 0.25초쯤 — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
+    parsed, edits, final = await run_in_threadpool(_mark_blocks, text)
     version = base_version + 1
     written = await session.execute(
         update(RevisionSource)
@@ -301,6 +301,13 @@ async def _write_source(
     await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at)
     await _copy_front_matter(session, revision, parsed.front_matter)
     return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
+
+
+def _mark_blocks(text: str) -> tuple[ParsedDocument, list[TextEdit], str]:
+    """원문을 해석해 표지가 없는 블록에 표지를 단다 — 해석 결과 · 단 표지 · 표지를 얹은 글."""
+    parsed = parse_document(text)
+    edits = ensure_block_ids(parsed)
+    return parsed, edits, apply_edits(parsed.source, edits)
 
 
 async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime) -> None:
