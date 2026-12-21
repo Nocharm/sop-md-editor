@@ -177,7 +177,7 @@ Run: `cd backend && /opt/homebrew/bin/python3.11 -m venv .venv && .venv/bin/pip 
 - `DEV_USERS` = dev.admin(TEAM-IT1) · qa.lead(DIV-QA) · qa.member(TEAM-QA1) · prod.member(TEAM-PROD1), 부서는 sop-archivist `DEV_DEPARTMENTS` 그대로, `seed_dev_directory(session) -> None`(없을 때만)
 - `GET /api/auth/mode -> {"mode", "keycloakIssuer", "keycloakClientId"}` · `GET /api/me -> MeOut{login_id, name, korean_name, department, is_sysadmin, auth_mode}` · `GET /api/directory/employees?q=&limit=20`(1..50) `-> [EmployeeOut{login_id, name, korean_name, department}]` · `GET /api/directory/departments -> [DepartmentOut{dept_code, name, name_ko}]`
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```python
 def test_me_in_dev_mode_trusts_header(client):
@@ -207,9 +207,9 @@ def test_require_sysadmin(monkeypatch):   # 시험 안의 작은 FastAPI 앱에 
 ```
 Run: `.venv/bin/python -m pytest tests/test_auth.py tests/test_directory.py -q` — Expected: FAIL
 
-- [ ] **Step 2: 구현** — 위 Interfaces. 리비전 `alembic revision --autogenerate --rev-id 0002 -m "directory"` 생성물을 읽고 다듬는다.
-- [ ] **Step 3: 통과 확인** — 전체 `pytest -q -n auto` · `ruff check app tests`
-- [ ] **Step 4: 커밋** — `feat(auth): dev header and Keycloak azp check with a dev directory — dev 헤더 · Keycloak azp 대조 · dev 직원 목록`
+- [x] **Step 2: 구현** — 위 Interfaces. 리비전 `alembic revision --autogenerate --rev-id 0002 -m "directory"` 생성물을 읽고 다듬는다.
+- [x] **Step 3: 통과 확인** — 전체 `pytest -q -n auto` · `ruff check app tests`
+- [x] **Step 4: 커밋** — `feat(auth): dev header and Keycloak azp check with a dev directory — dev 헤더 · Keycloak azp 대조 · dev 직원 목록`
 
 ## Task 3: 방언 핵심 (순수)
 
