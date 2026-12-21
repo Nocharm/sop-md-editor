@@ -1,0 +1,143 @@
+"""PDF build tests — Typst draws the shared doc tree: symbols print, text stays data, merged tables and missing files hold up."""
+
+import time
+
+import pytest
+
+from app.dialect import build_doc_tree, parse_document
+from app.pdf.build import build_pdf, has_print_form
+from app.pdf.service import build_pdf_filename
+from tests.images import make_png
+from tests.media import SVG
+from tests.pdf import FRONT, count_first_page_images, count_pages, read_pdf_text, tree_of
+from tests.synthetic import build_long_source
+
+ALL_BLOCKS = FRONT + """# 1 목적
+
+**굵게** *기울임* ~~지움~~ `코드 글` [링크 글](https://example.com) [나쁜 링크](javascript:x) 끝에 공백 둘  
+다음 줄
+이어진 줄
+
+## 1.1 범위
+
+- 점 하나
+- 점 둘
+
+3. 셋째
+4. 넷째
+
+> 인용 글
+
+::: note
+상자 안 글
+:::
+
+```mermaid
+flowchart TD
+  A --> B
+```
+
+```text
+코드 블록 가나다
+```
+
+---
+
+<div>원시 블록</div>
+
+| 구분 | 값 || 비고 |
+|:---|---|---|---:|
+| 가 | x || 다 |
+| ^^ | y | z | 라 |
+"""
+
+
+def test_pdf_prints_gmp_symbols() -> None:
+    text = read_pdf_text(build_pdf(tree_of(FRONT + "온도 25℃ ± 2℃, 10㎖, 5㎎, μ, ①, é\n"), kind="SOP", draft=False, files={}))
+
+    assert all(c in text for c in "℃±㎖㎎μ①é") and "\x00" not in text
+
+
+def test_pdf_page_frame_and_draft_mark() -> None:
+    draft = read_pdf_text(build_pdf(tree_of(FRONT + "원료 칭량\n"), kind="SOP", draft=True, files={}))
+    final = read_pdf_text(build_pdf(tree_of(FRONT + "원료 칭량\n"), kind="WI", draft=False, files={}))
+
+    assert all(s in draft for s in ["SOP-QA-001", "칭량 SOP", "Rev. 4", "DRAFT", "원료 칭량", "1 / 1"])
+    assert "DRAFT" not in final and "Rev. 4" in final and "1 / 1" in final
+
+
+def test_pdf_draws_every_block_kind() -> None:
+    text = read_pdf_text(build_pdf(tree_of(ALL_BLOCKS), kind="SOP", draft=False, files={}))
+
+    expected = ["굵게", "기울임", "지움", "코드 글", "링크 글", "나쁜 링크", "끝에 공백 둘", "다음 줄", "이어진 줄", "1.1 범위", "점 둘", "넷째",
+                "인용 글", "참고", "상자 안 글", "[flowchart — 4단계]", "A --> B", "코드 블록 가나다", "<div>원시 블록</div>",
+                "구분", "비고", "다", "라", "z"]
+    assert [s for s in expected if s not in text] == []
+    assert "\x00" not in text
+
+
+def test_pdf_text_is_data_not_markup() -> None:
+    risky = '#set page(width: 1pt) $x^2$ @ref <lbl> #"str" \\[a\\] // 주석'
+
+    text = read_pdf_text(build_pdf(tree_of(FRONT + risky + "\n"), kind="SOP", draft=False, files={}))
+
+    assert '#set page(width: 1pt) $x^2$ @ref <lbl> #"str" [a] // 주석' in text
+
+
+def test_pdf_invalid_merge_table() -> None:
+    table = "| h1 | h2 | h3 |\n|---|---|---|\n| x1 || y1 |\n| ^^ | z1 | w1 |\n\n| ^^ | 머리 |\n|---|---|\n| 몸 | 칸 |\n"
+
+    text = read_pdf_text(build_pdf(tree_of(FRONT + table), kind="SOP", draft=False, files={}))
+
+    assert all(s in text for s in ["h1", "h2", "h3", "x1", "y1", "z1", "w1", "^^", "머리", "몸", "칸"])
+
+
+def test_pdf_embeds_given_files_and_prints_keys_for_missing_ones() -> None:
+    src = FRONT + ":icon[mark] :icon[vector] :icon[gone] 착용\n\n![그림 설명](asset:a-abcd1234)\n\n![없는 그림](asset:a-zzzzzzzz)\n\n칸 그림 ![작은 그림](asset:a-abcd1234)\n"
+    files = {"icon:mark": ("png", make_png()), "icon:vector": ("svg", SVG), "asset:a-abcd1234": ("png", make_png(3, 2))}
+
+    data = build_pdf(tree_of(src), kind="SOP", draft=False, files=files)
+
+    text = read_pdf_text(data)
+    assert count_first_page_images(data) >= 2
+    assert all(s in text for s in ["[gone]", "그림 설명", "없는 그림"]) and "[mark]" not in text
+
+
+def test_pdf_survives_deep_nesting() -> None:
+    src = FRONT + ">" * 19 + " 깊은 인용\n\n" + "".join("  " * depth + "- 깊은 목록\n" for depth in range(8))  # 인용 19겹 — markdown-it이 글을 남기는 끝
+
+    text = read_pdf_text(build_pdf(tree_of(src), kind="SOP", draft=False, files={}))
+
+    assert "깊은 인용" in text and text.count("깊은 목록") == 8
+    assert "\x00" not in text  # 겹친 목록의 점도 글꼴이 덮는 글자로
+
+
+def test_pdf_survives_odd_front_matter() -> None:
+    for src in ["본문만 있다\n", '---\nlang: korean\ntitle: ""\n---\n\n본문\n', "---\n: [\n---\n\n본문\n"]:
+        assert "본문" in read_pdf_text(build_pdf(tree_of(src), kind="SOP", draft=True, files={}))
+
+
+def test_print_forms_exist_for_seeded_kinds() -> None:
+    assert has_print_form("SOP") and has_print_form("WI")
+    assert not has_print_form("FORM") and not has_print_form("LIB")  # lib.typ는 나무 그리개 — 인쇄 꼴이 아니다
+
+
+def test_build_pdf_filename() -> None:
+    meta = {"doc_no": "SOP-QA-001", "rev": "4"}
+
+    assert build_pdf_filename(meta, "ko", draft=False) == "SOP-QA-001_Rev4_ko.pdf"
+    assert build_pdf_filename(meta, "en", draft=True) == "SOP-QA-001_Rev4_en_DRAFT.pdf"
+    assert build_pdf_filename({"rev": "4"}, "ko", draft=False) == "document_Rev4_ko.pdf"
+    assert build_pdf_filename({"doc_no": " ", "rev": ""}, "ko", draft=True) == "document_ko_DRAFT.pdf"
+    assert build_pdf_filename({"doc_no": 'QA/01:"x" y', "rev": "1.0"}, "ko", draft=False) == "QA_01__x__y_Rev1.0_ko.pdf"
+
+
+@pytest.mark.slow
+def test_pdf_long_document() -> None:
+    source = build_long_source(200_000)
+    started = time.perf_counter()
+
+    data = build_pdf(build_doc_tree(parse_document(source)), kind="SOP", draft=True, files={})
+
+    assert time.perf_counter() - started < 10.0
+    assert count_pages(data) > 50
