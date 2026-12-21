@@ -175,7 +175,10 @@ async function step1NewDocument() {
   state.rev1 = Number(found[2]);
   await byId(page, "editor-source").waitFor();
   await waitAttribute(page, "revision-state", "data-state", "draft");
-  const devUser = await byId(page, "top-bar-dev-user").inputValue();
+  await byId(page, "rail-me").click(); // dev 사용자 고르기는 왼쪽 막대의 "나" 메뉴 안
+  const devUser = await byId(page, "rail-dev-user").inputValue();
+  await page.keyboard.press("Escape");
+  await byId(page, "rail-me-menu").waitFor({ state: "detached" });
   assert(devUser === "qa.member", "dev user is " + devUser);
   const source = await readServerSource(context, "qa.member", state.rev1);
   assert(source.includes(DOC_TITLE), "the new source does not carry the title");

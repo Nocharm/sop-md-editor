@@ -1,10 +1,10 @@
 // 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문). 왼쪽 원문 · 오른쪽 미리보기 · 아래 검사 칸은 SourceEditor가 그린다.
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
 import { SourceEditor } from "@/components/editor/source-editor";
+import { PageHeader } from "@/components/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { describeApiError } from "@/lib/api";
@@ -56,20 +56,32 @@ export default function RevisionEditorPage() {
 
   return (
     <section className="flex flex-col gap-3">
-      <Link href={`/documents/${params.id}`} data-testid="editor-back" className="text-sm text-accent hover:underline">
-        {t("editor.back")}
-      </Link>
       {error ? <p data-testid="editor-error" className="text-danger">{describeApiError(error, t)}</p> : null}
       {isLoading ? <p data-testid="editor-loading" className="text-ink-3">{t("common.loading")}</p> : null}
       {revision ? (
         <>
-          <header data-testid="editor-header" className="flex flex-wrap items-baseline gap-3">
-            <span className="font-mono text-xs text-ink-3">{revision.document.doc_no ?? t("docs.no-number")}</span>
-            <h1 className="text-lg font-semibold">{revision.document.title}</h1>
-            <span className="text-sm text-ink-2">{formatRevisionLabel(revision, t)}</span>
-            {lang ? <span data-testid="editor-lang" className="text-sm text-ink-3">{t(`lang.${lang}`)}</span> : null}
-            <StatusChip state={revision.state} testId="revision-state" />
-          </header>
+          <PageHeader
+            testId="editor-header"
+            crumbs={[
+              { label: t("rail.documents"), href: "/" },
+              { label: revision.document.doc_no ?? t("docs.no-number"), href: `/documents/${params.id}`, testId: "editor-back" },
+            ]}
+            title={revision.document.title}
+            meta={
+              <>
+                <span className="font-mono text-xs [overflow-wrap:anywhere]">{revision.document.doc_no ?? t("docs.no-number")}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatRevisionLabel(revision, t)}</span>
+                {lang ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span data-testid="editor-lang">{t(`lang.${lang}`)}</span>
+                  </>
+                ) : null}
+                <StatusChip state={revision.state} testId="revision-state" />
+              </>
+            }
+          />
           {revision.state === "published" ? <PublishedBanner /> : null}
           {lang ? (
             <RevisionSource

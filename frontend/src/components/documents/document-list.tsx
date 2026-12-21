@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
 import { listDocuments } from "@/lib/api-documents";
@@ -25,22 +26,26 @@ export function DocumentList() {
 
   return (
     <section className="mx-auto flex max-w-5xl flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <h1 className="text-xl font-semibold">{t("docs.title")}</h1>
-        <span className="flex-1" />
-        <input
-          data-testid="docs-search"
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("docs.search")}
-          aria-label={t("docs.search")}
-          className="h-8 w-64 rounded-md border border-line-2 bg-surface px-2 text-sm"
-        />
-        <Button variant="primary" data-testid="new-doc-open" onClick={() => setIsCreating(true)}>
-          {t("docs.new")}
-        </Button>
-      </div>
+      <PageHeader
+        testId="docs-header"
+        title={t("docs.title")}
+        actions={
+          <>
+            <input
+              data-testid="docs-search"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("docs.search")}
+              aria-label={t("docs.search")}
+              className="h-8 w-64 rounded-md border border-line-2 bg-surface px-2 text-sm"
+            />
+            <Button variant="primary" data-testid="new-doc-open" onClick={() => setIsCreating(true)}>
+              {t("docs.new")}
+            </Button>
+          </>
+        }
+      />
       {error ? <p data-testid="docs-error" className="text-danger">{describeApiError(error, t)}</p> : null}
       {isLoading ? <p data-testid="docs-loading" className="text-ink-3">{t("common.loading")}</p> : null}
       {data && rows.length === 0 ? <p data-testid="docs-empty" className="text-ink-3">{t(data.length === 0 ? "docs.empty" : "docs.no-match")}</p> : null}

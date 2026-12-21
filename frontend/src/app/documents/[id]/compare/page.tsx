@@ -1,10 +1,10 @@
 // 블록 비교 화면 — /documents/[id]/compare?lang&old&new. 왼쪽 옛 · 오른쪽 새, 보기 둘(원문 낱말 · 미리보기 HTML), 블록 상태 색 띠, 같은 블록은 접는다. 비교는 서버가 한 것을 그리기만 한다.
 "use client";
 
-import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
@@ -104,22 +104,25 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
 
   return (
     <section className="flex flex-col gap-3">
-      <Link href={backHref} data-testid="compare-back" className="text-sm text-accent hover:underline">
-        {t("compare.back")}
-      </Link>
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold">{t("compare.title")}</h1>
-        <span className="text-sm text-ink-3">{t(`lang.${lang}`)}</span>
-        <span className="ml-auto flex items-center gap-2 text-sm text-ink-3">
-          {t("compare.mode")}
-          <Button data-testid="compare-mode-source" aria-pressed={mode === "source"} variant={mode === "source" ? "primary" : "secondary"} onClick={() => setMode("source")}>
-            {t("compare.mode.source")}
-          </Button>
-          <Button data-testid="compare-mode-preview" aria-pressed={mode === "preview"} variant={mode === "preview" ? "primary" : "secondary"} onClick={() => setMode("preview")}>
-            {t("compare.mode.preview")}
-          </Button>
-        </span>
-      </header>
+      <PageHeader
+        crumbs={[
+          { label: t("rail.documents"), href: "/" },
+          { label: t("compare.back"), href: backHref, testId: "compare-back" },
+        ]}
+        title={t("compare.title")}
+        meta={<span>{t(`lang.${lang}`)}</span>}
+        actions={
+          <span className="flex items-center gap-2 text-sm text-ink-3">
+            {t("compare.mode")}
+            <Button data-testid="compare-mode-source" aria-pressed={mode === "source"} variant={mode === "source" ? "primary" : "secondary"} onClick={() => setMode("source")}>
+              {t("compare.mode.source")}
+            </Button>
+            <Button data-testid="compare-mode-preview" aria-pressed={mode === "preview"} variant={mode === "preview" ? "primary" : "secondary"} onClick={() => setMode("preview")}>
+              {t("compare.mode.preview")}
+            </Button>
+          </span>
+        }
+      />
       {error ? (
         <p data-testid="compare-error" className="text-danger">
           {describeApiError(error, t)}
