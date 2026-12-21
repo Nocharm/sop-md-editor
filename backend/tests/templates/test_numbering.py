@@ -63,3 +63,18 @@ def test_numbered_paragraph_depth_seven() -> None:
     assert [(i.code, i.line, dict(i.args)) for i in issues if i.code != "number_skip_level"] == [
         ("number_out_of_order", 4, {"expected": "1.1.1.1.1.1.2", "found": "1.1.1.1.1.1.3"})
     ]
+
+
+def test_renumber_leaves_skipped_depth_paragraph_alone() -> None:
+    src = "# 1 A\n\n1.1.1.1.1.1.1 x\n\n## 1.1 Y\n"
+
+    assert apply_edits(src, renumber_clauses(parse_document(src))) == src
+    assert renumber_clauses(parse_document(src)) == []
+
+
+def test_renumber_depth_seven_paragraphs_under_full_chain() -> None:
+    src = "# 1 A\n\n## 1.1 B\n\n### 1.1.1 C\n\n#### 1.1.1.1 D\n\n##### 1.1.1.1.1 E\n\n###### 1.1.1.1.1.1 F\n\n1.1.1.1.1.1.1 a\n\n1.1.1.1.1.1.3 b\n"
+    fixed = apply_edits(src, renumber_clauses(parse_document(src)))
+
+    assert fixed.endswith("1.1.1.1.1.1.1 a\n\n1.1.1.1.1.1.2 b\n")
+    assert renumber_clauses(parse_document(fixed)) == [] and check_numbering(parse_document(fixed), severity="block") == []

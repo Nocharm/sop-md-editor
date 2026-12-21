@@ -435,7 +435,7 @@ prev = [], seen = set(); 항목마다 d = len(parts)
        parts in seen → number_duplicate {found}   /   parts != expected → number_out_of_order {expected, found}
   seen.add(parts); prev = parts        # 틀린 번호에서 이어 센다 — 오류 하나가 줄줄이 번지지 않게
 ```
-- `renumber_clauses`: 목표 마디 d = 제목은 `level`, 문단은 적힌 마디, 둘 다 `len(counters) + 1`을 넘지 않게. `counters = counters[:d]` 뒤 길이가 d면 끝을 +1, d-1이면 1을 붙인다. 번호 글(끝 점 꼴 유지)이 달라진 곳만 고침.
+- `renumber_clauses`: 목표 마디 d = 제목은 `level`, 문단은 적힌 마디, 제목만 `len(counters) + 1`을 넘지 않게(적힌 마디가 `len(counters) + 1`보다 깊은 번호 문단은 그대로 두고 세지 않는다 — 줄이면 조항이 아니게 되어 겹친다, `number_skip_level`은 사람이 고친다). `counters = counters[:d]` 뒤 길이가 d면 끝을 +1, d-1이면 1을 붙인다. 번호 글(끝 점 꼴 유지)이 달라진 곳만 고침.
 
 - [x] **Step 1: 실패하는 시험**
 
