@@ -33,7 +33,7 @@ def count_pages(data: bytes) -> int:
 
 
 def freeze_revision(revision_id: int, *, stored: bytes | None = None) -> None:
-    """얼리기 API는 아직 없다(T14) — 판 상태를 직접 바꾸고, stored가 있으면 그 PDF를 보관본으로 둔다."""
+    """얼림 API를 거치지 않고 판 상태를 직접 바꾼다 — stored가 있으면 그 바이트를 보관본으로 두어 받기가 보관본을 주는지 본다."""
 
     async def run() -> None:
         engine = create_async_engine(settings.database_url, hide_parameters=True)

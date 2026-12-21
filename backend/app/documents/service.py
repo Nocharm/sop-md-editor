@@ -99,7 +99,7 @@ async def create_document(
     session.add(source)
     await session.flush()
     await _copy_front_matter(session, revision, parsed.front_matter)
-    _add_snapshot(session, source, reason="created", actor=actor, at=at)
+    add_snapshot(session, source, reason="created", actor=actor, at=at)
     await record_event(session, revision.id, "created", actor, {})
     await session.commit()
     return document, revision
@@ -198,7 +198,7 @@ async def restore_snapshot(
     if snapshot.source_id != row.id:  # 다른 원문(다른 문서 · 언어)의 기록은 이 원문 아래에 없다
         raise_rule(404, "snapshot_not_found")
     at = now()
-    _add_snapshot(session, row, reason="restore", actor=actor, at=at)
+    add_snapshot(session, row, reason="restore", actor=actor, at=at)
     result = await _write_source(session, revision=revision, source=row, actor=actor, text=snapshot.source, base_version=base_version, at=at)
     await record_event(session, revision.id, "restore", actor, {"snapshot_id": snapshot.id})
     await session.commit()
@@ -217,7 +217,7 @@ async def change_author(session: AsyncSession, *, revision_id: int, lang: Lang, 
     if new_author == row.author_login:
         return row
     previous = row.author_login
-    _add_snapshot(session, row, reason="author", actor=actor, at=now())
+    add_snapshot(session, row, reason="author", actor=actor, at=now())
     row.author_login = new_author
     await record_event(session, revision.id, "author", actor, {"from": previous, "to": new_author})
     await session.commit()
@@ -339,7 +339,8 @@ async def _copy_front_matter(session: AsyncSession, revision: Revision, front_ma
         document.title = title
 
 
-def _add_snapshot(session: AsyncSession, source: RevisionSource, *, reason: SnapshotReason, actor: str, at: datetime) -> None:
+def add_snapshot(session: AsyncSession, source: RevisionSource, *, reason: SnapshotReason, actor: str, at: datetime) -> None:
+    """원문의 지금 글을 기록 한 줄로(만들기 · 되돌리기 · 작성자 넘기기 · 얼림 전 — D11). commit은 부르는 쪽이 한다."""
     session.add(SourceSnapshot(source_id=source.id, version=source.version, source=source.source, reason=reason, saved_by=actor, saved_at=at))
 
 

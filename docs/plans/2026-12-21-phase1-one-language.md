@@ -1028,7 +1028,7 @@ def render_block_html(parsed: ParsedDocument, block_id: str, *, icons) -> str
 ```
   - API: `POST /api/revisions/{rid}/freeze` → `RevisionOut` · `POST …/unfreeze {reason 1..500}` · `POST …/publish {approved_on, effective_on}` · `POST /api/documents/{id}/revisions` → 201 `RevisionOut` · `GET /api/compare?lang=&old=rev-<id>|snap-<id>&new=rev-<id>|snap-<id>` → `{old: {label}, new: {label}, blocks: [BlockDiffOut]}`(같은 문서끼리만, 아니면 422 `compare_other_document`). `RevisionOut`에 `actions: [RevisionAction]`(T5의 꼴에 칸 하나 더 — 화면은 이것만 보고 단추를 그린다).
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```python
 def test_freeze_blocked_lists_issues(client):     # 장이 빠진 원문 → 409 checks_blocking, issues에 {"lang": "ko", "code": "section_missing", ...}, 상태 draft 그대로
@@ -1050,7 +1050,7 @@ def test_compare_blocks():
 def test_compare_detects_move(): ...
 def test_compare_api_snapshot_vs_revision(client): ...   # snap-<id> 대 rev-<id>, 다른 문서 422 compare_other_document
 ```
-- [ ] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff, T11이 먼저 합쳐졌으면 `test_invariants`도 — 새 코드 `not_allowed` · `checks_blocking` · `not_frozen` · `dates_order` · `revision_open` · `compare_other_document` · `freeze_*` 문구 en · ko를 이 브랜치에서 `i18n-messages.ts`에) · **Step 4: 커밋** — `feat(revisions): freeze, publish, next revision and block compare — 얼림 · 발행 · 다음 판 · 블록 비교`
+- [x] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff, T11이 먼저 합쳐졌으면 `test_invariants`도 — 새 코드 `not_allowed` · `checks_blocking` · `not_frozen` · `dates_order` · `revision_open` · `compare_other_document` · `freeze_*` 문구 en · ko를 이 브랜치에서 `i18n-messages.ts`에) · **Step 4: 커밋** — `feat(revisions): freeze, publish, next revision and block compare — 얼림 · 발행 · 다음 판 · 블록 비교`
 
 ## Task 15: 판 흐름 화면 · 기록 · 비교 화면
 

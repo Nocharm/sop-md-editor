@@ -1,7 +1,8 @@
 """Document API test helpers — make a document, read and save its source through the HTTP API."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx2
 from fastapi.testclient import TestClient
@@ -9,6 +10,9 @@ from fastapi.testclient import TestClient
 # 표지가 없는 짧은 원문 — 저장이 제목 · 문단에 표지를 단다
 FRONT = '---\ndoc_no: ""\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: ""\ndept: ""\n---\n\n'
 SRC = FRONT + "# 1 목적\n\n칭량은 ±0.5% 이내로 한다.\n"
+
+
+Result = TypeVar("Result")
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,11 @@ def list_events(client: TestClient, ids: DocIds) -> list[dict[str, Any]]:
     response = client.get(f"/api/revisions/{ids.revision_id}/events", headers=as_user("prod.member"))
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def run_async(client: TestClient, work: Callable[[], Awaitable[Result]]) -> Result:
+    """앱의 이벤트 루프에서 DB 일을 돌린다 — 시험이 API 밖에서 행을 세거나 고칠 때."""
+    return client.portal.call(work)  # type: ignore[union-attr]
 
 
 def utf16_len(text: str) -> int:

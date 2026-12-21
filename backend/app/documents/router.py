@@ -1,25 +1,31 @@
-"""문서 API — 읽기 · 만들기는 로그인한 누구나(D10), 원문 쓰기 · 되돌리기는 작성자, 작성자 넘기기는 작성자나 관리자."""
+"""문서 API — 읽기 · 만들기 · 비교는 로그인한 누구나(D10), 원문 쓰기 · 되돌리기는 작성자, 작성자 넘기기는 작성자나 관리자,
+얼림 · 얼림 풀기 · 발행 표시는 그 판 원문의 작성자나 관리자, 다음 판 열기는 누구나(판정은 lifecycle.list_revision_actions)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
-from app.dialect import normalize_source, to_utf16_edits
-from app.documents import service
-from app.documents.models import Document, SourceSnapshot
+from app.dialect import IconView, normalize_source, parse_document, to_utf16_edits
+from app.documents import compare, lifecycle, service
+from app.documents.models import Document, Revision, SourceSnapshot
 from app.documents.schemas import (
     AuthorOut,
+    BlockDiffOut,
     ChangeAuthorIn,
+    CompareOut,
+    CompareSideOut,
     CreatedDocumentOut,
     CreateDocumentIn,
     DocumentOut,
     DocumentRefOut,
     DocumentRowOut,
     EventOut,
+    PublishIn,
     RestoreSnapshotIn,
     RevisionOut,
     RevisionSummaryOut,
@@ -31,10 +37,16 @@ from app.documents.schemas import (
     SourceMetaOut,
     SourceOut,
     TextEditOut,
+    UnfreezeIn,
 )
+from app.errors import raise_rule
+from app.media.icons import load_icon_views
+from app.sysadmin import is_sysadmin
 from app.text_input import StoredText
 
 router = APIRouter(prefix="/api", tags=["documents"])
+
+COMPARE_REF_PATTERN = r"^(rev|snap)-[0-9]{1,18}$"  # 판의 지금 원문(rev-<판 id>) 또는 저장 기록(snap-<기록 id>)
 
 
 @router.post("/documents", response_model=CreatedDocumentOut, status_code=201)
@@ -76,10 +88,11 @@ async def get_documents(
 
 @router.get("/documents/{document_id}", response_model=DocumentOut)
 async def get_document(
-    document_id: int, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    document_id: int, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> DocumentOut:
     document = await service.load_document(session, document_id)
     views = await service.load_revision_views(session, document, await service.list_revisions(session, document.id))
+    latest_seq = max(view.revision.seq for view in views)  # 문서에는 늘 판이 하나 이상 있다
     return DocumentOut(
         id=document.id,
         doc_no=document.doc_no,
@@ -88,18 +101,68 @@ async def get_document(
         dept_code=document.dept_code,
         created_by=document.created_by,
         created_at=document.created_at,
-        revisions=_build_revision_outs(views),
+        revisions=_build_revision_outs(views, login_id=login_id, latest_seq=latest_seq),
     )
+
+
+@router.post("/documents/{document_id}/revisions", response_model=RevisionOut, status_code=201)
+async def open_next_revision(
+    document_id: int, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RevisionOut:
+    revision = await lifecycle.open_next_revision(session, document_id=document_id, actor=actor)
+    return await _load_revision_out(session, revision, actor)
 
 
 @router.get("/revisions/{revision_id}", response_model=RevisionOut)
 async def get_revision(
-    revision_id: int, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: int, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
-    revision = await service.load_revision(session, revision_id)
-    document = await service.load_document(session, revision.document_id)
-    [out] = _build_revision_outs(await service.load_revision_views(session, document, [revision]))
-    return out
+    return await _load_revision_out(session, await service.load_revision(session, revision_id), login_id)
+
+
+@router.post("/revisions/{revision_id}/freeze", response_model=RevisionOut)
+async def freeze_revision(
+    revision_id: int, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RevisionOut:
+    """막는 검사가 있으면 409 checks_blocking {issues: [{lang, code, line, args}]} — 화면은 언어 · 줄 · 문구를 그린다."""
+    revision = await lifecycle.freeze_revision(session, revision_id=revision_id, actor=actor)
+    return await _load_revision_out(session, revision, actor)
+
+
+@router.post("/revisions/{revision_id}/unfreeze", response_model=RevisionOut)
+async def unfreeze_revision(
+    revision_id: int, body: UnfreezeIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RevisionOut:
+    revision = await lifecycle.unfreeze_revision(session, revision_id=revision_id, actor=actor, reason=body.reason)
+    return await _load_revision_out(session, revision, actor)
+
+
+@router.post("/revisions/{revision_id}/publish", response_model=RevisionOut)
+async def publish_revision(
+    revision_id: int, body: PublishIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RevisionOut:
+    revision = await lifecycle.publish_revision(
+        session, revision_id=revision_id, actor=actor, approved_on=body.approved_on, effective_on=body.effective_on
+    )
+    return await _load_revision_out(session, revision, actor)
+
+
+@router.get("/compare", response_model=CompareOut)
+async def get_compare(
+    lang: service.Lang,
+    old: Annotated[str, Query(pattern=COMPARE_REF_PATTERN)],
+    new: Annotated[str, Query(pattern=COMPARE_REF_PATTERN)],
+    _: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> CompareOut:
+    """두 글(판의 지금 원문 · 저장 기록)을 블록 단위로 — 같은 문서끼리만(아니면 422 compare_other_document)."""
+    old_text = await compare.load_compare_text(session, old, lang)
+    new_text = await compare.load_compare_text(session, new, lang)
+    if old_text.document_id != new_text.document_id:
+        raise_rule(422, "compare_other_document")
+    icons = await load_icon_views(session, lang)
+    blocks = await run_in_threadpool(_build_block_diff_outs, old_text.source, new_text.source, icons)  # 해석 · 비교 · 블록 HTML을 스레드에서 — 긴 문서가 다른 요청을 막지 않게
+    return CompareOut(old=CompareSideOut(label=old_text.label), new=CompareSideOut(label=new_text.label), blocks=blocks)
 
 
 @router.get("/revisions/{revision_id}/sources/{lang}", response_model=SourceOut)
@@ -187,7 +250,15 @@ async def get_events(
     ]
 
 
-def _build_revision_outs(views: Sequence[service.RevisionView]) -> list[RevisionOut]:
+async def _load_revision_out(session: AsyncSession, revision: Revision, login_id: str) -> RevisionOut:
+    document = await service.load_document(session, revision.document_id)
+    views = await service.load_revision_views(session, document, [revision])
+    [out] = _build_revision_outs(views, login_id=login_id, latest_seq=await lifecycle.load_latest_seq(session, document.id))
+    return out
+
+
+def _build_revision_outs(views: Sequence[service.RevisionView], *, login_id: str, latest_seq: int) -> list[RevisionOut]:
+    sysadmin = is_sysadmin(login_id)
     return [
         RevisionOut(
             id=view.revision.id,
@@ -201,8 +272,26 @@ def _build_revision_outs(views: Sequence[service.RevisionView]) -> list[Revision
             approved_on=view.revision.approved_on,
             effective_on=view.revision.effective_on,
             sources=[_convert_source_meta(meta) for meta in view.sources],
+            actions=lifecycle.list_revision_actions(
+                view.revision, view.sources, login_id=login_id, sysadmin=sysadmin, is_latest=view.revision.seq == latest_seq
+            ),
         )
         for view in views
+    ]
+
+
+def _build_block_diff_outs(old: str, new: str, icons: Mapping[str, IconView]) -> list[BlockDiffOut]:
+    return [
+        BlockDiffOut(
+            status=diff.status,
+            block_id=diff.block_id,
+            old_source=diff.old_source,
+            new_source=diff.new_source,
+            old_html=diff.old_html,
+            new_html=diff.new_html,
+            words=diff.words,
+        )
+        for diff in compare.compare_documents(parse_document(old), parse_document(new), icons=icons)
     ]
 
 
