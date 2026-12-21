@@ -1,4 +1,4 @@
-"""덮는 글자 표 만들기 — app/pdf/fonts의 모든 *.ttf cmap 합집합을 맞붙은 [시작, 끝] 구간으로 app/pdf/font_coverage.json에.
+"""덮는 글자 표 만들기 — app/pdf/fonts의 모든 *.ttf · *.otf cmap 합집합을 맞붙은 [시작, 끝] 구간으로 app/pdf/font_coverage.json에.
 
 글꼴을 바꾸면 backend/에서 `.venv/bin/python -m scripts.build_font_coverage` — fontTools는 dev 의존성이라 서버는 표만 읽는다.
 """
@@ -13,7 +13,7 @@ from app.pdf import FONT_COVERAGE_PATH, FONT_DIR
 
 def compute_font_coverage(font_dir: Path) -> list[list[int]]:
     codes: set[int] = set()
-    for path in sorted(font_dir.glob("*.ttf")):
+    for path in sorted(font_dir.glob("*.[ot]tf")):  # TrueType(Nanum · Noto)과 CFF OpenType(Pretendard) 둘 다
         with TTFont(path, lazy=True) as font:
             # .notdef에 이어진 글자는 글꼴에 모양이 없다 — 덮었다고 치지 않는다
             codes.update(code for code, glyph in font.getBestCmap().items() if glyph != ".notdef")

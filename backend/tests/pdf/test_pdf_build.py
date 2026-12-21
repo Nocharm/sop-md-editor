@@ -1,8 +1,10 @@
 """PDF build tests — Typst draws the shared doc tree: symbols print, text stays data, merged tables and missing files hold up."""
 
+import io
 import time
 
 import pytest
+from pypdf import PdfReader
 
 from app.dialect import build_doc_tree, parse_document
 from app.pdf.build import build_pdf, has_print_form
@@ -56,6 +58,22 @@ def test_pdf_prints_gmp_symbols() -> None:
     text = read_pdf_text(build_pdf(tree_of(FRONT + "온도 25℃ ± 2℃, 10㎖, 5㎎, μ, ①, é\n"), kind="SOP", draft=False, files={}))
 
     assert all(c in text for c in "℃±㎖㎎μ①é") and "\x00" not in text
+
+
+def _read_font_names(data: bytes) -> set[str]:
+    names: set[str] = set()
+    for page in PdfReader(io.BytesIO(data)).pages:
+        fonts = page["/Resources"].get_object().get("/Font")
+        if fonts is not None:
+            names.update(str(font.get_object()["/BaseFont"]) for font in fonts.get_object().values())
+    return names
+
+
+def test_pdf_body_is_set_in_pretendard() -> None:
+    data = build_pdf(tree_of(FRONT + "원료 칭량 English body ≒ ㎖ ℃ ①\n"), kind="SOP", draft=False, files={})
+
+    assert any("Pretendard" in name for name in _read_font_names(data))
+    assert all(c in read_pdf_text(data) for c in "원료칭량≒㎖℃①")
 
 
 def test_pdf_page_frame_and_draft_mark() -> None:

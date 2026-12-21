@@ -1,6 +1,9 @@
 """Glyph coverage tests — the coverage table matches the fonts, and the check flags only what no font prints."""
 
 import json
+from pathlib import Path
+
+from fontTools.ttLib import TTFont
 
 from app.checks.collect import collect_checks
 from app.dialect import build_doc_tree, parse_document
@@ -20,6 +23,27 @@ RULES = parse_rules({
 
 def test_font_coverage_file_matches_fonts() -> None:
     assert compute_font_coverage(FONT_DIR) == json.loads((PDF_DIR / "font_coverage.json").read_text(encoding="utf-8"))
+
+
+def _cmap_codes(path: Path) -> set[int]:
+    with TTFont(path, lazy=True) as font:
+        return {code for code, glyph in font.getBestCmap().items() if glyph != ".notdef"}
+
+
+def test_font_coverage_never_drops_a_font_file() -> None:
+    # 글꼴 파일 하나라도(.ttf든 .otf든) 표 밖 글자가 있으면 덮음 검사가 찍히는 글자를 막는다 — 표를 다시 뽑는다
+    coverage = load_font_coverage()
+    fonts = sorted(FONT_DIR.glob("*.[ot]tf"))
+
+    assert {path.suffix for path in fonts} == {".ttf", ".otf"}
+    for path in fonts:
+        assert _cmap_codes(path) <= coverage, path.name
+
+
+def test_body_font_is_pretendard_first() -> None:
+    # 미리보기와 같은 본문 글꼴(설계 개편 V8) — Nanum · Noto는 Pretendard에 없는 글자를 위해 뒤에 남긴다
+    for name in ("sop.typ", "wi.typ"):
+        assert '("Pretendard", "NanumGothic", "Noto Sans KR")' in (PDF_DIR / "styles" / name).read_text(encoding="utf-8"), name
 
 
 def test_font_coverage_ranges_are_sorted_and_apart() -> None:
