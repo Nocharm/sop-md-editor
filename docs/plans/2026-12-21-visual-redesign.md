@@ -112,13 +112,13 @@
 - Produces: `PageHeader({ crumbs?: { label: string; href?: string }[]; title: ReactNode; meta?: ReactNode; actions?: ReactNode; testId?: string })`.
 - Produces: testid `rail` · `rail-documents` · `rail-admin`(관리자만) · `rail-me`(단추) · `rail-me-menu` · `rail-user`(이름) · `rail-version` · `rail-lang` · `rail-dev-user`(dev 모드만). 막대 항목은 `aria-label` + 호버 툴팁(`title` 말고 보이는 툴팁 — 아이콘만 있는 표시는 설명 상자가 기본), 지금 화면 항목은 `bg-accent-soft text-accent-soft-ink`.
 
-- [ ] **Step 1: 시험 먼저** — `use-dismiss.test.tsx`: 바깥 누름 → 닫힘, 안쪽 누름 → 그대로, Escape → 닫힘, 닫힌 동안은 듣지 않음. `rail.test.tsx`(dom-harness): `is_sysadmin`일 때만 `rail-admin`, `rail-me`를 누르면 `rail-me-menu`, Escape로 닫히고 `rail-me`에 포커스, dev 모드만 `rail-dev-user`, `rail-lang`을 ko로 바꾸면 `<html lang="ko">`, 이름은 `displayPersonNameForLang`(이름이 비면 로그인 id), 지금 경로의 항목에 `aria-current="page"`.
-- [ ] **Step 2:** FAIL 확인.
-- [ ] **Step 3:** `use-dismiss.ts` · `menu.tsx` · `icons.tsx`(문서 · 관리 · 사람 · 더보기 · 펼침 · 검사, 가는 선 16px, `aria-hidden`) · `rail.tsx`(상단 막대의 모든 것을 옮긴다 — 새 기능 없음, 버전은 `rail-version` 툴팁 · 메뉴 안) · `page-header.tsx`.
-- [ ] **Step 4:** `layout.tsx`와 다섯 화면의 머리를 바꾼다. 경로(crumbs)는 문서 → 판 순, 큰 제목은 약 28px · 굵게, 메타 줄은 번호 · Rev. · 언어 · 상태 칩.
-- [ ] **Step 5: 스모크** — `pw-smoke.mjs`의 `top-bar-dev-user`를 읽는 자리(지금 178줄)를 `rail-me` 누르기 → `rail-dev-user` 값 읽기 → Escape로. 기대값 그대로.
-- [ ] **Step 6:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
-- [ ] **Step 7: Commit** — `feat(ui): replace the top bar with a left rail and page headers — 상단 막대를 왼쪽 막대 · 화면 머리로`.
+- [x] **Step 1: 시험 먼저** — `use-dismiss.test.tsx`: 바깥 누름 → 닫힘, 안쪽 누름 → 그대로, Escape → 닫힘, 닫힌 동안은 듣지 않음. `rail.test.tsx`(dom-harness): `is_sysadmin`일 때만 `rail-admin`, `rail-me`를 누르면 `rail-me-menu`, Escape로 닫히고 `rail-me`에 포커스, dev 모드만 `rail-dev-user`, `rail-lang`을 ko로 바꾸면 `<html lang="ko">`, 이름은 `displayPersonNameForLang`(이름이 비면 로그인 id), 지금 경로의 항목에 `aria-current="page"`.
+- [x] **Step 2:** FAIL 확인.
+- [x] **Step 3:** `use-dismiss.ts` · `menu.tsx` · `icons.tsx`(문서 · 관리 · 사람 · 더보기 · 펼침 · 검사, 가는 선 16px, `aria-hidden`) · `rail.tsx`(상단 막대의 모든 것을 옮긴다 — 새 기능 없음, 버전은 `rail-version` 툴팁 · 메뉴 안) · `page-header.tsx`.
+- [x] **Step 4:** `layout.tsx`와 다섯 화면의 머리를 바꾼다. 경로(crumbs)는 문서 → 판 순, 큰 제목은 약 28px · 굵게, 메타 줄은 번호 · Rev. · 언어 · 상태 칩.
+- [x] **Step 5: 스모크** — `pw-smoke.mjs`의 `top-bar-dev-user`를 읽는 자리(지금 178줄)를 `rail-me` 누르기 → `rail-dev-user` 값 읽기 → Escape로. 기대값 그대로.
+- [x] **Step 6:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
+- [x] **Step 7: Commit** — `feat(ui): replace the top bar with a left rail and page headers — 상단 막대를 왼쪽 막대 · 화면 머리로`.
 
 ### Task 4: 포인트 색 고르기
 

@@ -31,11 +31,6 @@
   --primary-hover: #27272a;
   --on-primary: #ffffff;
 
-  --chrome: #09090b; /* 상단 막대 — T3에서 왼쪽 막대로 바뀌면 지운다 */
-  --chrome-ink: #fafafa;
-  --chrome-ink-2: #a1a1aa;
-  --chrome-line: #27272a;
-
   --warn-ink: #a24200;
   --danger-ink: #ae2322;
 

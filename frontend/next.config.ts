@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   env: { APP_VERSION: version },
   // 홈 디렉터리에 package.json이 있는 PC에서 Next가 작업 공간 루트를 홈으로 오인해 홈 전체를 감시하므로 고정한다
   turbopack: { root: import.meta.dirname },
+  // 개발 표시(왼쪽 아래 N 단추)는 왼쪽 막대의 "나" 단추를 덮고 누름을 가로챈다 — 끈다. 컴파일 · 런타임 오류는 그대로 뜬다(개발 때만 걸리는 설정)
+  devIndicators: false,
   // 로컬 네이티브 개발(Docker/nginx 없음)에서 /api를 backend로 프록시. 서버에서는 nginx가 직접 라우팅해 여기에 닿지 않는다
   async rewrites() {
     const backendUrl = process.env.BACKEND_URL ?? "http://localhost:8787";

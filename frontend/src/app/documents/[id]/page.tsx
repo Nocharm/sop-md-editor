@@ -1,10 +1,10 @@
 // 문서 하나 — 머리(번호 · 제목 · 종류)와 판 목록.
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
 import { RevisionList } from "@/components/documents/revision-list";
+import { PageHeader } from "@/components/page-header";
 import { describeApiError } from "@/lib/api";
 import { getDocument } from "@/lib/api-documents";
 import { useT } from "@/lib/i18n";
@@ -20,17 +20,23 @@ export default function DocumentPage() {
   const { data, error, isLoading, reload } = useApiResource(`document-${documentId}`, () => getDocument(documentId));
 
   return (
-    <section className="mx-auto flex max-w-4xl flex-col gap-4">
-      <Link href="/" data-testid="document-back" className="text-sm text-accent hover:underline">{t("document.back")}</Link>
+    <section className="mx-auto flex max-w-4xl flex-col gap-5">
       {error ? <p data-testid="document-error" className="text-danger">{describeApiError(error, t)}</p> : null}
       {isLoading ? <p data-testid="document-loading" className="text-ink-3">{t("common.loading")}</p> : null}
       {data ? (
         <>
-          <header data-testid="document-header" className="flex flex-col gap-1">
-            <span className="font-mono text-xs text-ink-3">{data.doc_no ?? t("docs.no-number")}</span>
-            <h1 className="text-xl font-semibold">{data.title}</h1>
-            <span className="text-xs uppercase text-ink-2">{data.kind}</span>
-          </header>
+          <PageHeader
+            testId="document-header"
+            crumbs={[{ label: t("rail.documents"), href: "/", testId: "document-back" }]}
+            title={data.title}
+            meta={
+              <>
+                <span className="font-mono text-xs [overflow-wrap:anywhere]">{data.doc_no ?? t("docs.no-number")}</span>
+                <span aria-hidden="true">·</span>
+                <span className="uppercase">{data.kind}</span>
+              </>
+            }
+          />
           <RevisionList
             document={data}
             me={me}
