@@ -1,8 +1,9 @@
-// 클라이언트 공급자 모음 — 지금은 언어만. 인증 층(T17)이 여기에 붙는다.
+// 클라이언트 공급자 모음 — 언어, 그 안에 인증 층.
 "use client";
 
 import type { ReactNode } from "react";
 
+import { AuthProvider } from "@/components/auth-provider";
 import { I18nProvider } from "@/lib/i18n";
 
 interface ProvidersProps {
@@ -10,5 +11,9 @@ interface ProvidersProps {
 }
 
 export function Providers({ children }: ProvidersProps) {
-  return <I18nProvider>{children}</I18nProvider>;
+  return (
+    <I18nProvider>
+      <AuthProvider>{children}</AuthProvider>
+    </I18nProvider>
+  );
 }

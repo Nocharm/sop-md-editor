@@ -56,7 +56,7 @@ npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 �
 | 제약 | 반영 |
 |---|---|
 | 배포는 사내 GitLab 파이프라인만 | 서버에서 직접 compose 하지 않는다. 사내 GitLab push · 배포는 사용자가 PC에서 한다. `.env`는 서버 배포 폴더에만. `set -x` · `.env`/`compose config` 출력 · `down` · `prune` · `--remove-orphans` 금지 |
-| 쓰인 포트 | 7777 · 4444(sop-archivist), 9900 · 9901 · 9910(bpm). 이 앱의 서버 포트는 배포 작업에서 정한다 |
+| 쓰인 포트 · 프로젝트 이름 | 7777 · 4444(sop-archivist), 9900 · 9901 · 9910(bpm) — `ci/deploy.sh`가 `.env` `APP_PORT`가 이 다섯이면 거절한다. 이 앱의 서버 `APP_PORT`는 서버 `.env`에서 정한다(setup-once.md). compose 프로젝트 이름은 운영 `sop-md-editor` · 개발 스택 `sop-md-editor-dev`(`-p`로 늘 명시), 로컬 compose 시험은 `-p smde-local` + 임시 `.env`(포트 4787) |
 | 서버는 Docker Hub 차단 | 베이스 이미지는 같은 태그만 — `python:3.11-slim` · `node:24.22.1-alpine` · `nginx:1.27-alpine` · `postgres:16-alpine`. Dockerfile에 `# syntax=` 금지(`rules/backend/docker.md`) |
 | 서버 빌드 때 외부 다운로드 금지(PyPI · npm만, apt 없음) | 글꼴은 저장소에. PDF는 PyPI `typst` 휠(Python 3.11 linux x86_64 휠 확인 후). 새 backend 의존성도 휠 확인 후 |
 | 배포 런타임 Python 3.11 | ruff `target-version = "py311"` |

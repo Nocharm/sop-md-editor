@@ -33,3 +33,5 @@
 - 관리 화면(T16): `/admin`의 템플릿 탭(종류별 판 · 규칙 · 뼈대 보기, 지금 판을 복사한 새 판 — 422 `rules_invalid`의 path · message를 창 위에)과 아이콘 탭(기본 임시만, 정식으로 · 합치기). 거절은 서버가 하므로 화면은 `is_sysadmin`일 때만 고리를 보이고 비관리자에게는 한 줄만. 합치기 대상 거르기는 서버 규칙의 사본이 아니라 고르기 편의(서버가 다시 본다).
 - 이월 고침(T9): 상단 막대 이름이 직원 행이 없어 `name`이 ""일 때 비던 것을 화면 언어를 따르는 `displayPersonNameForLang`으로 고쳤다(ko 화면 korean_name 먼저, en 화면 name 먼저, 둘 다 비면 login_id).
 - 새 판 창 제목의 번호는 보고 있는 판 + 1이 아니라 가장 새 판 + 1이다(서버가 그렇게 매긴다) — `getNextVersion`을 시험과 함께 모델에 두었다.
+- 배포 · Keycloak 로그인(T17): compose 스택(proxy · frontend · backend · db)과 가드 있는 `ci/deploy.sh`(APP_PORT가 다른 스택 포트면 · 운영 AUTH_MODE가 keycloak이 아니면 · 클라이언트 id가 없으면 거절, docker는 `env -i`로, down · prune 없음 — 배포 폴더로 코드만 복사해 호스트 경로 bind mount를 맞춤). Settings 칸이 compose에 빠지면 서버에서만 조용히 기본값이라 `tests/test_deploy_config.py`가 대조한다.
+- 로그인은 `/login`이 콜백과 조용한 갱신을 받고 돌아갈 경로는 `signinRedirect`의 state로 싣는다(자동 prompt=none은 뺐다 — 한 번 누르는 단추). 이월 고침(T9): `api.ts`가 호출자 headers를 `new Headers`로 받아(객체 펼침은 Headers · 배열을 잃고 소문자 content-type이 겹쳤다) 기본값만 빈 곳에 채우고, 401이면 조용한 갱신 뒤 한 번만 다시 보낸다(동시 401은 갱신 하나를 나눔).

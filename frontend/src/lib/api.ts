@@ -19,13 +19,32 @@ export class ApiError extends Error {
   }
 }
 
-/** keycloak 모드에서 인증 층(T17)이 꽂는 토큰 공급자. 꽂혀 있으면 X-Dev-User를 보내지 않는다 */
+/** keycloak 모드에서 인증 층이 꽂는 토큰 공급자. 꽂혀 있으면 X-Dev-User를 보내지 않는다 */
 export type TokenSource = () => Promise<string | null>;
+/** 401을 받았을 때 조용한 갱신(prompt=none)으로 새 토큰을 받는 함수. 못 받으면 null */
+export type TokenRenewer = () => Promise<string | null>;
 
 let tokenSource: TokenSource | null = null;
+let tokenRenewer: TokenRenewer | null = null;
+let renewal: Promise<string | null> | null = null;
 
 export function setTokenSource(source: TokenSource | null): void {
   tokenSource = source;
+}
+
+export function setTokenRenewer(renewer: TokenRenewer | null): void {
+  tokenRenewer = renewer;
+}
+
+// 함께 401을 받은 요청들이 갱신을 한 번만 하게 같은 약속을 나눠 쓴다. 갱신이 던지면 토큰 없음으로 본다(원래 401을 그대로 보인다)
+function renewToken(): Promise<string | null> {
+  if (!tokenRenewer) return Promise.resolve(null);
+  renewal ??= tokenRenewer()
+    .catch(() => null)
+    .finally(() => {
+      renewal = null;
+    });
+  return renewal;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,25 +77,36 @@ function parseErrorBody(bodyText: string): ErrorBody {
   return { code: null, context: {}, summary: "" };
 }
 
-async function sendRequest(path: string, init?: RequestInit): Promise<Response> {
+// 요청 한 번. 네트워크 실패는 status 0 ApiError로, 호출자가 일부러 끊은 요청(AbortError)은 그대로 던진다
+async function fetchOnce(path: string, init: RequestInit | undefined, token: string | null): Promise<Response> {
   const method = init?.method ?? "GET";
-  const headers: Record<string, string> = {};
+  // Headers로 읽어 호출자가 넘긴 객체 · 배열 · Headers를 다 받고 이름 대소문자를 한 칸으로 본다
+  const headers = new Headers(init?.headers);
   // multipart 같은 비문자열 본문은 브라우저가 Content-Type을 정해야 하므로 문자열 본문에만 JSON을 선언한다
-  if (typeof init?.body === "string") headers["Content-Type"] = "application/json";
+  if (typeof init?.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (tokenSource) {
-    const token = await tokenSource();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  } else {
+    const bearer = token ?? (await tokenSource());
+    if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
+  } else if (!headers.has("X-Dev-User")) {
     // 요청마다 읽는다 — 모듈 변수에 캐시하면 사용자를 바꾼 직후 첫 요청이 이전 사용자로 나간다
-    headers["X-Dev-User"] = readDevUser();
+    headers.set("X-Dev-User", readDevUser());
   }
-  let response: Response;
   try {
-    response = await fetch(path, { ...init, headers: { ...headers, ...init?.headers } });
+    return await fetch(path, { ...init, headers });
   } catch (error) {
     // 호출자가 일부러 취소한 요청은 오류가 아니다(jsdom은 DOMException이 Error가 아니라 이름으로 본다)
     if (isRecord(error) && error.name === "AbortError") throw error;
     throw new ApiError(0, null, {}, `API ${method} ${path} failed: network error`);
+  }
+}
+
+async function sendRequest(path: string, init?: RequestInit): Promise<Response> {
+  const method = init?.method ?? "GET";
+  let response = await fetchOnce(path, init, null);
+  // 토큰이 낡아 401이면 조용히 한 번 갱신해 다시 보낸다 — 두 번째 401은 그대로 답이다(로그인 화면으로 보내는 일은 인증 층이 한다)
+  if (response.status === 401 && tokenSource && tokenRenewer) {
+    const renewed = await renewToken();
+    if (renewed) response = await fetchOnce(path, init, renewed);
   }
   if (!response.ok) {
     const { code, context, summary } = parseErrorBody(await response.text().catch(() => ""));

@@ -1,0 +1,69 @@
+// 로그인 페이지 — keycloak 모드는 로그인 단추(콜백과 조용한 갱신도 이 주소로 돌아온다, 처리는 AuthProvider), dev 모드는 로그인 없이 홈으로.
+// 출처: sop-archivist frontend/src/app/login/page.tsx (2026-12-21 복사 후 줄임 — 자동 prompt=none · 모든 세션 종료 · dev 사용자 고르기를 뺐다)
+"use client";
+
+import { useAuth } from "react-oidc-context";
+import { useState } from "react";
+
+import { useAuthModeInfo } from "@/components/auth-provider";
+import { Button } from "@/components/ui/button";
+import type { AuthModeInfo } from "@/lib/auth-mode";
+import { useT } from "@/lib/i18n";
+import { sanitizeReturnPath } from "@/lib/keycloak-login";
+import { useRedirect } from "@/lib/use-redirect";
+
+function DevLogin() {
+  const t = useT();
+  useRedirect("/"); // dev 모드는 상단 막대에서 사용자를 고른다 — 로그인 화면이 없다
+  return (
+    <p data-testid="login-dev" className="p-4 text-sm text-ink-2">
+      {t("login.dev")}
+    </p>
+  );
+}
+
+function KeycloakLogin({ info }: { info: AuthModeInfo }) {
+  const t = useT();
+  const auth = useAuth();
+  const [hasStartFailed, setHasStartFailed] = useState(false);
+  // backend가 설정을 못 알렸으면(장애 폴백) 주소가 비어 로그인을 시작할 수 없다
+  const isReady = info.keycloakIssuer !== "" && info.keycloakClientId !== "";
+
+  async function handleSignin() {
+    setHasStartFailed(false);
+    const next = sanitizeReturnPath(new URLSearchParams(window.location.search).get("next"), window.location.origin);
+    try {
+      await auth.signinRedirect({ state: { next } });
+    } catch (error) {
+      console.error("keycloak signin redirect failed", error instanceof Error ? error.name : "unknown");
+      setHasStartFailed(true);
+    }
+  }
+
+  return (
+    <div className="flex flex-1 items-center justify-center">
+      <div data-testid="login-card" className="w-full max-w-sm space-y-4 rounded-lg border border-line bg-surface p-6">
+        <h1 className="text-lg font-semibold">{t("login.title")}</h1>
+        <p className="text-sm text-ink-2">{t("login.subtitle")}</p>
+        <Button data-testid="login-keycloak" variant="primary" className="w-full" disabled={!isReady} onClick={() => void handleSignin()}>
+          {t("login.keycloak")}
+        </Button>
+        {!isReady ? (
+          <p data-testid="login-unavailable" className="text-sm text-ink-2">
+            {t("login.unavailable")}
+          </p>
+        ) : null}
+        {hasStartFailed || auth.error ? (
+          <p data-testid="login-error" className="text-sm text-danger">
+            {t("login.failed")}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export default function LoginPage() {
+  const info = useAuthModeInfo();
+  return info.mode === "dev" ? <DevLogin /> : <KeycloakLogin info={info} />;
+}

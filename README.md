@@ -17,13 +17,13 @@
 - 진행: [`PROGRESS.md`](PROGRESS.md)
 - 작업 규칙: [`CLAUDE.md`](CLAUDE.md) · `rules/`
 
-## 폴더 (예정)
+## 폴더
 
 ```
 backend/    FastAPI · SQLAlchemy(async) · Alembic · 방언 파서 · Typst PDF
 frontend/   Next.js · React · Tailwind · CodeMirror 6
 nginx/      앞단 프록시(/api → backend, 나머지 → frontend)
-ci/         배포 스크립트(사내 GitLab 파이프라인)
+ci/         배포 스크립트 · 가드 시험(사내 GitLab 파이프라인이 부른다)
 docs/       설계 · 계획 · 배포 · 교훈
 rules/      코드 · git · 문서 규칙
 ```
@@ -56,4 +56,12 @@ npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run && npm run b
 ```powershell
 npm install; npm run dev
 npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
+```
+
+## 배포
+
+사내 서버에 docker compose(프로젝트 `sop-md-editor`: proxy · frontend · backend · db)로 올린다. 배포는 사내 GitLab 파이프라인이 `ci/deploy.sh <prod|dev> <배포 폴더>`로 한다 — 서버에서 직접 compose를 치지 않는다. 처음 한 번의 준비(`.env`, Keycloak 클라이언트 `sop-md-editor-frontend`, 러너)는 [`docs/deploy/setup-once.md`](docs/deploy/setup-once.md).
+
+```bash
+bash ci/test-deploy.sh   # 배포 스크립트 가드 시험(docker 없이 DRY_RUN)
 ```

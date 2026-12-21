@@ -1103,9 +1103,9 @@ def test_compare_api_snapshot_vs_revision(client): ...   # snap-<id> 대 rev-<id
 - frontend: `buildOidcSettings(info: AuthModeInfo, origin: string): UserManagerSettings`(redirect `<origin>/login`, `crypto.subtle`이 없으면 `disablePKCE: true`) · `/login`(콜백 · 조용한 갱신) · `AuthProvider`(keycloak 모드면 로그인 · `setTokenSource`)
 - `docs/deploy/setup-once.md`: 서버 폴더 · `.env` 칸 목록(값 없이) · Keycloak 클라이언트 `sop-md-editor-frontend`(public, Valid redirect · post logout `http://<server-ip>:<APP_PORT>/*`, Web origins `http://<server-ip>:<APP_PORT>`) · GitLab 러너 연결 · 첫 배포 확인
 
-- [ ] **Step 1: 실패하는 시험** — `keycloak-login.test.ts`(subtle 없음 → `disablePKCE: true`, redirect `<origin>/login`), `bash ci/test-deploy.sh`(가드 넷이 거절)
-- [ ] **Step 2: 구현** · **Step 3: 확인** — frontend 전부, `bash ci/test-deploy.sh`
-- [ ] **Step 4: 로컬 compose로 한 번** — 맥 docker:
+- [x] **Step 1: 실패하는 시험** — `keycloak-login.test.ts`(subtle 없음 → `disablePKCE: true`, redirect `<origin>/login`), `bash ci/test-deploy.sh`(가드 넷이 거절)
+- [x] **Step 2: 구현** · **Step 3: 확인** — frontend 전부, `bash ci/test-deploy.sh`
+- [x] **Step 4: 로컬 compose로 한 번** (controller ran it 2026-12-21) — 맥 docker:
 ```bash
 T=$(mktemp -d)   # 스크래치 .env: APP_PORT=4787, AUTH_MODE=dev, DEV_USER=dev.admin, APP_SYSADMINS=dev.admin, POSTGRES_PASSWORD=<임의>
 docker compose -p smde-local --env-file "$T/.env" up -d --build
@@ -1116,7 +1116,7 @@ docker build --platform linux/amd64 backend   # 서버 아키텍처로 휠이 �
 docker compose -p smde-local down -v          # 이 시험 스택만 — 서버에서는 down 금지
 ```
 Expected: health `{"status":"ok"}`, PDF `PDF document`, amd64 빌드 성공
-- [ ] **Step 5: 커밋** — `feat(deploy): compose stack, guarded deploy script and Keycloak login — compose 스택 · 가드 있는 배포 스크립트 · Keycloak 로그인`
+- [x] **Step 5: 커밋** — `feat(deploy): compose stack, guarded deploy script and Keycloak login — compose 스택 · 가드 있는 배포 스크립트 · Keycloak 로그인`
 
 ## Task 18: 끝까지 한 바퀴 스모크 · 1단계 마무리
 

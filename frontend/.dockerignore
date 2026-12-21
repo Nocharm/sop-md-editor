@@ -1,0 +1,8 @@
+# 이미지에 넣지 않는 것 — 호스트의 node_modules · 빌드 산출물 · 시크릿
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.env
+.env.*
+npm-debug.log*
