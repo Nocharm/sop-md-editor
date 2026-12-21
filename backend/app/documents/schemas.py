@@ -8,6 +8,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from app.documents.compare import DiffStatus, Word
 from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
+from app.ids import BodyId
 from app.text_input import MAX_SOURCE_CHARS, StoredText
 
 MAX_REASON_CHARS = 500  # 얼림 풀기 사유 — 사건 payload에 그대로 남는다
@@ -147,7 +148,7 @@ class SnapshotDetailOut(SnapshotOut):
 
 
 class RestoreSnapshotIn(BaseModel):
-    snapshot_id: int
+    snapshot_id: BodyId
     base_version: int = Field(ge=1)
 
 

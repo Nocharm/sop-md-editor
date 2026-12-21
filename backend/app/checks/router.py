@@ -27,6 +27,7 @@ from app.documents import service as documents
 from app.documents.models import Lang
 from app.documents.schemas import TextEditOut
 from app.errors import raise_rule
+from app.ids import PathId
 from app.templates.numbering import renumber_clauses
 from app.text_input import MAX_SOURCE_CHARS, StoredText
 
@@ -118,7 +119,7 @@ class FormatTablesOut(BaseModel):
 
 @router.post("/revisions/{revision_id}/preview", response_model=PreviewOut)
 async def create_preview(
-    revision_id: int, body: PreviewIn, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, body: PreviewIn, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> PreviewOut:
     revision = await documents.load_revision(session, revision_id)
     ctx = await load_source_context(session, revision, body.lang)
@@ -127,7 +128,7 @@ async def create_preview(
 
 @router.post("/revisions/{revision_id}/renumber", response_model=RenumberOut)
 async def create_renumber_edits(
-    revision_id: int, body: PreviewIn, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    revision_id: PathId, body: PreviewIn, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RenumberOut:
     await documents.load_revision(session, revision_id)
     return RenumberOut(edits=await run_in_threadpool(_build_renumber_edits, body.source))
