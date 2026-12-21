@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.documents import router as documents_router
+from app.media import router as media_router
 from app.routers import auth, directory, me
 from app.settings import settings
 from app.templates import router as templates_router
@@ -40,6 +41,7 @@ app.include_router(me.router)
 app.include_router(directory.router)
 app.include_router(templates_router.router)
 app.include_router(documents_router.router)
+app.include_router(media_router.router)
 
 
 @app.exception_handler(RequestValidationError)

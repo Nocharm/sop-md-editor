@@ -601,7 +601,7 @@ def test_validation_error_hides_input(client):   # title 400자 → 422 detail �
   - `new_asset_id() -> str` · `create_asset(session, *, actor, document_id, filename, data) -> Asset`(그 문서 draft 판 원문의 작성자만, 403 `not_author`) · `load_asset_ids(session, document_id) -> set[str]` · `read_asset(session, asset_id) -> Asset`(404 `asset_not_found`)
   - API: `GET /api/icons -> [IconOut{key, name_ko, name_en, status, merged_into, created_by}]` · `POST /api/icons`(multipart `key` · `name_ko` · `name_en` · `file`) → 201 `IconOut` · `GET /api/icons/{key}/image` · `POST /api/admin/icons/{key}/promote` · `POST /api/admin/icons/{key}/merge {into}` · `POST /api/documents/{document_id}/assets`(multipart `file`) → 201 `AssetOut{id, media_type, filename, size}` · `GET /api/assets/{asset_id}`. 그림 응답에는 `IMAGE_HEADERS`. 올린 파일은 한도 + 1바이트까지만 읽는다.
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```python
 def test_sniff_image():
@@ -621,7 +621,7 @@ def test_merge_resolves_alias(client, sysadmin):
 def test_asset_upload_by_author_only(client):    # 작성자 201 id "a-" + 8자, prod.member 403 not_author, 10 MiB + 1 → 413
 def test_images_served_sandboxed(client):        # GET 아이콘 · 자산 → Content-Security-Policy에 "sandbox", X-Content-Type-Options "nosniff"
 ```
-- [ ] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff) · **Step 4: 커밋** — `feat(media): icon dictionary with provisional icons and document image assets — 임시 아이콘이 있는 아이콘 사전과 문서 그림 자산`
+- [x] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff) · **Step 4: 커밋** — `feat(media): icon dictionary with provisional icons and document image assets — 임시 아이콘이 있는 아이콘 사전과 문서 그림 자산`
 
 ## Task 7: 미리보기 · 검사 · 번호 · 표 API
 

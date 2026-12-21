@@ -1,0 +1,64 @@
+"""문서 그림 서비스 — 그 문서 draft 판 원문의 작성자만 올린다(판정은 documents.service.can_write_source 한 곳)."""
+
+import hashlib
+import secrets
+import string
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.documents.models import Revision, RevisionSource
+from app.documents.service import can_write_source, load_document
+from app.errors import raise_rule
+from app.media.images import ASSET_TYPES, MAX_ASSET_BYTES, sniff_image
+from app.media.models import Asset
+
+_ID_ALPHABET = string.ascii_lowercase + string.digits  # 방언의 asset:a-[a-z0-9]{8}과 같은 글자
+_ID_TRIES = 5  # 36^8 가운데 겹칠 일은 사실상 없다 — 겹치면 새로 뽑는 횟수
+
+
+def new_asset_id() -> str:
+    return "a-" + "".join(secrets.choice(_ID_ALPHABET) for _ in range(8))
+
+
+async def _is_draft_author(session: AsyncSession, document_id: int, login_id: str) -> bool:
+    query = (
+        select(Revision, RevisionSource)
+        .join(RevisionSource, RevisionSource.revision_id == Revision.id)
+        .where(Revision.document_id == document_id, Revision.state == "draft")
+    )
+    return any(can_write_source(revision, source, login_id) for revision, source in (await session.execute(query)).all())
+
+
+async def create_asset(session: AsyncSession, *, actor: str, document_id: int, filename: str, data: bytes) -> Asset:
+    await load_document(session, document_id)
+    if not await _is_draft_author(session, document_id, actor):
+        raise_rule(403, "not_author")
+    if len(data) > MAX_ASSET_BYTES:
+        raise_rule(413, "file_too_large", max_bytes=MAX_ASSET_BYTES)
+    media_type = sniff_image(data)
+    if media_type not in ASSET_TYPES:
+        raise_rule(422, "image_invalid")
+    asset_id = new_asset_id()
+    for _ in range(_ID_TRIES):
+        if await session.get(Asset, asset_id) is None:
+            break
+        asset_id = new_asset_id()
+    asset = Asset(
+        id=asset_id, document_id=document_id, filename=filename[:255], media_type=media_type, data=data,
+        sha256=hashlib.sha256(data).hexdigest(), size=len(data), created_by=actor,
+    )  # fmt: skip
+    session.add(asset)
+    await session.commit()
+    return asset
+
+
+async def load_asset_ids(session: AsyncSession, document_id: int) -> set[str]:
+    return set((await session.execute(select(Asset.id).where(Asset.document_id == document_id))).scalars())
+
+
+async def read_asset(session: AsyncSession, asset_id: str) -> Asset:
+    asset = await session.get(Asset, asset_id)
+    if asset is None:
+        raise_rule(404, "asset_not_found")
+    return asset

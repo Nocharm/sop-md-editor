@@ -1,0 +1,94 @@
+"""Icon dictionary API — provisional register, key rules, promote, merge aliases, sandboxed images."""
+
+from fastapi.testclient import TestClient
+
+from app.media.images import MAX_ICON_BYTES
+from tests.images import make_png
+from tests.media import SVG, admin_post, as_user, load_views, post_icon
+
+
+def test_register_icon_is_provisional(client: TestClient) -> None:
+    response = post_icon(client, "goggles")
+
+    assert response.status_code == 201
+    assert response.json() == {
+        "key": "goggles", "name_ko": "보안경", "name_en": "Goggles", "status": "provisional", "merged_into": None, "created_by": "qa.member",
+    }
+    listed = client.get("/api/icons", headers=as_user("prod.member")).json()
+    assert "goggles" in [icon["key"] for icon in listed]
+
+
+def test_icon_key_rules(client: TestClient) -> None:
+    bad_key = post_icon(client, "Goggles")
+    assert (bad_key.status_code, bad_key.json()["detail"]["code"]) == (422, "icon_key_invalid")
+
+    assert post_icon(client, "gloves").status_code == 201
+    twice = post_icon(client, "gloves")
+    assert (twice.status_code, twice.json()["detail"]["code"]) == (409, "icon_exists")
+
+    text = post_icon(client, "plain-text", data=b"hello")
+    assert (text.status_code, text.json()["detail"]["code"]) == (422, "image_invalid")
+
+    jpeg = post_icon(client, "photo", data=b"\xff\xd8\xff\xe0jpeg")  # 아이콘은 PNG · SVG만
+    assert (jpeg.status_code, jpeg.json()["detail"]["code"]) == (422, "image_invalid")
+
+    big = post_icon(client, "big", data=make_png() + b"\x00" * MAX_ICON_BYTES)
+    assert (big.status_code, big.json()["detail"]["code"]) == (413, "file_too_large")
+
+
+def test_promote_requires_admin(client: TestClient, sysadmin: None) -> None:
+    post_icon(client, "mask")
+
+    denied = client.post("/api/admin/icons/mask/promote", headers=as_user("qa.member"))
+    assert (denied.status_code, denied.json()["detail"]["code"]) == (403, "not_admin")
+
+    done = admin_post(client, "/api/admin/icons/mask/promote")
+    assert (done.status_code, done.json()["status"]) == (200, "official")
+
+    again = admin_post(client, "/api/admin/icons/mask/promote")
+    assert (again.status_code, again.json()["detail"]["code"]) == (409, "icon_not_provisional")
+
+    missing = admin_post(client, "/api/admin/icons/nope/promote")
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "icon_not_found")
+
+
+def test_merge_resolves_alias(client: TestClient, sysadmin: None) -> None:
+    for key in ("a", "b", "c"):
+        post_icon(client, key, lang_names=(f"{key}-ko", f"{key}-en"))
+    admin_post(client, "/api/admin/icons/b/promote")
+    admin_post(client, "/api/admin/icons/c/promote")
+
+    assert admin_post(client, "/api/admin/icons/a/merge", into="b").status_code == 200
+    assert admin_post(client, "/api/admin/icons/b/merge", into="c").status_code == 200
+
+    views = load_views("ko")
+    assert (views["a"].resolved_key, views["a"].status) == ("c", "merged")
+    assert (views["b"].resolved_key, views["b"].status) == ("c", "merged")
+    assert views["c"].resolved_key == "c" and views["c"].name == "c-ko"
+    assert load_views("en")["a"].name == "c-en"  # 이름은 끝 아이콘의 그 언어
+    assert client.get("/api/icons/a/image", headers=as_user("qa.member")).status_code == 200
+
+
+def test_merge_rejections(client: TestClient, sysadmin: None) -> None:
+    for key in ("m1", "m2"):
+        post_icon(client, key)
+    admin_post(client, "/api/admin/icons/m1/promote")
+
+    to_provisional = admin_post(client, "/api/admin/icons/m1/merge", into="m2")
+    assert (to_provisional.status_code, to_provisional.json()["detail"]["code"]) == (409, "icon_not_official")
+    to_self = admin_post(client, "/api/admin/icons/m1/merge", into="m1")
+    assert (to_self.status_code, to_self.json()["detail"]["code"]) == (422, "icon_merge_self")
+    denied = client.post("/api/admin/icons/m2/merge", headers=as_user("qa.member"), json={"into": "m1"})
+    assert denied.status_code == 403
+
+
+def test_icon_images_served_sandboxed(client: TestClient) -> None:
+    post_icon(client, "vector", data=SVG)
+
+    response = client.get("/api/icons/vector/image", headers=as_user("prod.member"))
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/svg+xml"
+    assert "sandbox" in response.headers["content-security-policy"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert client.get("/api/icons/missing/image", headers=as_user("prod.member")).status_code == 404
