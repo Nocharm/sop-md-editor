@@ -7,7 +7,8 @@ from functools import lru_cache
 from app.dialect import DocTree, Issue, iter_text_nodes
 from app.pdf import FONT_COVERAGE_PATH
 
-SKIPPED_CATEGORIES = frozenset({"Cc", "Cf"})  # 제어 · 서식 글자(ZWSP · ZWJ · BOM …) — 찍는 모양이 아니라 보지 않는다
+SKIPPED_CONTROLS = frozenset("\t\n\v\f\r")  # Typst가 빈칸 · 줄바꿈으로 찍는 제어 글자 — 그 밖의 Cc(U+0001 · U+001F …)는 빈 네모로 찍혀 알린다(2026-12-21 측정)
+SKIPPED_CATEGORIES = frozenset({"Zs", "Zl", "Zp", "Cf"})  # 빈칸 · 줄 · 문단 구분과 서식 글자(ZWSP · ZWJ · BOM …) — 찍는 모양이 아니다
 
 
 @lru_cache(maxsize=1)
@@ -31,4 +32,4 @@ def _is_skipped(char: str) -> bool:
     code = ord(char)
     # 이모지 뒤의 이체 선택자(U+FE0F 등)는 글꼴에 없어도 Typst가 아무것도 찍지 않는다(2026-12-21 측정)
     is_selector = 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF
-    return char.isspace() or is_selector or unicodedata.category(char) in SKIPPED_CATEGORIES
+    return char in SKIPPED_CONTROLS or is_selector or unicodedata.category(char) in SKIPPED_CATEGORIES

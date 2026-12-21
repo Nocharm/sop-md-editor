@@ -60,9 +60,17 @@ def test_glyph_check_reads_front_matter_and_code() -> None:
 
 
 def test_glyph_check_skips_spaces_controls_and_selectors() -> None:
-    invisible = "".join(chr(code) for code in (0x09, 0xA0, 0x3000, 0x200B, 0x200D, 0xFEFF, 0xFE0F))
+    # 탭 · 세로 탭 · 쪽 넘김(Typst가 빈칸 · 줄바꿈으로 찍는다), 구분 글자 Zs · Zl, 서식 글자 Cf, 이체 선택자
+    invisible = "".join(chr(code) for code in (0x09, 0x0B, 0x0C, 0xA0, 0x2028, 0x3000, 0x200B, 0x200D, 0xFEFF, 0xFE0F))
+
+    controls = check_glyphs(tree_of(f"가{chr(0x01)}나{chr(0x1F)}다\n"))
 
     assert check_glyphs(tree_of(f"가{invisible}나\n")) == []
+    # 그 밖의 제어 글자(Cc)는 Typst가 빈 네모로 찍는다(2026-12-21 측정) — 덮지 못한 글자와 같은 이슈
+    assert [(i.code, i.severity, i.line, dict(i.args)) for i in controls] == [
+        ("glyph_missing", "block", 0, {"char": chr(0x01), "code": "U+0001"}),
+        ("glyph_missing", "block", 0, {"char": chr(0x1F), "code": "U+001F"}),
+    ]
 
 
 def test_collect_checks_includes_glyphs() -> None:

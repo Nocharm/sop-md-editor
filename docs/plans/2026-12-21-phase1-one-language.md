@@ -700,7 +700,7 @@ curl -fsSL -o $F/OFL-NotoSansKR.txt https://github.com/google/fonts/raw/main/ofl
   FONT_DIR: Path; STYLE_DIR: Path
   PDF_MAX_CONCURRENCY = 2            # 동시 조판 수 — 단일 워커 CPU, 넘으면 차례를 기다린다
   def load_font_coverage() -> frozenset[int]          # font_coverage.json(맞붙은 [시작, 끝] 목록), lru_cache
-  def check_glyphs(tree: DocTree) -> list[Issue]      # 덮지 못하는 글자마다 첫 자리 하나: Issue("glyph_missing", "block", 줄, {"char": "𝄞", "code": "U+1D11E"}), 공백 · 제어 글자는 보지 않는다
+  def check_glyphs(tree: DocTree) -> list[Issue]      # 덮지 못하는 글자마다 첫 자리 하나: Issue("glyph_missing", "block", 줄, {"char": "𝄞", "code": "U+1D11E"}), \t \n \v \f \r · 구분 글자(Zs · Zl · Zp) · 서식 글자(Cf) · 이체 선택자만 보지 않는다 — 그 밖의 제어 글자(Cc)는 Typst가 빈 네모로 찍어 같은 이슈로 알린다(2026-12-21 T8 검토)
   def build_pdf(tree: DocTree, *, kind: str, draft: bool, files: Mapping[str, tuple[str, bytes]]) -> bytes
       # 동기 — 임시 폴더에 styles · doc.json · files/를 쓰고 typst.compile(main, root=폴더, font_paths=[FONT_DIR], ignore_system_fonts=True)
       # files 열쇠: "asset:<id>" · "icon:<원문 키>" → (확장자, 바이트)
