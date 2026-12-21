@@ -1,7 +1,10 @@
 // 상단 막대 — 이름 · 버전 · (dev 모드) 사용자 고르기 · 언어 · 내 이름.
 "use client";
 
+import Link from "next/link";
+
 import { LOCAL_USERS, readDevUser, writeDevUser } from "@/lib/dev-auth";
+import { displayPersonName } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { useMe } from "@/lib/use-me";
 
@@ -17,7 +20,7 @@ export function TopBar() {
     window.location.reload(); // 사용자가 바뀌면 화면이 읽은 것 전부가 낡는다 — 다시 불러오는 것이 가장 단순하고 확실하다
   }
 
-  const myName = me ? (lang === "ko" && me.korean_name ? me.korean_name : me.name) : null;
+  const myName = me ? displayPersonName(me) : null; // 직원 행이 아직 없으면 name이 ""라 로그인 id까지 내려간다
 
   return (
     <header data-testid="top-bar" className="flex h-11 items-center gap-3 bg-chrome px-4 text-chrome-ink">
@@ -26,6 +29,11 @@ export function TopBar() {
         {t("app.version", { version: process.env.APP_VERSION ?? "" })}
       </span>
       <span className="flex-1" />
+      {me?.is_sysadmin ? (
+        <Link href="/admin" data-testid="top-bar-admin" className="text-sm text-chrome-ink hover:underline">
+          {t("top-bar.admin")}
+        </Link>
+      ) : null}
       {me?.auth_mode === "dev" ? (
         <select
           data-testid="top-bar-dev-user"

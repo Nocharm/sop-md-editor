@@ -1081,8 +1081,8 @@ def test_compare_api_snapshot_vs_revision(client): ...   # snap-<id> 대 rev-<id
 - Produces: `filterIcons(icons, { q, status }): Icon[]` · `listMergeTargets(icons, key): Icon[]`(official만, 자기 제외) · `parseRulesJson(text): { ok: true; value: unknown } | { ok: false; message: string }`
 - 화면 `/admin`(관리자가 아니면 "권한 없음" 한 줄 — 거절은 서버가): 탭 `admin-tab-templates` — 종류마다 판 목록 · 규칙 JSON · 뼈대 en/ko 보기, "새 판"(지금 판을 복사한 글 상자 둘 → 저장 → 422 `rules_invalid`면 `path` · `message`를 위에) / `admin-tab-icons` — 상태 거르기(기본 provisional), 행마다 그림 · 키 · 이름 둘 · 만든 사람 · `icon-promote-<key>` · `icon-merge-<key>`(대상 고르기 → 확인 창 "원문은 그대로, 검사에 바꿀 키가 뜬다").
 
-- [ ] **Step 1: 실패하는 시험** — `filterIcons` · `listMergeTargets` · `parseRulesJson`(깨진 JSON → `ok: false`)
-- [ ] **Step 2: 구현** · **Step 3: 확인** · **Step 4: 커밋** — `feat(admin): template rule versions and icon promotion screens — 템플릿 규칙 판 · 아이콘 정식화 화면`
+- [x] **Step 1: 실패하는 시험** — `filterIcons` · `listMergeTargets` · `parseRulesJson`(깨진 JSON → `ok: false`)
+- [x] **Step 2: 구현** · **Step 3: 확인** · **Step 4: 커밋** — `feat(admin): template rule versions and icon promotion screens — 템플릿 규칙 판 · 아이콘 정식화 화면`
 
 ## Task 17: 배포 · Keycloak 로그인
 

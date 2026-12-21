@@ -1,0 +1,77 @@
+// 관리 화면 모델 단위 시험 — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
+import { describe, expect, it } from "vitest";
+
+import { filterIcons, groupRuleSetsByKind, listMergeTargets, parseRulesJson } from "./admin-model";
+import type { RuleSetEntry } from "./api-admin";
+import type { IconEntry } from "./api-media";
+
+function makeIcon(key: string, status: IconEntry["status"], overrides: Partial<IconEntry> = {}): IconEntry {
+  return { key, name_ko: `${key}-ko`, name_en: `${key}-en`, status, merged_into: null, created_by: "gd.hong", ...overrides };
+}
+
+const ICONS: IconEntry[] = [
+  makeIcon("goggles", "official", { name_ko: "보안경", name_en: "Safety goggles" }),
+  makeIcon("gloves", "provisional", { name_ko: "장갑", name_en: "Gloves", created_by: "mj.kim" }),
+  makeIcon("hat", "provisional", { name_ko: "모자", name_en: "Hat" }),
+  makeIcon("old-goggles", "merged", { merged_into: "goggles" }),
+];
+
+describe("filterIcons", () => {
+  it("keeps only the chosen status", () => {
+    expect(filterIcons(ICONS, { q: "", status: "provisional" }).map((icon) => icon.key)).toEqual(["gloves", "hat"]);
+  });
+
+  it("shows every status for all", () => {
+    expect(filterIcons(ICONS, { q: "", status: "all" })).toHaveLength(4);
+  });
+
+  it("finds by key, either name, or creator, ignoring case and outer spaces", () => {
+    expect(filterIcons(ICONS, { q: " SAFETY ", status: "all" }).map((icon) => icon.key)).toEqual(["goggles"]);
+    expect(filterIcons(ICONS, { q: "장갑", status: "all" }).map((icon) => icon.key)).toEqual(["gloves"]);
+    expect(filterIcons(ICONS, { q: "mj.kim", status: "all" }).map((icon) => icon.key)).toEqual(["gloves"]);
+    expect(filterIcons(ICONS, { q: "goggles", status: "provisional" })).toEqual([]);
+  });
+});
+
+describe("listMergeTargets", () => {
+  it("lists official icons only, never the icon itself", () => {
+    const icons = [...ICONS, makeIcon("mask", "official")];
+    expect(listMergeTargets(icons, "gloves").map((icon) => icon.key)).toEqual(["goggles", "mask"]);
+    expect(listMergeTargets(icons, "mask").map((icon) => icon.key)).toEqual(["goggles"]);
+  });
+
+  it("is empty when there is no official icon", () => {
+    expect(listMergeTargets([makeIcon("a", "provisional")], "a")).toEqual([]);
+  });
+});
+
+describe("parseRulesJson", () => {
+  it("returns the parsed value", () => {
+    expect(parseRulesJson('{"a": [1, 2]}')).toEqual({ ok: true, value: { a: [1, 2] } });
+  });
+
+  it("reports broken JSON without throwing", () => {
+    const result = parseRulesJson("{ not json");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).not.toBe("");
+  });
+
+  it("rejects empty text and non-object JSON", () => {
+    expect(parseRulesJson("   ").ok).toBe(false);
+    expect(parseRulesJson("[1]").ok).toBe(false);
+    expect(parseRulesJson("3").ok).toBe(false);
+    expect(parseRulesJson("null").ok).toBe(false);
+  });
+});
+
+describe("groupRuleSetsByKind", () => {
+  function makeSet(id: number, kind: string, version: number): RuleSetEntry {
+    return { id, kind, version, rules: {}, skeleton: {}, created_by: "dev.admin", created_at: "2026-12-21T09:00:00+09:00" };
+  }
+
+  it("groups by kind in first-seen order with the newest version first", () => {
+    const groups = groupRuleSetsByKind([makeSet(1, "SOP", 1), makeSet(2, "WI", 1), makeSet(3, "SOP", 2)]);
+    expect(groups.map((group) => group.kind)).toEqual(["SOP", "WI"]);
+    expect(groups[0].versions.map((set) => set.version)).toEqual([2, 1]);
+  });
+});
