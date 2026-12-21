@@ -1,0 +1,117 @@
+"""저장소 불변식 — 업무 규칙 거절(raise_rule)과 검사(Issue)의 코드마다 화면 문구가 en · ko 두 쪽에 있고, 문구의 {이름}은 그 코드가 보내는 값이다."""
+
+import ast
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+APP_DIR = BACKEND_DIR / "app"
+MESSAGES_FILE = BACKEND_DIR.parent / "frontend" / "src" / "lib" / "i18n-messages.ts"
+MESSAGES_PATH = "frontend/src/lib/i18n-messages.ts"  # 실패 글에 적는 저장소 경로
+MESSAGE_TABLES = {"en": "EN", "ko": "KO"}  # 화면 언어 → i18n-messages.ts의 const 이름
+_MESSAGE_RE = re.compile(r'"([^"\\]+)":\s*"((?:[^"\\]|\\.)*)"')
+_PLACEHOLDER_RE = re.compile(r"\{([A-Za-z0-9_]+)\}")
+
+
+@dataclass(frozen=True)
+class CodeUse:
+    prefix: str  # 문구 키 머리 — rule(거절) · check(검사)
+    code: str | None  # None = 글자가 아닌 식이라 읽지 못했다
+    args: frozenset[str] | None  # 문구에 끼울 수 있는 이름, None = 식이라 모른다
+    where: str
+
+
+def _read_call_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
+def _pick_arg(call: ast.Call, position: int, keyword: str) -> ast.expr | None:
+    if len(call.args) > position:
+        return call.args[position]
+    return next((item.value for item in call.keywords if item.arg == keyword), None)
+
+
+def _read_literal(node: ast.expr | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _read_dict_keys(node: ast.expr | None) -> frozenset[str] | None:
+    if node is None:
+        return frozenset()
+    if isinstance(node, ast.Dict) and all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in node.keys):
+        return frozenset(key.value for key in node.keys if isinstance(key, ast.Constant))
+    return None
+
+
+def _read_rule_args(call: ast.Call) -> frozenset[str] | None:
+    names = [item.arg for item in call.keywords]
+    if None in names:  # **context — 이름을 모른다
+        return None
+    return frozenset(name for name in names if name not in (None, "status", "code"))
+
+
+def iter_code_uses() -> Iterator[CodeUse]:
+    """app/ 아래 raise_rule(status, code, **context)의 둘째 인자와 Issue(code, severity, line, args, …)의 첫 인자."""
+    for path in sorted(APP_DIR.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            name = _read_call_name(node)
+            where = f"backend/{path.relative_to(BACKEND_DIR).as_posix()}:{node.lineno}"
+            if name == "raise_rule":
+                yield CodeUse("rule", _read_literal(_pick_arg(node, 1, "code")), _read_rule_args(node), where)
+            elif name == "Issue":
+                yield CodeUse("check", _read_literal(_pick_arg(node, 0, "code")), _read_dict_keys(_pick_arg(node, 3, "args")), where)
+
+
+def read_messages(table: str) -> dict[str, str]:
+    text = MESSAGES_FILE.read_text(encoding="utf-8")
+    start = text.index(f"const {table}: Record<string, string> = {{")
+    end = text.index("\n};", start)
+    return dict(_MESSAGE_RE.findall(text[start:end]))
+
+
+def test_code_collector_reads_the_app() -> None:
+    codes = {(use.prefix, use.code) for use in iter_code_uses()}
+    assert {("rule", "version_conflict"), ("rule", "not_author"), ("check", "raw_html"), ("check", "glyph_missing")} <= codes
+
+
+def test_rule_codes_have_messages() -> None:
+    uses = list(iter_code_uses())
+    opaque = [use.where for use in uses if use.code is None]
+    assert not opaque, "write the code as a string literal so tests/test_invariants.py can read it: " + ", ".join(opaque)
+    tables = {lang: read_messages(table) for lang, table in MESSAGE_TABLES.items()}
+    missing: dict[str, tuple[list[str], str]] = {}
+    for use in uses:
+        key = f"{use.prefix}.{use.code}"
+        langs = [lang for lang, messages in tables.items() if key not in messages]
+        if langs and key not in missing:
+            missing[key] = (langs, use.where)
+    problems = [
+        f"add {key} to {MESSAGES_PATH} (en and ko) — missing in {', '.join(langs)}; used at {where}"
+        for key, (langs, where) in sorted(missing.items())
+    ]
+    assert not problems, "\n".join(problems)
+
+
+def test_messages_fill_only_args_the_code_sends() -> None:
+    """문구의 {이름}은 그 코드를 내는 모든 자리가 보내는 값이어야 한다 — 아니면 화면에 {이름}이 글자 그대로 보인다."""
+    tables = {lang: read_messages(table) for lang, table in MESSAGE_TABLES.items()}
+    problems: list[str] = []
+    for use in iter_code_uses():
+        if use.code is None or use.args is None:
+            continue
+        key = f"{use.prefix}.{use.code}"
+        for lang, messages in tables.items():
+            extra = set(_PLACEHOLDER_RE.findall(messages.get(key, ""))) - use.args
+            if extra:
+                names = ", ".join(sorted(extra))
+                problems.append(f"{lang} {key} shows {{{names}}} but {use.where} does not send it — drop it from {MESSAGES_PATH} or pass it there")
+    assert not problems, "\n".join(problems)

@@ -852,7 +852,7 @@ export function useAutosave(opts: { revisionId: number; lang: DocLang; view: Edi
 - 저장 상태 `editor-save-status`: Saved hh:mm · Saving… · Unsaved · Offline — retrying.
 - `backend/tests/test_invariants.py`(Review Focus 밖, 규칙 "거절 코드 = 화면 문구"): `app/` 아래 `raise_rule(` 둘째 인자와 `Issue(` 첫 인자 글자를 AST로 모아, `frontend/src/lib/i18n-messages.ts`의 en · ko 두 쪽에 `rule.<code>` / `check.<code>`가 있는지 본다 — 빠지면 "add rule.<code> to frontend/src/lib/i18n-messages.ts (en and ko)".
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```ts
 it("maps server markers after text typed while saving", () => {
@@ -878,9 +878,9 @@ it("walks the save states", () => {
 ```python
 def test_rule_codes_have_messages():   # 위 설명대로 — 처음엔 문구가 없어 FAIL
 ```
-- [ ] **Step 2: 구현** — 위 Interfaces. 편집기 화면 배치는 T12가 미리보기를 넣을 왼쪽 칸만 먼저.
-- [ ] **Step 3: 확인** — frontend lint · tsc · vitest · build, backend `pytest tests/test_invariants.py -q`
-- [ ] **Step 4: 커밋** — `feat(editor): CodeMirror source editor with autosave, conflicts and read-only — 자동 저장 · 충돌 · 읽기 전용을 갖춘 원문 편집기`
+- [x] **Step 2: 구현** — 위 Interfaces. 편집기 화면 배치는 T12가 미리보기를 넣을 왼쪽 칸만 먼저.
+- [x] **Step 3: 확인** — frontend lint · tsc · vitest · build, backend `pytest tests/test_invariants.py -q`
+- [x] **Step 4: 커밋** — `feat(editor): CodeMirror source editor with autosave, conflicts and read-only — 자동 저장 · 충돌 · 읽기 전용을 갖춘 원문 편집기`
 
 ## Task 12: 미리보기 · 검사 칸 · PDF 받기
 

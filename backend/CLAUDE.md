@@ -21,6 +21,7 @@ backend(FastAPI) 구조와 backend에만 걸리는 규칙. 이 폴더의 파일�
 - `app/checks/` — 미리보기 · 검사 모음 · 번호 · 표 격자 API(저장하지 않는다, 로그인한 누구나). `collect.py`: `check_icons`(사전에 없음 · 임시 · 합쳐짐 + 고침) · `check_assets` · `collect_checks`(방언 + 템플릿 + 아이콘 + 그림 + 글꼴 `check_glyphs`, 정렬 줄 → block 먼저 → 코드) · `load_source_context`(규칙은 판의 묶음) · `preview_source`. `router.py`: `POST /api/revisions/{id}/preview` · `renumber` · `/api/dialect/tables/parse` · `format`. 위치는 요청 글(줄바꿈 `\n`으로 바꾼 뒤) 기준 UTF-16. 시험 자료 `tests/synthetic.py` `build_long_source`.
 - `app/pdf/` — PDF(표 `revision_pdfs` 얼린 판 보관본, 리비전 `0006`). `build.py`: 나무(D6)를 `doc.json`으로 써 두고 인쇄 꼴 `styles/<kind 소문자>.typ`(+ 공용 나무 그리개 `lib.typ`, 임시 — 회사 템플릿이 오면 바꾼다)을 Typst로 조판, 글꼴은 `fonts/`만(시스템 글꼴 안 씀 · `fallback: false`), 동기라 스레드에서 · `has_print_form`. `glyphs.py`: **글꼴 판정 한 곳** `check_glyphs`(덮지 못하는 글자 → `glyph_missing` 막음, 표 `font_coverage.json` — 글꼴을 바꾸면 `scripts.build_font_coverage`로 다시). `service.py`: 초안은 요청마다 DRAFT 물자국으로 조판(동시 `PDF_MAX_CONCURRENCY`), 얼린 · 발행 판은 보관본(`store_revision_pdf`는 commit하지 않는다 — 얼림이 부른다), Typst 오류는 로그에 클래스 이름 · 판 id만 남기고 422 `pdf_failed`(인쇄 꼴이 없는 종류는 reason `no_print_form`). `router.py`: `GET /api/revisions/{id}/pdf?lang=`(로그인한 누구나, `filename*=UTF-8''`).
 - `scripts/` — 개발용 생성 스크립트(서버에서 안 돌림): `build_font_coverage`(fontTools — dev 의존성).
+- `tests/test_invariants.py` — `app/` 아래 `raise_rule` 둘째 인자 · `Issue` 첫 인자를 AST로 모아 frontend `src/lib/i18n-messages.ts` en · ko에 `rule.<code>` · `check.<code>`가 있는지, 문구의 {변수}가 그 코드를 내는 모든 자리가 보내는 값인지 본다(코드는 글자 그대로 쓴다).
 - `alembic/` — 기준선 `0001`(표 없음), `0002` 디렉터리, `0003` 템플릿 규칙, `0004` 문서, `0005` 아이콘 · 그림, `0006` PDF 보관본. 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
 - `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`, `sysadmin` 픽스처(`APP_SYSADMINS=dev.admin`). `tests/documents/__init__.py` — 문서 API 시험 도우미(`post_doc` · `put_source` · `apply_utf16_edits` …). `tests/pdf/__init__.py` — PDF 글 · 그림 읽기(pypdf, dev 의존성) · 판 얼리기 도우미.
 
@@ -31,7 +32,7 @@ backend(FastAPI) 구조와 backend에만 걸리는 규칙. 이 폴더의 파일�
 - **원문 글자를 로그에 남기지 않는다** — id · 수 · 상태 코드 · 예외 클래스 이름만. DB 엔진은 `hide_parameters=True`.
 - 방언 해석 · 판정은 backend 한 곳. 화면은 서버가 보낸 값을 그린다.
 - API의 글 위치는 UTF-16 code unit, 줄은 0부터, 원문 줄바꿈은 `\n`만.
-- 업무 규칙 거절은 `raise_rule`만 — 화면 문구는 `rule.<code>`(en · ko).
+- 업무 규칙 거절은 `raise_rule`만 — 화면 문구는 `rule.<code>`, 검사는 `check.<code>`(en · ko, `tests/test_invariants.py`가 본다).
 - 모델을 바꾸면 Alembic 리비전. 불리언 `server_default`는 `sa.false()` · `sa.true()`.
 - 실서버 IP · 사내 호스트명 · 시크릿 · `.env` 금지. 시험 자료는 합성.
 

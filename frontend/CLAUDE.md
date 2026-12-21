@@ -5,13 +5,16 @@ Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/
 
 ## 구조 (작업이 모듈을 더할 때 한 줄씩)
 
-- `src/app/` — `layout.tsx`(글꼴 변수 · `Providers` · `TopBar`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 판 목록) · `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard, 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
+- `src/app/` — `layout.tsx`(글꼴 변수 · `Providers` · `TopBar`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 판 목록) · `documents/[id]/revisions/[rid]/page.tsx`(원문 편집 — `?lang=`, 없거나 그 언어 원문이 없으면 첫 원문, 왼쪽 원문 칸 · 오른쪽은 미리보기 자리) · `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard, 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
 - `src/styles/tokens.css` — 색 · 글꼴 토큰(라이트). 원시 값(hex · oklch)은 이 파일에만.
 - `src/lib/api.ts` — `apiFetch`(JSON, 204 → undefined) · `apiFetchBlob`(파일 + 서버가 지은 이름) · `ApiError{status, code, context}` · `setTokenSource`(keycloak 모드에서 T17이 꽂는다 — 꽂혀 있으면 `X-Dev-User`를 보내지 않는다) · `describeApiError`(`rule.<code>` → `status.<n>` → `error.generic`, 서버 원문은 보이지 않는다). 경로는 `/api`부터 적는다.
 - `src/lib/auth-mode.ts` — `fetchAuthMode`(실패하면 가장 엄격한 keycloak). `dev-auth.ts` — `LOCAL_USERS`(backend `DEV_USERS`와 같은 값) · `readDevUser` · `writeDevUser`(`smde.devUser`).
-- `src/lib/i18n-messages.ts` — `MESSAGES` en · ko(`rule.<code>`는 backend `raise_rule` 코드마다). `i18n.tsx` — `I18nProvider` · `useT` · `useLang`(`smde.lang`, 기본 en, 외부 저장소로 읽어 effect 없음).
+- `src/lib/i18n-messages.ts` — `MESSAGES` en · ko(`rule.<code>`는 backend `raise_rule` 코드마다, `check.<code>`는 `Issue` 코드마다 — backend `tests/test_invariants.py`가 대조). `i18n.tsx` — `I18nProvider` · `useT` · `useLang`(`smde.lang`, 기본 en, 외부 저장소로 읽어 effect 없음).
 - `src/lib/use-me.ts` — `useMe`(`GET /api/me`). `id.ts` `genId` · `clipboard.ts` `copyText`.
-- `src/lib/api-documents.ts` — 문서 · 판 · 원문 · 저장 기록 · 종류 · 부서 · 직원 API와 응답 꼴(`DocLang`은 문서 언어, 화면 언어 `Lang`과 따로). `documents-model.ts` — 만들기 입력 검증 · 판 이름표 · 찾기 · `displayPersonName`(korean_name \|\| name \|\| login_id) · `formatDateTime`(Asia/Seoul). `use-api-resource.ts` — API 한 번 읽기 훅(key가 바뀌면 다시 읽음, `reload`).
+- `src/lib/api-documents.ts` — 문서 · 판 · 원문 · 저장 기록 · 종류 · 부서 · 직원 API와 응답 꼴(`DocLang`은 문서 언어, 화면 언어 `Lang`과 따로). `documents-model.ts` — 만들기 입력 검증 · 판 이름표 · 찾기 · `displayPersonName`(korean_name \|\| name \|\| login_id) · `formatDateTime` · `formatTime`(Asia/Seoul). `use-api-resource.ts` — API 한 번 읽기 훅(key가 바뀌면 다시 읽음, `reload`).
+- `src/lib/use-codemirror.ts` — `useCodeMirror`(ref 콜백이 편집기를 만들고 없앤다, `initial` · `extensions`는 만들 때 한 번 — 다른 글은 부르는 쪽이 key로 새로 마운트, `readOnly`는 Compartment로 바꾼다). `cm-markers.ts` — `blockMarkerExtension`(표지 `{#b-…}` 흐리게 + 원자 범위, 보기일 뿐 판정 아님).
+- `src/lib/editor-sync.ts` — `mapServerEdits`(서버가 단 표지를 보낸 뒤 친 글 위로 옮김, 닿은 고침은 버려 다음 저장이 다시 단다) · `serverEditAnnotation` · `buildServerEditSpec`(되돌리기 기록 밖). `autosave-model.ts` — `nextSaveState`(충돌 · 읽기 전용은 끝 상태) · `shouldWarnOnLeave` · `classifySaveFailure` · `isSaveShortcut` · `AUTOSAVE_DELAY_MS` · `AUTOSAVE_RETRY_MS`. `use-autosave.ts` — `startAutosave`(편집기 하나의 제어기 — 한 번에 요청 하나, `stop`은 남은 글을 한 번 보낸다) · `useAutosave`(떠날 때 경고 · 탭 숨김 때 보냄 · Ctrl/Cmd+S).
+- `src/components/editor/` — `source-editor`(자동 저장이 부모, 편집기 칸은 자식이 `useImperativeHandle`로 view를 넘긴다 — 읽기 전용이 자동 저장 상태에서 나와서) · `save-status` · `conflict-banner`(`editor-*` testid).
 - `src/components/documents/` — `document-list` · `new-document-modal` · `revision-list` · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).
 - `src/components/` — `providers.tsx` · `top-bar.tsx`(`top-bar-*` testid) · `ui/button.tsx` · `ui/modal.tsx`(네이티브 `<dialog>`).
 
@@ -21,7 +24,7 @@ Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/
 - **effect · 타이머는 `src/lib/use-*.ts` 공용 훅에만**(ESLint가 막는다, 시험 파일 제외). 파생값은 렌더 중에, 동작은 이벤트 처리기에서.
 - **`crypto.randomUUID` · `crypto.subtle` · `navigator.clipboard`를 직접 쓰지 않는다** — 서버는 평문 HTTP다. `genId()` · `copyText()`.
 - **인터랙티브 요소에 `data-testid`**(`surface-role`). 맨 `fetch(`는 `api.ts` · `auth-mode.ts`에만.
-- **문구는 en · ko 한 쌍**(`i18n-messages.test.ts`가 키 · {변수} 집합을 본다). 새 `raise_rule` 코드는 `rule.<code>`를 같은 커밋에서.
+- **문구는 en · ko 한 쌍**(`i18n-messages.test.ts`가 키 · {변수} 집합을 본다). 새 `raise_rule` 코드는 `rule.<code>`, 새 `Issue` 코드는 `check.<code>`를 같은 커밋에서(backend `tests/test_invariants.py`가 두 언어 문구와 {변수}를 본다).
 - 포트 **3787**, `/api`는 `BACKEND_URL`(기본 :8787)로 프록시.
 
 ## 규칙 — frontend에서 불러오는 것
