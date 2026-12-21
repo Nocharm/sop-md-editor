@@ -12,6 +12,7 @@ import { chromium } from "playwright-core";
 const BASE_URL = (process.env.BASE_URL ?? "http://localhost:3787").replace(/\/$/, "");
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SHOT_DIR = join(REPO_ROOT, ".dev", "smoke");
+const SHOTS = process.env.SHOTS === "1"; // SHOTS=1: also keep a screenshot of each step's screen in .dev/smoke/shots (for reports)
 const TIMEOUT_MS = 15_000;
 const SAVE_TIMEOUT_MS = 25_000; // autosave waits 3 s of quiet, then the request
 const RUN_TAG = String(Date.now() % 1_000_000);
@@ -126,6 +127,12 @@ async function waitAttribute(page, testId, attribute, value, timeout = TIMEOUT_M
   );
 }
 
+async function shoot(page, label) {
+  if (!SHOTS || page.isClosed()) return;
+  mkdirSync(join(SHOT_DIR, "shots"), { recursive: true });
+  await page.screenshot({ path: join(SHOT_DIR, "shots", label + ".png") });
+}
+
 async function focusEditorEnd(page) {
   await byId(page, "editor-source").locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+End");
@@ -177,12 +184,13 @@ async function step1NewDocument() {
 async function step2InsertBlocks() {
   const page = state.page;
   await focusEditorEnd(page);
-  await selectHeading(page, 2, "4.1 General rules");
-  // Why box from the toolbar, then type inside it
-  await byId(page, "insert-why").click();
-  await page.keyboard.type("Goggles protect the eyes.");
+  await selectHeading(page, 1, "5 Records");
   await focusEditorEnd(page);
-  // icon: picker -> register (provisional) -> inserted as :icon[goggles]
+  await selectHeading(page, 2, "5.1 General rules");
+  // Why box from the toolbar, then type inside it; the icon goes into the same line, inside the box
+  await byId(page, "insert-why").click();
+  await page.keyboard.type("Goggles protect the eyes. ");
+  // icon: picker -> register (provisional) -> inserted as :icon[goggles] at the cursor
   await byId(page, "insert-icon").click();
   await byId(page, "icon-picker").waitFor();
   await byId(page, "icon-register-open").click();
@@ -222,12 +230,15 @@ async function step2InsertBlocks() {
 
   await waitSaveState(page, ["idle"]);
   const saved = await readServerSource(state.qa, "qa.member", state.rev1);
-  for (const needle of ["## 4.1 General rules", "::: why", "Goggles protect the eyes.", ":icon[goggles]", "(asset:", "Merged body"]) {
+  for (const needle of ["# 5 Records", "## 5.1 General rules", "::: why", "Goggles protect the eyes.", ":icon[goggles]", "(asset:", "Merged body"]) {
     assert(saved.includes(needle), "the saved source lacks: " + needle);
   }
   const preview = byId(page, "preview-pane");
   await preview.locator('td[colspan="2"]').first().waitFor();
   await preview.locator(".md-box-why").first().waitFor();
+  // the box holds its text and icon only: the table and the figure come after the closing :::
+  await preview.locator('.md-box-why img.md-icon[data-icon-key="goggles"]').first().waitFor();
+  assert((await preview.locator(".md-box-why table, .md-box-why img.md-img").count()) === 0, "the table or the figure ended up inside the Why box (box not closed)");
   for (const selector of ['img.md-icon[data-icon-key="goggles"]', "img.md-img"]) {
     await page.waitForFunction(
       (css) => {
@@ -249,7 +260,7 @@ async function step3Renumber() {
   await issue.first().waitFor({ state: "hidden" });
   const text = await readEditorText(page);
   assert(!text.includes("9.9"), "the wrong number is still in the source");
-  assert(text.includes("4.2 Wrong number"), "the heading was not renumbered to 4.2");
+  assert(text.includes("5.2 Wrong number"), "the heading was not renumbered to 5.2");
   await waitSavedAfterEdit(page);
 }
 
@@ -273,6 +284,7 @@ async function step4Conflict() {
     await waitAttribute(pageA, "editor-save-status", "data-state", "conflict");
     await byId(pageA, "editor-conflict-copy").click();
     await byId(pageA, "editor-conflict-copy-result").waitFor();
+    await shoot(pageA, "4a-conflict-banner");
     const copied = await pageA.evaluate(() => navigator.clipboard.readText()).catch(() => null); // null: the browser refused reading back; the result line above is then the check
     assert(copied === null || copied.includes(LOCAL_MARK), "the copied text is not the local editor text");
     await byId(pageA, "editor-conflict-reload").click();
@@ -299,6 +311,7 @@ async function step5ReadOnlyOtherUser() {
   assert(await byId(page, "renumber-run").isDisabled(), "Renumber is still enabled");
   assert((await byId(page, "revision-action-freeze").count()) === 0, "a non-author is offered Freeze");
   assert((await readEditorText(page)).includes(TEAM_MARK), "the read-only view does not show the saved source");
+  await shoot(page, "5a-read-only-view");
   await context.close();
   state.page = (await state.qa.pages()).find((candidate) => !candidate.isClosed()) ?? state.page;
 }
@@ -344,13 +357,16 @@ async function step7FreezePublishNextCompare() {
   const page = state.page;
   let outcome = await clickFreeze(page);
   if (outcome === "blocked") {
+    await shoot(page, "7a-freeze-blocked");
     const blockers = await byId(page, "freeze-blocked").innerText();
     console.log("  freeze blocked, fixing the document header: " + blockers.replace(/\s+/g, " ").slice(0, 200));
     await byId(page, "freeze-blocked-item-0").click(); // closes the dialog and puts the cursor on that line
     await byId(page, "freeze-blocked").waitFor({ state: "detached" });
     await fillFrontMatter(page);
     outcome = await clickFreeze(page);
-    assert(outcome === "frozen", "still blocked after filling doc_no and rev: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 300));
+    if (outcome !== "frozen") {
+      throw new Error("still blocked after filling doc_no and rev: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 300));
+    }
   }
   await waitAttribute(page, "revision-state", "data-state", "frozen");
   await byId(page, "editor-source").waitFor();
@@ -366,6 +382,18 @@ async function step7FreezePublishNextCompare() {
   await byId(page, "publish-confirm").click();
   await waitAttribute(page, "revision-state", "data-state", "published");
   await byId(page, "published-banner").waitFor();
+  // the state change re-renders the preview: the figure and the icon must still load (not a revoked blob URL)
+  for (const selector of ['img.md-icon[data-icon-key="goggles"]', "img.md-img"]) {
+    await page.waitForFunction(
+      (css) => {
+        const image = document.querySelector('[data-testid="preview-pane"] ' + css);
+        return image !== null && image.complete && image.naturalWidth > 0;
+      },
+      selector,
+      { timeout: TIMEOUT_MS },
+    );
+  }
+  await shoot(page, "7b-published");
 
   await byId(page, "revision-action-open_next").click();
   await page.waitForURL((url) => /\/revisions\/\d+/.test(url.pathname) && !url.pathname.endsWith("/revisions/" + state.rev1));
@@ -420,6 +448,7 @@ async function main() {
       try {
         await run();
         console.log("ok " + number + " " + name);
+        if (state.page) await shoot(state.page, number + "-" + name);
       } catch (error) {
         failed = true;
         console.log("FAIL " + number + " " + name + ": " + (error instanceof Error ? error.message : String(error)));

@@ -5,12 +5,12 @@
 브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴를 여덟 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
 
 1. new-document — qa.member로 새 SOP 문서(ko) 만들기 → 편집 화면
-2. insert-blocks — 장 · Why 상자 · 아이콘 `:icon[goggles]`(임시 등록) · 병합 표 · 그림 넣기 → Saved · 미리보기에 `colspan` · 아이콘 · 그림
-3. renumber — `## 9.9` → `number_out_of_order` → 번호 다시 매기기 → 사라짐
+2. insert-blocks — 장 `# 5` · 조항 `## 5.1` · Why 상자(안에 글과 아이콘 `:icon[goggles]`, 임시 등록) · 병합 표 · 그림 넣기 → Saved · 미리보기에 `colspan` · 아이콘 · 그림, 표와 그림은 상자 밖
+3. renumber — `## 9.9` → `number_out_of_order` → 번호 다시 매기기 → `5.2`, 경고 사라짐
 4. conflict — 둘째 탭이 먼저 저장 → 첫 탭 충돌 막대 → 내 글 복사 · 다시 열기
 5. read-only-other-user — prod.member는 읽기 전용 + 까닭
 6. pdf-draft — PDF 받기(`%PDF` · 파일 이름 `_DRAFT`)
-7. freeze-publish-next-compare — 얼림(막히면 머리 칸을 채우고 다시) → 읽기 전용 → 발행 → 참고용 띠 → 다음 판 → 판 1과 비교(같음 접힘)
+7. freeze-publish-next-compare — 얼림(막히면 머리 칸을 채우고 다시) → 읽기 전용 → 발행 → 참고용 띠 · 그림과 아이콘이 그대로 보임 → 다음 판 → 판 1과 비교(같음 접힘)
 8. admin-promote-icon — dev.admin이 아이콘 goggles를 정식으로
 
 ### 돌리기 (처음 한 번 + 매번)
@@ -58,6 +58,7 @@ node frontend/scripts/pw-smoke.mjs
 |---|---|
 | `BASE_URL` | 프런트 주소(기본 `http://localhost:3787`) — `/api`도 이 주소로 간다(Next 프록시) |
 | `HEADED=1` | 창을 띄워 본다(기본은 headless) |
+| `SHOTS=1` | 통과한 단계의 화면도 `.dev/smoke/shots/`에 남긴다(보고용 — 4a 충돌 막대 · 5a 다른 사람 읽기 전용 · 7a 얼림 막힘 · 7b 발행 화면 포함) |
 
 ```bash
 HEADED=1 BASE_URL=http://localhost:3787 node frontend/scripts/pw-smoke.mjs
