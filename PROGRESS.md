@@ -35,3 +35,4 @@
 - 새 판 창 제목의 번호는 보고 있는 판 + 1이 아니라 가장 새 판 + 1이다(서버가 그렇게 매긴다) — `getNextVersion`을 시험과 함께 모델에 두었다.
 - 배포 · Keycloak 로그인(T17): compose 스택(proxy · frontend · backend · db)과 가드 있는 `ci/deploy.sh`(APP_PORT가 다른 스택 포트면 · 운영 AUTH_MODE가 keycloak이 아니면 · 클라이언트 id가 없으면 거절, docker는 `env -i`로, down · prune 없음 — 배포 폴더로 코드만 복사해 호스트 경로 bind mount를 맞춤). Settings 칸이 compose에 빠지면 서버에서만 조용히 기본값이라 `tests/test_deploy_config.py`가 대조한다.
 - 로그인은 `/login`이 콜백과 조용한 갱신을 받고 돌아갈 경로는 `signinRedirect`의 state로 싣는다(자동 prompt=none은 뺐다 — 한 번 누르는 단추). 이월 고침(T9): `api.ts`가 호출자 headers를 `new Headers`로 받아(객체 펼침은 Headers · 배열을 잃고 소문자 content-type이 겹쳤다) 기본값만 빈 곳에 채우고, 401이면 조용한 갱신 뒤 한 번만 다시 보낸다(동시 401은 갱신 하나를 나눔).
+- 한 언어 한 바퀴 스모크(T18): `frontend/scripts/pw-smoke.mjs`가 시스템 Chrome으로 여덟 단계(새 문서 · 넣기 · 번호 · 충돌 · 읽기 전용 · PDF · 얼림에서 비교까지 · 아이콘 정식화)를 한 상태로 돌고 testid로만 찾는다. 얼림 막힘은 머리 칸(doc_no · rev)을 채워 다시 얼리고, 기대값은 UI가 허락하는 가장 가까운 검사로 썼다(병합은 몸 칸끼리 — 머리와 몸을 잇는 병합은 격자가 막는다). 아직 돌려 보지 않았다.

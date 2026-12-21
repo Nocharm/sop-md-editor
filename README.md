@@ -58,6 +58,8 @@ npm install; npm run dev
 npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
 ```
 
+브라우저 스모크(한 언어 한 바퀴, 여덟 단계): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend와 frontend를 띄운 뒤. 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
+
 ## 배포
 
 사내 서버에 docker compose(프로젝트 `sop-md-editor`: proxy · frontend · backend · db)로 올린다. 배포는 사내 GitLab 파이프라인이 `ci/deploy.sh <prod|dev> <배포 폴더>`로 한다 — 서버에서 직접 compose를 치지 않는다. 처음 한 번의 준비(`.env`, Keycloak 클라이언트 `sop-md-editor-frontend`, 러너)는 [`docs/deploy/setup-once.md`](docs/deploy/setup-once.md).
