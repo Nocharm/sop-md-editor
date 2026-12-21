@@ -4,7 +4,7 @@
 import Link from "next/link";
 
 import { LOCAL_USERS, readDevUser, writeDevUser } from "@/lib/dev-auth";
-import { displayPersonName } from "@/lib/documents-model";
+import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { useMe } from "@/lib/use-me";
 
@@ -20,7 +20,7 @@ export function TopBar() {
     window.location.reload(); // 사용자가 바뀌면 화면이 읽은 것 전부가 낡는다 — 다시 불러오는 것이 가장 단순하고 확실하다
   }
 
-  const myName = me ? displayPersonName(me) : null; // 직원 행이 아직 없으면 name이 ""라 로그인 id까지 내려간다
+  const myName = me ? displayPersonNameForLang(me, lang) : null; // 직원 행이 아직 없으면 name이 ""라 로그인 id까지 내려간다
 
   return (
     <header data-testid="top-bar" className="flex h-11 items-center gap-3 bg-chrome px-4 text-chrome-ink">

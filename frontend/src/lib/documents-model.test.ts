@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentRow, RevisionSummary } from "./api-documents";
-import { buildCreateInput, displayPersonName, filterDocuments, formatRevisionLabel, formatTime } from "./documents-model";
+import { buildCreateInput, displayPersonName, displayPersonNameForLang, filterDocuments, formatRevisionLabel, formatTime } from "./documents-model";
 import { MESSAGES } from "./i18n-messages";
 
 const translate = (key: string, args?: Record<string, string | number>) => {
@@ -90,5 +90,21 @@ describe("displayPersonName", () => {
     expect(displayPersonName({ korean_name: "홍길동", name: "Gildong", login_id: "gd.hong" })).toBe("홍길동");
     expect(displayPersonName({ korean_name: "", name: "Gildong", login_id: "gd.hong" })).toBe("Gildong");
     expect(displayPersonName({ korean_name: "", name: "", login_id: "gd.hong" })).toBe("gd.hong");
+  });
+});
+
+describe("displayPersonNameForLang", () => {
+  const both = { korean_name: "홍길동", name: "Gildong", login_id: "gd.hong" };
+
+  it("prefers the Korean name in the Korean UI and the English name in the English UI", () => {
+    expect(displayPersonNameForLang(both, "ko")).toBe("홍길동");
+    expect(displayPersonNameForLang(both, "en")).toBe("Gildong");
+  });
+
+  it("falls back to the other name, then the login id", () => {
+    expect(displayPersonNameForLang({ ...both, korean_name: "" }, "ko")).toBe("Gildong");
+    expect(displayPersonNameForLang({ ...both, name: "" }, "en")).toBe("홍길동");
+    expect(displayPersonNameForLang({ korean_name: "", name: "", login_id: "gd.hong" }, "ko")).toBe("gd.hong");
+    expect(displayPersonNameForLang({ korean_name: "", name: "", login_id: "gd.hong" }, "en")).toBe("gd.hong");
   });
 });
