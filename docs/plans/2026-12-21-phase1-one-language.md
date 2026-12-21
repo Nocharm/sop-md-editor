@@ -598,10 +598,10 @@ def test_validation_error_hides_input(client):   # title 400자 → 422 detail �
   - `images.py`: `sniff_image(data: bytes) -> str | None`(PNG `\x89PNG\r\n\x1a\n` · JPEG `\xff\xd8\xff` · SVG = UTF-8로 읽히고 앞 1,024자 안에 `<svg`, `<!DOCTYPE` · `<!ENTITY`가 있으면 거절) · `MAX_ICON_BYTES = 512 * 1024` · `MAX_ASSET_BYTES = 10 * 1024 * 1024` · `ICON_TYPES = {"image/png", "image/svg+xml"}` · `ASSET_TYPES = ICON_TYPES | {"image/jpeg"}` · `IMAGE_HEADERS = {"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:", "X-Content-Type-Options": "nosniff"}`
   - 표 `icons`(`key` str(40) PK · `name_ko` · `name_en` str(200) · `media_type` · `image` LargeBinary · `sha256` · `status` CHECK `provisional|official|merged` · `merged_into` FK `icons.key`? · `created_by` · `created_at` · `decided_by`? · `decided_at`?) · `assets`(`id` str(10) PK `a-` + 8자 · `document_id` FK CASCADE · `filename` str(255) · `media_type` · `data` LargeBinary · `sha256` · `size` · `created_by` · `created_at`)
   - `list_icons(session) -> list[Icon]` · `register_icon(session, *, actor, key, name_ko, name_en, data: bytes) -> Icon`(422 `icon_key_invalid` · `image_invalid`, 409 `icon_exists`, 413 `file_too_large`) · `promote_icon(session, *, actor, key) -> Icon`(provisional만, 409 `icon_not_provisional`) · `merge_icon(session, *, actor, key, into) -> Icon`(422 `icon_merge_self`, `into`가 official이 아니면 409 `icon_not_official`, `key`로 합쳐져 있던 아이콘도 `into`를 가리키게) · `load_icon_views(session, lang: str) -> dict[str, IconView]`(merged는 끝의 official로, 이름은 그 언어) · `read_icon_image(session, key) -> tuple[str, bytes]`(merged면 끝의 그림)
-  - `new_asset_id() -> str` · `create_asset(session, *, actor, document_id, filename, data) -> Asset`(그 문서 draft 판 원문의 작성자만, 403 `not_author`) · `load_asset_ids(session, document_id) -> set[str]` · `read_asset(session, asset_id) -> Asset`(404 `asset_not_found`)
+  - `generate_asset_id() -> str` · `create_asset(session, *, actor, document_id, filename, data) -> Asset`(그 문서 draft 판 원문의 작성자만, 403 `not_author`) · `load_asset_ids(session, document_id) -> set[str]` · `read_asset(session, asset_id) -> Asset`(404 `asset_not_found`)
   - API: `GET /api/icons -> [IconOut{key, name_ko, name_en, status, merged_into, created_by}]` · `POST /api/icons`(multipart `key` · `name_ko` · `name_en` · `file`) → 201 `IconOut` · `GET /api/icons/{key}/image` · `POST /api/admin/icons/{key}/promote` · `POST /api/admin/icons/{key}/merge {into}` · `POST /api/documents/{document_id}/assets`(multipart `file`) → 201 `AssetOut{id, media_type, filename, size}` · `GET /api/assets/{asset_id}`. 그림 응답에는 `IMAGE_HEADERS`. 올린 파일은 한도 + 1바이트까지만 읽는다.
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```python
 def test_sniff_image():
@@ -621,7 +621,7 @@ def test_merge_resolves_alias(client, sysadmin):
 def test_asset_upload_by_author_only(client):    # 작성자 201 id "a-" + 8자, prod.member 403 not_author, 10 MiB + 1 → 413
 def test_images_served_sandboxed(client):        # GET 아이콘 · 자산 → Content-Security-Policy에 "sandbox", X-Content-Type-Options "nosniff"
 ```
-- [ ] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff) · **Step 4: 커밋** — `feat(media): icon dictionary with provisional icons and document image assets — 임시 아이콘이 있는 아이콘 사전과 문서 그림 자산`
+- [x] **Step 2: 구현** · **Step 3: 통과 확인**(전체 · ruff) · **Step 4: 커밋** — `feat(media): icon dictionary with provisional icons and document image assets — 임시 아이콘이 있는 아이콘 사전과 문서 그림 자산`
 
 ## Task 7: 미리보기 · 검사 · 번호 · 표 API
 
