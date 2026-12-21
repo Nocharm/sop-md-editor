@@ -23,7 +23,8 @@ def get_print_form_path(kind: str) -> Path:
 
 
 def has_print_form(kind: str) -> bool:
-    return get_print_form_path(kind).is_file()
+    path = get_print_form_path(kind)
+    return path.name != LIB_STYLE and path.is_file()  # 관리자가 LIB 종류를 더해도 나무 그리개를 인쇄 꼴로 읽지 않게
 
 
 def build_pdf(tree: DocTree, *, kind: str, draft: bool, files: Mapping[str, tuple[str, bytes]]) -> bytes:

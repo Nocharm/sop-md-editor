@@ -119,7 +119,7 @@ def test_pdf_survives_odd_front_matter() -> None:
 
 def test_print_forms_exist_for_seeded_kinds() -> None:
     assert has_print_form("SOP") and has_print_form("WI")
-    assert not has_print_form("FORM")
+    assert not has_print_form("FORM") and not has_print_form("LIB")  # lib.typ는 나무 그리개 — 인쇄 꼴이 아니다
 
 
 def test_build_pdf_filename() -> None:
