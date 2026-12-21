@@ -1,9 +1,14 @@
-// 떠 있는 판(메뉴 · 검사 판) 닫기 — 열린 동안 바깥 누름과 Escape를 듣고 까닭과 함께 onClose를 부른다. 포커스를 돌리는 것은 부르는 쪽(Menu)의 몫.
+// 떠 있는 판(메뉴 · 검사 판) 닫기 — 열린 동안 바깥 누름과 Escape를 듣고 까닭과 함께 onClose를 부른다. 포커스를 돌리는 것은 부르는 쪽(Menu · CheckPill)의 몫 — 포커스가 판 안에 있을 때만(`isFocusInside`).
 "use client";
 
 import { useEffect, useEffectEvent, type RefObject } from "react";
 
 export type DismissReason = "outside" | "escape";
+
+/** 포커스가 상자 안에 있는가 — Escape로 닫을 때 연 단추로 포커스를 돌릴지(밖, 예: 원문에서 친 Escape면 포커스를 빼앗지 않는다) */
+export function isFocusInside(box: HTMLElement | null): boolean {
+  return box !== null && box.contains(document.activeElement);
+}
 
 export function useDismiss(ref: RefObject<HTMLElement | null>, isOpen: boolean, onClose: (reason: DismissReason) => void): void {
   const handleClose = useEffectEvent(onClose);
@@ -16,7 +21,8 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, isOpen: boolean, 
       handleClose("outside");
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") handleClose("escape");
+      // 다른 부품이 먼저 쓴 Escape(CodeMirror가 자동 완성 · / 메뉴 · 찾기 판을 닫을 때 preventDefault만 한다)는 두고 그 부품의 것으로
+      if (event.key === "Escape" && !event.defaultPrevented) handleClose("escape");
     }
     // 잡기 단계에서 — 바깥 요소가 사건을 멈춰도 판은 닫힌다
     document.addEventListener("pointerdown", handlePointerDown, true);

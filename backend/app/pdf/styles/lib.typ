@@ -2,7 +2,7 @@
 // 임시 인쇄 꼴 — 회사 템플릿 원본(설계 §8-1)이 오면 이 파일을 바꾼다
 
 // 코드 글꼴 — 한글은 본문 글꼴로 이어 찍는다(fallback: false라 목록에 없으면 빈 네모)
-#let code-fonts = ("DejaVu Sans Mono", "NanumGothic", "Noto Sans KR")
+#let code-fonts = ("DejaVu Sans Mono", "Pretendard", "NanumGothic", "Noto Sans KR") // 덮는 글자 표 하나로 본문 · 코드를 함께 본다 — fonts/의 글꼴은 모두 여기에도
 #let rule-stroke = 0.5pt + luma(60%)
 // 겹친 목록의 점 — Typst 기본의 ‣(U+2023)는 저장소 글꼴에 없어 빈 네모로 찍힌다
 #let list-markers = ([•], [◦], [–])

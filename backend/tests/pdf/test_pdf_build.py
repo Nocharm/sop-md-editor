@@ -8,6 +8,7 @@ from pypdf import PdfReader
 
 from app.dialect import build_doc_tree, parse_document
 from app.pdf.build import build_pdf, has_print_form
+from app.pdf.glyphs import check_glyphs
 from app.pdf.service import build_pdf_filename
 from tests.images import make_png
 from tests.media import SVG
@@ -74,6 +75,14 @@ def test_pdf_body_is_set_in_pretendard() -> None:
 
     assert any("Pretendard" in name for name in _read_font_names(data))
     assert all(c in read_pdf_text(data) for c in "원료칭량≒㎖℃①")
+
+
+def test_pdf_code_prints_what_the_glyph_check_lets_through() -> None:
+    # ₿는 Pretendard에만 있다 — 검사가 통과시킨 글자는 본문에서도 코드에서도 빈 네모 없이 찍혀야 한다
+    source = FRONT + "본문 ₿ 끝 `코드 ₿ 끝`\n"
+
+    assert check_glyphs(tree_of(source)) == []
+    assert "\x00" not in read_pdf_text(build_pdf(tree_of(source), kind="SOP", draft=False, files={}))
 
 
 def test_pdf_page_frame_and_draft_mark() -> None:

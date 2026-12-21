@@ -68,9 +68,22 @@ describe("Rail", () => {
     await clickTestId("rail-me");
     expect(hasTestId("rail-me-menu")).toBe(true);
     expect(findTestId("rail-me").getAttribute("aria-expanded")).toBe("true");
+    findTestId("rail-lang").focus();
     await pressEscape();
     expect(hasTestId("rail-me-menu")).toBe(false);
     expect(document.activeElement).toBe(findTestId("rail-me"));
+  });
+
+  it("closes the me menu on an Escape from elsewhere and leaves the focus there", async () => {
+    await mountRail(MEMBER);
+    await clickTestId("rail-me");
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    await pressEscape();
+    expect(hasTestId("rail-me-menu")).toBe(false);
+    expect(document.activeElement).toBe(field);
+    field.remove();
   });
 
   it("offers the dev user picker in dev mode only", async () => {

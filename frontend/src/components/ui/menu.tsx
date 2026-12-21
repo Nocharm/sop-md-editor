@@ -3,7 +3,7 @@
 
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { useDismiss } from "@/lib/use-dismiss";
+import { isFocusInside, useDismiss } from "@/lib/use-dismiss";
 
 export type MenuPlacement = "below" | "above" | "right";
 export type MenuAlign = "start" | "end";
@@ -43,8 +43,9 @@ export function Menu({ trigger, children, label, testId, align = "start", placem
   }
 
   useDismiss(boxRef, isOpen, (reason) => {
+    const shouldRefocus = reason === "escape" && isFocusInside(boxRef.current); // 닫기 전에 — 닫히면 판 안의 포커스가 사라진다
     setIsOpen(false);
-    if (reason === "escape") triggerRef.current?.focus();
+    if (shouldRefocus) triggerRef.current?.focus();
   });
 
   return (
