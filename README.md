@@ -1,0 +1,33 @@
+# sop-md-editor (가칭)
+
+회사의 SOP · WI를 **Word 대신 마크다운으로** 쓰는 브라우저 편집기.
+
+- **왜**: 나중에 AI가 SOP 초안을 쓰고, 문서에서 배우고, 문서를 조각 내 읽으려면 원본이 구조를 가진 글이어야 한다. Word로 쓰는 지금 방식에서는 구조가 서식 안에 숨는다.
+- **누가**: SOP · WI 작성자, 유관 부서 검토자, 번역 담당. 한 부서 시범으로 시작해 회사 전체로.
+- **무엇을 내나**: PDF 하나(영어 세트 → 한국어 세트). 공식 승인 · 배포는 EQUIS가 한다 — 이 앱은 작성 · 검토 도구다.
+
+## 상태
+
+설계 승인(2026-12-21), 코드 없음. 1단계(한 언어로 끝까지) 구현 계획을 쓰는 중.
+
+## 문서
+
+- 설계: [`docs/specs/2026-12-21-sop-md-editor-design.md`](docs/specs/2026-12-21-sop-md-editor-design.md) — 결정 U1~U16, 방언, 화면, 두 언어, 검토, PDF, 만드는 차례
+- 계획: `docs/plans/` (단계마다 하나)
+- 진행: [`PROGRESS.md`](PROGRESS.md)
+- 작업 규칙: [`CLAUDE.md`](CLAUDE.md) · `rules/`
+
+## 폴더 (예정)
+
+```
+backend/    FastAPI · SQLAlchemy(async) · Alembic · 방언 파서 · Typst PDF
+frontend/   Next.js · React · Tailwind · CodeMirror 6
+nginx/      앞단 프록시(/api → backend, 나머지 → frontend)
+ci/         배포 스크립트(사내 GitLab 파이프라인)
+docs/       설계 · 계획 · 배포 · 교훈
+rules/      코드 · git · 문서 규칙
+```
+
+## 설치 · 실행
+
+코드가 생기면 채운다(bash와 PowerShell 병기).

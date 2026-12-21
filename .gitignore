@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+backend/*.db
+backend/*.db-journal
+
+# Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Env · secrets
+.env
+.env.*
+!.env.example
+
+# Local
+.dev/
+.DS_Store
+*.log
+.claude/settings.local.json
