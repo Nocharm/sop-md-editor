@@ -1,0 +1,63 @@
+// 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로.
+"use client";
+
+import type { EditorView } from "@codemirror/view";
+import { useMemo, useState, type MouseEvent } from "react";
+
+import { describeApiError } from "@/lib/api";
+import { useT } from "@/lib/i18n";
+import { sanitizePreviewHtml } from "@/lib/preview-html";
+import { useMediaBlobs } from "@/lib/use-media-blobs";
+import { useScrollSync } from "@/lib/use-scroll-sync";
+
+interface PreviewPaneProps {
+  html: string;
+  pending: boolean;
+  isLoaded: boolean;
+  error: unknown;
+  view: EditorView | null;
+  onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
+}
+
+export function PreviewPane({ html, pending, isLoaded, error, view, onSelectLine }: PreviewPaneProps) {
+  const t = useT();
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const safeHtml = useMemo(() => sanitizePreviewHtml(html), [html]);
+  useMediaBlobs(root, safeHtml);
+  useScrollSync(view, root, safeHtml);
+
+  function handleClick(event: MouseEvent<HTMLDivElement>) {
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest("a")) return; // 링크는 링크대로 연다
+    if (window.getSelection()?.isCollapsed === false) return; // 글을 골라 복사하는 중
+    const block = target.closest<HTMLElement>("[data-line]");
+    const line = Number(block?.dataset.line);
+    if (Number.isInteger(line)) onSelectLine(line);
+  }
+
+  return (
+    // 실패 줄은 칸 안에 둔다 — 칸 밖에 두면 원문 칸과 높이가 어긋난다
+    <div
+      ref={setRoot}
+      role="region"
+      aria-label={t("editor.preview")}
+      aria-busy={pending}
+      data-testid="preview-pane"
+      className="h-[60vh] min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4"
+    >
+      {error ? (
+        <p data-testid="preview-error" role="status" className="mb-2 text-xs text-warn">
+          {t("editor.preview.error", { reason: describeApiError(error, t) })}
+        </p>
+      ) : null}
+      {!isLoaded && !error ? (
+        <p data-testid="preview-loading" className="text-sm text-ink-3">
+          {t("editor.preview.loading")}
+        </p>
+      ) : (
+        // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
+        <div className="md-doc" onClick={handleClick} dangerouslySetInnerHTML={{ __html: safeHtml }} />
+      )}
+    </div>
+  );
+}

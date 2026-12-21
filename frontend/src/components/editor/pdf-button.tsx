@@ -1,0 +1,52 @@
+// PDF 받기 단추 — 판 원문의 PDF를 인증 헤더로 받아 서버가 지은 이름으로 저장한다(초안은 DRAFT 물자국). 받는 동안 막고, 실패는 까닭을.
+"use client";
+
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { describeApiError } from "@/lib/api";
+import type { DocLang } from "@/lib/api-documents";
+import { fetchRevisionPdf } from "@/lib/api-preview";
+import { useT } from "@/lib/i18n";
+import { useFileSave } from "@/lib/use-file-save";
+
+interface PdfButtonProps {
+  revisionId: number;
+  lang: DocLang;
+  isDraft: boolean; // 초안 PDF에는 서버가 DRAFT 물자국을 찍는다 — 단추에도 알린다
+}
+
+export function PdfButton({ revisionId, lang, isDraft }: PdfButtonProps) {
+  const t = useT();
+  const saveFile = useFileSave();
+  const [isBusy, setIsBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+
+  async function handleClick() {
+    setIsBusy(true);
+    setFailure(null);
+    try {
+      const { blob, fileName } = await fetchRevisionPdf(revisionId, lang);
+      saveFile(blob, fileName ?? `revision-${revisionId}-${lang}.pdf`);
+    } catch (error) {
+      setFailure(error);
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  let label = t(isDraft ? "editor.pdf.download-draft" : "editor.pdf.download");
+  if (isBusy) label = t("editor.pdf.busy");
+  return (
+    <>
+      <Button data-testid="pdf-download" disabled={isBusy} aria-busy={isBusy} onClick={handleClick}>
+        {label}
+      </Button>
+      {failure ? (
+        <span data-testid="pdf-error" role="alert" className="text-xs text-danger">
+          {t("editor.pdf.failed", { reason: describeApiError(failure, t) })}
+        </span>
+      ) : null}
+    </>
+  );
+}

@@ -1,0 +1,48 @@
+// 미리보기 HTML 거르기 — 서버(app/dialect/html.py)가 내는 태그 · 속성만 남긴다. 서버가 이미 이스케이프하지만 화면에 HTML을 넣는 길이라 한 번 더 거른다.
+import DOMPurify, { type Config, type DOMPurify as Purifier } from "dompurify";
+
+const ALLOWED_TAGS = [
+  "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "strong", "em", "s", "code", "a", "img", "span", "div", "pre",
+  "ul", "ol", "li", "blockquote", "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td",
+];
+// 주소가 아닌 속성 — DOMPurify는 허용한 속성 값도 주소 규칙(ALLOWED_URI_REGEXP)으로 보므로 따로 알린다. start는 서버가 번호 목록에 쓴다
+const PLAIN_ATTR = ["data-line", "data-block-id", "data-icon-key", "data-icon-status", "data-asset-id", "colspan", "rowspan", "rel", "target", "start"];
+const ALLOWED_ATTR = [...PLAIN_ATTR, "class", "style", "alt", "href"]; // src는 없다 — 그림은 useMediaBlobs가 인증 헤더로 받아 꽂는다
+const LINK_RE = /^(?:https?|mailto):/i; // href만 이 규칙을 탄다
+const TEXT_ALIGN_RE = /^\s*text-align\s*:\s*(?:left|center|right)\s*;?\s*$/i; // 서버는 표 칸 맞춤만 style로 쓴다
+const CLASS_RE = /^md-[a-z0-9-]+$/; // 서버 클래스는 md- 접두 — 앱의 Tailwind 클래스(fixed · inset-0 …)를 끌어 쓰지 못하게
+
+const CONFIG: Config = {
+  ALLOWED_TAGS,
+  ALLOWED_ATTR,
+  ADD_URI_SAFE_ATTR: PLAIN_ATTR,
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
+  ALLOWED_URI_REGEXP: LINK_RE,
+};
+
+let purifier: Purifier | null = null;
+
+// 고리는 이 미리보기 전용 인스턴스에만 건다 — 기본 인스턴스에 걸면 다른 쓰임(붙여넣기 변환 등)에도 걸린다
+function createPurifier(win: Window & typeof globalThis): Purifier {
+  const created = DOMPurify(win);
+  created.addHook("uponSanitizeAttribute", (_node, data) => {
+    if (data.attrName === "style" && !TEXT_ALIGN_RE.test(data.attrValue)) data.keepAttr = false;
+    if (data.attrName === "class") {
+      data.attrValue = data.attrValue.split(/\s+/).filter((name) => CLASS_RE.test(name)).join(" ");
+      if (data.attrValue === "") data.keepAttr = false;
+    }
+  });
+  created.addHook("afterSanitizeAttributes", (node) => {
+    // 새 탭으로 여는 링크가 이 창(window.opener)을 만지지 못하게 — 서버가 단 rel과 같은 값
+    if (node instanceof win.HTMLAnchorElement && node.hasAttribute("target")) node.setAttribute("rel", "noopener noreferrer");
+  });
+  return created;
+}
+
+export function sanitizePreviewHtml(html: string): string {
+  // 서버 렌더에는 창이 없어 DOMPurify가 거르지 못하고 글을 그대로 돌려준다 — 미리보기는 브라우저에서만 받으므로 빈 글
+  if (typeof window === "undefined") return "";
+  purifier ??= createPurifier(window);
+  return purifier.sanitize(html, CONFIG);
+}
