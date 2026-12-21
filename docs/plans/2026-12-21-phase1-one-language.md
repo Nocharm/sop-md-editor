@@ -488,7 +488,7 @@ def test_admin_new_version(client, sysadmin):   # dev.admin → 201 version 2 ·
 - Consumes: T2 `get_current_user` · `is_sysadmin` · `get_active_employee` · `list_departments`, T3 `normalize_source` · `parse_document` · `ensure_block_ids` · `apply_edits` · `to_utf16_edit`, T4 `get_active_rule_set` · `build_skeleton`
 - Produces:
   - `text_input.py`: `has_unstorable_char(text: str) -> bool`(NUL · 짝 없는 서로게이트) · `StoredText = Annotated[str, AfterValidator(…)]`(걸리면 422) · `MAX_SOURCE_CHARS = 500_000`
-  - 표(시각은 tz-aware, FK는 `ON DELETE CASCADE`):
+  - 표(시각은 tz-aware, FK는 `ON DELETE CASCADE` — `rule_set_id`만 빼고(참조일 뿐, 2026-12-21 T5 검토)):
     - `documents`: `id` · `kind` str(20) · `dept_code` str(100)? · `doc_no` str(100)? · `title` str(300) · `created_by` · `created_at`
     - `revisions`: `id` · `document_id` · `seq`(유일 `(document_id, seq)`) · `state` CHECK `draft|frozen|published` · `rule_set_id` FK `template_rule_sets` · `rev_label` str(50)? · `created_by` · `created_at` · `frozen_at`? · `frozen_by`? · `published_at`? · `approved_on` Date? · `effective_on` Date?
     - `revision_sources`: `id` · `revision_id` · `lang` CHECK `ko|en`(유일 `(revision_id, lang)`) · `source` Text · `version` int(1부터) · `author_login` · `updated_by` · `updated_at`
