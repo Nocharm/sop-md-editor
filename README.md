@@ -8,7 +8,7 @@
 
 ## 상태
 
-설계 승인(2026-12-21), 코드 없음. 1단계(한 언어로 끝까지) 구현 계획: [`docs/plans/2026-12-21-phase1-one-language.md`](docs/plans/2026-12-21-phase1-one-language.md) — 검토 대기.
+설계 승인(2026-12-21), 코드 없음. 1단계(한 언어로 끝까지) 구현 계획: [`docs/plans/2026-12-21-phase1-one-language.md`](docs/plans/2026-12-21-phase1-one-language.md) — 사용자 승인(2026-12-21), 구현 중.
 
 ## 문서
 
