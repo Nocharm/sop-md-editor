@@ -3,3 +3,5 @@ pytest==9.0.3
 pytest-xdist==3.8.0
 ruff==0.15.16
 httpx2==2.3.0
+pypdf==7.4.2
+fonttools==4.69.1

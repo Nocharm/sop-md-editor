@@ -195,6 +195,7 @@ CommonMark + GFM 위에 아래만 더한다. 원칙: **편집기 없이 읽어�
 ### 6.8 PDF 뽑기 (U12)
 
 - 서버: 원문 → 마크다운 → **Typst** 변환 → PyPI `typst`(0.15.2 확인, `cp39-abi3 manylinux x86_64` 휠 — Python 3.11에서 설치됨)로 PDF. 글꼴은 저장소(한글 OFL 글꼴 — sop-archivist도 NanumGothic을 저장소에 둔다) (내 판단).
+- 글꼴: NanumGothic Regular · Bold + 보조 Noto Sans KR(가변) — 저장소 `backend/app/pdf/fonts/`(OFL), Typst `fallback: false` · 시스템 글꼴 안 씀. NanumGothic에 없는 ㎖ ㎎ ℃ μ ① é는 Noto가 찍고, 둘 다 덮지 못하는 글자는 검사 `glyph_missing`(막음)이 줄을 가리킨다(Typst는 그런 글자를 경고 없이 빈 네모로 찍는다). 덮는 글자 표 `backend/app/pdf/font_coverage.json`은 개발 때 `scripts.build_font_coverage`(fontTools)로 뽑아 저장소에 둔다 (계획 D7, 2026-12-21).
 - **인쇄 꼴** = 템플릿의 다른 반쪽: 종류별 Typst 서식 파일(머리말 표 · 문서 번호 · 판 · 쪽 번호 · 글꼴 · 여백). 관리자가 판을 관리한다. 처음 한 번 회사 Word 템플릿의 모양을 옮겨 그린다 (U12의 대가).
 - 뽑기 전 남은 일 검사: 번역 없음 자리 · AI 초안 표시 · 임시 아이콘 · 막는 템플릿 규칙. 얼린 판에서 뽑은 PDF는 판과 함께 보관한다.
 - **PDF 한 파일에 영어 세트 → 한국어 세트** **(U13)** — 지금 회사 템플릿의 두 세트 꼴(sop-archivist `template_rules.py` `two_sets`). 한 언어만인 문서는 한 세트.

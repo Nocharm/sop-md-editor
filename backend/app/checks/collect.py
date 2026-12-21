@@ -1,4 +1,4 @@
-"""검사 모음 — 방언 · 템플릿 · 아이콘 · 그림 검사를 한 목록으로, 그리고 한 원문의 미리보기 결과(HTML + 검사 + 블록)."""
+"""검사 모음 — 방언 · 템플릿 · 아이콘 · 그림 · 글꼴 검사를 한 목록으로, 그리고 한 원문의 미리보기 결과(HTML + 검사 + 블록)."""
 
 import re
 from collections.abc import Iterator, Mapping
@@ -25,6 +25,7 @@ from app.documents import service as documents
 from app.documents.models import Revision
 from app.media.assets import load_asset_ids
 from app.media.icons import load_icon_views
+from app.pdf.glyphs import check_glyphs
 from app.templates.rules import RuleSet, check_template, parse_rules
 from app.templates.service import get_rule_set
 
@@ -85,6 +86,7 @@ def collect_checks(
         *check_template(parsed, rules, lang=lang, kind=kind),
         *check_icons(tree, icons, parsed.source),
         *check_assets(tree, asset_ids),
+        *check_glyphs(tree),
     ]
     return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
 

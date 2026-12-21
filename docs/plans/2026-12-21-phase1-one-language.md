@@ -720,8 +720,8 @@ curl -fsSL -o $F/OFL-NotoSansKR.txt https://github.com/google/fonts/raw/main/ofl
 - 쪽: A4, 여백 20mm(위 30mm), 머리 3칸 표 `doc_no | title | "Rev. " + rev`(선 0.5pt), 바닥 가운데 `<쪽> / <전체>`. 글: `set text(font: ("NanumGothic", "Noto Sans KR"), fallback: false, size: 10pt, lang: tree.lang)`. 초안이면 `set page(background: rotate(-45deg, text(72pt, fill: luma(88%))[DRAFT]))`. `set document(title: meta.title)`.
 - `lib.typ` `render-blocks(blocks, files)` · `render-inlines(nodes, files)`가 T3 나무 꼴을 그대로 옮긴다 — 표 `table(columns: n, table.header(..), ..)` + `table.cell(colspan:, rowspan:)`, 아이콘 `box(height: 1em, baseline: 15%, image(path))`(파일이 없으면 `[key]` 글), 그림 `figure(image(path, width: 80%), caption: …, numbering: none)`, 상자 `block(stroke: (left: 2pt + luma(60%)), inset: 6pt)[#strong(label) …]`, 흐름도 "[flowchart — 4단계]" 상자 + 원문, 코드 `raw(v, block: true)`(글꼴 `("DejaVu Sans Mono", "NanumGothic", "Noto Sans KR")`), `raw` · `soft` = 글 · 빈칸, `br` = `linebreak()`, 링크 `link(href)[…]`(href가 null이면 글만).
 
-- [ ] **Step 1: 글꼴 들이기와 덮는 글자 표** — 위 명령 → `.venv/bin/python -m scripts.build_font_coverage` → `font_coverage.json`
-- [ ] **Step 2: 실패하는 시험**
+- [x] **Step 1: 글꼴 들이기와 덮는 글자 표** — 위 명령 → `.venv/bin/python -m scripts.build_font_coverage` → `font_coverage.json`
+- [x] **Step 2: 실패하는 시험**
 
 ```python
 def test_font_coverage_file_matches_fonts():
@@ -748,7 +748,7 @@ def test_pdf_invalid_merge_table():             # Review Focus 5 — 직사각�
 def test_pdf_long_document():                   # Review Focus 4 — build_long_source(200_000) 조판 10초 안
 def test_pdf_failure_is_422(client, monkeypatch):   # build_pdf가 typst.TypstError → 422 pdf_failed
 ```
-- [ ] **Step 3: 구현** — `collect_checks`에 `check_glyphs(tree)`를 더한다. · **Step 4: 통과 확인**(전체 · `-m slow` · ruff) · **Step 5: 설계 §6.8 글꼴 줄** · **Step 6: 커밋** — `feat(pdf): Typst PDF from the shared doc tree with covered fonts — 같은 문서 나무에서 Typst PDF, 글자를 덮는 글꼴`
+- [x] **Step 3: 구현** — `collect_checks`에 `check_glyphs(tree)`를 더한다. · **Step 4: 통과 확인**(전체 · `-m slow` · ruff) · **Step 5: 설계 §6.8 글꼴 줄** · **Step 6: 커밋** — `feat(pdf): Typst PDF from the shared doc tree with covered fonts — 같은 문서 나무에서 Typst PDF, 글자를 덮는 글꼴`
 
 ## Task 9: frontend 뼈대
 

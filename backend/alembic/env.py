@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.documents import models as _document_models  # noqa: F401  # Base.metadata에 표를 올린다
 from app.media import models as _media_models  # noqa: F401  # Base.metadata에 표를 올린다
 from app.models import Base
+from app.pdf import models as _pdf_models  # noqa: F401  # Base.metadata에 표를 올린다
 from app.templates import models as _template_models  # noqa: F401  # Base.metadata에 표를 올린다
 from app.settings import settings
 
