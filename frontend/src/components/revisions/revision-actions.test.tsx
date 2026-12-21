@@ -189,3 +189,30 @@ describe("RevisionActions — next revision", () => {
     expect(handlers.onOpenedNext).not.toHaveBeenCalled();
   });
 });
+
+describe("RevisionActions — split (editor header)", () => {
+  it("shows the next step as the black primary button and the rest behind ⋯", async () => {
+    const { view } = mountActions(["unfreeze", "publish"], { variant: "split" });
+    await view;
+    expect(findTestId("revision-action-publish").className).toContain("bg-primary");
+    expect(hasTestId("revision-action-unfreeze")).toBe(false);
+    await clickTestId("revision-more");
+    expect(readTestId("revision-action-unfreeze")).toBe(MESSAGES.en["revision.action.unfreeze"]);
+  });
+
+  it("draws no ⋯ when the server offers only the primary step", async () => {
+    const { view } = mountActions(["freeze"], { variant: "split" });
+    await view;
+    expect(hasTestId("revision-action-freeze")).toBe(true);
+    expect(hasTestId("revision-more")).toBe(false);
+  });
+
+  it("opens the unfreeze dialog from the ⋯ menu", async () => {
+    stubApi({});
+    const { view } = mountActions(["unfreeze", "publish"], { variant: "split" });
+    await view;
+    await clickTestId("revision-more");
+    await clickTestId("revision-action-unfreeze");
+    expect(hasTestId("unfreeze-dialog")).toBe(true);
+  });
+});

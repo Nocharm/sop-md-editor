@@ -1,5 +1,5 @@
 // 단추 한 벌 — primary · secondary · ghost. data-testid는 호출부가 `surface-role`로 넘긴다.
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 
 type ButtonVariant = "primary" | "secondary" | "ghost";
 
@@ -9,7 +9,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   ghost: "text-ink-2 hover:bg-hover",
 };
 
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface ButtonProps extends ComponentProps<"button"> {
   variant?: ButtonVariant;
 }
 

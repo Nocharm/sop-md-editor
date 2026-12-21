@@ -1,4 +1,4 @@
-// 원문 편집 화면 — 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기 · 아래 검사 칸, 위 줄에 번호 다시 매기기 · PDF · 판 단추 · 기록 · 저장 상태 · 넣기 막대.
+// 원문 편집 화면 — 화면 머리(저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 미리보기 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기, 오른쪽 아래 검사 알약.
 // 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기는 서버가 계산한 것을 얹기만 한다.
 "use client";
 
@@ -6,8 +6,9 @@ import { markdown } from "@codemirror/lang-markdown";
 import type { ChangeSpec, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import { useImperativeHandle, useState, type Ref } from "react";
+import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 
+import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import type { DocLang, RevisionDetail, SourceView } from "@/lib/api-documents";
@@ -30,10 +31,11 @@ import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/li
 import { usePreview } from "@/lib/use-preview";
 
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
+import { PublishedBanner } from "@/components/revisions/published-banner";
 import { RevisionActions } from "@/components/revisions/revision-actions";
 
 import { AuthBanner } from "./auth-banner";
-import { CheckPanel } from "./check-panel";
+import { CheckPill } from "./check-pill";
 import { ConflictBanner } from "./conflict-banner";
 import { CopyTextButton } from "./copy-text-button";
 import { IconPicker } from "./icon-picker";
@@ -84,7 +86,7 @@ function CodeMirrorPane({ initial, initialSelection, readOnly, viewRef, extraExt
       role="region"
       data-testid="editor-source"
       aria-label={t("editor.source")}
-      className="h-[60vh] overflow-hidden rounded-md border border-line bg-surface"
+      className="h-full min-h-0 overflow-hidden rounded-md border border-line bg-surface"
     />
   );
 }
@@ -104,8 +106,15 @@ function findLineStart(text: string, line: number): number {
   return pos;
 }
 
+export interface EditorHeader {
+  crumbs: PageHeaderProps["crumbs"];
+  title: ReactNode;
+  meta: ReactNode;
+}
+
 interface SourceEditorProps {
   revision: RevisionDetail;
+  header: EditorHeader; // 판 화면이 지은 경로 · 제목 · 메타 — 단추는 자동 저장(flush)을 가진 이 칸이 얹는다
   source: SourceView;
   initialLine?: number; // 열 때 커서를 둘 줄(0부터) — 얼림 막힘 목록에서 다른 언어로 올 때
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
@@ -115,7 +124,7 @@ interface SourceEditorProps {
 }
 
 /** 다른 원문 · 다른 판으로 다시 열 때는 부르는 쪽이 key를 바꿔 새로 마운트한다(편집기 · 자동 저장 · 미리보기가 함께 처음부터) */
-export function SourceEditor({ revision, source, initialLine, onReload, onRevisionChanged, onOpenedNext, onOpenSource }: SourceEditorProps) {
+export function SourceEditor({ revision, header, source, initialLine, onReload, onRevisionChanged, onOpenedNext, onOpenSource }: SourceEditorProps) {
   const t = useT();
   const { id: revisionId, state: revisionState } = revision;
   const documentId = revision.document.id;
@@ -125,6 +134,7 @@ export function SourceEditor({ revision, source, initialLine, onReload, onRevisi
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isPreviewShown, setIsPreviewShown] = useState(true);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
   const autosave = useAutosave({
@@ -289,41 +299,58 @@ export function SourceEditor({ revision, source, initialLine, onReload, onRevisi
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button data-testid="renumber-run" disabled={isReadOnly || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
-          {t("editor.renumber")}
-        </Button>
-        <PdfButton revisionId={revisionId} lang={source.lang} isDraft={revisionState === "draft"} flush={autosave.flush} />
-        <RevisionActions
-          revision={revision}
-          flush={autosave.flush}
-          onChanged={onRevisionChanged}
-          onOpenedNext={onOpenedNext}
-          onSelectBlocker={handleSelectBlocker}
-        />
-        <Button data-testid="history-toggle" aria-pressed={isHistoryOpen} onClick={() => setIsHistoryOpen((isOpen) => !isOpen)}>
-          {t("history.toggle")}
-        </Button>
-        {renumberNote ? (
-          <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
-            {renumberNote.type === "failed"
-              ? t("editor.renumber.failed", { reason: describeApiError(renumberNote.error, t) })
-              : t("editor.renumber.none")}
-          </span>
-        ) : null}
-        <span className="ml-auto">
-          <SaveStatus state={autosave.state} savedAt={autosave.savedAt} sourceUpdatedAt={source.updated_at} failure={autosave.failure} />
-        </span>
-      </div>
-      <InsertToolbar
-        disabled={isReadOnly || !view}
-        canInsertImages={source.can_write}
-        note={insertNote}
-        onInsert={(item) => {
-          if (view) runInsert(view, item);
-        }}
+    // 창 높이에 맞춘 틀 — 머리 · 도구 줄 · 띠를 뺀 나머지가 두 칸이고, 두 칸 아래는 검사 알약 자리만큼 비운다(알약이 미리보기 끝 줄을 덮지 않게)
+    <div className="flex h-[calc(100dvh-3rem)] min-h-[36rem] min-w-0 flex-col gap-3">
+      <PageHeader
+        testId="editor-header"
+        crumbs={header.crumbs}
+        title={header.title}
+        meta={header.meta}
+        actions={
+          <>
+            <SaveStatus state={autosave.state} savedAt={autosave.savedAt} sourceUpdatedAt={source.updated_at} failure={autosave.failure} />
+            <Button data-testid="history-toggle" variant="ghost" aria-pressed={isHistoryOpen} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsHistoryOpen((isOpen) => !isOpen)}>
+              {t("history.toggle")}
+            </Button>
+            <PdfButton revisionId={revisionId} lang={source.lang} isDraft={revisionState === "draft"} flush={autosave.flush} />
+            <RevisionActions
+              variant="split"
+              revision={revision}
+              flush={autosave.flush}
+              onChanged={onRevisionChanged}
+              onOpenedNext={onOpenedNext}
+              onSelectBlocker={handleSelectBlocker}
+            />
+          </>
+        }
       />
+      {revisionState === "published" ? <PublishedBanner /> : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2">
+        <InsertToolbar
+          disabled={isReadOnly || !view}
+          canInsertImages={source.can_write}
+          note={insertNote}
+          onInsert={(item) => {
+            if (view) runInsert(view, item);
+          }}
+        />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {renumberNote ? (
+            <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
+              {renumberNote.type === "failed"
+                ? t("editor.renumber.failed", { reason: describeApiError(renumberNote.error, t) })
+                : t("editor.renumber.none")}
+            </span>
+          ) : null}
+          <Button data-testid="renumber-run" disabled={isReadOnly || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
+            {t("editor.renumber")}
+          </Button>
+          {/* 끄면 미리보기 칸만 숨긴다 — 미리보기 계산 · 검사 · 표 자리는 계속 돈다 */}
+          <Button data-testid="preview-toggle" aria-pressed={isPreviewShown} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsPreviewShown((isShown) => !isShown)}>
+            {t("editor.preview")}
+          </Button>
+        </div>
+      </div>
       {keptText.text !== null ? <KeptTextBanner text={keptText.text} onDiscard={keptText.discard} /> : null}
       {autosave.state === "auth" ? <AuthBanner readText={readEditorText} onSignIn={signInAgain ? handleSignInAgain : null} /> : null}
       {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={readEditorText} /> : null}
@@ -334,22 +361,7 @@ export function SourceEditor({ revision, source, initialLine, onReload, onRevisi
           {autosave.failure !== null ? <CopyTextButton testId="editor-readonly-copy" readText={readEditorText} /> : null}
         </div>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <CodeMirrorPane
-          initial={source.source}
-          initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
-          readOnly={isReadOnly} viewRef={setView} extraExtensions={insertExtensions} />
-        <PreviewPane
-          mediaLoader={mediaLoader}
-          html={preview.html}
-          pending={preview.pending}
-          isLoaded={preview.isLoaded}
-          error={preview.error}
-          view={view}
-          onSelectLine={moveCursorToLine}
-        />
-      </div>
-      <CheckPanel checks={preview.checks} canFix={!isReadOnly} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
+      {/* 기록은 두 칸 위에 — 아래에 두면 창 높이에 맞춘 두 칸에 가려 누른 뒤 보이지 않는다 */}
       {isHistoryOpen ? (
         <HistoryPanel
           documentId={documentId}
@@ -361,6 +373,25 @@ export function SourceEditor({ revision, source, initialLine, onReload, onRevisi
           refreshKey={`${revisionState}-${source.version}`}
         />
       ) : null}
+      <div
+        className={`mb-10 grid min-h-[16rem] flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isPreviewShown ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
+      >
+        <CodeMirrorPane
+          initial={source.source}
+          initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
+          readOnly={isReadOnly} viewRef={setView} extraExtensions={insertExtensions} />
+        <PreviewPane
+          isHidden={!isPreviewShown}
+          mediaLoader={mediaLoader}
+          html={preview.html}
+          pending={preview.pending}
+          isLoaded={preview.isLoaded}
+          error={preview.error}
+          view={view}
+          onSelectLine={moveCursorToLine}
+        />
+      </div>
+      <CheckPill checks={preview.checks} canFix={!isReadOnly} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
       {dialog?.kind === "table" ? <TableGridDialog target={dialog.target} onClose={closeDialog} onApply={handleTableApply} /> : null}
       {dialog?.kind === "image" ? <ImageDialog documentId={documentId} onInsert={handleImageInsert} onClose={closeDialog} /> : null}
       {dialog?.kind === "icon" ? (

@@ -1,16 +1,19 @@
-// 넣기 막대 — 제목(1–6) · 번호 목록 · 점 목록 · Why · 참고 · 주의 · 표 · 그림 · 아이콘 · 가로줄, 그리고 붙여넣기 · 넣기 알림 한 줄.
+// 넣기 막대 — 자주 쓰는 것(제목(1–6) · 번호 목록 · 점 목록 · Why · 표 · 아이콘)은 밖에, 나머지(참고 · 주의 · 그림 · 가로줄)는 "+ Insert" 메뉴 안에(설계 개편 6.6), 그리고 붙여넣기 · 넣기 알림 한 줄.
 // 같은 항목을 원문 줄 첫머리 / 메뉴로도 고른다(cm-slash-menu). 그림은 작성자에게만 — 올리기는 서버가 다시 본다.
 "use client";
 
 import type { ChangeEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
+import { Menu } from "@/components/ui/menu";
 import { describeApiError } from "@/lib/api";
 import type { PasteNote } from "@/lib/cm-paste";
 import { useT } from "@/lib/i18n";
-import { describeInsertItem, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
+import { describeInsertItem, INSERT_ITEMS, type InsertItem, type InsertKind } from "@/lib/insert-model";
 
 const HEADING_ITEMS = INSERT_ITEMS.filter((item) => item.kind === "heading");
+const OUTSIDE_KINDS: ReadonlySet<InsertKind> = new Set(["numbered", "bullet", "why", "table", "icon"]); // 제목 select와 함께 밖에 — 나머지는 메뉴 안
 
 interface InsertToolbarProps {
   disabled: boolean;
@@ -21,7 +24,9 @@ interface InsertToolbarProps {
 
 export function InsertToolbar({ disabled, canInsertImages, note, onInsert }: InsertToolbarProps) {
   const t = useT();
-  const buttons = INSERT_ITEMS.filter((item) => item.kind !== "heading" && (canInsertImages || item.kind !== "image"));
+  const items = INSERT_ITEMS.filter((item) => item.kind !== "heading" && (canInsertImages || item.kind !== "image"));
+  const outside = items.filter((item) => OUTSIDE_KINDS.has(item.kind));
+  const folded = items.filter((item) => !OUTSIDE_KINDS.has(item.kind));
 
   function handleHeading(event: ChangeEvent<HTMLSelectElement>) {
     const item = HEADING_ITEMS.find((heading) => String(heading.level) === event.target.value);
@@ -49,11 +54,39 @@ export function InsertToolbar({ disabled, canInsertImages, note, onInsert }: Ins
             </option>
           ))}
         </select>
-        {buttons.map((item) => (
+        {outside.map((item) => (
           <Button key={item.id} data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)}>
             {describeInsertItem(item, t)}
           </Button>
         ))}
+        <Menu
+          testId="insert-more-menu"
+          label={t("insert.more")}
+          trigger={(props) => (
+            <Button {...props} data-testid="insert-more" disabled={disabled} className="gap-1">
+              <Icon name="plus" />
+              {t("insert.toolbar")}
+              <Icon name="chevron-down" />
+            </Button>
+          )}
+        >
+          {(close) =>
+            folded.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`insert-${item.kind}`}
+                onClick={() => {
+                  close();
+                  onInsert(item);
+                }}
+                className="flex w-full items-center rounded-md px-3 py-1.5 text-left text-sm hover:bg-hover"
+              >
+                {describeInsertItem(item, t)}
+              </button>
+            ))
+          }
+        </Menu>
       </div>
       {note ? <InsertNote note={note} /> : null}
     </div>
