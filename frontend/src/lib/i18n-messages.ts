@@ -175,6 +175,12 @@ const EN: Record<string, string> = {
   "rule.rules_invalid": "The template rules are not valid.",
   "rule.unknown_department": "The department is unknown.",
   "rule.unknown_employee": "The person is unknown.",
+  "rule.not_allowed": "Only an author of this revision or an administrator can do this.",
+  "rule.checks_blocking": "Blocking problems stop this revision from being frozen. Fix them and try again.",
+  "rule.not_frozen": "This revision is not frozen.",
+  "rule.dates_order": "The effective date cannot be earlier than the approval date.",
+  "rule.revision_open": "A new revision can be opened only after the latest revision is published.",
+  "rule.compare_other_document": "Only texts of the same document can be compared.",
   "check.raw_html": "Raw HTML is not allowed. Only <br> inside a table cell is.",
   "check.indented_code": "Indented code blocks are not allowed. Remove the indent.",
   "check.flowchart_pending": "Flowcharts are not supported yet. A revision with one cannot be frozen.",
@@ -201,6 +207,10 @@ const EN: Record<string, string> = {
   "check.table_merge_no_left": "A merged cell (||) has no cell to its left.",
   "check.table_merge_no_above": "A merged cell (^^) has no body cell above it.",
   "check.table_merge_not_rectangle": "Merged cells do not form a rectangle.",
+  "check.freeze_doc_no": "A revision needs a document number (doc_no) to be frozen.",
+  "check.freeze_rev": "A revision needs a revision number (rev) to be frozen.",
+  "check.rev_not_changed": "The revision number {rev} is the same as the previous revision's. Raise it.",
+  "check.doc_no_taken": "Another document already uses the number {doc_no}.",
 };
 
 const KO: Record<string, string> = {
@@ -375,6 +385,12 @@ const KO: Record<string, string> = {
   "rule.rules_invalid": "템플릿 규칙이 올바르지 않습니다.",
   "rule.unknown_department": "알 수 없는 부서입니다.",
   "rule.unknown_employee": "알 수 없는 사람입니다.",
+  "rule.not_allowed": "이 판의 작성자나 관리자만 할 수 있습니다.",
+  "rule.checks_blocking": "막는 검사가 있어 판을 얼릴 수 없습니다. 고친 뒤 다시 시도하세요.",
+  "rule.not_frozen": "얼린 판이 아닙니다.",
+  "rule.dates_order": "시행일은 승인일보다 앞설 수 없습니다.",
+  "rule.revision_open": "마지막 판이 발행된 뒤에만 새 판을 열 수 있습니다.",
+  "rule.compare_other_document": "같은 문서의 글끼리만 비교할 수 있습니다.",
   "check.raw_html": "원시 HTML은 쓸 수 없습니다. 표 칸 안의 <br>만 됩니다.",
   "check.indented_code": "들여쓴 코드 블록은 쓸 수 없습니다. 들여쓰기를 지우세요.",
   "check.flowchart_pending": "흐름도는 아직 지원하지 않습니다. 흐름도가 있으면 판을 얼릴 수 없습니다.",
@@ -401,6 +417,10 @@ const KO: Record<string, string> = {
   "check.table_merge_no_left": "왼쪽에 합칠 칸이 없는 병합(||)입니다.",
   "check.table_merge_no_above": "위에 합칠 본문 칸이 없는 병합(^^)입니다.",
   "check.table_merge_not_rectangle": "합친 칸들이 직사각형을 이루지 않습니다.",
+  "check.freeze_doc_no": "판을 얼리려면 문서 번호(doc_no)가 있어야 합니다.",
+  "check.freeze_rev": "판을 얼리려면 판 번호(rev)가 있어야 합니다.",
+  "check.rev_not_changed": "판 번호 {rev}가 앞 판과 같습니다. 올려 적으세요.",
+  "check.doc_no_taken": "다른 문서가 이미 쓰는 번호입니다: {doc_no}",
 };
 
 export const MESSAGES: Record<Lang, Record<string, string>> = { en: EN, ko: KO };

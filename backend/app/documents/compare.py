@@ -1,0 +1,268 @@
+"""블록 비교(설계 §6.1) — 두 원문을 블록 표지로 짝지어 같음 · 바뀜 · 더함 · 지움 · 옮김을, 블록마다 원문 줄(표지를 뺀)과 미리보기 HTML로."""
+
+import bisect
+import difflib
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from html import escape
+from typing import Any, Literal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dialect import BlockRef, IconView, ParsedDocument, build_doc_tree, render_html
+from app.documents.models import Lang, Revision, RevisionSource
+from app.documents.service import load_revision, load_snapshot, load_source
+from app.errors import raise_rule
+
+DiffStatus = Literal["same", "changed", "added", "removed", "moved"]
+WordOp = Literal["same", "add", "del"]
+Word = tuple[WordOp, str]
+Node = dict[str, Any]
+
+FRONT_MATTER_ID = "front-matter"  # 문서 머리의 가짜 블록 표지 — 방언 표지(b-…)와 겹치지 않는다
+WORD_RE = re.compile(r"\s+|[^\s]+")  # 낱말 = 공백 덩이 또는 공백 아닌 덩이 — 이어 붙이면 원문 그대로
+LINE_DIFF_LIMIT = 4_000_000  # 한 블록 두 쪽 줄 수의 곱 한도 — 넘으면 줄 비교 없이 블록 통째로 지움 하나 · 더함 하나. 같은 줄이 많은 최악(2,000줄 × 2,000줄)이 ≈ 0.3초, 5,000줄이면 2초(2026-12-21 측정) — 올리면 큰 표 · 울타리 비교가 단일 워커를 오래 붙든다
+WORD_DIFF_LIMIT = 1_000_000  # 바뀐 줄 덩이의 낱말 수 곱 한도 — 넘으면 낱말 비교 없이 그 덩이를 지움 하나 · 더함 하나로(SequenceMatcher는 제곱으로 느려진다, 300줄 표 낱말 비교 ≈ 2초 — 2026-12-21 측정). 올리면 느려지고 내리면 큰 덩이의 낱말 표시가 빠진다
+LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart"})  # 나무에서 표지 블록(BlockRef)이 되는 노드
+CONTAINER_KINDS = frozenset({"list", "quote", "box"})  # 안의 블록을 감싸는 노드 — 블록 미리보기에 그 블록으로 가는 길만 남긴다
+
+
+@dataclass(frozen=True)
+class BlockDiff:
+    status: DiffStatus
+    block_id: str | None
+    old_source: str | None  # 블록 원문 줄(표지는 뺀다 — 원문 비교)
+    new_source: str | None
+    old_html: str | None  # 그 블록의 미리보기(미리보기 비교)
+    new_html: str | None
+    words: list[Word] | None  # changed만 — 원문 낱말 비교
+
+
+@dataclass(frozen=True)
+class CompareText:
+    document_id: int
+    label: str
+    source: str
+
+
+@dataclass(frozen=True)
+class _Side:
+    block_id: str | None
+    source: str
+    html: str
+
+
+async def load_compare_text(session: AsyncSession, ref: str, lang: Lang) -> CompareText:
+    """비교할 글 하나 — rev-<id>는 그 판의 지금 원문, snap-<id>는 그 저장 기록의 글. 기록이 다른 언어 원문의 것이면 이 언어 아래에 없다(404)."""
+    kind, _, raw_id = ref.partition("-")
+    if kind == "rev":
+        revision = await load_revision(session, int(raw_id))
+        source = await load_source(session, revision.id, lang)
+        return CompareText(revision.document_id, _format_revision_label(revision), source.source)
+    snapshot = await load_snapshot(session, int(raw_id))
+    owner = (await session.execute(select(RevisionSource.revision_id, RevisionSource.lang).where(RevisionSource.id == snapshot.source_id))).one()
+    if owner.lang != lang:
+        raise_rule(404, "snapshot_not_found")
+    revision = await load_revision(session, owner.revision_id)
+    return CompareText(revision.document_id, f"{_format_revision_label(revision)} · v{snapshot.version}", snapshot.source)
+
+
+def _format_revision_label(revision: Revision) -> str:
+    """화면 언어와 상관없는 이름표 — 원문 머리 Rev.(없으면 —)와 판 차례."""
+    return f"Rev. {revision.rev_label or '—'} (#{revision.seq})"
+
+
+def compare_documents(old: ParsedDocument, new: ParsedDocument, *, icons: Mapping[str, IconView]) -> list[BlockDiff]:
+    """표지로 짝짓고(표지 없는 블록은 added · removed), 새 글 차례로 늘어놓되 지운 블록은 옛 글에서 바로 앞 짝 블록(뒤에 붙은
+    더한 블록들) 뒤에. 원문이 다르면 changed + 낱말 비교, 같은데 짝 차례가 거꾸로면(가장 긴 차례 밖) moved. 맨 앞은 문서 머리."""
+    old_sides = _read_sides(old, icons)
+    new_sides = _read_sides(new, icons)
+    old_index: dict[str, int] = {}
+    for index, side in enumerate(old_sides):
+        if side.block_id is not None:
+            old_index.setdefault(side.block_id, index)
+    pairs: dict[int, int] = {}  # 새 자리 → 옛 자리
+    paired_old: set[int] = set()
+    for index, side in enumerate(new_sides):
+        found = old_index.get(side.block_id) if side.block_id is not None else None
+        if found is not None and found not in paired_old:
+            pairs[index] = found
+            paired_old.add(found)
+    in_order = _find_in_order(list(pairs.values()))  # 새 자리 차례로 넣었다
+    removed_after: dict[int | None, list[_Side]] = {}  # 앞 짝 블록의 옛 자리(없으면 None) → 그 뒤에서 지운 블록
+    anchor: int | None = None
+    for index, side in enumerate(old_sides):
+        if index in paired_old:
+            anchor = index
+        else:
+            removed_after.setdefault(anchor, []).append(side)
+    diffs = [_compare_front_matter(old, new)]
+    pending = removed_after.get(None, [])
+    for index, side in enumerate(new_sides):
+        if index not in pairs:
+            diffs.append(BlockDiff("added", side.block_id, None, side.source, None, side.html, None))
+            continue
+        diffs.extend(_build_removed(pending))
+        before = old_sides[pairs[index]]
+        diffs.append(_compare_pair(before, side, is_in_order=pairs[index] in in_order))
+        pending = removed_after.get(pairs[index], [])
+    diffs.extend(_build_removed(pending))
+    return diffs
+
+
+def render_block_html(parsed: ParsedDocument, block_id: str, *, icons: Mapping[str, IconView]) -> str:
+    """표지 블록 하나의 미리보기 — 목록 · 인용 · 상자 안이면 그 블록으로 가는 감싸개만 남겨(번호 단계는 제 번호로) 그린다."""
+    block = next((found for found in parsed.blocks if found.id == block_id), None)
+    if block is None:
+        raise ValueError(f"block {block_id} is not in the document")
+    return _BlockRenderer(parsed, icons).render(block)
+
+
+class _BlockRenderer:
+    """나무를 한 번 만들고, 표지 블록마다(나무 노드 줄 = 블록 첫 줄) 뿌리에서 그 노드까지의 길을 둔다."""
+
+    def __init__(self, parsed: ParsedDocument, icons: Mapping[str, IconView]) -> None:
+        self.icons = icons
+        self.paths: dict[int, tuple[Node, tuple[tuple[Node, int], ...]]] = {}
+        stack: list[tuple[Node, tuple[tuple[Node, int], ...]]] = [(node, ()) for node in reversed(build_doc_tree(parsed)["blocks"])]
+        while stack:
+            node, ancestors = stack.pop()
+            if node["t"] in LEAF_KINDS:
+                self.paths.setdefault(node["line"], (node, ancestors))
+            elif node["t"] == "list":
+                for item_index in reversed(range(len(node["items"]))):
+                    path = (*ancestors, (node, item_index))
+                    stack.extend((child, path) for child in reversed(node["items"][item_index]["blocks"]))
+            elif node["t"] in CONTAINER_KINDS:
+                stack.extend((child, (*ancestors, (node, -1))) for child in reversed(node["blocks"]))
+
+    def render(self, block: BlockRef) -> str:
+        found = self.paths.get(block.line_start)
+        if found is None:
+            return ""
+        node, ancestors = found
+        for container, item_index in reversed(ancestors):
+            if container["t"] == "list":
+                item = container["items"][item_index]
+                start = container["start"] + item_index if container["ordered"] else container["start"]
+                node = {**container, "start": start, "items": [{**item, "blocks": [node]}]}
+            else:
+                node = {**container, "blocks": [node]}
+        return render_html({"blocks": [node]}, icons=self.icons)
+
+
+def _read_sides(parsed: ParsedDocument, icons: Mapping[str, IconView]) -> list[_Side]:
+    renderer = _BlockRenderer(parsed, icons)
+    return [_Side(block.id, _read_block_source(parsed, block), renderer.render(block)) for block in parsed.blocks]
+
+
+def _read_block_source(parsed: ParsedDocument, block: BlockRef) -> str:
+    """블록의 원문 줄 — 제목 · 문단 끝 표지는 잘라 낸다(표 · 울타리 표지 줄은 블록 줄 밖에 있다)."""
+    start = parsed.line_starts[block.line_start]
+    last = block.line_end - 1
+    end = parsed.line_starts[last] + len(parsed.lines[last])
+    if block.marker is not None and start <= block.marker[0] < end:
+        return parsed.source[start : block.marker[0]] + parsed.source[block.marker[1] : end]
+    return parsed.source[start:end]
+
+
+def _compare_front_matter(old: ParsedDocument, new: ParsedDocument) -> BlockDiff:
+    """문서 머리는 늘 짝이 있는 가짜 블록 하나 — 없으면 빈 글로 본다."""
+    old_source, new_source = _read_front_matter_source(old), _read_front_matter_source(new)
+    status: DiffStatus = "same" if old_source == new_source else "changed"
+    words = None if status == "same" else _compare_words(old_source, new_source)
+    old_html, new_html = _render_front_matter(old.front_matter), _render_front_matter(new.front_matter)
+    return BlockDiff(status, FRONT_MATTER_ID, old_source, new_source, old_html, new_html, words)
+
+
+def _read_front_matter_source(parsed: ParsedDocument) -> str:
+    token = parsed.tokens[0] if parsed.tokens else None
+    if token is None or token.type != "front_matter" or not token.map:
+        return ""
+    start, end = token.map
+    return "\n".join(parsed.lines[start:end])
+
+
+def _render_front_matter(meta: Mapping[str, str]) -> str:
+    """미리보기 HTML은 문서 머리를 그리지 않는다(PDF 머리 칸이 그린다) — 비교에서는 칸 이름 · 값 표로."""
+    if not meta:
+        return ""
+    rows = "".join(f"<tr><th>{escape(key)}</th><td>{escape(value)}</td></tr>" for key, value in meta.items())
+    return f'<table class="md-meta"><tbody>{rows}</tbody></table>'
+
+
+def _compare_pair(old: _Side, new: _Side, *, is_in_order: bool) -> BlockDiff:
+    if old.source != new.source:
+        return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, _compare_words(old.source, new.source))
+    status: DiffStatus = "same" if is_in_order else "moved"
+    return BlockDiff(status, new.block_id, old.source, new.source, old.html, new.html, None)
+
+
+def _build_removed(sides: Sequence[_Side]) -> list[BlockDiff]:
+    return [BlockDiff("removed", side.block_id, side.source, None, side.html, None, None) for side in sides]
+
+
+def _find_in_order(values: Sequence[int]) -> set[int]:
+    """가장 긴 증가 부분열의 값들(옛 자리) — 이 차례를 지킨 짝은 그대로, 나머지 짝은 옮긴 것. O(n log n)."""
+    tail_values: list[int] = []
+    tail_positions: list[int] = []
+    previous = [-1] * len(values)
+    for position, value in enumerate(values):
+        index = bisect.bisect_left(tail_values, value)
+        if index > 0:
+            previous[position] = tail_positions[index - 1]
+        if index == len(tail_values):
+            tail_values.append(value)
+            tail_positions.append(position)
+        else:
+            tail_values[index] = value
+            tail_positions[index] = position
+    kept: set[int] = set()
+    position = tail_positions[-1] if tail_positions else -1
+    while position != -1:
+        kept.add(values[position])
+        position = previous[position]
+    return kept
+
+
+def _compare_words(old: str, new: str) -> list[Word]:
+    """원문 낱말 비교 — 줄로 먼저 짝짓고 바뀐 줄 덩이 안에서만 낱말을 본다(같은 줄은 낱말 비교를 건너뛴다).
+    낱말 하나가 한 항목이라 이어 붙이면 양쪽 원문이 그대로 나온다. 줄 · 낱말 비교가 한도를 넘는 덩이는 지움 하나 · 더함 하나."""
+    old_lines, new_lines = old.splitlines(keepends=True), new.splitlines(keepends=True)
+    if len(old_lines) * len(new_lines) > LINE_DIFF_LIMIT:
+        return _replace_whole(old, new)
+    words: list[Word] = []
+    for tag, a1, a2, b1, b2 in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes():
+        old_words = WORD_RE.findall("".join(old_lines[a1:a2]))
+        if tag == "equal":
+            words.extend(("same", word) for word in old_words)
+            continue
+        new_words = WORD_RE.findall("".join(new_lines[b1:b2]))
+        if len(old_words) * len(new_words) > WORD_DIFF_LIMIT:
+            words.extend(_replace_whole("".join(old_lines[a1:a2]), "".join(new_lines[b1:b2])))
+            continue
+        words.extend(_compare_word_lists(old_words, new_words))
+    return words
+
+
+def _replace_whole(old: str, new: str) -> list[Word]:
+    """비교하기에 너무 큰 덩이 — 지움 하나 · 더함 하나(빈 쪽은 뺀다). 이어 붙이면 양쪽 원문 그대로라 화면이 같은 꼴로 그린다."""
+    words: list[Word] = []
+    if old:
+        words.append(("del", old))
+    if new:
+        words.append(("add", new))
+    return words
+
+
+def _compare_word_lists(old_words: list[str], new_words: list[str]) -> list[Word]:
+    words: list[Word] = []
+    for tag, a1, a2, b1, b2 in difflib.SequenceMatcher(None, old_words, new_words, autojunk=False).get_opcodes():
+        if tag == "equal":
+            words.extend(("same", word) for word in old_words[a1:a2])
+        else:
+            words.extend(("del", word) for word in old_words[a1:a2])
+            words.extend(("add", word) for word in new_words[b1:b2])
+    return words

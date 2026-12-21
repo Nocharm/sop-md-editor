@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
@@ -78,6 +78,14 @@ async def store_revision_pdf(session: AsyncSession, *, revision_id: int, lang: L
     else:
         row.data, row.sha256, row.created_by, row.created_at = data, digest, actor, now()
     await session.flush()
+
+
+async def delete_stored_pdfs(session: AsyncSession, *, revision_id: int) -> dict[str, str]:
+    """얼림을 풀 때 보관본을 지우고 지운 것의 sha256을 언어별로 돌려준다(사건에 남긴다 — D8). commit은 부르는 쪽이 한다."""
+    query = select(RevisionPdf.lang, RevisionPdf.sha256).where(RevisionPdf.revision_id == revision_id).order_by(RevisionPdf.lang)
+    digests = dict((await session.execute(query)).tuples().all())
+    await session.execute(delete(RevisionPdf).where(RevisionPdf.revision_id == revision_id))
+    return digests
 
 
 async def load_stored_pdf(session: AsyncSession, *, revision_id: int, lang: Lang) -> bytes | None:

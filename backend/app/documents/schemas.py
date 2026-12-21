@@ -3,10 +3,21 @@
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from app.documents.compare import DiffStatus, Word
+from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
 from app.text_input import MAX_SOURCE_CHARS, StoredText
+
+MAX_REASON_CHARS = 500  # 얼림 풀기 사유 — 사건 payload에 그대로 남는다
+
+
+def _require_text(value: str) -> str:
+    # StringConstraints의 min_length는 앞 검증기(StoredText) 뒤에 붙으면 공백을 떼기 전에 재서 공백뿐인 글이 지나간다
+    if not value:
+        raise ValueError("must not be blank")
+    return value
 
 
 class CreateDocumentIn(BaseModel):
@@ -78,6 +89,7 @@ class RevisionOut(BaseModel):
     approved_on: date | None
     effective_on: date | None
     sources: list[SourceMetaOut]
+    actions: list[RevisionAction]  # 서버 판정(list_revision_actions) — 화면은 이것만 보고 판 단추를 그린다
 
 
 class DocumentOut(BaseModel):
@@ -137,6 +149,35 @@ class SnapshotDetailOut(SnapshotOut):
 class RestoreSnapshotIn(BaseModel):
     snapshot_id: int
     base_version: int = Field(ge=1)
+
+
+class UnfreezeIn(BaseModel):
+    reason: Annotated[StoredText, StringConstraints(strip_whitespace=True, max_length=MAX_REASON_CHARS), AfterValidator(_require_text)]
+
+
+class PublishIn(BaseModel):
+    approved_on: date
+    effective_on: date
+
+
+class CompareSideOut(BaseModel):
+    label: str
+
+
+class BlockDiffOut(BaseModel):
+    status: DiffStatus
+    block_id: str | None
+    old_source: str | None
+    new_source: str | None
+    old_html: str | None
+    new_html: str | None
+    words: list[Word] | None  # changed만 — [쪽, 낱말], 이어 붙이면 양쪽 원문
+
+
+class CompareOut(BaseModel):
+    old: CompareSideOut
+    new: CompareSideOut
+    blocks: list[BlockDiffOut]
 
 
 class EventOut(BaseModel):
