@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 
 import "./globals.css";
+import "./preview.css";
 
 import { fontUi } from "@/app/fonts";
 import { Providers } from "@/components/providers";

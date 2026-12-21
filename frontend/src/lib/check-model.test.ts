@@ -1,0 +1,47 @@
+// 검사 칸 모양 시험 — 막음 먼저 · 경고 다음(서버 차례는 그대로), 검사 코드는 check.<code> 문구로.
+import { describe, expect, it } from "vitest";
+
+import type { Issue } from "./api-preview";
+import { describeCheck, groupChecks } from "./check-model";
+import { interpolateMessage } from "./i18n";
+import { MESSAGES, type Translate } from "./i18n-messages";
+
+const t: Translate = (key, args) => interpolateMessage(MESSAGES.en[key] ?? key, args);
+
+function makeIssue(code: string, severity: Issue["severity"], line: number, args: Issue["args"] = {}): Issue {
+  return { code, severity, line, args, block_id: null, fix: [] };
+}
+
+describe("groupChecks", () => {
+  it("groups block before warn", () => {
+    const checks = [
+      makeIssue("why_outside_list", "warn", 1),
+      makeIssue("raw_html", "block", 2),
+      makeIssue("icon_provisional", "warn", 3, { key: "a" }),
+      makeIssue("code_fence", "block", 4, { lang: "py" }),
+    ];
+    const { block, warn } = groupChecks(checks);
+    expect(block.map((issue) => issue.line)).toEqual([2, 4]);
+    expect(warn.map((issue) => issue.line)).toEqual([1, 3]);
+  });
+
+  it("gives two empty groups for no checks", () => {
+    expect(groupChecks([])).toEqual({ block: [], warn: [] });
+  });
+});
+
+describe("describeCheck", () => {
+  it("fills the check message with its args", () => {
+    expect(describeCheck(makeIssue("icon_merged", "warn", 0, { key: "old-key", into: "new-key" }), t)).toBe(
+      "The icon old-key was merged into new-key. Use new-key instead.",
+    );
+    expect(describeCheck(makeIssue("number_level_mismatch", "block", 0, { level: 2, depth: 3 }), t)).toBe(
+      "This heading is level 2 but its number has 3 parts.",
+    );
+  });
+
+  it("names the code of a check this screen has no message for", () => {
+    expect(describeCheck(makeIssue("brand_new_check", "block", 0), t)).toBe(t("check-panel.unknown", { code: "brand_new_check" }));
+    expect(t("check-panel.unknown", { code: "x" })).not.toBe("check-panel.unknown");
+  });
+});

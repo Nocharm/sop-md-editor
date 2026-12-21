@@ -914,7 +914,7 @@ export function describeCheck(issue: Issue, t: Translate): string   // check.<co
 - 화면: 왼쪽 원문 · 오른쪽 미리보기(`preview-pane`), 아래 검사 칸(`check-panel` — 막음 n · 경고 n, 줄 `check-item-<i>`을 누르면 그 줄로 커서 · 굴림, `fix`가 있으면 `check-fix-<i>` — 미리보기를 보낸 글 이후 고친 것은 T11 `mapServerEdits`와 같은 방식으로 옮겨 얹는다(사용자 고침이라 dirty · 되돌리기에 들어간다)). 칸 위 단추 `renumber-run`(번호 다시 매기기 — 결과를 한 번의 고침으로) · `pdf-download`(PDF, 초안은 DRAFT, 받는 중 막음, 실패는 `describeApiError`).
 - 미리보기에서 블록을 누르면 원문 그 줄로(`data-line`).
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```ts
 it("strips scripts and event handlers", () => {
@@ -930,7 +930,7 @@ it("interpolates between anchors", () => {
 });
 it("groups block before warn", ...);
 ```
-- [ ] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 커밋** — `feat(editor): server preview, check panel and PDF download — 서버 미리보기 · 검사 칸 · PDF 받기`
+- [x] **Step 2: 구현** · **Step 3: 확인**(lint · tsc · vitest · build) · **Step 4: 커밋** — `feat(editor): server preview, check panel and PDF download — 서버 미리보기 · 검사 칸 · PDF 받기`
 
 ## Task 13: 넣기 도우미
 

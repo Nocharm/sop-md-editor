@@ -1,4 +1,4 @@
-// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문). 왼쪽 칸이 원문, 오른쪽 칸은 미리보기 자리다.
+// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문). 왼쪽 원문 · 오른쪽 미리보기 · 아래 검사 칸은 SourceEditor가 그린다.
 "use client";
 
 import Link from "next/link";
@@ -22,15 +22,13 @@ function RevisionSource({ revision, lang }: RevisionSourceProps) {
   if (error) return <p data-testid="editor-error" className="text-danger">{describeApiError(error, t)}</p>;
   if (!data) return <p data-testid="editor-loading" className="text-ink-3">{t("common.loading")}</p>;
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <SourceEditor
-        key={`${revision.id}-${lang}-${data.version}`}
-        revisionId={revision.id}
-        revisionState={revision.state}
-        source={data}
-        onReload={reload}
-      />
-    </div>
+    <SourceEditor
+      key={`${revision.id}-${lang}-${data.version}`}
+      revisionId={revision.id}
+      revisionState={revision.state}
+      source={data}
+      onReload={reload}
+    />
   );
 }
 
