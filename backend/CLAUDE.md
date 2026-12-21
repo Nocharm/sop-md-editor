@@ -15,8 +15,10 @@ backend(FastAPI) 구조와 backend에만 걸리는 규칙. 이 폴더의 파일�
 - `app/errors.py` — `raise_rule(status, code, **context)`.
 - `app/dialect/` — 방언 핵심(순수 — stdlib · markdown-it · PyYAML만, `tests/dialect/test_parse.py`가 import를 본다). `parse_document`(표지 줄을 지우고 읽어 표 · 울타리 앞에 붙이기 · 제목 · 문단 끝 표지 · `:icon[키]` 토큰 · 병합 표 격자 · front matter는 `yaml.BaseLoader`만) · `ensure_block_ids` · `apply_edits` · `build_doc_tree`(D6 JSON 나무) · `render_html` · `check_dialect` · 표 `split_table_row` · `read_table_grid` · `format_table` · `validate_grid` · UTF-16 `offsets`. 검사 코드는 `Issue("<code>", …)` 첫 인자 글자 그대로.
 - `app/templates/` — 문서 종류별 검사 규칙(표 `template_rule_sets`, 리비전 `0003`, 활성 = 가장 큰 version). `rules.py`(`parse_rules` → `RuleError.path` · `check_template` 장 / 머리 칸 / 번호 판정 · `build_skeleton`) · `numbering.py`(`read_clause_number` · `check_numbering` · `renumber_clauses`, 제목 + 7마디 번호 문단이 한 줄로 이어 센다) · `service.py`(판 쌓기 · lifespan `seed_default_rule_sets` — 행이 없는 종류만 v1) · `router.py`(`/api/doc-kinds` · `/api/templates/{kind}` · `/api/admin/templates`) · `defaults/sop.json` · `wi.json`(임시, 회사 템플릿이 오면 새 판).
-- `alembic/` — 기준선 `0001`(표 없음), `0002` 디렉터리, `0003` 템플릿 규칙. 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
-- `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`, `sysadmin` 픽스처(`APP_SYSADMINS=dev.admin`).
+- `app/text_input.py` — API 경계 글 칸: `StoredText`(NUL · 서로게이트면 422) · `has_unstorable_char` · `MAX_SOURCE_CHARS`(원문 50만 자). DB까지 가는 글 칸은 이것을 쓴다.
+- `app/documents/` — 문서 · 판 · 언어별 원문 · 저장 기록 · 판 사건(표 `documents` · `revisions` · `revision_sources` · `source_snapshots` · `revision_events`, 리비전 `0004` — FK는 CASCADE, 규칙 묶음 참조만 빼고). `service.py`: **원문 쓰기 판정은 `can_write_source`(draft이고 작성자) 한 곳**, `save_source`의 저장 차례(판 → 원문 잠금 · draft · 작성자 · version → `ensure_block_ids` → 조건부 UPDATE → 같은 사람 autosave 기록을 창 시작 `window_started_at`부터 10분 안이면 덮기(창은 고정) → 목록 사본 rev · doc_no · title)가 판정이다, `restore_snapshot` · `change_author`(작성자나 관리자 → 재직자) · `record_event`(payload에 원문 글 금지). `router.py`: 읽기 · 만들기는 로그인한 누구나(D10), `id_edits`는 보낸 글 기준 UTF-16.
+- `alembic/` — 기준선 `0001`(표 없음), `0002` 디렉터리, `0003` 템플릿 규칙, `0004` 문서. 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
+- `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`, `sysadmin` 픽스처(`APP_SYSADMINS=dev.admin`). `tests/documents/__init__.py` — 문서 API 시험 도우미(`post_doc` · `put_source` · `apply_utf16_edits` …).
 
 ## 불변식
 
