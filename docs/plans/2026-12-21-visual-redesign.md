@@ -129,11 +129,11 @@
 **Interfaces:**
 - Produces (`lib/accent.ts`): `ACCENT_IDS: readonly ["indigo","green","amber","rose","slate","mono"]` · `type AccentId` · `DEFAULT_ACCENT = "indigo"` · `ACCENT_STORAGE_KEY = "smde.accent"` · `normalizeAccent(value: string | null): AccentId` · `readAccent(): AccentId`(storage가 throw하면 기본) · `writeAccent(id: AccentId): void`(저장 — 실패해도 `data-accent`는 바꾼다 · 구독자 알림) · `useAccent(): [AccentId, (id: AccentId) => void]`(`useSyncExternalStore` — `i18n.tsx`의 `useLang`과 같은 꼴) · `ACCENT_BOOT_SCRIPT: string`(`ACCENT_IDS`로 지은 한 줄 IIFE — 저장값이 허용 값이면 `document.documentElement.dataset.accent`에, 아니면 기본, 전체를 `try/catch`).
 
-- [ ] **Step 1: 시험 먼저** — `accent.test.ts`: 모르는 값 · null → `indigo`, `writeAccent("green")` → storage `green` · `<html data-accent="green">`, storage가 throw하는 브라우저(`vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); })`)에서 `readAccent()` = `indigo`이고 `writeAccent`가 던지지 않음, `new Function(ACCENT_BOOT_SCRIPT)()`가 저장값 `rose`면 `rose`, `"<img>"`면 `indigo`. `rail.test.tsx`: 견본 여섯(`rail-accent-<id>`, `aria-pressed`, 이름 `aria-label`), 누르면 `data-accent` 바뀜.
-- [ ] **Step 2:** FAIL 확인.
-- [ ] **Step 3:** `accent.ts` · 머리 스크립트(`<script dangerouslySetInnerHTML={{ __html: ACCENT_BOOT_SCRIPT }} />`을 `<head>`에 — `<html suppressHydrationWarning>`은 이미 있다) · "나" 메뉴의 견본 줄(색 점 + 고른 것에 테두리).
-- [ ] **Step 4:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
-- [ ] **Step 5: Commit** — `feat(ui): per-user accent colour kept in the browser — 사람마다 포인트 색(브라우저 저장)`.
+- [x] **Step 1: 시험 먼저** — `accent.test.ts`: 모르는 값 · null → `indigo`, `writeAccent("green")` → storage `green` · `<html data-accent="green">`, storage가 throw하는 브라우저(`vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); })`)에서 `readAccent()` = `indigo`이고 `writeAccent`가 던지지 않음, `new Function(ACCENT_BOOT_SCRIPT)()`가 저장값 `rose`면 `rose`, `"<img>"`면 `indigo`. `rail.test.tsx`: 견본 여섯(`rail-accent-<id>`, `aria-pressed`, 이름 `aria-label`), 누르면 `data-accent` 바뀜.
+- [x] **Step 2:** FAIL 확인.
+- [x] **Step 3:** `accent.ts` · 머리 스크립트(`<script dangerouslySetInnerHTML={{ __html: ACCENT_BOOT_SCRIPT }} />`을 `<head>`에 — `<html suppressHydrationWarning>`은 이미 있다) · "나" 메뉴의 견본 줄(색 점 + 고른 것에 테두리).
+- [x] **Step 4:** `npx vitest run && npm run lint && npx tsc --noEmit -p tsconfig.json` — 초록.
+- [x] **Step 5: Commit** — `feat(ui): per-user accent colour kept in the browser — 사람마다 포인트 색(브라우저 저장)`.
 
 ### Task 5: 편집 화면 틀
 

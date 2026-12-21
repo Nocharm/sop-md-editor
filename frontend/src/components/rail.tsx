@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
+import { ACCENT_IDS } from "@/lib/accent";
+import { useAccent } from "@/lib/use-accent";
 import { LOCAL_USERS, readDevUser, writeDevUser } from "@/lib/dev-auth";
 import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
@@ -19,10 +21,12 @@ const CURRENT_CLASS = "bg-accent-soft text-accent-soft-ink hover:bg-accent-soft 
 interface RailTipProps {
   label: string;
   children: ReactNode;
+  isSuppressed?: boolean; // 연 메뉴 위에 겹치지 않게 — 메뉴가 열린 동안 연 단추에 포커스가 남아 상자가 뜬다
 }
 
 /** 아이콘만 있는 항목의 설명 상자 — 호버 · 포커스 때 오른쪽에(title 대신 보이는 상자). 뜻은 항목의 aria-label이 말해 상자는 aria-hidden */
-function RailTip({ label, children }: RailTipProps) {
+function RailTip({ label, children, isSuppressed = false }: RailTipProps) {
+  if (isSuppressed) return <span className="relative flex">{children}</span>;
   return (
     <span className="group relative flex">
       {children}
@@ -57,6 +61,7 @@ function RailLink({ href, icon, label, testId, isCurrent }: RailLinkProps) {
 export function Rail() {
   const t = useT();
   const [lang, setLang] = useLang();
+  const [accent, setAccent] = useAccent();
   const { me, error } = useMe();
   const pathname = usePathname();
 
@@ -87,7 +92,7 @@ export function Rail() {
         align="end"
         panelClassName="w-64 p-3"
         trigger={(props) => (
-          <RailTip label={myName ?? t("rail.me")}>
+          <RailTip label={myName ?? t("rail.me")} isSuppressed={props["aria-expanded"]}>
             <button {...props} type="button" data-testid="rail-me" aria-label={t("rail.me")} className={ITEM_CLASS}>
               <Icon name="person" className="size-[18px]" />
             </button>
@@ -110,6 +115,24 @@ export function Rail() {
               <option value="ko">{t("lang.ko")}</option>
             </select>
           </label>
+          <div className="flex flex-col gap-1.5 text-xs text-ink-3">
+            <span id="rail-accent-label">{t("rail.accent")}</span>
+            <div role="group" aria-labelledby="rail-accent-label" className="flex items-center gap-2">
+              {ACCENT_IDS.map((id) => (
+                <RailTip key={id} label={t(`accent.${id}`)}>
+                  <button
+                    type="button"
+                    data-testid={`rail-accent-${id}`}
+                    data-accent={id} // 견본은 자기 덩이의 --accent로 칠한다 — 색 값은 tokens.css에만
+                    aria-label={t(`accent.${id}`)}
+                    aria-pressed={accent === id}
+                    onClick={() => setAccent(id)}
+                    className={`size-6 rounded-full bg-accent ring-offset-2 ring-offset-surface ${accent === id ? "ring-2 ring-ink" : "hover:ring-2 hover:ring-line-2"}`}
+                  />
+                </RailTip>
+              ))}
+            </div>
+          </div>
           {me?.auth_mode === "dev" ? (
             <label className="flex flex-col gap-1 text-xs text-ink-3">
               {t("rail.dev-user")}

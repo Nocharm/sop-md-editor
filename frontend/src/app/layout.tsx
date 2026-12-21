@@ -7,6 +7,7 @@ import "./preview.css";
 import { fontMono, fontUi } from "@/app/fonts";
 import { Providers } from "@/components/providers";
 import { Rail } from "@/components/rail";
+import { ACCENT_BOOT_SCRIPT } from "@/lib/accent";
 
 export const metadata: Metadata = {
   title: "SOP Editor",
@@ -19,8 +20,12 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
   return (
-    // lang은 I18nProvider가 저장값에 맞춰 바꾸므로 그 속성 차이만 허용한다
+    // lang은 I18nProvider가, data-accent는 머리 스크립트가 저장값에 맞춰 바꾸므로 그 속성 차이만 허용한다
     <html lang="en" className={`${fontUi.variable} ${fontMono.variable}`} suppressHydrationWarning>
+      <head>
+        {/* 포인트 색을 첫 그림 전에(설계 6.2) — lib/accent.ts의 상수로만 지은 스크립트다 */}
+        <script dangerouslySetInnerHTML={{ __html: ACCENT_BOOT_SCRIPT }} />
+      </head>
       <body className="min-h-screen">
         <Providers>
           <div className="flex min-h-screen">
