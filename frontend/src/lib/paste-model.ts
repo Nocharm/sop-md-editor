@@ -15,6 +15,17 @@ export interface PastedMarkdown {
   droppedImages: number;
 }
 
+/** 붙일 자리 — 그 줄에서 고른 범위 앞뒤 글과 위아래 줄(없으면 문서 끝) */
+export interface PasteSpot {
+  before: string;
+  after: string;
+  prevLineText?: string;
+  nextLineText?: string;
+}
+
+// 블록을 여는 줄 — turndown이 낸 제목 · 목록 · 가로줄(* * *) · 인용 · 울타리와 이 파일의 표. 글 첫머리의 같은 글자는 turndown이 이스케이프한다
+const BLOCK_START_RE = /^ {0,3}(?:#{1,6}(?:\s|$)|[-+*](?:\s|$)|\d{1,9}[.)](?:\s|$)|>|\||```|~~~)/;
+
 let service: TurndownService | null = null;
 
 // turndown 기본 목록 항목은 표시 뒤 3칸("-   x")이다 — 넣기 막대와 같은 꼴("- x" · "1. x")로 쓰고 이어지는 줄은 표시 너비만큼 들인다
@@ -108,6 +119,27 @@ function createService(): TurndownService {
   converter.addRule("listItem", { filter: "li", replacement: (content, node) => formatListItem(content, node) });
   converter.addRule("table", { filter: "table", replacement: (_content, node) => formatTable(converter, node) });
   return converter;
+}
+
+function isBlockChunk(chunk: string): boolean {
+  return BLOCK_START_RE.test(chunk.split("\n", 1)[0]);
+}
+
+function isFilledLine(text: string | undefined): boolean {
+  return text !== undefined && text.trim() !== "";
+}
+
+/**
+ * 바꾼 글을 놓을 글 — 블록으로 시작하거나 끝나면 그쪽을 앞뒤 글과 빈 줄로 가른다(줄 가운데면 줄을 나눈다). 붙으면 표가 다음 문단을 행으로 먹고
+ * 제목이 앞 글에 이어져 표지(언어 짝 열쇠)가 칸 · 문단 가운데로 간다. 문단 글은 글만 붙일 때처럼 그 줄에 이어진다. cursor는 넣은 글 끝(뒤 빈 줄 앞)
+ */
+export function placePastedMarkdown(markdown: string, spot: PasteSpot): { text: string; cursor: number } {
+  const chunks = markdown.split(/\n{2,}/);
+  let lead = "";
+  if (isBlockChunk(chunks[0])) lead = spot.before.trim() !== "" ? "\n\n" : isFilledLine(spot.prevLineText) ? "\n" : "";
+  let trail = "";
+  if (isBlockChunk(chunks[chunks.length - 1])) trail = spot.after.trim() !== "" ? "\n\n" : isFilledLine(spot.nextLineText) ? "\n" : "";
+  return { text: lead + markdown + trail, cursor: lead.length + markdown.length };
 }
 
 /** 서식 글을 방언 마크다운으로 — 그림은 버린 수를 돌려준다(그림 파일은 자산으로 따로 올린다). 브라우저 DOMParser로 읽어 그림 주소를 부르지 않는다 */

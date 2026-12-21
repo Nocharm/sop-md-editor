@@ -1,11 +1,11 @@
 // 붙여넣기 · 끌어 놓기 — 그림 파일은 문서 자산으로 올려 그림 줄로, 서식 글(text/html)은 방언 마크다운으로(paste-model), 글만 오면 CodeMirror에 맡긴다.
 // Word는 서식 글과 함께 그 글을 찍은 그림을 싣기도 해 서식 글이 있으면 그것을 쓰고, 그림만 남는 서식 글(웹 "그림 복사")일 때만 그림 파일을 올린다.
-import { StateEffect, StateField, type Extension } from "@codemirror/state";
+import { EditorSelection, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { ViewPlugin, type EditorView } from "@codemirror/view";
 
 import { dispatchInsertion } from "./cm-slash-menu";
 import { formatImageMarkdown } from "./insert-model";
-import { convertPastedHtml } from "./paste-model";
+import { convertPastedHtml, placePastedMarkdown } from "./paste-model";
 
 export type PasteNote =
   | { kind: "dropped-images"; count: number }
@@ -46,8 +46,25 @@ function readImageFiles(files: ArrayLike<File> | null | undefined): File[] {
   return Array.from(files ?? []).filter((file) => file.type.startsWith("image/"));
 }
 
-function insertPasted(view: EditorView, text: string): void {
+function insertPlainText(view: EditorView, text: string): void {
   view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
+}
+
+// 고른 범위마다 앞뒤 글을 보고 블록을 빈 줄로 가른다(placePastedMarkdown)
+function insertConverted(view: EditorView, markdown: string): void {
+  const { doc } = view.state;
+  const transaction = view.state.changeByRange((range) => {
+    const first = doc.lineAt(range.from);
+    const last = doc.lineAt(range.to);
+    const placed = placePastedMarkdown(markdown, {
+      before: doc.sliceString(first.from, range.from),
+      after: doc.sliceString(range.to, last.to),
+      prevLineText: first.number > 1 ? doc.line(first.number - 1).text : undefined,
+      nextLineText: last.number < doc.lines ? doc.line(last.number + 1).text : undefined,
+    });
+    return { changes: { from: range.from, to: range.to, insert: placed.text }, range: EditorSelection.cursor(range.from + placed.cursor) };
+  });
+  view.dispatch(transaction, { userEvent: "input.paste", scrollIntoView: true });
 }
 
 export function pasteExtension({ canUploadImages, uploadImage, onNote }: PasteOptions): Extension {
@@ -100,12 +117,12 @@ export function pasteExtension({ canUploadImages, uploadImage, onNote }: PasteOp
           } catch (error) {
             // 붙인 글은 원문이라 로그에 싣지 않는다
             console.warn("paste: the formatted text could not be converted", { error: error instanceof Error ? error.name : typeof error });
-            insertPasted(this.view, data.getData("text/plain"));
+            insertPlainText(this.view, data.getData("text/plain"));
             onNote({ kind: "convert-failed" });
             return true;
           }
           if (converted.markdown.trim() !== "") {
-            insertPasted(this.view, converted.markdown);
+            insertConverted(this.view, converted.markdown);
             onNote(converted.droppedImages > 0 ? { kind: "dropped-images", count: converted.droppedImages } : null);
             return true;
           }

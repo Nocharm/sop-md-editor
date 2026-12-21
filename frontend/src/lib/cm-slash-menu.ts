@@ -3,7 +3,7 @@
 import { ChangeSet, EditorState, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
-import { buildInsertion, filterInsertItems, type InsertItem, type InsertKind } from "./insert-model";
+import { buildInsertion, filterInsertItems, readInsertContext, type InsertItem, type InsertKind } from "./insert-model";
 
 /** 사람이 넣기 도우미로 넣은 글 — 저장할 글 · 되돌리기에 든다. "input"이라 줄 끝 표지 옮기기(cm-markers)가 한 줄 넣기를 표지 앞으로 옮긴다 */
 export const INSERT_EVENT = "input.insert";
@@ -60,8 +60,7 @@ export function dispatchInsertion(view: EditorView, kind: InsertKind, { level, p
   const state = removal.empty ? view.state : view.state.update({ changes: removal, filter: false }).state;
   const main = state.selection.main;
   const selection = at === undefined ? { from: main.from, to: main.to } : { from: removal.mapPos(at), to: removal.mapPos(at) };
-  const line = state.doc.lineAt(selection.from);
-  const insertion = buildInsertion(kind, { lineText: line.text, lineFrom: line.from, selection, level, payload });
+  const insertion = buildInsertion(kind, { ...readInsertContext(state.doc, selection), level, payload });
   view.dispatch({
     changes: removal.compose(ChangeSet.of(insertion.changes, state.doc.length)),
     selection: { anchor: insertion.selection.anchor },

@@ -10,6 +10,7 @@ import {
   formatIconMarkdown,
   formatImageMarkdown,
   INSERT_ITEMS,
+  readInsertContext,
   readListContentIndent,
   type InsertKind,
 } from "./insert-model";
@@ -18,10 +19,9 @@ function applyChange(text: string, changes: ChangeSpec): string {
   return ChangeSet.of(changes, text.length).apply(Text.of(text.split("\n"))).toString();
 }
 
-/** 글과 고른 범위로 넣기 — 줄은 고른 범위의 앞 끝이 있는 줄 */
+/** 글과 고른 범위로 넣기 — 줄과 그 위아래 줄은 편집기처럼 readInsertContext로 */
 function insert(text: string, kind: InsertKind, from: number, to = from, extra: { level?: number; payload?: string } = {}) {
-  const line = Text.of(text.split("\n")).lineAt(from);
-  const result = buildInsertion(kind, { lineText: line.text, lineFrom: line.from, selection: { from, to }, ...extra });
+  const result = buildInsertion(kind, { ...readInsertContext(Text.of(text.split("\n")), { from, to }), ...extra });
   return { text: applyChange(text, result.changes), anchor: result.selection.anchor };
 }
 
@@ -53,8 +53,22 @@ describe("buildInsertion", () => {
     expect(insert("Text", "note", 4)).toEqual({ text: "Text\n\n::: note\n\n:::", anchor: "Text\n\n::: note\n".length });
   });
 
-  it("writes on an empty line in place", () => {
-    expect(insert("a\n\nb", "heading", 2, 2, { level: 2 })).toEqual({ text: "a\n## \nb", anchor: 5 });
+  it("writes on an empty line in place, with a blank line on each side that has text", () => {
+    expect(insert("a\n\nb", "heading", 2, 2, { level: 2 })).toEqual({ text: "a\n\n## \n\nb", anchor: 6 });
+    expect(insert("\n\nb", "bullet", 1)).toEqual({ text: "\n- \n\nb", anchor: 3 });
+    expect(insert("a\n\n\nb", "hr", 2).text).toBe("a\n\n---\n\nb");
+  });
+
+  it("keeps the next paragraph out of the block when the cursor line is right above it", () => {
+    const text = "## h\npara";
+    expect(insert(text, "table", 4, 4, { payload: "| a |\n| --- |" }).text).toBe("## h\n\n| a |\n| --- |\n\npara");
+    expect(insert(text, "image", 4, 4, { payload: "![](asset:a-abcdefgh)" }).text).toBe("## h\n\n![](asset:a-abcdefgh)\n\npara");
+    expect(insert(text, "numbered", 4)).toEqual({ text: "## h\n\n1. \n\npara", anchor: 9 });
+    expect(insert(text, "why", 4)).toEqual({ text: "## h\n\n::: why\n\n:::\n\npara", anchor: 14 });
+  });
+
+  it("adds nothing after the block when the next line is already blank", () => {
+    expect(insert("x\n\npara", "hr", 1).text).toBe("x\n\n---\n\npara");
   });
 
   it("goes under a line that has text, after its block marker", () => {

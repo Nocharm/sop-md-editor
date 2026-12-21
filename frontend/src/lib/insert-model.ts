@@ -1,5 +1,5 @@
 // 넣기 도우미 — 넣기 막대 · / 메뉴 · 고르기 창이 원문에 넣을 글과 커서 자리를 정한다(순수). 방언 꼴이 맞는지는 서버 검사가 본다.
-import type { ChangeSpec } from "@codemirror/state";
+import type { ChangeSpec, Text } from "@codemirror/state";
 
 import type { IconEntry } from "./api-media";
 import { interpolateMessage } from "./i18n";
@@ -11,6 +11,8 @@ export interface InsertContext {
   lineText: string; // 고른 범위의 앞 끝이 있는 줄
   lineFrom: number;
   selection: { from: number; to: number };
+  prevLineText?: string; // 그 줄 위 줄 — 없으면 문서 첫 줄
+  nextLineText?: string; // 그 줄 아래 줄 — 없으면 문서 끝 줄
   level?: number; // heading 1–6
   payload?: string; // table · image · icon — 넣을 글 그대로(서버가 쓴 표 · formatImageMarkdown · formatIconMarkdown)
 }
@@ -99,8 +101,25 @@ function wrapInBox(kind: InsertKind, { lineText, lineFrom, selection }: InsertCo
   };
 }
 
+function isFilledLine(text: string | undefined): boolean {
+  return text !== undefined && text.trim() !== "";
+}
+
+/** 고른 범위 앞 끝의 줄과 그 위아래 줄 — 넣을 블록이 앞뒤 글에 붙지 않게 본다 */
+export function readInsertContext(doc: Text, selection: { from: number; to: number }): Omit<InsertContext, "level" | "payload"> {
+  const line = doc.lineAt(selection.from);
+  return {
+    lineText: line.text,
+    lineFrom: line.from,
+    selection,
+    prevLineText: line.number > 1 ? doc.line(line.number - 1).text : undefined,
+    nextLineText: line.number < doc.lines ? doc.line(line.number + 1).text : undefined,
+  };
+}
+
 /**
- * 블록은 빈 줄이면 그 자리에, 아니면 빈 줄 하나 띄고 다음 줄에(앞 문단에 붙어 제목 · 표가 되지 않게). why · note · warning · 그림은 목록 항목 안이면
+ * 블록은 빈 줄이면 그 자리에, 아니면 빈 줄 하나 띄고 다음 줄에. 위아래 글과는 늘 빈 줄로 가른다 — 붙으면 아래 문단이 표의 행이 되거나 그림 · 목록에 이어지고
+ * 위 문단은 가로줄과 setext 제목이 되거나 그림을 품어 표지(언어 짝 열쇠)가 칸 · 문단 가운데로 간다. why · note · warning · 그림은 목록 항목 안이면
  * 내용 들여쓰기만큼 들여 그 단계에 딸린다. 상자는 커서를 가운데 줄에, 고른 글이 있으면 감싼다. 아이콘은 커서 자리(고른 글 대신)에.
  */
 export function buildInsertion(kind: InsertKind, ctx: InsertContext): Insertion {
@@ -117,8 +136,9 @@ export function buildInsertion(kind: InsertKind, ctx: InsertContext): Insertion 
   const lineEnd = lineFrom + lineText.length;
   const isBlankLine = lineText.trim() === "";
   const from = isBlankLine ? lineFrom : lineEnd;
-  const lead = isBlankLine ? "" : "\n\n";
-  return { changes: { from, to: lineEnd, insert: lead + indented.join("\n") }, selection: { anchor: from + lead.length + cursorInBlock } };
+  const lead = !isBlankLine ? "\n\n" : isFilledLine(ctx.prevLineText) ? "\n" : "";
+  const trail = isFilledLine(ctx.nextLineText) ? "\n" : ""; // 줄 끝 뒤 줄바꿈과 함께 빈 줄 하나
+  return { changes: { from, to: lineEnd, insert: lead + indented.join("\n") + trail }, selection: { anchor: from + lead.length + cursorInBlock } };
 }
 
 export function formatIconMarkdown(key: string): string {

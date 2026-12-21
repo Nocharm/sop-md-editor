@@ -64,9 +64,16 @@ describe("dispatchInsertion", () => {
     view.dispatch({ selection: { anchor: 5 } });
     events.length = 0;
     expect(dispatchInsertion(view, "heading", { level: 2, remove: { from: 2, to: 5 } })).toBe(true);
-    expect(view.state.doc.toString()).toBe("a\n## ");
-    expect(view.state.selection.main.head).toBe(5);
+    expect(view.state.doc.toString()).toBe("a\n\n## ");
+    expect(view.state.selection.main.head).toBe(6);
     expect(events).toEqual([true]);
+  });
+
+  it("separates the block from the paragraph below with a blank line", () => {
+    const view = createView("## h\npara");
+    view.dispatch({ selection: { anchor: 4 } });
+    expect(dispatchInsertion(view, "table", { payload: "| a |\n| --- |" })).toBe(true);
+    expect(view.state.doc.toString()).toBe("## h\n\n| a |\n| --- |\n\npara");
   });
 
   it("inserts under the line of a given place", () => {
