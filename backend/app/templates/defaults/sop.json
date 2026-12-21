@@ -1,0 +1,97 @@
+{
+  "rules": {
+    "kind": "SOP",
+    "front_matter": {
+      "required": [
+        "doc_no",
+        "title",
+        "rev"
+      ],
+      "severity": "block"
+    },
+    "sections": {
+      "severity": "block",
+      "items": [
+        {
+          "key": "purpose",
+          "names": {
+            "en": "Purpose",
+            "ko": "목적"
+          },
+          "required": true
+        },
+        {
+          "key": "scope",
+          "names": {
+            "en": "Scope",
+            "ko": "적용 범위"
+          },
+          "required": true
+        },
+        {
+          "key": "definitions",
+          "names": {
+            "en": "Definitions",
+            "ko": "용어 정의"
+          },
+          "required": false
+        },
+        {
+          "key": "responsibilities",
+          "names": {
+            "en": "Responsibilities",
+            "ko": "책임"
+          },
+          "required": true
+        },
+        {
+          "key": "general_requirements",
+          "names": {
+            "en": "General Requirements",
+            "ko": "일반 요구사항"
+          },
+          "required": false
+        },
+        {
+          "key": "procedures",
+          "names": {
+            "en": "Procedures",
+            "ko": "절차"
+          },
+          "required": true
+        },
+        {
+          "key": "document_relationships",
+          "names": {
+            "en": "Document Relationships",
+            "ko": "관련 문서"
+          },
+          "required": false
+        },
+        {
+          "key": "attachments",
+          "names": {
+            "en": "Attachments",
+            "ko": "첨부"
+          },
+          "required": false
+        },
+        {
+          "key": "appendices",
+          "names": {
+            "en": "Appendices",
+            "ko": "부록"
+          },
+          "required": false
+        }
+      ]
+    },
+    "numbering": {
+      "severity": "block"
+    }
+  },
+  "skeleton": {
+    "en": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 1 Purpose\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n",
+    "ko": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 1 목적\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n"
+  }
+}

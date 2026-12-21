@@ -14,7 +14,8 @@ backend(FastAPI) 구조와 backend에만 걸리는 규칙. 이 폴더의 파일�
 - `app/routers/` — `auth`(`/api/auth/mode`) · `me`(`/api/me`) · `directory`(`/api/directory/employees` · `departments`).
 - `app/errors.py` — `raise_rule(status, code, **context)`.
 - `app/dialect/` — 방언 핵심(순수 — stdlib · markdown-it · PyYAML만, `tests/dialect/test_parse.py`가 import를 본다). `parse_document`(표지 줄을 지우고 읽어 표 · 울타리 앞에 붙이기 · 제목 · 문단 끝 표지 · `:icon[키]` 토큰 · 병합 표 격자 · front matter는 `yaml.BaseLoader`만) · `ensure_block_ids` · `apply_edits` · `build_doc_tree`(D6 JSON 나무) · `render_html` · `check_dialect` · 표 `split_table_row` · `read_table_grid` · `format_table` · `validate_grid` · UTF-16 `offsets`. 검사 코드는 `Issue("<code>", …)` 첫 인자 글자 그대로.
-- `alembic/` — 기준선 `0001`(표 없음), `0002` 디렉터리. 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
+- `app/templates/` — 문서 종류별 검사 규칙(표 `template_rule_sets`, 리비전 `0003`, 활성 = 가장 큰 version). `rules.py`(`parse_rules` → `RuleError.path` · `check_template` 장 / 머리 칸 / 번호 판정 · `build_skeleton`) · `numbering.py`(`read_clause_number` · `check_numbering` · `renumber_clauses`, 제목 + 7마디 번호 문단이 한 줄로 이어 센다) · `service.py`(판 쌓기 · lifespan `seed_default_rule_sets` — 행이 없는 종류만 v1) · `router.py`(`/api/doc-kinds` · `/api/templates/{kind}` · `/api/admin/templates`) · `defaults/sop.json` · `wi.json`(임시, 회사 템플릿이 오면 새 판).
+- `alembic/` — 기준선 `0001`(표 없음), `0002` 디렉터리, `0003` 템플릿 규칙. 리비전은 `--rev-id 000N`, 생성물을 직접 읽는다.
 - `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`, `sysadmin` 픽스처(`APP_SYSADMINS=dev.admin`).
 
 ## 불변식

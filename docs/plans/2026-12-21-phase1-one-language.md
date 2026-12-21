@@ -437,7 +437,7 @@ prev = [], seen = set(); 항목마다 d = len(parts)
 ```
 - `renumber_clauses`: 목표 마디 d = 제목은 `level`, 문단은 적힌 마디, 둘 다 `len(counters) + 1`을 넘지 않게. `counters = counters[:d]` 뒤 길이가 d면 끝을 +1, d-1이면 1을 붙인다. 번호 글(끝 점 꼴 유지)이 달라진 곳만 고침.
 
-- [ ] **Step 1: 실패하는 시험**
+- [x] **Step 1: 실패하는 시험**
 
 ```python
 def test_parse_rules_rejects():
@@ -473,8 +473,8 @@ def test_build_skeleton_quotes_title():
 def test_seed_is_idempotent(client):      # lifespan + 한 번 더 seed → list_kinds == [("SOP", 1), ("WI", 1)]
 def test_admin_new_version(client, sysadmin):   # dev.admin → 201 version 2 · GET /api/templates/SOP version 2 · qa.member 403 not_admin · 틀린 규칙 422 rules_invalid path
 ```
-- [ ] **Step 2: 구현** · **Step 3: 통과 확인**(전체 `pytest -q -n auto` · ruff)
-- [ ] **Step 4: 커밋** — `feat(templates): rule sets with section, front matter and clause number checks — 장 · 머리 칸 · 조항 번호 검사 규칙 묶음`
+- [x] **Step 2: 구현** · **Step 3: 통과 확인**(전체 `pytest -q -n auto` · ruff)
+- [x] **Step 4: 커밋** — `feat(templates): rule sets with section, front matter and clause number checks — 장 · 머리 칸 · 조항 번호 검사 규칙 묶음`
 
 ## Task 5: 문서 · 판 · 원문 · 저장 기록
 
