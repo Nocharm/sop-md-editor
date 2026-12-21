@@ -1,0 +1,24 @@
+{
+  "rules": {
+    "kind": "WI",
+    "front_matter": {
+      "required": [
+        "doc_no",
+        "title",
+        "rev"
+      ],
+      "severity": "block"
+    },
+    "sections": {
+      "severity": "block",
+      "items": []
+    },
+    "numbering": {
+      "severity": "block"
+    }
+  },
+  "skeleton": {
+    "en": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 1 Instruction\n",
+    "ko": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 1 작업 지시\n"
+  }
+}

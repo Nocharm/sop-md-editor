@@ -1,0 +1,161 @@
+"""템플릿 규칙 — 규칙 JSON 읽기 · 장 / 머리 칸 / 번호 판정 · 새 문서 뼈대."""
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, get_args
+
+from app.dialect import Issue, ParsedDocument, Severity
+from app.templates.numbering import check_numbering, read_clause_number
+
+LANGS = ("en", "ko")
+_SKELETON_FIELD_RE = re.compile(r"\{(title|dept|kind|lang)\}")
+
+
+class RuleError(ValueError):
+    def __init__(self, path: str, message: str) -> None:
+        super().__init__(f"{path}: {message}")
+        self.path = path
+        self.message = message
+
+
+@dataclass(frozen=True)
+class SectionRule:
+    key: str
+    names: Mapping[str, str]
+    required: bool
+
+
+@dataclass(frozen=True)
+class RuleSet:
+    kind: str
+    front_matter_required: tuple[str, ...]
+    front_matter_severity: Severity
+    sections: tuple[SectionRule, ...]
+    sections_severity: Severity
+    numbering_severity: Severity
+
+
+def parse_rules(raw: Mapping[str, Any]) -> RuleSet:
+    """규칙 JSON을 읽는다. 틀리면 RuleError(.path)로 어느 칸인지 알린다."""
+    if not isinstance(raw, Mapping):
+        raise RuleError("rules", "must be an object")
+    kind = raw.get("kind")
+    if not isinstance(kind, str) or not kind:
+        raise RuleError("kind", "must be a non-empty string")
+    front_matter = _read_object(raw, "front_matter")
+    required = front_matter.get("required")
+    if not isinstance(required, list) or not all(isinstance(key, str) and key for key in required):
+        raise RuleError("front_matter.required", "must be a list of non-empty strings")
+    sections = _read_object(raw, "sections")
+    items = sections.get("items")
+    if not isinstance(items, list):
+        raise RuleError("sections.items", "must be a list")
+    rules: list[SectionRule] = []
+    keys: set[str] = set()
+    for index, item in enumerate(items):
+        path = f"sections.items[{index}]"
+        if not isinstance(item, Mapping):
+            raise RuleError(path, "must be an object")
+        key = item.get("key")
+        if not isinstance(key, str) or not key or key in keys:
+            raise RuleError(f"{path}.key", "must be a unique non-empty string")
+        keys.add(key)
+        names = item.get("names")
+        if not isinstance(names, Mapping) or not all(isinstance(names.get(lang), str) and names[lang].strip() for lang in LANGS):
+            raise RuleError(f"{path}.names", "must have a non-empty string for each of en and ko")
+        if not isinstance(item.get("required"), bool):
+            raise RuleError(f"{path}.required", "must be true or false")
+        rules.append(SectionRule(key, {lang: names[lang] for lang in LANGS}, item["required"]))
+    return RuleSet(
+        kind=kind,
+        front_matter_required=tuple(required),
+        front_matter_severity=_read_severity(front_matter, "front_matter"),
+        sections=tuple(rules),
+        sections_severity=_read_severity(sections, "sections"),
+        numbering_severity=_read_severity(_read_object(raw, "numbering"), "numbering"),
+    )
+
+
+def parse_skeleton(raw: object) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        raise RuleError("skeleton", "must be an object")
+    for lang in LANGS:
+        if not isinstance(raw.get(lang), str):
+            raise RuleError(f"skeleton.{lang}", "must be a string")
+    return {lang: raw[lang] for lang in LANGS}
+
+
+def check_template(parsed: ParsedDocument, rules: RuleSet, *, lang: str, kind: str) -> list[Issue]:
+    issues = _check_front_matter(parsed, rules, lang=lang, kind=kind)
+    if rules.sections:
+        issues.extend(_check_sections(parsed, rules, lang))
+    issues.extend(check_numbering(parsed, severity=rules.numbering_severity))
+    return sorted(issues, key=lambda issue: issue.line)
+
+
+def build_skeleton(skeleton: str, *, title: str, lang: str, kind: str, dept: str) -> str:
+    """새 문서 뼈대 — 제목 · 부서는 YAML 큰따옴표 글로(따옴표 · 콜론이 머리를 깨지 않게). 한 번에 바꿔 값 안의 {kind}가 다시 바뀌지 않는다."""
+    values = {"title": json.dumps(title, ensure_ascii=False), "dept": json.dumps(dept, ensure_ascii=False), "kind": kind, "lang": lang}
+    return _SKELETON_FIELD_RE.sub(lambda found: values[found.group(1)], skeleton)
+
+
+def _read_object(raw: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    value = raw.get(key)
+    if not isinstance(value, Mapping):
+        raise RuleError(key, "must be an object")
+    return value
+
+
+def _read_severity(section: Mapping[str, Any], path: str) -> Severity:
+    value = section.get("severity")
+    if value not in get_args(Severity):
+        raise RuleError(f"{path}.severity", "must be block or warn")
+    return value
+
+
+def _check_front_matter(parsed: ParsedDocument, rules: RuleSet, *, lang: str, kind: str) -> list[Issue]:
+    meta = parsed.front_matter
+    issues = [
+        Issue("front_matter_missing", rules.front_matter_severity, 0, {"key": key})
+        for key in rules.front_matter_required
+        if not meta.get(key, "").strip()
+    ]
+    if meta.get("type") and meta["type"] != kind:
+        issues.append(Issue("front_matter_type", "block", 0, {"expected": kind, "found": meta["type"]}))
+    if meta.get("lang") and meta["lang"] != lang:
+        issues.append(Issue("front_matter_lang", "block", 0, {"expected": lang, "found": meta["lang"]}))
+    return issues
+
+
+def _fold_name(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
+    order = {_fold_name(rule.names.get(lang, "")): index for index, rule in enumerate(rules.sections)}
+    issues: list[Issue] = []
+    found: set[int] = set()
+    furthest = -1
+    tokens = parsed.tokens
+    for index, token in enumerate(tokens):
+        if token.type != "heading_open" or token.tag != "h1" or not token.map:
+            continue
+        name = tokens[index + 1].content
+        number = read_clause_number(name)
+        name = name[number[2] :].strip() if number else name.strip()
+        position = order.get(_fold_name(name))
+        if position is None:
+            issues.append(Issue("section_extra", "warn", token.map[0], {"name": name}))
+            continue
+        found.add(position)
+        if position < furthest:
+            issues.append(Issue("section_order", rules.sections_severity, token.map[0], {"name": name}))
+        furthest = max(furthest, position)
+    issues.extend(
+        Issue("section_missing", rules.sections_severity, 0, {"name": rule.names.get(lang, rule.key)})
+        for position, rule in enumerate(rules.sections)
+        if rule.required and position not in found
+    )
+    return issues

@@ -13,6 +13,8 @@ from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.routers import auth, directory, me
 from app.settings import settings
+from app.templates import router as templates_router
+from app.templates.service import seed_default_rule_sets
 
 
 @asynccontextmanager
@@ -23,6 +25,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     if settings.resolved_auth_mode() == "dev":
         async with SessionLocal() as session:
             await seed_dev_directory(session)
+    async with SessionLocal() as session:
+        await seed_default_rule_sets(session)
     yield
     await engine.dispose()
 
@@ -33,6 +37,7 @@ app = FastAPI(title="SOP MD Editor", docs_url="/api/docs", openapi_url="/api/ope
 app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(directory.router)
+app.include_router(templates_router.router)
 
 
 @app.exception_handler(RequestValidationError)
