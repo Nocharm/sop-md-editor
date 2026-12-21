@@ -5,8 +5,9 @@
 | `specs/` | 설계 — [`2026-12-21-sop-md-editor-design.md`](specs/2026-12-21-sop-md-editor-design.md) (승인 2026-12-21, U1~U16) |
 | `plans/` | 구현 계획 — 설계 §6.13의 단계마다 하나 |
 | `deploy/` | 서버 배포 — [`setup-once.md`](deploy/setup-once.md) |
+| `qa/` | 검증 · 미룬 것 |
 
-생길 폴더: `qa/`(검증 명령 · 측정), `lessons/`(시행착오), `architecture/`(API 계약 · 모듈 설명).
+생길 폴더: `lessons/`(시행착오), `architecture/`(API 계약 · 모듈 설명).
 
 ## 문서 정리 정책
 
@@ -16,6 +17,6 @@
 
 ## 목록
 
-- [specs/2026-12-21-sop-md-editor-design.md](specs/2026-12-21-sop-md-editor-design.md) — 설계(목적 · 결정 · 방언 · 화면 · 두 언어 · 검토 · PDF · 차례)
-- [plans/2026-12-21-phase1-one-language.md](plans/2026-12-21-phase1-one-language.md) — 1단계 구현 계획(한 언어로 끝까지, T1~T18 · 결정 D1~D22)
+- [specs/2026-12-21-sop-md-editor-design.md](specs/2026-12-21-sop-md-editor-design.md) — 설계(목적 · 결정 · 방언 · 화면 · 두 언어 · 검토 · PDF · 차례 · 1단계 결정 D1~D22)
+- [qa/2026-12-21-phase1-deferred.md](qa/2026-12-21-phase1-deferred.md) — 1단계에서 미룬 작은 것(작업별 Minor · 최종 검토 판정)
 - [deploy/setup-once.md](deploy/setup-once.md) — 서버 첫 배포 준비(`.env` 칸 · Keycloak 클라이언트 · GitLab 러너 · 첫 배포 확인)
