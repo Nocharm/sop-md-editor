@@ -5,12 +5,14 @@ Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/
 
 ## 구조 (작업이 모듈을 더할 때 한 줄씩)
 
-- `src/app/` — `layout.tsx`(글꼴 변수 · `Providers` · `TopBar`) · `page.tsx`(임시 홈, T10이 문서 목록으로) · `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard, 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
+- `src/app/` — `layout.tsx`(글꼴 변수 · `Providers` · `TopBar`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 판 목록) · `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard, 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
 - `src/styles/tokens.css` — 색 · 글꼴 토큰(라이트). 원시 값(hex · oklch)은 이 파일에만.
 - `src/lib/api.ts` — `apiFetch`(JSON, 204 → undefined) · `apiFetchBlob`(파일 + 서버가 지은 이름) · `ApiError{status, code, context}` · `setTokenSource`(keycloak 모드에서 T17이 꽂는다 — 꽂혀 있으면 `X-Dev-User`를 보내지 않는다) · `describeApiError`(`rule.<code>` → `status.<n>` → `error.generic`, 서버 원문은 보이지 않는다). 경로는 `/api`부터 적는다.
 - `src/lib/auth-mode.ts` — `fetchAuthMode`(실패하면 가장 엄격한 keycloak). `dev-auth.ts` — `LOCAL_USERS`(backend `DEV_USERS`와 같은 값) · `readDevUser` · `writeDevUser`(`smde.devUser`).
 - `src/lib/i18n-messages.ts` — `MESSAGES` en · ko(`rule.<code>`는 backend `raise_rule` 코드마다). `i18n.tsx` — `I18nProvider` · `useT` · `useLang`(`smde.lang`, 기본 en, 외부 저장소로 읽어 effect 없음).
 - `src/lib/use-me.ts` — `useMe`(`GET /api/me`). `id.ts` `genId` · `clipboard.ts` `copyText`.
+- `src/lib/api-documents.ts` — 문서 · 판 · 원문 · 저장 기록 · 종류 · 부서 · 직원 API와 응답 꼴(`DocLang`은 문서 언어, 화면 언어 `Lang`과 따로). `documents-model.ts` — 만들기 입력 검증 · 판 이름표 · 찾기 · `displayPersonName`(korean_name \|\| name \|\| login_id) · `formatDateTime`(Asia/Seoul). `use-api-resource.ts` — API 한 번 읽기 훅(key가 바뀌면 다시 읽음, `reload`).
+- `src/components/documents/` — `document-list` · `new-document-modal` · `revision-list` · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).
 - `src/components/` — `providers.tsx` · `top-bar.tsx`(`top-bar-*` testid) · `ui/button.tsx` · `ui/modal.tsx`(네이티브 `<dialog>`).
 
 ## 불변식

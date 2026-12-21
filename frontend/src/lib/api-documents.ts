@@ -1,0 +1,202 @@
+// 문서 · 판 · 원문 · 저장 기록 · 종류 · 직원 · 부서 API 호출과 응답 꼴 — backend app/documents/schemas.py · directory · templates 그대로.
+// 글 위치(TextEdit)는 UTF-16 code unit이라 브라우저 문자열 색인과 같다 — 변환하지 않는다.
+import { apiFetch } from "./api";
+
+/** 문서 언어 — 화면 언어(Lang)와 따로다 */
+export type DocLang = "ko" | "en";
+export type RevisionState = "draft" | "frozen" | "published";
+
+export interface Author {
+  lang: DocLang;
+  login_id: string;
+  name: string;
+}
+
+export interface RevisionSummary {
+  id: number;
+  seq: number;
+  state: RevisionState;
+  rev: string | null;
+  authors: Author[];
+  updated_at: string;
+}
+
+export interface DocumentRow {
+  id: number;
+  doc_no: string | null;
+  title: string;
+  kind: string;
+  dept_code: string | null;
+  revision: RevisionSummary;
+}
+
+export interface SourceMeta {
+  lang: DocLang;
+  version: number;
+  author_login: string;
+  author_name: string;
+  updated_at: string;
+  updated_by: string;
+}
+
+export interface RevisionDetail {
+  id: number;
+  document: { id: number; doc_no: string | null; title: string; kind: string };
+  seq: number;
+  state: RevisionState;
+  rev: string | null;
+  rule_set: { id: number; version: number };
+  frozen_at: string | null;
+  published_at: string | null;
+  approved_on: string | null;
+  effective_on: string | null;
+  sources: SourceMeta[];
+}
+
+export interface DocumentDetail {
+  id: number;
+  doc_no: string | null;
+  title: string;
+  kind: string;
+  dept_code: string | null;
+  created_by: string;
+  created_at: string;
+  revisions: RevisionDetail[];
+}
+
+export interface SourceView {
+  lang: DocLang;
+  source: string;
+  version: number;
+  author_login: string;
+  author_name: string;
+  updated_at: string;
+  can_write: boolean;
+}
+
+export interface TextEdit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface SaveSourceResult {
+  version: number;
+  id_edits: TextEdit[];
+  saved_at: string;
+}
+
+export interface Snapshot {
+  id: number;
+  version: number;
+  reason: string;
+  saved_by: string;
+  saved_at: string;
+}
+
+export interface SnapshotDetail extends Snapshot {
+  source: string;
+}
+
+export interface CreateDocumentInput {
+  kind: string;
+  lang: DocLang;
+  title: string;
+  dept_code: string | null;
+}
+
+export interface CreatedDocument {
+  document_id: number;
+  revision_id: number;
+}
+
+export interface DocKind {
+  kind: string;
+  version: number;
+}
+
+export interface Department {
+  dept_code: string;
+  name: string;
+  name_ko: string;
+}
+
+export interface Employee {
+  login_id: string;
+  name: string;
+  korean_name: string;
+  department: string;
+}
+
+function jsonInit(method: string, body: unknown, signal?: AbortSignal): RequestInit {
+  return { method, body: JSON.stringify(body), signal };
+}
+
+function sourcePath(revisionId: number, lang: DocLang): string {
+  return `/api/revisions/${revisionId}/sources/${lang}`;
+}
+
+export function listDocuments(params: { q?: string; kind?: string } = {}): Promise<DocumentRow[]> {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.kind) query.set("kind", params.kind);
+  const suffix = query.size > 0 ? `?${query.toString()}` : "";
+  return apiFetch<DocumentRow[]>(`/api/documents${suffix}`);
+}
+
+export function createDocument(input: CreateDocumentInput): Promise<CreatedDocument> {
+  return apiFetch<CreatedDocument>("/api/documents", jsonInit("POST", input));
+}
+
+export function getDocument(id: number): Promise<DocumentDetail> {
+  return apiFetch<DocumentDetail>(`/api/documents/${id}`);
+}
+
+export function getRevision(revisionId: number): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(`/api/revisions/${revisionId}`);
+}
+
+export function getSource(revisionId: number, lang: DocLang): Promise<SourceView> {
+  return apiFetch<SourceView>(sourcePath(revisionId, lang));
+}
+
+export function saveSource(
+  revisionId: number,
+  lang: DocLang,
+  body: { source: string; base_version: number },
+  signal?: AbortSignal,
+): Promise<SaveSourceResult> {
+  return apiFetch<SaveSourceResult>(sourcePath(revisionId, lang), jsonInit("PUT", body, signal));
+}
+
+export function changeAuthor(revisionId: number, lang: DocLang, loginId: string): Promise<SourceMeta> {
+  return apiFetch<SourceMeta>(`${sourcePath(revisionId, lang)}/author`, jsonInit("PUT", { login_id: loginId }));
+}
+
+export function listSnapshots(revisionId: number, lang: DocLang): Promise<Snapshot[]> {
+  return apiFetch<Snapshot[]>(`${sourcePath(revisionId, lang)}/snapshots`);
+}
+
+export function getSnapshot(snapshotId: number): Promise<SnapshotDetail> {
+  return apiFetch<SnapshotDetail>(`/api/snapshots/${snapshotId}`);
+}
+
+export function restoreSnapshot(
+  revisionId: number,
+  lang: DocLang,
+  body: { snapshot_id: number; base_version: number },
+): Promise<SaveSourceResult> {
+  return apiFetch<SaveSourceResult>(`${sourcePath(revisionId, lang)}/restore`, jsonInit("POST", body));
+}
+
+export function listDocKinds(): Promise<DocKind[]> {
+  return apiFetch<DocKind[]>("/api/doc-kinds");
+}
+
+export function listDepartments(): Promise<Department[]> {
+  return apiFetch<Department[]>("/api/directory/departments");
+}
+
+export function searchEmployees(q: string): Promise<Employee[]> {
+  return apiFetch<Employee[]>(`/api/directory/employees?q=${encodeURIComponent(q)}`);
+}
