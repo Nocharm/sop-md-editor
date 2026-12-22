@@ -7,6 +7,11 @@ export function groupChecks(checks: readonly Issue[]): { block: Issue[]; warn: I
   return { block: checks.filter((issue) => issue.severity === "block"), warn: checks.filter((issue) => issue.severity !== "block") };
 }
 
+/** 고침이 지우는 이쪽 글(서버 args.lost — 흐름도를 다른 언어의 모양으로 맞출 때 물려줄 곳이 없는 상자 · 답), 지우지 않으면 빈 글. 글이 있으면 물은 뒤에 얹는다 */
+export function readLostText(issue: Pick<Issue, "args">): string {
+  return String(issue.args.lost ?? "");
+}
+
 /** check.<code>에 서버가 보낸 값을 끼운다. 이 화면이 모르는 코드(서버가 먼저 올라간 때)는 코드 이름으로 */
 export function describeCheck(issue: Pick<Issue, "code" | "args">, t: Translate): string {
   const key = `check.${issue.code}`;

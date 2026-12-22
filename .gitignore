@@ -23,6 +23,7 @@ next-env.d.ts
 backups/
 certs/
 smoke-backups/
+smoke-mail/
 frontend/AGENTS.md
 .dev/
 .DS_Store

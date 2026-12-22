@@ -96,10 +96,16 @@ def test_pair_units_in_a_table_reads_the_cells_joined() -> None:
     assert check_bodies(ko, en) == [("pair_units", "warn", {"mine": "10 min", "other": "10 h"})]
 
 
-def test_pair_units_skips_code_and_flowchart_blocks_and_clause_numbers() -> None:
-    flow = "{{#b-f001}}\n```mermaid\nA[{n}] --> B\n```\n"
-    assert check_bodies(flow.format(n="30 min"), flow.format(n="30 hours")) == []
+def test_pair_units_skips_code_blocks_and_clause_numbers() -> None:
+    code = "{{#b-f001}}\n```text\n{n}\n```\n"
+    assert check_bodies(code.format(n="30 min"), code.format(n="30 hours")) == []
     assert check_bodies("## 5.2 min {#b-h001}\n", "## 5.2 hours {#b-h001}\n") == []  # 조항 번호에 붙은 낱말은 단위로 읽지 않는다
+
+
+def test_pair_units_reads_flowchart_boxes() -> None:
+    """전에는 흐름도를 건너뛰었다 — 상자 글을 읽게 되어 문단과 같은 함수로 본다(D49). 수만 보면 "30분" ↔ "30 hours"는 맞는 것으로 지나간다."""
+    flow = "{{#b-f001}}\n```mermaid\nflowchart TD\nA[{n}] --> B\n```\n"
+    assert check_bodies(flow.format(n="30 min"), flow.format(n="30 hours")) == [("pair_units", "warn", {"mine": "30 min", "other": "30 h"})]
 
 
 def test_pair_units_is_reported_for_both_sides() -> None:

@@ -1,10 +1,12 @@
-"""무작위 문서 — 섞인 꼴 · 표시 글자 · 병합 · 두 열 표에서도 글이 한 번씩 그대로 있고, 방언이 막지 않고, 다시 돌려도 같다."""
+"""무작위 문서 — 섞인 꼴 · 표시 글자 · 병합 · 두 열 표에서도 글과 그림이 한 번씩 그대로 있고, 방언이 막지 않고, 다시 돌려도 같다."""
+
+import re
 
 import pytest
 
 from app.dialect import build_doc_tree, parse_document
 from app.dialect.positions import read_visible_text
-from app.word.audit import list_units
+from app.word.audit import count_shown_objects, list_units
 from app.word.draft import ImportDraft
 from app.word.languages import LAYOUTS
 from tests.word.converting import convert, list_codes, list_issues, list_shown
@@ -44,6 +46,22 @@ def find_wrong_tokens(doc: RandomDoc, draft: ImportDraft) -> list[str]:
     return [*wrong, *(token for token, blocks in places.items() if len(blocks) != 1)]
 
 
+def list_table_rows(source: str) -> list[list[str]]:
+    """표마다의 줄 — 칸 글을 차례로."""
+    out: list[list[str]] = []
+
+    def walk(blocks: list[dict]) -> None:  # type: ignore[type-arg]
+        for block in blocks:
+            if block["t"] == "table":
+                out.extend([read_visible_text({"t": "para", "c": cell["c"]}) for cell in line["cells"]] for line in block["rows"])
+            walk(block.get("blocks", []))
+            for item in block.get("items", []):
+                walk(item["blocks"])
+
+    walk(build_doc_tree(parse_document(source))["blocks"])
+    return out
+
+
 @pytest.mark.parametrize("group", range(GROUPS))
 def test_every_text_is_there_exactly_once(group: int) -> None:
     for seed in range(group * DOCS_PER_GROUP, (group + 1) * DOCS_PER_GROUP):
@@ -53,7 +71,11 @@ def test_every_text_is_there_exactly_once(group: int) -> None:
 
         assert find_wrong_tokens(doc, draft) == [], seed
         assert list_issues(draft) == [], seed
-        assert "text_lost" not in list_codes(draft), seed
+        assert not {"text_lost", "image_lost"} & set(list_codes(draft)), seed
+        shown = sum(number for source in draft.sources for name, number in count_shown_objects(build_doc_tree(parse_document(source.text))).items() if name)
+        assert shown == doc.objects if len(draft.sources) == 1 else shown >= doc.objects, seed  # 두 언어면 함께 쓰는 그림과 물려받은 아이콘이 한 번 더 있다
+        rows = "\n".join("\t".join(cells) for source in draft.sources for cells in list_table_rows(source.text))
+        assert [line for line in doc.counted if not re.search(re.escape(line).replace(r"\#", r"\d+"), rows)] == [], seed
         assert convert(doc.data) == draft, seed
 
 
@@ -68,4 +90,4 @@ def test_no_layout_a_person_picks_can_lose_a_text(layout: str) -> None:
         assert (draft.layout, draft.layout_origin) == (layout, "pinned")
         assert find_wrong_tokens(doc, draft) == [], seed
         assert list_issues(draft) == [], seed
-        assert "text_lost" not in list_codes(draft), seed
+        assert not {"text_lost", "image_lost"} & set(list_codes(draft)), seed

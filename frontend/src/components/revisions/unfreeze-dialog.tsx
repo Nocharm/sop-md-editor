@@ -14,10 +14,11 @@ const MAX_REASON_LENGTH = 500; // backend MAX_REASON_CHARS
 interface UnfreezeDialogProps {
   revisionId: number;
   onDone: () => void;
+  onFailed: (error: unknown) => void; // 부르는 쪽이 판을 다시 읽을지 본다 — 이미 풀렸으면 이 창도 거둬지고, 아니면 쓴 사유가 그대로 남는다
   onClose: () => void;
 }
 
-export function UnfreezeDialog({ revisionId, onDone, onClose }: UnfreezeDialogProps) {
+export function UnfreezeDialog({ revisionId, onDone, onFailed, onClose }: UnfreezeDialogProps) {
   const t = useT();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -33,6 +34,7 @@ export function UnfreezeDialog({ revisionId, onDone, onClose }: UnfreezeDialogPr
     } catch (caught) {
       setError(caught);
       setIsBusy(false);
+      onFailed(caught);
     }
   }
 

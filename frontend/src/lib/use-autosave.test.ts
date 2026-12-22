@@ -1,4 +1,4 @@
-// 자동 저장 제어기 단위 시험 — 진짜 EditorView(jsdom) 위에서 기다림 · 한 번에 하나 · 표지 얹기 · 충돌 · 읽기 전용 · 로그인 끝 · 다시 시도 · 떠날 때.
+// 자동 저장 제어기 단위 시험 — 진짜 EditorView(jsdom) 위에서 기다림 · 한 번에 하나 · 표지 얹기 · 충돌 · 읽기 전용 · 로그인 끝 · 다시 시도, 서버가 원문을 쓰는 일(받기), 떠날 때 서버에 없는 글을 남기는 것.
 import { EditorState, Transaction, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 import type { SaveSourceResult } from "./api-documents";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave-model";
+import { editorSetup } from "./cm-history";
 import { serverEditAnnotation } from "./editor-sync";
-import { startAutosave, type AutosaveStatus } from "./use-autosave";
+import { startAutosave, type AutosaveStatus, type ServerWriteAnswer } from "./use-autosave";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -37,6 +38,7 @@ function setUp(doc = "가\n", extensions: Extension[] = []) {
   const answers: Deferred<SaveSourceResult>[] = [];
   const statuses: AutosaveStatus[] = [];
   const saved: string[] = [];
+  const kept: string[] = []; // 떠나며 남긴 글 — 서버에 들어갔다고 하면 뺀다
   const controller = startAutosave({
     view,
     baseVersion: 1,
@@ -48,11 +50,16 @@ function setUp(doc = "가\n", extensions: Extension[] = []) {
     },
     onStatus: (status) => statuses.push(status),
     onSaved: (source) => saved.push(source),
+    onLeave: (source) => {
+      kept.push(source);
+      return () => kept.splice(kept.indexOf(source), 1);
+    },
   });
   return {
     view,
     calls,
     saved,
+    kept,
     answers,
     controller,
     type: (from: number, insert: string) => view.dispatch({ changes: { from, insert } }),
@@ -389,5 +396,377 @@ describe("startAutosave — flush", () => {
     editor.answers[0].resolve(answer(4));
     await pending;
     expect(editor.controller.readVersion()).toBe(4);
+  });
+});
+
+describe("startAutosave — the server writes the source", () => {
+  /** 받기 하나 — 요청에 실린 version과 답할 손잡이 */
+  function startWrite(editor: ReturnType<typeof setUp>) {
+    const versions: number[] = [];
+    const reply = defer<ServerWriteAnswer>();
+    const result = editor.controller.applyServerWrite((version) => {
+      versions.push(version);
+      return reply.promise;
+    });
+    return { versions, reply, result };
+  }
+
+  function wrote(version: number, edits: ServerWriteAnswer["edits"]): ServerWriteAnswer {
+    return { version, edits, saved_at: `2026-12-22T15:0${version}:00+09:00` };
+  }
+
+  it("saves the typing first, sends nothing while it waits, and puts the server's text in as saved text", async () => {
+    const editor = setUp("0.5% 이내\n");
+    editor.type(7, "로");
+    const { versions, reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.calls).toEqual([{ source: "0.5% 이내로\n", base_version: 1 }]);
+    expect(versions).toEqual([]); // 저장 답이 오기 전에는 묻지 않는다
+
+    editor.answers[0].resolve(answer(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(versions).toEqual([2]);
+    expect(editor.status()?.state).toBe("saving");
+    editor.controller.saveNow();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS * 2);
+    expect(editor.calls).toHaveLength(1);
+
+    const applied = wrote(3, [{ start: 2, end: 3, text: "3" }]);
+    reply.resolve(applied);
+    await expect(result).resolves.toBe(applied);
+    expect(editor.view.state.doc.toString()).toBe("0.3% 이내로\n");
+    expect(editor.status()).toMatchObject({ state: "idle", version: 3, savedAt: applied.saved_at, failure: null });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS * 2);
+    expect(editor.calls).toHaveLength(1);
+
+    editor.type(0, "±");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(editor.calls[1]).toEqual({ source: "±0.3% 이내로\n", base_version: 3 });
+  });
+
+  it("leaves nothing to undo under it — undoing the typing it cut into would break the text", async () => {
+    const editor = setUp("칭량은 이내로\n", [editorSetup]);
+    editor.type(4, "0.7% ");
+    const { reply, result } = startWrite(editor);
+    editor.answers[0].resolve(answer(2));
+    await vi.advanceTimersByTimeAsync(0);
+    reply.resolve(wrote(3, [{ start: 6, end: 7, text: "3" }]));
+    await result;
+    editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(editor.view.state.doc.toString()).toBe("칭량은 0.3% 이내로\n"); // 기록이 남아 있으면 "칭량은 3이내로"
+  });
+
+  it("does not ask the server when the typing could not be saved", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    const { versions, result } = startWrite(editor);
+    const refusal = new ApiError(422, null, {}, "x");
+    editor.answers[0].reject(refusal);
+    await expect(result).rejects.toMatchObject({ name: "UnsavedTypingError", failure: refusal });
+    expect(versions).toEqual([]);
+    expect(editor.view.state.doc.toString()).toBe("가!\n");
+    expect(editor.status()?.state).toBe("error");
+  });
+
+  it.each([
+    ["a rule", new ApiError(409, "review_suggestion_changed", {}, "x")],
+    ["no answer", new ApiError(0, null, {}, "x")],
+    ["a sign-in that ended", new ApiError(401, null, {}, "x")],
+  ])("keeps the text and the version when the server refuses: %s", async (_, refusal) => {
+    const editor = setUp();
+    const { reply, result } = startWrite(editor);
+    reply.reject(refusal);
+    await expect(result).rejects.toBe(refusal);
+    expect(editor.view.state.doc.toString()).toBe("가\n");
+    expect(editor.status()).toMatchObject({ state: "idle", version: 1, failure: null });
+
+    editor.type(1, "!");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(editor.calls).toEqual([{ source: "가!\n", base_version: 1 }]);
+  });
+
+  it("becomes a conflict when someone else saved a newer text, and read-only when I may no longer write", async () => {
+    const other = setUp();
+    const conflict = new ApiError(409, "version_conflict", { current_version: 5 }, "x");
+    const first = startWrite(other);
+    first.reply.reject(conflict);
+    await expect(first.result).rejects.toBe(conflict);
+    expect(other.status()).toMatchObject({ state: "conflict", currentVersion: 5, failure: conflict });
+
+    const frozen = setUp();
+    const refusal = new ApiError(409, "revision_not_draft", {}, "x");
+    const second = startWrite(frozen);
+    second.reply.reject(refusal);
+    await expect(second.result).rejects.toBe(refusal);
+    expect(frozen.status()).toMatchObject({ state: "readonly", failure: refusal });
+  });
+
+  it("keeps text that got in while waiting and saves it on the new version", async () => {
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    editor.type(7, "로"); // 잠긴 편집기에도 프로그램이 넣는 글은 들어올 수 있다
+    reply.resolve(wrote(2, [{ start: 2, end: 3, text: "3" }]));
+    await result;
+    expect(editor.view.state.doc.toString()).toBe("0.3% 이내로\n");
+    expect(editor.status()?.state).toBe("dirty");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(editor.calls).toEqual([{ source: "0.3% 이내로\n", base_version: 2 }]);
+  });
+
+  it("saves text that got in while waiting even when the server refuses", async () => {
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    editor.type(7, "로");
+    reply.reject(new ApiError(409, "review_suggestion_changed", {}, "x"));
+    await expect(result).rejects.toBeInstanceOf(ApiError);
+    expect(editor.status()?.state).toBe("dirty");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(editor.calls).toEqual([{ source: "0.5% 이내로\n", base_version: 1 }]);
+  });
+
+  it.each<[string, (reply: Deferred<ServerWriteAnswer>) => void, { source: string; base_version: number }]>([
+    ["written", (reply) => reply.resolve(wrote(2, [{ start: 2, end: 3, text: "3" }])), { source: "0.3% 이내로\n", base_version: 2 }],
+    ["refused", (reply) => reply.reject(new ApiError(409, "review_suggestion_changed", {}, "x")), { source: "0.5% 이내로\n", base_version: 1 }],
+  ])("saves text that got in even when the editor closed meanwhile: %s", async (_, settleReply, saved) => {
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    editor.type(7, "로");
+    editor.controller.stop();
+    settleReply(reply);
+    await result.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.calls).toEqual([saved]);
+  });
+
+  it.each([
+    ["text changed at the same place meanwhile", (editor: ReturnType<typeof setUp>) => editor.type(3, "0"), [{ start: 2, end: 3, text: "3" }]],
+    ["a place outside the text", () => undefined, [{ start: 90, end: 91, text: "3" }]],
+  ])("stops saving instead of overwriting what the server wrote: %s", async (_, change, edits) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    change(editor);
+    const before = editor.view.state.doc.toString();
+    reply.resolve(wrote(2, edits));
+    await result;
+    expect(editor.status()).toMatchObject({ state: "conflict", currentVersion: 2 }); // 충돌 막대가 저장된 글로 다시 열게 한다
+    expect(editor.view.state.doc.toString()).toBe(before);
+
+    editor.type(0, "앞");
+    editor.controller.saveNow();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS * 2);
+    expect(editor.calls).toEqual([]);
+  });
+
+  it("runs one after another — the second asks on the version the first made", async () => {
+    const editor = setUp("0.5% 5분\n");
+    const first = startWrite(editor);
+    const second = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([first.versions, second.versions]).toEqual([[1], []]);
+
+    first.reply.resolve(wrote(2, [{ start: 2, end: 3, text: "3" }]));
+    await first.result;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.versions).toEqual([2]);
+
+    second.reply.resolve(wrote(3, [{ start: 5, end: 6, text: "9" }]));
+    await second.result;
+    expect(editor.view.state.doc.toString()).toBe("0.3% 9분\n");
+    expect(editor.status()).toMatchObject({ state: "idle", version: 3 });
+  });
+
+  it("makes flush wait for its answer — freezing or switching the language must not run past it", async () => {
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    let flushed: unknown = null;
+    const pending = editor.controller.flush().then((value) => (flushed = value));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(flushed).toBeNull();
+
+    reply.resolve(wrote(2, [{ start: 2, end: 3, text: "3" }]));
+    await result;
+    await pending;
+    expect(flushed).toEqual({ ok: true });
+  });
+
+  it("sends nothing over the server's text when the editor closes while it waits", async () => {
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    editor.controller.stop();
+    reply.resolve(wrote(2, [{ start: 2, end: 3, text: "3" }]));
+    await result;
+    expect(editor.calls).toEqual([]);
+  });
+
+  it("ends the wait when the editor closes before the typing was saved", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    const { versions, result } = startWrite(editor);
+    editor.controller.stop();
+    await expect(result).rejects.toMatchObject({ name: "UnsavedTypingError", failure: null });
+    expect(versions).toEqual([]);
+  });
+});
+
+describe("startAutosave — leaving with text the server does not have", () => {
+  /** stop()이 끝났는지 — 돌아온 화면이 이것을 기다린다 */
+  function leave(editor: ReturnType<typeof setUp>) {
+    const leaving = { isOver: false };
+    void editor.controller.stop().then(() => (leaving.isOver = true));
+    return leaving;
+  }
+
+  it("keeps it before it is sent, and lets go of it once all of it is in", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    editor.type(0, "앞 ");
+    const leaving = leave(editor);
+    expect(editor.kept).toEqual(["앞 가!\n"]);
+
+    editor.answers[0].resolve(answer(2, [{ start: 2, end: 2, text: " {#b-aaaa}" }]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.kept).toEqual(["앞 가!\n"]); // "앞"은 아직 서버에 없다
+    expect(leaving.isOver).toBe(false);
+    editor.answers[1].resolve(answer(3));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.kept).toEqual([]);
+    expect(leaving.isOver).toBe(true);
+  });
+
+  it("keeps it when that last save does not get in", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const editor = setUp();
+    editor.type(1, "!");
+    const leaving = leave(editor);
+    editor.answers[0].reject(new ApiError(401, null, {}, "x"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.kept).toEqual(["가!\n"]);
+    expect(leaving.isOver).toBe(true);
+  });
+
+  it.each([
+    ["all of it is in, so it lets go", "", []],
+    ["what was typed after that save stays kept", "?", ["가!?\n"]],
+  ])("is over even when the markers of that save cannot be placed any more — %s", async (_, later, kept) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    if (later) editor.type(2, later);
+    const leaving = leave(editor);
+    editor.answers[0].resolve(answer(2, [{ start: 99, end: 99, text: " {#b-aaaa}" }]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.kept).toEqual(kept);
+    expect(editor.calls).toHaveLength(1);
+    expect(leaving.isOver).toBe(true);
+  });
+
+  it.each([
+    ["changed elsewhere", new ApiError(409, "version_conflict", { current_version: 5 }, "x")],
+    ["frozen by someone else", new ApiError(409, "revision_not_draft", {}, "x")],
+  ])("keeps it, and sends nothing, when the source was %s", async (_, refusal) => {
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    editor.answers[0].reject(refusal);
+    await vi.advanceTimersByTimeAsync(0);
+    const leaving = leave(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.calls).toHaveLength(1);
+    expect(editor.kept).toEqual(["가!\n"]);
+    expect(leaving.isOver).toBe(true);
+  });
+
+  it("keeps nothing that was thrown away on purpose — only what was typed after that", async () => {
+    for (const later of ["", "?"]) {
+      const editor = setUp();
+      editor.type(1, "!");
+      editor.controller.saveNow();
+      editor.answers[0].reject(new ApiError(409, "version_conflict", { current_version: 5 }, "x"));
+      await vi.advanceTimersByTimeAsync(0);
+      editor.controller.discard();
+      if (later) editor.type(2, later);
+      leave(editor);
+      expect(editor.kept).toEqual(later ? ["가!?\n"] : []);
+    }
+  });
+
+  it("knows what the server has not got, whatever became of the save", async () => {
+    const editor = setUp();
+    expect(editor.controller.hasUnsaved()).toBe(false);
+    editor.type(1, "!");
+    expect(editor.controller.hasUnsaved()).toBe(true);
+    editor.controller.saveNow();
+    editor.type(2, "?");
+    editor.answers[0].resolve(answer(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.controller.hasUnsaved()).toBe(true); // 보내는 사이 친 "?"
+    editor.controller.saveNow();
+    expect(editor.controller.hasUnsaved()).toBe(true);
+    editor.answers[1].resolve(answer(3, [{ start: 3, end: 3, text: " {#b-aaaa}" }]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.controller.hasUnsaved()).toBe(false); // 서버가 단 표지는 친 글이 아니다
+
+    for (const [status, code] of [[0, null], [401, null], [422, null], [403, "not_author"], [409, "version_conflict"]] as const) {
+      const refused = setUp();
+      refused.type(1, "!");
+      refused.controller.saveNow();
+      refused.answers[0].reject(new ApiError(status, code, { current_version: 5 }, "x"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refused.controller.hasUnsaved(), String(status)).toBe(true);
+    }
+  });
+
+  describe("while the server writes the source", () => {
+    function startWrite(editor: ReturnType<typeof setUp>) {
+      const reply = defer<ServerWriteAnswer>();
+      const result = editor.controller.applyServerWrite(() => reply.promise);
+      result.catch(() => undefined); // 거절은 부른 화면이 보인다
+      return reply;
+    }
+
+    it("keeps nothing — the server has the text already — and is over when the answer is here", async () => {
+      const editor = setUp("0.5% 이내\n");
+      const reply = startWrite(editor);
+      await vi.advanceTimersByTimeAsync(0);
+      const leaving = leave(editor);
+      expect(editor.kept).toEqual([]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(leaving.isOver).toBe(false);
+      reply.resolve({ version: 2, edits: [{ start: 2, end: 3, text: "3" }], saved_at: "2026-12-22T15:02:00+09:00" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(leaving.isOver).toBe(true);
+      expect(editor.calls).toEqual([]);
+    });
+
+    it("keeps nothing in a conflict it only ran into by accepting", async () => {
+      const editor = setUp("0.5% 이내\n");
+      startWrite(editor).reject(new ApiError(409, "version_conflict", { current_version: 5 }, "x"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(editor.status()?.state).toBe("conflict");
+      expect(editor.controller.hasUnsaved()).toBe(false);
+      leave(editor);
+      expect(editor.kept).toEqual([]);
+    });
+
+    it("keeps what got in at the very place the server changed — it cannot be sent", async () => {
+      const editor = setUp("0.5% 이내\n");
+      const reply = startWrite(editor);
+      await vi.advanceTimersByTimeAsync(0);
+      editor.type(3, "0");
+      const leaving = leave(editor);
+      reply.resolve({ version: 2, edits: [{ start: 2, end: 3, text: "3" }], saved_at: "2026-12-22T15:02:00+09:00" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(editor.kept).toEqual(["0.50% 이내\n"]);
+      expect(leaving.isOver).toBe(true);
+    });
   });
 });

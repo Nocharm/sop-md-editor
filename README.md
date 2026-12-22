@@ -49,6 +49,8 @@ py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 
 HR 동기화(관리자 API `/api/admin/hr-sync` — 직원 · 부서를 사내 n8n 웹훅에서 맞춘다)를 로컬에서 보려면 가짜 웹훅을 띄우고 backend를 그쪽으로 둔다: `.venv/bin/python -m scripts.fake_hr_server --port 9787`(PowerShell `.venv\Scripts\python -m scripts.fake_hr_server --port 9787`) + backend env `N8N_HR_URL=http://127.0.0.1:9787/webhook/hr` · `N8N_HR_TOKEN=fake-hr-token`. 장면 · 실행법은 [`backend/scripts/fake_hr_server.py`](backend/scripts/fake_hr_server.py) 머리.
 
+AI(번역 초안 · 번역 확인, 관리자 API `/api/admin/ai`)를 로컬에서 보려면 가짜 AI를 띄운다: `.venv/bin/python -m scripts.fake_ai_server --port 9789`(PowerShell `.venv\Scripts\python -m scripts.fake_ai_server --port 9789`) + backend env `AI_ENABLED=true` · `AI_BASE_URL=http://127.0.0.1:9789/v1` · `AI_MODEL=fake`. 장면 · 실행법은 [`backend/scripts/fake_ai_server.py`](backend/scripts/fake_ai_server.py) 머리, 서버에서 켜는 법은 [`docs/deploy/setup-once.md`](docs/deploy/setup-once.md) A9.
+
 frontend(Node, `frontend/`에서):
 
 ```bash
@@ -61,7 +63,7 @@ npm install; npm run dev
 npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
 ```
 
-브라우저 스모크(열세 단계 — 한 언어 한 바퀴 · 두 언어 · 관리 백업 탭 · 관리 직원 동기화 탭): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN` 필요 — 12 · 13단계)와 가짜 HR 서버, frontend를 띄운 뒤. 전제 · 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
+브라우저 스모크(스물두 단계 — 한 언어 한 바퀴 · 두 언어 · 관리 백업 탭 · 관리 직원 동기화 탭 · 검토 · 흐름도): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN`은 12 · 13단계, `SMTP_*` · `MAIL_*` · `APP_PUBLIC_URL`은 14~17단계에 필요 — 18~22단계는 따로 필요한 것이 없다)와 가짜 HR · 가짜 SMTP 서버, frontend를 띄운 뒤. 전제 · 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
 
 ## 배포
 

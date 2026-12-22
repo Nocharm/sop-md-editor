@@ -12,6 +12,14 @@ const previewCss = readFileSync(resolve(import.meta.dirname, "preview.css"), "ut
 const tokensCss = readFileSync(resolve(import.meta.dirname, "../styles/tokens.css"), "utf8");
 
 describe("preview.css stays greyscale", () => {
+  it("draws the flowchart without growing it and in the document font", () => {
+    const rule = previewCss.match(/\.md-doc \.md-flow \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule, "the figure must not grow past its own size (svg width/height) and must follow the document font").toMatch(/max-width:\s*100%/);
+    expect(rule).toMatch(/height:\s*auto/);
+    expect(rule).toMatch(/font-family:\s*inherit/);
+    expect(rule).not.toMatch(/(?<![-\w])width:/);
+  });
+
   it("does not use the accent colour", () => {
     expect(previewCss.includes("var(--accent"), HOW_TO_FIX).toBe(false);
   });

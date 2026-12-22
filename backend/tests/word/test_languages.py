@@ -259,7 +259,7 @@ def test_the_title_line_of_the_second_set_is_the_title_of_that_language() -> Non
         ("1 목적", "1 Purpose"), ("이 절차는 시료의 무게를 재는 방법을 정한다.", "This procedure describes how to weigh a sample."),
         ("2 절차", "2 Procedure"), ("시료를 저울판에 올린다.", "Place the sample on the pan."),
     ]
-    assert draft.report == ()
+    assert [(item.code, item.text, item.count) for item in draft.report] == [("head_line_dropped", "SOP-QA-0101 저울 사용 · SOP-QA-0101 Balance use", 2)]
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,7 @@
 # 출처: sop-archivist backend/app/main.py (2026-12-21 복사 후 수정)
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 
@@ -9,6 +10,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.ai import admin_router as ai_admin_router
+from app.ai.usage import purge_old_calls
+from app.checks import flowcharts as flowcharts_router
 from app.checks import router as checks_router
 from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
@@ -21,14 +25,21 @@ from app.media import router as media_router
 from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
 from app.review import router as review_router
+from app.review.mail_jobs import run_review_mail_loop
 from app.routers import admin_jobs, auth, directory, me
 from app.settings import settings
 from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
+from app.word.process_guard import make_process_undumpable
+
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    # Word 들여오기의 격리 자식이 같은 사용자라도 이 프로세스의 /proc 파일(환경 · 메모리)을 읽지 못하게 — 리눅스만, 실패는 로그 한 줄
+    make_process_undumpable()
     # Alembic env.py가 asyncio.run을 쓰므로 실행 중인 루프를 막지 않게 스레드에서 돌린다.
     await asyncio.to_thread(run_migrations)
     # dev 모드만 가짜 부서 · 사용자를 시드한다 — keycloak은 실제 디렉터리를 쓴다
@@ -37,14 +48,20 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             await seed_dev_directory(session)
     async with SessionLocal() as session:
         await seed_default_rule_sets(session)
+    # AI 호출 기록 30일 지나면 지우기 — 줄을 쓸 때도 6시간마다 지운다(usage.py). 못 지워도 기동은 계속
+    try:
+        await purge_old_calls()
+    except Exception as exc:  # noqa: BLE001 -- 묵은 기록 정리가 기동을 막지 않게(다음 줄 쓸 때 다시)
+        logger.warning("AI call purge failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
     # HR 밤 맞추기 — HR_SYNC_ENABLED와 웹훅 주소 · 키가 함께일 때만(관리자 미리 보기 · 지금 맞추기는 켬 없이도 된다)
     hr_task = asyncio.create_task(run_hr_sync_loop()) if settings.is_hr_auto_sync_on() else None
     # 메일 보내기 — 메일이 설정됐을 때만(꺼져 있으면 쌓인 줄은 skipped로 남는다)
     mail_task = asyncio.create_task(run_mail_loop()) if settings.is_mail_configured() else None
+    review_mail_task = asyncio.create_task(run_review_mail_loop()) if settings.is_mail_configured() else None  # 요청 밖의 검토 메일 — 묶음 · 마감 전날
     try:
         yield
     finally:
-        for task in (hr_task, mail_task):
+        for task in (hr_task, mail_task, review_mail_task):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -65,9 +82,11 @@ app.include_router(templates_router.router)
 app.include_router(documents_router.router)
 app.include_router(media_router.router)
 app.include_router(checks_router.router)
+app.include_router(flowcharts_router.router)
 app.include_router(pairs_router.router)
 app.include_router(pdf_router.router)
 app.include_router(review_router.router)
+app.include_router(ai_admin_router.router)
 
 
 @app.exception_handler(RequestValidationError)

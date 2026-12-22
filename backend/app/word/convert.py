@@ -4,14 +4,14 @@
 같은 입력이면 같은 초안이다 — 블록 표지를 뽑는 함수만 밖에서 넣는다. 번역 짝은 두 원문에서 같은 표지를 쓰므로, 안에서 자리를 말할 때는 "언어:표지"로 적는다.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from app.dialect import new_block_id
-from app.word.audit import build_report, find_lost, list_units, merge_units, rewrite_split_lines
+from app.word.audit import build_report, count_shown_objects, find_lost, list_units, list_word_texts, merge_units, rewrite_split_lines
 from app.word.bilingual import split_line
-from app.word.blocks import Block, Body, Dropped, build_blocks, nest_between_items
+from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, nest_between_items
 from app.word.clauses import format_parts, is_sentence
 from app.word.draft import DraftField, DraftIcon, DraftImage, DraftSource, ImportDraft
 from app.word.languages import COLUMNS, INTERLEAVED, SETS_EN_KO, SETS_KO_EN, Layout, split_languages
@@ -19,8 +19,7 @@ from app.word.markdown import Written, write_source
 from app.word.meta import MAX_TITLE_LINE_CHARS, TITLE_JOINER, list_head_texts, read_head
 from app.word.pairing import Row, iter_lines, list_open_clauses, read_block_plain
 from app.word.reader import read_word
-from app.word.tables import read_node_text
-from app.word.text import Finding, InlineReader, Piece, detect_lang, make_pieces, read_plain, squash_text
+from app.word.text import Finding, InlineReader, Piece, detect_lang, make_pieces, read_node_text, read_plain, squash_text
 from app.word.types import TOO_DEEP, TOO_LARGE, Node, Paragraph, Run, WordLimits, WordRejected, WordTree
 
 EMU_PER_MM = 36_000
@@ -68,8 +67,9 @@ def build_draft(
     head, rows = _take_second_title(head, body, found, rows)
     meta = _split_head(head, found.langs)
     output = _write_sources(rows, _draw_ids(len(rows), make_id), meta, found.langs, limits)
+    objects, notes = reader.count_objects(tree.body)
     findings = [
-        *_list_block_findings(output), *_find_lost_texts(tree, reader, body, output), *_list_pair_findings(output, found),
+        *_list_block_findings(output, found), *_find_lost_texts(tree, reader, body, output, notes), *_find_lost_objects(objects, body, output), *_list_pair_findings(output, found),
         *(("", finding) for finding in [*body.findings, *_list_document_findings(tree, body)]),
     ]
     # 문서 차례 — 문서 전체의 것은 맨 뒤, 틀리면 나머지가 모두 틀리는 배치는 맨 앞
@@ -112,7 +112,7 @@ def _take_second_title(head: tuple[DraftField, ...], body: Body, found: Layout, 
         if not (has_title_line and is_title and detect_lang(title.value) not in (lang, "") and split_line(make_pieces(title.value)) is None):
             return head, rows
         head = tuple(replace(field, value=f"{field.value}{TITLE_JOINER}{second}") if field is title else field for field in head)
-    body.dropped.append(Dropped("", text))
+    body.dropped.append(Dropped("head_line_dropped", text))
     return head, [*rows[:index], *rows[index + 1 :]]
 
 
@@ -150,9 +150,10 @@ def _write_sources(rows: list[Row], ids: list[str], meta: Sequence[DraftField], 
 # --- 보고 ---
 
 
-def _list_block_findings(output: _Output) -> Iterator[tuple[str, Finding]]:
-    """블록에 붙은 까닭과 쓰며 생긴 까닭 — 두 언어가 함께 쓰는 블록에서 똑같이 생긴 것은 한 번만."""
-    yield from ((place, finding) for place, block in output.blocks.items() for finding in block.findings)
+def _list_block_findings(output: _Output, found: Layout) -> Iterator[tuple[str, Finding]]:
+    """블록에 붙은 까닭과 쓰며 생긴 까닭 — 두 언어가 함께 쓰는 블록에서 똑같이 생긴 것은 한 번만. 두 열 문서가 확실하면 표를 풀었다는 말은 하지 않는다(배치가 그 말이다)."""
+    said_by_layout = "lang_columns_opened" if found.name == COLUMNS and found.is_sure else ""
+    yield from ((place, finding) for place, block in output.blocks.items() for finding in block.findings if finding.code != said_by_layout)
     shared = {block_id for block_id, row in output.iter_rows() if row.is_shared}
     seen: set[tuple[str, Finding]] = set()
     for lang, item in output.written.items():
@@ -162,20 +163,41 @@ def _list_block_findings(output: _Output) -> Iterator[tuple[str, Finding]]:
             seen.add((block_id, finding))
 
 
-def _find_lost_texts(tree: WordTree, reader: InlineReader, body: Body, output: _Output) -> Iterator[tuple[str, Finding]]:
-    """누락 대조 — 두 원문을 합친 글에 Word의 글이 모두 있는지."""
+def _find_lost_texts(tree: WordTree, reader: InlineReader, body: Body, output: _Output, notes: Sequence[str]) -> Iterator[tuple[str, Finding]]:
+    """누락 대조 — 두 원문을 합친 글에 Word의 글이 모두 있는지. notes는 본문의 각주 글."""
     shared = {block_id for block_id, row in output.iter_rows() if row.is_shared}
     units = merge_units({lang: list_units(item.tree) for lang, item in output.written.items()}, {place: block.order for place, block in output.blocks.items()}, shared)
-    splits = dict(_iter_split_lines(body, output.rows)) if len(output.written) > 1 else {}
-    rewrites = {**reader.rewrites, **rewrite_split_lines(tree.raw_texts, splits, reader.rewrites)}
+    texts = [*list_word_texts(tree, reader), *(item.number for item in body.dropped if item.number)]
+    rewrites = rewrite_split_lines(texts, dict(_iter_split_lines(body, output.rows))) if len(output.written) > 1 else {}
     lost = find_lost(
-        tree.raw_texts, units, dropped=(rewrites.get(squash_text(item.text), item.text) for item in body.dropped), rewrites=rewrites,
-        inserted=(note for block in output.blocks.values() for note in block.inserted),
+        texts, units, dropped=(rewrites.get(squash_text(item.text), item.text) for item in body.dropped), inserted=notes, rewrites=rewrites,
         auto_numbered={place for place, block in output.blocks.items() if block.is_auto_numbered},
     )
     for text, place in lost:
         own = f"{detect_lang(text)}:{place.rpartition(':')[2]}"  # 앞줄이 다른 언어일 수 있다 — 같은 짝의 제 언어 쪽을 가리킨다
         yield own if own in output.blocks else place, Finding("text_lost", text, len(squash_text(text)))
+
+
+def _find_lost_objects(objects: Counter[str], body: Body, output: _Output) -> Iterator[tuple[str, Finding]]:
+    """그림 · 아이콘이 원문에 모두 있는지 — objects는 Word에 놓인 수. 두 원문에 함께 넣거나 짝에서 물려받은 것은 늘린 만큼 더 있어야 한다."""
+    made: dict[int, Counter[str]] = defaultdict(Counter)  # Word의 블록(차례) → 두 원문에 적으려던 수
+    for block in output.blocks.values():
+        made[block.order].update(_count_objects(block))
+    copies: Counter[str] = Counter()
+    for order, counts in made.items():
+        copies.update(counts - _count_objects(body.blocks[order]))  # 블록마다 본다 — 한 블록에서 잃은 것을 다른 블록의 사본이 가리지 않게
+    shown = sum((count_shown_objects(item.tree) for item in output.written.values()), Counter())
+    lost = (objects + copies - shown).total()
+    if lost:
+        yield "", Finding("image_lost", "", lost)
+
+
+def _count_objects(block: Block) -> Counter[str]:
+    """블록이 원문에 적는 그림 · 아이콘(count_shown_objects와 같은 셈)."""
+    counts = Counter(piece.key for piece in _iter_pieces(block) if piece.kind in ("icon", "image"))
+    counts[WHY_ICON_KEY] += block.is_why
+    counts[""] += block.kind == "place" and not block.texts
+    return counts
 
 
 def _iter_split_lines(body: Body, rows: Sequence[Row]) -> Iterator[tuple[str, str]]:
@@ -210,10 +232,11 @@ def _list_pair_findings(output: _Output, found: Layout) -> Iterator[tuple[str, F
 def _list_document_findings(tree: WordTree, body: Body) -> Iterator[Finding]:
     """블록에 붙지 않는 알림 — 앱이 다시 만들거나 방언에 없는 것(D68)."""
     counts = tree.counts
-    toc = [item.text for item in body.dropped if item.code == "toc_dropped"]
+    toc, heads = ([item.text for item in body.dropped if item.code == code] for code in ("toc_dropped", "head_line_dropped"))
     margins = [text for part in (*tree.headers, *tree.footers) for node in part if (text := read_node_text(node))]
     formats = {"underline": counts.underline_runs, "color": counts.color_runs, "page break": counts.page_breaks}
     for code, text, count in (
+        ("head_line_dropped", " · ".join(heads), len(heads)),
         ("toc_dropped", next(iter(toc), ""), len(toc)),
         ("header_footer_dropped", next(iter(margins), ""), len(margins)),
         ("comments_dropped", "", counts.comments),

@@ -14,6 +14,7 @@
 | ⑥ | 백업 폴더 · 첫 덤프 확인 | A6 |
 | ⑦ | HR 동기화 처음 켜기 — 미리 보기 · 한 번 맞추기 뒤에 자동 | A7 |
 | ⑧ | 메일 처음 켜기 — 시험 메일이 sent가 된 뒤에 검토 차수를 연다 | A8 |
+| ⑨ | AI 켜기 — 관리 화면 시험이 ok가 된 뒤에 쓴다 | A9 |
 
 ## A1. 서버 전제
 
@@ -65,6 +66,11 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `MAIL_DOMAIN` | 받는 주소 = `<로그인 id>@<이 도메인>` — sop-archivist 서버 `.env`의 같은 줄과 같은 값 |
 | `APP_PUBLIC_URL` | 메일 속 링크의 앞 `http://<server-ip>:<APP_PORT>`(끝 `/` 없이) |
 | `REVIEW_DIGEST_MINUTES` | 새 의견 · 답글을 한 통으로 묶는 간격(분), 비우면 30 |
+| `AI_ENABLED` | 사내 AI(번역 초안 · 번역 확인)를 켠다. 처음에는 비움(false) — A9의 시험이 통과한 뒤 `true` |
+| `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` | sop-archivist 서버 `.env`의 같은 이름 줄을 그대로(OpenAI 호환 주소 `http://<ai-gateway>/v1`). 토큰이 비면 `Authorization` 헤더를 보내지 않는다. 시크릿은 서버 `.env`에만 |
+| `AI_ENDPOINTS` | 모델이나 서버가 둘 이상이면 JSON 배열 — 있으면 위 셋 대신(저쪽이 쓰면 그대로). 부를 차례는 적힌 순서 |
+| `AI_TIMEOUT_SECONDS` · `AI_MAX_TOKENS` · `AI_MAX_CONCURRENCY` | 모델 하나에 한 번 부르는 기한(비우면 120초) · 답의 상한(비우면 8000 — 생각 토큰이 들어 작으면 빈 답) · 한꺼번에 묻는 수(비우면 2 — 자리가 없으면 차례를 지켜 30초까지 기다리고 그래도 없으면 화면이 10초 뒤 다시 한다) |
+| `AI_ALLOW_PUBLIC_ADDRESS` | 비움(false) — 접속한 상대가 **공인 IP**면 글을 보내기 전에 멈춘다(원문이 사내 모델 밖으로 나가지 않게, 관리 화면 문제 이름 `public_address`). 사내 모델이 공인 대역 주소에 있는 곳만 `true`(A9) |
 
 - backend에는 `env_file`이 없다. 새 env는 `settings.py` · `.env.example` · `docker-compose.yml` backend `environment:` 세 곳이 함께 움직인다(`backend/tests/test_deploy_config.py`가 본다).
 - 값에 `$`가 들어가면 compose가 변수로 읽으니 `$$`로 쓴다.
@@ -156,7 +162,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    그리고 `.env`에 `SMTP_CA_FILE=/certs/ca.pem`.
 3. **줄 넣기** — 서버 `.env`에 A2 표의 SMTP 줄 · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL`(값은 서버에서만).
 4. **배포** — 파이프라인. 배포 로그는 `.env` 값을 찍지 않는다.
-5. **시험 메일** — 시스템 관리자 계정으로 관리 화면 **Mail** 탭 → `POST /api/admin/mail/test`(Send test mail). 부른 관리자 자신의 주소로 한 통이 쌓이고, 15초 안에 `sent`가 되어야 한다. 메일이 꺼져 있으면 409 `mail_not_configured`이니 `missing` · `problems`부터 본다.
+5. **시험 메일** — 시스템 관리자 계정으로 관리 화면 **Mail** 탭 → `Send me a test mail`(`POST /api/admin/mail/test`). 부른 관리자 자신의 주소로 한 통이 쌓이고, 15초 안에 `sent`가 되어야 한다. 메일이 꺼져 있으면 409 `mail_not_configured`이니 `missing` · `problems`부터 본다.
 6. **sent 확인** — 받은 편지함에서 메일을 열고 본문 맨 아래 링크가 이 앱을 여는지 본다. 한글 제목이 깨지지 않았는지도 본다. `failed`나 다시 시도 중이면 `last_error`(클래스 이름 + SMTP 코드)가 까닭이다:
 
    | last_error | 뜻 |
@@ -172,9 +178,10 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    | `expired` · `mail_off` · `bad_address` · `no_address` | 묵은 줄(기본 3일)을 안 보냄 · 메일이 꺼져 있었음 · 로그인 id를 주소로 쓸 수 없음 · 주소 칸이 없음 |
 
    실패는 1 · 5 · 15 · 60분 뒤 다시 하고 다섯 번째에 `failed`다. 서버가 보낸 글 · 주소는 기록에 남기지 않는다.
-7. **설정을 고친 뒤 다시 보내기** — `failed` · `skipped` 줄은 `POST /api/admin/mail/<id>/retry`(관리 Mail 탭의 Retry)로 다시 쌓는다(시도 0, 기한도 다시 3일). 메일이 꺼져 있으면 409 `mail_not_configured`, 그 상태가 아니면 409 `mail_not_retryable`.
+7. **설정을 고친 뒤 다시 보내기** — `failed` · `skipped` 줄은 관리 Mail 탭의 `Send again`(`POST /api/admin/mail/<id>/retry`)으로 다시 쌓는다(시도 0, 기한도 다시 3일). 메일이 꺼져 있으면 409 `mail_not_configured`, 그 상태가 아니면 409 `mail_not_retryable`.
 
-- 로그 · 목록에는 id · 종류 · 상태 · 까닭 코드만 남는다 — 주소 · 제목 · 본문 · 암호는 없다. 실패 · 다시 시도는 warning이다.
+- **무엇이 언제 가나** — ① 검토 요청: 차수를 보낼 때(그 차수의 검토자 모두)와 열린 차수에 사람을 더할 때(더한 사람만) 사람마다 한 통, 바로. ② 의견 묶음: 새 의견 · 답글 · 받음 · 거절 · 닫음 · 다시 엶 · 따라 고칠 것은 받는 사람마다 가장 오래된 알림이 `REVIEW_DIGEST_MINUTES`(기본 30분)를 넘기면 쌓인 것 전부를 문서마다 묶어 한 통(고리가 60초마다 본다, 자기 글은 자신에게 안 감, 지운 의견 · 답글은 안 감, 떠난 사람에게는 안 감 — 직원 표에 행이 없는 사람은 떠난 사람이 아니라 간다, 3일 넘게 묵은 알림은 메일을 껐다 켠 것으로 보고 보내지 않고 닫는다, 작성자를 넘기면 안 보낸 알림도 새 작성자에게 간다). ③ 마감 전날: 열린 차수에서 `검토 끝`을 안 누른 검토자에게 마감 전날 09:00 KST에 한 통(그 뒤에 부탁받은 사람은 제외, 서버가 꺼져 있었으면 마감일이 끝나기 전까지 따라잡아 "오늘까지"로 간다). 마감일을 고쳐 새 마감의 알림 때가 이미 지났으면 안 끝낸 검토자에게 "마감이 바뀌었습니다" 한 통이 바로 가고(새 마감일 · 검토자마다 한 번), 때가 아직이면 그때 간다. 제목은 앞이 한국어 뒤가 영어이고 요청 · 마감 메일의 링크는 화면 언어로 열린다. 메일이 꺼져 있으면 아무것도 쌓이지 않고 차수 창이 링크를 직접 알리라고 안내한다.
+- 로그에는 id · 종류 · 상태 · 까닭 코드만 남는다 — 주소 · 제목 · 본문 · 암호는 없다. 관리 Mail 탭의 목록에는 받는 사람의 로그인 id와 제목까지 보이고 주소 · 본문은 없다. 실패 · 다시 시도는 warning이다.
 - **개발 스택(`AUTH_MODE=dev`)에는 SMTP를 넣지 않는다** — dev 모드는 요청 헤더를 믿어 누구나 관리자가 될 수 있다. `ci/deploy.sh`가 `.env`에 `SMTP_HOST`가 있는 dev 스택 배포를 거절한다(Keycloak으로 도는 개발 스택은 된다). 정말 필요하면 GitLab Job 변수 `SMDE_DEV_MAIL=allow`.
 - 컨테이너를 끌 때(재배포 · 재시작) 보내는 중인 한 통은 결과를 적고 끝낸다(최대 8초). 보낸 뒤 결과를 적기 전에 프로세스가 죽는 틈은 SMTP로는 피할 수 없어 그 한 통만 다시 갈 수 있다(Message-ID는 줄마다 같아 받는 쪽이 알아본다).
 - 로컬에서 미리 해 보려면 가짜 SMTP `backend/scripts/fake_smtp_server.py`(받은 메일이 폴더에 `<n>.eml`로 쌓인다, `--tls starttls|tls`로 암호화 장면, 실행법은 파일 머리).
@@ -184,4 +191,47 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
   ```
   ```powershell
   cd backend; .venv\Scripts\python -m scripts.fake_smtp_server --out .\smoke-mail --port 9788
+  ```
+
+## A9. AI 켜기
+
+번역 초안 · 번역 확인(6단계)은 사내 AI 모델을 **사람이 누를 때만** 부른다. 모델은 sop-archivist가 쓰는 것과 같은 OpenAI 호환 게이트웨이이고, 앱은 `http.client`로 `POST <AI_BASE_URL>/chat/completions`를 직접 부른다(외부 모델 · SDK · MCP 없음). AI를 켜지 않아도 저장 · 검토 · PDF · 얼림은 그대로 돈다.
+
+1. **물어 둘 것** — sop-archivist와 **같은 모델 · 같은 토큰**을 나눠 써도 되는지, 그 GPU에서 이 앱의 동시 수(기본 2)를 더 써도 되는지(저쪽 `AI_MAX_CONCURRENCY`는 4 — 두 앱이 함께 돌면 모델 쪽에는 최대 6이 동시에 간다. 모델이 느려지면 이 앱의 `AI_MAX_CONCURRENCY`를 1로 내린다). 게이트웨이가 https이고 사설 CA면 이 앱에는 CA 칸이 아직 없다(필요하면 알린다).
+2. **줄 넣기** — 서버 `.env`에 sop-archivist의 AI 줄을 그대로 옮긴다(값은 서버에서만, 이 문서와 저장소에는 쓰지 않는다):
+   ```
+   AI_ENABLED=true
+   AI_BASE_URL=http://<ai-gateway>/v1
+   AI_API_TOKEN=<토큰 — 게이트웨이가 요구할 때만>
+   AI_MODEL=<model-name>
+   AI_TIMEOUT_SECONDS=120
+   AI_MAX_TOKENS=8000
+   AI_MAX_CONCURRENCY=2
+   ```
+   모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
+3. **배포** — 파이프라인. 요청 하나는 모델 차례와 다시 하기를 다 써도 240초까지(앱 nginx는 `/api/ai/` · `/api/admin/ai/`만 270초 기다린다 — 앞단 프록시를 두면 그 기한도).
+4. **시험** — 시스템 관리자 계정으로 관리 화면 AI 탭의 **시험**(`POST /api/admin/ai/test`, 화면은 8단계) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
+
+   | code | 뜻 |
+   |---|---|
+   | `off` | `AI_ENABLED`가 false |
+   | `bad_config` | 설정이 틀림 — `GET /api/admin/ai`의 `problems`: `bad_endpoints`(`AI_ENDPOINTS`가 JSON 배열이 아니거나 `name` · `base_url`이 비었거나 칸이 글이 아님) · `bad_url`(http · https 주소가 아님 — 빈칸 · 한글 · 닫히지 않은 `[` · 글자 포트 · 점 둘) · `bad_token`(토큰에 한글 · 빈칸 · 줄바꿈 — 안내 글을 그대로 둔 것 같은 때) · `no_model`(모델 이름이 없음) · `public_address`(주소가 공인 IP이거나, 이름이 공인 IP로 풀렸다 — 사내 모델이 맞으면 `AI_ALLOW_PUBLIC_ADDRESS=true`). **앱은 그대로 뜨고 AI만 꺼진다** — 값은 안 보이고 이름만 보인다 |
+   | `unknown_model` | 고른 모델이 설정에 없음 |
+   | `busy` | 동시 수 자리가 30초를 기다려도 비지 않음 |
+   | `public_address` | 접속한 상대가 공인 IP — 글은 보내지 않았다 |
+   | `timeout` | `AI_TIMEOUT_SECONDS` 안에 답이 없음(모델이 느리거나 `AI_MAX_TOKENS`가 너무 큼) |
+   | `refused` | 접속 실패 · 4xx(`401`이면 토큰) · 5xx — 게이트웨이 주소 · 토큰 · 모델 이름부터 |
+   | `bad_reply` | 답은 왔으나 JSON으로 읽을 수 없음(생각만 하고 끝남 · 잘림 — `AI_MAX_TOKENS`를 올린다) |
+
+5. **쓴 수 보기** — 같은 `GET /api/admin/ai`가 모델마다 마지막 성공 · 실패 시각과 코드, 최근 30일의 기능별 호출 수 · 물은 조각 수 · 토큰 · 걸린 시간의 가운데값 · 걸린 까닭별 수를 준다. 글 · 프롬프트 · 답 · 주소 · 토큰은 기록에도 로그에도 없다(`ai_calls`는 30일 뒤 지운다).
+
+- 로컬에서 미리 해 보려면 가짜 AI `backend/scripts/fake_ai_server.py`(OpenAI 호환, 장면 `POST /_mode` — 503 · 느림 · 울타리 · 숫자 빠뜨림 · 잘림). 배선 확인용이라 번역 품질의 근거가 아니다:
+
+  ```bash
+  cd backend && .venv/bin/python -m scripts.fake_ai_server --port 9789
+  AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake .venv/bin/uvicorn app.main:app --port 8787
+  ```
+  ```powershell
+  cd backend; .venv\Scripts\python -m scripts.fake_ai_server --port 9789
+  $env:AI_ENABLED="true"; $env:AI_BASE_URL="http://127.0.0.1:9789/v1"; $env:AI_MODEL="fake"; .venv\Scripts\uvicorn app.main:app --port 8787
   ```

@@ -10,7 +10,7 @@ from app.dialect import build_doc_tree, parse_document
 from app.dialect.positions import TracedText, read_visible_text, trace_block
 from app.dialect.tree import read_block_node
 from app.dialect.types import ParsedDocument
-from tests.synthetic import build_long_source, build_random_source, mark_blocks
+from tests.synthetic import build_flowchart_source, build_long_source, build_random_source, mark_blocks
 
 LEAF_TOKENS = ("heading_open", "paragraph_open", "table_open", "fence")
 
@@ -53,6 +53,11 @@ def trace_pieces(source: str, block: int = 0) -> list[tuple[str, str]]:
         pytest.param("a :icon[goggles] b \\:icon[x] c\n", [("a ", "a "), (" b ", " b "), (" c", " c")], id="icons have no text"),
         pytest.param("a <b>c</b> d<br>e\n", [("a ", "a "), ("c", "c"), (" d", " d"), ("e", "e")], id="raw html has no text"),
         pytest.param("1. 가\n\n   ```text\n   나\n     다\n   ```\n", [("나", "나"), ("\n", "\n   "), ("  다", "  다")], id="fence lines lose the list indent"),
+        pytest.param(
+            '1. 가\n\n   ```mermaid\n   flowchart TD\n     n1[" 가#quot;  <br> 나 "] -->|예| n2\n     n2 -- 아니오 --> n1\n   ```\n',
+            [("가", "가"), ('"', "#quot;"), ("\n", "  <br> "), ("나", "나"), ("n2", "n2"), ("예", "예"), ("아니오", "아니오")],
+            id="flowchart texts, a line break takes the spaces the reader drops",
+        ),
     ],
 )
 def test_trace_finds_where_text_comes_from(source: str, pieces: list[tuple[str, str]]) -> None:
@@ -78,6 +83,50 @@ def test_trace_reads_table_cells_and_their_place() -> None:
     ]
 
 
+def test_trace_reads_flowchart_texts_in_the_order_of_the_drawing() -> None:
+    source = '> ```mermaid\n> flowchart TD\n>   B{둘} --> A\n>   A & B -->|" 함께 "| C[" "]\n>   A["먼저 적은 글"]\n>   A["마지막 글"]\n> ```\n'
+    parsed = parse_document(source)
+
+    traced = trace_block(parsed, find_leaves(parsed)[0])
+
+    assert traced is not None
+    assert [(text.lead, [span.text for span in text.spans], source[text.start : text.end]) for text in traced] == [
+        ("", ["둘"], "둘"),
+        ("\n", ["마지막 글"], "마지막 글"),  # 상자는 처음 나온 차례, 글은 마지막에 적은 것 — 원문 자리는 뒤로 간다
+        ("\n", [], " "),  # 글 없는 상자도 자리가 있다
+        ("\n", ["함께"], " 함께 "),
+        ("\n", ["함께"], " 함께 "),  # 두 화살표가 한 글을 나눠 쓴다
+    ]
+
+
+def test_a_flowchart_that_cannot_be_drawn_is_traced_as_its_source() -> None:
+    source = "```mermaid\nflowchat TD\n  A[가] --> B\n```\n"
+    parsed = parse_document(source)
+
+    traced = trace_block(parsed, find_leaves(parsed)[0])
+
+    assert traced is not None and join(traced) == read_visible_text(read_block_node(parsed, find_leaves(parsed)[0])) == "flowchat TD\n  A[가] --> B"
+
+
+def test_a_drawn_flowchart_can_be_traced_as_its_source_too() -> None:
+    source = "> ```mermaid\n> flowchart TD\n>   A[가] --> B\n> ```\n"
+    parsed = parse_document(source)
+
+    traced = trace_block(parsed, find_leaves(parsed)[0], as_source=True)
+
+    assert traced is not None and join(traced) == "flowchart TD\n  A[가] --> B"
+    assert [source[span.start : span.end] for text in traced for span in text.spans] == ["flowchart TD", "\n> ", "  A[가] --> B"]
+
+
+def test_a_text_cut_at_the_limit_is_placed_as_a_whole() -> None:
+    source = f'```mermaid\nflowchart TD\n  A["{"가" * 600}"] --> B["나"]\n```\n'
+    parsed = parse_document(source)
+
+    traced = trace_block(parsed, find_leaves(parsed)[0])
+
+    assert traced is not None and [[(span.text, span.is_verbatim) for span in text.spans] for text in traced] == [[("가" * 500, False)], [("나", True)]]
+
+
 def test_trace_gives_up_when_a_marker_is_left_inside_the_text() -> None:
     parsed = parse_document("앞 {#b-aaaa} 가운데 {#b-bbbb}\n")  # 저장 전 글 — 저장하면 가운데 표지가 지워진다
 
@@ -94,6 +143,14 @@ def test_trace_covers_the_visible_text_of_random_markup(seed: int) -> None:
     sources = [source for _ in range(150) if (source := build_random_source(rng)) is not None]
 
     assert len(sources) > 100 and sum(check_document(source, rng) for source in sources) > 100
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_trace_covers_the_visible_text_of_random_flowcharts(seed: int) -> None:
+    rng = random.Random(seed)
+    sources = [build_flowchart_source(rng) for _ in range(60)]
+
+    assert sum(check_document(source, rng) for source in sources) >= 60
 
 
 def check_document(source: str, rng: random.Random, *, step: int = 1) -> int:

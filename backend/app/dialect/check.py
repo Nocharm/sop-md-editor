@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from markdown_it.token import Token
 
 from app.dialect.tables import BR_RE
-from app.dialect.tree import FLOWCHART_LANG, read_asset_id
+from app.dialect.tree import is_flowchart_fence, read_asset_id, read_fence_lang
 from app.dialect.types import Issue, ParsedDocument
 
 CELL_OPENS = ("th_open", "td_open")
@@ -27,12 +27,8 @@ def check_dialect(parsed: ParsedDocument) -> list[Issue]:
         elif kind == "code_block":
             issues.append(Issue("indented_code", "block", line))
         elif kind == "fence":
-            info = token.info.strip()
-            lang = info.split(maxsplit=1)[0] if info else ""
-            if lang == FLOWCHART_LANG:
-                issues.append(Issue("flowchart_pending", "block", line))
-            else:
-                issues.append(Issue("code_fence", "block", line, {"lang": lang}))
+            if not is_flowchart_fence(token):  # 흐름도의 이슈는 읽을 때 parsed.issues에 이미 들어 있다
+                issues.append(Issue("code_fence", "block", line, {"lang": read_fence_lang(token)}))
         elif kind == "container_why_open" and "ordered_list_open" not in open_types:
             issues.append(Issue("why_outside_list", "warn", line))
         elif kind == "inline":

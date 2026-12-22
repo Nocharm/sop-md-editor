@@ -27,6 +27,7 @@ from app.documents.schemas import (
     DocumentRefOut,
     DocumentRowOut,
     EventOut,
+    FlowNoteOut,
     PublishIn,
     RestoreSnapshotIn,
     RevisionOut,
@@ -317,9 +318,16 @@ def _build_block_diff_outs(old: str, new: str, icons: Mapping[str, IconView]) ->
             old_html=diff.old_html,
             new_html=diff.new_html,
             words=diff.words,
+            layout_only=diff.layout_only,
+            old_marks=_build_flow_note_outs(diff.old_marks),
+            new_marks=_build_flow_note_outs(diff.new_marks),
         )
         for diff in compare.compare_documents(parse_document(old), parse_document(new), icons=icons)
     ]
+
+
+def _build_flow_note_outs(notes: tuple[compare.FlowNote, ...] | None) -> list[FlowNoteOut] | None:
+    return None if notes is None else [FlowNoteOut(kind=note.kind, part=note.part, text=note.text, box_kind=note.box_kind) for note in notes]
 
 
 def _build_document_ref(document: Document) -> DocumentRefOut:

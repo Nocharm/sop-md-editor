@@ -22,7 +22,7 @@ class DraftField:
     name: str  # doc_no | title | type | rev | dept
     value: str  # 못 읽었으면 ""
     origin: str  # header(머리말) | cover(표지 표) | title(제목 스타일) | line(본문 앞의 번호 + 제목 줄) | file_name | core(파일 속성) | ""(못 찾음)
-    lang: str = ""  # 이 값을 쓰는 원문(ko | en) — 두 언어 문서는 칸마다 둘이다(번호 · 종류 · 판은 값이 같다)
+    lang: str  # 이 값을 쓰는 원문(ko | en) — 두 언어 문서는 칸마다 둘이다(번호 · 종류 · 판은 값이 같다). 배치를 정하기 전(read_head)에는 ""
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ class ReportItem:
 class DraftImage:
     """원문이 가리키는 그림 파일 하나(같은 파일은 하나) — 원문에는 asset:<asset_id>로 들어 있다."""
 
-    asset_id: str  # a- + 8자. 파일 내용에서 뽑아 같은 파일이면 늘 같다
+    asset_id: str  # a- + 8자. 파일 내용에서 뽑아 늘 같다 — 같은 그림을 쓴 다른 문서와도 겹치므로 문서를 만들 때(W5) 새 id로 바꿔 넣는다
     sha256: str
     kind: str  # png | jpeg는 그대로 쓰고, 나머지(emf · wmf · gif · bmp)는 브라우저가 PNG로 바꿔 올린다(D61)
     width_mm: float  # 문서에 놓인 폭(여러 곳이면 가장 넓은 것), 모르면 0

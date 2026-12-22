@@ -397,7 +397,7 @@ This procedure defines the synthetic cleaning.
 · 1.2 Check the synthetic gauge.
 """,
     ),
-    "golden_step_table": NumberCase(
+    "golden_step_table": NumberCase(  # 세 열이라 표로 둔다(D56) — 7.2.1 · 7.2.2는 첫 칸에 있다
         f.make_band_table("7", "합성 절차") + f.make_band_table("7.2", "합성 세척")
         + table(
             3, row("단계", "내용", "기준"),
@@ -408,8 +408,6 @@ This procedure defines the synthetic cleaning.
         """
 7 합성 절차
 7.2 합성 세척
-7.2.1 합성 노즐을 세척한다.
-7.2.2 —
 7.3 합성 기록
 """,
     ),

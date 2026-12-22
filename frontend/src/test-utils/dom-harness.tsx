@@ -4,6 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { I18nProvider } from "@/lib/i18n";
+import { forgetKeptTexts } from "@/lib/kept-text";
+import { forgetLastSaves } from "@/lib/last-saves";
+import { useLoginId } from "@/lib/signed-in-user";
+import { forgetUnsentWork } from "@/lib/unsent-work";
+import { useTabTextWarning } from "@/lib/use-leave-warning";
 
 type Route = (init: RequestInit | undefined) => Response | Promise<Response>;
 
@@ -48,6 +53,12 @@ export async function renderUi(node: ReactNode): Promise<HTMLDivElement> {
   return created;
 }
 
+/** 인증 층이 앱 전체에 거는 물음만 — 창을 닫을 때를 보는 시험이 화면을 이 안에 그린다(인증 층이 정말 거는지는 auth-provider.test가 본다) */
+export function AuthLayer({ children }: { children: ReactNode }) {
+  useTabTextWarning(useLoginId());
+  return children;
+}
+
 /** 창(<dialog>)은 화면 안에 그려지므로 문서 전체에서 찾는다 */
 export function findTestId<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.querySelector<T>(`[data-testid="${id}"]`);
@@ -79,6 +90,13 @@ export async function changeValue(id: string, value: string): Promise<void> {
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await settle();
+}
+
+/** 창을 닫거나 새로 고치려 한다 — 브라우저가 "떠날까요?"를 물으면 true */
+export function isAskedOnClose(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
 }
 
 /** beforeEach · afterEach를 건다 — 시험 파일 맨 위(describe 밖)에서 한 번 */
@@ -115,7 +133,10 @@ export function installDomHarness(): void {
   beforeEach(() => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
     window.localStorage.clear();
-    window.sessionStorage.clear(); // 다시 로그인 전 남긴 글(smde.keptText.*)이 다음 시험으로 넘어가지 않게
+    window.sessionStorage.clear(); // 저장하지 못해 남긴 글(smde.keptText.*) · 보내지 않은 검토 글이 다음 시험으로 넘어가지 않게
+    forgetKeptTexts();
+    forgetUnsentWork();
+    forgetLastSaves();
     installDialogPolyfill();
   });
   afterEach(async () => {

@@ -1,5 +1,5 @@
-// 검사 알약 시험 — 막음 · 경고 수, 누르면 판, 항목을 눌러도 열린 채, Escape로 닫고 알약으로 포커스, 판 높이 한도와 안 굴림.
-import { act } from "react";
+// 검사 알약 시험 — 막음 · 경고 수, 누르면 판, 항목을 눌러도 열린 채, Escape로 닫고 알약으로 포커스, 글을 지우는 고침은 묻기, 판 높이 한도와 안 굴림.
+import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Issue } from "@/lib/api-preview";
@@ -85,6 +85,51 @@ describe("CheckPill", () => {
     await clickTestId("check-pill");
     const order = findTestId("check-pill").compareDocumentPosition(findTestId("check-panel"));
     expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("asks before a fix that deletes text and shows which text", async () => {
+    const lossy: Issue = { ...makeIssue("pair_flowchart_boxes", "block", 3), args: { mine: "{적합한가?}", other: "—", lost: "{적합한가?}" }, fix: [{ start: 0, end: 1, text: "" }] };
+    const { onFix } = await mountPill([lossy]);
+    await clickTestId("check-pill");
+
+    await clickTestId("check-fix-0");
+    expect(onFix).not.toHaveBeenCalled();
+    expect(readTestId("check-fix-ask-0")).toContain("{적합한가?}");
+    await clickTestId("check-fix-cancel-0");
+    expect(hasTestId("check-fix-ask-0")).toBe(false);
+
+    await clickTestId("check-fix-0");
+    await clickTestId("check-fix-confirm-0");
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(lossy);
+    expect(hasTestId("check-fix-ask-0")).toBe(false);
+  });
+
+  it("applies a fix that deletes nothing at once", async () => {
+    const plain: Issue = { ...makeIssue("pair_flowchart_boxes", "block", 3), args: { mine: "—", other: "[격리]", lost: "" }, fix: [{ start: 0, end: 1, text: "" }] };
+    const { onFix } = await mountPill([plain]);
+    await clickTestId("check-pill");
+    await clickTestId("check-fix-0");
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(plain);
+  });
+
+  it("takes the question back when a new preview brings new checks", async () => {
+    const lossy: Issue = { ...makeIssue("pair_flowchart_boxes", "block", 3), args: { mine: "[격리]", other: "—", lost: "[격리]" }, fix: [{ start: 0, end: 1, text: "" }] };
+    const onFix = vi.fn();
+    let refresh: (checks: Issue[]) => void = () => {};
+    function Host() {
+      const [checks, setChecks] = useState<Issue[]>([lossy]);
+      refresh = setChecks;
+      return <CheckPill checks={checks} canFix onSelect={() => {}} onFix={onFix} />;
+    }
+    await renderUi(<Host />);
+    await clickTestId("check-pill");
+    await clickTestId("check-fix-0");
+    expect(hasTestId("check-fix-confirm-0")).toBe(true);
+
+    await act(async () => refresh([{ ...lossy }])); // 같은 검사라도 고침의 자리는 새 글의 것이다
+    expect(hasTestId("check-fix-confirm-0")).toBe(false);
+    expect(hasTestId("check-fix-0")).toBe(true);
+    expect(onFix).not.toHaveBeenCalled();
   });
 
   it("caps the panel height and scrolls inside it", async () => {

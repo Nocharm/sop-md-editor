@@ -28,13 +28,9 @@ function writeLang(lang: Lang): void {
   listeners.forEach((listener) => listener());
 }
 
-/** 문구의 {변수}를 값으로 바꾼다. 함수 치환 — 문자열 치환은 값의 $&·$'를 패턴으로 읽는다 */
-export function interpolateMessage(template: string, args?: Record<string, string | number>): string {
-  let text = template;
-  for (const [name, value] of Object.entries(args ?? {})) {
-    text = text.replaceAll(`{${name}}`, () => String(value));
-  }
-  return text;
+/** 문구의 {변수}를 값으로 바꾼다. 한 번에 — 하나씩 바꾸면 끼운 값 안의 {글}(판단 상자의 꼴)을 다음 변수로 읽는다. 함수 치환은 값의 $&·$'를 패턴으로 읽지 않게 */
+export function interpolateMessage(template: string, args: Record<string, string | number> = {}): string {
+  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (whole, name: string) => (Object.hasOwn(args, name) ? String(args[name]) : whole));
 }
 
 /** React 밖(CodeMirror 확장)에서 지금 화면 언어로 — 편집기 확장은 만들 때 한 번 짜여 화면 언어가 바뀌어도 다시 짜지 않는다 */

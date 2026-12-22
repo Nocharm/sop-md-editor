@@ -5,6 +5,7 @@ import {
   buildRunCountArgs,
   filterIcons,
   findBatchRunAt,
+  findMailLabelKey,
   formatAge,
   formatBytes,
   getNextVersion,
@@ -210,5 +211,30 @@ describe("isPreviewStale", () => {
     expect(isPreviewStale("2026-12-22T10:00:00+09:00", "2026-12-22T09:59:59+09:00")).toBe(false);
     expect(isPreviewStale("2026-12-22T10:00:00+09:00", null)).toBe(false);
     expect(isPreviewStale("2026-12-22T01:00:00Z", "2026-12-22T10:00:01+09:00")).toBe(true);
+  });
+});
+
+describe("findMailLabelKey", () => {
+  it("finds a message key only for names the message table knows", () => {
+    expect(findMailLabelKey("kind", "review_request")).toBe("admin.mail.kind.review_request");
+    expect(findMailLabelKey("row", "failed")).toBe("admin.mail.row.failed");
+    expect(findMailLabelKey("problem", "bad_security")).toBe("admin.mail.problem.bad_security");
+    expect(findMailLabelKey("kind", "brand_new")).toBeNull();
+    expect(findMailLabelKey("row", "toString")).toBeNull(); // an inherited name is not a message
+  });
+
+  it("has a message for every kind, state and settings problem the backend can send", () => {
+    const names = {
+      kind: ["test", "review_request", "review_digest", "review_due"], // backend app/mail/models.py MailKind
+      row: ["queued", "sent", "failed", "skipped"], // MailState
+      problem: ["bad_security", "plaintext_auth_not_allowed", "password_missing", "ca_file_unreadable", "mail_from_invalid"], // settings.list_mail_problems
+    } as const;
+    for (const [group, values] of Object.entries(names)) {
+      for (const value of values) {
+        const key = `admin.mail.${group}.${value}`;
+        expect(MESSAGES.en[key], key).toBeTruthy();
+        expect(MESSAGES.ko[key], key).toBeTruthy();
+      }
+    }
   });
 });

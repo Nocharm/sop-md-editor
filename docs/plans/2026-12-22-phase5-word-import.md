@@ -129,7 +129,7 @@ W0 ∥ W1 → W2 → W1b ∥ W3 ∥ W4 → W5 → W6 ∥ W7 → W8 → W9. W4는
 
 | 스텝 | 브랜치 | 맡김 | 한 문장 |
 |---|---|---|---|
-| W0 | `fix/import-dialect-gaps` | sonnet | 들여온 문서가 걸리는 방언 · 규칙의 틈을 메운다 |
+| W0 | `fix/import-dialect-gaps` (끝) | sonnet | 들여온 문서가 걸리는 방언 · 규칙의 틈을 메운다 |
 | W1 | `feat/word-reader` | sonnet | docx를 구조 나무로 안전하게 읽는다 |
 | W1b | `fix/word-worker-data-only` | sonnet | 자식과 부모가 JSON만 주고받고, 기한이 어떤 자식에게도 통한다 |
 | W2 | `feat/word-blocks` | opus | 나무를 한 언어 방언 원문으로 바꾸고 잃은 것을 보고한다 |
@@ -141,7 +141,7 @@ W0 ∥ W1 → W2 → W1b ∥ W3 ∥ W4 → W5 → W6 ∥ W7 → W8 → W9. W4는
 | W8 | `feat/word-confirm` | opus | 대조를 끝내야 얼릴 수 있고, 다시 들여올 수 있다 |
 | W9 | `feat/word-finish` | sonnet | 스모크 · 합성 docx 스크립트 · 문서 |
 
-### W0 `fix/import-dialect-gaps` (sonnet)
+### W0 `fix/import-dialect-gaps` (sonnet) — 끝(2026-12-23, 표 공백 맞춤은 W2가 넣어 여기서는 뺐다)
 - 머리 없는 표(`app/dialect/tree.py` `read_table`이 모두 빈 머리 행을 빼고 `header_rows: 0`, `html.py` `write_table`이 0을 그린다 — Typst `render-table`은 이미 된다) · 표 공백(`tables.py` `format_table(max_pad=)`, 기본은 지금 그대로) · 국문 장 이름(`templates/rules.py` `_check_sections`, D69) · 문장 제목(마침표로 끝나는 제목에 표시 하나 — `html.py` · `lib.typ`이 보통 굵기로). 설계 §6.2 표 한 줄.
 - 시험: 빈 머리 행 + 첫 행부터 아래로 병합 · 격자 창 왕복 · 짝 검사 표 모양 · 영어 장 이름의 국문 원문 · 조판 한 번. 끝: pytest · ruff.
 
@@ -213,6 +213,7 @@ W1을 합칠 때 자동 보안 검토가 든 넷이다. 지금은 부르는 라�
 - 실사례 흐름도가 도형인지 그림 · Visio인지, 옛 VML인지. 연결선이 도형에 붙어 있는지.
 - 옛 문서 가운데 `.doc`의 비율(인계 자료는 모두 docx).
 - 리눅스에서 자식의 가상 메모리(`RLIMIT_AS` 1024 MiB) — 맥은 이 한도를 걸지 않는다.
+- 격리 자식이 부모와 같은 사용자라, 뚫리면 `prctl`로 막은 `/proc` 밖에서도 읽을 수 있는 것이 남는다 — `/backups` 덤프(0644)와 사내망 접속. 사용자나 컨테이너를 나눠야 막힌다(W1b 검토에서 알게 됨, 지금은 `PR_SET_DUMPABLE 0` · `RLIMIT_NPROC 0` · `RLIMIT_FSIZE 0`까지).
 - 한쪽 세트에만 번호가 있는 문서, 번역이 뒤에 몰린 조항을 제대로 가르는 법(2.3의 `G23` · `SOP-92`).
 - 들여온 흐름도의 PDF 그림 — 4단계가 "브라우저가 저장 때 만든다"를 고르면 편집 화면을 한 번 열기 전에는 그림이 없다. 서버가 그리면 문제없다(4단계 결정에 달렸다).
 - docx-preview가 실문서를 얼마나 비슷하게 그리는지 — 브라우저로는 보지 않았다.

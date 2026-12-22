@@ -1,4 +1,4 @@
-// 판 목록 — 판마다 상태 · Rev. · 날짜 · 판 단추(서버 actions), 언어별 작성자(넘기기 단추는 초안의 지금 작성자나 관리자에게만)와 열기.
+// 판 목록 — 판마다 상태 · 검토 차수 · Rev. · 날짜 · 판 단추(서버 actions), 언어별 작성자(넘기기 단추는 초안의 지금 작성자나 관리자에게만)와 열기.
 "use client";
 
 import Link from "next/link";
@@ -7,9 +7,11 @@ import { useState } from "react";
 import type { DocLang, DocumentDetail } from "@/lib/api-documents";
 import { displayPersonName, formatDateTime, formatRevisionLabel } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
+import type { ThreadView } from "@/lib/api-review";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import type { Me } from "@/lib/use-me";
 
+import { RoundChip } from "@/components/review/round-chip";
 import { RevisionActions } from "@/components/revisions/revision-actions";
 import { StatusChip } from "@/components/ui/status-chip";
 
@@ -21,6 +23,7 @@ interface RevisionListProps {
   onChanged: () => void;
   onOpenedNext: (revisionId: number) => void;
   onOpenSource?: (revisionId: number, blocker: FreezeBlocker) => void; // 얼림이 막혔을 때 그 줄로 — 없으면 막힘 목록만 보인다
+  onOpenThread?: (revisionId: number, thread: ThreadView) => void; // 얼리기 앞의 "의견 보기" — 없으면 그 단추가 없다
 }
 
 interface HandoverTarget {
@@ -28,7 +31,7 @@ interface HandoverTarget {
   lang: DocLang;
 }
 
-export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSource }: RevisionListProps) {
+export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSource, onOpenThread }: RevisionListProps) {
   const t = useT();
   const [uiLang] = useLang();
   const [target, setTarget] = useState<HandoverTarget | null>(null);
@@ -43,13 +46,16 @@ export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSour
             <div className="flex items-center gap-3">
               <span className="font-medium">{formatRevisionLabel(revision, t)}</span>
               <StatusChip state={revision.state} testId={`revision-state-${revision.id}`} />
+              {revision.review.round ? <RoundChip round={revision.review.round} testId={`revision-round-${revision.id}`} /> : null}
               {latestUpdate ? <span className="text-xs text-ink-3">{formatDateTime(latestUpdate, uiLang)}</span> : null}
               <span className="flex-1" />
               <RevisionActions
+                key={`${revision.state}-${revision.actions.join()}`} // 답이 끊긴 뒤 다시 읽어 상태가 바뀌었으면 그때의 까닭 · 창은 지난 일이다
                 revision={revision}
                 onChanged={onChanged}
                 onOpenedNext={onOpenedNext}
                 onSelectBlocker={(blocker) => onOpenSource?.(revision.id, blocker)}
+                onViewThreads={onOpenThread ? ([first]) => onOpenThread(revision.id, first) : undefined}
                 testIdSuffix={String(revision.id)}
               />
             </div>

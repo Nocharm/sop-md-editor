@@ -4,13 +4,13 @@ import { vi } from "vitest";
 
 import type { StoredSessionAuth } from "@/lib/use-stored-session-renew";
 
-export function makeStoredUser({ refreshToken, isExpired }: { refreshToken?: string; isExpired: boolean }): User {
+export function makeStoredUser({ refreshToken, isExpired, loginId }: { refreshToken?: string; isExpired: boolean; loginId?: string }): User {
   const now = Math.floor(Date.now() / 1000);
   return new User({
     access_token: "access-SECRET",
     token_type: "Bearer",
     refresh_token: refreshToken,
-    profile: { sub: "u1", iss: "http://keycloak.test/realms/test-realm", aud: "sop-md-editor-frontend", exp: now, iat: now },
+    profile: { sub: "u1", preferred_username: loginId, iss: "http://keycloak.test/realms/test-realm", aud: "sop-md-editor-frontend", exp: now, iat: now },
     expires_at: isExpired ? now - 60 : now + 300,
   });
 }

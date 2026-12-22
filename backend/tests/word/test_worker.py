@@ -1,134 +1,99 @@
-"""격리 읽기 — 자식의 시간 초과 · 죽음 · 예외 · 결과 크기 · 출력 차단 · 환경 비우기 · 기한(보내기 · 받기) · 되살리기 허용 목록."""
+"""격리 읽기 — 피클 없이 JSON · 그림 덩이만 건너오는지, 기한이 어떤 자식에게도 통하는지, 환경 · 출력 · 프로세스 정리."""
 
 import asyncio
-import multiprocessing
-import pickle
+import inspect
+import logging
+import os
+import re
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from app.word import convert as convert_module
 from app.word import worker
-from app.word.reader import read_word
+from app.word.draft import ImportDraft
 from app.word.types import WordLimits
-from tests.word import docx_factory as f
 from tests.word import worker_targets as targets
 from tests.word.shapes import build_shapes
 
-NOTHING = b""
+TARGETS = "tests.word.worker_targets"
+CHILDREN = "tests.word.worker_children"
+BIG = b"x" * (5 * 1024 * 1024)  # 파이프 버퍼(64 KiB)보다 훨씬 크다 — 자식이 안 읽으면 보내기가 막힌다
 
 
-def run(target, data: bytes = NOTHING, **options):  # type: ignore[no-untyped-def]
-    return worker.run_word_worker_sync(data, target=target, **options)
+def run(name: str, data: bytes = b"abc", **options):  # type: ignore[no-untyped-def]
+    return worker.run_word_worker_sync(data, _target=(TARGETS, name), **options)
 
 
-def test_timeout_is_a_failure_and_leaves_no_child() -> None:
-    outcome = run(targets.sleep_forever, timeout_s=1)
-
-    assert (outcome.outcome, outcome.code, outcome.value) == ("failed", worker.TIMEOUT, None)
-    assert multiprocessing.active_children() == []
+def run_child(mode: str, data: bytes = b"x", path: str = "", module: str = CHILDREN, **options):  # type: ignore[no-untyped-def]
+    return worker.run_word_worker_sync(data, file_name=path, layout=mode, _child_module=module, **options)
 
 
-def test_child_death_without_a_result_is_crashed() -> None:
-    outcome = run(targets.exit_hard, timeout_s=30)
-
-    assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
-    assert multiprocessing.active_children() == []
-
-
-def test_child_exception_keeps_only_the_class_name() -> None:
-    outcome = run(targets.raise_with_text)
-
-    assert (outcome.outcome, outcome.code, outcome.error_class) == ("failed", worker.PARSE_ERROR, "ValueError")
-    assert "secret" not in repr(outcome)  # 예외 메시지는 문서 글을 담을 수 있다
+def is_gone(pid: int, seconds: float = 5) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
 
 
-def test_nothing_the_child_prints_reaches_the_parent_output(capfd: pytest.CaptureFixture[str]) -> None:
-    outcome = run(targets.chatter_then_raise)
-
-    captured = capfd.readouterr()
-    assert (outcome.code, outcome.error_class) == (worker.PARSE_ERROR, "RuntimeError")
-    assert targets.SECRET not in captured.out + captured.err
-    assert "secret" not in repr(outcome)
+def normalize_ids(text: str) -> str:
+    return re.sub(r"b-\w+", "b", text)
 
 
-def test_the_child_environment_is_emptied(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SMDE_FAKE_DB_PASSWORD", "hunter2")
-    monkeypatch.setenv("SMTP_PASSWORD", "hunter3")
-
-    outcome = run(targets.return_env_names)
-
-    assert outcome.outcome == "ok"
-    names = set(outcome.value)  # type: ignore[arg-type]
-    assert names.isdisjoint({"SMDE_FAKE_DB_PASSWORD", "SMTP_PASSWORD", "HOME", "USER"})
-    assert names <= set(worker.CHILD_ENV_KEEP)
+# --- 부르는 길 ---
 
 
-def test_rejection_travels_with_code_what_and_limit() -> None:
-    outcome = run(targets.reject_too_large)
+def test_the_service_entry_points_cannot_name_another_target() -> None:
+    names = set(inspect.signature(worker.run_word_worker_sync).parameters)
 
-    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("rejected", "too_large", "file", 123)
-
-
-def test_structure_over_the_cap_is_a_failure_not_a_transfer() -> None:
-    outcome = run(targets.return_big, max_structure_bytes=1000)
-
-    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("failed", worker.RESULT_TOO_LARGE, "structure", 1000)
-    assert outcome.value is None
+    assert names.isdisjoint({"target", "splitter", "allowed_modules", "child_module"})
+    assert inspect.signature(worker.run_word_worker_sync).parameters["_target"].default == ("app.word.convert", "convert_word")
 
 
-def test_file_over_the_limit_is_refused_before_a_child_starts() -> None:
-    outcome = worker.run_word_worker_sync(b"x" * 11, WordLimits(max_file_bytes=10))
-
-    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("rejected", "too_large", "file", 10)
-    assert multiprocessing.active_children() == []
-
-
-def test_target_receives_data_and_limits() -> None:
-    outcome = run(targets.return_length, b"abc")
-
-    assert (outcome.outcome, outcome.value) == ("ok", 3 + WordLimits().max_zip_entries)
-
-
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_AS는 리눅스에서만 건다")
-def test_memory_limit_turns_a_huge_allocation_into_out_of_memory() -> None:
-    outcome = run(targets.allocate_a_lot, memory_mib=256)
-
-    assert (outcome.outcome, outcome.code) == ("failed", worker.OUT_OF_MEMORY)
-
-
-def test_default_target_reads_the_tree_and_matches_the_in_process_read() -> None:
-    data = f.build_docx(f.p("가") + f"<w:p>{f.make_drawing_run('a.png')}</w:p>", media={"a.png": f.TINY_PNG})
-
-    outcome = worker.run_word_worker_sync(data)
-
-    assert outcome.outcome == "ok"
-    assert outcome.value == read_word(data)  # 그림 바이트는 구조와 따로 와서 다시 붙는다
-    assert outcome.value.images[0].data == f.TINY_PNG  # type: ignore[attr-defined]
-    assert multiprocessing.active_children() == []
-
-
-def test_default_target_reports_a_refused_file_as_rejected() -> None:
-    outcome = worker.run_word_worker_sync(b"not a zip")
-
-    assert (outcome.outcome, outcome.code) == ("rejected", "not_zip")
-
-
-def test_the_child_refuses_a_tree_with_too_many_nodes_before_pickling_it() -> None:
-    data = f.build_docx("".join(f.p(str(n)) for n in range(40)))
-
-    outcome = worker.run_word_worker_sync(data, WordLimits(max_tree_nodes=30))
-
-    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("rejected", "too_large", "nodes", 30)
-
-
-def test_all_seven_shapes_come_back_through_the_child() -> None:
+def test_the_draft_comes_back_over_json_and_blobs_equal_to_the_in_process_one() -> None:
     for name, data in build_shapes().items():
-        outcome = worker.run_word_worker_sync(data)
+        outcome = worker.run_word_worker_sync(data, file_name=name)
 
-        assert outcome.outcome == "ok", name
-        assert outcome.value == read_word(data), name
+        assert (outcome.outcome, outcome.error_class) == ("ok", None), name
+        draft = outcome.value
+        assert isinstance(draft, ImportDraft)
+        expected = convert_module.convert_word(data, file_name=name)
+        assert [(source.lang, normalize_ids(source.text)) for source in draft.sources] == [(source.lang, normalize_ids(source.text)) for source in expected.sources], name
+        assert (draft.layout, draft.layout_origin, draft.counts, draft.meta, draft.icons) == (expected.layout, "read", expected.counts, expected.meta, expected.icons), name
+        assert [(i.code, i.level, i.lang, i.text, i.count) for i in draft.report] == [(i.code, i.level, i.lang, i.text, i.count) for i in expected.report], name
+        assert [(i.sha256, i.data, i.width_mm) for i in draft.images] == [(i.sha256, i.data, i.width_mm) for i in expected.images], name
+
+
+def test_two_languages_and_the_layout_a_person_picked_reach_the_child_and_back() -> None:
+    """배치를 고쳐 다시 읽는 길 — 두 원문, 언어마다의 머리 칸, 보고 줄의 언어가 JSON을 지나도 남는다."""
+    data = build_shapes()["SHAPE_1_band_step_ko_then_en.docx"]
+
+    read, pinned = (worker.run_word_worker_sync(data, layout=layout).value for layout in (None, "ko_only"))
+
+    assert read is not None and pinned is not None
+    assert (read.layout, read.layout_origin, [source.lang for source in read.sources]) == ("sets_ko_en", "read", ["en", "ko"])
+    assert (pinned.layout, pinned.layout_origin, [source.lang for source in pinned.sources]) == ("ko_only", "pinned", ["ko"])
+    assert [field.lang for field in read.meta] == ["en"] * 5 + ["ko"] * 5
+    assert {item.lang for item in read.report if item.block_id} == {"en", "ko"}
+
+
+def test_korean_names_and_a_foreign_working_directory_reach_the_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    foreign = tmp_path / "작업 폴더 ✓"
+    foreign.mkdir()
+    monkeypatch.chdir(foreign)
+    monkeypatch.setenv("LANG", "C")  # 로케일이 UTF-8이 아니어도(컨테이너 기본) 한글이 깨지지 않는다
+    monkeypatch.delenv("LC_ALL", raising=False)
+
+    outcome = worker.run_word_worker_sync(b"abc", file_name="한글 SOP ✓.docx", layout="ko_only", icons={"가나": "w-1"}, _target=(TARGETS, "echo_name"))
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    assert outcome.value.counts == ((f"한글 SOP ✓.docx|ko_only|{['가나']}|3", 1),)  # type: ignore[union-attr]
 
 
 def test_async_wrapper_runs_in_a_thread() -> None:
@@ -137,90 +102,300 @@ def test_async_wrapper_runs_in_a_thread() -> None:
     assert (outcome.outcome, outcome.code) == ("rejected", "pdf")
 
 
-# --- 기한: 시작부터 끝까지 한 타이머가 덮는다 ---
-
-BIG = b"x" * (5 * 1024 * 1024)  # 파이프 버퍼(64 KiB)보다 훨씬 크다 — 자식이 안 읽으면 보내기가 막힌다
+# --- 실패 · 거절 ---
 
 
-def timed(entry, data: bytes = BIG, timeout_s: float = 2):  # type: ignore[no-untyped-def]
+def test_timeout_is_a_failure_and_leaves_no_child() -> None:
     started = time.monotonic()
-    outcome = worker.run_word_worker_sync(data, target=targets.return_length, timeout_s=timeout_s, _child_entry=entry)
-    return outcome, time.monotonic() - started
+    outcome = run("sleep_forever", timeout_s=2)
+
+    assert (outcome.outcome, outcome.code, outcome.value) == ("failed", worker.TIMEOUT, None)
+    assert time.monotonic() - started < 12
+
+
+def test_child_death_without_a_result_is_crashed() -> None:
+    outcome = run("exit_hard", timeout_s=30)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
+
+
+def test_child_exception_keeps_only_the_class_name() -> None:
+    outcome = run("raise_with_text")
+
+    assert (outcome.outcome, outcome.code, outcome.error_class) == ("failed", worker.PARSE_ERROR, "ValueError")
+    assert "secret" not in repr(outcome)  # 예외 메시지는 문서 글을 담을 수 있다
+
+
+def test_nothing_the_child_prints_or_logs_reaches_the_parent(capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.DEBUG):
+        outcome = run("chatter_then_raise")
+
+    captured = capfd.readouterr()
+    assert (outcome.code, outcome.error_class) == (worker.PARSE_ERROR, "RuntimeError")
+    assert targets.SECRET not in captured.out + captured.err + caplog.text
+    assert "secret" not in repr(outcome)
+
+
+def test_rejection_travels_with_code_what_and_limit() -> None:
+    outcome = run("reject_too_large")
+
+    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("rejected", "too_large", "file", 123)
+
+
+def test_file_over_the_limit_is_refused_before_a_child_starts() -> None:
+    outcome = worker.run_word_worker_sync(b"x" * 11, WordLimits(max_file_bytes=10))
+
+    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("rejected", "too_large", "file", 10)
+
+
+def test_the_child_refuses_a_tree_with_too_many_nodes() -> None:
+    from tests.word import docx_factory as f
+
+    data = f.build_docx("".join(f.p(str(n)) for n in range(40)))
+
+    outcome = worker.run_word_worker_sync(data, WordLimits(max_tree_nodes=30))
+
+    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("rejected", "too_large", "nodes", 30)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_AS는 리눅스에서만 건다")
+def test_memory_limit_turns_a_huge_allocation_into_out_of_memory() -> None:
+    outcome = run("allocate_a_lot", memory_mib=256)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.OUT_OF_MEMORY)
+
+
+# --- 환경 ---
+
+SECRETS = {"SMDE_FAKE_DB_PASSWORD": "hunter2", "SMTP_PASSWORD": "hunter3", "KEYCLOAK_CLIENT_SECRET": "hunter4", "N8N_HR_TOKEN": "hunter5"}
+
+
+def test_the_child_starts_with_a_clean_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in SECRETS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(tmp_path)
+
+    outcome = run("dump_environment")
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    seen = outcome.value.sources[0].text
+    assert not any(secret in seen for secret in SECRETS.values()) and not any(name in seen for name in SECRETS)
+    names = set(re.search(r"os.environ=(.*)", seen).group(1).split(","))  # type: ignore[union-attr]
+    assert names <= set(worker.CHILD_ENV_KEEP) | set(worker.CHILD_ENV_FIXED) | {"__CF_USER_TEXT_ENCODING"}  # 마지막은 맥 런타임이 스스로 더한다
+    assert "flags=1" in seen  # sys.flags.isolated — -I: 현재 폴더 · PYTHONPATH · 사용자 사이트를 sys.path에 넣지 않는다
+    assert f"cwd={Path(worker._backend_root())}" in seen and str(tmp_path) not in seen.split("path0=")[1]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc/<pid>/environ은 리눅스에만 있다")
+def test_the_first_environment_of_the_child_has_no_secret_either(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in SECRETS.items():
+        monkeypatch.setenv(name, value)
+
+    seen = run("dump_environment").value.sources[0].text
+
+    assert "proc=" in seen  # 처음 환경(/proc/self/environ)이 실제로 읽혔다
+    assert not any(secret in seen for secret in SECRETS.values())
+
+
+# --- 기한과 프로세스 정리 ---
 
 
 def test_a_child_that_dies_before_reading_a_big_file_does_not_hang_the_parent() -> None:
-    outcome, took = timed(targets.die_before_reading)
+    started = time.monotonic()
+    outcome = run_child("", BIG, module="tests.word.worker_dead_child", timeout_s=5)
 
     assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
-    assert took < 10
-    assert multiprocessing.active_children() == []
+    assert time.monotonic() - started < 12
 
 
 def test_a_child_that_never_reads_the_file_is_killed_at_the_deadline() -> None:
-    outcome, took = timed(targets.never_read_the_file)
+    started = time.monotonic()
+    outcome = run_child("", BIG, module="tests.word.worker_deaf_child", timeout_s=2)
 
     assert (outcome.outcome, outcome.code) == ("failed", worker.TIMEOUT)
-    assert 1.5 < took < 12
-    assert multiprocessing.active_children() == []
+    assert 1.5 < time.monotonic() - started < 12
 
 
-def test_a_child_that_stalls_between_reply_messages_is_killed_at_the_deadline() -> None:
-    outcome, took = timed(targets.stall_after_the_header, data=b"abc")
-
-    assert (outcome.outcome, outcome.code) == ("failed", worker.TIMEOUT)
-    assert took < 12
-    assert multiprocessing.active_children() == []
-
-
-def test_a_child_that_stalls_inside_a_message_is_killed_at_the_deadline() -> None:
-    outcome, took = timed(targets.stall_in_the_header, data=b"abc")
+@pytest.mark.parametrize("mode", ["never_answer", "stall_after_head", "stall_inside_meta", "lie_bigger_blob"])
+def test_a_child_that_stalls_anywhere_is_cut_at_the_deadline(mode: str) -> None:
+    started = time.monotonic()
+    outcome = run_child(mode, timeout_s=2)
 
     assert (outcome.outcome, outcome.code) == ("failed", worker.TIMEOUT)
-    assert took < 12
-    assert multiprocessing.active_children() == []
+    assert time.monotonic() - started < 12
 
 
-# --- 되살리기 허용 목록 ---
+def test_a_child_that_exits_without_answering_is_crashed_not_timed_out() -> None:
+    started = time.monotonic()
+    outcome = run_child("exit_without_answer", timeout_s=30)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
+    assert time.monotonic() - started < 10
 
 
-def test_a_hostile_header_cannot_run_a_function_in_the_parent(tmp_path: Path) -> None:
-    marker = tmp_path / "pwned.txt"
+def test_a_grandchild_holding_the_pipe_does_not_delay_a_finished_answer(tmp_path: Path) -> None:
+    pids = tmp_path / "pids.txt"
+    started = time.monotonic()
 
-    outcome = worker.run_word_worker_sync(str(marker).encode(), target=targets.return_length, _child_entry=targets.send_hostile_header)
+    outcome = run_child("grandchild_then_answer", path=str(pids), timeout_s=30)
 
-    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
-    assert not marker.exists()  # 부모에서 os.system이 돌지 않았다
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    assert time.monotonic() - started < 10  # EOF를 기다리지 않는다 — 손자가 파이프를 쥐고 있다
+    child_pid, grandchild_pid = map(int, pids.read_text(encoding="utf-8").split())
+    assert is_gone(grandchild_pid) and is_gone(child_pid)  # 묶음째 죽였다
 
 
-def short(text: str) -> bytes:
-    raw = text.encode()
-    return b"\x8c" + bytes([len(raw)]) + raw
+def test_a_grandchild_holding_the_pipe_does_not_hide_a_dead_child(tmp_path: Path) -> None:
+    pids = tmp_path / "pids.txt"
+    started = time.monotonic()
+
+    outcome = run_child("grandchild_then_die_silently", path=str(pids), timeout_s=30)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
+    assert time.monotonic() - started < 10
+    assert is_gone(int(pids.read_text(encoding="utf-8").split()[1]))
+
+
+def test_a_hung_child_with_a_grandchild_is_killed_as_a_group_at_the_deadline(tmp_path: Path) -> None:
+    pids = tmp_path / "pids.txt"
+    started = time.monotonic()
+
+    outcome = run_child("grandchild_then_hang", path=str(pids), timeout_s=2)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.TIMEOUT)
+    assert time.monotonic() - started < 12
+    child_pid, grandchild_pid = map(int, pids.read_text(encoding="utf-8").split())
+    assert is_gone(grandchild_pid) and is_gone(child_pid)
+
+
+# --- 답을 믿지 않는다 ---
 
 
 @pytest.mark.parametrize(
-    ("module", "name"),
+    "mode",
     [
-        ("app.word.types", "dataclasses.os.system"),  # 점 든 이름으로 속성을 따라가 import된 모듈의 함수에 닿는다
-        ("app.word.types", "dataclass"),  # 가져다 쓴 함수 — 그 모듈이 정의한 클래스가 아니다
-        ("app.word.types", "dataclasses"),  # 가져다 쓴 모듈
-        ("app.word.worker", "read_word"),  # 허용하지 않은 모듈
-        ("app.word.worker", "os.system"),
-        ("os", "system"),
-        ("builtins", "eval"),
+        "negative_size", "bool_size", "float_size", "million_blobs_in_head", "three_thousand_images", "count_differs", "not_json", "deep_json",
+        "bad_magic", "bad_status", "wrong_shape", "surrogate_text", "refusal_with_garbage",
     ],
 )
-def test_the_unpickler_allows_only_classes_named_literally_in_allowed_modules(module: str, name: str) -> None:
-    payload = b"\x80\x04" + short(module) + short(name) + b"\x93."
+def test_a_reply_with_a_wrong_shape_is_a_parse_error(mode: str) -> None:
+    outcome = run_child(mode, timeout_s=20)
 
-    with pytest.raises(pickle.UnpicklingError):
-        worker._load_restricted(payload, worker.DEFAULT_ALLOWED_MODULES)
+    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR), mode
+    assert outcome.value is None
 
 
-def test_the_unpickler_still_builds_the_tree_types_and_extra_modules_come_from_the_caller() -> None:
-    tree = read_word(f.build_docx(f.p("가")))
-    data = pickle.dumps(tree)
+def test_a_head_that_lies_about_the_meta_size_is_refused_without_waiting() -> None:
+    started = time.monotonic()
+    outcome = run_child("huge_meta_head", timeout_s=20)
 
-    assert worker._load_restricted(data, worker.DEFAULT_ALLOWED_MODULES) == tree
-    with pytest.raises(pickle.UnpicklingError):
-        worker._load_restricted(data, ("app.word.worker",))  # 허용 목록은 호출자가 정한다 — W2가 제 결과형 모듈을 더한다
-    assert worker._load_restricted(pickle.dumps(frozenset({1})), ()) == frozenset({1})
+    assert (outcome.outcome, outcome.code, outcome.what) == ("failed", worker.RESULT_TOO_LARGE, "meta")
+    assert time.monotonic() - started < 10
+
+
+def test_picture_sizes_are_taken_off_the_remaining_limit_one_by_one() -> None:
+    outcome = run_child("two_blobs_over_limit", limits=WordLimits(max_image_bytes=1000), timeout_s=20)
+
+    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("failed", worker.RESULT_TOO_LARGE, "images", 1000)
+
+
+def test_a_declared_picture_size_over_the_limit_is_not_waited_for() -> None:
+    started = time.monotonic()
+    outcome = run_child("lie_bigger_blob", limits=WordLimits(max_image_bytes=1000), timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.RESULT_TOO_LARGE)
+    assert time.monotonic() - started < 10
+
+
+def test_a_picture_the_child_cuts_short_is_crashed() -> None:
+    outcome = run_child("blob_shorter_than_declared", timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_NPROC · RLIMIT_FSIZE는 리눅스에서만 건다")
+def test_after_reading_the_request_the_child_can_neither_fork_nor_write_files() -> None:
+    outcome = run("try_forbidden_things")
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    # root에게는 RLIMIT_NPROC가 걸리지 않는다(커널) — 서버 컨테이너는 appuser로 돈다(backend/Dockerfile)
+    assert dict(outcome.value.counts) == {"fork_blocked": int(os.geteuid() != 0), "write_blocked": 1}  # type: ignore[union-attr]
+    # 파이프 쓰기는 된다 — 위에서 답이 돌아왔다
+
+
+def test_a_long_title_passes_the_wire() -> None:
+    outcome = run("long_title")
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    assert len(outcome.value.meta[0].value) == len("긴 제목 " * 5000)  # type: ignore[union-attr]
+
+
+def test_the_shape_of_the_json_is_checked_before_any_picture_is_waited_for() -> None:
+    started = time.monotonic()
+    outcome = run_child("bad_shape_with_big_blob_promise", timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
+    assert time.monotonic() - started < 10  # 1.5억 바이트를 약속했지만 그림을 받으러 가지 않았다
+
+
+def test_the_parent_measures_the_picture_hash_itself() -> None:
+    outcome = run_child("sha_lies", timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
+
+
+def test_control_characters_in_a_refusal_code_are_a_parse_error() -> None:
+    outcome = run_child("control_char_refusal", timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
+    assert "FORGED" not in repr(outcome)
+
+
+def test_reading_one_byte_at_a_time_does_not_cost_an_object_per_byte() -> None:
+    import threading
+    import tracemalloc
+
+    size = 300_000
+    reader, writer = os.pipe()
+    os.set_blocking(reader, False)
+
+    class Process:  # _read_exact가 보는 것만
+        stdout = os.fdopen(reader, "rb", buffering=0)
+
+        def poll(self) -> None:
+            return None
+
+    def drip() -> None:
+        for _ in range(size):
+            os.write(writer, b"x")
+        os.close(writer)
+
+    thread = threading.Thread(target=drip)
+    tracemalloc.start()
+    thread.start()
+    data = worker._read_exact(Process(), size, time.monotonic() + 60)  # type: ignore[arg-type]
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    thread.join()
+
+    assert data == b"x" * size
+    assert peak < size * 8  # 목록에 모으면 조각마다 개체(약 34바이트)가 들어 30배쯤이다
+
+
+def test_waiting_works_for_descriptors_above_1024() -> None:
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < 1500:
+        pytest.skip("기술자 한도가 낮다")
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 2048), hard))
+    reader, writer = os.pipe()
+    high = os.dup2(reader, 1500)
+    try:
+        assert worker._wait_for(high, worker.select.POLLIN, 0.01) is False
+        os.write(writer, b"x")
+        assert worker._wait_for(high, worker.select.POLLIN, 1) is True
+    finally:
+        for fd in (high, reader, writer):
+            os.close(fd)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))

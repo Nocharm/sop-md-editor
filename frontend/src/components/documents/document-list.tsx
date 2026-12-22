@@ -1,10 +1,11 @@
-// 문서 목록 — 머리에 찾기 · 종류 거르기 · 새 문서, 아래 표(번호 · 제목 · 종류 · Rev. · 상태 · 작성자 · 고친 때). 행 전체가 문서로 가는 고리.
+// 문서 목록 — 머리에 찾기 · 종류 거르기 · 새 문서, 나에게 온 검토 요청(있을 때만), 아래 표(번호 · 제목 · 종류 · Rev. · 상태 · 작성자 · 고친 때). 행 전체가 문서로 가는 고리.
 "use client";
 
 import Link from "next/link";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
+import { ReviewRequests } from "@/components/review/review-requests";
 import { Button } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
 import { listDocKinds, listDocuments } from "@/lib/api-documents";
@@ -65,6 +66,7 @@ export function DocumentList() {
           </>
         }
       />
+      <ReviewRequests />
       {error ? <p data-testid="docs-error" className="text-danger">{describeApiError(error, t)}</p> : null}
       {kinds.error ? (
         <p data-testid="docs-kinds-error" role="status" className="text-xs text-warn">

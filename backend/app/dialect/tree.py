@@ -6,8 +6,10 @@ from typing import Any
 
 from markdown_it.token import Token
 
+from app.dialect.flowchart.fence import FenceLines
+from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.labels import get_container_label
-from app.dialect.tables import BR_RE
+from app.dialect.tables import BR_RE, is_headless
 from app.dialect.types import DocTree, ParsedDocument, TableGrid
 
 ASSET_REF_RE = re.compile(r"asset:(a-[a-z0-9]{8})")  # D19 — 그림 주소는 앱 자산 id("a-" + 8자)만
@@ -22,6 +24,27 @@ def build_doc_tree(parsed: ParsedDocument) -> DocTree:
     meta = dict(parsed.front_matter)
     lang = meta.get("lang", "")
     return {"meta": meta, "lang": lang, "blocks": _TreeReader(parsed.tokens, lang).read_blocks(None)}
+
+
+def read_fence_lang(token: Token) -> str:
+    info = token.info.strip()
+    return info.split(maxsplit=1)[0] if info else ""
+
+
+def is_flowchart_fence(token: Token) -> bool:
+    return token.type == "fence" and read_fence_lang(token) == FLOWCHART_LANG
+
+
+def read_fence_text(token: Token) -> str:
+    """울타리 안 글 — 끝 줄바꿈 하나만 뗀다(목록 · 인용 안이면 markdown-it이 이미 머리를 뗀 글)."""
+    return _drop_final_newline(token.content)
+
+
+def read_fence_lines(token: Token) -> FenceLines:
+    """파서가 본 울타리의 줄 — 안쪽 줄만 바꿔 쓸 때 어디까지가 안쪽인지."""
+    start, end = token.map or (0, 0)  # 울타리 토큰은 늘 줄을 갖는다
+    has_open_end = bool(token.content) and not token.content.endswith("\n")  # 글 끝에서 닫지 않고 끝난 마지막 줄
+    return FenceLines(start, token.content.count("\n") + has_open_end, end)
 
 
 def read_block_node(parsed: ParsedDocument, index: int) -> Node | None:
@@ -67,7 +90,11 @@ class _TreeReader:
             inline = self.tokens[self.pos + 1]
             self.pos += 3
             if kind == "heading_open":
-                return {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": _read_inlines(inline.children)}
+                nodes = _read_inlines(inline.children)
+                heading: Node = {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": nodes}
+                if _is_sentence_title(_read_plain_text(nodes)):
+                    heading["sentence"] = True  # 있을 때만 — 그리개가 보통 굵기로 그린다(D54). 목차 · 번호 · 짝 검사는 지금처럼 제목으로 본다
+                return heading
             return _read_paragraph(inline.children or [], line, block_id)
         if kind in ("bullet_list_open", "ordered_list_open"):
             return self.read_list(token, line)
@@ -83,11 +110,9 @@ class _TreeReader:
             return self.read_table(token, line, block_id)
         self.pos += 1
         if kind == "fence":
-            info = token.info.strip()
-            lang = info.split(maxsplit=1)[0] if info else ""
-            if lang == FLOWCHART_LANG:
-                return {"t": "flowchart", "line": line, "id": block_id, "v": _drop_final_newline(token.content)}
-            return {"t": "code", "line": line, "id": block_id, "lang": lang, "v": _drop_final_newline(token.content)}
+            if is_flowchart_fence(token):
+                return _read_flowchart(token, line, block_id)
+            return {"t": "code", "line": line, "id": block_id, "lang": read_fence_lang(token), "v": read_fence_text(token)}
         if kind == "code_block":
             return {"t": "code", "line": line, "id": None, "lang": "", "v": _drop_final_newline(token.content)}
         if kind == "hr":
@@ -111,6 +136,7 @@ class _TreeReader:
     def read_table(self, token: Token, line: int, block_id: object) -> Node:
         """칸 인라인은 markdown-it 칸 토큰에서, 병합은 격자에서 — 덮인 칸은 버린다."""
         grid: TableGrid = token.meta["grid"]
+        headless = is_headless(grid)  # 빈 머리 줄은 나무에 싣지 않는다 — 열 번호는 격자 기준이라 줄 번호만 센다
         rows: list[Node] = []
         cells: list[Node] = []
         r = c = -1
@@ -119,7 +145,8 @@ class _TreeReader:
             part = self.tokens[self.pos]
             if part.type == "tr_open":
                 r, c, cells = r + 1, 0, []
-                rows.append({"line": part.map[0] if part.map else line, "cells": cells})
+                if not (headless and r == 0):
+                    rows.append({"line": part.map[0] if part.map else line, "cells": cells})
             elif part.type in ("th_open", "td_open"):
                 cell = grid.rows[r][c]
                 if not cell.covered:
@@ -128,7 +155,39 @@ class _TreeReader:
                 c += 1
             self.pos += 1
         self.pos += 1
-        return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": grid.header_rows, "rows": rows}
+        return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": 0 if headless else grid.header_rows, "rows": rows}
+
+
+# 번호 + 글 + 끝맺음. 번호 꼴은 app/templates/numbering.py CLAUSE_NUMBER_RE와 같다(템플릿이 방언을 들이므로 여기서 다시 쓴다)
+SENTENCE_TITLE_RE = re.compile(r"^\d+(?:\.\d+)*\.?\s+\S.*[.。?？]$", re.DOTALL)
+
+
+# 줄임말의 마침표는 문장 끝이 아니다 — "4.2 Weighing, sieving, etc." · "3.1 Form No."
+ABBREVIATION_END_RE = re.compile(r"(?<![A-Za-z])(?:etc|rev|ltd|inc|co|corp|nos?|vs|approx|max|min|vol|fig|e\.g|i\.e)\.$", re.IGNORECASE)
+
+
+def _is_sentence_title(text: str) -> bool:
+    """번호가 있고 마침표 · 물음표로 끝나는 제목 — "5.1.1 Weigh the sample." 같은 문장 조항. 번호만 있는 "1." 이나 번호 없는 제목, 줄임말로 끝나는 제목은 아니다."""
+    title = text.strip()
+    return SENTENCE_TITLE_RE.match(title) is not None and ABBREVIATION_END_RE.search(title) is None
+
+
+def _read_plain_text(nodes: Sequence[Node]) -> str:
+    return "".join(node.get("v", "") + _read_plain_text(node.get("c", ())) for node in nodes)
+
+
+def _read_flowchart(token: Token, line: int, block_id: object) -> Node:
+    """흐름도 노드 — v는 원문 그대로(그릴 수 없을 때 보이는 글), svg · w · h는 그린 것(못 그리면 null), boxes · arrows는 글과 원문 줄(검토 · 글꼴 검사가 쓴다)."""
+    view = read_flowchart_block(read_fence_text(token))  # 여기서 그린다 — 파서는 읽기만 하고, 그림은 같은 글이면 캐시
+    chart, drawing = view.chart, view.drawing
+    first = line + 1  # 안쪽 첫 줄의 원문 줄
+    node: Node = {"t": "flowchart", "line": line, "id": block_id, "v": read_fence_text(token), "svg": view.svg, "w": None, "h": None, "over_budget": view.is_over_budget, "boxes": [], "arrows": []}
+    if drawing is not None:
+        node["w"], node["h"] = drawing.w, drawing.h
+    if chart is not None:
+        node["boxes"] = [{"id": box.id, "kind": box.kind, "text": box.text, "line": first + box.line} for box in chart.boxes]
+        node["arrows"] = [{"source": arrow.source, "target": arrow.target, "text": arrow.text, "line": first + arrow.line} for arrow in chart.arrows]
+    return node
 
 
 def _read_paragraph(children: list[Token], line: int, block_id: object) -> Node:
@@ -191,13 +250,28 @@ def iter_text_nodes(tree: DocTree) -> Iterator[tuple[str, int]]:
     yield from _iter_blocks(tree["blocks"])
 
 
+def iter_flowchart_nodes(tree: DocTree) -> Iterator[Node]:
+    """나무의 흐름도 노드 모두 — 목록 · 인용 · 상자 안까지. 문서 순서가 아니다: 같은 겹을 먼저 보고 안쪽 겹은 스택에서 나오는 차례(뒤에 쌓은 것부터)로 보므로, 차례가 필요하면 줄(line)로 정렬한다."""
+    stack: list[Sequence[Node]] = [tree["blocks"]]
+    while stack:
+        for block in stack.pop():
+            if block["t"] == "flowchart":
+                yield block
+            if "blocks" in block:
+                stack.append(block["blocks"])
+            stack.extend(item["blocks"] for item in block.get("items", ()))
+
+
 def _iter_blocks(blocks: Sequence[Node]) -> Iterator[tuple[str, int]]:
     for block in blocks:
         line = block["line"]
         kind = block["t"]
         if kind == "box":
             yield block["label"], line
-        if kind in ("code", "flowchart", "raw"):
+        if kind == "flowchart" and block["svg"] is not None:
+            for text in _iter_flowchart_texts(block):  # 그려지는 글만 — 읽지 못한 줄 · 자리 줄은 그림에 없다
+                yield text, line
+        elif kind in ("code", "flowchart", "raw"):
             yield block["v"], line
         if "c" in block:
             yield from _iter_inlines(block["c"], line)
@@ -208,6 +282,14 @@ def _iter_blocks(blocks: Sequence[Node]) -> Iterator[tuple[str, int]]:
         for row in block.get("rows", ()):
             for cell in row["cells"]:
                 yield from _iter_inlines(cell["c"], row["line"])
+
+
+def _iter_flowchart_texts(block: Node) -> Iterator[str]:
+    for box in block["boxes"]:
+        yield box["text"]
+    for arrow in block["arrows"]:
+        if arrow["text"]:
+            yield arrow["text"]
 
 
 def _iter_inlines(nodes: Sequence[Node], line: int) -> Iterator[tuple[str, int]]:

@@ -15,7 +15,7 @@ from app.word.draft import ImportDraft
 from app.word.types import MAX_SOURCE_CHARS, TOO_LARGE, WordLimits, WordRejected
 from app.word.worker import run_word_worker_sync
 from tests.word import docx_factory as f
-from tests.word.converting import convert, convert_body, get_source, list_codes, list_issues, list_shown, read_body
+from tests.word.converting import convert, convert_body, list_codes, list_issues, list_shown, read_body
 from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, build_shapes, cell, icon, para, row, table
 
 GOLDEN = pathlib.Path(__file__).parent / "golden"
@@ -33,7 +33,7 @@ REPORTS = {
     ],
     "SHAPE_2_auto_number_interleaved": [("copied_to_both", "", "", COVER_TEXT, 5), ("number_restyled", "", "", "1) · 2) · 3)", 3)],
     "SHAPE_3_ko_en_two_columns": [
-        ("step_head_dropped", "ko", "b-0001", "국문 | English", 1), ("copied_to_both", "", "", "용어 Term 뜻 Definition 영점 Zero 표시가 0인 상태 The display shows 0", 1),
+        ("copied_to_both", "", "", "용어 Term 뜻 Definition 영점 Zero 표시가 0인 상태 The display shows 0", 1), ("head_line_dropped", "", "", "SOP-QA-7003 저울 사용 / Balance use", 1),
     ],
     "SHAPE_4_flowcharts": [
         ("graphic_lost", "ko", "b-0002", FLOW, 14), ("graphic_lost", "ko", "b-0005", FLOW, 14),
@@ -45,7 +45,7 @@ REPORTS = {
         ("nested_table_moved", "ko", "b-0022", "단계 | 내용 | 기준", 1), ("letter_list_plain", "ko", "b-0028", "a.", 2), ("hidden_dropped", "", "", "보이지 않는 글", 8),
         ("tracked_accepted", "", "", "", 2),
     ],
-    "SHAPE_6_page_frame": [],
+    "SHAPE_6_page_frame": [("head_line_dropped", "", "", "SOP-QA-7006 틀 표 문서", 1)],
     "SHAPE_7_appendix_auto_numbers": [],
 }
 
@@ -248,17 +248,18 @@ def test_a_document_with_nothing_in_it_is_an_empty_source() -> None:
     assert (read_body(draft), draft.report, draft.images) == ("", (), ())
 
 
-def test_a_table_with_only_a_header_row_does_not_vanish_quietly() -> None:
-    kept, opened = (convert_body(table(2, row("국문", "English")), **options) for options in ({}, {"layout": "columns"}))
+def test_a_table_with_only_a_header_row_stays_a_table() -> None:
+    for options in ({}, {"layout": "columns"}):  # 두 열 문서라고 못 박아도 번역할 행이 없는 표는 풀지 않는다
+        draft = convert_body(table(2, row("국문", "English")), **options)
 
-    assert (kept.layout, list(filter(None, list_shown(get_source(kept))))) == ("ko_only", ["국문", "English"])  # 두 언어 문서가 아니면 표로 남는다
-    assert [(item.code, item.block_id, item.text) for item in opened.report] == [("step_head_dropped", "", "국문 | English")]
+        assert [text for source in draft.sources for text in list_shown(source.text)] == ["국문", "English"] * len(draft.sources)
+        assert "text_lost" not in list_codes(draft)
 
 
 def test_the_draft_comes_back_from_the_child_process() -> None:
     data = build_shapes()["SHAPE_2_auto_number_interleaved.docx"]
 
-    outcome = run_word_worker_sync(data, target=convert_module.convert_word, allowed_modules=("app.word.draft",), splitter=None)
+    outcome = run_word_worker_sync(data)
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
     assert isinstance(outcome.value, ImportDraft)

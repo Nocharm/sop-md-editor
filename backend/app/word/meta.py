@@ -4,13 +4,14 @@
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from app.word.clauses import is_sentence, read_mark
 from app.word.draft import DraftField
-from app.word.tables import Cell, build_grid, fold_name, read_node_text
-from app.word.text import clean_text, detect_lang
+from app.word.tables import Cell, build_grid, fold_name
+from app.word.text import clean_text, detect_lang, read_node_text
 from app.word.types import Node, Paragraph, Table, WordTree
 
 COVER_NODES = 20  # 본문 앞에서 표지로 보는 노드 수(문단 · 표)
@@ -32,7 +33,11 @@ _LABELS = {
     "dept": frozenset({"담당부서", "주관부서", "소관부서", "작성부서", "발행부서", "owningdepartment", "ownerdepartment", "responsibledepartment"}),
 }
 _OTHER_LABELS = frozenset({"recordno", "sectionno", "descriptionofchange", "변경번호", "변경내용"})  # 변경 요약 표의 다른 이름표 — 그 옆의 Title은 변경 제목이다
-_ALL_LABELS = frozenset().union(*_LABELS.values()) | _OTHER_LABELS
+_COVER_LABELS = frozenset({  # 표지 표의 다른 이름표 — 값이 아니고, 이름표가 아래로 놓였는지 옆으로 놓였는지도 알려 준다
+    "시행일", "시행일자", "제정일", "제정일자", "개정일", "개정일자", "발효일", "발효일자", "적용일", "적용일자", "작성", "작성자", "검토", "검토자", "승인", "승인자", "페이지", "쪽", "쪽수",
+    "문서종류", "보안등급", "관리번호", "effectivedate", "issuedate", "revisiondate", "date", "author", "writtenby", "preparedby", "reviewer", "reviewedby", "approver", "approvedby", "page", "pages",
+})
+_ALL_LABELS = frozenset().union(*_LABELS.values()) | _OTHER_LABELS | _COVER_LABELS
 
 
 @dataclass(frozen=True)
@@ -45,7 +50,7 @@ def read_head(tree: WordTree, file_name: str) -> tuple[DraftField, ...]:
     """머리 다섯 칸 — 찾지 못한 칸은 빈 값(종류는 SOP로 본다)."""
     headers = [node for part in tree.headers for node in part]
     cover = tree.body[:COVER_NODES]
-    header_text = " ".join(filter(None, map(read_node_text, headers)))
+    header_text = " ".join(filter(None, map(_read_live, headers)))
     stem = re.sub(r"[\s_]+", " ", clean_text(re.sub(r"\.docx$", "", file_name.rsplit("/", 1)[-1], flags=re.IGNORECASE))).strip()
     core_title = clean_text(tree.core_title).strip()
     line_no, line_title = _read_title_line(cover)
@@ -64,7 +69,7 @@ def read_head(tree: WordTree, file_name: str) -> tuple[DraftField, ...]:
     dept = _pick(_wrap(_read_labeled(headers, "dept"), "header"), _wrap(_read_labeled(cover, "dept"), "cover"))
     kind = _read_kind(doc_no, header_text, stem)
     found = {"doc_no": doc_no, "title": title, "type": kind, "rev": rev, "dept": dept}
-    return tuple(DraftField(name, item.value, item.origin) for name, item in found.items())
+    return tuple(DraftField(name, item.value, item.origin, lang="") for name, item in found.items())
 
 
 def list_head_texts(fields: Sequence[DraftField]) -> list[str]:
@@ -103,6 +108,11 @@ def _clean_file_title(stem: str) -> str:
     return re.sub(r"\s+", " ", _FILE_REV_RE.sub(" ", _DOC_NO_RE.sub(" ", stem))).strip(" -_.·()[]")
 
 
+def _read_live(node: Node) -> str:
+    """머리 칸에 옮길 글 — 지운 글(취소선)은 값이 아니다."""
+    return read_node_text(node, is_live=True)
+
+
 def _iter_paragraphs(nodes: Sequence[Node]) -> Iterator[Paragraph]:
     """표지의 문단 — 본문을 감싼 틀(한 칸짜리 행) 안까지."""
     for node in nodes:
@@ -116,7 +126,7 @@ def _iter_paragraphs(nodes: Sequence[Node]) -> Iterator[Paragraph]:
 
 def _read_styled_title(cover: Sequence[Node]) -> str:
     """제목 스타일이 걸린 문단들 — 앞에 붙은 문서 번호는 그 칸으로 가므로 뗀다."""
-    texts = [read_node_text(node) for node in _iter_paragraphs(cover) if node.style_name.casefold() in _TITLE_STYLES]
+    texts = [_read_live(node) for node in _iter_paragraphs(cover) if node.style_name.casefold() in _TITLE_STYLES]
     titles = [text[found.end() :].strip(" -:·–—") if (found := _DOC_NO_RE.match(text)) else text for text in texts]
     return TITLE_JOINER.join(dict.fromkeys(filter(None, titles)))
 
@@ -126,7 +136,7 @@ def _read_title_line(cover: Sequence[Node]) -> tuple[str, str]:
     number = ""
     titles: dict[str, str] = {}  # 언어 → 제목
     for node in _iter_paragraphs(cover):
-        text = read_node_text(node)
+        text = _read_live(node)
         mark = read_mark(text, node.number, is_styled=node.heading_level is not None)
         if mark is not None and mark.kind == "clause":
             break
@@ -140,16 +150,21 @@ def _read_title_line(cover: Sequence[Node]) -> tuple[str, str]:
 
 
 def _read_labeled(nodes: Sequence[Node], name: str) -> str:
-    """이름표 칸의 값 — 바로 아래 칸, 없으면 오른쪽 칸("문서 번호 | SOP-…")."""
+    """이름표 칸의 값 — 이름표가 옆으로 늘어선 표는 바로 아래 칸, 아래로 늘어선 표("제목 | 저울 사용")는 오른쪽 칸이 먼저다."""
     for node in nodes:
         if not isinstance(node, Table):
             continue
         grid = build_grid(node)
-        for cell in grid.cells:
+        labels = [cell for cell in grid.cells if fold_name(cell.text) in _ALL_LABELS]
+        downs, acrosses = Counter(cell.col for cell in labels), Counter(cell.row for cell in labels)
+        for cell in labels:
             if fold_name(cell.text) in _LABELS[name] and (name != "title" or not _has_other_label(grid.rows[cell.row])):
                 below = next((other for other in _get_row(grid.rows, cell.row + 1) if other.col <= cell.col < other.col + other.colspan), None)
                 right = next((other for other in grid.rows[cell.row] if other.col > cell.col), None)
-                for value in (other.text for other in (below, right) if other is not None):
+                down, across = downs[cell.col], acrosses[cell.row]
+                runs_down = down > across or down == across and grid.n_cols == 2  # 이름표가 이름표 하나뿐인 표는 두 칸짜리(이름 | 값)만 아래로 본다
+                for other in (right, below) if runs_down else (below, right):
+                    value = " ".join(filter(None, map(_read_live, other.nodes))) if other is not None else ""
                     if _is_value(value, name):
                         return value
         inner = [child for cell in grid.cells if len(grid.rows[cell.row]) == 1 for child in cell.nodes]

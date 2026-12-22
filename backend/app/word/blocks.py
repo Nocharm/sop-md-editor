@@ -2,15 +2,16 @@
 
 두 걸음이다. 먼저 모든 문단 · 칸을 차례대로 덩이(_Entry)로 편다 — 표를 풀지는 꼴만 보고 정한다. 그다음 번호 후보를 한꺼번에 clauses.find_clauses에 물어
 조항을 정하고, 번호를 하나도 받지 못한 단계 표 · 띠 표는 도로 표로 닫는다("7.2 | 합격" 같은 자료 표가 제목이 되지 않게).
-버린 글은 모두 dropped에 까닭과 함께 남는다. 글이 조용히 사라지는 길을 두지 않는다.
+버린 글은 모두 dropped에 까닭과 함께 남는다. 버리는 것은 글뿐인 줄이다 — 그림 · 아이콘 · 각주가 든 줄은 남기고, 번호 칸을 옆 칸에 합칠 때도 번호 말고 든 것을 함께 옮긴다.
 """
 
 import itertools
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 from app.word.clauses import (
     APPENDIX_RE,
@@ -27,6 +28,7 @@ from app.word.clauses import (
 from app.word.tables import (
     EN_HEADS,
     KO_HEADS,
+    LABEL_WORDS,
     MAX_PART_TITLE_CHARS,
     TOC_TITLES,
     Cell,
@@ -38,7 +40,6 @@ from app.word.tables import (
     is_head_row,
     is_line_letter,
     read_band,
-    read_node_text,
 )
 from app.word.text import (
     EMPTY_TITLE,
@@ -48,13 +49,17 @@ from app.word.text import (
     Piece,
     detect_lang,
     drop_prefix,
+    find_flattened,
     is_all_bold,
+    iter_paragraphs,
     make_pieces,
+    read_node_text,
+    read_number_label,
     read_plain,
     set_bold,
     tidy_pieces,
 )
-from app.word.types import ImageRef, Node, Paragraph, Shape, ShapeDrawing, Table, WordTree
+from app.word.types import ImageRef, ListNumber, Node, Paragraph, Shape, ShapeDrawing, Table, WordTree
 
 WHY_ICON_KEY = "why"  # 아이콘 사전에서 Why 표시의 열쇠 — 번호 목록 항목 안에서 이 아이콘으로 시작하는 문단은 :::why 상자가 된다(D55)
 MOVED_TABLE = "(↓)"  # 표 안의 표가 있던 칸 — 그 표는 바깥 표 바로 아래에 따로 둔다(D57)
@@ -64,13 +69,15 @@ MAX_CAPTION_CHARS = 150
 MAX_LIST_DEPTH = 6  # 목록 겹침 상한 — 더 깊은 수준은 여섯째 단에 둔다
 MAX_NESTED_GAP = 12  # 번호 목록 두 항목 사이의 덩이를 앞 항목에 넣는 수 — 넘으면 목록이 끝난 것으로 본다
 PART_TITLES = frozenset({"processflow", "instruction", "documentinformation", "documentrelationships", "공정흐름", "작업지시", "문서정보", "관련문서"})  # WI 부분 표지(인계 01 §4.2)
-LABEL_WORDS = frozenset({"keypoint", "keypoints", "핵심", "핵심사항", "주의", "주의사항"})  # 단계 표에서 행 전체를 쓰는 이름표
+MIN_EVEN_ITEMS = 3  # 항목마다 딸린 덩이가 같은 꼴인 목록으로 볼 항목 수 — 그런 목록이면 마지막 항목 아래의 같은 덩이도 그 항목의 것이다
+MAX_CHAPTER_DIGITS = 3  # 목차 표에서 장 번호로 읽는 자릿수 — 조작한 수천 자리 수는 int()가 거절한다
 
 _CAPTION_RE = re.compile(  # 출처: sop-archivist renumber.py — (번호)(번호 뒤의 표시)
     r"[<\[(]?\s*(?:그림|사진|Figure|Fig|Photo)(?:\s*[.\-]?\s*(\d+(?:[.\-]\d+)*))?(?:(\s*[>\])]\s*[.:\-–—]?|\s*[.:\-–—](?!\d))|(?=\s|$))", re.IGNORECASE
 )
 _TABLE_CAPTION_RE = re.compile(r"[<\[(]?\s*(?:표|Table)\s*[.\-]?\s*\d+", re.IGNORECASE)
 _TEXT_STYLE_RE = re.compile(r"_text\s*(\d)+_")  # 회사 템플릿의 절 제목 스타일 꼴(<접두>_Text 1_Eng)
+_LOOK_RE = re.compile(r"\d+|[①-⑳]")
 _PAGE_NUMBER_RE = re.compile(r"(?:(?<=[.·…]{2})|(?<=\s))\d{1,3}$")  # 목차 줄 끝의 쪽 번호 — 점 줄기를 앞에서부터 맞추면 긴 점선에서 제곱으로 느리다
 
 
@@ -109,7 +116,7 @@ class Block:
     captions: list[list[Piece]] = field(default_factory=list)  # figure — 언어마다 하나
     texts: list[str] = field(default_factory=list)  # place — 도형 안 글
     drawings: list[ShapeDrawing] = field(default_factory=list)  # place — 흐름도로 옮길 재료(W4)
-    is_auto_numbered: bool = False  # 글에 보이는 번호가 Word 글에는 없다(자동 번호)
+    is_auto_numbered: bool = False  # 이 번호는 Word에 하나뿐인데 다른 언어의 짝이 이미 썼다(W3이 적는다) — 누락 대조가 둘로 세지 않는다
     list_key: tuple[str, ...] = ()  # 번호를 이어 세는 목록
     scope: int = 0  # 같은 칸 · 글상자 안인가 — 목록은 그 안에서만 이어진다
     pair_row: int = 0  # 국문 | 영문 두 열 표의 행(문서 안 번호, 0이면 그런 표 밖) — 같은 행의 두 언어는 서로의 번역이다
@@ -123,7 +130,8 @@ class Dropped:
     """버린 글 하나 — code는 보고 코드, 머리 칸으로 옮겼거나 번호가 대신하는 글이면 ""."""
 
     code: str
-    text: str
+    text: str  # Word에 보이던 글(reader.read_shown) — 누락 대조가 같은 글로 찾는다
+    number: str = ""  # 그 글 대신 쓴 번호 — WI의 A가 1.이 됐다. 이 번호는 원문에 있어야 한다
 
 
 @dataclass
@@ -144,15 +152,16 @@ class _Entry:
     lang: str = ""
     mark: NumberMark | None = None
     level: int = 0  # 제목 스타일 단계(없으면 0)
-    role: str = ""  # label(첫 칸 이름표) | part(한 칸 표의 부분 제목) | appendix(부록 제목 스타일) | inside(앞 항목에 딸린 글) | maybe(목차일 수 있는 줄)
+    role: str = ""  # label(첫 칸 이름표) | part(한 칸 표의 부분 제목) | appendix(부록 제목 스타일) | inside(앞 항목에 딸린 글) | maybe(점줄뿐이라 목차인지 모르는 줄)
     scope: int = 0
     findings: list[Finding] = field(default_factory=list)
     inserted: list[str] = field(default_factory=list)
     table: TableText | None = None
     image: Piece | None = None
     captions: list[list[Piece]] = field(default_factory=list)
-    texts: list[str] = field(default_factory=list)
+    texts: list[str] = field(default_factory=list)  # place — 도형 안 글, toc — 버릴 때 적을 Word의 글
     drawings: list[ShapeDrawing] = field(default_factory=list)
+    mates: list["_Entry"] = field(default_factory=list)  # 한 문단에서 나온 줄들 — 머리 칸으로 옮긴 문단은 모두 함께 버린다
     children: list["_Entry"] = field(default_factory=list)  # group
     grid: Grid | None = None  # group — 닫을 때의 표
     keys: list["_Entry"] = field(default_factory=list)  # group — 이 가운데 조항이 있어야 연다(비면 늘 연다)
@@ -167,11 +176,15 @@ def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_text
     푸는지 — None이면 꼴을 보고, 배치가 정해진 뒤(W3)에는 표로 두거나(False) 두 열 표를 모두 푼다(True)."""
     collector = _Collector(reader, is_wi=is_wi, opens_columns=opens_columns)
     entries = collector.walk(tree.body, 0)
-    lines = [entry for entry in _iter_entries(entries) if entry.mark is not None and entry.mark.kind in ("clause", "appendix") or entry.role == "appendix"]
-    titles = sum(0 < entry.level <= 2 and entry.mark is None and _is_title(entry) for entry in _iter_entries(entries))
-    found = find_clauses([_make_candidate(entry) for entry in lines], has_titles=titles >= MIN_TITLES)
-    accepted = {id(lines[index]) for index in found}
-    assembler = _Assembler(accepted, collector, frozenset(filter(None, map(_fold_title, head_texts))))
+    everything = list(_iter_entries(entries))
+    lines = [entry for entry in everything if entry.mark is not None and entry.mark.kind in ("clause", "appendix") or entry.role == "appendix"]
+    titles = sum(0 < entry.level <= 2 and entry.mark is None and _is_title(entry) for entry in everything)
+    chain = find_clauses([_make_candidate(entry) for entry in lines], has_titles=titles >= MIN_TITLES, line_count=collector.count_lines())
+    for index in chain.unsure:
+        lines[index].findings.append(Finding("chapter_unsure", _read_labeled_text(lines[index])))
+    for index in chain.lines:
+        lines[index].mark = None  # 첨부 목록의 한 줄 — 제목이 아니라 글이다
+    assembler = _Assembler({id(lines[index]) for index in chain.clauses}, collector, frozenset(filter(None, map(_fold_title, head_texts))), everything)
     assembler.add_all(entries)
     return Body(assembler.blocks, assembler.dropped, assembler.restyled, collector.table_kinds, assembler.pending)
 
@@ -185,8 +198,12 @@ def _iter_entries(entries: Sequence[_Entry]) -> Iterator[_Entry]:
 def _make_candidate(entry: _Entry) -> Candidate:
     mark = entry.mark if entry.mark is not None and entry.role != "appendix" else NumberMark("appendix")
     rest = read_plain(entry.pieces)[mark.length :].strip()
-    is_styled = entry.level > 0 and (len(mark.parts) > 1 or entry.level <= 2)  # 깊은 제목 스타일의 "1."은 장이 아니라 목록이다
-    return Candidate(mark, rest, detect_lang(rest) or entry.lang, is_styled, entry.line)
+    return Candidate(mark, rest, detect_lang(rest) or entry.lang, entry.role == "appendix" or _is_styled(entry, mark), entry.line)
+
+
+def _is_styled(entry: _Entry, mark: NumberMark) -> bool:
+    """스타일이 조항 번호라고 말하는가 — 깊은 제목 스타일의 "1."은 장이 아니라 목록이다."""
+    return entry.level > 0 and (len(mark.parts) > 1 or entry.level <= 2)
 
 
 # --- 펴기 ---
@@ -202,6 +219,10 @@ class _Collector:
         self._scopes = itertools.count(1)
         self._pair_rows = itertools.count(1)
         self._lines = itertools.count()
+
+    def count_lines(self) -> int:
+        """지금까지 편 줄 수."""
+        return next(self._lines)
 
     def walk(self, nodes: Sequence[Node], scope: int, lang: str = "") -> list[_Entry]:
         out: list[_Entry] = []
@@ -225,45 +246,69 @@ class _Collector:
 
     def read_paragraph(self, node: Paragraph, scope: int, lang: str) -> list[_Entry]:
         parts = self.reader.read_parts(node)
-        text = " ".join(read_plain(part.pieces) for part in parts if part.kind == "line")
-        if node.toc_reasons and text and _is_toc_line(node, text):
-            role = "maybe" if set(node.toc_reasons) == {"leader"} else ""
-            return [_Entry("toc", make_pieces(text), role=role, scope=scope, lang=lang, line=next(self._lines))]
-        level = _read_style_level(node)
         number = node.number if node.number is not None and node.number.is_resolved else None
+        if (caption := self._read_numbered_caption(node, parts)) is not None:
+            parts, number = [caption], None  # 번호를 글로 적었다
+        text = " ".join(read_plain(part.pieces) for part in parts if part.kind == "line")
+        if node.toc_reasons and text and _is_toc_line(node, text) and all(part.kind == "line" and _is_bare_text(part.pieces, part.inserted) for part in parts):
+            role = "maybe" if set(node.toc_reasons) == {"leader"} else ""
+            pieces = tidy_pieces([Piece("text", f"{read_number_label(node)} "), *(piece for part in parts for piece in [*part.pieces, Piece("text", " ")])])
+            return [_Entry("toc", pieces, role=role, scope=scope, lang=lang, texts=[self.reader.read_shown(node)], line=next(self._lines))]
+        level = _read_style_level(node)
         is_chapter_styled = 0 < level <= 2
         entries: list[_Entry] = []
-        has_line = False
+        mates: list[_Entry] = []
         for part in parts:
-            if part.kind == "line":
-                entry = _Entry("line", part.pieces, lang, level=level, findings=part.findings, inserted=part.inserted)
-                entry.mark = read_mark(read_plain(part.pieces), None if has_line else number, is_styled=is_chapter_styled)
-                if has_line and entry.mark is None:
-                    entry.role = "inside"  # 한 문단의 둘째 줄부터는 첫 줄의 항목에 딸린다
-                elif "appendix title" in node.style_name.casefold():
-                    entry.role = "appendix"
-                has_line = True
-                entries.append(entry)
-            else:
+            if part.kind != "line":
                 entries.extend(self._read_aside(part, lang))
-        if number is not None and number.label and not has_line:  # 글 없이 번호만 있는 문단
-            mark = read_mark("", number, is_styled=is_chapter_styled)
-            if mark is not None and mark.kind == "clause" and mark.source != "list":
-                entries.insert(0, _Entry("line", lang=lang, mark=mark, level=level))
-            elif mark is not None and entries and entries[0].kind == "figure":
-                entries[0].mark = replace(mark, kind="item" if mark.kind == "clause" else mark.kind)
+                continue
+            mark = read_mark(read_plain(part.pieces), None if mates else number, is_styled=is_chapter_styled)
+            first = mates[0] if len(mates) == 1 else None
+            if first is not None and mark is None and entries[-1] is first and _is_number_only(first):
+                first.pieces = tidy_pieces([*first.pieces, Piece("text", " "), *part.pieces])  # 번호만 쓰고 줄을 바꾼 제목 · 항목
+                first.findings.extend(part.findings)
+                first.inserted.extend(part.inserted)
+                continue
+            entry = _Entry("line", part.pieces, lang, mark, level, findings=part.findings, inserted=part.inserted, mates=mates, line=next(self._lines))
+            if mates and mark is None:
+                entry.role = "inside"  # 한 문단의 둘째 줄부터는 첫 줄의 항목에 딸린다
+            elif "appendix title" in node.style_name.casefold():
+                entry.role = "appendix"
+            mates.append(entry)
+            entries.append(entry)
+        if number is not None and number.label and not mates:
+            self._place_bare_number(number, entries, level, lang)
         if node.number is not None and not node.number.is_resolved and entries:
             entries[0].findings.append(Finding("number_unresolved", text))
         for entry in entries:
             entry.scope = entry.scope or scope
-            entry.line = next(self._lines)
         return _join_captions(entries)
+
+    def _place_bare_number(self, number: ListNumber, entries: list[_Entry], level: int, lang: str) -> None:
+        """글 없이 번호만 있는 문단 — Word에는 번호가 보였다. 그림이 따르면 그 그림의 번호, 장 · 절이면 제목 없는 조항, 아니면 번호만 적은 항목이나 글이다."""
+        mark = read_mark("", number, is_styled=0 < level <= 2)
+        if mark is None:
+            return
+        is_item = mark.kind == "item" or mark.kind == "clause" and mark.source == "list"
+        if (is_item or mark.kind == "bullet") and entries and entries[0].kind == "figure":
+            entries[0].mark = replace(mark, kind="item" if is_item else "bullet")
+        elif mark.kind != "bullet":  # 글 없는 글머리표는 뜻이 없다
+            for entry in entries if is_item else ():
+                entry.role = entry.role or ("inside" if entry.mark is None else "")
+            entries.insert(0, _Entry("line", make_pieces(EMPTY_TITLE) if is_item else [], lang, mark, 0 if is_item else level, line=next(self._lines)))
+
+    def _read_numbered_caption(self, node: Paragraph, parts: Sequence[Part]) -> Part | None:
+        """번호를 Word가 찍는("그림 1.") 캡션 문단이면 번호까지 글로 적은 그 한 줄."""
+        label = read_number_label(node)
+        if not label or len(parts) != 1 or parts[0].kind != "line":
+            return None
+        pieces = _add_label(parts[0].pieces, label)
+        return replace(parts[0], pieces=pieces) if _is_caption(read_plain(pieces), is_styled=node.is_caption) else None
 
     def _read_aside(self, part: Part, lang: str) -> list[_Entry]:
         """줄 밖에 따로 놓을 것 — 그림 · 글상자 · 도형 · 읽지 못한 그래픽."""
         if part.kind == "figure":
-            image = part.pieces[0]
-            return [_Entry("figure" if image.key else "place", lang=lang, image=image if image.key else None, findings=part.findings)]
+            return [self._make_object(part.pieces[0], lang, part.findings)]
         if part.kind == "box":
             entries = self.walk(part.nodes, next(self._scopes), lang)
             if entries:
@@ -271,38 +316,52 @@ class _Collector:
                 first.findings.append(Finding("textbox_placed", " ".join(map(read_node_text, part.nodes))))
             return entries
         if part.kind == "lost":
-            return [_Entry("place", lang=lang, findings=part.findings)]
+            return [_Entry("place", lang=lang, findings=part.findings, line=next(self._lines))]
         return self._read_drawings(part.drawings, lang)
 
+    def _make_object(self, piece: Piece, lang: str, findings: Sequence[Finding] = ()) -> _Entry:
+        kind = "line" if piece.kind == "icon" else "figure" if piece.key else "place"
+        return _Entry(kind, [piece] if kind == "line" else [], lang, image=piece if kind == "figure" else None, findings=list(findings), line=next(self._lines))
+
     def _read_drawings(self, drawings: list[ShapeDrawing], lang: str) -> list[_Entry]:
-        """도형 그림 — 흐름도로 옮기는 것은 W4다. 여기서는 자리와 도형 안 글을 남기고, 도형 묶음 속 사진은 그림으로 꺼낸다."""
+        """도형 그림 — 흐름도로 옮기는 것은 W4다. 여기서는 자리와 도형 안 글을 남기고, 도형 묶음 속 사진과 도형 글에 든 그림은 따로 꺼낸다."""
         findings: list[Finding] = []
         texts: list[str] = []
-        images: list[Piece] = []
+        pictures: list[Piece] = []
+        inner: list[Piece] = []
         marks = 0
         for drawing in drawings:
             for shape in sorted(drawing.shapes, key=lambda shape: (shape.y, shape.x)):
                 if shape.geom == "pic":
-                    part = self.reader.read_image(ImageRef(part=shape.part, cx=shape.w, cy=shape.h))
-                    images.extend(part.pieces)
-                    findings.extend(part.findings)
-                else:
-                    marks += 1
-                    texts.extend(self._read_shape_texts(shape, findings))
-        out = [_Entry("figure" if image.key else "place", lang=lang, image=image if image.key else None) for image in images]
+                    piece, found = self.reader.read_object(ImageRef(shape.part, shape.w, shape.h), is_figure=True)
+                    pictures.append(piece)
+                    findings.extend(found)
+                    continue
+                marks += 1
+                lines = self._read_shape_lines(shape, findings)
+                texts.extend(filter(None, map(read_plain, lines)))
+                inner.extend(piece for line in lines for piece in line if piece.kind != "text")
+        out = [self._make_object(piece, lang) for piece in pictures]
         sample = " / ".join(texts)
         if out:
             out[-1].findings = [*findings, *([Finding("marks_on_picture_lost", sample, marks)] if marks else [])]
             if texts:
-                out.append(_Entry("place", lang=lang, texts=texts))
+                out.append(_Entry("place", lang=lang, texts=texts, line=next(self._lines)))
         else:
-            out.append(_Entry("place", lang=lang, texts=texts, drawings=drawings, findings=[*findings, Finding("graphic_lost", sample, marks)]))
-        return out
+            findings.append(Finding("graphic_lost", sample, marks))
+            out.append(_Entry("place", lang=lang, texts=texts, drawings=drawings, findings=findings, line=next(self._lines)))
+        return [*out, *(self._make_object(piece, lang) for piece in inner)]
 
-    def _read_shape_texts(self, shape: Shape, findings: list[Finding]) -> list[str]:
-        lines, _, lifted = self._read_cell_lines(shape.nodes, findings)
-        texts = [read_plain(line) for line in lines] + [read_node_text(table) for table in lifted]
-        return [text for text in texts if text and text != MOVED_TABLE]
+    def _read_shape_lines(self, shape: Shape, findings: list[Finding]) -> list[list[Piece]]:
+        """도형 안 글의 줄들 — 서식 없이 자리 글 하나로 들어간다."""
+        findings.extend(find_flattened(shape.nodes))
+        lines: list[list[Piece]] = []
+        nodes: Sequence[Node] = shape.nodes
+        while nodes:
+            found, _, lifted = self._read_cell_lines(nodes, findings)
+            lines.extend(line for line in found if read_plain(line) != MOVED_TABLE)
+            nodes = [child for table in lifted for row in table.rows for cell in row.cells for child in cell.nodes]
+        return lines
 
     def _take_captions(self, figure: _Entry, following: Sequence[Node]) -> int:
         """그림 바로 뒤의 캡션 문단들(언어마다 하나)을 그림에 단다 — 쓴 노드 수를 돌려준다."""
@@ -311,13 +370,15 @@ class _Collector:
             if isinstance(node, Table):
                 break
             parts = self.reader.read_parts(node)
-            if not parts and offset == 0:
+            label = read_number_label(node)
+            if not parts and not label and offset == 0:
                 continue  # 그림과 캡션 사이의 빈 문단 하나
-            if len(parts) != 1 or parts[0].kind != "line" or not _is_caption(read_plain(parts[0].pieces), is_styled=node.is_caption):
+            caption = self._read_numbered_caption(node, parts) if label else parts[0] if len(parts) == 1 else None
+            if caption is None or caption.kind != "line" or not _is_caption(read_plain(caption.pieces), is_styled=node.is_caption):
                 break
-            if figure.captions and not _is_twin_caption(read_plain(figure.captions[0]), read_plain(parts[0].pieces)):
+            if figure.captions and not _is_twin_caption(read_plain(figure.captions[0]), read_plain(caption.pieces)):
                 break
-            _add_caption(figure, parts[0])
+            _add_caption(figure, caption)
             taken = offset + 1
         return taken
 
@@ -327,8 +388,6 @@ class _Collector:
         grid = build_grid(table)
         kind = classify_table(grid, is_wi=self.is_wi, opens_columns=self.opens_columns)
         self.table_kinds[kind] += 1
-        if kind == "empty":
-            return []
         if kind == "toc":
             return self._read_toc_table(grid)
         if kind == "frame":
@@ -337,30 +396,40 @@ class _Collector:
             return self._read_columns(grid)
         if kind == "band":
             return [self._read_band(grid, lang, scope)]
-        return self.read_data(grid, lang, scope) if kind == "data" else [self._read_steps(grid, lang, scope)]
+        return [self._read_steps(grid, lang, scope)] if kind in ("steps", "category") else self.read_data(grid, lang, scope)
 
     def _read_band(self, grid: Grid, lang: str, scope: int) -> _Entry:
-        """장 제목 띠(번호 | 빈 칸 | 제목) — 번호를 받지 못하면 표로 닫는다."""
+        """장 제목 띠(번호 | 빈 칸 | 제목) — 번호를 받지 못하면 표로 닫는다. 번호 칸 · 가운데 칸의 아이콘 · 각주는 제목 앞에 둔다."""
         band = read_band(grid)
         assert band is not None  # classify_table이 이미 띠로 봤다
         mark, title = band
         findings: list[Finding] = []
-        lines, inserted, _ = self._read_cell_lines(title.nodes, findings)
-        pieces = tidy_pieces([piece for line in lines for piece in [*line, Piece("text", " ")]])
+        inserted: list[str] = []
+        pieces: list[Piece] = []
+        for cell in grid.rows[0]:
+            flat = self._read_flat(cell, findings, inserted)
+            is_number = cell is not title and read_plain(flat).startswith(mark.label)
+            pieces = _join_pieces(pieces, _cut_number(flat, len(mark.label), findings) if is_number else flat)
         entry = _Entry("line", pieces, lang, mark, scope=scope, findings=findings, inserted=inserted, line=next(self._lines))
         return _Entry("group", children=[entry], grid=grid, keys=[entry] if mark.kind == "clause" else [], lang=lang, scope=scope)
+
+    def _read_flat(self, cell: Cell, findings: list[Finding], inserted: list[str]) -> list[Piece]:
+        """칸 하나를 한 줄로."""
+        lines, notes, _ = self._read_cell_lines(cell.nodes, findings)
+        inserted.extend(notes)
+        return tidy_pieces([piece for line in lines for piece in [*line, Piece("text", " ")]])
 
     def _read_toc_table(self, grid: Grid) -> list[_Entry]:
         """WI 목차 표(Language | Chapter | Description) — 앱이 목차를 다시 만들 수 있어 버리고, 장 제목만 재료로 남긴다."""
         lang = ""
         for row in grid.rows[1:]:
-            texts = {cell.col: cell.text for cell in row}
-            name = fold_name(texts.get(0, ""))
+            texts = {cell.col: cell.shown for cell in row}
+            name, number = fold_name(texts.get(0, "")), texts.get(1, "").rstrip(".")
             lang = "ko" if name in KO_HEADS else "en" if name in EN_HEADS else lang
-            if texts.get(1, "").isdecimal():
-                self.chapter_titles[(lang, int(texts[1]))] = texts.get(2, "")
-        cells = [node for cell in grid.cells for node in cell.nodes]
-        return [_Entry("toc", make_pieces(text), line=next(self._lines)) for node in cells if (text := read_node_text(node))]
+            if number.isdecimal() and len(number) <= MAX_CHAPTER_DIGITS:
+                self.chapter_titles[(lang, int(number))] = texts.get(2, "")
+        shown = [self.reader.read_shown(paragraph) for cell in grid.cells for paragraph in iter_paragraphs(cell.nodes)]
+        return [_Entry("toc", make_pieces(text), texts=[text], line=next(self._lines)) for text in shown if text]
 
     def _read_frame(self, grid: Grid, lang: str) -> list[_Entry]:
         """본문을 감싼 틀은 벗기고, 한 칸짜리 짧은 표는 번호 없는 부분 제목으로 둔다."""
@@ -370,8 +439,8 @@ class _Collector:
             entries = self.walk(cell.nodes, scope, lang)
             is_alone = len(grid.cells) == 1 or (index == 0 and fold_name(cell.text) in PART_TITLES)
             if is_alone and len(entries) == 1 and _is_part_title(entries[0]):
-                if fold_name(cell.text) in TOC_TITLES:
-                    entries[0].kind = "toc"
+                if fold_name(cell.text) in TOC_TITLES and _is_bare_text(entries[0].pieces, entries[0].inserted):
+                    entries[0].kind, entries[0].texts = "toc", [cell.text]
                 else:
                     entries[0].role = "part"
             out.extend(entries)
@@ -379,17 +448,15 @@ class _Collector:
 
     def _read_columns(self, grid: Grid) -> list[_Entry]:
         """국문 | 영문 두 열이 본문인 표 — 행마다 두 언어의 덩이를 번갈아 낸다(짝짓기가 이웃을 보게)."""
-        ko, _en = find_lang_columns(grid) or (0, 1)
+        ko, _en = find_lang_columns(grid, is_known=True) or (0, 1)
         scopes = {0: next(self._scopes), 1: next(self._scopes)}
         out: list[_Entry] = []
-        pending: list[Finding] = []
+        pending = [Finding("lang_columns_opened", " | ".join(cell.shown for cell in grid.rows[0]))]
         for index, row in enumerate(grid.rows):
-            if index == 0 and all(fold_name(cell.text) in KO_HEADS | EN_HEADS for cell in row):
-                text = " | ".join(cell.text for cell in row)
-                out.append(_Entry("group", dropped=_drop_head(row)))
-                pending = [Finding("step_head_dropped", text)]
+            if index == 0 and all(fold_name(cell.text) in KO_HEADS | EN_HEADS and not cell.has_object for cell in row):
+                out.append(_Entry("group", dropped=self._drop_row(row)))
                 continue
-            sides = [self.walk(cell.nodes, scopes[cell.col], "ko" if cell.col == ko else "en") for cell in row]
+            sides = [self.walk(cell.nodes, scopes[cell.col], "" if cell.colspan > 1 else "ko" if cell.col == ko else "en") for cell in row]
             entries = [entry for group in itertools.zip_longest(*sides) for entry in group if entry is not None]
             number = next(self._pair_rows)
             for entry in _iter_entries(entries):
@@ -400,11 +467,14 @@ class _Collector:
             out.extend(entries)
         return [*out, _Entry("line", findings=pending)]  # 머리 행뿐인 표 — 까닭만 든 덩이는 다음 블록에 붙는다
 
+    def _drop_row(self, row: Sequence[Cell]) -> list[Dropped]:
+        shown = [self.reader.read_shown(paragraph) for cell in row for paragraph in iter_paragraphs(cell.nodes)]
+        return [Dropped("step_head_dropped", text) for text in shown if text]
+
     def _read_steps(self, grid: Grid, lang: str, outer: int) -> _Entry:
-        """단계 표 · 항목 표 — 행마다 첫 칸은 제목(번호) · 항목(줄 글자) · 굵은 이름표, 나머지 칸은 그 아래 글."""
+        """단계 표 · 항목 표(두 열) — 행마다 첫 칸은 제목(번호) · 항목(줄 글자) · 굵은 이름표, 둘째 칸은 그 아래 글."""
         group = _Entry("group", grid=grid, lang=lang, scope=outer)
         scope = next(self._scopes)
-        names: dict[int, str] = {}
         pending: list[Finding] = []
         is_open = False  # 두 칸이 찬 행이 나왔다 — 그 뒤의 "작업 | 내용"은 머리 행이 아니라 글이다
         langs = Counter(detect_lang(cell.text) for cell in grid.cells if len(cell.text) > MAX_TITLE_CHARS // 4)
@@ -413,12 +483,11 @@ class _Collector:
             if not row:
                 continue
             if not is_open and is_head_row(grid, index):
-                names = {cell.col: cell.text for cell in row}
-                group.dropped.extend(_drop_head(row))
-                pending.append(Finding("step_head_dropped", " | ".join(names.values())))
+                group.dropped.extend(self._drop_row(row))
+                pending.append(Finding("step_head_dropped", " | ".join(cell.text for cell in row)))
                 continue
             is_open = is_open or sum(cell.is_filled for cell in row) > 1
-            entries = self._read_step_row(group, row, names, scope, lang)
+            entries = self._read_step_row(group, row, scope, lang)
             for entry in entries:
                 if entry.mark is not None and entry.mark.source == "chapter" and not _has_rest(entry):
                     entry.lang = table_lang  # 제목 없는 장 — 목차 표에서 이 언어의 제목을 찾는다
@@ -434,57 +503,80 @@ class _Collector:
             group.keys = []
         return group
 
-    def _read_step_row(self, group: _Entry, row: list[Cell], names: Mapping[int, str], scope: int, lang: str) -> list[_Entry]:
-        first, rest = (row[0], row[1:]) if row[0].col == 0 else (None, row)
-        is_letter = first is not None and bool(rest) and self.is_wi and is_line_letter(first)
-        if first is None or not is_letter and not any(cell.is_filled for cell in rest):
+    def _read_step_row(self, group: _Entry, row: list[Cell], scope: int, lang: str) -> list[_Entry]:
+        first, content = (row[0], row[1]) if len(row) > 1 else (row[0], None)
+        is_letter = content is not None and self.is_wi and is_line_letter(first)
+        if content is None or not is_letter and not content.is_filled:
             entries = [entry for cell in row for entry in self.walk(cell.nodes, scope, lang)]
-            if first is not None and fold_name(first.text) in LABEL_WORDS:
+            if fold_name(first.text) in LABEL_WORDS:
                 _mark_labels(entries)
             self._note_keys(group, entries)
             return entries
-        contents = [self.walk(cell.nodes, scope, lang) for cell in rest]
-        for cell, entries in list(zip(rest, contents, strict=True))[1:]:
-            if entries and names.get(cell.col):  # 셋째 열부터는 머리 글("기준")이 있어야 무슨 칸인지 안다
-                entries.insert(0, _Entry("line", make_pieces(names[cell.col]), lang, role="label", scope=scope, line=next(self._lines)))
-        body = [entry for entries in contents for entry in entries]
-        if is_letter:
-            return self._open_line_letter(group, first, body, scope, lang)
         heads = self.walk(first.nodes, scope, lang)
+        body = self.walk(content.nodes, scope, lang)
+        if is_letter:
+            return self._open_line_letter(group, first, heads, body, scope, lang)
+        for entry in heads:
+            if entry.mark is not None and entry.mark.kind == "appendix" and entry.mark.source == "typed":
+                entry.mark = None  # "첨부 | 세척 기록지" — 행의 이름이다
         self._note_keys(group, heads)
-        if len(heads) == 1 and heads[0].mark is not None and heads[0].mark.kind == "clause" and not _has_rest(heads[0]):
-            lead = next((entries for entries in contents if entries), [])
-            if lead and (_is_plain_line(lead[0]) or _is_lone_bullet(lead)):  # 번호만 든 칸 — 옆 칸의 첫 글이 그 조항의 제목이다
-                for entry in lead if lead[0].mark is not None and len(lead) == 2 else lead[:1]:  # 두 언어로 하나씩이면 둘 다 제목이다
-                    entry.pieces, entry.mark = drop_prefix(entry.pieces, entry.mark.length if entry.mark is not None else 0), None
-                lead[0].mark, lead[0].line = replace(heads[0].mark, length=0), heads[0].line
-                group.keys = [lead[0] if entry is heads[0] else entry for entry in group.keys]
-                return body
-        elif not any(entry.kind == "group" or entry.mark is not None for entry in heads):
-            _mark_labels(heads)
-        return heads + body
+        lead = heads[0] if heads else None
+        if lead is not None and lead.mark is not None and first.text and _is_number_only(lead) and len(heads) > 1 and _is_plain_line(heads[1]) and _has_text(heads[1]):
+            mark, lead.pieces = replace(lead.mark, length=0), _cut_number(lead.pieces, lead.mark.length, lead.findings)
+            heads = self._join_number(mark, lead, [], heads[1:], scope, lang)  # 번호와 제목을 한 칸에 두 문단으로 썼다
+            group.keys = [heads[0] if entry is lead else entry for entry in group.keys]
+            return heads + body
+        is_number = lead is not None and _is_number_only(lead) and not any(_has_text(entry) for entry in heads[1:])
+        if lead is None or not is_number or lead.mark is None:
+            if not any(entry.kind == "group" or entry.mark is not None for entry in heads):
+                _mark_labels(heads)
+            return heads + body
+        mark = replace(lead.mark, length=0)
+        is_bare = not first.text and read_plain(lead.pieces) == EMPTY_TITLE  # 우리가 넣은 줄표
+        lead.pieces = [] if is_bare else _cut_number(lead.pieces, lead.mark.length, lead.findings)
+        is_item = mark.kind == "item" or _is_plain_count(mark)
+        if not _drop_lone_bullet(body) and not is_item:
+            lead.mark = mark  # 옆 칸이 글로 시작하지 않는다 — 제목 없는 조항
+            return heads + body
+        out = self._join_number(mark, lead, heads[1:], body, scope, lang)
+        group.keys = [out[0] if entry is lead else entry for entry in group.keys]
+        return out
+
+    def _join_number(self, mark: NumberMark, lead: _Entry, others: list[_Entry], body: list[_Entry], scope: int, lang: str) -> list[_Entry]:
+        """번호 칸을 옆 칸의 첫 글에 — 번호 옆에 있던 아이콘 · 각주는 그 글 앞에, 번호 칸의 나머지 덩이는 그 글 바로 뒤에 둔다."""
+        if not body or not _is_plain_line(body[0]):
+            body.insert(0, _Entry("line", lang=lang, scope=scope, line=lead.line))
+        title = body[0]
+        title.pieces = _join_pieces(lead.pieces, title.pieces) or make_pieces(EMPTY_TITLE)
+        title.findings[:0], title.inserted[:0] = lead.findings, lead.inserted
+        title.mark, title.line, title.mates = mark, lead.line, []
+        inside = [*others, *body[1:]]
+        if mark.kind == "item" or len(mark.parts) == 1:
+            for entry in inside:
+                if entry.mark is None and entry.role == "":
+                    entry.role = "inside"
+        return [title, *inside]
 
     def _note_keys(self, group: _Entry, entries: Sequence[_Entry]) -> None:
         for entry in entries:
             if entry.kind == "group":
                 group.keys.extend(entry.keys)
-            elif entry.mark is not None and entry.mark.kind == "clause":
+            elif entry.mark is not None and entry.mark.kind == "clause" and not _is_plain_count(entry.mark):
                 group.keys.append(entry)
 
-    def _open_line_letter(self, group: _Entry, first: Cell, body: list[_Entry], scope: int, lang: str) -> list[_Entry]:
+    def _open_line_letter(self, group: _Entry, first: Cell, heads: list[_Entry], body: list[_Entry], scope: int, lang: str) -> list[_Entry]:
         """WI 줄 글자(A · A-1) — 두 단 번호 목록의 항목. 글자는 인쇄 꼴이 찍고(D55), 내용 칸의 나머지 글은 그 항목 안에 둔다."""
-        letter = LINE_LETTER_RE.fullmatch(first.text)
+        letter = LINE_LETTER_RE.fullmatch(first.shown)
         assert letter is not None  # is_line_letter가 이미 봤다
         major, minor = ord(letter.group(1)) - ord("A") + 1, letter.group(2)
-        mark = NumberMark("item", (int(minor) if minor else major,), first.text, source="letter", key=("wi",), level=1 if minor else 0)
-        group.dropped.append(Dropped("", first.text))
-        if not body or not _is_plain_line(body[0]):
-            body.insert(0, _Entry("line", make_pieces(EMPTY_TITLE), lang, scope=scope, line=next(self._lines)))
-        body[0].mark = mark
-        for entry in body[1:]:
-            if entry.mark is None and entry.role == "":
-                entry.role = "inside"
-        return body
+        mark = NumberMark("item", (int(minor) if minor else major,), first.shown, source="letter", key=("wi",), level=1 if minor else 0)
+        lead = next((entry for entry in heads if entry.kind == "line" and (entry.mark is not None or read_plain(entry.pieces).startswith(first.text))), None)
+        if lead is None:
+            return heads + body  # 글자가 도형 안에 있다 — 그 글 그대로
+        group.dropped.append(Dropped("", first.shown, f"{mark.parts[0]}."))
+        lead.pieces = _cut_number(lead.pieces, len(first.text), lead.findings)
+        _drop_lone_bullet(body)
+        return self._join_number(mark, lead, [entry for entry in heads if entry is not lead], body, scope, lang)
 
     def read_data(self, grid: Grid, lang: str, scope: int) -> list[_Entry]:
         """표 그대로 — 표 안의 표는 바로 아래에 따로 낸다."""
@@ -500,10 +592,11 @@ class _Collector:
                 for col in range(cell.col, cell.col + cell.colspan):
                     matrix[row][col] = CellText(is_covered=True)
             matrix[cell.row][cell.col] = CellText(tuple(map(tuple, lines)), cell.colspan, cell.rowspan)
+        sample = " | ".join(cell.shown for cell in grid.rows[0])
         if grid.is_reshaped:
-            findings.append(Finding("table_reshaped", " | ".join(cell.text for cell in grid.rows[0])))
+            findings.append(Finding("table_reshaped", sample))
         if lifted:
-            findings.append(Finding("nested_table_moved", " | ".join(cell.text for cell in grid.rows[0]), len(lifted)))
+            findings.append(Finding("nested_table_moved", sample, len(lifted)))
         text = TableText(tuple(map(tuple, matrix)), grid.header_rows, grid.is_headerless)
         out = [_Entry("table", lang=lang or _pick_table_lang(grid), scope=scope, table=text, findings=findings, inserted=inserted, line=next(self._lines))]
         for table in lifted:
@@ -541,7 +634,9 @@ class _Collector:
                 else:
                     for entry in self._read_drawings(part.drawings, ""):
                         findings.extend(entry.findings)
-                        lines.append([entry.image or Piece("image")] if not entry.texts else make_pieces(f"〔{' / '.join(entry.texts)}〕"))
+                        lines.append(make_pieces(f"〔{' / '.join(entry.texts)}〕") if entry.texts else entry.pieces or [entry.image or Piece("image")])
+            if label and read_number_label(node):  # 글 없이 번호만 있는 칸 — "No." 열을 Word가 센다
+                lines.append(make_pieces(label))
         return lines, inserted, lifted
 
 
@@ -550,6 +645,11 @@ def _read_style_level(node: Paragraph) -> int:
         return min(node.heading_level, MAX_HEADING_DEPTH)
     found = _TEXT_STYLE_RE.search(node.style_name.casefold())
     return min(max(int(found.group(1)), 1), MAX_HEADING_DEPTH) if found else 0
+
+
+def _is_bare_text(pieces: Sequence[Piece], inserted: Sequence[str]) -> bool:
+    """버려도 글만 없어지는 줄인가 — 그림 · 아이콘 · 각주가 들었거나 지운 글이 섞였으면 아니다."""
+    return not inserted and all(piece.kind == "text" and not piece.strike for piece in pieces)
 
 
 def _is_toc_line(node: Paragraph, text: str) -> bool:
@@ -611,18 +711,67 @@ def _is_plain_line(entry: _Entry) -> bool:
     return entry.kind == "line" and entry.mark is None and entry.role in ("", "inside") and bool(entry.pieces)
 
 
-def _is_lone_bullet(entries: Sequence[_Entry]) -> bool:
-    """글머리표가 하나뿐인 칸 — 목록이 아니라 글 한 줄이다. 두 언어로 하나씩이어도."""
+def _drop_lone_bullet(entries: Sequence[_Entry]) -> bool:
+    """옆 칸 번호의 제목이 될 글로 시작하는 칸인가 — 글머리표가 하나뿐인 칸은 목록이 아니라 글 한 줄이라 글머리표를 뗀다. 두 언어로 하나씩이면 둘 다."""
+    if not entries or entries[0].mark is None or entries[0].mark.kind != "bullet":
+        return bool(entries) and _is_plain_line(entries[0])
     first, second = entries[0], entries[1] if len(entries) > 1 else None
-    if first.mark is None or first.mark.kind != "bullet":
-        return False
-    is_same_list = second is not None and second.mark is not None and second.mark.key == first.mark.key
-    return not is_same_list or detect_lang(read_plain(first.pieces)) != detect_lang(read_plain(second.pieces)) and len(entries) == 2
+    if second is not None and second.mark is not None and second.mark.key == first.mark.key:
+        if len(entries) != 2 or detect_lang(read_plain(first.pieces)) == detect_lang(read_plain(second.pieces)):
+            return False
+        second.pieces, second.mark = drop_prefix(second.pieces, second.mark.length), None
+    first.pieces, first.mark = drop_prefix(first.pieces, first.mark.length), None
+    return True
+
+
+def _read_rest(entry: _Entry) -> str:
+    """번호 뒤의 글 — 끼워 넣은 각주는 빼고."""
+    text = read_plain(entry.pieces)[entry.mark.length if entry.mark is not None else 0 :]
+    for note in entry.inserted:
+        text = text.replace(f"({note})", "", 1)
+    return text.strip()
 
 
 def _has_rest(entry: _Entry) -> bool:
-    """번호 뒤에 글이 있나."""
-    return bool(read_plain(entry.pieces)[entry.mark.length if entry.mark is not None else 0 :].strip())
+    return bool(_read_rest(entry))
+
+
+def _is_number_only(entry: _Entry) -> bool:
+    is_number = entry.kind == "line" and entry.mark is not None and entry.mark.kind in ("clause", "item")
+    return is_number and _read_rest(entry) in ("", EMPTY_TITLE)
+
+
+def _is_plain_count(mark: NumberMark) -> bool:
+    """1 · 2 · 3으로 세기만 하는 번호인가 — 장일 수도 있지만 표를 단계 표로 볼 근거는 아니다."""
+    return len(mark.parts) == 1 and mark.source in ("typed", "list")
+
+
+def _has_text(entry: _Entry) -> bool:
+    """글이 든 덩이인가 — 번호 옆에 놓인 그림 · 아이콘은 아니다."""
+    return entry.kind not in ("line", "figure", "place") or bool(read_plain(entry.pieces).strip()) or bool(entry.captions or entry.texts)
+
+
+def _read_labeled_text(entry: _Entry) -> str:
+    """사람이 Word에서 보던 줄 — 자동 번호까지."""
+    text = read_plain(entry.pieces)
+    return text if entry.mark is None or entry.mark.length else f"{entry.mark.label} {text}".strip()
+
+
+def _cut_number(pieces: Sequence[Piece], length: int, findings: list[Finding]) -> list[Piece]:
+    """글 앞의 번호를 뗀 나머지 — 지운 번호였으면 알린다(화면이 찍는 번호에는 취소선을 그을 수 없다)."""
+    struck, offset = "", 0
+    for piece in pieces:
+        struck += piece.text[: max(length - offset, 0)] if piece.strike else ""
+        offset += len(piece.text)
+    if struck.strip():
+        findings.append(Finding("strike_lost", struck.strip()))
+    return drop_prefix(pieces, length)
+
+
+def _join_pieces(first: Sequence[Piece], second: Sequence[Piece]) -> list[Piece]:
+    """옆 칸과 잇기 — 글끼리 만나는 자리에만 빈칸을 둔다."""
+    needs_space = bool(first and second) and first[-1].kind == "text"
+    return tidy_pieces([*first, *([Piece("text", " ")] if needs_space else []), *second])
 
 
 def _is_part_title(entry: _Entry) -> bool:
@@ -640,57 +789,86 @@ def _mark_labels(entries: Sequence[_Entry]) -> None:
             entry.role = "label"
 
 
-def _drop_head(row: Sequence[Cell]) -> list[Dropped]:
-    return [Dropped("step_head_dropped", text) for cell in row for node in cell.nodes if (text := read_node_text(node))]
-
-
 def _pick_table_lang(grid: Grid) -> str:
     langs = {detect_lang(cell.text) for cell in grid.cells}
     return "ko" if "ko" in langs else "en" if "en" in langs else ""
 
 
+def _find_resumed(entries: Sequence[_Entry], accepted: AbstractSet[int]) -> set[int]:
+    """다른 목록이 끼어든 뒤에 이어지는 번호 항목들의 앞 항목 — 그 사이의 같은 꼴 목록은 그 항목 안에 든 것이다."""
+    last: dict[tuple[int, tuple[str, ...], int], _Entry] = {}
+    resumed: set[int] = set()
+    for entry in entries:
+        if id(entry) in accepted:
+            last.clear()
+        elif entry.mark is not None and entry.mark.parts:
+            key = (entry.scope, entry.mark.key, entry.mark.level)
+            before = last.get(key)
+            if before is not None and before.mark is not None and before.mark.parts[-1] + 1 == entry.mark.parts[-1]:
+                resumed.add(id(before))
+            last[key] = entry
+    return resumed
+
+
 # --- 맺기 ---
+
+
+class _Level(NamedTuple):
+    """열린 목록의 한 단."""
+
+    key: tuple[str, ...]  # 이어 세는 목록
+    level: int
+    marker: str  # ""면 글로 남긴 글자 표지라 단이 아니다
+    look: str  # 번호 · 글머리표의 꼴("#)" · "•")
+    is_resumed: bool  # 다른 목록이 끼어든 뒤에 이 목록이 이어진다
 
 
 class _ListTracker:
     """목록 겹침 — 같은 목록은 그 수준으로, 처음 보는 목록은 바로 앞 항목 아래로(Word 나무에 들여쓰기가 없어 차례로만 안다)."""
 
     def __init__(self) -> None:
-        self._stack: list[tuple[tuple[str, ...], int, str]] = []  # (목록, 수준, 표시) — 표시가 ""면 글로 남긴 글자 표지라 단이 아니다
-        self._numbered: dict[tuple[tuple[str, ...], int], tuple[int, list[tuple[tuple[str, ...], int, str]]]] = {}  # 번호 목록마다 (마지막 번호, 그때의 겹침)
+        self._stack: list[_Level] = []
+        self._numbered: dict[tuple[tuple[str, ...], int], tuple[int, list[_Level]]] = {}  # 번호 목록마다 (마지막 번호, 그때의 겹침)
         self.is_broken = False  # 항목 뒤에 목록 밖 글이 왔다
 
-    def place(self, key: tuple[str, ...], level: int, marker: str, value: int = 0) -> int:
+    def place(self, mark: NumberMark, marker: str, *, is_resumed: bool = False) -> int:
         """항목의 깊이(1부터) — 글자 표지는 자기가 든 항목의 깊이. 끊긴 번호 목록은 번호가 이어질 때 그 자리로 돌아간다."""
-        same = [index for index, (known, _, _) in enumerate(self._stack) if known == key]
-        last_value, last_stack = self._numbered.get((key, level), (0, []))
+        value = mark.parts[0] if mark.parts else 0
+        new = _Level(mark.key, mark.level, marker, _LOOK_RE.sub("#", mark.label), is_resumed)
+        last_value, last_stack = self._numbered.get((mark.key, mark.level), (0, []))
         if marker == "1" and last_stack and value == last_value + 1:
-            self._stack = [*last_stack[:-1], (key, level, marker)]
+            self._stack = [*last_stack[:-1], new]
         else:
+            same = [index for index, known in enumerate(self._stack) if known.key == mark.key]
             if self.is_broken and not same:
                 self._stack = []
-            cut = next((index for index in same if self._stack[index][1] >= level), same[-1] + 1 if same else len(self._stack))
-            self._stack = [*self._stack[:cut], (key, level, marker)]
+            elif not same:  # 목록 정의만 다르고 보이는 꼴이 같다 — 한 단 깊은 목록이 아니라 같은 단의 다음 줄이다
+                same = [index for index, known in enumerate(self._stack) if (known.marker, known.look) == (marker, new.look) and not known.is_resumed]
+            cut = next((index for index in same if self._stack[index].level >= mark.level), same[-1] + 1 if same else len(self._stack))
+            self._stack = [*self._stack[:cut], new]
         if marker == "1":
-            self._numbered[(key, level)] = (value, self._stack)
+            self._numbered[(mark.key, mark.level)] = (value, self._stack)
         self.is_broken = False
         return self.depth
 
     @property
     def depth(self) -> int:
         """지금 열린 항목의 깊이 — 목록 밖 글이 온 뒤면 0."""
-        return 0 if self.is_broken else min(sum(marker != "" for _, _, marker in self._stack), MAX_LIST_DEPTH)
+        return 0 if self.is_broken else min(sum(known.marker != "" for known in self._stack), MAX_LIST_DEPTH)
 
     @property
     def is_ordered(self) -> bool:
-        return not self.is_broken and any(marker == "1" for _, _, marker in self._stack)
+        return not self.is_broken and any(known.marker == "1" for known in self._stack)
 
 
 class _Assembler:
-    def __init__(self, accepted: AbstractSet[int], collector: _Collector, head_texts: frozenset[str]) -> None:
+    def __init__(self, accepted: AbstractSet[int], collector: _Collector, head_texts: frozenset[str], entries: Sequence[_Entry]) -> None:
         self.accepted = accepted
         self.collector = collector
         self.head_texts = head_texts
+        self.resumed = _find_resumed(entries, accepted)
+        heads = (entry for entry in entries if id(entry) in accepted or entry.level and entry.kind == "line" and entry.mark is None)
+        self.titles = frozenset(filter(None, (_fold_title(text) for entry in heads for text in (_read_labeled_text(entry), _read_rest(entry)))))
         self.blocks: list[Block] = []
         self.dropped: list[Dropped] = []
         self.restyled: list[str] = []
@@ -706,12 +884,18 @@ class _Assembler:
                 self._get_tracker(entry.scope).is_broken = True
             if entry.kind == "group":
                 self._add_group(entry)
-            elif entry.kind == "toc":
-                self._add_toc(entry, entries[max(index - 1, 0) : index + 2])
-            elif entry.kind == "line":
+            elif entry.kind == "toc" and self._is_toc(entry):
+                self.dropped.extend(Dropped("toc_dropped", text) for text in entry.texts)
+            elif entry.kind in ("line", "toc"):
                 self._add_line(entry, entries[index + 1 : index + 3])
             else:
                 self._add_object(entry)
+
+    def _is_toc(self, entry: _Entry) -> bool:
+        """버릴 목차 줄인가 — 점줄뿐이면 "염화나트륨 (g) … 8" 같은 본문일 수 있어, 첫 조항 앞에서 이 문서의 조항을 가리키는 것만."""
+        if entry.kind != "toc" or entry.role != "maybe":
+            return entry.kind == "toc"
+        return not self.is_started and _fold_title(_PAGE_NUMBER_RE.sub("", read_plain(entry.pieces))) in self.titles
 
     def _add_group(self, group: _Entry) -> None:
         found = sum(id(entry) in self.accepted for entry in group.keys)
@@ -722,20 +906,13 @@ class _Assembler:
         self.restyled.extend(item.text for item in group.dropped if not item.code)
         self.add_all(group.children)
 
-    def _add_toc(self, entry: _Entry, around: Sequence[_Entry]) -> None:
-        text = read_plain(entry.pieces)
-        if entry.role == "maybe" and self.is_started and sum(item.kind == "toc" for item in around) < 2:
-            self._add_line(entry, ())  # 점줄이 든 본문 — "서명 ........ 1"
-            return
-        self.dropped.append(Dropped("toc_dropped", text))
-
     def _add_object(self, entry: _Entry) -> None:
         block = Block(
             entry.kind, entry.lang, table=entry.table, image=entry.image, captions=entry.captions, texts=entry.texts, drawings=entry.drawings,
         )
         tracker = self._get_tracker(entry.scope)
         if entry.mark is not None and entry.kind == "figure":
-            self._place_item(block, entry.mark, tracker)
+            self._place_item(block, entry, entry.mark)
         elif entry.role == "inside":
             block.depth = tracker.depth
         else:
@@ -745,11 +922,12 @@ class _Assembler:
     def _add_line(self, entry: _Entry, following: Sequence[_Entry]) -> None:
         text = read_plain(entry.pieces)
         mark = entry.mark
-        if not self.is_started and _fold_title(text) in self.head_texts:
-            self.dropped.append(Dropped("", text))
+        if not self.is_started and self._is_head_text(entry):
+            if entry is entry.mates[0]:
+                self.dropped.append(Dropped("head_line_dropped", " ".join(read_plain(mate.pieces) for mate in entry.mates)))
             return
-        if fold_name(text) in TOC_TITLES and any(item.kind == "toc" for item in following):
-            self.dropped.append(Dropped("toc_dropped", text))
+        if fold_name(text) in TOC_TITLES and _is_bare_text(entry.pieces, entry.inserted) and any(self._is_toc(item) for item in following):
+            self.dropped.append(Dropped("toc_dropped", _read_labeled_text(entry)))
         elif mark is not None and mark.kind == "clause" and id(entry) in self.accepted:
             self._add_clause(entry, mark)
         elif entry.role == "appendix" or mark is not None and mark.kind == "appendix":
@@ -757,16 +935,29 @@ class _Assembler:
         elif entry.role == "part":
             level = 1 if fold_name(text) in PART_TITLES or not self.last_parts else min(len(self.last_parts) + 1, MAX_HEADING_DEPTH)
             self._add_heading(entry, entry.pieces, (), level)
-        elif mark is not None and (mark.kind in ("item", "bullet") or mark.kind == "clause" and len(mark.parts) == 1) and drop_prefix(entry.pieces, mark.length):
+        elif mark is not None and self._is_item(mark) and drop_prefix(entry.pieces, mark.length):
             self._add_item(entry, mark)
         else:
             self._add_text(entry, mark, text)
 
+    def _is_head_text(self, entry: _Entry) -> bool:
+        """머리 칸으로 옮긴 문서 번호 · 제목 줄인가 — 번호가 있으면 이름이 같은 첫 조항이고, 문단의 다른 줄에 본문이 있으면 문단째 남긴다."""
+        return bool(entry.mates) and all(
+            mate.mark is None and _is_bare_text(mate.pieces, mate.inserted) and _fold_title(read_plain(mate.pieces)) in self.head_texts for mate in entry.mates
+        )
+
+    def _is_item(self, mark: NumberMark) -> bool:
+        """목록 항목이 되는 번호인가 — "5.0"과 점 없는 "10 분"은 값이고, "제3장"은 낱말째 글이다."""
+        if mark.kind != "clause":
+            return mark.kind in ("item", "bullet")
+        is_value = mark.is_decimal or mark.source == "chapter" or mark.source == "typed" and not mark.label.endswith(".")
+        return len(mark.parts) == 1 and not is_value
+
     def _add_clause(self, entry: _Entry, mark: NumberMark) -> None:
-        pieces = drop_prefix(entry.pieces, mark.length)
-        if not pieces:
+        pieces = _cut_number(entry.pieces, mark.length, entry.findings)
+        if not read_plain(pieces).strip():  # 아이콘만 있는 제목도 글이 없으면 방언이 조항으로 읽지 않는다
             title = self.collector.chapter_titles.get((entry.lang, mark.parts[0]), "") if len(mark.parts) == 1 else ""
-            pieces = make_pieces(title or EMPTY_TITLE)
+            pieces = _join_pieces(pieces, make_pieces(title or EMPTY_TITLE))
             if not title:
                 entry.findings.append(Finding("title_missing", format_parts(mark.parts)))
         if mark.source == "chapter" or mark.label.strip().removesuffix(".") != format_parts(mark.parts):
@@ -786,17 +977,19 @@ class _Assembler:
         self._append(Block("heading", entry.lang, pieces, parts, level), entry)
 
     def _add_item(self, entry: _Entry, mark: NumberMark) -> None:
-        block = Block("para", entry.lang, drop_prefix(entry.pieces, mark.length))
-        self._place_item(block, mark, self._get_tracker(entry.scope))
+        block = Block("para", entry.lang, _cut_number(entry.pieces, mark.length, entry.findings if mark.kind != "bullet" else []))
+        self._place_item(block, entry, mark)
         if mark.kind != "bullet" and mark.source != "letter" and mark.label != f"{block.value}.":
             self.restyled.append(mark.label)
+        if mark.kind == "clause" and _is_styled(entry, mark):
+            entry.findings.append(Finding("clause_out_of_order", mark.label))
         self._append(block, entry)
 
-    def _place_item(self, block: Block, mark: NumberMark, tracker: _ListTracker) -> None:
+    def _place_item(self, block: Block, entry: _Entry, mark: NumberMark) -> None:
         block.marker = "-" if mark.kind == "bullet" else "1"
         block.value = mark.parts[0] if mark.parts else 0
         block.list_key = (*mark.key, str(mark.level))
-        block.depth = tracker.place(mark.key, mark.level, block.marker, block.value)
+        block.depth = self._get_tracker(entry.scope).place(mark, block.marker, is_resumed=id(entry) in self.resumed)
 
     def _add_text(self, entry: _Entry, mark: NumberMark | None, text: str) -> None:
         tracker = self._get_tracker(entry.scope)
@@ -805,13 +998,13 @@ class _Assembler:
         if mark is not None:  # 조항도 목록도 아닌 번호 — 보이던 글자를 그대로 글로 둔다
             if mark.source != "typed" or not text.startswith(mark.label):
                 pieces = _add_label(pieces, mark.label)
-            if mark.kind == "clause" and not self.in_appendix:
+            if mark.kind == "value" or mark.is_decimal:
+                entry.findings.extend([Finding("value_not_clause", _read_labeled_text(entry))] if _has_rest(entry) else [])
+            elif mark.kind == "clause" and (not self.in_appendix or _is_styled(entry, mark)):
                 entry.findings.append(Finding("clause_out_of_order", mark.label))
-            elif mark.kind == "value" and _has_rest(entry):
-                entry.findings.append(Finding("value_not_clause", text))
         if mark is not None and mark.kind == "letter":
             entry.findings.append(Finding("letter_list_plain", mark.label))
-            block.depth = tracker.place(mark.key, mark.level, "")
+            block.depth = tracker.place(mark, "")
         elif entry.level and entry.role != "inside" and mark is None and _is_title(entry):
             self._add_heading(entry, pieces, (), entry.level)
             return
@@ -833,7 +1026,6 @@ class _Assembler:
             self.pending = findings
             return
         block.lang = block.lang or detect_lang(read_plain(block.pieces) or " ".join([*block.texts, *map(read_plain, block.captions)]))
-        block.is_auto_numbered = entry.mark is not None and entry.mark.source in ("auto", "list", "chapter") and not entry.mark.length
         block.scope, block.findings, block.inserted, self.pending = entry.scope, findings, entry.inserted, []
         block.pair_row, block.order = entry.pair_row, len(self.blocks)
         self.blocks.append(block)
@@ -844,24 +1036,51 @@ def _add_label(pieces: Sequence[Piece], label: str) -> list[Piece]:
 
 
 def nest_between_items(blocks: Sequence[Block]) -> None:
-    """번호 목록의 두 항목 사이에 낀 글 · 표를 앞 항목 안에 둔다 — 밖에 두면 목록이 끊겨 뒤 번호가 새 목록이 된다.
+    """번호 목록의 두 항목 사이에 낀 글 · 표를 앞 항목 안에 둔다 — 밖에 두면 목록이 끊겨 뒤 번호가 새 목록이 된다. 항목마다 같은 꼴의 덩이가 딸렸으면 마지막 항목
+    아래의 같은 덩이도 넣는다.
 
     블록의 깊이를 고쳐 쓴다 — 언어를 가른 뒤에 줄기마다 부르고(W3), 두 줄기에 함께 넣는 블록은 베껴 넣는다.
     """
-    opened: dict[tuple[int, int, tuple[str, ...]], int] = {}  # (자리, 깊이, 목록) → 마지막 항목
+    opened: dict[tuple[int, int, tuple[str, ...]], _Run] = {}  # (자리, 깊이, 목록) → 이어지는 항목들
     for index, block in enumerate(blocks):
         if block.kind == "heading":
+            _nest_after_last(blocks, opened.values())
             opened.clear()
             continue
         if block.marker != "1":
             continue
         key = (block.scope, block.depth, block.list_key)
-        before = opened.get(key)
-        opened[key] = index
-        if before is None or blocks[before].value + 1 != block.value or index - before - 1 > MAX_NESTED_GAP:
+        run = opened.get(key)
+        if run is None or blocks[run.last].value + 1 != block.value or index - run.last - 1 > MAX_NESTED_GAP:
+            _nest_after_last(blocks, [run] if run is not None else [])
+            opened[key] = _Run(index)
             continue
-        is_outside = False
-        for item in blocks[before + 1 : index]:
-            is_outside = is_outside or item.scope != block.scope or (not item.marker and item.depth < block.depth)
-            if is_outside:  # 목록 밖으로 나온 글부터는 깊이를 0에서 다시 셌다
-                item.depth = min(item.depth + block.depth, MAX_LIST_DEPTH)
+        between = blocks[run.last + 1 : index]
+        looks = tuple((item.kind, item.lang, item.marker) for item in between)
+        run.looks = looks if run.count == 1 or looks == run.looks else ()
+        run.last, run.count = index, run.count + 1
+        _nest(between, block)
+    _nest_after_last(blocks, opened.values())
+
+
+@dataclass
+class _Run:
+    last: int  # 마지막 항목의 자리
+    count: int = 1
+    looks: tuple[tuple[str, str, str], ...] = ()  # 항목마다 딸린 덩이의 꼴 — 항목마다 다르면 ()
+
+
+def _nest(blocks: Sequence[Block], item: Block) -> None:
+    """item과 같은 단의 항목 아래로 — 목록 밖으로 나온 글부터는 깊이를 0에서 다시 셌다."""
+    is_outside = False
+    for block in blocks:
+        is_outside = is_outside or block.scope != item.scope or (not block.marker and block.depth < item.depth)
+        if is_outside:
+            block.depth = min(block.depth + item.depth, MAX_LIST_DEPTH)
+
+
+def _nest_after_last(blocks: Sequence[Block], runs: Iterable[_Run]) -> None:
+    for run in runs:
+        after = blocks[run.last + 1 : run.last + 1 + len(run.looks)]
+        if run.count >= MIN_EVEN_ITEMS and run.looks and tuple((item.kind, item.lang, item.marker) for item in after) == run.looks:
+            _nest(after, blocks[run.last])

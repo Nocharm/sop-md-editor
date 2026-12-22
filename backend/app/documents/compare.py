@@ -12,6 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dialect import BlockRef, IconView, ParsedDocument, build_doc_tree, render_html
+from app.dialect.flowchart.change import diff_flowchart, list_arrow_keys
+from app.dialect.flowchart.check import name_box, shorten_label
+from app.dialect.flowchart.draw import FlowDrawing
+from app.dialect.flowchart.svg import FlowMarks, render_svg
+from app.dialect.flowchart.types import BoxKind, Flowchart
+from app.dialect.flowchart.view import FlowchartView, read_flowchart_block
 from app.documents.models import Lang, Revision, RevisionSource
 from app.documents.service import load_revision, load_snapshot, load_source
 from app.errors import raise_rule
@@ -30,6 +36,20 @@ LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart
 CONTAINER_KINDS = frozenset({"list", "quote", "box"})  # 안의 블록을 감싸는 노드 — 블록 미리보기에 그 블록으로 가는 길만 남긴다
 
 
+FlowNoteKind = Literal["added", "removed", "changed"]
+FlowNotePart = Literal["box", "arrow"]
+
+
+@dataclass(frozen=True)
+class FlowNote:
+    """그림에 표시한 상자 · 화살표 하나를 말로 — 스크린 리더용(색 · 선 모양을 못 보는 사람이 바뀐 것을 읽는다)."""
+
+    kind: FlowNoteKind
+    part: FlowNotePart
+    text: str  # 상자는 그 글(없으면 id), 화살표는 "나간 상자 → 들어간 상자"와 화살표 글 — 모두 첫 줄 30자까지(name_box · shorten_label: 큰 흐름도에서 응답이 부풀지 않게)
+    box_kind: BoxKind | None = None  # 상자만 — 종류만 바뀐 상자는 글이 두 쪽에서 같아 말에 종류가 있어야 한다
+
+
 @dataclass(frozen=True)
 class BlockDiff:
     status: DiffStatus
@@ -39,6 +59,9 @@ class BlockDiff:
     old_html: str | None  # 그 블록의 미리보기(미리보기 비교)
     new_html: str | None
     words: list[Word] | None  # changed만 — 원문 낱말 비교
+    layout_only: bool = False  # 둘 다 그릴 수 있는 흐름도에서 상자 · 화살표 · 글은 같고 자리(칸) · 방향만 바뀜 — 표시할 것이 없다
+    old_marks: tuple[FlowNote, ...] | None = None  # 둘 다 그릴 수 있는 흐름도가 바뀐 짝만 — 각 그림에 표시한 것(없으면 None)
+    new_marks: tuple[FlowNote, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +76,8 @@ class _Side:
     block_id: str | None
     source: str
     html: str
+    block: BlockRef
+    flow: FlowchartView | None  # 그릴 수 있는 흐름도 블록이면 그 그림 한 벌 — 비교 표시를 새로 써 넣는 데 쓴다
 
 
 async def load_compare_text(session: AsyncSession, ref: str, lang: Lang) -> CompareText:
@@ -84,8 +109,9 @@ def _format_revision_label(revision: Revision) -> str:
 def compare_documents(old: ParsedDocument, new: ParsedDocument, *, icons: Mapping[str, IconView]) -> list[BlockDiff]:
     """표지로 짝짓고(표지 없는 블록은 added · removed), 새 글 차례로 늘어놓되 지운 블록은 옛 글에서 바로 앞 짝 블록(뒤에 붙은
     더한 블록들) 뒤에. 원문이 다르면 changed + 낱말 비교, 같은데 짝 차례가 거꾸로면(가장 긴 차례 밖) moved. 맨 앞은 문서 머리."""
-    old_sides = _read_sides(old, icons)
-    new_sides = _read_sides(new, icons)
+    old_renderer, new_renderer = _BlockRenderer(old, icons), _BlockRenderer(new, icons)
+    old_sides = _read_sides(old_renderer, old)
+    new_sides = _read_sides(new_renderer, new)
     old_index: dict[str, int] = {}
     for index, side in enumerate(old_sides):
         if side.block_id is not None:
@@ -113,7 +139,7 @@ def compare_documents(old: ParsedDocument, new: ParsedDocument, *, icons: Mappin
             continue
         diffs.extend(_build_removed(pending))
         before = old_sides[pairs[index]]
-        diffs.append(_compare_pair(before, side, is_in_order=pairs[index] in in_order))
+        diffs.append(_compare_pair(before, side, old_renderer, new_renderer, is_in_order=pairs[index] in in_order))
         pending = removed_after.get(pairs[index], [])
     diffs.extend(_build_removed(pending))
     return diffs
@@ -155,11 +181,21 @@ class _BlockRenderer:
             elif node["t"] in CONTAINER_KINDS:
                 stack.extend((child, (*ancestors, (node, -1))) for child in reversed(node["blocks"]))
 
-    def render(self, block: BlockRef) -> str:
+    def read_flow(self, block: BlockRef) -> FlowchartView | None:
+        found = self.paths.get(block.line_start)
+        if found is None or found[0]["t"] != "flowchart" or found[0]["svg"] is None:
+            return None
+        view = read_flowchart_block(found[0]["v"])  # 나무가 이미 그린 글이라 캐시다
+        return view if view.chart is not None and view.drawing is not None else None
+
+    def render(self, block: BlockRef, *, svg: str | None = None) -> str:
+        """svg가 있으면 흐름도 블록의 그림을 그것으로 바꿔 그린다(비교 표시) — 없으면 미리보기와 같은 글."""
         found = self.paths.get(block.line_start)
         if found is None:
             return ""
         node, ancestors = found
+        if svg is not None:
+            node = {**node, "svg": svg}
         for container, item_index in reversed(ancestors):
             if container["t"] == "list":
                 item = container["items"][item_index]
@@ -170,9 +206,8 @@ class _BlockRenderer:
         return render_html({"blocks": [node]}, icons=self.icons)
 
 
-def _read_sides(parsed: ParsedDocument, icons: Mapping[str, IconView]) -> list[_Side]:
-    renderer = _BlockRenderer(parsed, icons)
-    return [_Side(block.id, _read_block_source(parsed, block), renderer.render(block)) for block in parsed.blocks]
+def _read_sides(renderer: _BlockRenderer, parsed: ParsedDocument) -> list[_Side]:
+    return [_Side(block.id, _read_block_source(parsed, block), renderer.render(block), block, renderer.read_flow(block)) for block in parsed.blocks]
 
 
 def _read_block_source(parsed: ParsedDocument, block: BlockRef) -> str:
@@ -210,11 +245,63 @@ def render_front_matter_html(meta: Mapping[str, str]) -> str:
     return f'<table class="md-meta"><tbody>{rows}</tbody></table>'
 
 
-def _compare_pair(old: _Side, new: _Side, *, is_in_order: bool) -> BlockDiff:
+def _compare_pair(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, *, is_in_order: bool) -> BlockDiff:
     if old.source != new.source:
-        return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, _compare_words(old.source, new.source))
+        words = _compare_words(old.source, new.source)
+        if old.flow is None or new.flow is None:  # 한쪽만 그릴 수 있거나 둘 다 못 그리면 글 비교만
+            return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, words)
+        return _compare_flowcharts(old, new, old_renderer, new_renderer, words)
     status: DiffStatus = "same" if is_in_order else "moved"
     return BlockDiff(status, new.block_id, old.source, new.source, old.html, new.html, None)
+
+
+def _compare_flowcharts(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, words: list[Word]) -> BlockDiff:
+    """둘 다 그릴 수 있는 흐름도 — 바뀐 상자 · 화살표에 표시를 달아 다시 그린다. 표시할 것이 없는데 그림이 다르면 자리 · 방향만 바뀐 것."""
+    assert old.flow is not None and new.flow is not None  # 부르는 쪽이 본다 — 타입 좁히기
+    old_chart, new_chart = old.flow.chart, new.flow.chart
+    assert old_chart is not None and new_chart is not None and old.flow.drawing is not None and new.flow.drawing is not None
+    old_marks, old_notes = _build_marks(old_chart, new_chart, "removed")
+    new_marks, new_notes = _build_marks(new_chart, old_chart, "added")
+    if not old_notes and not new_notes:
+        has_unread_lines = any(issue.code == "flowchart_syntax" for flow in (old.flow, new.flow) for issue in flow.issues)  # 읽지 못한 줄이 바뀌었는지는 그림에서 알 수 없다
+        is_layout_only = not has_unread_lines and _read_layout(old_chart, old.flow.drawing) != _read_layout(new_chart, new.flow.drawing)  # 같은 그림은 주석 · 표기만 바뀐 것 — 글 비교가 보여 준다
+        return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, words, layout_only=is_layout_only)
+    old_html = old_renderer.render(old.block, svg=render_svg(old.flow.drawing, old_marks))
+    new_html = new_renderer.render(new.block, svg=render_svg(new.flow.drawing, new_marks))
+    return BlockDiff("changed", new.block_id, old.source, new.source, old_html, new_html, words, old_marks=old_notes, new_marks=new_notes)
+
+
+def _read_layout(chart: Flowchart, drawing: FlowDrawing) -> tuple[object, ...]:
+    """그림의 모양 — 크기와, 상자는 id로 화살표는 (나간, 들어간, 몇째) 열쇠로 묶은 자리. 상자 · 화살표를 적은 차례만 달라진 것은 같은 그림이다."""
+    return (
+        drawing.w,
+        drawing.h,
+        drawing.size,
+        {box.id: box for box in drawing.boxes},
+        dict(zip(list_arrow_keys(chart.arrows), drawing.arrows, strict=True)),
+    )
+
+
+def _build_marks(side: Flowchart, against: Flowchart, only_kind: FlowNoteKind) -> tuple[FlowMarks, tuple[FlowNote, ...]]:
+    """side 그림의 표시와 그 말 — 상대에 없는 것은 only_kind(옛 쪽 removed · 새 쪽 added), 글 · 종류가 다른 것은 changed."""
+    diff = diff_flowchart(side, against)
+    names = {box.id: name_box(box) for box in side.boxes}
+    box_marks: dict[str, str] = {}
+    arrow_marks: dict[int, str] = {}
+    notes: list[FlowNote] = []
+    for box in side.boxes:
+        kind = only_kind if box.id in diff.only else "changed" if box.id in diff.changed else None
+        if kind is not None:
+            box_marks[box.id] = kind
+            notes.append(FlowNote(kind, "box", names[box.id], box.kind))
+    for n, arrow in enumerate(side.arrows):
+        kind = only_kind if n in diff.only_arrows else "changed" if n in diff.changed_arrows else None
+        if kind is not None:
+            arrow_marks[n] = kind
+            text = f"{names[arrow.source]} → {names[arrow.target]}"
+            label = shorten_label(arrow.text)
+            notes.append(FlowNote(kind, "arrow", f"{text}: {label}" if label else text))
+    return FlowMarks(box_marks, arrow_marks), tuple(notes)
 
 
 def _build_removed(sides: Sequence[_Side]) -> list[BlockDiff]:

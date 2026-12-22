@@ -1,4 +1,4 @@
-// 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자.
+// 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자 · 메일 줄 이름 열쇠.
 import type { BatchRun, HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
 import { MESSAGES, type Lang } from "./i18n-messages";
 import type { IconEntry, IconStatus } from "./api-media";
@@ -111,6 +111,12 @@ export function parseHrReason(text: string | null): HrReason | null {
   const detail = split === -1 ? "" : trimmed.slice(split + 1).trim();
   if (Object.hasOwn(MESSAGES.en, HR_REASON_KEY_PREFIX + code)) return { code, detail: detail || null };
   return { code: "unknown", detail: trimmed };
+}
+
+/** 메일 줄의 종류 · 상태 · 설정 문제 이름의 문구 열쇠 — 문구 표에 있는 것만(백엔드에 종류가 늘어도 화면은 서버가 준 글자 그대로 보인다). 없으면 null */
+export function findMailLabelKey(group: "kind" | "row" | "problem", value: string): string | null {
+  const key = `admin.mail.${group}.${value}`;
+  return Object.hasOwn(MESSAGES.en, key) ? key : null;
 }
 
 /** 지금 동기화 앞에 확인을 받아야 하나 — 미리 보기가 없었거나, 비활성 · 부서 지움이 있을 때. 서버가 같은 것을 막지는 않는다(사람의 확인일 뿐) */

@@ -11,6 +11,7 @@ from app.templates.numbering import check_numbering, read_clause_number
 
 LANGS = ("en", "ko")
 _SKELETON_FIELD_RE = re.compile(r"\{(title|dept|kind|lang)\}")
+_HANGUL_RE = re.compile("[가-힣ㄱ-ㅎㅏ-ㅣ]")
 
 
 class RuleError(ValueError):
@@ -149,8 +150,17 @@ def _build_rename_fix(parsed: ParsedDocument, line: int, content: str, number: t
     return (TextEdit(base, base + len(name), new_name),)
 
 
+def _list_english_names(parsed: ParsedDocument, rules: RuleSet) -> dict[str, int]:
+    """국문 원문에서 같은 장으로 받을 영어 장 이름(D69 — 회사 SOP 템플릿의 국문 세트는 절 제목이 영어다). 본문에 한글이 하나도 없으면 비운다 —
+    영문을 베낀 직후(D23)의 사본이라, 받으면 한 줄도 번역하지 않은 국문 세트가 막음 없이 얼린다."""
+    if not any(token.type == "inline" and _HANGUL_RE.search(token.content) for token in parsed.tokens):
+        return {}
+    return {_fold_name(rule.names["en"]): index for index, rule in enumerate(rules.sections) if "en" in rule.names}
+
+
 def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
     order = {_fold_name(rule.names.get(lang, "")): index for index, rule in enumerate(rules.sections)}
+    english = _list_english_names(parsed, rules) if lang == "ko" else {}
     foreign = {  # 다른 언어의 장 이름 → 그 장 — 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
         _fold_name(rule.names[other]): rule for rule in rules.sections for other in LANGS if other != lang and other in rule.names
     }
@@ -165,6 +175,8 @@ def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[I
         number = read_clause_number(name)
         name = name[number[2] :].strip() if number else name.strip()
         position = order.get(_fold_name(name))
+        if position is None and english.get(_fold_name(name), -1) not in found:  # 국문 이름의 장이 이미 있으면 영어 이름은 남은 사본이다
+            position = english.get(_fold_name(name))
         if position is None:
             renamed = foreign.get(_fold_name(name)) if lang in LANGS else None
             fix = _build_rename_fix(parsed, token.map[0], tokens[index + 1].content, number, renamed.names[lang]) if renamed else ()

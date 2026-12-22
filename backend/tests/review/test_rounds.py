@@ -196,7 +196,7 @@ def test_a_race_for_the_same_round_is_refused_by_the_index(client: TestClient, m
 def test_editing_an_open_round_keeps_who_finished(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[list[str]] = []
 
-    async def record_request(_session: object, _round: ReviewRound, reviewers: list[ReviewRoundReviewer]) -> None:
+    async def record_request(_session: object, _round: ReviewRound, reviewers: list[ReviewRoundReviewer], *, actor: str) -> None:
         asked.append([reviewer.login_id for reviewer in reviewers])
 
     monkeypatch.setattr(rounds, "request_review_mail", record_request)

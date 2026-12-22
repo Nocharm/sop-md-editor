@@ -5,7 +5,7 @@ import type { BlockDiff } from "./api-revisions";
 import { buildCompareHref, groupUnchanged, locateGroups, pickWordsForSide } from "./compare-model";
 
 function makeBlock(status: BlockDiff["status"], id: string): BlockDiff {
-  return { status, block_id: id, old_source: id, new_source: id, old_html: null, new_html: null, words: null };
+  return { status, block_id: id, old_source: id, new_source: id, old_html: null, new_html: null, words: null, layout_only: false, old_marks: null, new_marks: null };
 }
 
 function same(id: string): BlockDiff {

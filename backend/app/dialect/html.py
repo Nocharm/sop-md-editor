@@ -44,6 +44,7 @@ class _HtmlWriter:
         attrs = _format_block_attrs(block)
         out = self.out
         if kind == "heading":
+            attrs += ' class="md-sentence"' if block.get("sentence") else ""  # 문장 조항은 보통 굵기(D54)
             out.append(f"<h{block['level']}{attrs}>")
             self.write_inlines(block["c"])
             out.append(f"</h{block['level']}>")
@@ -71,6 +72,8 @@ class _HtmlWriter:
             out.append("</div>")
         elif kind == "table":
             self.write_table(block, attrs)
+        elif kind == "flowchart" and block["svg"] is not None:
+            out.append(f'<figure class="md-flow-figure"{attrs}>{block["svg"]}</figure>')  # 서버가 그린 SVG 그대로 — 글은 svg.py가 이스케이프한다
         elif kind in ("flowchart", "code"):
             out.append(f'<pre class="md-{kind}"{attrs}>{_escape(block["v"])}</pre>')
         elif kind == "hr":
@@ -97,7 +100,7 @@ class _HtmlWriter:
         out.append(f'<table class="md-table"{attrs}>')
         occupied: set[tuple[int, int]] = set()
         for r, row in enumerate(rows):
-            if r == 0:
+            if r == 0 and header_rows:  # 머리 없는 표(D57)는 <thead> 없이 바로 몸
                 out.append("<thead>")
             if r == header_rows:
                 out.append("<tbody>")

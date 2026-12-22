@@ -1,166 +1,119 @@
-"""격리 읽기 — 읽기 · 바꾸기를 시간 · 메모리 한도를 건 spawn 자식 프로세스 하나에서 돌린다(계획 D70).
+"""격리 읽기 — Word 하나를 바꾸는 일을 시간 · 메모리 한도를 건 자식 프로세스 하나에서 돌린다(계획 D70 · W1b).
 
-남이 올린 파일이 backend 프로세스를 멈추거나 메모리를 다 쓰지 못하게 한다. 자식 대상은 새 인터프리터가 import할 수 있는 모듈 최상위 함수여야 하고
-(W2가 convert_word를 끼운다), 값은 피클로 오간다.
-
-- 시간: 시작부터 끝까지(파일 보내기 · 읽기 · 답 받기 모두) 하나의 타이머가 덮고, 기한이 되면 자식을 kill한다 — 자식이 일찍 죽거나 읽지 않거나
-  답을 보내다 멈춰도 부모는 기한 안에 돌아온다. 자식 인자에는 작은 값만 싣고 파일은 시작한 뒤 따로 보낸다.
-- 메모리: 구조(문단 · 표 나무)와 그림 바이트를 따로 보낸다. 구조 피클은 MAX_STRUCTURE_BYTES까지(부모에서 풀면 STRUCTURE_MEMORY_FACTOR배쯤 든다),
-  그림은 하나씩 받아 합이 limits.max_image_bytes를 넘으면 거절한다. 자식은 나무의 문단 · 칸 수(limits.max_tree_nodes)가 넘으면 먼저 거절한다.
-- 부모가 되살리는 것: 허용한 모듈(기본 app.word.types)의 클래스 이름 그대로만 — 점이 든 이름(os.system 같은 속성 따라가기)과 클래스가 아닌 이름은 거절한다.
-- 자식은 환경 변수를 비우고(시크릿이 자식에 남지 않게), stderr · stdout · 로깅은 파일 기술자째 막고, 까닭 코드 · 예외 클래스 이름만 넘긴다.
-출처: sop-archivist backend/app/sop/extract/worker.py의 _stop_child · _limit_memory (2026-12-22 복사 후 수정).
+- 자식은 `python -I -B`로 새로 띄운다(`subprocess.Popen`, 허용 목록 환경 · 새 세션 · `close_fds`). 처음부터 환경에 시크릿이 없다 — 띄운 뒤 지우는 방식은
+  `/proc/<pid>/environ`에 처음 값이 남는다. 부르는 함수는 `convert_word` 하나로 못 박았다(시험용 `_target`만 예외).
+- 경계를 넘는 것은 ImportDraft뿐이고 피클을 쓰지 않는다: 요청 = 고정 머리 + 설정 JSON + 파일, 답 = 고정 머리 + JSON(글 · 보고 · 수) + 그림 덩이(wire.py).
+  부모는 머리의 크기를 정수 · 범위로 보고, 그림은 남은 한도(limits.max_image_bytes)를 하나씩 빼며 받고, JSON은 칸마다 꼴을 본다. 어긋나면 parse_error.
+- 기한: 시작부터 끝까지 한 단조 시계가 덮는다. 부모의 읽기 · 쓰기는 막히지 않는 파이프 + select라 자식이 죽는 것에 기대지 않는다 — 자식이 안 읽어도 · 답을 보내다
+  멈춰도 · 손자 프로세스가 파이프를 쥐고 있어도 기한에 돌아온다. 끝낼 때는 어떤 길이든 프로세스 묶음째(`os.killpg`) 죽인다(POSIX — 서버 리눅스와 맥).
+- 자식 stderr는 버리고(자식 안에서 stdout도 막는다), 로그에는 까닭 코드와 예외 클래스 이름만 남는다.
+W5 주의: 기다리던 코루틴이 취소돼도 스레드와 자식은 기한까지 돈다 — "동시 1"은 `asyncio.Semaphore`가 아니라 이 호출을 감싼 스레드 안의 잠금으로 건다.
+출처: sop-archivist backend/app/sop/extract/worker.py의 기한 · 정리 구조 (2026-12-22 복사 후 수정).
 """
 
 import asyncio
 import dataclasses
-import importlib
+import hashlib
 import io
-import logging
-import multiprocessing
+import json
 import os
-import pickle
+import select
+import signal
+import subprocess
 import sys
-import threading
-import warnings
-from collections.abc import Callable
-from dataclasses import dataclass
-from multiprocessing.connection import Connection
-from multiprocessing.process import BaseProcess
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Literal
 
-from app.word.reader import read_word
-from app.word.types import TOO_LARGE, WordLimits, WordRejected, WordTree
+from app.word import wire
+from app.word.child import DEFAULT_TARGET
+from app.word.draft import ImportDraft
+from app.word.types import TOO_LARGE, WordLimits
 
-WORKER_TIMEOUT_SECONDS = 60  # 시작부터 끝까지 — 넘으면 자식을 죽이고 timeout
+WORKER_TIMEOUT_SECONDS = 60  # 시작부터 끝까지 — 넘으면 자식을 묶음째 죽이고 timeout
 WORKER_MEMORY_MIB = 1024  # 리눅스 RLIMIT_AS(가상 메모리) — 넘는 할당은 MemoryError가 된다(맥은 걸지 않는다)
-MAX_STRUCTURE_BYTES = 16 * 1024 * 1024  # 구조 피클 크기 — 부모에서 풀면 이 바이트의 약 16배가 메모리를 쓴다(실측, 작은 run이 많을수록 큼)
-STRUCTURE_MEMORY_FACTOR = 16  # tests/test_deploy_config.py가 MAX_STRUCTURE_BYTES × 이 값 + 그림 한도 ≤ backend 메모리 절반을 compose 값과 대조한다
-EXIT_GRACE_SECONDS = 5  # 결과를 받은 뒤 · terminate 뒤 자식이 스스로 끝나기를 기다리는 시간 — 넘기면 kill
-POLL_SECONDS = 0.2  # 답을 기다리며 자식이 살아 있는지 보는 간격
-CHILD_ENV_KEEP = ("PATH", "LANG", "LC_ALL", "LC_CTYPE")  # 자식 환경에 남기는 것 — 시크릿(DB · SMTP · 토큰)은 자식에게 필요 없다
-DEFAULT_ALLOWED_MODULES = ("app.word.types",)
-_MIB = 1024 * 1024
-_ALLOWED_BUILTINS = frozenset({"frozenset", "set"})
+MAX_META_BYTES = 8 * 1024 * 1024  # 답의 머리 JSON 크기 — 두 언어 원문(언어마다 50만 자) + 보고 + 수가 들고 글이 한글이어도 이 안이다
+META_MEMORY_FACTOR = 40  # 못된 JSON(작은 값이 빽빽한 것)을 풀면 바이트의 몇 배가 메모리를 쓰는가 — 정상 문서는 4.3배, 자식이 일부러 짠 최악은 약 40배(검토 재현). 그림과는 따로 센다: 꼴을 보고 사전을 버린 뒤에야 그림을 받는다 — tests/test_deploy_config.py가 backend 메모리 절반과 대조한다
+EXIT_GRACE_SECONDS = 5  # 묶음을 죽인 뒤 자식을 거두는 데 기다리는 시간
+POLL_SECONDS = 0.2  # select가 깨어 자식이 살아 있는지 보는 간격
+CHILD_ENV_KEEP = ("PATH", "LANG", "LC_ALL", "LC_CTYPE")  # 부모 환경에서 자식에게 넘기는 것 — 시크릿(DB · SMTP · 토큰)은 자식에게 필요 없다
+CHILD_ENV_FIXED = {"PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}  # 로케일이 없는 환경(C)에서도 한글 경로 · 글이 UTF-8로 읽히게
+DEFAULT_CHILD_MODULE = "app.word.child"
+_CHUNK = 1 << 16
 
 # 실패 까닭 코드(outcome == "failed")
 TIMEOUT = "timeout"
 CRASHED = "crashed"  # 결과 없이 죽음(메모리 상한의 abort · OOM kill 포함)
 RESULT_TOO_LARGE = "result_too_large"
 OUT_OF_MEMORY = "out_of_memory"  # 자식의 MemoryError — RLIMIT_AS에 걸렸다
-PARSE_ERROR = "parse_error"  # 그 밖 예외 — 클래스 이름만 error_class에
+PARSE_ERROR = "parse_error"  # 그 밖 예외나 꼴이 틀린 답 — 클래스 이름만 error_class에
 
 
 @dataclass(frozen=True)
 class WorkerOutcome:
     """자식 한 번의 결과 — outcome이 판정이다. rejected면 code · what · limit이 WordRejected의 것, failed면 code는 위 까닭 코드,
-    ok면 value가 target의 반환값. error_class는 자식에서 난 예외의 클래스 이름(메시지는 문서 글을 담을 수 있어 넘기지 않는다)."""
+    ok면 value가 ImportDraft. error_class는 자식에서 난 예외의 클래스 이름(메시지는 문서 글을 담을 수 있어 넘기지 않는다)."""
 
     outcome: Literal["ok", "rejected", "failed"]
     code: str = ""
     what: str = ""
     limit: int | None = None
-    value: object | None = None
+    value: ImportDraft | None = None
     error_class: str | None = None
 
 
-Target = Callable[[bytes, WordLimits], object]
+class _Failed(Exception):
+    """내부 — 기한이 지났거나 자식이 답 없이 죽었다."""
 
-
-@dataclass(frozen=True)
-class BlobSplitter:
-    """결과에서 큰 바이트(그림)를 떼고 다시 붙이는 한 쌍 — 구조 피클을 작게 하고 그림은 따로 보낸다. 두 함수는 모듈 최상위 함수여야 한다."""
-
-    detach: Callable[[object], tuple[object, list[bytes]]]
-    attach: Callable[[object, list[bytes]], object]
-
-
-def detach_tree_images(value: object) -> tuple[object, list[bytes]]:
-    if not isinstance(value, WordTree):
-        return value, []
-    stripped = dataclasses.replace(value, images=tuple(dataclasses.replace(image, data=b"") for image in value.images))
-    return stripped, [image.data for image in value.images]
-
-
-def attach_tree_images(value: object, blobs: list[bytes]) -> object:
-    if not isinstance(value, WordTree) or len(blobs) != len(value.images):
-        return value
-    return dataclasses.replace(
-        value, images=tuple(dataclasses.replace(image, data=blob) for image, blob in zip(value.images, blobs, strict=True))
-    )
-
-
-WORD_TREE_SPLITTER = BlobSplitter(detach_tree_images, attach_tree_images)
-
-
-class _AllowListUnpickler(pickle.Unpickler):
-    """허용한 모듈의 클래스(와 집합 몇 개)만 되살린다 — 자식이 보낸 글이라도 임의 호출이 부모에서 일어나지 않게.
-
-    이름은 글자 그대로만 받는다: 프로토콜 4는 "os.system" 같은 점 든 이름을 속성을 따라가며 풀어, 허용한 모듈이 import한 모듈의 함수까지 닿는다.
-    """
-
-    def __init__(self, file: io.BytesIO, allowed_modules: tuple[str, ...]) -> None:
-        super().__init__(file)
-        self._allowed_modules = allowed_modules
-
-    def find_class(self, module: str, name: str) -> object:
-        if "." in name:
-            raise pickle.UnpicklingError("blocked dotted name")
-        if module == "builtins" and name in _ALLOWED_BUILTINS:
-            return super().find_class(module, name)
-        if module in self._allowed_modules:
-            found = getattr(importlib.import_module(module), name, None)
-            if isinstance(found, type) and found.__module__ == module:  # 그 모듈이 정의한 클래스만 — 가져다 쓴 함수 · 모듈은 거절
-                return found
-        raise pickle.UnpicklingError("blocked class")
-
-
-def _load_restricted(payload: bytes, allowed_modules: tuple[str, ...]) -> object:
-    return _AllowListUnpickler(io.BytesIO(payload), allowed_modules).load()
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 def run_word_worker_sync(
     data: bytes,
     limits: WordLimits | None = None,
     *,
-    target: Target = read_word,
+    file_name: str = "",
+    layout: str | None = None,
+    icons: dict[str, str] | None = None,
     timeout_s: float = WORKER_TIMEOUT_SECONDS,
     memory_mib: int = WORKER_MEMORY_MIB,
-    max_structure_bytes: int = MAX_STRUCTURE_BYTES,
-    allowed_modules: tuple[str, ...] = DEFAULT_ALLOWED_MODULES,
-    splitter: BlobSplitter | None = WORD_TREE_SPLITTER,
-    _child_entry: Callable[..., None] | None = None,
+    max_meta_bytes: int = MAX_META_BYTES,
+    _target: tuple[str, str] = DEFAULT_TARGET,
+    _child_module: str = DEFAULT_CHILD_MODULE,
 ) -> WorkerOutcome:
-    """자식 하나를 띄워 target(data, limits)를 돌리고 결과를 기다린다(블로킹 — 부모는 스레드에서 부른다). 어떤 길로 끝나든 자식을 남기지 않는다."""
+    """자식 하나를 띄워 convert_word(data, limits, …)를 돌리고 ImportDraft를 받는다(블로킹 — 부모는 스레드에서 부른다). 어떤 길로 끝나든 묶음을 남기지 않는다.
+
+    `_target` · `_child_module`은 시험이 못된 자식을 끼우는 길이다 — 서비스 코드는 쓰지 않는다.
+    """
     limits = limits or WordLimits()
     if len(data) > limits.max_file_bytes:
         return WorkerOutcome("rejected", TOO_LARGE, "file", limits.max_file_bytes)
-    context = multiprocessing.get_context("spawn")
-    result_receiver, result_sender = context.Pipe(duplex=False)
-    data_receiver, data_sender = context.Pipe(duplex=False)
-    process = context.Process(
-        target=_child_entry or _serve_child,
-        args=(data_receiver, result_sender, target, limits, memory_mib, max_structure_bytes, splitter),
-        daemon=True,
+    config = json.dumps(
+        {
+            "limits": asdict(limits), "memory_mib": memory_mib, "max_meta_bytes": max_meta_bytes, "file_name": file_name, "layout": layout,
+            "icons": icons or {}, "target": list(_target),
+        },
+        ensure_ascii=True,
+    ).encode("ascii")
+    request = wire.REQUEST_HEAD.pack(wire.REQUEST_MAGIC, len(config), len(data)), config, data
+    deadline = time.monotonic() + timeout_s  # 띄우기 전부터 잰다
+    process = subprocess.Popen(  # noqa: S603 -- 인자는 우리 인터프리터 · 고정 코드 · 우리 경로뿐이다
+        _build_command(_child_module), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env=_build_environment(), cwd=_backend_root(), start_new_session=True, close_fds=True, bufsize=0,
     )
-    timed_out = threading.Event()
-    timer = threading.Timer(timeout_s, _kill_on_timeout, args=(process, timed_out))
-    feeder = threading.Thread(target=_feed_child, args=(data_sender, data), daemon=True)
     try:
-        timer.start()  # 시작부터 끝까지 덮는다 — 아래 어느 줄에서 멈춰도 기한에 자식이 죽어 막힌 읽기 · 쓰기가 풀린다
-        process.start()
-        # 부모 쪽에 남은 자식용 끝을 닫아야 자식이 죽었을 때 받는 쪽이 기다리지 않고 EOFError로, 보내는 쪽이 BrokenPipe로 끝난다
-        result_sender.close()
-        data_receiver.close()
-        feeder.start()
-        return _collect_outcome(result_receiver, process, timed_out, limits, max_structure_bytes, allowed_modules, splitter)
+        assert process.stdin is not None and process.stdout is not None  # noqa: S101 -- PIPE로 띄웠다
+        os.set_blocking(process.stdin.fileno(), False)
+        os.set_blocking(process.stdout.fileno(), False)
+        _send_request(process, request, deadline)
+        return _receive_outcome(process, deadline, limits, max_meta_bytes)
+    except _Failed as failure:
+        return WorkerOutcome("failed", failure.code)
     finally:
-        timer.cancel()
-        data_sender.close()
-        result_sender.close()
-        result_receiver.close()
-        _stop_child(process)
-        feeder.join(EXIT_GRACE_SECONDS)
+        _stop_group(process)
 
 
 async def run_word_worker(data: bytes, limits: WordLimits | None = None, **options: object) -> WorkerOutcome:
@@ -168,147 +121,125 @@ async def run_word_worker(data: bytes, limits: WordLimits | None = None, **optio
     return await asyncio.to_thread(lambda: run_word_worker_sync(data, limits, **options))  # type: ignore[arg-type]
 
 
-def _feed_child(connection: Connection, data: bytes) -> None:
-    """파일을 자식에게 보낸다 — 자식이 안 읽거나 죽으면 막히지만, 기한에 자식이 kill되면 BrokenPipe로 끝난다."""
+def _backend_root() -> str:
+    """app 패키지가 든 폴더 — `-I`는 현재 폴더 · PYTHONPATH를 sys.path에 넣지 않으니 자식에게 명시한다(서버 /app, 로컬 backend/)."""
+    return str(Path(__file__).resolve().parents[2])
+
+
+def _build_command(child_module: str) -> list[str]:
+    if not all(part.isidentifier() for part in child_module.split(".")):
+        raise ValueError("bad child module")
+    code = f"import sys; sys.path.insert(0, sys.argv[1]); from {child_module} import main; main()"
+    return [sys.executable, "-I", "-B", "-c", code, _backend_root()]
+
+
+def _build_environment() -> dict[str, str]:
+    """허용 목록 환경 — 부모 환경에서 이름이 허용된 것만, 거기에 고정 값."""
+    environment = {name: os.environ[name] for name in CHILD_ENV_KEEP if name in os.environ}
+    environment.update(CHILD_ENV_FIXED)
+    return environment
+
+
+def _wait_for(fd: int, event: int, seconds: float) -> bool:
+    """기술자가 준비됐는가 — poll이라 기술자 번호가 1024를 넘어도 된다(select는 넘으면 ValueError)."""
+    poller = select.poll()
+    poller.register(fd, event)
+    return bool(poller.poll(max(0, int(seconds * 1000))))
+
+
+def _send_request(process: subprocess.Popen[bytes], parts: tuple[bytes, ...], deadline: float) -> None:
+    """요청을 막히지 않는 쓰기로 보낸다 — 자식이 안 읽으면 기한에 timeout. 자식이 먼저 닫으면(큰 파일을 거절하고 끝남) 쓰기만 멈추고 답을 읽는다."""
+    assert process.stdin is not None  # noqa: S101
+    fd = process.stdin.fileno()
+    for part in parts:
+        view = memoryview(part)
+        while view:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise _Failed(TIMEOUT)
+            if _wait_for(fd, select.POLLOUT, min(remaining, POLL_SECONDS)):
+                try:
+                    view = view[os.write(fd, view[:_CHUNK]) :]
+                except BlockingIOError:
+                    continue
+                except OSError:  # BrokenPipe — 자식이 더 안 읽는다
+                    return
+            elif process.poll() is not None:
+                return
+
+
+def _read_exact(process: subprocess.Popen[bytes], size: int, deadline: float) -> bytes:
+    """막히지 않는 읽기 + 단조 시계 — 자식이 안 보내도 · 손자가 파이프를 쥐어 EOF가 안 와도 기한에 돌아온다.
+    받은 조각은 BytesIO에 쓴다 — 목록에 모았다가 잇는 방식은 1바이트씩 흘리는 자식에게 조각마다 개체 하나(수십 배)가 든다."""
+    assert process.stdout is not None  # noqa: S101
+    fd = process.stdout.fileno()
+    out = io.BytesIO()
+    while size > 0:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _Failed(TIMEOUT)
+        if _wait_for(fd, select.POLLIN, min(remaining, POLL_SECONDS)):
+            try:
+                chunk = os.read(fd, min(size, 1 << 20))
+            except BlockingIOError:
+                continue
+            if not chunk:  # EOF — 자식이 닫았는데 덜 보냈다(POLLHUP도 여기로 온다)
+                raise _Failed(CRASHED)
+            out.write(chunk)
+            size -= len(chunk)
+        elif process.poll() is not None and not _wait_for(fd, select.POLLIN, 0):
+            raise _Failed(CRASHED)  # 자식은 갔고 읽을 것이 없다(손자가 파이프를 쥐고 있어도 기다리지 않는다)
+    return out.getvalue()
+
+
+def _receive_outcome(process: subprocess.Popen[bytes], deadline: float, limits: WordLimits, max_meta_bytes: int) -> WorkerOutcome:
+    magic, status, meta_size, blob_count = wire.RESPONSE_HEAD.unpack(_read_exact(process, wire.RESPONSE_HEAD.size, deadline))
+    if magic != wire.RESPONSE_MAGIC or status not in (wire.STATUS_OK, wire.STATUS_REJECTED, wire.STATUS_FAILED) or blob_count > wire.MAX_BLOBS:
+        return WorkerOutcome("failed", PARSE_ERROR, error_class="WireError")
+    if meta_size > max_meta_bytes:
+        return WorkerOutcome("failed", RESULT_TOO_LARGE, "meta", max_meta_bytes)
+    meta = _read_exact(process, meta_size, deadline)
     try:
-        connection.send_bytes(data)
-    except (BrokenPipeError, OSError, ValueError):
-        return  # 자식이 먼저 끝났다 — 이유는 결과 쪽에서 본다
-
-
-def _kill_on_timeout(process: BaseProcess, timed_out: threading.Event) -> None:
-    timed_out.set()
-    try:
-        if process.pid is not None and process.is_alive():
-            process.kill()
-    except (ValueError, OSError):
-        return  # 이미 정리된 자식
-
-
-def _collect_outcome(
-    receiver: Connection,
-    process: BaseProcess,
-    timed_out: threading.Event,
-    limits: WordLimits,
-    max_structure_bytes: int,
-    allowed_modules: tuple[str, ...],
-    splitter: BlobSplitter | None,
-) -> WorkerOutcome:
-    def failure(code: str) -> WorkerOutcome:
-        return WorkerOutcome("failed", TIMEOUT if timed_out.is_set() else code)
-
-    # 첫 메시지(머리)를 기다린다 — 자식이 결과 없이 죽었으면 바로 crashed, 기한이 되면 타이머가 자식을 죽여 timeout
-    while not receiver.poll(POLL_SECONDS):
-        if timed_out.is_set():
-            return failure(TIMEOUT)
-        if not process.is_alive() and not receiver.poll(0):
-            return failure(CRASHED)
-    try:
-        # 자식이 먼저 크기를 재어 보내므로 여기 걸리는 것은 어긋난 자식뿐이다 — 상한 + 머리 여유
-        header = receiver.recv_bytes(max_structure_bytes + 65536)
-        outcome, code, what, limit, error_class, structure_size, blob_sizes = _load_restricted(header, allowed_modules)  # type: ignore[misc]
-        if outcome != "ok":
-            return WorkerOutcome(outcome, code, what, limit, None, error_class)
-        if sum(blob_sizes) > limits.max_image_bytes:
-            return WorkerOutcome("failed", RESULT_TOO_LARGE, "images", limits.max_image_bytes)
-        structure = receiver.recv_bytes(min(structure_size, max_structure_bytes))
-        blobs = [receiver.recv_bytes(size) for size in blob_sizes]
-    except (EOFError, OSError):
-        # 결과를 보내다 죽거나(메모리 상한 · OOM kill) 기한에 kill됐다 — 잘린 메시지는 OSError다
-        return failure(CRASHED)
-    except (pickle.UnpicklingError, ValueError, TypeError, AttributeError, ImportError) as error:
-        return WorkerOutcome("failed", PARSE_ERROR, error_class=type(error).__name__)  # 되살릴 수 없는 머리 — 글은 싣지 않는다
-    try:
-        value = _load_restricted(structure, allowed_modules)
-        if splitter is not None:
-            value = splitter.attach(value, blobs)
-    except (pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError, ImportError) as error:
+        document = wire.parse_meta(meta)
+        del meta
+        if status != wire.STATUS_OK:
+            note = wire.build_refusal(document)
+            return WorkerOutcome("rejected" if status == wire.STATUS_REJECTED else "failed", note.code, note.what, note.limit, None, note.error_class)
+        sizes = wire.list_blob_sizes(document)
+        if len(sizes) != blob_count:
+            raise wire.WireError("images: count differs from the head")
+        draft = wire.build_draft(document, None)  # 그림을 받기 전에 JSON 전체의 꼴을 보고, 원래 사전은 버린다 — 그림 메모리와 겹치지 않게
+        del document
+    except (wire.WireError, ValueError, ArithmeticError, TypeError, RecursionError) as error:
         return WorkerOutcome("failed", PARSE_ERROR, error_class=type(error).__name__)
-    return WorkerOutcome("ok", value=value)
+    remaining_bytes = limits.max_image_bytes  # 남은 한도를 하나씩 빼며 본다 — 머리가 거짓말한 큰 크기를 믿고 기다리지 않는다(받기 전에 모두 센다)
+    for size in sizes:
+        if size > remaining_bytes:
+            return WorkerOutcome("failed", RESULT_TOO_LARGE, "images", limits.max_image_bytes)
+        remaining_bytes -= size
+    images = []
+    for image, size in zip(draft.images, sizes, strict=True):
+        data = _read_exact(process, size, deadline)
+        if hashlib.sha256(data).hexdigest() != image.sha256:  # 자식이 적은 해시를 믿지 않고 다시 잰다
+            return WorkerOutcome("failed", PARSE_ERROR, error_class="WireError")
+        images.append(dataclasses.replace(image, data=data))
+    return WorkerOutcome("ok", value=dataclasses.replace(draft, images=tuple(images)))
 
 
-def _stop_child(process: BaseProcess) -> None:
-    """살아 있으면 terminate → 잠시 기다려도 안 끝나면 kill. join까지 해서 좀비 · 고아를 남기지 않는다."""
-    if process.pid is None:  # 시작하지 못했다
-        return
-    if process.is_alive():
-        process.terminate()
-    process.join(EXIT_GRACE_SECONDS)
-    if process.is_alive():
-        process.kill()
-        process.join()
-    process.close()
-
-
-def _serve_child(
-    data_receiver: Connection,
-    sender: Connection,
-    target: Target,
-    limits: WordLimits,
-    memory_mib: int,
-    max_structure_bytes: int,
-    splitter: BlobSplitter | None,
-) -> None:
-    """자식 프로세스 진입점 — 환경 · 출력을 막고 메모리 상한을 건 뒤 파일을 받아 target을 돌려 결과를 보낸다."""
-    _mute_child()
-    _limit_memory(memory_mib)
-    data = data_receiver.recv_bytes(limits.max_file_bytes)
-    data_receiver.close()
-    header, structure, blobs = _run_target(target, data, limits, max_structure_bytes, splitter)
-    sender.send_bytes(pickle.dumps(header, protocol=pickle.HIGHEST_PROTOCOL))
-    if structure is not None:
-        sender.send_bytes(structure)
-        for blob in blobs:
-            sender.send_bytes(blob)
-    sender.close()
-
-
-def _mute_child() -> None:
-    """환경 변수를 비우고 출력을 막는다."""
-    for name in [name for name in os.environ if name not in CHILD_ENV_KEEP]:
-        del os.environ[name]
-    # 자식의 stderr는 부모 출력(앱 로그)으로 이어진다 — 읽는 도중 나온 경고 · 트레이스백에 문서 조각이 실릴 수 있어
-    # 파일 기술자째 막는다(파이썬 로깅 · 경고 · C 라이브러리 출력 모두). spawn 자식은 따로 뜬 인터프리터라 부모는 그대로다
-    devnull = os.open(os.devnull, os.O_WRONLY)
-    os.dup2(devnull, 2)
-    os.dup2(devnull, 1)
-    sys.stderr = sys.stdout = open(os.devnull, "w")  # noqa: SIM115 -- 자식이 끝날 때까지 쓴다
-    logging.disable(logging.CRITICAL)
-    warnings.simplefilter("ignore")
-
-
-def _run_target(
-    target: Target, data: bytes, limits: WordLimits, max_structure_bytes: int, splitter: BlobSplitter | None
-) -> tuple[tuple[object, ...], bytes | None, list[bytes]]:
-    def refusal(outcome: str, code: str, what: str = "", limit: int | None = None, error_class: str | None = None) -> tuple[tuple[object, ...], None, list[bytes]]:
-        return (outcome, code, what, limit, error_class, 0, []), None, []
-
+def _stop_group(process: subprocess.Popen[bytes]) -> None:
+    """프로세스 묶음째 죽이고 거둔다 — 어떤 길로 끝나든(성공 포함) 손자가 남지 않게. 자식이 이미 갔어도 묶음에 남은 손자는 죽인다."""
     try:
-        value = target(data, limits)
-        stripped, blobs = splitter.detach(value) if splitter is not None else (value, [])
-        structure = pickle.dumps(stripped, protocol=pickle.HIGHEST_PROTOCOL)
-    except WordRejected as error:
-        return refusal("rejected", error.code, error.what, error.limit)
-    except MemoryError:
-        return refusal("failed", OUT_OF_MEMORY, error_class="MemoryError")
-    except Exception as error:  # noqa: BLE001 -- 자식의 어떤 실패든 parse_error다. 메시지는 문서 글을 담을 수 있어 클래스 이름만 넘긴다
-        return refusal("failed", PARSE_ERROR, error_class=type(error).__name__)
-    if len(structure) > max_structure_bytes:
-        return refusal("failed", RESULT_TOO_LARGE, "structure", max_structure_bytes)
-    return ("ok", "", "", None, None, len(structure), [len(blob) for blob in blobs]), structure, blobs
-
-
-def _limit_memory(memory_mib: int) -> None:
-    """리눅스에서 가상 메모리 상한(RLIMIT_AS)을 건다 — 넘는 할당은 MemoryError가 되어 컨테이너 OOM으로 번지지 않는다.
-
-    macOS는 RLIMIT_AS를 강제하지 않고 Windows에는 resource 모듈이 없어 리눅스에서만 건다(서버는 리눅스 컨테이너).
-    """
-    if not sys.platform.startswith("linux"):
-        return
-    import resource  # noqa: PLC0415 -- 리눅스에만 있는 모듈
-
-    limit = memory_mib * _MIB
-    _, hard = resource.getrlimit(resource.RLIMIT_AS)
-    if hard != resource.RLIM_INFINITY:
-        limit = min(limit, hard)  # 이미 더 낮은 상한이 있으면 올릴 수 없다(ValueError)
-    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        os.killpg(process.pid, signal.SIGKILL)  # start_new_session이라 묶음 번호 = 자식 pid
+    except (ProcessLookupError, PermissionError):
+        pass  # 묶음이 이미 비었다
+    try:
+        process.wait(timeout=EXIT_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+    for stream in (process.stdin, process.stdout):
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass  # 이미 닫힌 파이프
