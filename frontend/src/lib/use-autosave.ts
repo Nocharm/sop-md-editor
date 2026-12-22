@@ -255,7 +255,7 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
     if (changes === null) {
       // 편집기 글이 서버 글과 어긋났다 — 이대로 저장하면 받은 글을 덮는다. 충돌로 두어 저장을 멈추고 저장된 글로 다시 열게 한다
       const conflict = new ApiError(409, "version_conflict", { current_version: version }, "the text the server wrote could not be placed");
-      if (!isStopped) reportFailure({ type: "conflict", currentVersion: version }, conflict);
+      reportFailure({ type: "conflict", currentVersion: version }, conflict);
     } else if (isStopped) {
       sendRestAfterStop(flight, changes);
     } else {
@@ -403,7 +403,7 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
     saveNow: () => controllerRef.current?.saveNow(),
     flush: () => controllerRef.current?.flush() ?? Promise.resolve({ ok: true }),
     readVersion: () => controllerRef.current?.readVersion() ?? null,
-    syncedVersion: !canWrite ? initialVersion : status.state === "idle" ? status.version : null,
+    syncedVersion: status.state === "idle" ? status.version : null,
     applyServerWrite,
     isServerWriting: serverWrites > 0,
     currentVersion: status.currentVersion,

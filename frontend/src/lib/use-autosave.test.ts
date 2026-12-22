@@ -508,6 +508,33 @@ describe("startAutosave — the server writes the source", () => {
     expect(editor.calls).toEqual([{ source: "0.3% 이내로\n", base_version: 2 }]);
   });
 
+  it("saves text that got in while waiting even when the server refuses", async () => {
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    editor.type(7, "로");
+    reply.reject(new ApiError(409, "review_suggestion_changed", {}, "x"));
+    await expect(result).rejects.toBeInstanceOf(ApiError);
+    expect(editor.status()?.state).toBe("dirty");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(editor.calls).toEqual([{ source: "0.5% 이내로\n", base_version: 1 }]);
+  });
+
+  it.each<[string, (reply: Deferred<ServerWriteAnswer>) => void, { source: string; base_version: number }]>([
+    ["written", (reply) => reply.resolve(wrote(2, [{ start: 2, end: 3, text: "3" }])), { source: "0.3% 이내로\n", base_version: 2 }],
+    ["refused", (reply) => reply.reject(new ApiError(409, "review_suggestion_changed", {}, "x")), { source: "0.5% 이내로\n", base_version: 1 }],
+  ])("saves text that got in even when the editor closed meanwhile: %s", async (_, settleReply, saved) => {
+    const editor = setUp("0.5% 이내\n");
+    const { reply, result } = startWrite(editor);
+    await vi.advanceTimersByTimeAsync(0);
+    editor.type(7, "로");
+    editor.controller.stop();
+    settleReply(reply);
+    await result.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.calls).toEqual([saved]);
+  });
+
   it.each([
     ["text changed at the same place meanwhile", (editor: ReturnType<typeof setUp>) => editor.type(3, "0"), [{ start: 2, end: 3, text: "3" }]],
     ["a place outside the text", () => undefined, [{ start: 90, end: 91, text: "3" }]],

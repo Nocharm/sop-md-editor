@@ -131,7 +131,7 @@ export function useEditorReview({ revisionId, lang, view, autosave, requestedThr
       ...current,
       threads: answer ? placeThread(current.threads, answer) : current.threads.filter((thread) => thread.id !== id),
     }));
-    overview.reload(); // 다른 언어의 따라 고칠 것까지 센 열린 수
+    overview.reload(); // 그 사이 남이 차수를 닫거나 바꿨으면 새 의견 단추 · 요약을 맞춘다
   }
 
   function placeCreated(created: ThreadView) {

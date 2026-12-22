@@ -177,6 +177,7 @@ describe("RoundDialog — email is off", () => {
     const copied: { text: string; isInDialog: boolean }[] = [];
     const execCommand = vi.fn(() => {
       const area = document.querySelector<HTMLTextAreaElement>("textarea[readonly]");
+      area?.focus(); // 브라우저에서는 글을 고르면 포커스도 옮겨 간다
       copied.push({ text: area?.value ?? "", isInDialog: area?.closest("dialog") !== null });
       return isAllowed;
     });

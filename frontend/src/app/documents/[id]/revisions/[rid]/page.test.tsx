@@ -240,6 +240,22 @@ describe("RevisionEditorPage — comments", () => {
     return ["review-compose-body", "review-reply-input-12"].map((id) => findTestId<HTMLTextAreaElement>(id).value);
   }
 
+  it("opens the other language on the comment still open there, when freezing asks", async () => {
+    const english = [makeThread(20, { lang: "en" }), makeThread(21, { lang: "en" })];
+    stubReviewed({
+      [REVISION]: () => json(200, { ...makeRevision(["ko", "en"], []), actions: ["freeze"] }),
+      "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1, en: 1 }, threads: [english[1]] }),
+      "GET /api/revisions/7/review/threads?lang=en": () => json(200, { versions: { en: 1 }, threads: english }),
+    });
+    await renderUi(<RoutedPage />);
+    await clickTestId("revision-action-freeze");
+    await clickTestId("freeze-open-threads-view");
+    expect(navigation.push).toHaveBeenLastCalledWith("/documents/9/revisions/7?lang=en&thread=21");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
+    expect(findTestId("review-card-21").dataset.selected).toBe("true");
+  });
+
   it("keeps showing the comments, and what was being written, across the languages", async () => {
     stubReviewed();
     await renderUi(<RoutedPage />);

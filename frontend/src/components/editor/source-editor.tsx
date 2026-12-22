@@ -21,8 +21,8 @@ import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
-import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { editorSetup } from "@/lib/cm-history";
+import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
@@ -188,7 +188,7 @@ export function SourceEditor({
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
+  const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
   const [isSideShown, setIsSideShown] = useState(true);
   const ownSideWork = useSideWork(revisionId, source.lang, requestedThreadId !== null);

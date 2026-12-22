@@ -1,10 +1,11 @@
 // 판 단추 시험 — 서버 actions만 따라 그리고, 얼림 앞에서 글을 먼저 저장하고 안 닫힌 의견을 묻고, 막힘 · 얼림 풀기 · 발행 · 다음 판 열기 흐름을 fetch 스텁으로 본다.
+import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RevisionAction, RevisionDetail } from "@/lib/api-documents";
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, hasTestId, json, listCalls, readTestId, renderUi, stubApi, installDomHarness } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, json, listCalls, readTestId, renderUi, settle, stubApi, installDomHarness } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeThread } from "@/test-utils/review-fixtures";
 
 import { RevisionActions } from "./revision-actions";
@@ -99,6 +100,40 @@ describe("RevisionActions — freeze", () => {
     await clickTestId("revision-action-freeze");
     expect(steps).toEqual(["save", "read comments", "lock", "save", "freeze"]); // 얼린 뒤에는 풀지 않는다 — 판이 다시 읽혀 편집기가 새로 뜬다
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("has the source locked before that last save looks at the text — a key pressed in between would be lost", async () => {
+    const seen: boolean[] = [];
+    function Host() {
+      const [isLocked, setIsLocked] = useState(false);
+      const flush = async () => {
+        seen.push(hasTestId("locked"));
+        return { ok: true as const };
+      };
+      return (
+        <>
+          {isLocked ? <p data-testid="locked" /> : null}
+          <RevisionActions revision={makeRevision(["freeze"])} flush={flush} onFreezing={setIsLocked} onChanged={() => {}} onOpenedNext={() => {}} onSelectBlocker={() => {}} />
+        </>
+      );
+    }
+    stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    await renderUi(<Host />);
+    await clickTestId("revision-action-freeze");
+    expect(seen).toEqual([false, true]);
+  });
+
+  it("cannot be pressed twice while it freezes, and can be again after a refusal", async () => {
+    let refuse: (response: Response) => void = () => {};
+    stubApi({ [THREADS]: giveThreads([makeThread(1)]), [FREEZE]: () => new Promise<Response>((resolve) => (refuse = resolve)) });
+    const { view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    await clickTestId("freeze-open-threads-confirm");
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(true);
+    await act(async () => refuse(json(409, { detail: { code: "revision_not_draft" } })));
+    await settle();
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(false);
   });
 
   it("saves what was typed while it asked about the open comments", async () => {

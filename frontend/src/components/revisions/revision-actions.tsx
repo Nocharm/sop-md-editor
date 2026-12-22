@@ -153,7 +153,7 @@ export function RevisionActions({
   }
 
   function handleViewThreads(open: readonly ThreadView[]) {
-    flushSync(() => setDialog(null));
+    setDialog(null);
     onViewThreads?.(open);
   }
 
