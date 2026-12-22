@@ -317,7 +317,7 @@ class TreeCounts:
     unknown_fields: int = 0  # 결과 없이 닫혀 Placeholder로 남긴 모르는 필드
     unclosed_fields: int = 0  # 닫히지 않은 채 문단이 끝난 필드(코드 구간의 글은 버렸다)
     decorative_shapes: int = 0  # 글도 연결선도 사진도 없어 버린 도형(꾸밈)
-    empty_tables: int = 0  # 행이 모두 지워져 노드를 내지 않은 표
+    empty_tables: int = 0  # 행이 모두 지워졌거나 숨어 노드를 내지 않은 표
 
 
 @dataclass(frozen=True)
@@ -332,3 +332,4 @@ class WordTree:
     has_language_halves: bool  # 한글 절반 · 영어 절반을 가르는 책갈피나 스타일 한 쌍이 있다
     core_title: str  # docProps/core.xml의 제목(500자까지)
     raw_texts: tuple[str, ...] = field(default=())  # 누락 대조용 — 나무와 다른 길로 모은 본문 문단 글(숨긴 글 뺌, 문단마다 하나)
+    hidden_rows: tuple[TableRow, ...] = ()  # 통째로 숨겨 Word에 보이지 않는 표 행 — 표에는 없고, 뺀 글을 보고할 때 본다

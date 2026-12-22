@@ -152,6 +152,7 @@ class WordSources:
     margins: tuple[Part, ...]  # 머리말 · 꼬리말
     notes: tuple[tuple[Note, Element], ...]
     paragraphs: tuple[ParagraphTrace, ...]  # Paragraph.index 차례
+    hidden_rows: frozenset[int]  # Word에 보이지 않아 나무에 없는 표 행(w:tr의 id)
     styles: dict[str, Style]
     numbering: Numbering
 
@@ -309,9 +310,9 @@ def read_sources(data: bytes, limits: WordLimits, *, keeps_trace: bool = True) -
             body=body_nodes, headers=header_nodes, footers=footer_nodes, notes=tuple(note for note, _ in notes),
             images=tuple(reader.images.values()), counts=TreeCounts(**vars(reader.counts)),
             revisions=RevisionSummary(*summary), has_language_halves=_has_language_halves(body, styles),
-            core_title=_read_core_title(archive, limits), raw_texts=tuple(raw_texts),
+            core_title=_read_core_title(archive, limits), raw_texts=tuple(raw_texts), hidden_rows=tuple(reader.hidden_rows),
         )
-        return WordSources(tree, document, (*headers, *footers), tuple(notes), tuple(reader.traces), styles, numbering)
+        return WordSources(tree, document, (*headers, *footers), tuple(notes), tuple(reader.traces), frozenset(reader.hidden_row_ids), styles, numbering)
 
 
 def _ctx_of(part: Part) -> _Ctx:
@@ -561,6 +562,9 @@ class _Reader:
         self.keeps_trace = keeps_trace
         self.traces: list[ParagraphTrace] = []
         self.paragraph_count = 0
+        self.shown_count = 0  # 지금까지 읽은 문단 · 표 행 가운데 Word에 보이는 것 — 숨긴 행 안에 보이는 것이 있는지 본다
+        self.hidden_rows: list[TableRow] = []
+        self.hidden_row_ids: set[int] = set()
 
     def _bump(self) -> None:
         self.nodes += 1
@@ -900,6 +904,7 @@ class _Reader:
         self._walk(element, read_format((), base), None, state, ctx)
         self.counts.unclosed_fields += self.fields.drop_unclosed()
         is_hidden = all(isinstance(run, Run) and run.hidden for run in state.runs) and self._is_mark_hidden(element, base)
+        self.shown_count += not is_hidden
         if number is not None and is_hidden:
             number = replace(number, label="")  # Word는 번호를 세지만 줄은 보이지 않는다(장 번호만 넘기는 숨긴 제목)
         text = "".join(run.text for run in state.runs if isinstance(run, Run))
@@ -927,8 +932,10 @@ class _Reader:
         grid = table.find(x.W_TBL_GRID)
         widths = tuple(x.read_int(column, 0, x.W_W) for column in grid.findall(x.W_GRID_COL)) if grid is not None else ()
         rows: list[TableRow] = []
+        cut: dict[int, str | None] = {}  # 뺀 행이 세로 병합을 끊은 열 → 그 칸의 병합 — 바로 아래 칸이 물려받는다. 그냥 빼면 더 위의 딴 칸에 붙는다
         for row, row_path in x.iter_tagged(table, path, x.ROW_TAGS):
             pr = row.find(x.W_TR_PR)
+            shown_before = self.shown_count
             col = x.read_int(pr.find(x.W_GRID_BEFORE) if pr is not None else None, 0)
             cells: list[TableCell] = []
             for cell, cell_path in x.iter_tagged(row, row_path, x.CELL_TAGS):
@@ -937,11 +944,26 @@ class _Reader:
                 span = max(1, x.read_int(tc.find(x.W_GRID_SPAN) if tc is not None else None, 1))
                 merge = tc.find(x.W_V_MERGE) if tc is not None else None
                 v_merge = None if merge is None else ("restart" if merge.get(x.W_VAL) == "restart" else "continue")
+                if tc is not None and merge is not None and v_merge == "continue" and col in cut:
+                    v_merge = cut[col]
+                    if v_merge is None:  # 요소도 고친다 — 보기용 사본이 이것을 옮긴다
+                        tc.remove(merge)
+                    else:
+                        merge.set(x.W_VAL, v_merge)
+                cut.pop(col, None)
                 cells.append(TableCell(col, span, v_merge, self.read_container(cell, cell_path, ctx)))
                 col += span
-            rows.append(TableRow(tuple(cells), x.is_on(pr.find(x.W_TBL_HEADER) if pr is not None else None)))
+            made = TableRow(tuple(cells), x.is_on(pr.find(x.W_TBL_HEADER) if pr is not None else None))
+            if self.shown_count == shown_before and pr is not None and x.is_on(pr.find(x.W_HIDDEN)):
+                # Word는 행을 숨겨도(w:hidden) 안에 보이는 글이 하나라도 있으면 그 행을 보인다(ISO 29500-1 §17.4.20) — 표시만 보고 빼면 보이던 글을 잃는다
+                self.hidden_rows.append(made)
+                self.hidden_row_ids.add(id(row))
+                cut.update((cell.col, cell.v_merge) for cell in cells if cell.v_merge != "continue")
+                continue
+            self.shown_count += 1
+            rows.append(made)
         if not rows:
-            self.counts.empty_tables += 1  # 행이 모두 지워진 표 — 노드를 내지 않고 센다
+            self.counts.empty_tables += 1  # 행이 모두 지워졌거나 숨은 표 — 노드를 내지 않고 센다
             return None
         return Table(widths, tuple(rows), _fit_path(path))
 

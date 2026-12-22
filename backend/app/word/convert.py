@@ -21,7 +21,7 @@ from app.word.meta import MAX_TITLE_LINE_CHARS, TITLE_JOINER, cut_doc_no, list_h
 from app.word.pairing import Row, iter_lines, list_open_clauses, read_block_plain
 from app.word.reader import read_word
 from app.word.text import Finding, InlineReader, Piece, detect_lang, make_pieces, read_node_text, read_plain, squash_text
-from app.word.types import TOO_DEEP, TOO_LARGE, Node, Paragraph, Run, WordLimits, WordRejected, WordTree
+from app.word.types import TOO_DEEP, TOO_LARGE, Node, Paragraph, Run, Table, WordLimits, WordRejected, WordTree
 
 EMU_PER_MM = 36_000
 MAX_SAMPLES = 5  # 번호 모양을 바꾼 곳의 보기로 싣는 수
@@ -281,7 +281,7 @@ def _list_document_findings(tree: WordTree, body: Body) -> Iterator[Finding]:
         ("toc_dropped", next(iter(toc), ""), len(toc)),
         ("header_footer_dropped", next(iter(margins), ""), len(margins)),
         ("comments_dropped", "", counts.comments),
-        ("hidden_dropped", next(_iter_hidden(tree.body), ""), counts.hidden_chars),
+        ("hidden_dropped", next(_iter_hidden([*tree.body, Table((), tree.hidden_rows, "")]), ""), counts.hidden_chars),
         ("hidden_object_dropped", "", counts.hidden_objects),
         ("format_dropped", " · ".join(f"{name} {number}" for name, number in formats.items() if number), sum(formats.values())),
         ("tracked_accepted", "", tree.revisions.get_total()),

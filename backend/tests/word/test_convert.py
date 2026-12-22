@@ -16,7 +16,7 @@ from app.word.types import MAX_SOURCE_CHARS, TOO_LARGE, WordLimits, WordRejected
 from app.word.worker import run_word_worker_sync
 from tests.word import docx_factory as f
 from tests.word.converting import convert, convert_body, list_codes, list_issues, list_shown, read_body
-from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, build_shapes, cell, icon, para, row, table
+from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, build_shapes, cell, hidden_row, icon, para, row, table
 
 GOLDEN = pathlib.Path(__file__).parent / "golden"
 HASHES = {name: hashlib.sha256(data).hexdigest() for name, data in {**MEDIA, "diagram.emf": EMF}.items()}
@@ -108,6 +108,13 @@ def test_one_character_at_a_time(xml: str, expected: str, codes: list[str]) -> N
     draft = convert_body(xml)
 
     assert (read_body(draft), list_codes(draft)) == (expected, codes)
+
+
+def test_a_hidden_row_of_a_table_is_reported_with_its_text() -> None:
+    draft = convert_body(table(2, row("항목", "값"), hidden_row("옛 무게", "9.9 kg"), row("무게", "7.2 kg")))
+
+    assert re.findall(r"[^|\s-][^|\n]*?(?=\s*\|)", read_body(draft)) == ["항목", "값", "무게", "7.2 kg"]
+    assert [(item.code, item.text, item.count) for item in draft.report] == [("hidden_dropped", "옛 무게", 10)]
 
 
 def test_links_keep_their_address_and_only_web_links_are_links() -> None:

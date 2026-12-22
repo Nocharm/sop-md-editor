@@ -23,7 +23,7 @@ from tests.word import docx_factory as f
 from tests.word.converting import convert
 from tests.word.helpers import rewrite_zip
 from tests.word.random_docs import build_random_doc
-from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, STYLES, build_shapes, cell, flow_shapes, lists, order_nums, para, row, shape, sup, table
+from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, STYLES, build_shapes, cell, flow_shapes, hidden_cell, hidden_row, lists, order_nums, para, row, shape, sup, table
 from tests.word.view_samples import (
     EQUATIONS,
     LOOK_STYLES,
@@ -648,6 +648,18 @@ def test_a_paragraph_word_does_not_show_leaves_only_its_mark() -> None:
     assert [read_drawn(paragraph) for _, paragraph in marked] == ["1) 하나", "", "3) 셋"]
     styles = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}") for _, paragraph in marked]
     assert [style.get(x.W_VAL) if style is not None else None for style in styles] == [None, HOST_STYLE, None]
+
+
+def test_a_table_row_word_does_not_show_is_not_in_the_copy() -> None:
+    """그리개는 행을 숨기는 표시를 모른다 — 빈 행으로 남으면 원래 없던 행이 보인다."""
+    merged = row(cell("가", vm="r"), "1"), hidden_row(hidden_cell("나", vm="r"), "0"), row(cell("", vm="c"), "2")
+    data = build(table(2, *merged) + table(1, hidden_row("통째로")) + f.p("끝"))
+
+    [grid] = read_root(build_view_copy(data)).iter(x.W_TBL)
+
+    assert [[read_drawn(paragraph) for paragraph in line.iter(x.W_P)] for line in grid.iter(x.W_TR)] == [["가", "1"], ["", "2"]]
+    assert [merge.get(x.W_VAL) for merge in grid.iter(x.W_V_MERGE)] == ["restart", "restart"]
+    assert find_differences(data) == []
 
 
 # --- 수식 ---

@@ -5,11 +5,14 @@ import pytest
 from app.word.tables import Grid, build_grid, classify_table, find_lang_columns, is_head_row, read_band
 from tests.word import docx_factory as f
 from tests.word.helpers import iter_tables, read_body
-from tests.word.shapes import cell, lists, order_nums, row, table
+from tests.word.shapes import cell, hidden_cell, hidden_row, lists, order_nums, row, table
 
 
 def read_grid(xml: str) -> Grid:
     return build_grid(next(iter_tables(read_body(xml, numbering=order_nums(lists())).body)))
+
+
+DELETED_ROW = row(cell("나", vm="r"), "0").replace("<w:tr>", '<w:tr><w:trPr><w:del w:id="1" w:author="a"/></w:trPr>', 1)
 
 
 def show(grid: Grid) -> list[list[tuple[int, int, int, str]]]:
@@ -38,6 +41,53 @@ def test_text_hidden_under_a_vertical_merge_joins_the_merged_cell() -> None:
 
     assert show(grid) == [[(0, 1, 2, "압력 숨은 글"), (1, 1, 1, "하한")], [(1, 1, 1, "상한")]]
     assert grid.is_reshaped is True
+
+
+def test_a_row_word_does_not_show_is_left_out_and_its_text_counted() -> None:
+    """숨긴 행이 빈 행으로라도 들어오면 원래 없던 칸이 생긴다."""
+    tree = read_body(table(2, row("항목", "값"), hidden_row("옛 무게", "9.9 kg"), row("무게", "7.2 kg")))
+    [found] = iter_tables(tree.body)
+
+    assert show(build_grid(found)) == [[(0, 1, 1, "항목"), (1, 1, 1, "값")], [(0, 1, 1, "무게"), (1, 1, 1, "7.2 kg")]]
+    assert (tree.counts.hidden_chars, len(tree.hidden_rows), tree.raw_texts) == (10, 1, ("항목", "값", "무게", "7.2 kg"))
+    assert not list(iter_tables(read_body(table(1, hidden_row("모두"), hidden_row("숨김"))).body))
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        hidden_row("", cell("보이는 값")),  # 글 하나가 보인다
+        hidden_row("", cell("")),  # 문단 기호가 보인다 — Word에는 빈 행이 있다
+        hidden_row(cell(table(1, row(hidden_cell("안"))))),  # 안에 든 표의 행이 보인다
+        hidden_row("가", "나").replace("<w:hidden/>", ""),
+        hidden_row("가", "나").replace("<w:hidden/>", '<w:hidden w:val="0"/>'),
+    ],
+    ids=["text", "paragraph mark", "table inside", "no row mark", "row mark turned off"],
+)
+def test_a_row_with_anything_shown_in_it_stays(kept: str) -> None:
+    """Word는 행을 숨겨도 안에 보이는 것이 있으면 그 행을 보인다 — 표시만 보고 빼면 보이던 글이 사라진다."""
+    tree = read_body(table(2, row("항목", "값"), kept))
+
+    assert (len(next(iter_tables(tree.body)).rows), tree.hidden_rows) == (2, ())
+
+
+@pytest.mark.parametrize(
+    ("hidden", "expected"),
+    [
+        (hidden_row(hidden_cell("나", vm="r"), "0"), [[(0, 1, 2, "가"), (1, 1, 1, "1")], [(1, 1, 1, "2")], [(0, 1, 2, ""), (1, 1, 1, "3")], [(1, 1, 1, "4")]]),  # 숨긴 행에서 딴 병합이 시작했다
+        (hidden_row("나", "0"), [[(0, 1, 2, "가"), (1, 1, 1, "1")], [(1, 1, 1, "2")], [(0, 1, 1, ""), (1, 1, 1, "3")], [(0, 1, 1, ""), (1, 1, 1, "4")]]),  # 병합하지 않은 칸이 끼었다 — 그 아래는 저마다 제 칸이다(숨기지 않았을 때와 같게)
+        (hidden_row(hidden_cell("", vm="c"), "0"), [[(0, 1, 4, "가"), (1, 1, 1, "1")], [(1, 1, 1, "2")], [(1, 1, 1, "3")], [(1, 1, 1, "4")]]),  # 병합의 가운데 행만 숨겼다
+        (DELETED_ROW, [[(0, 1, 2, "가"), (1, 1, 1, "1")], [(1, 1, 1, "2")], [(0, 1, 2, ""), (1, 1, 1, "3")], [(1, 1, 1, "4")]]),  # 변경 추적으로 지운 행도
+    ],
+    ids=["starts another merge", "not merged", "in the middle", "deleted"],
+)
+def test_a_row_left_out_between_merged_cells_does_not_change_what_they_cover(hidden: str, expected: list[list[tuple[int, int, int, str]]]) -> None:
+    """행을 빼며 그 아래 칸이 위의 딴 병합에 붙으면 "가"의 값이 셋째 행에도 걸린다."""
+    below = [row(cell("", vm="c"), text) for text in ("2", "3", "4")]
+
+    grid = read_grid(table(2, row(cell("가", vm="r"), "1"), below[0], hidden, *below[1:]))
+
+    assert show(grid) == expected
 
 
 def test_a_merge_of_a_different_width_starts_its_own_cell() -> None:

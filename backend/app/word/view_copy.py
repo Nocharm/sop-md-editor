@@ -290,14 +290,16 @@ class _ViewWriter:
         for item, _path in x.iter_tagged(parent, "", x.BLOCK_TAGS):
             if item.tag == x.W_P:
                 out.extend(self._write_paragraph(item, place))
-            else:
-                out.extend(self._write_table(item, _go_inside(place)))
+            elif table := self._write_table(item, _go_inside(place)):
+                out.extend(table)
                 self.is_new_page = self.is_new_page and place != _BODY
         return out
 
     def _write_table(self, table: Element, place: str) -> list[Element]:
         rows = []
         for row, _path in x.iter_tagged(table, "", x.ROW_TAGS):
+            if id(row) in self.word.hidden_rows:
+                continue
             cells = [_make(x.W_TC, children=[*self.formats.pick(cell, x.W_TC_PR), *self._write_blocks(cell, place)]) for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS)]
             rows.append(_make(x.W_TR, children=[*self.formats.pick(row, x.W_TBL_PR_EX, x.W_TR_PR), *cells]))
         # 떠 있는 표의 자리(tblpPr)는 허용 목록에 없다 — 그리개가 흐름에서 빼, 쪽에 그 표뿐이면 아래가 잘린다

@@ -36,8 +36,8 @@ W_START, W_NUM_FMT, W_LVL_TEXT, W_SUFF, W_NUM_STYLE_LINK = (
 W_NUM_ID_ATTR = w("numId")
 W_LVL_OVERRIDE, W_START_OVERRIDE = w("lvlOverride"), w("startOverride")
 W_TBL_PR, W_TBL_GRID, W_GRID_COL, W_TBL_PR_EX = w("tblPr"), w("tblGrid"), w("gridCol"), w("tblPrEx")
-W_TR_PR, W_TC_PR, W_GRID_BEFORE, W_GRID_SPAN, W_V_MERGE, W_TBL_HEADER = (
-    w("trPr"), w("tcPr"), w("gridBefore"), w("gridSpan"), w("vMerge"), w("tblHeader"),
+W_TR_PR, W_TC_PR, W_GRID_BEFORE, W_GRID_SPAN, W_V_MERGE, W_TBL_HEADER, W_HIDDEN = (
+    w("trPr"), w("tcPr"), w("gridBefore"), w("gridSpan"), w("vMerge"), w("tblHeader"), w("hidden"),
 )
 W_SECT_PR, W_SDT_PR, W_SDT_END_PR, W_CUSTOM_XML_PR = w("sectPr"), w("sdtPr"), w("sdtEndPr"), w("customXmlPr")
 W_T, W_TAB, W_PTAB, W_BR, W_CR = w("t"), w("tab"), w("ptab"), w("br"), w("cr")

@@ -70,6 +70,15 @@ def row(*cells: str, header: bool = False) -> str:
     return f"<w:tr>{'<w:trPr><w:tblHeader/></w:trPr>' if header else ''}{''.join(c if c.startswith('<w:tc>') else cell(c) for c in cells)}</w:tr>"
 
 
+def hidden_cell(text: str, *, vm: str | None = None) -> str:
+    return cell(para(*([f.run(text, "<w:vanish/>")] if text else []), ppr="<w:rPr><w:vanish/></w:rPr>"), vm=vm)
+
+
+def hidden_row(*cells: str) -> str:
+    """Word에서 행을 골라 "숨김"을 켠 것 — 글 · 문단 기호 · 행 끝 표시가 모두 숨는다. <w:tc>를 주면 그 칸은 그대로 둔다."""
+    return row(*(item if item.startswith("<w:tc>") else hidden_cell(item) for item in cells)).replace("<w:tr>", "<w:tr><w:trPr><w:hidden/></w:trPr>", 1)
+
+
 def table(n: int, *rows: str, widths=None) -> str:
     return f.make_grid_table(n, "".join(rows), widths)
 
