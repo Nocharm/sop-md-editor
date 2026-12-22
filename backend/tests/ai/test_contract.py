@@ -51,6 +51,12 @@ def test_the_pair_row_has_the_added_fields() -> None:
     assert set(re.findall(r"(\w+): (?:string|boolean)", added)) == set(PairSideOut.model_fields) - {"line", "html"}
 
 
+def test_a_draft_is_confirmed_by_the_fields_of_the_contract_and_all_of_them() -> None:
+    [written] = re.findall(r"blocks: \{([^{}]*)\}\[\]", CONTRACT)
+
+    assert set(re.findall(r"\w+", written)) == {name for name, field in schemas.SettledBlockIn.model_fields.items() if field.is_required()} == set(schemas.SettledBlockIn.model_fields)
+
+
 def test_the_reason_codes_are_those_of_the_contract_with_a_text_in_both_languages() -> None:
     [listed] = re.findall(r"type DraftFailure = ([^;]+);", read_code())
     table = CONTRACT.split("## 까닭 코드")[1]
@@ -74,6 +80,6 @@ def test_every_route_of_the_contract_exists_and_no_other() -> None:
 
 
 def test_refusals_of_the_ai_routes_are_written_in_the_contract() -> None:
-    raised = {use.code for use in iter_code_uses() if use.code is not None and use.where.startswith("backend/app/ai/")} - {"version_conflict"}  # 잠금이 없는 sqlite에서만
+    raised = {use.code for use in iter_code_uses() if use.code is not None and use.where.startswith("backend/app/ai/")}
 
     assert raised <= set(re.findall(r"`(\w+)", CONTRACT)) | set(re.findall(r"`(\w+) \{", CONTRACT))

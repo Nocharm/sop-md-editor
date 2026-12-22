@@ -11,7 +11,7 @@ from app.dialect import DRAFT_MARK, parse_document
 from app.settings import settings
 from tests.ai import FakeModel
 from tests.ai.test_drafts import KO, get_pair_rows, get_state, list_failed, list_reasons, make_revision, model, post_draft, read_body, save_as, set_state
-from tests.documents import DocIds, as_user, get_source, post_doc, run_async
+from tests.documents import DocIds, as_user, get_source, list_snapshots, post_doc, run_async
 from tests.documents.test_languages import save_text
 from tests.documents.test_lifecycle import read_code
 
@@ -20,14 +20,22 @@ __all__ = ["model"]  # 고정물을 들인다
 DRAFTED = "Turn on the scale. {#b-p001 .ai-draft}\n\nWeigh for 30 minutes. {#b-p002 .ai-draft}\n\nWrite the result. {#b-p003}\n"
 
 
-def post_settle(client: TestClient, ids: DocIds, action: str, blocks: dict[str, str], *, lang: str = "en", login_id: str = "qa.member") -> httpx2.Response:
-    body = {"action": action, "blocks": [{"block_id": block_id, "hash": text_hash} for block_id, text_hash in blocks.items()]}
+Seen = tuple[str, str | None]  # the hashes of the two texts a person read side by side — this language's, and the other's
+
+
+def post_settle(client: TestClient, ids: DocIds, action: str, blocks: dict[str, Seen], *, lang: str = "en", login_id: str = "qa.member") -> httpx2.Response:
+    body = {"action": action, "blocks": [{"block_id": block_id, "hash": mine, "partner_hash": partner} for block_id, (mine, partner) in blocks.items()]}
     return client.post(f"/api/revisions/{ids.revision_id}/sources/{lang}/drafts", headers=as_user(login_id), json=body)
 
 
-def read_hashes(client: TestClient, ids: DocIds, *block_ids: str, lang: str = "en") -> dict[str, str]:
+def read_seen(row: dict[str, Any], lang: str = "en") -> Seen:
+    partner = row["ko" if lang == "en" else "en"]
+    return row[lang]["hash"], None if partner is None else partner["hash"]
+
+
+def read_hashes(client: TestClient, ids: DocIds, *block_ids: str, lang: str = "en") -> dict[str, Seen]:
     rows = get_pair_rows(client, ids)
-    return {block_id: rows[block_id][lang]["hash"] for block_id in block_ids}
+    return {block_id: read_seen(rows[block_id], lang) for block_id in block_ids}
 
 
 def read_answer(response: httpx2.Response) -> dict[str, Any]:
@@ -52,7 +60,7 @@ def test_a_chapter_is_confirmed_in_one_request_and_a_blocked_check_is_gone(clien
     ids = make_revision(client, ko, en)
 
     chapter = [row for row in get_pair_rows(client, ids).values() if row["chapter"] == "b-h002" and row["en"]["is_draft"]]
-    answer = read_answer(post_settle(client, ids, "confirm", {row["block_id"]: row["en"]["hash"] for row in chapter}))
+    answer = read_answer(post_settle(client, ids, "confirm", {row["block_id"]: read_seen(row) for row in chapter}))
 
     assert [row["block_id"] for row in answer["rows"]] == ["b-p002", "b-p003"]
     assert [block.id for block in parse_document(read_body(client, ids)).blocks if block.is_draft] == ["b-p001"]
@@ -74,11 +82,35 @@ def test_text_that_changed_after_it_was_read_is_not_confirmed(client: TestClient
     seen = read_hashes(client, ids, "b-p001", "b-p002")
     run_async(client, lambda: save_as(ids, "en", lambda source: source.replace("30 minutes", "30 hours")))
 
-    answer = read_answer(post_settle(client, ids, "confirm", {**seen, "b-gone": "0" * 16}))
+    answer = read_answer(post_settle(client, ids, "confirm", {**seen, "b-gone": ("0" * 16, None)}))
 
     assert answer["changed"] == ["b-p002", "b-gone"] and [row["block_id"] for row in answer["rows"]] == ["b-p001", "b-p002"]
     assert "30 hours" in answer["rows"][1]["en"]["html"] and answer["rows"][1]["en"]["is_draft"]  # the screen shows what is there now
     assert "Weigh for 30 hours. {#b-p002 .ai-draft}" in read_body(client, ids)
+
+
+@pytest.mark.parametrize("action", ["confirm", "discard"])
+def test_an_original_that_changed_after_it_was_read_stops_the_answer(client: TestClient, action: str) -> None:
+    """The translation was right for the text the person read, not for the one that stands there now."""
+    ids = make_revision(client, "전원을 끈다. {#b-p001}\n\n저울을 켠다. {#b-p002}\n", "Turn off the power. {#b-p001 .ai-draft}\n\nTurn on the scale. {#b-p002 .ai-draft}\n")
+    seen = read_hashes(client, ids, "b-p001", "b-p002")
+    run_async(client, lambda: save_as(ids, "ko", lambda source: source.replace("전원을 끈다.", "전원을 절대 끄지 않는다.")))
+
+    answer = read_answer(post_settle(client, ids, action, seen))
+
+    assert answer["changed"] == ["b-p001"] and [row["en"]["is_draft"] for row in answer["rows"]] == [True, False]
+    assert "절대" in answer["rows"][0]["ko"]["html"] and "Turn off the power. {#b-p001 .ai-draft}" in read_body(client, ids)
+
+
+def test_a_block_the_other_language_no_longer_has_is_confirmed_with_no_partner_hash(client: TestClient) -> None:
+    ids = make_revision(client, "저울을 켠다. {#b-p001}\n", DRAFTED)
+    seen = read_hashes(client, ids, "b-p001", "b-p002")
+    assert seen["b-p002"][1] is None and seen["b-p001"][1] is not None
+
+    wrong = {"b-p001": (seen["b-p001"][0], None), "b-p002": (seen["b-p002"][0], "0" * 16)}
+
+    assert read_answer(post_settle(client, ids, "confirm", wrong))["changed"] == ["b-p001", "b-p002"]
+    assert read_answer(post_settle(client, ids, "confirm", seen))["changed"] == [] and DRAFT_MARK not in read_body(client, ids)
 
 
 @pytest.mark.parametrize("change", [("Weigh for 30 minutes.", "Weigh  for 30 minutes."), ("Weigh for 30 minutes.", "**Weigh** for 30 minutes.")])
@@ -180,6 +212,26 @@ def test_confirming_leaves_no_ai_snapshot(client: TestClient) -> None:
     assert "ai_draft" not in list_reasons(client, ids)
 
 
+def test_a_discard_leaves_the_text_before_it_in_the_history(client: TestClient, model: FakeModel) -> None:
+    """A person may have worked on the draft before throwing it away — and the autosave that holds it may still be open."""
+    ids = make_revision(client)
+    assert list_failed(post_draft(client, ids, ["b-p001", "b-p002"])) == {}
+    run_async(client, lambda: save_as(ids, "en", lambda source: source.replace("word 30 minutes  word word.", "Weigh it for 30 minutes, by hand.")))
+    before = read_history(client, ids)
+
+    read_answer(post_settle(client, ids, "discard", read_hashes(client, ids, "b-p002")))
+
+    after = read_history(client, ids)
+    assert after[2:] == before and [reason for reason, _ in after[:2]] == ["autosave", "ai_draft"]  # nothing that was there is overwritten
+    assert "by hand" in after[1][1] and "by hand" not in after[0][1] and "by hand" in before[0][1]
+
+
+def read_history(client: TestClient, ids: DocIds) -> list[tuple[str, str]]:
+    """(reason, text) of every snapshot, the newest first."""
+    snapshots = list_snapshots(client, ids, "en")
+    return [(snapshot["reason"], client.get(f"/api/snapshots/{snapshot['id']}", headers=as_user("qa.member")).json()["source"]) for snapshot in snapshots]
+
+
 def test_only_the_author_of_that_language_on_a_draft_revision(client: TestClient, sysadmin: None) -> None:
     ids, single = make_revision(client, en=DRAFTED, second_author="qa.lead"), post_doc(client, "qa.member")
     seen = read_hashes(client, ids, "b-p001")
@@ -191,6 +243,8 @@ def test_only_the_author_of_that_language_on_a_draft_revision(client: TestClient
     assert read_code(post_settle(client, DocIds(0, 999999), "confirm", seen)) == (404, "revision_not_found")
     run_async(client, lambda: set_state(ids, "frozen"))
     assert read_code(post_settle(client, ids, "confirm", seen, login_id="qa.lead")) == (409, "revision_not_draft")
-    for body in ({"action": "keep", "blocks": [{"block_id": "b-p001", "hash": "x"}]}, {"action": "confirm", "blocks": []}, {"action": "confirm", "blocks": [{"block_id": "b-p001"}]}):
+    whole = {"block_id": "b-p001", "hash": "x", "partner_hash": None}
+    for action, block in (("keep", whole), ("confirm", None), ("confirm", {"block_id": "b-p001", "partner_hash": "x"}), ("confirm", {"block_id": "b-p001", "hash": "x"})):
+        body = {"action": action, "blocks": [] if block is None else [block]}  # a screen that knows only one of the two texts may not confirm
         assert client.post(f"/api/revisions/{ids.revision_id}/sources/en/drafts", headers=as_user("qa.lead"), json=body).status_code == 422
     assert get_source(client, ids, "qa.member", "en")["source"].endswith(DRAFTED) and read_body(client, ids, "ko") == KO

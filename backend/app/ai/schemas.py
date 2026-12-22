@@ -14,6 +14,7 @@ MAX_RUN_CHARS = 40  # 화면이 만든 임의 글(한 번 돌리기의 이름)
 MAX_SETTLED_BLOCKS = 2_000  # 한 번에 확인 · 버릴 블록 수 — "이 장 확인"이 보내는 것(1,700행 문서의 한 장보다 넉넉하게)
 
 BlockId = Annotated[StoredText, Field(min_length=1, max_length=20)]
+TextHash = Annotated[StoredText, Field(max_length=64)]
 
 
 class DraftStateOut(BaseModel):
@@ -55,8 +56,11 @@ class AiRunOut(BaseModel):
 
 
 class SettledBlockIn(BaseModel):
+    """화면에서 나란히 읽은 두 글의 해시 — 한쪽이라도 그 뒤로 바뀌었으면 그 블록은 확인하지도 버리지도 않는다."""
+
     block_id: BlockId
-    hash: Annotated[StoredText, Field(max_length=64)]
+    hash: TextHash
+    partner_hash: TextHash | None  # 다른 언어의 글, 그 언어에 없는 블록이면 null — 빠뜨리면 422(한쪽만 보고 확인하는 화면이 없게)
 
 
 class SettleDraftsIn(BaseModel):

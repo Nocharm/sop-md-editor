@@ -56,7 +56,7 @@ ID_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/revisions/{id}/pairs", None),
     ("GET", "/api/ai/revisions/{id}", None),
     ("POST", "/api/ai/revisions/{id}/draft", {"lang": "en", "block_ids": ["b-p001"], "run": "r"}),
-    ("POST", "/api/revisions/{id}/sources/en/drafts", {"action": "confirm", "blocks": [{"block_id": "b-p001", "hash": "x"}]}),
+    ("POST", "/api/revisions/{id}/sources/en/drafts", {"action": "confirm", "blocks": [{"block_id": "b-p001", "hash": "x", "partner_hash": None}]}),
 ]
 
 

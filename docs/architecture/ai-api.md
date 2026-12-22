@@ -56,10 +56,10 @@ interface PairRowAi {
 | 길 | 본문 | 답 | 거절 |
 |---|---|---|---|
 | `GET /api/ai/revisions/{id}` | | `AiState` | |
-| `POST /api/ai/revisions/{id}/draft` | `{lang, block_ids: string[], run: string}` — 한 묶음(서버가 나눠 준 것). 같은 `run`(화면이 만든 임의 글, 40자까지)의 첫 쓰기만 저장 기록 `ai_draft`(넣기 전 글)를 남긴다 | `AiRunResult` | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason: timeout \| refused \| bad_reply}` 503 · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403 |
+| `POST /api/ai/revisions/{id}/draft` | `{lang, block_ids: string[], run: string}` — 한 묶음(서버가 나눠 준 것). 같은 `run`(화면이 만든 임의 글, 40자까지)의 첫 쓰기만 저장 기록 `ai_draft`(바꾸기 전 글)를 남긴다 | `AiRunResult` | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason: timeout \| refused \| bad_reply}` 503 · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403 |
 | `POST /api/ai/revisions/{id}/check` | `{block_ids: string[]}` | `AiRunResult` | 위와 같고 `not_allowed` 403(작성자 · 관리자가 아님) |
 | `PATCH /api/ai/pair-checks/{id}` | `{dismissed: boolean}` | `{rows: PairRow[], state: AiState}` | `pair_check_not_found` 404 · `not_allowed` 403 |
-| `POST /api/revisions/{id}/sources/{lang}/drafts` | `{action: "confirm" \| "discard", blocks: {block_id, hash}[]}` — 화면에서 본 글의 해시, 2,000개까지 | `{rows: PairRow[], changed: string[], state: AiState}` — 그사이 바뀐 블록은 건너뛰고 `changed`에. rows는 보낸 블록 모두의 지금 행(건너뛴 것도, 지워진 블록은 빠진다) | `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403. **AI가 꺼져도 된다** |
+| `POST /api/revisions/{id}/sources/{lang}/drafts` | `{action: "confirm" \| "discard", blocks: {block_id, hash, partner_hash}[]}` — 화면에서 나란히 본 두 글의 해시(행의 두 칸에 있다), 2,000개까지. `partner_hash`는 다른 언어의 칸, 그 칸이 `null`이면 `null` — **빠뜨리면 422** | `{rows: PairRow[], changed: string[], state: AiState}` — 그사이 바뀐 블록은 건너뛰고 `changed`에. rows는 보낸 블록 모두의 지금 행(건너뛴 것도, 지워진 블록은 빠진다) | `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403. **AI가 꺼져도 된다** |
 | `GET /api/admin/ai` | | `{is_on, problems: string[], models: {name, last_ok_at, last_failed_at, last_code}[], days: 30, uses: {feature, calls, items, failed: {[reason]: number}, median_ms, tokens}[]}` | `not_admin` 403 |
 | `POST /api/admin/ai/test` | `{model: string \| null}` | `{ok, code, model, latency_ms}` | `not_admin` 403 |
 
@@ -75,7 +75,7 @@ interface PairRowAi {
 ## 규칙
 
 - **대상은 번역 안 한 블록뿐**(D78): 그 언어에 없는 블록, 그리고 문서를 만든 언어가 아닌 쪽에서 글이 똑같고 번역할 글자가 있는 블록과 `pair_wrong_lang`에 걸리고 글자의 절반 넘게 다른 언어인 블록. **문서를 만든 언어 쪽은 없는 블록뿐이다** — 원본에 든 다른 언어 문장(지침서 제목)을 덮을 길을 두지 않는다. 사람이 쓴(반쯤 옮긴 것까지) 글은 건드리지 않는다. **표의 칸 · 흐름도의 글은 하나하나 본다** — 바꾸는 것은 셋뿐이다: 빈 칸, 다른 언어와 글이 똑같은 칸, 그 언어의 글자는 하나도 없이 다른 언어로만 적힌 칸(옛 사본). 그 밖은 `N/A` · `5 L`이든 수만 다른 칸이든 사람이 쓴 것으로 보고 그대로 둔다(수가 다르면 `pair_numbers`가 그 행에 알린다). 장 이름은 AI 없이 템플릿의 그 언어 이름으로, 옮길 글자가 없는 블록("10 mg" · 캡션 없는 그림)은 다른 언어의 글 그대로(둘 다 표시 없이). 확인하지 않은 초안에서는 옮기지 않는다. 대상은 요청마다 서버가 지금 글로 다시 고른다 — 보낸 블록이 이제 대상이 아니면 `changed`.
-- **확인 · 버리기는 화면에서 본 글에만 한다**(D74). 해시가 다르면 `changed`로 건너뛴다. 되돌리면 다른 블록이 바뀌는 블록과 다른 언어에서 사라진 블록의 버리기도 `changed`. 버리기는 다른 언어의 사본으로 돌아가고 표시도 없어진다 — 이쪽 언어에 없던 블록이었어도 지우지 않고 사본이 남는다. **이미 확인된 블록의 버리기는 해시가 같아도 `changed`**(다른 탭에서 확인한 글을 버리지 않게), 이미 확인된 블록의 확인은 된 것으로 본다.
+- **확인 · 버리기는 화면에서 나란히 본 두 글에만 한다**(D74). 이쪽이든 다른 언어든 해시가 다르면 `changed`로 건너뛴다 — 초안을 읽는 사이 원문이 "끈다"에서 "끄지 않는다"로 바뀌었을 수 있다. 버리기 전 글은 그때마다 저장 기록 `ai_draft`로 남는다(사람이 고친 초안일 수 있다). 되돌리면 다른 블록이 바뀌는 블록과 다른 언어에서 사라진 블록의 버리기도 `changed`. 버리기는 다른 언어의 사본으로 돌아가고 표시도 없어진다 — 이쪽 언어에 없던 블록이었어도 지우지 않고 사본이 남는다. **이미 확인된 블록의 버리기는 해시가 같아도 `changed`**(다른 탭에서 확인한 글을 버리지 않게), 이미 확인된 블록의 확인은 된 것으로 본다.
 - **모델과는 글 조각만 오간다**(D76) — 표 모양 · 병합 · 조항 번호 · 목록 머리 · 아이콘 자리 · 상자 id는 서버가 지킨다. 걸린 조각만 까닭과 함께 한 번 더 묻고, 그래도 걸리면 그 블록은 넣지 않고 `failed`에. 블록은 통째로 넣거나 안 넣는다. 숫자나 단위만 다른 것은 한 번 더 물은 뒤 넣고 짝 검사 `pair_numbers` · `pair_units` 경고로 보인다.
 - **한 요청 = 한 묶음**(D79 — 2,000자 · 40조각이라 `block_ids`는 40개까지, 큰 블록 하나는 서버가 나눠 묻고 다 모였을 때만 넣는다). 화면은 묶음을 둘씩 차례로 보내고, `ai_busy`면 10초 뒤 다시, `ai_unavailable`이면 멈추고 까닭을 보인다. 화면이 끊으면(멈춤 · 떠남) 서버도 1초 안에 모델 연결을 끊는다.
 - **번역 확인의 결과는 두 글의 해시에 붙는다**(D80) — 어느 한쪽이라도 바뀌면 그 결과는 저절로 안 쓰이고 "안 본 짝"이 된다. 열쇠가 (문서, 해시)라 다음 판에서 글이 그대로면 다시 묻지 않는다. 의심이 없는 짝에는 아무 표시도 하지 않는다.

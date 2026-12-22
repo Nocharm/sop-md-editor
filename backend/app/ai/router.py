@@ -53,7 +53,8 @@ async def create_ai_drafts(revision_id: PathId, body: DraftIn, request: Request,
 async def settle_ai_drafts(revision_id: PathId, lang: Lang, body: SettleDraftsIn, login_id: str = Depends(get_current_user)) -> SettledDraftsOut:
     """초안 확인 · 버리기 — 모델을 부르지 않아 AI가 꺼져도 된다."""
     outcome = await settle_drafts(
-        revision_id=revision_id, lang=lang, action=body.action, picks={block.block_id: block.hash for block in body.blocks}, actor=login_id
+        revision_id=revision_id, lang=lang, action=body.action, picks={block.block_id: (block.hash, block.partner_hash) for block in body.blocks},
+        actor=login_id,
     )
     rows, state = await _build_answer(outcome.view, outcome.rows)
     return SettledDraftsOut(rows=rows, changed=list(outcome.changed), state=state)

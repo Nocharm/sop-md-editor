@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.ai import drafts, insert, llm
+from app.ai import drafts, insert, llm, views
 from app.ai.client import AiCallError
 from app.ai.llm import AiDisconnected
 from app.db import SessionLocal, engine
@@ -430,6 +430,27 @@ def test_the_other_language_changed_while_the_model_was_thinking(client: TestCli
     assert response.json()["state"]["drafts"][0]["batches"] == [["b-p002", "b-p004"]]
 
 
+def test_a_batch_with_nothing_to_insert_still_counts_what_the_others_did_meanwhile(client: TestClient, model: FakeModel) -> None:
+    ids = make_revision(client)
+    model.translate = lambda item: None if "결과" in item["text"] else pretend(item["text"])
+
+    async def stay() -> bool:
+        return False
+
+    def ask(*block_ids: str) -> Any:
+        return drafts.create_drafts(revision_id=ids.revision_id, lang="en", block_ids=block_ids, run="r", actor="qa.member", is_disconnected=stay)
+
+    async def draft_the_others(_call: int) -> None:
+        if model.asked[-1] == ["결과를 적는다."]:  # both answers of this batch are unusable, and while it waits the other batch goes in
+            model.on_call = None
+            await ask("b-p001", "b-p002")
+
+    model.on_call = draft_the_others
+    outcome = run_async(client, lambda: ask("b-p003"))
+
+    assert outcome.failed == {"b-p003": "no_reply"} and views.build_state(outcome.view).drafts[0].batches == [["b-p003"]]
+
+
 def test_a_block_the_author_translated_meanwhile_keeps_their_text(client: TestClient, model: FakeModel) -> None:
     ids = make_revision(client)
 
@@ -496,7 +517,7 @@ def test_the_source_is_planned_before_it_is_locked(client: TestClient, model: Fa
     assert list_failed(post_draft(client, ids, ["b-p001", "b-p002", "b-p003"])) == {}
     rows = get_pair_rows(client, ids)
     for action, block_id in (("discard", "b-p001"), ("confirm", "b-p002")):
-        body = {"action": action, "blocks": [{"block_id": block_id, "hash": rows[block_id]["en"]["hash"]}]}
+        body = {"action": action, "blocks": [{"block_id": block_id, "hash": rows[block_id]["en"]["hash"], "partner_hash": rows[block_id]["ko"]["hash"]}]}
         assert client.post(f"/api/revisions/{ids.revision_id}/sources/en/drafts", headers=as_user("qa.member"), json=body).json()["changed"] == []
 
     assert steps == ["parse", "lock", "write"] * 3
@@ -770,7 +791,7 @@ def test_a_copied_language_is_drafted_confirmed_and_frozen(client: TestClient, m
     rows = [row for row in get_pair_rows(client, ids).values() if row["en"]["is_draft"]]
     confirmed = client.post(
         f"/api/revisions/{ids.revision_id}/sources/en/drafts", headers=as_user("qa.member"),
-        json={"action": "confirm", "blocks": [{"block_id": row["block_id"], "hash": row["en"]["hash"]} for row in rows]},
+        json={"action": "confirm", "blocks": [{"block_id": row["block_id"], "hash": row["en"]["hash"], "partner_hash": row["ko"]["hash"]} for row in rows]},
     )
 
     assert confirmed.status_code == 200 and confirmed.json()["changed"] == []

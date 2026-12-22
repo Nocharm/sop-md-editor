@@ -353,9 +353,10 @@ def check_writable(revision: Revision, source: RevisionSource, actor: str, base_
 
 
 async def write_source(
-    session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
+    session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime, keeps_autosave: bool = False
 ) -> SaveResult:
-    """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
+    """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에.
+    keeps_autosave면 창이 열린 자동 저장 기록(사람이 친 글)을 덮지 않고 새 기록을 연다 — 서버가 사람의 글을 바꾸거나 지우는 쓰기."""
     # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 있으면 앞 글도 해석해 세 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
     parsed, edits, final = await run_in_threadpool(_mark_blocks, text, source.source)
     version = base_version + 1
@@ -368,7 +369,7 @@ async def write_source(
     if written.rowcount == 0:
         current = (await session.execute(select(RevisionSource.version).where(RevisionSource.id == source.id))).scalar_one()
         raise_rule(409, "version_conflict", current_version=current)
-    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at)
+    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at, is_new=keeps_autosave)
     await _copy_front_matter(session, revision, parsed.front_matter, lang=source.lang)
     return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
 
@@ -388,8 +389,8 @@ def _mark_blocks(text: str, previous: str = "") -> tuple[ParsedDocument, list[Te
     return parsed, edits, final
 
 
-async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime) -> None:
-    """이 사람의 마지막 autosave 기록의 창이 아직 열려 있으면(창 시작이 at - 10분보다 뒤) 그 행을 덮고, 아니면 새 행.
+async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime, is_new: bool = False) -> None:
+    """이 사람의 마지막 autosave 기록의 창이 아직 열려 있으면(창 시작이 at - 10분보다 뒤) 그 행을 덮고, 아니면(is_new도) 새 행.
     창 시작은 처음 만들 때 고정 — 덮을 때 saved_at만 바꾼다. 창 비교는 SQL에서(sqlite는 시각을 tz 없이 돌려준다)."""
     is_open = (SourceSnapshot.window_started_at > at - SNAPSHOT_COALESCE).label("is_open")
     query = (
@@ -398,7 +399,7 @@ async def _record_autosave(session: AsyncSession, *, source_id: int, version: in
         .order_by(SourceSnapshot.saved_at.desc(), SourceSnapshot.id.desc())
         .limit(1)
     )
-    last = (await session.execute(query)).one_or_none()
+    last = None if is_new else (await session.execute(query)).one_or_none()
     if last is not None and last.is_open:
         snapshot = last.SourceSnapshot
         snapshot.source, snapshot.version, snapshot.saved_at = text, version, at

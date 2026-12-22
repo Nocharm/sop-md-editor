@@ -2,7 +2,8 @@
 
 만들기의 차례: **읽기(짧은 세션) → 모델 부르기(세션 없음 — 한 번에 40초씩 걸린다) → 쓰기.** 쓰기는 만들기 · 확인 · 버리기가 한 길이다(_write): **해석 · 확인은 잠그기 전에** 하고, 잠근 뒤에는
 두 원문의 version만 대조한다. 그사이 누가 저장했으면 잠금을 놓고 새 글에 다시 맞추어 글이 달라진 블록만 changed로 뺀다. 저장과 같은 길(documents.service의 잠금 · 가드 · write_source)이고,
-한 번 돌리기(run)의 첫 쓰기 앞에만 저장 기록 ai_draft를 남긴다. 확인 · 버리기는 모델을 부르지 않아 AI가 꺼져도 된다. 로그에는 판 id · 언어 · 수 · 까닭 코드만."""
+저장 기록 ai_draft(바꾸기 전 글)를 한 번 돌리기(run)의 첫 쓰기 앞과 **버릴 때마다** 남긴다 — 버린 초안에는 사람이 고친 글이 들었을 수 있다. 확인 · 버리기는 모델을 부르지 않아 AI가 꺼져도 된다.
+로그에는 판 id · 언어 · 수 · 까닭 코드만."""
 
 import logging
 import time
@@ -39,6 +40,8 @@ RUN_LIMIT_SECONDS = llm.REQUEST_LIMIT_SECONDS  # 요청 하나가 모델을 기�
 MIN_ASK_SECONDS = 15.0  # 이만큼도 남지 않았으면 더 묻지 않는다 — 답이 오기 전에 끊길 물음은 GPU만 쓴다
 MAX_WRITE_TRIES = 5  # 계획을 세우는 사이(긴 문서에서 1초 안팎) 다른 저장이 끼었을 때 다시 하는 횟수 — 자동 저장은 몇 초에 한 번이라 거듭 끼는 일은 드물고, 다 쓰면 changed로 돌려준다
 MAX_KEPT_RUNS = 256  # 기억할 돌리기 수 — 단일 워커의 메모리라 재시작하면 잊고, 그때는 저장 기록이 하나 더 남을 뿐이다
+
+Seen = tuple[str, str | None]  # 화면에서 나란히 읽은 두 글의 해시 — (이쪽, 다른 언어. 그 언어에 없는 블록이면 None)
 
 _written_runs: OrderedDict[tuple[int, str, str], None] = OrderedDict()  # (원문 id, 누른 사람, run) — 저장 기록을 이미 남긴 돌리기
 
@@ -85,6 +88,8 @@ async def create_drafts(
         inserted, failed = plan.done, {**failed, **plan.lost}
     else:
         inserted = ()
+        async with SessionLocal() as session:  # 모델을 기다리는 사이 나란히 보낸 묶음이 들어갔을 수 있다 — 남은 수와 행은 지금 글로
+            view = await _load_writable_view(session, await load_revision(session, revision_id), lang, actor)
     counts = dict(Counter(failed.values()))
     logger.info(
         "AI drafts revision=%d lang=%s asked=%d inserted=%d failed=%s", revision_id, lang, len(picked), len(inserted), counts,
@@ -95,10 +100,12 @@ async def create_drafts(
 
 
 async def settle_drafts(
-    *, revision_id: int, lang: Lang, action: Literal["confirm", "discard"], picks: Mapping[str, str], actor: str
+    *, revision_id: int, lang: Lang, action: Literal["confirm", "discard"], picks: Mapping[str, Seen], actor: str
 ) -> SettleOutcome:
-    """확인(표시를 지운다) · 버리기(다른 언어의 사본으로) — picks는 표지마다 화면에서 본 글의 해시. 다른 글이면 그 블록은 건너뛴다."""
-    view, plan = await _write(revision_id, lang, actor, picks, lambda latest: _plan_settle(latest, lang, action, picks))
+    """확인(표시를 지운다) · 버리기(다른 언어의 사본으로) — picks는 표지마다 화면에서 본 두 글의 해시. 어느 쪽이든 다른 글이면 그 블록은 건너뛴다."""
+    view, plan = await _write(
+        revision_id, lang, actor, picks, lambda latest: _plan_settle(latest, lang, action, picks), keeps_before=action == "discard"
+    )
     return SettleOutcome(view, frozenset(picks), tuple(plan.lost))
 
 
@@ -234,23 +241,33 @@ class _Plan:
 
 
 async def _write(
-    revision_id: int, lang: Lang, actor: str, block_ids: Iterable[str], build_plan: Callable[[PairView], _Plan], *, run: str | None = None
+    revision_id: int,
+    lang: Lang,
+    actor: str,
+    block_ids: Iterable[str],
+    build_plan: Callable[[PairView], _Plan],
+    *,
+    run: str | None = None,
+    keeps_before: bool = False,
 ) -> tuple[PairView, _Plan]:
-    """(쓴 뒤의 두 언어, 한 것). 지금 글에 계획을 세우고(긴 문서에서 1초 안팎) 그 글이 그대로일 때만 쓴다 — 계획하는 동안 다른 저장을 막지 않는다. 저장이 거듭 끼면 아무것도 쓰지 않는다."""
+    """(쓴 뒤의 두 언어, 한 것). 지금 글에 계획을 세우고(긴 문서에서 1초 안팎) 그 글이 그대로일 때만 쓴다 — 계획하는 동안 다른 저장을 막지 않는다. 저장이 거듭 끼면 아무것도 쓰지 않는다.
+    keeps_before면 쓸 때마다, run이 있으면 그 돌리기의 첫 쓰기에만 바꾸기 전 글을 저장 기록으로 남긴다."""
     for _ in range(MAX_WRITE_TRIES):
         async with SessionLocal() as session:
             view = await _load_writable_view(session, await load_revision(session, revision_id), lang, actor)
         plan = await run_in_threadpool(build_plan, view)
         if plan.side is view.get_side(lang):
             return view, plan
-        written = await _write_side(revision_id, view, lang, plan.side, actor, run=run)
+        written = await _write_side(revision_id, view, lang, plan.side, actor, run=run, keeps_before=keeps_before)
         if written is not None:
             return written, plan
     return view, _Plan(view.get_side(lang), lost=dict.fromkeys(block_ids, "changed"))
 
 
-async def _write_side(revision_id: int, view: PairView, lang: Lang, side: PairSide, actor: str, *, run: str | None) -> PairView | None:
-    """저장과 같은 길로 — 잠근 채 하는 일은 저장과 같다. 두 원문 가운데 하나라도 view와 다르면 None. run이 있으면 그 돌리기의 첫 쓰기 앞에 지금 글을 ai_draft 기록으로 남긴다."""
+async def _write_side(
+    revision_id: int, view: PairView, lang: Lang, side: PairSide, actor: str, *, run: str | None, keeps_before: bool
+) -> PairView | None:
+    """저장과 같은 길로 — 잠근 채 하는 일은 저장과 같다. 두 원문 가운데 하나라도 view와 다르면 None. 바꾸기 전 글을 남길 때는 열려 있던 자동 저장 기록도 덮지 않는다."""
     source_id, base = view.versions[lang]
     key = None if run is None else (source_id, actor, run)
     async with SessionLocal() as session:
@@ -260,9 +277,12 @@ async def _write_side(revision_id: int, view: PairView, lang: Lang, side: PairSi
             if await load_versions(session, revision_id) != view.versions:
                 return None
             at = now()
-            if key is not None and key not in _written_runs:
+            is_kept = keeps_before or (key is not None and key not in _written_runs)
+            if is_kept:
                 add_snapshot(session, row, reason="ai_draft", actor=actor, at=at)
-            result = await write_source(session, revision=revision, source=row, actor=actor, text=side.parsed.source, base_version=base, at=at)
+            result = await write_source(
+                session, revision=revision, source=row, actor=actor, text=side.parsed.source, base_version=base, at=at, keeps_autosave=is_kept
+            )
         except HTTPException as exc:
             if isinstance(exc.detail, dict) and exc.detail.get("code") == "version_conflict":
                 return None
@@ -294,14 +314,16 @@ def _plan_drafts(view: PairView, lang: Lang, drafts: Sequence[Draft]) -> _Plan:
     return _Plan(plan.side, plan.inserted, lost)
 
 
-def _plan_settle(view: PairView, lang: Lang, action: Literal["confirm", "discard"], picks: Mapping[str, str]) -> _Plan:
-    """확인하거나 버린 뒤의 글 — 화면에서 본 글이 아니면 changed. 이미 확인한 블록을 또 확인하는 것은 된 것으로, 버리는 것은 바뀐 것으로 본다(사람이 확인한 글을 버리지 않는다)."""
-    mine = view.get_side(lang)
+def _plan_settle(view: PairView, lang: Lang, action: Literal["confirm", "discard"], picks: Mapping[str, Seen]) -> _Plan:
+    """확인하거나 버린 뒤의 글 — 화면에서 나란히 읽은 두 글이 아니면 changed(확인한 뒤에 원문이 달랐던 것을 알게 되면 늦다). 이미 확인한 블록을 또 확인하는 것은 된 것으로, 버리는 것은
+    바뀐 것으로 본다(사람이 확인한 글을 버리지 않는다)."""
+    mine, other = view.get_side(lang), view.get_other(lang)
     ready: list[str] = []
     changed: list[str] = []
-    for block_id, text_hash in picks.items():
-        block = mine.blocks.get(block_id)
-        if block is None or block.text_hash != text_hash or (action == "discard" and not block.ref.is_draft):
+    for block_id, seen in picks.items():
+        block, partner = mine.blocks.get(block_id), other.blocks.get(block_id)
+        is_same = block is not None and seen == (block.text_hash, partner.text_hash if partner is not None else None)
+        if block is None or not is_same or (action == "discard" and not block.ref.is_draft):
             changed.append(block_id)
         elif block.ref.is_draft:
             ready.append(block_id)
@@ -310,7 +332,7 @@ def _plan_settle(view: PairView, lang: Lang, action: Literal["confirm", "discard
     elif action == "confirm":
         side = build_pair_side(lang, apply_edits(mine.parsed.source, build_confirm_edits(mine.parsed, set(ready))))
     else:
-        side, kept = discard_drafts(mine, view.get_other(lang), ready)
+        side, kept = discard_drafts(mine, other, ready)
         changed += kept
     return _Plan(side, lost=dict.fromkeys(changed, "changed"))
 
