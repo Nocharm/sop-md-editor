@@ -1,4 +1,4 @@
-// 지난 자료를 지우지 않는 읽기 시험 — 다시 읽기가 실패해도 남고(닿지 못했으면 닿을 때까지 다시), 얹은 것보다 먼저 나간 읽기의 늦은 답은 버리고, 다른 key의 자료는 보이지 않는다.
+// 지난 자료를 지우지 않는 읽기 시험 — 다시 읽기가 실패해도 남고(닿지 못했으면 닿을 때까지 다시), 얹은 것보다 먼저 나간 읽기의 늦은 답은 버리고, 얹기만 할 때는 다시 읽지 않으며, 다른 key의 자료는 보이지 않는다.
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -58,6 +58,48 @@ describe("useKeptResource", () => {
     expect(read().data).toBe("1+");
     await answer(() => answers[2].resolve("2"));
     expect(read()).toMatchObject({ data: "2", isFetching: false });
+  });
+
+  it("puts a change on top without reading again — unless an older answer was on its way", async () => {
+    const { answers, read } = await mountResource();
+    await answer(() => answers[0].resolve("1"));
+    await act(async () => read().patch((data) => `${data}+`));
+    await settle();
+    expect(read()).toMatchObject({ data: "1+", isFetching: false });
+    expect(answers).toHaveLength(1);
+
+    await act(async () => read().reload());
+    await act(async () => read().patch((data) => `${data}+`));
+    await settle();
+    expect(answers).toHaveLength(3); // 나가 있던 읽기는 얹은 것보다 낡다 — 그 대신 한 번
+    await answer(() => answers[1].resolve("낡은 답"));
+    expect(read().data).toBe("1++");
+    await answer(() => answers[2].resolve("2"));
+    expect(read()).toMatchObject({ data: "2", isFetching: false });
+    await act(async () => read().patch((data) => `${data}+`));
+    await settle();
+    expect(answers).toHaveLength(3);
+  });
+
+  it("lets the caller keep what did not change when everything is read again", async () => {
+    const reuse = vi.fn((previous: { text: string }, next: { text: string }) => (previous.text === next.text ? previous : next));
+    const texts = ["같은 글", "같은 글", "다른 글"];
+    const load = vi.fn(async () => ({ text: texts[load.mock.calls.length - 1] }));
+    let current: KeptResource<{ text: string }> | null = null;
+    function Host() {
+      current = useKeptResource("a", load, { reuse });
+      return null;
+    }
+    await renderUi(<Host />);
+    const read = () => current as KeptResource<{ text: string }>;
+    const first = read().data;
+    await act(async () => read().reload());
+    await settle();
+    expect(read().data).toBe(first);
+    await act(async () => read().reload());
+    await settle();
+    expect(read().data).toEqual({ text: "다른 글" });
+    expect(load).toHaveBeenCalledTimes(3);
   });
 
   it("reads again on its own until the server is reached — but not what it refused, and not a first read that failed", async () => {
