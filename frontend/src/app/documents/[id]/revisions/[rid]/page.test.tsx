@@ -1,9 +1,11 @@
-// 판 편집 화면 시험 — 언어를 더하면 판을 다시 읽은 뒤에 새 언어로 옮기고(낡은 판에는 새 원문이 없다), 언어 탭 · 짝 보기를 주소로, ?line · ?top을 편집기에 넘긴다.
+// 판 편집 화면 시험 — 언어를 더하면 판을 다시 읽은 뒤에 새 언어로 옮기고(낡은 판에는 새 원문이 없다), 언어 탭 · 짝 보기를 주소로, ?line · ?top · ?thread를 편집기에 넘기고, 보던 오른쪽 칸이 언어를 바꿔도 남는다.
 import { EditorView } from "@codemirror/view";
+import { act, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocLang, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
-import { clickTestId, hasTestId, installDomHarness, json, listCalls, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
 
 import RevisionEditorPage from "./page";
 
@@ -49,11 +51,15 @@ function makeRevision(langs: DocLang[], addable: DocLang[]): RevisionDetail {
     sources: langs.map(makeMeta),
     actions: [],
     addable_langs: addable,
+    review: { round: null, open_counts: {} },
   };
 }
 
+const QUIET_REVIEW = { ...makeQuietReview(7), ...makeQuietReview(7, "en") }; // 검토를 연 적 없는 판
+const BACKGROUND_READS: ReadonlySet<string> = new Set([PREVIEW, ...Object.keys(QUIET_REVIEW)]); // 편집 화면이 스스로 읽는 것
+
 function stubPage(routes: Parameters<typeof stubApi>[0]) {
-  return stubApi({ [SOURCE_KO]: () => json(200, SOURCE), [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }), ...routes });
+  return stubApi({ [SOURCE_KO]: () => json(200, SOURCE), [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }), ...QUIET_REVIEW, ...routes });
 }
 
 beforeEach(() => {
@@ -83,7 +89,7 @@ describe("RevisionEditorPage — languages", () => {
 
     await clickTestId("lang-add-en");
 
-    expect(listCalls(fetchMock).filter((key) => key !== PREVIEW)).toEqual([REVISION, SOURCE_KO, ADD_SOURCE, "GET /api/revisions/7/pair-line?from=ko&to=en&line=0", REVISION]);
+    expect(listCalls(fetchMock).filter((key) => !BACKGROUND_READS.has(key))).toEqual([REVISION, SOURCE_KO, ADD_SOURCE, "GET /api/revisions/7/pair-line?from=ko&to=en&line=0", REVISION]);
     expect(navigation.push).toHaveBeenCalledWith("/documents/9/revisions/7?lang=en&line=0&top=0");
     expect(readsWhenMoved).toBe(2); // 옮길 때는 이미 새 원문이 든 판이다 — 아니면 첫 원문(ko)으로 떨어진다
     expect(hasTestId("lang-tab-en")).toBe(true);
@@ -129,5 +135,115 @@ describe("RevisionEditorPage — languages", () => {
     await renderUi(<RevisionEditorPage />);
 
     expect(scrollIntoView).toHaveBeenCalledWith(4, { y: "center" });
+  });
+});
+
+describe("RevisionEditorPage — comments", () => {
+  const SELECTED = "GET /api/revisions/7/review/threads?lang=ko";
+
+  it("opens on the comment of the address, with the comments shown", async () => {
+    navigation.query = "lang=ko&thread=12";
+    stubPage({ [REVISION]: () => json(200, makeRevision(["ko"], [])), [SELECTED]: () => json(200, { versions: { ko: 1 }, threads: [makeThread(11), makeThread(12)] }) });
+    await renderUi(<RevisionEditorPage />);
+    expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
+    expect(findTestId("review-card-12").dataset.selected).toBe("true");
+    expect(findTestId("review-card-11").dataset.selected).toBe("false");
+  });
+
+  it.each(["", "&thread=", "&thread=abc"])("starts with the preview when the address names no comment (%s)", async (query) => {
+    navigation.query = `lang=ko${query}`;
+    stubPage({ [REVISION]: () => json(200, makeRevision(["ko"], [])) });
+    await renderUi(<RevisionEditorPage />);
+    expect(findTestId("editor-side-preview").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  /** 주소가 바뀌면 화면이 다시 그려진다 — 진짜 라우터처럼 */
+  function RoutedPage() {
+    const [, setQuery] = useState(navigation.query);
+    navigation.push.mockImplementation((href) => {
+      navigation.query = href.split("?")[1];
+      setQuery(navigation.query);
+    });
+    return <RevisionEditorPage />;
+  }
+
+  /** 두 언어 판, 차수가 열려 작성자가 의견 · 답글을 달 수 있다 */
+  function stubReviewed(routes: Parameters<typeof stubApi>[0] = {}) {
+    return stubPage({
+      [REVISION]: () => json(200, makeRevision(["ko", "en"], [])),
+      "GET /api/revisions/7/review": () => json(200, makeOverview({ rounds: [makeRound()], actions: ["comment"] })),
+      [SELECTED]: () => json(200, { versions: { ko: 1 }, threads: [makeThread(12)] }),
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
+      "GET /api/revisions/7/pair-line?from=ko&to=en&line=0": () => json(200, { line: 0, found: true }),
+      "GET /api/revisions/7/pair-line?from=en&to=ko&line=0": () => json(200, { line: 0, found: true }),
+      ...routes,
+    });
+  }
+
+  async function writeBoth() {
+    await clickTestId("editor-side-threads");
+    await clickTestId("review-general-add");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("review-card-12");
+    await changeValue("review-reply-input-12", "쓰던 답글");
+  }
+
+  function readWritten(): string[] {
+    return ["review-compose-body", "review-reply-input-12"].map((id) => findTestId<HTMLTextAreaElement>(id).value);
+  }
+
+  it("keeps showing the comments, and what was being written, across the languages", async () => {
+    stubReviewed();
+    await renderUi(<RoutedPage />);
+    await writeBoth();
+    await clickTestId("lang-tab-en");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
+    expect(hasTestId("review-compose")).toBe(false); // 한국어 원문에 쓰던 의견이다
+    await clickTestId("lang-tab-ko");
+    expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
+  });
+
+  it("keeps what was being written when the editor starts over on the saved text", async () => {
+    let version = 1;
+    stubReviewed({
+      [SOURCE_KO]: () => json(200, { ...SOURCE, version }),
+      "PUT /api/revisions/7/sources/ko": () => {
+        version = 5; // 다른 창에서 먼저 저장했다
+        return json(409, { detail: { code: "version_conflict", current_version: 5 } });
+      },
+    });
+    await renderUi(<RoutedPage />);
+    await writeBoth();
+    const content = document.querySelector<HTMLElement>(".cm-content");
+    await act(async () => content && EditorView.findFromDOM(content)?.dispatch({ changes: { from: 0, insert: "!" } }));
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true }));
+    });
+    await settle();
+    await clickTestId("editor-conflict-reload");
+    await clickTestId("editor-conflict-confirm-ok");
+    expect(hasTestId("editor-conflict")).toBe(false);
+    expect(document.querySelector(".cm-content")).not.toBe(content); // 편집기는 새로 떴다
+    expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
+  });
+
+  it("asks before the window closes over an unsent comment, whichever language is open", async () => {
+    const closeWindow = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    stubReviewed();
+    await renderUi(<RoutedPage />);
+    await clickTestId("editor-side-threads");
+    await clickTestId("review-general-add");
+    expect(closeWindow()).toBe(false); // 칸을 열기만 했다
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("lang-tab-en");
+    expect(closeWindow()).toBe(true);
+    await clickTestId("lang-tab-ko");
+    await clickTestId("review-compose-cancel");
+    expect(closeWindow()).toBe(false);
   });
 });

@@ -1,0 +1,298 @@
+// 의견 카드 하나 — 누가 · 언제, 고른 글(제안은 지움 · 더함 꼴, 따라 고칠 것은 다른 언어에서 받은 고침), 글들과 답글, 낡음 까닭, 서버 actions의 단추. API를 부르지 않고 onRequest로 부탁한다 — 검토 화면과 편집 화면이 같이 쓴다.
+// 쓰던 답글 · 고치던 글 · 보내는 중은 목록(thread-panel)이 든 work로 받는다. 그 사이 답글을 달 수 없게 됐으면 쓰던 글은 읽기 전용 칸에 남겨 복사하게 한다.
+// 카드 아무 데나 누르면 고르고(문서의 그 글로), 답글 칸은 고른 카드에만 편다. 단추를 눌러도 고른다 — "열린 것"만 보일 때 닫은 카드가 바로 사라지지 않고 누가 닫았는지 · 다시 열기가 남는다.
+"use client";
+
+import Link from "next/link";
+import { useMemo, useRef, type FormEvent, type MouseEvent, type RefObject } from "react";
+
+import { Button, buttonClass } from "@/components/ui/button";
+import { describeApiError } from "@/lib/api";
+import type { ThreadAction, ThreadMessage, ThreadOrigin, ThreadView } from "@/lib/api-review";
+import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
+import { useLang, useT, type Translate } from "@/lib/i18n";
+import {
+  diffWords,
+  displayDepartmentForLang,
+  formatThreadTime,
+  MAX_MESSAGE_LENGTH,
+  NO_WORK,
+  readUnsentText,
+  toSingleLine,
+  type CardWork,
+  type DiffOp,
+  type ThreadRequest,
+} from "@/lib/review-model";
+import { isFocusFree } from "@/lib/use-focus-move";
+import { useKstToday } from "@/lib/use-kst-today";
+
+import { MessageItem } from "./message-item";
+import { UnsentNote } from "./unsent-note";
+
+const DIFF_CLASS: Record<Exclude<DiffOp, "same">, string> = {
+  // 옅은 바탕 + 낱말 사이 간격 — 바탕이 없으면 "방법을절차를"처럼 지움과 더함이 한 낱말로 붙어 읽힌다
+  del: "mx-0.5 rounded-sm bg-diff-del-bg px-0.5 text-danger line-through",
+  ins: "mx-0.5 rounded-sm bg-diff-ins-bg px-0.5 text-status-published-ink underline", // 비교 화면과 같은 더함 색 — 포인트 색은 사람마다 바뀌어 지움과 헷갈린다
+};
+const TAG_CLASS = "inline-flex h-5 items-center rounded-md border border-line-2 bg-surface px-1.5 text-xs whitespace-nowrap text-ink-2";
+const NONE: readonly ThreadAction[] = [];
+
+interface ThreadCardProps {
+  thread: ThreadView;
+  isSelected: boolean;
+  work: CardWork; // 이 카드에서 하던 일 — 목록이 든다(카드가 내려가도 남게)
+  hiddenActions?: readonly ThreadAction[]; // 이 화면에서 하지 않는 일 — 단추를 그리지 않는다
+  openHref?: string | null; // 그 일을 하는 화면(편집 화면) — 이 사람이 그 일을 할 수 있을 때만 고리를 보인다
+  onSelect: (thread: ThreadView) => void;
+  onWork: (change: Partial<CardWork>) => void;
+  onRequest: (request: ThreadRequest) => Promise<void>; // 답이 오면 풀린다 — 안 된 까닭은 work.error로 온다
+}
+
+interface CardButton {
+  name: string; // testid · 문구 — review.action.<name>
+  request: ThreadRequest;
+}
+
+// 열린 의견의 resolve는 둘로 — "반영함"(원문을 고쳤다, 다른 언어에 따라 고칠 것이 남는다)과 "닫기". 따라 고칠 것은 "반영함" 하나
+function listButtons(thread: ThreadView, actions: readonly ThreadAction[], note: string): CardButton[] {
+  const buttons: CardButton[] = [];
+  if (actions.includes("accept")) buttons.push({ name: "accept", request: { type: "accept" } });
+  if (actions.includes("reject")) buttons.push({ name: "reject", request: { type: "reject", body: note } });
+  if (actions.includes("resolve")) {
+    buttons.push({ name: "apply", request: { type: "resolve", applied: true, body: note } });
+    if (thread.kind !== "follow_up") buttons.push({ name: "resolve", request: { type: "resolve", applied: false, body: note } });
+  }
+  if (actions.includes("reopen")) buttons.push({ name: "reopen", request: { type: "reopen" } });
+  if (actions.includes("unaccept")) buttons.push({ name: "unaccept", request: { type: "unaccept" } });
+  return buttons;
+}
+
+function describeOrigin(origin: ThreadOrigin, t: Translate): string {
+  const lang = t(`lang.${origin.lang}`);
+  // null은 "반영함"으로 닫은 의견이거나 받았다가 취소한 제안 — 무엇으로 고쳤는지 모르니 어디서 왔는지만
+  if (origin.suggestion_text === null) {
+    return origin.quote ? t("review.follow-up.from-comment", { lang, quote: origin.quote }) : t("review.follow-up.from-comment-whole", { lang });
+  }
+  if (origin.suggestion_text === "") return t("review.follow-up.deleted", { lang, from: origin.quote });
+  return t("review.follow-up.accepted", { lang, from: origin.quote, to: origin.suggestion_text });
+}
+
+function describeClosing(thread: ThreadView): string {
+  if (thread.state === "resolved") return thread.is_applied ? "review.closed.applied" : "review.closed.resolved";
+  return `review.closed.${thread.state}`;
+}
+
+function hasContent(message: ThreadMessage): boolean {
+  return message.body !== "" || message.edited_at !== null || message.actions.length > 0;
+}
+
+export function ThreadCard({
+  thread,
+  isSelected,
+  work,
+  hiddenActions = NONE,
+  openHref = null,
+  onSelect,
+  onWork,
+  onRequest,
+}: ThreadCardProps) {
+  const t = useT();
+  const [lang] = useLang();
+  const today = useKstToday();
+  const cardRef = useRef<HTMLElement | null>(null);
+  const replyRef = useRef<HTMLTextAreaElement | null>(null);
+  const { reply, edit, isBusy, error } = work;
+  const { id, kind, quote, suggestion_text: suggestionText } = thread;
+  // 제안 칸은 한 줄이라 칸 경계 · 줄바꿈이 빈칸으로 온다(넣을 때 서버가 되살린다) — 그 차이는 바뀜으로 보이지 않게 두 글을 한 줄로 놓고 견준다
+  const pieces = useMemo(() => (suggestionText === null ? [] : diffWords(toSingleLine(quote), toSingleLine(suggestionText))), [quote, suggestionText]);
+
+  const actions = thread.actions.filter((action) => !hiddenActions.includes(action));
+  const note = reply.trim();
+  const buttons = listButtons(thread, actions, note);
+  const noteActions = buttons.flatMap(({ name, request }) => ("body" in request ? [t(`review.action.${name}`)] : [])); // 답글 칸의 글을 함께 싣는 단추
+  const canOpenElsewhere = openHref !== null && thread.actions.some((action) => hiddenActions.includes(action));
+  const canReply = actions.includes("reply");
+  const isReplyShown = canReply ? isSelected || reply !== "" : note !== "";
+  const isFollowUp = kind === "follow_up";
+  const [first, ...rest] = thread.messages;
+  const replies = isFollowUp ? thread.messages : rest; // 따라 고칠 것에는 첫 글이 없다 — 글은 모두 사람이 단 답글
+  const department = displayDepartmentForLang(thread.created_by, lang);
+  const openEdit = edit && (edit.isTouched || thread.messages.some((message) => message.id === edit.messageId)) ? edit : null; // 열기만 한 글이 지워졌으면 남길 것이 없다
+  const lostEdit = openEdit && !thread.messages.some((message) => message.id === openEdit.messageId) ? openEdit : null; // 고치던 글이 다른 창에서 지워졌다
+
+  // 누른 단추는 보내는 동안 꺼지고 끝나면 사라지기도 한다 — 답이 오면 포커스를 target으로
+  async function sendRequest(request: ThreadRequest, target: RefObject<HTMLElement | null>) {
+    const pressed = document.activeElement;
+    await onRequest(request);
+    if (isFocusFree(pressed)) target.current?.focus({ preventScroll: true });
+  }
+
+  function handleReply(event: FormEvent) {
+    event.preventDefault();
+    if (canReply && note && !isBusy) void sendRequest({ type: "reply", body: note }, replyRef);
+  }
+
+  function renderMessage(message: ThreadMessage, isFirst: boolean) {
+    return (
+      <MessageItem
+        key={message.id}
+        thread={thread}
+        message={message}
+        isFirst={isFirst}
+        isFolded={!isSelected}
+        isBusy={isBusy}
+        edit={openEdit?.messageId === message.id ? openEdit : null}
+        isEditBlocked={openEdit !== null}
+        onEdit={(next) => onWork({ edit: next })}
+        onRequest={(request) => void sendRequest(request, cardRef)}
+      />
+    );
+  }
+
+  function handleCardClick(event: MouseEvent<HTMLElement>) {
+    const isControl = event.target instanceof Element && event.target.closest("a, button, form") !== null;
+    if (isControl ? isSelected : window.getSelection()?.isCollapsed === false) return; // 고른 카드의 단추 · 칸을 누르거나 카드의 글을 긁는 중이면 그대로
+    onSelect(thread);
+  }
+
+  const place = isFollowUp ? (
+    thread.origin ? describeOrigin(thread.origin, t) : null
+  ) : kind === "suggestion" ? (
+    pieces.map((piece, index) =>
+      piece.op === "same" ? (
+        <span key={index}>{piece.text}</span>
+      ) : piece.op === "del" ? (
+        <del key={index} className={DIFF_CLASS.del}>
+          {piece.text}
+        </del>
+      ) : (
+        <ins key={index} className={DIFF_CLASS.ins}>
+          {piece.text}
+        </ins>
+      ),
+    )
+  ) : (
+    quote || t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")
+  );
+  const placeName = isFollowUp ? "origin" : kind === "suggestion" ? "suggestion" : "quote";
+
+  return (
+    <article
+      ref={cardRef}
+      tabIndex={-1} // 글쇠로 들르지는 않는다 — 보낸 뒤 포커스를 받을 자리
+      data-testid={`review-card-${id}`}
+      data-thread-id={id}
+      data-kind={kind}
+      data-state={thread.state}
+      data-anchor={thread.anchor.state}
+      data-selected={isSelected ? "true" : "false"}
+      onClick={handleCardClick}
+      className={`flex min-w-0 flex-col gap-1.5 rounded-md border px-3 py-2.5 text-sm ${thread.state === "open" ? "bg-surface" : "bg-sunken"} ${isSelected ? "border-accent ring-1 ring-accent" : "border-line-2"}`}
+    >
+      <header className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-xs text-ink-3">
+        <span className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">
+          {isFollowUp ? t("review.follow-up") : displayPersonNameForLang(thread.created_by, lang)}
+        </span>
+        {isFollowUp || !department ? null : <span className="[overflow-wrap:anywhere]">{department}</span>}
+        <time dateTime={thread.created_at} title={formatDateTime(thread.created_at, lang)}>
+          {formatThreadTime(thread.created_at, lang, today)}
+        </time>
+        {kind === "suggestion" ? <span className={TAG_CLASS}>{t("review.suggestion")}</span> : null}
+      </header>
+      {place ? (
+        // 글쇠로 고르는 단추. 이미 고른 카드에서 눌러도 문서의 그 글로 다시 굴린다
+        <button
+          type="button"
+          data-testid={`review-card-${placeName}-${id}`}
+          title={t("review.show-in-document")}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect(thread);
+          }}
+          className={`block w-full text-left ${kind === "suggestion" ? "rounded-sm text-sm" : "border-l-2 border-line-2 pl-2 text-xs text-ink-3 hover:text-ink"}`}
+        >
+          <span className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${isSelected ? "" : "line-clamp-4"}`}>{place}</span>
+        </button>
+      ) : null}
+      {thread.anchor.state === "stale" ? (
+        <p data-testid={`review-card-stale-${id}`} className="text-xs text-ink-3">
+          <span className="font-medium text-warn">{t("review.outdated")}</span> · {t(`review.stale.${thread.anchor.reason ?? "text_changed"}`)}
+        </p>
+      ) : null}
+      {thread.apply_blocked === "markup" && actions.includes("resolve") ? (
+        <p data-testid={`review-card-blocked-${id}`} className="text-xs text-ink-3">
+          {t("rule.review_cannot_apply.markup")}
+        </p>
+      ) : null}
+      {!isFollowUp && first && (hasContent(first) || edit?.messageId === first.id) ? renderMessage(first, true) : null}
+      {replies.map((message) => renderMessage(message, false))}
+      {lostEdit ? (
+        <UnsentNote
+          testId={`review-edit-lost-${id}`}
+          reason={t("review.edit-locked")}
+          text={readUnsentText({ ...NO_WORK, edit: lostEdit })}
+          isTextShown
+          onDiscard={() => onWork({ edit: null })}
+        />
+      ) : null}
+      {thread.closed_by && thread.closed_at ? (
+        <p data-testid={`review-card-closed-${id}`} className="text-xs text-ink-3 [overflow-wrap:anywhere]">
+          {t(describeClosing(thread), { name: displayPersonNameForLang(thread.closed_by, lang), when: formatThreadTime(thread.closed_at, lang, today) })}
+        </p>
+      ) : null}
+      {isReplyShown ? (
+        <form onSubmit={handleReply} className="flex flex-col items-start gap-1.5">
+          <textarea
+            ref={replyRef}
+            data-testid={`review-reply-input-${id}`}
+            aria-label={t("review.reply-placeholder")}
+            placeholder={t("review.reply-placeholder")}
+            value={reply}
+            maxLength={MAX_MESSAGE_LENGTH}
+            rows={1}
+            readOnly={isBusy || !canReply}
+            onChange={(event) => onWork({ reply: event.target.value })}
+            className="field-sizing-content max-h-60 min-h-8 w-full rounded-md border border-line-2 bg-surface px-2 py-1 text-sm [overflow-wrap:anywhere]"
+          />
+          {canReply ? (
+            <>
+              {thread.state === "rejected" || thread.state === "resolved" ? <p className="text-xs text-ink-3">{t("review.reply-reopens")}</p> : null}
+              {note && noteActions.length > 0 ? <p className="text-xs text-ink-3">{t("review.reply-with-close", { actions: noteActions.join(" · ") })}</p> : null}
+              <Button type="submit" size="sm" data-testid={`review-reply-submit-${id}`} disabled={!note || isBusy}>
+                {t("review.action.reply")}
+              </Button>
+            </>
+          ) : (
+            <UnsentNote testId={`review-reply-locked-${id}`} reason={t("review.reply-locked")} text={reply} onDiscard={() => onWork({ reply: "" })} />
+          )}
+        </form>
+      ) : null}
+      {buttons.length > 0 || canOpenElsewhere ? (
+        <div className="flex flex-wrap gap-1.5">
+          {buttons.map(({ name, request }) => (
+            <Button
+              key={name}
+              size="sm"
+              variant={name === "accept" ? "primary" : "secondary"}
+              data-testid={`review-action-${name}-${id}`}
+              disabled={isBusy}
+              onClick={() => void sendRequest(request, cardRef)}
+            >
+              {t(`review.action.${name}`)}
+            </Button>
+          ))}
+          {canOpenElsewhere && openHref !== null ? (
+            <Link href={openHref} data-testid={`review-open-in-editor-${id}`} className={buttonClass("secondary", "sm")}>
+              {t("review.open-in-editor")}
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+      {error ? (
+        <p data-testid={`review-card-error-${id}`} role="alert" className="text-xs text-danger">
+          {describeApiError(error, t)}
+        </p>
+      ) : null}
+    </article>
+  );
+}

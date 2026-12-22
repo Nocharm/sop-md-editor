@@ -1,0 +1,435 @@
+r"""화면 글과 원문 자리 — 표지 블록이 화면에 보이는 글(검토 의견의 기준)과, 그 글 조각마다 원문 어느 글자 범위에서 왔는지.
+
+인라인 토큰은 자리를 갖지 않는다. 원문에서 글을 찾아 맞추면 목록 번호("1. **1** kg")나 링크 주소("[a](b)b")에 걸리므로, 토큰 차례대로 인라인
+원문을 처음부터 다시 걸으며 글과 표시(** · 주소 · 아이콘 …)를 빠짐없이 맞춘다 — 링크 · 코드 · 이스케이프가 어디서 끝나는지는 파서의 그 규칙에
+묻는다. 하나라도 어긋나면 그 블록은 자리를 모른다고 한다(trace_block이 None)."""
+
+import re
+from bisect import bisect_left
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any
+
+from markdown_it.common.utils import mdTrim
+from markdown_it.rules_inline import StateInline, autolink, backtick, entity, escape, image, link
+from markdown_it.token import Token
+
+from app.dialect.markers import ATX_CLOSING_RE, TRAILING_MARKER_RE
+from app.dialect.parser import _MARKDOWN
+from app.dialect.tables import BR_RE, split_table_row
+from app.dialect.tree import is_figure
+from app.dialect.types import ParsedDocument
+
+_SPECIAL_RE = re.compile(r"[\\&]")  # 원문과 글이 달라질 수 있는 글자 — 이스케이프(\*) · 글자 참조(&amp;)의 시작
+_SOFT_BREAK_RE = re.compile(r" ?\n[ \t]*")  # 파서가 줄 끝 빈칸 하나와 다음 줄 앞 빈칸을 버린다
+_HARD_BREAK_RE = re.compile(r"(?: {2,}|\\)\n[ \t]*")
+
+Node = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class SourceSpan:
+    """화면 글 조각(text)이 온 범위. is_verbatim이면 글자마다 자리가 맞고, 아니면(이스케이프 · 글자 참조 · 줄바꿈) 통째로만 옮길 수 있다."""
+
+    text: str
+    start: int
+    end: int
+    is_verbatim: bool
+
+
+@dataclass(frozen=True)
+class TracedText:
+    """이어 읽는 글 한 덩이 — 제목 · 문단 · 캡션 · 울타리 · 표 칸."""
+
+    lead: str  # 앞 덩이와의 사이(원문에 없는 글자) — 표 칸은 탭, 표 줄은 줄바꿈, 첫 덩이는 빈 글
+    spans: tuple[SourceSpan, ...]
+    start: int  # 덩이가 원문에서 차지하는 범위 — 맨 앞뒤의 표시까지, 빈 표 칸은 칸의 빈칸 전체
+    end: int
+
+
+@dataclass(frozen=True)
+class _Spots:
+    """인라인 원문 글자마다 원문 자리. ends에는 원문 한 글자가 아닌 것만 — 줄바꿈은 다음 줄 머리까지, 표 칸의 "|"는 역슬래시까지. 열쇠는 오름차순."""
+
+    starts: Sequence[int]
+    ends: Mapping[int, int]
+
+    def get_end(self, index: int) -> int:
+        return self.ends.get(index, self.starts[index] + 1)
+
+
+class _TraceMismatch(Exception):
+    """토큰과 원문이 어긋났다 — trace_block만 받는다."""
+
+
+def read_visible_text(node: Node) -> str:
+    """나무의 표지 블록 하나가 화면에 보이는 글 — <br>은 줄바꿈, <pre> 밖의 줄바꿈은 빈칸 하나, 표는 칸 사이 탭 · 줄 사이 줄바꿈, 그림 문단은 캡션,
+    아이콘 · 그림 · 원시 HTML은 빈 글(아이콘 등록이나 그림 유무로 글이 달라지지 않게). 화면도 미리보기 DOM을 같은 규칙으로 걷는다."""
+    kind = node["t"]
+    if kind == "table":
+        return "\n".join("\t".join(_read_inline_text(cell["c"]) for cell in row["cells"]) for row in node["rows"])
+    if kind in ("code", "flowchart"):
+        return node["v"].lstrip("\n")  # HTML은 읽을 때마다 <pre> 바로 뒤의 줄바꿈 하나를 버린다(화면은 정화까지 두 번 읽는다)
+    return _read_inline_text(node["c"])
+
+
+def _read_inline_text(nodes: Sequence[Node]) -> str:
+    texts: list[str] = []
+    for node in nodes:
+        kind = node["t"]
+        if kind in ("text", "code"):
+            texts.append(_flatten_breaks(node["v"]))
+        elif kind == "soft":
+            texts.append(" ")
+        elif kind == "br":
+            texts.append("\n")
+        elif "c" in node:
+            texts.append(_read_inline_text(node["c"]))
+    return "".join(texts)
+
+
+def _flatten_breaks(text: str) -> str:
+    """글자 참조(&#10;)로 든 줄바꿈도 화면에는 빈칸이다."""
+    return text.replace("\n", " ").replace("\r", " ")
+
+
+def trace_block(parsed: ParsedDocument, index: int) -> list[TracedText] | None:
+    """parsed.tokens[index](제목 · 문단 · 표 · 울타리를 여는 토큰)의 글 덩이들 — lead와 조각을 이어 붙이면 read_visible_text와 같은 글이다."""
+    token = parsed.tokens[index]
+    try:
+        if token.type == "table_open":
+            return _trace_table(parsed, index)
+        if token.type == "fence":
+            return [_trace_fence(parsed, token)]
+        return [_trace_paragraph(parsed, token, parsed.tokens[index + 1])]
+    except _TraceMismatch:
+        return None
+
+
+def _trace_paragraph(parsed: ParsedDocument, opened: Token, inline: Token) -> TracedText:
+    first, content, children = _get_first_line(opened), inline.content, inline.children or []
+    texts = content.split("\n")
+    is_atx = opened.type == "heading_open" and opened.markup.startswith("#")
+    lines = [_cut_line_tail(line, is_atx=is_atx) for line in parsed.lines[first : first + len(texts)]]
+    spots = _map_lines(parsed, first, lines, texts)
+    if opened.type == "paragraph_open" and is_figure(children):
+        spans, start, end = _trace_caption(content, children[0])
+    else:
+        spans, start, end = _InlineTracer(content).trace(children), 0, len(content)
+    if start == end:  # 글이 없는 제목 · 캡션
+        at = spots.starts[start] if start < len(spots.starts) else parsed.line_starts[first] + len(lines[0])
+        return TracedText("", (), at, at)
+    return TracedText("", _place(spans, spots), spots.starts[start], spots.get_end(end - 1))
+
+
+def _trace_caption(content: str, token: Token) -> tuple[list[SourceSpan], int, int]:
+    """캡션은 그림의 이름표([ ] 안)다 — 따로 걸어 제자리로 옮긴다."""
+    label_end, end = _InlineTracer(content).find_link_end(is_image=True)
+    if end != len(content):
+        raise _TraceMismatch
+    start = len("![")
+    spans = _InlineTracer(content[start:label_end]).trace(token.children or [])
+    return [replace(span, start=span.start + start, end=span.end + start) for span in spans], start, label_end
+
+
+def _trace_fence(parsed: ParsedDocument, token: Token) -> TracedText:
+    first = _get_first_line(token) + 1
+    texts = token.content.removesuffix("\n").split("\n")
+    while len(texts) > 1 and not texts[0]:  # 맨 앞 빈 줄은 화면에 없다(read_visible_text)
+        texts, first = texts[1:], first + 1
+    if texts == [""]:
+        at = min(parsed.line_starts[first - 1] + len(parsed.lines[first - 1]) + 1, len(parsed.source))
+        return TracedText("", (), at, at)
+    spots = _map_lines(parsed, first, parsed.lines[first : first + len(texts)], texts)
+    spans: list[SourceSpan] = []
+    at = 0
+    for text in texts:
+        if at:
+            spans.append(SourceSpan("\n", at - 1, at, False))
+        if text:
+            spans.append(SourceSpan(text, at, at + len(text), True))
+        at += len(text) + 1
+    return TracedText("", _place(spans, spots), spots.starts[0], spots.get_end(len(spots.starts) - 1))
+
+
+def _trace_table(parsed: ParsedDocument, index: int) -> list[TracedText]:
+    """보이는 칸마다 덩이 하나 — 덮인 칸은 나무처럼 건너뛰고, 칸이 다 덮인 줄은 빈 덩이 하나로 줄 사이를 지킨다."""
+    table = parsed.tokens[index]
+    first, grid = _get_first_line(table), table.meta["grid"]
+    traced: list[TracedText] = []
+    cells: list[tuple[int, str]] = []
+    row = column = -1
+    row_end = 0
+    lead = ""
+    for at in range(index + 1, len(parsed.tokens)):
+        token = parsed.tokens[at]
+        if token.type == "table_close":
+            break
+        if token.type == "tr_open":
+            row, column, lead = row + 1, 0, "\n" if row >= 0 else ""
+            line = _get_first_line(token)
+            text = table.meta["rows"][line - first]
+            row_end = parsed.line_starts[line] + len(parsed.lines[line])
+            cells = _find_cells(text, row_end - len(text))
+        elif token.type in ("th_open", "td_open"):
+            if not grid.rows[row][column].covered:
+                base, piece = cells[column] if column < len(cells) else (row_end, "")  # 모자란 칸은 파서가 채운 빈 칸이다
+                traced.append(_trace_cell(lead, base, piece, parsed.tokens[at + 1]))
+                lead = "\t"
+            column += 1
+        elif token.type == "tr_close" and lead != "\t":
+            traced.append(TracedText(lead, (), row_end, row_end))
+    return traced
+
+
+def _find_cells(row: str, base: int) -> list[tuple[int, str]]:
+    """줄 글의 날 조각마다 (원문 시작, 글) — 가르는 판정은 split_table_row 한 곳이고 여기는 자리만 센다."""
+    trimmed = mdTrim(row)
+    at = base + row.find(trimmed) + (1 if trimmed.startswith("|") else 0)
+    cells: list[tuple[int, str]] = []
+    for piece in split_table_row(row):
+        cells.append((at, piece))
+        at += len(piece) + 1
+    return cells
+
+
+def _trace_cell(lead: str, base: int, piece: str, inline: Token) -> TracedText:
+    if not inline.content:
+        return TracedText(lead, (), base, base + len(piece))
+    spots = _map_cell(base, piece, inline.content)
+    spans = _InlineTracer(inline.content, in_cell=True).trace(inline.children or [])
+    return TracedText(lead, _place(spans, spots), spots.starts[0], spots.get_end(len(inline.content) - 1))
+
+
+def _map_cell(base: int, piece: str, content: str) -> _Spots:
+    r"""칸의 인라인 원문은 날 조각에서 "\|"를 "|"로 바꾸고 앞뒤 빈칸을 뗀 글이다."""
+    plain = piece.replace("\\|", "|")
+    skipped = plain.find(content)  # 앞뒤 빈칸만 뗐으니 처음 나온 곳이 제자리다
+    if skipped < 0:
+        raise _TraceMismatch
+    starts: list[int] = []
+    ends: dict[int, int] = {}
+    at = base
+    for index in range(skipped + len(content)):
+        width = 2 if piece.startswith("\\|", at - base) else 1
+        if index >= skipped:
+            if width == 2:
+                ends[len(starts)] = at + 2
+            starts.append(at)
+        at += width
+    return _Spots(starts, ends)
+
+
+def _get_first_line(token: Token) -> int:
+    if token.map is None:  # 블록을 여는 토큰은 늘 줄을 갖는다
+        raise _TraceMismatch
+    return token.map[0]
+
+
+def _cut_line_tail(line: str, *, is_atx: bool) -> str:
+    """제목의 닫는 #(파서가 먼저 뗀다)과 줄 끝 표지를 뗀 줄."""
+    if is_atx:
+        line = line.rstrip(" \t")
+        closing = ATX_CLOSING_RE.search(line)
+        line = line[: closing.start()] if closing else line
+    return TRAILING_MARKER_RE.sub("", line)
+
+
+def _map_lines(parsed: ParsedDocument, first: int, lines: Sequence[str], texts: Sequence[str]) -> _Spots:
+    """파서가 읽은 줄 글(texts)을 원문 줄(lines) 끝에 맞춘다 — 파서는 줄 머리(들여쓰기 · 목록 · ">")와 줄 끝 빈칸만 뗀다."""
+    starts: list[int] = []
+    ends: dict[int, int] = {}
+    for number, line, text in zip(range(first, first + len(texts)), lines, texts, strict=True):
+        column, blank = _find_column(line, text)
+        at = parsed.line_starts[number] + column
+        if number > first:
+            ends[len(starts)] = at
+            starts.append(parsed.line_starts[number] - 1)
+        for _ in range(blank):
+            ends[len(starts)] = at
+            starts.append(at)
+        starts.extend(range(at, at + len(text) - blank))
+    return _Spots(starts, ends)
+
+
+def _find_column(line: str, text: str) -> tuple[int, int]:
+    """(글이 시작하는 칸, 제 자리가 없는 앞 빈칸 수) — 줄 머리에 걸친 탭은 파서가 빈칸으로 풀어 원문과 글자가 다르다."""
+    bare = text.lstrip(" ")
+    for tail in (line, line.rstrip(" \t")):
+        for shown in (text, bare):
+            if tail.endswith(shown):
+                return len(tail) - len(shown), len(text) - len(shown)
+    raise _TraceMismatch
+
+
+def _place(spans: Sequence[SourceSpan], spots: _Spots) -> tuple[SourceSpan, ...]:
+    """인라인 원문 위치를 원문 위치로 — 글자 그대로인 조각도 원문 한 글자가 아닌 곳(역슬래시가 붙은 "|" · 풀린 탭)에서 가른다."""
+    cuts = list(spots.ends)
+    placed: list[SourceSpan] = []
+    for span in spans:
+        if not span.is_verbatim:
+            placed.append(SourceSpan(span.text, spots.starts[span.start], spots.get_end(span.end - 1), False))
+            continue
+        start = span.start
+        for cut in [*cuts[bisect_left(cuts, span.start) : bisect_left(cuts, span.end)], span.end]:
+            if start < cut:
+                text = span.text[start - span.start : cut - span.start]
+                placed.append(SourceSpan(text, spots.starts[start], spots.get_end(cut - 1), True))
+            if cut < span.end:
+                placed.append(SourceSpan(span.text[cut - span.start], spots.starts[cut], spots.ends[cut], False))
+            start = cut + 1
+    return tuple(placed)
+
+
+class _InlineTracer:
+    """인라인 원문 하나를 토큰 차례로 걷는다 — pos는 다음에 읽을 자리, limit은 지금 겹(링크 이름표 안이면 그 끝)의 끝. 조각의 위치는 이 원문 안이다."""
+
+    def __init__(self, content: str, *, in_cell: bool = False) -> None:
+        self.content = content
+        self.in_cell = in_cell
+        self.pos = 0
+        self.limit = len(content)
+        self.spans: list[SourceSpan] = []
+        self.links: list[tuple[int, int, int]] = []  # 열린 링크의 (이름표 끝, 링크 끝, 바깥 limit)
+        self.state: StateInline | None = None
+
+    def trace(self, children: Sequence[Token]) -> list[SourceSpan]:
+        if len(children) == 1 and children[0].type == "text" and children[0].content == self.content:
+            return [SourceSpan(self.content, 0, self.limit, True)]  # 표시 없는 글 — 대부분의 칸 · 제목
+        index = 0
+        while index < len(children):
+            token = children[index]
+            if token.type == "link_open" and token.markup == "autolink":
+                self.read_autolink(children[index : index + 3])
+                index += 3
+            else:
+                self.read_token(token)
+                index += 1
+        if self.pos != len(self.content) or self.links:
+            raise _TraceMismatch
+        return self.spans
+
+    def read_token(self, token: Token) -> None:
+        kind = token.type
+        if kind in ("text", "text_special"):
+            self.spans.extend(self.read_text(token.content))
+        elif kind == "icon":
+            self.read_text(token.content)  # 이스케이프가 낀 ":icon[…]"도 아이콘이 되므로 글처럼 지난다
+        elif kind == "code_inline":
+            self.read_code(token)
+        elif kind == "softbreak":
+            self.read_break(_SOFT_BREAK_RE, " ")
+        elif kind == "hardbreak":
+            self.read_break(_HARD_BREAK_RE, "\n")
+        elif kind == "link_open":
+            label_end, end = self.find_link_end(is_image=False)
+            self.links.append((label_end, end, self.limit))
+            self.pos, self.limit = self.pos + 1, label_end
+        elif kind == "link_close":
+            label_end, end, limit = self.links.pop()
+            if self.pos != label_end:
+                raise _TraceMismatch
+            self.pos, self.limit = end, limit
+        elif kind == "image":
+            self.pos = self.find_link_end(is_image=True)[1]
+        elif kind == "html_inline":
+            start = self.pos
+            self.skip(token.content)
+            if self.in_cell and BR_RE.fullmatch(token.content):
+                self.spans.append(SourceSpan("\n", start, self.pos, False))
+        elif token.markup:  # 굵게 · 기울임 · 지움을 여닫는 표시
+            self.skip(token.markup)
+        else:
+            raise _TraceMismatch
+
+    def skip(self, markup: str) -> None:
+        if not self.content.startswith(markup, self.pos):
+            raise _TraceMismatch
+        self.pos += len(markup)
+
+    def read_break(self, pattern: re.Pattern[str], text: str) -> None:
+        found = pattern.match(self.content, self.pos)
+        if found is None:
+            raise _TraceMismatch
+        self.spans.append(SourceSpan(text, self.pos, found.end(), False))
+        self.pos = found.end()
+
+    def read_text(self, expected: str) -> list[SourceSpan]:
+        """글 토큰 하나 — 원문 글자 그대로인 덩이와, 원문 여러 글자가 글이 된 자리(이스케이프 · 글자 참조)로 가른다."""
+        spans: list[SourceSpan] = []
+        done = 0
+        while done < len(expected):
+            special = _SPECIAL_RE.search(self.content, self.pos, self.limit)
+            end = min(special.start() if special else self.limit, self.pos + len(expected) - done)
+            text = self.content[self.pos : end]
+            if not text:
+                text, end = self.read_special()
+            if not expected.startswith(text, done):
+                raise _TraceMismatch
+            is_verbatim = self.content[self.pos : end] == text
+            spans.append(SourceSpan(text if is_verbatim else _flatten_breaks(text), self.pos, end, is_verbatim))
+            self.pos = end
+            done += len(text)
+        return spans
+
+    def read_special(self) -> tuple[str, int]:
+        """역슬래시나 "&" 자리의 (글, 끝) — 파서의 이스케이프 · 글자 참조 규칙이 읽지 않으면 그 글자 그대로다."""
+        if self.pos >= self.limit:
+            raise _TraceMismatch
+        for rule in (escape, entity):
+            state = self.point_state()
+            if rule(state, False) and state.tokens[-1].type == "text_special":
+                return state.tokens[-1].content, state.pos
+        return self.content[self.pos], self.pos + 1
+
+    def read_code(self, token: Token) -> None:
+        """코드 조각 — 안의 줄바꿈은 빈칸 하나가 되고, 양 끝이 다 빈칸이면 하나씩 떨어진다."""
+        state = self.point_state()
+        if not backtick(state, True):
+            raise _TraceMismatch
+        start, end = self.pos + len(token.markup), state.pos - len(token.markup)
+        if end - start == len(token.content) + 2:
+            start, end = start + 1, end - 1
+        code = self.content[start:end]
+        if code.replace("\n", " ") != token.content:
+            raise _TraceMismatch
+        for number, line in enumerate(code.split("\n")):
+            if number:
+                self.spans.append(SourceSpan(" ", start - 1, start, False))
+            if line:
+                self.spans.append(SourceSpan(line, start, start + len(line), True))
+            start += len(line) + 1
+        self.pos = state.pos
+
+    def read_autolink(self, tokens: Sequence[Token]) -> None:
+        """<주소> — 토큰 셋(링크 열기 · 글 · 닫기)이고 안에서는 이스케이프를 읽지 않는다. 글은 주소를 읽기 좋게 푼 것이라 원문과 다를 수 있다."""
+        state = self.point_state()
+        if [token.type for token in tokens] != ["link_open", "text", "link_close"] or not autolink(state, True):
+            raise _TraceMismatch
+        start, end, text = self.pos + 1, state.pos - 1, tokens[1].content
+        self.spans.append(SourceSpan(text, start, end, self.content[start:end] == text))
+        self.pos = state.pos
+
+    def find_link_end(self, *, is_image: bool) -> tuple[int, int]:
+        """(이름표를 닫는 "]" 자리, 주소까지 지난 끝). [글](주소)는 파서의 링크 규칙이 끝을 준다 — 참조 정의를 주지 않으니 [글][이름] · [이름] 꼴에서는
+        거짓이고, 그때는 바로 뒤에 붙은 [이름]까지다."""
+        state = self.point_state()
+        parse_label = _MARKDOWN.helpers.parseLinkLabel
+        label_end = parse_label(state, self.pos + 1, False) if is_image else parse_label(state, self.pos, True)
+        if label_end < 0:
+            raise _TraceMismatch
+        if (image if is_image else link)(state, True):
+            return label_end, state.pos
+        if label_end + 1 < self.limit and self.content[label_end + 1] == "[":
+            name_end = parse_label(state, label_end + 1)
+            if name_end >= 0:
+                return label_end, name_end + 1
+        return label_end, label_end + 1
+
+    def point_state(self) -> StateInline:
+        """파서 규칙에 물을 상태를 지금 자리로 — 표시가 있는 글에서만 만든다."""
+        if self.state is None:
+            self.state = StateInline(self.content, _MARKDOWN, {}, [])
+        self.state.pos, self.state.posMax = self.pos, self.limit
+        self.state.tokens.clear()
+        return self.state

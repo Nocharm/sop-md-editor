@@ -1,0 +1,60 @@
+// 다시 읽어도 지난 자료를 지우지 않는 API 읽기 훅 — 검토 화면은 탭으로 돌아올 때마다 다시 읽는데, 그때 끊겨도 읽던 의견 · 문서와 쓰던 글이 남아야 한다. effect는 여기에만 둔다.
+// 한 번 읽고 마는 화면은 use-api-resource를 쓴다(실패하면 자료를 비운다).
+"use client";
+
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+interface KeptState<T> {
+  key: string;
+  round: number; // 몇 번째 읽기의 답인가 — 지금 읽는 중인지 가른다
+  data: T | null;
+  error: unknown;
+}
+
+export interface KeptResource<T> {
+  data: T | null; // 마지막으로 받은 것 — 다시 읽기가 실패해도 둔다
+  error: unknown; // 마지막 읽기의 실패, 다음에 읽히면 null
+  isLoading: boolean; // 자료도 오류도 아직 없다
+  isFetching: boolean;
+  reload: () => void;
+  /** 서버 답 한 조각을 얹고 다시 읽는다 — 그 전에 나간 읽기의 답은 얹은 것보다 낡아 버린다 */
+  update: (change: (data: T) => T) => void;
+}
+
+/** key가 바뀌면 새로 읽는다. 다른 key의 자료는 보이지 않는다 */
+export function useKeptResource<T>(key: string, load: () => Promise<T>): KeptResource<T> {
+  const [state, setState] = useState<KeptState<T> | null>(null);
+  const [round, setRound] = useState(0);
+  const generation = useRef(0); // 얹은 횟수 — 얹기 전에 나간 읽기의 늦은 답을 가른다
+  const run = useEffectEvent(load); // load는 매 렌더 새 함수라 deps에 넣지 않는다 — key가 읽을 것을 정한다
+
+  useEffect(() => {
+    let isCurrent = true; // 떠났거나 다시 읽는 중이면 이 답은 버린다
+    const started = generation.current;
+    run().then(
+      (data) => {
+        if (isCurrent && started === generation.current) setState({ key, round, data, error: null });
+      },
+      (error: unknown) => {
+        if (isCurrent && started === generation.current) setState((previous) => ({ key, round, data: previous?.key === key ? previous.data : null, error }));
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [key, round]);
+
+  const current = state?.key === key ? state : null;
+  return {
+    data: current?.data ?? null,
+    error: current?.error ?? null,
+    isLoading: current === null,
+    isFetching: current === null || current.round !== round,
+    reload: () => setRound((count) => count + 1),
+    update(change) {
+      generation.current += 1;
+      setState((previous) => (previous?.key === key && previous.data !== null ? { ...previous, data: change(previous.data) } : previous));
+      setRound((count) => count + 1);
+    },
+  };
+}

@@ -21,6 +21,7 @@ from app.mail.sender import run_mail_loop
 from app.media import router as media_router
 from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
+from app.review import router as review_router
 from app.routers import admin_jobs, auth, directory, me
 from app.settings import settings
 from app.templates import router as templates_router
@@ -68,6 +69,7 @@ app.include_router(checks_router.router)
 app.include_router(flowcharts_router.router)
 app.include_router(pairs_router.router)
 app.include_router(pdf_router.router)
+app.include_router(review_router.router)
 
 
 @app.exception_handler(RequestValidationError)

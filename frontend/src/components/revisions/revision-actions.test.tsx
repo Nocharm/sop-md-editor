@@ -1,13 +1,16 @@
-// 판 단추 시험 — 서버 actions만 따라 그리고, 얼림 앞에서 글을 먼저 저장하고, 막힘 · 얼림 풀기 · 발행 · 다음 판 열기 흐름을 fetch 스텁으로 본다.
+// 판 단추 시험 — 서버 actions만 따라 그리고, 얼림 앞에서 글을 먼저 저장하고 안 닫힌 의견을 묻고, 막힘 · 얼림 풀기 · 발행 · 다음 판 열기 흐름을 fetch 스텁으로 본다.
 import { describe, expect, it, vi } from "vitest";
 
 import type { RevisionAction, RevisionDetail } from "@/lib/api-documents";
+import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { changeValue, clickTestId, findTestId, hasTestId, json, listCalls, readTestId, renderUi, stubApi, installDomHarness } from "@/test-utils/dom-harness";
+import { GENERAL_ANCHOR, makeThread } from "@/test-utils/review-fixtures";
 
 import { RevisionActions } from "./revision-actions";
 
 const FREEZE = "POST /api/revisions/7/freeze";
+const THREADS = "GET /api/revisions/7/review/threads"; // 두 언어 모두 — lang 없이
 const UNFREEZE = "POST /api/revisions/7/unfreeze";
 const PUBLISH = "POST /api/revisions/7/publish";
 const OPEN_NEXT = "POST /api/documents/3/revisions";
@@ -29,7 +32,13 @@ function makeRevision(actions: RevisionAction[]): RevisionDetail {
     sources: [],
     actions,
     addable_langs: [],
+    review: { round: null, open_counts: {} },
   };
+}
+
+/** 얼리기 앞에서 읽는 의견들 */
+function giveThreads(threads: ThreadView[]) {
+  return () => json(200, { versions: { ko: 1 }, threads });
 }
 
 function mountActions(actions: RevisionAction[], extra: Partial<Parameters<typeof RevisionActions>[0]> = {}) {
@@ -65,8 +74,9 @@ describe("RevisionActions — buttons follow the server's actions", () => {
 describe("RevisionActions — freeze", () => {
   it("saves the typed text first and freezes only after that", async () => {
     const order: string[] = [];
-    const fetchMock = stubApi({ [FREEZE]: () => json(200, makeRevision([])) });
+    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
     const flush = vi.fn(async () => {
+      expect(listCalls(fetchMock)).toEqual([]);
       order.push("flush");
       return { ok: true as const };
     });
@@ -74,7 +84,7 @@ describe("RevisionActions — freeze", () => {
     await view;
     await clickTestId("revision-action-freeze");
     expect(flush).toHaveBeenCalledTimes(1);
-    expect(listCalls(fetchMock)).toEqual([FREEZE]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
     expect(order).toEqual(["flush"]);
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
   });
@@ -92,6 +102,7 @@ describe("RevisionActions — freeze", () => {
 
   it("lists the blocking checks by language, line and text and jumps to the one that is picked", async () => {
     stubApi({
+      [THREADS]: giveThreads([]),
       [FREEZE]: () =>
         json(409, {
           detail: {
@@ -117,12 +128,97 @@ describe("RevisionActions — freeze", () => {
   });
 
   it("shows the server's reason when freezing is refused for another cause", async () => {
-    stubApi({ [FREEZE]: () => json(409, { detail: { code: "revision_not_draft" } }) });
+    stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(409, { detail: { code: "revision_not_draft" } }) });
     const { view } = mountActions(["freeze"]);
     await view;
     await clickTestId("revision-action-freeze");
     expect(readTestId("revision-action-note")).toBe(MESSAGES.en["rule.revision_not_draft"]);
     expect(hasTestId("freeze-blocked")).toBe(false);
+  });
+});
+
+describe("RevisionActions — comments still open when freezing", () => {
+  const OPEN = [
+    makeThread(1, { lang: "en", kind: "suggestion", quote: "0.5%", suggestion_text: "0.3%" }),
+    makeThread(2, { anchor: GENERAL_ANCHOR, quote: "" }),
+    makeThread(3, { kind: "follow_up", quote: "", origin: { thread_id: 1, lang: "en", quote: "wipe", suggestion_text: "clean" }, messages: [] }),
+  ];
+
+  it("asks first, counting the open comments of both languages, and freezes only after a yes", async () => {
+    const fetchMock = stubApi({ [THREADS]: giveThreads([...OPEN, makeThread(4, { state: "resolved" })]), [FREEZE]: () => json(200, makeRevision([])) });
+    const { handlers, view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe("3 comments are still open");
+    expect(readTestId("freeze-open-threads-count")).toBe("3");
+    expect([1, 2, 3].map((id) => readTestId(`freeze-open-threads-item-${id}`))).toEqual([
+      `${MESSAGES.en["lang.en"]}Seojun Lee — “0.5%”${MESSAGES.en["review.suggestion"]}`,
+      `${MESSAGES.en["lang.ko"]}Seojun Lee — ${MESSAGES.en["review.general"]}`,
+      `${MESSAGES.en["lang.ko"]}${MESSAGES.en["review.follow-up"]} — “wipe”`,
+    ]);
+    expect(listCalls(fetchMock)).toEqual([THREADS]);
+
+    await clickTestId("freeze-open-threads-confirm");
+    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+    expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
+  });
+
+  it("does nothing on Cancel, and reads the comments again the next time", async () => {
+    let threads = OPEN.slice(0, 1);
+    const fetchMock = stubApi({ [THREADS]: () => giveThreads(threads)(), [FREEZE]: () => json(200, makeRevision([])) });
+    const { handlers, view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.title-1"]);
+    await clickTestId("freeze-open-threads-cancel");
+    expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
+    expect(handlers.onChanged).not.toHaveBeenCalled();
+
+    threads = [];
+    await clickTestId("revision-action-freeze");
+    expect(listCalls(fetchMock)).toEqual([THREADS, THREADS, FREEZE]);
+  });
+
+  it("says when the comments could not be read, and still lets the writer freeze", async () => {
+    const fetchMock = stubApi({ [THREADS]: () => json(500, { detail: "boom" }), [FREEZE]: () => json(200, makeRevision([])) });
+    const { handlers, view } = mountActions(["freeze"], { onViewThreads: vi.fn() });
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(readTestId("freeze-open-threads-unknown")).toContain(MESSAGES.en["status.500"]);
+    expect(hasTestId("freeze-open-threads-count")).toBe(false);
+    expect(hasTestId("freeze-open-threads-view")).toBe(false);
+    await clickTestId("freeze-open-threads-confirm");
+    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the comments instead, when the screen can show them", async () => {
+    stubApi({ [THREADS]: giveThreads(OPEN) });
+    const onViewThreads = vi.fn<(open: readonly ThreadView[]) => void>();
+    const { handlers, view } = mountActions(["freeze"], { onViewThreads });
+    await view;
+    await clickTestId("revision-action-freeze");
+    await clickTestId("freeze-open-threads-view");
+    expect(onViewThreads.mock.lastCall?.[0].map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
+    expect(handlers.onChanged).not.toHaveBeenCalled();
+  });
+
+  it("lists a few of many and still shows the blocking checks after a yes", async () => {
+    const many = Array.from({ length: 7 }, (_, index) => makeThread(index + 1));
+    stubApi({
+      [THREADS]: giveThreads(many),
+      [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang: "ko", code: "freeze_rev", line: 0, args: {} }] } }),
+    });
+    const { view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(document.querySelectorAll('[data-testid^="freeze-open-threads-item-"]')).toHaveLength(5);
+    expect(readTestId("freeze-open-threads-dialog")).toContain("and 2 more");
+    expect(hasTestId("freeze-open-threads-view")).toBe(false); // 갈 곳을 주지 않은 화면
+    await clickTestId("freeze-open-threads-confirm");
+    expect(hasTestId("freeze-blocked-item-0")).toBe(true);
   });
 });
 
@@ -199,6 +295,17 @@ describe("RevisionActions — split (editor header)", () => {
     expect(hasTestId("revision-action-unfreeze")).toBe(false);
     await clickTestId("revision-more");
     expect(readTestId("revision-action-unfreeze")).toBe(MESSAGES.en["revision.action.unfreeze"]);
+  });
+
+  it("puts what the screen adds behind ⋯ too, even when the server offers only the primary step", async () => {
+    const onSelect = vi.fn();
+    const { view } = mountActions(["freeze"], { variant: "split", menuItems: [{ testId: "ask-review", label: "Ask", onSelect }] });
+    await view;
+    expect(hasTestId("ask-review")).toBe(false);
+    await clickTestId("revision-more");
+    await clickTestId("ask-review");
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(hasTestId("ask-review")).toBe(false);
   });
 
   it("draws no ⋯ when the server offers only the primary step", async () => {

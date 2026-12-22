@@ -16,11 +16,12 @@ from app.checks.collect import SourceContext, collect_checks, load_source_contex
 from app.clock import now
 from app.dialect import DocTree, Issue, ParsedDocument, build_doc_tree, parse_document
 from app.documents.models import Document, Revision, RevisionSource
-from app.documents.service import SourceMeta, add_snapshot, load_document, record_event
+from app.documents.service import SourceMeta, add_snapshot, load_document, lock_revision, record_event
 from app.documents.service import list_addable_langs as list_addable_langs  # 판정은 service 한 곳(add_source가 쓴다) — 화면 쪽은 lifecycle로 부른다
 from app.errors import raise_rule
 from app.pairs import PairSide, check_pairs
 from app.pdf.service import delete_stored_pdfs, store_revision_pdf, typeset_revision
+from app.review.freeze import settle_review_on_freeze
 from app.sysadmin import is_sysadmin
 from app.templates.service import get_active_rule_set
 
@@ -72,8 +73,9 @@ def check_freeze_extras(
 async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str) -> Revision:
     """얼림 차례(이 차례가 판정이다): 판 잠금(저장과 같은 FOR UPDATE — 검사와 얼림 사이에 저장이 끼지 않게) → draft · 권한 →
     언어마다 검사 모음 + 얼림 검사, 막는 것이 있으면 409 checks_blocking → 물자국 없이 한 번 조판(두 언어면 한 파일에 두 세트 — D28) →
-    상태를 조건부로 바꾸고 원문 version 대조 → 보관본 하나 · 언어마다 freeze 기록 · 사건 → commit 하나. 조판 · 보관이 실패하면 판은 draft 그대로."""
-    revision = await _lock_revision(session, revision_id)
+    상태를 조건부로 바꾸고 원문 version 대조 → 보관본 하나 · 언어마다 freeze 기록 → 검토 정리(차수를 닫고, 열린 의견은 막지 않고 id만 사건에 — D38) ·
+    사건 → commit 하나. 조판 · 보관이 실패하면 판은 draft 그대로."""
+    revision = await lock_revision(session, revision_id)
     if revision.state != "draft":
         raise_rule(409, "revision_not_draft")
     sources = await _load_sources(session, revision.id, with_text=True)
@@ -113,14 +115,15 @@ async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str
     await store_revision_pdf(session, revision_id=revision.id, data=pdf, actor=actor)
     for item in checked:
         add_snapshot(session, item.row, reason="freeze", actor=actor, at=at)
-    await record_event(session, revision.id, "freeze", actor, {"pdf_sha256": hashlib.sha256(pdf).hexdigest()})
+    open_thread_ids = await settle_review_on_freeze(session, revision_id=revision.id, actor=actor, at=at)
+    await record_event(session, revision.id, "freeze", actor, {"pdf_sha256": hashlib.sha256(pdf).hexdigest(), "open_thread_ids": open_thread_ids})
     await session.commit()
     return revision
 
 
 async def unfreeze_revision(session: AsyncSession, *, revision_id: int, actor: str, reason: str) -> Revision:
     """얼림 풀기(승인 시스템이 돌려보냄) — frozen → draft, 보관본을 지우고 사유와 지운 PDF의 sha256(없었으면 null)을 사건에(D8)."""
-    revision = await _lock_revision(session, revision_id)
+    revision = await lock_revision(session, revision_id)
     if revision.state != "frozen":
         raise_rule(409, "not_frozen")
     _ensure_allowed(revision, await _load_sources(session, revision.id, with_text=False), actor, "unfreeze")
@@ -133,7 +136,7 @@ async def unfreeze_revision(session: AsyncSession, *, revision_id: int, actor: s
 
 async def publish_revision(session: AsyncSession, *, revision_id: int, actor: str, approved_on: date, effective_on: date) -> Revision:
     """발행 표시 — 앱은 승인 시스템과 이어지지 않아 작성자가 승인일 · 시행일을 적는다(설계 §6.1). 보관본은 그대로 발행본이 된다."""
-    revision = await _lock_revision(session, revision_id)
+    revision = await lock_revision(session, revision_id)
     if revision.state != "frozen":
         raise_rule(409, "not_frozen")
     _ensure_allowed(revision, await _load_sources(session, revision.id, with_text=False), actor, "publish")
@@ -190,14 +193,6 @@ def _ensure_allowed(revision: Revision, sources: Sequence[RevisionSource], actor
     # draft · frozen 판은 늘 문서의 마지막 판이다(새 판은 발행된 마지막 판에서만 열린다) — is_latest는 이 판정에 쓰이지 않는다
     if action not in list_revision_actions(revision, sources, login_id=actor, sysadmin=is_sysadmin(actor), is_latest=True):
         raise_rule(403, "not_allowed")
-
-
-async def _lock_revision(session: AsyncSession, revision_id: int) -> Revision:
-    """저장(service._lock_source)과 같은 잠금 — 판 행 FOR UPDATE(PG). 판 상태를 바꾸는 일은 모두 이것부터."""
-    revision = await session.get(Revision, revision_id, with_for_update=True, populate_existing=True)
-    if revision is None:
-        raise_rule(404, "revision_not_found")
-    return revision
 
 
 async def _lock_latest_revision(session: AsyncSession, document_id: int) -> Revision:

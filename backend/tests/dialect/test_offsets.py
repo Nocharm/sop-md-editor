@@ -4,7 +4,7 @@ import pytest
 
 import time
 
-from app.dialect import TextEdit, from_utf16_index, to_utf16_edit, to_utf16_edits, to_utf16_index
+from app.dialect import TextEdit, Utf16Index, from_utf16_index, to_utf16_edit, to_utf16_edits, to_utf16_index
 
 
 def test_utf16() -> None:
@@ -50,3 +50,20 @@ def test_utf16_batch_is_linear_on_a_long_text() -> None:
 
     assert len(converted) == len(edits) > 5_000 and time.perf_counter() - started < 0.5
     assert converted[-1] == to_utf16_edit(text, edits[-1])
+
+
+def test_utf16_index_equals_the_single_conversions() -> None:
+    text = "😀 가나 𝄞 a😀😀끝\n"
+    index = Utf16Index(text)
+
+    assert [index.to_utf16(at) for at in range(len(text) + 1)] == [to_utf16_index(text, at) for at in range(len(text) + 1)]
+    for u16 in range(-1, len(text) + 8):
+        try:
+            expected = from_utf16_index(text, u16)
+        except ValueError:  # 글 밖이거나 서로게이트 짝 가운데
+            with pytest.raises(ValueError):
+                index.from_utf16(u16)
+        else:
+            assert index.from_utf16(u16) == expected
+    with pytest.raises(ValueError):
+        index.to_utf16(len(text) + 1)

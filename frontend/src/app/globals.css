@@ -29,6 +29,8 @@
   --color-rail-line: var(--rail-line);
   --color-warn: var(--warn-ink);
   --color-danger: var(--danger-ink);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-diff-ins-bg: var(--diff-ins-bg);
   --color-status-draft-bg: var(--status-draft-bg);
   --color-status-draft-ink: var(--status-draft-ink);
   --color-status-draft-line: var(--status-draft-line);

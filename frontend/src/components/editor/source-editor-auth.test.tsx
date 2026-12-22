@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { RevisionDetail, SourceView } from "@/lib/api-documents";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
-import { clickTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { clickTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi as stubRoutes } from "@/test-utils/dom-harness";
+import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import { SourceEditor } from "./source-editor";
 
@@ -36,6 +37,7 @@ const REVISION: RevisionDetail = {
   sources: [],
   actions: [],
   addable_langs: [],
+  review: { round: null, open_counts: {} },
 };
 
 const SAVE = "PUT /api/revisions/7/sources/ko";
@@ -44,8 +46,13 @@ const KEPT_KEY = "smde.keptText.7.ko";
 const SIGNED_OUT = () => json(401, { detail: "missing bearer token" });
 const SAVED = () => json(200, { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" });
 
+/** 편집 화면이 스스로 읽는 검토는 빈 답으로 */
+function stubApi(routes: Parameters<typeof stubRoutes>[0]) {
+  return stubRoutes({ ...makeQuietReview(7), ...routes });
+}
+
 async function mountEditor(signInAgain: SignInAgain | null): Promise<EditorView> {
-  const editor = <SourceEditor revision={REVISION} source={SOURCE} header={{ crumbs: [], title: "Gloves", meta: null }} onReload={() => {}} onRevisionChanged={() => {}} onOpenedNext={() => {}} onOpenSource={() => {}} onOpenPairs={() => {}} onLanguageAdded={async () => {}} />;
+  const editor = <SourceEditor revision={REVISION} source={SOURCE} header={{ crumbs: [], title: "Gloves", meta: null }} onReload={() => {}} onRevisionChanged={() => {}} onOpenedNext={() => {}} onOpenSource={() => {}} onOpenPairs={() => {}} onOpenThread={() => {}} onLanguageAdded={async () => {}} />;
   await renderUi(signInAgain ? <SignInAgainContext.Provider value={signInAgain}>{editor}</SignInAgainContext.Provider> : editor);
   const content = document.querySelector(".cm-content");
   const view = content instanceof HTMLElement ? EditorView.findFromDOM(content) : null;
