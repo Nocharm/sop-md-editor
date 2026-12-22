@@ -1,6 +1,6 @@
 """Word 구조 나무 자료형 · 한도 상수 · 거절 예외 — 읽기(reader)가 만들고 뒤 스텝(W2 · W3 · W4 · W7)은 이것만 본다.
 
-자식 프로세스 경계를 넘어 피클되므로 모두 frozen dataclass · 튜플 · 평범한 값이다(slots 쓰지 않음 — frozen + slots는 피클이 깨진다).
+모두 frozen dataclass · 튜플 · 평범한 값이다. 이 나무는 자식 안에서만 산다 — 부모로 넘어가는 것은 ImportDraft뿐이고 JSON으로 건넨다(wire.py).
 글자 · 수는 문서에 적힌 그대로이고, 거르고 바꾸는 판정은 여기 없다(W2의 몫).
 """
 
@@ -18,8 +18,9 @@ MAX_DOCUMENT_XML_BYTES = 24 * _MIB  # word/document.xml 풀린 크기
 MAX_XML_PART_BYTES = 8 * _MIB  # 그 밖 XML 부분(스타일 · 번호 · 머리말 · 각주 · 관계)의 풀린 크기
 MAX_XML_DEPTH = 200  # XML 요소 겹침 깊이 — 파이썬 재귀(약 1000틀) 안에서 읽기 · 변경 수락이 끝나게(표 하나 ≈ 3겹)
 MAX_XML_ELEMENTS = 1_500_000  # XML 부분 하나의 요소 수 — 나무가 메모리 한도(1 GiB) 안에서 지어지게(칸 10만 개 문서 ≈ 80만)
-MAX_IMAGE_BYTES = MAX_UNZIPPED_BYTES  # 읽어 나무에 싣는 그림 바이트의 합 — 풀린 합 한도 안이면 25 MiB 파일이 이것으로 거절되지 않는다(부모 메모리는 worker의 STRUCTURE 상한과 합쳐 맞춘다)
-MAX_TREE_NODES = 250_000  # 나무의 문단 + 칸 + 글 안 조각 수 — 구조 피클(약 60바이트/노드, worker.MAX_STRUCTURE_BYTES 16 MiB)이 한도 안에 들게 자식이 먼저 거절한다
+MAX_IMAGE_BYTES = MAX_UNZIPPED_BYTES  # 읽어 나무에 싣는 그림 바이트의 합 — 풀린 합 한도 안이면 25 MiB 파일이 이것으로 거절되지 않는다(부모 메모리는 worker의 META 상한과 따로 세어 각각 backend 메모리 절반 안 — tests/test_deploy_config.py)
+MAX_TREE_NODES = 250_000  # 나무의 문단 + 칸 + 글 안 조각 수 — 자식 안 메모리(RLIMIT_AS)가 한도 안에 들게 자식이 먼저 거절한다
+MAX_SOURCE_CHARS = 500_000  # 언어 하나의 원문 글자 수(D19) — app.text_input.MAX_SOURCE_CHARS와 같다(넘는 원문은 만들어도 저장하지 못한다)
 MAX_PATH_CHARS = 500  # 문단 · 표의 xml 경로 길이 — 깊이 겹친 문서에서 문단마다 긴 글이 곱으로 불지 않게
 MAX_STYLE_NAME_CHARS = 100
 MAX_HREF_CHARS = 2048
@@ -38,7 +39,7 @@ NOT_DOCX = "not_docx"  # zip이지만 word/document.xml이 없다
 INVALID_FORMAT = "invalid_format"  # 부분이 없거나 항목이 깨졌다
 INVALID_XML = "invalid_xml"  # XML이 아니거나 DTD가 있다(what = "dtd")
 ALT_CHUNK = "alt_chunk"  # 다른 문서를 끼운 altChunk
-TOO_LARGE = "too_large"  # 한도를 넘었다(what = file | part | images | elements)
+TOO_LARGE = "too_large"  # 한도를 넘었다(what = file | part | images | elements | nodes | source)
 TOO_DEEP = "too_deep"  # 요소가 너무 깊이 겹쳤다
 
 
@@ -46,7 +47,7 @@ class WordRejected(Exception):
     """받지 않는 파일 — code는 위 상수, what · limit은 한도에 걸렸을 때 무엇이 얼마를 넘었는지."""
 
     def __init__(self, code: str, what: str = "", limit: int | None = None) -> None:
-        # args에 모두 넣어야 피클로 되살아날 때도 같은 예외다
+        # args에 모두 넣어야 복사 · 되살리기에서도 같은 예외다
         super().__init__(code, what, limit)
         self.code = code
         self.what = what
@@ -67,6 +68,7 @@ class WordLimits:
     max_xml_elements: int = MAX_XML_ELEMENTS
     max_image_bytes: int = MAX_IMAGE_BYTES
     max_tree_nodes: int = MAX_TREE_NODES
+    max_source_chars: int = MAX_SOURCE_CHARS
 
 
 # --- 글 안(인라인) 조각 ---

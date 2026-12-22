@@ -1,6 +1,6 @@
 # 흐름도 API 계약 (4단계)
 
-흐름도 그리기 창(`frontend/src/lib/api-flowchart.ts`)과 backend(`app/checks/` · 순수 모듈 `app/dialect/flowchart/`)가 함께 보는 계약. 결정은 계획 · 설계의 D42~D51. 배치 · 선 · 크기 · Mermaid 글은 모두 서버가 정하고 화면은 받은 값을 그린다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
+흐름도 그리기 창(`frontend/src/lib/api-flowchart.ts`)과 backend(`app/checks/` · 순수 모듈 `app/dialect/flowchart/`)가 함께 보는 계약. 결정은 설계 §12의 D42~D51. 배치 · 선 · 크기 · Mermaid 글은 모두 서버가 정하고 화면은 받은 값을 그린다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
 
 - 로그인한 누구나, 저장하지 않는다(표 격자 API와 같게). 계산은 스레드에서.
 - 길이의 단위는 pt(인쇄와 같은 값 — 화면은 그대로 CSS px로 써도 비율이 같다), 줄은 0부터.
