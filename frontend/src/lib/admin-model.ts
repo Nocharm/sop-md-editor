@@ -1,6 +1,6 @@
 // 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자.
 import type { BatchRun, HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
-import type { Lang } from "./i18n-messages";
+import { MESSAGES, type Lang } from "./i18n-messages";
 import type { IconEntry, IconStatus } from "./api-media";
 
 export type IconStatusFilter = IconStatus | "all";
@@ -92,22 +92,13 @@ export function findBatchRunAt(runs: BatchRun[], job: string, outcome: string): 
   return runs.find((run) => run.job === job && run.outcome === outcome)?.ran_at ?? null;
 }
 
-/** 서버가 까닭을 적는 코드(backend HR 동기화 — 지키는 문 여섯 + 회차 실패 둘). 문구는 admin.directory.reason.<code> */
-export const HR_REASON_CODES = [
-  "employees_count_mismatch",
-  "departments_count_mismatch",
-  "employees_empty",
-  "departments_empty",
-  "employees_deactivate_cap",
-  "departments_delete_cap",
-  "source_failed",
-  "internal_error",
-] as const;
+/** 까닭 코드의 문구 열쇠 — 코드 목록을 따로 두지 않고 문구 표에 있는지로 안다(backend에 문이 늘어도 문구만 더하면 된다) */
+const HR_REASON_KEY_PREFIX = "admin.directory.reason.";
 
 export interface HrReason {
-  /** HR_REASON_CODES에 있으면 그 코드, 아니면 "unknown" */
+  /** admin.directory.reason.<코드> 문구가 있으면 그 코드, 아니면 "unknown" */
   code: string;
-  /** 코드 뒤의 글(수 · 예외 이름 · HTTP 상태만 든다) — 모르는 코드면 받은 글 전체 */
+  /** 코드 뒤의 글 — 서버가 쓴 숫자 · 예외 이름 · HTTP 상태 · 짧은 영어 구절("header 9, rows 8")이라 번역되지 않는다. 모르는 코드면 받은 글 전체 */
   detail: string | null;
 }
 
@@ -118,11 +109,11 @@ export function parseHrReason(text: string | null): HrReason | null {
   const split = trimmed.indexOf(":");
   const code = (split === -1 ? trimmed : trimmed.slice(0, split)).trim();
   const detail = split === -1 ? "" : trimmed.slice(split + 1).trim();
-  if ((HR_REASON_CODES as readonly string[]).includes(code)) return { code, detail: detail || null };
+  if (Object.hasOwn(MESSAGES.en, HR_REASON_KEY_PREFIX + code)) return { code, detail: detail || null };
   return { code: "unknown", detail: trimmed };
 }
 
-/** 지금 맞추기 앞에 확인을 받아야 하나 — 미리 보기가 없었거나, 비활성 · 부서 지움이 있을 때. 서버가 같은 것을 막지는 않는다(사람의 확인일 뿐) */
+/** 지금 동기화 앞에 확인을 받아야 하나 — 미리 보기가 없었거나, 비활성 · 부서 지움이 있을 때. 서버가 같은 것을 막지는 않는다(사람의 확인일 뿐) */
 export function needsSyncConfirm(preview: HrSyncPreview | null): boolean {
   if (preview === null) return true;
   return preview.deactivated > 0 || preview.departments_deleted > 0;
@@ -141,8 +132,13 @@ export function buildRunCountArgs(counts: HrSyncCounts): Record<string, number> 
   };
 }
 
-/** 표본 목록이 서버 상한(50)에 닿았나 — 닿았으면 "처음 50개"라고 말한다 */
-export const HR_SAMPLE_CAP = 50; // backend 미리 보기 목록 상한
-export function isSampleCapped(list: readonly string[]): boolean {
-  return list.length >= HR_SAMPLE_CAP;
+/** 미리 본 시각이 가장 최근 회차보다 앞이면 낡은 미리 보기 — 그 사이 HR 자료가 바뀌었을 수 있어 확인에서는 없는 것으로 본다(시각은 브라우저와 서버의 것을 견주므로 어긋나면 확인을 더 받는 쪽으로만 틀린다) */
+export function isPreviewStale(previewedAt: string, latestRunAt: string | null | undefined): boolean {
+  if (!latestRunAt) return false;
+  return Date.parse(latestRunAt) > Date.parse(previewedAt);
+}
+
+/** 표본 목록이 전체보다 짧은가 — 서버는 표본을 50개로 자르지만 전체 수(total)는 같은 응답에 있어, 정확히 50이면 잘리지 않았다 */
+export function isSampleCapped(items: readonly string[], total: number): boolean {
+  return total > items.length;
 }

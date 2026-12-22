@@ -127,4 +127,95 @@ describe("DirectoryTab", () => {
     await clickTestId("directory-sync-run");
     expect(readTestId("directory-action-error")).toContain("120 seconds");
   });
+
+  it("drops the old preview when a new preview fails, so Sync now asks with the no-preview words", async () => {
+    let previews = 0;
+    const fetchMock = stubApi({
+      ...routes(STATUS_OK, []),
+      "GET /api/admin/hr-sync/preview": () => (++previews === 1 ? json(200, makePreview()) : json(502, { detail: { code: "hr_source_failed", reason: "TimeoutError" } })),
+      "POST /api/admin/hr-sync": () => json(200, { ...ZERO, trigger: "manual", ran_at: "2026-12-22T10:00:00+09:00", aborted_reason: null }),
+    });
+    await renderUi(<DirectoryTab />);
+    await clickTestId("directory-preview-run");
+    expect(hasTestId("directory-preview")).toBe(true);
+    await clickTestId("directory-preview-run");
+    expect(hasTestId("directory-action-error")).toBe(true);
+    expect(hasTestId("directory-preview")).toBe(false);
+    await clickTestId("directory-sync-run");
+    expect(readTestId("directory-confirm-text")).toContain("No preview has been run yet");
+    expect(listCalls(fetchMock).some((call) => call.startsWith("POST"))).toBe(false);
+  });
+
+  it("drops the preview when the sync fails, so the next Sync now asks again", async () => {
+    stubApi({
+      ...routes(STATUS_OK, []),
+      "GET /api/admin/hr-sync/preview": () => json(200, makePreview()),
+      "POST /api/admin/hr-sync": () => json(409, { detail: { code: "hr_sync_running" } }),
+    });
+    await renderUi(<DirectoryTab />);
+    await clickTestId("directory-preview-run");
+    await clickTestId("directory-sync-run");
+    expect(hasTestId("directory-action-error")).toBe(true);
+    expect(hasTestId("directory-preview")).toBe(false);
+    await clickTestId("directory-sync-run");
+    expect(readTestId("directory-confirm-text")).toContain("No preview has been run yet");
+  });
+
+  it("treats a preview older than the newest run as no preview", async () => {
+    const newerRun: HrSyncRun = { ...RUN, ran_at: "2999-01-01T00:00:00+09:00", outcome: "success", detail: null };
+    stubApi({
+      ...routes(STATUS_OK, [], [newerRun]),
+      "GET /api/admin/hr-sync/preview": () => json(200, makePreview()),
+    });
+    await renderUi(<DirectoryTab />);
+    await clickTestId("directory-preview-run");
+    expect(readTestId("directory-preview-at")).toContain("Previewed at");
+    await clickTestId("directory-sync-run");
+    expect(readTestId("directory-confirm-text")).toContain("No preview has been run yet");
+  });
+
+  it("clears the first result when a second sync starts and fails, and shows when a result ran", async () => {
+    let posts = 0;
+    stubApi({
+      ...routes(STATUS_OK, []),
+      "POST /api/admin/hr-sync": () => (++posts === 1
+        ? json(200, { ...ZERO, created: 8, trigger: "manual", ran_at: "2026-12-22T10:00:00+09:00", aborted_reason: null })
+        : json(409, { detail: { code: "hr_sync_too_soon", seconds: 240 } })),
+    });
+    await renderUi(<DirectoryTab />);
+    await clickTestId("directory-sync-run");
+    await clickTestId("directory-confirm-run");
+    expect(readTestId("directory-result-created")).toBe("8");
+    expect(readTestId("directory-result-at")).toContain("2026");
+    expect(findTestId("directory-result").querySelector('[role="status"]')).not.toBeNull();
+    await clickTestId("directory-sync-run");
+    await clickTestId("directory-confirm-run");
+    expect(readTestId("directory-action-error")).toContain("240 seconds");
+    expect(hasTestId("directory-result")).toBe(false);
+  });
+
+  it("says the sample is capped only when the total is more than the list", async () => {
+    const fifty = Array.from({ length: 50 }, (_, index) => `hr.p${index}`);
+    const previews = [makePreview({ created: 50, create_login_ids: fifty }), makePreview({ created: 51, create_login_ids: fifty })];
+    let next = 0;
+    stubApi({ ...routes(STATUS_OK, []), "GET /api/admin/hr-sync/preview": () => json(200, previews[next++]) });
+    await renderUi(<DirectoryTab />);
+    await clickTestId("directory-preview-run");
+    expect(readTestId("directory-sample-create")).not.toContain("First 50 only");
+    await clickTestId("directory-preview-run");
+    expect(readTestId("directory-sample-create")).toContain("First 50 only");
+  });
+
+  it("announces working text in a status region", async () => {
+    let release: (value: Response) => void = () => undefined;
+    stubApi({
+      ...routes(STATUS_OK, []),
+      "GET /api/admin/hr-sync/preview": () => new Promise<Response>((resolve) => { release = resolve; }),
+    });
+    await renderUi(<DirectoryTab />);
+    await clickTestId("directory-preview-run");
+    const busy = findTestId("directory-busy");
+    expect(busy.parentElement?.getAttribute("role")).toBe("status");
+    release(json(200, makePreview()));
+  });
 });

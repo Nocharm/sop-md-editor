@@ -9,7 +9,7 @@ import {
   formatBytes,
   getNextVersion,
   groupRuleSetsByKind,
-  HR_REASON_CODES,
+  isPreviewStale,
   isSampleCapped,
   listMergeTargets,
   needsSyncConfirm,
@@ -161,11 +161,18 @@ describe("parseHrReason", () => {
     expect(parseHrReason("  ")).toBeNull();
   });
 
-  it("has an en and ko message for every code and for unknown", () => {
-    for (const code of [...HR_REASON_CODES, "unknown"]) {
-      expect(MESSAGES.en[`admin.directory.reason.${code}`], code).toBeTruthy();
-      expect(MESSAGES.ko[`admin.directory.reason.${code}`], code).toBeTruthy();
+  it("knows a code by its message, so every reason message has both languages and a new one needs no list", () => {
+    const keys = Object.keys(MESSAGES.en).filter((key) => key.startsWith("admin.directory.reason."));
+    expect(keys.length).toBeGreaterThanOrEqual(9);
+    for (const key of keys) {
+      expect(MESSAGES.ko[key], key).toBeTruthy();
+      const code = key.slice("admin.directory.reason.".length);
+      expect(parseHrReason(code + ": x")?.code, code).toBe(code);
     }
+  });
+
+  it("does not take an inherited property name as a code", () => {
+    expect(parseHrReason("constructor: 1")).toEqual({ code: "unknown", detail: "constructor: 1" });
   });
 });
 
@@ -190,8 +197,18 @@ describe("buildRunCountArgs / isSampleCapped", () => {
     expect(args).toEqual({ created: 8, updated: 0, deactivated: 1, reactivated: 0, depts_created: 4, depts_updated: 0, depts_deleted: 2 });
   });
 
-  it("says capped only at the server limit of 50", () => {
-    expect(isSampleCapped(Array.from({ length: 49 }, String))).toBe(false);
-    expect(isSampleCapped(Array.from({ length: 50 }, String))).toBe(true);
+  it("says capped only when the total is more than the list shows", () => {
+    expect(isSampleCapped(Array.from({ length: 49 }, String), 49)).toBe(false);
+    expect(isSampleCapped(Array.from({ length: 50 }, String), 50)).toBe(false);
+    expect(isSampleCapped(Array.from({ length: 50 }, String), 51)).toBe(true);
+  });
+});
+
+describe("isPreviewStale", () => {
+  it("is stale only when a run is newer than the preview", () => {
+    expect(isPreviewStale("2026-12-22T10:00:00+09:00", "2026-12-22T10:00:01+09:00")).toBe(true);
+    expect(isPreviewStale("2026-12-22T10:00:00+09:00", "2026-12-22T09:59:59+09:00")).toBe(false);
+    expect(isPreviewStale("2026-12-22T10:00:00+09:00", null)).toBe(false);
+    expect(isPreviewStale("2026-12-22T01:00:00Z", "2026-12-22T10:00:01+09:00")).toBe(true);
   });
 });

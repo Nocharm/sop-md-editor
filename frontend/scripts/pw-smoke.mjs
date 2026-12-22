@@ -655,9 +655,12 @@ async function step13AdminDirectorySync() {
   assert(previewPeople === "8", "the preview shows " + previewPeople + " new people, expected 8 (fake HR normal scenario)");
   assert(previewDepartments === "4", "the preview shows " + previewDepartments + " new departments, expected 4");
 
+  // the next orphans read after the click is the one the sync triggers (registered before the click so it cannot be missed)
+  const orphansAfterSync = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === "/api/admin/hr-sync/orphans", { timeout: TIMEOUT_MS });
   await byId(page, "directory-sync-run").click();
-  await page.waitForSelector('[data-testid="directory-result"], [data-testid="directory-confirm-run"]'); // a confirm only when the preview showed deactivations or department deletions
-  if (await byId(page, "directory-confirm-run").isVisible()) await byId(page, "directory-confirm-run").click();
+  // fresh DB + normal fake scenario: the preview has no deactivations and no department deletions, so Sync now must not ask
+  await page.waitForSelector('[data-testid="directory-result"], [data-testid="directory-confirm"]');
+  assert((await byId(page, "directory-confirm").count()) === 0, "a confirm opened although the preview showed no deactivations and no department deletions");
   await byId(page, "directory-result").waitFor();
   assert((await byId(page, "directory-result").getAttribute("data-aborted")) === "false", "the sync stopped: " + (await byId(page, "directory-result").innerText()));
   const created = (await byId(page, "directory-result-created").innerText()).trim();
@@ -671,7 +674,10 @@ async function step13AdminDirectorySync() {
   assert(found.ok(), "GET /api/directory/employees answered " + found.status());
   assert(JSON.stringify(await found.json()).includes("hr.alpha"), "hr.alpha is not in the directory after the sync");
 
-  await byId(page, "directory-orphans-empty").waitFor(); // every document's department still exists
+  const orphansResponse = await orphansAfterSync;
+  const orphansBody = await orphansResponse.json();
+  assert(Array.isArray(orphansBody) && orphansBody.length === 0, "the orphans read after the sync is not empty: " + JSON.stringify(orphansBody).slice(0, 200)); // every document's department still exists
+  await byId(page, "directory-orphans-empty").waitFor();
 }
 
 const STEPS = [

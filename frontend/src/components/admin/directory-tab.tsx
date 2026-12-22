@@ -1,4 +1,4 @@
-// 관리 · Directory sync 탭 — 상태(설정 · 켜짐 · 다음 실행 · 마지막 성공 · 실패) · 미리 보기(수 + 표본, 아무것도 쓰지 않음) · 지금 맞추기(비활성 · 부서 지움이 있거나 미리 보기가 없으면 확인 창) · 최근 기록 표 · 고아 부서 목록.
+// 관리 · Directory sync 탭 — 상태(설정 · 켜짐 · 다음 실행 · 마지막 성공 · 실패) · 미리 보기(수 + 표본, 아무것도 쓰지 않음) · 지금 동기화(비활성 · 부서 지움이 있거나 미리 보기가 없거나 낡았으면 확인 창) · 최근 기록 표 · 고아 부서 목록.
 // 화면 꼴 출처: sop-archivist frontend/src/components/admin/hr-sync-panel.tsx(2026-12-22, 꼴만 보고 다시 씀). 판정은 서버가 보낸 값만 그린다.
 "use client";
 
@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { buildRunCountArgs, isSampleCapped, needsSyncConfirm, parseHrReason } from "@/lib/admin-model";
+import { buildRunCountArgs, isPreviewStale, isSampleCapped, needsSyncConfirm, parseHrReason } from "@/lib/admin-model";
 import { describeApiError } from "@/lib/api";
 import { runHrSync, previewHrSync, type HrSyncCounts, type HrSyncPreview, type HrSyncResult } from "@/lib/api-admin";
 import { formatDateTime } from "@/lib/documents-model";
@@ -79,35 +79,39 @@ function Counts({ prefix, counts }: { prefix: string; counts: HrSyncCounts }) {
   );
 }
 
-function SampleList({ id, title, items }: { id: string; title: string; items: string[] }) {
+function SampleList({ id, title, items, total }: { id: string; title: string; items: string[]; total: number }) {
   const t = useT();
   if (items.length === 0) return null;
   return (
     <div data-testid={id} className="flex flex-col gap-1">
       <h4 className="text-xs font-medium text-ink-3">
         {title} ({items.length}
-        {isSampleCapped(items) ? ` · ${t("admin.directory.sample.capped", { n: items.length })}` : ""})
+        {isSampleCapped(items, total) ? ` · ${t("admin.directory.sample.capped", { n: items.length })}` : ""})
       </h4>
       <p className="break-words font-mono text-xs text-ink-2">{items.join(", ")}</p>
     </div>
   );
 }
 
-function PreviewTile({ preview }: { preview: HrSyncPreview }) {
+function PreviewTile({ preview, previewedAt }: { preview: HrSyncPreview; previewedAt: string }) {
   const t = useT();
+  const [lang] = useLang();
   return (
     <section data-testid="directory-preview" className={TILE_CLASS}>
       <h3 className="text-sm font-semibold">{t("admin.directory.preview-title")}</h3>
+      <p data-testid="directory-preview-at" className="text-xs text-ink-3">
+        {t("admin.directory.preview-at", { at: formatDateTime(previewedAt, lang) })}
+      </p>
       {preview.would_abort ? (
         <p data-testid="directory-preview-abort" role="alert" className="text-sm text-warn">
           {t("admin.directory.abort-preview")} <ReasonText text={preview.would_abort} />
         </p>
       ) : null}
       <Counts prefix="directory-preview" counts={preview} />
-      <SampleList id="directory-sample-create" title={t("admin.directory.sample.create")} items={preview.create_login_ids} />
-      <SampleList id="directory-sample-deactivate" title={t("admin.directory.sample.deactivate")} items={preview.deactivate_login_ids} />
-      <SampleList id="directory-sample-reactivate" title={t("admin.directory.sample.reactivate")} items={preview.reactivate_login_ids} />
-      <SampleList id="directory-sample-delete-dept" title={t("admin.directory.sample.delete-dept")} items={preview.delete_dept_codes} />
+      <SampleList id="directory-sample-create" title={t("admin.directory.sample.create")} items={preview.create_login_ids} total={preview.created} />
+      <SampleList id="directory-sample-deactivate" title={t("admin.directory.sample.deactivate")} items={preview.deactivate_login_ids} total={preview.deactivated} />
+      <SampleList id="directory-sample-reactivate" title={t("admin.directory.sample.reactivate")} items={preview.reactivate_login_ids} total={preview.reactivated} />
+      <SampleList id="directory-sample-delete-dept" title={t("admin.directory.sample.delete-dept")} items={preview.delete_dept_codes} total={preview.departments_deleted} />
       <p data-testid="directory-preview-orphans-after" className="text-sm text-ink-2">
         {t("admin.directory.orphans-after", { n: preview.orphan_documents_after })}
       </p>
@@ -117,15 +121,19 @@ function PreviewTile({ preview }: { preview: HrSyncPreview }) {
 
 function ResultTile({ result }: { result: HrSyncResult }) {
   const t = useT();
+  const [lang] = useLang();
   return (
     <section data-testid="directory-result" data-aborted={result.aborted_reason ? "true" : "false"} className={TILE_CLASS}>
       <h3 className="text-sm font-semibold">{t("admin.directory.result-title")}</h3>
+      <p data-testid="directory-result-at" className="text-xs text-ink-3">
+        {t("admin.directory.result-at", { at: formatDateTime(result.ran_at, lang) })}
+      </p>
       {result.aborted_reason ? (
         <p data-testid="directory-result-abort" role="alert" className="text-sm text-warn">
           {t("admin.directory.abort-result")} <ReasonText text={result.aborted_reason} />
         </p>
       ) : (
-        <p className="text-sm text-ink-2">{t("admin.directory.result-done")}</p>
+        <p role="status" className="text-sm text-ink-2">{t("admin.directory.result-done")}</p>
       )}
       <Counts prefix="directory-result" counts={result} />
     </section>
@@ -136,7 +144,7 @@ export function DirectoryTab() {
   const t = useT();
   const [lang] = useLang();
   const { status, runs, orphans, reloadAll } = useDirectorySync();
-  const [preview, setPreview] = useState<HrSyncPreview | null>(null);
+  const [previewState, setPreviewState] = useState<{ data: HrSyncPreview; at: string } | null>(null);
   const [result, setResult] = useState<HrSyncResult | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [busy, setBusy] = useState<"preview" | "sync" | null>(null);
@@ -145,13 +153,16 @@ export function DirectoryTab() {
   const info = status.data;
   const canAct = info?.configured === true && busy === null;
   const none = t("admin.directory.none");
+  // 확인 창 판정은 최근 회차보다 앞서 본 미리 보기를 없는 것으로 본다 — 그 사이 HR 자료가 바뀌었을 수 있다
+  const preview = previewState && !isPreviewStale(previewState.at, runs.data?.[0]?.ran_at) ? previewState.data : null;
 
   async function handlePreview() {
     setActionError(null);
     setResult(null);
+    setPreviewState(null); // 새 미리 보기가 실패해도 옛 것이 남아 확인을 건너뛰게 하지 않는다
     setBusy("preview");
     try {
-      setPreview(await previewHrSync());
+      setPreviewState({ data: await previewHrSync(), at: new Date().toISOString() });
     } catch (caught) {
       setActionError(caught);
     }
@@ -161,11 +172,13 @@ export function DirectoryTab() {
   async function handleSync() {
     setIsConfirmOpen(false);
     setActionError(null);
+    setResult(null); // 실패한 이번 시도 밑에 지난 결과가 남아 이번 것처럼 읽히지 않게
     setBusy("sync");
     try {
       setResult(await runHrSync());
-      setPreview(null); // 맞춘 뒤의 미리 보기는 낡았다 — 다음 맞추기는 다시 확인을 받는다
+      setPreviewState(null); // 동기화한 뒤의 미리 보기는 낡았다 — 다음 동기화는 다시 확인을 받는다
     } catch (caught) {
+      setPreviewState(null); // 실패한 때(다른 곳이 돌고 있었을 수도)의 미리 보기도 믿지 않는다
       setActionError(caught);
     }
     setBusy(null);
@@ -222,11 +235,13 @@ export function DirectoryTab() {
             <Button data-testid="directory-sync-run" variant="primary" disabled={!canAct} onClick={handleSyncClick}>
               {t("admin.directory.sync-run")}
             </Button>
-            {busy ? <span data-testid="directory-busy" className="text-xs text-ink-3">{t("admin.directory.working")}</span> : null}
+            <span role="status" className="text-xs text-ink-3">
+              {busy ? <span data-testid="directory-busy">{t("admin.directory.working")}</span> : null}
+            </span>
           </div>
         </section>
       ) : null}
-      {preview ? <PreviewTile preview={preview} /> : null}
+      {previewState ? <PreviewTile preview={previewState.data} previewedAt={previewState.at} /> : null}
       {result ? <ResultTile result={result} /> : null}
 
       <section className={TILE_CLASS}>
