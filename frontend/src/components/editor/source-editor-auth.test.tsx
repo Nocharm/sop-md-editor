@@ -41,6 +41,7 @@ const REVISION: RevisionDetail = {
   actions: [],
   addable_langs: [],
   review: { round: null, open_counts: {} },
+  imported: null,
 };
 
 const SAVE = "PUT /api/revisions/7/sources/ko";

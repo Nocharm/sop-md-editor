@@ -4,16 +4,21 @@
 
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
 import { fetchOriginalMarks } from "@/lib/api-original";
 import type { BlockInfo } from "@/lib/api-preview";
 import { useT } from "@/lib/i18n";
-import { findBlock, findParagraph, type OriginalMarks } from "@/lib/original-model";
+import { findBlock, findPlace, type OriginalMarks } from "@/lib/original-model";
 import { FRAME_HTML, FRAME_SANDBOX, type DrawnOriginal, type OriginalTarget, type PressedPlace } from "@/lib/original-render";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useOriginalFrame } from "@/lib/use-original-frame";
 import { useOriginalView } from "@/lib/use-original-view";
+
+function listIds(blocks: readonly BlockInfo[]): string[] {
+  return blocks.flatMap(({ id }) => (id === null ? [] : [id]));
+}
 
 async function loadMarks(importId: number): Promise<OriginalMarks> {
   const [en, ko] = await Promise.all([fetchOriginalMarks(importId, "en"), fetchOriginalMarks(importId, "ko")]);
@@ -30,7 +35,8 @@ interface OriginalFrameProps {
 function OriginalFrame({ original, isActive, target, onPress }: OriginalFrameProps) {
   const t = useT();
   const [doc, setDoc] = useState<Document | null>(null);
-  useOriginalFrame({ doc, original, isActive, target, onPress, labels: { shape: t("original.shape"), picture: t("original.picture"), altered: t("original.altered") } });
+  const labels = { shape: t("original.shape"), picture: t("original.picture"), altered: t("original.altered"), redrawn: t("original.redrawn") };
+  useOriginalFrame({ doc, original, isActive, target, onPress, labels });
   return (
     <iframe
       data-testid="original-frame"
@@ -54,28 +60,38 @@ interface OriginalPaneProps {
 
 export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBlocks, onSelectLine }: OriginalPaneProps) {
   const t = useT();
-  const { original, isPlain, error } = useOriginalView(importId, isActive);
+  const { original, isPlain, error, retry } = useOriginalView(importId, isActive);
   const marks = useApiResource(String(importId), () => loadMarks(importId));
 
   function findTarget(): OriginalTarget | null {
-    const paragraph = marks.data && cursorBlockId !== null ? findParagraph(marks.data, lang, cursorBlockId) : null;
-    if (paragraph === null) return null;
-    return { paragraph, isTable: readBlocks().find(({ id }) => id === cursorBlockId)?.kind === "table" };
+    if (!marks.data || cursorBlockId === null) return null;
+    const blocks = readBlocks();
+    const place = findPlace(marks.data, lang, listIds(blocks), cursorBlockId);
+    if (!place) return null;
+    const isTable = blocks.find(({ id }) => id === place.blockId)?.kind === "table";
+    return { paragraph: place.paragraph, isTable, note: place.blockId === cursorBlockId ? null : t("original.near") };
   }
 
   function handlePress({ paragraph, inner }: PressedPlace) {
     const blocks = readBlocks();
-    const ids = blocks.flatMap(({ id }) => (id === null ? [] : [id]));
-    const blockId = marks.data && findBlock(marks.data, lang, ids, paragraph, inner);
+    const blockId = marks.data && findBlock(marks.data, lang, listIds(blocks), paragraph, inner);
     const block = blocks.find(({ id }) => id !== null && id === blockId);
     if (block) onSelectLine(block.line_start);
   }
 
   if (error !== null) {
+    const isUnanswered = error instanceof ApiError; // 그리지 못한 문서는 다시 해도 같다
     return (
-      <p data-testid="original-error" role="alert" className="text-sm text-danger">
-        {error instanceof ApiError ? t("original.failed", { reason: describeApiError(error, t) }) : t("original.draw-failed")}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p data-testid="original-error" role="alert" className="text-sm text-danger">
+          {isUnanswered ? t("original.failed", { reason: describeApiError(error, t) }) : t("original.draw-failed")}
+        </p>
+        {isUnanswered && error.status !== 404 ? (
+          <Button size="sm" data-testid="original-retry" onClick={retry}>
+            {t("original.retry")}
+          </Button>
+        ) : null}
+      </div>
     );
   }
   return (

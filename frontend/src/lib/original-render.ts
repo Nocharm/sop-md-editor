@@ -4,6 +4,7 @@
 // 출처: sop-archivist frontend/src/components/original/original-render.ts의 CSS · 링크 거르기 (2026-12-23 복사 후 수정 — 막을 것을 고르는 대신 아는 것만 남기고, 그림자 뿌리 대신 틀에 그린다)
 import type { Options } from "docx-preview";
 
+import { holdMetafile, isTicket, type Metafiles } from "./original-metafiles";
 import { fitPaper, pickInk, readColor, readPaperWidth, type Rgb } from "./original-model";
 
 const PAPER_CLASS = "ov"; // 그리개가 붙이는 클래스의 머리 — 스타일은 `ov_<id>`
@@ -13,13 +14,17 @@ const HOST_CLASS = `${PAPER_CLASS}_smde-host`; // 상자만 든 문단 · 줄째
 const NOTE_CLASS = `${PAPER_CLASS}_smde-note`; // 그리개가 쪽마다 새로 센 각주 번호 — 맞는 번호가 바로 앞에 글로 있다
 const ALTERED_CLASS = `${PAPER_CLASS}_smde-altered`; // Word에서 자르거나 돌린 그림 — 그 전 그림이 그대로 있다
 const DOTS_CLASS = `${PAPER_CLASS}_smde-dots`; // 강조점이 찍힌 글
-const NOTED_CLASS = "original-noted"; // 자르거나 돌렸다는 말을 아래에 적을 만큼 큰 그림
+const NOTED_CLASS = "original-noted"; // 그림에 대한 말을 적을 만큼 큰 그림
 const MISSING_CLASS = "original-missing"; // 브라우저가 그리지 못하는 그림의 자리
+const REDRAWN_CLASS = "original-redrawn"; // 그 자리에 우리가 그려 넣은 EMF · WMF — 원래와 다르게 그려졌을 수 있다
 const PICKED_CLASS = "original-picked"; // 커서가 선 블록의 문단
+const NEAR_CLASS = "original-near"; // 그 블록이 온 문단이 없어 대신 표시한 바로 앞 문단
 const SHAPE_LABEL = "--original-shape"; // 상자에 적는 말 — 화면 언어가 바뀌어도 다시 그리지 않게 CSS 변수로 넣는다
 const PICTURE_LABEL = "--original-picture";
 const ALTERED_LABEL = "--original-altered";
+const REDRAWN_LABEL = "--original-redrawn";
 const NOTED_WIDTH = 100; // pt — 이보다 좁은 그림(글 속 아이콘)에는 말이 들어갈 자리가 없어 테두리와 툴팁만 둔다
+const REDRAWN_NOTED_SIZE = { width: 150, height: 60 }; // pt — 다시 그린 그림의 말은 그림 자리 안에 한 줄로 적는다(아래 글이 밀리지 않게). 이보다 작으면 그림이 눌린다
 const PAGE_GAP = 12; // px — 종이 둘레
 
 /** 스크립트를 켜지 않는다 — allow-same-origin은 이 화면이 틀 안을 채우고 굴리기 위한 것이다. 둘을 함께 주면 틀이 스스로 벗어날 수 있다 */
@@ -93,13 +98,14 @@ export function filterStyles(text: string): string {
     .join("\n");
 }
 
-/** 브라우저가 그리지 못하는 그림(EMF · WMF · TIFF · 바깥에 연결된 것) — 같은 크기의 자리로 */
-function replacePicture(image: HTMLImageElement): void {
+/** 그림을 같은 크기의 자리로 */
+function replacePicture(picture: HTMLElement, className: string): HTMLElement {
   const box = document.createElement("span");
-  box.className = MISSING_CLASS;
-  box.style.width = image.style.width;
-  box.style.height = image.style.height;
-  image.replaceWith(box);
+  box.className = className;
+  box.style.width = picture.style.width;
+  box.style.height = picture.style.height;
+  picture.replaceWith(box);
+  return box;
 }
 
 /** 그린 요소에서 아는 태그 · 속성 · 주소만 남긴다 — 문서에 붙이기 전에 */
@@ -118,7 +124,10 @@ export function cleanRendered(root: HTMLElement): void {
     }
     if (!LINK_RE.test(element.getAttribute("href") ?? "")) element.removeAttribute("href");
     else element.setAttribute("target", "_blank"); // 여는 일은 화면이 맡는다(use-original-frame) — 못 맡아도 틀이 그 자리에서 옮겨 가지는 않게
-    if (element.localName === "img" && !PICTURE_RE.test(element.getAttribute("src") ?? "")) replacePicture(element as HTMLImageElement);
+    const source = element.getAttribute("src") ?? "";
+    if (element.localName !== "img" || PICTURE_RE.test(source)) continue;
+    const place = replacePicture(element, MISSING_CLASS); // EMF · WMF · TIFF · 바깥에 연결된 것
+    if (isTicket(source)) place.dataset.metafile = source;
   }
 }
 
@@ -128,6 +137,7 @@ export function cleanRendered(root: HTMLElement): void {
 export interface DrawnOriginal {
   styles: string;
   body: HTMLElement;
+  metafiles: Metafiles; // 아직 그려 넣지 않은 EMF · WMF — 자리는 이미 body에 있다
 }
 
 /** 그리개가 읽은 문서에서 그림을 읽는 길 — 형이 없는 꾸러미라(any) 쓰는 것만 적는다 */
@@ -138,12 +148,12 @@ interface PaintedWord {
 }
 
 /** 같은 그림은 한 번만 읽어 나눠 쓴다 — 그리개는 머리말의 로고를 쪽마다 새로 읽어, 200쪽이면 500 KB 그림 하나가 글자 1억 자가 넘는 주소가 된다 */
-function sharePictures(word: PaintedWord): void {
+function sharePictures(word: PaintedWord, metafiles: Metafiles): void {
   const load = word.loadDocumentImage.bind(word);
   const kept = new Map<string | null, Promise<string | null>>();
   word.loadDocumentImage = (id, part) => {
     const path = word.getPathById(part ?? word.documentPart, id);
-    const known = kept.get(path) ?? load(id, part);
+    const known = kept.get(path) ?? load(id, part).then((url) => holdMetafile(metafiles, url));
     kept.set(path, known);
     return known;
   };
@@ -159,7 +169,8 @@ function markWidePictures(body: HTMLElement): void {
 export async function drawOriginal(file: Blob): Promise<DrawnOriginal> {
   const [{ parseAsync, renderDocument }, data] = await Promise.all([import("docx-preview"), file.arrayBuffer()]);
   const word = await parseAsync(data, RENDER_OPTIONS);
-  sharePictures(word as PaintedWord);
+  const metafiles: Metafiles = new Map();
+  sharePictures(word as PaintedWord, metafiles);
   const body = document.createElement("div");
   const styles: string[] = [];
   for (const node of await renderDocument(word, RENDER_OPTIONS)) {
@@ -168,7 +179,19 @@ export async function drawOriginal(file: Blob): Promise<DrawnOriginal> {
   }
   cleanRendered(body);
   markWidePictures(body);
-  return { styles: styles.join("\n"), body };
+  return { styles: styles.join("\n"), body, metafiles };
+}
+
+/** 그린 EMF · WMF를 제자리마다 넣는다 — 자리의 크기는 그대로라 아래 글이 움직이지 않는다 */
+export function placeMetafile({ body }: DrawnOriginal, ticket: string, url: string): void {
+  for (const place of body.querySelectorAll<HTMLElement>(`[data-metafile="${ticket}"]`)) {
+    const holder = replacePicture(place, REDRAWN_CLASS);
+    const [width, height] = [holder.style.width, holder.style.height].map(Number.parseFloat);
+    holder.classList.toggle(NOTED_CLASS, width >= REDRAWN_NOTED_SIZE.width && height >= REDRAWN_NOTED_SIZE.height);
+    const picture = document.createElement("img");
+    holder.append(picture); // 틀의 문서에 붙인 뒤 주소를 준다 — 앞뒤가 바뀌면 큰 그림을 두 번 푼다
+    picture.src = url;
+  }
 }
 
 // 색 · 글꼴은 앱의 토큰(FRAME_TOKENS로 틀에 옮긴다)만. 종이의 꼴은 그리개의 것이 거르기에서 빠져(display · overflow) 여기서 다시 적는다
@@ -182,13 +205,17 @@ section.${PAPER_CLASS} > article { flex: 1 0 auto; }
 a[href] { cursor: pointer; text-decoration: underline; }
 .${DOTS_CLASS} { text-emphasis: filled dot; text-emphasis-position: over right; }
 .${ALTERED_CLASS} > div { outline: 1px dashed var(--line-2); }
-.${NOTED_CLASS} { display: inline-block; }
-.${NOTED_CLASS}::after { display: block; content: var(${ALTERED_LABEL}); }
+.${ALTERED_CLASS}.${NOTED_CLASS} { display: inline-block; }
+.${ALTERED_CLASS}.${NOTED_CLASS}::after { display: block; content: var(${ALTERED_LABEL}); }
+.${REDRAWN_CLASS} { display: inline-flex; flex-direction: column; box-sizing: border-box; max-width: 100%; border: 1px dashed var(--line-2); }
+.${REDRAWN_CLASS} > img { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; }
+.${REDRAWN_CLASS}.${NOTED_CLASS}::after { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; content: var(${REDRAWN_LABEL}); }
 table.${SHAPE_CLASS}::before { display: table-caption; content: var(${SHAPE_LABEL}); }
 .${MISSING_CLASS} { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; max-width: 100%; overflow: hidden; border: 1px dashed var(--line-2); }
 .${MISSING_CLASS}::before { content: var(${PICTURE_LABEL}); }
 table.${SHAPE_CLASS}::before, .${MISSING_CLASS}::before, .${NOTED_CLASS}::after { padding: 2px 6px; color: var(--ink-3); font: 12px var(--font-ui); }
 .${PICKED_CLASS} { outline: 2px solid var(--accent); outline-offset: 2px; background-color: var(--accent-soft) !important; }
+.${PICKED_CLASS}.${NEAR_CLASS} { outline-style: dashed; background-color: transparent !important; }
 `;
 const FRAME_TOKENS = ["--accent", "--accent-soft", "--font-ui", "--ink-3", "--line-2", "--sunken", "--surface"]; // 틀은 다른 문서라 앱의 토큰을 물려받지 못한다
 
@@ -241,17 +268,21 @@ export function openOriginal(doc: Document, { styles, body }: DrawnOriginal): ()
   };
 }
 
-/** 화면이 얹는 말 — 그리지 못한 도형, 그리지 못한 그림, 자르거나 돌린 그림 */
+/** 화면이 얹는 말 — 그리지 못한 도형, 그리지 못한 그림, 자르거나 돌린 그림, 다시 그린 그림 */
 export interface OriginalLabels {
   shape: string;
   picture: string;
   altered: string;
+  redrawn: string;
 }
 
-export function labelOriginal(doc: Document, { shape, picture, altered }: OriginalLabels): void {
+export function labelOriginal(doc: Document, { shape, picture, altered, redrawn }: OriginalLabels): void {
   const { style } = doc.documentElement;
-  for (const [name, text] of [[SHAPE_LABEL, shape], [PICTURE_LABEL, picture], [ALTERED_LABEL, altered]]) style.setProperty(name, JSON.stringify(text));
-  for (const holder of doc.querySelectorAll<HTMLElement>(`.${ALTERED_CLASS}`)) holder.title = altered;
+  const labels = [[SHAPE_LABEL, shape], [PICTURE_LABEL, picture], [ALTERED_LABEL, altered], [REDRAWN_LABEL, redrawn]];
+  for (const [name, text] of labels) style.setProperty(name, JSON.stringify(text));
+  for (const [className, text] of [[ALTERED_CLASS, altered], [REDRAWN_CLASS, redrawn]]) {
+    for (const holder of doc.querySelectorAll<HTMLElement>(`.${className}`)) holder.title = text;
+  }
 }
 
 /** 종이마다 칸 폭에 맞춘다 — 가로 종이 한 장 때문에 세로 종이까지 작아지지 않게 따로 잰다 */
@@ -266,6 +297,7 @@ export function fitPages(doc: Document): void {
 export interface OriginalTarget {
   paragraph: number;
   isTable: boolean;
+  note: string | null; // 그 블록이 온 문단이 아니라 바로 앞 블록의 것일 때 그렇다는 말 — 옅게 표시하고 툴팁으로 보인다
 }
 
 /** 표시할 요소 — 감춰진 것(상자만 든 문단 · 세로로 묶인 칸의 둘째부터)이면 그것을 품은 보이는 것 */
@@ -280,9 +312,17 @@ function findTarget(doc: Document, { paragraph, isTable }: OriginalTarget): HTML
 
 /** 그 자리를 표시하고 돌려준다 — 앞의 표시는 거둔다 */
 export function markTarget(doc: Document, target: OriginalTarget | null): HTMLElement | null {
+  for (const old of doc.querySelectorAll(`.${PICKED_CLASS}`)) {
+    old.classList.remove(PICKED_CLASS, NEAR_CLASS);
+    old.removeAttribute("title");
+  }
   const element = target && findTarget(doc, target);
-  for (const old of doc.querySelectorAll(`.${PICKED_CLASS}`)) if (old !== element) old.classList.remove(PICKED_CLASS);
-  element?.classList.add(PICKED_CLASS);
+  if (!element) return null;
+  element.classList.add(PICKED_CLASS);
+  if (target.note !== null) {
+    element.classList.add(NEAR_CLASS);
+    element.title = target.note;
+  }
   return element;
 }
 

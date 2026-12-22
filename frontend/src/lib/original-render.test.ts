@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { cleanRendered, drawOriginal, filterStyles, fitPages, FRAME_HTML, FRAME_SANDBOX, labelOriginal, markTarget, openOriginal, readPressed, type DrawnOriginal } from "./original-render";
+import { cleanRendered, drawOriginal, filterStyles, fitPages, FRAME_HTML, FRAME_SANDBOX, labelOriginal, markTarget, openOriginal, placeMetafile, readPressed, type DrawnOriginal } from "./original-render";
 
 interface Sample {
   name: string;
@@ -130,6 +130,14 @@ describe("drawing the server's view copies with the real painter", () => {
     expect(body.querySelectorAll('img[src^="data:image/png;base64,"]')).toHaveLength(1);
   });
 
+  it("sets a metafile aside to be drawn later, without its bytes in the page", async () => {
+    const { body, metafiles } = await drawOriginal(readSample("everything"));
+    const [place, other] = body.querySelectorAll<HTMLElement>(".original-missing");
+    expect([...metafiles].map(([ticket, { kind, url }]) => [ticket, kind, url.startsWith("data:image/x-emf;base64,")])).toEqual([[place.dataset.metafile, "emf", true]]);
+    expect(other.dataset.metafile).toBeUndefined(); // TIFF는 그릴 길이 없다
+    expect(body.innerHTML).not.toContain("image/x-emf");
+  });
+
   it("starts a page where Word did, keeps a wide page wide, and hides a cell that is merged into the one above", async () => {
     const { body } = await drawOriginal(readSample("everything"));
     const pages = Array.from(body.querySelectorAll<HTMLElement>("section"));
@@ -152,7 +160,7 @@ describe("drawing the server's view copies with the real painter", () => {
 
   it("shows a cropped or turned picture whole, with a word about it where there is room", async () => {
     const { doc } = await openSample("look");
-    labelOriginal(doc, { shape: "s", picture: "p", altered: "바뀐 그림" });
+    labelOriginal(doc, { shape: "s", picture: "p", altered: "바뀐 그림", redrawn: "r" });
     const holders = Array.from(doc.querySelectorAll<HTMLElement>(".ov_smde-altered"));
     expect(holders.map((holder) => [readShown(holder.closest("p") as Element), holder.classList.contains("original-noted"), holder.title])).toEqual([
       ["자른그림", true, "바뀐 그림"],
@@ -240,6 +248,36 @@ async function openSample(name: string): Promise<{ doc: Document; original: Draw
   return { doc, original, close: openOriginal(doc, original) };
 }
 
+describe("placeMetafile", () => {
+  const PNG = "data:image/png;base64,AA==";
+
+  function makeOriginal(...sizes: string[]): DrawnOriginal {
+    const body = document.createElement("div");
+    body.innerHTML = sizes.map((style) => `<span class="original-missing" data-metafile="data:,metafile-0" style="${style}"></span>`).join("") + '<span class="original-missing" data-metafile="data:,metafile-1"></span>';
+    return { styles: "", body, metafiles: new Map() };
+  }
+
+  it("puts the drawn picture in every place of that file, in the same size, and leaves the others", () => {
+    const original = makeOriginal("width: 300pt; height: 200pt", "width: 40pt; height: 40pt");
+    placeMetafile(original, "data:,metafile-0", PNG);
+    expect(Array.from(original.body.querySelectorAll<HTMLElement>(".original-redrawn"), ({ style, innerHTML }) => [style.width, style.height, innerHTML])).toEqual([
+      ["300pt", "200pt", `<img src="${PNG}">`],
+      ["40pt", "40pt", `<img src="${PNG}">`],
+    ]);
+    expect(Array.from(original.body.querySelectorAll<HTMLElement>(".original-missing"), ({ dataset }) => dataset.metafile)).toEqual(["data:,metafile-1"]);
+  });
+
+  it("writes that it is not the original picture where that fits, and says it in a tooltip everywhere", async () => {
+    const { doc, original } = await openSample("everything");
+    original.body.append(...makeOriginal("width: 300pt; height: 200pt", "width: 300pt; height: 20pt", "width: 40pt; height: 40pt", "").body.childNodes);
+    placeMetafile(original, "data:,metafile-0", PNG);
+    labelOriginal(doc, { shape: "s", picture: "p", altered: "a", redrawn: "다시 그린 그림" });
+    const holders = Array.from(doc.querySelectorAll<HTMLElement>(".original-redrawn")).slice(-4);
+    expect(holders.map((holder) => [holder.classList.contains("original-noted"), holder.title])).toEqual([[true, "다시 그린 그림"], [false, "다시 그린 그림"], [false, "다시 그린 그림"], [false, "다시 그린 그림"]]);
+    expect(doc.documentElement.style.getPropertyValue("--original-redrawn")).toBe('"다시 그린 그림"');
+  });
+});
+
 describe("the frame", () => {
   it("runs no script and calls nowhere", () => {
     expect(FRAME_SANDBOX).toBe("allow-same-origin");
@@ -313,15 +351,30 @@ describe("the frame", () => {
     const { paragraphs } = samples.find(({ name }) => name === "everything") as Sample;
     const find = (text: string) => paragraphs.find((paragraph) => paragraph.text === text)?.mark ?? 0;
     const describeMark = (element: HTMLElement | null) => element && `${element.localName} ${readShown(element).slice(0, 12)}`;
-    expect(describeMark(markTarget(doc, { paragraph: find("2)둘째항목"), isTable: false }))).toBe("p 2)둘째항목");
-    expect(describeMark(markTarget(doc, { paragraph: find("묶은머리"), isTable: true }))).toMatch(/^table 묶은머리/);
-    expect(describeMark(markTarget(doc, { paragraph: find("오른쪽1"), isTable: false }))).toBe("p 오른쪽1");
-    expect(describeMark(markTarget(doc, { paragraph: find("이상있음?"), isTable: false }))).toMatch(/^table 시작/); // 도형은 상자째
-    expect(describeMark(markTarget(doc, { paragraph: find("글상자의글"), isTable: false }))).toBe("p 글상자의글");
+    expect(describeMark(markTarget(doc, { paragraph: find("2)둘째항목"), isTable: false, note: null }))).toBe("p 2)둘째항목");
+    expect(describeMark(markTarget(doc, { paragraph: find("묶은머리"), isTable: true, note: null }))).toMatch(/^table 묶은머리/);
+    expect(describeMark(markTarget(doc, { paragraph: find("오른쪽1"), isTable: false, note: null }))).toBe("p 오른쪽1");
+    expect(describeMark(markTarget(doc, { paragraph: find("이상있음?"), isTable: false, note: null }))).toMatch(/^table 시작/); // 도형은 상자째
+    expect(describeMark(markTarget(doc, { paragraph: find("글상자의글"), isTable: false, note: null }))).toBe("p 글상자의글");
     expect(doc.querySelectorAll(".original-picked")).toHaveLength(1);
-    expect(markTarget(doc, { paragraph: 9999, isTable: false })).toBeNull();
+    expect(markTarget(doc, { paragraph: 9999, isTable: false, note: null })).toBeNull();
     expect(markTarget(doc, null)).toBeNull();
     expect(doc.querySelectorAll(".original-picked")).toHaveLength(0);
+  });
+
+  it("marks a paragraph that only stands near the block in another way, and takes it back", async () => {
+    const { doc } = await openSample("everything");
+    const { paragraphs } = samples.find(({ name }) => name === "everything") as Sample;
+    const paragraph = paragraphs.find(({ text }) => text === "2)둘째항목")?.mark ?? 0;
+    const describeMark = () => Array.from(doc.querySelectorAll<HTMLElement>(".original-picked, .original-near"), ({ className, title }) => [className.includes("original-near"), title]);
+    markTarget(doc, { paragraph, isTable: false, note: "바로 앞 문단" });
+    expect(describeMark()).toEqual([[true, "바로 앞 문단"]]);
+    markTarget(doc, { paragraph, isTable: false, note: null });
+    expect(describeMark()).toEqual([[false, ""]]);
+    markTarget(doc, { paragraph, isTable: false, note: "바로 앞 문단" });
+    markTarget(doc, null);
+    expect(describeMark()).toEqual([]);
+    expect(doc.querySelectorAll("[title]")).toHaveLength(0);
   });
 
   it("knows which paragraph was pressed — also beside the text of a cell, but not in a header or a note", async () => {

@@ -68,7 +68,7 @@ export interface RevisionDetail {
   actions: RevisionAction[];
   addable_langs: DocLang[]; // 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다(영어 → 한국어 차례)
   review: RevisionReviewSummary; // 지금 검토 차수(초안은 여닫을 수 있는 사람에게만)와 언어마다 열린 의견 수
-  imported?: RevisionImport | null; // 들여온 판이 아니면 null — 이 칸이 없는 서버(들여오기 API 전)도 같은 뜻으로 읽는다
+  imported: RevisionImport | null; // 들여온 판이 아니면 null — 다음 판은 앞 판의 글을 베낀 것이라 null이다(원래 Word는 발행 때 지운다)
 }
 
 export interface DocumentDetail {

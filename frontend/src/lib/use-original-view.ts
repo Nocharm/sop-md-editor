@@ -48,8 +48,8 @@ interface SettledView extends OriginalView {
   importId: number;
 }
 
-/** isActive일 때 읽는다. 실패한 뒤에는 칸을 다시 열 때 다시 한다 */
-export function useOriginalView(importId: number, isActive: boolean): OriginalView {
+/** isActive일 때 읽는다. 실패한 뒤에는 칸을 다시 열거나 retry를 부를 때 다시 한다 */
+export function useOriginalView(importId: number, isActive: boolean): OriginalView & { retry: () => void } {
   const [settled, setSettled] = useState<SettledView | null>(null);
   const [wasActive, setWasActive] = useState(isActive);
   if (wasActive !== isActive) {
@@ -75,5 +75,5 @@ export function useOriginalView(importId: number, isActive: boolean): OriginalVi
     };
   }, [importId, isActive, isSettled]);
 
-  return { original: current?.original ?? null, isPlain: current?.isPlain ?? false, error: current?.error ?? null };
+  return { original: current?.original ?? null, isPlain: current?.isPlain ?? false, error: current?.error ?? null, retry: () => setSettled(null) };
 }

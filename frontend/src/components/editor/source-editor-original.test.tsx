@@ -29,7 +29,7 @@ const findMark = (text: string) => sample.paragraphs.find((paragraph) => paragra
 const TEXT = "# 1 목적 {#b-aaaa}\n\n## 2.2 실행 {#b-bbbb}\n";
 const IMPORTED: RevisionImport = { import_id: 5, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, actions: [] };
 
-async function mountEditor(imported: RevisionImport | null | undefined, routes: Parameters<typeof stubApi>[0] = {}) {
+async function mountEditor(imported: RevisionImport | null, routes: Parameters<typeof stubApi>[0] = {}) {
   const revision: RevisionDetail = {
     id: 7,
     document: { id: 3, doc_no: null, title: "틀 표", kind: "SOP" },
@@ -94,8 +94,8 @@ const readPicked = () => Array.from(getFrameDoc().querySelectorAll(".original-pi
 const countViews = (fetchMock: ReturnType<typeof stubApi>) => listCalls(fetchMock).filter((call) => call === VIEW).length;
 
 describe("SourceEditor — the original Word document", () => {
-  it.each([null, undefined])("has no such pane for a revision written here (%s)", async (imported) => {
-    await mountEditor(imported);
+  it("has no such pane for a revision that did not come from Word itself — written here, or the next one after it", async () => {
+    await mountEditor(null);
     expect(hasTestId("editor-side-original")).toBe(false);
   });
 

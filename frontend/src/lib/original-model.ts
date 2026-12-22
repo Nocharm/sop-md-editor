@@ -8,9 +8,23 @@ function pickOther(lang: DocLang): DocLang {
   return lang === "ko" ? "en" : "ko";
 }
 
-/** 이 블록이 온 문단 — 이 언어의 것이 먼저, 없으면 다른 언어의 것(들여온 뒤에 더한 언어는 표지째 베낀 글이다) */
-export function findParagraph(marks: OriginalMarks, lang: DocLang, blockId: string): number | null {
-  return marks[lang][blockId] ?? marks[pickOther(lang)][blockId] ?? null;
+/** 블록의 자리 — blockId는 그 문단에서 온 블록이다(물어본 블록이 아닐 수 있다) */
+export interface OriginalPlace {
+  paragraph: number;
+  blockId: string;
+}
+
+/**
+ * 이 블록이 온 문단 — 이 언어의 것이 먼저, 없으면 다른 언어의 것(들여온 뒤에 더한 언어는 표지째 베낀 글이다).
+ * 들여온 뒤에 썼거나 갈라 낸 블록은 온 문단이 없으니 원문에서 바로 앞에 있는 블록의 것을 준다. 앞에도 없으면 null. blockIds는 지금 원문의 차례.
+ */
+export function findPlace(marks: OriginalMarks, lang: DocLang, blockIds: readonly string[], blockId: string): OriginalPlace | null {
+  for (let index = blockIds.indexOf(blockId); index >= 0; index -= 1) {
+    const id = blockIds[index];
+    const paragraph = marks[lang][id] ?? marks[pickOther(lang)][id];
+    if (paragraph !== undefined) return { paragraph, blockId: id };
+  }
+  return null;
 }
 
 /**

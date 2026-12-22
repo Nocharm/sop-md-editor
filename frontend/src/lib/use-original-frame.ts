@@ -4,7 +4,8 @@
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
-import { fitPages, labelOriginal, markTarget, openOriginal, readPressed, type DrawnOriginal, type OriginalLabels, type OriginalTarget, type PressedPlace } from "./original-render";
+import { drawMetafiles } from "./original-metafiles";
+import { fitPages, labelOriginal, markTarget, openOriginal, placeMetafile, readPressed, type DrawnOriginal, type OriginalLabels, type OriginalTarget, type PressedPlace } from "./original-render";
 import { computeReveal } from "./reveal-model";
 
 const HAND_PAUSE_MS = 1000; // 사람이 이 칸을 굴리거나 누른 뒤 이만큼은 커서를 따라가지 않는다 — 짧으면 굴리는 손을 끌고 가고, 길면 따라오지 않는 것처럼 보인다
@@ -64,10 +65,21 @@ export function useOriginalFrame({ doc, original, isActive, labels, target, onPr
   // 틀이 화면에서 빠지기 전에 그린 것을 도로 가져온다 — effect의 뒷정리는 빠진 뒤라 늦다
   useLayoutEffect(() => (doc ? openOriginal(doc, original) : undefined), [doc, original]);
 
-  const { shape, picture, altered } = labels;
+  const { shape, picture, altered, redrawn } = labels;
   useEffect(() => {
-    if (doc) labelOriginal(doc, { shape, picture, altered });
-  }, [doc, original, shape, picture, altered]);
+    if (doc) labelOriginal(doc, { shape, picture, altered, redrawn });
+  }, [doc, original, shape, picture, altered, redrawn]);
+
+  const showMetafile = useEffectEvent((ticket: string, url: string) => {
+    placeMetafile(original, ticket, url);
+    if (doc) labelOriginal(doc, labels);
+  });
+  useEffect(() => {
+    if (!doc || !isActive) return;
+    const leaving = new AbortController(); // 보이지 않는 동안은 그리지 않는다 — 큰 그림 하나가 몇 초씩 CPU를 쓴다
+    void drawMetafiles(original.metafiles, { signal: leaving.signal, onDrawn: (ticket, url) => showMetafile(ticket, url) });
+    return () => leaving.abort();
+  }, [doc, original, isActive]);
 
   useEffect(() => {
     const view = doc?.defaultView;
@@ -123,6 +135,7 @@ export function useOriginalFrame({ doc, original, isActive, labels, target, onPr
 
   const readTarget = useEffectEvent(() => target);
   const targetKey = target && `${target.paragraph}${target.isTable ? "-table" : ""}`;
+  const note = target?.note ?? null;
   useEffect(() => {
     if (!doc || !isActive) return;
     noticeHand();
@@ -131,5 +144,5 @@ export function useOriginalFrame({ doc, original, isActive, labels, target, onPr
     followed.current = targetKey;
     if (performance.now() - handAt.current < HAND_PAUSE_MS) return;
     top.current = scrollTo(doc, top.current + measureReveal(doc, element));
-  }, [doc, original, isActive, targetKey]);
+  }, [doc, original, isActive, targetKey, note]);
 }

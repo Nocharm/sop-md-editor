@@ -38,6 +38,7 @@ function makeRevision(actions: RevisionAction[]): RevisionDetail {
     actions,
     addable_langs: [],
     review: { round: null, open_counts: {} },
+    imported: null,
   };
 }
 

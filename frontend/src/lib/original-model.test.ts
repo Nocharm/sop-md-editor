@@ -1,19 +1,29 @@
 // 원래 Word 칸의 순수 계산 시험 — 블록과 문단 잇기, 종이 배율.
 import { describe, expect, it } from "vitest";
 
-import { findBlock, findParagraph, fitPaper, pickInk, readColor, readPaperWidth, type OriginalMarks, type Rgb } from "./original-model";
+import { findBlock, findPlace, fitPaper, pickInk, readColor, readPaperWidth, type OriginalMarks, type Rgb } from "./original-model";
 
 const MARKS: OriginalMarks = { ko: { "b-1": 1, "b-2": 3, "b-3": 5 }, en: { "b-1": 2, "b-2": 4, "b-4": 6 } }; // 국문 · 영문이 번갈아
 
-describe("findParagraph", () => {
+describe("findPlace", () => {
+  const ids = ["b-top", "b-1", "b-new", "b-2", "b-3", "b-split", "b-more"]; // b-1 · b-2 · b-3만 들여온 것이다
+
   it("takes the paragraph of this language, then of the other one — a language added later copied its blocks", () => {
-    expect(findParagraph(MARKS, "ko", "b-2")).toBe(3);
-    expect(findParagraph(MARKS, "en", "b-2")).toBe(4);
-    expect(findParagraph(MARKS, "en", "b-3")).toBe(5);
+    expect(findPlace(MARKS, "ko", ids, "b-2")).toEqual({ paragraph: 3, blockId: "b-2" });
+    expect(findPlace(MARKS, "en", ids, "b-2")).toEqual({ paragraph: 4, blockId: "b-2" });
+    expect(findPlace(MARKS, "en", ids, "b-3")).toEqual({ paragraph: 5, blockId: "b-3" });
   });
 
-  it("knows nothing about a block written after the import", () => {
-    expect(findParagraph(MARKS, "ko", "b-new")).toBeNull();
+  it("gives the nearest block above for one written or split off after the import", () => {
+    expect(findPlace(MARKS, "ko", ids, "b-new")).toEqual({ paragraph: 1, blockId: "b-1" });
+    expect(findPlace(MARKS, "ko", ids, "b-more")).toEqual({ paragraph: 5, blockId: "b-3" });
+    expect(findPlace(MARKS, "en", ids, "b-new")).toEqual({ paragraph: 2, blockId: "b-1" });
+  });
+
+  it("finds nothing above the first imported block, for a block it does not see, or without any marks", () => {
+    expect(findPlace(MARKS, "ko", ids, "b-top")).toBeNull();
+    expect(findPlace(MARKS, "ko", ids, "b-gone")).toBeNull();
+    expect(findPlace({ ko: {}, en: {} }, "ko", ids, "b-3")).toBeNull();
   });
 });
 

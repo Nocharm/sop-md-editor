@@ -9,13 +9,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocLang } from "@/lib/api-documents";
 import type { BlockInfo } from "@/lib/api-preview";
 import { MESSAGES } from "@/lib/i18n-messages";
+import type { ConvertResult } from "@/lib/metafile";
 import { forgetOriginal } from "@/lib/use-original-view";
-import { findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 
 import { OriginalPane } from "./original-pane";
 
+const { convertImageToPng } = vi.hoisted(() => ({ convertImageToPng: vi.fn<(bytes: ArrayBuffer, kind: string, signal?: AbortSignal) => Promise<ConvertResult>>() }));
+vi.mock("@/lib/metafile", async (load) => ({ ...(await load<typeof import("@/lib/metafile")>()), convertImageToPng })); // jsdom에는 Worker가 없다
+
 installDomHarness();
 beforeEach(forgetOriginal);
+beforeEach(() => {
+  convertImageToPng.mockReset().mockResolvedValue({ failure: "unsupported" });
+});
 
 const VIEW = "GET /api/imports/5/view";
 const PLAIN = "GET /api/imports/5/view?plain=true";
@@ -158,8 +165,50 @@ describe("OriginalPane — drawing", () => {
   it("writes the words on boxes in the language of the screen", async () => {
     await mountPane({ [VIEW]: () => new Response(unpack(findSample("look"))) });
     const { style } = getFrameDoc().documentElement;
-    for (const name of ["shape", "picture", "altered"] as const) expect(style.getPropertyValue(`--original-${name}`)).toBe(JSON.stringify(MESSAGES.en[`original.${name}`]));
+    for (const name of ["shape", "picture", "altered", "redrawn"] as const) expect(style.getPropertyValue(`--original-${name}`)).toBe(JSON.stringify(MESSAGES.en[`original.${name}`]));
     expect(getFrameDoc().querySelector<HTMLElement>(".ov_smde-altered")?.title).toBe(MESSAGES.en["original.altered"]);
+  });
+});
+
+describe("OriginalPane — pictures the browser does not know", () => {
+  const DIAGRAM = { [VIEW]: () => new Response(unpack(findSample("SHAPE_5_format_traps"))) }; // EMF 하나와 PNG 하나가 들었다
+  const countMissing = () => getFrameDoc().querySelectorAll(".original-missing").length;
+  const readRedrawn = () => Array.from(getFrameDoc().querySelectorAll<HTMLElement>(".original-redrawn"), ({ title, firstElementChild }) => [firstElementChild?.getAttribute("src")?.slice(0, 22), title]);
+
+  it("shows the page first, then draws the picture in its place and says it is not the original one", async () => {
+    let answer: (result: ConvertResult) => void = () => {};
+    convertImageToPng.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await mountPane(DIAGRAM);
+    expect(countMissing()).toBe(1);
+    await act(async () => answer({ png: new Blob(["png"], { type: "image/png" }) }));
+    await settle();
+    expect(readRedrawn()).toEqual([["data:image/png;base64,", MESSAGES.en["original.redrawn"]]]);
+    expect(countMissing()).toBe(0);
+    expect(convertImageToPng.mock.calls.map(([bytes, kind]) => [bytes.byteLength > 0, kind])).toEqual([[true, "emf"]]);
+  });
+
+  it("stops drawing while the pane is not looked at, and goes on when it is", async () => {
+    const signals: AbortSignal[] = [];
+    convertImageToPng.mockImplementation((_bytes, _kind, signal) => {
+      if (signal) signals.push(signal);
+      return new Promise((resolve) => signal?.addEventListener("abort", () => resolve({ failure: "aborted" })));
+    });
+    const { update } = await mountPane(DIAGRAM);
+    await update({ isActive: false });
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
+    expect(readRedrawn()).toEqual([]);
+    convertImageToPng.mockResolvedValue({ png: new Blob(["png"], { type: "image/png" }) });
+    await update({ isActive: true });
+    expect(readRedrawn()).toHaveLength(1);
+    await update({ isMounted: false });
+    await update({ isMounted: true, lang: "en" });
+    expect(readRedrawn()).toHaveLength(1);
+    expect(convertImageToPng).toHaveBeenCalledTimes(2); // 그린 그림은 편집기가 새로 떠도 다시 그리지 않는다
+  });
+
+  it("leaves the box that sends to Word when the picture cannot be drawn", async () => {
+    await mountPane(DIAGRAM);
+    expect([readRedrawn(), countMissing()]).toEqual([[], 1]);
   });
 });
 
@@ -177,6 +226,19 @@ describe("OriginalPane — what cannot be shown", () => {
     expect(listCalls(fetchMock).filter((call) => call === VIEW)).toHaveLength(2);
   });
 
+  it("tries again on a press", async () => {
+    let isBusy = true;
+    const { fetchMock } = await mountPane({ [VIEW]: () => (isBusy ? json(503, { detail: { code: "import_busy" } }) : new Response(docx)) });
+    await clickTestId("original-retry");
+    expect(readTestId("original-error")).toContain(MESSAGES.en["rule.import_busy"]); // 아직 바쁘다
+    isBusy = false;
+    await clickTestId("original-retry");
+    await waitForDrawing();
+    expect(hasTestId("original-error")).toBe(false);
+    expect(getFrameDoc().querySelectorAll("section").length).toBeGreaterThan(0);
+    expect(listCalls(fetchMock).filter((call) => call === VIEW)).toHaveLength(3);
+  });
+
   it("draws a plainer copy when the painter stops, and says so", async () => {
     const { fetchMock, update } = await mountPane({ [VIEW]: () => new Response("not a zip"), [PLAIN]: () => new Response(docx) });
     expect(readTestId("original-plain")).toBe(MESSAGES.en["original.plain"]);
@@ -192,11 +254,13 @@ describe("OriginalPane — what cannot be shown", () => {
     expect(readTestId("original-error")).toBe(MESSAGES.en["original.draw-failed"]);
     expect(hasTestId("original-frame")).toBe(false);
     expect(hasTestId("original-plain")).toBe(false);
+    expect(hasTestId("original-retry")).toBe(false); // 다시 해도 같은 문서다
   });
 
   it("does not ask for the plainer copy when the file did not come at all", async () => {
     const { fetchMock } = await mountPane({ [VIEW]: () => json(404, { detail: { code: "import_file_gone" } }) });
     expect(readTestId("original-error")).toContain(MESSAGES.en["rule.import_file_gone"]);
+    expect(hasTestId("original-retry")).toBe(false);
     expect(listCalls(fetchMock)).not.toContain(PLAIN);
   });
 
@@ -221,13 +285,30 @@ describe("OriginalPane — following the cursor", () => {
     expect(readPicked()).toEqual(["table:항목값압력1"]);
   });
 
-  it("clears the mark for a block written after the import and stays where it is", async () => {
+  it("points at the paragraph before, in another way, for a block written after the import", async () => {
     installLayout();
     const { update } = await mountPane({}, { cursorBlockId: "b-step" });
+    giveHeight();
+    const readNear = () => Array.from(getFrameDoc().querySelectorAll<HTMLElement>(".original-near"), ({ title }) => title);
     const before = getFrameDoc().documentElement.scrollTop;
+    expect([readPicked(), readNear()]).toEqual([["p:2.2 실행"], []]);
     await update({ cursorBlockId: "b-new" });
+    expect([readPicked(), readNear()]).toEqual([["p:2.2 실행"], [MESSAGES.en["original.near"]]]);
+    expect(getFrameDoc().documentElement.scrollTop).toBe(before); // 같은 문단이라 굴리지 않는다
+    await update({ cursorBlockId: "b-step" });
+    expect(readNear()).toEqual([]);
+    await update({ cursorBlockId: null });
     expect(readPicked()).toEqual([]);
-    expect(getFrameDoc().documentElement.scrollTop).toBe(before);
+  });
+
+  it("points at the whole table when that is what stands before the new block", async () => {
+    await mountPane({ [KO]: () => json(200, { marks: { "b-goal": PURPOSE, "b-table": TABLE } }) }, { cursorBlockId: "b-step" });
+    expect(readPicked()).toEqual(["table:항목값압력1"]);
+  });
+
+  it("points at nothing for a block above everything that was imported", async () => {
+    await mountPane({ [KO]: () => json(200, { marks: { "b-step": STEP } }) }, { cursorBlockId: "b-goal" });
+    expect(readPicked()).toEqual([]);
   });
 
   it("does not pull the page from under a scrolling hand, and follows again a moment later", async () => {
