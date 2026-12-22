@@ -146,14 +146,14 @@ describe("AuthProvider — what was written in this tab", () => {
     window.localStorage.setItem("smde.devUser", "qa.lead");
     window.sessionStorage.setItem("smde.unsentReview.1.qa.lead.7.en", "{}");
     window.sessionStorage.setItem("smde.unsentReview.1.qa.member.7.ko", "{}");
-    window.sessionStorage.setItem("smde.keptText.qa.lead.7.en", "내가 친 글");
-    window.sessionStorage.setItem("smde.keptText.qa.member.7.ko", "남이 친 글");
+    window.sessionStorage.setItem("smde.keptText.1.qa.lead.7.en", '["내가 친 글"]');
+    window.sessionStorage.setItem("smde.keptText.1.qa.member.7.ko", '["남이 친 글"]');
     window.sessionStorage.setItem("smde.keptText.7.ko", "주인을 모르는 옛 꼴");
     await renderUi(
       <AuthProvider>
         <p data-testid="page">page</p>
       </AuthProvider>,
     );
-    expect(listKept().sort()).toEqual(["smde.keptText.qa.lead.7.en", "smde.unsentReview.1.qa.lead.7.en"]);
+    expect(listKept().sort()).toEqual(["smde.keptText.1.qa.lead.7.en", "smde.unsentReview.1.qa.lead.7.en"]);
   });
 });

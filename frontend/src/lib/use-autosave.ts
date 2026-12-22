@@ -1,4 +1,5 @@
 // 자동 저장 — 조용해지면 원문을 보내고, 서버가 단 표지를 그 사이 친 글 위에 얹고, 충돌 · 읽기 전용 · 로그인 끝 · 실패를 상태로 알린다.
+// 떠날 때 서버에 없는 글은 먼저 남기고(onLeave — kept-text) 한 번 더 보낸다. 곧바로 돌아온 화면은 그 저장의 답까지 기다렸다가 읽는다(last-saves).
 // 서버가 원문을 쓰는 일(의견 받기)도 이 길을 지난다(applyServerWrite) — 원문 version을 아는 곳이 하나라, 친 글을 잃거나 받은 글을 다음 저장이 덮지 않는다.
 // 타이머 · 창 이벤트(떠날 때 · 탭 숨김 · Ctrl/Cmd+S)는 이 파일에만 둔다(ESLint — effect · 타이머는 공용 훅에만).
 import { ChangeSet, Compartment, StateEffect, type ChangeSpec } from "@codemirror/state";
@@ -15,13 +16,13 @@ import {
   isSaveShortcut,
   nextSaveState,
   shouldRetrySave,
-  shouldWarnOnLeave,
   UnsavedTypingError,
   type SaveEvent,
   type SaveState,
 } from "./autosave-model";
 import { clearHistory } from "./cm-history";
 import { buildServerEditSpec, mapServerEdits, serverEditAnnotation } from "./editor-sync";
+import { trackLastSave } from "./last-saves";
 
 export interface AutosaveStatus {
   state: SaveState;
@@ -41,7 +42,8 @@ export interface AutosaveOptions {
   baseVersion: number;
   save: (body: SaveBody) => Promise<SaveSourceResult>;
   onStatus: (status: AutosaveStatus) => void;
-  onSaved?: (source: string) => void; // 서버가 받은 글(보낸 그대로) — 다시 로그인 전 남긴 글이 이제 서버에 있는지 본다
+  onSaved?: (source: string) => void; // 서버가 받은 글(보낸 그대로) — 남긴 글이 이제 서버에 있는지 본다
+  onLeave?: (source: string) => () => void; // 서버에 없는 글을 둔 채 닫힌다 — 남겨 두고, 그 글이 서버에 들어가면 부를 것(남긴 것 지우기)을 돌려준다
 }
 
 /** 서버가 원문을 쓴 답(의견 받기 · 받기 취소) — edits는 보낸 version의 저장된 글 기준 */
@@ -65,7 +67,12 @@ export interface AutosaveController {
   applyServerWrite: <T extends ServerWriteAnswer>(request: (version: number) => Promise<T>) => Promise<T>;
   /** 서버가 지금 가진 원문 version — 되돌리기의 base_version */
   readVersion: () => number;
-  stop: () => void;
+  /** 서버에 없는 글이 있는가 — 거절당해 충돌 · 읽기 전용이 된 글도 */
+  hasUnsaved: () => boolean;
+  /** 지금 글을 버리기로 했다(저장된 글로 다시 열기) — 떠날 때 남기지 않는다. 그 뒤에 친 글은 다시 센다 */
+  discard: () => void;
+  /** 닫힌다 — 서버에 없는 글을 남기고 한 번 보낸다. 되든 안 되든 그 답까지 오면 끝난다 */
+  stop: () => Promise<void>;
 }
 
 interface InFlight {
@@ -82,16 +89,20 @@ function isSameStatus(a: AutosaveStatus, b: AutosaveStatus): boolean {
 }
 
 /**
- * 편집기 하나의 자동 저장 — 한 번에 요청 하나. stop()은 떠날 때 부른다: 저장 안 된 글을 한 번 보내고(보내는 중이면 그 답 뒤에 남은 글을),
+ * 편집기 하나의 자동 저장 — 한 번에 요청 하나. stop()은 떠날 때 부른다: 저장 안 된 글을 남기고 한 번 보낸 뒤(보내는 중이면 그 답 뒤에 남은 글을),
  * 그 뒤로는 상태를 알리지 않는다. 시험을 위해 React 밖에 둔다.
  */
-export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: AutosaveOptions): AutosaveController {
+export function startAutosave({ view, baseVersion, save, onStatus, onSaved, onLeave }: AutosaveOptions): AutosaveController {
   let status = buildInitialStatus(baseVersion);
   let version = baseVersion;
   let inFlight: InFlight | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let isSendAfterAnswer = false;
   let isStopped = false;
+  let hasUnsaved = false; // 서버가 받은 글 뒤에 친 것이 있다. 상태로는 모른다 — 받기가 거절되어 충돌 · 읽기 전용이 된 때는 친 글이 없을 수 있다
+  let forgetLeft: (() => void) | null = null; // 떠나며 남긴 글을 지운다 — 서버에 들어갔을 때만
+  let finishLeaving: () => void = () => {};
+  const left = new Promise<void>((resolve) => (finishLeaving = resolve));
   let waiters: ((result: FlushResult) => void)[] = []; // flush를 기다리는 호출
   const listener = new Compartment();
 
@@ -162,12 +173,14 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
   function handleSaved(flight: InFlight, result: SaveSourceResult): void {
     inFlight = null;
     version = result.version; // 서버는 받았다 — 표지를 얹지 못해도 다음 저장은 새 version 위에
+    hasUnsaved = !flight.changesSinceSend.empty; // 보낸 뒤 친 글만 남았다
     try {
       placeSaved(flight, result);
     } catch (error) {
       // 표지를 얹다 깨지면 "저장 중"에 멈추지 않게 실패로 — 글은 그대로 두고 다음 고침 · Ctrl/Cmd+S가 다시 보낸다(서버가 표지를 다시 단다). 원문은 싣지 않는다
       console.warn("autosave: the server markers could not be placed", { error: error instanceof Error ? error.name : null });
-      if (!isStopped) report({ type: "failed" }, { failure: error, currentVersion: null });
+      if (isStopped) endLeaving();
+      else report({ type: "failed" }, { failure: error, currentVersion: null });
     }
   }
 
@@ -185,16 +198,26 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
 
   // 편집기가 닫혀 더 칠 수 없다 — 보내는 동안 친 글이 있으면 서버 표지를 얹은 글로 한 번 더 보낸다
   function sendRestAfterStop(flight: InFlight, changes: ChangeSpec[]): void {
-    if (flight.changesSinceSend.empty) return;
+    if (flight.changesSinceSend.empty) {
+      endLeaving();
+      return;
+    }
     const doc = view.state.doc;
     sendText(ChangeSet.of(changes, doc.length).apply(doc).toString());
+  }
+
+  // 더 보낼 것도 기다릴 답도 없다 — 서버에 없는 글이 있으면 남긴 채로 둔다
+  function endLeaving(): void {
+    if (!hasUnsaved) forgetLeft?.();
+    finishLeaving();
   }
 
   function handleFailed(error: unknown): void {
     inFlight = null;
     if (isStopped) {
-      // 알릴 화면이 없다 — 원문은 싣지 않고 상태 코드만 남긴다
+      // 알릴 화면이 없다 — 원문은 싣지 않고 상태 코드만 남긴다. 글은 떠날 때 남겨 둔 것이 있다
       console.warn("autosave: the save sent on leaving the editor failed", { status: error instanceof ApiError ? error.status : null });
+      endLeaving();
       return;
     }
     reportFailure(classifySaveFailure(error), error);
@@ -256,6 +279,7 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
       // 편집기 글이 서버 글과 어긋났다 — 이대로 저장하면 받은 글을 덮는다. 충돌로 두어 저장을 멈추고 저장된 글로 다시 열게 한다
       const conflict = new ApiError(409, "version_conflict", { current_version: version }, "the text the server wrote could not be placed");
       reportFailure({ type: "conflict", currentVersion: version }, conflict);
+      if (isStopped) endLeaving();
     } else if (isStopped) {
       sendRestAfterStop(flight, changes);
     } else {
@@ -270,6 +294,7 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
       if (!transaction.docChanged) continue;
       if (inFlight !== null) inFlight.changesSinceSend = inFlight.changesSinceSend.compose(transaction.changes);
       if (transaction.annotation(serverEditAnnotation)) continue;
+      hasUnsaved = true;
       report({ type: "edit" });
       // 다시 시도를 기다리는 실패가 아니면(거절된 글) 고친 글을 조용해진 뒤 다시 보낸다
       if (status.state === "dirty" || (status.state === "error" && !shouldRetrySave(status.failure))) schedule(AUTOSAVE_DELAY_MS);
@@ -300,15 +325,22 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
     flush,
     applyServerWrite,
     readVersion: () => version,
+    hasUnsaved: () => hasUnsaved,
+    discard() {
+      hasUnsaved = false;
+    },
     stop() {
-      if (isStopped) return;
+      if (isStopped) return left;
       isStopped = true;
       const leaving = waiters; // 떠나는 화면은 더 기다리지 않는다
       waiters = [];
       for (const resolve of leaving) resolve({ ok: false, failure: null });
       clearTimer();
       view.dispatch({ effects: listener.reconfigure([]) });
+      if (hasUnsaved) forgetLeft = onLeave?.(view.state.doc.toString()) ?? null; // 보내기 전에 — 답이 오지 않거나 창이 먼저 닫힐 수 있다
       send();
+      if (inFlight === null) endLeaving(); // 보낼 것이 없거나, 보낼 길이 없다(충돌 · 읽기 전용)
+      return left;
     },
   };
 }
@@ -320,6 +352,7 @@ export interface UseAutosaveOptions {
   initialVersion: number;
   canWrite: boolean; // 서버 판정(SourceView.can_write) — 거짓이면 처음부터 읽기 전용
   onSaved?: (source: string) => void; // 저장이 받아들여질 때마다 보낸 글로
+  onLeave?: AutosaveOptions["onLeave"]; // 서버에 없는 글을 둔 채 화면을 떠날 때
 }
 
 export interface UseAutosaveResult {
@@ -330,18 +363,20 @@ export interface UseAutosaveResult {
   readVersion: () => number | null;
   syncedVersion: number | null; // 편집기 글이 서버의 이 version과 똑같다 — 저장 안 된 글이 있으면 null. 저장된 글 기준의 자리(의견)를 이때만 놓는다
   applyServerWrite: AutosaveController["applyServerWrite"]; // 그동안 isServerWriting — 부르는 쪽이 편집기를 읽기 전용으로 그린다
+  discard: () => void; // 지금 글을 버리기로 했다 — 떠날 때 남기지 않는다
   isServerWriting: boolean;
   currentVersion: number | null; // 충돌일 때 서버의 지금 판 번호
   failure: unknown;
 }
 
-export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, onSaved }: UseAutosaveOptions): UseAutosaveResult {
+export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, onSaved, onLeave }: UseAutosaveOptions): UseAutosaveResult {
   const [status, setStatus] = useState<AutosaveStatus>(() => buildInitialStatus(initialVersion));
   const [serverWrites, setServerWrites] = useState(0); // 답을 기다리는 받기 수 — 잇달아 누르면 둘 이상
   const controllerRef = useRef<AutosaveController | null>(null);
   const state = canWrite ? status.state : "readonly";
   // 부르는 쪽의 최신 처리기를 부른다 — 바뀔 때마다 제어기를 다시 만들지 않게
   const handleSaved = useEffectEvent((source: string) => onSaved?.(source));
+  const handleLeave = useEffectEvent((source: string) => onLeave?.(source) ?? (() => {}));
 
   useEffect(() => {
     if (!view || !canWrite) return;
@@ -351,21 +386,19 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
       save: (body) => saveSource(revisionId, lang, body),
       onStatus: setStatus,
       onSaved: (source) => handleSaved(source),
+      onLeave: (source) => handleLeave(source),
     });
     controllerRef.current = controller;
     return () => {
       controllerRef.current = null;
-      controller.stop();
+      trackLastSave(revisionId, lang, controller.stop());
     };
   }, [view, canWrite, revisionId, lang, initialVersion]);
 
-  const warnOnLeave = useEffectEvent((event: BeforeUnloadEvent) => {
-    if (shouldWarnOnLeave(state)) event.preventDefault();
-  });
-
   useEffect(() => {
+    // 서버에 없는 글이 있으면 묻는다 — 남이 얼려 읽기 전용이 된 뒤에도
     function handleBeforeUnload(event: BeforeUnloadEvent) {
-      warnOnLeave(event);
+      if (controllerRef.current?.hasUnsaved()) event.preventDefault();
     }
     // 탭을 닫거나 옮기기 전에 숨김이 먼저 온다 — 기다리지 않고 보낸다
     function handleVisibilityChange() {
@@ -405,6 +438,7 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
     readVersion: () => controllerRef.current?.readVersion() ?? null,
     syncedVersion: status.state === "idle" ? status.version : null,
     applyServerWrite,
+    discard: () => controllerRef.current?.discard(),
     isServerWriting: serverWrites > 0,
     currentVersion: status.currentVersion,
     failure: status.failure,

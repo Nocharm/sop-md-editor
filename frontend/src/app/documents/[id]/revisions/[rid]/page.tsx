@@ -14,6 +14,7 @@ import { getRevision, getSource, type DocLang, type RevisionDetail } from "@/lib
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
+import { waitForLastSaves } from "@/lib/last-saves";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
@@ -43,7 +44,10 @@ interface AddedRevision {
 function RevisionSource({ revision, header, lang, ...editorProps }: RevisionSourceProps) {
   const t = useT();
   // 상태가 바뀌면(얼림 · 풀기 · 발행) can_write도 바뀐다 — 상태를 key에 넣어 원문을 다시 읽는다
-  const { data, error, reload } = useApiResource(`source-${revision.id}-${lang}-${revision.state}`, () => getSource(revision.id, lang));
+  const { data, error, reload } = useApiResource(`source-${revision.id}-${lang}-${revision.state}`, async () => {
+    await waitForLastSaves(revision.id, [lang]);
+    return getSource(revision.id, lang);
+  });
   if (!data) {
     return (
       <>
@@ -79,7 +83,11 @@ export default function RevisionEditorPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const revisionId = Number(params.rid);
-  const { data: loaded, error, isLoading, reload } = useApiResource(`revision-${revisionId}`, () => getRevision(revisionId));
+  // 방금 떠난 편집기가 보낸 저장이 문서 번호 · 제목을 바꿨을 수 있다 — 판도 그 답 뒤에 읽는다
+  const { data: loaded, error, isLoading, reload } = useApiResource(`revision-${revisionId}`, async () => {
+    await waitForLastSaves(revisionId);
+    return getRevision(revisionId);
+  });
   const [added, setAdded] = useState<AddedRevision | null>(null);
   const revision = added && added.base === loaded ? added.fresh : loaded;
   const requested = searchParams.get("lang");

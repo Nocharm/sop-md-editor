@@ -1,4 +1,4 @@
-// 판 편집 화면 시험 — 언어를 더하면 판을 다시 읽은 뒤에 새 언어로 옮기고(낡은 판에는 새 원문이 없다), 언어 탭 · 짝 보기를 주소로, ?line · ?top · ?thread를 편집기에 넘기고, 보던 오른쪽 칸이 언어를 바꿔도 남는다.
+// 판 편집 화면 시험 — 언어를 더하면 판을 다시 읽은 뒤에 새 언어로 옮기고(낡은 판에는 새 원문이 없다), 언어 탭 · 짝 보기를 주소로, ?line · ?top · ?thread를 편집기에 넘기고, 보던 오른쪽 칸이 언어를 바꿔도 남고, 얼리는 사이나 떠났다 곧바로 돌아와도 친 글을 잃지 않는다.
 import { EditorView } from "@codemirror/view";
 import { act, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +23,7 @@ const REVISION = "GET /api/revisions/7";
 const SOURCE_KO = "GET /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
 const ADD_SOURCE = "POST /api/revisions/7/sources";
+const SAVE_KO = "PUT /api/revisions/7/sources/ko";
 const SOURCE: SourceView = {
   lang: "ko",
   source: "a\nb\nc\nd\n",
@@ -146,6 +147,21 @@ function findEditor(): EditorView {
   return view;
 }
 
+async function type(text: string) {
+  await act(async () => findEditor().dispatch({ changes: { from: 0, insert: text }, userEvent: "input.type" }));
+}
+
+async function pressSave() {
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true }));
+  });
+  await settle();
+}
+
+function readSource(init: RequestInit | undefined): string {
+  return (JSON.parse(String(init?.body)) as { source: string }).source;
+}
+
 describe("RevisionEditorPage — freezing", () => {
   it("saves what was typed while the comments were read, and takes no typing from then on", async () => {
     const server = { state: "draft" as RevisionDetail["state"], source: SOURCE.source, version: 1 };
@@ -156,8 +172,8 @@ describe("RevisionEditorPage — freezing", () => {
     const fetchMock = stubPage({
       [REVISION]: () => (server.state === "draft" ? json(200, revision()) : new Promise<Response>((resolve) => (answerFrozen = resolve))),
       [SOURCE_KO]: () => json(200, { ...SOURCE, source: server.source, version: server.version, can_write: server.state === "draft" }),
-      "PUT /api/revisions/7/sources/ko": (init) => {
-        server.source = (JSON.parse(String(init?.body)) as { source: string }).source;
+      [SAVE_KO]: (init) => {
+        server.source = readSource(init);
         server.version += 1;
         return json(200, { version: server.version, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" });
       },
@@ -166,10 +182,10 @@ describe("RevisionEditorPage — freezing", () => {
     });
     await renderUi(<RevisionEditorPage />);
     await clickTestId("revision-action-freeze"); // 친 글이 없어 곧바로 의견을 읽는다
-    await act(async () => findEditor().dispatch({ changes: { from: 0, insert: "마지막에 친 글 " }, userEvent: "input.type" }));
+    await type("마지막에 친 글 ");
     await act(async () => answerThreads(json(200, { versions: { ko: 1 }, threads: [] })));
     await settle();
-    expect(listCalls(fetchMock).slice(-2)).toEqual(["PUT /api/revisions/7/sources/ko", "POST /api/revisions/7/freeze"]);
+    expect(listCalls(fetchMock).slice(-2)).toEqual([SAVE_KO, "POST /api/revisions/7/freeze"]);
     expect(server.source).toBe(`마지막에 친 글 ${SOURCE.source}`);
     expect(findEditor().state.readOnly).toBe(true);
 
@@ -184,6 +200,113 @@ describe("RevisionEditorPage — freezing", () => {
     expect(findEditor().state.doc.toString()).toBe(server.source);
   });
 });
+
+describe("RevisionEditorPage — leaving with text that is not saved yet", () => {
+  /** 앱 안의 다른 화면에 다녀온다 — 그동안 이 화면은 내려간다 */
+  function App() {
+    const [isAway, setIsAway] = useState(false);
+    return (
+      <>
+        <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
+        {isAway ? null : <RevisionEditorPage />}
+      </>
+    );
+  }
+
+  it("shows what was typed when it comes straight back — it reads only after the save sent on leaving was answered", async () => {
+    const server = { source: SOURCE.source, version: 1 };
+    let answerSave: () => void = () => {};
+    const fetchMock = stubPage({
+      [REVISION]: () => json(200, makeRevision(["ko"], [])),
+      [SOURCE_KO]: () => json(200, { ...SOURCE, ...server }),
+      [SAVE_KO]: (init) =>
+        new Promise<Response>((resolve) => {
+          answerSave = () => {
+            server.source = readSource(init);
+            server.version += 1;
+            resolve(json(200, { version: server.version, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" }));
+          };
+        }),
+    });
+    await renderUi(<App />);
+    await type("친 글 ");
+    await clickTestId("go");
+    await clickTestId("go");
+    expect(listCalls(fetchMock).filter((key) => key === REVISION)).toHaveLength(1);
+    await act(async () => answerSave());
+    await settle();
+    expect(findEditor().state.doc.toString()).toBe(`친 글 ${SOURCE.source}`);
+    expect(hasTestId("editor-kept-text")).toBe(false);
+  });
+
+  it("waits for it on the way back from the other language too, when that was opened over unsaved typing", async () => {
+    let answerThreads: (response: Response) => void = () => {};
+    let answerSave: () => void = () => {};
+    const server = { source: SOURCE.source, version: 1 };
+    stubPage({
+      [REVISION]: () => json(200, { ...makeRevision(["ko", "en"], []), actions: ["freeze"] }),
+      [SOURCE_KO]: () => json(200, { ...SOURCE, ...server }),
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
+      "GET /api/revisions/7/pair-line?from=en&to=ko&line=0": () => json(200, { line: 0, found: true }),
+      "GET /api/revisions/7/review/threads": () => new Promise<Response>((resolve) => (answerThreads = resolve)),
+      [SAVE_KO]: (init) =>
+        new Promise<Response>((resolve) => {
+          answerSave = () => {
+            Object.assign(server, { source: readSource(init), version: 2 });
+            resolve(json(200, { version: 2, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" }));
+          };
+        }),
+    });
+    await renderUi(<RoutedPage />);
+    await clickTestId("revision-action-freeze");
+    await type("친 글 "); // 의견을 읽는 사이 — "의견 보기"는 친 글을 기다리지 않고 옮긴다
+    await act(async () => answerThreads(json(200, { versions: { ko: 1, en: 1 }, threads: [makeThread(21, { lang: "en" })] })));
+    await settle();
+    await clickTestId("freeze-open-threads-view");
+    await clickTestId("lang-tab-ko");
+    expect(hasTestId("editor-source")).toBe(false);
+    await act(async () => answerSave());
+    await settle();
+    expect(findEditor().state.doc.toString()).toBe(`친 글 ${SOURCE.source}`);
+    expect(hasTestId("editor-kept-text")).toBe(false);
+  });
+
+  it("offers it after all when more was typed once it was thrown away, while the saved text was on its way", async () => {
+    let answerSource: (() => void) | null = null;
+    stubPage({
+      [REVISION]: () => json(200, makeRevision(["ko"], [])),
+      [SAVE_KO]: () => json(409, { detail: { code: "version_conflict", current_version: 5 } }),
+      [SOURCE_KO]: () =>
+        answerSource === null ? json(200, SOURCE) : new Promise<Response>((resolve) => (answerSource = () => resolve(json(200, { ...SOURCE, version: 5 })))),
+    });
+    await renderUi(<App />);
+    await type("버릴 글 ");
+    await pressSave();
+    answerSource = () => {};
+    await clickTestId("editor-conflict-reload");
+    await clickTestId("editor-conflict-confirm-ok");
+    await type("더 친 글 ");
+    await act(async () => answerSource?.());
+    await settle();
+    expect(findEditor().state.doc.toString()).toBe(SOURCE.source);
+    expect(hasTestId("editor-kept-text")).toBe(true);
+  });
+});
+
+function followAddress(show: (address: string) => void) {
+  navigation.push.mockImplementation((href) => {
+    navigation.query = href.split("?")[1] ?? "";
+    show(href);
+  });
+}
+
+/** 주소가 바뀌면 화면이 다시 그려진다 — 진짜 라우터처럼. 짝 보기로 가면 이 화면은 내려간다 */
+function RoutedPage() {
+  const [address, setAddress] = useState("");
+  followAddress(setAddress);
+  if (address.endsWith("/pairs")) return <button type="button" data-testid="pairs-back" onClick={() => navigation.push("/documents/9/revisions/7?lang=ko")} />;
+  return <RevisionEditorPage />;
+}
 
 describe("RevisionEditorPage — comments", () => {
   const SELECTED = "GET /api/revisions/7/review/threads?lang=ko";
@@ -203,17 +326,6 @@ describe("RevisionEditorPage — comments", () => {
     await renderUi(<RevisionEditorPage />);
     expect(findTestId("editor-side-preview").getAttribute("aria-pressed")).toBe("true");
   });
-
-  /** 주소가 바뀌면 화면이 다시 그려진다 — 진짜 라우터처럼. 짝 보기로 가면 이 화면은 내려간다 */
-  function RoutedPage() {
-    const [address, setAddress] = useState("");
-    navigation.push.mockImplementation((href) => {
-      navigation.query = href.split("?")[1] ?? "";
-      setAddress(href);
-    });
-    if (address.endsWith("/pairs")) return <button type="button" data-testid="pairs-back" onClick={() => navigation.push("/documents/9/revisions/7?lang=ko")} />;
-    return <RevisionEditorPage />;
-  }
 
   /** 두 언어 판, 차수가 열려 작성자가 의견 · 답글을 달 수 있다 */
   function stubReviewed(routes: Parameters<typeof stubApi>[0] = {}) {
@@ -295,7 +407,7 @@ describe("RevisionEditorPage — comments", () => {
     let version = 1;
     stubReviewed({
       [SOURCE_KO]: () => json(200, { ...SOURCE, version }),
-      "PUT /api/revisions/7/sources/ko": () => {
+      [SAVE_KO]: () => {
         version = 5; // 다른 창에서 먼저 저장했다
         return json(409, { detail: { code: "version_conflict", current_version: 5 } });
       },
@@ -303,14 +415,12 @@ describe("RevisionEditorPage — comments", () => {
     await renderUi(<RoutedPage />);
     await writeBoth();
     const before = findEditor();
-    await act(async () => before.dispatch({ changes: { from: 0, insert: "!" } }));
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true }));
-    });
-    await settle();
+    await type("!");
+    await pressSave();
     await clickTestId("editor-conflict-reload");
     await clickTestId("editor-conflict-confirm-ok");
     expect(hasTestId("editor-conflict")).toBe(false);
+    expect(hasTestId("editor-kept-text")).toBe(false); // 버리겠다고 확인한 글이다
     expect(findEditor()).not.toBe(before); // 편집기는 새로 떴다
     expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
   });

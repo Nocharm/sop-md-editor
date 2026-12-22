@@ -1,5 +1,5 @@
 // 원문 편집 화면 — 화면 머리(메타 줄에 차수 칩 · 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 오른쪽 칸 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게 · 의견을 단 글 칠하기) · 오른쪽 칸(editor-side — 서버 미리보기 | 의견), 오른쪽 아래 검사 알약.
-// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
+// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
 "use client";
@@ -205,6 +205,7 @@ export function SourceEditor({
     initialVersion: source.version,
     canWrite: source.can_write,
     onSaved: keptText.handleSaved,
+    onLeave: keptText.leave,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
@@ -245,6 +246,12 @@ export function SourceEditor({
   // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) isRestoring은 처음 값으로 돌아간다
   function reopenSource() {
     setIsRestoring(true);
+    onReload();
+  }
+
+  // 충돌 막대에서 내 글을 버리겠다고 확인했다 — 새 편집기에 남긴 글로 다시 내놓지 않는다
+  function reopenDiscarding() {
+    autosave.discard();
     onReload();
   }
 
@@ -539,9 +546,9 @@ export function SourceEditor({
           </Button>
         </div>
       </div>
-      {keptText.text !== null ? <KeptTextBanner text={keptText.text} onDiscard={keptText.discard} /> : null}
+      {keptText.text !== null ? <KeptTextBanner text={keptText.text} olderCount={keptText.olderCount} onDiscard={keptText.discard} /> : null}
       {autosave.state === "auth" ? <AuthBanner readText={readEditorText} onSignIn={signInAgain ? handleSignInAgain : null} /> : null}
-      {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={readEditorText} /> : null}
+      {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={reopenDiscarding} readText={readEditorText} /> : null}
       {readOnlyReason ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
           <p data-testid="editor-readonly-reason">{readOnlyReason}</p>

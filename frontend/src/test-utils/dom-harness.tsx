@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { I18nProvider } from "@/lib/i18n";
+import { forgetKeptTexts } from "@/lib/kept-text";
+import { forgetLastSaves } from "@/lib/last-saves";
 import { forgetUnsentWork } from "@/lib/unsent-work";
 
 type Route = (init: RequestInit | undefined) => Response | Promise<Response>;
@@ -123,8 +125,10 @@ export function installDomHarness(): void {
   beforeEach(() => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
     window.localStorage.clear();
-    window.sessionStorage.clear(); // 다시 로그인 전 남긴 글(smde.keptText.*) · 보내지 않은 검토 글이 다음 시험으로 넘어가지 않게
+    window.sessionStorage.clear(); // 저장하지 못해 남긴 글(smde.keptText.*) · 보내지 않은 검토 글이 다음 시험으로 넘어가지 않게
+    forgetKeptTexts();
     forgetUnsentWork();
+    forgetLastSaves();
     installDialogPolyfill();
   });
   afterEach(async () => {

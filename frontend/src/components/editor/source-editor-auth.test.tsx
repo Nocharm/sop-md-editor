@@ -1,10 +1,11 @@
-// 원문 편집 화면의 로그인 끝 시험 — 저장이 401(조용한 갱신 뒤)이면 복사 · 다시 로그인 막대, 다시 로그인 전 글을 이 탭에 남기고, 같은 사람이 돌아오면 서버 글과 다를 때만 복사 · 버리기 막대. 다른 사람이면 보이지 않고 지워진다.
+// 원문 편집 화면의 친 글 지키기 시험 — 저장이 401(조용한 갱신 뒤)이면 복사 · 다시 로그인 막대, 로그인하러 가거나 저장하지 못한 채 다른 화면으로 가면 글을 이 탭에 남기고, 같은 사람이 돌아오면 서버 글과 다를 때만 복사 · 버리기 막대. 마지막 저장이 되면 지운다. 다른 사람이면 보이지 않고 지워진다.
 import { EditorView } from "@codemirror/view";
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RevisionDetail, SourceView } from "@/lib/api-documents";
 import { MESSAGES } from "@/lib/i18n-messages";
+import { keepText, readKeptTexts } from "@/lib/kept-text";
 import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
 import { LoginIdContext } from "@/lib/signed-in-user";
 import { useForgetOthers } from "@/lib/use-forget-others";
@@ -44,7 +45,7 @@ const REVISION: RevisionDetail = {
 
 const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
-const KEPT_KEY = "smde.keptText.dev.admin.7.ko"; // 인증 층 밖(dev)의 사람은 고른 dev 사용자
+const KEPT_KEY = "smde.keptText.1.dev.admin.7.ko"; // 인증 층 밖(dev)의 사람은 고른 dev 사용자
 const SIGNED_OUT = () => json(401, { detail: "missing bearer token" });
 const SAVED = () => json(200, { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" });
 
@@ -103,7 +104,7 @@ describe("SourceEditor — sign-in ended", () => {
       view.dispatch({ changes: { from: 2, insert: "?" } });
     });
     await clickTestId("editor-auth-signin");
-    expect(window.sessionStorage.getItem(KEPT_KEY)).toBe("가!?\n");
+    expect(readKeptTexts(KEPT_KEY)).toEqual(["가!?\n"]);
     expect(signInAgain).toHaveBeenCalledTimes(1);
   });
 
@@ -147,7 +148,7 @@ describe("SourceEditor — sign-in ended", () => {
 describe("SourceEditor — text kept before signing in again", () => {
   it("offers the kept text without putting it in the editor, and Discard forgets it", async () => {
     const copied = stubClipboard();
-    window.sessionStorage.setItem(KEPT_KEY, "가 kept\n");
+    keepText(KEPT_KEY, "가 kept\n");
     stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
     const view = await mountEditor(null);
 
@@ -162,7 +163,7 @@ describe("SourceEditor — text kept before signing in again", () => {
   });
 
   it("forgets a kept text that is already the server text", async () => {
-    window.sessionStorage.setItem(KEPT_KEY, SOURCE.source);
+    keepText(KEPT_KEY, SOURCE.source);
     stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
     await mountEditor(null);
 
@@ -171,7 +172,7 @@ describe("SourceEditor — text kept before signing in again", () => {
   });
 
   it("forgets the kept text once a save of the same text lands", async () => {
-    window.sessionStorage.setItem(KEPT_KEY, "가!\n");
+    keepText(KEPT_KEY, "가!\n");
     stubApi({ [SAVE]: SAVED, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
     const view = await mountEditor(null);
     expect(hasTestId("editor-kept-text")).toBe(true);
@@ -182,13 +183,105 @@ describe("SourceEditor — text kept before signing in again", () => {
   });
 
   it("keeps offering it after a save of other text", async () => {
-    window.sessionStorage.setItem(KEPT_KEY, "가 kept\n");
+    keepText(KEPT_KEY, "가 kept\n");
     stubApi({ [SAVE]: SAVED, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
     const view = await mountEditor(null);
 
     await typeAndSave(view);
     expect(hasTestId("editor-kept-text")).toBe(true);
-    expect(window.sessionStorage.getItem(KEPT_KEY)).toBe("가 kept\n");
+    expect(readKeptTexts(KEPT_KEY)).toEqual(["가 kept\n"]);
+  });
+});
+
+describe("SourceEditor — leaving with text the server does not have", () => {
+  /** 앱 안의 다른 화면에 다녀온다 — 그동안 편집 화면은 내려간다 */
+  function App() {
+    const [isAway, setIsAway] = useState(false);
+    return (
+      <>
+        <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
+        {isAway ? null : EDITOR}
+      </>
+    );
+  }
+
+  async function mountApp(save: () => Response | Promise<Response>) {
+    vi.spyOn(console, "warn").mockImplementation(() => {}); // 떠나며 한 번 더 보낸 저장이 안 되면 상태 코드를 남긴다
+    stubApi({ [SAVE]: save, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    await renderUi(<App />);
+  }
+
+  async function type(insert: string) {
+    await act(async () => {
+      findEditor().dispatch({ changes: { from: 1, insert } });
+    });
+  }
+
+  it.each<[string, () => Response]>([
+    ["the sign-in ended", SIGNED_OUT],
+    ["the server broke", () => json(500, {})],
+    ["the text was refused", () => json(422, { detail: [{ type: "string_too_long", loc: ["body", "source"], msg: "too long" }] })],
+    ["it was changed elsewhere", () => json(409, { detail: { code: "version_conflict", current_version: 9 } })],
+    ["someone froze the revision", () => json(409, { detail: { code: "revision_not_draft" } })],
+  ])("keeps it in this tab and offers it on the way back, without putting it in the editor: %s", async (_, answer) => {
+    const copied = stubClipboard();
+    await mountApp(answer);
+    await typeAndSave(findEditor());
+    await type("?");
+    await clickTestId("go");
+    await clickTestId("go");
+    expect(findEditor().state.doc.toString()).toBe(SOURCE.source);
+    expect(readTestId("editor-kept-text")).toBe(`${MESSAGES.en["editor.kept.message"]}${MESSAGES.en["editor.conflict.copy"]}${MESSAGES.en["editor.kept.discard"]}`);
+    await clickTestId("editor-kept-text-copy");
+    expect(copied).toEqual(["가?!\n"]);
+  });
+
+  it("keeps it until the save sent on leaving lands, whatever was typed while the one before was on its way", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    await mountApp(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    await typeAndSave(findEditor());
+    await type("?");
+    await clickTestId("go");
+    expect(readKeptTexts(KEPT_KEY)).toEqual(["가?!\n"]);
+    await act(async () => answers[0](SAVED()));
+    await settle();
+    expect(readKeptTexts(KEPT_KEY)).toEqual(["가?!\n"]); // 앞의 저장에는 "?"가 없다
+    await act(async () => answers[1](SAVED()));
+    await settle();
+    expect(readKeptTexts(KEPT_KEY)).toEqual([]);
+    await clickTestId("go");
+    expect(hasTestId("editor-kept-text")).toBe(false);
+  });
+
+  it("leaves nothing when everything was saved", async () => {
+    await mountApp(SAVED);
+    await typeAndSave(findEditor());
+    await clickTestId("go");
+    expect(Object.keys(window.sessionStorage)).toEqual([]);
+  });
+
+  it("does not lose a text that was not copied yet — to a save that lands, or to a newer one that does not", async () => {
+    const copied = stubClipboard();
+    let answer = SAVED;
+    keepText(KEPT_KEY, "앞의 글\n");
+    await mountApp(() => answer());
+    await type("!");
+    await clickTestId("go");
+    await clickTestId("go");
+    await clickTestId("editor-kept-text-copy");
+
+    answer = () => json(500, {});
+    await type("!");
+    await clickTestId("go");
+    await clickTestId("go");
+    expect(readTestId("editor-kept-text")).toContain("More from before: 1.");
+    await clickTestId("editor-kept-text-copy");
+    await clickTestId("editor-kept-text-discard");
+    expect(readTestId("editor-kept-text")).not.toContain("More from before");
+    await clickTestId("editor-kept-text-copy");
+    await clickTestId("editor-kept-text-discard");
+    expect(hasTestId("editor-kept-text")).toBe(false);
+    expect(copied).toEqual(["앞의 글\n", "가!\n", "앞의 글\n"]);
   });
 });
 

@@ -1,4 +1,4 @@
-// 자동 저장의 순수 판단 — 저장 상태 차례 · 떠날 때 경고 · 저장 실패 가르기 · 다시 보낼지 · 저장 단축키. 타이머와 요청은 use-autosave.ts가 든다.
+// 자동 저장의 순수 판단 — 저장 상태 차례 · 저장 실패 가르기 · 다시 보낼지 · 저장 단축키. 타이머와 요청, 서버에 없는 글이 있는지는 use-autosave.ts가 든다.
 // auth = 로그인이 끝나 저장이 401(api.ts의 조용한 갱신도 실패한 뒤)이다 — 고침마다 다시 보내지 않고, Ctrl/Cmd+S · flush만 한 번 더 해 본다.
 import { ApiError } from "./api";
 
@@ -42,11 +42,6 @@ export function nextSaveState(state: SaveState, event: SaveEvent): SaveState {
       if (state !== "saving" && state !== "saving-dirty") return state;
       return ANSWER_FOR[event.type] === "idle" && state === "saving-dirty" ? "dirty" : ANSWER_FOR[event.type]; // 기다리는 동안 친 글이 남았다
   }
-}
-
-/** 서버에 없는 글이 있으면 떠날 때 묻는다 */
-export function shouldWarnOnLeave(state: SaveState): boolean {
-  return state !== "idle" && state !== "readonly";
 }
 
 /** 저장 거절을 상태 사건으로 — 판이 바뀜(409 version_conflict) · 쓸 수 없음(403, draft 아님) · 로그인 끝(401) · 그 밖은 다시 시도 */

@@ -3,13 +3,14 @@ import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installDialogPolyfill } from "@/test-utils/dom-harness";
+import { installDialogPolyfill, isAskedOnClose } from "@/test-utils/dom-harness";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import type { DocLang, RevisionAction, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
 import type { Issue, PreviewOut } from "@/lib/api-preview";
 import { I18nProvider } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
+import { forgetKeptTexts } from "@/lib/kept-text";
 
 import { SourceEditor } from "./source-editor";
 
@@ -216,6 +217,8 @@ function makeGrid(rows: string[][]) {
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
   window.localStorage.clear();
+  window.sessionStorage.clear(); // 저장 안 된 채 내려간 편집기가 남긴 글이 다음 시험에 보이지 않게
+  forgetKeptTexts();
   host = document.createElement("div");
   document.body.append(host);
   installDialogPolyfill(); // 모달을 닫으면 열었던 곳으로 포커스 — 브라우저처럼
@@ -713,6 +716,15 @@ describe("SourceEditor — read-only in the middle of a session", () => {
     await clickTestId("editor-readonly-copy");
     expect(copied).toEqual(["가!\n"]);
     expect(readTestId("editor-readonly-copy-result")).toBe(MESSAGES.en["editor.conflict.copied"]);
+  });
+
+  it("asks before the window closes over that text, and not when there was nothing to lose", async () => {
+    stubApi({ [SAVE]: () => json(403, { detail: { code: "not_author" } }) });
+    const view = await mount();
+    expect(isAskedOnClose()).toBe(false);
+    await typeAndSave(view);
+    expect(view.state.readOnly).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
   });
 
   it("says that a picture still uploading has nowhere to go", async () => {
