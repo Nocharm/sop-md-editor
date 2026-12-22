@@ -18,7 +18,7 @@ def test_the_hole_after_a_copy_edit_the_original_language_and_the_copy_warns() -
     from_en = [i for i in check_pairs(make_side("en", en_copy), make_side("ko", ko_new)) if i.code == "pair_wrong_lang"]
     from_ko = [i for i in check_pairs(make_side("ko", ko_new), make_side("en", en_copy)) if i.code == "pair_wrong_lang"]
 
-    assert [(i.block_id, dict(i.args)) for i in from_en] == [("b-p001", {"field": ""})]  # 번역 안 된 쪽에만 — 그 블록의 줄에, 안 고친 블록은 pair_same_text 몫
+    assert [(i.block_id, dict(i.args)) for i in from_en] == [("b-p001", {})]  # 번역 안 된 쪽에만 — 그 블록의 줄에, 안 고친 블록은 pair_same_text 몫
     assert from_ko == []
 
 
@@ -28,7 +28,7 @@ def test_before_the_edit_the_untranslated_copy_is_left_to_same_text() -> None:
 
 def test_korean_side_without_hangul_and_three_english_words() -> None:
     assert check_bodies("Weigh the material slowly. {#b-p001}\n", "Weigh the material carefully. {#b-p001}\n") == [
-        ("pair_wrong_lang", "warn", {"field": ""})
+        ("pair_wrong_lang", "warn", {})
     ]
     assert check_bodies("Weigh slowly. {#b-p001}\n", "Weigh carefully. {#b-p001}\n") == []  # 둘뿐이면 안 낸다
 
@@ -40,6 +40,7 @@ def test_korean_side_without_hangul_and_three_english_words() -> None:
         ("GMP QA FDA ISO {#b-p001}\n", "GMP QA FDA ISO GCP {#b-p001}\n"),  # 약어만
         ("Waters Alliance 2695 {#b-p001}\n", "Waters Alliance 2695 System {#b-p001}\n"),  # 장비 이름은 셋 아래
         ("N/A {#b-p001}\n", "N/A {#b-p001}\n"),
+        ("Tris-HCl 10 mM, NaCl 150 mM, pH 7.4 {#b-p001}\n", "10 mM Tris-HCl, 150 mM NaCl, pH 7.4 {#b-p001}\n"),  # 단위와 화학식은 영어 낱말이 아니다
         ("30 {#b-p001}\n", "30.0 {#b-p001}\n"),
         ("용어 {#b-p001}\n", "Term {#b-p001}\n"),
         ("원료를 칭량한다. {#b-p001}\n", "Weigh the material (시) {#b-p001}\n"),  # 한 글자는 낱말이 아니다
@@ -61,14 +62,28 @@ def test_a_table_with_mostly_hangul_in_the_english_side_warns() -> None:
     ko = "{#b-t001}\n| 용어 | 뜻 |\n|---|---|\n| 영점 | 표시가 0인 상태 |\n"
     en = "{#b-t001}\n| 용어 | 뜻 |\n|---|---|\n| Zero | 표시가 0인 상태이다 |\n"
 
-    assert list_found(check_pairs(make_side("en", en), make_side("ko", ko))) == [("pair_wrong_lang", "warn", {"field": ""})]
+    assert list_found(check_pairs(make_side("en", en), make_side("ko", ko))) == [("pair_wrong_lang", "warn", {})]
+
+
+def test_one_untranslated_table_row_warns_however_many_latin_names_the_table_has() -> None:
+    """장비 · 시약 표는 영어 이름이 많아 글자 몫으로는 번역이 안 된 것을 못 본다 — 머리 줄이 한국어 그대로면 낸다."""
+    ko = "{#b-t001}\n| 장비명 | 모델 | 제조사 |\n|---|---|---|\n| 원심분리기 | Allegra X-30R | Beckman Coulter |\n"
+    en = "{#b-t001}\n| 장비명 | 모델 | 제조사 |\n|---|---|---|\n| Centrifuge | Allegra X-30R | Beckman Coulter |\n"
+
+    assert list_found(check_pairs(make_side("en", en), make_side("ko", ko))) == [("pair_wrong_lang", "warn", {})]
+
+
+def test_decomposed_hangul_is_still_hangul() -> None:
+    import unicodedata
+
+    assert is_wrong_lang_text(unicodedata.normalize("NFD", "원료를 칭량한다"), "en")
 
 
 def test_a_mixed_paragraph_with_a_hangul_word_on_the_english_side_warns() -> None:
     en = "Close the rotor cover. 설정 화면에서 속도를 입력한다. {#b-p001}\n"
 
     assert list_found(check_pairs(make_side("en", en), make_side("ko", "로터 커버를 닫는다. 속도를 입력한다. {#b-p001}\n"))) == [
-        ("pair_wrong_lang", "warn", {"field": ""})
+        ("pair_wrong_lang", "warn", {})
     ]
 
 
@@ -80,8 +95,8 @@ def test_header_title_and_dept_are_checked_with_the_field() -> None:
     from_en = list_found(check_pairs(build_pair_side("en", en), build_pair_side("ko", ko)))
     from_ko = list_found(check_pairs(build_pair_side("ko", ko), build_pair_side("en", en)))
 
-    assert from_en == [("pair_wrong_lang", "warn", {"field": "title"}), ("pair_wrong_lang", "warn", {"field": "dept"})]
-    assert from_ko == [("pair_wrong_lang", "warn", {"field": "title"})]  # dept "품질보증"은 한국어 쪽에서는 맞는 언어
+    assert from_en == [("pair_header_lang", "warn", {"field": "title"}), ("pair_header_lang", "warn", {"field": "dept"})]
+    assert from_ko == [("pair_header_lang", "warn", {"field": "title"})]  # dept "품질보증"은 한국어 쪽에서는 맞는 언어
 
 
 def test_header_copied_untranslated_warns_even_with_the_same_value() -> None:
@@ -91,7 +106,7 @@ def test_header_copied_untranslated_warns_even_with_the_same_value() -> None:
     en = build_pair_side("en", FRONT_KO.replace("lang: ko", "lang: en") + "# 1 Purpose {#b-h001}\n")
     ko = build_pair_side("ko", FRONT_KO + "# 1 목적 {#b-h001}\n")
 
-    assert list_found(check_pairs(en, ko)) == [("pair_wrong_lang", "warn", {"field": "title"}), ("pair_wrong_lang", "warn", {"field": "dept"})]
+    assert list_found(check_pairs(en, ko)) == [("pair_header_lang", "warn", {"field": "title"}), ("pair_header_lang", "warn", {"field": "dept"})]
     assert list_found(check_pairs(ko, en)) == []
 
 
@@ -110,7 +125,7 @@ def test_header_is_not_read_when_a_header_is_broken() -> None:
     broken = "---\ntitle: [\n---\n\n본문\n"
     en = build_pair_side("en", FRONT_EN.replace('title: "Weighing"', 'title: "칭량 절차"') + "x\n")
 
-    assert [i.code for i in check_pairs(en, build_pair_side("ko", broken)) if i.code == "pair_wrong_lang"] == []
+    assert [i.code for i in check_pairs(en, build_pair_side("ko", broken)) if i.code == "pair_header_lang"] == []
 
 
 def test_wrong_lang_text_predicate() -> None:

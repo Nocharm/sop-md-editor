@@ -4,14 +4,16 @@
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 
 UNIT_CACHE_SIZE = 8192  # 블록 글 → 읽은 단위 — 타자마다 안 바뀐 블록을 다시 읽지 않는다(20만 자 두 언어에서 첫 검사 150 ms → 그 뒤 몇 ms). 올리면 기억이 늘고 내리면 큰 문서에서 다시 읽는다
-MAX_CACHED_CHARS = 2000  # 이보다 긴 블록 글(큰 표)은 캐시에 두지 않는다 — 캐시가 글을 붙들어 기억을 부풀리지 않게
+MAX_CACHED_CHARS = 400  # 이보다 긴 블록 글(큰 표)은 캐시에 두지 않는다 — 값(수마다 꾸러미)이 글보다 커서, 고칠 때마다 쌓이면 수백 MB가 된다
 MAX_SHOWN_UNITS = 5  # 문구에 쪽마다 보이는 "수 단위" 개수 — 넘으면 "…"를 붙인다(pair_numbers와 같게)
 EMPTY_VALUE = "—"  # 보일 것이 없을 때 — 문구가 비지 않게(check.py와 같은 글자)
 INVISIBLE_CHARS = "".join(chr(code) for code in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF))
+
+UnitGroups = Mapping[str, Counter[str]]  # 수 → 그 수에 붙은 단위 꾸러미(단위가 하나도 없는 수는 없다)
 
 # 같은 뜻 단위 묶음 — 키는 문구에 보이는 표준 표기, 값은 같은 뜻 철자. 철자는 NFKC로 접힌 글자와 맞춘다(℃ → °C, ㎖ → ml, µ → μ).
 # 영어 낱말(minutes · hours · seconds)과 한글(분 · 시간 · 초)은 같은 묶음. 마이크로 기호(U+00B5)와 그리스 뮤(U+03BC)는 눈으로 구별이 안 돼 이스케이프로 적는다.
@@ -21,8 +23,7 @@ _UNIT_GROUPS: dict[str, tuple[str, ...]] = {
     "µL": ("\u00b5L", "uL", "\u03bcL", "ul", "\u03bcl", "microliter", "microliters", "microlitre", "microlitres"),
     "L": ("L", "liter", "liters", "litre", "litres"),
     "rpm": ("rpm",),
-    "×g": ("×g", "× g", "xg", "x g"),
-    "g": ("g", "gram", "grams"),
+    "g": ("g", "gram", "grams", "×g", "× g", "xg", "x g"),  # 원심력(3,000 × g)은 "3,000 g"로도 적는다 — 무게와 갈라 보면 헛경고가 된다
     "mg": ("mg", "milligram", "milligrams"),
     "µg": ("\u00b5g", "ug", "\u03bcg", "microgram", "micrograms"),
     "ng": ("ng", "nanogram", "nanograms"),
@@ -42,14 +43,14 @@ _UNIT_GROUPS: dict[str, tuple[str, ...]] = {
     "nM": ("nM",),
 }
 # 한글 단위(분 · 시간 · 초 · 일 · 주) 뒤에는 끝 · 한글 아닌 글자 · 아래 이음말만 온다 — 그 밖의 한글이 이어지면 다른 낱말이다
-# ("5.2 일반 사항"의 일, "6.1 분석"의 분, "10 mL 초과"의 초). "의"는 넣지 않는다 — "7.1 주의 사항"의 주를 단위로 읽지 않게.
+# ("5.2 일반 사항"의 일, "6.1 분석"의 분, "10 mL 초과"의 초). "의"는 앞이 주가 아닐 때만 — "7.1 주의 사항"의 주를 단위로 읽지 않게.
 # "과"는 앞이 초가 아닐 때만 — "5분과 10분"은 단위지만 "10초과"는 넘는다는 낱말이다.
 _HANGUL_CHARS = "\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3"  # 자모 · 호환 자모 · 완성형 음절
 _HANGUL_RE = re.compile(f"[{_HANGUL_CHARS}]")
 _HANGUL_UNIT_CONTINUATIONS = (
     "간", "동안", "이내", "이상", "이하", "미만", "후", "전", "마다", "씩", "에", "에서",
     "을", "를", "이", "가", "은", "는", "로", "으로", "까지", "부터", "정도", "째",
-    "내", "당", "경", "와", "(?<!초)과", "보다", "만", "쯤", "도",
+    "내", "당", "경", "와", "(?<!초)과", "보다", "만", "쯤", "도", "(?<!주)의", "인", "일", "임", "뒤", "안", "더", "여", "짜리", "초과",
 )
 _HANGUL_UNIT_END = f"(?=$|[^{_HANGUL_CHARS}]|{'|'.join(_HANGUL_UNIT_CONTINUATIONS)})"
 # 부호 · 앞점 소수가 붙는 자리 — 앞이 이 글자(또는 글 처음)일 때만 "-20"의 -가 부호다. 숫자 사이 하이픈("2-8")은 범위, 글자 뒤 하이픈("Step-2")은 이름이다.
@@ -59,8 +60,8 @@ _INVISIBLE_TABLE = {ord(char): None for char in INVISIBLE_CHARS}
 _DASH_TABLE = {ord(char): "-" for char in "‐‑‒–−"}  # 하이픈 · en dash · 마이너스를 하나로 — 부호와 범위 판정이 같은 글자를 보게
 _SUPERSCRIPT_RUN_RE = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+")
 _SUPERSCRIPT_TABLE = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
-# 범위 "2-8 ℃" · "4 to 8 °C", 택일 "5 or 10 mL", 허용 오차 "37 ± 2 °C"의 앞 수는 뒤 수의 단위를 함께 쓴다
-_RANGE_GAP_RE = re.compile(r"\s*(?:[-~∼〜±]|(?i:to|and|or)|내지|또는|혹은|및)\s*", re.ASCII)
+# 범위 "2-8 ℃" · "4 to 8 °C", 택일 "5 or 10 mL", 늘어놓기 "1, 2 and 5 mL", 허용 오차 "37 ± 2 °C"의 앞 수는 뒤 수의 단위를 함께 쓴다
+_RANGE_GAP_RE = re.compile(r"\s*(?:[-~∼〜±]|,?\s*(?i:to|and|or)|,|내지|또는|혹은|및)\s*", re.ASCII)
 
 
 def _is_caseless(spelling: str) -> bool:
@@ -151,7 +152,10 @@ def _scan_units(text: str) -> tuple[list[str], list[str | None]]:
         position = unit_end
     for index in range(len(tokens) - 2, -1, -1):  # 뒤에서부터 — "2 - 5 - 8 ℃"처럼 이어진 범위도 단위가 앞으로 퍼진다
         if labels[index] is None and labels[index + 1] is not None:
-            if _RANGE_GAP_RE.fullmatch(folded, spans[index][1], spans[index + 1][0]):
+            start, end, following = spans[index][0], spans[index][1], spans[index + 1][0]
+            if "," in folded[end:following] and folded[start - 1 : start] == "-":  # "2025-03-10, 2-8 ℃" — 날짜의 끝 마디는 늘어놓기의 앞 수가 아니다
+                continue
+            if _RANGE_GAP_RE.fullmatch(folded, end, following):
                 labels[index] = labels[index + 1]
     return tokens, labels
 
@@ -172,17 +176,28 @@ def _look_up_unit(raw: str) -> str:
 
 
 def find_unit_mismatches(mine: str, other: str) -> tuple[list[str], list[str]]:
+    """글 둘에서 바로 — 블록 색인이 있으면 read_unit_groups를 한 번만 부르고 compare_unit_groups를 쓴다."""
+    return compare_unit_groups(read_unit_groups(mine), read_unit_groups(other))
+
+
+def compare_unit_groups(mine_values: UnitGroups, other_values: UnitGroups) -> tuple[list[str], list[str]]:
     """같은 수에 붙은 단위가 두 쪽에서 다른 것을 쪽마다 "수 단위"로(글 차례) — 없으면 둘 다 빈 목록.
-    수가 맞는 짝에만 부를 것(수가 다르면 pair_numbers가 맡는다). 한쪽에 단위가 없거나 모르는 철자면("10 밀리리터") 그 수는 견주지 않는다 —
-    단위를 아는 쪽이 둘일 때만 다르다고 본다. 같은 수에 단위가 여럿이면(5 mL, 5 min) 꾸러미로 견준다."""
-    mine_values, other_values = _read_unit_groups(mine), _read_unit_groups(other)
-    shared = [value for value in mine_values if value in other_values and mine_values[value] != other_values[value]]
-    shown_mine = [f"{value} {label}" for value in shared for label in _order_units(mine_values[value])]
-    shown_other = [f"{value} {label}" for value in shared for label in _order_units(other_values[value])]
+    같은 수가 여러 번 나오면(24시간 … 24시간) 꾸러미에서 서로 맞는 것을 뺀 나머지만 보고, **두 쪽 모두에 남을 때만** 다르다고 한다 —
+    한쪽에서 단위를 못 읽었으면("10 밀리리터", 단위 없음) 남는 것이 한쪽뿐이라 견주지 않는 것이 된다."""
+    shown_mine: list[str] = []
+    shown_other: list[str] = []
+    for value, units in mine_values.items():
+        theirs = other_values.get(value)
+        if theirs is None:
+            continue
+        only_mine, only_other = units - theirs, theirs - units
+        if only_mine and only_other:
+            shown_mine.extend(f"{value} {label}" for label in _order_units(only_mine))
+            shown_other.extend(f"{value} {label}" for label in _order_units(only_other))
     return shown_mine, shown_other
 
 
-def _read_unit_groups(text: str) -> dict[str, Counter[str]]:
+def read_unit_groups(text: str) -> UnitGroups:
     """수 → 그 수에 붙은 단위 꾸러미 — 단위가 하나도 없는 수는 뺀다. 짧은 글은 캐시한다(돌려준 값은 고치지 않는다)."""
     if len(text) > MAX_CACHED_CHARS:
         return _group_units_by_value(text)

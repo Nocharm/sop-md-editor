@@ -3,31 +3,41 @@
 호출하는 쪽이 "두 글이 서로 다른" 짝에만 부른다(글이 똑같으면 pair_same_text가 맡는다)."""
 
 import re
+import unicodedata
+from collections.abc import Sequence
 
 _HANGUL_CHARS = "가-힣ㄱ-ㅎㅏ-ㅣ"  # 완성형 음절 · 자모 — 옛 한글 자모는 쓰지 않는다
 _HANGUL_WORD_RE = re.compile(f"[{_HANGUL_CHARS}]{{2,}}")  # 한글 낱말 — 한 글자("을")는 낱말로 안 친다
 _HANGUL_RE = re.compile(f"[{_HANGUL_CHARS}]")
-_LETTER_RE = re.compile(r"[^\W\d_]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+_ENGLISH_WORD_RE = re.compile(r"(?<![A-Za-z])[A-Z]?[a-z]{2,}(?![A-Za-z])")  # 보통 영어 낱말 꼴 — mM · pH · NaCl · HCl 같은 단위와 화학식은 이 꼴이 아니다
+_UNIT_WORDS = frozenset("ml ul mg ug ng kg min mins hr hrs sec secs rpm psi psig bar kpa mpa mm cm nm um ph ppm ppb cfu mol".split())  # 낱말로 세지 않는 단위
 MIN_LATIN_WORDS = 3  # 한국어 쪽에 한글 없이 이만큼 이상의 영어 낱말이 있으면 번역이 안 된 글 — 올리면 짧은 글을 놓치고, 내리면 장비 · 약어 이름이 걸린다
-MIN_TABLE_HANGUL_SHARE = 0.5  # 영어 쪽 표는 글자의 이 몫을 넘게 한글일 때만 — 두 언어를 함께 적은 표(용어 | Term)는 한글이 절반을 넘지 않는다
 
 
-def is_wrong_lang_text(text: str, lang: str, *, is_table: bool = False) -> bool:
-    """이 글이 `lang`(en · ko)으로 쓰이지 않은 듯한가. en: 한글 낱말이 있음(표는 글자의 절반 넘게 한글일 때만).
-    ko: 한글이 하나도 없는데 소문자가 든 영어 낱말이 `MIN_LATIN_WORDS` 이상 — SOP · QA · GMP 같은 약어 · 문서 번호는 낱말로 안 센다."""
+def has_untranslated_row(rows: Sequence[str]) -> bool:
+    """영어 쪽 표 — 한글 낱말이 있는데 영어 낱말(단위 빼고, 약어 포함)이 하나도 없는 줄이 있는가. 표 전체의 한글 몫으로 보면 장비 · 시약 · 문서
+    번호가 많은 표가 통째로 번역 안 된 채 지나갔고, 두 언어를 함께 적은 표(용어 | Term)는 줄마다 영어 낱말이 있어 걸리지 않는다."""
+    return any(_HANGUL_WORD_RE.search(row) and not _has_latin_word(row) for row in map(_compose, rows))
+
+
+def _has_latin_word(text: str) -> bool:
+    return any(word.lower() not in _UNIT_WORDS for word in _LATIN_WORD_RE.findall(text))
+
+
+def _compose(text: str) -> str:
+    """자모로 풀린 한글(맥에서 온 글)을 음절로 — 풀린 채면 한글로 안 보인다."""
+    return text if text.isascii() else unicodedata.normalize("NFC", text)
+
+
+def is_wrong_lang_text(text: str, lang: str) -> bool:
+    """이 글이 `lang`(en · ko)으로 쓰이지 않은 듯한가(영어 쪽 표는 has_untranslated_row로). en: 한글 낱말이 있음.
+    ko: 한글이 하나도 없는데 보통 영어 낱말이 `MIN_LATIN_WORDS` 이상 — SOP · QA · GMP 같은 약어, 문서 번호, 단위, 화학식은 낱말로 안 센다."""
+    text = _compose(text)
     if lang == "en":
-        if not _HANGUL_WORD_RE.search(text):
-            return False
-        return not is_table or _get_hangul_share(text) > MIN_TABLE_HANGUL_SHARE
+        return _HANGUL_WORD_RE.search(text) is not None
     if lang == "ko":
         if _HANGUL_RE.search(text):
             return False
-        words = [word for word in _LATIN_WORD_RE.findall(text) if not word.isupper()]
-        return len(words) >= MIN_LATIN_WORDS
+        return sum(word.lower() not in _UNIT_WORDS for word in _ENGLISH_WORD_RE.findall(text)) >= MIN_LATIN_WORDS
     return False
-
-
-def _get_hangul_share(text: str) -> float:
-    letters = len(_LETTER_RE.findall(text))
-    return len(_HANGUL_RE.findall(text)) / letters if letters else 0.0

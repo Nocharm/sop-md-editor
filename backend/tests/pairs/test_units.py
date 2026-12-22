@@ -25,6 +25,11 @@ from tests.pairs import check_bodies
         ("5 mL, 5 min", "5 min, 5 mL"),  # 같은 수에 단위가 둘 — 꾸러미로 견준다
         ("30.0 min", "30 minutes"),
         ("37 ± 2 °C", "37 ± 2 ℃"),
+        ("24시간의 정치 시간이 지난 뒤, 24시간 안에", "After a hold time of 24 hours, within 24 hours"),  # 같은 수가 두 번 — 한쪽에서 하나를 못 읽어도 조용하다
+        ("24 시간 정치, 24 밀리초", "Hold 24 hours, 24 hours"),
+        ("1, 2, 5 mL를 넣고 2 mL로 맞춘다", "Add 1, 2 and 5 mL, then bring to 2 mL"),
+        ("2025년 03월 10일, 2~8 ℃, 10일", "2025-03-10, 2-8 °C, 10 days"),
+        ("3,000 g로 10분", "10 min at 3,000 × g"),  # 원심력은 두 꼴로 적는다
     ],
 )
 def test_same_unit_in_different_spelling_is_quiet(mine: str, other: str) -> None:
@@ -38,8 +43,13 @@ def test_same_unit_in_different_spelling_is_quiet(mine: str, other: str) -> None
         ("2시간", "2 days", (["2 h"], ["2 day"])),
         ("10 mL", "10 L", (["10 mL"], ["10 L"])),
         ("5 mg", "5 µg", (["5 mg"], ["5 µg"])),
-        ("20 rpm", "20 ×g", (["20 rpm"], ["20 ×g"])),
+        ("20 rpm", "20 ×g", (["20 rpm"], ["20 g"])),
         ("2~8 ℃", "2 to 8 hours", (["2 ℃", "8 ℃"], ["2 h", "8 h"])),  # 범위는 앞 수에도 단위가 퍼진다
+        ("30분의 정치 시간", "a hold time of 30 hours", (["30 min"], ["30 h"])),
+        ("30분인 경우", "if it is 30 hours", (["30 min"], ["30 h"])),
+        ("30분일 때", "when it is 30 hours", (["30 min"], ["30 h"])),
+        ("30분뒤에", "after 30 hours", (["30 min"], ["30 h"])),
+        ("10 min, 10 min", "10 min, 10 h", (["10 min"], ["10 h"])),  # 맞는 것은 빼고 다른 것만 보인다
         ("5 mL, 10 min", "5 min, 10 mL", (["5 mL", "10 min"], ["5 min", "10 mL"])),  # 수는 맞는데 짝이 바뀜
     ],
 )
@@ -65,14 +75,18 @@ def test_a_side_without_a_known_unit_is_not_compared() -> None:
     assert find_unit_mismatches("30", "30 minutes") == ([], [])
 
 
-def test_pair_units_warns_only_when_the_numbers_match() -> None:
+def test_pair_units_compares_each_shared_number() -> None:
     assert check_bodies("원료를 30분 동안 칭량한다. {#b-p001}\n", "Weigh for 30 hours. {#b-p001}\n") == [
         ("pair_units", "warn", {"mine": "30 min", "other": "30 h"})
     ]
     assert check_bodies("원료를 30분 동안 칭량한다. {#b-p001}\n", "Weigh for 45 hours. {#b-p001}\n") == [
-        ("pair_numbers", "warn", {"mine": "30", "other": "45"})  # 수가 다르면 pair_numbers 하나만 — 단위는 겹쳐 말하지 않는다
+        ("pair_numbers", "warn", {"mine": "30", "other": "45"})  # 그 수가 다르면 pair_numbers 하나만 — 단위는 겹쳐 말하지 않는다
     ]
     assert check_bodies("원료를 30분 동안 칭량한다. {#b-p001}\n", "Weigh for 30 minutes. {#b-p001}\n") == []
+    assert check_bodies("1일 1회 30분 동안 가동한다. {#b-p001}\n", "Run it once a day for 30 hours. {#b-p001}\n") == [
+        ("pair_numbers", "warn", {"mine": "1, 1", "other": "—"}),
+        ("pair_units", "warn", {"mine": "30 min", "other": "30 h"}),  # 안 맞는 수가 따로 있어도 단위를 본다
+    ]
 
 
 def test_pair_units_in_a_table_reads_the_cells_joined() -> None:
@@ -85,7 +99,7 @@ def test_pair_units_in_a_table_reads_the_cells_joined() -> None:
 def test_pair_units_skips_code_and_flowchart_blocks_and_clause_numbers() -> None:
     flow = "{{#b-f001}}\n```mermaid\nA[{n}] --> B\n```\n"
     assert check_bodies(flow.format(n="30 min"), flow.format(n="30 hours")) == []
-    assert check_bodies("## 5.2 분석 {#b-h001}\n", "## 5.2 Analysis {#b-h001}\n") == []
+    assert check_bodies("## 5.2 min {#b-h001}\n", "## 5.2 hours {#b-h001}\n") == []  # 조항 번호에 붙은 낱말은 단위로 읽지 않는다
 
 
 def test_pair_units_is_reported_for_both_sides() -> None:
