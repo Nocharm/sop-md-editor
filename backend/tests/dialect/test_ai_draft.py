@@ -1,13 +1,16 @@
 """AI draft mark tests (D73) — the `.ai-draft` class inside a block marker: read on every block kind, the blocking check and its confirm fix,
-the mark following a copied or merged paragraph, and random sources where the mark may only come or go with its marker."""
+the mark following a copied or merged paragraph, and random sources where marking a source never takes the mark off the text it was on. A mark that lost its
+text to an edit is found again by comparing with the source saved before — test_draft_marks.py."""
 
 import random
+from collections.abc import Iterable
 from typing import Any
 
 import pytest
 
 from app.dialect import (
     DRAFT_MARK,
+    ParsedDocument,
     add_draft_mark,
     apply_edits,
     build_confirm_edits,
@@ -18,7 +21,9 @@ from app.dialect import (
     parse_document,
     remove_draft_marks,
     render_html,
+    restore_draft_marks,
 )
+from app.dialect.markers import MARKER_RE
 from tests.synthetic import build_random_markup, mark_blocks
 
 KINDS = {
@@ -35,13 +40,23 @@ KINDS = {
 }
 
 
-def strip_draft(node: Any) -> Any:
-    """The doc tree without its draft flags — what the same source reads as once the mark is gone."""
+def strip_draft(node: Any, *, with_cell_text: bool = False) -> Any:
+    """The doc tree without its draft flags — what the same source reads as once the mark is gone. A marker inside a table cell is text there, and confirming
+    takes the mark out of that text too: with_cell_text leaves it out on both sides."""
     if isinstance(node, dict):
-        return {key: strip_draft(value) for key, value in node.items() if key != "draft"}
+        is_cells = with_cell_text and node.get("t") == "table"
+        return {key: strip_mark_text(value) if is_cells else strip_draft(value, with_cell_text=with_cell_text) for key, value in node.items() if key != "draft"}
     if isinstance(node, list):
-        return [strip_draft(value) for value in node]
+        return [strip_draft(value, with_cell_text=with_cell_text) for value in node]
     return node
+
+
+def strip_mark_text(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {key: strip_mark_text(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [strip_mark_text(value) for value in node]
+    return node.replace(DRAFT_MARK, "") if isinstance(node, str) else node
 
 
 def find_drafts(node: Any) -> list[str]:
@@ -151,13 +166,15 @@ def test_joining_two_paragraphs_moves_the_mark_to_the_marker_that_stays(source: 
     assert ensure_block_ids(parse_document(out)) == []
 
 
-def test_splitting_a_paragraph_leaves_a_front_without_the_mark() -> None:
-    source = "앞 조각 {#b-aaaa .ai-draft}\n\n뒤 조각 {#b-aaaa .ai-draft}\n"
-    ids = iter(["b-0001"])
+def test_splitting_a_paragraph_marks_the_front_that_has_no_marker_of_its_own() -> None:
+    before = "원료를 칭량한다. 무게를 기록한다. {#b-aaaa .ai-draft}\n"
+    split = before.replace(" 무게를", "\n\n무게를")  # Enter twice in the middle: the marker stays with the second half
+    marked = mark_blocks(split)
+    assert [(block.id, block.is_draft) for block in parse_document(marked).blocks] == [("b-0000", False), ("b-aaaa", True)]  # what the markers alone can tell
 
-    saved = apply_edits(source, ensure_block_ids(parse_document(source), make_id=lambda: next(ids)))
+    saved = apply_edits(marked, restore_draft_marks(parse_document(before), parse_document(marked)))
 
-    assert [(block.id, block.is_draft) for block in parse_document(saved).blocks] == [("b-aaaa", True), ("b-0001", True)]  # a copy of a draft is a draft too
+    assert saved == "원료를 칭량한다. {#b-0000 .ai-draft}\n\n무게를 기록한다. {#b-aaaa .ai-draft}\n"
 
 
 def test_new_ids_keep_the_mark_by_a_literal_search_not_a_pattern() -> None:
@@ -174,10 +191,56 @@ def test_add_and_remove_the_mark_on_block_text() -> None:
     assert add_draft_mark("{#b-aaaa .ai-draft}\n| a |", "table") == "{#b-aaaa .ai-draft}\n| a |"
     with pytest.raises(ValueError, match="marker"):
         add_draft_mark("가 {#b-aaaa}\n나", "paragraph")
+    with pytest.raises(ValueError, match="marker"):
+        add_draft_mark("가 {#b-aaaa}\n===", "paragraph")  # only a heading has an underline after its marker
     with pytest.raises(ValueError, match="marker line"):
         add_draft_mark("| a |\n|---|", "table")
     assert remove_draft_marks("가 {#b-aaaa .ai-draft}\n\n{#b-bbbb .ai-draft}\n| a |\n\n나 {#b-cccc}") == "가 {#b-aaaa}\n\n{#b-bbbb}\n| a |\n\n나 {#b-cccc}"
     assert remove_draft_marks("마크 없음 .ai-draft {#b-aaaa}") == "마크 없음 .ai-draft {#b-aaaa}"
+
+
+@pytest.mark.parametrize("source", ["목적\n====\n", "첫 줄\n둘째 줄\n---\n", "## 제목 ##\n", "# 1 목적 #\n", "> 목적\n> ===\n", "> ## 제목 ##\n", "- # 제목 #\n"])
+def test_add_the_mark_to_a_heading_whose_marker_is_not_at_the_end_of_its_text(source: str) -> None:
+    saved = mark_blocks(source).removesuffix("\n")
+    [block] = parse_document(saved).blocks
+    assert (block.kind, block.id, block.line_start, block.line_end) == ("heading", "b-0000", 0, saved.count("\n") + 1)  # the whole text is this one heading
+
+    marked = add_draft_mark(saved, "heading")
+
+    assert marked == saved.replace("{#b-0000}", "{#b-0000 .ai-draft}")
+    [after] = parse_document(marked).blocks
+    assert (after.kind, after.id, after.is_draft) == ("heading", "b-0000", True)
+
+
+@pytest.mark.parametrize(
+    "joined",
+    [
+        "첫 문단 {#b-aaaa .ai-draft}\n둘째 문단 {#b-bbbb .ai-draft}\n",  # both drafts: the paragraph keeps two marks until the save
+        "첫 문단 {#b-aaaa .ai-draft}둘째 문단 {#b-bbbb}\n",  # the kept marker has none, the paragraph is still a draft
+        "첫 문단 {#b-aaaa .ai-draft} 이어진 글\n",  # no marker at the end at all
+    ],
+)
+def test_joined_drafts_are_confirmed_by_one_press_before_the_save(joined: str) -> None:
+    [issue] = [issue for issue in check_dialect(parse_document(joined)) if issue.code == "ai_draft"]
+
+    confirmed = apply_edits(joined, issue.fix)
+
+    assert confirmed == joined.replace(DRAFT_MARK, "")
+    assert apply_edits(joined, build_confirm_edits(parse_document(joined))) == confirmed
+    assert not any(block.is_draft for block in parse_document(mark_blocks(confirmed)).blocks)
+
+
+def test_a_draft_paragraph_stuck_under_a_table_makes_the_table_a_draft_until_it_leaves() -> None:
+    table = "{#b-t001}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n"
+    stuck = table + "칭량한다. {#b-aaaa .ai-draft}\n"  # the blank line between them was deleted: the paragraph reads as a table row, its marker as cell text
+
+    [block] = parse_document(stuck).blocks
+    assert (block.id, block.kind, block.is_draft) == ("b-t001", "table", True)
+    assert ensure_block_ids(parse_document(stuck)) == []  # the mark stays where its text is — moving it to the table would leave it there for good
+    [issue] = [issue for issue in check_dialect(parse_document(stuck)) if issue.code == "ai_draft"]
+    assert apply_edits(stuck, issue.fix) == stuck.replace(DRAFT_MARK, "")  # and it can still be confirmed
+    apart = parse_document(table + "\n칭량한다. {#b-aaaa .ai-draft}\n")
+    assert [(block.id, block.is_draft) for block in apart.blocks] == [("b-t001", False), ("b-aaaa", True)]
 
 
 def test_a_confirmed_source_prints_the_same_pdf_text_as_a_draft_one() -> None:
@@ -202,13 +265,31 @@ def test_random_sources_only_gain_or_lose_the_mark_with_their_marker(seed: int) 
 
         # confirming every draft leaves a source with no draft at all and nothing else changed — the mark is only its own flag
         after = parse_document(apply_edits(parsed.source, build_confirm_edits(parsed)))
-        assert not any(block.is_draft for block in after.blocks) and strip_draft(build_doc_tree(after)) == strip_draft(build_doc_tree(parsed)), raw
+        assert not any(block.is_draft for block in after.blocks), raw
+        assert strip_draft(build_doc_tree(after), with_cell_text=True) == strip_draft(build_doc_tree(parsed), with_cell_text=True), raw
         assert [(block.id, block.kind) for block in parsed.blocks] == [(block.id, block.kind) for block in after.blocks], raw
         assert find_drafts(build_doc_tree(parsed)) == [str(block.id) for block in parsed.blocks if block.is_draft], raw
-        # a block that read as a draft before saving and still has its id is a draft after it
-        before = {block.id: block for block in parse_document(raw).blocks if block.id is not None}
-        kept = {block.id: block for block in parsed.blocks if block.id in before}
-        assert [id_ for id_, block in kept.items() if before[id_].is_draft and not block.is_draft] == [], raw
+        # text that stood in a draft before the save stands in one after it — by the text, not the ids: a block that got a new id would pass unseen
+        saved = parse_document(apply_edits(parsed.source, restore_draft_marks(parse_document(raw), parsed)))
+        before, was_draft, _ = read_draft_letters(parse_document(raw))
+        letters, is_draft, is_blocked = read_draft_letters(saved)
+        assert letters == before, raw
+        assert [letters[at] for at in sorted(was_draft - is_draft - is_blocked)] == [], (raw, saved.source)
+
+
+def read_draft_letters(parsed: ParsedDocument) -> tuple[str, set[int], set[int]]:
+    """The letters outside the markers, the ones that stand in a draft block, and the ones a missing marker turned into indented code or HTML — those block freezing by
+    a check of their own. A save only adds and removes markers, so the same letter has the same number before and after."""
+    markers = {at for found in MARKER_RE.finditer(parsed.source) for at in range(*found.span())}
+    places = [at for at, letter in enumerate(parsed.source) if letter.isalpha() and at not in markers]
+
+    def number_letters(spans: Iterable[tuple[int, int]]) -> set[int]:
+        inside = {at for start, end in spans for at in range(parsed.line_starts[start], parsed.line_starts[end - 1] + len(parsed.lines[end - 1]))}
+        return {number for number, at in enumerate(places) if at in inside}
+
+    drafts = [(block.line_start, block.line_end) for block in parsed.blocks if block.is_draft]
+    blocked = [(token.map[0], token.map[1]) for token in parsed.tokens if token.type in ("code_block", "html_block") and token.map]
+    return "".join(parsed.source[at] for at in places), number_letters(drafts), number_letters(blocked)
 
 
 def settle_marks(source: str) -> str | None:

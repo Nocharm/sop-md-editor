@@ -12,14 +12,18 @@ from sqlalchemy.orm import defer
 
 from app.clock import now
 from app.dialect import (
+    DRAFT_MARK,
     ParsedDocument,
     TextEdit,
     apply_edits,
+    compose_edits,
     ensure_block_ids,
     normalize_source,
     parse_document,
     remove_draft_marks,
+    restore_draft_marks,
     set_front_matter_value,
+    split_glued_markers,
 )
 from app.directory import get_active_employee
 from app.documents.models import (
@@ -48,7 +52,7 @@ SNAPSHOT_COALESCE = timedelta(minutes=10)  # 자동 저장 기록 하나가 덮�
 class SaveResult:
     version: int
     source: str
-    id_edits: list[TextEdit]  # 서버가 단 표지 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
+    id_edits: list[TextEdit]  # 서버가 단 표지와 되살린 초안 표시 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
     saved_at: datetime
 
 
@@ -343,9 +347,9 @@ def check_writable(revision: Revision, source: RevisionSource, actor: str, base_
 async def write_source(
     session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
 ) -> SaveResult:
-    """저장 차례 4~7 — 표지 달기 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
-    # 해석 · 표지 달기는 50만 자면 0.25초쯤 — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
-    parsed, edits, final = await run_in_threadpool(_mark_blocks, text)
+    """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
+    # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 수백이면 네 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
+    parsed, edits, final = await run_in_threadpool(_mark_blocks, text, source.source)
     version = base_version + 1
     written = await session.execute(
         update(RevisionSource)
@@ -361,11 +365,18 @@ async def write_source(
     return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
 
 
-def _mark_blocks(text: str) -> tuple[ParsedDocument, list[TextEdit], str]:
-    """원문을 해석해 표지가 없는 블록에 표지를 단다 — 해석 결과 · 단 표지 · 표지를 얹은 글."""
+def _mark_blocks(text: str, previous: str = "") -> tuple[ParsedDocument, list[TextEdit], str]:
+    """원문을 해석해 표지가 없는 블록에 표지를 달고, 앞에 저장된 글(previous)의 확인 안 한 초안이 표시를 잃었으면 되살린다 — 해석 결과 · 고침 · 고친 글.
+    표시는 표지를 얹은 글을 다시 해석해 본다 — 친 글로는 표지가 끼어 문단으로 읽히던 것이 저장되면 표가 되기도 한다."""
     parsed = parse_document(text)
-    edits = ensure_block_ids(parsed)
-    return parsed, edits, apply_edits(parsed.source, edits)
+    length = len(parsed.source)
+    edits = split_glued_markers(parsed)
+    edits = compose_edits(length, edits, ensure_block_ids(parse_document(apply_edits(parsed.source, edits)))) if edits else ensure_block_ids(parsed)
+    final = apply_edits(parsed.source, edits)
+    if DRAFT_MARK in previous and (restored := restore_draft_marks(parse_document(previous), parse_document(final) if edits else parsed)):
+        edits = compose_edits(length, edits, restored)
+        final = apply_edits(parsed.source, edits)
+    return parsed, edits, final
 
 
 async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime) -> None:
