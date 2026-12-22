@@ -25,7 +25,7 @@ export function DocumentList() {
   const [kind, setKind] = useState(""); // "" = 모든 종류
   const [isCreating, setIsCreating] = useState(false);
   const { data, error, isLoading } = useApiResource("documents", () => listDocuments());
-  const kinds = useApiResource("doc-kinds", listDocKinds); // 종류를 못 읽으면 거르기에는 "모든 종류"만 — 목록은 그대로 보인다
+  const kinds = useApiResource("doc-kinds", listDocKinds); // 종류를 못 읽으면 거르기에는 "모든 종류"만 — 목록은 그대로 보이고 까닭을 한 줄로
 
   const rows = data ? filterDocumentsByKind(filterDocuments(data, query), kind || null) : [];
 
@@ -66,6 +66,11 @@ export function DocumentList() {
         }
       />
       {error ? <p data-testid="docs-error" className="text-danger">{describeApiError(error, t)}</p> : null}
+      {kinds.error ? (
+        <p data-testid="docs-kinds-error" role="status" className="text-xs text-warn">
+          {t("docs.kinds-error", { reason: describeApiError(kinds.error, t) })}
+        </p>
+      ) : null}
       {isLoading ? <p data-testid="docs-loading" className="text-ink-3">{t("common.loading")}</p> : null}
       {data && rows.length === 0 ? <p data-testid="docs-empty" className="text-ink-3">{t(data.length === 0 ? "docs.empty" : "docs.no-match")}</p> : null}
       {rows.length > 0 ? (

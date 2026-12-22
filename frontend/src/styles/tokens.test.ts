@@ -64,6 +64,11 @@ describe("tokens.css contrast (WCAG 4.5:1 for text)", () => {
     expect(measureContrast(root[name], root["--bg"])).toBeGreaterThanOrEqual(4.5);
   });
 
+  // 흐린 글은 흰 바탕 밖에도 놓인다 — 표 머리(sunken) · 막대(rail) · 호버된 줄(hover)
+  it.each(["--sunken", "--rail", "--hover"])("--ink-3 on %s is at least 4.5:1", (background) => {
+    expect(measureContrast(root["--ink-3"], root[background])).toBeGreaterThanOrEqual(4.5);
+  });
+
   it.each(ACCENT_IDS)("accent %s passes text, button and soft contrast", (id) => {
     const accent = { ...root, ...accentBlocks[id] };
     expect(measureContrast(accent["--accent"], "#ffffff")).toBeGreaterThanOrEqual(4.5);

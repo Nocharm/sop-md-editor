@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installDialogPolyfill } from "@/test-utils/dom-harness";
 
 import type { RevisionAction, RevisionDetail, SourceView } from "@/lib/api-documents";
 import type { Issue, PreviewOut } from "@/lib/api-preview";
@@ -198,10 +199,7 @@ beforeEach(() => {
   window.localStorage.clear();
   host = document.createElement("div");
   document.body.append(host);
-  // jsdom에는 <dialog>.showModal이 없을 수 있다 — 모달은 열림만 표시한다
-  HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
-    this.setAttribute("open", "");
-  };
+  installDialogPolyfill(); // 모달을 닫으면 열었던 곳으로 포커스 — 브라우저처럼
   // jsdom에는 글 범위의 자리 재기가 없다 — CodeMirror가 커서 자리로 굴릴 때(scrollIntoView) 다음 틀에서 잰다
   Range.prototype.getClientRects ??= () => document.createElement("span").getClientRects();
   Range.prototype.getBoundingClientRect ??= () => document.createElement("span").getBoundingClientRect();
@@ -506,6 +504,18 @@ describe("SourceEditor — inserting", () => {
     expect(view.state.doc.toString()).toBe("x\n\n| h |  |\n| --- | --- |");
   });
 
+  it("puts the focus back in the source after a dialog inserts", async () => {
+    stubApi({ [TABLE_FORMAT]: () => json(200, { markdown: ["| h |  |\n| --- | --- |"] }) });
+    await mount({ ...SOURCE, source: "x" });
+    findTestId("insert-table").focus(); // 브라우저(Chrome)는 누른 단추에 포커스를 둔다 — 창이 닫히며 그리로 돌려준다
+    await clickTestId("insert-table");
+    await changeValue("table-grid-rows", "1");
+    await changeValue("table-grid-cols", "2");
+    await clickTestId("table-grid-create");
+    await clickTestId("table-grid-apply");
+    expect(document.activeElement?.closest(".cm-editor")).not.toBeNull();
+  });
+
   it("lists dictionary icons without merged ones and inserts the chosen key", async () => {
     stubApi({
       [ICONS]: () =>
@@ -606,6 +616,15 @@ describe("SourceEditor — freeze blockers", () => {
     await clickTestId("revision-action-freeze");
     await clickTestId("freeze-blocked-item-0");
     expect(view.state.selection.main.head).toBe(4);
+  });
+
+  it("leaves the focus in the source at the blocker line, not on Freeze", async () => {
+    stubBlocked("ko", 2);
+    await mount(THREE_LINES, () => {}, { actions: ["freeze"] });
+    findTestId("revision-action-freeze").focus();
+    await clickTestId("revision-action-freeze");
+    await clickTestId("freeze-blocked-item-0");
+    expect(document.activeElement?.closest(".cm-editor")).not.toBeNull();
   });
 
   it("asks the page to open the other language at that line", async () => {

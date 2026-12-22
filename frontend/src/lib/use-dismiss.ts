@@ -10,6 +10,16 @@ export function isFocusInside(box: HTMLElement | null): boolean {
   return box !== null && box.contains(document.activeElement);
 }
 
+/** 항목이 판을 닫는 함수 — 포커스가 판 안(누른 항목)이거나 페이지 자체(Safari · Mac Firefox는 누른 단추에 포커스를 두지 않는다)였으면 연 단추로 돌린다. ref는 부를 때만 읽으니 렌더에서 children(close)로 넘겨도 된다 */
+export function useRefocusingClose(boxRef: RefObject<HTMLElement | null>, triggerRef: RefObject<HTMLElement | null>, onClose: () => void): () => void {
+  return () => {
+    const focused = document.activeElement;
+    const shouldRefocus = isFocusInside(boxRef.current) || focused === null || focused === document.body; // 닫기 전에 — 닫히면 판 안의 포커스가 사라진다
+    onClose();
+    if (shouldRefocus) triggerRef.current?.focus();
+  };
+}
+
 export function useDismiss(ref: RefObject<HTMLElement | null>, isOpen: boolean, onClose: (reason: DismissReason) => void): void {
   const handleClose = useEffectEvent(onClose);
 
