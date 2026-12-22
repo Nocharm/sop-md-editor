@@ -5,11 +5,14 @@ import base64
 import logging
 import re
 import struct
+import time
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Sequence
 from urllib.parse import unquote_to_bytes
 
 from app.errors import raise_rule
-from app.pdf.build import find_unprintable_image_error, typst_slots
+from app.pdf.build import find_unprintable_images, typst_slots
+from app.pdf.typst_process import TIMEOUT, is_too_heavy
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +21,7 @@ MAX_ASSET_BYTES = 10 * 1024 * 1024  # 문서 그림 한 장 — 사진 한 장 �
 # 그림 한 장(SVG 안에 든 그림 하나하나도)의 가로×세로 — Typst는 다 풀어 그리니 RGBA로 200 MB(1 MB PNG가 20000²를 적으면 1.2 GB, 2026-12-22 측정).
 # 휴대폰 사진(12~24 MP)은 넉넉하다. 늘리면 조판 메모리가 는다(compose backend 1G, 동시 PDF_MAX_CONCURRENCY)
 MAX_IMAGE_PIXELS = 50_000_000
+CHECK_GROUP_IMAGES = 40  # 자식 하나가 차례로 그려 볼 그림 수 — 자식을 띄우는 값(서버에서 0.1초쯤)을 나누되, 하나가 기한을 다 써도 잃는 것이 이만큼이게
 MAX_SVG_NESTING = 2  # SVG 안 data: SVG를 몇 겹까지 따라가 보는지 — 더 깊으면 거절
 ICON_TYPES = {"image/png", "image/svg+xml"}
 ASSET_TYPES = ICON_TYPES | {"image/jpeg"}
@@ -207,7 +211,42 @@ async def ensure_printable_image(media_type: str, data: bytes) -> None:
     if problem is not None:
         raise_rule(422, "image_invalid", reason=problem)
     async with typst_slots:
-        error = await asyncio.to_thread(find_unprintable_image_error, media_type, data)
+        (error,) = await asyncio.to_thread(find_unprintable_images, [(media_type, data)])
     if error is not None:
         logger.info("image refused: typst cannot draw it", extra={"media_type": media_type, "size": len(data), "error": error})
-        raise_rule(422, "image_invalid", reason="unprintable")
+        raise_rule(422, "image_invalid", reason="too_heavy" if error == TIMEOUT or is_too_heavy(error) else "unprintable")
+
+
+async def find_image_problems(images: Sequence[tuple[str, bytes]], *, deadline: float) -> list[str | None]:
+    """그림(종류, 바이트) 여럿이 저마다 PDF에 찍히지 못하는 까닭(찍히면 None) — ensure_printable_image와 같은 판정을 묶어서. Word 한 파일에서 나온 그림은
+    수백 장이라 그림마다 자식을 띄우면 몇십 초가 된다. 자식은 푼 그림을 다 쥐고 있으니 한 묶음의 화소 합은 그림 한 장의 한도까지다.
+    deadline(단조 시계)을 넘기면 TimeoutError — 보지 못한 그림을 못 쓰는 그림이라고 하지 않는다."""
+    problems = await asyncio.to_thread(lambda: [find_image_size_problem(media_type, data) for media_type, data in images])
+    for group in _group_images(images, [index for index, problem in enumerate(problems) if problem is None]):
+        async with typst_slots:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            # 기한은 자식에게 준다 — 여기서 기다리기를 끊으면 자리는 풀리고 자식은 계속 돌아 자리 수가 뜻을 잃는다
+            reasons = await asyncio.to_thread(find_unprintable_images, [images[index] for index in group], timeout_s=left)
+        if TIMEOUT in reasons:
+            raise TimeoutError
+        for index, reason in zip(group, reasons, strict=True):
+            problems[index] = reason
+            if reason is not None:
+                logger.info("image refused: typst cannot draw it", extra={"media_type": images[index][0], "size": len(images[index][1]), "error": reason})
+    return problems
+
+
+def _group_images(images: Sequence[tuple[str, bytes]], indexes: Sequence[int]) -> list[list[int]]:
+    groups: list[list[int]] = []
+    room = 0
+    for index in indexes:
+        pixels = _read_pixel_count(images[index][1])
+        cost = MAX_IMAGE_PIXELS if pixels is None else pixels  # 크기를 모르는 그림(SVG · 깨진 머리)은 혼자
+        if not groups or cost > room or len(groups[-1]) == CHECK_GROUP_IMAGES:
+            groups.append([])
+            room = MAX_IMAGE_PIXELS
+        groups[-1].append(index)
+        room -= cost
+    return groups
