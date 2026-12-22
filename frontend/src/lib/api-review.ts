@@ -233,9 +233,9 @@ export function deleteMessage(messageId: number): Promise<{ thread: ThreadView |
   return apiFetch<{ thread: ThreadView | null }>(`/api/review/messages/${messageId}`, { method: "DELETE" });
 }
 
-/** 제안 글을 원문에 넣는다 — version은 화면이 가진 저장된 원문의 것(다르면 409 version_conflict) */
-export function acceptThread(threadId: number, version: number): Promise<AppliedView> {
-  return apiFetch<AppliedView>(`/api/review/threads/${threadId}/accept`, buildInit("POST", { version }));
+/** 제안 글을 원문에 넣는다 — version은 화면이 가진 저장된 원문의 것(다르면 409 version_conflict), suggestion_text는 작성자가 본 제안 글(그 사이 검토자가 고쳤으면 409 review_suggestion_changed) */
+export function acceptThread(threadId: number, input: { version: number; suggestion_text: string }): Promise<AppliedView> {
+  return apiFetch<AppliedView>(`/api/review/threads/${threadId}/accept`, buildInit("POST", input));
 }
 
 export function unacceptThread(threadId: number, version: number): Promise<AppliedView> {
