@@ -1,5 +1,8 @@
 """관리자 AI API — GET 상태 · POST 시험(진짜 클라이언트 + 가짜 AI 서버) · 권한 · 틀린 설정으로도 앱이 뜸 · 응답에 주소 · 토큰이 없음."""
 
+import json
+import logging
+import random
 import threading
 from collections.abc import Callable, Iterator
 
@@ -7,6 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from app.ai import client as ai_client
+from app.ai.client import AiCallError
 from app.ai import llm
 from app.settings import settings
 from scripts.fake_ai_server import build_server
@@ -127,9 +132,120 @@ def test_a_slow_model_times_out(client: TestClient, sysadmin: None, fake_ai: Cal
 
 def test_a_busy_gateway_slot_is_reported_as_busy(client: TestClient, sysadmin: None, fake_ai: Callable[[str], object], monkeypatch: pytest.MonkeyPatch) -> None:
     fake_ai("normal")
-    monkeypatch.setattr(llm, "_in_flight", 2)  # 자리가 모두 찼다
+    monkeypatch.setattr(llm, "BUSY_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(llm, "_in_flight", 2)  # 자리가 모두 찼다(기다려도 안 빈다)
 
     tested = client.post("/api/admin/ai/test", json={"model": None}, headers=ADMIN).json()
 
     assert (tested["ok"], tested["code"]) == (False, "busy")
     monkeypatch.setattr(llm, "_in_flight", 0)
+
+
+# --- 틀린 설정은 500도 로그 속 주소 · 토큰도 되지 않는다 ---------------------------------------------------------------------------
+
+SECRET = "SECRET-TOKEN-AAA"
+GW = "http://127.0.0.1:9/v1"  # 닫힌 포트 — 밖으로 나가지 않는다
+SHAPES: list[tuple[str, dict[str, str], str | None]] = [
+    ("bracket host", {"ai_base_url": "http://[gw-host.example]/v1", "ai_model": "m"}, "bad_url"),
+    ("open bracket", {"ai_base_url": "http://[gw-host/v1", "ai_model": "m"}, "bad_url"),
+    ("blank url", {"ai_base_url": " ", "ai_model": "m"}, "bad_url"),
+    ("two dots", {"ai_base_url": "http://gw..example/v1", "ai_model": "m"}, "bad_url"),
+    ("text port", {"ai_base_url": "http://127.0.0.1:port/v1", "ai_model": "m"}, "bad_url"),
+    ("port out of range", {"ai_base_url": "http://127.0.0.1:99999/v1", "ai_model": "m"}, "bad_url"),
+    ("korean path", {"ai_base_url": GW + "/한글", "ai_model": "m"}, "bad_url"),
+    ("models of objects", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "models": [{"id": "m1"}]}])}, "bad_endpoints"),
+    ("model as list", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "model": ["m1"]}])}, "bad_endpoints"),
+    ("name not text", {"ai_endpoints": json.dumps([{"name": 5, "base_url": GW, "model": "m1"}])}, "bad_endpoints"),
+    ("korean token", {"ai_base_url": GW, "ai_model": "m", "ai_api_token": "<토큰 — " + SECRET + ">"}, "bad_token"),
+    ("token with newline", {"ai_base_url": GW, "ai_model": "m", "ai_api_token": SECRET + "\nBBB"}, "bad_token"),
+    ("endpoint token with newline", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "model": "m1", "token": SECRET + "\nBBB"}])}, "bad_token"),
+    ("token null is no token", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "model": "m1", "token": None}])}, None),
+    ("public ip written in the url", {"ai_base_url": "http://8.8.8.8/v1", "ai_model": "m"}, "public_address"),
+]
+
+
+def read_config_into(monkeypatch: pytest.MonkeyPatch, values: dict[str, str]) -> None:
+    for name in ("ai_base_url", "ai_api_token", "ai_model", "ai_endpoints"):
+        monkeypatch.setattr(settings, name, values.get(name, ""))
+    monkeypatch.setattr(settings, "ai_enabled", True)
+
+
+@pytest.mark.parametrize(("title", "values", "problem"), SHAPES, ids=[shape[0] for shape in SHAPES])
+def test_no_wrong_setting_makes_a_500_and_no_log_or_answer_carries_the_address_or_the_token(
+    client: TestClient, sysadmin: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, title: str, values: dict[str, str], problem: str | None
+) -> None:
+    read_config_into(monkeypatch, values)
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(llm, "RETRY_PAUSE_SECONDS", 0.01)
+
+    status = client.get("/api/admin/ai", headers=ADMIN)  # raise_server_exceptions 기본값 — 500이면 예외가 그대로 올라온다
+    tested = client.post("/api/admin/ai/test", json={"model": None}, headers=ADMIN)
+
+    assert (status.status_code, tested.status_code) == (200, 200), title
+    assert status.json()["problems"] == ([problem] if problem else []), title
+    assert (tested.json()["code"] == "bad_config") is (problem is not None), title
+    logs = "\n".join(f"{record.getMessage()} {record.exc_text or ''}" for record in caplog.records if not record.name.startswith("aiosqlite"))
+    for secret in (SECRET, "gw-host", "gw..example", "127.0.0.1:port", "8.8.8.8"):
+        assert secret not in logs + status.text + tested.text, title
+
+
+def test_a_malformed_setting_that_passes_the_checks_still_ends_as_a_code_not_a_crash(client: TestClient, sysadmin: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    read_config_into(monkeypatch, {"ai_base_url": GW, "ai_model": "m", "ai_api_token": SECRET})
+    monkeypatch.setattr(llm, "RETRY_PAUSE_SECONDS", 0.01)
+
+    tested = client.post("/api/admin/ai/test", json={"model": None}, headers=ADMIN).json()  # 닫힌 포트 — 접속 실패
+
+    assert (tested["ok"], tested["code"]) == (False, "refused")
+
+
+def test_random_garbage_settings_never_raise_and_name_only_known_problems() -> None:
+    rng = random.Random(20261222)
+    pieces = ["http://", "https://", "[", "]", "..", " ", "\n", "한글", ":", "99999", "@", "/", "gw", "8.8.8.8", "127.0.0.1", "::1", "{", '"', "null", "\x00", "%", "é"]
+    allowed = {"bad_endpoints", "bad_url", "bad_token", "no_model", "public_address"}
+    saved = (settings.ai_enabled, settings.ai_base_url, settings.ai_api_token, settings.ai_model, settings.ai_endpoints)
+    settings.ai_enabled = True
+    try:
+        for _ in range(400):
+            settings.ai_base_url = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 7)))
+            settings.ai_api_token = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 4)))
+            settings.ai_model = rng.choice(["", "m", "한글"])
+            settings.ai_endpoints = rng.choice(["", "".join(rng.choice(pieces) for _ in range(rng.randint(0, 5))), json.dumps([{"name": rng.choice(pieces), "base_url": settings.ai_base_url, "model": rng.choice(["m", None, 5]), "token": rng.choice([None, "t", 5, "토"]), "models": rng.choice([[], ["x"], [1], "x", None])}])])
+            config = llm.read_ai_config()
+            assert set(config.problems) <= allowed
+            for endpoint in config.endpoints:
+                if ai_client.is_usable_url(endpoint.base_url):
+                    conn, path = ai_client.open_connection(endpoint)
+                    assert path.endswith("/chat/completions")
+                    conn.close()
+                else:
+                    with pytest.raises(AiCallError) as caught:
+                        ai_client.open_connection(endpoint)
+                    assert caught.value.code == "config"
+    finally:
+        settings.ai_enabled, settings.ai_base_url, settings.ai_api_token, settings.ai_model, settings.ai_endpoints = saved
+
+
+def test_a_public_address_found_while_connecting_is_reported_then_cleared_by_a_good_answer(
+    client: TestClient, sysadmin: None, fake_ai: Callable[[str], object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_ai("normal")
+    real = ai_client.is_public_address
+    monkeypatch.setattr(ai_client, "is_public_address", lambda _address: True)  # 이름이 공인 IP로 풀린 것으로
+
+    tested = client.post("/api/admin/ai/test", json={"model": None}, headers=ADMIN).json()
+    status = client.get("/api/admin/ai", headers=ADMIN).json()
+
+    assert (tested["ok"], tested["code"]) == (False, "public_address")
+    assert status["problems"] == ["public_address"] and status["models"][0]["last_code"] == "public_address"
+    monkeypatch.setattr(ai_client, "is_public_address", real)
+    assert client.post("/api/admin/ai/test", json={"model": None}, headers=ADMIN).json()["ok"] is True
+    assert client.get("/api/admin/ai", headers=ADMIN).json()["problems"] == []
+
+
+def test_the_allow_flag_lets_a_public_looking_address_pass(client: TestClient, sysadmin: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    read_config_into(monkeypatch, {"ai_base_url": "http://8.8.8.8/v1", "ai_model": "m"})
+    assert client.get("/api/admin/ai", headers=ADMIN).json()["problems"] == ["public_address"]
+
+    monkeypatch.setattr(settings, "ai_allow_public_address", True)
+
+    assert client.get("/api/admin/ai", headers=ADMIN).json()["problems"] == []

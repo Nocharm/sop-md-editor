@@ -30,6 +30,7 @@ from app.routers import admin_jobs, auth, directory, me
 from app.settings import settings
 from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
+from app.word.process_guard import make_process_undumpable
 
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    # Word 들여오기의 격리 자식이 같은 사용자라도 이 프로세스의 /proc 파일(환경 · 메모리)을 읽지 못하게 — 리눅스만, 실패는 로그 한 줄
+    make_process_undumpable()
     # Alembic env.py가 asyncio.run을 쓰므로 실행 중인 루프를 막지 않게 스레드에서 돌린다.
     await asyncio.to_thread(run_migrations)
     # dev 모드만 가짜 부서 · 사용자를 시드한다 — keycloak은 실제 디렉터리를 쓴다

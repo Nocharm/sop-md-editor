@@ -257,8 +257,9 @@ def test_try_once_and_only_model_call_one_model_once(client: TestClient, two_mod
 # --- 동시 수 · 전체 기한 · 끊기 --------------------------------------------------------------------------------------------------
 
 
-def test_more_than_the_concurrency_limit_gets_ai_busy_and_a_busy_line(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_after_waiting_in_line_a_full_house_gets_ai_busy_and_a_busy_line(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "ai_max_concurrency", 1)
+    monkeypatch.setattr(llm, "BUSY_WAIT_SECONDS", 0.3)
     gate = asyncio.Event()
 
     async def handler(_endpoint: AiEndpoint, _n: int) -> AiReply:
@@ -474,7 +475,7 @@ def test_usage_adds_call_codes_to_the_reasons_and_leaves_busy_out_of_the_median(
     run_async(client, seed)
     [use] = run_async(client, usage.read_feature_uses)
 
-    assert (use.calls, use.items, use.median_ms, dict(use.failed)) == (4, 8, 3000, {"timeout": 1, "busy": 1})
+    assert (use.calls, use.items, use.median_ms, dict(use.failed)) == (4, 6, 3000, {"timeout": 1, "busy": 1})  # busy의 조각 2는 빠진다
 
 
 def test_lines_older_than_thirty_days_are_purged_and_new_lines_trigger_it(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -530,6 +531,249 @@ def test_logs_carry_no_text_address_or_token_on_success_or_failure(client: TestC
         run_async(client, ask)
 
     dump = "\n".join(f"{record.getMessage()} {sorted(record.__dict__.items(), key=str)}" for record in caplog.records)
-    assert "AI call" in dump and "AI model failed" in dump
+    assert "AI call draft model=m2 code=ok" in dump and "AI model m1 failed: connection" in dump  # 글에 모델 이름과 코드가 있다(기본 로그 꼴은 extra를 안 찍는다)
     for secret in (TOKEN, "gw.example", "SYNTHETIC-SECRET-TEXT", "비밀", "sys"):
         assert secret not in dump.replace("system", "")
+
+
+# --- 자리 기다리기(차례 · 끊김 · 새지 않음) ------------------------------------------------------------------------------------------
+
+
+def test_a_waiter_gets_the_slot_when_it_frees_and_the_line_keeps_its_order(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_max_concurrency", 1)
+    gates = [asyncio.Event() for _ in range(3)]
+    order: list[int] = []
+
+    async def handler(_endpoint: AiEndpoint, n: int) -> AiReply:
+        index = len(order)
+        order.append(index)
+        await gates[index].wait()
+        return reply()
+
+    install(monkeypatch, handler)
+
+    async def scenario() -> list[str]:
+        tasks = []
+        for _ in range(3):
+            tasks.append(asyncio.create_task(ask()))
+            await asyncio.sleep(0.05)  # 들어온 차례를 고정한다
+        assert (llm._in_flight, len(llm._waiters)) == (1, 2)
+        for gate, task in zip(gates, tasks, strict=True):
+            await asyncio.sleep(0.05)
+            assert not task.done() or task is tasks[0]
+            gate.set()
+            await task
+        return ["ok"]
+
+    run_async(client, scenario)
+
+    assert order == [0, 1, 2] and llm._in_flight == 0 and not llm._waiters
+    assert [row.code for row in run_async(client, read_calls)] == ["ok", "ok", "ok"]
+
+
+def test_a_caller_that_leaves_while_waiting_never_takes_a_slot(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_max_concurrency", 1)
+    gate = asyncio.Event()
+
+    async def handler(_endpoint: AiEndpoint, _n: int) -> AiReply:
+        await gate.wait()
+        return reply()
+
+    install(monkeypatch, handler)
+    gone = [False]
+
+    async def is_disconnected() -> bool:
+        return gone[0]
+
+    async def scenario() -> None:
+        first = asyncio.create_task(ask())
+        while llm._in_flight == 0:
+            await asyncio.sleep(0.01)
+        waiting = asyncio.create_task(ask(is_disconnected=is_disconnected))
+        await asyncio.sleep(0.1)
+        assert len(llm._waiters) == 1
+        gone[0] = True
+        with pytest.raises(AiDisconnected):  # 기다리는 동안에도 끊김을 본다
+            await asyncio.wait_for(waiting, 1.0)
+        assert not llm._waiters and llm._in_flight == 1
+        gate.set()
+        await first
+
+    run_async(client, scenario)
+
+    assert llm._in_flight == 0
+    assert sorted(row.code for row in run_async(client, read_calls)) == ["disconnected", "ok"]
+
+
+def test_cancelling_a_waiting_request_leaves_the_line_clean(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_max_concurrency", 1)
+    gate = asyncio.Event()
+
+    async def handler(_endpoint: AiEndpoint, _n: int) -> AiReply:
+        await gate.wait()
+        return reply()
+
+    install(monkeypatch, handler)
+
+    async def scenario() -> None:
+        first = asyncio.create_task(ask())
+        while llm._in_flight == 0:
+            await asyncio.sleep(0.01)
+        waiting = asyncio.create_task(ask())
+        await asyncio.sleep(0.1)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        third = asyncio.create_task(ask())  # 떠난 사람이 줄을 막지 않는다
+        await asyncio.sleep(0.05)
+        gate.set()
+        await first
+        await third
+
+    run_async(client, scenario)
+
+    assert llm._in_flight == 0 and not llm._waiters
+
+
+def test_the_wait_counts_toward_the_whole_request_cap(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_max_concurrency", 1)
+    monkeypatch.setattr(llm, "REQUEST_LIMIT_SECONDS", 0.6)
+    gate = asyncio.Event()
+    seen: list[float] = []
+
+    async def handler(_endpoint: AiEndpoint, n: int) -> AiReply:
+        started = time.monotonic()
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            seen.append(time.monotonic() - started)
+            raise
+        return reply()
+
+    install(monkeypatch, handler)
+
+    async def scenario() -> None:
+        first = asyncio.create_task(ask())
+        while llm._in_flight == 0:
+            await asyncio.sleep(0.01)
+        second = asyncio.create_task(ask())
+        await asyncio.sleep(0.3)
+        gate.set()  # 첫째가 끝나면 둘째가 자리를 받지만 상한 0.6초 가운데 0.3초를 이미 썼다
+        await first
+        await second
+
+    run_async(client, scenario)
+    assert llm._in_flight == 0
+
+
+def test_a_payload_that_cannot_be_encoded_does_not_leak_a_slot(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    install(monkeypatch, failing("connection"))
+
+    for _ in range(3):
+        with pytest.raises(TypeError):
+            run_async(client, lambda: ask(payload={"items": [object()]}))
+
+    assert llm._in_flight == 0 and not llm._waiters
+
+
+# --- 모델 이름 · 기한 · 답 읽기의 구석 --------------------------------------------------------------------------------------------
+
+
+def test_the_same_model_on_two_servers_is_told_apart_by_server_in_records_and_selection(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_enabled", True)
+    monkeypatch.setattr(settings, "ai_endpoints", json.dumps([
+        {"name": "a", "base_url": "http://a.example/v1", "model": "same"},
+        {"name": "b", "base_url": "http://b.example/v1", "model": "same", "models": ["only-b"]},
+    ]))
+    monkeypatch.setattr(llm, "RETRY_PAUSE_SECONDS", 0.01)
+    called: list[str] = []
+
+    async def handler(endpoint: AiEndpoint, _n: int) -> AiReply:
+        called.append(endpoint.name + "/" + endpoint.model)
+        return reply()
+
+    install(monkeypatch, handler)
+    labels = [llm.get_model_label(e, llm.list_configured_models()) for e in llm.list_configured_models()]
+
+    result = run_async(client, lambda: ask(only_model="b/same", try_once=True))
+
+    assert labels == ["a/same", "b/same", "only-b"]
+    assert (called, result.model) == (["b/same"], "b/same")
+    assert [row.model for row in run_async(client, read_calls)] == ["b/same"]
+
+
+def test_a_model_timeout_at_or_over_the_whole_cap_is_cut_so_the_next_model_still_gets_a_turn(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ai_timeout_seconds", 1000)
+    seen: list[float] = []
+
+    async def fake(endpoint: AiEndpoint, messages: list, *, max_tokens: int, timeout: float) -> AiReply:
+        seen.append(timeout)
+        return reply()
+
+    monkeypatch.setattr(llm, "call_chat", fake)
+
+    run_async(client, ask)
+
+    assert seen == [llm.REQUEST_LIMIT_SECONDS / 2] and seen[0] < llm.REQUEST_LIMIT_SECONDS
+
+
+def test_an_unclosed_think_block_is_bad_reply_even_with_json_inside() -> None:
+    draft = '<think>Draft: {"items": [{"n": 1, "text": "WRONG DRAFT"}]} hmm, so'
+    for is_cut in (True, False):
+        with pytest.raises(AiCallError) as caught:
+            llm.read_fields(draft, is_cut, ("items",))
+        assert caught.value.code == "bad_reply"
+
+
+def test_a_closing_think_tag_inside_the_answer_text_does_not_hide_the_answer() -> None:
+    content = '{"items": [{"n": 1, "text": "a"}, {"n": 2, "text": "tag </think> in text"}, {"n": 3, "text": "c"}]}'
+
+    assert [item["n"] for item in llm.read_fields(content, False, ("items",))["items"]] == [1, 2, 3]
+
+
+def test_the_last_items_wins_and_a_cut_last_answer_never_falls_back_to_an_echoed_input() -> None:
+    echoed = '{"task": "translate", "items": [{"n": 1, "text": "30분 안에"}, {"n": 2, "text": "둘"}]} '
+    cut = echoed + '{"items": [{"n": 1, "text": "within 30 minutes"}, {"n": 2, "te'
+
+    assert llm.read_fields(echoed + '{"items": [{"n": 1, "text": "x"}]}', False, ("items",)) == {"items": [{"n": 1, "text": "x"}]}
+    assert llm.read_fields(cut, True, ("items",)) == {"items": [{"n": 1, "text": "within 30 minutes"}]}
+    with pytest.raises(AiCallError):
+        llm.read_fields(echoed + '{"items": [{"n": 1, "te', False, ("items",))  # 잘리지 않았는데 못 읽히면 앞의 입력 글로 물러나지 않는다
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["{" * 200_000, '{"a":' * 40_000, '"items": ' * 25_000, '{"items": ' * 20_000, '{"n": 1}, ' * 25_000, '{"items": [' + '{"n": 1, "text": "' * 14_000, "[" * 250_000, " " * 200_000 + '"items":'],
+)
+def test_a_broken_or_hostile_answer_is_read_in_linear_time_and_never_stalls_the_loop(content: str) -> None:
+    started = time.monotonic()
+    try:
+        llm.read_fields(content, True, ("items",))
+    except AiCallError:
+        pass
+
+    assert time.monotonic() - started < 1.0
+
+
+def test_an_answer_over_the_character_cap_is_bad_reply_without_reading() -> None:
+    with pytest.raises(AiCallError):
+        llm.read_fields('{"items": []}' + " " * llm.MAX_ANSWER_CHARS, False, ("items",))
+
+
+# --- 사용량의 수 -----------------------------------------------------------------------------------------------------------------
+
+
+def test_usage_does_not_count_a_stopped_caller_as_a_model_failure_nor_busy_pieces(client: TestClient) -> None:
+    async def seed() -> None:
+        async with SessionLocal() as session:
+            for code, pieces in (("ok", 4), ("disconnected", 6), ("busy", 9), ("timeout", 3)):
+                session.add(AiCall(login_id="u", feature="draft", model="m1" if code != "busy" else "", code=code, duration_ms=10, pieces=pieces))
+            await session.commit()
+
+    run_async(client, seed)
+    [use] = run_async(client, usage.read_feature_uses)
+    last_ok, last_failed = run_async(client, lambda: usage.read_model_last_results("m1"))
+
+    assert dict(use.failed) == {"timeout": 1, "busy": 1}  # disconnected는 모델의 실패가 아니다
+    assert (use.calls, use.items) == (4, 13)  # 모델에 물은 조각만 — busy의 9는 빠진다(4 + 6 + 3)
+    assert last_ok is not None and last_failed is not None and last_failed[1] == "timeout"

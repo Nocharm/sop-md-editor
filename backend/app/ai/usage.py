@@ -111,11 +111,12 @@ async def read_feature_uses() -> list[FeatureUse]:
     for feature, code, duration_ms, pieces, prompt_tokens, completion_tokens, failed in rows:
         use = uses.setdefault(feature, FeatureUse(feature))
         use.calls += 1
-        use.items += pieces
+        if code != "busy":  # 자리가 없어 모델에 묻지 않은 줄의 조각은 물은 조각이 아니다
+            use.items += pieces
         use.tokens += (prompt_tokens or 0) + (completion_tokens or 0)
         if code != "busy":  # 모델에 묻지 않은 줄의 0ms가 가운데값을 끌어내리지 않게
             use.durations.append(duration_ms)
-        if code != "ok":
+        if code not in ("ok", "disconnected"):  # 사람이 멈춘 것은 모델의 실패가 아니다
             use.failed[code] += 1
         for reason, count in (failed or {}).items():
             use.failed[reason] += int(count)
@@ -127,6 +128,6 @@ async def read_model_last_results(model: str) -> tuple[datetime | None, tuple[da
     async with SessionLocal() as session:
         ok_at = await session.scalar(select(AiCall.created_at).where(AiCall.model == model, AiCall.code == "ok").order_by(AiCall.id.desc()).limit(1))
         failed = (await session.execute(
-            select(AiCall.created_at, AiCall.code).where(AiCall.model == model, AiCall.code != "ok").order_by(AiCall.id.desc()).limit(1)
+            select(AiCall.created_at, AiCall.code).where(AiCall.model == model, AiCall.code.not_in(("ok", "busy", "disconnected"))).order_by(AiCall.id.desc()).limit(1)
         )).first()
     return ok_at, (failed[0], failed[1]) if failed else None

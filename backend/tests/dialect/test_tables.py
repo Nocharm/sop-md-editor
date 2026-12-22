@@ -85,6 +85,13 @@ def test_format_table_aligns_columns_by_display_width() -> None:
     ]
 
 
+def test_format_table_can_stop_padding_at_a_width() -> None:
+    grid = TableGrid(aligns=("", ""), rows=((GridCell("항목"), GridCell("값")), (GridCell("무게"), GridCell("아주 긴 설명이 든 칸"))))
+
+    assert format_table(grid, max_pad=6).splitlines() == ["| 항목 | 값     |", "| ---- | ------ |", "| 무게 | 아주 긴 설명이 든 칸 |"]
+    assert format_table(grid, max_pad=100) == format_table(grid)
+
+
 def test_validate_grid() -> None:
     good, _ = read_table_grid(MERGED_LINES, 0, [2, 3])
     assert validate_grid(good) == []

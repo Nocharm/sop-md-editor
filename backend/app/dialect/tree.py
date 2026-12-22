@@ -258,7 +258,7 @@ def iter_text_nodes(tree: DocTree) -> Iterator[tuple[str, int]]:
 
 
 def iter_flowchart_nodes(tree: DocTree) -> Iterator[Node]:
-    """나무의 흐름도 노드 모두 — 목록 · 인용 · 상자 안까지 차례대로."""
+    """나무의 흐름도 노드 모두 — 목록 · 인용 · 상자 안까지. 문서 순서가 아니다: 같은 겹을 먼저 보고 안쪽 겹은 스택에서 나오는 차례(뒤에 쌓은 것부터)로 보므로, 차례가 필요하면 줄(line)로 정렬한다."""
     stack: list[Sequence[Node]] = [tree["blocks"]]
     while stack:
         for block in stack.pop():

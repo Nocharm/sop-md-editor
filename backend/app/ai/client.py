@@ -7,6 +7,7 @@
 
 import asyncio
 import http.client
+import ipaddress
 import json
 import socket
 import ssl
@@ -15,6 +16,8 @@ import time
 import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+
+from app.settings import settings
 
 CONNECT_SECONDS = 10.0  # 죽은 서버를 기다리는 시간 — 답을 기다리는 시간과 따로
 WAIT_MARGIN_SECONDS = 1.0  # 스레드가 제 기한으로 끝낼 틈 — 넘기면 부르는 쪽이 먼저 끊는다
@@ -47,10 +50,30 @@ class AiReply:
     completion_tokens: int | None = None
 
 
+def _is_plain_text(value: object) -> bool:
+    """글이고 보이는 ASCII(33 ~ 126)뿐이다 — 주소 · 토큰이 HTTP 줄과 머리 값에 그대로 들어가므로 빈칸 · 줄바꿈 · 한글이 있으면 못 쓴다."""
+    return isinstance(value, str) and all(33 <= ord(char) < 127 for char in value)
+
+
+def is_usable_token(token: str) -> bool:
+    """비어 있거나(머리를 아예 뺀다) 보이는 ASCII뿐 — 자리표시를 그대로 둔 한글 토큰 · 줄바꿈 낀 토큰이 부를 때 500이 되지 않게 설정에서 거른다."""
+    return token.strip() == "" or _is_plain_text(token.strip())
+
+
+def _read_text_field(item: dict, key: str, *, default: str = "") -> str:
+    value = item.get(key, default)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise ValueError("bad_endpoints")
+    return value
+
+
 def read_endpoints(raw: str, *, base_url: str, model: str, token: str) -> list[AiEndpoint]:
     """AI_ENDPOINTS(sop-archivist와 같은 JSON 배열)가 있으면 그것, 없으면 AI_BASE_URL · AI_MODEL 한 벌.
 
-    서버마다 model(기본)과 models를 차례로 펴서 앞이 먼저 부를 모델이 된다. 꼴이 틀리면 ValueError(글에 값을 싣지 않는다).
+    서버마다 model(기본)과 models를 차례로 펴서 앞이 먼저 부를 모델이 된다. 칸의 형이 틀리면(글이 아닌 값 · models가 목록이 아님) ValueError("bad_endpoints") —
+    글에 값을 싣지 않는다. token이 null이면 토큰 없음.
     """
     if not raw.strip():
         return [AiEndpoint("default", base_url.strip(), model.strip(), token)] if base_url.strip() or model.strip() else []
@@ -58,35 +81,59 @@ def read_endpoints(raw: str, *, base_url: str, model: str, token: str) -> list[A
         items = json.loads(raw)
     except (ValueError, RecursionError):
         raise ValueError("bad_endpoints") from None
-    if not isinstance(items, list) or not all(isinstance(item, dict) and item.get("name") and item.get("base_url") for item in items):
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise ValueError("bad_endpoints")
     found = []
     for item in items:
-        models = item.get("models", [])
-        if not isinstance(models, list):
+        name, url = _read_text_field(item, "name"), _read_text_field(item, "base_url")
+        if not name or not url:
             raise ValueError("bad_endpoints")
-        for name in dict.fromkeys([item.get("model", ""), *models]):
-            if name:
-                found.append(AiEndpoint(str(item["name"]), str(item["base_url"]).strip(), str(name), str(item.get("token", ""))))
+        models = item.get("models") if item.get("models") is not None else []
+        if not isinstance(models, list) or not all(isinstance(entry, str) for entry in models):
+            raise ValueError("bad_endpoints")
+        for entry in dict.fromkeys([_read_text_field(item, "model"), *models]):
+            if entry:
+                found.append(AiEndpoint(name, url.strip(), entry, _read_text_field(item, "token")))
     return found
 
 
 def is_usable_url(base_url: str) -> bool:
-    parts = urllib.parse.urlsplit(base_url.strip())
-    return parts.scheme in ("http", "https") and bool(parts.hostname)
+    """http · https 주소 꼴 — 못 읽는 주소는 예외가 아니라 False(urlsplit · port가 ValueError를 낸다). 보이는 ASCII뿐 · 사용자 정보 없음 · 호스트 이름이 IDNA로 풀림."""
+    text = base_url.strip()
+    try:
+        parts = urllib.parse.urlsplit(text)
+        host = parts.hostname
+        parts.port  # noqa: B018 -- 글자 포트 · 범위 밖 포트는 여기서 ValueError
+        if not host or parts.scheme not in ("http", "https") or "@" in parts.netloc or not _is_plain_text(text):
+            return False
+        host.encode("idna")  # 점 둘 · 너무 긴 이름은 UnicodeError
+    except (ValueError, UnicodeError):
+        return False
+    return True
+
+
+def is_public_address(address: str) -> bool:
+    """공인 주소(ipaddress.is_global)인가 — 사설 · 루프백 · 링크로컬은 아니다. IPv4를 담은 IPv6 꼴은 안쪽 주소로 본다. 못 읽는 글은 False."""
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global
 
 
 def open_connection(endpoint: AiEndpoint) -> tuple[http.client.HTTPConnection, str]:
-    """시험이 바꿔 끼우는 경계 — 연결 하나와 경로. 프록시 · 3xx 따라가기가 없다(http.client는 둘 다 하지 않는다)."""
-    parts = urllib.parse.urlsplit(endpoint.base_url.strip())
+    """시험이 바꿔 끼우는 경계 — 연결 하나와 경로. 프록시 · 3xx 따라가기가 없다(http.client는 둘 다 하지 않는다). 주소가 틀리면 config(글 없이)."""
     if not is_usable_url(endpoint.base_url):
         raise AiCallError("config")
+    parts = urllib.parse.urlsplit(endpoint.base_url.strip())
     try:
         if parts.scheme == "https":
             conn: http.client.HTTPConnection = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=CONNECT_SECONDS, context=ssl.create_default_context())
         else:
             conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=CONNECT_SECONDS)
-    except ValueError:  # 포트가 숫자가 아니다
+    except (ValueError, UnicodeError, http.client.InvalidURL):
         raise AiCallError("config") from None
     return conn, parts.path.rstrip("/") + "/chat/completions"
 
@@ -101,12 +148,17 @@ class _Call:
 
     def run(self) -> tuple[int, bytes]:
         deadline = time.monotonic() + self.timeout
+        response: http.client.HTTPResponse | None = None
         try:
             if self.conn.sock is None:
-                self.conn.connect()
+                try:
+                    self.conn.connect()
+                except (OSError, http.client.HTTPException):  # 접속 기한(TimeoutError)도 접속 실패 — 답이 늦은 timeout과 다르다(모델을 쉬게 하는 것은 같다)
+                    raise AiCallError("connection") from None
             self.sock = self.conn.sock  # 답을 받으면 http.client가 conn.sock을 비운다 — 끊을 손잡이를 따로 쥔다
             if self.is_stopped.is_set():
                 raise OSError("hung up")
+            self.check_peer()
             self.sock.settimeout(self.timeout)
             self.conn.request("POST", self.path, self.body, self.headers)
             response = self.conn.getresponse()
@@ -118,13 +170,28 @@ class _Call:
                 if time.monotonic() > deadline:  # 조금씩 흘리는 상대도 전체 기한에 끊는다
                     raise TimeoutError
                 chunks.append(chunk)
+            if response.length:  # 알린 길이보다 짧게 끊긴 답 — read1은 모자라도 오류를 내지 않는다
+                raise OSError("short reply")
             return response.status, b"".join(chunks)
         except TimeoutError:
             raise AiCallError("timeout") from None
+        except http.client.InvalidURL:
+            raise AiCallError("config") from None
         except (OSError, http.client.HTTPException):
             raise AiCallError("connection") from None
+        except ValueError:  # 머리 값 · 경로에 못 쓰는 글자(UnicodeError 포함) — 값은 싣지 않는다
+            raise AiCallError("config") from None
         finally:
+            if response is not None:
+                response.close()  # will_close 답은 소켓을 response가 쥔다 — 답 중간에 걸려도 여기서 닫는다
             self.conn.close()
+            if self.sock is not None:
+                self.sock.close()
+
+    def check_peer(self) -> None:
+        """접속한 상대가 공인 주소면 글을 보내기 전에 멈춘다 — 원문이 사내 모델 밖으로 나가지 않는다(AI_ALLOW_PUBLIC_ADDRESS로만 풂)."""
+        if self.sock is not None and not settings.ai_allow_public_address and is_public_address(str(self.sock.getpeername()[0])):
+            raise AiCallError("public_address")
 
     def hang_up(self) -> None:
         self.is_stopped.set()

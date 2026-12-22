@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from app.hr.client import HR_ALL_TIMEOUT_SECONDS, HR_DEPARTMENTS_TIMEOUT_SECONDS, MAX_RESPONSE_BYTES, WAIT_MARGIN_SECONDS
@@ -92,13 +93,14 @@ def test_hr_response_cap_leaves_room_in_the_backend_memory_limit() -> None:
 
 
 def test_word_import_result_caps_leave_room_in_the_backend_memory_limit() -> None:
-    # 격리 자식이 보낸 구조(풀면 바이트의 약 16배)와 그림 바이트가 부모(backend)에 함께 올라온다 — 상한 안의 문서 하나가 OOM으로 backend를 죽이지 않게 절반 안
+    # 격리 자식이 보낸 머리 JSON(풀면 바이트의 몇 배)과 그림 바이트가 부모(backend)에 함께 올라온다 — 상한 안의 문서 하나가 OOM으로 backend를 죽이지 않게 절반 안
     from app.word.types import MAX_IMAGE_BYTES
-    from app.word.worker import MAX_STRUCTURE_BYTES, STRUCTURE_MEMORY_FACTOR
+    from app.word.worker import META_MEMORY_FACTOR, MAX_META_BYTES
 
     limit = read_memory_bytes(load_compose()["services"]["backend"]["deploy"]["resources"]["limits"]["memory"])
-    needed = MAX_STRUCTURE_BYTES * STRUCTURE_MEMORY_FACTOR + MAX_IMAGE_BYTES
-    assert needed <= limit // 2, "lower MAX_STRUCTURE_BYTES (app/word/worker.py) or MAX_IMAGE_BYTES (app/word/types.py), or raise the backend memory limit"
+    # 꼴을 보고 JSON 사전을 버린 뒤에야 그림을 받으므로 둘은 겹치지 않는다 — 따로 센다
+    assert MAX_META_BYTES * META_MEMORY_FACTOR <= limit // 2, "lower MAX_META_BYTES (app/word/worker.py) or raise the backend memory limit"
+    assert MAX_IMAGE_BYTES <= limit // 2, "lower MAX_IMAGE_BYTES (app/word/types.py) or raise the backend memory limit"
 
 
 def test_nginx_gives_the_hr_sync_routes_time_for_both_feeds() -> None:
@@ -114,12 +116,13 @@ def test_nginx_gives_the_hr_sync_routes_time_for_both_feeds() -> None:
     assert [item for item in hr_sync if item[0] not in TIMEOUT_DIRECTIVES] == [item for item in api if item[0] not in TIMEOUT_DIRECTIVES]
 
 
-def test_nginx_gives_the_ai_routes_more_time_than_the_whole_request_cap() -> None:
+@pytest.mark.parametrize("path", ["/api/ai/", "/api/admin/ai/"])
+def test_nginx_gives_the_ai_routes_more_time_than_the_whole_request_cap(path: str) -> None:
     from app.ai.llm import REQUEST_LIMIT_SECONDS
 
     locations = read_nginx_locations()
-    api, ai = locations["/api/"], locations["/api/ai/"]
-    # 모델 차례 · 다시 하기를 다 쓴 요청 하나가 REQUEST_LIMIT_SECONDS까지 갈 수 있다 — 프록시가 먼저 끊으면 504(서버는 뒤에서 끝까지 돈다)
+    api, ai = locations["/api/"], locations[path]
+    # 자리 기다림 · 모델 차례 · 다시 하기를 다 쓴 요청 하나가 REQUEST_LIMIT_SECONDS까지 갈 수 있다(관리 시험도) — 프록시가 먼저 끊으면 504(서버는 뒤에서 끝까지 돈다)
     timeouts = {name: value for name, value in ai if name in TIMEOUT_DIRECTIVES}
     assert set(timeouts) == set(TIMEOUT_DIRECTIVES)
     for name, value in timeouts.items():
@@ -148,6 +151,7 @@ def test_compose_gives_the_ai_ints_and_bools_the_settings_default_as_a_blank_fal
     environment = load_compose()["services"]["backend"]["environment"]
     settings = Settings()
     assert environment["AI_ENABLED"] == f"${{AI_ENABLED:-{str(settings.ai_enabled).lower()}}}"
+    assert environment["AI_ALLOW_PUBLIC_ADDRESS"] == f"${{AI_ALLOW_PUBLIC_ADDRESS:-{str(settings.ai_allow_public_address).lower()}}}"
     assert environment["AI_TIMEOUT_SECONDS"] == f"${{AI_TIMEOUT_SECONDS:-{settings.ai_timeout_seconds}}}"
     assert environment["AI_MAX_TOKENS"] == f"${{AI_MAX_TOKENS:-{settings.ai_max_tokens}}}"
     assert environment["AI_MAX_CONCURRENCY"] == f"${{AI_MAX_CONCURRENCY:-{settings.ai_max_concurrency}}}"
