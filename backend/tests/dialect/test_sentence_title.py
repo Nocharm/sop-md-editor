@@ -23,6 +23,9 @@ def read_headings(source: str) -> list[dict]:
         ("5.1.6.", False),  # 번호뿐 — 끝 점은 번호의 것
         ("5.1.7 **Weigh**", False),
         ("2.5 mL", False),
+        ("5.1.8 Weighing, sieving, etc.", False),  # 줄임말의 마침표
+        ("5.1.9 Form No.", False),
+        ("5.1.10 Adjust to pH 7.", True),
     ],
 )
 def test_only_a_numbered_title_that_ends_like_a_sentence_is_marked(title: str, is_sentence: bool) -> None:

@@ -102,12 +102,26 @@ def test_section_extra_without_a_known_name_has_no_fix() -> None:
 
 def test_korean_source_accepts_english_section_names_without_a_block_or_a_fix() -> None:
     """D69 — 회사 SOP 템플릿의 국문 세트는 절 제목이 영어다. 그 언어 이름과 영어 이름이 섞여도 같은 장이고, 막음도 고침도 없다(전에는 section_extra + 영어를 국문으로 바꾸는 고침이었다)."""
-    english = FRONT + "# 1 Purpose\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n"
+    english = FRONT + "# 1 Purpose\n\n원료를 바르게 칭량한다.\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n"
     mixed = FRONT + "# 1 purpose\n\n# 2 적용 범위\n\n# 3 RESPONSIBILITIES\n\n# 4 절차\n"
 
     assert check(english) == [] and check(mixed) == []
     assert ("section_missing", "block", 0) in codes(check(english.replace("# 4 Procedures\n", "")))  # 영어 이름이어도 빠진 장은 빠진 것
-    assert [c[:2] for c in codes(check(FRONT + "# 1 Purpose\n\n# 2 Responsibilities\n\n# 3 Scope\n\n# 4 Procedures\n"))] == [("section_order", "block")]
+    assert [c[:2] for c in codes(check(FRONT + "# 1 Purpose\n\n칭량한다.\n\n# 2 Responsibilities\n\n# 3 Scope\n\n# 4 Procedures\n"))] == [("section_order", "block")]
+
+
+def test_a_fresh_copy_of_the_english_source_is_still_blocked_in_korean() -> None:
+    """D23 — 영문을 베낀 직후의 국문 원문에는 한글이 하나도 없다. 영어 장 이름을 받으면 한 줄도 번역하지 않은 세트가 얼린다."""
+    copied = check(FRONT + "# 1 Purpose\n\nWeigh the material.\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n")
+
+    assert [i.code for i in copied].count("section_missing") == 4
+    assert [(dict(i.args)["name"], len(i.fix)) for i in copied if i.code == "section_extra"] == [("Purpose", 1), ("Scope", 1), ("Responsibilities", 1), ("Procedures", 1)]
+
+
+def test_an_english_name_beside_the_korean_chapter_is_a_leftover() -> None:
+    both = check(FRONT + "# 1 목적\n\n# 2 Purpose\n\n# 3 적용 범위\n\n# 4 책임\n\n# 5 절차\n")
+
+    assert [(i.code, dict(i.args)["name"], len(i.fix)) for i in both] == [("section_extra", "Purpose", 1)]
 
 
 def test_english_source_still_fixes_korean_section_names_and_a_korean_name_is_not_taken_for_english() -> None:

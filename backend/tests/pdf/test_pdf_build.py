@@ -108,10 +108,26 @@ def test_pdf_prints_a_sentence_title_at_normal_weight() -> None:
     assert plain and sentence and all("Bold" in name for name in plain) and not any("Bold" in name for name in sentence)
 
 
-def test_pdf_prints_a_table_without_a_head() -> None:
-    data = build_pdf([tree_of(FRONT + "| | |\n|---|---|\n| 온도 | 25 |\n| 시간 | 30 |\n")], kind="SOP", draft=False, files={})
+def _read_top_of(data: bytes, text: str) -> float:
+    """PDF 첫 쪽에서 `text`가 든 글줄의 높이(쪽 아래에서 pt) — 클수록 위."""
+    found: list[float] = []
 
-    assert all(word in read_pdf_text(data) for word in ("온도", "25", "시간", "30"))
+    def visit(piece: str, cm: list[float], tm: list[float], _font: object, _size: float) -> None:
+        if text in piece:
+            found.append(cm[1] * tm[4] + cm[3] * tm[5] + cm[5])
+
+    PdfReader(io.BytesIO(data)).pages[0].extract_text(visitor_text=visit)
+    return max(found)
+
+
+def test_pdf_prints_a_table_without_a_head() -> None:
+    """빈 머리 줄이 찍히면 첫 몸 줄이 머리 있는 표와 같은 자리에 온다 — 머리가 없으면 그 줄이 한 칸 위다."""
+    body = "|---|---|\n| 온도 | 25 |\n| 시간 | 30 |\n"
+    headless = build_pdf([tree_of(FRONT + "| | |\n" + body)], kind="SOP", draft=False, files={})
+    headed = build_pdf([tree_of(FRONT + "| 항목 | 기준 |\n" + body)], kind="SOP", draft=False, files={})
+
+    assert all(word in read_pdf_text(headless) for word in ("온도", "25", "시간", "30"))
+    assert _read_top_of(headless, "온도") - _read_top_of(headed, "온도") > 5
 
 
 def test_pdf_page_frame_and_draft_mark() -> None:

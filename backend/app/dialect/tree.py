@@ -154,9 +154,14 @@ class _TreeReader:
 SENTENCE_TITLE_RE = re.compile(r"^\d+(?:\.\d+)*\.?\s+\S.*[.。?？]$", re.DOTALL)
 
 
+# 줄임말의 마침표는 문장 끝이 아니다 — "4.2 Weighing, sieving, etc." · "3.1 Form No."
+ABBREVIATION_END_RE = re.compile(r"(?<![A-Za-z])(?:etc|rev|ltd|inc|co|corp|nos?|vs|approx|max|min|vol|fig|e\.g|i\.e)\.$", re.IGNORECASE)
+
+
 def _is_sentence_title(text: str) -> bool:
-    """번호가 있고 마침표 · 물음표로 끝나는 제목 — "5.1.1 Weigh the sample." 같은 문장 조항. 번호만 있는 "1." 이나 번호 없는 제목은 아니다."""
-    return SENTENCE_TITLE_RE.match(text.strip()) is not None
+    """번호가 있고 마침표 · 물음표로 끝나는 제목 — "5.1.1 Weigh the sample." 같은 문장 조항. 번호만 있는 "1." 이나 번호 없는 제목, 줄임말로 끝나는 제목은 아니다."""
+    title = text.strip()
+    return SENTENCE_TITLE_RE.match(title) is not None and ABBREVIATION_END_RE.search(title) is None
 
 
 def _read_plain_text(nodes: Sequence[Node]) -> str:
