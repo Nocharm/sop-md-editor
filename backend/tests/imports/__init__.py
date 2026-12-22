@@ -44,8 +44,10 @@ def build_korean_docx(*paragraphs: str, media: Mapping[str, bytes] | None = None
     return build_docx(body, media)
 
 
-def build_two_language_docx(extra_ko: str = "", extra_en: str = "", media: Mapping[str, bytes] | None = None) -> bytes:
-    """국문 한 벌 뒤에 영문 한 벌 — 장이 모두 있고 다 옮긴 문서. extra는 마지막 장에 더 넣을 XML."""
+def build_two_language_docx(
+    extra_ko: str = "", extra_en: str = "", media: Mapping[str, bytes] | None = None, changes: Mapping[str, str] | None = None, doc_no: str = "SOP-QA-7101 Ver. 3.0"
+) -> bytes:  # fmt: skip
+    """국문 한 벌 뒤에 영문 한 벌 — 장이 모두 있고 다 옮긴 문서. extra는 마지막 장에 더 넣을 XML, changes는 고친 Word를 만들 글 바꾸기, doc_no는 머리말."""
     texts = (
         ("이 절차는 합성 저울의 사용 방법을 정한다.", "This procedure defines how to use the synthetic balance."),
         ("시험실의 모든 저울에 적용한다.", "It applies to all balances in the laboratory."),
@@ -56,8 +58,11 @@ def build_two_language_docx(extra_ko: str = "", extra_en: str = "", media: Mappi
     for index, extra in ((0, extra_ko), (1, extra_en)):
         parts = [f.p(f"{number}. {names[index]}", style="Heading1") + f.p(text[index]) for number, (names, text) in enumerate(zip(CHAPTERS, texts, strict=True), start=1)]
         sets.append("".join(parts) + extra)
-    header = f.p("SOP-QA-7101 Ver. 3.0")
-    return build_docx("".join(sets), media, headers=[header])
+    body = "".join(sets)
+    for old, new in (changes or {}).items():
+        assert old in body, old
+        body = body.replace(old, new)
+    return build_docx(body, media, headers=[f.p(doc_no)])
 
 
 def icon_line(media_name: str, text: str) -> str:
@@ -132,6 +137,24 @@ def get_revision(client: TestClient, ids: DocIds, login_id: str = "qa.member") -
 def read_versions(client: TestClient, ids: DocIds) -> dict[str, int]:
     """화면이 아는 원문들의 version."""
     return {meta["lang"]: meta["version"] for meta in get_revision(client, ids)["sources"]}
+
+
+def post_reimport(client: TestClient, ids: DocIds, data: bytes, login_id: str = "qa.member") -> httpx2.Response:
+    """다시 들여올 Word를 그 판에 이어 올린다."""
+    files = {"file": ("SOP-QA-7101 저울 사용 v4.docx", data, "application/octet-stream")}
+    return client.post(f"/api/imports/for-revision/{ids.revision_id}", headers=as_user(login_id), files=files)
+
+
+def read_reimport(client: TestClient, ids: DocIds, data: bytes, login_id: str = "qa.member") -> dict[str, Any]:
+    response = post_reimport(client, ids, data, login_id)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def apply(client: TestClient, view: Mapping[str, Any], login_id: str = "qa.member", **changes: Any) -> httpx2.Response:
+    """화면이 보내는 적용 — 본 지금 원문들의 version과 본 배치."""
+    body = {"versions": {source["lang"]: source["version"] for source in view["target"]["sources"]}, "layout": view["layout"], **changes}
+    return call(client, "POST", f"/{view['id']}/apply", login_id, json=body)
 
 
 def confirm(client: TestClient, import_id: int, versions: Mapping[str, int], login_id: str = "qa.member") -> httpx2.Response:

@@ -25,13 +25,12 @@ SHAPES: dict[str, type[BaseModel]] = {
     "ImportImage": schemas.ImportImageOut,
     "SameFile": schemas.SameFileOut,
     "ImportView": schemas.ImportOut,
+    "ReimportTarget": schemas.ReimportTargetOut,
+    "HeadChange": schemas.HeadChangeOut,
     "RevisionImport": RevisionImportOut,
 }
-LATER = {  # 뒤 스텝이 만드는 길 — 만들면 여기서 뺀다(W7 보기용 사본, W8 다시 들여오기)
-    ("GET", "/api/imports/{id}/view"), ("GET", "/api/imports/{id}/marks"),
-    ("POST", "/api/revisions/{id}/reimport"), ("POST", "/api/imports/{id}/apply"),
-}  # fmt: skip
-LATER_CODES = {"import_not_allowed_now"}  # W8 다시 들여오기
+LATER = {("GET", "/api/imports/{id}/view"), ("GET", "/api/imports/{id}/marks")}  # 뒤 스텝이 만드는 길 — 만들면 여기서 뺀다(W7 보기용 사본)
+LATER_CODES: set[str] = set()
 
 
 def read_shapes() -> dict[str, set[str]]:
@@ -69,7 +68,7 @@ def test_every_route_of_the_contract_is_served_or_waits_for_a_later_step() -> No
     served = {
         (method, re.sub(r"\{import_id\}|\{revision_id\}", "{id}", route.path))
         for route in app.routes
-        if isinstance(route, APIRoute) and (route.path.startswith("/api/imports") or route.path.endswith("/reimport"))
+        if isinstance(route, APIRoute) and route.path.startswith("/api/imports")
         for method in route.methods
     }
 

@@ -52,8 +52,8 @@ _COUNT_NAME_RE = re.compile(r"[a-z][a-z0-9_.]{0,63}")  # "수만 복사"에 실�
 # --- 읽기 ---
 
 
-async def read_upload(session: AsyncSession, *, actor: str, file: UploadFile) -> WordImport:
-    """올린 Word를 읽어 둔다 — 차례가 오기 전에는 파일을 메모리에 올리지 않는다."""
+async def read_upload(session: AsyncSession, *, actor: str, file: UploadFile, revision_id: int | None = None) -> WordImport:
+    """올린 Word를 읽어 둔다 — 차례가 오기 전에는 파일을 메모리에 올리지 않는다. revision_id가 있으면 그 판에 다시 들여올 읽기다(app/imports/reimport.py)."""
     if file.size is not None and file.size > MAX_FILE_BYTES:
         raise_rule(422, "import_too_large", reason="file", max=MAX_FILE_BYTES // (1024 * 1024))
     async with take_turn():
@@ -65,8 +65,9 @@ async def read_upload(session: AsyncSession, *, actor: str, file: UploadFile) ->
             await read_word(data, file_name=file_name, layout=None, icons=icons.keys), aliases=icons.aliases, stored=frozenset()
         )
         row = WordImport(
-            file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), size=len(data), data=data, state="read", choices={}, created_by=actor, **columns
-        )
+            file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), size=len(data), data=data, state="read", choices={}, created_by=actor,
+            revision_id=revision_id, **columns,
+        )  # fmt: skip
         session.add(row)
         await session.flush()
         await _store_images(session, row.id, images)
@@ -89,7 +90,7 @@ async def change_layout(session: AsyncSession, *, import_id: int, actor: str, la
         stored = frozenset(await session.scalars(select(WordImportImage.asset_id).where(WordImportImage.import_id == import_id)))
         await session.commit()
         columns, images = await _check_draft(await read_word(found[0], file_name=found[1], layout=layout, icons=known), aliases=icons.aliases, stored=stored)
-        row = await _lock_draft_row(session, import_id, actor)
+        row = await lock_draft_row(session, import_id, actor)
         for name, value in columns.items():
             setattr(row, name, value)
         await _store_images(session, import_id, images)
@@ -140,7 +141,7 @@ async def _load_draft_row(session: AsyncSession, import_id: int, login_id: str) 
     return _require_unused(await load_import(session, import_id, login_id))
 
 
-async def _lock_draft_row(session: AsyncSession, import_id: int, login_id: str) -> WordImport:
+async def lock_draft_row(session: AsyncSession, import_id: int, login_id: str) -> WordImport:
     """쓰기는 모두 이것부터 — 잠근 채 다시 읽는다(PG FOR UPDATE, sqlite는 만들기의 조건부 UPDATE가 지킨다)."""
     row = await session.get(WordImport, import_id, with_for_update=True, populate_existing=True)
     return _require_unused(_require_visible(row, login_id))
@@ -199,7 +200,7 @@ async def compose_draft(session: AsyncSession, draft: Draft, **names: Mapping[st
 
 async def set_icon_choices(session: AsyncSession, *, import_id: int, actor: str, choices: Mapping[str, Mapping[str, str]]) -> WordImport:
     """보낸 것만 바꾼다 — 원문은 고치지 않고 고름만 적는다. 새 열쇠는 사전에도, 이 들여오기의 다른 아이콘에도 없어야 한다."""
-    row = await _lock_draft_row(session, import_id, actor)
+    row = await lock_draft_row(session, import_id, actor)
     icons = {icon["sha256"]: icon for icon in row.icons}
     merged = {**row.choices, **choices}
     for sha256, choice in choices.items():
@@ -238,7 +239,7 @@ async def put_image(session: AsyncSession, *, import_id: int, actor: str, asset_
     if sniff_image(data) != "image/png":
         raise_rule(422, "image_invalid")
     await ensure_printable_image("image/png", data)
-    row = await _lock_draft_row(session, import_id, actor)
+    row = await lock_draft_row(session, import_id, actor)
     picture = await _load_picture_row(session, row, asset_id)
     picture.media_type, picture.data, picture.size, picture.is_given_up = "image/png", data, len(data), False
     await session.commit()
@@ -247,7 +248,7 @@ async def put_image(session: AsyncSession, *, import_id: int, actor: str, asset_
 
 async def give_up_image(session: AsyncSession, *, import_id: int, actor: str, asset_id: str) -> WordImport:
     """브라우저가 바꾸지 못한 그림 — 그 자리는 "그림을 넣으세요"가 된다. 그 사이 다른 화면이 PNG를 올렸으면 그 그림을 지킨다."""
-    row = await _lock_draft_row(session, import_id, actor)
+    row = await lock_draft_row(session, import_id, actor)
     picture = await _load_picture_row(session, row, asset_id)
     if picture.media_type is None:
         picture.is_given_up = True
@@ -275,7 +276,9 @@ async def _load_picture_row(session: AsyncSession, row: WordImport, asset_id: st
 
 
 @dataclass(frozen=True)
-class _FinalSource:
+class FinalSource:
+    """넣을 원문 하나 — 머리 칸과 표지까지 끝난 글과 그 해석."""
+
     text: str
     parsed: ParsedDocument
     icon_keys: AbstractSet[str]
@@ -287,7 +290,9 @@ async def create_document(
     head: Mapping[str, Mapping[str, str]],
 ) -> tuple[Document, Revision]:  # fmt: skip
     """문서 · 판 1 · 원문 · 아이콘 · 그림 · 사건을 한 트랜잭션으로 — 어디서 틀리든 아무것도 남지 않고 들여오기는 읽은 채로 있다. layout은 화면이 본 배치."""
-    row = await _lock_draft_row(session, import_id, actor)
+    row = await lock_draft_row(session, import_id, actor)
+    if row.revision_id is not None:  # 그 판에 다시 들여올 읽기다 — 적용(apply)만 한다
+        raise_rule(409, "import_not_allowed_now")
     if row.layout != layout:
         raise_rule(409, "import_changed")
     claimed = await session.execute(update(WordImport).where(WordImport.id == import_id, WordImport.state == "read").values(state="created"))
@@ -304,7 +309,7 @@ async def create_document(
     if composed.pending:
         raise_rule(409, "import_images_pending", count=len(composed.pending))
     heads = {lang: {**read_head(row, lang), **head.get(lang, {}), "type": rule_set.kind} for lang in composed.sources}
-    finals = await run_in_threadpool(lambda: {lang: _finish_source(source, heads[lang]) for lang, source in composed.sources.items()})
+    finals = await run_in_threadpool(lambda: {lang: finish_source(source, heads[lang]) for lang, source in composed.sources.items()})
     if any(len(final.text) > MAX_SOURCE_CHARS for final in finals.values()):  # 고른 이름이 길어 넘칠 수 있다 — 넘친 원문은 만들어도 저장하지 못한다
         raise_rule(422, "import_too_large", reason="source", max=MAX_SOURCE_CHARS)
     front_matter = finals[created_lang].parsed.front_matter
@@ -314,8 +319,8 @@ async def create_document(
         event="import", payload={"import_id": row.id, "layout": row.layout, "langs": list(finals)},
     )  # fmt: skip
     # 아이콘과 별칭은 다른 사람의 만들기와 같은 행을 두고 다툰다 — 오래 걸리는 그림을 먼저 넣어 잠근 시간을 줄인다
-    await _add_assets(session, row, draft, names, icon_names, {asset_id for final in finals.values() for asset_id in final.asset_ids}, document.id, actor)
-    await _add_icons(session, row, composed, {key for final in finals.values() for key in final.icon_keys}, actor)
+    await add_assets(session, row, draft, names, icon_names, {asset_id for final in finals.values() for asset_id in final.asset_ids}, document.id, actor)
+    await add_icons(session, row, composed, {key for final in finals.values() for key in final.icon_keys}, actor)
     row.report = locate_report(composed.report, {lang: final.parsed for lang, final in finals.items()})
     row.must_count = sum(item["level"] == MUST for item in row.report)
     row.revision_id, row.sources, row.images, row.icons, row.choices = revision.id, None, [], [], {}
@@ -329,7 +334,7 @@ def read_head(row: WordImport, lang: str) -> dict[str, str]:
     return {field["name"]: field["value"] for field in row.meta if field["lang"] == lang and field["name"] in HEAD_NAMES}
 
 
-def _finish_source(source: str, head: Mapping[str, str]) -> _FinalSource:
+def finish_source(source: str, head: Mapping[str, str]) -> FinalSource:
     """머리 칸을 사람이 고친 값으로 바꾸고 표지를 확인한다 — 첫 저장이 고칠 것이 없게."""
     for name, value in head.items():
         source = set_front_matter_value(source, name, value if name == "type" else json.dumps(value, ensure_ascii=False))
@@ -337,10 +342,10 @@ def _finish_source(source: str, head: Mapping[str, str]) -> _FinalSource:
     if edits := ensure_block_ids(parsed):
         parsed = parse_document(apply_edits(parsed.source, edits))
     icon_keys, asset_ids = find_media(build_doc_tree(parsed))
-    return _FinalSource(parsed.source, parsed, icon_keys, asset_ids)
+    return FinalSource(parsed.source, parsed, icon_keys, asset_ids)
 
 
-async def _add_icons(session: AsyncSession, row: WordImport, composed: Composed, used: AbstractSet[str], actor: str) -> None:
+async def add_icons(session: AsyncSession, row: WordImport, composed: Composed, used: AbstractSet[str], actor: str) -> None:
     """새 임시 아이콘과 별칭 — 별칭은 Word 속 파일의 해시라, PNG로 바꿔 등록한 아이콘도 다음 문서의 원래 그림과 맞는다.
 
     사람이 고른 것은 앞의 별칭을 갈음한다. 고르지 않아 생긴 아이콘은 그 사이 남이 고른 별칭을 덮지 않고, 미리 골라진 것을 그대로 둔 것은 고른 것이 아니라 두고 간다.
@@ -367,13 +372,15 @@ async def _add_icons(session: AsyncSession, row: WordImport, composed: Composed,
             await set_icon_alias(session, actor=actor, sha256=plan.sha256, key=key)
 
 
-async def _add_assets(
-    session: AsyncSession, row: WordImport, draft: Draft, names: Mapping[str, str], icon_names: Mapping[str, str], used: AbstractSet[str], document_id: int, actor: str
-) -> None:
-    """원문에 남은 그림만 문서의 자산으로 — 하나씩 읽고 넣어 바이트가 메모리에 쌓이지 않게. 큰 그림으로도 아이콘으로도 쓰인 파일은 폭이 다른 자산 둘이 된다."""
+async def add_assets(
+    session: AsyncSession, row: WordImport, draft: Draft, names: Mapping[str, str], icon_names: Mapping[str, str], used: AbstractSet[str], document_id: int, actor: str,
+    existing: AbstractSet[str] = frozenset(),
+) -> None:  # fmt: skip
+    """원문에 남은 그림만 문서의 자산으로 — 하나씩 읽고 넣어 바이트가 메모리에 쌓이지 않게. 큰 그림으로도 아이콘으로도 쓰인 파일은 폭이 다른 자산 둘이 된다.
+    existing은 이 문서에 이미 있는 자산 — 다시 들여온 그림이 그것과 같으면 이름만 쓴다."""
     for number, (asset_id, picture) in enumerate(draft.pictures.items(), start=1):
         for new_id, prefix, width_mm in ((names[asset_id], "image", picture.width_mm or None), (icon_names[asset_id], "icon", ICON_WIDTH_MM)):
-            if new_id not in used or picture.media_type is None:
+            if new_id not in used or new_id in existing or picture.media_type is None:
                 continue
             _, data = await read_image(session, import_id=row.id, login_id=actor, asset_id=asset_id)
             add_asset(
@@ -416,7 +423,7 @@ async def confirm_import(session: AsyncSession, *, import_id: int, actor: str, v
 
 async def delete_import(session: AsyncSession, *, import_id: int, actor: str) -> None:
     """만들기 전에 버린다 — 그림까지(FK CASCADE)."""
-    row = await _lock_draft_row(session, import_id, actor)
+    row = await lock_draft_row(session, import_id, actor)
     await session.execute(delete(WordImport).where(WordImport.id == row.id))
     await session.commit()
 

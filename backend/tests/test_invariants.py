@@ -119,11 +119,13 @@ def test_messages_fill_only_args_the_code_sends() -> None:
 
 
 def test_word_report_codes_have_messages() -> None:
-    """Word 들여오기 보고의 코드(읽기의 audit.REPORT_LEVELS · 고름의 compose.CHOICE_REPORT_LEVELS)마다 import.<code> 문구가 en · ko에 있고, 끼우는 값은 ReportItem의 text · count뿐이다."""
+    """Word 들여오기 보고의 코드(읽기의 audit.REPORT_LEVELS · 고름의 compose.CHOICE_REPORT_LEVELS · 다시 들여오기의 reimport.REIMPORT_REPORT_LEVELS)마다 import.<code> 문구가
+    en · ko에 있고, 끼우는 값은 ReportItem의 text · count뿐이다."""
     from app.imports.compose import CHOICE_REPORT_LEVELS
+    from app.imports.reimport import REIMPORT_REPORT_LEVELS
     from app.word.audit import REPORT_LEVELS
 
-    codes = {**REPORT_LEVELS, **CHOICE_REPORT_LEVELS}
+    codes = {**REPORT_LEVELS, **CHOICE_REPORT_LEVELS, **REIMPORT_REPORT_LEVELS}
 
     problems: list[str] = []
     for lang, table in MESSAGE_TABLES.items():

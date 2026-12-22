@@ -76,10 +76,31 @@ interface ImportView {
   images_pending: number;                // needs_png 가운데 문서에 쓰이는 것의 수 — 0이 아니면 만들 수 없다. 있는 아이콘에 잇거나 뺀 아이콘의 그림은 세지 않는다
   checks: Partial<Record<DocLang, { block: number; warn: number }>>;   // 만들었을 때의 검사 수(미리보기의 검사와 같은 함수). 장 이름 · 번호 규칙은 읽은 종류(head의 type)의 것이라, 화면에서 종류를 바꿔 만들면 달라질 수 있다
   same_file: SameFile[];
-  document_id: number | null;            // created일 때
+  document_id: number | null;            // created일 때 — 다시 들여올 읽기도 적용하기 전에는 null
   revision_id: number | null;
   has_file: boolean;                     // 원래 Word가 남아 있다
   counts: Record<string, number>;        // 이름 → 수(글 없음) — "수만 복사"의 재료. read.ms는 읽는 데 걸린 시간
+  target: ReimportTarget | null;         // 다시 들여올 읽기면(만들기 대신 apply) — 새 문서를 만들 읽기와 만든 뒤에는 null
+}
+
+interface ReimportTarget {               // 다시 들여올 판의 지금 모습 — 화면을 열 때마다 새로 읽는다
+  document_id: number;
+  revision_id: number;
+  doc_no: string | null;
+  title: string;
+  rev: string | null;
+  mode: "replace" | "next";              // replace = 확정 전 초안의 원문을 바꾼다(앞 글은 저장 기록에), next = 발행된 판 다음의 새 판 초안을 열어 넣는다
+  refusal: "not_allowed" | "import_not_allowed_now" | null;   // 지금 적용할 수 없는 까닭(문구 rule.<까닭>) — 그 사이 확정 · 검토 · 다음 판이 생겼다
+  sources: SourceMeta[];                 // 지금 원문들(문서 API의 그 꼴) — apply가 이 version들을 그대로 보낸다
+  added_langs: DocLang[];                // 이번 Word로 처음 생기는 언어
+  kept_langs: DocLang[];                 // 이번 Word에 없어 그대로 두는 언어 — checks에는 이것의 검사 수도 온다
+  head: HeadChange[];                    // Word의 값이 지금 판과 다른 머리 칸 — 지금 값을 지킨다
+}
+interface HeadChange {
+  lang: DocLang;
+  name: HeadName;
+  current: string;
+  word: string;
 }
 // 만든 뒤(created)에는 icons · images · checks가 비고, report는 만들 때의 것이되 줄과 block_state는 지금 저장된 원문의 것이다 — 며칠에 걸쳐 대조하는 확인 목록(W8)이
 // 이것을 쓴다. 본 것인지(체크)는 서버에 두지 않는다
@@ -116,8 +137,8 @@ interface RevisionImport {
 | `GET /api/imports/{id}/file` | | 원래 Word, `no-store` | `import_file_gone` 404 |
 | `DELETE /api/imports/{id}/file` | | 204 — 해시 · 이름 · 보고는 남는다 | `not_allowed` 403 |
 | `POST /api/imports/{id}/confirm` | `{versions: Partial<Record<DocLang, number>>}` — 화면이 본 원문들의 version, 판의 모든 언어 | `RevisionOut` — 원문은 바뀌지 않는다. 남이 먼저 끝냈으면 그대로 | `revision_not_draft` 409 · `import_changed` 409(그 사이 다시 들여왔다) · `version_conflict {current_version}` 409(그 사이 고쳤거나 언어를 더했다) · `not_allowed` 403(작성자 · 관리자만, 적용하지 않은 읽기) |
-| `POST /api/revisions/{id}/reimport` | multipart `file` | 201 `ImportView`(그 판에 이어진 읽기 — 만들기 대신 아래 apply) | `import_not_allowed_now` 409 + 읽기의 거절 |
-| `POST /api/imports/{id}/apply` | `{versions}` | `{document_id, revision_id}` — 확정 전이면 같은 판의 원문을 바꾸고(앞 글은 저장 기록 `import`), 마지막 판이 발행됐으면 새 판 초안 | `import_used` · `import_images_pending` · `version_conflict` 409 |
+| `POST /api/imports/for-revision/{id}` | multipart `file` | 201 `ImportView` — 그 판에 이어진 읽기(`target`). 만들기 대신 아래 apply | `not_allowed` 403 · `import_not_allowed_now` 409(파일을 읽기 전에) · `revision_not_found` 404 + 읽기의 거절 |
+| `POST /api/imports/{id}/apply` | `{versions: Partial<Record<DocLang, number>>, layout: ImportLayout}` — 화면이 본 지금 원문들의 version(`target.sources`)과 본 배치 | `{document_id, revision_id}` — `replace`면 그 판, `next`면 새로 연 판 초안 | `import_not_allowed_now` 409(때가 지났거나, 새 문서를 만들 읽기) · `not_allowed` 403 · `import_changed` 409(배치를 바꿨다) · `version_conflict {current_version}` 409(그 사이 고쳤다) · `import_used` · `import_images_pending` 409 · `import_too_large` 422(`source`) |
 
 ## 규칙
 
@@ -132,5 +153,10 @@ interface RevisionImport {
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.
 - **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**(바이트)는 그 판이 발행될 때 발행과 한 트랜잭션에서 지운다 — 이름 · 해시 · 보고 · 표지 표는 남는다. 작성자 · 관리자는 먼저 지울 수 있다(`DELETE …/file`).
 - **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 첫 원문에 한 번 · 줄 0). 확정은 원문을 바꾸지 않는다. 다음 판 열기로 연 판은 앞 판의 글을 베낀 것이라 확정이 없다.
+- **다시 들여오기**(D66, 판정 `app/imports/access.py`) — 확정 전 초안이고 **열린 검토 차수가 없을 때**(원문이 통째로 바뀌면 의견의 닻이 한꺼번에 떨어진다) 그 판 원문의 작성자 · 관리자가, 발행된 마지막 판이면 다음 판 열기와 같이 로그인한 누구나. 그 밖의 때는 `import_not_allowed_now`. 새 문서를 만들 읽기는 apply하지 못하고, 이 읽기는 document를 만들지 못한다.
+  - **글이 같은 블록은 앞 표지를 물려받는다**(판 비교 · 의견의 닻 · 짝이 이어지게) — 글은 화면에 보이는 글에서 조항 번호를 뺀 것이고, 글 없는 그림은 같은 파일일 때만. 되풀이되는 글은 자리로 가른다. 두 언어에 같은 표를 적용해 새로 읽은 짝은 그대로다. 확인하지 않은 AI 초안과 같은 글이면 초안 표시도 남는다. 새로 뽑은 표지가 우연히 앞 표지와 같으면 다시 뽑는다.
+  - **문서 머리는 지금 판의 것을 글자 그대로**(사람이 더한 칸까지) — Word의 Rev.로 되돌아가지 않는다. 번호가 다르면 꼭 볼 것 `head_kept_doc_no`(다른 문서의 파일일 수 있다), 제목 · 부서는 알림 `head_kept_title` · `head_kept_dept`. 처음 생기는 언어는 번호 · Rev.를 지금 판에서, 제목 · 부서를 Word에서 가져온다.
+  - **이번 Word에 없는 언어의 원문은 지우지 않는다** — 그대로 두고 꼭 볼 것 `lang_kept`를 남긴다. 처음 생기는 언어는 더한 사람이 작성자다.
+  - 문서에 이미 있는 그림(바이트와 폭이 같음)은 그것을 쓴다. 앞 글은 저장 기록 `import`(replace)나 앞 판(next)에 있고, replace면 앞 Word의 바이트는 바로 지운다. 확정은 새 Word로 다시 한다.
 - **짝은 억지로 짓지 않는다**(D59) — 짝을 못 찾은 블록이 있는 조항은 보고 `pair_check`로, 블록은 짝 검사 `pair_missing`으로 보인다.
 - 한도: 파일 25 MB · 풀린 합 200 MiB · 원문 50만 자(언어마다). nginx `location /api/imports`만 `client_max_body_size 26m` · 기한 150초(줄 서기 30 + 읽기 60 + 그림 검사 20 + 여유).

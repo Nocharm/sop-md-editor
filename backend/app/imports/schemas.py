@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field
 
 from app.documents.models import Lang
+from app.documents.schemas import SourceMetaOut
+from app.imports.access import ReimportMode, ReimportRefusal
 from app.imports.report import BlockState
 from app.text_input import StoredText
 
@@ -96,6 +98,31 @@ class CheckCountOut(BaseModel):
     warn: int
 
 
+class HeadChangeOut(BaseModel):
+    """다시 들여올 때 지금 판의 값을 지킬 머리 칸 — Word의 값이 그것과 다르다."""
+
+    lang: Lang
+    name: HeadName
+    current: str
+    word: str
+
+
+class ReimportTargetOut(BaseModel):
+    """다시 들여올 판의 지금 모습 — 적용하면 이 판의 원문을 바꾸거나(replace), 새 판 초안을 열어 넣는다(next)."""
+
+    document_id: int
+    revision_id: int
+    doc_no: str | None
+    title: str
+    rev: str | None
+    mode: ReimportMode
+    refusal: ReimportRefusal | None  # 지금 적용할 수 없는 까닭(rule.<까닭>) — 없으면 None
+    sources: list[SourceMetaOut]  # 지금 원문들 — 적용은 이 version들을 그대로 보낸다
+    added_langs: list[Lang]  # 이번 Word로 처음 생기는 언어
+    kept_langs: list[Lang]  # 이번 Word에 없어 그대로 두는 언어
+    head: list[HeadChangeOut]
+
+
 class ImportOut(BaseModel):
     id: int
     file_name: str
@@ -115,6 +142,7 @@ class ImportOut(BaseModel):
     revision_id: int | None
     has_file: bool
     counts: dict[str, int]
+    target: ReimportTargetOut | None  # 다시 들여올 읽기면 — 만든 뒤에는 None
 
 
 class ChangeLayoutIn(BaseModel):
@@ -136,6 +164,10 @@ class SeenVersionsIn(BaseModel):
     """화면이 본 원문들의 version — 판의 모든 언어. 하나라도 지금과 다르면 그 사이 누가 고쳤으니 거절한다."""
 
     versions: Annotated[dict[Lang, Annotated[int, Field(ge=1)]], Field(min_length=1)]
+
+
+class ApplyImportIn(SeenVersionsIn):
+    layout: ImportLayout  # 화면이 본 배치 — 만들기와 같은 까닭
 
 
 class CreateFromImportIn(BaseModel):
