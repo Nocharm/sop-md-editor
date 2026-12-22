@@ -33,7 +33,7 @@ from difflib import SequenceMatcher
 from itertools import accumulate, product
 from typing import Literal
 
-from app.dialect import TextEdit, apply_edits
+from app.dialect import TextEdit, apply_edits, build_draft_edit
 from app.dialect.flowchart.labels import FlowLabel, clean_label_part, list_labels, write_label_changes
 from app.dialect.flowchart.mermaid import probe_flowchart
 from app.review.blocks import ReviewBlock, ReviewSource, TextPart, build_review_source
@@ -106,6 +106,7 @@ class AppliedSuggestion:
     replaced: str  # 빠진 화면 글 — 고른 글, 지운 제안이면 함께 지운 빈칸까지
     source_before: str  # 그 글(닿은 표시까지)의 원문 — 바꾸기 전과 뒤
     source_after: str
+    is_draft: bool = False  # 받을 때 확인 안 한 AI 초안이었다 — 받은 뒤에 확인했어도, 받기를 취소하면 돌아오는 글은 아무도 확인하지 않은 AI의 처음 글이다
 
 
 @dataclass(frozen=True)
@@ -258,7 +259,7 @@ def can_revert(review: ReviewSource, applied: AppliedSuggestion) -> bool:
 
 
 def revert_suggestion(review: ReviewSource, applied: AppliedSuggestion) -> SourceChange | None:
-    """받기 취소 — 넣은 글이 그 자리에 있고 그 원문이 받을 때와 글자까지 같을 때만, 바꾸기 전 원문으로 되돌린다."""
+    """받기 취소 — 넣은 글이 그 자리에 있고 그 원문이 받을 때와 글자까지 같을 때만, 바꾸기 전 원문으로 되돌린다. 초안이던 블록이면 표시까지."""
     found = _find_applied(review, applied)
     if found is None:
         return None
@@ -266,6 +267,9 @@ def revert_suggestion(review: ReviewSource, applied: AppliedSuggestion) -> Sourc
     skipped, before, after = _trim_common(applied.source_after, applied.source_before)
     at = spot[0] + skipped
     edits = [TextEdit(at, at + len(before), after)] if before or after else []
+    if applied.is_draft and not block.is_draft:
+        edits.append(build_draft_edit(review.parsed, next(ref for ref in review.parsed.blocks if ref.id == block.id)))
+        edits.sort(key=lambda edit: edit.start)  # 표 · 울타리의 표지는 글보다 앞에 있다
     changes = _invert_changes(_find_changes(applied.replaced, applied.anchor.quote, at=0), applied.replaced, start)
     return _check_edits(review, block, edits, (start, end, applied.replaced), changes)
 
@@ -714,4 +718,5 @@ def _record_applied(review: ReviewSource, block: ReviewBlock, change: SourceChan
     old_high = high - len(new) + len(old)
     if old[:low] + new[low:high] + old[old_high:] != new:
         return None
-    return AppliedSuggestion(build_anchor(change.block, start, start + len(text)), block.text[start:end], old[low:old_high], new[low:high])
+    anchor = build_anchor(change.block, start, start + len(text))
+    return AppliedSuggestion(anchor, block.text[start:end], old[low:old_high], new[low:high], is_draft=block.is_draft)

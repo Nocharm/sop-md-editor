@@ -6,7 +6,7 @@ import re
 import pytest
 
 from tests.word import docx_factory as f
-from tests.word.converting import convert_body, list_codes, list_issues, read_body
+from tests.word.converting import convert_body, list_codes, list_issues, read_body, read_pairs
 from tests.word.shapes import ALPHA, BULLET, CLAUSE, MEDIA, PAREN, bl, cell, cl, icon, para, row, table
 
 IMAGE = f.make_drawing_run("photo1.png")
@@ -57,7 +57,9 @@ def test_three_columns_stay_a_table_even_around_a_nested_table() -> None:
 def test_one_bullet_per_language_next_to_a_number_is_the_title_in_both() -> None:
     steps = table(2, row("7.1.1", cell(f.p("• 노즐을 씻는다.") + f.p("• Wash the nozzle."))), row("7.1.2", cell(f.p("• 말린다.") + f.p("• Dry it."))))
 
-    assert body_of(CHAPTER + f.p("7.1 세척", "Heading2") + steps).split("\n\n")[2:] == ["### 7.1.1 노즐을 씻는다.", "Wash the nozzle.", "### 7.1.2 말린다.", "Dry it."]
+    draft = convert_body(CHAPTER + f.p("7.1 세척", "Heading2") + steps)
+
+    assert read_pairs(draft)[2:] == [("7.1.1 노즐을 씻는다.", "7.1.1 Wash the nozzle."), ("7.1.2 말린다.", "7.1.2 Dry it.")]
 
 
 def test_numbers_that_do_not_continue_the_document_leave_the_table_alone() -> None:

@@ -407,5 +407,36 @@
         "text": "5.1.2 목적"
       }
     ]
+  },
+  {
+    "name": "ai draft marks",
+    "source": "# 1 목적 {#b-h001 .ai-draft}\n\n칭량은 ±0.5% 이내로 **한다**.\n둘째 줄 {#b-p001 .ai-draft}\n\n{#b-t001 .ai-draft}\n| 구분 | 값 |\n|---|---|\n| 온도 | 2–8 ℃ |\n\n다른 클래스 {#b-p002 .other}\n\n확인한 문단 {#b-p003}\n\n{#b-f001 .ai-draft}\n```mermaid\nflowchart TD\n    n1[\"확인\"] --> n2[\"기록\"]\n```\n",
+    "html": "<h1 data-line=\"0\" data-block-id=\"b-h001\" data-ai-draft=\"true\">1 목적</h1><p data-line=\"2\" data-block-id=\"b-p001\" data-ai-draft=\"true\">칭량은 ±0.5% 이내로 <strong>한다</strong>.\n둘째 줄</p><table class=\"md-table\" data-line=\"6\" data-block-id=\"b-t001\" data-ai-draft=\"true\"><thead><tr data-line=\"6\"><th>구분</th><th>값</th></tr></thead><tbody><tr data-line=\"8\"><td>온도</td><td>2–8 ℃</td></tr></tbody></table><p data-line=\"10\">다른 클래스 {#b-p002 .other}</p><p data-line=\"12\" data-block-id=\"b-p003\">확인한 문단</p><figure class=\"md-flow-figure\" data-line=\"15\" data-block-id=\"b-f001\" data-ai-draft=\"true\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 66\" width=\"129\" height=\"92\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">확인</text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">기록</text></g></svg></figure>",
+    "blocks": [
+      {
+        "id": "b-h001",
+        "text": "1 목적"
+      },
+      {
+        "id": "b-p001",
+        "text": "칭량은 ±0.5% 이내로 한다. 둘째 줄"
+      },
+      {
+        "id": "b-t001",
+        "text": "구분\t값\n온도\t2–8 ℃"
+      },
+      {
+        "id": "b-p003",
+        "text": "확인한 문단"
+      },
+      {
+        "id": "b-f001",
+        "text": "확인\n기록",
+        "labels": [
+          "확인",
+          "기록"
+        ]
+      }
+    ]
   }
 ]

@@ -9,7 +9,7 @@ from decimal import Decimal
 from functools import cached_property
 from typing import Any, TypeVar
 
-from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, build_doc_tree, parse_document
+from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, add_draft_mark, build_doc_tree, parse_document, remove_draft_marks
 from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.check import shorten_label, sketch_box
 from app.dialect.flowchart.labels import list_labels
@@ -78,7 +78,7 @@ class _Block:
 
 
 @dataclass(frozen=True)
-class _Insert:
+class PairInsert:
     pos: int  # 이쪽 원문 글자 위치(Python) — API로 낼 때 UTF-16으로
     line: int  # 얹은 뒤 그 블록이 시작하는 줄
     text: str
@@ -139,11 +139,7 @@ def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
 
 def find_insert_spot(mine: PairSide, other: PairSide, block_id: str) -> tuple[int, int]:
     """(글 위치, 줄) — other에만 있는 블록을 mine에 넣을 자리. 줄은 얹은 뒤 그 블록이 시작할 줄(글 끝을 넘을 수 있다)."""
-    theirs = other._blocks
-    if block_id not in theirs:
-        raise ValueError(f"block {block_id} is not in the {other.lang} source")
-    anchor = next(found for found_id, found in _iter_anchors(mine._blocks, theirs) if found_id == block_id)
-    insert = _build_missing_insert(mine, other, block_id, anchor)
+    insert = build_missing_insert(mine, other, block_id)
     return insert.pos, insert.line
 
 
@@ -192,7 +188,7 @@ def _check_missing(mine: PairSide, other: PairSide) -> list[Issue]:
     for block_id, anchor in _iter_anchors(ours, theirs):
         if block_id in ours:
             continue
-        insert = _build_missing_insert(mine, other, block_id, anchor)
+        insert = _build_missing(mine, other, block_id, anchor)
         fix = (TextEdit(insert.pos, insert.pos, insert.text),)
         issues.append(Issue("pair_missing", "block", insert.line, {"lang": other.lang}, block_id, fix))
     return issues
@@ -207,10 +203,28 @@ def _iter_anchors(ours: Mapping[str, _Block], theirs: Mapping[str, _Block]) -> I
             anchor = block_id
 
 
-def _build_missing_insert(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> _Insert:
-    """other에만 있는 블록을 mine에 넣는 고침 — 자리는 _find_insert_line, 글은 그 블록 원문(표지 · 목록 머리 · 들여쓰기째)."""
+def build_missing_insert(
+    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None = None, *, text: str | None = None, is_draft: bool = False
+) -> PairInsert:
+    """other에만 있는 블록을 mine에 넣는 고침 — 자리는 _find_insert_line, 글은 그 블록 원문(표지 · 목록 머리 · 들여쓰기째).
+    짝 없음 고침(기본)은 다른 언어로 베끼는 것이라 초안 표시를 뗀다(D74). AI 초안(A4)은 text에 옮긴 블록 글(표지 · 머리째, 쓰는 글은 other의 블록 글과 같은 꼴)을
+    주고 is_draft로 표시를 단다 — 자리 · 빈 줄 · 겹 안에 드는 것은 같은 길이다. anchor_id(other 차례에서 바로 앞의 짝 블록)는 이미 아는 부르는 쪽만 준다 — 없으면
+    여기서 찾고, 앞에 짝이 정말 없으면 mine의 맨 앞이다."""
+    if block_id not in other._blocks:
+        raise ValueError(f"block {block_id} is not in the {other.lang} source")
+    if anchor_id is None:
+        anchor_id = next(found for found_id, found in _iter_anchors(mine._blocks, other._blocks) if found_id == block_id)
+    return _build_missing(mine, other, block_id, anchor_id, text=text, is_draft=is_draft)
+
+
+def _build_missing(
+    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None, *, text: str | None = None, is_draft: bool = False
+) -> PairInsert:
+    """anchor_id를 아는 넣기 — 빠진 블록을 모두 내는 짝 검사가 블록마다 처음부터 훑지 않게 가른다(블록 수의 제곱)."""
     after = _find_insert_line(mine, other, block_id, anchor_id)
-    return _build_insert(mine.parsed, after, read_block_text(other.parsed, other._blocks[block_id].ref))
+    ref = other._blocks[block_id].ref
+    body = remove_draft_marks(read_block_text(other.parsed, ref) if text is None else text)
+    return _build_insert(mine.parsed, after, add_draft_mark(body, ref.kind) if is_draft else body)
 
 
 def _find_insert_line(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> int:
@@ -292,20 +306,20 @@ def _find_top_spot(parsed: ParsedDocument) -> int:
     return next((n for n in range(len(parsed.lines) - 1, -1, -1) if parsed.lines[n].strip()), -1)
 
 
-def _build_insert(parsed: ParsedDocument, after: int, text: str) -> _Insert:
+def _build_insert(parsed: ParsedDocument, after: int, text: str) -> PairInsert:
     """after 줄 뒤(_find_insert_line)에 빈 줄로 갈라 넣는다 — 앞 글과 붙으면 한 문단이 되고, 뒤 글과 붙으면 표의 행 ·
     setext 제목이 된다."""
     head = _QUOTE_HEAD_RE.match(text)
     blank = head.group() if head else ""
     if after < 0:
-        return _Insert(0, 0, text + "\n" + blank + "\n")
+        return PairInsert(0, 0, text + "\n" + blank + "\n")
     lines = parsed.lines
     is_after_blank = _is_blank(lines[after], blank)
     has_text_next = after + 1 < len(lines) and not _is_blank(lines[after + 1], blank)
     lead = "\n" if is_after_blank else "\n" + blank + "\n"
     tail = "\n" + blank if has_text_next else ""
     pos = parsed.line_starts[after] + len(lines[after])
-    return _Insert(pos, after + (1 if is_after_blank else 2), lead + text + tail)
+    return PairInsert(pos, after + (1 if is_after_blank else 2), lead + text + tail)
 
 
 def _is_blank(line: str, blank: str) -> bool:

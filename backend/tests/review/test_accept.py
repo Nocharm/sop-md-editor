@@ -9,6 +9,7 @@ from sqlalchemy import text
 from app.db import SessionLocal
 from app.dialect import parse_document
 from app.review import threads
+from app.review.models import ReviewThread
 from tests.documents import FRONT, DocIds, apply_utf16_edits, as_user, get_source, list_snapshots, put_source, run_async, save_and_read, source_url
 from tests.documents.test_lifecycle import create_clean_revision, post_freeze, post_unfreeze
 from tests.pdf import freeze_revision
@@ -301,6 +302,38 @@ def test_edits_cover_the_markers_the_save_adds(client: TestClient) -> None:
     assert apply_utf16_edits(unmarked, accepted["edits"]) == stored
     assert "**±0.3%**" in stored and all(block.id for block in parse_document(stored).blocks)
     assert cut_utf16(stored, accepted["thread"]["anchor"]["source_from"], accepted["thread"]["anchor"]["source_to"]) == "±0.3%"
+
+
+def test_undoing_an_accept_after_the_confirm_asks_for_the_confirm_again(client: TestClient) -> None:
+    """확인한 것은 제안이 든 글이다 — 받기를 취소하면 아무도 확인하지 않은 AI의 처음 글이 돌아오니 표시도 돌아온다."""
+    source = REVIEW_SOURCE.replace("{#b-p001}", "{#b-p001 .ai-draft}")
+    ids = make_review(client, source)
+    thread = suggest(client, ids, "5분", "10분")
+    write_source(client, ids, thread["id"], "accept")
+    confirmed = save_and_read(client, ids, read_text(client, ids).replace(" .ai-draft", ""))
+
+    undone = write_source(client, ids, thread["id"], "unaccept")
+
+    assert "10분 동안 섞는다. {#b-p001}" in confirmed
+    assert read_text(client, ids) == source == apply_utf16_edits(confirmed, undone["edits"])
+
+
+def test_an_accept_recorded_before_the_draft_flag_can_still_be_undone(client: TestClient) -> None:
+    ids = make_review(client)
+    thread = suggest(client, ids, "±0.5%", "±0.3%")
+    write_source(client, ids, thread["id"], "accept")
+
+    async def drop_flag() -> None:
+        async with SessionLocal() as session:
+            row = await session.get_one(ReviewThread, thread["id"])
+            row.applied = {name: value for name, value in (row.applied or {}).items() if name != "is_draft"}
+            await session.commit()
+
+    run_async(client, drop_flag)
+
+    assert get_thread(client, ids, thread["id"])["actions"] == ["unaccept", "reply"]
+    write_source(client, ids, thread["id"], "unaccept")
+    assert read_text(client, ids) == REVIEW_SOURCE
 
 
 def test_the_source_moves_on_as_after_a_save(client: TestClient) -> None:

@@ -5,9 +5,10 @@ from collections.abc import Sequence
 
 from markdown_it.token import Token
 
+from app.dialect.markers import find_draft_marks
 from app.dialect.tables import BR_RE
 from app.dialect.tree import is_flowchart_fence, read_asset_id, read_fence_lang
-from app.dialect.types import Issue, ParsedDocument
+from app.dialect.types import Issue, ParsedDocument, TextEdit
 
 CELL_OPENS = ("th_open", "td_open")
 
@@ -36,7 +37,17 @@ def check_dialect(parsed: ParsedDocument) -> list[Issue]:
             issues.extend(_check_inline(token.children or [], line, in_cell=in_cell))
         if token.nesting == 1:
             open_types.append(kind)
+    issues.extend(_check_drafts(parsed))
     return sorted(issues, key=lambda issue: issue.line)
+
+
+def _check_drafts(parsed: ParsedDocument) -> list[Issue]:
+    """사람이 확인하지 않은 AI 초안 — 얼림을 막는다. 고침은 표지 안의 표시만 지운다(확인, D74)."""
+    return [
+        Issue("ai_draft", "block", block.line_start, block_id=block.id, fix=tuple(TextEdit(*mark, "") for mark in find_draft_marks(parsed, block)))
+        for block in parsed.blocks
+        if block.is_draft
+    ]
 
 
 def _check_inline(children: Sequence[Token], line: int, *, in_cell: bool) -> list[Issue]:

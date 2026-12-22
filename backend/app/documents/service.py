@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
@@ -12,13 +13,18 @@ from sqlalchemy.orm import defer
 
 from app.clock import now
 from app.dialect import (
+    DRAFT_MARK,
     ParsedDocument,
     TextEdit,
     apply_edits,
+    compose_edits,
     ensure_block_ids,
     normalize_source,
     parse_document,
+    remove_draft_marks,
+    restore_draft_marks,
     set_front_matter_value,
+    split_glued_markers,
 )
 from app.directory import get_active_employee
 from app.documents.models import (
@@ -47,7 +53,7 @@ SNAPSHOT_COALESCE = timedelta(minutes=10)  # 자동 저장 기록 하나가 덮�
 class SaveResult:
     version: int
     source: str
-    id_edits: list[TextEdit]  # 서버가 단 표지 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
+    id_edits: list[TextEdit]  # 서버가 단 표지와 되살린 초안 표시 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
     saved_at: datetime
 
 
@@ -262,7 +268,7 @@ async def add_source(session: AsyncSession, *, revision_id: int, lang: Lang, act
     row = RevisionSource(
         revision_id=revision.id,
         lang=lang,
-        source=set_front_matter_value(origin.source, "lang", lang),
+        source=set_front_matter_value(remove_draft_marks(origin.source), "lang", lang),
         version=1,
         author_login=actor,
         updated_by=actor,
@@ -342,9 +348,9 @@ def check_writable(revision: Revision, source: RevisionSource, actor: str, base_
 async def write_source(
     session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
 ) -> SaveResult:
-    """저장 차례 4~7 — 표지 달기 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
-    # 해석 · 표지 달기는 50만 자면 0.25초쯤 — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
-    parsed, edits, final = await run_in_threadpool(_mark_blocks, text)
+    """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
+    # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 있으면 앞 글도 해석해 세 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
+    parsed, edits, final = await run_in_threadpool(_mark_blocks, text, source.source)
     version = base_version + 1
     written = await session.execute(
         update(RevisionSource)
@@ -360,11 +366,19 @@ async def write_source(
     return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
 
 
-def _mark_blocks(text: str) -> tuple[ParsedDocument, list[TextEdit], str]:
-    """원문을 해석해 표지가 없는 블록에 표지를 단다 — 해석 결과 · 단 표지 · 표지를 얹은 글."""
+def _mark_blocks(text: str, previous: str = "") -> tuple[ParsedDocument, list[TextEdit], str]:
+    """원문을 해석해 표지가 없는 블록에 표지를 달고, 앞에 저장된 글(previous)의 확인 안 한 초안이 표시를 잃었으면 되살린다 — 해석 결과 · 고침 · 고친 글."""
+    place_markers = partial(restore_draft_marks, parse_document(previous)) if DRAFT_MARK in previous else ensure_block_ids
     parsed = parse_document(text)
-    edits = ensure_block_ids(parsed)
-    return parsed, edits, apply_edits(parsed.source, edits)
+    length = len(parsed.source)
+    glued = split_glued_markers(parsed)
+    edits = compose_edits(length, glued, place_markers(parse_document(apply_edits(parsed.source, glued)))) if glued else place_markers(parsed)
+    final = apply_edits(parsed.source, edits)
+    # 외톨이 표지를 지운 글은 달리 읽히기도 한다(표지가 끼어 문단이던 것이 표 · 목록이 된다) — 초안이 있으면 그 글로 한 번 더 본다
+    if DRAFT_MARK in previous and any(not edit.text for edit in edits) and (again := place_markers(parse_document(final))):
+        edits = compose_edits(length, edits, again)
+        final = apply_edits(parsed.source, edits)
+    return parsed, edits, final
 
 
 async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime) -> None:
