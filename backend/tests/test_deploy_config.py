@@ -131,6 +131,32 @@ def test_nginx_gives_the_ai_routes_more_time_than_the_whole_request_cap(path: st
     assert [item for item in ai if item[0] not in TIMEOUT_DIRECTIVES] == [item for item in api if item[0] not in TIMEOUT_DIRECTIVES]
 
 
+def test_nginx_lets_a_whole_word_file_through_and_waits_for_its_reading() -> None:
+    from app.imports.reading import IMAGE_CHECK_SECONDS, QUEUE_SECONDS
+    from app.word.types import MAX_FILE_BYTES
+    from app.word.worker import WORKER_TIMEOUT_SECONDS
+
+    locations = read_nginx_locations()
+    api, imports = locations["/api/"], dict(locations["/api/imports"])
+    own = (*TIMEOUT_DIRECTIVES, "client_max_body_size")
+    # 줄 서기 → 격리 자식 → 그림 검사가 차례로 기한까지 갈 수 있다 — 프록시가 먼저 끊으면 504(들여오기는 뒤에서 만들어져 7일을 남는다)
+    needed = QUEUE_SECONDS + WORKER_TIMEOUT_SECONDS + IMAGE_CHECK_SECONDS + 10
+    for name in TIMEOUT_DIRECTIVES:
+        assert int(imports[name].removesuffix("s")) >= needed, f"{name} {imports[name]} must be at least {needed}s (nginx/default.conf)"
+    assert read_memory_bytes(imports["client_max_body_size"].upper()) > MAX_FILE_BYTES, "a file at the limit must reach the app, which answers with the reason"
+    assert [item for item in locations["/api/imports"] if item[0] not in own] == [item for item in api if item[0] not in own]
+
+
+def test_the_largest_stored_file_fits_the_backup_sidecar() -> None:
+    """pg_dump는 큰 값 하나의 약 4배를 쓴다 — 올린 Word나 그 안의 그림 하나가 밤 백업을 죽이지 않게."""
+    from app.imports.reading import MAX_RAW_IMAGE_BYTES
+    from app.media.images import MAX_ASSET_BYTES
+    from app.word.types import MAX_FILE_BYTES
+
+    limit = read_memory_bytes(load_compose()["services"]["db-backup"]["deploy"]["resources"]["limits"]["memory"])
+    assert max(MAX_FILE_BYTES, MAX_RAW_IMAGE_BYTES, MAX_ASSET_BYTES) * 4 <= limit // 2
+
+
 def test_backend_mounts_the_deploy_folders_certs_read_only_and_git_ignores_it() -> None:
     # SMTP_CA_FILE=/certs/<파일> — 사설 CA는 서버 배포 폴더에 손으로 두고(저장소 · 배포가 건드리지 않는다) 컨테이너는 읽기만 한다
     assert "./certs:/certs:ro" in load_compose()["services"]["backend"]["volumes"]

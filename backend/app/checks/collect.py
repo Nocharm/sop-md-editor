@@ -27,6 +27,8 @@ from app.media.assets import load_asset_ids
 from app.media.icons import load_icon_views
 from app.pairs import PairSide, check_pairs
 from app.pairs.partner import load_partner_side
+from app.pairs.verdict_store import load_verdicts
+from app.pairs.verdicts import HashKey, PairVerdict, list_suspect_issues
 from app.pdf.flowchart_print import check_flowchart_print
 from app.pdf.glyphs import check_glyphs
 from app.templates.rules import RuleSet, check_template, parse_rules
@@ -84,7 +86,9 @@ def collect_checks(
     icons: Mapping[str, IconView],
     asset_ids: AbstractSet[str],
     partner: PairSide | None = None,
+    verdicts: Mapping[HashKey, PairVerdict] | None = None,
 ) -> list[Issue]:
+    """verdicts — 저장된 번역 확인 결과(D81). 친 글의 해시로 짝을 지어 보니 글을 고치면 그 의심은 사라진다."""
     issues = [
         *check_dialect(parsed),
         *check_template(parsed, rules, lang=lang, kind=kind),
@@ -94,7 +98,10 @@ def collect_checks(
         *check_flowchart_print(tree),
     ]
     if partner is not None:
-        issues.extend(check_pairs(PairSide(lang, parsed, tree), partner))
+        mine = PairSide(lang, parsed, tree)
+        issues.extend(check_pairs(mine, partner))
+        if verdicts:
+            issues.extend(list_suspect_issues(mine, partner, verdicts))
     return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
 
 
@@ -106,6 +113,7 @@ class SourceContext:
     icons: Mapping[str, IconView]
     asset_ids: AbstractSet[str]
     partner: PairSide | None = None  # 다른 언어의 저장된 원문(D25) — 한 언어뿐이면 None
+    verdicts: Mapping[HashKey, PairVerdict] | None = None  # 저장된 번역 확인 결과 — 짝(partner)이 있을 때만 읽는다
 
 
 async def load_source_context(session: AsyncSession, revision: Revision, lang: str, *, with_partner: bool = True) -> SourceContext:
@@ -119,6 +127,7 @@ async def load_source_context(session: AsyncSession, revision: Revision, lang: s
         icons=await load_icon_views(session, lang),
         asset_ids=await load_asset_ids(session, document.id),
         partner=await load_partner_side(session, revision.id, lang) if with_partner else None,
+        verdicts=await load_verdicts(session, document.id, only_open=True) if with_partner else None,
     )
 
 
@@ -133,7 +142,9 @@ class PreviewResult:
 def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
     parsed = parse_document(source)
     tree = build_doc_tree(parsed)
-    issues = collect_checks(parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids, partner=ctx.partner)
+    issues = collect_checks(
+        parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids, partner=ctx.partner, verdicts=ctx.verdicts
+    )
     return PreviewResult(parsed.source, render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids), issues, parsed.blocks)
 
 

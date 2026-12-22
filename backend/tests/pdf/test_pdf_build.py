@@ -13,7 +13,17 @@ from app.pdf.glyphs import check_glyphs
 from app.pdf.service import build_pdf_filename
 from tests.images import make_png
 from tests.media import SVG
-from tests.pdf import FRONT, FRONT_EN, count_first_page_images, count_page_images, count_pages, read_pdf_pages, read_pdf_text, tree_of
+from tests.pdf import (
+    FRONT,
+    FRONT_EN,
+    count_first_page_images,
+    count_page_images,
+    count_pages,
+    read_image_widths,
+    read_pdf_pages,
+    read_pdf_text,
+    tree_of,
+)
 from tests.synthetic import build_long_source
 
 ALL_BLOCKS = FRONT + """# 1 목적
@@ -218,6 +228,18 @@ def test_pdf_embeds_given_files_and_prints_keys_for_missing_ones() -> None:
     text = read_pdf_text(data)
     assert count_first_page_images(data) >= 2
     assert all(s in text for s in ["[gone]", "그림 설명", "없는 그림"]) and "[mark]" not in text
+
+
+def test_a_picture_from_word_keeps_its_width_unless_the_page_is_narrower() -> None:
+    """폭을 아는 그림은 그 폭으로, 칸보다 넓으면 칸 폭으로, 모르면 지금처럼 칸의 80% — 글 사이의 그림과 표 칸 안도 같다."""
+    source = FRONT + "![그림 1](asset:a-word0001)\n\n앞 ![](asset:a-small001) 뒤\n\n![](asset:a-huge0001)\n\n![](asset:a-unknown1)\n\n| 표시 | 뜻 |\n| --- | --- |\n| ![](asset:a-small001) | 주의 |\n"
+    files = {f"asset:a-{name}": ("png", make_png(4, 2)) for name in ("word0001", "small001", "huge0001", "unknown1")}
+    widths = {"asset:a-word0001": 52.5, "asset:a-small001": 10.0, "asset:a-huge0001": 900.0}
+
+    printed = read_image_widths(build_pdf([tree_of(source)], kind="SOP", draft=False, files=files, widths=widths))
+
+    text_width = 210 - 2 * 20  # A4에서 좌우 여백을 뺀 폭(sop.typ)
+    assert printed == pytest.approx([52.5, 10.0, text_width, text_width * 0.8, 10.0], abs=0.1)
 
 
 def test_pdf_survives_deep_nesting() -> None:

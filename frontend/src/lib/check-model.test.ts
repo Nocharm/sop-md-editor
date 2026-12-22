@@ -25,8 +25,8 @@ describe("groupChecks", () => {
     expect(warn.map((issue) => issue.line)).toEqual([1, 3]);
   });
 
-  it("gives two empty groups for no checks", () => {
-    expect(groupChecks([])).toEqual({ block: [], warn: [] });
+  it("gives three empty groups for no checks", () => {
+    expect(groupChecks([])).toEqual({ block: [], warn: [], suspect: [] });
   });
 });
 
@@ -48,5 +48,20 @@ describe("describeCheck", () => {
   it("names the code of a check this screen has no message for", () => {
     expect(describeCheck(makeIssue("brand_new_check", "block", 0), t)).toBe(t("check-panel.unknown", { code: "brand_new_check" }));
     expect(t("check-panel.unknown", { code: "x" })).not.toBe("check-panel.unknown");
+  });
+});
+
+describe("groupChecks — the third weight", () => {
+  it("keeps AI suspicions apart from warnings, in the server's order", () => {
+    const checks = [makeIssue("ai_suspect", "suspect", 1, { mine: "a", other: "b" }), makeIssue("why_outside_list", "warn", 2), makeIssue("raw_html", "block", 3), makeIssue("ai_suspect", "suspect", 4)];
+    const { block, warn, suspect } = groupChecks(checks);
+    expect(block.map((issue) => issue.line)).toEqual([3]);
+    expect(warn.map((issue) => issue.line)).toEqual([2]);
+    expect(suspect.map((issue) => issue.line)).toEqual([1, 4]);
+  });
+
+  it("words the suspicion in both languages", () => {
+    const issue = makeIssue("ai_suspect", "suspect", 1, { mine: "Do not", other: "한다" });
+    expect(describeCheck(issue, t)).toContain("Do not / 한다");
   });
 });

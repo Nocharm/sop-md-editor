@@ -18,6 +18,7 @@
     "codemirror": "6.0.2",
     "docx-preview": "0.4.1",
     "dompurify": "3.5.2",
+    "emf-converter": "4.28.1",
     "next": "16.4.5",
     "oidc-client-ts": "^3.5.0",
     "react": "19.2.4",

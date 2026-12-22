@@ -6,7 +6,9 @@ import type { Translate } from "./i18n-messages";
 /** 서버가 하지 않았다고 말한 것이 아니다 — 닿지 못했거나 답이 오다 끊겼다(0 · 5xx · 깨진 본문). 이미 했을 수 있어, 그냥 다시 보내면 두 번이 된다 */
 export function isAnswerLost(error: unknown): boolean {
   if (error instanceof UnsavedTypingError) return false; // 보내지도 않았다
-  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+  if (!(error instanceof ApiError)) return true;
+  if (error.code !== null) return false; // 서버가 이유를 말했다(503 import_busy 같은) — 답이 끊긴 것이 아니라 거절이다
+  return error.status === 0 || error.status >= 500;
 }
 
 export function describeReviewError(error: unknown, t: Translate): string {

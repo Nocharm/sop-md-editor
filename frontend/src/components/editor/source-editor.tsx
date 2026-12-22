@@ -10,6 +10,7 @@ import { EditorView } from "@codemirror/view";
 import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
+import { NewDocumentModal } from "@/components/documents/new-document-modal";
 import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { RoundChip } from "@/components/review/round-chip";
 import { RoundDialog } from "@/components/review/round-dialog";
@@ -21,6 +22,7 @@ import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
+import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
@@ -28,6 +30,7 @@ import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { describeCheck } from "@/lib/check-model";
+import type { PickedFile } from "@/lib/picked-file";
 import { formatMessage, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
@@ -197,7 +200,7 @@ interface SourceEditorProps {
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
-  onOpenPairs: () => void; // 짝 보기 화면으로
+  onOpenPairs: (blockId?: string) => void; // 짝 보기 화면으로 — blockId가 있으면 그 문단의 행으로
   onOpenThread: (lang: DocLang, threadId: number) => void; // 다른 언어 원문의 그 의견으로
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>; // 더한 언어로 — 판을 다시 읽은 뒤에 옮긴다(낡은 판에는 새 원문이 없다)
 }
@@ -228,6 +231,7 @@ export function SourceEditor({
   const [renumberNote, setRenumberNote] = useState<RenumberNote | null>(null);
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
+  const [droppedWord, setDroppedWord] = useState<PickedFile | null>(null); // 편집기에 놓은 Word 파일 — 새 문서 창(Word에서)을 권한다
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
@@ -272,6 +276,7 @@ export function SourceEditor({
       uploadImage: async (file) => (await createAsset(documentId, file)).id,
       onNote: setInsertNote,
     }),
+    docxDropExtension(setDroppedWord),
     iconPreviewExtension(createIconUrlReader(mediaLoader)),
     reviewMarksExtension(),
   ]);
@@ -676,7 +681,14 @@ export function SourceEditor({
           onEditRound={() => setRoundDialog({ round: review.round })}
         />
       </div>
-      <CheckPill checks={preview.checks} canFix={!isLocked} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
+      {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
+      <CheckPill
+        checks={preview.checks}
+        canFix={!isLocked}
+        onSelect={(issue) => moveCursorToLine(issue.line)}
+        onFix={handleFix}
+        onOpenPairs={revision.sources.length > 1 ? (blockId) => void runSwitch(async () => onOpenPairs(blockId)) : null}
+      />
       {roundDialog && overview ? (
         <RoundDialog
           documentId={documentId}

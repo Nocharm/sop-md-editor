@@ -8,6 +8,7 @@ import { LAST_SAVE_WAIT_MS } from "@/lib/autosave-model";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { forgetUnsentWork } from "@/lib/unsent-work";
 import { REREAD_RETRY_MS } from "@/lib/use-kept-resource";
+import { makeAiState } from "@/test-utils/pair-fixtures";
 import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
 
@@ -119,6 +120,7 @@ describe("RevisionEditorPage — languages", () => {
         const answer = json(200, { ...makeRevision(server.langs, server.langs.length === 1 ? ["en"] : []), actions: ["freeze"] });
         return held === null ? answer : new Promise<Response>((resolve) => held?.push(() => resolve(answer)));
       },
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }),
       "POST /api/revisions/7/freeze": () => {
         server.isDown = true;
@@ -167,6 +169,17 @@ describe("RevisionEditorPage — languages", () => {
     await clickTestId("lang-tab-pairs");
 
     expect(navigation.push).toHaveBeenCalledWith("/documents/9/revisions/7/pairs");
+  });
+
+  it("opens the side-by-side view at the AI draft the checks lead to", async () => {
+    const draft = { code: "ai_draft", severity: "block", line: 0, args: {}, block_id: "b-x7k2", fix: [] };
+    stubPage({ [REVISION]: () => json(200, makeRevision(["ko", "en"], [])), [PREVIEW]: () => json(200, { html: "", checks: [draft], blocks: [] }) });
+    await renderUi(<RevisionEditorPage />);
+
+    await clickTestId("check-pill");
+    await clickTestId("check-open-pairs");
+
+    expect(navigation.push).toHaveBeenCalledWith("/documents/9/revisions/7/pairs?block=b-x7k2");
   });
 
   it("opens the line of the address at the height it gives", async () => {
@@ -227,6 +240,7 @@ describe("RevisionEditorPage — freezing", () => {
         server.version += 1;
         return json(200, { version: server.version, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" });
       },
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => new Promise<Response>((resolve) => (answerThreads = resolve)),
       "POST /api/revisions/7/freeze": () => new Promise<Response>((resolve) => (answerFreeze = resolve)),
     });
@@ -258,6 +272,7 @@ describe("RevisionEditorPage — freezing", () => {
     let reads = 0;
     stubPage({
       [REVISION]: () => ((reads += 1) === 1 ? json(200, makeState("draft")) : hold("frozen")),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => hold("threads"),
       "POST /api/revisions/7/freeze": () => hold("freeze"),
       "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
@@ -303,6 +318,7 @@ describe("RevisionEditorPage — freezing", () => {
       [REVISION]: () => (isAsked ? reread(revision) : revision()),
       [SOURCE_KO]: () => json(200, { ...SOURCE, can_write: !isFrozen }),
       [SAVE_KO]: () => (isFrozen ? json(409, { detail: { code: "revision_not_draft" } }) : json(200, { version: 2, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" })),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }),
       "POST /api/revisions/7/freeze": () => {
         isAsked = true;
@@ -377,6 +393,7 @@ describe("RevisionEditorPage — freezing", () => {
       [REVISION]: () => json(200, { ...makeRevision(["ko"], []), state: isFrozen ? "frozen" : "draft", actions: isFrozen ? ["unfreeze"] : ["freeze"] }),
       [SOURCE_KO]: () => json(200, { ...SOURCE, can_write: !isFrozen }),
       [SAVE_KO]: () => json(409, { detail: { code: "revision_not_draft" } }),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }),
       "POST /api/revisions/7/freeze": () => ((presses += 1) === 1 ? json(504, {}) : json(409, { detail: { code: "revision_not_draft" } })), // 프록시가 먼저 끊었다 — 서버는 조판 중이다
     });
@@ -398,6 +415,7 @@ describe("RevisionEditorPage — freezing", () => {
     stubPage({
       [REVISION]: () => json(200, { ...makeRevision(["ko"], []), state: isFrozen ? "frozen" : "draft", actions: isFrozen ? ["unfreeze"] : ["freeze"] }),
       [SOURCE_KO]: () => (isFrozen && isDown ? json(502, {}) : json(200, { ...SOURCE, can_write: !isFrozen })),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }),
       "POST /api/revisions/7/freeze": () => {
         isFrozen = true;
@@ -476,6 +494,7 @@ describe("RevisionEditorPage — leaving with text that is not saved yet", () =>
       [SOURCE_KO]: () => json(200, { ...SOURCE, ...server }),
       "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
       "GET /api/revisions/7/pair-line?from=en&to=ko&line=0": () => json(200, { line: 0, found: true }),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => new Promise<Response>((resolve) => (answerThreads = resolve)),
       [SAVE_KO]: (init) =>
         new Promise<Response>((resolve) => {
@@ -626,6 +645,7 @@ describe("RevisionEditorPage — comments", () => {
     const english = [makeThread(20, { lang: "en" }), makeThread(21, { lang: "en" })];
     stubReviewed({
       [REVISION]: () => json(200, { ...makeRevision(["ko", "en"], []), actions: ["freeze"] }),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1, en: 1 }, threads: [english[1]] }),
       "GET /api/revisions/7/review/threads?lang=en": () => json(200, { versions: { en: 1 }, threads: english }),
     });

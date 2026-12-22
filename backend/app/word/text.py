@@ -7,7 +7,7 @@ U+FFFD)로 두고 까닭(Finding)을 함께 낸다. 바꿔 쓰는 글자는 모�
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from app.word.types import (
@@ -349,7 +349,8 @@ class InlineReader:
         self._icons = icons
         hashes = list(dict.fromkeys(image.sha256 for image in tree.images))
         self.asset_ids = _name_hashes(hashes, "a-", 8)  # sha256 → 자산 id(방언의 asset: 꼴은 a- + 8자)
-        self.icon_keys = _name_hashes(hashes, "w-", 12)  # sha256 → 사전에 없는 아이콘의 임시 열쇠
+        # sha256 → 사전에 없는 아이콘의 임시 열쇠. 사전의 열쇠와 겹치면 한 원문에서 두 아이콘이 같은 표시가 되어, 하나를 바꿀 때 아는 것까지 바뀐다
+        self.icon_keys = _name_hashes(hashes, "w-", 12, reserved=icons.values())
 
     def read_parts(self, paragraph: Paragraph) -> list[Part]:
         lines: list[Part] = [Part("line")]
@@ -491,10 +492,10 @@ def _is_rewritten(item: Inline) -> bool:
     return isinstance(item, Placeholder)
 
 
-def _name_hashes(hashes: Sequence[str], prefix: str, length: int) -> dict[str, str]:
-    """sha256마다 짧은 이름 — 앞 글자가 겹치면(일부러 맞춘 파일) 뒤쪽 글자를 쓴다."""
+def _name_hashes(hashes: Sequence[str], prefix: str, length: int, *, reserved: Iterable[str] = ()) -> dict[str, str]:
+    """sha256마다 짧은 이름 — 앞 글자가 겹치면(일부러 맞춘 파일 · 이미 쓰는 이름 reserved) 뒤쪽 글자를 쓴다."""
     names: dict[str, str] = {}
-    taken: set[str] = set()
+    taken = set(reserved)
     for value in hashes:
         names[value] = next(name for start in range(len(value)) if (name := prefix + (value[start:] + value[:start])[:length]) not in taken)
         taken.add(names[value])
@@ -531,7 +532,7 @@ _SPECIAL_RE = re.compile(
     r"|~(?=~)|<(?=[A-Za-z/!?])|&(?=#?[A-Za-z0-9]+;)|\](?=[(\[:])|!(?=\[)"
     r"|(?<=\{)#(?=b-)"  # 블록 표지 꼴의 글 — { 와 #을 떼어 놓아야 표지로 읽히지 않는다
 )
-_LINE_START_RE = re.compile(r"(?:#{1,6}|[-+*])(?=\s|$)|>|:::|[=-]+$")
+_LINE_START_RE = re.compile(r"(?:#{1,6}|[-+*])(?=\s|$)|>|:::|~{3}|[=-]+$")  # ~~~ — 글자 ~ 뒤에 취소선이 오면 울타리가 되어 문서 끝까지 코드로 읽힌다
 _NUMBER_START_RE = re.compile(r"(\d{1,9})(?=[.)](?:\s|$))")
 _PUNCTUATION_RE = re.compile(r"[!-/:-@\[-\x60{-~]")
 
@@ -547,7 +548,7 @@ def escape_all(text: str) -> str:
 
 
 def escape_line_start(text: str) -> str:
-    """줄 머리에서 제목 · 목록 · 인용 · 상자로 읽힐 글."""
+    """줄 머리에서 제목 · 목록 · 인용 · 상자 · 울타리로 읽힐 글."""
     if _LINE_START_RE.match(text):
         return "\\" + text
     return _NUMBER_START_RE.sub(r"\1\\", text, count=1) if _NUMBER_START_RE.match(text) else text

@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { I18nProvider } from "@/lib/i18n";
+import { forgetImportDrafts } from "@/lib/import-draft";
 import { forgetKeptTexts } from "@/lib/kept-text";
 import { forgetLastSaves } from "@/lib/last-saves";
 import { useLoginId } from "@/lib/signed-in-user";
@@ -92,6 +93,16 @@ export async function changeValue(id: string, value: string): Promise<void> {
   await settle();
 }
 
+/** <select>의 값을 바꾼다 — React는 select의 바뀜을 change 사건으로 듣는다(글 입력의 input이 아니라) */
+export async function changeSelect(id: string, value: string): Promise<void> {
+  const element = findTestId<HTMLSelectElement>(id);
+  await act(async () => {
+    element.value = value;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
+
 /** 창을 닫거나 새로 고치려 한다 — 브라우저가 "떠날까요?"를 물으면 true */
 export function isAskedOnClose(): boolean {
   const event = new Event("beforeunload", { cancelable: true });
@@ -136,6 +147,7 @@ export function installDomHarness(): void {
     window.sessionStorage.clear(); // 저장하지 못해 남긴 글(smde.keptText.*) · 보내지 않은 검토 글이 다음 시험으로 넘어가지 않게
     forgetKeptTexts();
     forgetUnsentWork();
+    forgetImportDrafts();
     forgetLastSaves();
     installDialogPolyfill();
   });

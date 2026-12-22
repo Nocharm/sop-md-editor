@@ -180,6 +180,45 @@ def test_a_why_line_inside_a_numbered_item_becomes_a_why_box() -> None:
     assert body_of(xml, icons=icons) == "# 7 절차\n\n1. 문을 닫는다.\n\n   :::why\n   온도가 오르지 않게 한다.\n   :::\n\n2. 값을 적는다."
 
 
+def test_where_a_why_line_stands_is_decided_after_the_lists_are_joined() -> None:
+    """설명 글 뒤의 Why도 항목 안에 들면 상자다. 글머리 목록만 있는 자리와 항목 밖은 상자가 아니고, 아이콘뿐인 줄은 상자로 만들며 잃지 않는다."""
+    icons = {hashlib.sha256(MEDIA["icon_key.png"]).hexdigest(): "why"}
+    why = para(icon("icon_key.png"), " 까닭이다.")
+    steps = [f.numbered(text, PAREN) for text in ("연다.", "잠근다.")]
+
+    nested = body_of(CHAPTER + steps[0] + f.p("천천히 연다.") + why + steps[1] + para(icon("icon_key.png")) + f.p("끝 글이다.") + why, icons=icons)
+    listed = body_of(CHAPTER + bl("점검한다.") + why, icons=icons)
+
+    assert nested == (
+        "# 7 절차\n\n1. 연다.\n\n   천천히 연다.\n\n   :::why\n   까닭이다.\n   :::\n\n2. 잠근다.\n\n:icon[why]\n\n끝 글이다.\n\n:icon[why] 까닭이다."
+    )
+    assert listed == "# 7 절차\n\n- 점검한다.\n\n:icon[why] 까닭이다."
+
+
+def test_a_why_line_after_a_step_written_in_two_languages_is_in_that_step() -> None:
+    """마지막 단계 뒤의 Why — Word에서는 다른 언어의 줄이 사이에 있어, 언어를 가른 뒤에야 그 단계 바로 뒤다."""
+    icons = {hashlib.sha256(MEDIA["icon_key.png"]).hexdigest(): "why"}
+    steps = (("전원을 켠다.", "Switch on the power.", "예열이 필요하다.", "It needs warming up."), ("영점을 잡는다.", "Set the zero point.", "오차를 없앤다.", "It removes the error."))
+    lines = (f.numbered(ko, PAREN) + f.p(en) + "".join(para(icon("icon_key.png"), f" {text}") for text in whys) for ko, en, *whys in steps)
+
+    draft = convert_body(f.p("7. 절차", "Heading1") + f.p("7. Procedure", "Heading1") + "".join(lines), icons=icons)
+
+    assert read_body(draft, "ko").split("\n\n")[2:] == ["   :::why\n   예열이 필요하다.\n   :::", "2. 영점을 잡는다.", "   :::why\n   오차를 없앤다.\n   :::"]
+    assert read_body(draft, "en").count(":::why") == 2 and "text_lost" not in list_codes(draft)
+
+
+def test_an_unknown_icon_never_takes_the_name_of_one_the_dictionary_knows() -> None:
+    """한 원문에서 두 아이콘이 같은 표시가 되면, 사람이 하나를 바꿀 때 아는 아이콘까지 바뀐다."""
+    unknown = hashlib.sha256(MEDIA["icon_key.png"]).hexdigest()
+    icons = {hashlib.sha256(MEDIA["icon_safety.png"]).hexdigest(): f"w-{unknown[:12]}"}
+
+    draft = convert_body(CHAPTER + para(icon("icon_safety.png"), " 아는 것") + para(icon("icon_key.png"), " 모르는 것"), icons=icons)
+
+    [item] = draft.icons
+    assert (item.sha256, item.count) == (unknown, 1) and item.key != f"w-{unknown[:12]}"
+    assert read_body(draft) == f"# 7 절차\n\n:icon[w-{unknown[:12]}] 아는 것\n\n:icon[{item.key}] 모르는 것"
+
+
 # --- 그림 · 글상자 · 버리는 글 ---
 
 

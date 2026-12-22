@@ -66,7 +66,7 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `MAIL_DOMAIN` | 받는 주소 = `<로그인 id>@<이 도메인>` — sop-archivist 서버 `.env`의 같은 줄과 같은 값 |
 | `APP_PUBLIC_URL` | 메일 속 링크의 앞 `http://<server-ip>:<APP_PORT>`(끝 `/` 없이) |
 | `REVIEW_DIGEST_MINUTES` | 새 의견 · 답글을 한 통으로 묶는 간격(분), 비우면 30 |
-| `AI_ENABLED` | 사내 AI(번역 초안 · 번역 확인)를 켠다. 처음에는 비움(false) — A9의 시험이 통과한 뒤 `true` |
+| `AI_ENABLED` | 사내 AI(번역 초안 · 번역 확인)를 켠다. 처음에는 비움(false) — 관리 화면의 시험은 켜야(`true`) 돌아가니, 줄을 넣고 `true`로 배포한 뒤 AI 탭의 시험이 `ok`가 되면 쓰기 시작 |
 | `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` | sop-archivist 서버 `.env`의 같은 이름 줄을 그대로(OpenAI 호환 주소 `http://<ai-gateway>/v1`). 토큰이 비면 `Authorization` 헤더를 보내지 않는다. 시크릿은 서버 `.env`에만 |
 | `AI_ENDPOINTS` | 모델이나 서버가 둘 이상이면 JSON 배열 — 있으면 위 셋 대신(저쪽이 쓰면 그대로). 부를 차례는 적힌 순서 |
 | `AI_TIMEOUT_SECONDS` · `AI_MAX_TOKENS` · `AI_MAX_CONCURRENCY` | 모델 하나에 한 번 부르는 기한(비우면 120초) · 답의 상한(비우면 8000 — 생각 토큰이 들어 작으면 빈 답) · 한꺼번에 묻는 수(비우면 2 — 자리가 없으면 차례를 지켜 30초까지 기다리고 그래도 없으면 화면이 10초 뒤 다시 한다) |
@@ -208,9 +208,9 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    AI_MAX_TOKENS=8000
    AI_MAX_CONCURRENCY=2
    ```
-   모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
+   모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 — `name`은 관리 화면에 모델 이름으로 보이고 수만 복사에도 들어가니 주소 · 호스트 이름을 쓰지 않는다. `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
 3. **배포** — 파이프라인. 요청 하나는 모델 차례와 다시 하기를 다 써도 240초까지(앱 nginx는 `/api/ai/` · `/api/admin/ai/`만 270초 기다린다 — 앞단 프록시를 두면 그 기한도).
-4. **시험** — 시스템 관리자 계정으로 관리 화면 AI 탭의 **시험**(`POST /api/admin/ai/test`, 화면은 8단계) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
+4. **시험** — 시스템 관리자 계정으로 관리 화면 AI 탭의 **시험**(`POST /api/admin/ai/test`) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
 
    | code | 뜻 |
    |---|---|

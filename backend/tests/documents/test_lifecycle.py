@@ -7,7 +7,6 @@ from typing import Any
 
 import httpx2
 import pytest
-import typst
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
@@ -18,6 +17,7 @@ from app.documents.lifecycle import check_freeze_extras
 from app.documents.models import Document, Revision
 from app.pdf import service as pdf_service
 from app.pdf.models import RevisionPdf
+from app.pdf.typst_process import TypstFailed
 from tests.documents import (
     DocIds,
     as_user,
@@ -157,7 +157,7 @@ def test_freeze_failure_keeps_the_draft(client: TestClient, monkeypatch: pytest.
     ids, _ = create_clean_revision(client)
 
     def fail(*_args: object, **_kwargs: object) -> bytes:
-        raise typst.TypstError("error near 원료 칭량")
+        raise TypstFailed("TypstError")
 
     monkeypatch.setattr(pdf_service, "build_pdf", fail)
     r = post_freeze(client, ids.revision_id, "qa.member")

@@ -32,14 +32,15 @@ interface ReportItem {
   count: number;
 }
 
-interface UnknownIcon {
+interface UnknownIcon {                  // 사전에 없는 그림의 아이콘 — 모르는 것과, 전에 누가 이어 둔 것(from_alias)
   sha256: string;
   count: number;                         // 쓰인 수
   url: string;                           // 작은 그림
-  choice: IconChoice | null;             // 사람이 고른 것, 아직이면 null(그대로 두면 임시 아이콘으로 만든다)
+  choice: IconChoice | null;             // 사람이 고른 것이나 미리 골라진 것, 없으면 null(그대로 두면 임시 아이콘으로 만든다). 전에 이어 둔 그림과 읽은 뒤 사전에 들어온 그림은 그 아이콘에 잇기, 아이콘으로 담기에 큰 그림(512 KiB 넘음)은 보통 그림으로 온다
+  from_alias: boolean;                   // choice가 전에 누가 이어 둔 것이고 이 사람은 아직 고르지 않았다 — 화면이 "전에 이은 아이콘 — 그림이 맞는지 보세요"로 보여 준다(만들기를 막지 않는다). 고르면(같은 것이라도) false
 }
 type IconChoice =
-  | { action: "link"; key: string }      // 있는 아이콘에 잇기 — 별칭이 남아 다음 문서부터 저절로
+  | { action: "link"; key: string }      // 있는 아이콘에 잇기 — 만들면 별칭이 남아 다음 문서에는 미리 골라져 온다(from_alias)
   | { action: "new"; key: string }       // 새 임시 아이콘
   | { action: "image" }                  // 아이콘이 아니라 보통 그림
   | { action: "drop" };                  // 빼기
@@ -47,7 +48,7 @@ type IconChoice =
 interface ImportImage {
   asset_id: string;                      // 원문에 asset:<asset_id>로 들어 있다
   kind: "png" | "jpeg" | "emf" | "wmf" | "gif" | "bmp";
-  needs_png: boolean;                    // 브라우저가 PNG로 바꿔 올려야 한다(emf · wmf · gif · bmp이고 아직 안 올림)
+  needs_png: boolean;                    // 브라우저가 PNG로 바꿔 올려야 한다(emf · wmf · gif · bmp이고 아직 안 올림). icons의 그림은 문서에 쓰이지 않아도(잇기 · 빼기) 사람이 보고 견줘야 하니 바꾼다
   width_mm: number;                      // 모르면 0
   url: string;
 }
@@ -70,25 +71,26 @@ interface ImportView {
   head: Partial<Record<DocLang, Record<HeadName, HeadValue>>>;   // 언어마다(번호 · 종류 · Rev.는 두 언어가 같다)
   report: ReportItem[];                  // 꼭 볼 것 먼저, 그 안은 문서 차례
   icons: UnknownIcon[];
-  images: ImportImage[];                 // 화면이 할 일이 있는 것(needs_png)과 보고에 걸린 것만
-  images_pending: number;                // needs_png의 수 — 0이 아니면 만들 수 없다
-  checks: Partial<Record<DocLang, { block: number; warn: number }>>;   // 만들었을 때의 검사 수(미리보기의 검사와 같은 함수)
+  images: ImportImage[];                 // 화면이 할 일이 있는 것(needs_png)과 보고에 걸린 것만(다시 그린 그림 포함)
+  images_pending: number;                // needs_png 가운데 문서에 쓰이는 것의 수 — 0이 아니면 만들 수 없다. 있는 아이콘에 잇거나 뺀 아이콘의 그림은 세지 않는다
+  checks: Partial<Record<DocLang, { block: number; warn: number }>>;   // 만들었을 때의 검사 수(미리보기의 검사와 같은 함수). 장 이름 · 번호 규칙은 읽은 종류(head의 type)의 것이라, 화면에서 종류를 바꿔 만들면 달라질 수 있다
   same_file: SameFile[];
   document_id: number | null;            // created일 때
   revision_id: number | null;
   has_file: boolean;                     // 원래 Word가 남아 있다
-  counts: Record<string, number>;        // 이름 → 수(글 없음) — "수만 복사"의 재료
+  counts: Record<string, number>;        // 이름 → 수(글 없음) — "수만 복사"의 재료. read.ms는 읽는 데 걸린 시간
 }
+// 만든 뒤(created)에는 icons · images · checks가 비고, report는 만들 때의 것(줄도 그때의 원문)이다
 
 // RevisionOut에 더하는 칸 — 들여온 판이 아니면 null
 interface RevisionImport {
   import_id: number;
   is_confirmed: boolean;
-  confirmed_by: Person | null;
+  confirmed_by: ReviewPerson | null;     // review-api.md의 그 꼴
   confirmed_at: string | null;
   must_count: number;                    // 꼭 볼 것의 수
   has_file: boolean;
-  actions: ("confirm" | "delete_file" | "reimport")[];   // 지금 이 사람이 할 수 있는 것
+  actions: ("confirm" | "delete_file" | "reimport")[];   // 지금 이 사람이 할 수 있는 것(confirm · reimport는 그 길이 생기는 W8부터 온다)
 }
 // RevisionOut.imported: RevisionImport | null
 ```
@@ -101,11 +103,12 @@ interface RevisionImport {
 | `GET /api/imports/{id}` | | `ImportView` | |
 | `DELETE /api/imports/{id}` | | 204 — 만들기 전에 버림 | `import_used` 409(이미 만듦) |
 | `PUT /api/imports/{id}/layout` | `{layout}` | `ImportView` — 그 배치로 다시 읽는다. 고른 아이콘 · 올린 PNG는 파일이 같으니 남는다 | `import_used` 409 + 읽기의 422 · 503 |
-| `GET /api/imports/{id}/preview?lang=` | | 미리보기 답과 같은 꼴(`html` · `issues` …) — 그림 · 아이콘 주소는 들여오기의 것 | |
-| `GET /api/imports/{id}/images/{asset_id}` | | 그림 바이트(바꾼 PNG가 있으면 그것) | |
-| `PUT /api/imports/{id}/images/{asset_id}` | PNG 바이트 | `ImportView` | `image_invalid` 422(지금의 그림 올리기와 같은 검사) · `import_used` 409 |
-| `PUT /api/imports/{id}/icons` | `{choices: {[sha256]: IconChoice}}` — 보낸 것만 바꾼다 | `ImportView` | `icon_not_found` 404 · `icon_key_invalid` · `icon_key_taken`(지금의 아이콘 등록과 같다) · `import_used` 409 |
-| `POST /api/imports/{id}/document` | `{kind, dept_code: string \| null, created_lang, head: Partial<Record<DocLang, {doc_no, title, rev, dept}>>}` | 201 `{document_id, revision_id}` — 문서 · 판 1 · 원문 · 그림 · 아이콘 · 사건 `import`가 한 번에(중간에 틀리면 아무것도 없다) | `import_used` 409 · `import_images_pending {count}` 409 · 지금의 문서 만들기 거절 |
+| `GET /api/imports/{id}/preview?lang=` | | 미리보기 답과 같은 꼴(`html` · `checks` · `blocks`) — 그림 · 아이콘 주소는 들여오기의 것 | `source_not_found` 404(그 언어의 원문이 없음) · `import_used` 409(만든 뒤에는 그 판의 미리보기를 쓴다) |
+| `GET /api/imports/{id}/images/{asset_id}` | | 그림 바이트(바꾼 PNG가 있으면 그것). PNG · JPEG가 아닌 원래 바이트는 `application/octet-stream` + `attachment` | `asset_not_found` 404(만든 뒤에도 — 그림은 문서의 자산이 됐다) |
+| `PUT /api/imports/{id}/images/{asset_id}` | PNG 바이트 | `ImportView` | `image_invalid` 422 · `file_too_large` 413(지금의 그림 올리기와 같은 검사) · `asset_not_found` 404 · `import_used` 409 |
+| `DELETE /api/imports/{id}/images/{asset_id}` | | `ImportView` — 브라우저가 이 그림을 PNG로 바꾸지 못했다고 알린다(W6). 그 자리를 "그림을 넣으세요" 문단으로 두고 꼭 볼 것 `image_unusable`을 더하며, 그 그림은 `needs_png`에서 빠진다. **이미 PNG가 있거나 바꿀 필요가 없는 그림이면 아무것도 바꾸지 않고** 지금의 `ImportView`를 준다 | `asset_not_found` 404 · `import_used` 409 |
+| `PUT /api/imports/{id}/icons` | `{choices: {[sha256]: IconChoice}}` — 보낸 것만 바꾼다 | `ImportView` | `icon_not_found` 404 · `icon_key_invalid` 422 · `icon_exists` 409(사전이나 이 들여오기의 다른 아이콘이 쓰는 열쇠) · `file_too_large` 413 — 지금의 아이콘 등록과 같은 코드 · `import_used` 409 |
+| `POST /api/imports/{id}/document` | `{kind, dept_code: string \| null, created_lang, layout: ImportLayout, head: Partial<Record<DocLang, {doc_no, title, rev, dept}>>}` — layout은 화면이 본 배치, head에 없는 언어는 읽은 값 그대로 | 201 `{document_id, revision_id}` — 문서 · 판 1 · 원문 · 그림 · 아이콘 · 사건 `import`가 한 번에(중간에 틀리면 아무것도 없다) | `import_used` 409 · `import_changed` 409(다른 탭에서 배치를 바꿨다) · `import_images_pending {count}` 409 · `icon_exists` 409(고른 열쇠를 그 사이 다른 사람이 썼다) · `source_not_found` 404(created_lang의 원문이 없음) · `import_too_large` 422(`source`) · 지금의 문서 만들기 거절 |
 | `GET /api/imports/{id}/view?plain=` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store`. `plain=true`면 덜 꾸민 사본(아래) | `import_file_gone` 404 |
 | `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`). 들여온 때의 것이라 그 뒤 새로 생긴 블록은 없고, 들여오지 않은 언어면 비어 있다 | |
 | `GET /api/imports/{id}/file` | | 원래 Word, `no-store` | `import_file_gone` 404 |
@@ -116,7 +119,14 @@ interface RevisionImport {
 
 ## 규칙
 
-- **읽기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 `import_busy`. 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
+- **미리보기 HTML의 그림**은 `<img data-asset-id="…">`로 오고, 화면이 `GET /api/imports/{id}/images/{asset_id}`로 받아 채운다(만든 뒤의 `/api/assets/…`가 아니다). **모르는 아이콘도** `<img class="md-icon" data-icon-key="…" data-asset-id="…">`로 와서 같은 길로 채운다 — `data-asset-id`가 있으면 그쪽이 먼저다. 아직 PNG로 바꾸지 않은 emf · wmf · gif · bmp는 그 길이 원래 바이트를 주므로 깨진 그림으로 보인다 — 화면은 바꾼 뒤에 미리보기를 다시 읽는다.
+- **브라우저가 바꾸지 못한 그림**(`needs_png`)은 `DELETE …/images/{asset_id}`로 포기한다 — 만들기(`document`)는 `images_pending`이 0이어야 하므로, 포기하지 않으면 계속할 길이 없다. 포기한 그림은 배치를 바꿔 다시 읽어도 포기한 채고 올린 PNG도 남는다(파일이 같으니 그림도 같다). 나중에 PNG를 올리면(`PUT`) 다시 쓴다.
+- **브라우저가 다시 그린 그림**(emf · wmf · gif · bmp → PNG)은 원래와 다르게 그려졌을 수 있고 그것은 사람만 안다 — 문서에 쓰인 그런 그림마다 꼭 볼 것 `image_redrawn`이 하나씩 온다(`lang` · `block_id`는 처음 놓인 자리, 두 언어가 함께 쓰면 국문, `count`는 그 언어에 쓰인 수). 새로 만드는 아이콘과 보통 그림으로 둔 아이콘도 같고, 이은 아이콘은 사전의 그림이 찍히니 아니다. PNG를 올린 뒤부터 오고, 만든 뒤에도 보고에 남아 확인 목록(W8)이 이것을 쓴다. 그런 그림은 `images`에도 `needs_png: false`로 남는다.
+- **서버가 쓰지 못하는 그림**(깨짐 · 10 MiB나 화소 한도를 넘음 · 바꿀 그림이 32 MiB를 넘음)은 읽을 때부터 포기한 것과 같다 — 문서를 거절하지 않고 자리와 `image_unusable`을 남긴다.
+- **아이콘을 아는 길은 둘이다.** 사전의 그림과 바이트가 같으면 바로 그 아이콘이고 `icons`에 오지 않는다. 사람이 전에 이어 둔 그림(별칭)은 사전의 그림과 다른 그림이라 틀렸을 수 있으니, **말없이 쓰지 않고** `icons`에 미리 골라진 채로 온다(`from_alias`). 별칭은 문서를 만들 때 남고 **마지막에 고른 것**이 앞의 것을 갈음한다(누가 · 언제를 행에). `image` · `drop`은 그 문서에만이고 별칭은 그대로다. 별칭이 가리키는 아이콘이 합쳐졌으면 모르는 아이콘으로 온다. 별칭은 파일을 읽은 때의 것이다 — 화면을 연 뒤에 남이 이은 것은 다음 들여오기(와 다시 읽기)부터 온다.
+- **`why`에 이은 그림**은 표시가 아니라 상자가 된다 — 번호 목록 항목 안이나 바로 뒤에서 그 그림으로 시작하는 문단이 `:::why` 상자로 온다(처음부터 아는 아이콘이었을 때와 같다). 미리 골라진 것(`from_alias`)과 열쇠를 `why`로 새로 만드는 것도 같다. 상자는 미리보기 HTML의 `<div class="md-box md-box-why">`이고, 번호 항목 밖의 그림은 아이콘 그대로다.
+- **뺀 아이콘**은 알림 `icon_dropped`(count = 쓰인 수)로 남는다. 아이콘뿐이던 문단은 통째로 빠지고, 빼면 번호가 밀리거나 조항이 사라지는 자리(목록 항목 · 제목)에는 "—"가 남는다.
+- **읽기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 503 `import_busy`(`detail.code`가 있다 — 답이 끊긴 것과 가른다). 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.
 - **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**는 그 문서가 처음 발행될 때 지운다.
 - **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 줄 0). 확정은 원문을 바꾸지 않는다.
@@ -131,4 +141,4 @@ interface RevisionImport {
   - 그림의 형식은 내용으로 정한다. `image/x-emf` · `image/x-wmf`는 바이트가 있으나 브라우저가 그리지 못하고, `application/octet-stream`은 쓸 수 없는 그림의 자리다 — 화면이 같은 크기의 상자로 바꾼다.
   - 스크립트 · 매크로 · 붙은 개체 · 바깥 그림 · 글꼴 파일은 없고 링크는 `http(s)` · `mailto`만. 받은 요소는 하나도 그대로 넣지 않는다 — 아는 요소 · 속성 · 값(색은 여섯 자리 수, 글꼴은 이름 글자만)만 새로 짓고, 문서의 스타일 id는 `s<n>`으로 바뀐다. 그래도 화면은 그리개가 만든 CSS와 요소를 한 번 더 거르고, 스크립트와 바깥 요청이 막힌 틀 안에만 그린다.
 - **짝은 억지로 짓지 않는다**(D59) — 짝을 못 찾은 블록이 있는 조항은 보고 `pair_check`로, 블록은 짝 검사 `pair_missing`으로 보인다.
-- 한도: 파일 25 MB · 풀린 합 200 MiB · 원문 50만 자(언어마다). nginx `location /api/imports`만 `client_max_body_size 26m`.
+- 한도: 파일 25 MB · 풀린 합 200 MiB · 원문 50만 자(언어마다). nginx `location /api/imports`만 `client_max_body_size 26m` · 기한 150초(줄 서기 30 + 읽기 60 + 그림 검사 20 + 여유).

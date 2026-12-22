@@ -1,4 +1,4 @@
-// 검사 알약 시험 — 막음 · 경고 수, 누르면 판, 항목을 눌러도 열린 채, Escape로 닫고 알약으로 포커스, 글을 지우는 고침은 묻기, 판 높이 한도와 안 굴림.
+// 검사 알약 시험 — 막음 · 경고 수, 누르면 판, 항목을 눌러도 열린 채, Escape로 닫고 알약으로 포커스, 글을 지우는 고침은 묻기, AI 초안은 짝 보기로, 판 높이 한도와 안 굴림.
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -16,7 +16,7 @@ function makeIssue(code: string, severity: Issue["severity"], line: number): Iss
 const CHECKS = [makeIssue("why_outside_list", "warn", 0), makeIssue("code_fence", "block", 2), makeIssue("why_outside_list", "warn", 4)];
 
 async function mountPill(checks: Issue[] = CHECKS) {
-  const handlers = { onSelect: vi.fn(), onFix: vi.fn() };
+  const handlers = { onSelect: vi.fn(), onFix: vi.fn(), onOpenPairs: vi.fn() };
   await renderUi(<CheckPill checks={checks} canFix {...handlers} />);
   return handlers;
 }
@@ -129,7 +129,7 @@ describe("CheckPill", () => {
     function Host() {
       const [checks, setChecks] = useState<Issue[]>([lossy]);
       refresh = setChecks;
-      return <CheckPill checks={checks} canFix onSelect={() => {}} onFix={onFix} />;
+      return <CheckPill checks={checks} canFix onSelect={() => {}} onFix={onFix} onOpenPairs={null} />;
     }
     await renderUi(<Host />);
     await clickTestId("check-pill");
@@ -142,6 +142,28 @@ describe("CheckPill", () => {
     expect(onFix).not.toHaveBeenCalled();
   });
 
+  it("leads to the first AI draft in the side-by-side view, with how many there are", async () => {
+    const drafts = [4, 9].map((line) => ({ ...makeIssue("ai_draft", "block", line), block_id: `b-line${line}` }));
+    const { onOpenPairs } = await mountPill([...CHECKS, ...drafts]);
+    await clickTestId("check-pill");
+    expect(readTestId("check-open-pairs")).toBe("See side by side (2)");
+    await clickTestId("check-open-pairs");
+    expect(onOpenPairs).toHaveBeenCalledExactlyOnceWith("b-line4");
+  });
+
+  it("offers no way there without a draft, or without a second language", async () => {
+    await mountPill();
+    await clickTestId("check-pill");
+    expect(hasTestId("check-open-pairs")).toBe(false);
+  });
+
+  it("offers no way there when the revision has one language", async () => {
+    const draft = { ...makeIssue("ai_draft", "block", 4), block_id: "b-line4" }; // 표지를 손으로 붙여 넣은 글
+    await renderUi(<CheckPill checks={[draft]} canFix onSelect={() => {}} onFix={() => {}} onOpenPairs={null} />);
+    await clickTestId("check-pill");
+    expect(hasTestId("check-open-pairs")).toBe(false);
+  });
+
   it("caps the panel height and scrolls inside it", async () => {
     await mountPill(Array.from({ length: 120 }, (_, index) => makeIssue("why_outside_list", "warn", index)));
     await clickTestId("check-pill");
@@ -149,5 +171,38 @@ describe("CheckPill", () => {
     expect(panel.className).toContain("max-h-[60vh]");
     expect(panel.className).toContain("overflow-auto");
     expect(hasTestId("check-item-119")).toBe(true);
+  });
+});
+
+describe("CheckPill — AI suspicions", () => {
+  const SUSPECT: Issue = { code: "ai_suspect", severity: "suspect", line: 6, args: { mine: "Do not", other: "한다" }, block_id: "b-1", fix: [] };
+
+  it("counts suspicions on their own, not as warnings, and does not change the pill's weight", async () => {
+    await mountPill([makeIssue("why_outside_list", "warn", 0), SUSPECT, { ...SUSPECT, line: 8 }]);
+    expect(readTestId("check-count-block")).toBe("Blocking 0");
+    expect(readTestId("check-count-warn")).toBe("Warnings 1");
+    expect(readTestId("check-count-suspect")).toBe("? Suspect 2");
+    expect(findTestId("check-pill").getAttribute("data-severity")).toBe("warn");
+  });
+
+  it("has no suspicion count at zero", async () => {
+    await mountPill();
+    expect(hasTestId("check-count-suspect")).toBe(false);
+  });
+
+  it("is not a warning when the only thing is a suspicion", async () => {
+    await mountPill([SUSPECT]);
+    expect(findTestId("check-pill").getAttribute("data-severity")).toBe("none");
+  });
+
+  it("lists suspicions last, with their own mark, and a button to the side-by-side view", async () => {
+    const handlers = await mountPill([SUSPECT, makeIssue("code_fence", "block", 2)]);
+    await clickTestId("check-pill");
+    expect(readTestId("check-item-0")).toContain("Blocking");
+    expect(readTestId("check-item-1")).toContain("Suspect");
+    expect(readTestId("check-item-1")).toContain("Do not / 한다");
+    expect(hasTestId("check-fix-1")).toBe(false); // 고칠 글이 없다 — 닫는 것은 짝 보기에서
+    await clickTestId("check-open-pairs-1");
+    expect(handlers.onOpenPairs).toHaveBeenCalledWith("b-1");
   });
 });

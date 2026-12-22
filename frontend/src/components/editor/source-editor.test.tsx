@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDialogPolyfill, isAskedOnClose } from "@/test-utils/dom-harness";
+import { makeAiState } from "@/test-utils/pair-fixtures";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import type { DocLang, RevisionAction, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
@@ -13,6 +14,8 @@ import { MESSAGES } from "@/lib/i18n-messages";
 import { forgetKeptTexts } from "@/lib/kept-text";
 
 import { SourceEditor } from "./source-editor";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) })); // 놓은 Word 파일이 여는 새 문서 창이 쓴다
 
 const SOURCE: SourceView = {
   lang: "ko",
@@ -110,7 +113,7 @@ interface MountOptions {
   initialLine?: number;
   initialTop?: number;
   onOpenSource?: (lang: DocLang, line: number, top?: number) => void;
-  onOpenPairs?: () => void;
+  onOpenPairs?: (blockId?: string) => void;
   onLanguageAdded?: (lang: DocLang, line: number, top?: number) => Promise<void>;
   onRevisionChanged?: () => void;
 }
@@ -612,6 +615,7 @@ describe("SourceEditor — inserting", () => {
 describe("SourceEditor — flushing before freeze and PDF", () => {
   const FREEZE = "POST /api/revisions/7/freeze";
   const OPEN_THREADS = "GET /api/revisions/7/review/threads"; // 얼리기 앞에서 두 언어의 의견을 새로 읽는다
+  const AI_STATE = "GET /api/ai/revisions/7"; // 그리고 AI 번역 확인의 수
   const SAVED = { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" };
 
   function listCallKeys(fetchMock: ReturnType<typeof stubApi>): string[] {
@@ -619,11 +623,11 @@ describe("SourceEditor — flushing before freeze and PDF", () => {
   }
 
   it("saves the unsaved typing before it asks the server to freeze", async () => {
-    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [OPEN_THREADS]: () => json(200, { versions: { ko: 2 }, threads: [] }), [FREEZE]: () => json(200, makeRevision()) });
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [OPEN_THREADS]: () => json(200, { versions: { ko: 2 }, threads: [] }), [AI_STATE]: () => json(200, makeAiState()), [FREEZE]: () => json(200, makeRevision()) });
     const view = await mount(SOURCE, () => {}, { actions: ["freeze"] });
     await typeAt(view, 1, "!");
     await clickTestId("revision-action-freeze");
-    expect(listCallKeys(fetchMock)).toEqual([SAVE, OPEN_THREADS, FREEZE]);
+    expect(listCallKeys(fetchMock)).toEqual([SAVE, OPEN_THREADS, AI_STATE, FREEZE]); // 얼리기 앞에서 AI 번역 확인의 수도 읽는다
     expect(JSON.parse(String(findCall(fetchMock, SAVE)?.body))).toEqual({ source: "가!\n", base_version: 1 });
   });
 
@@ -660,7 +664,7 @@ describe("SourceEditor — freeze blockers", () => {
   const THREE_LINES: SourceView = { ...SOURCE, source: "가\n나\n다\n" };
 
   function stubBlocked(lang: "ko" | "en", line: number) {
-    stubApi({ "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }), [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
+    stubApi({ "GET /api/ai/revisions/7": () => json(200, makeAiState()), "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }), [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
   }
 
   it("moves the cursor to the line of a blocker in this language", async () => {
@@ -1002,6 +1006,23 @@ describe("SourceEditor — language switch", () => {
     expect(onOpenPairs).toHaveBeenCalledTimes(1);
   });
 
+  it("goes from the checks to an AI draft in the side-by-side view after the typing is saved — not when the revision has one language", async () => {
+    const draft = makeIssue("ai_draft", "block", 0, { block_id: "b-x7k2" });
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, checks: [draft] }) });
+    const onOpenPairs = vi.fn();
+    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenPairs });
+    await typeAt(view, 0, "!");
+    await clickTestId("check-pill");
+    await clickTestId("check-open-pairs");
+    expect(listCallKeys(fetchMock)).toEqual([SAVE]);
+    expect(onOpenPairs).toHaveBeenCalledExactlyOnceWith("b-x7k2");
+
+    await act(async () => root?.unmount());
+    await mount(EIGHT_LINES, () => {}, { revision: ONE_LANG });
+    await clickTestId("check-pill");
+    expect(host.querySelector('[data-testid="check-open-pairs"]')).toBeNull();
+  });
+
   it("opens at the given top", async () => {
     stubApi({});
     const scrollIntoView = vi.spyOn(EditorView, "scrollIntoView");
@@ -1015,5 +1036,27 @@ describe("SourceEditor — language switch", () => {
     const scrollIntoView = vi.spyOn(EditorView, "scrollIntoView");
     await mount(EIGHT_LINES, () => {}, { initialLine: 3 });
     expect(scrollIntoView).toHaveBeenCalledWith(6, { y: "center" });
+  });
+});
+
+describe("SourceEditor — a Word file dropped on the editor", () => {
+  async function drop(view: EditorView, files: File[]) {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });
+    await act(async () => {
+      view.contentDOM.dispatchEvent(event);
+    });
+    await settle();
+    return event;
+  }
+
+  it("recommends the new-document window on its Word tab with that file, and leaves this source as it is", async () => {
+    stubApi({ "GET /api/doc-kinds": () => json(200, []), "GET /api/directory/departments": () => json(200, []) });
+    const view = await mount();
+    const event = await drop(view, [new File(["x"], "old-sop.docx")]);
+    expect(event.defaultPrevented).toBe(true);
+    expect(readTestId("import-file")).toContain("old-sop.docx");
+    expect(readTestId("import-from-editor")).toContain("not changed");
+    expect(view.state.doc.toString()).toBe("가\n");
   });
 });

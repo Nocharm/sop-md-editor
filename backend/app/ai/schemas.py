@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from app.ai.replies import DraftFailure
-from app.ai.targets import MAX_BATCH_PIECES
+from app.ai.targets import MAX_BATCH_PIECES, MAX_CHECK_PAIRS
 from app.documents.models import Lang
 from app.pairs.schemas import PairRowOut
 from app.text_input import StoredText
@@ -24,10 +24,12 @@ class DraftStateOut(BaseModel):
 
 
 class CheckStateOut(BaseModel):
-    """번역 확인(A6)이 채운다."""
+    """번역 확인 — 본 짝(의심이 없는 것도) · 닫지 않은 의심 · 아직 안 본 짝의 묶음(물을 수 있는 사람에게만)."""
 
     seen: int = 0
     suspects: int = 0
+    unseen: int = 0  # 권한과 상관없이 센 안 본 짝 — batches가 비어도 "다 봤다"와 "이제 물을 수 없다"를 가른다
+    skipped: dict[str, int] = {}  # 묻지 않는 짝의 수 — missing · same_text · other_kind · other_shape · draft · too_long, 0인 까닭은 없다
     batches: list[list[str]] = []
 
 
@@ -42,6 +44,19 @@ class DraftIn(BaseModel):
     lang: Lang
     block_ids: Annotated[list[BlockId], Field(min_length=1, max_length=MAX_BATCH_PIECES)]  # 서버가 나눠 준 한 묶음 — 블록마다 조각이 하나는 있다
     run: Annotated[StoredText, Field(min_length=1, max_length=MAX_RUN_CHARS)]
+
+
+class CheckIn(BaseModel):
+    block_ids: Annotated[list[BlockId], Field(min_length=1, max_length=MAX_CHECK_PAIRS)]  # 서버가 나눠 준 한 묶음
+
+
+class DismissIn(BaseModel):
+    dismissed: bool  # 참이면 "문제없음"으로 닫고 거짓이면 되돌린다
+
+
+class DismissedOut(BaseModel):
+    rows: list[PairRowOut]  # 그 의심이 선 행 모두 — 글이 같은 짝이 여럿이면 여럿
+    state: AiStateOut
 
 
 class DraftFailureOut(BaseModel):

@@ -3,6 +3,7 @@
 
 import { useEffect } from "react";
 
+import { forgetOthersImportDrafts } from "./import-draft";
 import { forgetOthersFlows } from "./kept-flow";
 import { forgetOthersText } from "./kept-text";
 import { forgetOthersWork } from "./unsent-work";
@@ -14,5 +15,6 @@ export function useForgetOthers(loginId: string | null): void {
     forgetOthersText(loginId);
     forgetOthersFlows(loginId);
     forgetOthersWork(loginId);
+    forgetOthersImportDrafts(loginId);
   }, [loginId]);
 }

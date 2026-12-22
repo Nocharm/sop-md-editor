@@ -7,15 +7,17 @@ import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
-import { describeApiError } from "@/lib/api";
+import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang, RevisionAction, RevisionDetail } from "@/lib/api-documents";
+import { getAiState } from "@/lib/api-ai";
 import { listThreads, type ThreadView } from "@/lib/api-review";
 import { freezeRevision, openNextRevision, readFreezeBlockers, type FreezeBlocker } from "@/lib/api-revisions";
 import { useT } from "@/lib/i18n";
+import { endWithin } from "@/lib/use-deadline";
 import { listKeptLangs } from "@/lib/kept-text";
 import { waitForLastSaves } from "@/lib/last-saves";
 import { isAnswerLost } from "@/lib/review-errors";
-import { isStateRefusal, pickPrimaryAction } from "@/lib/revision-actions-model";
+import { buildFreezeAiNotice, isStateRefusal, pickPrimaryAction, type FreezeAiNotice } from "@/lib/revision-actions-model";
 import { useLoginId } from "@/lib/signed-in-user";
 import type { FlushResult } from "@/lib/use-autosave";
 
@@ -27,7 +29,7 @@ import { UnfreezeDialog } from "./unfreeze-dialog";
 type ActionNote = { type: "save-failed"; failure: unknown } | { type: "failed"; error: unknown };
 type ActionDialog =
   | { type: "blocked"; blockers: FreezeBlocker[] }
-  | { type: "open-threads"; threads: ThreadView[]; error: unknown; keptLangs: DocLang[] }
+  | { type: "open-threads"; threads: ThreadView[]; error: unknown; keptLangs: DocLang[]; ai: FreezeAiNotice | null; isAiUnread: boolean }
   | { type: "unfreeze" }
   | { type: "publish" };
 
@@ -53,6 +55,7 @@ interface RevisionActionsProps {
   variant?: "inline" | "split"; // inline: 받은 단추를 늘어놓음(판 목록), split: 주 단추 하나 + 나머지는 ⋯ 메뉴(편집 화면 머리)
 }
 
+const AI_NOTICE_WAIT_MS = 5000; // AI의 수는 알리기만 하는 것 — 이보다 오래 얼림을 붙들지 않는다
 const NO_ITEMS: readonly RevisionMenuItem[] = [];
 
 export function RevisionActions({
@@ -92,7 +95,8 @@ export function RevisionActions({
     await waitForLastSaves(revision.id); // 방금 떠난 다른 언어의 편집기가 보낸 저장 — 들어가면 남긴 글이 지워진다
     const keptLangs = listKeptLangs(loginId, revision.id); // 얼리면 이 판에 넣을 수 없는데, 그 언어를 열어야 보인다
     const open = await readOpenThreads();
-    if (open.error !== null || open.threads.length > 0 || keptLangs.length > 0) setDialog({ type: "open-threads", ...open, keptLangs });
+    const { notice: ai, isUnread: isAiUnread } = await readAiNotice();
+    if (open.error !== null || open.threads.length > 0 || keptLangs.length > 0 || ai !== null || isAiUnread) setDialog({ type: "open-threads", ...open, keptLangs, ai, isAiUnread });
     else await freeze();
   }
 
@@ -111,6 +115,23 @@ export function RevisionActions({
     } catch (error) {
       return { threads: [], error };
     }
+  }
+
+  // AI 번역 확인의 수 — 알리기만 한다. 못 읽었거나 AI_NOTICE_WAIT_MS 안에 답이 없으면 의견처럼 창에 못 읽었다고 적고, 얼리기는 그대로 된다.
+  // 한 언어뿐인 판(409 pairs_need_two_langs)은 알릴 것이 없는 것이라 못 읽은 것이 아니다
+  async function readAiNotice(): Promise<{ notice: FreezeAiNotice | null; isUnread: boolean }> {
+    const got: { value: { notice: FreezeAiNotice | null; isUnread: boolean } | null } = { value: null };
+    const read = getAiState(revision.id).then(
+      (state) => {
+        got.value = { notice: buildFreezeAiNotice(state), isUnread: false };
+      },
+      (error: unknown) => {
+        console.warn("freeze: the AI check counts could not be read", { status: error instanceof ApiError ? error.status : null });
+        got.value = { notice: null, isUnread: !(error instanceof ApiError && error.code === "pairs_need_two_langs") };
+      },
+    );
+    await endWithin(read, AI_NOTICE_WAIT_MS);
+    return got.value ?? { notice: null, isUnread: true };
   }
 
   // 의견을 읽고 묻는 사이에도 칠 수 있었다 — 얼리면 더는 저장할 수 없으니, 원문을 잠그고(다음 타자보다 먼저) 그때까지 친 글을 저장한 뒤에 얼린다
@@ -259,6 +280,8 @@ export function RevisionActions({
           threads={dialog.threads}
           error={dialog.error}
           keptLangs={dialog.keptLangs}
+          ai={dialog.ai}
+          isAiUnread={dialog.isAiUnread}
           onView={onViewThreads ? () => handleViewThreads(dialog.threads) : undefined}
           onConfirm={handleFreezeAnyway}
           onClose={() => setDialog(null)}
