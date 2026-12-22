@@ -1,0 +1,255 @@
+[
+  {
+    "name": "paragraph",
+    "source": "칭량은 ±0.5% 이내로 한다. {#b-p001}\n\n표지가 없는 문단\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">칭량은 ±0.5% 이내로 한다.</p><p data-line=\"2\">표지가 없는 문단</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "칭량은 ±0.5% 이내로 한다."
+      }
+    ]
+  },
+  {
+    "name": "inline formatting",
+    "source": "**칭량**은 *반드시* ~~두 번~~ `한  번` 확인하고 **굵은 *기울임* 글**을 쓴다. {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\"><strong>칭량</strong>은 <em>반드시</em> <s>두 번</s> <code>한  번</code> 확인하고 <strong>굵은 <em>기울임</em> 글</strong>을 쓴다.</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "칭량은 반드시 두 번 한  번 확인하고 굵은 기울임 글을 쓴다."
+      }
+    ]
+  },
+  {
+    "name": "links",
+    "source": "[SOP-QA-001](https://example.com/a?b=1&c=2 \"제목\")을 따른다. [b](b)b <https://example.com/x> [상대 주소](foo.html) [참조][ref] {#b-p001}\n\n[ref]: https://example.com/ref\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\"><a href=\"https://example.com/a?b=1&amp;c=2\" rel=\"noopener noreferrer\" target=\"_blank\">SOP-QA-001</a>을 따른다. bb <a href=\"https://example.com/x\" rel=\"noopener noreferrer\" target=\"_blank\">https://example.com/x</a> 상대 주소 <a href=\"https://example.com/ref\" rel=\"noopener noreferrer\" target=\"_blank\">참조</a></p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "SOP-QA-001을 따른다. bb https://example.com/x 상대 주소 참조"
+      }
+    ]
+  },
+  {
+    "name": "icons",
+    "source": ":icon[goggles] 보안경과 :icon[gloves] 장갑을 착용한다. `:icon[code]` {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\"><img class=\"md-icon\" data-icon-key=\"goggles\" data-icon-status=\"official\" alt=\"보안경\"> 보안경과 <span class=\"md-icon-missing\" data-icon-key=\"gloves\">:icon[gloves]</span> 장갑을 착용한다. <code>:icon[code]</code></p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": " 보안경과  장갑을 착용한다. :icon[code]"
+      }
+    ]
+  },
+  {
+    "name": "inline images",
+    "source": "앞 ![사진](asset:a-abcd1234) 가운데 ![빠진 사진](asset:a-zzzzzzzz) 뒤 ![바깥 주소](https://example.com/x.png) 끝 {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">앞 <img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"사진\"> 가운데 <span class=\"md-missing\" data-asset-id=\"a-zzzzzzzz\">빠진 사진</span> 뒤 <span class=\"md-missing\">바깥 주소</span> 끝</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "앞  가운데  뒤  끝"
+      }
+    ]
+  },
+  {
+    "name": "figures",
+    "source": "![저울 *앞면* 사진](asset:a-abcd1234) {#b-f001}\n\n![빠진 그림의 캡션](asset:a-zzzzzzzz) {#b-f002}\n\n![](asset:a-abcd1234) {#b-f003}\n",
+    "html": "<figure class=\"md-figure\" data-line=\"0\" data-block-id=\"b-f001\"><img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"저울 앞면 사진\"><figcaption>저울 <em>앞면</em> 사진</figcaption></figure><figure class=\"md-figure\" data-line=\"2\" data-block-id=\"b-f002\"><span class=\"md-missing\" data-asset-id=\"a-zzzzzzzz\">빠진 그림의 캡션</span><figcaption>빠진 그림의 캡션</figcaption></figure><figure class=\"md-figure\" data-line=\"4\" data-block-id=\"b-f003\"><img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"\"></figure>",
+    "blocks": [
+      {
+        "id": "b-f001",
+        "text": "저울 앞면 사진"
+      },
+      {
+        "id": "b-f002",
+        "text": "빠진 그림의 캡션"
+      },
+      {
+        "id": "b-f003",
+        "text": ""
+      }
+    ]
+  },
+  {
+    "name": "raw html",
+    "source": "줄 <b>굵은</b> 글<br>표 밖 {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">줄 <span class=\"md-raw\">&lt;b&gt;</span>굵은<span class=\"md-raw\">&lt;/b&gt;</span> 글<span class=\"md-raw\">&lt;br&gt;</span>표 밖</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "줄 굵은 글표 밖"
+      }
+    ]
+  },
+  {
+    "name": "line breaks",
+    "source": "첫 줄\n둘째 줄  \n빈칸 둘 뒤\\\n역슬래시 뒤 {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">첫 줄\n둘째 줄<br>빈칸 둘 뒤<br>역슬래시 뒤</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "첫 줄 둘째 줄\n빈칸 둘 뒤\n역슬래시 뒤"
+      }
+    ]
+  },
+  {
+    "name": "lists",
+    "source": "1. **1** kg을 단다. {#b-l001}\n2. 둘째 단계\n   이어진 줄 {#b-l002}\n\n   - 속 항목 {#b-l003}\n",
+    "html": "<ol data-line=\"0\"><li data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-l001\"><strong>1</strong> kg을 단다.</p></li><li data-line=\"1\"><p data-line=\"1\" data-block-id=\"b-l002\">둘째 단계\n이어진 줄</p><ul data-line=\"4\"><li data-line=\"4\"><p data-line=\"4\" data-block-id=\"b-l003\">속 항목</p></li></ul></li></ol>",
+    "blocks": [
+      {
+        "id": "b-l001",
+        "text": "1 kg을 단다."
+      },
+      {
+        "id": "b-l002",
+        "text": "둘째 단계 이어진 줄"
+      },
+      {
+        "id": "b-l003",
+        "text": "속 항목"
+      }
+    ]
+  },
+  {
+    "name": "quote",
+    "source": "> 인용 첫 줄\n> 둘째 줄 {#b-q001}\n>\n> - 인용 속 항목 {#b-q002}\n",
+    "html": "<blockquote data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-q001\">인용 첫 줄\n둘째 줄</p><ul data-line=\"3\"><li data-line=\"3\"><p data-line=\"3\" data-block-id=\"b-q002\">인용 속 항목</p></li></ul></blockquote>",
+    "blocks": [
+      {
+        "id": "b-q001",
+        "text": "인용 첫 줄 둘째 줄"
+      },
+      {
+        "id": "b-q002",
+        "text": "인용 속 항목"
+      }
+    ]
+  },
+  {
+    "name": "boxes",
+    "source": "1. 저울을 켠다. {#b-s001}\n\n   ::: why\n   예열이 필요하다. {#b-w001}\n   :::\n\n::: note\n참고 글 {#b-n001}\n:::\n",
+    "html": "<ol data-line=\"0\"><li data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-s001\">저울을 켠다.</p><div class=\"md-box md-box-why\" data-line=\"2\"><div class=\"md-box-label\">Why</div><p data-line=\"3\" data-block-id=\"b-w001\">예열이 필요하다.</p></div></li></ol><div class=\"md-box md-box-note\" data-line=\"6\"><div class=\"md-box-label\">Note</div><p data-line=\"7\" data-block-id=\"b-n001\">참고 글</p></div>",
+    "blocks": [
+      {
+        "id": "b-s001",
+        "text": "저울을 켠다."
+      },
+      {
+        "id": "b-w001",
+        "text": "예열이 필요하다."
+      },
+      {
+        "id": "b-n001",
+        "text": "참고 글"
+      }
+    ]
+  },
+  {
+    "name": "headings",
+    "source": "# 1 목적 {#b-h001}\n\n## 6.2 원료 **칭량** {#b-h002} ##\n\n밑줄 제목 {#b-h003}\n=====\n",
+    "html": "<h1 data-line=\"0\" data-block-id=\"b-h001\">1 목적</h1><h2 data-line=\"2\" data-block-id=\"b-h002\">6.2 원료 <strong>칭량</strong></h2><h1 data-line=\"4\" data-block-id=\"b-h003\">밑줄 제목</h1>",
+    "blocks": [
+      {
+        "id": "b-h001",
+        "text": "1 목적"
+      },
+      {
+        "id": "b-h002",
+        "text": "6.2 원료 칭량"
+      },
+      {
+        "id": "b-h003",
+        "text": "밑줄 제목"
+      }
+    ]
+  },
+  {
+    "name": "table",
+    "source": "{#b-t001}\n| 구분 | 기준 | 비고 |\n|:---|---:|---|\n| **세척** | 정제수로<br>3회 | A \\| B |\n| 건조 |  | `x\\|y` :icon[goggles] |\n| 모자란 줄 |\n",
+    "html": "<table class=\"md-table\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th style=\"text-align:left\">구분</th><th style=\"text-align:right\">기준</th><th>비고</th></tr></thead><tbody><tr data-line=\"3\"><td style=\"text-align:left\"><strong>세척</strong></td><td style=\"text-align:right\">정제수로<br>3회</td><td>A | B</td></tr><tr data-line=\"4\"><td style=\"text-align:left\">건조</td><td style=\"text-align:right\"></td><td><code>x|y</code> <img class=\"md-icon\" data-icon-key=\"goggles\" data-icon-status=\"official\" alt=\"보안경\"></td></tr><tr data-line=\"5\"><td style=\"text-align:left\">모자란 줄</td><td style=\"text-align:right\"></td><td></td></tr></tbody></table>",
+    "blocks": [
+      {
+        "id": "b-t001",
+        "text": "구분\t기준\t비고\n세척\t정제수로\n3회\tA | B\n건조\t\tx|y \n모자란 줄\t\t"
+      }
+    ]
+  },
+  {
+    "name": "merged table",
+    "source": "{#b-t001}\n| 단계 | 값 || 비고 |\n|---|---|---|---|\n| 세척 | 3회 | 30분 | 확인 |\n| ^^ | 5회 | 60분 | ^^ |\n| 끝 | ^^ | ^^ | x |\n",
+    "html": "<table class=\"md-table\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th>단계</th><th colspan=\"2\">값</th><th>비고</th></tr></thead><tbody><tr data-line=\"3\"><td rowspan=\"2\">세척</td><td>3회</td><td>30분</td><td rowspan=\"2\">확인</td></tr><tr data-line=\"4\"><td rowspan=\"2\">5회</td><td rowspan=\"2\">60분</td></tr><tr data-line=\"5\"><td>끝</td><td>x</td></tr></tbody></table>",
+    "blocks": [
+      {
+        "id": "b-t001",
+        "text": "단계\t값\t비고\n세척\t3회\t30분\t확인\n5회\t60분\n끝\tx"
+      }
+    ]
+  },
+  {
+    "name": "table rows covered as a whole",
+    "source": "{#b-t001}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n| ^^ | ^^ |\n| 3 | 4 |\n",
+    "html": "<table class=\"md-table\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th>가</th><th>나</th></tr></thead><tbody><tr data-line=\"3\"><td rowspan=\"2\">1</td><td rowspan=\"2\">2</td></tr><tr data-line=\"4\"></tr><tr data-line=\"5\"><td>3</td><td>4</td></tr></tbody></table>",
+    "blocks": [
+      {
+        "id": "b-t001",
+        "text": "가\t나\n1\t2\n\n3\t4"
+      }
+    ]
+  },
+  {
+    "name": "fences",
+    "source": "{#b-c001}\n```mermaid\nflowchart TD\n  A[칭량 & 확인] --> B\n```\n\n1. 단계 {#b-l001}\n\n   {#b-c002}\n   ```text\n\n   앞 빈 줄 뒤\n     들여쓴 줄\n   ```\n",
+    "html": "<pre class=\"md-flowchart\" data-line=\"1\" data-block-id=\"b-c001\">flowchart TD\n  A[칭량 &amp; 확인] --&gt; B</pre><ol data-line=\"6\"><li data-line=\"6\"><p data-line=\"6\" data-block-id=\"b-l001\">단계</p><pre class=\"md-code\" data-line=\"9\" data-block-id=\"b-c002\">\n앞 빈 줄 뒤\n  들여쓴 줄</pre></li></ol>",
+    "blocks": [
+      {
+        "id": "b-c001",
+        "text": "flowchart TD\n  A[칭량 & 확인] --> B"
+      },
+      {
+        "id": "b-l001",
+        "text": "단계"
+      },
+      {
+        "id": "b-c002",
+        "text": "앞 빈 줄 뒤\n  들여쓴 줄"
+      }
+    ]
+  },
+  {
+    "name": "escapes and entities",
+    "source": "\\*별표\\* A&amp;B &lt;0.5 \\[별첨 1\\] C:\\\\temp 앞&#10;뒤 {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">*별표* A&amp;B &lt;0.5 [별첨 1] C:\\temp 앞\n뒤</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "*별표* A&B <0.5 [별첨 1] C:\\temp 앞 뒤"
+      }
+    ]
+  },
+  {
+    "name": "emoji and wide spaces",
+    "source": "😀 확인 👩‍🔬 𝄞 끝　전각 붙임 {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">😀 확인 👩‍🔬 𝄞 끝　전각 붙임</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "😀 확인 👩‍🔬 𝄞 끝　전각 붙임"
+      }
+    ]
+  },
+  {
+    "name": "repeated marker",
+    "source": "먼저 나온 블록 {#b-p001}\n\n붙여 넣은 사본 {#b-p001}\n",
+    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">먼저 나온 블록</p><p data-line=\"2\" data-block-id=\"b-p001\">붙여 넣은 사본</p>",
+    "blocks": [
+      {
+        "id": "b-p001",
+        "text": "먼저 나온 블록"
+      }
+    ]
+  }
+]
