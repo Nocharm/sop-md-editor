@@ -2,7 +2,8 @@
 
 import os
 import time
-from datetime import timedelta
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from sqlalchemy import delete, select
 
 from app import clock
 from app.backups import (
+    ALIVE_FILE,
     BACKUP_NAME_RE,
     JOB_DB_BACKUP,
     STALE_AFTER_SECONDS,
@@ -19,6 +21,7 @@ from app.backups import (
     read_age_seconds,
     read_backup_state,
     read_last_failure,
+    as_kst,
     read_pending_request,
     request_backup,
 )
@@ -40,7 +43,7 @@ def backup_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def clean_runs(client: TestClient) -> None:
+def clean_runs(client: TestClient) -> Iterator[None]:
     async def wipe() -> None:
         async with SessionLocal() as session:
             await session.execute(delete(BatchJobRun))
@@ -52,7 +55,7 @@ def clean_runs(client: TestClient) -> None:
 
 
 def write_alive(folder: Path, age_seconds: float = 0) -> None:
-    alive = folder / ".alive"
+    alive = folder / ALIVE_FILE
     alive.touch()
     stamp = time.time() - age_seconds
     os.utime(alive, (stamp, stamp))
@@ -94,7 +97,7 @@ def test_state_ready_when_the_alive_file_is_fresh(backup_dir: Path) -> None:
 def test_listing_keeps_only_dump_names_newest_first(backup_dir: Path) -> None:
     (backup_dir / OLD).write_bytes(b"aa")
     (backup_dir / NEW).write_bytes(b"bbbb")
-    for other in (".alive", NEW + ".tmp", "pre-restore-20261211-070000.dump", "sop-archivist_20261211-060002.dump"):
+    for other in (ALIVE_FILE, NEW + ".tmp", "pre-restore-20261211-070000.dump", "sop-archivist_20261211-060002.dump"):
         (backup_dir / other).write_bytes(b"x")
     (backup_dir / "sop-md-editor_20261212-060000.dump").mkdir()  # 이름이 맞아도 파일이 아니면 뺀다
 
@@ -103,6 +106,29 @@ def test_listing_keeps_only_dump_names_newest_first(backup_dir: Path) -> None:
     assert [item.name for item in files] == [NEW, OLD]
     assert [item.size for item in files] == [4, 2]
     assert files[0].modified_at.utcoffset() == timedelta(hours=9)
+
+
+def test_a_symlink_named_like_a_dump_is_neither_listed_nor_served(backup_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    outside = tmp_path_factory.mktemp("outside") / "secret.txt"
+    outside.write_bytes(b"not a dump")
+    (backup_dir / OLD).symlink_to(outside)
+    (backup_dir / NEW).write_bytes(b"real")
+
+    assert [item.name for item in list_backup_files(str(backup_dir))] == [NEW]
+    assert find_backup_file(str(backup_dir), OLD) is None
+    assert find_backup_file(str(backup_dir), NEW) == backup_dir / NEW
+
+
+def test_as_kst_converts_an_aware_utc_value_the_postgres_way() -> None:
+    utc = datetime(2026, 12, 22, 21, 30, tzinfo=UTC)
+
+    converted = as_kst(utc)
+
+    assert converted == utc  # 같은 순간
+    assert converted.utcoffset() == timedelta(hours=9)
+    assert (converted.day, converted.hour) == (23, 6)
+    naive = as_kst(datetime(2026, 12, 23, 6, 30))  # sqlite — 벽시계가 이미 KST
+    assert naive.utcoffset() == timedelta(hours=9) and naive.hour == 6
 
 
 def test_listing_a_missing_folder_is_empty(tmp_path: Path) -> None:
@@ -253,7 +279,7 @@ def test_download_with_an_encoded_slash_is_404(client: TestClient, sysadmin: Non
     assert client.get(f"/api/admin/backups/..%2F{OLD}", headers=ADMIN).status_code == 404
 
 
-@pytest.mark.parametrize("name", [NEW, "pre-restore-20261211-070000.dump", ".alive", "notes.txt"])
+@pytest.mark.parametrize("name", [NEW, "pre-restore-20261211-070000.dump", ALIVE_FILE, "notes.txt"])
 def test_download_of_an_unknown_name_is_404(client: TestClient, sysadmin: None, backup_dir: Path, name: str) -> None:
     (backup_dir / OLD).write_bytes(b"data")
     (backup_dir / "pre-restore-20261211-070000.dump").write_bytes(b"secret")

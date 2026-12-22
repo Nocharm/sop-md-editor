@@ -117,9 +117,14 @@ check_env_file() {
   # 배포는 코드 폴더만 지우고 다시 복사한다. ./backups는 그 목록에 없어 남지만, 배포 폴더 안의 다른 경로는 안 그렇다.
   backup_dir="$(read_env_value BACKUP_DIR)"
   case "$backup_dir" in
-    "" | "./backups" | "./backups/" | "backups" | "backups/") log ".env BACKUP_DIR: default (./backups)" ;;
+    # "backups"(./ 없음)는 받지 않는다 — compose 짧은 꼴은 ., /, ~로 시작하지 않는 출처를 이름 있는 볼륨으로 읽어, 덤프 · 복사 뒤 up이 실패한다
+    "" | "./backups" | "./backups/") log ".env BACKUP_DIR: default (./backups)" ;;
     /*)
       backup_trimmed="${backup_dir%/}"
+      # 심볼릭 링크로 배포 폴더 안을 가리키는 길도 막으려고 있는 폴더는 실제 경로로 푼 뒤 비교한다
+      if [ -d "$backup_trimmed" ]; then
+        backup_trimmed="$(resolve_dir "$backup_trimmed")"
+      fi
       if [ -z "$backup_trimmed" ] || is_same_or_inside "$backup_trimmed" "$DEPLOY_DIR"; then
         fail ".env BACKUP_DIR points inside the deploy folder; a deploy could delete it. Use ./backups or a path outside."
       fi
@@ -131,10 +136,15 @@ check_env_file() {
   # 개발 .env가 운영 덤프 폴더를 가리키면 그대로 새 나가므로, 사이드카 없는 개발 스택은 빈 기본 폴더만 쓴다.
   if [ "$STACK" = "dev" ]; then
     case "$backup_dir" in
-      "" | "./backups" | "./backups/" | "backups" | "backups/") ;;
+      "" | "./backups" | "./backups/") ;;
       *) fail ".env BACKUP_DIR must stay ./backups on the dev stack; its backend serves the dumps in that folder." ;;
     esac
   fi
+  # 오타가 조용히 덤프를 끄지 않게 — docker를 부르기 전에, DRY_RUN에서도 같은 검사
+  case "$PRE_DEPLOY_DUMP" in
+    required | skip) ;;
+    *) fail "SMDE_PRE_DEPLOY_DUMP must be 'skip' or unset." ;;
+  esac
   log ".env checked: APP_PORT ok, AUTH_MODE $auth_mode"
 }
 
@@ -147,14 +157,10 @@ run_docker() {
   env -i PATH="$PATH" HOME="${HOME:-/root}" docker "$@"
 }
 
-# 이 스택의 서비스 컨테이너 id를 compose 라벨로 찾는다 — 복사 전이라 배포 폴더에 옛 compose 파일(첫 배포면 없음)뿐이어서 compose 명령 대신 쓴다.
-# $1 서비스, $2 "all"이면 멈춘 것도. 파이프를 쓰지 않아 docker ps 실패가 호출한 쪽에 닿는다.
+# 이 스택의 실행 중인 서비스 컨테이너 id를 compose 라벨로 찾는다 — 복사 전이라 배포 폴더에 옛 compose 파일(첫 배포면 없음)뿐이어서 compose 명령 대신 쓴다.
+# 파이프를 쓰지 않아 docker ps 실패가 호출한 쪽에 닿는다.
 list_service_containers() {
-  if [ "${2:-}" = "all" ]; then
-    run_docker ps -a -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"
-  else
-    run_docker ps -q --filter "status=running" --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"
-  fi
+  run_docker ps -q --filter "status=running" --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"
 }
 
 # 배포가 backend를 다시 띄우면 backend가 기동 때 스키마를 올린다(Alembic). 코드를 되돌려도 스키마는 내려가지 않아 되돌릴 길은 그 전의 덤프뿐인데,
@@ -162,22 +168,19 @@ list_service_containers() {
 # 복사 앞에서 부른다: 덤프가 실패하면 폴더 · 컨테이너를 그대로 둔 채 멈춘다. dump_name에 파일 이름(없으면 none)을 둔다.
 dump_before_deploy() {
   dump_name="none"
-  existing_db="dev" # 개발 스택은 db 컨테이너를 보지 않는다(첫 배포 판정은 운영만 쓴다)
   if [ "$STACK" != "prod" ]; then
     return 0 # 개발 스택은 버려도 되는 자료이고 사이드카가 없다
   fi
-  case "$PRE_DEPLOY_DUMP" in
-    required | skip) ;;
-    *) fail "SMDE_PRE_DEPLOY_DUMP must be 'skip' or unset." ;; # docker를 부르기 전에 — 오타는 아무것도 건드리지 않고 멈춘다
-  esac
-  # 첫 배포 판정(db 컨테이너가 멈춘 것까지 하나도 없음) — 덤프를 건너뛰는 경우와 사이드카 다시 만들기가 함께 쓴다
-  existing_db="$(list_service_containers db all)" || fail "pre-deploy dump: cannot list containers. Nothing was changed."
   if [ "$PRE_DEPLOY_DUMP" = "skip" ]; then
     log "pre-deploy dump: SKIPPED by SMDE_PRE_DEPLOY_DUMP=skip - this deploy has no fresh dump to roll back to"
     return 0
   fi
-  if [ -z "$existing_db" ]; then
-    log "pre-deploy dump: skipped (first deploy, no database yet)"
+  # 첫 배포 = 이 프로젝트의 pgdata 볼륨이 없을 때만. db 컨테이너가 없어도(down · container prune) 볼륨이 남았으면 자료가 있다 —
+  # 그때 첫 배포로 보면 Alembic이 스키마를 올리기 전 덤프를 건너뛴다
+  pgdata_volumes="$(run_docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.volume=pgdata")" \
+    || fail "pre-deploy dump: cannot list volumes. Nothing was changed."
+  if [ -z "$pgdata_volumes" ]; then
+    log "pre-deploy dump: skipped (first deploy, no database volume yet)"
     return 0
   fi
   sidecars="$(list_service_containers db-backup)" || fail "pre-deploy dump: cannot list containers. Nothing was changed."
@@ -219,7 +222,7 @@ fi
 if [ "${DRY_RUN:-}" = "1" ]; then
   [ "$STACK" = "prod" ] && log "DRY_RUN: pre-deploy dump in db-backup (SMDE_PRE_DEPLOY_DUMP=$PRE_DEPLOY_DUMP)"
   log "DRY_RUN: docker compose --project-name $PROJECT --env-file $DEPLOY_DIR/.env up -d --build${UP_SERVICES:+ $UP_SERVICES}"
-  [ "$STACK" = "prod" ] && log "DRY_RUN: docker compose --project-name $PROJECT --env-file $DEPLOY_DIR/.env up -d --force-recreate db-backup (when scripts/db-backup.sh changed or first deploy)"
+  [ "$STACK" = "prod" ] && log "DRY_RUN: docker compose --project-name $PROJECT --env-file $DEPLOY_DIR/.env up -d --force-recreate db-backup (when scripts/db-backup.sh changed)"
   log "DRY_RUN: docker compose --project-name $PROJECT --env-file $DEPLOY_DIR/.env restart proxy"
   exit 0
 fi
@@ -234,9 +237,9 @@ log "compose up ($PROJECT)"
 # UP_SERVICES는 비어 있거나 서비스 이름뿐이라 단어로 나뉘어야 한다
 # shellcheck disable=SC2086
 run_compose up -d --build $UP_SERVICES
-if [ "$STACK" = "prod" ] && { [ -z "$existing_db" ] || [ "$backup_script_before" != "$(checksum_of scripts/db-backup.sh)" ]; }; then
-  # 스크립트는 bind mount라 up만으로는 옛 고리가 계속 돈다 — 바뀌었거나 첫 배포면 다시 만든다
-  log "db-backup.sh changed or first deploy: recreating db-backup"
+if [ "$STACK" = "prod" ] && [ "$backup_script_before" != "absent" ] && [ "$backup_script_before" != "$(checksum_of scripts/db-backup.sh)" ]; then
+  # 스크립트는 bind mount라 up만으로는 옛 고리가 계속 돈다 — 바뀌었을 때만 다시 만든다(첫 배포는 앞 파일이 없고, up이 새 파일로 처음 만든다)
+  log "db-backup.sh changed: recreating db-backup"
   run_compose up -d --force-recreate db-backup
 fi
 # nginx는 upstream 호스트 이름을 시작할 때 한 번만 풀어서, backend만 다시 만들어지면 새 IP를 못 찾고 /api가 502를 낸다
