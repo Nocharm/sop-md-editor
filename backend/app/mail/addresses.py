@@ -12,7 +12,7 @@ _DOMAIN_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0
 def build_mail_address(login_id: str, domain: str) -> str | None:
     """'<login_id>@<domain>' — 앞부분이나 도메인이 주소로 쓸 수 없는 글이면 None(그 메일 줄은 skipped · bad_address)."""
     local = login_id.strip()
-    host = domain.strip().lower()
+    host = domain.strip().lstrip("@").lower()
     if not _LOCAL_PART_RE.fullmatch(local) or local.startswith(".") or local.endswith(".") or ".." in local:
         return None
     if not _DOMAIN_RE.fullmatch(host):

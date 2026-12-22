@@ -140,6 +140,15 @@ check_env_file() {
       *) fail ".env BACKUP_DIR must stay ./backups on the dev stack; its backend serves the dumps in that folder." ;;
     esac
   fi
+  # 개발 스택은 X-Dev-User 헤더를 믿는다(AUTH_MODE=dev) — SMTP_HOST가 있으면 헤더 하나로 회사 메일 서버에서 메일을 보내게 되므로
+  # 알고 켤 때(Job 변수 SMDE_DEV_MAIL=allow)만 받는다. 값은 읽기만 하고 찍지 않는다
+  case "${SMDE_DEV_MAIL:-}" in
+    "" | allow) ;;
+    *) fail "SMDE_DEV_MAIL must be 'allow' or unset." ;;
+  esac
+  if [ "$STACK" = "dev" ] && [ "$auth_mode" = "dev" ] && [ -n "$(read_env_value SMTP_HOST)" ] && [ "${SMDE_DEV_MAIL:-}" != "allow" ]; then
+    fail ".env SMTP_HOST is set on a dev-auth stack; its backend trusts a request header and would send company mail. Remove SMTP_HOST or set the job variable SMDE_DEV_MAIL=allow."
+  fi
   # 오타가 조용히 덤프를 끄지 않게 — docker를 부르기 전에, DRY_RUN에서도 같은 검사
   case "$PRE_DEPLOY_DUMP" in
     required | skip) ;;
@@ -202,7 +211,7 @@ checksum_of() {
 }
 
 copy_sources() {
-  # 코드 폴더만 지우고 다시 복사한다(.env와 배포 폴더의 다른 것은 그대로). 남은 옛 파일이 이미지에 구워지지 않게.
+  # 코드 폴더만 지우고 다시 복사한다(.env · certs/ · backups/ 등 배포 폴더의 다른 것은 그대로). 남은 옛 파일이 이미지에 구워지지 않게.
   for item in backend frontend nginx scripts docker-compose.yml; do
     rm -rf "${DEPLOY_DIR:?}/$item"
     cp -R "$SRC_DIR/$item" "$DEPLOY_DIR/$item"

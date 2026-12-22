@@ -1,4 +1,4 @@
-"""관리자 메일 API — 최근 메일 줄 목록(본문 · 주소 없이)과 시험 메일 한 통. 전부 시스템 관리자만."""
+"""관리자 메일 API — 최근 메일 줄 목록(본문 · 주소 없이) · 시험 메일 한 통 · 실패한 줄 다시 보내기. 전부 시스템 관리자만."""
 
 from datetime import datetime
 
@@ -10,9 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import as_kst
 from app.db import get_session
 from app.errors import raise_rule
-from app.mail.addresses import build_app_link
-from app.mail.models import MailOutbox
+from app.ids import PathId
+from app.mail.addresses import build_app_link, build_mail_address
+from app.mail.models import DEFAULT_EXPIRY, MailOutbox
 from app.mail.outbox import queue_mail
+from app import clock
 from app.settings import settings
 from app.sysadmin import require_sysadmin
 
@@ -38,10 +40,11 @@ class MailRowOut(BaseModel):
 
 
 class MailListOut(BaseModel):
-    """configured: 메일이 켜졌다. missing: 비어 있는 env 이름(값은 없다)."""
+    """configured: 메일이 켜졌다. missing: 비어 있는 env 이름, problems: 채워졌지만 쓸 수 없는 설정의 짧은 코드(값은 없다)."""
 
     configured: bool
     missing: list[str]
+    problems: list[str]
     mails: list[MailRowOut]
 
 
@@ -75,6 +78,7 @@ async def list_mails(
     return MailListOut(
         configured=settings.is_mail_configured(),
         missing=settings.list_missing_mail_settings(),
+        problems=settings.list_mail_problems(),
         mails=[_as_row_out(row) for row in rows],
     )
 
@@ -100,3 +104,26 @@ async def send_test_mail(login_id: str = Depends(require_sysadmin), session: Asy
     )
     await session.commit()
     return MailTestOut(id=queued.id, state=queued.state)
+
+
+@router.post("/{mail_id}/retry", status_code=202, response_model=MailTestOut)
+async def retry_mail(mail_id: PathId, _login_id: str = Depends(require_sysadmin), session: AsyncSession = Depends(get_session)) -> MailTestOut:
+    """failed · skipped 줄을 다시 보낼 줄로 — 회사에서 SMTP 설정을 고친 뒤 실패한 요청 메일을 되살린다(시도 0, 묵은 기한 다시)."""
+    row = await session.get(MailOutbox, mail_id)
+    if row is None:
+        raise_rule(404, "mail_not_found")
+    if not settings.is_mail_configured():
+        raise_rule(409, "mail_not_configured")
+    if row.state not in ("failed", "skipped"):
+        raise_rule(409, "mail_not_retryable", state=row.state)
+    now = clock.now()
+    address = build_mail_address(row.to_login, settings.read_mail_domain())
+    row.to_address = address
+    row.attempts = 0
+    row.expires_at = now + DEFAULT_EXPIRY
+    if address is None:  # 로그인 id가 주소로 쓸 수 없는 글이면 다시 해도 같다
+        row.state, row.next_attempt_at, row.last_error = "skipped", None, "bad_address"
+    else:
+        row.state, row.next_attempt_at, row.last_error = "queued", now, None
+    await session.commit()
+    return MailTestOut(id=row.id, state=row.state)

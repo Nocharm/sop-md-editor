@@ -1,6 +1,6 @@
 """메일 줄 표 mail_outbox — 쌓은 메일 한 통이 한 줄(queued → sent · failed · skipped)."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal, get_args
 
 from sqlalchemy import CheckConstraint, DateTime, Index, Integer, String, Text
@@ -14,12 +14,19 @@ MailKind = Literal["test", "review_request", "review_digest", "review_due"]
 MailState = Literal["queued", "sent", "failed", "skipped"]
 
 
+DEFAULT_EXPIRY = timedelta(days=3)  # 이만큼 묵은 줄은 보내지 않는다 — 메일이 한참 꺼졌다 켜질 때 지난 마감 알림이 한꺼번에 나가지 않게
+
+
+def _default_expires_at() -> datetime:
+    return now() + DEFAULT_EXPIRY
+
+
 def _build_in_check(column: str, values: object) -> str:
     return f"{column} IN ({', '.join(repr(value) for value in get_args(values))})"
 
 
 class MailOutbox(Base):
-    """last_error는 짧은 까닭 코드뿐이다 — 'mail_off' · 'bad_address' · '<예외 클래스> <SMTP 코드>'. 서버가 보낸 글 · 주소는 싣지 않는다."""
+    """last_error는 짧은 까닭 코드뿐이다 — 'mail_off' · 'bad_address' · 'expired' · 'no_address' · '<예외 클래스> <SMTP 코드>'. 서버가 보낸 글 · 주소는 싣지 않는다."""
 
     __tablename__ = "mail_outbox"
     __table_args__ = (
@@ -40,5 +47,7 @@ class MailOutbox(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     last_error: Mapped[str | None] = mapped_column(String(100), default=None)
+    # 이 시각이 지난 줄은 보내지 않고 skipped 'expired'로 — queue_mail이 짧게 줄 수 있다(마감 전날 알림은 마감까지)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_default_expires_at)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

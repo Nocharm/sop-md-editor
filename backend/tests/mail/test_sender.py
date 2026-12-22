@@ -156,6 +156,7 @@ def test_an_unreachable_server_fails_every_line_of_the_round_once(client: TestCl
 
 def test_a_wrong_password_is_retried_and_the_right_one_logs_in(client: TestClient, fake_smtp: FakeSmtp, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_smtp.state.auth = ("relay-user", "right-password")
+    monkeypatch.setattr(settings, "smtp_allow_plaintext_auth", True)  # 가짜 서버는 평문이다
     monkeypatch.setattr(settings, "smtp_username", "relay-user")
     monkeypatch.setattr(settings, "smtp_password", "wrong-password")
     run_async(client, lambda: queue_and_commit("qa.member"))
@@ -176,6 +177,7 @@ def test_logs_carry_no_address_password_subject_or_body(client: TestClient, fake
     caplog.set_level(logging.INFO)  # 운영 로그 수준 — DB 드라이버의 DEBUG 로그는 바인딩 값을 싣지만 켜 두는 곳이 없다(hide_parameters는 오류 메시지만 막는다)
     fake_smtp.state.auth = ("relay-user", "right-password")
     fake_smtp.state.reject.add("gone.user")
+    monkeypatch.setattr(settings, "smtp_allow_plaintext_auth", True)
     monkeypatch.setattr(settings, "smtp_username", "relay-user")
     monkeypatch.setattr(settings, "smtp_password", "right-password")
     for login in ("qa.member", "gone.user"):

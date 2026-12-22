@@ -10,8 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from tests.hr.test_migration_0010 import make_config
 
 INSERT = text(
-    "INSERT INTO mail_outbox (kind, to_login, subject, body, dedupe_key, state, attempts, created_at)"
-    " VALUES ('test', 'a', 's', 'b', :key, :state, 0, '2026-12-22 09:00:00')"
+    "INSERT INTO mail_outbox (kind, to_login, subject, body, dedupe_key, state, attempts, expires_at, created_at)"
+    " VALUES ('test', 'a', 's', 'b', :key, :state, 0, '2026-12-25 09:00:00', '2026-12-22 09:00:00')"
 )
 
 
@@ -28,7 +28,7 @@ def test_upgrade_creates_the_table_with_its_constraints_and_downgrade_drops_it(t
         inspector = inspect(engine)
         assert {column["name"] for column in inspector.get_columns("mail_outbox")} == {
             "id", "kind", "to_login", "to_address", "subject", "body", "dedupe_key", "state",
-            "attempts", "next_attempt_at", "last_error", "created_at", "sent_at",
+            "attempts", "next_attempt_at", "last_error", "expires_at", "created_at", "sent_at",
         }
         assert [index["column_names"] for index in inspector.get_indexes("mail_outbox") if index["name"] == "ix_mail_outbox_state_next_attempt_at"] == [
             ["state", "next_attempt_at"]

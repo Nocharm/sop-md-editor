@@ -1,6 +1,7 @@
 """메일 줄 쌓기 — queue_mail은 commit하지 않는다(부르는 쪽 트랜잭션에 함께 들어간다)."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql, sqlite
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
 from app.mail.addresses import build_mail_address
-from app.mail.models import MailKind, MailOutbox
+from app.mail.models import DEFAULT_EXPIRY, MailKind, MailOutbox
 from app.settings import settings
 
 ERROR_MAIL_OFF = "mail_off"
@@ -35,9 +36,11 @@ async def queue_mail(
     subject: str,
     body: str,
     dedupe_key: str | None = None,
+    expires_in: timedelta = DEFAULT_EXPIRY,
 ) -> QueuedMail:
     """메일 한 통을 줄로 쌓는다. 꺼졌으면 skipped(mail_off), 주소로 쓸 수 없는 id면 skipped(bad_address) — 줄은 남긴다.
 
+    expires_in 안에 못 보낸 줄은 보내지 않고 skipped 'expired'가 된다(기본 3일 — 마감 전날 알림처럼 때가 지나면 쓸모없는 메일은 짧게).
     commit은 부르는 쪽이 한다. 같은 dedupe_key가 이미 있으면 넣지 않는다 — 두 요청이 동시에 넣는 경합은 유일 제약 +
     ON CONFLICT DO NOTHING이 막는다(savepoint를 쓰지 않는다: sqlite 드라이버는 첫 문장이 SAVEPOINT면 RELEASE가 부르는 쪽
     트랜잭션을 확정해 버린다).
@@ -53,7 +56,7 @@ async def queue_mail(
     if not settings.is_mail_configured():
         state, last_error, next_attempt_at = "skipped", ERROR_MAIL_OFF, None
     else:
-        address = build_mail_address(to_login, settings.mail_domain)
+        address = build_mail_address(to_login, settings.read_mail_domain())
         if address is None:
             state, last_error, next_attempt_at = "skipped", ERROR_BAD_ADDRESS, None
     values = {
@@ -67,6 +70,7 @@ async def queue_mail(
         "attempts": 0,
         "next_attempt_at": next_attempt_at,
         "last_error": last_error,
+        "expires_at": now + expires_in,
         "created_at": now,
         "sent_at": None,
     }

@@ -146,6 +146,35 @@ ln -s "$DIR/inner" "$TMP/backup-link"
 echo "BACKUP_DIR=$TMP/backup-link" >> "$DIR/.env"
 expect_reject "BACKUP_DIR is a symlink into the deploy folder" "BACKUP_DIR points inside the deploy folder" prod "$DIR"
 
+# --- 개발 스택(헤더를 믿는 AUTH_MODE=dev)에서 회사 SMTP 막기 ---------------------------------------
+new_deploy_dir dev-smtp APP_PORT=5702 AUTH_MODE=dev SMTP_HOST=relay.test
+expect_reject "dev-auth stack with SMTP_HOST" "SMTP_HOST is set on a dev-auth stack" dev "$DIR"
+
+new_deploy_dir dev-smtp-quoted APP_PORT=5702 AUTH_MODE=dev 'SMTP_HOST="relay.test"  # note'
+expect_reject "dev-auth stack with a quoted SMTP_HOST" "SMTP_HOST is set on a dev-auth stack" dev "$DIR"
+
+new_deploy_dir dev-smtp-empty APP_PORT=5702 AUTH_MODE=dev SMTP_HOST=
+run_deploy dev "$DIR"
+check "accept: dev-auth stack with an empty SMTP_HOST" accepted_with "--project-name sop-md-editor-dev"
+
+new_deploy_dir dev-smtp-allowed APP_PORT=5702 AUTH_MODE=dev SMTP_HOST=relay.test
+SMDE_DEV_MAIL=allow
+export SMDE_DEV_MAIL
+run_deploy dev "$DIR"
+check "accept: dev-auth stack with SMTP_HOST when SMDE_DEV_MAIL=allow" accepted_with "--project-name sop-md-editor-dev"
+SMDE_DEV_MAIL=yes
+run_deploy dev "$DIR"
+check "reject: SMDE_DEV_MAIL other than allow" rejected_with "SMDE_DEV_MAIL must be 'allow' or unset"
+unset SMDE_DEV_MAIL
+
+new_deploy_dir dev-keycloak-smtp APP_PORT=5702 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend SMTP_HOST=relay.test
+run_deploy dev "$DIR"
+check "accept: a dev stack on Keycloak may set SMTP_HOST" accepted_with "--project-name sop-md-editor-dev"
+
+new_deploy_dir prod-smtp APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend SMTP_HOST=relay.test
+run_deploy prod "$DIR"
+check "accept: prod with SMTP_HOST" accepted_with "--project-name sop-md-editor "
+
 # --- 배포 직전 덤프 · 개발 스택은 사이드카 없이 ---------------------------------------
 new_deploy_dir dump-bad-value APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend
 rc=0
@@ -246,7 +275,10 @@ check "unexpected dump answer: fails" rejected_with "unexpected answer from db-b
 new_deploy_dir docker-good $ENV_OK
 mkdir -p "$DIR/scripts"
 cp "$FAKESRC/scripts/db-backup.sh" "$DIR/scripts/db-backup.sh"
+mkdir -p "$DIR/certs"
+echo "CA" > "$DIR/certs/ca.pem"
 run_real has-volume
+check "deploy keeps the certs/ folder next to .env (SMTP CA)" sh -c "test \"\$(cat '$DIR/certs/ca.pem')\" = CA"
 check "good dump answer: logs the dump name" accepted_with "pre-deploy dump: sop-md-editor_20261222-140000.dump"
 check "script checksum unchanged: no recreate" not_called "force-recreate"
 check "good dump: restart proxy after up" called "restart proxy"

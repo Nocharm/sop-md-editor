@@ -1,9 +1,38 @@
 """Application settings loaded from environment / .env."""
 # 출처: sop-archivist backend/app/settings.py (2026-12-21 복사 후 수정)
 
+import re
+from email.utils import getaddresses
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+MAIL_SECURITY_VALUES = ("none", "starttls", "tls")
+_MAIL_ADDRESS_RE = re.compile(r"[^\s@<>,;:()\[\]\\\"]+@[^\s@<>,;:()\[\]\\\"]+")
+_CONTROL_CHAR_RE = re.compile("[\\x00-\\x1f\\x7f-\\x9f" + chr(0x2028) + chr(0x2029) + "]")
+
+
+def is_valid_mail_from(value: str) -> bool:
+    """MAIL_FROM이 주소 하나('a@b' 또는 '이름 <a@b>')인지 — 쉼표로 둘이거나 꺾쇠가 짝이 안 맞거나 제어 글자가 있으면 거짓."""
+    text = value.strip()
+    if not text or _CONTROL_CHAR_RE.search(text):
+        return False
+    parsed = getaddresses([text])
+    if len(parsed) != 1 or not _MAIL_ADDRESS_RE.fullmatch(parsed[0][1]):
+        return False
+    if "<" in text or ">" in text:
+        return text.count("<") == 1 and text.endswith(">") and text.endswith(f"<{parsed[0][1]}>")
+    return text == parsed[0][1]
+
+
+def _can_read_file(path: str) -> bool:
+    try:
+        with open(path, "rb") as handle:
+            handle.read(1)
+    except OSError:
+        return False
+    return True
 
 
 class Settings(BaseSettings):
@@ -37,12 +66,15 @@ class Settings(BaseSettings):
     hr_sync_delete_cap_pct: int = 20
     # 사내 SMTP 릴레이 — 검토 요청 · 의견 묶음 · 마감 전날 메일(설계 §6.5 · D39). host · from · domain · public url이 다 있어야 메일이 켜진다
     smtp_host: str = ""
-    smtp_port: int = 25  # 사내 릴레이는 보통 25(평문) — 587이면 SMTP_STARTTLS도
-    smtp_starttls: bool = False
+    smtp_port: int = 25  # 사내 릴레이는 보통 25(평문) — STARTTLS는 587, 암묵 TLS는 465
+    smtp_security: str = "none"  # none(평문) | starttls | tls(접속부터 TLS). 모르는 값은 기동을 죽이지 않고 메일을 끈다(problems)
+    # 평문 접속에서 SMTP_USERNAME으로 로그인하면 암호가 망에 그대로 나간다 — 알고 켤 때만 true
+    smtp_allow_plaintext_auth: bool = False
+    smtp_ca_file: str = ""  # 사설 CA(PEM) 경로 — 비면 시스템 CA만, 있으면 그 CA도 믿는다. compose가 ./certs를 /certs:ro로 붙인다
     smtp_username: str = ""  # 비면 로그인하지 않는다(IP 허용 릴레이)
     smtp_password: str = ""  # 시크릿 — 서버 .env에만
     mail_from: str = ""  # 보내는 주소 — 'a@b' 또는 '이름 <a@b>'
-    mail_domain: str = ""  # 받는 주소 = <로그인 id>@<이 도메인>(sop-archivist와 같은 꼴)
+    mail_domain: str = ""  # 받는 주소 = <로그인 id>@<이 도메인>(sop-archivist와 같은 꼴 — 앞의 @는 떼고 읽는다)
     app_public_url: str = ""  # 메일 속 링크의 앞 — http://<server-ip>:<APP_PORT>
     review_digest_minutes: int = 30  # 새 의견 · 답글을 한 통으로 묶는 간격(분, R3가 쓴다)
 
@@ -62,19 +94,46 @@ class Settings(BaseSettings):
         """HR 웹훅 주소와 키가 다 있다 — 관리자 미리 보기 · 지금 맞추기의 조건."""
         return bool(self.n8n_hr_url.strip() and self.n8n_hr_token.strip())
 
+    def read_mail_domain(self) -> str:
+        """MAIL_DOMAIN — 앞 · 뒤 공백과 앞의 @를 뗀 값(sop-archivist .env의 '@도메인' 꼴을 그대로 써도 되게)."""
+        return self.mail_domain.strip().lstrip("@").strip()
+
+    def read_smtp_security(self) -> str:
+        return self.smtp_security.strip().lower() or "none"
+
     def list_missing_mail_settings(self) -> list[str]:
         """메일을 켜려면 채워야 하는데 비어 있는 env 이름 — 값은 절대 싣지 않는다(관리 화면이 무엇이 빠졌는지만 보인다)."""
         required = (
             ("SMTP_HOST", self.smtp_host),
             ("MAIL_FROM", self.mail_from),
-            ("MAIL_DOMAIN", self.mail_domain),
+            ("MAIL_DOMAIN", self.read_mail_domain()),
             ("APP_PUBLIC_URL", self.app_public_url),
         )
         return [name for name, value in required if not value.strip()]
 
+    def list_mail_problems(self) -> list[str]:
+        """채워져 있지만 쓸 수 없는 메일 설정의 짧은 코드 — 기동도 줄마다 실패도 아니라 메일을 끄고 관리 화면에 이름만 보인다(값은 안 낸다).
+
+        bad_security(모르는 SMTP_SECURITY) · plaintext_auth_not_allowed(평문 접속 + 로그인 + 허용 없음) · password_missing(사용자만 있고 암호가 빔)
+        · ca_file_unreadable(SMTP_CA_FILE을 못 읽음) · mail_from_invalid(MAIL_FROM 꼴이 틀림).
+        """
+        problems = []
+        security = self.read_smtp_security()
+        if security not in MAIL_SECURITY_VALUES:
+            problems.append("bad_security")
+        if self.smtp_username.strip() and security == "none" and not self.smtp_allow_plaintext_auth:
+            problems.append("plaintext_auth_not_allowed")
+        if self.smtp_username.strip() and not self.smtp_password:
+            problems.append("password_missing")
+        if self.smtp_ca_file.strip() and not _can_read_file(self.smtp_ca_file.strip()):
+            problems.append("ca_file_unreadable")
+        if self.mail_from.strip() and not is_valid_mail_from(self.mail_from):
+            problems.append("mail_from_invalid")
+        return problems
+
     def is_mail_configured(self) -> bool:
-        """SMTP 주소 · 보내는 주소 · 메일 도메인 · 공개 주소가 다 있다 — 메일 보내기 고리 · 시험 메일의 조건."""
-        return not self.list_missing_mail_settings()
+        """채울 것이 다 있고(host · from · domain · public url) 쓸 수 없는 설정이 없다 — 메일 보내기 고리 · 시험 메일의 조건."""
+        return not self.list_missing_mail_settings() and not self.list_mail_problems()
 
     def is_hr_auto_sync_on(self) -> bool:
         """밤 · 로그인 자동 맞추기 — 켬(HR_SYNC_ENABLED)과 주소 · 키가 함께일 때만."""
