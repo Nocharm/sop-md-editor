@@ -44,7 +44,7 @@ class Written:
 
 
 @dataclass(frozen=True)
-class _Reading:
+class BlockReading:
     """블록 하나가 화면에 보이는 꼴 — 쓰려던 것과 되읽은 것을 견준다."""
 
     kind: str  # heading1 ~ heading6 | para | figure | table | flowchart
@@ -94,12 +94,17 @@ def _fold_spaces(text: str) -> str:
     return " ".join(text.split())
 
 
-def _find_broken(expected: Mapping[str, _Reading], tree: DocTree) -> set[str]:
-    found = dict(_iter_readings(tree["blocks"], 0, ""))
+def _find_broken(expected: Mapping[str, BlockReading], tree: DocTree) -> set[str]:
+    found = read_blocks(tree)
     return {block_id for block_id, reading in expected.items() if found.get(block_id) != reading}
 
 
-def _iter_readings(blocks: Sequence[dict[str, Any]], depth: int, marker: str) -> Iterator[tuple[str, _Reading]]:
+def read_blocks(tree: DocTree) -> dict[str, BlockReading]:
+    """블록 표지 → 화면에 보이는 꼴, 문서 차례 — 원문을 고쳐 쓴 쪽이 다른 블록이 그대로인지 견줄 때도 쓴다(app.imports.swaps)."""
+    return dict(_iter_readings(tree["blocks"], 0, ""))
+
+
+def _iter_readings(blocks: Sequence[dict[str, Any]], depth: int, marker: str) -> Iterator[tuple[str, BlockReading]]:
     for index, block in enumerate(blocks):
         kind = block["t"]
         own = marker if index == 0 else ""
@@ -111,7 +116,7 @@ def _iter_readings(blocks: Sequence[dict[str, Any]], depth: int, marker: str) ->
         elif block.get("id"):
             shape = tuple(tuple((cell["cs"], cell["rs"]) for cell in row["cells"]) for row in block["rows"]) if kind == "table" else ()
             name = f"heading{block['level']}" if kind == "heading" else kind
-            yield block["id"], _Reading(name, _fold_spaces(read_visible_text(block)), own, depth, shape, _fold_marks(_iter_marked(block)))
+            yield block["id"], BlockReading(name, _fold_spaces(read_visible_text(block)), own, depth, shape, _fold_marks(_iter_marked(block)))
 
 
 def _iter_marked(block: dict[str, Any]) -> Iterator[tuple[str, bool, str]]:
@@ -275,7 +280,7 @@ class _SourceWriter:
     def __init__(self, lang: str, stages: Mapping[str, int]) -> None:
         self.lang = lang
         self.stages = stages
-        self.readings: dict[str, _Reading] = {}
+        self.readings: dict[str, BlockReading] = {}
         self.findings: list[tuple[str, Finding]] = []
         self._lines: list[str] = []
         self._stack: list[_OpenItem] = []
@@ -310,7 +315,7 @@ class _SourceWriter:
         if closes_why:
             self._lines.append(f"{lead}:::")
         self._is_after_item = is_item
-        self.readings[block_id] = _Reading(kind, _fold_spaces(text), marker, depth, shape, _fold_marks(self._runs))
+        self.readings[block_id] = BlockReading(kind, _fold_spaces(text), marker, depth, shape, _fold_marks(self._runs))
 
     def _write_line(self, pieces: Sequence[Piece], stage: int, *, is_title: bool = False) -> str:
         """줄 하나를 쓴다 — 되읽을 때 견줄 서식과, 이 단계에서 남기지 못한 취소선 · 링크를 함께 적어 둔다."""

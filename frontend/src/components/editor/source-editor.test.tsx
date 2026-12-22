@@ -15,6 +15,8 @@ import { forgetKeptTexts } from "@/lib/kept-text";
 
 import { SourceEditor } from "./source-editor";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) })); // 놓은 Word 파일이 여는 새 문서 창이 쓴다
+
 const SOURCE: SourceView = {
   lang: "ko",
   source: "가\n",
@@ -1034,5 +1036,27 @@ describe("SourceEditor — language switch", () => {
     const scrollIntoView = vi.spyOn(EditorView, "scrollIntoView");
     await mount(EIGHT_LINES, () => {}, { initialLine: 3 });
     expect(scrollIntoView).toHaveBeenCalledWith(6, { y: "center" });
+  });
+});
+
+describe("SourceEditor — a Word file dropped on the editor", () => {
+  async function drop(view: EditorView, files: File[]) {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });
+    await act(async () => {
+      view.contentDOM.dispatchEvent(event);
+    });
+    await settle();
+    return event;
+  }
+
+  it("recommends the new-document window on its Word tab with that file, and leaves this source as it is", async () => {
+    stubApi({ "GET /api/doc-kinds": () => json(200, []), "GET /api/directory/departments": () => json(200, []) });
+    const view = await mount();
+    const event = await drop(view, [new File(["x"], "old-sop.docx")]);
+    expect(event.defaultPrevented).toBe(true);
+    expect(readTestId("import-file")).toContain("old-sop.docx");
+    expect(readTestId("import-from-editor")).toContain("not changed");
+    expect(view.state.doc.toString()).toBe("가\n");
   });
 });

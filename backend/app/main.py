@@ -20,6 +20,8 @@ from app.dev_users import seed_dev_directory
 from app.documents import router as documents_router
 from app.hr import router as hr_router
 from app.hr.scheduler import run_hr_sync_loop
+from app.imports import router as imports_router
+from app.imports.cleanup import run_import_cleanup_loop
 from app.mail import router as mail_router
 from app.mail.sender import run_mail_loop
 from app.media import router as media_router
@@ -59,10 +61,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # 메일 보내기 — 메일이 설정됐을 때만(꺼져 있으면 쌓인 줄은 skipped로 남는다)
     mail_task = asyncio.create_task(run_mail_loop()) if settings.is_mail_configured() else None
     review_mail_task = asyncio.create_task(run_review_mail_loop()) if settings.is_mail_configured() else None  # 요청 밖의 검토 메일 — 묶음 · 마감 전날
+    import_task = asyncio.create_task(run_import_cleanup_loop())  # 만들지 않은 Word 들여오기 — 7일 뒤 파일째 지운다
     try:
         yield
     finally:
-        for task in (hr_task, mail_task, review_mail_task):
+        for task in (hr_task, mail_task, review_mail_task, import_task):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -89,6 +92,7 @@ app.include_router(pdf_router.router)
 app.include_router(review_router.router)
 app.include_router(ai_router.router)
 app.include_router(ai_admin_router.router)
+app.include_router(imports_router.router)
 
 
 @app.exception_handler(RequestValidationError)

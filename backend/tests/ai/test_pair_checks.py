@@ -10,9 +10,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select
 
 from app.ai import llm, pair_checks
+from app.ai.client import AiCallError
 from app.ai.models import AiPairCheck
 from app.ai.targets import MAX_CHECK_CHARS, MAX_CHECK_PAIRS
 from app.db import SessionLocal, engine
+from app.pairs.verdict_store import load_verdicts
 from app.documents.models import Revision
 from app.settings import settings
 from tests.ai import FakeChecker, read_calls
@@ -85,13 +87,13 @@ def read_unseen(client: TestClient, ids: DocIds) -> list[str]:
 
 def test_the_unseen_pairs_are_asked_and_only_the_doubtful_one_is_marked(client: TestClient, checker: FakeChecker) -> None:
     ids = make_pair_revision(client)
-    assert get_state(client, ids)["check"] == {"seen": 0, "suspects": 0, "batches": [["b-h001", "b-p001", "b-p002"]]}
+    assert get_state(client, ids)["check"] == {"seen": 0, "suspects": 0, "unseen": 3, "skipped": {}, "batches": [["b-h001", "b-p001", "b-p002"]]}
 
     response = post_check(client, ids, ["b-h001", "b-p001", "b-p002"])
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["failed"] == [] and body["state"]["check"] == {"seen": 3, "suspects": 1, "batches": []}
+    assert body["failed"] == [] and body["state"]["check"] == {"seen": 3, "suspects": 1, "unseen": 0, "skipped": {}, "batches": []}
     rows = {row["block_id"]: row for row in body["rows"]}
     assert set(rows) == {"b-h001", "b-p001", "b-p002"}
     suspect = rows["b-p001"]["suspect"]
@@ -145,7 +147,7 @@ def test_changing_either_text_makes_the_pair_unseen_again_and_the_suspect_disapp
     put_source(client, ids, "qa.member", en["source"].replace("30 hours", "30 minutes"), base=en["version"], lang="en")
 
     state = get_state(client, ids)["check"]
-    assert state == {"seen": 2, "suspects": 0, "batches": [["b-p001"]]}
+    assert state == {"seen": 2, "suspects": 0, "unseen": 1, "skipped": {}, "batches": [["b-p001"]]}
     assert get_pair_rows(client, ids)["b-p001"]["suspect"] is None
     ko = get_source(client, ids, "qa.member", "ko")  # 다른 쪽을 고쳐도 마찬가지다
     put_source(client, ids, "qa.member", ko["source"].replace("전원을 끈다", "전원을 끄고 기다린다"), base=ko["version"], lang="ko")
@@ -202,8 +204,8 @@ def test_words_the_model_made_up_are_dropped_and_the_note_is_text_only(client: T
 
     suspect = get_pair_rows(client, ids)["b-p001"]["suspect"]
     assert (suspect["en"], suspect["ko"]) == ("", "30분")
-    assert suspect["note_en"] == "Differs see here" and len(suspect["note_ko"]) == 300
-    assert "evil.example" not in str(suspect) and "<" not in suspect["note_en"]
+    assert suspect["note_en"] == 'Differs see here <a href="x' and len(suspect["note_ko"]) == 300
+    assert "evil.example" not in str(suspect) and "</" not in suspect["note_en"]
 
 
 def test_a_pair_the_model_leaves_out_stays_unseen(client: TestClient, checker: FakeChecker) -> None:
@@ -213,7 +215,7 @@ def test_a_pair_the_model_leaves_out_stays_unseen(client: TestClient, checker: F
     response = post_check(client, ids, ["b-h001", "b-p001", "b-p002"])
 
     assert list_failed(response) == {"b-h001": "no_reply"}
-    assert response.json()["state"]["check"] == {"seen": 2, "suspects": 1, "batches": [["b-h001"]]}
+    assert response.json()["state"]["check"] == {"seen": 2, "suspects": 1, "unseen": 1, "skipped": {}, "batches": [["b-h001"]]}
     checker.judge = judge_hours
     assert list_failed(post_check(client, ids, ["b-h001"])) == {} and get_state(client, ids)["check"]["batches"] == []
 
@@ -433,7 +435,7 @@ def test_two_people_asking_the_same_pairs_at_once_leave_one_row_and_do_not_undo_
     run_async(client, lambda: pair_checks.create_checks(revision_id=ids.revision_id, block_ids=blocks, actor="qa.member", is_disconnected=never))
 
     assert len(checker.payloads) == 2 and count_checks(client, ids) == 3
-    assert get_state(client, ids)["check"] == {"seen": 3, "suspects": 0, "batches": []}  # 닫은 의심을 늦게 온 같은 결과가 열지 않았다
+    assert get_state(client, ids)["check"] == {"seen": 3, "suspects": 0, "unseen": 0, "skipped": {}, "batches": []}  # 닫은 의심을 늦게 온 같은 결과가 열지 않았다
     assert get_pair_rows(client, ids)["b-p001"]["suspect"]["dismissed_by"]["login_id"] == "qa.member"
 
 
@@ -521,5 +523,186 @@ def test_one_language_alone_cannot_be_checked(client: TestClient, checker: FakeC
     response = post_check(client, ids, ["b-h001"])
 
     assert (response.status_code, response.json()["detail"]["code"]) == (409, "pairs_need_two_langs")
-    assert get_state(client, ids)["check"] == {"seen": 0, "suspects": 0, "batches": []}
+    assert get_state(client, ids)["check"] == {"seen": 0, "suspects": 0, "unseen": 0, "skipped": {}, "batches": []}
     assert post_source(client, ids.revision_id, "qa.member", "en").status_code == 201
+
+
+# --- 틀린 안심을 막는 것 ---------------------------------------------------------------------------------------------------------------
+
+
+def test_a_verdict_one_key_early_is_not_stored_and_a_second_try_that_is_also_shifted_stores_nothing(client: TestClient, checker: FakeChecker) -> None:
+    def shift(_call: int, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """첫 짝을 빠뜨리고 판정을 한 칸씩 앞 열쇠에 적는다 — 마지막 열쇠는 빠진다."""
+        return [{**items[n + 1], "key": items[n]["key"]} for n in range(len(items) - 1)]
+
+    checker.mix_up = shift
+    ids = make_pair_revision(client)
+
+    response = post_check(client, ids, ["b-h001", "b-p001", "b-p002"])
+
+    assert response.status_code == 200 and len(checker.payloads) == 2  # 밀린 답을 쓰지 않고 새 열쇠로 다시 물었다
+    assert {item["reason"] for item in response.json()["failed"]} == {"no_reply"} and len(response.json()["failed"]) == 3
+    assert count_checks(client, ids) == 0 and response.json()["state"]["check"]["unseen"] == 3
+    assert [call.failed for call in run_async(client, read_calls)] == [{"mixed": 3}, {"mixed": 3}]
+
+
+def test_a_shifted_first_answer_and_a_straight_second_one_are_used(client: TestClient, checker: FakeChecker) -> None:
+    checker.mix_up = lambda call, items: [{**items[n + 1], "key": items[n]["key"]} for n in range(len(items) - 1)] if call == 1 else items
+    ids = make_pair_revision(client)
+
+    response = post_check(client, ids, ["b-h001", "b-p001", "b-p002"])
+
+    assert response.json()["failed"] == [] and response.json()["state"]["check"]["suspects"] == 1
+    assert get_pair_rows(client, ids)["b-p001"]["suspect"]["en"] == "30 hours"
+
+
+def test_a_pair_with_one_side_empty_is_asked_and_counted_when_nothing_can_be_asked(client: TestClient, checker: FakeChecker) -> None:
+    ko = "원료를 칭량한다. {#b-p001}\n\n같다 {#b-p002}\n"
+    en = "&nbsp; {#b-p001}\n\n같다 {#b-p002}\n"
+    checker.judge = lambda pair: {"verdict": "missing", "en": "", "ko": "원료를 칭량한다", "note_en": "English says nothing.", "note_ko": "영어에 내용이 없습니다."}
+    ids = make_pair_revision(client, ko, en)
+
+    state = get_state(client, ids)["check"]
+    post_check(client, ids, ["b-p001"])
+
+    assert state == {"seen": 0, "suspects": 0, "unseen": 1, "skipped": {"same_text": 1}, "batches": [["b-p001"]]}
+    assert get_pair_rows(client, ids)["b-p001"]["suspect"]["verdict"] == "missing"
+
+
+def test_the_counts_do_not_depend_on_who_asks_and_empty_batches_still_say_why(client: TestClient, checker: FakeChecker) -> None:
+    ids = make_pair_revision(client)
+    reader = get_state(client, ids, "prod.member")["check"]
+    run_async(client, lambda: set_state(ids, "frozen"))
+    frozen = get_state(client, ids)["check"]
+
+    assert reader["batches"] == [] and reader["unseen"] == 3  # 못 묻는 사람에게도 "안 본 짝이 있다"
+    assert frozen["batches"] == [] and frozen["unseen"] == 3 and frozen["seen"] == 0  # 얼린 판은 "다 봤다"가 아니다
+
+
+def test_a_revision_frozen_while_the_model_thinks_is_refused_after_the_answer_is_kept(client: TestClient, checker: FakeChecker) -> None:
+    async def freeze(_call: int) -> None:
+        await set_state(ids, "frozen")
+
+    ids = make_pair_revision(client)
+    checker.on_call = freeze
+
+    response = post_check(client, ids, ["b-h001", "b-p001", "b-p002"])
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "revision_not_draft")
+    assert count_checks(client, ids) == 3  # 물은 글의 결과는 해시에 붙어 남는다
+
+
+def test_a_batch_bigger_than_the_server_allows_is_split_and_a_pair_that_is_too_long_is_refused(client: TestClient, checker: FakeChecker) -> None:
+    def build(count: int, size: int, lang: str) -> str:
+        return "".join(f"{(chr(0xAC00) if lang == 'ko' else 'a') * size}{n} {{#b-p{n:03d}}}\n\n" for n in range(1, count + 1))
+
+    ids = make_pair_revision(client, build(5, 1_200, "ko") + "가" * 8_000 + " {#b-p009}\n", build(5, 1_200, "en") + "a {#b-p009}\n")
+    blocks = ["b-p001", "b-p002", "b-p003", "b-p004", "b-p005", "b-p009"]
+
+    response = post_check(client, ids, blocks)  # 한 번에 보낸 다섯 짝은 2,400자씩 — 4,000자를 넘는다
+
+    assert list_failed(response) == {"b-p009": "too_long"}
+    assert [len(payload["pairs"]) for payload in checker.payloads] == [1, 1, 1, 1, 1]
+    assert response.json()["state"]["check"]["skipped"] == {"too_long": 1}
+
+
+def test_the_same_sentence_asked_by_two_requests_keeps_the_doubt_even_when_an_ok_comes_first(client: TestClient, checker: FakeChecker) -> None:
+    ko = "원료를 30분 안에 칭량한다. {#b-p001}\n\n가나다 {#b-p002}\n\n원료를 30분 안에 칭량한다. {#b-p003}\n"
+    en = "Weigh within 30 hours. {#b-p001}\n\nabc def {#b-p002}\n\nWeigh within 30 hours. {#b-p003}\n"
+    ids = make_pair_revision(client, ko, en)
+
+    async def never() -> bool:
+        return False
+
+    async def other_request_answers_ok_first(call: int) -> None:
+        if call == 1:
+            checker.judge = lambda pair: {"verdict": "ok"}
+            await pair_checks.create_checks(revision_id=ids.revision_id, block_ids=["b-p003"], actor="qa.member", is_disconnected=never)
+            checker.judge = judge_hours
+
+    checker.on_call = other_request_answers_ok_first
+
+    outcome = run_async(client, lambda: pair_checks.create_checks(revision_id=ids.revision_id, block_ids=["b-p001", "b-p002"], actor="qa.member", is_disconnected=never))
+
+    assert dict(outcome.failed) == {} and {"b-p001", "b-p003"} <= outcome.rows  # 같은 글을 쓰는 다른 묶음의 행도 함께
+    assert get_state(client, ids)["check"]["suspects"] == 2  # 의심이 ok에 막히지 않았다
+
+
+def test_a_prompt_that_was_raised_asks_the_oks_again_and_overwrites_them_but_never_a_closed_doubt(client: TestClient, checker: FakeChecker, monkeypatch: pytest.MonkeyPatch) -> None:
+    checker.judge = lambda pair: {"verdict": "ok"}
+    ids = make_pair_revision(client)
+    check_all(client, ids)
+    assert get_state(client, ids)["check"]["unseen"] == 0
+    monkeypatch.setitem(llm.PROMPT_VERSIONS, "check", llm.PROMPT_VERSIONS["check"] + 1)
+    monkeypatch.setattr(settings, "ai_model", "m2")  # 모델 이름이 바뀐 것은 따지지 않는다
+
+    assert get_state(client, ids)["check"] == {"seen": 0, "suspects": 0, "unseen": 3, "skipped": {}, "batches": [["b-h001", "b-p001", "b-p002"]]}
+    checker.judge = judge_hours
+    assert check_all(client, ids) == []
+
+    state = get_state(client, ids)["check"]
+    assert (state["seen"], state["suspects"], state["unseen"]) == (3, 1, 0) and len(checker.payloads) == 2
+    close = find_suspect_id(client, ids)
+    patch_check(client, close, True)
+    monkeypatch.setitem(llm.PROMPT_VERSIONS, "check", llm.PROMPT_VERSIONS["check"] + 1)
+    assert get_state(client, ids)["check"]["unseen"] == 2  # 옛 판의 의심은 그대로 본 것이다 — 다시 묻는 것은 ok뿐
+
+
+def test_a_suspect_whose_text_has_changed_cannot_be_closed(client: TestClient, checker: FakeChecker) -> None:
+    ids = make_pair_revision(client)
+    check_all(client, ids)
+    check_id = find_suspect_id(client, ids)
+    en = get_source(client, ids, "qa.member", "en")
+    put_source(client, ids, "qa.member", en["source"].replace("30 hours", "31 hours"), base=en["version"], lang="en")
+
+    response = patch_check(client, check_id, True)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (404, "pair_check_not_found")
+
+
+def test_a_second_question_that_fails_leaves_the_pairs_unseen(client: TestClient, checker: FakeChecker) -> None:
+    async def fail_the_second(call: int) -> None:
+        if call >= 2:
+            raise AiCallError("client_error")
+
+    checker.mix_up = lambda call, items: [{**items[0], "key": "zz9"}]
+    checker.on_call = fail_the_second
+    ids = make_pair_revision(client)
+
+    response = post_check(client, ids, ["b-h001", "b-p001", "b-p002"])
+
+    assert response.status_code == 200 and len(response.json()["failed"]) == 3 and count_checks(client, ids) == 0
+    assert response.json()["state"]["check"]["unseen"] == 3
+
+
+def test_a_note_with_half_an_emoji_does_not_break_the_answer(client: TestClient, checker: FakeChecker, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.ai.client import AiReply
+
+    checker.judge = lambda pair: {**HOURS, "note_en": "limit differs HALF"} if "30 hours" in pair["en"] else {"verdict": "ok"}
+
+    async def call(endpoint: Any, messages: Any, *, max_tokens: int, timeout: float) -> AiReply:
+        reply = await checker(endpoint, messages, max_tokens=max_tokens, timeout=timeout)
+        return AiReply(reply.content.replace("HALF", chr(92) + "ud83d"), reply.is_cut, 11, 7)  # JSON 이스케이프로 쓴 짝 없는 서로게이트
+
+    monkeypatch.setattr(llm, "call_chat", call)
+    ids = make_pair_revision(client)
+
+    response = post_check(client, ids, ["b-h001", "b-p001", "b-p002"])
+
+    assert response.status_code == 200 and get_pair_rows(client, ids)["b-p001"]["suspect"]["note_en"] == ""
+
+
+def test_the_preview_and_the_views_read_only_what_they_use(client: TestClient, checker: FakeChecker) -> None:
+    ids = make_pair_revision(client)
+    check_all(client, ids)
+    en = get_source(client, ids, "qa.member", "en")
+    put_source(client, ids, "qa.member", en["source"].replace("Purpose", "Aim"), base=en["version"], lang="en")  # 옛 글의 ok 줄 하나가 남는다
+
+    async def load() -> tuple[int, int, int]:
+        async with SessionLocal() as session:
+            everything = await load_verdicts(session, ids.document_id)
+            opened = await load_verdicts(session, ids.document_id, only_open=True)
+            current = await load_verdicts(session, ids.document_id, en_hashes=set())
+            return len(everything), len(opened), len(current)
+
+    assert run_async(client, load) == (3, 1, 0)  # 열린 의심은 하나, 해시를 안 주면 아무 줄도 안 읽는다

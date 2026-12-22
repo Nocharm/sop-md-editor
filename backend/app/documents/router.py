@@ -45,6 +45,7 @@ from app.documents.schemas import (
 )
 from app.errors import raise_rule
 from app.ids import PathId
+from app.imports.summary import load_import_outs
 from app.media.icons import load_icon_views
 from app.review.context import ReviewSummary, load_review_summaries
 from app.sysadmin import is_sysadmin
@@ -277,6 +278,7 @@ async def _load_revision_outs(
 ) -> list[RevisionOut]:
     sysadmin = is_sysadmin(login_id)
     reviews = await load_review_summaries(session, views, login_id=login_id)
+    imports = await load_import_outs(session, views, login_id=login_id)
     return [
         RevisionOut(
             id=view.revision.id,
@@ -295,6 +297,7 @@ async def _load_revision_outs(
             ),
             addable_langs=lifecycle.list_addable_langs(view.revision, view.sources, login_id=login_id, sysadmin=sysadmin),
             review=_build_review_out(reviews[view.revision.id]),
+            imported=imports.get(view.revision.id),
         )
         for view in views
     ]

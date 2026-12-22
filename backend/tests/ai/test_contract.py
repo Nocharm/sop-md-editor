@@ -17,7 +17,7 @@ CONTRACT = (Path(__file__).resolve().parents[3] / "docs" / "architecture" / "ai-
 SHAPES: dict[str, type[BaseModel]] = {
     "AiState": schemas.AiStateOut,
     "AiState.drafts": schemas.DraftStateOut,
-    "AiState.check": schemas.CheckStateOut,
+    "AiCheckState": schemas.CheckStateOut,
     "AiRunResult": schemas.AiRunOut,
     "AiRunResult.failed": schemas.DraftFailureOut,
     "PairSuspect": PairSuspectOut,

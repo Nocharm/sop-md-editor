@@ -3,6 +3,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 
+import { hasImportDraft, subscribeImportDrafts } from "./import-draft";
 import { hasKeptFlow, subscribeKeptFlows } from "./kept-flow";
 import { hasKeptText, subscribeKeptText } from "./kept-text";
 import { hasUnsentWork, subscribeUnsentWork } from "./unsent-work";
@@ -19,7 +20,7 @@ export function useLeaveWarning(hasUnsent: boolean): void {
 }
 
 function subscribeTabText(listener: () => void): () => void {
-  const stops = [subscribeKeptText(listener), subscribeKeptFlows(listener), subscribeUnsentWork(listener)];
+  const stops = [subscribeKeptText(listener), subscribeKeptFlows(listener), subscribeUnsentWork(listener), subscribeImportDrafts(listener)];
   return () => stops.forEach((stop) => stop());
 }
 
@@ -30,7 +31,7 @@ function subscribeTabText(listener: () => void): () => void {
 export function useTabTextWarning(loginId: string | null): void {
   const hasText = useSyncExternalStore(
     subscribeTabText,
-    () => loginId !== null && (hasUnsentWork(loginId) || hasKeptText(loginId) || hasKeptFlow(loginId)),
+    () => loginId !== null && (hasUnsentWork(loginId) || hasKeptText(loginId) || hasKeptFlow(loginId) || hasImportDraft(loginId)),
     () => false,
   );
   useLeaveWarning(hasText);

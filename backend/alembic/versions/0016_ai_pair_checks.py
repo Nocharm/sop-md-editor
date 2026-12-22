@@ -1,10 +1,10 @@
 """ai_pair_checks — the result of the AI translation check, kept under the hashes of the two texts
 
 Revision ID: 0016
-Revises: 0014
+Revises: 0015
 Create Date: 2026-12-23
 
-0015 is the Word import's; whoever merges the second of the two makes this one follow it.
+It was written beside the Word import's 0015 and linked behind it when both reached main.
 """
 from collections.abc import Sequence
 
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0016"
-down_revision: str | Sequence[str] | None = "0014"
+down_revision: str | Sequence[str] | None = "0015"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

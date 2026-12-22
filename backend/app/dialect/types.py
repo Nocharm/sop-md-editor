@@ -53,6 +53,7 @@ class IconView:
     resolved_key: str
     status: Literal["official", "provisional", "merged"]
     name: str
+    asset_id: str | None = None  # 그림이 사전이 아니라 자산 길에 있는 아이콘 — Word 들여오기의 미리보기에서 아직 등록하지 않은 것뿐
 
 
 @dataclass(frozen=True)

@@ -21,6 +21,7 @@ from app.media.assets import load_asset_ids, read_asset
 from app.media.icons import load_icon_views, read_icon_image
 from app.pdf.build import FILE_EXTENSIONS, build_pdf, has_print_form, typst_slots
 from app.pdf.models import RevisionPdf
+from app.pdf.typst_process import TIMEOUT, TypstFailed
 
 logger = logging.getLogger(__name__)
 
@@ -62,14 +63,17 @@ async def typeset_revision(session: AsyncSession, revision: Revision, trees: Map
     if not has_print_form(document.kind):
         raise_rule(422, "pdf_failed", reason="no_print_form", kind=document.kind)
     ordered = [trees[lang] for lang in _sort_print_langs(trees)]
-    files = await _load_files(session, trees, document_id=document.id)
     async with typst_slots:
+        files, widths = await _load_files(session, trees, document_id=document.id)  # 자리를 얻은 뒤에 — 줄 선 요청마다 그림을 한 벌씩 쥐지 않게
         try:
-            return await asyncio.to_thread(build_pdf, ordered, kind=document.kind, draft=draft, files=files)
-        except RuntimeError as exc:  # typst.TypstError도 RuntimeError
-            error = type(exc).__name__
-    # except 밖에서 거절 — Typst 메시지에는 원문 글이 실릴 수 있어 예외를 잇지도 남기지도 않고 클래스 이름만 로그에
-    logger.warning("pdf build failed", extra={"revision_id": revision.id, "error": error})
+            return await asyncio.to_thread(build_pdf, ordered, kind=document.kind, draft=draft, files=files, widths=widths)
+        except TypstFailed as exc:
+            failure = exc
+    logger.warning("pdf build failed", extra={"revision_id": revision.id, "error": failure.reason})
+    if failure.is_too_heavy:
+        raise_rule(422, "pdf_failed", reason="too_heavy")
+    if failure.reason == TIMEOUT:
+        raise_rule(422, "pdf_failed", reason="timeout")
     raise_rule(422, "pdf_failed")
 
 
@@ -132,17 +136,20 @@ async def _find_stored_pdf(session: AsyncSession, revision_id: int) -> RevisionP
     return (await session.execute(select(RevisionPdf).where(RevisionPdf.revision_id == revision_id))).scalar_one_or_none()
 
 
-async def _load_files(session: AsyncSession, trees: Mapping[str, DocTree], *, document_id: int) -> dict[str, tuple[str, bytes]]:
-    """세트들이 쓰는 그림 모두 — 한 세트에만 있는 그림도(D28). 사전에 있는 아이콘(합쳐진 키는 끝 아이콘 그림, 언어마다 그 언어의 사전에서
-    아는 키만)과 이 문서에 올린 그림, 같은 키 · id는 세트끼리 한 파일을 나눈다. 없는 것은 인쇄 꼴이 [키] 글로 찍는다."""
+async def _load_files(
+    session: AsyncSession, trees: Mapping[str, DocTree], *, document_id: int
+) -> tuple[dict[str, tuple[str, bytes]], dict[str, float]]:
+    """세트들이 쓰는 그림 모두와 폭을 아는 그림의 폭(Word에서 온 것, D61) — 한 세트에만 있는 그림도(D28). 사전에 있는 아이콘(합쳐진 키는 끝 아이콘 그림,
+    언어마다 그 언어의 사전에서 아는 키만)과 이 문서에 올린 그림, 같은 키 · id는 세트끼리 한 파일을 나눈다. 없는 것은 인쇄 꼴이 [키] 글로 찍는다."""
     icon_keys: set[str] = set()
     asset_ids: set[str] = set()
     for lang, tree in trees.items():
-        keys, ids = _find_media(tree)
+        keys, ids = find_media(tree)
         if keys:
             icon_keys |= keys & (await load_icon_views(session, lang)).keys()
         asset_ids |= ids
     files: dict[str, tuple[str, bytes]] = {}
+    widths: dict[str, float] = {}
     for key in sorted(icon_keys):
         media_type, data = await read_icon_image(session, key)
         files[f"icon:{key}"] = (FILE_EXTENSIONS[media_type], data)
@@ -150,10 +157,12 @@ async def _load_files(session: AsyncSession, trees: Mapping[str, DocTree], *, do
         for asset_id in sorted(asset_ids & await load_asset_ids(session, document_id)):
             asset = await read_asset(session, asset_id)
             files[f"asset:{asset_id}"] = (FILE_EXTENSIONS[asset.media_type], asset.data)
-    return files
+            if asset.width_mm is not None:
+                widths[f"asset:{asset_id}"] = asset.width_mm
+    return files, widths
 
 
-def _find_media(tree: DocTree) -> tuple[set[str], set[str]]:
+def find_media(tree: DocTree) -> tuple[set[str], set[str]]:
     """나무 전체에서 아이콘 키와 그림 id — 표 칸 · 목록 · 상자 안까지."""
     icon_keys: set[str] = set()
     asset_ids: set[str] = set()

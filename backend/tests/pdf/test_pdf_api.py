@@ -4,10 +4,10 @@ A revision is one file: an English set then a Korean set when it has both langua
 import logging
 
 import pytest
-import typst
 from fastapi.testclient import TestClient
 
 from app.pdf import service
+from app.pdf.typst_process import CRASHED, KILLED, TIMEOUT, TypstFailed
 from tests.documents import DocIds, as_user, post_doc, save_and_read
 from tests.documents.test_languages import post_source, save_text
 from tests.images import make_png
@@ -169,20 +169,21 @@ def test_pdf_missing_revision_and_an_old_lang_query(client: TestClient) -> None:
     assert all(r.headers["content-disposition"].endswith("SOP-QA-001_Rev4_ko_DRAFT.pdf") for r in (other_lang, bad_lang))
 
 
-def test_pdf_failure_is_422(client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(("reason", "shown"), [("TypstError", {}), (KILLED, {"reason": "too_heavy"}), ("MemoryError", {"reason": "too_heavy"}), (TIMEOUT, {"reason": "timeout"}), (CRASHED, {})])
+def test_pdf_failure_is_422(client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, reason: str, shown: dict[str, str]) -> None:
     ids = post_doc(client, "qa.member")
     save_and_read(client, ids, FRONT + "비밀 원문 글\n")
 
     def fail(*_args: object, **_kwargs: object) -> bytes:
-        raise typst.TypstError("error near 비밀 원문 글")
+        raise TypstFailed(reason)  # 메시지에 원문 글이 없는 것은 tests/pdf/test_typst_process.py가 본다
 
     monkeypatch.setattr(service, "build_pdf", fail)
     with caplog.at_level(logging.WARNING, logger="app.pdf.service"):
         r = get_pdf(client, ids.revision_id)
 
-    assert (r.status_code, r.json()["detail"]["code"]) == (422, "pdf_failed")
+    assert (r.status_code, r.json()["detail"]) == (422, {"code": "pdf_failed", **shown})
     [record] = [record for record in caplog.records if record.name == "app.pdf.service"]
-    assert (record.revision_id, record.error) == (ids.revision_id, "TypstError")
+    assert (record.revision_id, record.error) == (ids.revision_id, reason)
     assert "비밀" not in caplog.text
 
 

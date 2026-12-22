@@ -1,4 +1,4 @@
-"""리비전 0016 — ai_pair_checks 표(문서마다 해시 둘이 유일 · 판정 CHECK · 문서를 지우면 함께 지워짐), 내리면 표가 빠진다. 0015(5단계)가 없는 head 0014 위에서도 올라간다."""
+"""리비전 0016 — ai_pair_checks 표(문서마다 해시 둘이 유일 · 판정 CHECK · 문서를 지우면 함께 지워짐), 내리면 표가 빠진다."""
 
 from pathlib import Path
 
@@ -19,7 +19,7 @@ INSERT = (
 def test_upgrade_creates_the_table_and_downgrade_drops_it(tmp_path: Path) -> None:
     db_path = tmp_path / "m0016.db"
     config = make_config(db_path)
-    command.upgrade(config, "0014")
+    command.upgrade(config, "0015")
     engine = create_engine(f"sqlite:///{db_path}")
     try:
         assert "ai_pair_checks" not in inspect(engine).get_table_names()
@@ -43,7 +43,7 @@ def test_upgrade_creates_the_table_and_downgrade_drops_it(tmp_path: Path) -> Non
             conn.execute(text("DELETE FROM documents WHERE id = 1"))
             assert conn.execute(text("SELECT count(*) FROM ai_pair_checks")).scalar() == 0
 
-        command.downgrade(config, "0014")
+        command.downgrade(config, "0015")
 
         assert "ai_pair_checks" not in inspect(engine).get_table_names()
         command.upgrade(config, "0016")

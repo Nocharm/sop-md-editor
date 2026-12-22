@@ -7,7 +7,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_
 
 from app.dialect import normalize_source
 from app.documents.models import Lang
-from app.documents.schemas import DocumentRefOut, TextEditOut
+from app.documents.schemas import DocumentRefOut, PersonOut, TextEditOut
 from app.review.access import MessageAction, ReviewAction, RoundAction, ThreadAction
 from app.review.anchors import AnchorState, ApplyFailure, StaleReason, is_same_suggestion
 from app.review.models import RoundCloseReason, RoundState, ThreadKind, ThreadState
@@ -52,14 +52,6 @@ class UpdateRoundIn(BaseModel):
 
 class RoundDoneIn(BaseModel):
     done: bool
-
-
-class PersonOut(BaseModel):
-    login_id: str
-    name: str = ""  # 직원 행이 없으면 이름 · 부서 넷은 빈 글
-    korean_name: str = ""
-    department: str = ""
-    korean_dept: str = ""
 
 
 class ReviewerOut(BaseModel):
