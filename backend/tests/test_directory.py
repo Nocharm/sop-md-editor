@@ -1,6 +1,12 @@
 """Directory tests — dev seed, employee search, department list."""
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.db import SessionLocal
+from app.dev_users import DEV_DEPARTMENTS
+from app.models import Department
+from tests.documents import run_async
 
 
 def test_directory_search(client: TestClient) -> None:
@@ -32,6 +38,17 @@ def test_directory_departments(client: TestClient) -> None:
 
     assert {"dept_code": "TEAM-QA1", "name": "QA Team 1", "name_ko": "품질보증1팀"} in rows
     assert set(rows[0]) == {"dept_code", "name", "name_ko"}
+
+
+def test_dev_seed_departments_are_dev_rows(client: TestClient) -> None:
+    async def read_sources() -> dict[str, str]:
+        async with SessionLocal() as session:
+            codes = [dept.dept_code for dept in DEV_DEPARTMENTS]
+            return dict((await session.execute(select(Department.dept_code, Department.source).where(Department.dept_code.in_(codes)))).tuples().all())
+
+    sources = run_async(client, read_sources)
+
+    assert sources == {dept.dept_code: "dev" for dept in DEV_DEPARTMENTS}  # HR 동기화가 건드리지 않는 행
 
 
 def test_directory_requires_a_user_in_keycloak_mode(client: TestClient, monkeypatch) -> None:  # type: ignore[no-untyped-def]

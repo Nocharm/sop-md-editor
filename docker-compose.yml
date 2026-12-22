@@ -56,6 +56,12 @@ services:
       APP_SYSADMINS: ${APP_SYSADMINS:-}
       # 컨테이너 안 백업 폴더(아래 volumes와 짝) — 글자 그대로 둔다. .env의 BACKUP_DIR은 호스트 경로라 이름을 나눴다
       APP_BACKUP_DIR: /backups
+      # 사내 n8n HR 웹훅(sop-archivist와 같은 이름) — 주소와 키가 다 있어야 관리 화면의 HR 미리 보기 · 지금 맞추기가 열린다
+      N8N_HR_URL: ${N8N_HR_URL:-}
+      N8N_HR_TOKEN: ${N8N_HR_TOKEN:-}
+      # bool · int — 빈 글은 기동을 막으므로 Settings 기본값과 같은 폴백
+      HR_SYNC_ENABLED: ${HR_SYNC_ENABLED:-false}
+      HR_SYNC_DELETE_CAP_PCT: ${HR_SYNC_DELETE_CAP_PCT:-20}
     volumes:
       # db-backup 사이드카와 같은 호스트 폴더 — 관리 화면의 백업 목록 · 받기. 읽기 전용: backend는 덤프를 지우거나 고치지 않는다
       # ("Back up now" 요청은 DB 줄로 보낸다). 개발 스택에는 사이드카가 없어 빈 폴더가 붙고, 화면은 "사이드카 없음"을 보인다(.alive가 없다)
