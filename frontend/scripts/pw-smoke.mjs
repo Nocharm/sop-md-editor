@@ -1062,20 +1062,32 @@ async function dragBetween(page, fromBox, to, steps = 15) {
   await page.mouse.move(to.x, to.y, { steps });
 }
 
-// every text of every drawn box lies inside the box (the browser's font, the preview's SVG)
+// The server lays out the drawing from a table of character widths (backend app/dialect/flowchart/text.py: Hangul 0.865 em at 9 pt) and never sees the
+// browser's font. So the browser's own width of each text must match that table, and the text must fit the shape — a decision box is a diamond, not its frame.
 async function measureFlowTexts(page) {
   return page.evaluate(async (selector) => {
     await document.fonts.ready;
-    const result = { boxes: 0, texts: 0, outside: [] };
+    const FONT_SIZE = 9;
+    const HANGUL_EM = 0.865;
+    const LINE_HEIGHT = 12;
+    const result = { boxes: 0, texts: 0, wide: [], outside: [] };
     for (const group of document.querySelectorAll(selector + " g.md-flow-box")) {
       result.boxes += 1;
-      const shape = group.firstElementChild.getBBox();
-      for (const text of group.querySelectorAll("text")) {
+      const shape = group.firstElementChild;
+      const frame = shape.getBBox();
+      const texts = [...group.querySelectorAll("text")];
+      const widest = Math.max(...texts.map((text) => text.getComputedTextLength()));
+      for (const text of texts) {
         result.texts += 1;
-        const inner = text.getBBox();
-        const isInside = inner.x >= shape.x - 0.5 && inner.y >= shape.y - 0.5 && inner.x + inner.width <= shape.x + shape.width + 0.5 && inner.y + inner.height <= shape.y + shape.height + 0.5;
-        if (!isInside) result.outside.push((text.textContent ?? "") + " " + JSON.stringify([inner.x, inner.y, inner.width, inner.height]) + " not in " + JSON.stringify([shape.x, shape.y, shape.width, shape.height]));
+        const hangul = /^[가-힣]+/.exec(text.textContent ?? "")?.[0].length ?? 0;
+        if (hangul > 0) {
+          const actual = text.getSubStringLength(0, hangul);
+          const planned = hangul * HANGUL_EM * FONT_SIZE;
+          if (Math.abs(actual - planned) > planned * 0.03) result.wide.push(text.textContent + " is " + actual.toFixed(1) + " wide, the server planned " + planned.toFixed(1));
+        }
       }
+      const share = shape.tagName === "rect" ? Math.max(widest / frame.width, (texts.length * LINE_HEIGHT) / frame.height) : widest / frame.width + (texts.length * LINE_HEIGHT) / frame.height; // a text block fits a diamond when w/W + h/H <= 1
+      if (share > 1) result.outside.push(texts.map((text) => text.textContent).join(" ") + " takes " + share.toFixed(2) + " of its " + shape.tagName);
     }
     return result;
   }, FLOW_PREVIEW_SVG);
@@ -1085,7 +1097,8 @@ async function expectTextsInsideBoxes(page, boxCount) {
   await page.locator(FLOW_PREVIEW_SVG).first().waitFor();
   const measured = await measureFlowTexts(page);
   assert(measured.boxes === boxCount, "the preview draws " + measured.boxes + " boxes, expected " + boxCount);
-  assert(measured.texts >= boxCount && measured.outside.length === 0, "a text lies outside its box: " + measured.outside.join(" | "));
+  assert(measured.texts >= boxCount && measured.wide.length === 0, "the browser's font does not match the server's width table: " + measured.wide.join(" | "));
+  assert(measured.outside.length === 0, "a text does not fit its box: " + measured.outside.join(" | "));
 }
 
 // the preview drawing: press twice on an empty corner to open the drawing window on it
@@ -1095,7 +1108,6 @@ async function openFlowFromPreview(page) {
   const frame = await figure.boundingBox();
   await figure.dblclick({ position: { x: Math.max(frame.width - 4, 1), y: 4 } });
   await byId(page, "flow-dialog").waitFor();
-  assert((await byId(page, "review-toolbar").count()) === 0, "the comment tool opened over the drawing window");
 }
 
 async function readCheckTexts(page) {
@@ -1306,7 +1318,9 @@ async function step20FlowchartPair() {
   assert(fixed.boxes.length === 5 && summarizeShape(fixed) === summarizeShape(await readFlowGraph(await readFlowSource("ko"))), "the fix did not take the Korean shape: " + summarizeShape(fixed));
   for (const [id, text] of Object.entries(english.boxes)) assert(fixed.boxes.find((box) => box.id === id)?.text === text, "the fix changed the English text of " + id);
   assert(fixed.boxes.find(({ id }) => id === "n5")?.text === FLOW_TEXT.added, "the new box carries " + JSON.stringify(fixed.boxes.find(({ id }) => id === "n5")?.text) + ", expected the Korean text");
-  assert(JSON.stringify(fixed.arrows.filter(({ text }) => text !== "").map(({ text }) => text).sort()) === JSON.stringify([FLOW_EN_TEXT["아니오"], FLOW_EN_TEXT["예"]].sort()), "the English answers changed: " + JSON.stringify(fixed.arrows));
+  // which answer goes where matters more than which answers there are: a swapped Yes and No is the worst mistake of this fix (D49)
+  const answers = fixed.arrows.filter(({ source: from }) => from === "n4").map(({ target: to, text }) => [to, text]);
+  assert(JSON.stringify(answers) === JSON.stringify([["n3", FLOW_EN_TEXT["예"]], ["n2", FLOW_EN_TEXT["아니오"]]]), "the English answers changed or moved to another arrow: " + JSON.stringify(fixed.arrows));
 
   // the checks now say the one untranslated box, and no longer the shape
   const after = await waitCheckTexts(page, (texts) => !texts.some((text) => /flowchart boxes differ/.test(text)) && texts.some((text) => /flowchart texts are the same/.test(text)), "the untranslated box only");
@@ -1339,6 +1353,7 @@ async function step21FlowchartReview() {
   // the reviewer presses a box of the drawing: the whole text of the box is picked, and the tool offers a suggestion
   const context = await openUser("qa.member");
   const reviewer = await context.newPage();
+  state.page = reviewer; // a failure here is on the reviewer's screen
   await reviewer.goto(BASE_URL + "/documents/" + flow.docId + "/revisions/" + flow.revId + "/review?lang=ko");
   await byId(reviewer, "review-doc").waitFor();
   const box = byId(reviewer, "review-doc").locator("g.md-flow-box").filter({ hasText: FLOW_TEXT.process });
@@ -1356,6 +1371,15 @@ async function step21FlowchartReview() {
   const threads = (await readApi(context, "qa.member", "/api/revisions/" + flow.revId + "/review/threads")).threads;
   assert(threads.length === 1 && threads[0].kind === "suggestion" && threads[0].quote === FLOW_TEXT.process && threads[0].suggestion_text === FLOW_TEXT.suggested && threads[0].anchor.state === "ok", "the server thread is " + JSON.stringify(threads.map((thread) => [thread.kind, thread.quote, thread.suggestion_text, thread.anchor.state])));
   await context.close();
+
+  // the author can comment too now that a round is open — two presses on the drawing still open the drawing window, not the comment tool
+  state.page = page;
+  await byId(page, "editor-side-preview").click();
+  await openFlowFromPreview(page);
+  assert((await byId(page, "review-toolbar").count()) === 0, "the comment tool opened over the drawing window");
+  await byId(page, "flow-cancel").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+  assert((await byId(page, "review-toolbar").count()) === 0, "the comment tool opened after the drawing window closed");
 
   // the author takes it: only that box's text changes, the shape (cells, arrows) stays
   const beforeSource = await readFlowSource();
@@ -1388,10 +1412,9 @@ async function freezeFlowRevision(page) {
       return document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false;
     });
   let outcome = await (await read()).jsonValue();
-  if (outcome === "warning") {
-    await byId(page, "freeze-open-threads-confirm").click();
-    outcome = await (await page.waitForFunction(() => (document.querySelector('[data-testid="freeze-blocked"]') ? "blocked" : document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false))).jsonValue();
-  }
+  assert(outcome === "warning", "the freeze did not ask about the follow-up the accepted suggestion opened on the English side (D37): " + outcome);
+  await byId(page, "freeze-open-threads-confirm").click();
+  outcome = await (await page.waitForFunction(() => (document.querySelector('[data-testid="freeze-blocked"]') ? "blocked" : document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false))).jsonValue();
   if (outcome === "blocked") throw new Error("the freeze is blocked by the checks: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 400));
   await waitAttribute(page, "revision-state", "data-state", "frozen");
 }

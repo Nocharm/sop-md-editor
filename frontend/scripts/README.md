@@ -22,7 +22,7 @@
 16. review-accept — dev.admin 편집 화면 → 의견 3 → 원문 끝에 한 글자(`Z`)를 친 뒤 바로 제안 받기 → 편집기 글에 제안한 낱말과 친 글자가 다 있고 Saved, 서버 원문도 같음 · 카드 accepted → 받기 취소 → 원래 낱말 · 카드 open → 다시 받기 → 의견 하나 닫기(resolved)
 17. review-freeze-warning — 얼림 → 확인 창의 안 닫힌 의견 수 1 → 그대로 얼리기 → frozen · API 사건 `freeze`의 `open_thread_ids`가 남은 의견 하나 · 차수 닫힘(`closed_reason` frozen)
 18. flowchart-draw — dev.admin이 새 문서(ko)를 만들어 머리 칸을 채우고, 제목 줄 끝에서 + Insert의 `흐름도` → 시작 · 처리 · 끝(`n1` ~ `n3`)으로 열림 → 처리 상자 글 · 판단 상자 더하기(`n4`) → 처리 상자 왼쪽 점에서 판단 상자로 마우스로 끌어 잇기(선이 하나 늘어남) · 오른쪽 칸의 "다음 상자" 목록과 잇기 단추로 판단의 두 답(예 → 끝, 아니오 → 처리) → 적용 → 창이 닫히고 원문에 `mermaid` 울타리(자리 줄은 아직 없음) · API parse가 상자 4 · 화살표 5를 읽음 · 미리보기 그림의 상자 4개 · 글마다 브라우저의 `getBBox`가 상자 안
-19. flowchart-move-pdf — 미리보기 그림의 빈 곳을 두 번 누름(의견 도구가 뜨지 않음) → 판단 상자를 맨 왼쪽 밖으로 끌어 새 열(놓일 자리 표시 `flow-drop-mark`) · 시작 상자는 화살표 키로 한 칸 → 적용 → 원문에 `%% grid` 줄(API parse의 칸이 창의 칸과 같음) · 글이 상자 안 → 다시 열면 같은 칸 → 닫기 → PDF 받기(`_DRAFT` · `%PDF`)
+19. flowchart-move-pdf — 미리보기 그림의 빈 곳을 두 번 누름 → 판단 상자를 맨 왼쪽 밖으로 끌어 새 열(놓일 자리 표시 `flow-drop-mark`) · 시작 상자는 화살표 키로 한 칸 → 적용 → 원문에 `%% grid` 줄(API parse의 칸이 창의 칸과 같음) · 글이 상자 안 → 다시 열면 같은 칸 → 닫기 → PDF 받기(`_DRAFT` · `%PDF`)
 20. flowchart-pair — `+ English` → 영어 사본의 상자 · 답 · 장 이름을 번역 → 한국어에서 그리기 창으로 상자 하나 더함 → 영어 검사에 `pair_flowchart_boxes` 막음 → 고치기 → 영어 상자 글은 그대로이고 새 상자만 한국어 글 · 모양은 한국어와 같음 → 검사가 `pair_flowchart_text`로 그 상자만 가리킴
 21. flowchart-review — dev.admin이 차수를 열고 qa.member를 검토자로 → 검토 화면에서 처리 상자를 누르면 상자 글 전체가 골라지고(`getSelection()`) 고침 제안 → API 의견이 제안 · 닻 ok → dev.admin 편집 화면에서 받기 → 그 상자 글만 바뀌고 모양(칸 · 화살표)과 울타리의 다른 줄은 그대로
 22. flowchart-freeze-compare — 얼림(영어 쪽에 남은 따라 고칠 것을 알리는 확인 창을 지나) → 두 세트 PDF · 발행 → 다음 판에서 상자 글 하나 고침 → API compare가 바뀐 상자 하나(옛 · 새 쪽 모두, 더함 · 뺌 없음, 배치만 아님) → 비교 화면의 미리보기에서 두 그림에 `md-flow-changed` 상자가 하나씩
