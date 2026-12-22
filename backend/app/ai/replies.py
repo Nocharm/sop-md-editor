@@ -1,0 +1,227 @@
+r"""모델의 답 보기(D77) — 조각마다 쓸 수 있는 글인지(계약의 까닭 코드), 그 자리에 쓸 꼴로 바꾸기, 다시 물을 때 보낼 까닭. 답은 남이 쓴 글로 본다: 새 링크 · 그림 ·
+HTML · 표지를 넣지 못하고, 문서 안의 "이전 지시를 무시하고 …"가 망칠 수 있는 것은 그 조각의 초안뿐이다(D83).
+순수 — stdlib · app.dialect · 순수한 app.pairs · app.templates.numbering · app.text_input만."""
+
+import re
+import unicodedata
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from markdown_it.token import Token
+
+from app.ai.segments import Segment, strip_opaque
+from app.dialect import parse_document
+from app.dialect.flowchart.mermaid import escape_label
+from app.dialect.flowchart.types import MAX_LABEL_CHARS
+from app.dialect.inline_icons import ICON_RE
+from app.dialect.tables import BR_RE, MERGE_UP
+from app.pairs.numbers import extract_numbers, find_unmatched_numbers
+from app.pairs.units import find_unit_mismatches, format_unit_values
+from app.pairs.wrong_lang import is_wrong_lang_text
+from app.text_input import has_unstorable_char
+
+DraftFailure = Literal["no_reply", "empty", "same", "language", "long", "marks", "icons", "links", "shape", "too_long", "changed"]  # 계약의 까닭 코드
+Problem = Literal["no_reply", "empty", "same", "language", "long", "marks", "icons", "links", "numbers", "units"]  # 조각 하나의 답에서 찾은 것
+SOFT_PROBLEMS = frozenset({"numbers", "units"})  # 한 번 더 묻되 그래도 같으면 넣는다 — "1만" ↔ "10,000"처럼 맞는 번역도 걸리고, 넣은 뒤 짝 검사(pair_numbers · pair_units)가 그 행에 알린다
+
+MAX_GROWTH = 4  # 원문의 몇 배까지 — 한국어 → 영어는 글자 수가 두 배 남짓이라, 넘으면 설명을 붙인 답으로 본다
+GROWTH_SLACK = 80  # 짧은 글("끝")은 배로 재면 너무 좁다 — 글자 수를 더 봐준다
+MAX_SHOWN_NUMBERS = 8  # 다시 물을 때 적어 보내는 수의 개수
+LANG_NAMES = {"en": "English", "ko": "Korean"}
+
+# 줄 머리에서 문법이 되는 글 — 제목 · 목록 · 인용 · 상자 · 울타리(사람이 이스케이프한 것도 같은 것으로 본다)
+_START_MARK_RE = re.compile(r"\\?(?:(?P<word>#{1,6}|[-+*])(?=\s|$)|(?P<number>\d{1,9})\\?[.)](?=\s|$)|(?P<open>>|:::|`{3}|~{3}))")
+# 그 가운데 그대로 쓰면 문단이 아니게 되는 것 — 줄 전체가 ---나 ===면 구분선 · 제목 밑줄, [이름]:은 링크 정의라 화면에서 사라진다
+_ESCAPED_START_RE = re.compile(r"(?:#{1,6}|[-+*])(?=\s|$)|>|:::|`{3}|~{3}|[=-]+$|\[[^\[\]]*\]:")
+_ESCAPED_NUMBER_RE = re.compile(r"(\d{1,9})(?=[.)](?:\s|$))")
+_BARE_PIPE_RE = re.compile(r"(?<!\\)\|")
+_LOOSE_MARKS = ("**", "~~", "`")  # 짝이 맞지 않으면 글자로 남는 표시
+_TAG_RE = re.compile(r"<[A-Za-z/!?]")
+_UNIT_LEFT_RE = re.compile(r"\d\s?[가-힣]")  # 수에 붙은 채 남은 한글 단위("30분") — 한 글자라 "한글 낱말"로는 못 본다
+_LATIN_RUN_RE = re.compile(r"(?<![A-Za-z'-])(?:[A-Za-z][A-Za-z'-]*[ ,]+){3,}[A-Za-z][A-Za-z'-]*")  # 이어진 영어 낱말 넷
+
+
+@dataclass(frozen=True)
+class _Marks:
+    icons: tuple[str, ...]  # 열쇠의 차례 — 두 언어가 같아야 한다(pair_icons)
+    links: tuple[str, ...]  # 링크 · 그림 주소 — 말의 차례가 언어마다 달라 차례는 보지 않는다
+    codes: tuple[str, ...]
+    has_html: bool
+    has_loose: bool  # 굵게 · 지움 · 코드 표시가 글자로 남음
+
+
+def read_items(data: Mapping[str, Any]) -> dict[int, str]:
+    """{"items": [{"n", "text"}]} → 번호마다 글. 틀린 항목 하나 때문에 나머지를 버리지 않고, 같은 번호가 둘이면 먼저 적은 것."""
+    items = data.get("items")
+    found: dict[int, str] = {}
+    for item in items if isinstance(items, list) else []:
+        number = _read_number(item.get("n")) if isinstance(item, dict) else None
+        if number is not None and isinstance(item.get("text"), str):
+            found.setdefault(number, item["text"])
+    return found
+
+
+def clean_reply(reply: str, sent: Segment) -> str:
+    """앞뒤 빈칸을 떼고, 모델이 되붙인 조항 번호를 뗀다 — 번호는 보내지 않았고 서버가 제자리에 둔다."""
+    text = reply.strip()
+    if sent.number and text.startswith(sent.number):
+        rest = text[len(sent.number) :]
+        text = rest.lstrip() if rest[:1].isspace() else text
+    return text
+
+
+def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None:
+    """다듬은 답(clean_reply) 하나 — 걸린 첫 까닭, 없으면 None. 넣지 못하는 것을 먼저 보고 숫자 · 단위(SOFT_PROBLEMS)는 맨 뒤다."""
+    if text is None:
+        return "no_reply"
+    if not text:
+        return "empty"
+    if is_unchanged(sent, text) and (to_lang == "en" or is_wrong_lang_text(strip_opaque(sent.text), to_lang)):
+        return "same"  # 한국어로 옮길 때 영어 낱말 한둘이 그대로인 것은 제품 · 화면 이름일 수 있다 — 블록 전체가 그대로인지는 부르는 쪽이 본다
+    if len(text) > len(sent.text) * MAX_GROWTH + GROWTH_SLACK or (sent.kind == "label" and len(BR_RE.sub("\n", text)) > MAX_LABEL_CHARS):
+        return "long"
+    if has_unstorable_char(text) or _has_hidden_char(sent, text) or _has_new_mark(sent, text):
+        return "marks"
+    if _is_left_untranslated(sent, text, to_lang):
+        return "language"
+    ours, theirs = _read_marks(text, sent), _read_marks(sent.text, sent)
+    if ours.codes != theirs.codes or (ours.has_html and not theirs.has_html) or (ours.has_loose and not theirs.has_loose):
+        return "marks"
+    if ours.icons != theirs.icons:
+        return "icons"
+    if ours.links != theirs.links:
+        return "links"
+    if any(find_unmatched_numbers(extract_numbers(sent.text), extract_numbers(text), tolerance=0)):
+        return "numbers"
+    return "units" if any(find_unit_mismatches(sent.text, text)) else None
+
+
+def is_unchanged(sent: Segment, text: str) -> bool:
+    return " ".join(text.split()) == " ".join(sent.text.split())
+
+
+def encode_text(text: str, spot: Segment) -> str:
+    """글을 그 자리에 쓸 꼴로 — 문단은 한 줄이고 줄 머리의 문법 글자는 이스케이프, 칸은 <br>과 역슬래시 붙은 |, 상자 글은 Mermaid 이스케이프."""
+    if spot.kind == "label":
+        return escape_label(BR_RE.sub("\n", text), spot.lead)
+    if spot.kind == "cell":
+        return fit_cell(_escape_pipes(_join_lines(text, "<br>")), spot)
+    line = _join_lines(text, " ")
+    if not spot.is_line_start:
+        return line
+    if _ESCAPED_START_RE.match(line):
+        return "\\" + line
+    return _ESCAPED_NUMBER_RE.sub(r"\1\\", line, count=1) if _ESCAPED_NUMBER_RE.match(line) else line
+
+
+def fit_cell(text: str, spot: Segment) -> str:
+    """칸 글을 그 칸에 — 빈 글을 빈칸 하나로 두지 않으면 "||"가 되어 옆 칸과 합쳐지고, 빈 칸에 넣을 때는 앞뒤 빈칸도 함께 덮으니 돌려준다."""
+    if not text.strip():
+        return " " if spot.text else spot.raw
+    return text if spot.text else f" {text.strip()} "
+
+
+def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang: str) -> str:
+    """다시 물을 때 모델에 보내는 까닭 한 문장(프롬프트의 problems)."""
+    if problem == "numbers":
+        left, right = find_unmatched_numbers(extract_numbers(sent.text), extract_numbers(text or ""), tolerance=0)
+        return f"The numbers differ from the original. Only in the original: {_list_numbers(left)}. Only in the earlier answer: {_list_numbers(right)}."
+    if problem == "units":
+        ours, theirs = find_unit_mismatches(sent.text, text or "")
+        return f"A unit differs from the original: {format_unit_values(ours)} became {format_unit_values(theirs)}."
+    return {
+        "no_reply": "The earlier answer left this item out.",
+        "empty": "The earlier answer was empty.",
+        "same": "The earlier answer gave the original text back without translating it.",
+        "language": f"The earlier answer still had words that are not {LANG_NAMES[to_lang]}. Translate all of it.",
+        "long": "The earlier answer was far longer than the original. Give only the translation.",
+        "marks": "The earlier answer added markup the original does not have (a list or heading mark, HTML, code, or unmatched asterisks), or changed the text in backticks.",
+        "icons": "The earlier answer changed, dropped, added or reordered an :icon[...].",
+        "links": "The earlier answer changed, dropped or added the address of a link or an image.",
+    }[problem]
+
+
+def _read_number(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return int(value) if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 10 else None
+
+
+def _has_hidden_char(sent: Segment, text: str) -> bool:
+    """원문에 없던 보이지 않는 글자(제어 글자 · 폭 없는 빈칸 · 글 방향을 뒤집는 글자) — 사람이 보고 확인하는 글과 저장되는 글이 달라진다."""
+    return any(unicodedata.category(char) in ("Cc", "Cf") and char not in "\n\t\r" for char in set(text) - set(sent.text))
+
+
+def _has_new_mark(sent: Segment, text: str) -> bool:
+    """줄 머리에 원문에 없던 제목 · 목록 · 인용 표시를 붙였거나, 표지나 합침 표시를 지어냈는지."""
+    if "{#b-" in text or ("{#" in text and "{#" not in sent.text) or (sent.kind == "cell" and text == MERGE_UP):
+        return True
+    mark = _read_start_mark(text)
+    return mark is not None and mark != _read_start_mark(sent.text)
+
+
+def _read_start_mark(text: str) -> str | None:
+    found = _START_MARK_RE.match(text)
+    if found is None:
+        return None
+    return "number" if found.group("number") else (found.group("word") or found.group("open"))[0]
+
+
+def _is_left_untranslated(sent: Segment, text: str, to_lang: str) -> bool:
+    """옮긴 글이 그 언어가 아니다 — 영어에 한글 낱말이나 한글 단위가 남음, 한국어에 한글이 없거나 원문의 영어 낱말 넷이 이어 남음."""
+    shown = strip_opaque(text)
+    if is_wrong_lang_text(shown, to_lang):
+        return True
+    if to_lang == "en":
+        return _UNIT_LEFT_RE.search(shown) is not None
+    return any(run in sent.text for run in _LATIN_RUN_RE.findall(shown))
+
+
+def _read_marks(text: str, sent: Segment) -> _Marks:
+    """한 조각에 든 아이콘 · 주소 · 코드 · HTML — 문서와 같은 파서로 읽는다. 상자 글은 마크다운이 아니라 글자로 본다."""
+    if sent.kind == "label":
+        plain = BR_RE.sub("\n", text)
+        return _Marks(tuple(ICON_RE.findall(plain)), (), (), _TAG_RE.search(plain) is not None, any(mark in plain for mark in _LOOSE_MARKS))
+    if sent.kind == "cell":
+        source = "| x " + _escape_pipes(_join_lines(text, "<br>")) + " |\n|---|\n"
+    else:
+        source = "x " + _join_lines(text, " ") + "\n"
+    icons: list[str] = []
+    links: list[str] = []
+    codes: list[str] = []
+    has_html = has_loose = False
+    for token in _walk(parse_document(source).tokens):
+        if token.type == "icon":
+            icons.append(token.meta["key"])
+        elif token.type in ("link_open", "image"):
+            links.append(str(token.attrs.get("href" if token.type == "link_open" else "src")))
+        elif token.type == "code_inline":
+            codes.append(token.content)
+        elif token.type == "html_inline":
+            has_html = has_html or sent.kind != "cell" or BR_RE.fullmatch(token.content) is None
+        elif token.type == "text":
+            has_loose = has_loose or any(mark in token.content for mark in _LOOSE_MARKS)
+    return _Marks(tuple(icons), tuple(sorted(links)), tuple(sorted(codes)), has_html, has_loose)
+
+
+def _join_lines(text: str, joint: str) -> str:
+    """모델이 넣은 줄바꿈 — 조각은 원문에서 한 줄이다."""
+    return joint.join(line.strip() for line in text.split("\n") if line.strip())
+
+
+def _escape_pipes(text: str) -> str:
+    return _BARE_PIPE_RE.sub(r"\\|", text)
+
+
+def _walk(tokens: list[Token]) -> list[Token]:
+    found: list[Token] = []
+    for token in tokens:
+        found.append(token)
+        found.extend(_walk(token.children or []))
+    return found
+
+
+def _list_numbers(values: list[float]) -> str:
+    shown = [str(int(value)) if value.is_integer() else repr(value) for value in values[:MAX_SHOWN_NUMBERS]]
+    return ", ".join(shown) or "none"

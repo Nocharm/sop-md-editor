@@ -1,0 +1,126 @@
+r"""블록의 글 조각 — 모델과는 이것만 오간다(D76). 표는 칸 글, 흐름도는 상자 · 화살표 글, 문단 · 제목 · 캡션은 인라인 마크다운 한 줄이다. 조항 번호 · 목록 머리 ·
+상자(:::) · 병합 표시 · 표지 · 상자 id는 조각에 들지 않으니 모델이 무엇을 답해도 그대로다. 조각마다 원문 자리가 있어 그 글만 바꿔 쓴다(insert.py).
+순수 — stdlib · app.dialect · 순수한 app.pairs · app.templates.numbering만(tests/ai/test_structure.py가 import를 본다)."""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from app.dialect.flowchart.labels import list_labels
+from app.dialect.positions import TracedText, trace_block
+from app.pairs.check import PairBlock, PairSide
+from app.pairs.wrong_lang import has_translatable_text
+from app.templates.numbering import PARAGRAPH_CLAUSE_MIN_DEPTH, read_clause_number
+
+SegmentKind = Literal["heading", "text", "cell", "caption", "label"]  # 프롬프트 translate.md의 kind와 같은 낱말
+_LINE_KINDS: dict[str, SegmentKind] = {"heading": "heading", "para": "text", "figure": "caption"}
+_LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+# 옮기지 않는 조각 — 아이콘 · 코드 글 · 링크 주소 · <br>과 <주소> · 맨 주소. 여는 글자에서 멈추게 해 길이에 비례한다
+_OPAQUE_RE = re.compile(r":icon\[[^\[\]]*\]|`[^`]*`|\]\([^()\[\]]*\)|<[^<>\s]+>|https?://\S+")
+
+
+@dataclass(frozen=True)
+class Segment:
+    kind: SegmentKind
+    text: str  # 모델이 보는 글 — 한 줄. 문단 안 줄바꿈은 빈칸, 칸의 "\|"는 "|", 상자 글은 이스케이프를 푼 글이고 줄바꿈은 <br>
+    raw: str  # 원문에 적힌 글 — 옮기지 않는 조각은 이대로 베낀다(여러 줄 문단은 한 줄로 이은 것)
+    start: int  # 그 원문에서 바꿔 쓸 자리 — 빈 칸이면 칸의 빈칸 전체
+    end: int
+    name: str = ""  # 한 블록 안에서 짝을 짓는 이름 — 칸은 보이는 칸의 차례, 흐름도 글은 상자 id나 화살표
+    lead: str = ""  # 흐름도 글 — 같은 줄에서 앞에 적힌 상자 id(이스케이프가 이것에 달린다)
+    number: str = ""  # 떼어 둔 조항 번호 — 모델이 되붙인 것을 알아본다
+    is_line_start: bool = False  # 원문의 줄 머리(목록 · 인용 머리 바로 뒤)에 놓이는 글 — "- " · "1. " · ">"로 시작하면 문단이 아니게 된다
+
+
+def read_segments(side: PairSide, block_id: str) -> tuple[Segment, ...] | None:
+    """그 블록의 글 조각을 원문 차례로(글이 빈 칸도 든다 — 두 언어의 짝이 맞게). 코드 · 읽지 못한 흐름도 · 굳은 줄바꿈이 든 문단처럼 조각으로 뗄 수 없으면 None."""
+    index, block = side.find_token(block_id), side.blocks.get(block_id)
+    if index is None or block is None or block.kind == "code" or (block.kind == "flowchart" and block.chart is None):
+        return None
+    traced = trace_block(side.parsed, index)
+    if traced is None:
+        return None
+    if block.kind == "flowchart":
+        return _read_labels(side.parsed.source, block, traced)
+    if block.kind == "table":
+        return tuple(_read_cell(side.parsed.source, number, cell) for number, cell in enumerate(traced))
+    line = _read_line(side, index, block, traced[0])
+    return None if line is None else (line,)
+
+
+def needs_translation(text: str, to_lang: str) -> bool:
+    """모델에 보낼 조각인가 — "10" · "mg" · "N/A" · 아이콘뿐인 칸, 이미 그 언어로 쓴 칸은 보내지 않고 그대로 베낀다."""
+    return has_translatable_text(strip_opaque(text), to_lang)
+
+
+def is_translated(text: str, lang: str) -> bool:
+    """이미 `lang`으로 쓴 글인가 — 한국어는 한글이 있음, 영어는 한글 없이 로마자 낱말이 있음. "15"처럼 낱말이 없는 글은 아니다(옛 사본의 수일 수 있다)."""
+    shown = strip_opaque(text)
+    if lang == "ko":
+        return has_translatable_text(shown, "en")
+    return not has_translatable_text(shown, "en") and _LATIN_WORD_RE.search(shown) is not None
+
+
+def strip_opaque(text: str) -> str:
+    """두 언어가 똑같아야 하는 부분(아이콘 · 코드 · 주소)을 뺀 글 — 그 안의 글자로 언어를 가리지 않게."""
+    return _OPAQUE_RE.sub(" ", text)
+
+
+def is_same_shape(ours: Sequence[Segment], theirs: Sequence[Segment]) -> bool:
+    """두 언어의 조각이 하나씩 맞는가 — 흐름도는 적은 차례가 달라도 된다(match_segments가 이름으로 맞춘다)."""
+    return sorted((segment.kind, segment.name) for segment in ours) == sorted((segment.kind, segment.name) for segment in theirs)
+
+
+def match_segments(ours: Sequence[Segment], theirs: Sequence[Segment]) -> tuple[Segment, ...]:
+    """theirs의 차례로 놓은 ours — is_same_shape일 때만 부른다."""
+    named = {segment.name: segment for segment in ours}
+    return tuple(named[segment.name] for segment in theirs)
+
+
+def _read_line(side: PairSide, index: int, block: PairBlock, traced: TracedText) -> Segment | None:
+    """제목 · 문단 · 캡션 하나 — 조항 번호(제목, 일곱 마디 넘는 번호 문단)를 뗀다."""
+    kind = _LINE_KINDS[block.kind]
+    source, start = side.parsed.source, traced.start
+    raw = source[start : traced.end]
+    number = ""
+    found = read_clause_number(raw)
+    if found is not None and (kind == "heading" or len(found[0]) >= PARAGRAPH_CLAUSE_MIN_DEPTH):
+        rest = raw[found[2] :]
+        gap = len(rest) - len(rest.lstrip())
+        if "\n" in rest[:gap]:  # 번호만 있는 첫 줄 — 둘째 줄의 머리(들여쓰기 · ">")가 글에 섞인다
+            return None
+        number, start, raw = raw[: found[2]], start + found[2] + gap, rest[gap:]
+    if "\n" in raw:
+        lines = _read_soft_lines(side, index) if kind != "caption" else None
+        if lines is None:
+            return None
+        raw = " ".join(lines)
+        raw = raw[len(number) :].lstrip() if number else raw
+    return Segment(kind, raw, raw, start, traced.end, number=number, is_line_start=kind == "text" and not number)
+
+
+def _read_soft_lines(side: PairSide, index: int) -> list[str] | None:
+    """여러 줄 문단의 줄들 — 줄 머리를 뗀 글은 파서가 안다. 부드러운 줄바꿈은 화면에서 빈칸이라 한 줄로 이어도 같은 글이고, 굳은 줄바꿈은 이으면 사라지니 None."""
+    inline = side.parsed.tokens[index + 1]
+    if any(child.type == "hardbreak" for child in inline.children or []):
+        return None
+    return [line.strip() for line in inline.content.split("\n")]
+
+
+def _read_cell(source: str, number: int, traced: TracedText) -> Segment:
+    raw = source[traced.start : traced.end]
+    text = raw.replace("\\|", "|")
+    return Segment("cell", text if text.strip() else "", raw, traced.start, traced.end, name=str(number))
+
+
+def _read_labels(source: str, block: PairBlock, traced: Sequence[TracedText]) -> tuple[Segment, ...]:
+    """상자 · 화살표 글 — 글을 적지 않아 id가 곧 글인 상자는 뺀다(바꿀 자리가 id뿐이다)."""
+    assert block.chart is not None  # 부르는 쪽이 본다 — 타입 좁히기
+    segments: list[Segment] = []
+    for label, place in zip(list_labels(block.chart), traced, strict=True):
+        if label.is_written:
+            text = label.text.replace("\n", "<br>") if label.text.strip() else ""
+            lead = label.source if label.source is not None else label.name
+            segments.append(Segment("label", text, source[place.start : place.end], place.start, place.end, name=label.name, lead=lead))
+    return tuple(segments)

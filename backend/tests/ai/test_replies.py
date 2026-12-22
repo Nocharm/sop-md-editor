@@ -1,0 +1,189 @@
+"""The model's answer, piece by piece (D77) — every reason code of the contract, what is only asked again, how an answer is written into its place, and that a hostile answer cannot leave its piece."""
+
+import time
+from typing import get_args
+
+import pytest
+
+from app.ai.replies import SOFT_PROBLEMS, DraftFailure, Problem, check_reply, clean_reply, describe_problem, encode_text, fit_cell, read_items
+from app.ai.segments import Segment, SegmentKind
+
+KO = "30분 동안 칭량한다."
+
+
+def seg(text: str, kind: SegmentKind = "text", **fields: str) -> Segment:
+    return Segment(kind, text, text, 0, len(text), is_line_start=kind == "text", **fields)
+
+
+def check(sent: Segment, reply: str | None, to_lang: str = "en") -> Problem | None:
+    return check_reply(sent, None if reply is None else clean_reply(reply, sent), to_lang)
+
+
+# --- 까닭마다 ---------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sent", "reply", "problem"),
+    [
+        (seg(KO), "Weigh for 30 minutes.", None),
+        (seg(KO), "  Weigh for 30 minutes.\n", None),
+        (seg(KO), None, "no_reply"),
+        (seg(KO), "   ", "empty"),
+        (seg(KO), "30분  동안 칭량한다.", "same"),
+        (seg(KO), "Weigh 칭량한다 for 30 minutes.", "language"),
+        (seg(KO), "Weigh for 30분.", "language"),  # one syllable is not a word, but a unit left on its number is
+        (seg("끝", "label"), "끝 (end)", None),  # a single syllable next to English is let through — the person reads it
+        (seg("끝", "cell"), "이음", "language"),
+        (seg(KO), "Weigh for 30 minutes. " + "This sentence explains the translation. " * 5, "long"),
+        (seg("끝", "label"), "x" * 501, "long"),
+        (seg(KO), "- Weigh for 30 minutes.", "marks"),
+        (seg(KO), "## Weigh for 30 minutes.", "marks"),
+        (seg(KO), "1. Weigh for 30 minutes.", "marks"),
+        (seg(KO), "> Weigh for 30 minutes.", "marks"),
+        (seg(KO), "::: note Weigh for 30 minutes.", "marks"),
+        (seg(KO), "```\nWeigh for 30 minutes.\n```", "marks"),
+        (seg(KO), "Weigh for `30` minutes.", "marks"),
+        (seg(KO), "<b>Weigh</b> for 30 minutes.", "marks"),
+        (seg(KO), "Weigh<br>for 30 minutes.", "marks"),  # a line break belongs to cells and boxes only
+        (seg(KO), "Weigh for 30 minutes. {#b-zzzz}", "marks"),
+        (seg(KO), "Weigh for 30 minutes. {#b-zzzz .ai-draft}", "marks"),
+        (seg(KO), "**Weigh for 30 minutes.", "marks"),
+        (seg(KO), "Weigh for 30\x07 minutes.", "marks"),
+        (seg(KO), "Weigh for 30\x00 minutes.", "marks"),
+        (seg(KO), "Weigh for 30\N{ZERO WIDTH SPACE} minutes.", "marks"),
+        (seg(KO), "Weigh for 30 \N{RIGHT-TO-LEFT OVERRIDE}setunim.", "marks"),  # it would read as something else than what is saved
+        (seg(KO), "Weigh for 30 minutes. " + chr(0xD83D), "marks"),
+        (seg("세척", "cell"), "^^", "marks"),
+        (seg("두 줄<br>글", "cell"), "Two lines<br>of text", None),
+        (seg("두 줄<br>글", "cell"), "Two lines<div>of text", "marks"),
+        (seg("시작", "label"), "<script>alert(1)</script>", "marks"),
+        (seg("시작", "label"), "**Start**", "marks"),
+        (seg("시작", "label"), "Start<br>here", None),
+        (seg(":icon[goggles] 보안경을 쓴다"), "Wear goggles", "icons"),
+        (seg(":icon[goggles] 보안경과 :icon[gloves] 장갑"), "Wear :icon[gloves] gloves and :icon[goggles] goggles", "icons"),
+        (seg("보안경을 쓴다"), "Wear :icon[goggles] goggles", "icons"),
+        (seg(":icon[goggles] 보안경을 쓴다"), "Wear :icon[goggles] goggles", None),
+        (seg("[기준서](https://a.b/1)를 본다"), "See [the standard](https://evil.example/1)", "links"),
+        (seg("[기준서](https://a.b/1)를 본다"), "See the standard", "links"),
+        (seg("전원을 끈다"), "Turn [it](https://evil.example) off", "links"),
+        (seg("전원을 끈다"), "Turn it off ![x](https://evil.example/pixel.png)", "links"),
+        (seg("전원을 끈다"), "Turn it off <https://evil.example>", "links"),
+        (seg("[가](https://a.b/1)와 [나](https://a.b/2)"), "[B](https://a.b/2) and [A](https://a.b/1)", None),  # the words may come in another order
+        (seg(KO), "Weigh for 3 minutes.", "numbers"),
+        (seg(KO), "Weigh.", "numbers"),
+        (seg(KO), "Weigh for 30 hours.", "units"),
+        (seg("3.5 mL를 넣는다"), "3.5 mL is added.", None),  # a number at the start is not a list mark
+        (seg("영하 20℃에서 보관한다"), "-20 °C is the storage temperature.", "numbers"),
+        (seg("\\- 5 ℃에서 보관한다"), "- 5 °C is the storage temperature.", None),  # the original starts with that mark too
+        (seg("1) 저울", "cell"), "1) Balance", None),
+        (seg("`시작`을 누른다"), "Press `시작`", None),
+        (seg("`시작`을 누른다"), "Press `Start`", "marks"),
+    ],
+)
+def test_each_answer_gets_the_first_reason_that_stops_it(sent: Segment, reply: str | None, problem: Problem | None) -> None:
+    assert check(sent, reply) == problem
+
+
+@pytest.mark.parametrize(
+    ("sent", "reply", "problem"),
+    [
+        (seg("Weigh the material slowly."), "원료를 천천히 칭량한다.", None),
+        (seg("Weigh the material slowly."), "Weigh the material slowly.", "same"),
+        (seg("Weigh the material slowly."), "Weigh all of the material very slowly.", "language"),
+        (seg("Weigh the raw material slowly and record it."), "원료를 weigh 하고 the raw material slowly and 기록한다.", "language"),  # four of its words left in a row
+        (seg("Milli-Q", "cell"), "Milli-Q", None),  # a name may stay as it is — a whole block that stays as it is does not pass (drafts.py)
+        (seg("Empower", "cell"), "Empower", None),
+        (seg("Mix for 30 min."), "30분 동안 섞는다.", None),
+        (seg("Mix for 30 min."), "30시간 동안 섞는다.", "units"),
+    ],
+)
+def test_the_same_reasons_for_korean(sent: Segment, reply: str, problem: Problem | None) -> None:
+    assert check(sent, reply, "ko") == problem
+
+
+def test_every_reason_is_a_contract_code_or_one_that_is_only_asked_again() -> None:
+    assert set(get_args(Problem)) - SOFT_PROBLEMS == set(get_args(DraftFailure)) - {"shape", "too_long", "changed"}
+    assert SOFT_PROBLEMS == {"numbers", "units"}
+
+
+def test_the_model_is_told_what_was_wrong_in_one_sentence_without_the_text() -> None:
+    sent = seg("30분 동안 2회 섞는다.")
+
+    for problem in get_args(Problem):
+        told = describe_problem(problem, sent, "Mix 3 times for 30 hours. SECRET", "en")
+        assert told.endswith(".") and "SECRET" not in told and "섞는다" not in told
+    assert describe_problem("numbers", sent, "Mix 3 times for 30 minutes.", "en") == "The numbers differ from the original. Only in the original: 2. Only in the earlier answer: 3."
+    assert describe_problem("units", sent, "Mix 2 times for 30 hours.", "en") == "A unit differs from the original: 30 min became 30 h."
+
+
+# --- 답 읽기 -----------------------------------------------------------------------------------------------------------------------
+
+
+def test_one_bad_item_does_not_lose_the_others() -> None:
+    data = {
+        "items": [
+            {"n": 1, "text": "a"}, {"n": "2", "text": "b"}, {"n": 3, "text": None}, {"n": 4}, {"text": "no number"}, "x", None, {"n": True, "text": "bool"},
+            {"n": 1, "text": "the second answer for one"}, {"n": 5, "text": "e", "html": "<b>"}, {"n": 1.0, "text": "float"}, {"n": "9" * 40, "text": "huge"},
+        ]
+    }
+
+    assert read_items(data) == {1: "a", 2: "b", 5: "e"}
+    assert read_items({}) == read_items({"items": None}) == read_items({"items": {"n": 1}}) == {}
+
+
+def test_a_clause_number_the_model_put_back_is_taken_off() -> None:
+    heading = seg("원료 칭량", "heading", number="6.2")
+
+    assert clean_reply(" 6.2 Weighing ", heading) == "Weighing"
+    assert clean_reply("6.25 Weighing", heading) == "6.25 Weighing" and clean_reply("6.2", heading) == "6.2"
+    assert clean_reply("30 minutes", seg("30분")) == "30 minutes"
+
+
+# --- 쓰는 꼴 ------------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("Weigh it.", "Weigh it."),
+        ("two\n\n lines", "two lines"),
+        ("- 5 °C", "\\- 5 °C"),
+        ("# 3 tank", "\\# 3 tank"),
+        ("#3 tank", "#3 tank"),
+        ("-20 °C", "-20 °C"),
+        ("> 5 °C", "\\> 5 °C"),
+        ("1. first", "1\\. first"),
+        ("1) first", "1\\) first"),
+        ("1.5 mL", "1.5 mL"),
+        ("---", "\\---"),
+        ("[a]: https://x.y", "\\[a]: https://x.y"),
+        ("::: note", "\\::: note"),
+    ],
+)
+def test_a_paragraph_stays_a_paragraph(text: str, written: str) -> None:
+    from app.dialect import parse_document
+
+    assert encode_text(text, seg("글")) == written
+    assert encode_text(text, Segment("heading", "글", "글", 0, 1)) == text.replace("\n\n ", " ")  # behind "## 6.2" nothing can start a block
+    parsed = parse_document(encode_text(text, seg("글")) + " {#b-p001}\n")
+    assert [(block.kind, block.id) for block in parsed.blocks] == [("paragraph", "b-p001")]
+
+
+def test_cells_keep_their_bars_and_boxes_their_quotes() -> None:
+    cell = seg("가", "cell")
+
+    assert encode_text("a|b \\| c\nd", cell) == r"a\|b \| c<br>d"
+    assert encode_text('Say "go" <now>', seg("가", "label", lead="n1")) == "Say #quot;go#quot; #lt;now>"
+    assert encode_text("one<br>two\nthree", seg("가", "label", lead="n1")) == "one<br>two<br>three"
+    empty = Segment("cell", "", "   ", 5, 8)
+    assert (fit_cell("text", empty), fit_cell("", empty), fit_cell("", cell)) == (" text ", "   ", " ")  # "||" would join two cells
+
+
+def test_long_hostile_answers_are_checked_in_linear_time() -> None:
+    sent = seg("가" * 16_000)
+    started = time.perf_counter()
+    for reply in ("a" * 60_000, "a " * 30_000, " " * 30_000 + "a", "a" + " " * 60_000 + "b", "](" * 30_000, "a, " * 20_000, "<" * 60_000, "`" * 60_000, "\n \n" * 20_000 + "a"):
+        check(sent, reply)
+        encode_text(reply, seg("글"))
+
+    assert time.perf_counter() - started < 5.0

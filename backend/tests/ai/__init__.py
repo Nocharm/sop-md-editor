@@ -1,18 +1,24 @@
-"""AI 시험 도우미 — 진짜 소켓의 가짜 모델 서버(원시 · 가짜 AI 서버), 설정 바꾸기, ai_calls 읽기."""
+"""AI 시험 도우미 — 진짜 소켓의 가짜 모델 서버(원시 · 가짜 AI 서버), 설정 바꾸기, ai_calls 읽기, call_chat 자리의 번역 모델(FakeModel)."""
 
 import json
+import re
 import socket
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy import delete, select
 
+from app.ai.client import AiEndpoint, AiReply
 from app.ai.models import AiCall
 from app.db import SessionLocal
 
 Behaviour = Callable[[socket.socket, "RawRequest"], None]
+DATA_RE = re.compile(r"<<<DATA (\w+)>>>\n(.*)\n<<<END DATA \1>>>", re.DOTALL)
+_MINUTES_RE = re.compile(r"(\d+)분")
+_HANGUL_RUN_RE = re.compile("[가-힣]+")
 
 
 @dataclass
@@ -120,3 +126,37 @@ async def clear_calls() -> None:
     async with SessionLocal() as session:
         await session.execute(delete(AiCall))
         await session.commit()
+
+
+def pretend(text: str) -> str:
+    """얌전한 모델의 번역 흉내 — 분은 minutes로, 한글 덩이는 word로. 숫자 · 아이콘 · 주소 · 굵게는 그대로 둔다."""
+    return _HANGUL_RUN_RE.sub("word", _MINUTES_RE.sub(r"\1 minutes ", text)).strip()
+
+
+@dataclass
+class FakeModel:
+    """call_chat 자리에 끼우는 번역 모델 — 구분 줄 사이의 데이터를 읽어 조각마다 translate(항목)로 답한다. None이면 그 조각을 빠뜨린다.
+
+    on_call은 답하기 전에 그 호출의 차례(1부터)로 불린다 — 모델이 생각하는 사이 다른 사람이 저장하는 일, 화면이 끊는 일, 실패를 여기서 흉내 낸다."""
+
+    translate: Callable[[dict[str, Any]], str | None] = lambda item: pretend(item["text"])
+    on_call: Callable[[int], Awaitable[None]] | None = None
+    payloads: list[dict[str, Any]] = field(default_factory=list)
+    systems: list[str] = field(default_factory=list)
+
+    async def __call__(self, _endpoint: AiEndpoint, messages: list[dict[str, str]], *, max_tokens: int, timeout: float) -> AiReply:
+        system, user = messages
+        found = DATA_RE.search(user["content"])
+        assert found is not None
+        payload = json.loads(found.group(2))
+        self.systems.append(system["content"])
+        self.payloads.append(payload)
+        if self.on_call is not None:
+            await self.on_call(len(self.payloads))
+        texts = [(item["n"], self.translate(item)) for item in payload["items"]]
+        return AiReply(json.dumps({"items": [{"n": n, "text": text} for n, text in texts if text is not None]}, ensure_ascii=False), False, 11, 7)
+
+    @property
+    def asked(self) -> list[list[str]]:
+        """물음마다 보낸 조각 글."""
+        return [[item["text"] for item in payload["items"]] for payload in self.payloads]

@@ -14,7 +14,7 @@ The data object has these fields:
 - `examples`: pairs from this same document that a person has already confirmed. Follow their terms and wording.
 - `before` and `after`: the text right before and after the items, for context only. Do not translate them.
 - `items`: the pieces to translate. Each has a number `n`, a `kind` (`heading`, `text`, `cell`, `caption` or `label` — a box or arrow of a flowchart), the `section` it sits under, and its `text`.
-- `problems` (optional): what was wrong with an earlier answer for an item, by `n`. Fix exactly that.
+- `problems` (optional): for some of the items, by `n`, the `problem` an earlier answer had. Fix exactly that.
 
 ## How to answer
 

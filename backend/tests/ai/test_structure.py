@@ -62,3 +62,19 @@ def test_no_outside_model_sdk_in_the_code_or_the_requirements() -> None:
 
 def test_the_prompts_are_the_two_files_the_contract_names() -> None:
     assert sorted(path.name for path in (APP / "ai" / "prompts").iterdir()) == ["check.md", "translate.md"]
+
+
+PURE_MODULES = ("segments", "replies", "targets", "payloads", "insert")
+PURE_IMPORTS = (
+    "app.dialect", "app.pairs.check", "app.pairs.numbers", "app.pairs.units", "app.pairs.wrong_lang", "app.templates.numbering", "app.templates.rules",
+    "app.text_input", "app.pdf.glyphs", "markdown_it.token", *(f"app.ai.{name}" for name in PURE_MODULES),
+)
+
+
+def test_choosing_checking_and_inserting_drafts_stay_pure() -> None:
+    """초안의 판정은 DB · 망 없이 — 잠그지 않고 스레드에서 돌고, 시험이 원문만 주고 본다."""
+    for name in PURE_MODULES:
+        for found in read_imports(APP / "ai" / f"{name}.py"):
+            is_own = found.startswith(("app.", "markdown_it", "fastapi", "sqlalchemy", "pydantic"))
+            assert not is_own or found.startswith(PURE_IMPORTS), f"app/ai/{name}.py imports {found} — keep DB, network and settings in drafts.py and views.py"
+        assert not read_imports(APP / "ai" / f"{name}.py") & NETWORK_MODULES

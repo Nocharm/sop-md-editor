@@ -1,0 +1,320 @@
+"""Putting drafts into the source (D77) — only the words change: tables keep their shape and merges, flowcharts their box ids and arrows, lists and boxes their nesting. The whole source is read
+again and a block that breaks anything else is left out. And the way back: a discarded draft is the copy again (D74)."""
+
+import random
+import re
+
+import pytest
+
+from app.ai.insert import Draft, InsertPlan, discard_drafts, plan_insert
+from app.ai.replies import SOFT_PROBLEMS, check_reply, clean_reply
+from app.ai.targets import DraftTarget, list_targets
+from app.dialect import build_doc_tree, check_dialect, parse_document
+from app.dialect.flowchart.view import read_flowchart_text
+from app.pairs import PairSide, build_pair_side, check_pairs
+from tests.ai import pretend
+from tests.ai.test_segments import RICH_KO
+from tests.ai.test_targets import RULES
+from tests.pairs import FRONT_EN, make_side
+from tests.synthetic import MARKUP_PIECES, build_flowchart_source, build_random_source, mark_blocks
+
+HALF = RICH_KO.replace("   - 습도는 60% 이하 {#b-0008}\n", "").replace("전원을 끄지 않는다. {#b-0011}\n\n", "")
+
+
+def find_targets(mine: PairSide, other: PairSide) -> dict[str, DraftTarget]:
+    return list_targets(mine, other, created_lang=other.lang, rules=RULES)
+
+
+def translate(target: DraftTarget, reply: str | None = None) -> Draft:
+    texts = {number: pretend(target.segments[number].text) if reply is None else reply for number in target.asked}
+    return Draft(target, texts, is_ai=bool(target.asked))
+
+
+def insert_all(mine: PairSide, other: PairSide) -> InsertPlan:
+    return plan_insert(mine, other, [translate(target) for target in find_targets(mine, other).values()])
+
+
+def list_blocking(side: PairSide, other: PairSide) -> list[tuple[str, str | None]]:
+    return [(issue.code, issue.block_id) for issue in check_pairs(side, other) if issue.severity == "block"]
+
+
+# --- 세 시작 ----------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("start", [RICH_KO, "", HALF], ids=["copy", "empty", "half"])
+def test_a_rich_document_is_drafted_whole_from_a_copy_an_empty_source_and_a_half_one(start: str) -> None:
+    mine, other = make_side("en", start), make_side("ko", RICH_KO)
+
+    plan = insert_all(mine, other)
+
+    assert plan.refused == () and set(plan.inserted) == set(other.blocks)
+    assert list(plan.side.blocks) == list(other.blocks)  # the order of the other language
+    assert list_blocking(plan.side, other) == []
+    assert {issue.code for issue in check_dialect(plan.side.parsed) if issue.severity == "block"} == {"ai_draft"}
+    assert not re.search("[가-힣]", plan.side.parsed.source.removeprefix(FRONT_EN))
+    marked = {block_id for block_id, block in plan.side.blocks.items() if block.ref.is_draft}
+    assert marked == set(other.blocks) - {"b-0001"}  # the chapter name is the template's, nobody has to confirm it
+    assert "# 1 Purpose {#b-0001}\n" in plan.side.parsed.source
+
+
+def test_only_the_words_of_a_copy_change() -> None:
+    mine, other = make_side("en", RICH_KO), make_side("ko", RICH_KO)
+
+    source = insert_all(mine, other).side.parsed.source.removeprefix(FRONT_EN)
+
+    def strip_words(text: str) -> str:
+        return re.sub(r"[가-힣]+|word|minutes| ", "", text.replace(" .ai-draft", "").replace("Purpose", ""))
+
+    assert strip_words(source) == strip_words(RICH_KO.replace("\n   둘째 줄은", "").replace("\n> 두 줄째", ""))
+    assert "| ^^ | 20 minutes || word word<br>word |" in source and "| word | 3word | mg | N/A |" in source and "word\\|word" in source
+    assert "|:---|---:|---|---|" in source
+    assert "\n   ::: why\n   word word word word word. {#b-0006 .ai-draft}\n   :::\n" in source
+    assert "\n1. word word. word word word word. {#b-0004 .ai-draft}\n2. word word. {#b-0005 .ai-draft}\n" in source
+    assert "\n> word word word word. word word {#b-0009 .ai-draft}\n" in source
+
+
+def test_a_table_keeps_its_grid_and_merges() -> None:
+    mine, other = make_side("en", RICH_KO), make_side("ko", RICH_KO)
+
+    drafted = insert_all(mine, other).side
+
+    assert drafted.blocks["b-0012"].table == other.blocks["b-0012"].table
+    [grid] = [token.meta["grid"] for token in drafted.parsed.tokens if token.type == "table_open"]
+    assert [[(cell.text, cell.colspan, cell.rowspan) for cell in row if not cell.covered] for row in grid.rows][2] == [("20 minutes", 2, 1), ("word word\nword", 1, 1)]
+
+
+def test_a_flowchart_keeps_its_box_ids_arrows_and_places() -> None:
+    mine, other = make_side("en", RICH_KO), make_side("ko", RICH_KO)
+
+    drafted, original = (side.blocks["b-0015"].chart for side in (insert_all(mine, other).side, other))
+
+    assert drafted is not None and original is not None
+    assert [(box.id, box.kind) for box in drafted.boxes] == [(box.id, box.kind) for box in original.boxes]
+    assert [(arrow.source, arrow.target) for arrow in drafted.arrows] == [(arrow.source, arrow.target) for arrow in original.arrows]
+    assert (drafted.direction, dict(drafted.cells)) == (original.direction, dict(original.cells))
+    assert [box.text for box in drafted.boxes] == ["word", "word 25℃ (±2℃) word\nword", "word word?"]
+
+
+def test_hostile_box_texts_stay_texts() -> None:
+    ko = '{#b-f001}\n```mermaid\nflowchart TD\n    n1["시작"]\n    n2["끝"]\n    n1 --> n2\n```\n'
+    mine, other = make_side("en", ko), make_side("ko", ko)
+    [target] = find_targets(mine, other).values()
+
+    plan = plan_insert(mine, other, [Draft(target, {0: 'Go"] --> n9["x', 1: "end; style n1 fill:#f00; %%{init}%%"})])
+
+    chart = plan.side.blocks["b-f001"].chart
+    assert chart is not None and [(box.id, box.text) for box in chart.boxes] == [("n1", 'Go"] --> n9["x'), ("n2", "end; style n1 fill:#f00; %%{init}%%")]
+    assert [(arrow.source, arrow.target) for arrow in chart.arrows] == [("n1", "n2")]
+    fence = plan.side.parsed.source.split("```mermaid\n")[1].split("\n```")[0]
+    assert not read_flowchart_text(fence).issues
+
+
+# --- 장 이름 · 옮길 글자가 없는 블록 ------------------------------------------------------------------------------------------------
+
+
+def test_blocks_without_a_word_of_ai_carry_no_mark() -> None:
+    ko = "# 1 목적 {#b-h001}\n\n![](asset:a-abcd1234) {#b-g001}\n\n10 mg {#b-p001}\n\n저울 {#b-p002}\n"
+    mine, other = make_side("en", ""), make_side("ko", ko)
+
+    side = insert_all(mine, other).side
+
+    assert side.parsed.source.removeprefix(FRONT_EN).split("\n\n")[:4] == [
+        "# 1 Purpose {#b-h001}", "![](asset:a-abcd1234) {#b-g001}", "10 mg {#b-p001}", "word {#b-p002 .ai-draft}"
+    ]
+
+
+def test_underlined_and_closed_titles_are_marked_too() -> None:
+    ko = "## 1.1 안전 {#b-h001} ##\n\n준비물 {#b-h002}\n---\n\n끝 {#b-p001}\n"
+
+    for start in ("", ko):
+        side = insert_all(make_side("en", start), make_side("ko", ko)).side
+        assert side.parsed.source.removeprefix(FRONT_EN).rstrip("\n") == (
+            "## 1.1 word {#b-h001 .ai-draft} ##\n\nword {#b-h002 .ai-draft}\n---\n\nword {#b-p001 .ai-draft}"
+        )
+
+
+def test_the_chapter_name_is_the_one_the_check_would_put_there() -> None:
+    from app.dialect import apply_edits
+    from app.templates.rules import check_template
+
+    ko = "# 1 목적 {#b-h001}\n\n# 2. 적용 범위 {#b-h002} ##\n\n책임 {#b-h003}\n===\n"
+    mine, other = make_side("en", ko), make_side("ko", ko)
+
+    fixes = [edit for issue in check_template(mine.parsed, RULES, lang="en", kind="SOP") if issue.code == "section_extra" for edit in issue.fix]
+
+    assert insert_all(mine, other).side.parsed.source == apply_edits(mine.parsed.source, fixes)
+    assert len(fixes) == 3
+
+
+# --- 다시 해석해 확인 --------------------------------------------------------------------------------------------------------------
+
+
+def test_a_block_that_breaks_the_source_is_left_out_and_the_others_go_in() -> None:
+    ko = "앞 문단 {#b-p001}\n\n가운데 문단 {#b-p002}\n\n뒤 문단 {#b-p003}\n\n끝 문단 {#b-p004}\n"
+    mine, other = make_side("en", ko), make_side("ko", ko)
+    targets = find_targets(mine, other)
+
+    drafts = [translate(targets["b-p001"]), translate(targets["b-p002"], "a <div> of text"), translate(targets["b-p003"]), translate(targets["b-p004"])]
+    plan = plan_insert(mine, other, drafts)
+
+    assert (plan.inserted, plan.refused) == (("b-p001", "b-p003", "b-p004"), ("b-p002",))
+    assert "가운데 문단 {#b-p002}" in plan.side.parsed.source and "raw_html" not in {issue.code for issue in check_dialect(plan.side.parsed)}
+
+
+def test_a_character_the_pdf_cannot_print_is_a_new_block_unless_the_original_has_it() -> None:
+    ko = "시작한다 {#b-p001}\n\n끝낸다 \N{GRINNING FACE} {#b-p002}\n"
+    mine, other = make_side("en", ""), make_side("ko", ko)
+    targets = find_targets(mine, other)
+
+    plan = plan_insert(mine, other, [translate(targets["b-p001"], "Start \N{GRINNING FACE}"), translate(targets["b-p002"], "End \N{GRINNING FACE}")])
+
+    assert (plan.inserted, plan.refused) == (("b-p002",), ("b-p001",))
+
+
+def test_a_draft_that_would_lose_the_shape_of_its_pair_is_left_out() -> None:
+    ko = "{#b-t001}\n| 가 | 나 |\n|---|---|\n| 다 | 라 |\n"
+    mine, other = make_side("en", ko), make_side("ko", ko)
+    [target] = find_targets(mine, other).values()
+
+    plan = plan_insert(mine, other, [Draft(target, {0: "a", 1: "b", 2: "^^", 3: "d"})])  # the reply check stops this one before it gets here
+
+    assert (plan.inserted, plan.refused, plan.side) == ((), ("b-t001",), mine)
+
+
+def test_blocks_that_were_broken_before_do_not_stop_the_draft_next_to_them() -> None:
+    ko = "앞 문단 {#b-p001}\n\n<div>원시 HTML</div>\n\n뒤 문단 {#b-p003}\n"
+    mine, other = make_side("en", ko), make_side("ko", ko)
+
+    assert insert_all(mine, other).inserted == ("b-p001", "b-p003")
+
+
+def test_missing_blocks_of_one_place_keep_the_order_of_the_other_language_whichever_comes_first() -> None:
+    ko = "처음 {#b-p000}\n\n" + "\n\n".join(f"- 항목 {n} {{#b-l00{n}}}" for n in range(1, 6)) + "\n\n끝 {#b-p009}\n"
+    mine, other = make_side("en", "First {#b-p000}\n\nLast {#b-p009}\n"), make_side("ko", ko)
+
+    side = mine
+    for batch in (("b-l004", "b-l005"), ("b-l001", "b-l002"), ("b-l003",)):  # two batches are on their way at once
+        targets = find_targets(side, other)
+        side = plan_insert(side, other, [translate(targets[block_id]) for block_id in batch]).side
+
+    assert list(side.blocks) == list(other.blocks)
+    lists = [node for node in build_doc_tree(side.parsed)["blocks"] if node["t"] == "list"]
+    assert [len(node["items"]) for node in lists] == [5]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_random_sources_only_change_in_the_blocks_that_were_drafted(seed: int) -> None:
+    rng = random.Random(seed)
+    inserted = 0
+    for _ in range(500):
+        ko = build_random_source(rng)
+        if ko is None or not re.search("[가-힣]", ko):
+            continue
+        lines = [line for line in ko.split("\n") if rng.random() > 0.15] if rng.random() < 0.5 else ko.split("\n")
+        try:
+            en = mark_blocks("\n".join(lines))
+        except ValueError:
+            continue
+        mine, other = build_pair_side("en", en), build_pair_side("ko", ko)
+        drafts = [translate(target) for target in find_targets(mine, other).values()]
+        usable = [d for d in drafts if all(check_reply(d.target.segments[n], text, "en") in {None, *SOFT_PROBLEMS} for n, text in d.texts.items())]
+
+        plan = plan_insert(mine, other, usable)
+
+        def keep(side: PairSide, drafted: frozenset[str] = frozenset(plan.inserted)) -> list[object]:
+            return [(ref.id, side.outline.get(ref.id or "")) for ref in side.parsed.blocks if ref.id not in drafted]
+
+        assert keep(plan.side) == keep(mine), ko
+        assert {*plan.inserted, *plan.refused} == {draft.block_id for draft in usable}, ko
+        assert all(plan.side.blocks[draft.block_id].ref.is_draft for draft in usable if draft.is_ai and draft.block_id in plan.inserted), ko
+        inserted += len(plan.inserted)
+    assert inserted > 40
+
+
+def answer_badly(rng: random.Random, text: str) -> str:
+    """모델의 못된 답 — 번역에 표시를 끼워 넣거나 마크다운 조각만 늘어놓는다."""
+    base = re.sub("[가-힣]+", lambda _: rng.choice(("the scale", "Weigh", "30 minutes", "a")), text)
+    piece = re.sub("[가-힣]+", "word", rng.choice(MARKUP_PIECES))
+    if rng.random() < 0.3:
+        return "".join(re.sub("[가-힣]+", "word", rng.choice(MARKUP_PIECES)) for _ in range(rng.randint(1, 8)))
+    at = rng.randint(0, len(base))
+    return base[:at] + piece + base[at:]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_bad_answers_never_reach_outside_their_block_or_lose_the_mark(seed: int) -> None:
+    rng = random.Random(seed)
+    counts = {"in": 0, "out": 0}
+    for _ in range(60):
+        ko = rng.choice((RICH_KO, build_flowchart_source(rng)))
+        mine, other = make_side("en", rng.choice((ko, ""))), make_side("ko", ko)
+        drafts = []
+        for target in find_targets(mine, other).values():
+            texts = {}
+            for n in target.asked:
+                reply = clean_reply(answer_badly(rng, target.segments[n].text), target.segments[n])
+                usable = check_reply(target.segments[n], reply, "en") in {None, *SOFT_PROBLEMS}
+                texts[n] = reply if usable else pretend(target.segments[n].text)
+            drafts.append(Draft(target, texts, is_ai=bool(target.asked)))
+
+        plan = plan_insert(mine, other, drafts)
+
+        inserted = set(plan.inserted)
+        assert [(ref.id, mine.outline[ref.id or ""]) for ref in mine.parsed.blocks if ref.id not in inserted] == [
+            (ref.id, plan.side.outline[ref.id or ""]) for ref in plan.side.parsed.blocks if ref.id not in inserted
+        ]
+        assert {issue.code for issue in check_dialect(plan.side.parsed) if issue.severity == "block"} <= {"ai_draft"}
+        for draft in drafts:
+            block, original = plan.side.blocks.get(draft.block_id), other.blocks[draft.block_id]
+            if draft.block_id not in inserted or block is None:
+                continue
+            assert block.ref.is_draft == draft.is_ai and (block.kind, block.table, block.icons) == (original.kind, original.table, original.icons)
+            if original.chart is not None and block.chart is not None:
+                assert [(box.id, box.kind) for box in block.chart.boxes] == [(box.id, box.kind) for box in original.chart.boxes]
+                assert [(arrow.source, arrow.target) for arrow in block.chart.arrows] == [(arrow.source, arrow.target) for arrow in original.chart.arrows]
+        counts["in"] += len(inserted)
+        counts["out"] += len(plan.refused)
+    assert counts["in"] > 200 and counts["out"] > 0
+
+
+# --- 버리기 ------------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("start", [RICH_KO, ""], ids=["copy", "empty"])
+def test_a_discarded_draft_is_the_copy_again_without_the_mark(start: str) -> None:
+    mine, other = make_side("en", start), make_side("ko", RICH_KO)
+    drafted = insert_all(mine, other).side
+    ids = [block_id for block_id, block in drafted.blocks.items() if block.ref.is_draft]
+
+    side, kept = discard_drafts(drafted, other, ids)
+
+    assert kept == [] and not any(ref.is_draft for ref in side.parsed.blocks)
+    assert {block_id: side.blocks[block_id].plain for block_id in ids} == {block_id: other.blocks[block_id].plain for block_id in ids}
+    assert set(find_targets(side, other)) == set(ids)  # and may be drafted again
+    assert side.outline["b-0012"][:6] == other.outline["b-0012"][:6]
+
+
+def test_discarding_a_draft_whose_shape_a_person_changed_copies_the_whole_block() -> None:
+    ko = "앞 {#b-p001}\n\n- {#b-x}\n\n{#b-t001}\n| 가 | 나 |\n|---|---|\n| 다 | 라 |\n\n뒤 {#b-p002}\n".replace("- {#b-x}\n\n", "")
+    en = "Before {#b-p001}\n\n{#b-t001 .ai-draft}\n| a | b | c |\n|---|---|---|\n| d | e | f |\n| g | h | i |\n\nAfter {#b-p002}\n"
+
+    side, kept = discard_drafts(make_side("en", en), make_side("ko", ko), ["b-t001"])
+
+    assert kept == []
+    assert side.parsed.source == FRONT_EN + "Before {#b-p001}\n\n{#b-t001}\n| 가 | 나 |\n|---|---|\n| 다 | 라 |\n\nAfter {#b-p002}\n"
+
+
+def test_a_draft_whose_original_is_gone_cannot_go_back() -> None:
+    mine, other = make_side("en", "Draft {#b-p001 .ai-draft}\n\nMore {#b-p002 .ai-draft}\n"), make_side("ko", "글 {#b-p002}\n")
+
+    side, kept = discard_drafts(mine, other, ["b-p001", "b-p002"])
+
+    assert kept == ["b-p001"] and side.parsed.source == FRONT_EN + "Draft {#b-p001 .ai-draft}\n\n글 {#b-p002}\n"
+
+
+def test_the_parsed_source_is_what_a_save_would_keep() -> None:
+    from app.dialect import ensure_block_ids
+
+    plan = insert_all(make_side("en", ""), make_side("ko", RICH_KO))
+
+    assert ensure_block_ids(parse_document(plan.side.parsed.source)) == []
