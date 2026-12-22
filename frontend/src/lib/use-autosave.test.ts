@@ -653,6 +653,23 @@ describe("startAutosave — leaving with text the server does not have", () => {
   });
 
   it.each([
+    ["all of it is in, so it lets go", "", []],
+    ["what was typed after that save stays kept", "?", ["가!?\n"]],
+  ])("is over even when the markers of that save cannot be placed any more — %s", async (_, later, kept) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const editor = setUp();
+    editor.type(1, "!");
+    editor.controller.saveNow();
+    if (later) editor.type(2, later);
+    const leaving = leave(editor);
+    editor.answers[0].resolve(answer(2, [{ start: 99, end: 99, text: " {#b-aaaa}" }]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.kept).toEqual(kept);
+    expect(editor.calls).toHaveLength(1);
+    expect(leaving.isOver).toBe(true);
+  });
+
+  it.each([
     ["changed elsewhere", new ApiError(409, "version_conflict", { current_version: 5 }, "x")],
     ["frozen by someone else", new ApiError(409, "revision_not_draft", {}, "x")],
   ])("keeps it, and sends nothing, when the source was %s", async (_, refusal) => {

@@ -1,5 +1,5 @@
 // 자동 저장 — 조용해지면 원문을 보내고, 서버가 단 표지를 그 사이 친 글 위에 얹고, 충돌 · 읽기 전용 · 로그인 끝 · 실패를 상태로 알린다.
-// 떠날 때 서버에 없는 글은 먼저 남기고(onLeave — kept-text) 한 번 더 보낸다. 곧바로 돌아온 화면은 그 저장의 답까지 기다렸다가 읽는다(last-saves).
+// 떠날 때 서버에 없는 글은 먼저 남기고(onLeave — kept-text) 한 번 더 보낸다. 곧바로 돌아온 화면은 그 저장의 답까지 기다렸다가 읽는다(last-saves). 답이 영영 오지 않으면 끊는다 — 글은 남긴 글로 보인다.
 // 서버가 원문을 쓰는 일(의견 받기)도 이 길을 지난다(applyServerWrite) — 원문 version을 아는 곳이 하나라, 친 글을 잃거나 받은 글을 다음 저장이 덮지 않는다.
 // 타이머 · 창 이벤트(떠날 때 · 탭 숨김 · Ctrl/Cmd+S)는 이 파일에만 둔다(ESLint — effect · 타이머는 공용 훅에만).
 import { ChangeSet, Compartment, StateEffect, type ChangeSpec } from "@codemirror/state";
@@ -14,6 +14,7 @@ import {
   AUTOSAVE_RETRY_MS,
   classifySaveFailure,
   isSaveShortcut,
+  LAST_SAVE_WAIT_MS,
   nextSaveState,
   shouldRetrySave,
   UnsavedTypingError,
@@ -345,6 +346,17 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved, onLe
   };
 }
 
+/** ended가 끝나거나 ms가 지나면 끝난다 */
+function endWithin(ended: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void ended.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 export interface UseAutosaveOptions {
   revisionId: number;
   lang: DocLang;
@@ -391,7 +403,7 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
     controllerRef.current = controller;
     return () => {
       controllerRef.current = null;
-      trackLastSave(revisionId, lang, controller.stop());
+      trackLastSave(revisionId, lang, endWithin(controller.stop(), LAST_SAVE_WAIT_MS));
     };
   }, [view, canWrite, revisionId, lang, initialVersion]);
 

@@ -17,6 +17,7 @@ export type SaveEvent =
 
 export const AUTOSAVE_DELAY_MS = 3000; // 마지막 타자 뒤 기다림 — 줄이면 저장 기록 · 요청이 늘어난다
 export const AUTOSAVE_RETRY_MS = 10000; // 닿지 못함 · 서버 오류 뒤 다시 시도 간격 — 줄이면 서버가 멈췄을 때 요청이 쌓인다
+export const LAST_SAVE_WAIT_MS = 10000; // 떠나며 보낸 저장의 답을 돌아온 화면이 기다리는 끝(떠난 때부터) — 줄이면 느린 저장보다 먼저 옛 글을 열어, 그 뒤의 저장이 스스로와 부딪친다
 
 const ANSWER_FOR: Record<Exclude<SaveEvent["type"], "edit" | "send" | "server-write">, SaveState> = {
   saved: "idle",

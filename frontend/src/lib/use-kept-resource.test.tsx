@@ -15,13 +15,13 @@ afterEach(() => {
 
 type Answer = { resolve: (value: string) => void; reject: (error: unknown) => void };
 
-async function mountResource(initialKey = "a") {
+async function mountResource(initialKey = "a", options?: Parameters<typeof useRereadUntilReached>[1]) {
   const answers: Answer[] = [];
   const load = vi.fn(() => new Promise<string>((resolve, reject) => answers.push({ resolve, reject })));
   let current: KeptResource<string> | null = null;
   function Host({ name }: { name: string }) {
     current = useKeptResource(name, load);
-    useRereadUntilReached(current);
+    useRereadUntilReached(current, options);
     return null;
   }
   const read = () => current as KeptResource<string>;
@@ -84,11 +84,14 @@ describe("useKeptResource", () => {
     expect(answers).toHaveLength(5);
   });
 
-  it("leaves a screen that has nothing yet to the person", async () => {
-    const { answers } = await mountResource();
+  it.each([
+    ["leaves a screen that has nothing yet to the person", undefined, 1],
+    ["tries the first read again too when the screen says nobody is there to do it", { withFirst: true }, 2],
+  ])("%s", async (_, options, reads) => {
+    const { answers } = await mountResource("a", options);
     vi.useFakeTimers();
     await act(async () => answers[0].reject(new ApiError(0, null, {}, "down")));
     await act(async () => vi.advanceTimersByTimeAsync(REREAD_RETRY_MS));
-    expect(answers).toHaveLength(1);
+    expect(answers).toHaveLength(reads);
   });
 });
