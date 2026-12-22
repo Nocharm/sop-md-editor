@@ -62,10 +62,24 @@ services:
       # bool · int — 빈 글은 기동을 막으므로 Settings 기본값과 같은 폴백
       HR_SYNC_ENABLED: ${HR_SYNC_ENABLED:-false}
       HR_SYNC_DELETE_CAP_PCT: ${HR_SYNC_DELETE_CAP_PCT:-20}
+      # 사내 SMTP 메일 — host · from · domain · public url이 다 있어야 켜진다. bool · int는 빈 글 폴백
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-25}
+      SMTP_SECURITY: ${SMTP_SECURITY:-none}
+      SMTP_ALLOW_PLAINTEXT_AUTH: ${SMTP_ALLOW_PLAINTEXT_AUTH:-false}
+      SMTP_CA_FILE: ${SMTP_CA_FILE:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_DOMAIN: ${MAIL_DOMAIN:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
+      REVIEW_DIGEST_MINUTES: ${REVIEW_DIGEST_MINUTES:-30}
     volumes:
       # db-backup 사이드카와 같은 호스트 폴더 — 관리 화면의 백업 목록 · 받기. 읽기 전용: backend는 덤프를 지우거나 고치지 않는다
       # ("Back up now" 요청은 DB 줄로 보낸다). 개발 스택에는 사이드카가 없어 빈 폴더가 붙고, 화면은 "사이드카 없음"을 보인다(.alive가 없다)
       - ${BACKUP_DIR:-./backups}:/backups:ro
+      # 사내 SMTP의 사설 CA(SMTP_CA_FILE=/certs/<파일>) — 배포 폴더의 certs/에 손으로 둔다(코드가 아니라 배포가 지우지 않고, 저장소에도 없다)
+      - ./certs:/certs:ro
     depends_on:
       db:
         condition: service_healthy

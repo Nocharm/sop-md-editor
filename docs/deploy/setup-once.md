@@ -13,6 +13,7 @@
 | ⑤ | 첫 배포와 확인 | A5 |
 | ⑥ | 백업 폴더 · 첫 덤프 확인 | A6 |
 | ⑦ | HR 동기화 처음 켜기 — 미리 보기 · 한 번 맞추기 뒤에 자동 | A7 |
+| ⑧ | 메일 처음 켜기 — 시험 메일이 sent가 된 뒤에 검토 차수를 연다 | A8 |
 
 ## A1. 서버 전제
 
@@ -55,6 +56,15 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `N8N_HR_TOKEN` | 웹훅의 X-API-Key 시크릿 — sop-archivist와 같은 값 |
 | `HR_SYNC_ENABLED` | 밤(06:30 KST) · 로그인 자동 맞추기. 처음에는 비움(false) — A7의 첫 맞추기를 본 뒤 `true` |
 | `HR_SYNC_DELETE_CAP_PCT` | 한 번 맞추기가 비활성으로 바꿀 사람 · 지울 부서의 상한(관리 행의 %), 비우면 20, 0 = 끔 |
+| `SMTP_HOST` · `SMTP_PORT` | 사내 SMTP 릴레이 주소와 포트(비우면 25). 주소가 없으면 메일이 꺼진다(A8) |
+| `SMTP_SECURITY` | `none`(평문, 비우면) · `starttls`(587 — 접속한 뒤 암호화로 올림) · `tls`(465 — 접속부터 TLS). 서버 인증서와 호스트 이름은 늘 검증한다 |
+| `SMTP_CA_FILE` | 릴레이 인증서가 사내 사설 CA 것이면 그 CA의 PEM 경로 `/certs/<파일>`(비우면 시스템 CA만, 있으면 시스템 CA에 더해 그 CA도 믿는다). 파일은 서버 배포 폴더 `certs/`에 손으로 둔다(A8) |
+| `SMTP_USERNAME` · `SMTP_PASSWORD` | 릴레이 로그인 — IP 허용 릴레이면 비운다. 사용자만 있고 암호가 비면 메일이 꺼진다. 암호는 서버 `.env`에만 |
+| `SMTP_ALLOW_PLAINTEXT_AUTH` | 암호화 안 된 접속(`SMTP_SECURITY=none`)에서 로그인하려면 `true`(비우면 false) — 암호가 망에 그대로 나가니 알고 켤 때만. 아니면 메일이 꺼진다 |
+| `MAIL_FROM` | 보내는 주소 `noreply@<mail-domain>` 또는 `이름 <noreply@<mail-domain>>` |
+| `MAIL_DOMAIN` | 받는 주소 = `<로그인 id>@<이 도메인>` — sop-archivist 서버 `.env`의 같은 줄과 같은 값 |
+| `APP_PUBLIC_URL` | 메일 속 링크의 앞 `http://<server-ip>:<APP_PORT>`(끝 `/` 없이) |
+| `REVIEW_DIGEST_MINUTES` | 새 의견 · 답글을 한 통으로 묶는 간격(분), 비우면 30 |
 
 - backend에는 `env_file`이 없다. 새 env는 `settings.py` · `.env.example` · `docker-compose.yml` backend `environment:` 세 곳이 함께 움직인다(`backend/tests/test_deploy_config.py`가 본다).
 - 값에 `$`가 들어가면 compose가 변수로 읽으니 `$$`로 쓴다.
@@ -132,3 +142,46 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
 - **지키는 문** — 응답의 count와 행 수가 다름 · 빈 피드 · 한 번에 비활성(사람)이나 지움(부서)이 관리 행의 `HR_SYNC_DELETE_CAP_PCT`%(기본 20)를 넘음. 하나라도 걸리면 아무것도 바꾸지 않고 기록에 까닭을 남긴다. 조직 개편처럼 정말 많이 바뀌는 날은 미리 보기로 확인한 뒤 `HR_SYNC_DELETE_CAP_PCT=0`으로 배포해 한 번 맞추고 되돌린다.
 - **사람은 지우지 않는다** — 피드에서 빠지거나 status가 active가 아니면 비활성(옛 판의 작성자 이름은 남는다), 다시 오면 되살린다. **피드에서 빠진 HR 부서는 지운다** — 그 부서를 가리키던 문서는 dept_code를 그대로 두고 관리 화면의 고아 부서(`GET /api/admin/hr-sync/orphans`)에 보인다. dev 시드 행(개발 스택)은 건드리지 않는다.
 - 로그 · 기록에는 수 · loginId · 까닭만 남는다(웹훅 주소 · 키 · 이름 없음). 로컬에서 미리 해 보려면 가짜 웹훅 `backend/scripts/fake_hr_server.py`.
+
+## A8. 메일 처음 켜기
+
+검토 요청 · 의견 묶음 · 마감 전날 알림은 사내 SMTP 릴레이로 나간다(앱이 `smtplib`로 직접 보내고 메일 줄은 DB `mail_outbox`에 남는다). `SMTP_HOST` · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL` 넷이 다 있고 쓸 수 없는 설정이 없어야 켜진다. 하나라도 어긋나면 **앱은 그대로 뜨고** 메일만 꺼진다 — 메일 줄은 `skipped`(`mail_off`)로 남고 보내기 고리는 뜨지 않으며, 관리 화면 Mail 탭 · `GET /api/admin/mail`이 `missing`(비어 있는 env 이름)과 `problems`(채워졌지만 쓸 수 없는 설정의 코드)를 이름만 보인다(값은 안 낸다): `bad_security`(모르는 `SMTP_SECURITY`) · `plaintext_auth_not_allowed`(평문 + 로그인 + 허용 없음) · `password_missing` · `ca_file_unreadable` · `mail_from_invalid`(`MAIL_FROM`이 주소 하나가 아님).
+
+1. **물어 둘 것** — 앱 서버가 릴레이에 닿는지(허용 IP · 인증 여부), 포트와 암호화 방식(평문 25 · STARTTLS 587 · TLS 465), 릴레이 인증서를 낸 CA(사설이면 PEM 파일), 보내는 주소, 로그인 id로 만든 주소(`<id>@<MAIL_DOMAIN>`)를 실제로 받는 도메인인지. `MAIL_DOMAIN`은 sop-archivist 서버 `.env`와 같은 값을 그대로 써도 된다(앞의 `@`는 뗀다).
+2. **사설 CA** — 릴레이가 사내 CA 인증서면 PEM 파일을 서버 배포 폴더의 `certs/`에 둔다(컨테이너에 `/certs`로 읽기 전용으로 붙는다). 이 폴더는 코드가 아니라 `.env`와 같은 자리라 배포가 지우지 않고, 저장소는 `certs/`를 무시한다(인증서 · 키를 커밋하지 않는다).
+   ```bash
+   mkdir -p /data/home_<계정>/deployments/sop-md-editor/certs
+   scp <사내CA>.pem <계정>@<server-ip>:/data/home_<계정>/deployments/sop-md-editor/certs/ca.pem   # PowerShell도 같다
+   ```
+   그리고 `.env`에 `SMTP_CA_FILE=/certs/ca.pem`.
+3. **줄 넣기** — 서버 `.env`에 A2 표의 SMTP 줄 · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL`(값은 서버에서만).
+4. **배포** — 파이프라인. 배포 로그는 `.env` 값을 찍지 않는다.
+5. **시험 메일** — 시스템 관리자 계정으로 관리 화면 **Mail** 탭 → `POST /api/admin/mail/test`(Send test mail). 부른 관리자 자신의 주소로 한 통이 쌓이고, 15초 안에 `sent`가 되어야 한다. 메일이 꺼져 있으면 409 `mail_not_configured`이니 `missing` · `problems`부터 본다.
+6. **sent 확인** — 받은 편지함에서 메일을 열고 본문 맨 아래 링크가 이 앱을 여는지 본다. 한글 제목이 깨지지 않았는지도 본다. `failed`나 다시 시도 중이면 `last_error`(클래스 이름 + SMTP 코드)가 까닭이다:
+
+   | last_error | 뜻 |
+   |---|---|
+   | `ConnectionRefusedError` · `TimeoutError` · `gaierror` | 주소 · 포트 · 망(방화벽)이 아니다 / 이름을 못 찾음 |
+   | `SSLCertVerificationError` | 릴레이 인증서를 못 믿음 — `SMTP_CA_FILE` · 릴레이 호스트 이름이 인증서와 같은지 |
+   | `SSLError` · `SMTPNotSupportedError` | TLS 방식이 안 맞음(`tls` ↔ `starttls`) · 릴레이가 STARTTLS를 안 내놓음 |
+   | `SMTPAuthenticationError 535` | 계정 · 암호 |
+   | `SMTPSenderRefused 5xx` · `SMTPRecipientsRefused 554` | 보내는 주소 · 앱 서버 IP가 허용되지 않음(예: 554 5.7.1) — 릴레이 쪽 허용을 고친다 |
+   | `SMTPRecipientsRefused 550` | 받는 주소가 없음 — 향상 코드가 5.1.x일 때만 바로 `failed`, 아니면 다시 시도 |
+   | `SMTPServerDisconnected` · `SMTPDataError 4xx` | 릴레이가 끊거나 임시로 거절 — 다시 시도 |
+   | `PlaintextAuthRefused` | 암호화 안 된 접속에서 로그인하려 함(`SMTP_ALLOW_PLAINTEXT_AUTH` 없이) |
+   | `expired` · `mail_off` · `bad_address` · `no_address` | 묵은 줄(기본 3일)을 안 보냄 · 메일이 꺼져 있었음 · 로그인 id를 주소로 쓸 수 없음 · 주소 칸이 없음 |
+
+   실패는 1 · 5 · 15 · 60분 뒤 다시 하고 다섯 번째에 `failed`다. 서버가 보낸 글 · 주소는 기록에 남기지 않는다.
+7. **설정을 고친 뒤 다시 보내기** — `failed` · `skipped` 줄은 `POST /api/admin/mail/<id>/retry`(관리 Mail 탭의 Retry)로 다시 쌓는다(시도 0, 기한도 다시 3일). 메일이 꺼져 있으면 409 `mail_not_configured`, 그 상태가 아니면 409 `mail_not_retryable`.
+
+- 로그 · 목록에는 id · 종류 · 상태 · 까닭 코드만 남는다 — 주소 · 제목 · 본문 · 암호는 없다. 실패 · 다시 시도는 warning이다.
+- **개발 스택(`AUTH_MODE=dev`)에는 SMTP를 넣지 않는다** — dev 모드는 요청 헤더를 믿어 누구나 관리자가 될 수 있다. `ci/deploy.sh`가 `.env`에 `SMTP_HOST`가 있는 dev 스택 배포를 거절한다(Keycloak으로 도는 개발 스택은 된다). 정말 필요하면 GitLab Job 변수 `SMDE_DEV_MAIL=allow`.
+- 컨테이너를 끌 때(재배포 · 재시작) 보내는 중인 한 통은 결과를 적고 끝낸다(최대 8초). 보낸 뒤 결과를 적기 전에 프로세스가 죽는 틈은 SMTP로는 피할 수 없어 그 한 통만 다시 갈 수 있다(Message-ID는 줄마다 같아 받는 쪽이 알아본다).
+- 로컬에서 미리 해 보려면 가짜 SMTP `backend/scripts/fake_smtp_server.py`(받은 메일이 폴더에 `<n>.eml`로 쌓인다, `--tls starttls|tls`로 암호화 장면, 실행법은 파일 머리).
+
+  ```bash
+  cd backend && .venv/bin/python -m scripts.fake_smtp_server --out ./smoke-mail --port 9788
+  ```
+  ```powershell
+  cd backend; .venv\Scripts\python -m scripts.fake_smtp_server --out .\smoke-mail --port 9788
+  ```

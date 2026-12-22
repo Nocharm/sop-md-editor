@@ -1,0 +1,42 @@
+"""흐름도 자료형 — 원문에서 읽은 그래프(순수). API 꼴은 docs/architecture/flowchart-api.md."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Literal
+
+BoxKind = Literal["process", "decision", "terminal"]
+Direction = Literal["TD", "LR"]
+Span = tuple[int, int]
+Cell = tuple[int, int]  # (행, 열) 1부터 — 그림에서 본 자리(LR이어도 행은 위에서, 열은 왼쪽에서)
+
+MAX_BOXES = 60  # 넘으면 그리지 않는다(flowchart_too_big) — 한 쪽에 읽히게 찍을 수 있는 크기의 두 배쯤
+MAX_ARROWS = 120
+MAX_FLOWCHART_CHARS = 20_000  # 울타리 하나의 원문 글자 수
+MAX_LABEL_CHARS = 500  # 상자 · 화살표 글 하나
+
+
+@dataclass(frozen=True)
+class Box:
+    id: str
+    kind: BoxKind
+    text: str  # 이스케이프를 푼 글 — 줄바꿈은 "\n"
+    line: int = 0  # 울타리 안 줄(0부터)
+    span: Span | None = None  # 날 글의 자리(울타리 안 글자 위치, 따옴표 안) — id만 적은 상자는 None
+
+
+@dataclass(frozen=True)
+class Arrow:
+    source: str
+    target: str
+    text: str = ""
+    line: int = 0
+    span: Span | None = None
+
+
+@dataclass(frozen=True)
+class Flowchart:
+    direction: Direction
+    boxes: tuple[Box, ...]
+    arrows: tuple[Arrow, ...]
+    cells: Mapping[str, Cell] = field(default_factory=dict)  # 사람이 정한 자리 — 비면 자동 배치
+    comments: tuple[str, ...] = ()  # 자리 줄이 아닌 %% 줄 — 쓸 때 머리 아래에 그대로 돌려놓는다

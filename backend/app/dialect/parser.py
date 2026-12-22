@@ -16,6 +16,8 @@ from app.dialect.tables import parse_table_block, read_table_grid
 from app.dialect.types import Issue, ParsedDocument
 
 LITERAL_BLOCKS = ("fence", "code_block", "html_block", "front_matter")  # 안의 표지 모양 줄은 표지가 아니라 글
+# 표지를 지워도 문단 안에 남는 줄은 표지만 있는 줄이 아니라 문단의 끝 줄이다 — 네 칸 넘게 들여쓴 ">"처럼 문단에 이어진 글 뒤에 단 표지
+TEXT_BLOCKS = ("paragraph_open", "heading_open")
 
 
 def _build_markdown() -> MarkdownIt:
@@ -43,7 +45,7 @@ def parse_document(source: str) -> ParsedDocument:
     marker_lines = find_marker_lines(lines)
     tokens = _MARKDOWN.parse(erase_marker_lines(lines, marker_lines))
     literal = _find_literal_lines(tokens, marker_lines)
-    if literal:  # 드문 경우만 두 번 읽는다 — 울타리 코드 안 "{#b-…}" 줄을 지우면 코드 글이 바뀐다
+    if literal:  # 드문 경우만 두 번 읽는다 — 울타리 코드 안 "{#b-…}" 줄을 지우면 코드 글이 바뀌고, 문단 끝 줄의 표지를 지우면 문단이 표지를 잃는다
         marker_lines = {n: found for n, found in marker_lines.items() if n not in literal}
         tokens = _MARKDOWN.parse(erase_marker_lines(lines, marker_lines))
     front_matter: dict[str, str] = {}
@@ -76,7 +78,7 @@ def _find_line_starts(lines: Sequence[str]) -> tuple[int, ...]:
 def _find_literal_lines(tokens: Sequence[Token], marker_lines: dict[int, tuple[str, str]]) -> set[int]:
     if not marker_lines:
         return set()
-    spans = [token.map for token in tokens if token.type in LITERAL_BLOCKS and token.map]
+    spans = [token.map for token in tokens if token.type in (*LITERAL_BLOCKS, *TEXT_BLOCKS) and token.map]
     return {n for n in marker_lines for start, end in spans if start <= n < end}
 
 
