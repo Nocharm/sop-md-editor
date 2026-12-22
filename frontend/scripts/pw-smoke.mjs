@@ -1757,6 +1757,7 @@ async function step28AiConfirm() {
   const page = ai.page;
   state.page = page;
   await openAiPairs(page);
+  await byId(page, "pairs-ai-next").waitFor(); // the AI line is drawn once the state arrived: a count read before is 0
   const left = await readDraftsToConfirm(page);
   assert(left === AI_DRAFT_COUNT, "the pairs page offers " + left + " drafts to confirm, expected " + AI_DRAFT_COUNT);
 
