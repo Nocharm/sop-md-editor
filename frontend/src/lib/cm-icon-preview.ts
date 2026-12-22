@@ -27,7 +27,8 @@ class IconPictureWidget extends WidgetType {
 }
 
 const iconTheme = EditorView.baseTheme({
-  ".cm-icon-preview": { height: "1em", width: "auto", marginLeft: "2px", verticalAlign: "-0.15em" },
+  // display를 적지 않으면 Tailwind의 바탕 규칙(img는 block)이 그림 앞뒤에서 줄을 꺾는다
+  ".cm-icon-preview": { display: "inline", height: "1em", width: "auto", marginLeft: "2px", verticalAlign: "-0.15em" },
 });
 
 /** readIconUrl은 받아 둔 그림 주소를 주고, 아직이면 받기를 시작하고 null — 받으면 refreshIconPreview가 다시 그리게 한다 */

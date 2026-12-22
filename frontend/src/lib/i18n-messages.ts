@@ -1379,7 +1379,7 @@ const KO: Record<string, string> = {
   "pairs.ai.state-error": "AI가 할 일을 읽지 못했습니다. {reason}",
   "pairs.ai.check": "번역 확인 {n}",
   "pairs.ai.check-hint": "아직 AI가 안 본 짝을 물어봅니다. 의심스러운 짝에만 표시하며, 표시가 없는 짝이 맞다는 뜻은 아닙니다.",
-  "pairs.ai.progress.check": "확인 {done} / {total}",
+  "pairs.ai.progress.check": "AI가 봄 {done} / {total}",
   "pairs.ai.check-left": "못 본 것 {n}",
   "pairs.ai.check-summary": "의심 {suspects} · AI가 본 짝 {seen} · 안 본 짝 {unseen}",
   "pairs.ai.check-summary-off": "의심 {suspects} · 안 본 짝 {unseen}",
