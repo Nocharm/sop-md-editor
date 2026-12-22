@@ -40,6 +40,12 @@ export function filterThreads(threads: readonly ThreadView[], filter: ThreadFilt
   );
 }
 
+/** 사람 이름 자리에 적는 것의 문구 — 따라 고칠 것, 그 받기가 취소됐으면 되돌릴 일(서버의 is_undone). 사람이 단 의견이면 null */
+export function getTaskKey({ kind, origin }: ThreadView): string | null {
+  if (kind !== "follow_up") return null;
+  return origin?.is_undone ? "review.undo-task" : "review.follow-up";
+}
+
 /** 의견을 단 사람들 — 나온 차례로 한 번씩 */
 export function listThreadPeople(threads: readonly ThreadView[]): ReviewPerson[] {
   const people = new Map<string, ReviewPerson>();

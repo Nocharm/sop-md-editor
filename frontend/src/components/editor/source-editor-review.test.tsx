@@ -392,6 +392,39 @@ describe("SourceEditor — accepting a suggestion", () => {
     expect(readTestId("editor-save-status")).toBe("Saved 15:02");
   });
 
+  it("says why when undoing would make the document too long, and leaves the source alone", async () => {
+    const accepted = TEXT.replace("±0.5%", "±0.3%");
+    const { view } = await mountEditor({
+      source: { source: accepted },
+      threads: [placeIn(accepted, 1, "±0.3%", { ...SUGGESTION, quote: "±0.5%", state: "accepted", actions: ["unaccept"] })],
+      routes: { [UNACCEPT]: () => json(409, { detail: { code: "review_cannot_apply", reason: "too_long" } }) },
+      props: { requestedThreadId: 1 },
+    });
+    await clickTestId("review-action-unaccept-1");
+    expect(readTestId("review-card-error-1")).toBe(MESSAGES.en["rule.review_cannot_apply.too_long"]);
+    expect(view.state.doc.toString()).toBe(accepted);
+    expect(view.state.readOnly).toBe(false);
+  });
+
+  it("reopens an accepted comment whose text is gone without touching the source", async () => {
+    const lost = placeIn(TEXT, 1, "저울을", { ...SUGGESTION, quote: "±0.5%", state: "accepted", actions: ["reopen", "reply"] });
+    const { server, view, fetchMock } = await mountEditor({
+      threads: [lost],
+      routes: {
+        "POST /api/review/threads/1/reopen": () => {
+          server.threads = [placeIn(TEXT, 1, "±0.5%", SUGGESTION)];
+          return json(200, server.threads[0]);
+        },
+      },
+      props: { requestedThreadId: 1 },
+    });
+    expect(readTestId("review-card-accept-lost-1")).toBe(MESSAGES.en["review.accept-lost"]);
+    await clickTestId("review-action-reopen-1");
+    expect(listWrites(fetchMock)).toEqual(["POST /api/review/threads/1/reopen"]);
+    expect(findTestId("review-card-1").dataset.state).toBe("open");
+    expect(view.state.doc.toString()).toBe(TEXT);
+  });
+
   it("shows the new suggestion and leaves the source alone when the reviewer changed it meanwhile", async () => {
     const { view, server, fetchMock } = await mountEditor({
       threads: [placeIn(TEXT, 1, "±0.5%", SUGGESTION)],
@@ -863,7 +896,7 @@ describe("SourceEditor — review rounds", () => {
         },
         "POST /api/review/rounds/31/close": () => {
           mounted.server.overview = makeOverview({ actions: ["open_round"] });
-          return json(409, { detail: { code: "review_round_closed" } });
+          return json(404, { detail: { code: "review_round_closed" } }); // 그 사이 버린 초안도 이렇게 답한다
         },
       },
     });

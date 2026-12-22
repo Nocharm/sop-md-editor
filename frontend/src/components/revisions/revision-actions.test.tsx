@@ -6,7 +6,7 @@ import type { RevisionAction, RevisionDetail } from "@/lib/api-documents";
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { changeValue, clickTestId, findTestId, hasTestId, json, listCalls, readTestId, renderUi, settle, stubApi, installDomHarness } from "@/test-utils/dom-harness";
-import { GENERAL_ANCHOR, makeThread } from "@/test-utils/review-fixtures";
+import { GENERAL_ANCHOR, makeOrigin, makeThread } from "@/test-utils/review-fixtures";
 
 import { RevisionActions } from "./revision-actions";
 
@@ -218,7 +218,8 @@ describe("RevisionActions — comments still open when freezing", () => {
   const OPEN = [
     makeThread(1, { lang: "en", kind: "suggestion", quote: "0.5%", suggestion_text: "0.3%" }),
     makeThread(2, { anchor: GENERAL_ANCHOR, quote: "" }),
-    makeThread(3, { kind: "follow_up", quote: "", origin: { thread_id: 1, lang: "en", quote: "wipe", suggestion_text: "clean" }, messages: [] }),
+    makeThread(3, { kind: "follow_up", quote: "", origin: makeOrigin({ quote: "wipe", suggestion_text: "clean" }), messages: [] }),
+    makeThread(5, { kind: "follow_up", quote: "", origin: makeOrigin({ quote: "rinse", suggestion_text: "wash", is_undone: true }), messages: [] }),
   ];
 
   it("asks first, counting the open comments of both languages, and freezes only after a yes", async () => {
@@ -226,12 +227,13 @@ describe("RevisionActions — comments still open when freezing", () => {
     const { handlers, view } = mountActions(["freeze"]);
     await view;
     await clickTestId("revision-action-freeze");
-    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe("3 comments are still open");
-    expect(readTestId("freeze-open-threads-count")).toBe("3");
-    expect([1, 2, 3].map((id) => readTestId(`freeze-open-threads-item-${id}`))).toEqual([
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe("4 comments are still open");
+    expect(readTestId("freeze-open-threads-count")).toBe("4");
+    expect([1, 2, 3, 5].map((id) => readTestId(`freeze-open-threads-item-${id}`))).toEqual([
       `${MESSAGES.en["lang.en"]}Seojun Lee — “0.5%”${MESSAGES.en["review.suggestion"]}`,
       `${MESSAGES.en["lang.ko"]}Seojun Lee — ${MESSAGES.en["review.general"]}`,
       `${MESSAGES.en["lang.ko"]}${MESSAGES.en["review.follow-up"]} — “wipe”`,
+      `${MESSAGES.en["lang.ko"]}${MESSAGES.en["review.undo-task"]} — “rinse”`,
     ]);
     expect(listCalls(fetchMock)).toEqual([THREADS]);
 
@@ -277,7 +279,7 @@ describe("RevisionActions — comments still open when freezing", () => {
     await view;
     await clickTestId("revision-action-freeze");
     await clickTestId("freeze-open-threads-view");
-    expect(onViewThreads.mock.lastCall?.[0].map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(onViewThreads.mock.lastCall?.[0].map(({ id }) => id)).toEqual([1, 2, 3, 5]);
     expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
     expect(handlers.onChanged).not.toHaveBeenCalled();
   });
