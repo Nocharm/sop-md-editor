@@ -24,6 +24,20 @@ def build_doc_tree(parsed: ParsedDocument) -> DocTree:
     return {"meta": meta, "lang": lang, "blocks": _TreeReader(parsed.tokens, lang).read_blocks(None)}
 
 
+def read_fence_lang(token: Token) -> str:
+    info = token.info.strip()
+    return info.split(maxsplit=1)[0] if info else ""
+
+
+def is_flowchart_fence(token: Token) -> bool:
+    return token.type == "fence" and read_fence_lang(token) == FLOWCHART_LANG
+
+
+def read_fence_text(token: Token) -> str:
+    """울타리 안 글 — 끝 줄바꿈 하나만 뗀다(목록 · 인용 안이면 markdown-it이 이미 머리를 뗀 글)."""
+    return _drop_final_newline(token.content)
+
+
 def read_asset_id(src: object) -> str | None:
     found = ASSET_REF_RE.fullmatch(src) if isinstance(src, str) else None
     return found.group(1) if found else None
@@ -71,11 +85,9 @@ class _TreeReader:
             return self.read_table(token, line, block_id)
         self.pos += 1
         if kind == "fence":
-            info = token.info.strip()
-            lang = info.split(maxsplit=1)[0] if info else ""
-            if lang == FLOWCHART_LANG:
-                return {"t": "flowchart", "line": line, "id": block_id, "v": _drop_final_newline(token.content)}
-            return {"t": "code", "line": line, "id": block_id, "lang": lang, "v": _drop_final_newline(token.content)}
+            if is_flowchart_fence(token):
+                return _read_flowchart(token, line, block_id)
+            return {"t": "code", "line": line, "id": block_id, "lang": read_fence_lang(token), "v": read_fence_text(token)}
         if kind == "code_block":
             return {"t": "code", "line": line, "id": None, "lang": "", "v": _drop_final_newline(token.content)}
         if kind == "hr":
@@ -117,6 +129,20 @@ class _TreeReader:
             self.pos += 1
         self.pos += 1
         return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": grid.header_rows, "rows": rows}
+
+
+def _read_flowchart(token: Token, line: int, block_id: object) -> Node:
+    """흐름도 노드 — v는 원문 그대로(그릴 수 없을 때 보이는 글), svg · w · h는 그린 것(못 그리면 null), boxes · arrows는 글과 원문 줄(검토 · 글꼴 검사가 쓴다)."""
+    view = token.meta["flowchart"]
+    chart, drawing = view.chart, view.drawing
+    first = line + 1  # 안쪽 첫 줄의 원문 줄
+    node: Node = {"t": "flowchart", "line": line, "id": block_id, "v": read_fence_text(token), "svg": view.svg, "w": None, "h": None, "boxes": [], "arrows": []}
+    if drawing is not None:
+        node["w"], node["h"] = drawing.w, drawing.h
+    if chart is not None:
+        node["boxes"] = [{"id": box.id, "kind": box.kind, "text": box.text, "line": first + box.line} for box in chart.boxes]
+        node["arrows"] = [{"source": arrow.source, "target": arrow.target, "text": arrow.text, "line": first + arrow.line} for arrow in chart.arrows]
+    return node
 
 
 def _read_paragraph(children: list[Token], line: int, block_id: object) -> Node:
@@ -179,13 +205,28 @@ def iter_text_nodes(tree: DocTree) -> Iterator[tuple[str, int]]:
     yield from _iter_blocks(tree["blocks"])
 
 
+def iter_flowchart_nodes(tree: DocTree) -> Iterator[Node]:
+    """나무의 흐름도 노드 모두 — 목록 · 인용 · 상자 안까지 차례대로."""
+    stack: list[Sequence[Node]] = [tree["blocks"]]
+    while stack:
+        for block in stack.pop():
+            if block["t"] == "flowchart":
+                yield block
+            if "blocks" in block:
+                stack.append(block["blocks"])
+            stack.extend(item["blocks"] for item in block.get("items", ()))
+
+
 def _iter_blocks(blocks: Sequence[Node]) -> Iterator[tuple[str, int]]:
     for block in blocks:
         line = block["line"]
         kind = block["t"]
         if kind == "box":
             yield block["label"], line
-        if kind in ("code", "flowchart", "raw"):
+        if kind == "flowchart" and block["svg"] is not None:
+            for text in _iter_flowchart_texts(block):  # 그려지는 글만 — 읽지 못한 줄 · 자리 줄은 그림에 없다
+                yield text, line
+        elif kind in ("code", "flowchart", "raw"):
             yield block["v"], line
         if "c" in block:
             yield from _iter_inlines(block["c"], line)
@@ -196,6 +237,14 @@ def _iter_blocks(blocks: Sequence[Node]) -> Iterator[tuple[str, int]]:
         for row in block.get("rows", ()):
             for cell in row["cells"]:
                 yield from _iter_inlines(cell["c"], row["line"])
+
+
+def _iter_flowchart_texts(block: Node) -> Iterator[str]:
+    for box in block["boxes"]:
+        yield box["text"]
+    for arrow in block["arrows"]:
+        if arrow["text"]:
+            yield arrow["text"]
 
 
 def _iter_inlines(nodes: Sequence[Node], line: int) -> Iterator[tuple[str, int]]:

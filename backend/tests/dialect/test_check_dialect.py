@@ -8,7 +8,7 @@ from app.dialect import check_dialect, parse_document
 @pytest.mark.parametrize(("src", "code", "severity", "line"), [
     ("<div>x</div>\n", "raw_html", "block", 0), ("문단 <b>x</b>\n", "raw_html", "block", 0),
     ("    코드\n", "indented_code", "block", 0), ("```python\nx\n```\n", "code_fence", "block", 0),
-    ("```mermaid\nflowchart TD\n```\n", "flowchart_pending", "block", 0),
+    ("```mermaid\nflowchart TD\n```\n", "flowchart_empty", "block", 0),
     ("![a](http://x/y.png)\n", "image_not_asset", "block", 0),
     ("::: why\n이유\n:::\n", "why_outside_list", "warn", 0), ("아이콘 :icon[Goggles]\n", "icon_malformed", "warn", 0),
     ("---\na: [1]\n---\n", "front_matter_invalid", "block", 0),
