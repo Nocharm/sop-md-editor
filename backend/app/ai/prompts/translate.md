@@ -13,12 +13,12 @@ The data object has these fields:
 - `terms`: names the company has fixed, each with its `ko` and `en`. Use them exactly as written.
 - `examples`: pairs from this same document that a person has already confirmed. Follow their terms and wording.
 - `before` and `after`: the text right before and after the items, for context only. Do not translate them.
-- `items`: the pieces to translate. Each has a number `n`, a `kind` (`heading`, `text`, `cell`, `caption` or `label` — a box or arrow of a flowchart), the `section` it sits under, and its `text`.
-- `problems` (optional): what was wrong with an earlier answer for an item, by `n`. Fix exactly that.
+- `items`: the pieces to translate. Each has a `key`, a `kind` (`heading`, `text`, `cell`, `caption` or `label` — a box or arrow of a flowchart), the `section` it sits under, and its `text`.
+- `problems` (optional): for some of the items, by `key`, the `problem` an earlier answer had. Fix exactly that.
 
 ## How to answer
 
-Output a single JSON object and nothing else: no text before or after it, no code fence, no tool or function call. Use exactly the fields of the reply example at the end. `items` has one entry for every item you received, with the same `n`. `text` holds the translation and nothing else: no notes, no quotation marks around it, no source text, no line breaks.
+Output a single JSON object and nothing else: no text before or after it, no code fence, no tool or function call. Use exactly the fields of the reply example at the end. `items` has one entry for every item you received, with the same `key`. A key is a random code, not a position: copy it exactly, never number the items yourself, never leave an item out, and never put the translation of one item under the key of another. `text` holds the translation and nothing else: no notes, no quotation marks around it, no source text, no line breaks.
 
 ## What must stay exactly as it is
 
@@ -43,4 +43,4 @@ Do not add Markdown the original does not have: no list mark, no `#`, no HTML, n
 
 The values below are synthetic and only show the shape.
 
-{"items": [{"n": 1, "text": "Purpose"}, {"n": 2, "text": "Wear :icon[goggles] safety goggles for at least 30 minutes."}]}
+{"items": [{"key": "k47", "text": "Purpose"}, {"key": "r08", "text": "Wear :icon[goggles] safety goggles for at least 30 minutes."}]}

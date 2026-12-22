@@ -10,8 +10,8 @@ backend를 이쪽으로:
     PowerShell:  $env:AI_ENABLED="true"; $env:AI_BASE_URL="http://127.0.0.1:9789/v1"; $env:AI_MODEL="fake"; .venv\Scripts\uvicorn app.main:app --reload --port 8787
 
 계약은 OpenAI 호환과 같다: POST <아무 경로>/chat/completions, 사용자 메시지에 구분 줄(<<<DATA 값>>> … <<<END DATA 값>>>) 사이의 JSON 한 줄 — 그 안 task로 답을 고른다.
-  translate  items[{n, text}] → 한글 낱말만 정해 둔 영어로 바꾼 {"items": [{n, text}]}(숫자 · :icon[…] · 영어는 그대로, 모르는 한글은 그대로 남는다)
-  check      pairs[{n, en, ko}] → 두 글의 숫자가 다르면 meaning, 아니면 ok  ·  ping  → {"items": [{"n": 1, "text": "ok"}]}
+  translate  items[{key, text}] → 한글 낱말만 정해 둔 영어로 바꾼 {"items": [{key, text}]}(열쇠는 받은 그대로, 숫자 · :icon[…] · 영어는 그대로, 모르는 한글은 그대로 남는다)
+  check      pairs[{key, en, ko}] → 두 글의 숫자가 다르면 meaning, 아니면 ok  ·  ping  → {"items": [{"n": 1, "text": "ok"}]}
 돌리는 중에 장면 바꾸기(토큰은 보지 않는다):
     curl -X POST http://127.0.0.1:9789/_mode -d '{"mode": "503"}'
   normal       정상  ·  503  모든 요청에 503  ·  slow  답을 늦춘다(seconds, 기본 30 — 기한 · 끊기를 본다)  ·  fence  ```json 울타리 + 생각 글 + 앞뒤 말로 감싼 답
@@ -65,12 +65,12 @@ def check_pair(pair: dict[str, Any]) -> dict[str, Any]:
     en, ko = str(pair.get("en", "")), str(pair.get("ko", ""))
     en_facts, ko_facts = read_facts(en), read_facts(ko)
     if en_facts == ko_facts:
-        return {"n": pair["n"], "verdict": "ok"}
+        return {"key": pair["key"], "verdict": "ok"}
     differ = next((fact for fact in en_facts + ko_facts if en_facts.count(fact) != ko_facts.count(fact)), ("", ""))
     pattern = re.compile(rf"{re.escape(differ[0])}\s*[^\s\d]*")
     en_hit, ko_hit = pattern.search(en), pattern.search(ko)
     return {
-        "n": pair["n"], "verdict": "meaning",
+        "key": pair["key"], "verdict": "meaning",
         "en": en_hit.group(0) if en_hit else "", "ko": ko_hit.group(0) if ko_hit else "",
         "note_en": "The numbers or units in the two languages differ.", "note_ko": "두 언어의 숫자나 단위가 다릅니다.",
     }
@@ -79,7 +79,7 @@ def check_pair(pair: dict[str, Any]) -> dict[str, Any]:
 def build_answer(task: str, data: dict[str, Any], mode: str) -> dict[str, Any] | None:
     """task별 답 — 모르는 task면 None(400)."""
     if task == "translate":
-        return {"items": [{"n": item["n"], "text": translate_text(str(item.get("text", "")), drop_numbers=mode == "drop-number")} for item in data.get("items", [])]}
+        return {"items": [{"key": item["key"], "text": translate_text(str(item.get("text", "")), drop_numbers=mode == "drop-number")} for item in data.get("items", [])]}
     if task == "check":
         return {"items": [check_pair(pair) for pair in data.get("pairs", [])]}
     if task == "ping":

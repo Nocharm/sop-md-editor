@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.dialect import IconView, parse_document
-from app.documents.compare import compare_documents, render_block_html
+from app.documents.compare import compare_documents, render_block_html, render_blocks_html
 from tests.documents import as_user, get_source, list_snapshots, post_doc, save_and_read
 
 
@@ -166,3 +166,11 @@ def test_compare_api_snapshot_vs_revision(client: TestClient) -> None:
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "revision_not_found")
     assert (no_snapshot.status_code, no_snapshot.json()["detail"]["code"]) == (404, "snapshot_not_found")
     assert bad_ref.status_code == 422
+
+
+def test_only_the_asked_blocks_are_drawn_the_same_as_in_the_whole() -> None:
+    parsed = parse_document("# 1 A {#b-a001}\n\n1. 가 {#b-p001}\n2. 나 {#b-p002}\n")
+
+    whole = render_blocks_html(parsed, icons={})
+
+    assert render_blocks_html(parsed, icons={}, only={"b-p002", "b-nope"}) == {"b-p002": whole["b-p002"]} and list(whole) == ["b-a001", "b-p001", "b-p002"]

@@ -79,3 +79,4 @@ class ParsedDocument:
     blocks: tuple[BlockRef, ...]
     strays: tuple[StrayMarker, ...]
     issues: tuple[Issue, ...]  # 파싱 중에 난 것(front matter · 표 병합)
+    references: Mapping[str, str] = field(default_factory=dict)  # 참조식 링크의 정의([std]: 주소) — 이름(markdown-it이 고르게 한 꼴) → 주소. 글 조각만 떼어 읽을 때 쓴다

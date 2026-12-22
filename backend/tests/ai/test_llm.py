@@ -318,6 +318,24 @@ def test_the_whole_request_is_capped_and_the_model_call_is_cancelled(client: Tes
     assert [row.code for row in run_async(client, read_calls)] == ["timeout"]
 
 
+def test_a_question_may_be_given_less_than_the_whole_time(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def handler(_endpoint: AiEndpoint, _n: int) -> AiReply:
+        await asyncio.sleep(30)
+        return reply()
+
+    install(monkeypatch, handler)
+    started = time.monotonic()
+
+    with pytest.raises(AiUnavailable) as caught:
+        run_async(client, lambda: ask(limit_seconds=0.2))
+
+    assert caught.value.reason == "timeout" and time.monotonic() - started < 2
+    monkeypatch.setattr(llm, "REQUEST_LIMIT_SECONDS", 0.2)
+    with pytest.raises(AiUnavailable):
+        run_async(client, lambda: ask(limit_seconds=600))  # never more than the whole
+    assert time.monotonic() - started < 4
+
+
 def test_a_gone_caller_cancels_the_model_call_within_a_second(client: TestClient, two_models: None, monkeypatch: pytest.MonkeyPatch) -> None:
     cancelled_at: list[float] = []
 
