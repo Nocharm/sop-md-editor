@@ -162,6 +162,9 @@ def _build_counts(
     for block in body.blocks:
         counts[f"block.{'item' if block.marker else block.kind}"] += 1
         counts[f"lang.{block.lang or 'none'}"] += 1
+        if block.flow is not None:  # 도형 흐름도 초안 — 짐작 · 못 이음 수는 글 없이 규칙을 맞출 재료다
+            for name, number in zip(("box", "arrow", "guessed", "loose"), block.flow_stats, strict=True):
+                counts[f"flow.{name}"] += number
     for kind, number in body.table_kinds.items():
         counts[f"table.{kind}"] += number
     for _, finding in findings:

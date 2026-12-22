@@ -13,6 +13,8 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
+from app.dialect.flowchart.labels import list_labels
+from app.dialect.flowchart.types import Flowchart
 from app.word.clauses import (
     APPENDIX_RE,
     LINE_LETTER_RE,
@@ -41,6 +43,7 @@ from app.word.tables import (
     is_line_letter,
     read_band,
 )
+from app.word.flow import FlowDraft, find_flows
 from app.word.text import (
     EMPTY_TITLE,
     Finding,
@@ -115,7 +118,9 @@ class Block:
     image: Piece | None = None  # figure
     captions: list[list[Piece]] = field(default_factory=list)  # figure — 언어마다 하나
     texts: list[str] = field(default_factory=list)  # place — 도형 안 글
-    drawings: list[ShapeDrawing] = field(default_factory=list)  # place — 흐름도로 옮길 재료(W4)
+    drawings: list[ShapeDrawing] = field(default_factory=list)  # place — 흐름도로 옮기지 못한 도형 그림
+    flow: Flowchart | None = None  # place — 도형 흐름도를 옮긴 초안(W4). 있으면 texts는 그 상자 · 화살표 글
+    flow_stats: tuple[int, int, int, int] = (0, 0, 0, 0)  # flow — (상자, 화살표, 짐작한 선, 못 이은 선) 수
     is_auto_numbered: bool = False  # 이 번호는 Word에 하나뿐인데 다른 언어의 짝이 이미 썼다(W3이 적는다) — 누락 대조가 둘로 세지 않는다
     list_key: tuple[str, ...] = ()  # 번호를 이어 세는 목록
     scope: int = 0  # 같은 칸 · 글상자 안인가 — 목록은 그 안에서만 이어진다
@@ -159,6 +164,8 @@ class _Entry:
     captions: list[list[Piece]] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)  # place — 도형 안 글, toc — 버릴 때 적을 Word의 글
     drawings: list[ShapeDrawing] = field(default_factory=list)
+    flow: Flowchart | None = None
+    flow_stats: tuple[int, int, int, int] = (0, 0, 0, 0)
     mates: list["_Entry"] = field(default_factory=list)  # 한 문단에서 나온 줄들 — 머리 칸으로 옮긴 문단은 모두 함께 버린다
     children: list["_Entry"] = field(default_factory=list)  # group
     grid: Grid | None = None  # group — 닫을 때의 표
@@ -317,8 +324,31 @@ class _Collector:
         kind = "line" if piece.kind == "icon" else "figure" if piece.key else "place"
         return _Entry(kind, [piece] if kind == "line" else [], lang, image=piece if kind == "figure" else None, findings=list(findings), line=next(self._lines))
 
-    def _read_drawings(self, drawings: list[ShapeDrawing], lang: str) -> list[_Entry]:
-        """도형 그림 — 흐름도로 옮기는 것은 W4다. 여기서는 자리와 도형 안 글을 남기고, 도형 묶음 속 사진과 도형 글에 든 그림은 따로 꺼낸다."""
+    def _read_drawings(self, drawings: list[ShapeDrawing], lang: str, *, as_flow: bool = True) -> list[_Entry]:
+        """도형 그림 — 흐름도로 읽히면 초안으로(flow.py), 아니면 자리와 도형 안 글을 남기고 도형 묶음 속 사진은 그림으로 꺼낸다. 표 칸 안은 줄이라 흐름도로 두지 않는다."""
+        found = find_flows(drawings, self._read_flow_shape) if as_flow else [drawings]
+        if not any(isinstance(item, FlowDraft) for item in found):
+            return self._read_plain_drawings(drawings, lang)
+        out: list[_Entry] = []
+        for item in found:
+            if not isinstance(item, FlowDraft):
+                out.extend(self._read_plain_drawings(item, lang))
+                continue
+            texts = [label.text for label in list_labels(item.chart)]
+            flow = _Entry("place", lang=lang, texts=texts, flow=item.chart, flow_stats=item.get_stats(), findings=item.list_findings(), line=next(self._lines))
+            out.append(flow)
+            if item.rest:  # 흐름도에 자리를 못 찾은 글 — 사라지지 않게 글로 둔다
+                out.append(_Entry("place", lang=lang, texts=list(item.rest), findings=[Finding("graphic_lost", " / ".join(item.rest), len(item.rest))], line=next(self._lines)))
+            out.extend(self._make_object(piece, lang) for piece in item.inner)  # 상자 글 속 그림
+        return out
+
+    def _read_flow_shape(self, shape: Shape) -> tuple[list[list[Piece]], list[Finding]]:
+        """도형 안 글을 W2의 읽기로 — 첨자 · 기호 · 각주 · 줄바꿈이 글상자와 같은 규칙으로 읽히고, 그 까닭(Finding)이 함께 온다."""
+        findings: list[Finding] = []
+        return self._read_shape_lines(shape, findings), findings
+
+    def _read_plain_drawings(self, drawings: list[ShapeDrawing], lang: str) -> list[_Entry]:
+        """도형 그림 — 흐름도가 아닌 것. 자리와 도형 안 글을 남기고, 도형 묶음 속 사진과 도형 글에 든 그림은 따로 꺼낸다."""
         findings: list[Finding] = []
         texts: list[str] = []
         pictures: list[Piece] = []
@@ -623,7 +653,7 @@ class _Collector:
                 elif part.kind == "lost":
                     lines.append([Piece("image")])
                 else:
-                    for entry in self._read_drawings(part.drawings, ""):
+                    for entry in self._read_drawings(part.drawings, "", as_flow=False):
                         findings.extend(entry.findings)
                         lines.append(make_pieces(f"〔{' / '.join(entry.texts)}〕") if entry.texts else entry.pieces or [entry.image or Piece("image")])
             if label and read_number_label(node):  # 글 없이 번호만 있는 칸 — "No." 열을 Word가 센다
@@ -899,7 +929,7 @@ class _Assembler:
 
     def _add_object(self, entry: _Entry) -> None:
         block = Block(
-            entry.kind, entry.lang, table=entry.table, image=entry.image, captions=entry.captions, texts=entry.texts, drawings=entry.drawings,
+            entry.kind, entry.lang, table=entry.table, image=entry.image, captions=entry.captions, texts=entry.texts, drawings=entry.drawings, flow=entry.flow, flow_stats=entry.flow_stats,
         )
         tracker = self._get_tracker(entry.scope)
         if entry.mark is not None and entry.kind == "figure":

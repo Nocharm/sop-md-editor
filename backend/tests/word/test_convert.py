@@ -22,7 +22,7 @@ GOLDEN = pathlib.Path(__file__).parent / "golden"
 HASHES = {name: hashlib.sha256(data).hexdigest() for name, data in {**MEDIA, "diagram.emf": EMF}.items()}
 PHOTO = f.make_drawing_run("photo1.png")
 # 꼴마다 사람이 볼 것 — (코드, 블록 표지, 글, 수)
-FLOW = "시작 / 장비 상태 확인 / 이상 있음? / 아니오 / 작업 시작 / 예 / 담당 부서에 알림 / 끝"
+WARNINGS = {"SHAPE_4_flowcharts": [("flowchart_branch", "warn")]}  # 셋째 합성 흐름도는 판단에서 나가는 선이 하나뿐이다 — 원본 그대로 옮긴 것이라 4단계 검사의 경고가 맞다
 REPORTS = {
     "SHAPE_1_band_step_ko_then_en": [
         ("step_head_dropped", "b-0009", "구분 | 요구사항", 1), ("step_head_dropped", "b-0019", "단위 업무 | 세부 업무 내용", 1), ("step_head_dropped", "b-0033", "단위 업무 | 세부 업무 내용", 1),
@@ -32,7 +32,9 @@ REPORTS = {
     "SHAPE_2_auto_number_interleaved": [("number_restyled", "", "1) · 2) · 3)", 3)],
     "SHAPE_3_ko_en_two_columns": [("lang_columns_opened", "b-0001", "국문 | English", 1), ("head_line_dropped", "", "SOP-QA-7003 저울 사용 / Balance use", 1)],
     "SHAPE_4_flowcharts": [
-        ("graphic_lost", "b-0002", FLOW, 14), ("graphic_lost", "b-0005", FLOW, 14), ("graphic_lost", "b-0008", "공정 시작 / 7.1.1 장비 상태 확인 / 이상 있음? / 담당 부서에 알림 / 공정 결과", 9),
+        ("flow_draft", "b-0002", "", 1), ("flow_guessed", "b-0002", "아니오: 이상 있음? → 작업 시작 / 예: 이상 있음? → 담당 부서에 알림", 2),
+        ("flow_draft", "b-0005", "", 1), ("flow_guessed", "b-0005", "시작 → 장비 상태 확인 / 장비 상태 확인 → 이상 있음? / 이상 있음? → 담당 부서에 알림 / 이상…", 8),
+        ("flow_draft", "b-0008", "", 1), ("flow_guessed", "b-0008", "공정 시작 → 7.1.1 장비 상태 확인 / 7.1.1 장비 상태 확인 → 이상 있음? / 이상 있음? →…", 4),
         ("marks_on_picture_lost", "b-0010", "밸브 A", 2), ("textbox_placed", "b-0013", "떠 있는 글상자의 글", 1),
     ],
     "SHAPE_5_format_traps": [
@@ -56,7 +58,7 @@ def test_the_seven_shapes_read_as_a_person_would_write_them(name: str) -> None:
 
     assert draft.sources[0].text == fill_names((GOLDEN / f"{name.lower()}.md").read_text(encoding="utf-8"))
     assert [(item.code, item.block_id, item.text, item.count) for item in draft.report] == REPORTS[name]
-    assert list_issues(draft) == []
+    assert list_issues(draft) == WARNINGS.get(name, [])
 
 
 # --- 글자 하나하나 ---
