@@ -21,6 +21,7 @@ next-env.d.ts
 
 # Local
 backups/
+certs/
 smoke-backups/
 frontend/AGENTS.md
 .dev/

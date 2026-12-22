@@ -69,14 +69,14 @@ def test_save_conflict(client: TestClient) -> None:
 def test_save_conflict_when_a_write_lands_after_the_read(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """sqlite에는 FOR UPDATE가 없다 — 읽은 뒤 끼어든 저장은 조건부 UPDATE(저장 차례 5)가 잡는다."""
     ids = post_doc(client, "qa.member")
-    read_source = service._lock_source
+    read_source = service.lock_source
 
     async def read_then_race(session: AsyncSession, revision_id: int, lang: service.Lang) -> tuple[Revision, RevisionSource]:
         revision, source = await read_source(session, revision_id, lang)
         await session.execute(text("UPDATE revision_sources SET version = version + 1 WHERE id = :id"), {"id": source.id})
         return revision, source
 
-    monkeypatch.setattr(service, "_lock_source", read_then_race)
+    monkeypatch.setattr(service, "lock_source", read_then_race)
     r = put_source(client, ids, "qa.member", SRC, base=1)
 
     assert r.status_code == 409 and r.json()["detail"] == {"code": "version_conflict", "current_version": 2}
