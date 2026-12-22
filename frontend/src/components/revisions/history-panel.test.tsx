@@ -50,6 +50,29 @@ describe("HistoryPanel — lists", () => {
     expect(readTestId("history-event-1")).toContain("fix a typo");
   });
 
+  it("tells the review in words: which round and what happened to it, whose text a suggestion went into, comments left open", async () => {
+    const at = "2026-12-22T10:00:00+09:00";
+    stubHistory({
+      [SNAPSHOTS]: () => json(200, [{ id: 15, version: 8, reason: "review", saved_by: "writer.one", saved_at: at }]),
+      [EVENTS]: () =>
+        json(200, [
+          { kind: "review_round", actor: "writer.one", at, payload: { round_no: 2, action: "sent" } },
+          { kind: "review_accept", actor: "writer.one", at, payload: { thread_id: 31, lang: "en", version: 9 } },
+          { kind: "review_unaccept", actor: "writer.one", at, payload: { thread_id: 31, lang: "en", version: 10 } },
+          { kind: "freeze", actor: "writer.one", at, payload: { pdf_sha256: "9f2c", open_thread_ids: [31, 32] } },
+          { kind: "review_round", actor: "writer.one", at, payload: { round_no: 3, action: "mystery" } },
+        ]),
+    });
+    await mountPanel();
+    expect(readTestId("history-snapshot-15")).toContain(MESSAGES.en["history.reason.review"]);
+    expect(readTestId("history-event-0")).toContain("Review round · R2 sent");
+    expect(readTestId("history-event-1")).toContain("Accepted a suggested change · English");
+    expect(findTestId("history-event-comment-1").getAttribute("href")).toBe("/documents/3/revisions/7/review?lang=en&thread=31");
+    expect(readTestId("history-event-2")).toContain("Undid an accepted change · English");
+    expect(readTestId("history-event-3")).toContain("Frozen · Comments left open: 2");
+    expect(readTestId("history-event-4")).toContain("Review round · R3writer.one"); // 모르는 일은 번호만 — 내부 이름을 보이지 않는다
+  });
+
   it("falls back to the raw name for an event the screen does not know", async () => {
     stubHistory({ [EVENTS]: () => json(200, [{ kind: "mystery", actor: "x", at: "2026-12-21T10:00:00+09:00", payload: {} }]) });
     await mountPanel();

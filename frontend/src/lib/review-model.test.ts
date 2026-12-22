@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { AnchorInput } from "./api-review";
 import {
   buildDraft,
+  buildReviewHref,
   canSubmitDraft,
   countDaysLeft,
   countOpen,
@@ -201,6 +202,12 @@ describe("in the screen's language", () => {
     expect(formatThreadTime("2026-12-21T15:20:00Z", "en", "2026-12-22")).toBe("00:20"); // KST로는 오늘
     expect(formatThreadTime("2026-12-21T14:20:00+09:00", "ko", "2026-12-22")).toBe("12-21");
     expect(formatThreadTime("2025-12-21T14:20:00+09:00", "ko", "2026-12-22")).toBe("2025-12-21");
+  });
+
+  it("links to the review page, to one language and to one comment", () => {
+    expect(buildReviewHref(9, 5)).toBe("/documents/9/revisions/5/review");
+    expect(buildReviewHref("9", 5, "ko")).toBe("/documents/9/revisions/5/review?lang=ko");
+    expect(buildReviewHref(9, 5, "en", 31)).toBe("/documents/9/revisions/5/review?lang=en&thread=31");
   });
 
   it("opens the language asked for, then the screen's, then the first one there is", () => {

@@ -266,6 +266,11 @@ export function pickReviewLang(langs: readonly DocLang[], requested: string | nu
   return langs.find((lang) => lang === requested) ?? langs.find((lang) => lang === uiLang) ?? langs[0] ?? null;
 }
 
-export function buildReviewHref(documentId: number | string, revisionId: number, lang?: DocLang): string {
-  return `/documents/${documentId}/revisions/${revisionId}/review${lang ? `?lang=${lang}` : ""}`;
+/** threadId가 있으면 그 의견을 고른 채로 연다 */
+export function buildReviewHref(documentId: number | string, revisionId: number, lang?: DocLang, threadId?: number): string {
+  const query = new URLSearchParams();
+  if (lang) query.set("lang", lang);
+  if (threadId !== undefined) query.set("thread", String(threadId));
+  const text = query.toString();
+  return `/documents/${documentId}/revisions/${revisionId}/review${text ? `?${text}` : ""}`;
 }
