@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass
 from functools import lru_cache
+from threading import Lock
 
 from app.dialect.flowchart.check import check_flowchart
-from app.dialect.flowchart.draw import FlowDrawing, draw_flowchart, is_drawable
+from app.dialect.flowchart.draw import FlowDrawing, draw_flowchart
 from app.dialect.flowchart.mermaid import read_flowchart
 from app.dialect.flowchart.svg import render_svg
 from app.dialect.flowchart.types import Flowchart
@@ -21,16 +22,29 @@ class FlowchartView:
     svg: str | None
 
 
-@lru_cache(maxsize=VIEW_CACHE_SIZE)
+_lock = Lock()  # 스레드에서 같은 글을 함께 부르면 한 번만 계산한다 — 그리는 데 1초쯤 걸릴 수 있어 둘이 같이 돌지 않게(잠금 하나면 충분)
+
+
 def read_flowchart_block(content: str) -> FlowchartView:
     """울타리 안 글 → 흐름도 한 벌. 캐시가 같은 값을 돌려주므로 받은 쪽은 고치지 않는다(비교 표시는 render_svg(marks)로 새로 쓴다)."""
+    with _lock:
+        return _read_flowchart_block(content)
+
+
+@lru_cache(maxsize=VIEW_CACHE_SIZE)
+def _read_flowchart_block(content: str) -> FlowchartView:
     chart, issues = read_flowchart(content)
     if chart is None:
         return FlowchartView(None, tuple(issues), None, None)
     issues = [*issues, *check_flowchart(chart, len(content))]
-    if not is_drawable(chart):  # 읽기가 이미 한도를 걸지만 그리개 입구가 같은 상한을 다시 본다
+    try:
+        drawing = draw_flowchart(chart)
+    except ValueError:  # 읽기가 이미 수 · 글자 한도를 걸고, 그리개는 칸을 흩어 놓은 큰 그림(길 찾기가 몇 초)도 거른다
         if not any(issue.code == "flowchart_too_big" for issue in issues):
             issues.append(Issue("flowchart_too_big", "block", 0, {"boxes": len(chart.boxes), "arrows": len(chart.arrows)}))
         return FlowchartView(chart, tuple(issues), None, None)
-    drawing = draw_flowchart(chart)
     return FlowchartView(chart, tuple(issues), drawing, render_svg(drawing))
+
+
+read_flowchart_block.cache_info = _read_flowchart_block.cache_info  # type: ignore[attr-defined]
+read_flowchart_block.cache_clear = _read_flowchart_block.cache_clear  # type: ignore[attr-defined]

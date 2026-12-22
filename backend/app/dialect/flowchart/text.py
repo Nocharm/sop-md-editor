@@ -17,7 +17,8 @@ ASCII_WIDTHS = (
     340, 553, 529, 777, 513, 529, 513, 341, 306, 341, 627,
 )
 HANGUL_WIDTH = 865
-UNIT_WIDTH = 1500  # ㎎ · ㎛ 같은 네모 단위 글자
+UNIT_WIDTH = 2700  # ㎎ · ㎜ · ㎫ 같은 네모 단위 글자(U+3300~33FF) — 글꼴에서 가장 넓은 ㎯가 2.7 em
+LETTERLIKE_WIDTH = 1400  # ℃ · Ⅷ · ㈜ 같은 글자꼴 기호 · 로마 숫자 · 둘러싼 글자(U+2100~218F, U+3200~32FF) — 가장 넓은 Ⅷ가 1.38 em
 WIDE_WIDTH = 1000
 OTHER_WIDTH = 1000  # 기호 · 로마자 확장 — 거의 모두 이보다 좁다
 _TOKEN_RE = re.compile(r"\S+\s*|\s+")
@@ -34,8 +35,10 @@ def _find_width(char: str) -> int:
         return ASCII_WIDTHS[code - 0x20]
     if 0xAC00 <= code <= 0xD7A3 or 0x3131 <= code <= 0x318E:
         return HANGUL_WIDTH
-    if 0x3300 <= code <= 0x33FF or 0x2100 <= code <= 0x214F:
+    if 0x3300 <= code <= 0x33FF:
         return UNIT_WIDTH
+    if 0x2100 <= code <= 0x218F or 0x3200 <= code <= 0x32FF:
+        return LETTERLIKE_WIDTH
     if unicodedata.category(char) in ("Mn", "Me", "Cf", "Cc"):
         return 0
     return WIDE_WIDTH if unicodedata.east_asian_width(char) in ("W", "F") else OTHER_WIDTH

@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.dialect.flowchart.cells import place_boxes
-from app.dialect.flowchart.routes import E, N, S, W, Routes, Segment, find_routes
+from app.dialect.flowchart.routes import ROUTE_WORK_LIMIT, E, N, S, W, Routes, Segment, estimate_route_work, find_routes
 from app.dialect.flowchart.text import BASELINE_SHIFT, FONT_SIZE, LINE_HEIGHT, count_broken_words, measure_text, wrap_text
-from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS, Box, BoxKind, Flowchart
+from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS, Box, BoxKind, Cell, Flowchart
 
 PRINT_WIDTH = 480.0  # A4 본문 폭(210 − 20 × 2 mm)보다 조금 좁게 — 열이 많으면 상자를 이 폭에 맞춰 좁힌다
 MIN_BOX_WIDTH, WANTED_BOX_WIDTH, MAX_BOX_WIDTH = 64.0, 88.0, 156.0  # 자리가 있으면 WANTED부터 — 짧은 글뿐이어도 너무 좁지 않게
@@ -80,20 +80,28 @@ class FlowDrawing:
 
 
 def is_drawable(chart: Flowchart) -> bool:
-    """한도 안인가 — 상자 · 화살표 수, 상자 id · 글, 화살표 글의 길이. API로 직접 들어온 그래프도 읽기와 같은 상한을 받는다."""
-    return (
+    """한도 안인가 — 상자 · 화살표 수, 상자 id · 글, 화살표 글의 길이, 길 찾기의 일 크기. API로 직접 들어온 그래프도 읽기와 같은 상한을 받는다."""
+    return _find_cells(chart) is not None
+
+
+def _find_cells(chart: Flowchart) -> dict[str, Cell] | None:
+    ids = {box.id for box in chart.boxes}
+    if not (
         0 < len(chart.boxes) <= MAX_BOXES
         and len(chart.arrows) <= MAX_ARROWS
         and all(len(box.id) <= MAX_ID_CHARS and len(box.text) <= MAX_LABEL_CHARS for box in chart.boxes)
-        and all(len(arrow.text) <= MAX_LABEL_CHARS for arrow in chart.arrows)
-    )
+        and all(len(arrow.text) <= MAX_LABEL_CHARS and arrow.source in ids and arrow.target in ids for arrow in chart.arrows)
+    ):
+        return None
+    cells = place_boxes(chart)
+    return cells if estimate_route_work(cells, chart.arrows) <= ROUTE_WORK_LIMIT else None  # 칸을 흩어 놓은 큰 그림은 몇 초 걸린다
 
 
 def draw_flowchart(chart: Flowchart) -> FlowDrawing:
-    """그래프 → 그림 값. 칸 · 길은 짜임만 보고 정해 글이 달라도 같다. 한도를 넘으면 ValueError(부르는 쪽 경계가 먼저 거른다)."""
-    if not is_drawable(chart):
+    """그래프 → 그림 값. 칸 · 길은 짜임만 보고 정해 글이 달라도 같다. 한도를 넘으면 ValueError(부르는 쪽 경계가 먼저 is_drawable로 거른다)."""
+    cells = _find_cells(chart)
+    if cells is None:
         raise ValueError("flowchart is over the drawing limits")
-    cells = place_boxes(chart)
     routes = find_routes(cells, chart.arrows, chart.direction)
     return _freeze_drawing(_Drawer(chart, cells, routes).draw())
 
@@ -277,6 +285,37 @@ class _Drawer:
         width, height, _ = self.sizes[box_id]
         return {N: (x, y - height / 2), S: (x, y + height / 2), E: (x + width / 2, y), W: (x - width / 2, y)}[way]
 
+    def _prefers_second_spot(self, n: int, points: list[list[Point]], way: int) -> bool:
+        arrow = self.chart.arrows[n]
+        mates = [m for m, other in enumerate(self.chart.arrows) if m != n and other.source == arrow.source and other.target != arrow.target and points[m][0] == points[n][0]]
+        if not mates:
+            return False
+        axis = 0 if way in (N, S) else 1
+        def turn(k: int) -> float:
+            return next((_get_sign(q[axis] - p[axis]) for p, q in zip(points[k], points[k][1:], strict=False) if abs(q[axis] - p[axis]) > 1), 0.0)
+        mine = turn(n) or -next((t for t in map(turn, mates) if t), 0.0)  # 곧게 가는 것은 꺾이는 것의 반대쪽
+        first = 1.0 if way in (N, S) else -1.0  # spots의 첫 자리 — 오른쪽 · 위
+        return mine != 0 and mine != first
+
+    def _find_anchor(self, n: int, points: list[list[Point]]) -> tuple[Point, int]:
+        """글의 기준점과 그 자리의 선 방향 — 보통은 나가는 자리. 셋 이상이 같은 자리에서 나가면(한 줄을 나눠 씀) 갈라진 뒤 자기 토막 곁에 둔다."""
+        exit_way = _find_exit(self.routes.paths[n][0])
+        arrow = self.chart.arrows[n]
+        mates = [m for m, other in enumerate(self.chart.arrows) if m != n and other.source == arrow.source and other.target != arrow.target and points[m][0] == points[n][0]]
+        if len(mates) < 2:
+            return points[n][0], exit_way
+        split = max(_measure_common_length(points[n], points[m]) for m in mates)
+        walked = 0.0
+        for (x1, y1), (x2, y2) in zip(points[n], points[n][1:], strict=False):
+            length = abs(x2 - x1) + abs(y2 - y1)
+            if split < walked + length - 0.01:
+                at = split - walked
+                dx, dy = _get_sign(x2 - x1), _get_sign(y2 - y1)
+                way = (E if dx > 0 else W) if dy == 0 else (S if dy > 0 else N)
+                return (x1 + dx * at, y1 + dy * at), way
+            walked += length
+        return points[n][0], exit_way
+
     def _place_labels(self, points: list[list[Point]], boxes: list[Drawing]) -> dict[int, Drawing]:
         """글은 나가는 자리 곁에 — 아래 · 위로 나가면 선 오른쪽(다음은 왼쪽), 옆으로 나가면 선 위(다음은 아래). 다른 선 · 상자 · 글에 덜 닿는 쪽을 고른다."""
         lines = [(a, b) for path in points for a, b in zip(path, path[1:], strict=False)]
@@ -285,17 +324,37 @@ class _Drawer:
         for n, texts in self.labels.items():
             width = max(measure_text(line.rstrip()) for line in texts)
             height = len(texts) * LINE_HEIGHT
-            (x, y), way = points[n][0], _find_exit(self.routes.paths[n][0])
-            if way in (N, S):
-                top = y + 1 if way == S else y - height - 1
-                spots = [(x + LABEL_GAP, top), (x - LABEL_GAP - width, top)]
-            else:
-                left = x + LABEL_GAP if way == E else x - LABEL_GAP - width
-                spots = [(left, y - height - 1), (left, y + 1)]
+            anchors = [self._find_anchor(n, points), (points[n][0], _find_exit(self.routes.paths[n][0]))]  # 갈라진 뒤 토막 곁이 먼저, 막히면 나가는 자리
+            spots = []
+            for k, ((x, y), way) in enumerate(anchors):
+                if k and anchors[0] == anchors[1]:
+                    break
+                if way in (N, S):
+                    top = y + 1 if way == S else y - height - 1
+                    options = [(x + LABEL_GAP, top), (x - LABEL_GAP - width, top)]
+                else:
+                    left = x + LABEL_GAP if way == E else x - LABEL_GAP - width
+                    options = [(left, y - height - 1), (left, y + 1)]
+                if k == 0 and self._prefers_second_spot(n, points, way):
+                    options.reverse()
+                spots.extend(options)
             left, top = min(spots, key=lambda spot: _count_hits((*spot, width, height), lines, blocks))  # 같으면 앞의 것
             placed[n] = {"x": _round_pt(left - 1), "y": _round_pt(top), "w": _round_pt(width + 2), "h": _round_pt(height), "lines": _place_lines(texts, left, top)}
             blocks.append((left, top, width, height))
         return placed
+
+
+def _measure_common_length(a: list[Point], b: list[Point]) -> float:
+    """두 꺾은선이 같은 자리에서 시작해 같은 길을 가는 길이 — 같은 쪽으로 가다 한쪽이 먼저 꺾이면 거기까지."""
+    done = 0.0
+    for (p, q), (r, s) in zip(zip(a, a[1:], strict=False), zip(b, b[1:], strict=False), strict=False):
+        if (_get_sign(q[0] - p[0]), _get_sign(q[1] - p[1])) != (_get_sign(s[0] - r[0]), _get_sign(s[1] - r[1])):
+            return done
+        first, second = abs(q[0] - p[0]) + abs(q[1] - p[1]), abs(s[0] - r[0]) + abs(s[1] - r[1])
+        if abs(first - second) > 0.01:
+            return done + min(first, second)
+        done += first
+    return done
 
 
 def _count_hits(rect: Rect, lines: list[tuple[Point, Point]], blocks: list[Rect]) -> int:

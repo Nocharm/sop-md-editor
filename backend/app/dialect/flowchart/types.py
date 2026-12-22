@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Literal
 
 BoxKind = Literal["process", "decision", "terminal"]
@@ -41,3 +42,6 @@ class Flowchart:
     arrows: tuple[Arrow, ...]
     cells: Mapping[str, Cell] = field(default_factory=dict)  # 사람이 정한 자리 — 비면 자동 배치
     comments: tuple[str, ...] = ()  # 자리 줄이 아닌 %% 줄 — 쓸 때 머리 아래에 그대로 돌려놓는다
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "cells", MappingProxyType(dict(self.cells)))  # 캐시가 돌려준 그래프의 자리를 받은 쪽이 고치지 못하게

@@ -28,6 +28,9 @@ OVERLAP_WEIGHT = 4  # 차선 차례를 고를 때 겹침 하나를 가로지름 
 CONFLICT_COST = 30  # 차선으로도 못 가른 겹침이 난 칸 — 다시 찾을 때 피하게
 REROUTES = 4  # 겹침을 풀려고 다시 찾는 횟수 — 가장 적게 겹친 것을 쓴다
 MANY_ARROWS = 60  # 이보다 많으면 한 번만 찾는다 — 미리보기가 타자마다 도므로(상자 60 · 화살표 120 무작위 ≈ 1.2초 → 0.4초)
+ROUTE_WORK_LIMIT = 110_000  # estimate_route_work가 이보다 크면 그리지 않는다 — 칸을 흩어 놓은 큰 그림이 7~10초 걸렸다. 한 번 찾기에 이 맥에서 1초쯤(4배 올리면 4초), 손으로 그린 계단 60상자(≈10만)는 그려진다
+WORK_MARGIN = 5  # 작업량 어림 — 두 칸 사이를 훑는 통로 줄 수에 더하는 여유(상자 둘레를 도는 길)
+WORK_SPREAD = 4  # 같은 어림에서 길이 비용 차이(옆으로 7 · 아래로 3 · 꺾임 · 가로지름)로 훑는 범위가 넓어지는 배수
 OUT_COSTS = {"TD": {S: 0, E: 1, W: 2, N: 30}, "LR": {E: 0, S: 1, N: 2, W: 30}}  # 나가는 변
 BACK_OUT_COSTS = {"TD": {N: 1, E: 1, W: 2, S: 30}, "LR": {W: 2, N: 1, S: 1, E: 30}}  # 되돌아가는 화살표는 흐름 반대쪽 변도 쓴다
 IN_COSTS = {"TD": {N: 0, E: 3, W: 4, S: 30}, "LR": {W: 0, N: 3, S: 4, E: 30}}  # 들어오는 변
@@ -63,12 +66,27 @@ class Routes:
     lanes: Mapping[tuple[bool, int], tuple[float, float]]  # (가로인가, 선) → 차선 offset의 (가장 작은 값, 가장 큰 값)
 
 
+def estimate_route_work(cells: Mapping[str, Cell], arrows: Sequence[Arrow]) -> int:
+    """길 한 번 찾기의 일 크기 — 화살표마다 두 상자 사이를 훑는 칸 수(통로 격자 전체가 상한)를 더한다. 계단처럼 가까운 것끼리 이으면 작고, 흩어 놓은 큰 그림에서 커진다."""
+    if not arrows:
+        return 0
+    rows = max(row for row, _ in cells.values())
+    columns = max(column for _, column in cells.values())
+    full = (2 * rows + 1) * (2 * columns + 1)
+    total = 0
+    for arrow in arrows:
+        (row1, column1), (row2, column2) = cells[arrow.source], cells[arrow.target]
+        total += min(full, (2 * abs(row1 - row2) + WORK_MARGIN) * (2 * abs(column1 - column2) + WORK_MARGIN) * WORK_SPREAD)
+    return total
+
+
 def find_routes(cells: Mapping[str, Cell], arrows: Sequence[Arrow], direction: Direction) -> Routes:
     rows = max(row for row, _ in cells.values())
     columns = max(column for _, column in cells.values())
     router = _Router(rows, columns, {box_id: (2 * column - 1, 2 * row - 1) for box_id, (row, column) in cells.items()}, arrows, direction)
     best: tuple[int, Routes] | None = None
-    for _ in range(REROUTES if len(arrows) <= MANY_ARROWS else 1):
+    passes = min(REROUTES if len(arrows) <= MANY_ARROWS else 1, max(1, ROUTE_WORK_LIMIT // max(1, estimate_route_work(cells, arrows))))  # 일이 크면 겹침을 풀려는 다시 찾기를 줄인다
+    for _ in range(passes):
         segments = tuple(tuple(_split_path(n, path, arrows[n].target)) for n, path in enumerate(router.find_paths()))
         lanes = _assign_lanes([segment for path in segments for segment in path])
         conflicts = _find_conflicts([segment for path in segments for segment in path], arrows)

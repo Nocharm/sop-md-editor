@@ -81,17 +81,21 @@ def _is_closing(line: str, fence: str) -> bool:
 
 
 def _strip_prefix(line: str, prefix: str) -> str:
-    if line.startswith(prefix):
-        return line[len(prefix) :]
-    common = 0
-    while common < min(len(line), len(prefix)) and line[common] == prefix[common]:
-        common += 1
-    rest = line[common:]
-    need = len(prefix) - common
-    skipped = 0
-    while skipped < need and skipped < len(rest) and rest[skipped] in " \t":  # 인용 "> " 뒤 빈칸이 없는 줄 · 덜 들여 쓴 빈 줄
-        skipped += 1
-    return rest[skipped:]
+    """줄 머리에서 prefix만큼 떼기 — 머리의 글자마다: 인용 `>`는 앞 빈칸을 건너뛰고 하나 떼고(`>>` · `> >` · `>  >`는 같은 겹), 빈칸은 있으면 하나 뗀다.
+    인용 표시가 없는 줄(느슨한 이어짐) · 덜 들여 쓴 줄은 있는 만큼만 뗀다."""
+    at = 0
+    for k, char in enumerate(prefix):
+        if char == ">":
+            skip = at
+            while skip < len(line) and line[skip] in " \t":
+                skip += 1
+            if skip < len(line) and line[skip] == ">":
+                at = skip + 1
+                if prefix[k + 1 : k + 2] != " " and at < len(line) and line[at] in " \t":
+                    at += 1  # 인용 표시에 딸린 빈칸 하나(머리에 그 빈칸이 따로 적혀 있으면 그쪽이 뗀다)
+        elif at < len(line) and line[at] in " \t":
+            at += 1
+    return line[at:]
 
 
 def _add_prefix(row: str, prefix: str) -> str:
