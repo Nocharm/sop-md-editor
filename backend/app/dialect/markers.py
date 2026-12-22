@@ -11,10 +11,11 @@ from app.dialect.types import BlockKind, BlockRef, ParsedDocument, StrayMarker, 
 
 BLOCK_ID_PATTERN = r"b-[a-z0-9]{4,12}"  # 읽을 때 4–12자 — 만들 때는 NEW_ID_LENGTH자
 MARKER_LINE_RE = re.compile(r"^([ \t>]*)\{#(" + BLOCK_ID_PATTERN + r")\}[ \t]*$")
-TRAILING_MARKER_RE = re.compile(r"[ \t]*\{#(" + BLOCK_ID_PATTERN + r")\}[ \t]*\Z")
-MARKER_RE = re.compile(r"[ \t]*\{#(" + BLOCK_ID_PATTERN + r")\}")  # 앞 공백까지 — 지울 자리
+# 앞 공백까지 잡는 정규식은 공백 줄기의 첫 글자에서만 시작한다((?<![ \t])) — 없으면 긴 공백(4만 자)에서 시작 자리마다 끝까지 훑어 몇 초가 걸린다
+TRAILING_MARKER_RE = re.compile(r"(?<![ \t])[ \t]*\{#(" + BLOCK_ID_PATTERN + r")\}[ \t]*\Z")
+MARKER_RE = re.compile(r"(?<![ \t])[ \t]*\{#(" + BLOCK_ID_PATTERN + r")\}")  # 앞 공백까지 — 지울 자리
 HEAD_RE = re.compile(r"[ \t>]*")  # 들여쓰기 · 인용 머리
-ATX_CLOSING_RE = re.compile(r"[ \t]+#+\Z")
+ATX_CLOSING_RE = re.compile(r"(?<![ \t])[ \t]+#+\Z")
 NEW_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 NEW_ID_LENGTH = 4  # 36^4 ≈ 168만 — 한 원문 안에서만 겹치지 않으면 되고, 겹치면 다시 뽑는다
 
