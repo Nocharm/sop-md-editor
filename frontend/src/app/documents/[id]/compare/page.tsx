@@ -5,13 +5,13 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
+import { PreviewHtml } from "@/components/preview-html";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
 import { compareSources, type BlockDiff, type BlockStatus } from "@/lib/api-revisions";
 import { groupUnchanged, isFolded, locateGroups, pickWordsForSide } from "@/lib/compare-model";
 import { useT } from "@/lib/i18n";
-import { sanitizePreviewHtml } from "@/lib/preview-html";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useMediaBlobs, useMediaLoader, type MediaLoader } from "@/lib/use-media-blobs";
 
@@ -30,12 +30,6 @@ const WORD_CLASS = { del: "bg-sunken text-danger line-through", add: "bg-sunken 
 
 function isDocLang(value: string | null): value is DocLang {
   return value === "ko" || value === "en";
-}
-
-function PreviewHtml({ html }: { html: string }) {
-  const safeHtml = useMemo(() => sanitizePreviewHtml(html), [html]);
-  // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
-  return <div className="md-doc" dangerouslySetInnerHTML={{ __html: safeHtml }} />;
 }
 
 interface CellProps {
