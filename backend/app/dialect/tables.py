@@ -115,8 +115,9 @@ def _read_cell_text(piece: str) -> str:
     return BR_RE.sub("\n", piece.strip().replace("\\|", "|"))
 
 
-def format_table(grid: TableGrid, *, indent: str = "") -> str:
-    """격자를 파이프 표로 — 덮인 칸은 owner와 같은 열이면 "^^", 아니면 길이 0 조각. 열 너비는 표시 너비로 맞춘다."""
+def format_table(grid: TableGrid, *, indent: str = "", max_pad: int | None = None) -> str:
+    """격자를 파이프 표로 — 덮인 칸은 owner와 같은 열이면 "^^", 아니면 길이 0 조각. 열 너비는 표시 너비로 맞춘다.
+    max_pad면 열 너비를 그 칸까지만 맞춘다 — 긴 칸 하나 때문에 나머지 줄이 공백으로 부풀지 않게(Word에서 들여온 표)."""
     owners = _find_owners(grid)
     texts = [
         [
@@ -129,7 +130,8 @@ def format_table(grid: TableGrid, *, indent: str = "") -> str:
     for row_texts in texts:
         for c, text in enumerate(row_texts):
             if text is not None and c < len(widths):
-                widths[c] = max(widths[c], _measure(text))
+                width = _measure(text)
+                widths[c] = max(widths[c], width if max_pad is None else min(width, max_pad))
     lines = [_format_row(row_texts, widths, indent) for row_texts in texts]
     delimiter = indent + "|" + "|".join(" " + _format_align(a, w) + " " for a, w in zip(grid.aligns, widths, strict=True)) + "|"
     lines.insert(grid.header_rows, delimiter)
