@@ -1,11 +1,11 @@
-// 편집 화면의 들여온 초안(D66) 시험 — 머리 아래 확인 띠, 막힌 얼리기에서 확인 목록으로, 친 글을 먼저 저장하고 본 version으로 대조를 끝냄, 다른 언어의 줄로 가기를 fetch 스텁으로 본다.
+// 편집 화면의 들여온 초안(D66) 시험 — 머리 아래 확인 띠, 막힌 얼리기에서 확인 목록으로, 친 글을 먼저 저장하고 본 version으로 대조를 끝냄, 다른 언어의 줄로 가기, 판 메뉴의 다시 들여오기를 fetch 스텁으로 본다.
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RevisionDetail, RevisionImport } from "@/lib/api-documents";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeImportView } from "@/test-utils/import-fixtures";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 import { installRangeBoxes } from "@/test-utils/review-page";
@@ -181,5 +181,43 @@ describe("SourceEditor — a draft that came from Word", () => {
     await clickTestId("import-check-confirm");
     expect(readTestId("import-check-failure")).toContain(MESSAGES.en["rule.not_author"]);
     expect(listCalls(fetchMock)).not.toContain(CONFIRM);
+  });
+
+  it("imports again from the revision menu — what happens, and the file goes to this revision", async () => {
+    const { view, fetchMock } = await mountEditor({
+      revision: makeRevision({ actions: ["freeze"] }),
+      routes: { "POST /api/imports/for-revision/7": () => json(201, makeImportView({ id: 52 })) },
+    });
+    await type(view, "고침 ");
+    await clickTestId("revision-more");
+    await clickTestId("reimport-menu");
+    expect(listCalls(fetchMock)).toContain(SAVE); // 앞 글이 저장 기록에 남게 먼저 저장한다
+    expect(findTestId("reimport-what").dataset.mode).toBe("replace");
+    expect(readTestId("reimport-what")).toBe(MESSAGES.en["imports.reimport.replace"]);
+    await act(async () => {
+      const file = new File([new Uint8Array([0x50, 0x4b, 3, 4])], "weighing.docx");
+      const input = findTestId<HTMLInputElement>("import-file-input");
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+    await clickTestId("import-read");
+    await settle();
+    expect(listCalls(fetchMock)).toContain("POST /api/imports/for-revision/7");
+  });
+
+  it("opens a new revision from Word after publishing, and says so", async () => {
+    await mountEditor({ revision: makeRevision({ state: "published", actions: ["open_next"], imported: makeImported({ is_confirmed: true, actions: ["reimport"] }) }) });
+    await clickTestId("revision-more");
+    await clickTestId("reimport-menu");
+    expect(findTestId("reimport-what").dataset.mode).toBe("next");
+    expect(readTestId("reimport-what")).toBe(MESSAGES.en["imports.reimport.next"]);
+  });
+
+  it("does not offer it when the server does not", async () => {
+    await mountEditor({ revision: makeRevision({ imported: makeImported({ actions: ["confirm"] }) }), routes: { "GET /api/revisions/7/review": () => json(200, { rounds: [], actions: ["open_round"], open_counts: {}, is_mail_on: true, review_url: null }) } });
+    await clickTestId("revision-more");
+    expect(hasTestId("round-open-menu")).toBe(true);
+    expect(hasTestId("reimport-menu")).toBe(false);
   });
 });

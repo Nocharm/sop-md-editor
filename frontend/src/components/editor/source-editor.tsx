@@ -2,7 +2,7 @@
 // 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
-// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 선다 — D66.
+// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 서고, ⋯에서 Word를 다시 들여온다(reimport-modal) — D66.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
@@ -22,6 +22,7 @@ import { getPairLine } from "@/lib/api-pairs";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
+import type { ReimportMode } from "@/lib/api-imports";
 import type { RoundView, ThreadView } from "@/lib/api-review";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { editorSetup } from "@/lib/cm-history";
@@ -51,6 +52,7 @@ import { usePreview } from "@/lib/use-preview";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
 import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
+import { ReimportModal } from "@/components/imports/reimport-modal";
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { RevisionActions, type RevisionMenuItem } from "@/components/revisions/revision-actions";
@@ -258,6 +260,8 @@ export function SourceEditor({
   const [ownCheckOpen, setOwnCheckOpen] = useState(false);
   const check: ImportCheckState = importCheck ?? { isOpen: ownCheckOpen, setOpen: setOwnCheckOpen, readSeenVersions: () => ({}) };
   const checkBarRef = useRef<HTMLElement>(null);
+  const [reimportMode, setReimportMode] = useState<ReimportMode | null>(null); // 다시 들여오기 창을 열었다
+  const [reimportFailure, setReimportFailure] = useState<SwitchFailure | null>(null);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
   const keptFlows = useKeptFlows(revisionId, source.lang);
@@ -464,6 +468,14 @@ export function SourceEditor({
     return { ok: true, versions: { ...versions, [source.lang]: autosave.readVersion() ?? source.version } };
   }
 
+  // 다시 들여오면 원문이 통째로 바뀐다 — 친 글을 먼저 저장해 앞 글과 함께 저장 기록에 남긴다
+  async function handleReimport() {
+    setReimportFailure(null);
+    const saved = await autosave.flush();
+    if (!saved.ok) setReimportFailure({ error: saved.failure });
+    else setReimportMode(revisionState === "published" ? "next" : "replace"); // 창의 안내 글일 뿐 — 갈래는 읽은 뒤 서버가 정해 보인다(target.mode)
+  }
+
   // 막힘 목록의 줄 — 이 언어면 지금 원문의 그 줄로, 다른 언어면 그 원문을 그 줄에서 열도록 부른 쪽에 맡긴다
   function handleSelectBlocker(blocker: FreezeBlocker) {
     if (blocker.code === "import_not_confirmed") {
@@ -590,9 +602,10 @@ export function SourceEditor({
     }
   }
 
-  const menuItems: RevisionMenuItem[] = overview?.actions.includes("open_round")
-    ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }]
-    : [];
+  const menuItems: RevisionMenuItem[] = [
+    ...(overview?.actions.includes("open_round") ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }] : []),
+    ...(imported?.actions.includes("reimport") ? [{ testId: "reimport-menu", label: t("imports.reimport.menu"), onSelect: () => void handleReimport() }] : []),
+  ];
 
   return (
     // 창 높이에 맞춘 틀 — 머리 · 도구 줄 · 띠를 뺀 나머지가 두 칸이고, 두 칸 아래는 검사 알약 자리만큼 비운다(알약이 미리보기 끝 줄을 덮지 않게)
@@ -648,6 +661,11 @@ export function SourceEditor({
         }
       />
       {revisionState === "published" ? <PublishedBanner /> : null}
+      {reimportFailure ? (
+        <p data-testid="reimport-save-failed" role="alert" className="text-sm text-danger">
+          {t("revision.action.save-failed", { reason: describeApiError(reimportFailure.error, t) })}
+        </p>
+      ) : null}
       {imported && isAwaitingCheck ? (
         <ImportCheckBar
           ref={checkBarRef}
@@ -747,6 +765,7 @@ export function SourceEditor({
         />
       </div>
       {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
+      {reimportMode ? <ReimportModal revisionId={revisionId} mode={reimportMode} onClose={() => setReimportMode(null)} /> : null}
       <CheckPill
         checks={preview.checks}
         canFix={!isLocked}

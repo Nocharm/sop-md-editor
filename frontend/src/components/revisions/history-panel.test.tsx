@@ -50,6 +50,27 @@ describe("HistoryPanel — lists", () => {
     expect(readTestId("history-event-1")).toContain("fix a typo");
   });
 
+  it("tells an import in words: the first one, one that replaced the text, one that opened this revision, and the finished check", async () => {
+    const at = "2026-12-22T10:00:00+09:00";
+    stubHistory({
+      [SNAPSHOTS]: () => json(200, [{ id: 16, version: 4, reason: "import", saved_by: "writer.one", saved_at: at }]),
+      [EVENTS]: () =>
+        json(200, [
+          { kind: "import", actor: "writer.one", at, payload: { import_id: 1, layout: "sets_ko_en", langs: ["en", "ko"] } },
+          { kind: "import", actor: "writer.one", at, payload: { import_id: 2, layout: "sets_ko_en", langs: ["en", "ko"], kept_langs: [], mode: "replace" } },
+          { kind: "import", actor: "writer.one", at, payload: { import_id: 3, layout: "ko_only", langs: ["ko"], kept_langs: ["en"], mode: "next" } },
+          { kind: "import_confirm", actor: "writer.one", at, payload: { import_id: 2 } },
+        ]),
+    });
+    await mountPanel();
+    expect(readTestId("history-snapshot-16")).toContain(MESSAGES.en["history.reason.import"]);
+    expect(readTestId("history-event-0")).toContain(MESSAGES.en["history.event.import"]);
+    expect(readTestId("history-event-0")).not.toContain(MESSAGES.en["history.event.import.replace"]);
+    expect(readTestId("history-event-1")).toContain(`${MESSAGES.en["history.event.import"]} · ${MESSAGES.en["history.event.import.replace"]}`);
+    expect(readTestId("history-event-2")).toContain(MESSAGES.en["history.event.import.next"]);
+    expect(readTestId("history-event-3")).toContain(MESSAGES.en["history.event.import_confirm"]);
+  });
+
   it("tells the review in words: which round and what happened to it, whose text a suggestion went into, comments left open", async () => {
     const at = "2026-12-22T10:00:00+09:00";
     stubHistory({

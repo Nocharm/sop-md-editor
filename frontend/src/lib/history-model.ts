@@ -1,4 +1,4 @@
-// 판 사건의 payload를 사람이 읽을 말로 — 차수 번호와 한 일, 어느 언어의 의견인지, 열린 채 남은 의견 수. 모르는 꼴이면 비워 사건 이름만 보인다(서버가 먼저 올라간 때).
+// 판 사건의 payload를 사람이 읽을 말로 — 차수 번호와 한 일, 어느 언어의 의견인지, 열린 채 남은 의견 수, Word를 다시 들여온 갈래. 모르는 꼴이면 비워 사건 이름만 보인다(서버가 먼저 올라간 때).
 import type { DocLang } from "./api-documents";
 import type { RevisionEvent } from "./api-revisions";
 import { MESSAGES, type Translate } from "./i18n-messages";
@@ -26,5 +26,6 @@ export function describeEvent({ kind, payload }: RevisionEvent, t: Translate): E
     const { open_thread_ids: ids } = payload;
     if (Array.isArray(ids) && ids.length > 0) return { ...NO_DETAIL, text: t("history.event.open-threads", { n: ids.length }) };
   }
+  if (kind === "import" && (payload.mode === "replace" || payload.mode === "next")) return { ...NO_DETAIL, text: t(`history.event.import.${payload.mode}`) };
   return NO_DETAIL;
 }

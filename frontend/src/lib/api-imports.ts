@@ -1,7 +1,7 @@
 // Word 들여오기 API 호출과 응답 꼴 — docs/architecture/word-import-api.md 그대로(backend app/imports/router.py).
 // 판정(배치 · 보고 · 검사 수 · 만들 수 있는지)은 모두 서버가 보낸 칸이고 화면은 그리기만 한다. 올리기는 multipart라 Content-Type을 브라우저가 정한다.
 import { apiFetch, apiFetchBlob } from "./api";
-import type { DocLang, RevisionDetail } from "./api-documents";
+import type { DocLang, RevisionDetail, SourceMeta } from "./api-documents";
 import type { PreviewOut } from "./api-preview";
 
 export type ImportLayout = "ko_only" | "en_only" | "sets_ko_en" | "sets_en_ko" | "interleaved" | "columns";
@@ -27,6 +27,31 @@ export interface ReportItem {
   text: string;
   count: number;
   block_state?: BlockState | null; // 자리가 없던 보고 · 만들기 전에는 null
+}
+
+/** 다시 들여오면 — 확정 전 초안의 원문을 바꾼다(replace) · 발행된 판 다음의 새 판 초안을 연다(next) */
+export type ReimportMode = "replace" | "next";
+
+export interface HeadChange {
+  lang: DocLang;
+  name: HeadName;
+  current: string;
+  word: string;
+}
+
+/** 다시 들여올 판의 지금 모습 — 적용은 여기 온 version · 갈래를 그대로 보낸다 */
+export interface ReimportTarget {
+  document_id: number;
+  revision_id: number;
+  doc_no: string | null;
+  title: string;
+  rev: string | null;
+  mode: ReimportMode;
+  refusal: "not_allowed" | "import_not_allowed_now" | null; // 지금 적용할 수 없는 까닭 — 문구 rule.<까닭>
+  sources: SourceMeta[];
+  added_langs: DocLang[];
+  kept_langs: DocLang[]; // 이번 Word에 없어 그대로 두는 언어 — checks에는 이것도 온다
+  head: HeadChange[]; // Word의 값이 지금 판과 다른 머리 칸 — 지금 값을 지킨다
 }
 
 export type IconChoice = { action: "link"; key: string } | { action: "new"; key: string } | { action: "image" } | { action: "drop" };
@@ -73,6 +98,13 @@ export interface ImportView {
   revision_id: number | null;
   has_file: boolean;
   counts: Record<string, number>;
+  target?: ReimportTarget | null; // 다시 들여올 읽기면 — 만들기 대신 적용한다
+}
+
+export interface ApplyImportInput {
+  versions: Partial<Record<DocLang, number>>; // 화면이 본 지금 원문들의 version — 판의 모든 언어
+  layout: ImportLayout;
+  mode: ReimportMode;
 }
 
 export interface CreateImportDocumentInput {
@@ -99,6 +131,13 @@ export function uploadImport(file: File, signal?: AbortSignal): Promise<ImportVi
   const form = new FormData();
   form.append("file", file);
   return apiFetch<ImportView>("/api/imports", { method: "POST", body: form, signal });
+}
+
+/** 이미 있는 판에 다시 들여올 읽기 — 할 수 없는 때면 서버가 파일을 읽기 전에 거절한다. 미리보기에서 만들기 대신 적용한다 */
+export function uploadReimport(revisionId: number, file: File, signal?: AbortSignal): Promise<ImportView> {
+  const form = new FormData();
+  form.append("file", file);
+  return apiFetch<ImportView>(`/api/imports/for-revision/${revisionId}`, { method: "POST", body: form, signal });
 }
 
 export function getImport(id: number): Promise<ImportView> {
@@ -138,6 +177,10 @@ export function skipImportImage(id: number, assetId: string): Promise<ImportView
 /** 보낸 것만 바꾼다 */
 export function putImportIcons(id: number, choices: Record<string, IconChoice>): Promise<ImportView> {
   return apiFetch<ImportView>(importPath(id, "/icons"), jsonInit("PUT", { choices }));
+}
+
+export function applyImport(id: number, input: ApplyImportInput): Promise<{ document_id: number; revision_id: number }> {
+  return apiFetch<{ document_id: number; revision_id: number }>(importPath(id, "/apply"), jsonInit("POST", input));
 }
 
 /** 원래 Word와 대조를 끝냈다 — versions는 화면이 본 원문들의 version(판의 모든 언어). 원문은 바뀌지 않는다 */
