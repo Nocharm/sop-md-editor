@@ -95,11 +95,17 @@ describe("formatBytes", () => {
 
 describe("formatAge", () => {
   it("shortens seconds, minutes and hours", () => {
-    expect(formatAge(12)).toBe("12 s");
-    expect(formatAge(185)).toBe("3 min");
-    expect(formatAge(7200)).toBe("2 h");
-    expect(formatAge(7500)).toBe("2 h 5 min");
-    expect(formatAge(-4)).toBe("0 s");
+    expect(formatAge(12, "en")).toBe("12 s");
+    expect(formatAge(185, "en")).toBe("3 min");
+    expect(formatAge(7200, "en")).toBe("2 h");
+    expect(formatAge(7500, "en")).toBe("2 h 5 min");
+    expect(formatAge(-4, "en")).toBe("0 s");
+  });
+
+  it("writes Korean units without a space before them", () => {
+    expect(formatAge(20, "ko")).toBe("20초");
+    expect(formatAge(185, "ko")).toBe("3분");
+    expect(formatAge(7500, "ko")).toBe("2시간 5분");
   });
 });
 

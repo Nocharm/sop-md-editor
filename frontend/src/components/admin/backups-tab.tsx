@@ -79,7 +79,7 @@ export function BackupsTab() {
           </div>
           {list.pending ? (
             <p data-testid="backups-pending" data-stage={list.pending.stage} className="text-sm text-ink-2">
-              {t(`admin.backups.pending.${list.pending.stage}`, { age: formatAge(list.pending.age_seconds) })}
+              {t(`admin.backups.pending.${list.pending.stage}`, { age: formatAge(list.pending.age_seconds, lang) })}
             </p>
           ) : null}
           {list.failed ? (

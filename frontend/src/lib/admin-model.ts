@@ -1,5 +1,6 @@
 // 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
 import type { BatchRun, RuleSetEntry } from "./api-admin";
+import type { Lang } from "./i18n-messages";
 import type { IconEntry, IconStatus } from "./api-media";
 
 export type IconStatusFilter = IconStatus | "all";
@@ -69,13 +70,21 @@ export function formatBytes(size: number): string {
 }
 
 /** 몇 초 전을 짧게 — 12 s · 3 min · 2 h 5 min (음수는 0) */
-export function formatAge(seconds: number): string {
+// 단위 글 — 한국어 문장에 " s"가 끼면 어색해 언어마다 둔다
+const AGE_UNITS: Record<Lang, { s: string; min: string; h: string }> = {
+  en: { s: " s", min: " min", h: " h" },
+  ko: { s: "초", min: "분", h: "시간" },
+};
+
+export function formatAge(seconds: number, lang: Lang): string {
+  const unit = AGE_UNITS[lang];
   const total = Math.max(0, Math.floor(seconds));
-  if (total < 60) return `${total} s`;
+  if (total < 60) return `${total}${unit.s}`;
   const minutes = Math.floor(total / 60);
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return `${minutes}${unit.min}`;
   const rest = minutes % 60;
-  return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+  const hours = `${Math.floor(minutes / 60)}${unit.h}`;
+  return rest === 0 ? hours : `${hours} ${rest}${unit.min}`;
 }
 
 /** batch-runs에서 한 작업의 한 결과(success · failure) 시각 — 없으면 null */
