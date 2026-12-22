@@ -63,8 +63,8 @@ async def typeset_revision(session: AsyncSession, revision: Revision, trees: Map
     if not has_print_form(document.kind):
         raise_rule(422, "pdf_failed", reason="no_print_form", kind=document.kind)
     ordered = [trees[lang] for lang in _sort_print_langs(trees)]
-    files, widths = await _load_files(session, trees, document_id=document.id)
     async with typst_slots:
+        files, widths = await _load_files(session, trees, document_id=document.id)  # 자리를 얻은 뒤에 — 줄 선 요청마다 그림을 한 벌씩 쥐지 않게
         try:
             return await asyncio.to_thread(build_pdf, ordered, kind=document.kind, draft=draft, files=files, widths=widths)
         except TypstFailed as exc:

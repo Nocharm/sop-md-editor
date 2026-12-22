@@ -5,12 +5,14 @@ import base64
 import logging
 import re
 import struct
+import time
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Sequence
 from urllib.parse import unquote_to_bytes
 
 from app.errors import raise_rule
 from app.pdf.build import find_unprintable_images, typst_slots
+from app.pdf.typst_process import TIMEOUT, is_too_heavy
 
 logger = logging.getLogger(__name__)
 
@@ -212,20 +214,28 @@ async def ensure_printable_image(media_type: str, data: bytes) -> None:
         (error,) = await asyncio.to_thread(find_unprintable_images, [(media_type, data)])
     if error is not None:
         logger.info("image refused: typst cannot draw it", extra={"media_type": media_type, "size": len(data), "error": error})
-        raise_rule(422, "image_invalid", reason="unprintable")
+        raise_rule(422, "image_invalid", reason="too_heavy" if error == TIMEOUT or is_too_heavy(error) else "unprintable")
 
 
-async def find_printable_images(images: Sequence[tuple[str, bytes]]) -> list[bool]:
-    """그림(종류, 바이트) 여럿이 저마다 PDF에 찍힐 수 있는가 — ensure_printable_image와 같은 판정을 묶어서. Word 한 파일에서 나온 그림은 수백 장이라
-    그림마다 자식을 띄우면 몇십 초가 된다. 자식은 푼 그림을 다 쥐고 있으니 한 묶음의 화소 합은 그림 한 장의 한도까지다."""
+async def find_image_problems(images: Sequence[tuple[str, bytes]], *, deadline: float) -> list[str | None]:
+    """그림(종류, 바이트) 여럿이 저마다 PDF에 찍히지 못하는 까닭(찍히면 None) — ensure_printable_image와 같은 판정을 묶어서. Word 한 파일에서 나온 그림은
+    수백 장이라 그림마다 자식을 띄우면 몇십 초가 된다. 자식은 푼 그림을 다 쥐고 있으니 한 묶음의 화소 합은 그림 한 장의 한도까지다.
+    deadline(단조 시계)을 넘기면 TimeoutError — 보지 못한 그림을 못 쓰는 그림이라고 하지 않는다."""
     problems = await asyncio.to_thread(lambda: [find_image_size_problem(media_type, data) for media_type, data in images])
-    is_printable = [False] * len(images)
     for group in _group_images(images, [index for index, problem in enumerate(problems) if problem is None]):
         async with typst_slots:
-            errors = await asyncio.to_thread(find_unprintable_images, [images[index] for index in group])
-        for index, error in zip(group, errors, strict=True):
-            is_printable[index] = error is None
-    return is_printable
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            # 기한은 자식에게 준다 — 여기서 기다리기를 끊으면 자리는 풀리고 자식은 계속 돌아 자리 수가 뜻을 잃는다
+            reasons = await asyncio.to_thread(find_unprintable_images, [images[index] for index in group], timeout_s=left)
+        if TIMEOUT in reasons:
+            raise TimeoutError
+        for index, reason in zip(group, reasons, strict=True):
+            problems[index] = reason
+            if reason is not None:
+                logger.info("image refused: typst cannot draw it", extra={"media_type": images[index][0], "size": len(images[index][1]), "error": reason})
+    return problems
 
 
 def _group_images(images: Sequence[tuple[str, bytes]], indexes: Sequence[int]) -> list[list[int]]:

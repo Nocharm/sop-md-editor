@@ -14,7 +14,7 @@ from types import MappingProxyType
 
 from app.dialect import DocTree
 from app.pdf import STYLE_DIR
-from app.pdf.typst_process import compile_pdf, run_typst
+from app.pdf.typst_process import TYPST_TIMEOUT_SECONDS, compile_pdf, run_typst
 
 LIB_STYLE = "lib.typ"  # 모든 인쇄 꼴이 들이는 나무 그리개
 FILES_DIR = "files"  # 임시 폴더 안 그림 자리 — doc.json의 files 값의 path가 이 아래 상대 경로
@@ -33,7 +33,7 @@ def has_print_form(kind: str) -> bool:
     return path.name != LIB_STYLE and path.is_file()  # 관리자가 LIB 종류를 더해도 나무 그리개를 인쇄 꼴로 읽지 않게
 
 
-def find_unprintable_images(images: Sequence[tuple[str, bytes]]) -> list[str | None]:
+def find_unprintable_images(images: Sequence[tuple[str, bytes]], *, timeout_s: float = TYPST_TIMEOUT_SECONDS) -> list[str | None]:
     """그림(종류, 바이트)마다 Typst가 그리지 못하면 까닭 이름, 그리면 None — 자식 하나가 차례로 그린다. 머리만 그림이고 몸이 깨진 파일(닫히지 않은 SVG 태그 · 잘린 PNG)을
     올릴 때 걸러 — 받아 두면 그 그림을 쓰는 문서의 PDF가 통째로 실패한다. 그림을 다 풀어 보니 화소 한도와 한 번에 볼 양은 부르는 쪽(media.images)이 먼저 본다.
     동기 함수 — 부르는 쪽이 typst_slots 안에서 스레드로 돌린다."""
@@ -45,7 +45,7 @@ def find_unprintable_images(images: Sequence[tuple[str, bytes]]) -> list[str | N
             (root / picture).write_bytes(data)
             names.append(f"check-{number}.typ")
             (root / names[-1]).write_text(_IMAGE_CHECK.format(name=picture), encoding="utf-8")
-        return run_typst(root, names, keep_output=False)
+        return run_typst(root, names, keep_output=False, timeout_s=timeout_s)
 
 
 def build_pdf(

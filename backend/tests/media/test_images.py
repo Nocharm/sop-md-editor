@@ -4,12 +4,13 @@ import asyncio
 import base64
 import gzip
 import struct
+import time
 
 import pytest
 from fastapi import HTTPException
 
 from app.media import images as media_images
-from app.media.images import ASSET_TYPES, CHECK_GROUP_IMAGES, ICON_TYPES, MAX_IMAGE_PIXELS, find_image_size_problem, find_printable_images, sniff_image
+from app.media.images import ASSET_TYPES, CHECK_GROUP_IMAGES, ICON_TYPES, MAX_IMAGE_PIXELS, find_image_problems, find_image_size_problem, sniff_image
 from tests.images import make_png
 
 
@@ -179,27 +180,40 @@ def test_image_size_limit_never_hands_a_dtd_to_the_xml_parser() -> None:
 PLAIN_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><rect width="2" height="1"/></svg>'
 
 
+def find_problems(images: list[tuple[str, bytes]], seconds: float = 60.0) -> list[str | None]:
+    return asyncio.run(find_image_problems(images, deadline=time.monotonic() + seconds))
+
+
 def test_each_of_many_pictures_gets_its_own_verdict() -> None:
     good = make_png(4, 3)
 
-    verdicts = asyncio.run(
-        find_printable_images([("image/png", good), ("image/png", good[:40]), ("image/png", declare_png(20_000, 20_000)), ("image/svg+xml", PLAIN_SVG), ("image/png", good)])
-    )
+    problems = find_problems([("image/png", good), ("image/png", good[:40]), ("image/png", declare_png(20_000, 20_000)), ("image/svg+xml", PLAIN_SVG), ("image/png", good)])
 
-    assert verdicts == [True, False, False, True, True]
+    assert problems == [None, "TypstError", "too_many_pixels", None, None]
 
 
 def test_pictures_are_drawn_in_groups_no_heavier_than_one_picture(monkeypatch: pytest.MonkeyPatch) -> None:
     """자식은 푼 그림을 다 쥐고 있다 — 큰 그림 여럿을 한 자식에게 주면 그림 한 장의 한도를 둔 뜻이 없다."""
     groups: list[int] = []
 
-    def draw(group: list[tuple[str, bytes]]) -> list[None]:
+    def draw(group: list[tuple[str, bytes]], *, timeout_s: float) -> list[None]:
         groups.append(len(group))
+        assert 0 < timeout_s <= 60
         return [None] * len(group)
 
     monkeypatch.setattr(media_images, "find_unprintable_images", draw)
     small, big = ("image/png", declare_png(100, 100)), ("image/png", declare_png(7000, 5000))
 
-    verdicts = asyncio.run(find_printable_images([small] * (CHECK_GROUP_IMAGES + 1) + [big, big]))
+    problems = find_problems([small] * (CHECK_GROUP_IMAGES + 1) + [big, big])
 
-    assert all(verdicts) and groups == [CHECK_GROUP_IMAGES, 2, 1]
+    assert not any(problems) and groups == [CHECK_GROUP_IMAGES, 2, 1]
+
+
+def test_pictures_not_seen_in_time_are_not_called_broken(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(media_images, "find_unprintable_images", lambda group, *, timeout_s: [None] * (len(group) - 1) + ["timeout"])
+    pictures = [("image/png", make_png(4, 3))] * 3
+
+    with pytest.raises(TimeoutError):
+        find_problems(pictures)
+    with pytest.raises(TimeoutError):
+        find_problems(pictures, seconds=-1.0)

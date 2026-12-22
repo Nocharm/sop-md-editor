@@ -4,6 +4,7 @@
 """
 
 import os
+import signal
 import sys
 
 DONE = "ok"
@@ -11,9 +12,10 @@ _MIB = 1024 * 1024
 
 
 def main() -> None:
-    root, font_dir, keep_output, memory_mib, *names = sys.argv[2:]
+    root, font_dir, keep_output, timeout_s, memory_mib, output_mib, *names = sys.argv[2:]
+    signal.alarm(int(timeout_s))  # 기한은 부모가 지킨다 — 이것은 부모가 먼저 죽었을 때 홀로 남지 않게(기본 동작이 끝내기)
     _volunteer_for_oom_kill()
-    _limit_memory(int(memory_mib))
+    _limit_resources(int(memory_mib), int(output_mib))
     import typst  # 한도를 건 뒤에 — 들이면서 잡는 메모리도 센다
 
     for name in names:
@@ -42,9 +44,10 @@ def _volunteer_for_oom_kill() -> None:
         return
 
 
-def _limit_memory(memory_mib: int) -> None:
-    if sys.platform != "linux":  # 맥은 RLIMIT_AS를 지키지 않는다
-        return
+def _limit_resources(memory_mib: int, output_mib: int) -> None:
     import resource
 
-    resource.setrlimit(resource.RLIMIT_AS, (memory_mib * _MIB, memory_mib * _MIB))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))  # 메모리 한도에 걸리면 abort로 끝난다 — 원문이 든 덤프를 서버에 남기지 않는다
+    resource.setrlimit(resource.RLIMIT_FSIZE, (output_mib * _MIB, output_mib * _MIB))
+    if sys.platform == "linux":  # 맥은 RLIMIT_AS를 지키지 않는다
+        resource.setrlimit(resource.RLIMIT_AS, (memory_mib * _MIB, memory_mib * _MIB))
