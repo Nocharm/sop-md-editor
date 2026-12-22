@@ -262,7 +262,8 @@ export function ImportScreen({ importId }: { importId: number }) {
       ) : null}
       {view && view.state === "read" ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="flex min-w-0 flex-col gap-2">
+          {/* 오른쪽이 훨씬 길다 — 아이콘과 머리 칸을 고르는 동안에도 미리보기가 보이게 붙여 둔다 */}
+          <div className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-4 lg:self-start">
             <div role="group" aria-label={t("imports.preview.langs")} className="inline-flex w-fit divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
               {view.langs.map((lang) => (
                 <button
