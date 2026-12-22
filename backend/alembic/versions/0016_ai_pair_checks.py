@@ -4,7 +4,7 @@ Revision ID: 0016
 Revises: 0014
 Create Date: 2026-12-23
 
-0015 is the Word import's; whoever merges the second of the two makes this one follow it.
+Whichever branch merges later takes the head of main as its down_revision (the Word import's 0015 is on its way).
 """
 from collections.abc import Sequence
 

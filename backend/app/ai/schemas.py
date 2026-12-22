@@ -28,6 +28,8 @@ class CheckStateOut(BaseModel):
 
     seen: int = 0
     suspects: int = 0
+    unseen: int = 0  # 권한과 상관없이 센 안 본 짝 — batches가 비어도 "다 봤다"와 "이제 물을 수 없다"를 가른다
+    skipped: dict[str, int] = {}  # 묻지 않는 짝의 수 — missing · same_text · other_kind · other_shape · draft · too_long, 0인 까닭은 없다
     batches: list[list[str]] = []
 
 

@@ -127,7 +127,7 @@ async def load_source_context(session: AsyncSession, revision: Revision, lang: s
         icons=await load_icon_views(session, lang),
         asset_ids=await load_asset_ids(session, document.id),
         partner=await load_partner_side(session, revision.id, lang) if with_partner else None,
-        verdicts=await load_verdicts(session, document.id) if with_partner else None,
+        verdicts=await load_verdicts(session, document.id, only_open=True) if with_partner else None,
     )
 
 

@@ -61,7 +61,7 @@ class PairView:
 
     @cached_property
     def check_counts(self) -> CheckCounts:
-        return count_checks(self.check_pairs, self.verdicts)
+        return count_checks(self.get_side("en"), self.get_side("ko"), self.check_pairs, self.verdicts, min_prompt_version=llm.PROMPT_VERSIONS["check"])
 
     @property
     def versions(self) -> dict[str, tuple[int, int]]:
@@ -89,7 +89,7 @@ async def load_pair_view(session: AsyncSession, revision: Revision, login_id: st
     document = await load_document(session, revision.document_id)
     rule_set = await get_rule_set(session, revision.rule_set_id)
     access = build_access(revision, stored, login_id=login_id, sysadmin=is_sysadmin(login_id))
-    verdicts = await load_verdicts(session, revision.document_id)
+    verdicts = await load_verdicts(session, revision.document_id, en_hashes={block.text_hash for block in stored["en"].side.blocks.values()})
     people = await load_people(session, [verdict.dismissed_by for verdict in verdicts.values()])
     return PairView(revision, document.kind, document.created_lang, parse_rules(rule_set.rules), stored, access, revision.document_id, verdicts, people)
 
@@ -118,10 +118,10 @@ def build_state(view: PairView | None) -> AiStateOut:
 
 
 def _build_check_state(view: PairView) -> CheckStateOut:
-    """본 짝 · 닫지 않은 의심 · 아직 안 본 짝의 묶음(물을 수 있는 사람에게만 — 읽기만 하는 사람은 눌러 볼 수 없다)."""
+    """본 짝 · 닫지 않은 의심 · 안 본 짝의 수와 묶음 · 못 묻는 짝의 수. 수는 누구에게나 같고, 묶음은 물을 수 있는 사람에게만 온다(읽기만 하는 사람은 눌러 볼 수 없다)."""
     counts = view.check_counts
     batches = build_check_batches(counts.unseen) if view.access.can_check else []
-    return CheckStateOut(seen=counts.seen, suspects=counts.suspects, batches=batches)
+    return CheckStateOut(seen=counts.seen, suspects=counts.suspects, unseen=len(counts.unseen), skipped=counts.skipped, batches=batches)
 
 
 def _build_draft_state(lang: str, targets: Iterable[DraftTarget]) -> DraftStateOut:

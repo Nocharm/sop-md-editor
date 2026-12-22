@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from app.pairs.rows import build_pair_rows
-from app.pairs.verdicts import PairVerdict, count_checks, find_exclusion, list_check_pairs, list_suspect_issues, pick_suspect
+from app.pairs.verdicts import MAX_PAIR_CHARS, PairVerdict, count_checks, find_exclusion, list_check_pairs, list_suspect_issues, pick_suspect
 from tests.pairs import make_side
 
 KO = "# 1 목적 {#b-h001}\n\n원료를 30분 안에 칭량한다. {#b-p001}\n\n같은 글 {#b-p002}\n"
@@ -51,9 +51,9 @@ def test_counts_read_the_hashes_once() -> None:
     pairs = list_check_pairs(en, ko)
     closed = PairVerdict(8, "meaning", "", "", "", "", dismissed_by="qa.lead", dismissed_at=datetime(2026, 12, 23))
 
-    none_yet = count_checks(pairs, {})
-    one_ok = count_checks(pairs, {pairs["b-h001"].key: PairVerdict(1, "ok", "", "", "", "")})
-    both = count_checks(pairs, {pairs["b-h001"].key: closed, pairs["b-p001"].key: MEANING})
+    none_yet = count_checks(en, ko, pairs, {})
+    one_ok = count_checks(en, ko, pairs, {pairs["b-h001"].key: PairVerdict(1, "ok", "", "", "", "")})
+    both = count_checks(en, ko, pairs, {pairs["b-h001"].key: closed, pairs["b-p001"].key: MEANING})
 
     assert (none_yet.seen, none_yet.suspects, len(none_yet.unseen)) == (0, 0, 2)
     assert (one_ok.seen, one_ok.suspects, [pair.block_id for pair in one_ok.unseen]) == (1, 0, ["b-p001"])
@@ -89,3 +89,32 @@ def test_the_preview_issue_names_the_other_words_by_language_and_is_a_third_weig
     assert [dict(issue.args) for issue in blank] == [{"mine": "—", "other": "—"}]
     assert list_suspect_issues(en, ko, {key: PairVerdict(1, "meaning", "", "", "", "", dismissed_by="qa.lead")}) == []
     assert pick_suspect(en.blocks["b-p001"], ko.blocks["b-p001"], {key: MEANING}, lang="en") == MEANING
+
+
+def test_a_pair_with_one_side_empty_is_asked_and_one_too_long_is_not() -> None:
+    assert exclusion("원료를 칭량한다. {#b-p001}\n", "&nbsp; {#b-p001}\n", "b-p001") is None  # 한쪽 글이 빈 짝은 missing의 재료다
+    assert exclusion("가" * MAX_PAIR_CHARS + " {#b-p001}\n", "A {#b-p001}\n", "b-p001") == "too_long"
+    assert exclusion("가 {#b-p001}\n", "A {#b-p001}\n", "b-p001") is None
+
+
+def test_every_pair_that_is_not_asked_is_counted_by_its_reason() -> None:
+    ko = "# 1 목적 {#b-h001}\n\n같다 {#b-p001}\n\n초안 {#b-p002 .ai-draft}\n\n# 가 {#b-p003}\n\n한국어에만 {#b-p005}\n\n" + "가" * MAX_PAIR_CHARS + " {#b-p006}\n"
+    en = "# 1 Purpose {#b-h001}\n\n같다 {#b-p001}\n\nDraft {#b-p002}\n\nA paragraph {#b-p003}\n\nOnly English {#b-p004}\n\nlong {#b-p006}\n"
+    en_side, ko_side = make_side("en", en), make_side("ko", ko)
+
+    counts = count_checks(en_side, ko_side, list_check_pairs(en_side, ko_side), {})
+
+    assert counts.skipped == {"same_text": 1, "draft": 1, "other_kind": 1, "missing": 2, "too_long": 1}
+    assert counts.seen + len(counts.unseen) + sum(counts.skipped.values()) == 7  # 두 원문의 블록 짝 모두
+
+
+def test_an_ok_of_an_older_prompt_is_unseen_but_its_suspect_stays() -> None:
+    en, ko = make_side("en", EN), make_side("ko", KO)
+    pairs = list_check_pairs(en, ko)
+    old_ok = PairVerdict(1, "ok", "", "", "", "", prompt_version=2)
+    old_suspect = PairVerdict(2, "meaning", "30 hours", "30분", "", "", prompt_version=2)
+
+    counts = count_checks(en, ko, pairs, {pairs["b-h001"].key: old_ok, pairs["b-p001"].key: old_suspect}, min_prompt_version=3)
+
+    assert [pair.block_id for pair in counts.unseen] == ["b-h001"] and (counts.seen, counts.suspects) == (1, 1)
+    assert count_checks(en, ko, pairs, {pairs["b-h001"].key: old_ok}, min_prompt_version=2).unseen[0].block_id == "b-p001"  # 같은 판이면 본 것
