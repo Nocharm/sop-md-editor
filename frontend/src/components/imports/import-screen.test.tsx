@@ -62,8 +62,8 @@ describe("ImportScreen — reading", () => {
     expect(readTestId("import-file-name")).toContain("SECRET-customer-name.docx");
     expect((findTestId("import-layout-select") as HTMLSelectElement).value).toBe("sets_ko_en");
     expect(readTestId("import-layout-origin")).toContain("guessed");
-    expect(readTestId("import-checks-ko")).toContain("0 blocking · 2 warnings");
-    expect(readTestId("import-checks-en")).toContain("1 blocking");
+    expect(readTestId("import-checks-ko")).toContain("Blocking 0 · Warnings 2");
+    expect(readTestId("import-checks-en")).toContain("Blocking 1");
     expect(findTestId("import-report-item-0").dataset.code).toBe("text_lost");
     expect(findTestId("import-report-item-1").dataset.code).toBe("symbol_unknown");
     expect(findTestId("import-report-item-2").dataset.level).toBe("note");
@@ -175,7 +175,7 @@ describe("ImportScreen — unknown icons", () => {
 
   it("shows the picture, how many times it is used, and four ways", async () => {
     await renderWithIcons();
-    expect(readTestId("import-icon-0-count")).toContain("Used 1 times");
+    expect(readTestId("import-icon-0-count")).toContain("Uses: 1");
     for (const action of ["link", "new", "image", "drop"]) expect(hasTestId(`import-icon-0-${action}`)).toBe(true);
     expect((findTestId("import-icon-0-apply") as HTMLButtonElement).disabled).toBe(true); // 잇기에 아이콘을 아직 안 골랐다
   });

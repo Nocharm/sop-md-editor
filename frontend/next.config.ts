@@ -15,7 +15,8 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // 아래 로컬 프록시가 답을 기다리는 끝(ms) — AI 초안은 묶음 하나에 4분까지 걸리는데 없으면 30초에 끊긴다. nginx `/api/ai/`의 270초와 같게.
   // 공식 문서에는 없다 — 이름과 단위는 16.4.5의 형(server/config-shared.d.ts)과 server/lib/router-utils/proxy-request.js(기본 30000 = 30초)에서. Next를 올리면 거기서 다시 본다
-  experimental: { proxyTimeout: 270_000 },
+  // proxyClientMaxBodySize는 그 프록시가 넘기는 본문의 끝 — 기본 10MB면 그보다 큰 Word(25 MB까지)와 10 MiB 그림이 앞부분만 가고 backend가 나머지를 기다리며 멈춘다. nginx `/api/imports`의 26m보다 조금 크게
+  experimental: { proxyTimeout: 270_000, proxyClientMaxBodySize: "28mb" },
   // 로컬 네이티브 개발(Docker/nginx 없음)에서 /api를 backend로 프록시. 서버에서는 nginx가 직접 라우팅해 여기에 닿지 않는다
   async rewrites() {
     const backendUrl = process.env.BACKEND_URL ?? "http://localhost:8787";

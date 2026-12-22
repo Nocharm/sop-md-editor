@@ -2075,7 +2075,7 @@ async function step23WordImport() {
   assert((await byId(page, "import-layout-origin").innerText()).includes("guessed"), "the arrangement is not shown as guessed");
   await byId(page, "import-lang-ko").waitFor();
   await byId(page, "import-lang-en").waitFor();
-  assert(/0 blocking/.test(await byId(page, "import-checks-ko").innerText()) && /0 blocking/.test(await byId(page, "import-checks-en").innerText()), "the languages are not paired without blocking: " + (await byId(page, "import-checks").innerText()).replace(/\s+/g, " "));
+  assert(/Blocking 0/.test(await byId(page, "import-checks-ko").innerText()) && /Blocking 0/.test(await byId(page, "import-checks-en").innerText()), "the languages are not paired without blocking: " + (await byId(page, "import-checks").innerText()).replace(/\s+/g, " "));
 
   // the EMF becomes a PNG, the preview draws it, and the redrawn picture is one more thing to check
   await waitEmfConverted(page, IMPORT_MUST_AFTER_PNG);
