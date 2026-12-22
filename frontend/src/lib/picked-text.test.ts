@@ -80,10 +80,16 @@ describe("selectFlowText", () => {
 
   it("lets go of a box that is pressed again, but not of text picked elsewhere", () => {
     const [first, second] = mountFlow(FLOW_HTML);
+    const press = (target: Element | null, init: { button?: number; shiftKey?: boolean; ctrlKey?: boolean } = {}) =>
+      releaseFlowText({ target, button: 0, shiftKey: false, ctrlKey: false, ...init });
     selectFlowText(first);
-    releaseFlowText(second.querySelector("path"));
+    press(second.querySelector("path"));
+    const inside = first.querySelector("rect");
+    press(inside, { button: 2 }); // 고른 글을 복사하려는 메뉴
+    press(inside, { ctrlKey: true }); // 맥의 같은 메뉴
+    press(inside, { shiftKey: true }); // 넓히기
     expect(document.getSelection()?.isCollapsed).toBe(false);
-    releaseFlowText(first.querySelector("rect"));
+    press(inside);
     expect(document.getSelection()?.isCollapsed).toBe(true);
   });
 });

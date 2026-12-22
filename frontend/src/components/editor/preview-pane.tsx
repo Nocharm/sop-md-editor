@@ -74,7 +74,7 @@ export function PreviewPane({
       if (onOpenFlowchart && pressedFlowchart.current) event.preventDefault();
       return;
     }
-    if (pick && !event.shiftKey) releaseFlowText(event.target); // Shift는 고른 것을 넓힌다
+    if (pick) releaseFlowText(event);
     pressedFlowchart.current = event.target instanceof Element ? event.target.closest<HTMLElement>(FLOWCHART_SELECTOR) : null;
   }
 

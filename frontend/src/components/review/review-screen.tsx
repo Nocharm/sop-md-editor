@@ -286,9 +286,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           aria-label={t("review.document")}
           aria-busy={doc.isFetching}
           data-testid="review-doc"
-          onMouseDown={(event) => {
-            if (canPick && !event.shiftKey) releaseFlowText(event.target); // Shift는 고른 것을 넓힌다
-          }}
+          onMouseDown={canPick ? releaseFlowText : undefined}
           onClick={handleDocClick}
           className="relative h-full min-h-0 min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4"
         >

@@ -39,8 +39,12 @@ export function selectFlowText(flowText: Element): boolean {
   return true;
 }
 
-/** 이미 골라 둔 상자를 다시 누를 때 먼저 푼다 — 두면 브라우저가 고른 글을 옮기려는 누름으로 보아, 끌어도 일부를 고를 수 없고 누르기만 하면 손을 뗀 뒤에 고르기가 풀린다 */
-export function releaseFlowText(target: EventTarget | null): void {
+type Press = Pick<MouseEvent, "target" | "button" | "shiftKey" | "ctrlKey">;
+
+/** 이미 골라 둔 상자를 다시 누를 때(mousedown) 먼저 푼다 — 두면 브라우저가 고른 글을 옮기려는 누름으로 보아, 끌어도 일부를 고를 수 없고 누르기만 하면 손을 뗀 뒤에 고르기가 풀린다.
+ * Shift는 고른 것을 넓히고, 오른쪽 단추(맥은 Ctrl도)는 고른 글을 복사할 메뉴를 여니 그대로 둔다 */
+export function releaseFlowText({ target, button, shiftKey, ctrlKey }: Press): void {
+  if (button !== 0 || shiftKey || ctrlKey) return;
   const selection = document.getSelection();
   const flowText = findFlowText(target);
   if (flowText && selection && selection.rangeCount > 0 && flowText.contains(selection.getRangeAt(0).startContainer)) selection.removeAllRanges();
