@@ -89,3 +89,14 @@
 - 최종 검토: 0008을 0007로 내리면 보관본 `lang`이 모두 'en'이 된다 — 한국어만인 얼린 판은 옛 코드가 (판, 'ko')로 찾다 못 찾아 다시 조판하고, 새 파일 sha256이 얼림 사건과 어긋나며 'en' 보관본은 쓰이지 않고 남는다. 칸을 더한 뒤 원문이 하나인 판은 그 언어로 채우고(`UPDATE revision_pdfs SET lang = (SELECT MIN(s.lang) …) WHERE (원문 수) = 1`) 'en'은 두 세트 파일에만 (`backend/alembic/versions/0008_one_pdf_per_revision.py:38`).
 - 최종 검토: 위 첨자 지수를 `^` 꼴과 다르게 읽어 맞는 번역에 `pair_numbers` 경고가 붙는다 — en `1.5 x 10^3 CFU`는 [1.5, 10, 3], ko `1.5×10³ CFU`는 [1.5, 10](³은 `\d`가 아니다)이라 3이 남고, 짝 보기가 그 행을 볼 행으로 센다. 위 첨자 숫자(⁰-⁹, ⁻는 빼기)를 `^n`과 같은 지수로 읽거나 두 꼴 모두 지수를 빼기 (`backend/app/pairs/numbers.py:10`).
 - 최종 검토(메인 세션 1080 px 화면 그림): 짝 보기의 문서 머리 표에서 칸 이름 `doc_no`가 "doc_n" / "o" 두 줄로 꺾인다 — 서버가 내는 `md-meta` 표(`backend/app/documents/compare.py:210`)의 이름 칸이 좁다. 이름 칸 `.md-doc .md-meta th`에 `white-space: nowrap`(또는 최소 폭) (`frontend/src/app/preview.css:215`).
+
+## 윈도우 앱에서 미룬 것 (2026-12-22)
+
+윈도우 앱(B안) 작업과 최종 검토가 알린 것 중 고치지 않은 것. 윈도우에서만 보이는 것은 `desktop/README.md` "윈도우 PC 확인 순서".
+
+- 최종 검토: 로그인 저장 파일 지우기의 다시 시도가 `rm(file, { force, maxRetries, retryDelay })`에 기댄다 — Node 문서는 `maxRetries`가 `recursive` 없이는 무시된다고 하는데, 지금 Electron 45의 Node 24.24는 실제로 다시 시도한다(잠근 파일이 풀린 뒤 지워짐을 확인). 뒤의 Node가 문서대로 바뀌면 시험(옵션만 봄)은 초록인 채 다시 시도가 사라진다. `recursive: true`를 함께 주거나 EBUSY · EPERM 다시 시도 고리를 직접 (`desktop/src/auth-store.ts:152`).
+- 최종 검토: `test/build-config.test.ts`가 package.json에 없는 `ajv`를 import한다 — app-builder-lib의 `ajv`가 끌어올려져 있어서만 된다. app-builder-lib 기준으로 불러오거나(`createRequire(require.resolve("app-builder-lib/package.json"))("ajv")`) devDependencies에 정확한 판으로 (`desktop/test/build-config.test.ts:5`).
+- 편집기에서 실행 취소 · 다시 실행이 흐리게 보이는지(오른쪽 클릭 — 켜짐은 Chromium `editFlags`, CodeMirror는 자기 기록을 씀) — 윈도우에서 본다.
+- `npm audit`가 빌드 도구(electron-builder 쪽) 취약점을 보인다 — 앱 꾸러미에는 실리지 않는다. electron-builder를 올릴 때 다시 본다.
+- 코드 서명 뒤 `latest.yml` · blockmap을 서명한 exe로 다시 만드는 일은 아직 손으로(README 차례) — 인증서가 생기면 electron-builder `win.sign` 고리가 나을 수 있다.
+- 끝낼 때 깔면 앱이 다시 뜨지 않는 것 · 저장하지 않은 변경 물음은 맥에서 대화 상자를 바꿔 끼워 봤다(실제 설치 프로그램과 윈도우 대화 상자는 윈도우 확인 순서 8 · 11).

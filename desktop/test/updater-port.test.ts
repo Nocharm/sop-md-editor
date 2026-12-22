@@ -76,9 +76,13 @@ describe("createElectronUpdaterPort", () => {
     expect(received).toEqual([{ file: "C:\\cache\\pending\\sop-md-editor-setup-0.2.0.exe", version: "0.2.0", files: [{ url: "sop-md-editor-setup-0.2.0.exe", sha512: "abc", size: 3 }], path: "sop-md-editor-setup-0.2.0.exe" }]);
   });
 
-  it("installs silently and runs the app again", () => {
+  it("installs silently, and runs the app again only when asked — not for an install on quit", () => {
     const port = createElectronUpdaterPort();
-    port.quitAndInstall();
-    expect(fake.autoUpdater.installs).toEqual([[true, true]]);
+    port.quitAndInstall(true);
+    port.quitAndInstall(false);
+    expect(fake.autoUpdater.installs).toEqual([
+      [true, true],
+      [true, false],
+    ]);
   });
 });

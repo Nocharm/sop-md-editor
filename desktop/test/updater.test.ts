@@ -113,7 +113,7 @@ describe("pickInstallerUrl", () => {
 
 interface Harness {
   deps: UpdaterDeps;
-  port: UpdaterPort & { autoInstall: boolean; feed: string | null; available: () => void; downloaded: (update: DownloadedUpdate) => void; failed: (error: unknown) => void; checks: number; installs: number; isAvailable: boolean };
+  port: UpdaterPort & { autoInstall: boolean; feed: string | null; available: () => void; downloaded: (update: DownloadedUpdate) => void; failed: (error: unknown) => void; checks: number; installs: number; runAfters: boolean[]; isAvailable: boolean };
   ready: boolean[];
   warnings: string[];
   /** The step of each "update rejected" warning */
@@ -135,6 +135,7 @@ interface HarnessOverrides {
   signatureUrl?: string;
   /** The whole reply instead of signatureText · signatureStatus */
   signatureResponse?: () => Response;
+  leavePage?: UpdaterDeps["leavePage"];
 }
 
 const FEED_SIGNATURE_URL = `http://10.0.0.5:8080/desktop/${INSTALLER_NAME}.sig`;
@@ -151,6 +152,7 @@ function makeHarness(overrides: HarnessOverrides, publicPem: string): Harness {
     feed: null as string | null,
     checks: 0,
     installs: 0,
+    runAfters: [] as boolean[],
     isAvailable: true,
     available: (): void => undefined,
     downloaded: (_update: DownloadedUpdate): void => undefined,
@@ -175,8 +177,9 @@ function makeHarness(overrides: HarnessOverrides, publicPem: string): Harness {
       port.checks += 1;
       return port.isAvailable;
     },
-    quitAndInstall(): void {
+    quitAndInstall(runAfter: boolean): void {
       port.installs += 1;
+      port.runAfters.push(runAfter);
     },
   };
   const deps: UpdaterDeps = {
@@ -198,6 +201,7 @@ function makeHarness(overrides: HarnessOverrides, publicPem: string): Harness {
     quitApp: () => {
       quits += 1;
     },
+    leavePage: overrides.leavePage ?? (async () => true),
     log: {
       info: () => undefined,
       warn: (message, fields) => {
@@ -515,6 +519,73 @@ describe("startUpdater", () => {
     expect(harness.quitCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(harness.quitCount()).toBe(1);
+    handle?.stop();
+  });
+
+  it("installs on quit without starting the app again, and from the menu with it", async () => {
+    const onQuit = makeHarness({ signatureText: goodSignature }, keys.publicPem);
+    const quitHandle = startUpdater(onQuit.deps);
+    onQuit.port.downloaded(DOWNLOADED);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(quitHandle?.holdQuitForInstall()).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onQuit.port.runAfters).toEqual([false]); // the person quit: the installer must not bring the window back
+    quitHandle?.stop();
+    const fromMenu = makeHarness({ signatureText: goodSignature }, keys.publicPem);
+    const menuHandle = startUpdater(fromMenu.deps);
+    fromMenu.port.downloaded(DOWNLOADED);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await menuHandle?.quitAndInstall()).toBe(true);
+    expect(fromMenu.port.runAfters).toEqual([true]); // Restart to update
+    menuHandle?.stop();
+  });
+
+  it("lets the page answer before the installer starts, and keeps the update when the person stays", async () => {
+    const events: string[] = [];
+    let answer = false;
+    const harness = makeHarness({ signatureText: goodSignature, leavePage: async () => { events.push("leave"); return answer; } }, keys.publicPem);
+    const handle = startUpdater(harness.deps);
+    harness.port.downloaded(DOWNLOADED);
+    await vi.advanceTimersByTimeAsync(0);
+    harness.deps.readFile = async () => { events.push("read"); return INSTALLER; };
+    expect(await handle?.quitAndInstall()).toBe(false);
+    expect(harness.port.installs).toBe(0);
+    expect(handle?.isReady()).toBe(true); // still there for the next restart
+    answer = true;
+    expect(await handle?.quitAndInstall()).toBe(true);
+    expect(events).toEqual(["leave", "leave", "read"]); // the unsaved-changes question comes before the re-check and the installer
+    expect(harness.port.installs).toBe(1);
+    handle?.stop();
+  });
+
+  it("releases a held quit without quitting when the person stays on the page, and holds the next quit again", async () => {
+    let answer = false;
+    const harness = makeHarness({ signatureText: goodSignature, leavePage: async () => answer }, keys.publicPem);
+    const handle = startUpdater(harness.deps);
+    harness.port.downloaded(DOWNLOADED);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(handle?.holdQuitForInstall()).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000); // past the quit deadline: staying is not a timeout
+    expect(harness.port.installs).toBe(0);
+    expect(harness.quitCount()).toBe(0);
+    expect(handle?.isReady()).toBe(true);
+    answer = true;
+    expect(handle?.holdQuitForInstall()).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.port.installs).toBe(1);
+    expect(harness.port.runAfters).toEqual([false]);
+    handle?.stop();
+  });
+
+  it("quits without installing when the page cannot be asked", async () => {
+    const harness = makeHarness({ signatureText: goodSignature, leavePage: async () => { throw new TypeError("window gone"); } }, keys.publicPem);
+    const handle = startUpdater(harness.deps);
+    harness.port.downloaded(DOWNLOADED);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(handle?.holdQuitForInstall()).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.port.installs).toBe(0);
+    expect(harness.quitCount()).toBe(1); // the normal quit — the page's own question still comes through will-prevent-unload
     handle?.stop();
   });
 

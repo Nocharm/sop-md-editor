@@ -12,8 +12,9 @@ import { readErrorName } from "./error-name";
 import { isServerFrame, registerAuthStoreIpc, type BridgeStore } from "./ipc";
 import { registerLocalPageIpc } from "./local-ipc";
 import { formatMessage, MESSAGES, pickLang, type AppLang, type MessageKey } from "./messages";
-import { decideNavigation, isLocalPageUrl, isPermissionAllowed, readAuthOrigin, type AllowedOrigins } from "./navigation";
+import { decideNavigation, isLocalPageUrl, isPermissionAllowed, isServiceWorkerScriptRequest, readAuthOrigin, type AllowedOrigins } from "./navigation";
 import { forgetStoredSignIn, runSignOut, type FetchLike } from "./sign-out";
+import { buildUnloadPrompt, shouldLeavePage } from "./unload-prompt";
 import { startUpdater, type CheckOutcome, type UpdaterHandle } from "./updater";
 import { createElectronUpdaterPort } from "./updater-port";
 import { fitWindowState, MIN_WINDOW_SIZE, readWindowState, writeWindowState } from "./window-state";
@@ -37,13 +38,15 @@ interface AppState {
   authStore: AuthStore | null;
   /** From the sign-out click until the server page is open again (from a saved new address until the relaunch): writes from the old page are dropped */
   isSigningOut: boolean;
+  /** Sign-out is waiting for the page to let go (it may ask about unsaved edits) */
+  isLeavingForSignOut: boolean;
   /** null when this build does not update itself (no key, not packaged, not Windows) */
   updater: UpdaterHandle | null;
   isUpdateReady: boolean;
   config: AppConfig;
 }
 
-const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0, authStore: null, isSigningOut: false, updater: null, isUpdateReady: false, config: { serverUrl: null, updatePublicKey: null, updateUrl: null } };
+const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0, authStore: null, isSigningOut: false, isLeavingForSignOut: false, updater: null, isUpdateReady: false, config: { serverUrl: null, updatePublicKey: null, updateUrl: null } };
 
 function t(key: MessageKey, vars?: Record<string, string>): string {
   return formatMessage(state.lang, key, vars);
@@ -117,9 +120,9 @@ async function showLocalPage(page: LocalPage): Promise<void> {
   const win = state.window;
   if (win === null) return;
   state.loadId += 1;
-  state.shown = page;
   try {
     await win.loadFile(join(getPagesDir(), `${page}.html`));
+    state.shown = page; // only once it is there: a page with unsaved edits may have kept the window (the person stayed)
   } catch (error) {
     console.error("local page did not load", { page, error: readErrorName(error) });
   }
@@ -163,6 +166,20 @@ async function openServer(): Promise<void> {
     await win.loadURL(`${origin}/`);
   } catch (error) {
     console.warn("server page did not load", { error: readErrorName(error) }); // did-fail-load shows the offline page
+  }
+}
+
+/** Lets the page go first — with unsaved edits it asks (will-prevent-unload) — false when the person stays */
+async function leaveCurrentPage(): Promise<boolean> {
+  const win = state.window;
+  if (win === null || win.isDestroyed()) return true;
+  state.loadId += 1; // a slow /api/auth/mode answer must not reopen the server over this
+  try {
+    await win.webContents.loadURL("about:blank");
+    return true;
+  } catch (error) {
+    console.info("page kept", { error: readErrorName(error) }); // Electron fails the load when the unload was refused
+    return false;
   }
 }
 
@@ -225,7 +242,7 @@ function buildMenu(): Menu {
       submenu: [
         // Without a key (or outside a packaged Windows app) there is no updater, so there is nothing to check or restart for
         { id: "check-updates", label: t("menu.check-updates"), visible: state.updater !== null, click: () => void checkForUpdates() },
-        { id: "restart-to-update", label: t("menu.restart-to-update"), visible: state.isUpdateReady, click: () => state.updater?.quitAndInstall() },
+        { id: "restart-to-update", label: t("menu.restart-to-update"), visible: state.isUpdateReady, click: () => void restartToUpdate() },
         { type: "separator" },
         { id: "about", label: t("menu.about"), click: () => void showAbout() },
       ],
@@ -239,6 +256,14 @@ const UPDATE_OUTCOME_MESSAGES: Record<CheckOutcome, MessageKey> = {
   ready: "update.ready",
   failed: "update.failed",
 };
+
+async function restartToUpdate(): Promise<void> {
+  const updater = state.updater;
+  if (updater === null) return;
+  const isInstalling = await updater.quitAndInstall();
+  // The page was let go but no installer started (the file changed after its check): bring the server back
+  if (!isInstalling && state.window !== null && state.window.webContents.getURL() === "about:blank") await openServer();
+}
 
 async function checkForUpdates(): Promise<void> {
   if (state.updater === null) return;
@@ -262,6 +287,7 @@ function startSelfUpdate(config: AppConfig): void {
       Menu.setApplicationMenu(buildMenu()); // the restart item shows only while an update is ready
     },
     quitApp: () => app.quit(),
+    leavePage: leaveCurrentPage,
     log: { info: (message, fields) => console.info(message, fields ?? {}), warn: (message, fields) => console.warn(message, fields ?? {}) },
   });
 }
@@ -272,7 +298,17 @@ const fetchWithNet: FetchLike = (url, init) => net.fetch(url, init);
 /** W13: revoke the offline tokens, forget the stored sign-in and the Keycloak cookies, then open the server again (its login card) — and say so when this PC may still keep the sign-in */
 async function signOut(): Promise<void> {
   const store = state.authStore;
-  if (store === null || state.isSigningOut) return;
+  if (store === null || state.isSigningOut || state.isLeavingForSignOut) return;
+  // The page answers first: with unsaved edits the person may stay, and then nothing is revoked or cleared.
+  // Its own flag, not isSigningOut: that one drops the page's sign-in writes, and the person may stay
+  state.isLeavingForSignOut = true; // a second click meanwhile must not start a second sign-out
+  let isLeft = false;
+  try {
+    isLeft = await leaveCurrentPage();
+  } finally {
+    state.isLeavingForSignOut = false;
+  }
+  if (!isLeft) return;
   state.isSigningOut = true;
   let isComplete = false;
   try {
@@ -280,7 +316,9 @@ async function signOut(): Promise<void> {
       store,
       fetchFn: fetchWithNet,
       authOrigin: state.authOrigin,
+      serverOrigin: state.serverOrigin,
       clearStorageData: (options) => session.defaultSession.clearStorageData(options),
+      clearCache: () => session.defaultSession.clearCache(),
     });
     isComplete = result.isComplete;
     console.info("signed out", { revocation: result.revocation, isComplete });
@@ -348,6 +386,10 @@ function createWindow(): BrowserWindow {
   win.on("closed", () => {
     state.window = null;
   });
+  // A page with unsaved edits refuses to unload; Electron then cancels the close, quit or load without a word unless it is asked here, as a browser would
+  win.webContents.on("will-prevent-unload", (event) => {
+    if (shouldLeavePage(dialog.showMessageBoxSync(win, buildUnloadPrompt(state.lang)))) event.preventDefault();
+  });
   win.webContents.on("did-fail-load", (_event, errorCode, _description, validatedURL, isMainFrame) => {
     // Only a server or Keycloak page that did not load — a local page failing must not loop back to a local page
     if (isMainFrame && errorCode !== ERR_ABORTED && decideNavigation(validatedURL, getAllowedOrigins()) === "allow") void showLocalPage("offline");
@@ -396,6 +438,13 @@ async function handleReady(): Promise<void> {
     callback(isPermissionAllowed(permission, details.requestingUrl, state.serverOrigin));
   });
   ses.setPermissionCheckHandler((_contents, permission, requestingOrigin) => isPermissionAllowed(permission, requestingOrigin, state.serverOrigin));
+  // The secure-origin switch also lets the plain-HTTP server register service workers. The web app has none, and one planted once on the LAN would answer every later start and read the bridge (W7): refuse their scripts, and drop any left from before
+  ses.webRequest.onBeforeSendHeaders((details, callback) => callback({ cancel: isServiceWorkerScriptRequest(details.requestHeaders) }));
+  if (state.serverOrigin !== null) {
+    await ses.clearStorageData({ origin: state.serverOrigin, storages: ["serviceworkers", "cachestorage"] }).catch((error: unknown) => {
+      console.warn("service workers not cleared", { error: readErrorName(error) });
+    });
+  }
   // The local pages' preload runs in every frame of the session and exposes nothing outside file: pages
   ses.registerPreloadScript({ type: "frame", id: LOCAL_PRELOAD_ID, filePath: join(__dirname, "local-preload.js") });
   registerLocalPageIpc(ipcMain, {

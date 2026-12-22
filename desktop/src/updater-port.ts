@@ -20,7 +20,7 @@ export function createElectronUpdaterPort(): UpdaterPort {
       autoUpdater.on("error", (error) => listener(error));
     },
     check: async () => (await autoUpdater.checkForUpdates())?.isUpdateAvailable === true,
-    // Silent, and run the app again afterwards: a per-user NSIS update should look like a restart
-    quitAndInstall: () => autoUpdater.quitAndInstall(true, true),
+    // Silent; the app starts again only for Restart to update — an install on quit must not bring back the window the person just closed
+    quitAndInstall: (runAfter) => autoUpdater.quitAndInstall(true, runAfter),
   };
 }
