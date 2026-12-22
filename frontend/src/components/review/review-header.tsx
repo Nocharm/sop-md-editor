@@ -20,6 +20,7 @@ interface ReviewHeaderProps {
   lang: DocLang;
   round: (ActiveRound & { actions: RoundAction[] }) | null;
   canComment: boolean;
+  isPosting: boolean; // 의견을 보내는 중 — 그 사이 새로 쓰기 시작하지 않게
   editorHref: string | null; // 이 언어의 작성자일 때만(서버 판정 can_write)
   isDoneBusy: boolean;
   doneError: unknown;
@@ -28,7 +29,19 @@ interface ReviewHeaderProps {
   onDone: (isDone: boolean) => void;
 }
 
-export function ReviewHeader({ revision, lang, round, canComment, editorHref, isDoneBusy, doneError, onOpenLang, onAddGeneral, onDone }: ReviewHeaderProps) {
+export function ReviewHeader({
+  revision,
+  lang,
+  round,
+  canComment,
+  isPosting,
+  editorHref,
+  isDoneBusy,
+  doneError,
+  onOpenLang,
+  onAddGeneral,
+  onDone,
+}: ReviewHeaderProps) {
   const t = useT();
   const docNo = revision.document.doc_no ?? t("docs.no-number");
   return (
@@ -73,7 +86,7 @@ export function ReviewHeader({ revision, lang, round, canComment, editorHref, is
             </Link>
           ) : null}
           {canComment ? (
-            <Button data-testid="review-general-add" onClick={onAddGeneral}>
+            <Button data-testid="review-general-add" disabled={isPosting} onClick={onAddGeneral}>
               {t("review.general")}
             </Button>
           ) : null}

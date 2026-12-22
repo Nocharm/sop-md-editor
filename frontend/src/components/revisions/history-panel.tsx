@@ -1,4 +1,4 @@
-// 기록 칸 — 이 원문의 저장 기록(지금과 비교 · 작성자만 되돌리기)과 판의 사건 목록(만듦 · 얼림 · 얼림 풀기 사유 · 발행 …).
+// 기록 칸 — 이 원문의 저장 기록(지금과 비교 · 작성자만 되돌리기)과 판의 사건 목록(만듦 · 얼림 · 얼림 풀기 사유 · 발행 · 검토 차수 · 제안 받기 …). 검토 사건은 그 의견으로 가는 고리와 함께.
 "use client";
 
 import Link from "next/link";
@@ -11,8 +11,10 @@ import { listSnapshots, restoreSnapshot, type DocLang, type Snapshot } from "@/l
 import { listEvents, type RevisionEvent } from "@/lib/api-revisions";
 import { buildCompareHref } from "@/lib/compare-model";
 import { formatDateTime } from "@/lib/documents-model";
+import { describeEvent } from "@/lib/history-model";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { useLang, useT } from "@/lib/i18n";
+import { buildReviewHref } from "@/lib/review-model";
 import { useApiResource } from "@/lib/use-api-resource";
 
 export type RestorePreparation = { ok: true; version: number } | { ok: false; failure: unknown };
@@ -110,12 +112,25 @@ export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepare
         <ul className="max-h-[30vh] overflow-auto">
           {events.data?.map((event, index) => {
             const reason = readEventReason(event);
+            const { text, thread } = describeEvent(event, t);
             return (
               <li key={`${index}-${event.kind}-${event.at}`} data-testid={`history-event-${index}`} className="border-b border-line py-1 last:border-b-0">
-                <span>{labelOf("history.event", event.kind)}</span>
+                <span>
+                  {labelOf("history.event", event.kind)}
+                  {text ? ` · ${text}` : null}
+                </span>
                 <span className="ml-2 text-xs text-ink-3">
                   {event.actor} · {formatDateTime(event.at, uiLang)}
                 </span>
+                {thread ? (
+                  <Link
+                    href={buildReviewHref(documentId, revisionId, thread.lang, thread.id)}
+                    data-testid={`history-event-comment-${index}`}
+                    className="ml-2 text-xs text-accent hover:underline"
+                  >
+                    {t("history.event.show-comment")}
+                  </Link>
+                ) : null}
                 {reason ? <p className="text-xs text-ink-2">{t("history.event.reason", { reason })}</p> : null}
               </li>
             );

@@ -7,7 +7,8 @@ import type { Lang } from "./i18n-messages";
 /** 글자 — 서버 한도(의견 글 · 답글 · 제안 글) */
 export const MAX_MESSAGE_LENGTH = 4000;
 
-/** 카드가 부르는 쪽에 부탁하는 일 — 카드는 API를 모르고 검토 화면 · 편집 화면이 옮긴다(받기는 편집기의 저장이 먼저다). 거절 · 닫기의 body는 답글 칸에 쓰던 글 */
+/** 카드가 부르는 쪽에 부탁하는 일 — 카드는 API를 모르고 검토 화면 · 편집 화면이 옮긴다(받기는 편집기의 저장이 먼저다). 거절 · 닫기의 body는 답글 칸에 쓰던 글.
+ * 받기는 함께 받은 thread(누를 때 카드가 보이던 것)의 suggestion_text를 다듬지 않고 보낸다 — 다시 읽은 것으로 바꾸면 작성자가 읽지 않은 제안이 들어간다 */
 export type ThreadRequest =
   | { type: "accept" | "unaccept" | "reopen" }
   | { type: "reject"; body: string }
@@ -49,11 +50,8 @@ export function listThreadPeople(threads: readonly ThreadView[]): ReviewPerson[]
 // 서버 차례와 같게: 문서 전체 → 원문 차례(블록 줄 · 글 자리) → 낡은 것
 function compareThreads(a: ThreadView, b: ThreadView): number {
   const rank = (thread: ThreadView) => ({ general: 0, ok: 1, stale: 2 })[thread.anchor.state];
-  return (
-    rank(a) - rank(b) ||
-    (a.anchor.block_line ?? 0) - (b.anchor.block_line ?? 0) ||
-    (a.anchor.text_start ?? 0) - (b.anchor.text_start ?? 0)
-  );
+  const line = (thread: ThreadView) => thread.anchor.block_line ?? Number.MAX_SAFE_INTEGER; // 문단이 사라진 의견은 맨 끝
+  return rank(a) - rank(b) || line(a) - line(b) || (a.anchor.text_start ?? 0) - (b.anchor.text_start ?? 0);
 }
 
 /** 서버 답 하나를 목록에 — 있으면 그 자리에서 바꾸고, 새것이면 문서 차례에 넣는다(다시 읽은 목록이 곧 차례를 확정한다) */
@@ -69,6 +67,63 @@ export function pickNextThread(hits: readonly ThreadView[], selectedId: number |
   const ordered = [...hits].sort((a, b) => a.quote.length - b.quote.length);
   const current = ordered.findIndex((thread) => thread.id === selectedId);
   return ordered[(current + 1) % ordered.length] ?? null;
+}
+
+// ── 카드에서 하던 일
+
+/** 고치던 내 글 — 저장하거나 버릴 때까지 */
+export interface MessageEdit {
+  messageId: number;
+  body: string;
+  suggestion: string; // 고침 제안의 첫 글일 때만 쓴다
+  isTouched: boolean; // 한 글자라도 고쳤다 — 고치기를 열기만 한 것은 잃을 것이 없다
+}
+
+/** 의견 카드 하나에서 하던 일. 카드가 아니라 목록 쪽(use-card-work)이 든다 — 다시 읽거나 거르거나 언어를 바꿔 카드가 사라져도 쓰던 글과 보내는 중인 것이 남게 */
+export interface CardWork {
+  reply: string;
+  edit: MessageEdit | null;
+  isBusy: boolean; // 보내는 중 — 두 번 보내지 않게 단추 · 칸이 쉰다
+  error: unknown; // 마지막 부탁이 안 된 까닭
+}
+
+export const NO_WORK: CardWork = { reply: "", edit: null, isBusy: false, error: null };
+
+/** 사라지면 잃을 글이 있는가 */
+export function hasUnsentText({ reply, edit }: CardWork): boolean {
+  return reply.trim() !== "" || (edit?.isTouched ?? false);
+}
+
+/** 거르기에 걸려도 남길 카드인가 — 열어 둔 고치기 칸도 */
+export function isCardInUse({ reply, edit, isBusy }: CardWork): boolean {
+  return reply !== "" || edit !== null || isBusy;
+}
+
+/** 갈 곳을 잃은 글을 한 덩이로 — 복사할 수 있게 보인다 */
+export function readUnsentText({ reply, edit }: CardWork): string {
+  return [reply, edit?.isTouched ? edit.suggestion : "", edit?.isTouched ? edit.body : ""].filter((text) => text.trim() !== "").join("\n");
+}
+
+/** 의견의 본문인가 — 지우면 의견째 사라진다. 따라 고칠 것에는 본문이 없다(글은 모두 답글) */
+export function isOpeningMessage(thread: ThreadView, messageId: number): boolean {
+  return thread.kind !== "follow_up" && thread.messages[0]?.id === messageId;
+}
+
+/** 부탁이 된 뒤 카드에서 비울 것 — 함께 간 글은 더 들고 있을 까닭이 없다 */
+export function clearSentWork(thread: ThreadView, request: ThreadRequest): Partial<CardWork> {
+  switch (request.type) {
+    case "reply":
+      return { reply: "" };
+    case "reject":
+    case "resolve":
+      return request.body ? { reply: "" } : {};
+    case "edit":
+      return { edit: null };
+    case "delete":
+      return isOpeningMessage(thread, request.messageId) ? { reply: "", edit: null } : {};
+    default:
+      return {};
+  }
 }
 
 // ── 미리보기에 칠할 글
@@ -87,9 +142,11 @@ export interface SelectedMark {
   quote: string;
 }
 
-export function toTextMark({ anchor, quote }: ThreadView): TextMark | null {
-  if (anchor.state !== "ok" || anchor.block_id === null || anchor.text_start === null || quote === "") return null;
-  return { block_id: anchor.block_id, start: anchor.text_start, quote };
+/** 받은 제안의 자리에는 고른 글이 아니라 넣은 글이 있다 */
+export function toTextMark({ state, anchor, quote, suggestion_text: suggestion }: ThreadView): TextMark | null {
+  const text = state === "accepted" ? (suggestion ?? "").trim() : quote;
+  if (anchor.state !== "ok" || anchor.block_id === null || anchor.text_start === null || text === "") return null;
+  return { block_id: anchor.block_id, start: anchor.text_start, quote: text };
 }
 
 export function toSelectedMark(thread: ThreadView): SelectedMark | null {
@@ -193,6 +250,7 @@ export function diffWords(before: string, after: string): DiffPiece[] {
 // ── 쓰던 의견
 
 export interface ComposeDraft {
+  turn: number; // 몇 번째로 시작한 것인가 — 같은 자리를 다시 골라도 쓰기 칸에 새로 포커스가 가게
   kind: "comment" | "suggestion";
   anchor: AnchorInput | null; // null = 문서 전체 의견
   body: string;
@@ -204,11 +262,20 @@ export function toSingleLine(text: string): string {
   return text.replace(/\r?\n|[\r\t]/g, " ");
 }
 
+// 제안 칸은 고른 글로 채워 두므로, 그것과 다르면 사람이 고친 것이다
+function isSuggestionTouched({ anchor, suggestion }: ComposeDraft): boolean {
+  return suggestion !== toSingleLine(anchor?.quote ?? "");
+}
+
 /** 고른 글로 새 초안을. 쓰던 것이 있으면 글을 이어받는다 — 문서가 바뀌어 다시 고를 때 쓰던 글을 잃지 않게. 제안 칸은 사람이 고쳤을 때만 이어받고 아니면 새로 고른 글로 채운다 */
 export function buildDraft(previous: ComposeDraft | null, kind: ComposeDraft["kind"], anchor: AnchorInput | null): ComposeDraft {
-  const filled = toSingleLine(anchor?.quote ?? "");
-  const isTouched = previous !== null && previous.suggestion !== toSingleLine(previous.anchor?.quote ?? "");
-  return { kind, anchor, body: previous?.body ?? "", suggestion: isTouched ? previous.suggestion : filled };
+  const suggestion = previous !== null && isSuggestionTouched(previous) ? previous.suggestion : toSingleLine(anchor?.quote ?? "");
+  return { turn: (previous?.turn ?? 0) + 1, kind, anchor, body: previous?.body ?? "", suggestion };
+}
+
+/** 떠나면 잃을 글이 있는가 — 고르기만 한 것은 아니다 */
+export function hasTypedDraft(draft: ComposeDraft): boolean {
+  return draft.body.trim() !== "" || isSuggestionTouched(draft);
 }
 
 /** 보낼 수 있는가 — 의견은 글이, 제안은 고른 글과 다른 글이 있어야 한다(비우면 지우자는 제안) */
@@ -265,6 +332,11 @@ export function pickReviewLang(langs: readonly DocLang[], requested: string | nu
   return langs.find((lang) => lang === requested) ?? langs.find((lang) => lang === uiLang) ?? langs[0] ?? null;
 }
 
-export function buildReviewHref(documentId: number | string, revisionId: number, lang?: DocLang): string {
-  return `/documents/${documentId}/revisions/${revisionId}/review${lang ? `?lang=${lang}` : ""}`;
+/** threadId가 있으면 그 의견을 고른 채로 연다 */
+export function buildReviewHref(documentId: number | string, revisionId: number, lang?: DocLang, threadId?: number): string {
+  const query = new URLSearchParams();
+  if (lang) query.set("lang", lang);
+  if (threadId !== undefined) query.set("thread", String(threadId));
+  const text = query.toString();
+  return `/documents/${documentId}/revisions/${revisionId}/review${text ? `?${text}` : ""}`;
 }

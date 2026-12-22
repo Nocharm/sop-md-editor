@@ -1,19 +1,27 @@
-// 의견 · 고침 제안 쓰기 시험 — 그대로면 못 보냄, 줄바꿈은 빈칸으로(커서는 그 자리), 비우면 지우자는 제안, 실패하면 까닭.
+// 의견 · 고침 제안 쓰기 시험 — 그대로면 못 보냄, 줄바꿈은 빈칸으로(커서는 그 자리), 비우면 지우자는 제안, 실패하면 까닭, 보낼 수 없게 되면 읽기 전용.
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, installDomHarness, readTestId, renderUi } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, readTestId, renderUi } from "@/test-utils/dom-harness";
 
 import { ThreadComposer } from "./thread-composer";
 
 installDomHarness();
 
-async function mountComposer(kind: "comment" | "suggestion", { quote = "±0.5%", error = null as string | null } = {}) {
+interface MountOptions {
+  quote?: string;
+  suggestion?: string; // 없으면 고른 글 그대로 — 아직 고치지 않은 때
+  error?: string | null;
+  lockedReason?: string | null;
+}
+
+async function mountComposer(kind: "comment" | "suggestion", { quote = "±0.5%", suggestion = quote, error = null, lockedReason = null }: MountOptions = {}) {
   const onSubmit = vi.fn<() => void>();
+  const onCancel = vi.fn<() => void>();
   const values: { body: string; suggestion: string }[] = [];
   function Host() {
-    const [value, setValue] = useState({ body: "", suggestion: quote });
+    const [value, setValue] = useState({ body: "", suggestion });
     return (
       <ThreadComposer
         kind={kind}
@@ -24,17 +32,18 @@ async function mountComposer(kind: "comment" | "suggestion", { quote = "±0.5%",
         submitLabel="Post"
         isBusy={false}
         error={error}
+        lockedReason={lockedReason}
         onChange={(next) => {
           values.push(next);
           setValue(next);
         }}
         onSubmit={onSubmit}
-        onCancel={() => undefined}
+        onCancel={onCancel}
       />
     );
   }
   await renderUi(<Host />);
-  return { onSubmit, values };
+  return { onSubmit, onCancel, values };
 }
 
 function isSubmitOff(): boolean {
@@ -81,5 +90,16 @@ describe("ThreadComposer", () => {
     expect(values.at(-1)?.body).toBe("첫 줄\n둘째 줄");
     expect(isSubmitOff()).toBe(false);
     expect(readTestId("review-compose-error")).toBe("why");
+  });
+
+  it("keeps the words but takes no more, with the reason in place of the send button, when it can no longer be sent", async () => {
+    const { onSubmit, onCancel } = await mountComposer("suggestion", { suggestion: "±0.3%", lockedReason: "closed" });
+    for (const id of ["review-compose-suggestion", "review-compose-body"]) expect(findTestId<HTMLTextAreaElement>(id).readOnly).toBe(true);
+    expect(readTestId("review-compose-locked")).toContain("closed");
+    expect(hasTestId("review-compose-submit")).toBe(false);
+    await act(async () => findTestId<HTMLFormElement>("review-compose").requestSubmit()); // 글쇠로 보내도
+    expect(onSubmit).not.toHaveBeenCalled();
+    await clickTestId("review-compose-locked-discard");
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,11 +2,31 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DocLang, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
-import type { CreateThreadInput, ReviewOverview, ThreadsView, ThreadView } from "@/lib/api-review";
+import type { CreateThreadInput, ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
-import { GENERAL_ANCHOR, makeAnchor, makeMessage, makeRound, makeThread } from "@/test-utils/review-fixtures";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { GENERAL_ANCHOR, makeAnchor, makeMessage, makeRound, makeThread, WRITER } from "@/test-utils/review-fixtures";
+import {
+  COMMENT,
+  CREATE,
+  HTML,
+  installRangeBoxes,
+  makeOverview,
+  makeRevision,
+  makeSource,
+  makeThreads,
+  OVERVIEW,
+  PREVIEW,
+  readBody,
+  returnToTab,
+  REVISION,
+  selectText,
+  SOURCE,
+  stubPage,
+  stubTwoLangs,
+  SUGGESTION,
+  THREADS,
+} from "@/test-utils/review-page";
 
 import ReviewPage from "./page";
 
@@ -19,104 +39,10 @@ vi.mock("next/navigation", () => ({
 
 installDomHarness();
 
-const REVISION = "GET /api/revisions/5";
-const OVERVIEW = "GET /api/revisions/5/review";
-const THREADS = "GET /api/revisions/5/review/threads?lang=ko";
-const SOURCE = "GET /api/revisions/5/sources/ko";
-const PREVIEW = "POST /api/revisions/5/preview";
-const CREATE = "POST /api/revisions/5/review/threads";
-const HTML =
-  '<h2 data-line="0" data-block-id="b-head">6.2 원료 칭량</h2>' +
-  '<p data-line="4" data-block-id="b-aaaa">칭량은 <strong>0.5%</strong> 이내로 한다.</p>' +
-  '<p data-line="6" data-block-id="b-bbbb">저울을 닦는다.</p>';
-
-function makeMeta(lang: DocLang): SourceMeta {
-  return { lang, version: 3, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", updated_by: "qa.jung" };
-}
-
-function makeRevision(langs: DocLang[] = ["ko"], state: RevisionDetail["state"] = "draft"): RevisionDetail {
-  return {
-    id: 5,
-    document: { id: 9, doc_no: "SOP-QA-001", title: "칭량 SOP", kind: "SOP" },
-    seq: 1,
-    state,
-    rev: "4",
-    rule_set: { id: 1, version: 1 },
-    frozen_at: null,
-    published_at: null,
-    approved_on: null,
-    effective_on: null,
-    sources: langs.map(makeMeta),
-    actions: [],
-    addable_langs: [],
-    review: { round: null, open_counts: {} },
-  };
-}
-
-function makeSource(version: number, extra: Partial<SourceView> = {}): SourceView {
-  return { lang: "ko", source: "## 6.2 원료 칭량 {#b-head}\n", version, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", can_write: false, ...extra };
-}
-
-function makeOverview(extra: Partial<ReviewOverview> = {}): ReviewOverview {
-  return { rounds: [makeRound({ actions: ["done"] })], actions: ["comment", "suggest"], open_counts: { ko: 2 }, is_mail_on: true, review_url: null, ...extra };
-}
-
-const COMMENT = makeThread(1, { anchor: makeAnchor(4, 4, { block_id: "b-bbbb", block_line: 6 }), quote: "닦는다", messages: [makeMessage(10, "무엇으로?")] });
-const SUGGESTION = makeThread(2, { kind: "suggestion", quote: "0.5%", suggestion_text: "0.3%", messages: [makeMessage(20, "")] });
-
-function makeThreads(threads: ThreadView[], version = 3): ThreadsView {
-  return { versions: { ko: version }, threads };
-}
-
-/** 읽기 다섯의 답 — 시험마다 바꿀 것만 준다 */
-function stubPage(routes: Parameters<typeof stubApi>[0] = {}) {
-  return stubApi({
-    [REVISION]: () => json(200, makeRevision()),
-    [OVERVIEW]: () => json(200, makeOverview()),
-    [THREADS]: () => json(200, makeThreads([SUGGESTION, COMMENT])),
-    [SOURCE]: () => json(200, makeSource(3)),
-    [PREVIEW]: () => json(200, { html: HTML, checks: [], blocks: [] }),
-    ...routes,
-  });
-}
-
-function readBody(fetchMock: ReturnType<typeof stubApi>, key: string): unknown {
-  const call = fetchMock.mock.calls.findLast(([input, init]) => `${init?.method ?? "GET"} ${String(input)}` === key);
-  if (!call) throw new Error(`${key} was not called`);
-  return JSON.parse(String(call[1]?.body));
-}
-
-function findText(text: string): { node: Text; index: number } {
-  const walker = document.createTreeWalker(findTestId("review-doc"), NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node instanceof Text && node.data.includes(text)) return { node, index: node.data.indexOf(text) };
-  }
-  throw new Error(`"${text}" is not in the preview`);
-}
-
-/** 미리보기에서 from부터 to의 끝까지 끌어 고른다 — 누름 · 고르기 · 뗌 */
-async function selectText(from: string, to: string = from): Promise<void> {
-  const start = findText(from);
-  const end = findText(to);
-  await act(async () => {
-    start.node.parentElement?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    document.getSelection()?.setBaseAndExtent(start.node, start.index, end.node, end.index + to.length);
-    end.node.parentElement?.dispatchEvent(new Event("pointerup", { bubbles: true }));
-  });
-  await settle();
-}
-
 async function pressAt(element: Element): Promise<void> {
   await act(async () => {
     document.getSelection()?.removeAllRanges();
     element.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 10, clientY: 10 }));
-  });
-  await settle();
-}
-
-async function returnToTab(): Promise<void> {
-  await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
   });
   await settle();
 }
@@ -126,9 +52,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-22T15:00:00+09:00"));
   navigation.query = "lang=ko";
   navigation.push.mockReset(); // vi.restoreAllMocks는 vi.fn의 기록을 비우지 않는다
-  // jsdom에는 글 범위의 자리 재기가 없다 — 자리 계산은 reveal-model.test.ts가 본다
-  Range.prototype.getBoundingClientRect ??= () => document.createElement("span").getBoundingClientRect();
-  Range.prototype.getClientRects ??= () => document.createElement("span").getClientRects();
+  installRangeBoxes();
 });
 
 afterEach(() => {
@@ -168,6 +92,7 @@ describe("ReviewPage — leaving a comment", () => {
     expect(readBody(fetchMock, CREATE)).toEqual(input);
     expect(hasTestId("review-compose")).toBe(false);
     expect(findTestId("review-card-3").dataset.selected).toBe("true");
+    expect(document.activeElement).toBe(findTestId("review-card-3")); // 쓰기 칸이 사라진 뒤에도 글쇠로 이어 갈 자리
     expect(readTestId("review-count")).toBe("3");
   });
 
@@ -332,7 +257,7 @@ describe("ReviewPage — while someone else is working", () => {
 });
 
 describe("ReviewPage — who can do what", () => {
-  it("only reads, and says why, for someone who is not in the round", async () => {
+  it("offers no new comment, and says why, to someone who is not in the round", async () => {
     stubPage({ [OVERVIEW]: () => json(200, makeOverview({ actions: [], rounds: [makeRound()] })) });
     await renderUi(<ReviewPage />);
     expect(readTestId("review-readonly-reason")).toBe(MESSAGES.en["review.readonly.not-participant"]);
@@ -417,6 +342,23 @@ describe("ReviewPage — text and cards point at each other", () => {
     expect(hasTestId("review-card-2")).toBe(false);
   });
 
+  it("paints the text an accepted suggestion put in, not the one it replaced", async () => {
+    class FakeHighlight extends Set<Range> {
+      priority = 0;
+      constructor(...ranges: Range[]) {
+        super(ranges);
+      }
+    }
+    const registry = new Map<string, FakeHighlight>();
+    vi.stubGlobal("Highlight", FakeHighlight);
+    vi.stubGlobal("CSS", { highlights: registry });
+    const accepted: ThreadView = { ...SUGGESTION, state: "accepted", closed_by: WRITER, closed_at: "2026-12-22T14:30:00+09:00" };
+    stubPage({ [THREADS]: () => json(200, makeThreads([accepted])), [PREVIEW]: () => json(200, { html: HTML.replace("0.5%", "0.3%"), checks: [], blocks: [] }) });
+    navigation.query = "lang=ko&thread=2";
+    await renderUi(<ReviewPage />);
+    expect([...(registry.get("review-selected") ?? [])].map(String)).toEqual(["0.3%"]);
+  });
+
   it("keeps a comment in sight after closing it, so that it can be opened again", async () => {
     let state: ThreadView["state"] = "open";
     const answer = () => ({ ...COMMENT, state, actions: state === "open" ? ["resolve"] : ["reopen"] }) as ThreadView;
@@ -431,6 +373,7 @@ describe("ReviewPage — text and cards point at each other", () => {
     await clickTestId("review-action-resolve-1");
     expect(readBody(fetchMock, "POST /api/review/threads/1/resolve")).toEqual({ applied: false });
     expect(findTestId("review-card-1").dataset).toMatchObject({ state: "resolved", selected: "true" });
+    expect(document.activeElement).toBe(findTestId("review-card-1")); // 누른 "닫기"는 사라졌다
     expect(hasTestId("review-action-reopen-1")).toBe(true);
     expect(readTestId("review-count")).toBe("1");
     await clickTestId("review-card-2"); // 다른 카드로 가면 "열린 것"에서 빠진다
@@ -439,19 +382,11 @@ describe("ReviewPage — text and cards point at each other", () => {
 });
 
 describe("ReviewPage — two languages", () => {
-  const EN_HTML = '<h2 data-line="0" data-block-id="b-head">6.2 Weighing</h2><p data-line="4" data-block-id="b-bbbb">Wipe the balance.</p>';
-
-  function stubTwoLangs() {
+  beforeEach(() => {
     navigation.push.mockImplementation((href) => {
       navigation.query = href.split("?")[1];
     });
-    return stubPage({
-      [REVISION]: () => json(200, makeRevision(["en", "ko"])),
-      "GET /api/revisions/5/sources/en": () => json(200, makeSource(1, { lang: "en" })),
-      "GET /api/revisions/5/review/threads?lang=en": () => json(200, { versions: { en: 1 }, threads: [] }),
-      [PREVIEW]: (init) => json(200, { html: String(init?.body).includes('"lang":"en"') ? EN_HTML : HTML, checks: [], blocks: [] }),
-    });
-  }
+  });
 
   it("moves by the tabs, without the side-by-side view, and keeps the paragraph being read at the same height", async () => {
     const tops: Record<string, number> = { "b-head": -300, "b-aaaa": -100, "b-bbbb": -10 }; // 굴려서 셋째 블록이 맨 위에 걸쳤다
@@ -479,9 +414,34 @@ describe("ReviewPage — two languages", () => {
     await clickTestId("lang-tab-en");
     await returnToTab();
     expect(hasTestId("review-compose")).toBe(false); // 한국어 글에 단 것이다
+    await selectText("balance");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "Which one?");
     await clickTestId("lang-tab-ko");
     await returnToTab();
     expect(readTestId("review-compose-quote")).toBe("닦는다");
     expect(findTestId<HTMLTextAreaElement>("review-compose-body").value).toBe("쓰던 글");
+    await clickTestId("lang-tab-en");
+    await returnToTab();
+    expect(readTestId("review-compose-quote")).toBe("balance");
+    expect(findTestId<HTMLTextAreaElement>("review-compose-body").value).toBe("Which one?");
+  });
+
+  it("comes back to the paragraph being read when the other language had not even loaded", async () => {
+    let shift = 0; // 다시 그린 문서는 맨 위부터 — 블록이 310 아래에서 시작한다
+    const tops: Record<string, number> = { "b-head": -300, "b-aaaa": -100, "b-bbbb": -10 };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const { blockId } = this instanceof HTMLElement ? this.dataset : {};
+      return blockId === undefined ? new DOMRect(0, 0, 600, 400) : new DOMRect(0, tops[blockId] + shift, 600, 50);
+    });
+    stubTwoLangs({ "GET /api/revisions/5/sources/en": () => new Promise(() => undefined) });
+    await renderUi(<ReviewPage />);
+    await clickTestId("lang-tab-en");
+    await returnToTab();
+    expect(hasTestId("review-doc-loading")).toBe(true);
+    shift = 310;
+    await clickTestId("lang-tab-ko");
+    await returnToTab();
+    expect(findTestId("review-doc").scrollTop).toBe(310);
   });
 });

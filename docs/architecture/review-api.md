@@ -4,7 +4,8 @@
 
 - 모두 로그인해야 한다. 시각은 ISO 8601(KST), 날짜는 `YYYY-MM-DD`(KST).
 - 글 위치는 UTF-16 code unit(브라우저 문자열), 줄은 0부터.
-- 거절은 `{"detail": {"code": …, …}}` — 화면 문구는 `rule.<code>`(까닭이 있으면 `rule.<code>.<reason>`).
+- 거절은 `{"detail": {"code": …, …}}` — 화면 문구는 `rule.<code>`(까닭이 있으면 `rule.<code>.<reason>`). 칸 하나로 못 가리는 본문(빈 의견 · 고른 글과 같은 제안 등)은 요청 검증 422(코드 없음)다.
+- 없는(그사이 남이 버리거나 지운) 차수 · 의견 · 글은 404이고 코드는 `review_round_closed` · `review_thread_closed` · `review_message_locked`를 그대로 쓴다 — 문구가 그대로 맞고, 코드가 있어 화면이 목록을 다시 읽는다.
 - **블록 글** = 미리보기에서 그 블록에 보이는 글(`app/review/anchors.py` 머리 주석). 화면은 같은 규칙으로 DOM을 걸어 모은다: 글 노드 그대로(`<pre>` 밖의 `\n`은 빈칸 하나), `<br>`은 `\n`, 표는 칸 사이 `\t` · 줄 사이 `\n`, 울타리 맨 앞 빈 줄은 뺌(HTML 파서가 버린다), `.md-icon-missing` · `.md-missing` · `.md-raw` 안은 건너뜀. 두 쪽 시험이 `backend/tests/review/block_text_cases.json`을 같이 본다.
 
 ## 꼴
@@ -76,7 +77,7 @@ interface ThreadAnchor {
   block_line: number | null;                           // 지금 저장된 원문에서 그 블록의 첫 줄, 블록이 없으면 null
   text_start: number | null;                           // 블록 글 안 — 검토 화면이 미리보기에 칠한다. 블록 전체 · 낡음이면 null
   text_end: number | null;
-  source_from: number | null;                          // 원문 안 — 편집 화면이 칠한다. 못 옮기면 null(블록 줄로 간다)
+  source_from: number | null;                          // 원문 안 — 편집 화면이 칠한다(블록 전체면 그 글 모두). 못 옮기면 null(블록 줄로 간다)
   source_to: number | null;
 }
 
@@ -93,7 +94,7 @@ interface ThreadOrigin {                               // follow_up만 — 다�
   thread_id: number;
   lang: DocLang;
   quote: string;
-  suggestion_text: string | null;                      // null = 의견을 "반영함"으로 닫음
+  suggestion_text: string | null;                      // null = 의견을 "반영함"으로 닫음(또는 그 뒤에 받기를 취소함)
 }
 
 interface ThreadView {
@@ -153,24 +154,25 @@ interface AssignedView {                               // 나에게 열린 차�
 | `DELETE /api/review/rounds/{id}` | | 204 | `review_round_not_draft` 409(초안만 버린다) |
 | `POST /api/review/rounds/{id}/done` | `{done: boolean}` | `RoundView` | `review_round_closed` 409 · `review_not_participant` 403(검토자만) |
 | `GET /api/revisions/{id}/review/threads?lang=` | | `ThreadsView`(`lang`이 없으면 모든 언어) | |
-| `POST /api/revisions/{id}/review/threads` | `{lang, kind: "comment" \| "suggestion", anchor: {block_id, quote, prefix, suffix, start} \| null, suggestion_text: string \| null, body: string}` | 201 `ThreadView` | `review_not_participant` 403 · `review_anchor_not_found` 422(그 사이 원문이 바뀌어 고른 글이 없다) |
+| `POST /api/revisions/{id}/review/threads` | `{lang, kind: "comment" \| "suggestion", anchor: {block_id, quote, prefix, suffix, start} \| null, suggestion_text: string \| null, body: string}` | 201 `ThreadView` | `review_round_closed` 409(열린 차수가 없다) · `review_not_participant` 403 · `review_anchor_not_found` 422(그 사이 원문이 바뀌어 고른 글이 없다) |
 | `POST /api/review/threads/{id}/messages` | `{body}` | 201 `ThreadView` | `review_not_participant` 403 |
-| `PATCH /api/review/messages/{id}` | `{body, suggestion_text?}`(suggestion_text는 제안의 첫 글만) | `ThreadView` | `review_message_locked` 409(남의 글 · 답글이 있음 · 닫힌 의견) |
-| `DELETE /api/review/messages/{id}` | | `{thread: ThreadView \| null}`(첫 글을 지우면 의견째 — null) | `review_message_locked` 409 |
+| `PATCH /api/review/messages/{id}` | `{body, suggestion_text?}`(suggestion_text는 제안의 첫 글만) | `ThreadView` | `review_not_participant` 403(차수에서 빠진 검토자도) · `review_message_locked` 409(남의 글 · 답글이 있음 · 닫힌 의견) |
+| `DELETE /api/review/messages/{id}` | | `{thread: ThreadView \| null}`(첫 글을 지우면 의견째 — null) | `review_not_participant` 403 · `review_message_locked` 409 |
 | `POST /api/review/threads/{id}/accept` | `{version, suggestion_text}` — 작성자가 화면에서 본 제안 글 | `AppliedView` | `review_thread_closed` 409 · `review_suggestion_changed` 409(그 사이 검토자가 제안을 고침) · `review_cannot_apply {reason: stale \| markup}` 409 · `version_conflict` 409 · `not_author` 403 |
 | `POST /api/review/threads/{id}/unaccept` | `{version}` | `AppliedView` | `review_unaccept_changed` 409 · `review_thread_closed` 409(받은 의견이 아님) · `version_conflict` · `not_author` |
 | `POST /api/review/threads/{id}/reject` | `{body?: string}`(까닭 — 답글로 남는다) | `ThreadView` | `review_thread_closed` 409 |
 | `POST /api/review/threads/{id}/resolve` | `{applied: boolean, body?: string}` | `ThreadView` | `review_thread_closed` 409 |
 | `POST /api/review/threads/{id}/reopen` | | `ThreadView` | `review_thread_closed` 409(열려 있거나 받은 의견) |
 | `GET /api/review/assigned` | | `AssignedView[]`(안 끝낸 것 먼저 → 마감 가까운 차례) | |
-| `GET /api/directory/employees?q=&dept_code=&limit=` | | 지금 꼴(`dept_code`는 그 부서와 아래 부서 사람만 — 차수 창 "부서에서 고르기") | |
+| `GET /api/directory/employees?q=&dept_code=&limit=` | | 지금 꼴(`dept_code`는 그 부서와 아래 부서 사람만 — 차수 창 "부서에서 고르기", `limit`은 1 ~ 200 · 기본 20) | |
 
 ## 규칙
 
-- **새 의견**: 판이 초안이고 차수가 열려 있을 때 그 차수 검토자(의견 · 고침 제안)와 그 판 원문의 작성자들(의견만).
-- **자기 글 고치기 · 지우기**: 참여자이고 자기 글이고 뒤에 글이 없을 때(차수에서 빠진 검토자는 못 고친다).
-- **답글**: 참여자(작성자들 · 이 판 모든 차수의 검토자 · 관리자), 판이 초안일 때. 거절 · 닫힌 의견에 답글을 달면 다시 열린다(받은 의견은 그대로 받은 채).
-- **받기 · 받기 취소**: 그 언어 원문의 작성자만. **거절 · 닫기 · 다시 열기**: 그 판 원문의 작성자 중 하나나 관리자.
-- **따라 고칠 것**: 두 언어 판에서 제안을 받거나 의견을 `applied: true`로 닫으면 다른 언어의 같은 표지 블록에 `follow_up` 의견이 열린다(블록이 없으면 문서 전체). 따라 고칠 것을 닫을 때는 또 만들지 않는다. 받기를 취소하면 아직 열려 있고 글이 없는 짝은 지운다.
+- **새 의견**: 판이 초안이고 차수가 열려 있을 때 그 차수 검토자(의견 · 고침 제안)와 그 판 원문의 작성자들(의견만). 의견에는 글이, 제안에는 고른 글과 다른 글이 있어야 한다(칸 사이 · 줄바꿈은 빈칸과 같다고 본다 — 제안 칸이 한 줄이라).
+- **자기 글 고치기 · 지우기**: 참여자이고 자기 글이고 뒤에 글이 없을 때(차수에서 빠진 검토자는 못 고친다), 의견이 열려 있는 동안.
+- **답글**: 참여자(작성자들 · 이 판에서 보낸 모든 차수의 검토자 · 관리자), 판이 초안일 때. 거절 · 닫힌 의견에 답글을 달면 다시 열린다(받은 의견은 그대로 받은 채).
+- **받기 · 받기 취소**: 그 언어 원문의 작성자만. **거절 · 닫기 · 다시 열기**: 그 판 원문의 작성자 중 하나나 관리자. 거절은 고침 제안에만 있다 — 의견 · 따라 고칠 것은 "반영함"(`applied: true`)이거나 그냥 닫기다.
+- 받거나 받기를 취소하면 같은 블록에 달린 다른 의견의 닻도 서버가 새 글로 옮긴다 — 한 문단의 제안을 하나씩 받아도 나머지가 낡지 않는다. 화면은 그 뒤 목록을 다시 읽는다.
+- **따라 고칠 것**: 두 언어 판에서 제안을 받거나 의견을 `applied: true`로 닫으면 다른 언어의 같은 표지 블록에 `follow_up` 의견이 열린다(블록이 없으면 문서 전체). 따라 고칠 것을 닫을 때는 또 만들지 않는다. 받기를 취소하거나 `applied: true`로 닫은 의견이 다시 열리면(다시 열기 · 답글) 아직 열려 있고 글이 없는 짝은 지운다. 짝이 남아 있는 동안 원래 의견의 첫 글은 지울 수 없다.
 - **얼림**: 막지 않는다. 열린 차수는 `closed_reason: "frozen"`으로 닫히고 얼림 사건 payload에 `open_thread_ids`가 남는다. 화면이 얼리기 전에 열린 의견을 세어 묻는다.
 - 한도: 고른 글 2,000자 · 제안 글 4,000자 · 글 4,000자 · 메일 글 2,000자 · 검토자 50명.

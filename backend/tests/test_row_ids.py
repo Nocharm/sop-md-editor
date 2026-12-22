@@ -36,6 +36,23 @@ ID_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/revisions/{id}/preview", {"lang": "ko", "source": "x"}),
     ("POST", "/api/revisions/{id}/renumber", {"lang": "ko", "source": "x"}),
     ("GET", "/api/revisions/{id}/pdf", None),
+    ("GET", "/api/revisions/{id}/review", None),
+    ("POST", "/api/revisions/{id}/review/rounds", {"reviewers": [], "due_on": None, "message": "", "send": False}),
+    ("PATCH", "/api/review/rounds/{id}", {"message": "x"}),
+    ("POST", "/api/review/rounds/{id}/send", None),
+    ("POST", "/api/review/rounds/{id}/close", None),
+    ("DELETE", "/api/review/rounds/{id}", None),
+    ("POST", "/api/review/rounds/{id}/done", {"done": True}),
+    ("GET", "/api/revisions/{id}/review/threads", None),
+    ("POST", "/api/revisions/{id}/review/threads", {"lang": "ko", "kind": "comment", "anchor": None, "suggestion_text": None, "body": "x"}),
+    ("POST", "/api/review/threads/{id}/messages", {"body": "x"}),
+    ("PATCH", "/api/review/messages/{id}", {"body": "x"}),
+    ("DELETE", "/api/review/messages/{id}", None),
+    ("POST", "/api/review/threads/{id}/accept", {"version": 1, "suggestion_text": "x"}),
+    ("POST", "/api/review/threads/{id}/unaccept", {"version": 1}),
+    ("POST", "/api/review/threads/{id}/reject", {}),
+    ("POST", "/api/review/threads/{id}/resolve", {"applied": False}),
+    ("POST", "/api/review/threads/{id}/reopen", None),
 ]
 
 

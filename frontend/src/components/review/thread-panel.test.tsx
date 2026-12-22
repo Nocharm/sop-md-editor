@@ -1,10 +1,12 @@
-// 의견 칸 시험 — 거르기(열린 것/모두 · 사람 · 이 문단만), 열린 수, 빈 목록의 까닭, 고른 카드는 거르기에 걸려도 남고 밖에서 고르면 그 카드로 구른다.
-import { act } from "react";
+// 의견 칸 시험 — 거르기(열린 것/모두 · 사람 · 이 문단만), 열린 수, 빈 목록의 까닭, 고른 카드는 거르기에 걸려도 남고 밖에서 고르면 그 카드로 구른다. 카드마다 하던 일(쓰던 답글 · 안 된 까닭)과 그것을 칸 밖에서 드는 길.
+import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { clickTestId, findTestId, hasTestId, installDomHarness, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { useCardWork } from "@/lib/use-card-work";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeAnchor, makeThread, WRITER } from "@/test-utils/review-fixtures";
 
 import { ThreadPanel } from "./thread-panel";
@@ -90,6 +92,60 @@ describe("ThreadPanel", () => {
     await mountPanel(THREADS, { selectedId: 4, revealKey: "4-1" });
     expect(findTestId("review-card-4").dataset.selected).toBe("true");
     expect(findTestId("review-card-4").parentElement?.scrollTop).toBe(700 + 100 - 500 + 8);
+  });
+
+  it("moves the cursor to a comment that was just left", async () => {
+    await mountPanel(THREADS, { selectedId: 2, revealKey: "2-1", focusKey: "2" });
+    expect(document.activeElement).toBe(findTestId("review-card-2"));
+  });
+
+  it("empties the reply box once the reply is in, and keeps it with the reason when it is not", async () => {
+    let isRefused = true;
+    const onRequest = vi.fn(async () => {
+      if (isRefused) throw new ApiError(403, "review_not_participant", {}, "refused");
+    });
+    await mountPanel(THREADS, { selectedId: 2, onRequest });
+    await changeValue("review-reply-input-2", "답글");
+    await clickTestId("review-reply-submit-2");
+    expect(readTestId("review-card-error-2")).toBe(MESSAGES.en["rule.review_not_participant"]);
+    expect(findTestId<HTMLTextAreaElement>("review-reply-input-2").value).toBe("답글");
+
+    isRefused = false;
+    await clickTestId("review-reply-submit-2");
+    expect(onRequest).toHaveBeenLastCalledWith(THREADS[1], { type: "reply", body: "답글" });
+    expect(hasTestId("review-card-error-2")).toBe(false);
+    expect(findTestId<HTMLTextAreaElement>("review-reply-input-2").value).toBe("");
+  });
+
+  it("finds half-written replies again after the whole panel was taken down, when they are kept above it", async () => {
+    function Host() {
+      const work = useCardWork();
+      const [isShown, setIsShown] = useState(true);
+      return (
+        <>
+          <button type="button" data-testid="toggle" onClick={() => setIsShown((shown) => !shown)} />
+          {isShown ? (
+            <ThreadPanel
+              threads={THREADS}
+              error={null}
+              selectedId={2}
+              revealKey={null}
+              focusBlockId={null}
+              canWrite
+              work={work}
+              onSelect={() => undefined}
+              onRequest={async () => undefined}
+            />
+          ) : null}
+        </>
+      );
+    }
+    await renderUi(<Host />);
+    await changeValue("review-reply-input-2", "쓰던 답글");
+    await clickTestId("toggle");
+    expect(hasTestId("review-panel")).toBe(false);
+    await clickTestId("toggle");
+    expect(findTestId<HTMLTextAreaElement>("review-reply-input-2").value).toBe("쓰던 답글");
   });
 
   it("waits for the comments without calling them empty", async () => {

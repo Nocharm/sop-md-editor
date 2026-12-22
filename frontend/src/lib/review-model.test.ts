@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import type { AnchorInput } from "./api-review";
 import {
   buildDraft,
+  buildReviewHref,
   canSubmitDraft,
+  clearSentWork,
   countDaysLeft,
   countOpen,
   describeDaysLeft,
@@ -13,17 +15,22 @@ import {
   filterThreads,
   formatShortDate,
   formatThreadTime,
+  hasTypedDraft,
+  hasUnsentText,
+  isCardInUse,
   listThreadPeople,
+  NO_WORK,
   pickActiveRound,
   pickNextThread,
   pickReviewLang,
   placeThread,
+  readUnsentText,
   toKstDate,
   toSelectedMark,
   toSingleLine,
   toTextMark,
 } from "./review-model";
-import { GENERAL_ANCHOR, makeAnchor, makeRound, makeThread, REVIEWER, STALE_ANCHOR, WRITER } from "@/test-utils/review-fixtures";
+import { GENERAL_ANCHOR, makeAnchor, makeMessage, makeRound, makeThread, REVIEWER, STALE_ANCHOR, WRITER } from "@/test-utils/review-fixtures";
 
 const NONE: ReadonlySet<number> = new Set();
 const ALL = { state: "all", personId: null, blockId: null } as const;
@@ -64,6 +71,8 @@ describe("the comment list", () => {
     ];
     expect(placeThread(list, makeThread(5, { anchor: makeAnchor(7, 2) })).map(({ id }) => id)).toEqual([1, 2, 5, 3, 4]);
     expect(placeThread(list, makeThread(6, { anchor: GENERAL_ANCHOR })).map(({ id }) => id)).toEqual([1, 6, 2, 3, 4]);
+    const missing = makeThread(7, { anchor: { ...STALE_ANCHOR, reason: "block_missing", block_line: null } });
+    expect(placeThread(list, missing).map(({ id }) => id)).toEqual([1, 2, 3, 4, 7]); // 문단이 사라진 의견은 서버도 맨 끝에 둔다
     expect(placeThread(list, makeThread(3, { state: "resolved" })).map(({ id, state }) => `${id} ${state}`)).toEqual(["1 open", "2 open", "3 resolved", "4 open"]);
   });
 
@@ -80,10 +89,35 @@ describe("the comment list", () => {
 describe("marks on the preview", () => {
   it("paints only text the server still found, and points at the paragraph for the rest", () => {
     expect(toTextMark(makeThread(1))).toEqual({ block_id: "b-aaaa", start: 4, quote: "0.5%" });
+    expect(toTextMark(makeThread(1, { state: "accepted", suggestion_text: "0.3%" }))).toEqual({ block_id: "b-aaaa", start: 4, quote: "0.3%" }); // 그 자리에는 넣은 글이 있다
     expect(toTextMark(makeThread(1, { anchor: STALE_ANCHOR }))).toBeNull();
     expect(toTextMark(makeThread(1, { anchor: GENERAL_ANCHOR, quote: "" }))).toBeNull();
     expect(toSelectedMark(makeThread(1, { anchor: STALE_ANCHOR }))).toEqual({ block_id: "b-aaaa", start: null, quote: "0.5%" });
     expect(toSelectedMark(makeThread(1, { anchor: GENERAL_ANCHOR, quote: "" }))).toBeNull();
+  });
+});
+
+describe("what a card still holds", () => {
+  const thread = makeThread(1, { messages: [makeMessage(10, "본문"), makeMessage(11, "답글")] });
+  const edit = { messageId: 11, body: "고친 답글", suggestion: "", isTouched: true };
+
+  it("lets go of the text that went along, and of everything once the comment itself is deleted", () => {
+    expect(clearSentWork(thread, { type: "reply", body: "답" })).toEqual({ reply: "" });
+    expect(clearSentWork(thread, { type: "reject", body: "까닭" })).toEqual({ reply: "" });
+    expect(clearSentWork(thread, { type: "resolve", applied: true, body: "" })).toEqual({});
+    expect(clearSentWork(thread, { type: "edit", messageId: 11, body: "고친 답글", suggestionText: null })).toEqual({ edit: null });
+    expect(clearSentWork(thread, { type: "delete", messageId: 11 })).toEqual({});
+    expect(clearSentWork(thread, { type: "delete", messageId: 10 })).toEqual({ reply: "", edit: null });
+    expect(clearSentWork(thread, { type: "accept" })).toEqual({});
+  });
+
+  it("knows words that would be lost from a box that was only opened", () => {
+    const opened = { ...NO_WORK, edit: { ...edit, isTouched: false } };
+    expect([hasUnsentText(opened), isCardInUse(opened)]).toEqual([false, true]);
+    expect(hasUnsentText({ ...NO_WORK, edit })).toBe(true);
+    expect(hasUnsentText({ ...NO_WORK, reply: "  " })).toBe(false);
+    expect(isCardInUse({ ...NO_WORK, isBusy: true })).toBe(true);
+    expect(readUnsentText({ ...NO_WORK, reply: "쓰던 답글", edit })).toBe("쓰던 답글\n고친 답글");
   });
 });
 
@@ -127,13 +161,16 @@ describe("diffWords", () => {
     }
   });
 
-  it("stays quick for the longest texts the server takes", () => {
-    const before = Array.from({ length: 1000 }, (_, index) => `${index % 7}a`).join(" ").slice(0, 2000);
-    const after = Array.from({ length: 2000 }, (_, index) => `${index % 5}b`).join(" ").slice(0, 4000);
+  it.each<[string, number, number]>([
+    ["at the most words it still compares one by one", 499, 499], // 낱말과 사이 빈칸 — 997 × 997칸
+    ["for the longest texts the server takes", 1000, 2000],
+  ])("stays quick %s", (_, oldWords, newWords) => {
+    const before = Array.from({ length: oldWords }, (_word, index) => String.fromCharCode(97 + (index % 7))).join(" ");
+    const after = Array.from({ length: newWords }, (_word, index) => String.fromCharCode(100 + (index % 5))).join(" ");
     const started = performance.now();
     const pieces = diffWords(before, after);
     expect(performance.now() - started).toBeLessThan(200); // 카드를 그릴 때마다 — 느린 시험 기계에서도 넉넉히
-    expect(pieces.length).toBeGreaterThan(0);
+    expect(pieces.length).toBeGreaterThan(1);
   });
 });
 
@@ -141,6 +178,18 @@ describe("the comment being written", () => {
   it("fills the suggestion with the selected text on one line", () => {
     expect(buildDraft(null, "suggestion", anchorOf("온도\t20 ℃\n시간"))).toMatchObject({ body: "", suggestion: "온도 20 ℃ 시간" });
     expect(toSingleLine("가\r\n나\n다\t라")).toBe("가 나 다 라");
+  });
+
+  it("starts anew each time, even at the same place, so that the box takes the cursor again", () => {
+    const first = buildDraft(null, "comment", anchorOf("0.5%"));
+    expect(buildDraft(first, "comment", anchorOf("0.5%")).turn).not.toBe(first.turn);
+  });
+
+  it("has words to lose only once something was typed", () => {
+    const picked = buildDraft(null, "suggestion", anchorOf("온도\t시간"));
+    expect(hasTypedDraft(picked)).toBe(false);
+    expect(hasTypedDraft({ ...picked, suggestion: "" })).toBe(true); // 지우자는 제안도 쓴 것이다
+    expect(hasTypedDraft({ ...picked, body: "까닭" })).toBe(true);
   });
 
   it("carries what was typed over to a new selection", () => {
@@ -201,6 +250,12 @@ describe("in the screen's language", () => {
     expect(formatThreadTime("2026-12-21T15:20:00Z", "en", "2026-12-22")).toBe("00:20"); // KST로는 오늘
     expect(formatThreadTime("2026-12-21T14:20:00+09:00", "ko", "2026-12-22")).toBe("12-21");
     expect(formatThreadTime("2025-12-21T14:20:00+09:00", "ko", "2026-12-22")).toBe("2025-12-21");
+  });
+
+  it("links to the review page, to one language and to one comment", () => {
+    expect(buildReviewHref(9, 5)).toBe("/documents/9/revisions/5/review");
+    expect(buildReviewHref("9", 5, "ko")).toBe("/documents/9/revisions/5/review?lang=ko");
+    expect(buildReviewHref(9, 5, "en", 31)).toBe("/documents/9/revisions/5/review?lang=en&thread=31");
   });
 
   it("opens the language asked for, then the screen's, then the first one there is", () => {

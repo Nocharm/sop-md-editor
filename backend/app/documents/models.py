@@ -13,11 +13,13 @@ from app.templates.models import TemplateRuleSet
 # 값 목록은 Literal 하나에서 — CHECK 제약과 서비스 타입이 어긋나지 않게(바꾸면 리비전으로 CHECK도 바꾼다)
 Lang = Literal["ko", "en"]
 RevisionState = Literal["draft", "frozen", "published"]
-SnapshotReason = Literal["created", "autosave", "restore", "author", "freeze"]
-EventKind = Literal["created", "author", "restore", "freeze", "unfreeze", "publish", "language"]
+SnapshotReason = Literal["created", "autosave", "restore", "author", "freeze", "review"]
+EventKind = Literal[
+    "created", "author", "restore", "freeze", "unfreeze", "publish", "language", "review_round", "review_accept", "review_unaccept"
+]
 
 
-def _build_in_check(column: str, values: object) -> str:
+def build_in_check(column: str, values: object) -> str:
     return f"{column} IN ({', '.join(repr(value) for value in get_args(values))})"
 
 
@@ -25,7 +27,7 @@ class Document(Base):
     """문서 하나 — doc_no · title은 마지막 판 원문의 머리(front matter)를 저장 때 다시 읽은 목록용 사본(D3)."""
 
     __tablename__ = "documents"
-    __table_args__ = (CheckConstraint(_build_in_check("created_lang", Lang), name="created_lang"),)
+    __table_args__ = (CheckConstraint(build_in_check("created_lang", Lang), name="created_lang"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(20))
@@ -45,7 +47,7 @@ class Revision(Base):
     __tablename__ = "revisions"
     __table_args__ = (
         UniqueConstraint("document_id", "seq"),
-        CheckConstraint(_build_in_check("state", RevisionState), name="state"),
+        CheckConstraint(build_in_check("state", RevisionState), name="state"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -70,7 +72,7 @@ class RevisionSource(Base):
     __tablename__ = "revision_sources"
     __table_args__ = (
         UniqueConstraint("revision_id", "lang"),
-        CheckConstraint(_build_in_check("lang", Lang), name="lang"),
+        CheckConstraint(build_in_check("lang", Lang), name="lang"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -84,11 +86,11 @@ class RevisionSource(Base):
 
 
 class SourceSnapshot(Base):
-    """원문 저장 기록 — 자동 저장은 같은 사람의 기록을 창(처음 만든 때부터 10분) 안에서만 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 전에는 늘 새로(D11)."""
+    """원문 저장 기록 — 자동 저장은 같은 사람의 기록을 창(처음 만든 때부터 10분) 안에서만 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 · 고침 제안 받기(review) 전에는 늘 새로(D11 · D35)."""
 
     __tablename__ = "source_snapshots"
     __table_args__ = (
-        CheckConstraint(_build_in_check("reason", SnapshotReason), name="reason"),
+        CheckConstraint(build_in_check("reason", SnapshotReason), name="reason"),
         Index("ix_source_snapshots_source_id_saved_at", "source_id", "saved_at"),
     )
 
@@ -107,7 +109,7 @@ class RevisionEvent(Base):
     """판 사건 — payload에는 id · 사람 · 날짜 · 사유처럼 원문 밖의 값만 싣는다(원문 글 금지)."""
 
     __tablename__ = "revision_events"
-    __table_args__ = (CheckConstraint(_build_in_check("kind", EventKind), name="kind"),)
+    __table_args__ = (CheckConstraint(build_in_check("kind", EventKind), name="kind"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     revision_id: Mapped[int] = mapped_column(ForeignKey("revisions.id", ondelete="CASCADE"), index=True)

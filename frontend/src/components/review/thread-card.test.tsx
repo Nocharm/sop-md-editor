@@ -2,10 +2,9 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "@/lib/api";
 import type { ThreadAction, ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import type { ThreadRequest } from "@/lib/review-model";
+import { NO_WORK, type CardWork, type ThreadRequest } from "@/lib/review-model";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, readTestId, renderUi } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeMessage, makeThread, STALE_ANCHOR, WRITER } from "@/test-utils/review-fixtures";
 
@@ -25,29 +24,30 @@ afterEach(() => {
 interface MountOptions {
   isSelected?: boolean;
   hiddenActions?: ThreadAction[];
-  onRequest?: (thread: ThreadView, request: ThreadRequest) => Promise<void>;
+  initial?: Partial<CardWork>; // 이 카드에서 이미 하던 일
 }
 
-async function mountCard(thread: ThreadView, { isSelected = false, hiddenActions, onRequest = async () => undefined }: MountOptions = {}) {
+/** 하던 일은 목록이 든다 — 여기서는 카드가 부탁한 것과 바꾼 것만 본다(부탁이 된 뒤 비우기 · 안 된 까닭은 thread-panel 시험) */
+async function mountCard(thread: ThreadView, { isSelected = false, hiddenActions, initial = {} }: MountOptions = {}) {
   const onSelect = vi.fn<(thread: ThreadView) => void>();
-  const handleRequest = vi.fn(onRequest);
+  const handleRequest = vi.fn<(request: ThreadRequest) => Promise<void>>(async () => undefined);
   function Host() {
-    const [draft, setDraft] = useState("");
+    const [work, setWork] = useState<CardWork>({ ...NO_WORK, ...initial });
     return (
       <ThreadCard
         thread={thread}
         isSelected={isSelected}
-        replyDraft={draft}
+        work={work}
         hiddenActions={hiddenActions}
         openHref="/documents/9/revisions/5?lang=ko&thread=1"
         onSelect={onSelect}
-        onReplyDraftChange={setDraft}
+        onWork={(change) => setWork((current) => ({ ...current, ...change }))}
         onRequest={handleRequest}
       />
     );
   }
   await renderUi(<Host />);
-  return { onSelect, requests: () => handleRequest.mock.calls.map(([, request]) => request) };
+  return { onSelect, requests: () => handleRequest.mock.calls.map(([request]) => request) };
 }
 
 function listButtonIds(): string[] {
@@ -103,9 +103,9 @@ describe("ThreadCard — what it shows", () => {
     expect(requests()).toEqual([{ type: "resolve", applied: true, body: "" }]);
   });
 
-  it("quotes the comment whose words were applied in the other language", async () => {
+  it("says only where a follow-up came from when no accepted text stands behind it any more", async () => {
     await mountCard(makeThread(1, { kind: "follow_up", quote: "", origin: { thread_id: 7, lang: "en", quote: "wipe", suggestion_text: null }, messages: [], actions: [] }));
-    expect(readTestId("review-card-origin-1")).toBe("Comment applied in English: “wipe”");
+    expect(readTestId("review-card-origin-1")).toBe("From a comment on “wipe” in English. Check whether this needs a change too.");
   });
 
   it("says when a comment is on the whole document", async () => {
@@ -137,7 +137,7 @@ describe("ThreadCard — what it asks for", () => {
     ]);
   });
 
-  it("leaves out what this screen does not do and links to where it is done — only for someone who may do it", async () => {
+  it("leaves out what this screen does not do and links to where it is done", async () => {
     await mountCard(makeThread(1, { kind: "suggestion", suggestion_text: "0.3%", actions: ["accept", "reject", "reply"] }), { hiddenActions: ["accept", "unaccept"] });
     expect(listButtonIds()).toEqual(["review-action-reject-1"]);
     expect(findTestId("review-open-in-editor-1").getAttribute("href")).toBe("/documents/9/revisions/5?lang=ko&thread=1");
@@ -166,35 +166,26 @@ describe("ThreadCard — what it asks for", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
-  it("sends a reply and empties the box", async () => {
+  it("sends a reply without the spaces around it and keeps the cursor in the box", async () => {
     const { requests } = await mountCard(makeThread(1), { isSelected: true });
     expect(findTestId<HTMLButtonElement>("review-reply-submit-1").disabled).toBe(true);
     await changeValue("review-reply-input-1", " 저울 이름을 적겠습니다. ");
     await clickTestId("review-reply-submit-1");
     expect(requests()).toEqual([{ type: "reply", body: "저울 이름을 적겠습니다." }]);
-    expect(findTestId<HTMLTextAreaElement>("review-reply-input-1").value).toBe("");
+    expect(document.activeElement).toBe(findTestId("review-reply-input-1"));
   });
 
-  it("sends the text in the reply box along when it rejects or closes", async () => {
-    const { requests } = await mountCard(makeThread(1, { actions: ["reject", "reply"] }), { isSelected: true });
+  it("sends the text in the reply box along when it rejects, marks applied or closes, and says so", async () => {
+    const { requests } = await mountCard(makeThread(1, { kind: "suggestion", suggestion_text: "0.3%", actions: ["reject", "resolve", "reply"] }), { isSelected: true });
+    expect(findTestId("review-card-1").textContent).not.toContain("leaves this text too");
     await changeValue("review-reply-input-1", "이미 고쳤습니다.");
-    expect(findTestId("review-card-1").textContent).toContain(MESSAGES.en["review.reply-with-close"]);
-    await clickTestId("review-action-reject-1");
-    expect(requests()).toEqual([{ type: "reject", body: "이미 고쳤습니다." }]);
-    expect(findTestId<HTMLTextAreaElement>("review-reply-input-1").value).toBe("");
-  });
-
-  it("keeps the reply and says why when the server refuses", async () => {
-    await mountCard(makeThread(1), {
-      isSelected: true,
-      onRequest: async () => {
-        throw new ApiError(403, "review_not_participant", {}, "refused");
-      },
-    });
-    await changeValue("review-reply-input-1", "답글");
-    await clickTestId("review-reply-submit-1");
-    expect(readTestId("review-card-error-1")).toBe(MESSAGES.en["rule.review_not_participant"]);
-    expect(findTestId<HTMLTextAreaElement>("review-reply-input-1").value).toBe("답글");
+    expect(findTestId("review-card-1").textContent).toContain("Pressing Reject · Mark applied · Close leaves this text too.");
+    for (const name of ["reject", "apply", "resolve"]) await clickTestId(`review-action-${name}-1`);
+    expect(requests()).toEqual([
+      { type: "reject", body: "이미 고쳤습니다." },
+      { type: "resolve", applied: true, body: "이미 고쳤습니다." },
+      { type: "resolve", applied: false, body: "이미 고쳤습니다." },
+    ]);
   });
 });
 
@@ -209,7 +200,20 @@ describe("ThreadCard — my own messages", () => {
     await changeValue("review-message-form-10-body", "새 저울");
     await clickTestId("review-message-form-10-submit");
     expect(requests()).toEqual([{ type: "edit", messageId: 10, body: "새 저울", suggestionText: "0.2%" }]);
-    expect(hasTestId("review-message-form-10")).toBe(false);
+    expect(document.activeElement).toBe(findTestId("review-card-1")); // 고치기 칸은 곧 사라진다
+  });
+
+  it("edits one message at a time, unless the one being edited was deleted elsewhere before anything was typed", async () => {
+    const two = { ...mine, messages: [...mine.messages, makeMessage(11, "덧붙임", { actions: ["edit", "delete"] })] };
+    const isOff = () => findTestId<HTMLButtonElement>("review-message-edit-10").disabled;
+    await mountCard(two);
+    await clickTestId("review-message-edit-11");
+    expect(isOff()).toBe(true); // 새로 열면 고치던 글을 덮는다
+    await clickTestId("review-message-form-11-cancel");
+    expect(isOff()).toBe(false);
+    await mountCard(mine, { initial: { edit: { messageId: 11, body: "덧붙임", suggestion: "", isTouched: false } } });
+    expect(isOff()).toBe(false);
+    expect(hasTestId("review-edit-lost-1")).toBe(false);
   });
 
   it("deletes only after asking once more", async () => {

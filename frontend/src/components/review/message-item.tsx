@@ -1,4 +1,4 @@
-// 의견의 글 하나 — 답글이면 이름 · 때와 함께, 의견의 첫 글이면 글만(이름은 카드 머리에). 자기 글이면(서버 actions) 고치기 · 지우기.
+// 의견의 글 하나 — 답글이면 이름 · 때와 함께, 의견의 첫 글이면 글만(이름은 카드 머리에). 자기 글이면(서버 actions) 고치기 · 지우기. 고치던 글은 카드 밖(CardWork)에 있다 — 그 사이 고칠 수 없게 됐어도 칸은 남는다.
 "use client";
 
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { ThreadMessage, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
-import { formatThreadTime, toSingleLine, type ThreadRequest } from "@/lib/review-model";
+import { formatThreadTime, toSingleLine, type MessageEdit, type ThreadRequest } from "@/lib/review-model";
 import { useKstToday } from "@/lib/use-kst-today";
 
 import { ThreadComposer } from "./thread-composer";
@@ -20,41 +20,34 @@ interface MessageItemProps {
   isFirst: boolean; // 의견 · 고침 제안의 첫 글 — 제안이면 고칠 때 제안 글도 함께, 지우면 의견째 사라진다
   isFolded: boolean; // 고르지 않은 카드 — 긴 글은 몇 줄만
   isBusy: boolean;
-  onRequest: (request: ThreadRequest) => Promise<boolean>; // 됐으면 참
+  edit: MessageEdit | null; // 이 글을 고치던 것
+  isEditBlocked: boolean; // 같은 의견의 다른 글을 고치던 것이 남아 있다 — 새로 열면 그 글을 덮는다
+  onEdit: (edit: MessageEdit | null) => void;
+  onRequest: (request: ThreadRequest) => void;
 }
 
-export function MessageItem({ thread, message, isFirst, isFolded, isBusy, onRequest }: MessageItemProps) {
+export function MessageItem({ thread, message, isFirst, isFolded, isBusy, edit, isEditBlocked, onEdit, onRequest }: MessageItemProps) {
   const t = useT();
   const [lang] = useLang();
   const today = useKstToday();
-  const [edit, setEdit] = useState<{ body: string; suggestion: string } | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const isSuggestion = isFirst && thread.kind === "suggestion";
 
-  async function handleSave() {
-    if (!edit) return;
-    const isSaved = await onRequest({
-      type: "edit",
-      messageId: message.id,
-      body: edit.body.trim(),
-      suggestionText: isSuggestion ? edit.suggestion.trim() : null,
-    });
-    if (isSaved) setEdit(null);
-  }
-
   if (edit) {
+    const { body, suggestion } = edit;
     return (
       <ThreadComposer
         kind={isSuggestion ? "suggestion" : "comment"}
         quote={isSuggestion ? thread.quote : ""}
-        body={edit.body}
-        suggestion={edit.suggestion}
+        body={body}
+        suggestion={suggestion}
         submitLabel={t("review.compose.save")}
         isBusy={isBusy}
         error={null} // 까닭은 카드가 아래에 보인다
-        onChange={setEdit}
-        onSubmit={handleSave}
-        onCancel={() => setEdit(null)}
+        lockedReason={message.actions.includes("edit") ? null : t("review.edit-locked")}
+        onChange={(value) => onEdit({ messageId: message.id, ...value, isTouched: true })}
+        onSubmit={() => onRequest({ type: "edit", messageId: message.id, body: body.trim(), suggestionText: isSuggestion ? suggestion.trim() : null })}
+        onCancel={() => onEdit(null)}
         testId={`review-message-form-${message.id}`}
       />
     );
@@ -84,7 +77,7 @@ export function MessageItem({ thread, message, isFirst, isFolded, isBusy, onRequ
                 disabled={isBusy}
                 onClick={() => {
                   setIsConfirming(false);
-                  void onRequest({ type: "delete", messageId: message.id });
+                  onRequest({ type: "delete", messageId: message.id });
                 }}
               >
                 {t("review.delete")}
@@ -99,8 +92,8 @@ export function MessageItem({ thread, message, isFirst, isFolded, isBusy, onRequ
                 <button
                   type="button"
                   data-testid={`review-message-edit-${message.id}`}
-                  disabled={isBusy}
-                  onClick={() => setEdit({ body: message.body, suggestion: toSingleLine(thread.suggestion_text ?? "") })}
+                  disabled={isBusy || isEditBlocked}
+                  onClick={() => onEdit({ messageId: message.id, body: message.body, suggestion: toSingleLine(thread.suggestion_text ?? ""), isTouched: false })}
                   className={LINK_CLASS}
                 >
                   {t("review.edit")}

@@ -129,7 +129,7 @@ export function useEditorReview({ revisionId, lang, view, autosave, requestedThr
   // 원문을 쓰는 일은 저장과 한 줄로(applyServerWrite) — 친 글을 먼저 저장하고, 서버가 바꾼 글을 얹는다. 제안 글은 카드에서 본 그대로 보내 그 사이 고친 제안을 모르고 받지 않는다
   async function writeSource(thread: ThreadView, type: "accept" | "unaccept"): Promise<void> {
     const applied = await autosave.applyServerWrite((version) =>
-      type === "accept" ? acceptThread(thread.id, { version, suggestion_text: thread.suggestion_text ?? "" }) : unacceptThread(thread.id, version),
+      type === "accept" ? acceptThread(thread.id, version, thread.suggestion_text ?? "") : unacceptThread(thread.id, version),
     );
     placeAnswer(thread.id, applied.thread);
     select(thread.id, false); // 바뀐 글이 보이게
