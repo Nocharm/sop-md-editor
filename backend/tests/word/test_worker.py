@@ -304,7 +304,8 @@ def test_after_reading_the_request_the_child_can_neither_fork_nor_write_files() 
     outcome = run("try_forbidden_things")
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
-    assert dict(outcome.value.counts) == {"fork_blocked": 1, "write_blocked": 1}  # type: ignore[union-attr]
+    # root에게는 RLIMIT_NPROC가 걸리지 않는다(커널) — 서버 컨테이너는 appuser로 돈다(backend/Dockerfile)
+    assert dict(outcome.value.counts) == {"fork_blocked": int(os.geteuid() != 0), "write_blocked": 1}  # type: ignore[union-attr]
     # 파이프 쓰기는 된다 — 위에서 답이 돌아왔다
 
 
