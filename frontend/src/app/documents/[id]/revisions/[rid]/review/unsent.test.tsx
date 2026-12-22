@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 import { makeAnchor, makeMessage, makeThread } from "@/test-utils/review-fixtures";
 import {
   COMMENT,
@@ -405,36 +405,30 @@ describe("picking the text again", () => {
 });
 
 describe("closing the window", () => {
-  function isStopped(): boolean {
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  }
-
   it("asks only while there are words that were not sent", async () => {
     stubTwoLangs({ [THREADS]: () => json(200, makeThreads([MINE, COMMENT])) });
     await renderUi(<ReviewPage />);
     await selectText("0.5%");
     await clickTestId("review-toolbar-suggest");
     await clickTestId("review-message-edit-20");
-    expect(isStopped()).toBe(false); // 고르고 열기만 했다
+    expect(isAskedOnClose()).toBe(false); // 고르고 열기만 했다
 
     await changeValue("review-compose-suggestion", "0.3%");
-    expect(isStopped()).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
     await clickTestId("review-compose-cancel");
-    expect(isStopped()).toBe(false);
+    expect(isAskedOnClose()).toBe(false);
 
     await clickTestId("review-card-1");
     await changeValue("review-reply-input-1", "답글");
     await clickTestId("lang-tab-en"); // 다른 언어를 보는 동안에도
     await returnToTab();
-    expect(isStopped()).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
     await clickTestId("lang-tab-ko");
     await returnToTab();
     await changeValue("review-reply-input-1", "");
-    expect(isStopped()).toBe(false);
+    expect(isAskedOnClose()).toBe(false);
 
     await changeValue("review-message-form-20-body", "까닭");
-    expect(isStopped()).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
   });
 });

@@ -556,6 +556,48 @@ describe("SourceEditor — review rounds", () => {
     expect(hasTestId("round-send")).toBe(true);
   });
 
+  /** 초안 차수 하나를 가진 서버 — 마감일이 없으면 보내기를 거절한다 */
+  function giveDraftRound(server: () => ServerState, extra: Partial<ReviewOverview> = {}): MountOptions["routes"] {
+    const change = (round: Partial<ReviewOverview["rounds"][number]>, actions: ReviewOverview["actions"] = []) => {
+      server().overview = makeOverview({ rounds: [{ ...server().overview.rounds[0], ...round }], actions, ...extra });
+      return json(200, server().overview.rounds[0]);
+    };
+    return {
+      "PATCH /api/review/rounds/31": (init) => change({ due_on: (JSON.parse(String(init?.body)) as { due_on: string | null }).due_on }),
+      "POST /api/review/rounds/31/send": () =>
+        server().overview.rounds[0].due_on === null ? json(422, { detail: { code: "review_due_required" } }) : change({ state: "open", actions: ["edit", "close"] }, ["comment"]),
+    };
+  }
+
+  it("forgets why a round could not be sent once the round window has fixed it", async () => {
+    const mounted = await mountEditor({
+      overview: makeOverview({ rounds: [makeRound({ state: "draft", due_on: null, actions: ["edit", "send", "discard"] })] }),
+      routes: giveDraftRound(() => mounted.server),
+    });
+    await clickTestId("editor-side-threads");
+    await clickTestId("round-send");
+    expect(readTestId("round-summary-error")).toBe(MESSAGES.en["rule.review_due_required"]);
+    await clickTestId("round-edit");
+    await changeValue("round-due", "2099-12-30");
+    await clickTestId("round-submit");
+    expect(readTestId("round-summary-chip")).toContain("due 2099-12-30");
+    expect(hasTestId("round-summary-error")).toBe(false);
+  });
+
+  it("shows the link to hand over before a round is sent without email", async () => {
+    const mounted = await mountEditor({
+      overview: makeOverview({ rounds: [makeRound({ state: "draft", actions: ["edit", "send", "discard"] })], is_mail_on: false }),
+      routes: giveDraftRound(() => mounted.server, { is_mail_on: false }),
+    });
+    await clickTestId("editor-side-threads");
+    await clickTestId("round-send");
+    expect(readTestId("round-mail-off")).toContain(MESSAGES.en["review.mail-off"]);
+    expect(listWrites(mounted.fetchMock)).toEqual([]);
+    await clickTestId("round-submit");
+    expect(listWrites(mounted.fetchMock)).toEqual(["PATCH /api/review/rounds/31", "POST /api/review/rounds/31/send"]);
+    expect(hasTestId("round-close")).toBe(true);
+  });
+
   it("shows the comments left open when freezing asks — here, or in the other language", async () => {
     const actions: RevisionAction[] = ["freeze"];
     const here = placeIn(TEXT, 2, "닦는다");

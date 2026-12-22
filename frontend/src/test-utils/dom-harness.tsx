@@ -81,6 +81,13 @@ export async function changeValue(id: string, value: string): Promise<void> {
   await settle();
 }
 
+/** 창을 닫거나 새로 고치려 한다 — 브라우저가 "떠날까요?"를 물으면 true */
+export function isAskedOnClose(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 /** beforeEach · afterEach를 건다 — 시험 파일 맨 위(describe 밖)에서 한 번 */
 const dialogOpeners = new WeakMap<HTMLDialogElement, Element | null>();
 const realFocus = HTMLElement.prototype.focus; // 모듈을 읽을 때 한 번 — 매 시험 다시 감싸지 않게

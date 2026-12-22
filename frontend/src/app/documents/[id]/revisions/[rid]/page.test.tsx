@@ -4,7 +4,7 @@ import { act, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocLang, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
 
 import RevisionEditorPage from "./page";
@@ -275,21 +275,16 @@ describe("RevisionEditorPage — comments", () => {
   });
 
   it("asks before the window closes over an unsent comment, whichever language is open", async () => {
-    const closeWindow = () => {
-      const event = new Event("beforeunload", { cancelable: true });
-      window.dispatchEvent(event);
-      return event.defaultPrevented;
-    };
     stubReviewed();
     await renderUi(<RoutedPage />);
     await clickTestId("editor-side-threads");
     await clickTestId("review-general-add");
-    expect(closeWindow()).toBe(false); // 칸을 열기만 했다
+    expect(isAskedOnClose()).toBe(false); // 칸을 열기만 했다
     await changeValue("review-compose-body", "쓰던 의견");
     await clickTestId("lang-tab-en");
-    expect(closeWindow()).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
     await clickTestId("lang-tab-ko");
     await clickTestId("review-compose-cancel");
-    expect(closeWindow()).toBe(false);
+    expect(isAskedOnClose()).toBe(false);
   });
 });

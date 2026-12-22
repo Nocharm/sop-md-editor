@@ -178,6 +178,7 @@ export function EditorSide({ isShown, side, review, openCount, preview, view, me
                 round={review.round}
                 actions={actions}
                 error={review.overviewError}
+                isMailOn={review.overview?.is_mail_on ?? true}
                 onEdit={onEditRound}
                 onChanged={review.placeRound}
                 onReload={review.reload}
