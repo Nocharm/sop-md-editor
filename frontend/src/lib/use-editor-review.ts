@@ -17,6 +17,7 @@ import {
   type ThreadView,
 } from "./api-review";
 import { placeReviewThreads, revealReviewThread, selectReviewThread } from "./cm-review-marks";
+import { isAnswerLost } from "./review-errors";
 import { pickActiveRound, pickNextThread, placeThread, type ThreadRequest } from "./review-model";
 import { sendThreadRequest } from "./thread-requests";
 import type { UseAutosaveResult } from "./use-autosave";
@@ -30,6 +31,7 @@ export interface EditorReviewOptions {
   autosave: Pick<UseAutosaveResult, "syncedVersion" | "applyServerWrite">;
   requestedThreadId: number | null; // 주소의 ?thread — 열 때 고른 채로
   isShown: boolean; // 의견 칸이 보인다 — 고른 의견은 그동안만 진하게 칠한다
+  onSourceMoved: () => void; // 답을 못 받은 받기가 원문을 이미 바꿨다 — 저장된 글로 다시 열어 달라(저장 안 된 글은 없다)
 }
 
 export interface EditorReview {
@@ -54,7 +56,7 @@ interface ThreadSelection {
   isFromSource: boolean; // 원문을 눌러 골랐다 — 누른 글이 손 밑에서 움직이지 않게 원문은 굴리지 않는다
 }
 
-export function useEditorReview({ revisionId, lang, view, autosave, requestedThreadId, isShown }: EditorReviewOptions): EditorReview {
+export function useEditorReview({ revisionId, lang, view, autosave, requestedThreadId, isShown, onSourceMoved }: EditorReviewOptions): EditorReview {
   const { syncedVersion } = autosave;
   const overview = useKeptResource(`review-${revisionId}`, () => getReviewOverview(revisionId));
   const threads = useKeptResource(`review-threads-${revisionId}-${lang}`, () => listThreads(revisionId, lang));
@@ -80,6 +82,18 @@ export function useEditorReview({ revisionId, lang, view, autosave, requestedThr
   useEffect(() => {
     catchUp();
   }, [syncedVersion, threads.data]);
+
+  // 받기의 답만 끊겼으면 다시 읽은 의견이 답을 대신한다 — 그 원문이 이 편집기보다 새것이면 서버는 이미 썼다. 그대로 치면 다음 저장이 충돌하니 저장된 글로 다시 연다.
+  // 저장 안 된 글이 있으면(그 사이 쳤다) 열지 않고 충돌 막대에 맡긴다
+  const isWriteUnsure = useRef(false);
+  const settleWrite = useEffectEvent(() => {
+    if (!isWriteUnsure.current || threads.isFetching || threads.error !== null || readVersion === null || syncedVersion === null) return;
+    isWriteUnsure.current = false;
+    if (readVersion > syncedVersion) onSourceMoved();
+  });
+  useEffect(() => {
+    settleWrite();
+  }, [syncedVersion, threads.data, threads.isFetching]);
 
   useEffect(() => {
     if (view && placeable) view.dispatch({ effects: placeReviewThreads.of(placeable) });
@@ -146,6 +160,7 @@ export function useEditorReview({ revisionId, lang, view, autosave, requestedThr
       if (request.type === "accept" || request.type === "unaccept") await writeSource(thread, request.type);
       else placeAnswer(thread.id, await sendThreadRequest(thread, request));
     } catch (error) {
+      if ((request.type === "accept" || request.type === "unaccept") && isAnswerLost(error)) isWriteUnsure.current = true;
       threads.reload(); // 남이 먼저 처리했거나 제안을 고쳤을 수 있고, 답을 못 받았어도 서버는 했을 수 있다 — 카드를 서버와 맞춘다
       throw error;
     }

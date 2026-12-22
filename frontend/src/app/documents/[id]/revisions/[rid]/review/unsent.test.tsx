@@ -170,6 +170,44 @@ describe("while a comment is being sent", () => {
   });
 });
 
+describe("when only the answer is lost", () => {
+  it("shows the comment that got through, so that it is not left twice", async () => {
+    let list = [COMMENT];
+    stubPage({
+      [THREADS]: () => json(200, makeThreads(list)),
+      [CREATE]: () => {
+        list = [makeThread(3, { quote: "0.5%" }), COMMENT];
+        throw new TypeError("network down");
+      },
+    });
+    await renderUi(<ReviewPage />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "의견");
+    await clickTestId("review-compose-submit");
+    expect(hasTestId("review-card-3")).toBe(true);
+    expect(readTestId("review-compose-error")).toBe(MESSAGES.en["review.answer-lost"]);
+    expect(readField("review-compose-body")).toBe("의견"); // 정말 안 갔을 수도 있다 — 버릴지는 사람이
+  });
+
+  it("shows the reply that got through too", async () => {
+    let list = [COMMENT];
+    stubPage({
+      [THREADS]: () => json(200, makeThreads(list)),
+      [REPLY]: () => {
+        list = [{ ...COMMENT, messages: [...COMMENT.messages, makeMessage(11, "저울 천으로")] }];
+        throw new TypeError("network down");
+      },
+    });
+    await renderUi(<ReviewPage />);
+    await clickTestId("review-card-1");
+    await changeValue("review-reply-input-1", "저울 천으로");
+    await clickTestId("review-reply-submit-1");
+    expect(readTestId("review-message-11")).toContain("저울 천으로");
+    expect(readTestId("review-card-error-1")).toBe(MESSAGES.en["review.answer-lost"]);
+  });
+});
+
 describe("a new comment when the round closes meanwhile", () => {
   it("is refused, stays to copy, and can be sent once a round is open again", async () => {
     let isOpen = true;

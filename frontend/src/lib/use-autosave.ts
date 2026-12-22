@@ -16,6 +16,7 @@ import {
   nextSaveState,
   shouldRetrySave,
   shouldWarnOnLeave,
+  UnsavedTypingError,
   type SaveEvent,
   type SaveState,
 } from "./autosave-model";
@@ -58,7 +59,7 @@ export interface AutosaveController {
   flush: () => Promise<FlushResult>;
   /**
    * 서버가 원문을 쓰는 일 — 친 글을 먼저 저장하고, 그 version으로 요청하는 동안 저장을 멈췄다가, 답의 고침을 서버 고침(되돌리기 기록 밖)으로 얹는다.
-   * 저장하지 못했거나 서버가 거절하면 그 까닭을 던지고 글 · version은 그대로다. 부르는 쪽은 그동안 편집기를 잠근다.
+   * 저장하지 못했으면(UnsavedTypingError) 묻지 않고, 서버가 거절하면 그 까닭을 던진다 — 글 · version은 그대로다. 부르는 쪽은 그동안 편집기를 잠근다.
    */
   applyServerWrite: <T extends ServerWriteAnswer>(request: (version: number) => Promise<T>) => Promise<T>;
   /** 서버가 지금 가진 원문 version — 되돌리기의 base_version */
@@ -207,7 +208,7 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
     // 앞서 시작한 받기가 있으면 flush가 그 답까지 기다린다 — 함께 기다리던 다른 받기가 먼저 나갔으면 한 번 더
     do {
       const saved = await flush();
-      if (!saved.ok) throw saved.failure ?? new Error("autosave: the editor was closed before its text was saved");
+      if (!saved.ok) throw new UnsavedTypingError(saved.failure);
     } while (inFlight !== null || status.state !== "idle");
     const flight = startFlight(view.state.doc.toString()); // 요청이 나간 것으로 둬 그동안 자동 저장이 보내지 않는다
     report({ type: "server-write" });

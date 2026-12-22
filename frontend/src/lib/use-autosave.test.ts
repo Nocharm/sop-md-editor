@@ -443,7 +443,7 @@ describe("startAutosave — the server writes the source", () => {
     const { versions, result } = startWrite(editor);
     const refusal = new ApiError(422, null, {}, "x");
     editor.answers[0].reject(refusal);
-    await expect(result).rejects.toBe(refusal);
+    await expect(result).rejects.toMatchObject({ name: "UnsavedTypingError", failure: refusal });
     expect(versions).toEqual([]);
     expect(editor.view.state.doc.toString()).toBe("가!\n");
     expect(editor.status()?.state).toBe("error");
@@ -564,7 +564,7 @@ describe("startAutosave — the server writes the source", () => {
     editor.type(1, "!");
     const { versions, result } = startWrite(editor);
     editor.controller.stop();
-    await expect(result).rejects.toThrow("closed");
+    await expect(result).rejects.toMatchObject({ name: "UnsavedTypingError", failure: null });
     expect(versions).toEqual([]);
   });
 });

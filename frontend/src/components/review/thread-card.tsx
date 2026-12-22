@@ -7,10 +7,10 @@ import Link from "next/link";
 import { useMemo, useRef, type FormEvent, type MouseEvent, type RefObject } from "react";
 
 import { Button, buttonClass } from "@/components/ui/button";
-import { describeApiError } from "@/lib/api";
 import type { ThreadAction, ThreadMessage, ThreadOrigin, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT, type Translate } from "@/lib/i18n";
+import { describeReviewError } from "@/lib/review-errors";
 import {
   diffWords,
   displayDepartmentForLang,
@@ -290,7 +290,7 @@ export function ThreadCard({
       ) : null}
       {error ? (
         <p data-testid={`review-card-error-${id}`} role="alert" className="text-xs text-danger">
-          {describeApiError(error, t)}
+          {describeReviewError(error, t)}
         </p>
       ) : null}
     </article>

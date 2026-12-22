@@ -189,7 +189,7 @@ export function SourceEditor({
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
+  const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
   const [isSideShown, setIsSideShown] = useState(true);
   const ownSideWork = useSideWork(revisionId, source.lang, requestedThreadId !== null);
@@ -208,7 +208,7 @@ export function SourceEditor({
     onSaved: keptText.handleSaved,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
-  const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown });
+  const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
   // 확장은 마운트 때 한 번 짜인다 — 안에서 부르는 것은 늘 최신을 읽는 것만(setState · preview의 ref 함수 · 이 마운트 동안 바뀌지 않는 작성자 여부 · 문서 id)
@@ -241,6 +241,12 @@ export function SourceEditor({
     if (autosave.failure !== null) readOnlyReason = describeApiError(autosave.failure, t);
     else if (revisionState !== "draft") readOnlyReason = t("editor.readonly.not-draft", { state: t(`revision.state.${revisionState}`) });
     else readOnlyReason = t("editor.readonly.not-author", { name: source.author_name || source.author_login });
+  }
+
+  // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) isRestoring은 처음 값으로 돌아간다
+  function reopenSource() {
+    setIsRestoring(true);
+    onReload();
   }
 
   function readEditorText(): string {
@@ -552,10 +558,7 @@ export function SourceEditor({
           lang={source.lang}
           canRestore={source.can_write}
           prepareRestore={prepareRestore}
-          onRestored={() => {
-            setIsRestoring(true); // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) 처음 값으로 돌아간다
-            onReload();
-          }}
+          onRestored={reopenSource}
           refreshKey={`${revisionState}-${source.version}`}
         />
       ) : null}

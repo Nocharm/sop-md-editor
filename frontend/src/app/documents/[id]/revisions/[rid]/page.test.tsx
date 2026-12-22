@@ -299,6 +299,34 @@ describe("RevisionEditorPage — comments", () => {
     expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
   });
 
+  it("shows the accepted text when only the answer of the accept was lost", async () => {
+    let isWritten = false;
+    const suggestion = makeThread(12, { kind: "suggestion", quote: "b", suggestion_text: "B", actions: ["accept", "reply"] });
+    stubReviewed({
+      [SOURCE_KO]: () => json(200, { ...SOURCE, source: isWritten ? "a\nB\nc\nd\n" : SOURCE.source, version: isWritten ? 2 : 1 }),
+      [SELECTED]: () => json(200, isWritten ? { versions: { ko: 2 }, threads: [{ ...suggestion, state: "accepted", actions: ["unaccept"] }] } : { versions: { ko: 1 }, threads: [suggestion] }),
+      "POST /api/review/threads/12/accept": () => {
+        isWritten = true;
+        throw new TypeError("network down");
+      },
+    });
+    await renderUi(<RoutedPage />);
+    await clickTestId("editor-side-threads");
+    const before = findEditor();
+    await clickTestId("review-action-accept-12");
+    expect(findEditor()).not.toBe(before);
+    expect(findEditor().state.doc.toString()).toBe("a\nB\nc\nd\n");
+    expect(findEditor().state.readOnly).toBe(false);
+
+    const filter = findTestId<HTMLSelectElement>("review-filter-state");
+    await act(async () => {
+      filter.value = "all";
+      filter.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(findTestId("review-card-12").dataset.state).toBe("accepted");
+    expect(hasTestId("review-card-error-12")).toBe(false); // 다 된 일이다
+  });
+
   it("asks before the window closes over an unsent comment, whichever language is open", async () => {
     stubReviewed();
     await renderUi(<RoutedPage />);

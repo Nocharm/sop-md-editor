@@ -9,7 +9,7 @@ import { MESSAGES } from "@/lib/i18n-messages";
 import { PREVIEW_DELAY_MS } from "@/lib/use-preview";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeAnchor, makeOverview, makeRound, makeThread } from "@/test-utils/review-fixtures";
-import { installRangeBoxes, readBody } from "@/test-utils/review-page";
+import { installRangeBoxes, readBody, returnToTab } from "@/test-utils/review-page";
 
 import { SourceEditor } from "./source-editor";
 
@@ -348,9 +348,73 @@ describe("SourceEditor — accepting a suggestion", () => {
     await type(view, 0, "먼저 ");
     await clickTestId("review-action-accept-1");
     expect(listWrites(fetchMock)).toEqual([SAVE]);
-    expect(readTestId("review-card-error-1")).toBe(MESSAGES.en["status.422"]);
+    expect(readTestId("review-card-error-1")).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["status.422"]}`); // 제안이 거절된 것이 아니다
     expect(view.state.readOnly).toBe(false);
     expect(view.state.doc.toString()).toBe(`먼저 ${TEXT}`);
+  });
+
+  describe("when only the answer is lost", () => {
+    /** 받기의 답이 오다 끊긴다 — 서버는 이미 썼거나(isWritten) 닿지도 못했다. reread는 그 뒤 의견을 다시 읽는 답(시험이 붙들거나 끊는다) */
+    async function acceptAndLoseAnswer(isWritten: boolean, reread: (answer: () => Response) => Response | Promise<Response> = (answer) => answer(), routes: MountOptions["routes"] = {}) {
+      let isLost = false;
+      const suggestion = placeIn(TEXT, 1, "±0.5%", SUGGESTION);
+      const mounted = await mountEditor({
+        threads: [suggestion],
+        routes: {
+          [ACCEPT]: () => {
+            isLost = true;
+            if (isWritten) applySuggestion(mounted.server, TEXT);
+            throw new TypeError("network down");
+          },
+          [THREADS]: () => (isLost ? reread(() => json(200, { versions: { ko: mounted.server.version }, threads: mounted.server.threads })) : json(200, { versions: { ko: 1 }, threads: [suggestion] })),
+          ...routes,
+        },
+      });
+      await clickTestId("editor-side-threads");
+      await clickTestId("review-action-accept-1");
+      return mounted;
+    }
+
+    it("opens the saved text again when the server did write it", async () => {
+      const { view, handlers } = await acceptAndLoseAnswer(true);
+      expect(handlers.onReload).toHaveBeenCalledTimes(1);
+      expect(view.state.readOnly).toBe(true); // 새 글로 열릴 때까지 — 그 사이 친 글은 덮인다
+      expect(findTestId("review-card-1").dataset.state).toBe("accepted");
+    });
+
+    it("leaves the source alone when it did not, and says it may be done already", async () => {
+      const { view, handlers } = await acceptAndLoseAnswer(false);
+      expect(readTestId("review-card-error-1")).toBe(MESSAGES.en["review.answer-lost"]);
+      expect(handlers.onReload).not.toHaveBeenCalled();
+      expect(view.state.readOnly).toBe(false);
+    });
+
+    it("finds out later when the comments could not be read either", async () => {
+      let isDown = true;
+      const { view, handlers } = await acceptAndLoseAnswer(true, (answer) => {
+        if (isDown) throw new TypeError("network down");
+        return answer();
+      });
+      expect(handlers.onReload).not.toHaveBeenCalled();
+      expect(view.state.readOnly).toBe(false);
+      isDown = false;
+      await returnToTab();
+      expect(handlers.onReload).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not throw away what was typed meanwhile — the conflict bar takes over", async () => {
+      let release: () => void = () => {};
+      const { view, handlers } = await acceptAndLoseAnswer(true, (answer) => new Promise<Response>((resolve) => (release = () => resolve(answer()))), {
+        [SAVE]: () => json(409, { detail: { code: "version_conflict", current_version: 2 } }),
+      });
+      await type(view, 0, "먼저 ");
+      await act(async () => release());
+      await settle();
+      expect(handlers.onReload).not.toHaveBeenCalled();
+      await press(window, "s");
+      expect(hasTestId("editor-conflict")).toBe(true);
+      expect(view.state.doc.toString()).toBe(`먼저 ${TEXT}`);
+    });
   });
 
   it("goes to the conflict bar when the source was changed elsewhere", async () => {
@@ -511,6 +575,24 @@ describe("SourceEditor — leaving a comment", () => {
     await clickTestId("review-compose-submit");
     expect(countCalls(fetchMock, NEW_THREAD)).toBe(1); // 저장이 안 되면 보내지 않는다
     expect(readTestId("review-compose-error")).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["status.422"]}`);
+  });
+
+  it("reads the comments again when only the answer was lost, so that it is not left twice", async () => {
+    const mounted = await mountEditor({
+      routes: {
+        [NEW_THREAD]: () => {
+          mounted.server.threads = [placeIn(TEXT, 8, "±0.5%", { anchor: GENERAL_ANCHOR, quote: "" })];
+          throw new TypeError("network down");
+        },
+      },
+    });
+    await clickTestId("editor-side-threads");
+    await clickTestId("review-general-add");
+    await changeValue("review-compose-body", "약어 목록");
+    await clickTestId("review-compose-submit");
+    expect(hasTestId("review-card-8")).toBe(true);
+    expect(readTestId("review-compose-error")).toBe(MESSAGES.en["review.answer-lost"]);
+    expect(findTestId<HTMLTextAreaElement>("review-compose-body").value).toBe("약어 목록"); // 정말 안 갔을 수도 있다 — 버릴지는 사람이
   });
 
   it("offers nothing to someone who may not comment", async () => {

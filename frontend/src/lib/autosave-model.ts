@@ -58,6 +58,14 @@ export function classifySaveFailure(error: unknown): SaveEvent {
   return { type: "failed" };
 }
 
+/** 친 글을 먼저 저장하지 못해 부탁을 보내지 않았다(받기 · 새 의견) — failure는 저장이 안 된 까닭, 편집기가 닫혀 끊겼으면 null */
+export class UnsavedTypingError extends Error {
+  constructor(readonly failure: unknown) {
+    super("the typing could not be saved first, so the request was not sent");
+    this.name = "UnsavedTypingError";
+  }
+}
+
 /** 다시 보내면 될 수 있는 실패 — 서버에 닿지 못함(0) · 서버 오류(5xx). 그 밖의 거절(4xx)은 같은 글을 또 거절하므로 기다려 다시 보내지 않는다 */
 export function shouldRetrySave(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status >= 500);

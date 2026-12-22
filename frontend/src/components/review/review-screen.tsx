@@ -15,6 +15,7 @@ import { findBlock, findMarkRange, isPointInRange, MAX_QUOTE_LENGTH, readTopBloc
 import { useT } from "@/lib/i18n";
 import { pickOtherLang } from "@/lib/lang-switch-model";
 import { readPickedText, type PickedText } from "@/lib/picked-text";
+import { describeReviewError } from "@/lib/review-errors";
 import {
   buildThreadInput,
   pickActiveRound,
@@ -192,9 +193,8 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     try {
       created = await compose.post((sent) => createThread(revisionId, buildThreadInput(lang, sent)));
     } catch (error) {
-      if (!isRuleError(error)) return; // 까닭은 쓰기 칸이 보인다
-      if (error.code === "review_anchor_not_found" && doc.data) setLost({ lang, version: doc.data.version });
-      threads.reload();
+      if (isRuleError(error) && error.code === "review_anchor_not_found" && doc.data) setLost({ lang, version: doc.data.version });
+      threads.reload(); // 답이 끊겼으면 이미 달렸는지 목록에서 보인다. 까닭은 쓰기 칸이 보인다
       overview.reload(); // 그 사이 차수가 닫혔거나 판이 얼었다 — 단추를 서버와 맞춘다
       return;
     }
@@ -208,7 +208,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     try {
       placeAnswer(thread.id, await sendThreadRequest(thread, request)); // 받기 · 받기 취소는 EDITOR_ACTIONS로 가려 오지 않는다
     } catch (error) {
-      if (isRuleError(error)) threads.reload(); // 남이 먼저 처리했다 — 카드를 서버와 맞추고 까닭은 카드가 보인다
+      threads.reload(); // 남이 먼저 처리했거나, 답이 끊겼어도 서버는 했을 수 있다 — 카드를 서버와 맞추고 까닭은 카드가 보인다
       throw error;
     }
   }
@@ -327,7 +327,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
                 suggestion={draft.suggestion}
                 submitLabel={t("review.compose.submit")}
                 isBusy={isPosting}
-                error={postError ? describeApiError(postError, t) : null}
+                error={postError ? describeReviewError(postError, t) : null}
                 lockedReason={isDraftLocked ? readonlyReason : null}
                 onChange={compose.change}
                 onSubmit={() => void handlePost()}
