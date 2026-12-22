@@ -36,6 +36,7 @@ const REVISION: RevisionDetail = {
   sources: [],
   actions: [],
   addable_langs: [],
+  review: { round: null, open_counts: {} },
 };
 
 const SAVE = "PUT /api/revisions/7/sources/ko";

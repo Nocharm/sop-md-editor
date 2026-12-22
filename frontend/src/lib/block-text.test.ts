@@ -1,0 +1,205 @@
+// 블록 글 시험 — 미리보기 HTML(서버 app/dialect/html.py 꼴)에서 블록 글을 모으고, 고른 범위 → 닻 → 범위가 맞물리는지. 서버와 같은 글인지는 block-text-cases.test.ts가 서버 견본으로 본다.
+import { afterEach, describe, expect, it } from "vitest";
+
+import { buildAnchorFromRange, findBlock, findBlockRange, findMarkRange, findTopBlockId, isPointInRange, readBlockText } from "./block-text";
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+function mount(html: string): HTMLElement {
+  const root = document.createElement("div");
+  root.innerHTML = html;
+  document.body.append(root);
+  return root;
+}
+
+function findText(root: Element, text: string): { node: Text; index: number } {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Text && node.data.includes(text)) return { node, index: node.data.indexOf(text) };
+  }
+  throw new Error(`"${text}" is not in one text node`);
+}
+
+/** from이 시작하는 자리부터 to가 끝나는 자리까지 — 끌어서 고른 것처럼 */
+function selectText(root: Element, from: string, to: string = from): Range {
+  const start = findText(root, from);
+  const end = findText(root, to);
+  const range = document.createRange();
+  range.setStart(start.node, start.index);
+  range.setEnd(end.node, end.index + to.length);
+  return range;
+}
+
+const TABLE =
+  '<table class="md-table" data-line="3" data-block-id="b-tab1"><thead><tr data-line="3"><th>항목</th><th>기준</th></tr></thead>' +
+  '<tbody><tr data-line="5"><td>온도</td><td>20–25 ℃<br>(실내)</td></tr><tr data-line="6"><td colspan="2">비고</td></tr></tbody></table>';
+
+describe("readBlockText", () => {
+  it.each<[string, string, string]>([
+    ["plain text", '<p data-block-id="b-aaaa">칭량은 0.5% 이내로 한다.</p>', "칭량은 0.5% 이내로 한다."],
+    ["bold, code and link text", '<p data-block-id="b-aaaa"><strong>굵게</strong> <code>x = 1</code> <a href="https://example.com">고리</a></p>', "굵게 x = 1 고리"],
+    ["a line break in the source is one space", '<p data-block-id="b-aaaa">첫 줄\n둘째 줄</p>', "첫 줄 둘째 줄"],
+    ["a line break in a code block stays", '<pre class="md-code" data-block-id="b-aaaa">a\nb</pre>', "a\nb"],
+    ["icons and pictures have no text", '<p data-block-id="b-aaaa">앞<img class="md-icon" data-icon-key="goggles" alt="보안경">뒤</p>', "앞뒤"],
+    ["an unregistered icon is skipped", '<p data-block-id="b-aaaa">앞 <span class="md-icon-missing">:icon[gone]</span> 뒤</p>', "앞  뒤"],
+    ["a missing picture and raw HTML are skipped", '<p data-block-id="b-aaaa">앞<span class="md-missing">그림</span><span class="md-raw">&lt;u&gt;</span>뒤</p>', "앞뒤"],
+    ["a picture caption", '<figure class="md-figure" data-block-id="b-aaaa"><img class="md-img" alt="저울"><figcaption>저울 그림</figcaption></figure>', "저울 그림"],
+    ["table cells by tab, rows by line, <br> by line", TABLE, "항목\t기준\n온도\t20–25 ℃\n(실내)\n비고"],
+  ])("reads %s", (_, html, text) => {
+    expect(readBlockText(mount(html).firstElementChild as Element)).toBe(text);
+  });
+});
+
+describe("buildAnchorFromRange", () => {
+  it("anchors a word with the text around it", () => {
+    const root = mount('<p data-block-id="b-aaaa">칭량은 0.5% 이내로 한다.</p>');
+    expect(buildAnchorFromRange(root, selectText(root, "0.5%"))).toEqual({ block_id: "b-aaaa", quote: "0.5%", prefix: "칭량은 ", suffix: " 이내로 한다.", start: 4 });
+  });
+
+  it("follows a selection through bold text and a link", () => {
+    const root = mount('<p data-block-id="b-aaaa">칭량은 <strong>±0.5%</strong> 이내로 <a href="https://example.com">기준</a>에 맞춘다</p>');
+    const anchor = buildAnchorFromRange(root, selectText(root, "량은 ", "기준"));
+    expect(anchor).toMatchObject({ quote: "량은 ±0.5% 이내로 기준", prefix: "칭", suffix: "에 맞춘다", start: 1 });
+  });
+
+  it("starts after a missing icon when the selection starts inside it", () => {
+    const root = mount('<p data-block-id="b-aaaa">보안경 <span class="md-icon-missing">:icon[gone]</span>을 쓴다</p>');
+    expect(buildAnchorFromRange(root, selectText(root, "gone", "을 쓴"))).toMatchObject({ quote: "을 쓴", prefix: "보안경 ", suffix: "다", start: 4 });
+  });
+
+  it("stays in one table cell", () => {
+    const root = mount(TABLE);
+    expect(buildAnchorFromRange(root, selectText(root, "온도"))).toMatchObject({ block_id: "b-tab1", quote: "온도", prefix: "항목\t기준\n", start: 6 });
+  });
+
+  it("keeps the tab, line and <br> breaks when it crosses cells and rows", () => {
+    const root = mount(TABLE);
+    expect(buildAnchorFromRange(root, selectText(root, "기준", "온도"))?.quote).toBe("기준\n온도");
+    expect(buildAnchorFromRange(root, selectText(root, "온도", "(실내)"))?.quote).toBe("온도\t20–25 ℃\n(실내)");
+  });
+
+  it("finds the paragraph of a list item and of a box, not the box label", () => {
+    const root = mount(
+      '<ul data-line="0"><li data-line="0"><p data-block-id="b-li01">첫 단계</p></li></ul>' +
+        '<div class="md-box md-box-why" data-line="2"><div class="md-box-label">Why</div><p data-block-id="b-box1">눈을 지킨다</p></div>',
+    );
+    expect(buildAnchorFromRange(root, selectText(root, "단계"))).toMatchObject({ block_id: "b-li01", quote: "단계", start: 2 });
+    expect(buildAnchorFromRange(root, selectText(root, "지킨다"))).toMatchObject({ block_id: "b-box1", quote: "지킨다" });
+    expect(buildAnchorFromRange(root, selectText(root, "Why", "눈을"))).toBeNull(); // 시작이 블록 밖
+  });
+
+  it("stops at the end of the first block when it runs into the next one", () => {
+    const root = mount('<p data-block-id="b-aaaa">첫 문단 끝.</p><p data-block-id="b-bbbb">둘째 문단</p>');
+    expect(buildAnchorFromRange(root, selectText(root, "문단 끝", "둘째"))).toMatchObject({ block_id: "b-aaaa", quote: "문단 끝.", suffix: "" });
+  });
+
+  it("reads a triple-click, which ends at the start of the next paragraph", () => {
+    const root = mount('<p data-block-id="b-aaaa">한 문단.</p><p data-block-id="b-bbbb">다음</p>');
+    const range = document.createRange();
+    range.setStart(root.children[0], 0);
+    range.setEnd(root.children[1], 0);
+    expect(buildAnchorFromRange(root, range)).toMatchObject({ block_id: "b-aaaa", quote: "한 문단.", start: 0 });
+  });
+
+  it("drops the spaces around the selection — Windows adds one after a double-clicked word", () => {
+    const root = mount('<p data-block-id="b-aaaa">저울을 닦는다 꼭</p>');
+    expect(buildAnchorFromRange(root, selectText(root, " 닦는다 "))).toMatchObject({ quote: "닦는다", prefix: "저울을 ", suffix: " 꼭", start: 4 });
+  });
+
+  it("gives the place in UTF-16 but counts the text around it in characters, like the server, and never cuts an emoji in half", () => {
+    const root = mount(`<p data-block-id="b-aaaa">${"😀".repeat(40)}글${"😀".repeat(40)}</p>`);
+    const anchor = buildAnchorFromRange(root, selectText(root, "글"));
+    expect(anchor).toEqual({ block_id: "b-aaaa", quote: "글", prefix: "😀".repeat(32), suffix: "😀".repeat(32), start: 80 });
+    const node = findText(root, "글").node;
+    const half = document.createRange();
+    half.setStart(node, 1); // 첫 이모지의 가운데 — 브라우저는 여기서 고르지 않지만 스크립트 · 확장은 할 수 있다
+    half.setEnd(node, 3);
+    expect(buildAnchorFromRange(root, half)?.quote).toBe("😀😀");
+  });
+
+  it("limits the text around the selection to 32 characters", () => {
+    const root = mount(`<p data-block-id="b-aaaa">${"가".repeat(50)}X${"나".repeat(50)}</p>`);
+    expect(buildAnchorFromRange(root, selectText(root, "X"))).toMatchObject({ prefix: "가".repeat(32), suffix: "나".repeat(32), start: 50 });
+  });
+
+  it("does not anchor to the second block with the same marker — the server looks in the first", () => {
+    const root = mount('<p data-block-id="b-aaaa">먼저 나온 글</p><p data-block-id="b-aaaa">붙여 넣은 사본</p>');
+    expect(buildAnchorFromRange(root, selectText(root, "사본"))).toBeNull();
+    expect(buildAnchorFromRange(root, selectText(root, "나온"))?.quote).toBe("나온");
+  });
+
+  it("is null outside a block, outside the preview and for spaces only", () => {
+    const root = mount('<p>표지 없는 글</p><p data-block-id="b-aaaa">가 나</p>');
+    const outside = mount('<p data-block-id="b-bbbb">다른 칸</p>');
+    expect(buildAnchorFromRange(root, selectText(root, "표지"))).toBeNull();
+    expect(buildAnchorFromRange(root, selectText(outside, "다른"))).toBeNull();
+    expect(buildAnchorFromRange(root, selectText(root, " 나", "가"))).toBeNull(); // 시작이 끝 뒤면 브라우저가 한 점으로 접는다
+    const space = document.createRange();
+    space.setStart(findText(root, "가 나").node, 1);
+    space.setEnd(findText(root, "가 나").node, 2);
+    expect(buildAnchorFromRange(root, space)).toBeNull();
+  });
+});
+
+describe("findBlockRange", () => {
+  it("turns every place in the text back into a selection of the same words", () => {
+    const root = mount(
+      '<p data-block-id="b-aaaa">칭량 <strong>±0.5%</strong> <span class="md-icon-missing">:icon[x]</span>이내 <a href="https://example.com">기준</a></p>' + TABLE,
+    );
+    for (const block of root.querySelectorAll<HTMLElement>("[data-block-id]")) {
+      const text = readBlockText(block);
+      const blockId = block.dataset.blockId ?? "";
+      for (let start = 0; start < text.length; start += 1) {
+        for (let end = start + 1; end <= text.length; end += 1) {
+          const wanted = text.slice(start, end);
+          const range = findBlockRange(root, blockId, start, end);
+          if (wanted.trim() === "") continue; // 구분자뿐인 자리
+          const anchor = range && buildAnchorFromRange(root, range);
+          expect(anchor?.quote, `${blockId} ${start}–${end}`).toBe(wanted.trim());
+          expect(anchor?.start).toBe(start + wanted.length - wanted.trimStart().length);
+        }
+      }
+    }
+  });
+
+  it("is null for a missing block and for a place with no text", () => {
+    const root = mount(TABLE);
+    expect(findBlockRange(root, "b-none", 0, 1)).toBeNull();
+    expect(findBlockRange(root, "b-tab1", 2, 3)).toBeNull(); // 칸 사이 탭
+    expect(findBlock(root, 'b"] *')).toBeNull();
+  });
+});
+
+describe("findTopBlockId", () => {
+  it("is the block at the top edge of the pane, even when its start is scrolled away", () => {
+    const root = mount('<p data-block-id="b-aaaa">가</p><p data-block-id="b-bbbb">나</p><p data-block-id="b-cccc">다</p>');
+    root.getBoundingClientRect = () => new DOMRect(0, 100, 500, 300);
+    Array.from(root.children).forEach((block, index) => {
+      block.getBoundingClientRect = () => new DOMRect(0, 20 + index * 50, 500, 50); // 20–70 · 70–120 · 120–170
+    });
+    expect(findTopBlockId(root)).toBe("b-bbbb");
+    expect(findTopBlockId(mount(""))).toBeNull();
+  });
+});
+
+describe("findMarkRange", () => {
+  it("paints only where the text still is what was selected", () => {
+    const root = mount('<p data-block-id="b-aaaa">칭량은 0.5% 이내로</p>');
+    expect(findMarkRange(root, { block_id: "b-aaaa", start: 4, quote: "0.5%" })?.toString()).toBe("0.5%");
+    expect(findMarkRange(root, { block_id: "b-aaaa", start: 4, quote: "0.3%" })).toBeNull();
+    expect(findMarkRange(root, { block_id: "b-aaaa", start: null, quote: "0.5%" })).toBeNull();
+  });
+});
+
+describe("isPointInRange", () => {
+  it("looks at each line of the text, not at the box around it", () => {
+    const range = document.createRange();
+    const line = (left: number, top: number) => new DOMRect(left, top, 50, 10);
+    range.getClientRects = () => [line(100, 0), line(0, 20)] as unknown as DOMRectList; // 첫 줄은 뒤쪽, 둘째 줄은 앞쪽
+    expect(isPointInRange(range, 120, 5)).toBe(true);
+    expect(isPointInRange(range, 20, 25)).toBe(true);
+    expect(isPointInRange(range, 20, 5)).toBe(false);
+  });
+});

@@ -1,6 +1,7 @@
 // 문서 · 판 · 원문 · 저장 기록 · 종류 · 직원 · 부서 API 호출과 응답 꼴 — backend app/documents/schemas.py · directory · templates 그대로.
 // 글 위치(TextEdit)는 UTF-16 code unit이라 브라우저 문자열 색인과 같다 — 변환하지 않는다.
 import { apiFetch } from "./api";
+import type { RevisionReviewSummary } from "./api-review";
 
 /** 문서 언어 — 화면 언어(Lang)와 따로다 */
 export type DocLang = "ko" | "en";
@@ -55,6 +56,7 @@ export interface RevisionDetail {
   sources: SourceMeta[];
   actions: RevisionAction[];
   addable_langs: DocLang[]; // 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다(영어 → 한국어 차례)
+  review: RevisionReviewSummary; // 지금 검토 차수(초안은 여닫을 수 있는 사람에게만)와 언어마다 열린 의견 수
 }
 
 export interface DocumentDetail {
@@ -207,6 +209,10 @@ export function listDepartments(): Promise<Department[]> {
   return apiFetch<Department[]>("/api/directory/departments");
 }
 
-export function searchEmployees(q: string): Promise<Employee[]> {
-  return apiFetch<Employee[]>(`/api/directory/employees?q=${encodeURIComponent(q)}`);
+/** deptCode는 그 부서와 아래 부서 사람만 — 차수 창의 "부서에서 고르기"는 q를 비우고 부른다 */
+export function searchEmployees(q: string, options: { deptCode?: string; limit?: number } = {}): Promise<Employee[]> {
+  const query = new URLSearchParams({ q });
+  if (options.deptCode) query.set("dept_code", options.deptCode);
+  if (options.limit !== undefined) query.set("limit", String(options.limit));
+  return apiFetch<Employee[]>(`/api/directory/employees?${query.toString()}`);
 }

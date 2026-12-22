@@ -49,6 +49,7 @@ function makeRevision(langs: DocLang[], addable: DocLang[]): RevisionDetail {
     sources: langs.map(makeMeta),
     actions: [],
     addable_langs: addable,
+    review: { round: null, open_counts: {} },
   };
 }
 
