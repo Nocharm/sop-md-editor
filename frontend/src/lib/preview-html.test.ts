@@ -153,6 +153,16 @@ describe("sanitizePreviewHtml — flowchart figure", () => {
     expect(root.querySelector("text")?.getAttributeNames()).toEqual([]);
   });
 
+  it("drops a link inside the drawing even when its address is a plain https one, and keeps body links", () => {
+    const out = parseHtml(
+      sanitizePreviewHtml('<p><a href="https://example.com/ok">링크</a></p><svg viewBox="0 0 10 10"><a href="https://example.com/evil"><text x="1" y="2">x</text></a><rect x="1" y="1" width="2" height="2"/></svg>'),
+    );
+
+    expect(Array.from(out.querySelectorAll("a"), (node) => node.getAttribute("href"))).toEqual(["https://example.com/ok"]);
+    expect(out.querySelector("svg a")).toBeNull();
+    expect(out.querySelector("svg rect")).not.toBeNull();
+  });
+
   it("does not let HTML elements carry the drawing's attributes", () => {
     const out = parseHtml(sanitizePreviewHtml('<p x="1" y="2" fill="none" d="M0 0" width="9" data-box-id="n1">a</p><img width="999999" alt="t">'));
     expect(readAttrs(out, "p")).toEqual({});

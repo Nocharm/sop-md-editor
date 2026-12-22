@@ -14,7 +14,7 @@ from app.dialect.flowchart.svg import render_svg
 from app.dialect.flowchart.text import FONT_SIZE
 from app.dialect.flowchart.types import Arrow, Box, Flowchart
 from app.pdf.build import build_pdf
-from app.pdf.flowchart_print import BODY_HEIGHT_PT, BODY_WIDTH_PT, GAP_PT, MIN_PRINT_SIZE, calc_print_scale, check_flowchart_print
+from app.pdf.flowchart_print import BODY_HEIGHT_PT, BODY_WIDTH_PT, GAP_PT, MIN_PRINT_SIZE, ROOM_PT, calc_print_scale, check_flowchart_print
 from app.templates.rules import parse_rules
 from tests.pdf import FRONT, count_pages, read_pdf_pages, read_pdf_text, read_text_sizes, tree_of
 
@@ -77,7 +77,7 @@ def test_print_scale_never_enlarges_and_fits_a_fresh_page() -> None:
     assert calc_print_scale(100, 100) == 1
     assert calc_print_scale(BODY_WIDTH_PT * 2, 10) == pytest.approx(0.5)
     scale = calc_print_scale(50, BODY_HEIGHT_PT * 3)
-    assert 3 * BODY_HEIGHT_PT * scale + 2 * GAP_PT == pytest.approx(BODY_HEIGHT_PT)
+    assert 3 * BODY_HEIGHT_PT * scale + 2 * GAP_PT + ROOM_PT == pytest.approx(BODY_HEIGHT_PT)
 
 
 def test_small_print_warns_below_seven_points() -> None:
@@ -151,3 +151,68 @@ def test_glyph_check_sees_drawn_box_and_label_text_only() -> None:
     tree = tree_of(FRONT + '```mermaid\nflowchart TD\n    n1["보이는 글"] -->|"라벨"| n2["둘째"]\n    %% 주석 글\n```\n')
 
     assert [text for text, _ in iter_text_nodes(tree)][-3:] == ["보이는 글", "둘째", "라벨"]
+
+
+HEADINGS = {
+    "one": "# 4 절차\n\n",
+    "two": "# 4 절차\n\n## 4.1 업무 흐름\n\n",
+    "three": "# 4 절차\n\n## 4.1 업무\n\n### 4.1.1 흐름\n\n",
+    "long": "# 4 원료 입고부터 칭량 · 혼합 · 타정 · 포장까지 이어지는 전체 업무 흐름과 단계마다 확인할 사항을 한눈에 보이는 흐름도\n\n## 4.1 업무 흐름\n\n",
+}
+
+
+@pytest.mark.parametrize("figure", [chain(17), chain(25)], ids=["17-boxes", "25-boxes"])
+@pytest.mark.parametrize("name", list(HEADINGS))
+@pytest.mark.parametrize("fillers", [1, 6, 9])
+def test_headings_above_a_page_sized_figure_never_leave_a_page_with_only_headings(name: str, figure: str, fillers: int) -> None:
+    source = ("가나다 " * 60 + "\n\n") * fillers + HEADINGS[name] + figure
+
+    pages = read_pdf_pages(print_pdf(source))
+
+    assert all("가나다" in page or "단계 " in page for page in pages), [" ".join(page.split())[:60] for page in pages]
+
+
+NESTED = {
+    "bullet": ("- 항목\n\n" + "{c}", "  "),
+    "bullet-2": ("- 항목\n\n  - 안\n\n" + "{c}", "    "),
+    "ordered": ("1. 항목\n\n" + "{c}", "   "),
+    "ordered-10": ("10. 항목\n\n" + "{c}", "    "),
+    "box": ("::: note\n{c}:::\n", ""),
+    "quote": ("{c}", "> "),
+    "quote-2": ("{c}", "> > "),
+    "box-in-list": ("- 항목\n\n" + "{c}", "  "),
+}
+
+
+@pytest.mark.parametrize("name", list(NESTED))
+def test_print_size_check_counts_the_narrower_column_inside_lists_boxes_and_quotes(name: str) -> None:
+    from app.dialect.tree import iter_flowchart_nodes
+
+    wide = chain(12, "LR")  # wider than the column, so the column width decides the size
+    head, pad = NESTED[name]
+    body = indent("::: note\n" + wide + ":::\n", pad) if name == "box-in-list" else indent(wide, pad)
+    source = head.replace("{c}", body)
+    tree = tree_of(FRONT + source)
+    sizes = read_text_sizes(print_pdf(source), "단")
+
+    (node,) = list(iter_flowchart_nodes(tree))
+    issue_size = float(check_flowchart_print(tree)[0].args["size"])
+
+    assert sizes and issue_size <= min(sizes) + 0.05 and issue_size > min(sizes) - 0.15, (name, issue_size, sizes[:3], node["w"])
+
+
+def test_a_size_just_below_the_limit_is_not_shown_as_the_limit() -> None:
+    tree = tree_of(FRONT + chain(12, "LR"))
+    node = tree["blocks"][0]
+    width = node["w"] * (MIN_PRINT_SIZE - 0.01) / FONT_SIZE  # exactly 6.99pt once printed
+    tree["blocks"] = [{"t": "quote", "line": 0, "blocks": [node]}]
+    import app.pdf.flowchart_print as printing
+
+    original = printing.BODY_WIDTH_PT
+    printing.BODY_WIDTH_PT = width + printing.QUOTE_INDENT_PT
+    try:
+        issues = check_flowchart_print(tree)
+    finally:
+        printing.BODY_WIDTH_PT = original
+
+    assert [i.code for i in issues] == ["flowchart_small"] and issues[0].args["size"] == "6.9"

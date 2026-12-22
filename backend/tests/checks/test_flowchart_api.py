@@ -582,13 +582,31 @@ def test_whatever_parse_reads_goes_through_draw_and_format_and_back() -> None:
     assert checked > 150
 
 
-def test_a_read_graph_that_would_be_written_over_the_limit_is_too_big_when_read() -> None:
-    boxes = "\n".join(f'n{k}["' + '#quot;' * 40 + '"]' for k in range(60))  # 20,000 characters is the read limit — written once with indentation it is more
-    markdown = "```mermaid\nflowchart TD\n" + boxes + "\n```"
+def test_a_text_that_would_be_written_over_the_limit_is_too_big_when_read() -> None:
+    boxes = "\n".join(f'n{k}["' + "가" * 300 + '"]' for k in range(60))
+    arrows = "\n".join(f"n{k}-->n{k + 1}" for k in range(59)) + "\n" + "\n".join("n0-->n1" for _ in range(60))
+    source = f"flowchart TD\n{boxes}\n{arrows}"
+    assert len(source) < 20_000  # readable as it stands
 
-    out = _build_parse_out(markdown)
+    out = _build_parse_out("```mermaid\n" + source + "\n```")
 
-    assert "flowchart_too_big" in [issue.code for issue in out.issues] or _call(_build_format_out, FlowGraphModel.model_validate(out.graph.model_dump()), markdown).markdown
+    assert "flowchart_too_big" in [issue.code for issue in out.issues] and out.graph.boxes == [] and out.drawing is None
+
+
+def test_the_worst_escaped_label_is_written_and_read_back(client: TestClient) -> None:
+    text = '"' * MAX_LABEL_CHARS
+    graph = graph_of([box("a", text=text), box("b", text="<" * MAX_LABEL_CHARS), box("c", text="#amp;&" * 80)], [arrow("a", "b", '"' * MAX_LABEL_CHARS)])
+
+    markdown = format_graph(client, graph, None).json()["markdown"]
+
+    again = read_graph(client, markdown)
+    assert [b["text"] for b in again["boxes"]] == [b["text"] for b in graph["boxes"]] and again["arrows"][0]["text"] == '"' * MAX_LABEL_CHARS
+
+
+def test_format_refuses_a_graph_that_would_be_written_over_the_limit(client: TestClient) -> None:
+    graph = graph_of([box(f"n{k}", text='"' * MAX_LABEL_CHARS) for k in range(MAX_BOXES)])  # every quote is written as six characters
+
+    assert reason_of(format_graph(client, graph, None)) == "too_big"
 
 
 def test_a_graph_over_the_comment_limits_is_dropped_with_an_issue_when_read() -> None:

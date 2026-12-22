@@ -279,3 +279,44 @@ def test_a_slow_drawing_does_not_block_other_texts_or_cached_reads(monkeypatch: 
         worker.join()
     assert holder and read_flowchart_block(slow) is holder[0]
     view_module.clear_flowchart_caches()
+
+
+# --- 닫는 줄을 파서와 맞춘다 ----------------------------------------------------------------------------
+
+
+def fence_end_by_parser(markdown: str) -> tuple[int, int]:
+    """파서(markdown-it)가 본 울타리 토큰의 (처음 줄, 끝 줄 다음)."""
+    from app.dialect import parse_document
+
+    tokens = [token for token in parse_document(markdown).tokens if token.type == "fence"]
+    assert len(tokens) == 1 and tokens[0].map is not None
+    return tokens[0].map[0], tokens[0].map[1]
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "```mermaid\nflowchart TD\n    A --> B\n    ```\n    C --> D\n```\n뒤 글",  # 안쪽의 네 칸 들여쓴 ```는 닫는 줄이 아니다
+        "```mermaid\nflowchart TD\n    A --> B\n   ```\n뒤 글",  # 세 칸까지는 닫는 줄
+        "- 항목\n\n  ```mermaid\n  flowchart TD\n  A --> B\n      ```\n  C --> D\n  ```\n\n뒤 글",
+        "- 항목\n\n  ```mermaid\n  flowchart TD\n  A --> B\n\n다음 문단",  # 닫지 않은 울타리 — 항목이 끝나면 울타리도 끝난다
+        "> ```mermaid\n> flowchart TD\n> A --> B\n\n다음 문단",
+        "```mermaid\nflowchart TD\nA --> B\n\n다음 줄",  # 머리가 없으면 글 끝까지
+    ],
+    ids=["inner-4-spaces", "close-3-spaces", "list-inner-4", "unclosed-in-list", "unclosed-in-quote", "unclosed-top"],
+)
+def test_the_fence_splitter_ends_the_fence_where_the_parser_does(markdown: str) -> None:
+    block = split_fence_block(markdown)
+    start, end = fence_end_by_parser(markdown)
+
+    assert block is not None and len(block.before) == start
+    rows = markdown.split("\n")
+    inner_end = start + 1 + len(block.body.split("\n")) if block.body or block.closing is not None else start + 1
+    closing = 1 if block.closing is not None else 0
+    assert len(rows) - len(block.after) == inner_end + closing  # the split covers the lines before "after" exactly
+    if block.closing is not None:
+        assert end == inner_end + 1  # the parser's end (exclusive) is the line after the closing fence
+    else:
+        assert end <= inner_end + 1
+        assert ("다음 문단" in "\n".join(block.after)) if "다음 문단" in markdown else ("다음 줄" in block.body and block.after == ())  # the text after the container stays outside; the top-level fence runs to the end
+    assert join_fence_block(block, block.body) == markdown  # putting it back changes nothing

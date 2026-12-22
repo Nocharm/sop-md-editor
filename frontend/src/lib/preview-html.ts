@@ -56,6 +56,10 @@ function createPurifier(win: Window & typeof globalThis): Purifier {
       if (data.attrValue === "") data.keepAttr = false;
     }
   });
+  created.addHook("uponSanitizeElement", (node) => {
+    // <a>는 본문 링크를 위해 허용 태그에 있어 SVG 안의 <a href="https://…">도 통과한다 — 서버 그림에는 없으니 SVG 안의 링크는 통째로 뗀다
+    if (node instanceof win.Element && node.namespaceURI === SVG_NS && node.nodeName.toLowerCase() === "a") node.parentNode?.removeChild(node);
+  });
   created.addHook("afterSanitizeAttributes", (node) => {
     // 새 탭으로 여는 링크가 이 창(window.opener)을 만지지 못하게 — 서버가 단 rel과 같은 값
     if (node instanceof win.HTMLAnchorElement && node.hasAttribute("target")) node.setAttribute("rel", "noopener noreferrer");

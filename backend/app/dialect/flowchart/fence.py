@@ -12,7 +12,7 @@ from app.dialect.flowchart.types import Flowchart
 _LIST_MARKER_RE = re.compile(r"[-+*]|\d{1,9}[.)]")
 # 여는 줄의 머리 — 인용 ">" · 빈칸 · 목록 표시("-" "1.") 뒤에 울타리 글자(``` 이상 또는 ~~~ 이상)
 _OPENING_RE = re.compile(r"(?P<head>(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*)(?P<fence>`{3,}|~{3,})(?P<info>.*)")
-_CLOSING_RE = re.compile(r"[ \t>]*(?P<fence>`{3,}|~{3,})[ \t]*")
+_CLOSING_RE = re.compile(r"(?: {0,3}|[ \t]*>[ \t>]*)(?P<fence>`{3,}|~{3,})[ \t]*")  # 머리를 뗀 뒤 남은 들여쓰기 0~3칸(인용 머리가 덜 떨어진 줄은 `>`까지 허용)
 DEFAULT_INFO = "mermaid"
 
 
@@ -47,16 +47,22 @@ def split_fence_block(markdown: str) -> FenceBlock | None:
         if fence[0] == "`" and "`" in info:  # 백틱 울타리의 정보 글에 백틱이 있으면 울타리가 아니라 글 속 코드
             continue
         prefix = read_fence_prefix(line)
-        end = next((i for i in range(number + 1, len(lines)) if _is_closing(lines[i], fence)), None)
-        inner = lines[number + 1 :] if end is None else lines[number + 1 : end]
+        end = next((i for i in range(number + 1, len(lines)) if _is_closing(_strip_prefix(lines[i], prefix), fence)), None)
+        if end is None:  # 닫지 않은 울타리는 그것을 품은 목록 항목 · 인용이 끝나는 줄에서 끝난다(파서와 같게) — 그 뒤 글은 울타리 밖이라 건드리지 않는다
+            stop = next((i for i in range(number + 1, len(lines)) if not _is_inside(lines[i], prefix)), len(lines))
+            while stop > number + 1 and not lines[stop - 1].strip():  # 뒤쪽 빈 줄도 밖으로
+                stop -= 1
+            inner, closing, after = lines[number + 1 : stop], None, tuple(lines[stop:])
+        else:
+            inner, closing, after = lines[number + 1 : end], lines[end], tuple(lines[end + 1 :])
         return FenceBlock(
             before=tuple(lines[:number]),
             opening=line,
             prefix=prefix,
             info=info.strip(),
             body="\n".join(_strip_prefix(row, prefix) for row in inner),
-            closing=None if end is None else lines[end],
-            after=() if end is None else tuple(lines[end + 1 :]),
+            closing=closing,
+            after=after,
         )
     return None
 
@@ -76,8 +82,18 @@ def format_flowchart_block(chart: Flowchart, block: FenceBlock | None = None) ->
 
 
 def _is_closing(line: str, fence: str) -> bool:
+    """머리(목록 · 인용)를 뗀 줄이 닫는 울타리인가 — 남은 들여쓰기는 세 칸까지다(네 칸 이상 들여쓴 ```는 울타리 안의 글, CommonMark)."""
     found = _CLOSING_RE.fullmatch(line)
     return found is not None and found.group("fence")[0] == fence[0] and len(found.group("fence")) >= len(fence)
+
+
+def _is_inside(line: str, prefix: str) -> bool:
+    """닫지 않은 울타리 안에 이 줄이 드는가 — 인용은 `>`로 이어지는 줄, 목록은 같은 들여쓰기(빈 줄은 안), 머리가 없으면 끝까지."""
+    if not prefix:
+        return True
+    if ">" in prefix:
+        return line.lstrip().startswith(">")
+    return not line.strip() or line.startswith(prefix)
 
 
 def _strip_prefix(line: str, prefix: str) -> str:
