@@ -1,0 +1,210 @@
+"""스모크와 시연이 올릴 합성 Word 다섯 — SOP(국문 세트 뒤 영문 세트) · WI · 거절 셋(옛 .doc 머리 · 글 없는 docx · 26 MiB 넘는 파일).
+
+저장소 안에서만 쓴다: docx 짓기는 시험의 `tests/word/docx_factory.py` · `shapes.py`를 그대로 불러 쓰고(두 벌 두지 않는다), 배포 이미지에는 tests · scripts가 없다(.dockerignore).
+결과는 매번 바이트가 같다 — zip 시각과 그림 번호를 고정해서, 같은 파일을 두 번 올리면 "이미 들여온 파일" 안내가 뜨는 것도 스모크가 볼 수 있다.
+
+backend/ 에서(합성 자료만, 표준 라이브러리 + 시험 도우미):
+    bash:        .venv/bin/python -m scripts.make_import_samples --out ../.dev/smoke/import-samples
+    PowerShell:  .venv\\Scripts\\python -m scripts.make_import_samples --out ..\\.dev\\smoke\\import-samples
+"""
+
+import argparse
+import itertools
+import struct
+import zipfile
+from io import BytesIO
+from pathlib import Path
+
+from tests.word import docx_factory as f
+from tests.word.shapes import STYLES, bl, cell, icon, lists, order_nums, para, png, row, table
+
+SOP_NAME = "SYNTHETIC_SOP-IMP-0101_tank-operation.docx"
+WI_NAME = "SYNTHETIC_WI-IMP-0201_balance-setup.docx"
+OLD_DOC_NAME = "SYNTHETIC_refused_old-doc.docx"
+EMPTY_NAME = "SYNTHETIC_refused_no-text.docx"
+HUGE_NAME = "SYNTHETIC_refused_26mib.docx"
+SOP_NO = "SOP-IMP-0101"
+WI_NO = "WI-IMP-0201"
+HUGE_BYTES = 26 * 1024 * 1024 + 1024  # 서버 한도(25 MiB)를 넘고 nginx 본문 한도(26m)도 넘는다
+FIXED_ZIP_TIME = (2026, 12, 23, 0, 0, 0)  # 파일 안 시각 — zipfile이 지금 시각을 쓰면 바이트가 매번 달라진다
+OLE_HEAD = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # 옛 Office 파일(.doc)의 머리 바이트
+
+ICON = png(7, 24)  # 사전에 없는 작은 그림 — SOP와 WI가 같은 바이트를 쓴다(별칭이 이어 준다)
+PHOTO = png(8, 200)
+MEDIA = {"icon_unknown.png": ICON, "photo1.png": PHOTO}
+
+
+def _emf_record(kind: int, *values: int) -> bytes:
+    return struct.pack("<II", kind, 8 + 4 * len(values)) + struct.pack(f"<{len(values)}i", *values)
+
+
+def _emf_text(text: str, x: int, y: int) -> bytes:
+    """EMR_EXTTEXTOUTW — 글자 기록(필드 자리는 스모크 앞에서 쓰던 make_emf.mjs와 같다)."""
+    chars = text.encode("utf-16-le")
+    body = bytearray(68 + len(chars))
+    struct.pack_into("<i", body, 0, 0)
+    struct.pack_into("<I", body, 16, 1)
+    struct.pack_into("<ff", body, 20, 1.0, 1.0)
+    struct.pack_into("<ii", body, 28, x, y)
+    struct.pack_into("<I", body, 36, len(text))
+    struct.pack_into("<II", body, 40, 76, 0)
+    struct.pack_into("<I", body, 60, 76 + len(chars))
+    body[68:] = chars
+    padded = bytes(body) + b"\x00" * (-len(body) % 4)
+    return struct.pack("<II", 84, 8 + len(padded)) + padded
+
+
+def make_drawn_emf() -> bytes:
+    """브라우저가 진짜로 PNG로 그릴 수 있는 EMF — 상자 셋과 선 둘, 글자 하나(1600 × 900 화소, 300 dpi). 시험의 EMF는 머리만 있어 변환이 실패한다."""
+    width, height, dpi = 1600, 900, 300
+    records = [
+        _emf_record(43, 100, 100, 600, 300), _emf_record(43, 900, 100, 1500, 300), _emf_record(43, 500, 500, 1100, 800),  # EMR_RECTANGLE
+        _emf_record(27, 600, 200), _emf_record(54, 900, 200),  # 선: EMR_MOVETOEX → EMR_LINETO
+        _emf_record(27, 350, 300), _emf_record(54, 600, 500),
+        _emf_text("Tank A", 200, 180),
+    ]
+    body = b"".join(records) + _emf_record(14, 0, 16, 20)  # EMR_EOF
+    head = bytearray(108)
+    struct.pack_into("<II", head, 0, 1, 108)
+    struct.pack_into("<iiii", head, 8, 0, 0, width - 1, height - 1)  # rclBounds(화소)
+    struct.pack_into("<iiii", head, 24, 0, 0, round(width / dpi * 2540), round(height / dpi * 2540))  # rclFrame(0.01 mm)
+    struct.pack_into("<II", head, 40, 0x464D4520, 0x10000)
+    struct.pack_into("<II", head, 48, 108 + len(body), len(records) + 2)
+    struct.pack_into("<H", head, 56, 8)
+    struct.pack_into("<ii", head, 72, round(8.27 * dpi), round(11.69 * dpi))
+    struct.pack_into("<ii", head, 80, 210, 297)
+    return bytes(head) + body
+
+
+def _freeze_zip(data: bytes) -> bytes:
+    """같은 항목 · 같은 차례로 다시 써 시각만 고정한다."""
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(data)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            entry = zipfile.ZipInfo(info.filename, FIXED_ZIP_TIME)
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.external_attr = 0o600 << 16
+            target.writestr(entry, source.read(info))
+    return out.getvalue()
+
+
+def _reset_picture_ids() -> None:
+    """그림 번호(docPr id)는 부른 차례에 달렸다 — 본문을 짓기 전에 되돌려 어느 프로세스에서 부르든 같게."""
+    f._drawing_ids = itertools.count(1)
+
+
+def _build(body: str, media: dict[str, bytes], **options: object) -> bytes:
+    return _freeze_zip(f.build_docx(body, styles=STYLES, numbering=order_nums(lists()), media=media, **options))  # type: ignore[arg-type]
+
+
+def _half(is_ko: bool) -> str:
+    """SOP의 한 언어 세트 — 장 1~7, 조항 5.1.1까지, 띠 표 · 단계 표 · 표 안의 표 · EMF · 모르는 아이콘. 두 언어가 같은 차례여야 짝 막음이 0이다."""
+    t = (lambda ko, en: ko) if is_ko else (lambda ko, en: en)
+    inner = table(
+        3, row(t("구역", "Area"), t("탱크 번호", "Tank No."), t("작업 용량", "Working volume")),
+        row(cell("DS-0001", vm="r"), "120-PV-0001", "300 L"), row(cell("", vm="c"), "120-PV-0002", "150 L"), row("DS-0002", "120-PV-0003", "700 L"),
+    )
+    values = table(2, row(t("구분", "Item"), t("값", "Value")), row(t("압력", "Pressure"), "0.5 bar"), row(t("시간", "Time"), "30 min"))
+    return "".join([
+        f.make_band_table("1", t("목적 (Purpose)", "Purpose")),
+        bl(t("이 절차는 합성 탱크의 운전을 정한다.", "This procedure defines the operation of the synthetic tank.")),
+        f.make_band_table("2", t("적용 범위 (Scope)", "Scope")),
+        table(
+            4, row(t("구분", "Item"), t("적용 범위", "Scope"), t("구역", "Area"), t("제품", "Product")),
+            row(cell(t("내용", "Content"), vm="r"), t("합성 조제 탱크", "Synthetic prep tank"), "USP2", t("공통", "Common")),
+            row(cell("", vm="c"), t("합성 배지 탱크", "Synthetic media tank"), "USP2", t("공통", "Common")),
+        ),
+        f.make_band_table("3", t("책임 (Responsibilities)", "Responsibilities")),
+        table(
+            2, row(t("부서", "Department"), t("책임", "Responsibility"), header=True),
+            row(t("생산 부서\n(작업자)", "Production\n(Operator)"), bl(t("절차서를 따른다.", "Follow the procedure.")) + bl(t("작업 전에 교육을 받는다.", "Be trained before the work."))),
+            row(t("품질 부서", "Quality"), bl(t("기록을 검토한다.", "Review the records."))),
+        ),
+        f.make_band_table("4", t("일반 요구사항 (General Requirements)", "General Requirements")),
+        table(
+            2, row(t("구분", "Category"), t("요구사항", "Requirement")),
+            row(t("작업", "Operation"), f.p("SOP-QA-0095 " + t("탐침 운전", "Operation of probe")) + bl(t("개스킷과 O-링을 설치한다.", "Install the gasket and the O-ring.")) + bl(t("아래 탱크만 쓴다.", "Use only the tanks below.")) + inner),
+            row(t("안전", "Safety"), para(icon("icon_unknown.png"), t(" 두 명이 함께 작업한다.", " Work in pairs.")) + bl(t("산을 다룰 때 얼굴 보호구를 쓴다.", "Wear a face shield when handling acid."))),
+        ),
+        f.make_band_table("5", t("절차 (Procedures)", "Procedures")),
+        table(
+            2, row(cell(f.make_band_table("5.1", t("준비", "Preparation")), span=2)),
+            row(t("단위 업무", "Activity"), t("세부 업무 내용", "Description")),
+            row(cell(t("5.1.1 장비 상태 확인", "5.1.1 Check the equipment"), vm="r"), f.p("SOP-QA-0074 " + t("장비 점검", "Inspection of equipment")) + f.p("FRM-00074 Logbook")),
+            row(cell("", vm="c"), f.p(t("아래 순서로 확인한다.", "Check in the order below.")) + bl(t("로그북에서 청소 상태를 확인한다.", "Check the cleaning status in the logbook.")) + bl(t("압력이 0.5 bar 이하인지 확인한다.", "Confirm that the pressure is 0.5 bar or less."))),
+            row(t("5.1.2 필터 설치", "5.1.2 Install the filter"), bl(t("필터 상태를 확인한다.", "Check the filter.")) + bl(t("30분 안에 설치한다.", "Install it within 30 minutes."), 1) + f.p(t("표 1. 설치 조건", "Table 1. Installation conditions")) + values),
+        ),
+        f.p(""),
+        table(
+            2, row(cell(f.make_band_table("5.2", t("배출", "Drain")), span=2)),
+            row(t("단위 업무", "Activity"), t("세부 업무 내용", "Description")),
+            row(t("5.2.1 배출 밸브 열기", "5.2.1 Open the drain valve"), bl(t("밸브를 천천히 연다.", "Open the valve slowly.")) + para(f.make_drawing_run("photo1.png", cx=1800000, cy=1200000)) + f.p(t("그림 1. 배출 밸브", "Figure 1. Drain valve"))),
+            row(t("5.2.2 기록", "5.2.2 Record"), bl(t("시간과 이름을 적는다.", "Write the time and the name."))),
+        ),
+        f.make_band_table("6", t("부록 (Appendices)", "Appendices")),
+        f.p(t("Appendix 1. 탱크 배치", "Appendix 1. Tank layout")),
+        para(f.make_drawing_run("layout.emf", cx=3600000, cy=2025000)),
+        f.p(t("그림 2. 탱크 배치도", "Figure 2. Tank layout drawing")),
+        f.make_band_table("7", t("참고 문서 (References)", "References")),
+        bl(t("합성 탱크 도면", "Synthetic tank drawing")),
+    ])
+
+
+def build_sop() -> bytes:
+    """국문 세트 뒤 영문 세트 — 머리말에 번호 · Rev., 본문 맨 앞에 번호 + 제목 줄."""
+    _reset_picture_ids()
+    cover = f.p(f"{SOP_NO} 합성 탱크 운전") + f.p(f"{SOP_NO} Operation of Synthetic Tank")
+    header = f.p(f"Standard Operating Procedure {SOP_NO} Ver. 4.0")
+    return _build(cover + _half(True) + _half(False), {**MEDIA, "layout.emf": make_drawn_emf()}, headers=[header])
+
+
+def build_wi() -> bytes:
+    """국문 WI 하나 — Chapter 1 표 · 줄 글자 A · A-1 · B(A-1은 둘째 단 목록이 된다), 같은 모르는 아이콘."""
+    _reset_picture_ids()
+    chapter = table(
+        2, row(cell("Chapter 1. 준비", span=2)), row(cell("Key Point", span=2)), row(cell("장갑을 낀다.", span=2)),
+        row("A", cell(para(icon("icon_unknown.png"), " 수평을 맞춘다.") + f.p("기포를 본다."))), row("A-1", "움직이지 않으면 관리자에게 알린다."), row("B", "문을 닫는다."),
+    )
+    header = f.p(f"Work Instruction {WI_NO} Ver. 2.0")
+    return _build(f.p(f"{WI_NO} 합성 저울 설치") + chapter, {"icon_unknown.png": ICON}, headers=[header])
+
+
+def build_old_doc() -> bytes:
+    """옛 .doc의 머리 바이트에 이름만 .docx — 폴더에 적힌 이름이 WordDocument."""
+    return OLE_HEAD + "WordDocument".encode("utf-16-le") + b"\x00" * 500
+
+
+def build_empty() -> bytes:
+    """글이 하나도 없는 docx."""
+    return _build(f.p(""), {})
+
+
+def build_huge() -> bytes:
+    """서버 한도를 넘는 파일 — zip 머리 뒤는 0바이트(읽기 전에 크기로 거절한다)."""
+    return b"PK\x03\x04" + b"\x00" * (HUGE_BYTES - 4)
+
+
+def build_samples() -> dict[str, bytes]:
+    """파일 이름 → 바이트 다섯."""
+    return {SOP_NAME: build_sop(), WI_NAME: build_wi(), OLD_DOC_NAME: build_old_doc(), EMPTY_NAME: build_empty(), HUGE_NAME: build_huge()}
+
+
+def write_samples(out: Path) -> list[Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for name, data in build_samples().items():
+        path = out / name
+        path.write_bytes(data)
+        paths.append(path)
+    return paths
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, required=True, help="파일을 쓸 폴더(없으면 만든다)")
+    for path in write_samples(parser.parse_args().out):
+        print(f"{path.name}  {path.stat().st_size:,} B")
+
+
+if __name__ == "__main__":
+    main()
