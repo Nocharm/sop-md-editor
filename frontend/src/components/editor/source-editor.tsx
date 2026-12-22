@@ -7,6 +7,7 @@ import type { ChangeSpec, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 
 import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -243,9 +244,10 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
     else setDialog({ kind: item.kind === "image" ? "image" : "icon" });
   }
 
+  // 창을 먼저 거둔다(flushSync) — 모달이 열린 동안은 바깥이 inert라 원문 focus()가 먹지 않고, 닫히며 창이 연 단추로 포커스를 돌려준다
   function closeDialog() {
     if (dialog?.kind === "table") dialog.target?.tracker.stop();
-    setDialog(null);
+    flushSync(() => setDialog(null));
     view?.focus();
   }
 

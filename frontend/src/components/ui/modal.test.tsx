@@ -26,12 +26,18 @@ function Probe() {
 
 describe("Modal", () => {
   it("closes the dialog before it leaves the page, so the browser returns the focus to the opener", async () => {
-    const closed = vi.spyOn(HTMLDialogElement.prototype, "close");
+    const wasInPage: boolean[] = [];
+    const realClose = HTMLDialogElement.prototype.close;
+    const closed = vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function close(this: HTMLDialogElement) {
+      wasInPage.push(this.isConnected); // 돌려주기는 창이 아직 문서에 있을 때만 일어난다
+      realClose.call(this);
+    });
     await renderUi(<Probe />);
     expect(hasTestId("probe-modal")).toBe(true);
     await clickTestId("probe-modal-close");
     expect(hasTestId("probe-modal")).toBe(false);
     expect(closed).toHaveBeenCalledTimes(1);
+    expect(wasInPage).toEqual([true]);
     closed.mockRestore();
   });
 });

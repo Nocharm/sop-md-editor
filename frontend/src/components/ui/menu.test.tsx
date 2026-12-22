@@ -63,6 +63,24 @@ describe("Menu", () => {
     expect(hasTestId("probe-menu")).toBe(true);
   });
 
+  it("stays open when the focus goes nowhere (a press on empty space, or Safari)", async () => {
+    await renderUi(<Probe />);
+    await clickTestId("probe-trigger");
+    await moveFocus("probe-item");
+    await act(async () => {
+      findTestId("probe-item").blur(); // relatedTarget 없음 — 바깥 누름이 맡는다
+    });
+    expect(hasTestId("probe-menu")).toBe(true);
+  });
+
+  it("gives the focus back to the trigger when an item closes it with the focus on the page (Safari does not focus pressed buttons)", async () => {
+    await renderUi(<Probe />);
+    await clickTestId("probe-trigger");
+    (document.activeElement as HTMLElement | null)?.blur();
+    await clickTestId("probe-item");
+    expect(document.activeElement).toBe(findTestId("probe-trigger"));
+  });
+
   it("gives the focus back to the trigger when an item closes it", async () => {
     await renderUi(<Probe />);
     await clickTestId("probe-trigger");

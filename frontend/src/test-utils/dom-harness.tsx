@@ -82,18 +82,41 @@ export async function changeValue(id: string, value: string): Promise<void> {
 }
 
 /** beforeEach · afterEach를 건다 — 시험 파일 맨 위(describe 밖)에서 한 번 */
+const dialogOpeners = new WeakMap<HTMLDialogElement, Element | null>();
+const realFocus = HTMLElement.prototype.focus; // 모듈을 읽을 때 한 번 — 매 시험 다시 감싸지 않게
+
+// 모달이 열린 동안 바깥은 inert — 브라우저처럼 바깥 요소의 focus()는 아무 일도 하지 않는다(창을 닫기 전에 원문에 포커스를 주면 먹지 않는 것을 시험이 본다)
+function focusUnlessInert(this: HTMLElement, options?: FocusOptions): void {
+  const modal = document.querySelector("dialog[open]");
+  if (modal && !modal.contains(this)) return;
+  realFocus.call(this, options);
+}
+
+/**
+ * jsdom에는 <dialog>.showModal · close가 없을 수 있다 — 열림만 표시하고, 브라우저처럼 모달을 닫을 때 열 때 포커스가 있던 곳으로 돌린다.
+ * 돌려주기와 바깥 inert를 흉내 내야 "창이 닫힌 뒤 원문에 포커스"가 실제로 먹는지 시험이 본다.
+ */
+export function installDialogPolyfill(): void {
+  HTMLElement.prototype.focus = focusUnlessInert;
+  // 늘 바꿔 끼운다 — jsdom에 열기만 있고 닫기가 없으면 둘이 짝이 맞지 않는다
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    dialogOpeners.set(this, document.activeElement);
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    const opener = dialogOpeners.get(this);
+    dialogOpeners.delete(this);
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  };
+}
+
 export function installDomHarness(): void {
   beforeEach(() => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
     window.localStorage.clear();
     window.sessionStorage.clear(); // 다시 로그인 전 남긴 글(smde.keptText.*)이 다음 시험으로 넘어가지 않게
-    // jsdom에는 <dialog>.showModal이 없을 수 있다 — 창은 열림만 표시한다
-    HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
-      this.setAttribute("open", "");
-    };
-    HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
-      this.removeAttribute("open"); // Modal이 거두기 전에 닫는다 — 닫힘만 표시한다
-    };
+    installDialogPolyfill();
   });
   afterEach(async () => {
     await act(async () => root?.unmount());

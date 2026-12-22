@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
@@ -81,8 +82,9 @@ export function RevisionActions({ revision, flush, onChanged, onOpenedNext, onSe
     onChanged();
   }
 
+  // 막힘 창을 먼저 거둔다(flushSync) — 열린 채면 바깥이 inert라 줄로 간 원문의 focus()가 먹지 않는다
   function handleSelectBlocker(blocker: FreezeBlocker) {
-    setDialog(null);
+    flushSync(() => setDialog(null));
     onSelectBlocker(blocker);
   }
 
