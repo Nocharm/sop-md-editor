@@ -1581,10 +1581,11 @@ async function waitAiRunEnd(page) {
   return { done: Number(done), total: Number(total) };
 }
 
-// the freeze asks about the AI notice first (suspects and unseen pairs, it never blocks), then may answer with the blocking checks
+// the freeze may ask first (the window of open comments, kept text and the AI numbers — it never blocks), then answers with the blocking checks or freezes.
+// It returns the windows it saw, each as what it held, so a step can demand the window it expects and fail on any other
 async function freezeThroughNotices(page) {
   await byId(page, "revision-action-freeze").click();
-  let notice = null;
+  const notices = [];
   for (;;) {
     const handle = await page.waitForFunction(() => {
       if (document.querySelector('[data-testid="freeze-open-threads-dialog"]')) return "notice";
@@ -1592,8 +1593,13 @@ async function freezeThroughNotices(page) {
       return document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false;
     });
     const outcome = await handle.jsonValue();
-    if (outcome !== "notice") return { outcome, notice };
-    notice = (await byId(page, "freeze-ai").count()) > 0 ? await byId(page, "freeze-ai").innerText() : null;
+    if (outcome !== "notice") return { outcome, notices };
+    notices.push({
+      ai: (await byId(page, "freeze-ai").count()) > 0 ? await byId(page, "freeze-ai").innerText() : null,
+      isAiUnread: (await byId(page, "freeze-ai-unread").count()) > 0,
+      hasKeptText: (await byId(page, "freeze-kept-text").count()) > 0,
+      hasThreads: (await byId(page, "freeze-open-threads-count").count()) > 0,
+    });
     await byId(page, "freeze-open-threads-confirm").click();
     await byId(page, "freeze-open-threads-dialog").waitFor({ state: "detached" });
   }
@@ -1724,6 +1730,7 @@ async function step27AiDraft() {
   await make.waitFor();
   const wanted = await readAiDraftBlocks("en");
   assert(wanted === AI_DRAFT_COUNT + 4 && new RegExp("Make drafts " + wanted + " ").test(await make.innerText()), "the button says " + (await make.innerText()) + ", the server counts " + wanted + " blocks to make");
+  const koreanBefore = await readAiSource("ko"); // what people wrote: a draft goes into the English text only
   await make.click();
   const { done, total } = await waitAiRunEnd(page);
   assert(done === wanted && total === wanted, "the run counted " + done + " / " + total + ", expected " + wanted);
@@ -1738,6 +1745,7 @@ async function step27AiDraft() {
   const headings = english.split("\n").filter((line) => /^# \d+ /.test(line));
   assert(headings.map((line) => line.replace(/^# \d+ /, "").replace(/ \{#.*$/, "")).join("|") === Object.values(EN_CHAPTERS).join("|"), "the chapter names are " + headings.join(" | "));
   assert(headings.every((line) => !line.includes(".ai-draft")), "a chapter name carries a draft mark: " + headings.join(" | "));
+  assert(koreanNow === koreanBefore, "the drafts changed the Korean text, which people wrote");
   assert(JSON.stringify(readBlockMarkers(english)) === JSON.stringify(readBlockMarkers(koreanNow)), "the block markers of the two languages differ");
   assert(JSON.stringify(readTableShapes(english)) === JSON.stringify(readTableShapes(koreanNow)) && english.includes("| raw material || gloves |"), "the table changed its shape: " + JSON.stringify(readTableShapes(english)));
   assert(JSON.stringify(readIcons(english)) === JSON.stringify(readIcons(koreanNow)) && readIcons(english).length === 1, "the icons are " + JSON.stringify(readIcons(english)));
@@ -1754,7 +1762,8 @@ async function step27AiDraft() {
   const blocking = blockers.filter((text) => /^\s*Blocking/.test(text));
   assert(blocking.every((text) => /AI wrote this text and nobody has confirmed it yet/.test(text)), "a check other than the draft mark blocks: " + blocking.join(" | "));
   assert(/Blocking\s*6/.test(await byId(page, "check-count-block").innerText()), "the pill does not count six blocking checks");
-  const { outcome } = await freezeThroughNotices(page);
+  const { outcome, notices } = await freezeThroughNotices(page);
+  assert(notices.length === 0, "a window came before the freeze of a document nobody asked the AI about: " + JSON.stringify(notices));
   assert(outcome === "blocked", "the freeze did not stop at the draft marks: " + outcome);
   const stops = await byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]').allInnerTexts();
   assert(stops.length === AI_DRAFT_COUNT && stops.every((text) => /AI wrote this text/.test(text)), "the freeze stops at: " + stops.join(" | "));
@@ -1779,6 +1788,8 @@ async function step28AiConfirm() {
     return row !== null && row.querySelector('[data-testid^="pairs-draft-"]') !== null && document.activeElement === row;
   });
   const first = await readSelectedRow(page);
+  const markedPdf = await readAiPdfText(); // read while every mark is still in the text: the PDF must not print it
+  assert(!/ai-draft/i.test(markedPdf) && /weighing/.test(markedPdf), "the PDF made from the marked text shows a draft mark, or has no drafted word: " + markedPdf.slice(0, 200));
   await page.waitForTimeout(CONFIRM_HOLD_WAIT_MS);
   await page.keyboard.press("Enter");
   await waitDraftsToConfirm(page, left - 1);
@@ -1798,12 +1809,15 @@ async function step28AiConfirm() {
     const index = testId.replace("pairs-chapter-", "");
     const named = Number(/\((\d+)\)/.exec(await button.innerText())?.[1] ?? "0");
     const before = countAiDrafts(await readAiRows());
+    const title = (await readAiRows())[Number(index)].block_id; // the block marker of the chapter title: rows carry it as their chapter
     await button.click();
     await byId(page, "pairs-ask-" + index).waitFor();
     await byId(page, "pairs-ask-yes-" + index).click();
     await waitDraftsToConfirm(page, before - named); // the button itself is gone as soon as the question opens
     const after = await waitServerDrafts(page, before - named);
     assert(named > 0 && after === before - named, "the chapter question named " + named + " drafts, the rows went from " + before + " to " + after);
+    const left = (await readAiRows()).filter((row) => row.chapter === title && row.en?.is_draft).length;
+    assert(left === 0, "the confirmed chapter " + title + " still holds " + left + " drafts");
   }
   assert((await page.locator('[data-testid^="pairs-chapter-"]').count()) === 0, "a chapter still offers a confirmation after nine questions");
   await byId(page, "pairs-ai-next").waitFor({ state: "detached" });
@@ -1846,6 +1860,7 @@ async function step29AiCheck() {
   assert((await marked.count()) === 1, "AI marks " + (await marked.count()) + " pairs, expected the one with 20 hours / 20분");
   const index = (await marked.first().getAttribute("data-testid")).replace("pairs-row-", "");
   assert((await byId(page, "pairs-suspect-" + index).getAttribute("data-verdict")) === "meaning" && (await byId(page, "pairs-suspect-note-" + index).innerText()).length > 0, "the suspect line has no verdict or no reason");
+  assert((await byId(page, "pairs-suspect-words-" + index).innerText()).includes("20 hours"), "the suspect does not name 20 hours: " + (await byId(page, "pairs-suspect-words-" + index).innerText()));
   assert((await byId(page, "pairs-ai-check-summary").getAttribute("data-suspects")) === "1" && (await byId(page, "pairs-ai-check-note").count()) === 1, "the summary does not count one suspect, or lacks the note that an unmarked pair is not confirmed");
   await shoot(page, "29a-ai-suspect");
   const seen = (await readAiState()).check;
@@ -1929,9 +1944,10 @@ async function step30AiDown() {
     await byId(page, "check-fix-" + texts.findIndex((text) => /Missing here/.test(text))).click();
     await waitSavedAfterEdit(page);
     assert((await readAiSource("en")).includes(AI_EXTRA[1]), "the fix did not put the copy into the English text");
-    const { outcome, notice } = await freezeThroughNotices(page);
+    const { outcome, notices } = await freezeThroughNotices(page);
     if (outcome === "blocked") throw new Error("the freeze is blocked although the model is down: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 400));
-    assert(notice === null || /Pairs AI has not looked at/.test(notice), "the notice before the freeze reads: " + notice);
+    // exactly the AI window: two pairs not seen, no unread numbers, no kept text, no open comments
+    assert(notices.length === 1 && notices[0].ai !== null && /Pairs AI has not looked at: 2\b/.test(notices[0].ai) && !notices[0].isAiUnread && !notices[0].hasKeptText && !notices[0].hasThreads, "the window before the freeze is " + JSON.stringify(notices));
     await waitAttribute(page, "revision-state", "data-state", "frozen");
     await shoot(page, "30b-frozen-while-down");
   } finally {
