@@ -1461,7 +1461,7 @@ async function step22FlowchartFreezeCompare() {
     assert((await cell.locator("g.md-flow-box.md-flow-changed").count()) === 1, "the " + side + " drawing has " + (await cell.locator("g.md-flow-box.md-flow-changed").count()) + " changed boxes, expected 1");
     assert((await cell.locator(".md-flow-added, .md-flow-removed").count()) === 0, "the " + side + " drawing marks an added or removed part");
   }
-  assert((await byId(page, "compare-new-" + index).locator("g.md-flow-box.md-flow-changed").innerText()).replace(/\s+/g, "").includes(FLOW_TEXT.changed.replace(/\s+/g, "")), "the marked box on the new side is not the changed one");
+  assert((await byId(page, "compare-new-" + index).locator("g.md-flow-box.md-flow-changed").textContent()).replace(/\s+/g, "").includes(FLOW_TEXT.changed.replace(/\s+/g, "")), "the marked box on the new side is not the changed one");
   await shoot(page, "22b-flow-compare-marks");
 }
 
