@@ -13,9 +13,10 @@ interface CopyTextButtonProps {
   testId: string;
   readText: () => string; // 누를 때 읽는다 — 그 사이 친 글까지
   size?: ComponentProps<typeof Button>["size"];
+  label?: string; // 없으면 "내 글 복사"
 }
 
-export function CopyTextButton({ testId, readText, size }: CopyTextButtonProps) {
+export function CopyTextButton({ testId, readText, size, label }: CopyTextButtonProps) {
   const t = useT();
   const [copyResult, setCopyResult] = useState<CopyResult | null>(null);
 
@@ -27,7 +28,7 @@ export function CopyTextButton({ testId, readText, size }: CopyTextButtonProps) 
   return (
     <>
       <Button data-testid={testId} size={size} onClick={handleCopy}>
-        {t("editor.conflict.copy")}
+        {label ?? t("editor.conflict.copy")}
       </Button>
       {copyResult ? (
         <span data-testid={`${testId}-result`} className="text-xs text-ink-3">
