@@ -13,6 +13,7 @@
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
@@ -159,9 +160,14 @@ class _Line:
         if not (self.parts or self.boxes) and any(is_hard for _, is_hard in self.breaks):
             at = 0
         self.starts_page = at != 0 and any(spot == 0 for spot, _ in self.breaks)
-        if at is not None:
-            self.ends_page = at == len(self.parts)
-            self.parts.insert(at, _make(x.W_R, children=[_make(x.W_BR, {x.W_TYPE: "page"})]))
+        if at == len(self.parts):
+            self.end_page()
+        elif at is not None:
+            self.parts.insert(at, _write_page_break())
+
+    def end_page(self) -> None:
+        self.parts.append(_write_page_break())
+        self.ends_page = True
 
 
 class _ViewWriter:
@@ -177,6 +183,8 @@ class _ViewWriter:
         self.relations: dict[tuple[str, str], str] = {}  # (종류, 대상) → 관계 id
         self.files: dict[str, bytes] = {}  # 그림 파일
         self.margin_names: dict[str, str] = {}  # 구역이 쓰는 머리말 · 꼬리말의 원래 부분 이름 → 사본의 이름
+        self.margins_shown: dict[tuple[str, str], str] = {}  # 지금 구역의 (머리말 · 꼬리말, 종류) → 원래 부분 이름
+        self.last_of_page = _find_sections_before_a_page(self.word.document.root)
         self.is_new_page = True  # 지금 쪽에 아직 아무것도 놓지 않았다
 
     def write(self) -> bytes:
@@ -268,6 +276,8 @@ class _ViewWriter:
         mark = _write_mark(paragraph) if place != _MARGIN else []
         label = self._write_label(paragraph, p_pr, number_format)
         section = [self._write_section(found)] if p_pr is not None and (found := p_pr.find(x.W_SECT_PR)) is not None else []
+        if section and id(found) in self.last_of_page and not line.ends_page:
+            line.end_page()
         starts_page = line.starts_page and not self.is_new_page
         if place == _BODY:
             self.is_new_page = line.ends_page
@@ -297,17 +307,19 @@ class _ViewWriter:
         return [_make(x.W_R, children=[_make(x.W_RPR, children=props.values()), _make_text(f"{number.label} ")])]
 
     def _write_section(self, section: Element | None) -> Element:
-        """구역 — 종이 · 여백 · 단과 머리말 · 꼬리말만."""
+        """구역 — 종이 · 여백 · 단과 머리말 · 꼬리말만. 머리말을 적지 않은 구역은 앞 구역의 것을 잇는데(Word), 그리개는 그것을 몰라 여기서 채운다 — 구역은 문서 차례로 온다."""
         targets = self.word.document.get_rel_targets()
         margins = {part.name for part in self.word.margins}
-        children = []
         for child in section if section is not None else ():
             target = targets.get(child.get(x.R_ID, "")) if child.tag in (x.W_HEADER_REF, x.W_FOOTER_REF) else None
             if target in margins:
-                kind = "header" if child.tag == x.W_HEADER_REF else "footer"
-                name = self.margin_names.setdefault(target, f"{kind}{len(self.margin_names) + 1}")
                 which = child.get(x.W_TYPE, "")
-                children.append(_make(child.tag, {x.W_TYPE: which if which in ("first", "even") else "default", x.R_ID: self._relate(kind, f"{name}.xml")}))
+                self.margins_shown[(child.tag, which if which in ("first", "even") else "default")] = target
+        children = []
+        for (tag, which), target in self.margins_shown.items():
+            kind = "header" if tag == x.W_HEADER_REF else "footer"
+            name = self.margin_names.setdefault(target, f"{kind}{len(self.margin_names) + 1}")
+            children.append(_make(tag, {x.W_TYPE: which, x.R_ID: self._relate(kind, f"{name}.xml")}))
         children.extend(self.formats.pick(section, *_SECTION_TAGS))
         tags = {child.tag for child in children}
         children.extend(_make(tag, values) for tag, values in ((x.W_PG_SZ, _PAGE_SIZE), (x.W_PG_MAR, _PAGE_MARGINS)) if tag not in tags)
@@ -436,6 +448,23 @@ class _ViewWriter:
 
 def _go_inside(place: str) -> str:
     return _INNER if place == _BODY else place
+
+
+def _find_sections_before_a_page(root: Element) -> set[int]:
+    """다음 구역이 새 쪽에서 시작하는 구역들(요소 id) — Word는 이어서(continuous) 시작한다고 적지 않았거나 종이가 바뀌면 쪽을 넘긴다. 그리개는 넘기지 않고 앞 구역의 종이에 이어 그린다."""
+
+    def read_paper(section: Element) -> list[tuple[str | None, ...]]:
+        return [(size.get(x.W_W), size.get(x.w("h"))) for size in section.iter(x.W_PG_SZ)]
+
+    def is_continuous(section: Element) -> bool:
+        kind = section.find(x.W_TYPE)
+        return kind is not None and kind.get(x.W_VAL) in ("continuous", "nextColumn")
+
+    return {id(section) for section, following in pairwise(root.iter(x.W_SECT_PR)) if not is_continuous(following) or read_paper(section) != read_paper(following)}
+
+
+def _write_page_break() -> Element:
+    return _make(x.W_R, children=[_make(x.W_BR, {x.W_TYPE: "page"})])
 
 
 def _write_mark(paragraph: Paragraph) -> list[Element]:

@@ -445,6 +445,44 @@ def test_a_document_without_a_page_size_is_drawn_on_a4_and_a_wide_section_stays_
     assert (last.find(x.W_PG_SZ).get(x.W_W), last.find(x.W_PG_MAR).get(x.w("top"))) == ("11906", "1440")  # type: ignore[union-attr]
 
 
+def make_section(inside: str = "", text: str = "끝") -> str:
+    """구역의 마지막 문단."""
+    return f"<w:p><w:pPr><w:sectPr>{inside}</w:sectPr></w:pPr>{f.run(text)}</w:p>"
+
+
+@pytest.mark.parametrize(
+    ("last_type", "first_paper", "expected"),
+    [
+        ("", "", ["가", "끝|", "나"]),  # 적지 않으면 다음 쪽부터다
+        ('<w:type w:val="nextPage"/>', "", ["가", "끝|", "나"]),
+        ('<w:type w:val="continuous"/>', "", ["가", "끝", "나"]),
+        ('<w:type w:val="continuous"/>', '<w:pgSz w:w="16838" w:h="11906"/>', ["가", "끝|", "나"]),  # 종이가 바뀌면 이어 그릴 수 없다
+    ],
+)
+def test_a_new_section_starts_a_page_the_way_word_does(last_type: str, first_paper: str, expected: list[str]) -> None:
+    data = build(f.p("가") + make_section(first_paper) + f.p("나"))
+    document = read_parts(data)["word/document.xml"].decode()
+    front, _, back = document.rpartition("<w:sectPr>")
+    view = build_view_copy(rewrite_zip(data, {"word/document.xml": f"{front}<w:sectPr>{last_type}{back}".encode()}))
+
+    shown = ["".join("|" if item.get(x.W_TYPE) == "page" else item.text or "" for item in paragraph.iter() if item.tag in (x.W_BR, x.W_T)) for _, paragraph in list_marked(view)]
+    assert shown == expected
+
+
+def test_a_section_without_its_own_header_keeps_the_one_before() -> None:
+    first = '<w:headerReference w:type="default" r:id="rIdHeader1"/><w:footerReference r:id="rIdFooter1"/>'
+    body = make_section() + make_section(first) + make_section('<w:titlePg/><w:headerReference w:type="first" r:id="rIdHeader2"/>') + f.p("마지막 구역")
+    data = build(body, headers=[f.p("머리말 하나"), f.p("첫 쪽 머리말")], footers=[f.p("꼬리말")])
+    bare = re.sub(rb"<w:sectPr><w:headerReference(?:(?!</w:sectPr>).)*</w:sectPr></w:body>", b"<w:sectPr/></w:body>", read_parts(data)["word/document.xml"])
+    view = build_view_copy(rewrite_zip(data, {"word/document.xml": bare}))
+
+    sections = list(read_root(view).iter(x.W_SECT_PR))
+    shown = [[(item.tag.partition("}")[2][:6], item.get(x.W_TYPE)) for item in section if item.tag in (x.W_HEADER_REF, x.W_FOOTER_REF)] for section in sections]
+    assert shown == [[], [("header", "default"), ("footer", "default")], *[[("header", "default"), ("footer", "default"), ("header", "first")]] * 2]
+    assert [section.find(x.W_TITLE_PG) is not None for section in sections] == [False, False, True, False]
+    assert sum(name.startswith("word/header") for name in read_parts(view)) == 2
+
+
 # --- 수식 ---
 
 

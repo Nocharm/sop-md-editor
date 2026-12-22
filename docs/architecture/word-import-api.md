@@ -107,7 +107,7 @@ interface RevisionImport {
 | `PUT /api/imports/{id}/icons` | `{choices: {[sha256]: IconChoice}}` — 보낸 것만 바꾼다 | `ImportView` | `icon_not_found` 404 · `icon_key_invalid` · `icon_key_taken`(지금의 아이콘 등록과 같다) · `import_used` 409 |
 | `POST /api/imports/{id}/document` | `{kind, dept_code: string \| null, created_lang, head: Partial<Record<DocLang, {doc_no, title, rev, dept}>>}` | 201 `{document_id, revision_id}` — 문서 · 판 1 · 원문 · 그림 · 아이콘 · 사건 `import`가 한 번에(중간에 틀리면 아무것도 없다) | `import_used` 409 · `import_images_pending {count}` 409 · 지금의 문서 만들기 거절 |
 | `GET /api/imports/{id}/view` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store` | `import_file_gone` 404 |
-| `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`). 들여온 때의 것이라 그 뒤 새로 생긴 블록은 없다 | |
+| `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`). 들여온 때의 것이라 그 뒤 새로 생긴 블록은 없고, 들여오지 않은 언어면 비어 있다 | |
 | `GET /api/imports/{id}/file` | | 원래 Word, `no-store` | `import_file_gone` 404 |
 | `DELETE /api/imports/{id}/file` | | 204 — 해시 · 이름 · 보고는 남는다 | `not_allowed` 403 |
 | `POST /api/imports/{id}/confirm` | `{version: Partial<Record<DocLang, number>>}` — 작성자가 본 원문들의 version | `RevisionOut` | `revision_not_draft` 409 · `version_conflict` 409 · `not_allowed` 403 |

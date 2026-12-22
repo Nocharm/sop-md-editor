@@ -77,7 +77,7 @@ _RUN = _rule(children=_group(
 _PARAGRAPH = _rule(children=_group(
     pStyle=_STYLE, jc=_rule(val=_words("left start center right end both")), textAlignment=_rule(val=_words("auto baseline top center bottom")), ind=_INDENT,
     spacing=_rule(before=NUMBER, after=NUMBER, line=NUMBER, lineRule=_words("auto exact atLeast")), shd=_SHADE, pBdr=_BORDERS, pageBreakBefore=_ON, bidi=_ON, wordWrap=_ON,
-    suppressAutoHyphens=_ON, cnfStyle=_CONDITION,
+    cnfStyle=_CONDITION,
 ))
 _TABLE = _rule(children=_group(
     tblStyle=_STYLE, tblW=_LENGTH, jc=_rule(val=_words("left start center right end")), tblBorders=_BORDERS, tblCellMar=_MARGINS, tblCellSpacing=_LENGTH, shd=_SHADE,
