@@ -105,12 +105,14 @@ def test_a_check_of_older_texts_does_not_count(client: TestClient) -> None:
     assert put_source(client, ids, "qa.member", source.replace("모든 저울", "저울"), base=1).status_code == 200
 
     stale = confirm(client, view["id"], seen)
+    not_there = confirm(client, view["id"], {"ko": 2, "en": 1})
     add_language(client, ids, "en")
     without_the_new_language = confirm(client, view["id"], {"ko": 2})
     current = confirm(client, view["id"], read_versions(client, ids))
 
-    assert refuse_code(stale) == (409, {"code": "version_conflict", "current_version": 2})
-    assert refuse_code(without_the_new_language) == (409, {"code": "version_conflict", "current_version": 1})
+    assert refuse_code(stale) == (409, {"code": "version_conflict", "current_version": 2, "lang": "ko"})  # 화면이 그 글을 열어 보게 언어까지
+    assert refuse_code(without_the_new_language) == (409, {"code": "version_conflict", "current_version": 1, "lang": "en"})
+    assert refuse_code(not_there) == (409, {"code": "version_conflict", "current_version": 0, "lang": "en"})  # 이 판에 없는 원문을 보았다는 화면은 다른 판을 본 것이다
     assert current.status_code == 200, current.text
     assert confirm(client, view["id"], {"ko": 2}).status_code == 200  # 남이 먼저 끝냈다 — 할 일이 없다
     assert call(client, "POST", f"/{view['id']}/confirm", json={"versions": {}}).status_code == 422

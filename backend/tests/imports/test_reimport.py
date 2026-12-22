@@ -248,7 +248,7 @@ def test_what_changed_while_looking_is_not_overwritten(client: TestClient) -> No
     now_confirmed = call(client, "GET", f"/{readings[3]['id']}").json()
     confirmed = apply(client, now_confirmed)
 
-    assert refuse_code(saved) == (409, {"code": "version_conflict", "current_version": 2})
+    assert refuse_code(saved) == (409, {"code": "version_conflict", "current_version": 2, "lang": "ko"})
     assert refuse_code(in_review) == refuse_code(confirmed) == (409, {"code": "import_not_allowed_now"})
     assert refuse_code(other_layout) == (409, {"code": "import_changed"})
     assert now_confirmed["target"]["refusal"] == "import_not_allowed_now" and now_confirmed["target"]["mode"] == "replace"

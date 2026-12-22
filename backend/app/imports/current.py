@@ -60,12 +60,13 @@ async def supersede_imports(session: AsyncSession, revision_id: int, at: datetim
 
 
 async def check_seen_versions(session: AsyncSession, revision_id: int, versions: Mapping[str, int]) -> None:
-    """화면이 본 version이 지금 원문들의 것과 모두 같은지 — 하나라도 다르거나, 그 사이 언어가 더해져 본 적이 없으면 version_conflict. 판을 잠근 뒤에 부른다."""
-    query = select(RevisionSource.lang, RevisionSource.version).where(RevisionSource.revision_id == revision_id).order_by(RevisionSource.lang)
+    """화면이 본 version이 지금 원문들의 것과 모두 같은지 — 하나라도 다르거나, 그 사이 언어가 더해져 본 적이 없으면 version_conflict. 어느 언어인지도 알린다: 화면이 그 글을
+    열어 보게 한다. 판을 잠근 뒤에 부른다."""
+    query = select(RevisionSource.lang, RevisionSource.version).where(RevisionSource.revision_id == revision_id)
     current: dict[str, int] = dict((await session.execute(query)).tuples().all())
-    if dict(versions) != current:
-        moved_on = [version for lang, version in current.items() if versions.get(lang) != version]
-        raise_rule(409, "version_conflict", current_version=moved_on[0] if moved_on else max(current.values()))
+    moved_on = next((lang for lang in sorted({*current, *versions}) if versions.get(lang) != current.get(lang)), None)
+    if moved_on is not None:
+        raise_rule(409, "version_conflict", current_version=current.get(moved_on, 0), lang=moved_on)
 
 
 async def delete_word_files(session: AsyncSession, revision_id: int) -> None:
