@@ -160,8 +160,9 @@ class _HtmlWriter:
         if view is None:
             self.out.append(f'<span class="md-icon-missing" data-icon-key="{_escape(key)}">:icon[{_escape(key)}]</span>')
             return
+        picture = f' data-asset-id="{_escape(view.asset_id)}"' if view.asset_id is not None else ""
         self.out.append(
-            f'<img class="md-icon" data-icon-key="{_escape(view.resolved_key)}" data-icon-status="{_escape(view.status)}" alt="{_escape(view.name)}">'
+            f'<img class="md-icon" data-icon-key="{_escape(view.resolved_key)}"{picture} data-icon-status="{_escape(view.status)}" alt="{_escape(view.name)}">'
         )
 
     def write_image(self, asset: str | None, alt: str) -> None:

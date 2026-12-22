@@ -123,7 +123,7 @@ async def create_preview(
 ) -> PreviewOut:
     revision = await documents.load_revision(session, revision_id)
     ctx = await load_source_context(session, revision, body.lang)
-    return await run_in_threadpool(_build_preview_out, body.source, ctx)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
+    return await run_in_threadpool(build_preview_out, body.source, ctx)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
 
 
 @router.post("/revisions/{revision_id}/renumber", response_model=RenumberOut)
@@ -196,7 +196,7 @@ def _build_grid_out(grid: TableGrid) -> GridOut:
     )
 
 
-def _build_preview_out(source: str, ctx: SourceContext) -> PreviewOut:
+def build_preview_out(source: str, ctx: SourceContext) -> PreviewOut:
     result = preview_source(source, ctx)
     return PreviewOut(
         html=result.html,

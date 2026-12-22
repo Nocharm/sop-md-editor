@@ -1,0 +1,137 @@
+"""들여오기 API 입출력 꼴 — docs/architecture/word-import-api.md 그대로(tests/imports/test_contract.py가 대조한다)."""
+
+import re
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, Field
+
+from app.documents.models import Lang
+from app.text_input import StoredText
+
+ImportLayout = Literal["ko_only", "en_only", "sets_ko_en", "sets_en_ko", "interleaved", "columns"]  # app.word.languages.LAYOUTS와 같다
+ImportState = Literal["read", "created"]
+HeadName = Literal["doc_no", "title", "type", "rev", "dept"]
+
+_CONTROL_RE = re.compile(f"[\x00-\x1f\x7f-\x9f{chr(0xFFFE)}{chr(0xFFFF)}]")  # 제어 글자 — YAML이 하나라도 만나면 문서 머리를 통째로 읽지 못한다
+
+
+def _fold_line(value: str) -> str:
+    """머리 칸은 한 줄이다 — 줄바꿈 · 제어 글자는 빈칸으로, 앞뒤와 겹친 빈칸은 뺀다."""
+    return " ".join(_CONTROL_RE.sub(" ", value).split())
+
+
+def _require_text(value: str) -> str:
+    if not value:
+        raise ValueError("must not be blank")
+    return value
+
+
+HeadText = Annotated[StoredText, AfterValidator(_fold_line)]
+
+
+class HeadValueOut(BaseModel):
+    value: str
+    origin: str  # 어디서 읽었나 — 못 읽었으면 ""
+
+
+class ReportItemOut(BaseModel):
+    code: str
+    level: Literal["must", "note"]
+    lang: Lang | None
+    block_id: str | None
+    line: int | None
+    text: str
+    count: int
+
+
+class LinkChoice(BaseModel):
+    action: Literal["link"]
+    key: Annotated[StoredText, Field(max_length=100)]
+
+
+class NewChoice(BaseModel):
+    action: Literal["new"]
+    key: Annotated[StoredText, Field(max_length=100)]
+
+
+class ImageChoice(BaseModel):
+    action: Literal["image"]
+
+
+class DropChoice(BaseModel):
+    action: Literal["drop"]
+
+
+IconChoice = Annotated[LinkChoice | NewChoice | ImageChoice | DropChoice, Field(discriminator="action")]
+
+
+class UnknownIconOut(BaseModel):
+    sha256: str
+    count: int
+    url: str
+    choice: IconChoice | None  # 고르지 않았으면 None — 그대로 두면 임시 아이콘으로 만든다
+
+
+class ImportImageOut(BaseModel):
+    asset_id: str
+    kind: str
+    needs_png: bool
+    width_mm: float
+    url: str
+
+
+class SameFileOut(BaseModel):
+    document_id: int
+    doc_no: str | None
+    title: str
+    created_at: datetime
+
+
+class CheckCountOut(BaseModel):
+    block: int
+    warn: int
+
+
+class ImportOut(BaseModel):
+    id: int
+    file_name: str
+    size: int
+    state: ImportState
+    layout: ImportLayout
+    is_layout_pinned: bool
+    langs: list[Lang]
+    head: dict[Lang, dict[HeadName, HeadValueOut]]
+    report: list[ReportItemOut]
+    icons: list[UnknownIconOut]
+    images: list[ImportImageOut]  # 화면이 할 일이 있는 것과 보고에 걸린 것만
+    images_pending: int
+    checks: dict[Lang, CheckCountOut]
+    same_file: list[SameFileOut]
+    document_id: int | None
+    revision_id: int | None
+    has_file: bool
+    counts: dict[str, int]
+
+
+class ChangeLayoutIn(BaseModel):
+    layout: ImportLayout
+
+
+class IconChoicesIn(BaseModel):
+    choices: Annotated[dict[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")], IconChoice], Field(max_length=2048)]  # 초안의 아이콘 수 한도(app.word.wire.MAX_ICONS)
+
+
+class ImportHeadIn(BaseModel):
+    doc_no: Annotated[HeadText, Field(max_length=100)]
+    title: Annotated[HeadText, AfterValidator(_require_text), Field(max_length=300)]
+    rev: Annotated[HeadText, Field(max_length=50)]
+    dept: Annotated[HeadText, Field(max_length=300)]
+
+
+class CreateFromImportIn(BaseModel):
+    kind: Annotated[StoredText, Field(max_length=20)]
+    dept_code: Annotated[StoredText, Field(max_length=100)] | None = None
+    created_lang: Lang
+    layout: ImportLayout  # 화면이 본 배치 — 다른 탭에서 바꿨으면 본 적 없는 원문으로 만들지 않는다
+    head: dict[Lang, ImportHeadIn]
