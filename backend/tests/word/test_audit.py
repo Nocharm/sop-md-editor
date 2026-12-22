@@ -10,9 +10,10 @@ from dataclasses import replace
 import pytest
 
 from app.word import convert as convert_module
-from app.word.audit import MAX_ITEMS_PER_CODE, MAX_REPORT_CHARS, MUST, NOTE, REPORT_LEVELS, Unit, build_report, find_lost
+from app.word.audit import MAX_ITEMS_PER_CODE, MAX_REPORT_CHARS, MUST, NOTE, REPORT_LEVELS, Unit, build_report, find_lost, merge_units, rewrite_split_lines
 from app.word.text import Finding
 from tests.word.converting import convert
+from tests.word.pair_docs import DOCS, build_doc
 from tests.word.random_docs import build_random_doc
 from tests.word.shapes import build_shapes
 
@@ -79,6 +80,43 @@ def test_lost_text_points_at_the_block_before_it() -> None:
     assert find_lost(["준비", "점검", "사라진 문장이다.", "기록"], units) == [("사라진 문장이다.", "b-0002")]
 
 
+# --- 두 원문 ---
+
+
+def test_two_sources_are_read_back_in_word_order() -> None:
+    """한 문단에 줄을 바꿔 쓴 두 언어는 두 원문으로 갈라진 뒤에도 이웃해야 이어 볼 수 있다."""
+    sides = {"en": [Unit("Close the valve.", "b-0001"), Unit("Record it.", "b-0002")], "ko": [Unit("밸브를 닫는다.", "b-0001"), Unit("기록한다.", "b-0002")]}
+
+    units = merge_units(sides, {"ko:b-0001": 0, "en:b-0001": 1, "ko:b-0002": 2, "en:b-0002": 3}, set())
+
+    assert [(unit.block_id, unit.text) for unit in units] == [("ko:b-0001", "밸브를 닫는다."), ("en:b-0001", "Close the valve."), ("ko:b-0002", "기록한다."), ("en:b-0002", "Record it.")]
+    assert find_lost(["밸브를 닫는다. Close the valve.", "기록한다. Record it."], units) == []
+    assert find_lost(["밸브를 닫는다. Close the valve. Twice."], units) == [("밸브를 닫는다. Close the valve. Twice.", "ko:b-0001")]
+
+
+def test_a_block_put_in_both_sources_counts_once() -> None:
+    """두 원문의 사본이 다른 자리에서 사라진 같은 글을 가려 주면 안 된다."""
+    cells = [Unit("온도", "b-0001", cell=0), Unit("25 °C", "b-0001", cell=1)]
+
+    units = merge_units({"en": cells, "ko": cells}, {"ko:b-0001": 0, "en:b-0001": 0}, {"b-0001"})
+
+    assert [unit.block_id for unit in units] == ["ko:b-0001"] * 2
+    assert find_lost(["온도", "25 °C", "온도"], units) == [("온도", "ko:b-0001")]
+
+
+@pytest.mark.parametrize(
+    ("text", "splits", "expected"),
+    [
+        ("1. 목적 / Purpose", {"목적 / Purpose": "목적 Purpose"}, "1. 목적 Purpose"),
+        ("부위\n로터 (Rotor)", {"로터 (Rotor)": "로터 Rotor"}, "부위 로터 Rotor"),
+        ("켠다. / On. 끈다. / Off.", {"켠다. / On.": "켠다. On.", "끈다. / Off.": "끈다. Off."}, "켠다. On. 끈다. Off."),
+        ("적합 / 부적합", {"목적 / Purpose": "목적 Purpose"}, None),  # 가르지 않은 빗금은 그대로 견준다
+    ],
+)
+def test_a_separator_dropped_while_splitting_is_forgiven_only_in_that_line(text: str, splits: dict[str, str], expected: str | None) -> None:
+    assert list(rewrite_split_lines([text], splits, {}).values()) == ([] if expected is None else [expected])
+
+
 # --- 진짜 문서를 일부러 망가뜨리기 ---
 
 
@@ -97,7 +135,7 @@ def _damage(units: Sequence[Unit]) -> list[tuple[str, list[Unit]]]:
     return out
 
 
-@pytest.mark.parametrize("name", [*build_shapes(), "random"])
+@pytest.mark.parametrize("name", [*build_shapes(), *DOCS, "random"])
 def test_every_line_taken_out_or_altered_is_noticed(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple[list[str], list[Unit], dict[str, object]]] = []
 
@@ -107,7 +145,7 @@ def test_every_line_taken_out_or_altered_is_noticed(name: str, monkeypatch: pyte
         return find_lost(raw, units, **kept)  # type: ignore[arg-type]
 
     monkeypatch.setattr(convert_module, "find_lost", remember)
-    for data in [build_random_doc(seed).data for seed in range(12)] if name == "random" else [build_shapes()[name]]:
+    for data in [build_random_doc(seed).data for seed in range(12)] if name == "random" else [build_doc(name) if name in DOCS else build_shapes()[name]]:
         convert(data)
 
     missed = []

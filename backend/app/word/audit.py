@@ -8,14 +8,14 @@ import re
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
 from app.dialect import DocTree
 from app.dialect.positions import read_visible_text
 from app.word.draft import ReportItem
-from app.word.text import EMPTY_TITLE, Finding, shorten_text, squash_text
+from app.word.text import EMPTY_TITLE, Finding, clean_text, shorten_text, squash_text
 
 MUST, NOTE = "must", "note"
 MAX_REPORT_CHARS = 60  # 보고 한 줄에 싣는 글자 수 — 어느 글인지 알아볼 만큼만
@@ -44,6 +44,8 @@ REPORT_LEVELS: Mapping[str, str] = {
     "nested_table_moved": MUST,  # 표 안의 표를 바깥 표 아래로 옮겼다
     "table_reshaped": MUST,  # 병합 · 어긋난 칸을 그대로 옮기지 못한 표
     "step_head_dropped": MUST,  # 단계 표를 풀며 버린 머리 행
+    "layout_guessed": MUST,  # 언어 배치의 근거가 모자란다(count = 적은 쪽 언어의 블록 수)
+    "pair_check": MUST,  # 번역 짝이 없거나 확실하지 않은 블록이 든 조항 — 그 조항의 다른 짝도 틀렸을 수 있다(count = 그런 블록 수)
     "toc_dropped": NOTE,
     "header_footer_dropped": NOTE,
     "comments_dropped": NOTE,
@@ -52,6 +54,7 @@ REPORT_LEVELS: Mapping[str, str] = {
     "tracked_accepted": NOTE,
     "letter_list_plain": NOTE,  # a. · 가. 항목 — 글자를 그대로 둔 문단
     "number_restyled": NOTE,  # 번호 모양이 바뀐 곳 — Chapter 1. → 1, ① → 1., WI의 A → 1.
+    "copied_to_both": NOTE,  # Word에 하나뿐이라 두 원문에 함께 넣은 표 · 그림 · 표지(count = 블록 수)
 }
 
 
@@ -62,6 +65,7 @@ class Unit:
     text: str
     block_id: str
     label: str = ""  # 목록 표시("3." · "-") — 화면이 찍는 것이라 text에는 없다
+    cell: int = 0  # 표에서 몇째 칸의 줄인가
 
 
 def list_units(tree: DocTree) -> list[Unit]:
@@ -73,10 +77,9 @@ def _iter_units(blocks: Sequence[dict[str, Any]], label: str) -> Iterator[Unit]:
     for index, block in enumerate(blocks):
         block_id, own = block.get("id") or "", label if index == 0 else ""
         if block["t"] == "table":
-            for row in block["rows"]:
-                for cell in row["cells"]:
-                    for line in read_visible_text({"t": "para", "c": cell["c"]}).split("\n"):
-                        yield Unit(line, block_id)
+            for number, cell in enumerate(cell for row in block["rows"] for cell in row["cells"]):
+                for line in read_visible_text({"t": "para", "c": cell["c"]}).split("\n"):
+                    yield Unit(line, block_id, cell=number)
         elif block["t"] == "list":
             for number, item in enumerate(block["items"]):
                 yield from _iter_units(item["blocks"], f"{block['start'] + number}." if block["ordered"] else "-")
@@ -86,6 +89,20 @@ def _iter_units(blocks: Sequence[dict[str, Any]], label: str) -> Iterator[Unit]:
             yield Unit(read_visible_text(block), block_id, own)
 
 
+def merge_units(sides: Mapping[str, Sequence[Unit]], order: Mapping[str, int], shared: AbstractSet[str]) -> list[Unit]:
+    """언어마다의 글을 Word 차례의 한 줄기로 — 표지는 "언어:표지"가 된다(order의 열쇠도). 한 문단 · 한 칸에 두 언어를 쓴 글이 다시 이웃해야 이어 볼 수 있다.
+
+    Word에 하나뿐인데 두 원문에 넣은 블록(shared)의 똑같은 글은 하나로 센다 — 사본이 다른 자리에서 잃어버린 같은 글을 가려 주지 않게.
+    """
+    own = {(unit.block_id, unit.cell, unit.text) for unit in sides.get("ko", ())}
+    units = [
+        (replace(unit, block_id=f"{lang}:{unit.block_id}"), lang) for lang, side in sides.items() for unit in side
+        if lang == "ko" or unit.block_id not in shared or (unit.block_id, unit.cell, unit.text) not in own
+    ]
+    units.sort(key=lambda item: (order.get(item[0].block_id, -1), item[0].cell, item[1] != "ko"))
+    return [unit for unit, _ in units]
+
+
 # --- 누락 대조 ---
 
 # Word 글에 있던 번호 · 글머리표 — 옮기며 모양이 바뀔 수 있다. 숫자 앞의 줄표는 글머리표가 아니라 음수고, 글자 번호("가.")는 그대로 옮기므로 여기 없다
@@ -93,6 +110,7 @@ _NUMBER = r"\s*(?:(?:Chapter|제)\s*)?\(?(?:\d{1,4}(?:\.\d{1,4})*|[①-⑳])\s*(
 _WORD_LABEL_RE = re.compile(_NUMBER, re.IGNORECASE)
 # 원문의 줄 앞에 앱이 붙였을 수 있는 것 — Word의 자동 번호에는 글자 · 부록 번호도 있다
 _LABEL_RE = re.compile(rf"\s*(?:Appendix|Attachment|Annex|Step|부록|첨부|별첨|별지)\s*(?:\d{{1,3}}|[A-Z])[.):]*\s+|{_NUMBER}|\s*\(?[A-Za-z가-힣ㄱ-ㅎ]{{1,4}}[.)]\s+", re.IGNORECASE)
+_WORD_START_RE = re.compile(r"(?<!\S)\S+")
 FORMS = ("full", "text", "bare", "number")
 
 
@@ -140,6 +158,28 @@ def find_lost(
         else:
             near = found
     return [*lost, *(item for item in missing if pool.take_number(item[0]) is None)]
+
+
+def rewrite_split_lines(texts: Iterable[str], splits: Mapping[str, str], rewrites: Mapping[str, str]) -> dict[str, str]:
+    """한 줄에 두 언어를 쓴 글("목적 / Purpose")을 가르며 뺀 가름표를 Word 글에서도 뺀다 — squash_text 꼴 → 바꾼 글(rewrites에 더해 쓴다).
+
+    splits는 가른 줄 → 두 글을 빈칸으로 이은 것. 그 줄이 번호 뒤에 있거나 한 문단의 여러 줄 가운데 하나여도 찾는다.
+    """
+    lines: dict[str, list[str]] = defaultdict(list)  # 첫 낱말 → 가른 줄
+    for line in splits:
+        lines[line.split(" ", 1)[0]].append(line)
+    out: dict[str, str] = {}
+    for text in texts:
+        key = squash_text(text)
+        clean = clean_text(rewrites.get(key, text)).strip()
+        at, done = 0, ""
+        for word in _WORD_START_RE.finditer(clean) if lines else ():
+            found = next((line for line in lines.get(word.group(), ()) if word.start() >= at and clean.startswith(line, word.start())), None)
+            if found is not None:
+                done, at = done + clean[at : word.start()] + splits[found], word.start() + len(found)
+        if at:
+            out[key] = done + clean[at:]
+    return out
 
 
 def _take_spare(spare: Counter[str], key: str) -> bool:
@@ -353,16 +393,15 @@ def _find_part(text: str, key: str) -> int:
 
 
 def build_report(findings: Sequence[tuple[str, Finding]]) -> tuple[ReportItem, ...]:
-    """(블록 표지, 까닭)들 → 보고 목록 — 꼭 볼 것은 자리마다 한 줄, 알림은 코드마다 한 줄."""
+    """("언어:블록 표지", 까닭)들 → 보고 목록 — 꼭 볼 것은 자리마다 한 줄, 알림은 코드마다 한 줄."""
     items: dict[tuple[str, str, str], ReportItem] = {}
-    for block_id, finding in findings:
+    for place, finding in findings:
         level = REPORT_LEVELS[finding.code]
         text = shorten_text(finding.text, MAX_REPORT_CHARS)
-        key = (finding.code, block_id, text) if level == MUST else (finding.code, "", "")
+        key = (finding.code, place, text) if level == MUST else (finding.code, "", "")
         known = items.get(key)
-        items[key] = ReportItem(finding.code, level, known.block_id or block_id, known.text or text, known.count + finding.count) if known else ReportItem(
-            finding.code, level, block_id, text, finding.count
-        )
+        lang, _, block_id = (f"{known.lang}:{known.block_id}" if known and known.block_id else place).rpartition(":")
+        items[key] = ReportItem(finding.code, level, lang, block_id, known.text or text if known else text, finding.count + (known.count if known else 0))
     seen: Counter[str] = Counter()
     kept: list[ReportItem] = []
     for item in sorted(items.values(), key=lambda item: item.level != MUST):

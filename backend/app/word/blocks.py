@@ -112,6 +112,8 @@ class Block:
     is_auto_numbered: bool = False  # 글에 보이는 번호가 Word 글에는 없다(자동 번호)
     list_key: tuple[str, ...] = ()  # 번호를 이어 세는 목록
     scope: int = 0  # 같은 칸 · 글상자 안인가 — 목록은 그 안에서만 이어진다
+    pair_row: int = 0  # 국문 | 영문 두 열 표의 행(문서 안 번호, 0이면 그런 표 밖) — 같은 행의 두 언어는 서로의 번역이다
+    order: int = 0  # Word 안의 차례 — 언어로 갈라 줄이 뒤섞인 뒤에도 누락 대조가 원래 차례로 본다
     findings: list[Finding] = field(default_factory=list)
     inserted: list[str] = field(default_factory=list)
 
@@ -156,12 +158,14 @@ class _Entry:
     keys: list["_Entry"] = field(default_factory=list)  # group — 이 가운데 조항이 있어야 연다(비면 늘 연다)
     dropped: list[Dropped] = field(default_factory=list)  # group — 열 때 버리는 글(머리 행 · 줄 글자)
     starts_row: bool = False  # 단계 표의 새 행 — 앞 행 칸의 목록 아래로 들어가지 않는다
+    pair_row: int = 0
     line: int = 0
 
 
-def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_texts: Sequence[str]) -> Body:
-    """본문 → 블록. head_texts는 문서 머리로 옮긴 글(문서 번호 · 제목) — 첫 조항 앞의 같은 줄은 버린다(D68)."""
-    collector = _Collector(reader, is_wi=is_wi)
+def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_texts: Sequence[str], opens_columns: bool | None = None) -> Body:
+    """본문 → 블록. head_texts는 문서 머리로 옮긴 글(문서 번호 · 제목) — 첫 조항 앞의 같은 줄은 버린다(D68). opens_columns는 국문 | 영문 두 열 표를
+    푸는지 — None이면 꼴을 보고, 배치가 정해진 뒤(W3)에는 표로 두거나(False) 두 열 표를 모두 푼다(True)."""
+    collector = _Collector(reader, is_wi=is_wi, opens_columns=opens_columns)
     entries = collector.walk(tree.body, 0)
     lines = [entry for entry in _iter_entries(entries) if entry.mark is not None and entry.mark.kind in ("clause", "appendix") or entry.role == "appendix"]
     titles = sum(0 < entry.level <= 2 and entry.mark is None and _is_title(entry) for entry in _iter_entries(entries))
@@ -189,12 +193,14 @@ def _make_candidate(entry: _Entry) -> Candidate:
 
 
 class _Collector:
-    def __init__(self, reader: InlineReader, *, is_wi: bool) -> None:
+    def __init__(self, reader: InlineReader, *, is_wi: bool, opens_columns: bool | None) -> None:
         self.reader = reader
         self.is_wi = is_wi
+        self.opens_columns = opens_columns
         self.table_kinds: Counter[str] = Counter()
         self.chapter_titles: dict[tuple[str, int], str] = {}  # WI 목차 표의 (언어, 장) → 제목 — "Chapter 3."뿐인 머리 칸을 채운다
         self._scopes = itertools.count(1)
+        self._pair_rows = itertools.count(1)
         self._lines = itertools.count()
 
     def walk(self, nodes: Sequence[Node], scope: int, lang: str = "") -> list[_Entry]:
@@ -319,7 +325,7 @@ class _Collector:
 
     def read_table(self, table: Table, lang: str, scope: int) -> list[_Entry]:
         grid = build_grid(table)
-        kind = classify_table(grid, is_wi=self.is_wi)
+        kind = classify_table(grid, is_wi=self.is_wi, opens_columns=self.opens_columns)
         self.table_kinds[kind] += 1
         if kind == "empty":
             return []
@@ -385,6 +391,9 @@ class _Collector:
                 continue
             sides = [self.walk(cell.nodes, scopes[cell.col], "ko" if cell.col == ko else "en") for cell in row]
             entries = [entry for group in itertools.zip_longest(*sides) for entry in group if entry is not None]
+            number = next(self._pair_rows)
+            for entry in _iter_entries(entries):
+                entry.pair_row = number
             if entries and pending:
                 next(_iter_leaves(entries), entries[0]).findings.extend(pending)
                 pending = []
@@ -826,6 +835,7 @@ class _Assembler:
         block.lang = block.lang or detect_lang(read_plain(block.pieces) or " ".join([*block.texts, *map(read_plain, block.captions)]))
         block.is_auto_numbered = entry.mark is not None and entry.mark.source in ("auto", "list", "chapter") and not entry.mark.length
         block.scope, block.findings, block.inserted, self.pending = entry.scope, findings, entry.inserted, []
+        block.pair_row, block.order = entry.pair_row, len(self.blocks)
         self.blocks.append(block)
 
 

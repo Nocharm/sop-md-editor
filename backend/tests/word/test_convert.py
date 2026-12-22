@@ -15,29 +15,35 @@ from app.word.draft import ImportDraft
 from app.word.types import MAX_SOURCE_CHARS, TOO_LARGE, WordLimits, WordRejected
 from app.word.worker import run_word_worker_sync
 from tests.word import docx_factory as f
-from tests.word.converting import convert, convert_body, list_codes, list_issues, read_body
+from tests.word.converting import convert, convert_body, get_source, list_codes, list_issues, list_shown, read_body
 from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, build_shapes, cell, icon, para, row, table
 
 GOLDEN = pathlib.Path(__file__).parent / "golden"
 HASHES = {name: hashlib.sha256(data).hexdigest() for name, data in {**MEDIA, "diagram.emf": EMF}.items()}
 PHOTO = f.make_drawing_run("photo1.png")
-# 꼴마다 사람이 볼 것 — (코드, 블록 표지, 글, 수)
+# 꼴마다 사람이 볼 것 — (코드, 언어, 블록 표지, 글, 수)
 FLOW = "시작 / 장비 상태 확인 / 이상 있음? / 아니오 / 작업 시작 / 예 / 담당 부서에 알림 / 끝"
+COVER_TEXT = "Summary of Changes for only current version Document No. Ve…"
 REPORTS = {
     "SHAPE_1_band_step_ko_then_en": [
-        ("step_head_dropped", "b-0009", "구분 | 요구사항", 1), ("step_head_dropped", "b-0019", "단위 업무 | 세부 업무 내용", 1), ("step_head_dropped", "b-0033", "단위 업무 | 세부 업무 내용", 1),
-        ("step_head_dropped", "b-0048", "Category | Requirement", 1), ("step_head_dropped", "b-0058", "Activity | Description", 1), ("step_head_dropped", "b-0072", "Activity | Description", 1),
-        ("toc_dropped", "", "1. 목적 2", 6), ("header_footer_dropped", "", "Standard Operating Procedure SOP-QA-7001 Ver. 31.0", 2),
+        ("step_head_dropped", "en", "b-0009", "Category | Requirement", 1), ("step_head_dropped", "ko", "b-0009", "구분 | 요구사항", 1),
+        ("step_head_dropped", "en", "b-0019", "Activity | Description", 1), ("step_head_dropped", "ko", "b-0019", "단위 업무 | 세부 업무 내용", 1),
+        ("step_head_dropped", "en", "b-0033", "Activity | Description", 1), ("step_head_dropped", "ko", "b-0033", "단위 업무 | 세부 업무 내용", 1),
+        ("copied_to_both", "", "", COVER_TEXT, 1), ("toc_dropped", "", "", "1. 목적 2", 6), ("header_footer_dropped", "", "", "Standard Operating Procedure SOP-QA-7001 Ver. 31.0", 2),
     ],
-    "SHAPE_2_auto_number_interleaved": [("number_restyled", "", "1) · 2) · 3)", 3)],
-    "SHAPE_3_ko_en_two_columns": [("step_head_dropped", "b-0001", "국문 | English", 1)],
+    "SHAPE_2_auto_number_interleaved": [("copied_to_both", "", "", COVER_TEXT, 5), ("number_restyled", "", "", "1) · 2) · 3)", 3)],
+    "SHAPE_3_ko_en_two_columns": [
+        ("step_head_dropped", "ko", "b-0001", "국문 | English", 1), ("copied_to_both", "", "", "용어 Term 뜻 Definition 영점 Zero 표시가 0인 상태 The display shows 0", 1),
+    ],
     "SHAPE_4_flowcharts": [
-        ("graphic_lost", "b-0002", FLOW, 14), ("graphic_lost", "b-0005", FLOW, 14), ("graphic_lost", "b-0008", "공정 시작 / 7.1.1 장비 상태 확인 / 이상 있음? / 담당 부서에 알림 / 공정 결과", 9),
-        ("marks_on_picture_lost", "b-0010", "밸브 A", 2), ("textbox_placed", "b-0013", "떠 있는 글상자의 글", 1),
+        ("graphic_lost", "ko", "b-0002", FLOW, 14), ("graphic_lost", "ko", "b-0005", FLOW, 14),
+        ("graphic_lost", "ko", "b-0008", "공정 시작 / 7.1.1 장비 상태 확인 / 이상 있음? / 담당 부서에 알림 / 공정 결과", 9),
+        ("marks_on_picture_lost", "ko", "b-0010", "밸브 A", 2), ("textbox_placed", "ko", "b-0013", "떠 있는 글상자의 글", 1),
     ],
     "SHAPE_5_format_traps": [
-        ("value_not_clause", "b-0012", "2.5 mL 보다 적게 남은 시료를 고른다.", 1), ("value_not_clause", "b-0013", "0.5 M 염화칼륨 용액은 전극 보관에 쓴다.", 1),
-        ("nested_table_moved", "b-0022", "단계 | 내용 | 기준", 1), ("letter_list_plain", "b-0028", "a.", 2), ("hidden_dropped", "", "보이지 않는 글", 8), ("tracked_accepted", "", "", 2),
+        ("value_not_clause", "ko", "b-0012", "2.5 mL 보다 적게 남은 시료를 고른다.", 1), ("value_not_clause", "ko", "b-0013", "0.5 M 염화칼륨 용액은 전극 보관에 쓴다.", 1),
+        ("nested_table_moved", "ko", "b-0022", "단계 | 내용 | 기준", 1), ("letter_list_plain", "ko", "b-0028", "a.", 2), ("hidden_dropped", "", "", "보이지 않는 글", 8),
+        ("tracked_accepted", "", "", "", 2),
     ],
     "SHAPE_6_page_frame": [],
     "SHAPE_7_appendix_auto_numbers": [],
@@ -54,8 +60,9 @@ def fill_names(text: str) -> str:
 def test_the_seven_shapes_read_as_a_person_would_write_them(name: str) -> None:
     draft = convert(build_shapes()[f"{name}.docx"], file_name=f"{name}.docx")
 
-    assert draft.sources[0].text == fill_names((GOLDEN / f"{name.lower()}.md").read_text(encoding="utf-8"))
-    assert [(item.code, item.block_id, item.text, item.count) for item in draft.report] == REPORTS[name]
+    paths = {path.name.split(".")[1].replace("md", "ko"): path for path in GOLDEN.glob(f"{name.lower()}.*")}  # 이름.ko.md · 이름.en.md, 한 언어면 이름.md
+    assert {source.lang: source.text for source in draft.sources} == {lang: fill_names(path.read_text(encoding="utf-8")) for lang, path in paths.items()}
+    assert [(item.code, item.lang, item.block_id, item.text, item.count) for item in draft.report] == REPORTS[name]
     assert list_issues(draft) == []
 
 
@@ -153,7 +160,8 @@ def test_the_title_of_a_change_is_not_the_title_of_the_document() -> None:
 def test_language_follows_the_text_or_the_person() -> None:
     body = f.p("Weigh the sample.") + f.p("Write the value.") + f.p("한글 한 줄")
 
-    assert [(convert_body(body, **options).layout, convert_body(body, **options).sources[0].lang) for options in ({}, {"lang": "ko"})] == [("en_only", "en"), ("ko_only", "ko")]
+    drafts = [convert_body(body, **options) for options in ({}, {"layout": "ko_only"})]
+    assert [(draft.layout, draft.layout_origin, draft.sources[0].lang) for draft in drafts] == [("en_only", "read", "en"), ("ko_only", "pinned", "ko")]
 
 
 # --- 그림 ---
@@ -241,9 +249,10 @@ def test_a_document_with_nothing_in_it_is_an_empty_source() -> None:
 
 
 def test_a_table_with_only_a_header_row_does_not_vanish_quietly() -> None:
-    draft = convert_body(table(2, row("국문", "English")))
+    kept, opened = (convert_body(table(2, row("국문", "English")), **options) for options in ({}, {"layout": "columns"}))
 
-    assert [(item.code, item.block_id, item.text) for item in draft.report] == [("step_head_dropped", "", "국문 | English")]
+    assert (kept.layout, list(filter(None, list_shown(get_source(kept))))) == ("ko_only", ["국문", "English"])  # 두 언어 문서가 아니면 표로 남는다
+    assert [(item.code, item.block_id, item.text) for item in opened.report] == [("step_head_dropped", "", "국문 | English")]
 
 
 def test_the_draft_comes_back_from_the_child_process() -> None:

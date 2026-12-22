@@ -22,6 +22,7 @@ class DraftField:
     name: str  # doc_no | title | type | rev | dept
     value: str  # 못 읽었으면 ""
     origin: str  # header(머리말) | cover(표지 표) | title(제목 스타일) | line(본문 앞의 번호 + 제목 줄) | file_name | core(파일 속성) | ""(못 찾음)
+    lang: str = ""  # 이 값을 쓰는 원문(ko | en) — 두 언어 문서는 칸마다 둘이다(번호 · 종류 · 판은 값이 같다)
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class ReportItem:
 
     code: str  # audit.REPORT_LEVELS의 열쇠 — 화면 문구는 import.<code>
     level: str  # must | note
+    lang: str  # 그 블록이 있는 원문(ko | en) — 짝은 두 원문에서 같은 표지를 쓴다. 자리가 없으면 ""
     block_id: str  # 그 글이 있는 블록의 표지, 자리가 없으면 ""
     text: str  # 짧은 글(audit.MAX_REPORT_CHARS까지) — 없으면 ""
     count: int
@@ -58,8 +60,9 @@ class DraftIcon:
 
 @dataclass(frozen=True)
 class ImportDraft:
-    layout: str  # 언어 배치 — ko_only | en_only(두 언어 배치는 W3이 더한다)
-    sources: tuple[DraftSource, ...]
+    layout: str  # 언어 배치(languages.LAYOUTS) — ko_only | en_only | sets_ko_en | sets_en_ko | interleaved | columns
+    layout_origin: str  # read(글에서 정했다) | pinned(사람이 골랐다). 판정에 쓴 수는 counts의 layout.…
+    sources: tuple[DraftSource, ...]  # 두 언어면 영어 · 국문 차례 — 번역 짝은 같은 블록 표지
     meta: tuple[DraftField, ...]
     report: tuple[ReportItem, ...]
     images: tuple[DraftImage, ...]

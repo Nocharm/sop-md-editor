@@ -203,8 +203,9 @@ def _is_value_row(grid: Grid) -> bool:
 # --- 갈래 ---
 
 
-def classify_table(grid: Grid, *, is_wi: bool) -> str:
-    """empty · band(장 제목 띠) · toc(목차 표) · frame(틀 · 한 칸) · columns(국문 | 영문) · steps(단계 표) · category(칸 안에 표) · data."""
+def classify_table(grid: Grid, *, is_wi: bool, opens_columns: bool | None = None) -> str:
+    """empty · band(장 제목 띠) · toc(목차 표) · frame(틀 · 한 칸) · columns(국문 | 영문) · steps(단계 표) · category(칸 안에 표) · data.
+    opens_columns는 두 열 표를 columns로 볼지 이미 정했을 때 — False면 보지 않고, True면 행이 적거나 글이 짧아도 본다."""
     if not any(cell.is_filled for cell in grid.cells):
         return "empty"
     if read_band(grid) is not None:
@@ -213,7 +214,7 @@ def classify_table(grid: Grid, *, is_wi: bool) -> str:
         return "toc"
     if all(len(row) <= 1 and all(cell.colspan == grid.n_cols for cell in row) for row in grid.rows):
         return "frame"
-    if find_lang_columns(grid) is not None:
+    if opens_columns is not False and find_lang_columns(grid, is_known=bool(opens_columns)) is not None:
         return "columns"
     is_two_sided = all(len(row) <= 2 for row in grid.rows)
     has_nested = any(cell.tables for cell in grid.cells)
@@ -257,8 +258,8 @@ def read_band(grid: Grid) -> tuple[NumberMark, Cell] | None:
     return None
 
 
-def find_lang_columns(grid: Grid) -> tuple[int, int] | None:
-    """국문 | 영문 두 열 표의 (국문 열, 영문 열) — 머리 글이 그렇거나, 두 칸이 다 찬 행의 대부분이 한 언어씩일 때."""
+def find_lang_columns(grid: Grid, *, is_known: bool = False) -> tuple[int, int] | None:
+    """국문 | 영문 두 열 표의 (국문 열, 영문 열) — 머리 글이 그렇거나, 두 칸이 다 찬 행의 대부분이 한 언어씩일 때(is_known이면 행 수 · 낱말 수를 묻지 않는다)."""
     if grid.n_cols != 2:
         return None
     heads = [fold_name(cell.text) for cell in grid.rows[0]]
@@ -271,7 +272,8 @@ def find_lang_columns(grid: Grid) -> tuple[int, int] | None:
     for ko, en in ((0, 1), (1, 0)):
         hits = sum(detect_lang(pair[ko]) == "ko" and detect_lang(pair[en]) == "en" for pair in pairs)
         words = sorted(len(pair[en].split()) for pair in pairs)
-        if len(pairs) >= MIN_PAIR_ROWS and hits >= PAIR_SHARE * len(pairs) and words[len(words) // 2] >= MIN_PAIR_WORDS:
+        is_long = is_known and bool(pairs) or len(pairs) >= MIN_PAIR_ROWS and words[len(words) // 2] >= MIN_PAIR_WORDS
+        if is_long and hits >= PAIR_SHARE * len(pairs):
             return ko, en
     return None
 

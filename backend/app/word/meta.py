@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from app.word.clauses import is_sentence, read_mark
 from app.word.draft import DraftField
 from app.word.tables import Cell, build_grid, fold_name, read_node_text
-from app.word.text import clean_text
+from app.word.text import clean_text, detect_lang
 from app.word.types import Node, Paragraph, Table, WordTree
 
 COVER_NODES = 20  # 본문 앞에서 표지로 보는 노드 수(문단 · 표)
+TITLE_JOINER = " / "  # 제목이 언어마다 한 줄일 때 잇는 글 — 두 언어 문서면 convert.py가 도로 가른다
 MAX_TITLE_LINE_CHARS = 150
 
 _DOC_NO_RE = re.compile(r"(?<![A-Za-z0-9-])(?:SOP|WI)(?:-[A-Z0-9]{1,8})*-\d{1,6}(?![A-Za-z0-9])")
@@ -67,10 +68,11 @@ def read_head(tree: WordTree, file_name: str) -> tuple[DraftField, ...]:
 
 
 def list_head_texts(fields: Sequence[DraftField]) -> list[str]:
-    """머리 칸이 대신하는 본문 앞 줄의 글 — 문서 번호 · 제목 · 둘을 이은 줄."""
+    """머리 칸이 대신하는 본문 앞 줄의 글 — 문서 번호 · 제목 · 둘을 이은 줄. 언어마다 한 줄씩 적은 제목은 줄마다."""
     values = {field.name: field.value for field in fields}
     doc_no, title = values["doc_no"], values["title"]
-    return [doc_no, title, f"{doc_no} {title}", f"{title} {doc_no}"]
+    titles = dict.fromkeys([title, *title.split(TITLE_JOINER)])
+    return [doc_no, *(text for item in titles for text in (item, f"{doc_no} {item}", f"{item} {doc_no}"))]
 
 
 def _wrap(value: str, origin: str) -> _Found:
@@ -116,22 +118,25 @@ def _read_styled_title(cover: Sequence[Node]) -> str:
     """제목 스타일이 걸린 문단들 — 앞에 붙은 문서 번호는 그 칸으로 가므로 뗀다."""
     texts = [read_node_text(node) for node in _iter_paragraphs(cover) if node.style_name.casefold() in _TITLE_STYLES]
     titles = [text[found.end() :].strip(" -:·–—") if (found := _DOC_NO_RE.match(text)) else text for text in texts]
-    return " / ".join(dict.fromkeys(filter(None, titles)))
+    return TITLE_JOINER.join(dict.fromkeys(filter(None, titles)))
 
 
 def _read_title_line(cover: Sequence[Node]) -> tuple[str, str]:
-    """본문 앞의 "SOP-QA-0101 저울 사용" 한 줄 — (문서 번호, 제목). 첫 조항 뒤의 같은 꼴은 참조 줄이다."""
+    """본문 앞의 "SOP-QA-0101 저울 사용" 줄 — (문서 번호, 제목). 같은 번호의 줄이 언어마다 하나씩이면 제목을 잇는다. 첫 조항 뒤의 같은 꼴은 참조 줄이다."""
+    number = ""
+    titles: dict[str, str] = {}  # 언어 → 제목
     for node in _iter_paragraphs(cover):
         text = read_node_text(node)
         mark = read_mark(text, node.number, is_styled=node.heading_level is not None)
         if mark is not None and mark.kind == "clause":
             break
         found = _DOC_NO_RE.match(text)
-        if found and len(text) <= MAX_TITLE_LINE_CHARS and not is_sentence(text):
+        if found and number in ("", found.group()) and len(text) <= MAX_TITLE_LINE_CHARS and not is_sentence(text):
             title = text[found.end() :].strip(" -:·–—")
-            if title:
-                return found.group(), title
-    return "", ""
+            if title and detect_lang(title) not in titles:
+                number = found.group()
+                titles[detect_lang(title)] = title
+    return number, TITLE_JOINER.join(titles.values())
 
 
 def _read_labeled(nodes: Sequence[Node], name: str) -> str:
