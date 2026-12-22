@@ -50,13 +50,21 @@
 
 ## 5. 스텝
 
-R1 ∥ R2 → R3 → R4 → R5 → R6. R1과 R2는 다른 워크트리에서 함께 돈다(R2만 env · compose · 리비전을 고친다 — 겹치는 것은 `backend/CLAUDE.md` 구조 줄 · `PROGRESS.md`뿐).
+R1 ∥ R2 → R3 ∥ R4 → R3m ∥ R5 → R6(2026-12-22 실행하며 다듬음 — 아래 "실행 중 다듬은 것"). R1과 R2는 다른 워크트리에서 함께 돈다(R2만 env · compose · 리비전을 고친다 — 겹치는 것은 `backend/CLAUDE.md` 구조 줄 · `PROGRESS.md`뿐).
+
+**실행 중 다듬은 것 (2026-12-22)**
+- API 꼴을 먼저 [`../architecture/review-api.md`](../architecture/review-api.md)로 굳혀 backend(R3)와 화면(R4)이 나란히 간다. 거절 코드 문구(`rule.review_*`)도 그때 함께 넣었다 — 두 스텝이 문구 파일을 동시에 고치지 않게. 이 계획의 4절 API 목록과 다르면 계약 문서가 우선이다.
+- R3을 둘로 — 차수 · 의견 · 받기 · 얼림(`feat/review-core`)과 검토 메일(`feat/review-mail`, R3m: 알림 쌓기 · 요청 · 묶음 · 마감 전날 메일). 메일이 없어도 검토가 돈다.
+- D34의 블록 글은 textContent 그대로가 아니라 "보이는 글"로 정했다: 문단 안 줄바꿈은 빈칸, `<br>`은 줄바꿈, 표 칸 사이는 탭, 사전에 없는 아이콘 · 빠진 그림 · 원시 HTML 글은 건너뜀 — textContent는 아이콘 등록 여부로 글이 달라지고 칸 글이 붙는다. 같은 글이 있어도 문맥 증거가 모자라면 낡음으로 본다(엉뚱한 자리에 붙지 않게).
+- D35의 받기는 고른 글을 통째로가 아니라 바뀐 낱말만 바꾼다 — 검토자는 문장을 통째로 고르고 낱말 하나를 고치는데, 문장 안의 굵게 · 링크 때문에 못 넣는 일을 줄인다. 넣은 뒤 다시 해석해 그 블록만 기대대로 바뀌었을 때만 받는다.
+- 거절 · 닫힌 의견에 답글을 달면 다시 열린다(검토자의 이의가 묻히지 않게). 관리 Mail 탭에 "나에게 시험 메일"(회사에서 SMTP를 처음 켤 때 차수 없이 확인).
 
 | 스텝 | 브랜치 | 맡김 | 한 문장 |
 |---|---|---|---|
 | R1 | `feat/review-anchors` | opus | 블록 글 · 원문 위치 지도 · 닻 다시 찾기 · 제안 범위(순수 모듈) |
 | R2 | `feat/mail-outbox` | sonnet | SMTP env · 메일 줄 표 · 보내기 고리 · 가짜 SMTP · 관리자 메일 목록 API |
-| R3 | `feat/review-core` | opus | 차수 · 의견 · 받기 · 따라 고칠 것 · 얼림 연결 · 검토 메일 backend |
+| R3 | `feat/review-core` | opus | 차수 · 의견 · 받기 · 따라 고칠 것 · 얼림 연결 backend |
+| R3m | `feat/review-mail` | sonnet | 검토 알림 쌓기 · 요청 · 묶음 · 마감 전날 메일 |
 | R4 | `feat/review-page` | opus | 검토 화면(고르기 → 의견 · 제안) · 의견 칸 부품 · 홈 "검토 요청" |
 | R5 | `feat/review-editor` | sonnet | 편집 화면 의견 칸 · 받기 흐름 · 차수 창 · 차수 칩 · 얼림 확인 창 |
 | R6 | `feat/review-finish` | sonnet | 관리 Mail 탭 · 스모크 14~17 · 문서 |

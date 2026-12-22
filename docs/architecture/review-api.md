@@ -1,0 +1,175 @@
+# 검토 API 계약 (3단계)
+
+3단계 검토의 backend(`app/review/`)와 화면(`frontend/src/lib/api-review.ts`)이 함께 보는 계약. 결정은 계획 · 설계의 D31~D41, 판정은 모두 서버(`app/review/access.py`)가 하고 화면은 `actions`만 그린다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
+
+- 모두 로그인해야 한다. 시각은 ISO 8601(KST), 날짜는 `YYYY-MM-DD`(KST).
+- 글 위치는 UTF-16 code unit(브라우저 문자열), 줄은 0부터.
+- 거절은 `{"detail": {"code": …, …}}` — 화면 문구는 `rule.<code>`(까닭이 있으면 `rule.<code>.<reason>`).
+- **블록 글** = 미리보기에서 그 블록에 보이는 글(`app/review/anchors.py` 머리 주석). 화면은 같은 규칙으로 DOM을 걸어 모은다: 글 노드 그대로(`<pre>` 밖의 `\n`은 빈칸 하나), `<br>`은 `\n`, 표는 칸 사이 `\t` · 줄 사이 `\n`, `.md-icon-missing` · `.md-missing` · `.md-raw` 안은 건너뜀. 두 쪽 시험이 `backend/tests/review/block_text_cases.json`을 같이 본다.
+
+## 꼴
+
+```ts
+type DocLang = "en" | "ko";
+
+interface ReviewPerson {
+  login_id: string;
+  name: string;          // 직원 행이 없으면 아래 넷은 ""
+  korean_name: string;
+  department: string;
+  korean_dept: string;
+}
+
+// ── 차수
+type RoundState = "draft" | "open" | "closed";
+type RoundAction = "edit" | "send" | "discard" | "close" | "done" | "undo_done";
+
+interface ReviewerView {
+  person: ReviewPerson;
+  requested_at: string | null;   // 검토 요청 메일을 줄에 넣은 때(메일이 꺼졌으면 null)
+  done_at: string | null;        // "검토 끝"을 누른 때
+}
+
+interface RoundView {
+  id: number;
+  no: number;                    // 판마다 1, 2, …
+  state: RoundState;
+  due_on: string | null;         // 초안에서는 비어 있을 수 있다
+  message: string;               // 메일에 넣을 글(작성자가 쓴 그대로)
+  reviewers: ReviewerView[];     // 넣은 차례
+  created_by: ReviewPerson;
+  created_at: string;
+  sent_by: ReviewPerson | null;
+  sent_at: string | null;
+  closed_by: ReviewPerson | null;
+  closed_at: string | null;
+  closed_reason: "closed" | "frozen" | null;
+  actions: RoundAction[];
+}
+
+type ReviewAction = "open_round" | "comment" | "suggest";   // comment · suggest = 지금 새 의견 · 고침 제안을 남길 수 있다
+
+interface ReviewOverview {
+  rounds: RoundView[];           // 새 차수부터. 초안 차수는 여닫을 수 있는 사람(그 판의 작성자 · 관리자)에게만 온다
+  actions: ReviewAction[];
+  open_counts: Partial<Record<DocLang, number>>;   // 판에 있는 언어마다 열린 의견 수(모든 종류)
+  is_mail_on: boolean;
+  review_url: string | null;     // APP_PUBLIC_URL이 있을 때 검토 화면 전체 주소 — 메일이 꺼졌을 때 직접 알리려고
+}
+
+// RevisionOut(지금의 GET /api/revisions/{id} · /api/documents/{id} 판 목록)에 더하는 칸
+interface RevisionReviewSummary {
+  round: { no: number; state: "draft" | "open"; due_on: string | null } | null;   // 지금 차수(초안은 여닫을 수 있는 사람에게만)
+  open_counts: Partial<Record<DocLang, number>>;
+}
+// RevisionOut.review: RevisionReviewSummary
+
+// ── 의견
+type ThreadKind = "comment" | "suggestion" | "follow_up";
+type ThreadState = "open" | "accepted" | "rejected" | "resolved";
+type ThreadAction = "accept" | "unaccept" | "reject" | "resolve" | "reopen" | "reply";
+
+interface ThreadAnchor {
+  state: "ok" | "stale" | "general";                   // general = 문서 전체 의견
+  reason: "block_missing" | "text_changed" | null;     // stale일 때만
+  block_id: string | null;
+  block_line: number | null;                           // 지금 저장된 원문에서 그 블록의 첫 줄, 블록이 없으면 null
+  text_start: number | null;                           // 블록 글 안 — 검토 화면이 미리보기에 칠한다. 블록 전체 · 낡음이면 null
+  text_end: number | null;
+  source_from: number | null;                          // 원문 안 — 편집 화면이 칠한다. 못 옮기면 null(블록 줄로 간다)
+  source_to: number | null;
+}
+
+interface ThreadMessage {
+  id: number;
+  author: ReviewPerson;
+  body: string;                                        // 고침 제안의 첫 글은 빈 글일 수 있다(까닭은 선택)
+  created_at: string;
+  edited_at: string | null;
+  actions: ("edit" | "delete")[];                      // 자기 글이고 뒤에 답글이 없을 때
+}
+
+interface ThreadOrigin {                               // follow_up만 — 다른 언어에서 받았거나 반영한 것
+  thread_id: number;
+  lang: DocLang;
+  quote: string;
+  suggestion_text: string | null;                      // null = 의견을 "반영함"으로 닫음
+}
+
+interface ThreadView {
+  id: number;
+  revision_id: number;
+  lang: DocLang;
+  kind: ThreadKind;
+  state: ThreadState;
+  round_no: number | null;                             // 의견을 단 때의 차수
+  anchor: ThreadAnchor;
+  quote: string;                                       // "" = 블록 전체 또는 문서 전체
+  suggestion_text: string | null;                      // suggestion만, "" = 지우기
+  apply_blocked: "stale" | "markup" | null;            // 열린 제안을 서버가 못 넣는 까닭 — 이때 actions에 accept가 없다
+  is_applied: boolean;                                 // resolved 가운데 "반영함"으로 닫음
+  origin: ThreadOrigin | null;
+  created_by: ReviewPerson;
+  created_at: string;
+  closed_by: ReviewPerson | null;                      // accepted · rejected · resolved로 바꾼 사람
+  closed_at: string | null;
+  messages: ThreadMessage[];                           // 오래된 것부터. follow_up은 비어 있을 수 있다
+  actions: ThreadAction[];
+}
+
+interface ThreadsView {
+  versions: Partial<Record<DocLang, number>>;          // 닻을 푼 원문의 version
+  threads: ThreadView[];                               // 원문 차례(언어 → 블록 줄 → 글 자리), 문서 전체는 맨 앞, 낡은 것은 맨 뒤
+}
+
+interface AppliedView {                                // 받기 · 받기 취소
+  thread: ThreadView;
+  version: number;                                     // 새 원문 version
+  edits: { start: number; end: number; text: string }[];   // 보낸 version의 저장된 글 기준 — 편집기가 서버 고침으로 얹는다
+  saved_at: string;
+}
+
+interface AssignedView {                               // 나에게 열린 차수
+  revision_id: number;
+  document: { id: number; doc_no: string | null; title: string; kind: string };
+  seq: number;
+  rev: string | null;
+  langs: DocLang[];
+  round: { id: number; no: number; due_on: string; sent_at: string };
+  requested_by: ReviewPerson;
+  done_at: string | null;
+}
+```
+
+## 길
+
+| 길 | 본문 | 답 | 거절(그 밖에 404 · 409 `revision_not_draft` · 403 `not_allowed`) |
+|---|---|---|---|
+| `GET /api/revisions/{id}/review` | | `ReviewOverview` | |
+| `POST /api/revisions/{id}/review/rounds` | `{reviewers: string[], due_on: string \| null, message: string, send: boolean}` | 201 `RoundView` | `review_round_active` 409 · `review_no_reviewers` · `review_due_required` · `review_due_past` · `review_reviewer_invalid {login_id, reason}` 422(보낼 때만 보는 것: 검토자 하나 이상 · 마감일) |
+| `PATCH /api/review/rounds/{id}` | `{reviewers?, due_on?, message?}`(reviewers는 전체 목록) | `RoundView` | `review_round_closed` 409 + 위 422(열린 차수는 검토자 · 마감일을 비울 수 없다) |
+| `POST /api/review/rounds/{id}/send` | | `RoundView` | `review_round_not_draft` 409 + 위 422 |
+| `POST /api/review/rounds/{id}/close` | | `RoundView` | `review_round_closed` 409 |
+| `DELETE /api/review/rounds/{id}` | | 204 | `review_round_not_draft` 409(초안만 버린다) |
+| `POST /api/review/rounds/{id}/done` | `{done: boolean}` | `RoundView` | `review_round_closed` 409 · `review_not_participant` 403(검토자만) |
+| `GET /api/revisions/{id}/review/threads?lang=` | | `ThreadsView`(`lang`이 없으면 모든 언어) | |
+| `POST /api/revisions/{id}/review/threads` | `{lang, kind: "comment" \| "suggestion", anchor: {block_id, quote, prefix, suffix, start} \| null, suggestion_text: string \| null, body: string}` | 201 `ThreadView` | `review_not_participant` 403 · `review_anchor_not_found` 422(그 사이 원문이 바뀌어 고른 글이 없다) |
+| `POST /api/review/threads/{id}/messages` | `{body}` | 201 `ThreadView` | `review_not_participant` 403 |
+| `PATCH /api/review/messages/{id}` | `{body, suggestion_text?}`(suggestion_text는 제안의 첫 글만) | `ThreadView` | `review_message_locked` 409(남의 글 · 답글이 있음 · 닫힌 의견) |
+| `DELETE /api/review/messages/{id}` | | `{thread: ThreadView \| null}`(첫 글을 지우면 의견째 — null) | `review_message_locked` 409 |
+| `POST /api/review/threads/{id}/accept` | `{version}` | `AppliedView` | `review_thread_closed` 409 · `review_cannot_apply {reason: stale \| markup}` 409 · `version_conflict` 409 · `not_author` 403 |
+| `POST /api/review/threads/{id}/unaccept` | `{version}` | `AppliedView` | `review_unaccept_changed` 409 · `review_thread_closed` 409(받은 의견이 아님) · `version_conflict` · `not_author` |
+| `POST /api/review/threads/{id}/reject` | `{body?: string}`(까닭 — 답글로 남는다) | `ThreadView` | `review_thread_closed` 409 |
+| `POST /api/review/threads/{id}/resolve` | `{applied: boolean, body?: string}` | `ThreadView` | `review_thread_closed` 409 |
+| `POST /api/review/threads/{id}/reopen` | | `ThreadView` | `review_thread_closed` 409(열려 있거나 받은 의견) |
+| `GET /api/review/assigned` | | `AssignedView[]`(안 끝낸 것 먼저 → 마감 가까운 차례) | |
+| `GET /api/directory/employees?q=&dept_code=&limit=` | | 지금 꼴(`dept_code`는 그 부서와 아래 부서 사람만 — 차수 창 "부서에서 고르기") | |
+
+## 규칙
+
+- **새 의견**: 판이 초안이고 차수가 열려 있을 때 그 차수 검토자(의견 · 고침 제안)와 그 판 원문의 작성자들(의견만).
+- **답글**: 참여자(작성자들 · 이 판 모든 차수의 검토자 · 관리자), 판이 초안일 때. 거절 · 닫힌 의견에 답글을 달면 다시 열린다(받은 의견은 그대로 받은 채).
+- **받기 · 받기 취소**: 그 언어 원문의 작성자만. **거절 · 닫기 · 다시 열기**: 그 판 원문의 작성자 중 하나나 관리자.
+- **따라 고칠 것**: 두 언어 판에서 제안을 받거나 의견을 `applied: true`로 닫으면 다른 언어의 같은 표지 블록에 `follow_up` 의견이 열린다(블록이 없으면 문서 전체). 따라 고칠 것을 닫을 때는 또 만들지 않는다. 받기를 취소하면 아직 열려 있고 글이 없는 짝은 지운다.
+- **얼림**: 막지 않는다. 열린 차수는 `closed_reason: "frozen"`으로 닫히고 얼림 사건 payload에 `open_thread_ids`가 남는다. 화면이 얼리기 전에 열린 의견을 세어 묻는다.
+- 한도: 고른 글 2,000자 · 제안 글 4,000자 · 글 4,000자 · 메일 글 2,000자 · 검토자 50명.
