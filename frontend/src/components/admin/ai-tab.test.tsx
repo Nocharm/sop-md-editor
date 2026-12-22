@@ -1,4 +1,5 @@
 // AI 탭 시험 — 켜짐 · 꺼짐 · 설정 문제마다의 글, 모델 표와 기능별 수(0건 · 긴 이름), 시험(성공 · 까닭 · 서버 오류 · 멈춤 · 차례로), 시험 뒤 다시 읽기, 수만 복사(주소 · 사람이 들어갈 길이 없음 · 폴백).
+import { Activity, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AiAdmin, AiTestResult } from "@/lib/api-admin";
@@ -46,16 +47,30 @@ describe("AiTab status", () => {
     expect(hasTestId("ai-test-all")).toBe(false); // one model: nothing to run in order
   });
 
-  it("says AI is off and how to turn it on, with every test button off", async () => {
-    stubApi({ [LIST]: () => json(200, makeData({ is_on: false, models: [{ name: "model-b", last_ok_at: null, last_failed_at: null, last_code: null }], uses: [] })) });
+  it("says AI is off and how to turn it on, and that the model settings were not read (the server sends none while off)", async () => {
+    stubApi({ [LIST]: () => json(200, makeData({ is_on: false, models: [], uses: [] })) });
     await renderUi(<AiTab />);
     expect(findTestId("ai-state").getAttribute("data-on")).toBe("false");
     expect(readTestId("ai-state")).toContain("AI_ENABLED=true");
     expect(readTestId("ai-state")).toContain("setup-once.md");
-    expect(findTestId<HTMLButtonElement>("ai-test-run-0").disabled).toBe(true);
-    expect(readTestId("ai-model-ok-0")).toBe("never");
+    expect(readTestId("ai-models-empty")).toContain("not read");
+    expect(readTestId("ai-models-empty")).not.toContain("No model name");
     expect(hasTestId("ai-uses-empty")).toBe(true);
     expect(hasTestId("ai-uses")).toBe(false);
+  });
+
+  it("keeps the models of a setting problem on the screen with every test button off", async () => {
+    stubApi({ [LIST]: () => json(200, makeData({ is_on: false, problems: ["bad_url"], models: [{ name: "model-b", last_ok_at: null, last_failed_at: null, last_code: null }], uses: [] })) });
+    await renderUi(<AiTab />);
+    expect(findTestId<HTMLButtonElement>("ai-test-run-0").disabled).toBe(true);
+    expect(readTestId("ai-model-ok-0")).toBe("never");
+  });
+
+  it("says no model name is set only for no_model, and that the settings could not be read for a bad AI_ENDPOINTS", async () => {
+    stubApi({ [LIST]: () => json(200, makeData({ is_on: false, problems: ["no_model"], models: [] })) });
+    await renderUi(<AiTab />);
+    expect(readTestId("ai-models-empty")).toContain("No model name");
+    expect(readTestId("ai-problem-no_model")).toContain("AI_BASE_URL");
   });
 
   it("names the env to fix for each setting problem and shows a code it does not know as sent", async () => {
@@ -68,7 +83,13 @@ describe("AiTab status", () => {
     expect(readTestId("ai-problem-no_model")).toContain("AI_MODEL");
     expect(readTestId("ai-problem-public_address")).toContain("AI_ALLOW_PUBLIC_ADDRESS");
     expect(readTestId("ai-problem-brand_new_code")).toBe("brand_new_code");
-    expect(hasTestId("ai-models-empty")).toBe(true);
+    expect(readTestId("ai-models-empty")).toContain("No model name"); // no_model is among these
+  });
+
+  it("says the model settings could not be read for a bad AI_ENDPOINTS alone", async () => {
+    stubApi({ [LIST]: () => json(200, makeData({ is_on: false, problems: ["bad_endpoints"], models: [] })) });
+    await renderUi(<AiTab />);
+    expect(readTestId("ai-models-empty")).toContain("could not be read");
   });
 
   it("keeps saying AI is on when only a public address came up while running", async () => {
@@ -206,7 +227,7 @@ describe("AiTab copy", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     const text = String((writeText.mock.calls as unknown[][])[0][0]);
     expect(text).toContain("main/model-a");
-    expect(text).toContain("failed language=3 timeout=1");
+    expect(text).toContain("sent back language=3 timeout=1");
     expect(text).toContain("problems: public_address");
     expect(text).not.toMatch(/https?:|@|token\b|login/i);
     expect(readTestId("ai-copy-result")).toBe("Copied");
@@ -220,7 +241,61 @@ describe("AiTab copy", () => {
     await renderUi(<AiTab />);
     await clickTestId("ai-copy");
     expect(exec).toHaveBeenCalledWith("copy");
-    expect(readTestId("ai-copy-result")).toContain("Could not copy");
+    expect(readTestId("ai-copy-failed")).toContain("Could not copy");
+    expect(findTestId<HTMLTextAreaElement>("ai-copy-text").readOnly).toBe(true);
+    expect(findTestId<HTMLTextAreaElement>("ai-copy-text").value).toContain("main/model-a"); // the person can select it by hand
     Reflect.deleteProperty(document, "execCommand");
+  });
+});
+
+describe("AiTab leaving", () => {
+  const TWO = [{ name: "a", last_ok_at: null, last_failed_at: null, last_code: null }, { name: "b", last_ok_at: null, last_failed_at: null, last_code: null }];
+
+  function Harness() {
+    const [isShown, setShown] = useState(true);
+    return (
+      <>
+        <button data-testid="toggle" onClick={() => setShown((value) => !value)} />
+        <Activity mode={isShown ? "visible" : "hidden"}>
+          <AiTab />
+        </Activity>
+      </>
+    );
+  }
+
+  it("cuts the call and does not ask the next model when the tab is left, and shows Stopped on return", async () => {
+    const asked: unknown[] = [];
+    let aborted = 0;
+    stubApi({
+      [LIST]: () => json(200, makeData({ models: TWO })),
+      [TEST]: (init) =>
+        new Promise<Response>((_resolve, reject) => {
+          asked.push(bodyOf(init));
+          init?.signal?.addEventListener("abort", () => {
+            aborted += 1;
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        }),
+    });
+    await renderUi(<Harness />);
+    await clickTestId("ai-test-all");
+    await clickTestId("toggle"); // leave the tab
+    expect(aborted).toBe(1);
+    await clickTestId("toggle"); // come back
+    expect(asked).toEqual([{ model: "a" }]);
+    expect(findTestId("ai-test-result-0").getAttribute("data-state")).toBe("stopped");
+    expect(hasTestId("ai-test-result-1")).toBe(false);
+    expect(hasTestId("ai-test-stop")).toBe(false);
+  });
+
+  it("puts the focus on the models title after Stop so the keyboard does not fall to the page", async () => {
+    stubApi({
+      [LIST]: () => json(200, makeData()),
+      [TEST]: (init) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+    });
+    await renderUi(<AiTab />);
+    await clickTestId("ai-test-run-0");
+    await clickTestId("ai-test-stop");
+    expect(document.activeElement?.tagName).toBe("H3");
   });
 });

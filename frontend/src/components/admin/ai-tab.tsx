@@ -1,7 +1,8 @@
 // 관리 · AI 탭 — 켜짐 · 꺼짐 한 줄(꺼졌으면 켜는 법 · 설정 문제마다 고칠 줄), 모델마다 마지막 성공 · 실패와 시험(하나 또는 차례로, 멈춤 있음), 지난 30일 기능별 수, 수만 복사. 주소 · 토큰 · 글은 서버가 보내지 않는다.
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { buildAiUsageText, findAiLabelKey, findFailureHintKey, formatLatency, sortFailures } from "@/lib/ai-admin-model";
@@ -10,6 +11,7 @@ import { getAiAdmin, testAiModel, type AiTestResult } from "@/lib/api-admin";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/documents-model";
 import { useLang, useT, type Translate } from "@/lib/i18n";
+import { useAbortOnLeave } from "@/lib/use-abort-on-leave";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
 const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
@@ -34,7 +36,9 @@ export function AiTab() {
   const ai = useKeptResource("admin-ai", () => getAiAdmin());
   const [tests, setTests] = useState<Record<string, TestState>>({});
   const [stopper, setStopper] = useState<AbortController | null>(null);
-  const [copyResult, setCopyResult] = useState<"copied" | "failed" | null>(null);
+  const [copy, setCopy] = useState<{ text: string; isCopied: boolean } | null>(null);
+  const modelsTitle = useRef<HTMLHeadingElement>(null); // 멈춤 단추가 사라지면 포커스가 갈 자리
+  useAbortOnLeave(stopper); // 떠나거나 탭을 옮기면 끊고 남은 모델도 부르지 않는다
 
   const data = ai.data;
   const isTesting = stopper !== null;
@@ -44,6 +48,7 @@ export function AiTab() {
     const controller = new AbortController();
     setStopper(controller);
     setTests({});
+    let isStopped = false;
     for (const name of names) {
       setTests((prev) => ({ ...prev, [name]: { kind: "waiting" } }));
       try {
@@ -52,17 +57,22 @@ export function AiTab() {
       } catch (caught) {
         const state: TestState = isAbort(caught) ? { kind: "stopped" } : { kind: "error", error: caught };
         setTests((prev) => ({ ...prev, [name]: state }));
-        if (isAbort(caught)) break; // 멈추면 남은 모델도 부르지 않는다
+        if (isAbort(caught)) {
+          isStopped = true;
+          break; // 멈추면 남은 모델도 부르지 않는다
+        }
       }
     }
-    setStopper(null);
+    flushSync(() => setStopper(null)); // 멈춤 단추가 지워진 뒤에 포커스를 옮긴다
+    if (isStopped) modelsTitle.current?.focus();
     ai.reload(); // 시험도 기록에 한 줄이라 마지막 성공 · 실패가 바뀐다
   }
 
   async function handleCopy() {
     if (!data) return;
     // copyText는 첫 await 앞에서 복사한다 — 평문 HTTP의 execCommand 폴백은 누른 그 순간에만 된다
-    setCopyResult((await copyText(buildAiUsageText(data))) ? "copied" : "failed");
+    const text = buildAiUsageText(data);
+    setCopy({ text, isCopied: await copyText(text) });
   }
 
   function renderTest(name: string, index: number) {
@@ -108,7 +118,9 @@ export function AiTab() {
 
           <section className={TILE_CLASS}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">{t("admin.ai.models-title")}</h3>
+              <h3 ref={modelsTitle} tabIndex={-1} className="text-sm font-semibold outline-none">
+                {t("admin.ai.models-title")}
+              </h3>
               <div className="flex flex-wrap items-center gap-2">
                 {isTesting ? (
                   <Button data-testid="ai-test-stop" size="sm" onClick={() => stopper?.abort()}>
@@ -124,7 +136,7 @@ export function AiTab() {
             </div>
             {data.models.length === 0 ? (
               <p data-testid="ai-models-empty" className="text-ink-3">
-                {t("admin.ai.models-empty")}
+                {t(data.problems.includes("no_model") ? "admin.ai.models-empty" : !data.is_on && data.problems.length === 0 ? "admin.ai.models-off" : "admin.ai.models-unread")}
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -178,9 +190,9 @@ export function AiTab() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">{t("admin.ai.use-title", { days: data.days })}</h3>
               <div className="flex flex-wrap items-center gap-2">
-                {copyResult ? (
-                  <span data-testid="ai-copy-result" className="text-xs text-ink-3">
-                    {t(copyResult === "copied" ? "admin.ai.copied" : "admin.ai.copy-failed")}
+                {copy?.isCopied ? (
+                  <span data-testid="ai-copy-result" role="status" className="text-xs text-ink-3">
+                    {t("admin.ai.copied")}
                   </span>
                 ) : null}
                 <Button data-testid="ai-copy" size="sm" onClick={handleCopy}>
@@ -189,6 +201,17 @@ export function AiTab() {
               </div>
             </div>
             <p className="text-xs text-ink-3">{t("admin.ai.copy-note")}</p>
+            {copy && !copy.isCopied ? (
+              <>
+                <p data-testid="ai-copy-failed" role="alert" className="text-xs text-warn">
+                  {t("admin.ai.copy-failed")}
+                </p>
+                <textarea data-testid="ai-copy-text" readOnly rows={8} value={copy.text} aria-label={t("admin.ai.copy")} className="w-full rounded-md border border-line-2 bg-surface p-2 font-mono text-xs" />
+              </>
+            ) : null}
+            <p data-testid="ai-failed-note" className="text-xs text-ink-3">
+              {t("admin.ai.failed-note")}
+            </p>
             {data.uses.length === 0 ? (
               <p data-testid="ai-uses-empty" className="text-ink-3">
                 {t("admin.ai.use-empty", { days: data.days })}

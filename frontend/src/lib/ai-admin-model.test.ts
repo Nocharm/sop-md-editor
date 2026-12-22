@@ -55,7 +55,7 @@ describe("buildAiUsageText", () => {
         "- main/model-a: last ok 2026-12-22T09:00:00+09:00, last failed 2026-12-21T10:00:00+09:00 (timeout)",
         "- model-b: last ok never, last failed never",
         "features:",
-        "- draft: calls 12, pieces 40, failed language=3 timeout=1, median 3.2 s, tokens 12345",
+        "- draft: calls 12, pieces 40, sent back language=3 timeout=1, median 3.2 s, tokens 12345",
       ].join("\n"),
     );
   });

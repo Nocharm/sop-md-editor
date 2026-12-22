@@ -39,7 +39,7 @@ function describeUse(use: AiUseRow): string {
   const failed = sortFailures(use.failed)
     .map(([code, count]) => `${code}=${count}`)
     .join(" ");
-  return `- ${use.feature}: calls ${use.calls}, pieces ${use.items}, failed ${failed || "none"}, median ${formatLatency(use.median_ms)}, tokens ${use.tokens}`;
+  return `- ${use.feature}: calls ${use.calls}, pieces ${use.items}, sent back ${failed || "none"}, median ${formatLatency(use.median_ms)}, tokens ${use.tokens}`;
 }
 
 /**
