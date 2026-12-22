@@ -24,9 +24,10 @@ interface PreviewPaneProps {
 export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = false, mediaLoader, onSelectLine }: PreviewPaneProps) {
   const t = useT();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const safeHtml = useMemo(() => sanitizePreviewHtml(html), [html]);
-  useMediaBlobs(mediaLoader, root, safeHtml);
-  useScrollSync(view, root, safeHtml);
+  // 객체째 고정한다(components/preview-html.tsx와 같은 까닭) — 새 객체면 React가 innerHTML을 다시 써서, 저장 상태가 바뀌기만 해도 채운 그림과 고른 글이 사라진다
+  const safeHtml = useMemo(() => ({ __html: sanitizePreviewHtml(html) }), [html]);
+  useMediaBlobs(mediaLoader, root, safeHtml.__html);
+  useScrollSync(view, root, safeHtml.__html);
 
   function handleClick(event: MouseEvent<HTMLDivElement>) {
     const target = event.target;
@@ -59,7 +60,7 @@ export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = f
         </p>
       ) : (
         // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
-        <div className="md-doc" onClick={handleClick} dangerouslySetInnerHTML={{ __html: safeHtml }} />
+        <div className="md-doc" onClick={handleClick} dangerouslySetInnerHTML={safeHtml} />
       )}
     </div>
   );
