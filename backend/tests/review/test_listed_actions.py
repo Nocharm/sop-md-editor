@@ -29,11 +29,12 @@ PEOPLE = (AUTHOR, AUTHOR, OTHER, REVIEWER, REVIEWER, "dev.admin")  # 원문을 �
 THREAD_ACTIONS = ("accept", "unaccept", "reject", "resolve", "reopen", "reply")
 LATE_REFUSALS = {"review_cannot_apply", "review_unaccept_changed"}  # 목록은 넣어 보지 않고 판정한다 — 넣어 봐야 아는 까닭만 남는다
 EDITS = (("30분", "40분"), ("40분", "30분"), ("세척", "헹굼"), ("헹굼", "세척"), ("확인", "점검"), ("점검", "확인"))
-SOURCE = REVIEW_SOURCE + "\n정제수로 30분 동안 세척한 뒤 세척 상태를 확인하고 30분 말린다. {#b-p003}\n"
+DRAWING = '\n{#b-f001}\n```mermaid\nflowchart TD\n    n1["세척 30분"]\n    n2{"확인"}\n    n3[확인 40분]\n    n1 --> n2\n    n2 -->|"예 (30분)"| n3\n    n2 -->|아니오| n1\n```\n'
+SOURCE = REVIEW_SOURCE + "\n정제수로 30분 동안 세척한 뒤 세척 상태를 확인하고 30분 말린다. {#b-p003}\n" + DRAWING
 
 
 def add_thread(client: TestClient, rng: random.Random, ids: DocIds, who: str, lang: str, listed: list[str]) -> None:
-    block = build_review_source(get_source(client, ids, AUTHOR, lang)["source"]).get_block(rng.choice(("b-p001", "b-p002", "b-p003", "b-t001")))
+    block = build_review_source(get_source(client, ids, AUTHOR, lang)["source"]).get_block(rng.choice(("b-p001", "b-p002", "b-p003", "b-t001", "b-f001")))
     words = [found.group() for found in re.finditer(r"[^\s]+", block.text)] if block is not None else []
     if block is None or not words:
         return
