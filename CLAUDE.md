@@ -51,7 +51,7 @@ npm start                                   # build 뒤 electron . — 서버 �
 ## 체크리스트 — 같이 움직여야 하는 곳
 
 - **새 env — 3곳:** backend `app/settings.py` · `.env.example` · `docker-compose.yml` backend `environment:`(`VAR: ${VAR:-}`). backend에 `env_file`이 없어 compose에 빠지면 서버에서만 조용히 기본값이다. 시크릿 값은 어디에도 쓰지 않는다.
-- **방언 문법을 바꾸면** 서버 파서 · 검사 · Typst 변환 · 편집기 넣기 도움 · 설계 §6.2 표를 같은 커밋에서.
+- **방언 문법을 바꾸면** 서버 파서 · 원문 자리(`app/dialect/positions.py`) · 검사 · Typst 변환 · 편집기 넣기 도움 · 설계 §6.2 표를 같은 커밋에서.
 - **화면 · 동작 · 라벨을 바꾸면** 사용 설명서(생기면)도 같은 커밋에서.
 
 ## Operations / Deployment
