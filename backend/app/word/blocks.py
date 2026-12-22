@@ -27,6 +27,7 @@ from app.word.clauses import (
     is_sentence,
     read_mark,
 )
+from app.word.meta import TITLE_STYLES
 from app.word.tables import (
     EN_HEADS,
     KO_HEADS,
@@ -124,6 +125,10 @@ class Block:
     is_auto_numbered: bool = False  # 이 번호는 Word에 하나뿐인데 다른 언어의 짝이 이미 썼다(W3이 적는다) — 누락 대조가 둘로 세지 않는다
     list_key: tuple[str, ...] = ()  # 번호를 이어 세는 목록
     scope: int = 0  # 같은 칸 · 글상자 안인가 — 목록은 그 안에서만 이어진다
+    pair_row: int = 0  # 국문 | 영문 두 열 표의 행(문서 안 번호, 0이면 그런 표 밖) — 같은 행의 두 언어는 서로의 번역이다
+    order: int = 0  # Word 안의 차례 — 언어로 갈라 줄이 뒤섞인 뒤에도 누락 대조가 원래 차례로 본다
+    is_title: bool = False  # 문서 제목의 꼴(제목 스타일) — 세트가 둘인 문서의 둘째 제목은 본문 가운데 있다
+    is_copy: bool = False  # Word에는 하나뿐인데 한 번 더 넣은 사본이다(W3이 적는다) — 다른 자리에서 사라진 같은 글을 가려 주지 않게
     findings: list[Finding] = field(default_factory=list)
     inserted: list[str] = field(default_factory=list)
 
@@ -172,12 +177,15 @@ class _Entry:
     keys: list["_Entry"] = field(default_factory=list)  # group — 이 가운데 조항이 있어야 연다(비면 늘 연다)
     dropped: list[Dropped] = field(default_factory=list)  # group — 열 때 버리는 글(머리 행 · 줄 글자)
     starts_row: bool = False  # 단계 표의 새 행 — 앞 행 칸의 목록 아래로 들어가지 않는다
+    is_title: bool = False  # 제목 스타일이 걸린, 글뿐인 한 줄
+    pair_row: int = 0
     line: int = 0
 
 
-def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_texts: Sequence[str]) -> Body:
-    """본문 → 블록. head_texts는 문서 머리로 옮긴 글(문서 번호 · 제목) — 첫 조항 앞의 같은 줄은 버린다(D68)."""
-    collector = _Collector(reader, is_wi=is_wi)
+def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_texts: Sequence[str], opens_columns: bool | None = None) -> Body:
+    """본문 → 블록. head_texts는 문서 머리로 옮긴 글(문서 번호 · 제목) — 첫 조항 앞의 같은 줄은 버린다(D68). opens_columns는 국문 | 영문 두 열 표를
+    푸는지 — None이면 꼴을 보고, 배치가 정해진 뒤(W3)에는 표로 두거나(False) 두 열 표를 모두 푼다(True)."""
+    collector = _Collector(reader, is_wi=is_wi, opens_columns=opens_columns)
     entries = collector.walk(tree.body, 0)
     everything = list(_iter_entries(entries))
     lines = [entry for entry in everything if entry.mark is not None and entry.mark.kind in ("clause", "appendix") or entry.role == "appendix"]
@@ -213,12 +221,14 @@ def _is_styled(entry: _Entry, mark: NumberMark) -> bool:
 
 
 class _Collector:
-    def __init__(self, reader: InlineReader, *, is_wi: bool) -> None:
+    def __init__(self, reader: InlineReader, *, is_wi: bool, opens_columns: bool | None) -> None:
         self.reader = reader
         self.is_wi = is_wi
+        self.opens_columns = opens_columns
         self.table_kinds: Counter[str] = Counter()
         self.chapter_titles: dict[tuple[str, int], str] = {}  # WI 목차 표의 (언어, 장) → 제목 — "Chapter 3."뿐인 머리 칸을 채운다
         self._scopes = itertools.count(1)
+        self._pair_rows = itertools.count(1)
         self._lines = itertools.count()
 
     def count_lines(self) -> int:
@@ -251,7 +261,7 @@ class _Collector:
         if (caption := self._read_numbered_caption(node, parts)) is not None:
             parts, number = [caption], None  # 번호를 글로 적었다
         text = " ".join(read_plain(part.pieces) for part in parts if part.kind == "line")
-        if node.toc_reasons and text and _is_toc_line(node, text) and all(part.kind == "line" and _is_bare_text(part.pieces, part.inserted) for part in parts):
+        if node.toc_reasons and text and _is_toc_line(node, text) and all(part.kind == "line" and is_bare_text(part.pieces, part.inserted) for part in parts):
             role = "maybe" if set(node.toc_reasons) == {"leader"} else ""
             pieces = tidy_pieces([Piece("text", f"{read_number_label(node)} "), *(piece for part in parts for piece in [*part.pieces, Piece("text", " ")])])
             return [_Entry("toc", pieces, role=role, scope=scope, lang=lang, texts=[self.reader.read_shown(node)], line=next(self._lines))]
@@ -277,6 +287,8 @@ class _Collector:
                 entry.role = "appendix"
             mates.append(entry)
             entries.append(entry)
+        if node.style_name.casefold() in TITLE_STYLES and len(entries) == 1 and entries == mates:
+            entries[0].is_title = is_bare_text(entries[0].pieces, entries[0].inserted)
         if number is not None and number.label and not mates:
             self._place_bare_number(number, entries, level, lang)
         if node.number is not None and not node.number.is_resolved and entries:
@@ -410,7 +422,7 @@ class _Collector:
 
     def read_table(self, table: Table, lang: str, scope: int) -> list[_Entry]:
         grid = build_grid(table)
-        kind = classify_table(grid, is_wi=self.is_wi)
+        kind = classify_table(grid, is_wi=self.is_wi, opens_columns=self.opens_columns)
         self.table_kinds[kind] += 1
         if kind == "toc":
             return self._read_toc_table(grid)
@@ -463,7 +475,7 @@ class _Collector:
             entries = self.walk(cell.nodes, scope, lang)
             is_alone = len(grid.cells) == 1 or (index == 0 and fold_name(cell.text) in PART_TITLES)
             if is_alone and len(entries) == 1 and _is_part_title(entries[0]):
-                if fold_name(cell.text) in TOC_TITLES and _is_bare_text(entries[0].pieces, entries[0].inserted):
+                if fold_name(cell.text) in TOC_TITLES and is_bare_text(entries[0].pieces, entries[0].inserted):
                     entries[0].kind, entries[0].texts = "toc", [cell.text]
                 else:
                     entries[0].role = "part"
@@ -472,7 +484,7 @@ class _Collector:
 
     def _read_columns(self, grid: Grid) -> list[_Entry]:
         """국문 | 영문 두 열이 본문인 표 — 행마다 두 언어의 덩이를 번갈아 낸다(짝짓기가 이웃을 보게)."""
-        ko, _en = find_lang_columns(grid) or (0, 1)
+        ko, _en = find_lang_columns(grid, is_known=True) or (0, 1)
         scopes = {0: next(self._scopes), 1: next(self._scopes)}
         out: list[_Entry] = []
         pending = [Finding("lang_columns_opened", " | ".join(cell.shown for cell in grid.rows[0]))]
@@ -482,6 +494,9 @@ class _Collector:
                 continue
             sides = [self.walk(cell.nodes, scopes[cell.col], "" if cell.colspan > 1 else "ko" if cell.col == ko else "en") for cell in row]
             entries = [entry for group in itertools.zip_longest(*sides) for entry in group if entry is not None]
+            number = next(self._pair_rows)
+            for entry in _iter_entries(entries):
+                entry.pair_row = number
             if entries and pending:
                 next(_iter_leaves(entries), entries[0]).findings.extend(pending)
                 pending = []
@@ -668,7 +683,7 @@ def _read_style_level(node: Paragraph) -> int:
     return min(max(int(found.group(1)), 1), MAX_HEADING_DEPTH) if found else 0
 
 
-def _is_bare_text(pieces: Sequence[Piece], inserted: Sequence[str]) -> bool:
+def is_bare_text(pieces: Sequence[Piece], inserted: Sequence[str]) -> bool:
     """버려도 글만 없어지는 줄인가 — 그림 · 아이콘 · 각주가 들었거나 지운 글이 섞였으면 아니다."""
     return not inserted and all(piece.kind == "text" and not piece.strike for piece in pieces)
 
@@ -947,7 +962,7 @@ class _Assembler:
             if entry is entry.mates[0]:
                 self.dropped.append(Dropped("head_line_dropped", " ".join(read_plain(mate.pieces) for mate in entry.mates)))
             return
-        if fold_name(text) in TOC_TITLES and _is_bare_text(entry.pieces, entry.inserted) and any(self._is_toc(item) for item in following):
+        if fold_name(text) in TOC_TITLES and is_bare_text(entry.pieces, entry.inserted) and any(self._is_toc(item) for item in following):
             self.dropped.append(Dropped("toc_dropped", _read_labeled_text(entry)))
         elif mark is not None and mark.kind == "clause" and id(entry) in self.accepted:
             self._add_clause(entry, mark)
@@ -964,7 +979,7 @@ class _Assembler:
     def _is_head_text(self, entry: _Entry) -> bool:
         """머리 칸으로 옮긴 문서 번호 · 제목 줄인가 — 번호가 있으면 이름이 같은 첫 조항이고, 문단의 다른 줄에 본문이 있으면 문단째 남긴다."""
         return bool(entry.mates) and all(
-            mate.mark is None and _is_bare_text(mate.pieces, mate.inserted) and _fold_title(read_plain(mate.pieces)) in self.head_texts for mate in entry.mates
+            mate.mark is None and is_bare_text(mate.pieces, mate.inserted) and _fold_title(read_plain(mate.pieces)) in self.head_texts for mate in entry.mates
         )
 
     def _is_item(self, mark: NumberMark) -> bool:
@@ -1048,6 +1063,7 @@ class _Assembler:
             return
         block.lang = block.lang or detect_lang(read_plain(block.pieces) or " ".join([*block.texts, *map(read_plain, block.captions)]))
         block.scope, block.findings, block.inserted, self.pending = entry.scope, findings, entry.inserted, []
+        block.pair_row, block.order, block.is_title = entry.pair_row, len(self.blocks), entry.is_title
         self.blocks.append(block)
 
 

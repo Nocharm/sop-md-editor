@@ -76,7 +76,7 @@ def run_word_worker_sync(
     limits: WordLimits | None = None,
     *,
     file_name: str = "",
-    lang: str | None = None,
+    layout: str | None = None,
     icons: dict[str, str] | None = None,
     timeout_s: float = WORKER_TIMEOUT_SECONDS,
     memory_mib: int = WORKER_MEMORY_MIB,
@@ -93,7 +93,7 @@ def run_word_worker_sync(
         return WorkerOutcome("rejected", TOO_LARGE, "file", limits.max_file_bytes)
     config = json.dumps(
         {
-            "limits": asdict(limits), "memory_mib": memory_mib, "max_meta_bytes": max_meta_bytes, "file_name": file_name, "lang": lang,
+            "limits": asdict(limits), "memory_mib": memory_mib, "max_meta_bytes": max_meta_bytes, "file_name": file_name, "layout": layout,
             "icons": icons or {}, "target": list(_target),
         },
         ensure_ascii=True,

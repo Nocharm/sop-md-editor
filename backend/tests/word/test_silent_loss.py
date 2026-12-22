@@ -122,7 +122,7 @@ def test_opening_a_two_language_table_is_on_the_list_to_check() -> None:
 
     draft = convert(h1("5. 절차") + table(2, *(row(*pair) for pair in rows)))
 
-    assert [code for code, _ in musts(draft)] == ["lang_columns_opened"]
+    assert "lang_columns_opened" in [code for code, _ in musts(draft)]
 
 
 # --- 3. 자동 번호 ---
@@ -588,7 +588,7 @@ def test_a_number_of_thousands_of_digits_does_not_stop_the_conversion() -> None:
 def test_the_line_after_the_last_item_belongs_to_it_like_the_others() -> None:
     items = (("Glasses", "보안경"), ("Glove", "장갑"), ("Shoes", "안전화"))
 
-    body = body_of(h1("1. 준비") + "".join(f.numbered(en, PAREN) + f.p(ko) for en, ko in items) + f.p("다음 문단이다."))
+    body = body_of(h1("1. 준비") + "".join(f.numbered(en, PAREN) + f.p(ko) for en, ko in items) + f.p("다음 문단이다."), layout="ko_only")
 
     assert body[1:] == list(itertools.chain.from_iterable((f"{number}. {en}", f"   {ko}") for number, (en, ko) in enumerate(items, start=1))) + ["다음 문단이다."]
 

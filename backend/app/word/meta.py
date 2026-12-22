@@ -11,10 +11,11 @@ from dataclasses import dataclass
 from app.word.clauses import is_sentence, read_mark
 from app.word.draft import DraftField
 from app.word.tables import Cell, build_grid, fold_name
-from app.word.text import clean_text, read_node_text
+from app.word.text import clean_text, detect_lang, read_node_text
 from app.word.types import Node, Paragraph, Table, WordTree
 
 COVER_NODES = 20  # 본문 앞에서 표지로 보는 노드 수(문단 · 표)
+TITLE_JOINER = " / "  # 제목이 언어마다 한 줄일 때 잇는 글 — 두 언어 문서면 convert.py가 도로 가른다
 MAX_TITLE_LINE_CHARS = 150
 
 _DOC_NO_RE = re.compile(r"(?<![A-Za-z0-9-])(?:SOP|WI)(?:-[A-Z0-9]{1,8})*-\d{1,6}(?![A-Za-z0-9])")
@@ -24,7 +25,7 @@ _FILE_REV_RE = re.compile(r"(?<![A-Za-z0-9])(?:v|ver|rev|r)\.?\s?(\d{1,3}(?:\.\d
 _REV_VALUE_RE = re.compile(r"\d{1,3}(?:\.\d{1,3})?|[A-Z]")
 _WI_WORDS_RE = re.compile(r"\bWI\b|Work\s*Instruction|작업\s*지[침시]서?", re.IGNORECASE)
 _SOP_WORDS_RE = re.compile(r"\bSOP\b|Standard\s*Operating\s*Procedure|표준\s*작업\s*절차서?", re.IGNORECASE)
-_TITLE_STYLES = ("title", "제목")
+TITLE_STYLES = ("title", "제목")
 _LABELS = {
     "doc_no": frozenset({"documentno", "docno", "documentnumber", "문서번호", "sopno", "sop번호", "wino", "절차서번호"}),
     "rev": frozenset({"ver", "version", "rev", "revision", "revno", "revisionno", "판", "판번호", "버전", "개정번호"}),
@@ -68,14 +69,15 @@ def read_head(tree: WordTree, file_name: str) -> tuple[DraftField, ...]:
     dept = _pick(_wrap(_read_labeled(headers, "dept"), "header"), _wrap(_read_labeled(cover, "dept"), "cover"))
     kind = _read_kind(doc_no, header_text, stem)
     found = {"doc_no": doc_no, "title": title, "type": kind, "rev": rev, "dept": dept}
-    return tuple(DraftField(name, item.value, item.origin) for name, item in found.items())
+    return tuple(DraftField(name, item.value, item.origin, lang="") for name, item in found.items())
 
 
 def list_head_texts(fields: Sequence[DraftField]) -> list[str]:
-    """머리 칸이 대신하는 본문 앞 줄의 글 — 문서 번호 · 제목 · 둘을 이은 줄."""
+    """머리 칸이 대신하는 본문 앞 줄의 글 — 문서 번호 · 제목 · 둘을 이은 줄. 언어마다 한 줄씩 적은 제목은 줄마다."""
     values = {field.name: field.value for field in fields}
     doc_no, title = values["doc_no"], values["title"]
-    return [doc_no, title, f"{doc_no} {title}", f"{title} {doc_no}"]
+    titles = dict.fromkeys([title, *title.split(TITLE_JOINER)])
+    return [doc_no, *(text for item in titles for text in (item, f"{doc_no} {item}", f"{item} {doc_no}"))]
 
 
 def _wrap(value: str, origin: str) -> _Found:
@@ -122,26 +124,35 @@ def _iter_paragraphs(nodes: Sequence[Node]) -> Iterator[Paragraph]:
                     yield from _iter_paragraphs(row.cells[0].nodes)
 
 
+def cut_doc_no(text: str) -> str:
+    """제목 줄에서 앞에 붙은 문서 번호와 그 뒤의 가름표를 뗀 글 — "SOP-QA-0101 -20 °C 보관"의 줄표는 영하라서 남긴다."""
+    found = _DOC_NO_RE.match(text)
+    return re.sub(r"^(?:[\s:·–—]|-(?!\s?\d))+", "", text[found.end() :]).rstrip(" -:·–—") if found is not None else text
+
+
 def _read_styled_title(cover: Sequence[Node]) -> str:
     """제목 스타일이 걸린 문단들 — 앞에 붙은 문서 번호는 그 칸으로 가므로 뗀다."""
-    texts = [_read_live(node) for node in _iter_paragraphs(cover) if node.style_name.casefold() in _TITLE_STYLES]
-    titles = [text[found.end() :].strip(" -:·–—") if (found := _DOC_NO_RE.match(text)) else text for text in texts]
-    return " / ".join(dict.fromkeys(filter(None, titles)))
+    texts = [_read_live(node) for node in _iter_paragraphs(cover) if node.style_name.casefold() in TITLE_STYLES]
+    titles = [title for text in texts for title in cut_doc_no(text).split(TITLE_JOINER)]  # "저울 사용 / Balance use" 다음 쪽의 "Balance use"를 또 잇지 않게
+    return TITLE_JOINER.join(dict.fromkeys(filter(None, titles)))
 
 
 def _read_title_line(cover: Sequence[Node]) -> tuple[str, str]:
-    """본문 앞의 "SOP-QA-0101 저울 사용" 한 줄 — (문서 번호, 제목). 첫 조항 뒤의 같은 꼴은 참조 줄이다."""
+    """본문 앞의 "SOP-QA-0101 저울 사용" 줄 — (문서 번호, 제목). 같은 번호의 줄이 언어마다 하나씩이면 제목을 잇는다. 첫 조항 뒤의 같은 꼴은 참조 줄이다."""
+    number = ""
+    titles: dict[str, str] = {}  # 언어 → 제목
     for node in _iter_paragraphs(cover):
         text = _read_live(node)
         mark = read_mark(text, node.number, is_styled=node.heading_level is not None)
         if mark is not None and mark.kind == "clause":
             break
         found = _DOC_NO_RE.match(text)
-        if found and len(text) <= MAX_TITLE_LINE_CHARS and not is_sentence(text):
-            title = text[found.end() :].strip(" -:·–—")
-            if title:
-                return found.group(), title
-    return "", ""
+        if found and number in ("", found.group()) and len(text) <= MAX_TITLE_LINE_CHARS and not is_sentence(text):
+            title = cut_doc_no(text)
+            if title and detect_lang(title) not in titles:
+                number = found.group()
+                titles[detect_lang(title)] = title
+    return number, TITLE_JOINER.join(titles.values())
 
 
 def _read_labeled(nodes: Sequence[Node], name: str) -> str:
