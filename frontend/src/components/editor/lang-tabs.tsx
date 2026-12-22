@@ -10,7 +10,7 @@ interface LangTabsProps {
   langs: DocLang[]; // 판에 있는 원문의 언어(서버 차례 그대로 받아 영어 먼저 놓는다)
   addable: DocLang[]; // 서버 판정(addable_langs) — 이 사람이 지금 더할 수 있는 언어
   current: LangTabTarget;
-  busy: boolean; // 바꾸는 중 — 모든 단추를 막아 두 번 옮기지 않게
+  busy: boolean; // 바꾸는 중(두 번 옮기지 않게)이거나 판을 얼리는 중 — 모든 단추를 막는다
   hasPairs?: boolean; // 두 언어일 때 짝 보기 탭 — 검토 화면에는 없다
   onSelect: (target: LangTabTarget) => void; // 지금 탭은 부르지 않는다
   onAdd: (lang: DocLang) => void;

@@ -24,10 +24,10 @@ ALLOWED_CALLS = {
     ("package.py", "parse_xml"): {"fromstring"},
     ("package.py", "_scan_xml"): {"ParserCreate"},
     ("package.py", "open_package"): {"ZipFile"},
-    ("worker.py", "find_class"): {"import_module"},
+    ("child.py", "_run"): {"import_module"},
 }
-ALLOWED_IMPORTS = {  # (파일, 모듈) — 피클 · 동적 import는 허용 목록 풀기가 있는 worker만
-    ("worker.py", "pickle"), ("worker.py", "importlib"),
+ALLOWED_IMPORTS = {  # (파일, 모듈) — 동적 import는 자식이 부를 함수를 찾는 한 곳뿐이다. 피클은 어디서도 쓰지 않는다(경계는 JSON · 그림 덩이)
+    ("child.py", "importlib"),
 }
 ONLY_IN_PACKAGE = ("xml.parsers", "xml.parsers.expat")
 
@@ -107,7 +107,9 @@ def test_the_source_check_catches_each_kind_of_violation(bad: str) -> None:
 def test_type_only_imports_and_the_allowed_places_pass() -> None:
     assert find_violations("from xml.etree.ElementTree import Element, ParseError\nimport zipfile\n", "numbering.py") == []
     assert find_violations("def parse_xml(c):\n    return fromstring(c)\n", "package.py") == []
-    assert find_violations("import pickle\nimport importlib\ndef find_class(m):\n    importlib.import_module(m)\n", "worker.py") == []
+    assert find_violations("import importlib\ndef _run(m):\n    importlib.import_module(m)\n", "child.py") == []
+    assert find_violations("import pickle\n", "worker.py") != []  # 피클은 경계에서 없앴다(W1b) — 허용하는 파일이 없다
+    assert find_violations("import importlib\n", "worker.py") != []
     assert len(find_violations("def other(c):\n    return fromstring(c)\n", "package.py")) == 1
 
 

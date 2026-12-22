@@ -12,10 +12,11 @@ import { useT } from "@/lib/i18n";
 interface PublishDialogProps {
   revisionId: number;
   onDone: () => void;
+  onFailed: (error: unknown) => void; // 부르는 쪽이 판을 다시 읽을지 본다 — 이미 발행됐으면 이 창도 거둬진다
   onClose: () => void;
 }
 
-export function PublishDialog({ revisionId, onDone, onClose }: PublishDialogProps) {
+export function PublishDialog({ revisionId, onDone, onFailed, onClose }: PublishDialogProps) {
   const t = useT();
   const [approvedOn, setApprovedOn] = useState("");
   const [effectiveOn, setEffectiveOn] = useState("");
@@ -31,6 +32,7 @@ export function PublishDialog({ revisionId, onDone, onClose }: PublishDialogProp
     } catch (caught) {
       setError(caught);
       setIsBusy(false);
+      onFailed(caught);
     }
   }
 

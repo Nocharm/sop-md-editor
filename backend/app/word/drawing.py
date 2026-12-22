@@ -22,6 +22,7 @@ A_GRAPHIC = f"{{{A}}}graphic"
 A_XFRM, A_OFF, A_EXT, A_CH_OFF, A_CH_EXT = (
     f"{{{A}}}xfrm", f"{{{A}}}off", f"{{{A}}}ext", f"{{{A}}}chOff", f"{{{A}}}chExt",
 )
+A_CUST_GEOM = f"{{{A}}}custGeom"
 A_PRST_GEOM, A_LN, A_NO_FILL, A_HEAD_END, A_TAIL_END = (
     f"{{{A}}}prstGeom", f"{{{A}}}ln", f"{{{A}}}noFill", f"{{{A}}}headEnd", f"{{{A}}}tailEnd",
 )
@@ -109,7 +110,7 @@ def _read_children(
             if box is not None:
                 part = rel_targets.get(blip.get(x.R_EMBED, "")) if blip is not None else None
                 shapes.append(Shape("", "pic", box[0], box[1], box[2], box[3], part=part))
-        elif child.tag == WPG_GRP_SP and depth < MAX_GROUP_DEPTH:
+        elif child.tag in (WPG_GRP_SP, WPG_WGP) and depth < MAX_GROUP_DEPTH:  # Word는 캔버스 안 묶음을 wgp로 쓴다
             group_xfrm = child.find(f"{WPG_GRP_SP_PR}/{A_XFRM}")
             box = _read_raw_box(group_xfrm)
             if box is not None:
@@ -127,7 +128,7 @@ def _read_shape(
     if box is None:
         return None
     geom_element = sp_pr.find(A_PRST_GEOM)
-    geom = geom_element.get("prst", "rect") if geom_element is not None else "rect"
+    geom = geom_element.get("prst", "rect") if geom_element is not None else "custGeom" if sp_pr.find(A_CUST_GEOM) is not None else "rect"  # 자유형은 이름이 없다 — 뒤 읽기가 "모르는 모양"으로 센다
     line = sp_pr.find(A_LN)
     has_line = line is None or line.find(A_NO_FILL) is None
     line_width, head, tail = 0, "", ""
@@ -145,7 +146,7 @@ def _read_shape(
         shape_id=ident.get("id", "")[:MAX_ID_CHARS] if ident is not None else "",
         geom=geom[:40], x=box[0], y=box[1], w=box[2], h=box[3],
         rot=round(_read_int(xfrm, "rot") / ROT_UNIT, 2) if xfrm is not None else 0.0,
-        flip_h=_is_true(xfrm, "flipH"), flip_v=_is_true(xfrm, "flipV"),
+        flip_h=_is_true(xfrm, "flipH") != (transform[0] < 0), flip_v=_is_true(xfrm, "flipV") != (transform[1] < 0),  # 뒤집힌 묶음 안의 선은 끝이 맞바뀐다
         has_line=has_line, line_width=line_width, head_end=head, tail_end=tail,
         is_connector=cnv is not None, nodes=nodes, font_size=size,
         start_id=start.get("id", "")[:MAX_ID_CHARS] if start is not None else None,
@@ -168,9 +169,13 @@ def _fit_group(xfrm: Element | None, box: tuple[int, int, int, int], transform: 
     child_w, child_h = (_read_int(ch_ext, "cx"), _read_int(ch_ext, "cy")) if ch_ext is not None else (width, height)
     scale_x = width / child_w if child_w > 0 else 1.0
     scale_y = height / child_h if child_h > 0 else 1.0
-    # 묶음 안: inner = (p - chOff) × scale + off, 그다음 바깥 변환
+    # 묶음 안: inner = (p - chOff) × scale + off, 그다음 바깥 변환. 뒤집힌 묶음(flipH · flipV, 180도 돌림은 둘 다)은 틀 안에서 거울상이다
+    turned = xfrm is not None and abs(_read_int(xfrm, "rot") / ROT_UNIT % 360 - 180) < 1
+    flip_x, flip_y = _is_true(xfrm, "flipH") != turned, _is_true(xfrm, "flipV") != turned
     sx, sy, tx, ty = transform
-    return (sx * scale_x, sy * scale_y, sx * (gx - child_x * scale_x) + tx, sy * (gy - child_y * scale_y) + ty)
+    local_x = (-scale_x, gx + width + child_x * scale_x) if flip_x else (scale_x, gx - child_x * scale_x)
+    local_y = (-scale_y, gy + height + child_y * scale_y) if flip_y else (scale_y, gy - child_y * scale_y)
+    return (sx * local_x[0], sy * local_y[0], sx * local_x[1] + tx, sy * local_y[1] + ty)
 
 
 def _read_raw_box(xfrm: Element | None) -> tuple[int, int, int, int] | None:
@@ -188,7 +193,9 @@ def _read_box(xfrm: Element | None, transform: Transform) -> tuple[int, int, int
         return None
     bx, by, width, height = raw
     sx, sy, tx, ty = transform
-    return round(bx * sx + tx), round(by * sy + ty), round(width * sx), round(height * sy)
+    x0, x1 = bx * sx + tx, (bx + width) * sx + tx  # 뒤집힌 묶음은 배율이 음수라 두 모서리 가운데 작은 쪽이 왼쪽 위다
+    y0, y1 = by * sy + ty, (by + height) * sy + ty
+    return round(min(x0, x1)), round(min(y0, y1)), round(abs(x1 - x0)), round(abs(y1 - y0))
 
 
 def _read_end(end: Element | None) -> str:

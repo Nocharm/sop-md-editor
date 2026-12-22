@@ -9,7 +9,7 @@ import { describeApiError } from "@/lib/api";
 import { getDocument } from "@/lib/api-documents";
 import { useT } from "@/lib/i18n";
 import { buildThreadHref } from "@/lib/lang-switch-model";
-import { useApiResource } from "@/lib/use-api-resource";
+import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 import { useMe } from "@/lib/use-me";
 
 export default function DocumentPage() {
@@ -18,7 +18,9 @@ export default function DocumentPage() {
   const { me } = useMe();
   const router = useRouter();
   const documentId = Number(params.id);
-  const { data, error, isLoading, reload } = useApiResource(`document-${documentId}`, () => getDocument(documentId));
+  const kept = useKeptResource(`document-${documentId}`, () => getDocument(documentId)); // 판 단추의 답이 끊겨 다시 읽다 또 끊겨도 목록과 쓰던 사유가 남는다
+  useRereadUntilReached(kept);
+  const { data, error, isLoading, reload } = kept;
 
   return (
     <section className="mx-auto flex max-w-4xl flex-col gap-5">

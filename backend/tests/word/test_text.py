@@ -72,7 +72,7 @@ def test_scripts_never_melt_into_the_number_before_them(text: str, kind: str, be
     ("one", "other"),
     [
         ("0.5 mL", "05 mL"), ("0.5 mL", "5 mL"), ("-20 °C", "20 °C"), ("- 20 °C", "20 °C"), ("2~8 °C", "28 °C"), ("2-8 °C", "28 °C"), ("± 2", "2"), ("≥ 95", "≤ 95"), ("95 %", "95"),
-        ("1,000", "1.000"), ("■ 적합", "적합"), ("■", "□"), ("(주의)", "주의"),
+        ("1,000", "1.000"), ("■ 적합", "적합"), ("■", "□"), ("(주의)", "주의"), ("10⁶", "106"), ("H₂O", "H2O"), ("m²", "m2"), ("10⁶", "10₆"),
     ],
 )
 def test_texts_that_mean_something_else_never_compare_equal(one: str, other: str) -> None:
@@ -81,7 +81,7 @@ def test_texts_that_mean_something_else_never_compare_equal(one: str, other: str
 
 @pytest.mark.parametrize(
     ("one", "other"),
-    [("영하  −20 °C", "영하 -20 ℃"), ("2 ～ 8", "2~8"), ("10⁶", "106"), ("①", "1"), ("점검  >  10", "점검 > 10"), ("ＡＢ", "AB"), ("☑ 적합", "■ 적합")],
+    [("영하  −20 °C", "영하 -20 ℃"), ("2 ～ 8", "2~8"), ("①", "1"), ("점검  >  10", "점검 > 10"), ("ＡＢ", "AB"), ("☑ 적합", "■ 적합")],
 )
 def test_spacing_and_width_do_not_matter(one: str, other: str) -> None:
     assert squash_text(one) == squash_text(other)

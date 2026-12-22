@@ -1,14 +1,16 @@
 """쓰기 — 이스케이프 · 서식 · 목록 번호 · 표 병합이 되읽어도 같은지, 다르면 서식을 덜고 그래도 다르면 말하는지(D60)."""
 
 import itertools
+import random
 from collections.abc import Sequence
 
 import pytest
 
 from app.dialect import build_doc_tree, check_dialect, parse_document
+from app.dialect.positions import iter_visible_runs
 from app.word.blocks import Block, CellText, TableText
 from app.word.markdown import Written, write_inline, write_source
-from app.word.text import Piece, make_pieces
+from app.word.text import Piece, make_pieces, tidy_pieces
 from tests.word.converting import list_shown
 
 META = {"doc_no": "SOP-QA-0001", "title": "합성 문서", "type": "SOP", "rev": "1.0", "dept": ""}
@@ -57,7 +59,7 @@ def test_text_that_looks_like_markup_is_shown_as_it_is(place: str) -> None:
         written = write(Block("para", pieces=make_pieces("앞 문단")), build_block(place, text), Block("para", pieces=make_pieces("뒤 문단")))
 
         shown = list_shown(written.source)
-        assert written.findings == (), text
+        assert [finding for _, finding in written.findings if (place, finding.code) != ("strike", "strike_lost")] == [], text  # 부호로 끝나고 글자가 붙은 취소선은 다 옮길 수 없다
         assert [issue for issue in check_dialect(parse_document(written.source)) if issue.severity == "block"] == [], text
         assert any(text.strip() in line for line in shown), (text, shown)
         assert (shown[0], shown[-1]) == ("앞 문단", "뒤 문단"), text
@@ -168,6 +170,41 @@ def test_the_front_matter_keeps_quotes_colons_and_dashes() -> None:
     assert {name: front[name] for name in meta} == meta
     assert front["lang"] == "en"
     assert written.findings == ()
+
+
+# --- 취소선 · 링크 ---
+
+BITS = ("압력", "2 bar", "(주의)", "–8", "%", " ", "±2", "*", "~", "[", "을", "3 °C", "“값”", ".", "a_b", "")
+
+
+def _draw_pieces(rng: random.Random) -> list[Piece]:
+    pieces = []
+    for _ in range(rng.randint(1, 6)):
+        style = {name: rng.random() < 0.3 for name in ("strike", "bold", "italic")}
+        pieces.append(Piece("text", "".join(rng.choices(BITS, k=rng.randint(1, 3))), href=rng.choice(("", "", "", "https://a.b/c_d?e=1&f")), **style))
+    return tidy_pieces([*pieces, Piece("text", "끝")])
+
+
+@pytest.mark.parametrize("group", range(4))
+def test_struck_text_stays_struck_or_is_reported_and_live_text_stays_live(group: int) -> None:
+    """부호 · 굵게 · 링크와 뒤섞인 취소선 — 되읽은 화면에서 글자마다 본다."""
+    for seed in range(group * 400, (group + 1) * 400):
+        rng = random.Random(seed)
+        pieces = _draw_pieces(rng)
+        block = rng.choice([Block("para", pieces=pieces), Block("heading", pieces=pieces, parts=(1,), level=1), Block("table", table=TableText(((CellText((tuple(pieces),)),),), 1, True))])
+
+        written = write(block)
+
+        shown = [
+            (char, any(name == "strike" for name, _ in marks), next((value or char for name, value in marks if name == "link"), ""))
+            for node in build_doc_tree(parse_document(written.source))["blocks"] for text, marks in iter_visible_runs(node) for char in text if not char.isspace()
+        ][1 if block.kind == "heading" else 0 :]
+        wanted = [(char, piece.strike, piece.href) for piece in pieces for char in piece.text if not char.isspace()]
+        lost = {code: "".join(finding.text for _, finding in written.findings if finding.code == code) for code in ("strike_lost", "link_lost")}
+        assert [char for char, _, _ in shown] == [char for char, _, _ in wanted], seed
+        assert [char for (char, is_struck, _), (_, was_struck, _) in zip(shown, wanted, strict=True) if is_struck and not was_struck] == [], seed
+        assert [char for (char, is_struck, _), (_, was_struck, _) in zip(shown, wanted, strict=True) if was_struck and not is_struck and char not in lost["strike_lost"]] == [], seed
+        assert all(bool(address) == bool(href) or href in lost["link_lost"] for (_, _, address), (_, _, href) in zip(shown, wanted, strict=True)), seed
 
 
 def test_places_without_a_picture_say_so_in_their_language() -> None:

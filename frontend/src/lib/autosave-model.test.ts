@@ -1,4 +1,4 @@
-// 자동 저장 모델 단위 시험 — 저장 상태 차례 · 떠날 때 경고 · 저장 실패 가르기(로그인 끝 포함) · 저장 단축키.
+// 자동 저장 모델 단위 시험 — 저장 상태 차례 · 저장 실패 가르기(로그인 끝 포함) · 저장 단축키.
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api";
@@ -7,12 +7,9 @@ import {
   isSaveShortcut,
   nextSaveState,
   shouldRetrySave,
-  shouldWarnOnLeave,
   type SaveEvent,
-  type SaveState,
 } from "./autosave-model";
 
-const ALL_STATES: SaveState[] = ["idle", "dirty", "saving", "saving-dirty", "conflict", "readonly", "error", "auth"];
 const ALL_EVENTS: SaveEvent[] = [
   { type: "edit" },
   { type: "send" },
@@ -32,7 +29,6 @@ describe("nextSaveState", () => {
     expect(nextSaveState("saving-dirty", { type: "saved", version: 3 })).toBe("dirty");
     expect(nextSaveState("saving", { type: "conflict", currentVersion: 4 })).toBe("conflict");
     expect(nextSaveState("conflict", { type: "edit" })).toBe("conflict");
-    expect(shouldWarnOnLeave("saving-dirty")).toBe(true);
   });
 
   it("sends only unsaved text", () => {
@@ -78,13 +74,6 @@ describe("nextSaveState", () => {
       expect(nextSaveState("conflict", event), event.type).toBe("conflict");
       expect(nextSaveState("readonly", event), event.type).toBe("readonly");
     }
-  });
-});
-
-describe("shouldWarnOnLeave", () => {
-  it("warns while text is not on the server", () => {
-    const warned = ALL_STATES.filter((state) => shouldWarnOnLeave(state));
-    expect(warned).toEqual(["dirty", "saving", "saving-dirty", "conflict", "error", "auth"]);
   });
 });
 

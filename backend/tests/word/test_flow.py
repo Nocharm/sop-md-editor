@@ -3,12 +3,13 @@
 import dataclasses
 
 from app.dialect import build_doc_tree, parse_document
+from app.dialect.flowchart.check import check_flowchart
 from app.dialect.flowchart.draw import draw_flowchart
 from app.dialect.flowchart.mermaid import format_flowchart, read_flowchart
 from app.dialect.flowchart.types import MAX_BOXES, Arrow, Box, Flowchart
 from app.word.audit import find_lost, list_units
 from app.word.flow import FlowDraft, find_flows, match_flow_boxes, read_flow
-from app.word.types import DrawingRef, Paragraph, Run, Shape, ShapeDrawing
+from app.word.types import DrawingRef, Paragraph, Run, Shape, ShapeDrawing, get_shape_text
 from tests.word import docx_factory as f
 from tests.word import shapes
 from tests.word.converting import convert, convert_body, list_codes
@@ -68,7 +69,8 @@ def test_glued_connectors_make_the_flowchart_with_labels_and_cells() -> None:
 
     draft = read_flow(drawing)
 
-    assert draft is not None and (draft.guessed, draft.loose, draft.rest) == (0, 0, ())
+    assert draft is not None and (draft.loose, draft.rest) == (0, ())
+    assert draft.guesses == ("아니오: 이상 있음? → 작업 시작", "예: 이상 있음? → 담당 부서에 알림")  # 붙은 선은 짐작이 아니지만 글상자를 선에 놓은 것은 짐작이다
     assert graph(draft.chart) == (
         [("n1", "terminal", "시작"), ("n2", "process", "장비 상태 확인"), ("n3", "decision", "이상 있음?"), ("n4", "process", "작업 시작"), ("n5", "process", "담당 부서에 알림"), ("n6", "terminal", "끝")],
         [("n1", "n2", ""), ("n2", "n3", ""), ("n3", "n5", "예"), ("n3", "n4", "아니오"), ("n5", "n6", ""), ("n4", "n6", "")],
@@ -88,7 +90,7 @@ def test_loose_connectors_find_the_nearest_boxes_and_count_the_guess() -> None:
 
     assert one is not None and two is not None
     assert graph(two.chart) == graph(one.chart)
-    assert (one.guessed, two.guessed) == (0, 6)
+    assert (one.guessed, two.guessed) == (2, 8)  # 글상자 둘의 자리 + 떨어진 선 여섯
 
 
 def test_lines_without_arrowheads_run_top_to_bottom_and_are_counted_as_guesses() -> None:
@@ -263,3 +265,306 @@ def test_a_box_without_a_partner_gets_a_new_id_that_does_not_collide() -> None:
     ids = [b.id for b in matched.boxes]
     assert ids[0] == "n1" and ids[2] == "n2" and ids[1] not in ("n1", "n2") and len(set(ids)) == 3
     assert (matched.arrows[0].source, matched.arrows[0].target) == ("n1", "n2")
+
+
+# --- 검토(opus)가 재현한 것 — 틀린 화살표나 바뀐 글이 조용히 들어가지 않는다 ---
+
+
+def shape_xml(ident: int, geom: str, box: tuple[int, int, int, int], content: str = "", *, line: bool = True) -> str:
+    """wps:wsp 도형 하나 — content는 w:txbxContent 안의 문단 XML 그대로(첨자 · 기호를 시험하려고)."""
+    x, y, cx, cy = box
+    body = f"<wps:txbx><w:txbxContent>{content}</w:txbxContent></wps:txbx>" if content else ""
+    ln = '<a:ln w="9525"/>' if line else "<a:ln><a:noFill/></a:ln>"
+    return (
+        f'<wps:wsp><wps:cNvPr id="{ident}" name="Shape {ident}"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+        f'<a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>{ln}</wps:spPr>{body}<wps:bodyPr/></wps:wsp>'
+    )
+
+
+def three_boxes_xml(middle: str) -> str:
+    return "".join(
+        [
+            shapes.shape(1, "flowChartTerminator", (1143000, 0, 1828800, 457200), "시작"),
+            shape_xml(2, "flowChartProcess", (1143000, 685800, 1828800, 457200), middle),
+            shapes.shape(3, "flowChartTerminator", (1143000, 1371600, 1828800, 457200), "끝"),
+            shapes.link(11, (2057400, 457200, 0, 228600), 1, 2),
+            shapes.link(12, (2057400, 1143000, 0, 228600), 2, 3),
+        ]
+    )
+
+
+def test_box_text_keeps_superscripts_and_symbols_like_any_other_text() -> None:
+    sup = '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>6</w:t></w:r>'
+    content = f"<w:p>{f.run('농도 10')}{sup}{f.run(' cells')}</w:p><w:p>{f.run('온도 25')}<w:r><w:rPr><w:rFonts w:ascii=\"Symbol\"/></w:rPr><w:sym w:font=\"Symbol\" w:char=\"F0B0\"/></w:r>{f.run('C')}</w:p>"
+
+    draft = convert_body(f"<w:p>{f.make_canvas_run(three_boxes_xml(content))}</w:p>")
+
+    source = draft.sources[0].text
+    assert "10⁶ cells" in source and "10<br>" not in source and "106" not in source
+    assert "25°C" in source  # 기호 글꼴의 도(°)는 PDF 글꼴에 있는 글자로
+    assert "text_lost" not in list_codes(draft) and "flow_draft" in list_codes(draft)
+
+
+def test_a_symbol_the_reader_cannot_name_is_reported_on_the_flowchart_block() -> None:
+    content = f'<w:p>{f.run("값 ")}<w:r><w:sym w:font="Symbol" w:char="F0FF"/></w:r></w:p>'
+
+    draft = convert_body(f"<w:p>{f.make_canvas_run(three_boxes_xml(content))}</w:p>")
+
+    assert [(item.code, item.block_id) for item in draft.report] == [("symbol_unknown", "b-0001"), ("flow_draft", "b-0001")]  # 까닭이 흐름도 블록에 달린다
+
+
+def test_a_picture_inside_a_box_text_is_pulled_out_as_a_picture() -> None:
+    content = f"<w:p>{f.run('점검 ')}{f.make_drawing_run('photo1.png', cx=1800000, cy=1200000)}</w:p>"
+
+    draft = convert_body(f"<w:p>{f.make_canvas_run(three_boxes_xml(content))}</w:p>")
+
+    assert "asset:" in draft.sources[0].text and "mermaid" in draft.sources[0].text
+    assert len(draft.images) == 1
+
+
+def test_a_chart_only_flowchart_still_makes_the_heading_a_heading() -> None:
+    body = f.p("1. 칭량 흐름", style="Heading1") + f"<w:p>{f.make_canvas_run(shapes.flow_shapes(True, glued=True))}</w:p>" + f.p("첨부 1 서식", style="Heading1") + f.p("본문")
+
+    source = convert_body(body).sources[0].text
+
+    assert "# 1 칭량 흐름" in source and "mermaid" in source and "# 첨부 1 서식" in source  # 흐름도만 든 줄이 제목 · 번호 줄을 목록으로 바꾸거나 지우지 않는다
+
+
+def test_a_text_box_in_between_does_not_push_yes_and_no_onto_other_arrows() -> None:
+    items = [
+        box(1, "flowChartDecision", 1_000_000, 0, "합격?", h=700_000), box(2, "flowChartProcess", 1_000_000, 1_500_000, "출고"), box(3, "flowChartProcess", 3_500_000, 0, "재작업"),
+        link(1_000_000 + W // 2, 700_000, 0, 800_000, start=1, end=2), link(2_828_800, 350_000, 671_200, 0, start=1, end=3),
+        box(11, "rect", 1_600_000, 900_000, "예", w=300_000, h=250_000, line=False), box(12, "rect", 2_900_000, 100_000, "아니오", w=500_000, h=250_000, line=False),
+        box(13, "rect", 1_650_000, 1_000_000, "비고", w=300_000, h=250_000, line=False),  # "예"보다 그 선에 더 가깝다
+    ]
+
+    draft = read(*items)
+
+    texts = {(a.target, a.text) for a in draft.chart.arrows}
+    assert ("n3", "예") not in texts  # 제 선을 빼앗긴 글은 이웃 선으로 밀리지 않고 글로 남는다
+    assert "예" in draft.rest or ("n3", "비고") in texts
+    assert all(a.text in ("", "비고", "아니오") for a in draft.chart.arrows)
+    assert {"예", "비고", "아니오"} == {text for _, text in texts if text} | set(draft.rest)
+
+
+def test_an_equally_near_pair_of_arrows_leaves_the_text_as_text() -> None:
+    items = [
+        box(1, "flowChartDecision", 1_000_000, 0, "합격?", h=700_000), box(2, "flowChartProcess", 1_000_000, 1_500_000, "출고"), box(3, "flowChartProcess", 3_500_000, 1_500_000, "재작업"),
+        link(1_900_000, 700_000, 0, 800_000, start=1, end=2), link(2_000_000, 700_000, 0, 800_000, start=1, end=3),
+        box(11, "rect", 1_850_000, 900_000, "예", w=200_000, h=250_000, line=False),
+    ]
+
+    draft = read(*items)
+
+    assert all(a.text == "" for a in draft.chart.arrows) and draft.rest == ("예",)
+
+
+def test_the_decisions_exit_wins_when_it_is_nearly_as_near_as_another_arrow() -> None:
+    items = [
+        box(1, "flowChartDecision", 1_000_000, 0, "합격?", h=700_000), box(3, "flowChartProcess", 3_500_000, 0, "재작업"), box(4, "flowChartProcess", 3_500_000, 2_000_000, "가"), box(5, "flowChartProcess", 3_500_000, 3_000_000, "나"),
+        link(2_828_800, 350_000, 671_200, 0, start=1, end=3), link(2_900_000, 700_000, 0, 500_000, start=4, end=5),
+        box(11, "rect", 2_800_000, 440_000, "예", w=200_000, h=160_000, line=False),
+    ]
+
+    draft = read(*items)
+
+    assert [(a.source, a.text) for a in draft.chart.arrows if a.text] == [("n1", "예")]
+
+
+def test_a_box_glued_by_a_line_stays_a_box_even_without_a_border() -> None:
+    items = column(3)
+    items[1] = dataclasses.replace(items[1], has_line=False)
+
+    draft = read(*items)
+
+    assert [b.text for b in draft.chart.boxes] == ["단계 1", "단계 2", "단계 3"]
+
+
+def test_a_flowchart_symbol_for_the_decision_with_a_text_box_on_top_takes_its_text() -> None:
+    items = [
+        box(1, "flowChartTerminator", 1_000_000, 0, "시작"), box(2, "flowChartDecision", 1_000_000, 900_000, "", h=700_000), box(3, "flowChartTerminator", 1_000_000, 2_000_000, "끝"),
+        link(1_000_000 + W // 2, H, 0, 443_000, start=1, end=2), link(1_000_000 + W // 2, 1_600_000, 0, 400_000, start=2, end=3),
+        box(11, "rect", 1_300_000, 1_050_000, "적합?", w=1_200_000, h=300_000, line=False),
+    ]
+
+    draft = read(*items)
+
+    assert draft.chart.boxes[1].text == "적합?" and "적합? (box)" in draft.guesses and draft.rest == ()
+
+
+def test_a_line_that_touches_nothing_and_has_no_head_is_not_an_arrow() -> None:
+    items = [*column(3), link(1_500_000, 4_000_000, 1_500_000, 0, tail="")]  # 어느 상자에도 닿지 않는 구분선
+
+    draft = read(*items)
+
+    assert len(draft.chart.arrows) == 2 and draft.loose == 1
+
+
+def test_a_headless_line_joins_boxes_only_when_it_really_touches_them() -> None:
+    items = [*column(3, glued=False, tail="")]
+    touching = read(*items)
+    gap = [dataclasses.replace(items[3], y=items[3].y + 50_000, h=items[3].h - 100_000), *items[4:]]  # 양 끝이 상자에서 떨어졌다(0.05 in)
+    items[3:] = gap
+
+    loose = read(*items[:3], *gap)
+
+    assert len(touching.chart.arrows) == 2 and len(loose.chart.arrows) <= 2
+
+
+def test_lines_around_a_loose_line_leave_its_neighbouring_text_as_text() -> None:
+    items = [*column(3), link(4_000_000, 450_000, 0, 400_000, tail=""), box(11, "rect", 4_050_000, 500_000, "비고", w=300_000, h=200_000, line=False)]
+
+    draft = read(*items)
+
+    assert draft.rest == ("비고",) and all(a.text == "" for a in draft.chart.arrows)
+
+
+def test_a_double_headed_line_is_two_arrows() -> None:
+    items = column(3)
+    items[3] = dataclasses.replace(items[3], head_end="triangle")
+
+    draft = read(*items)
+
+    assert graph(draft.chart)[1][:2] == [("n1", "n2", ""), ("n2", "n1", "")] and len(draft.chart.arrows) == 3
+
+
+def test_a_dot_end_is_not_an_arrowhead() -> None:
+    draft = read(*column(3, tail="oval"))
+
+    assert graph(draft.chart)[1] == [("n1", "n2", ""), ("n2", "n3", "")] and draft.guessed == 2
+
+
+def test_block_arrows_and_freeforms_without_text_are_counted_as_unlinked() -> None:
+    items = [*column(4), box(30, "downArrow", 4_500_000, 500_000, "", w=300_000, h=500_000), box(31, "custGeom", 5_000_000, 500_000, "", w=300_000, h=500_000)]
+
+    draft = read(*items)
+
+    assert draft.loose == 2 and len(draft.chart.arrows) == 3
+    assert read_flow(canvas(*column(3), *items[3:], *[box(40 + i, "downArrow", 5_000_000, i * 600_000, "", w=300_000, h=500_000) for i in range(6)])) is None  # 못 읽는 화살표가 절반을 넘으면 흐름도로 보지 않는다
+
+
+def test_a_flowchart_connector_symbol_is_a_box_not_a_line() -> None:
+    items = column(3)
+    items.append(dataclasses.replace(box(40, "flowChartConnector", 3_500_000, 900_000, "A", w=500_000, h=500_000), is_connector=True))
+
+    draft = read(*items)
+
+    assert [b.text for b in draft.chart.boxes] == ["단계 1", "단계 2", "A", "단계 3"] and draft.loose == 0
+
+
+def test_an_unbordered_frame_around_the_boxes_is_not_a_box_and_a_named_one_stays_as_text() -> None:
+    plain = read(box(90, "rect", 0, -100_000, "", w=5_000_000, h=3_000_000, line=False), *column(3))
+    named = read(box(90, "rect", 0, -100_000, "생산팀", w=5_000_000, h=3_000_000), *column(3))
+
+    assert len(plain.chart.boxes) == 3 and plain.rest == ()
+    assert len(named.chart.boxes) == 3 and named.rest == ("생산팀",)
+
+
+def test_overlapping_shapes_pick_the_smaller_one() -> None:
+    big = box(50, "rect", 500_000, 0, "큰 상자", w=3_000_000, h=2_000_000)
+    items = [*column(3), big]
+    items[3] = dataclasses.replace(items[3], start_id=None, end_id=None)  # 첫 선은 붙지 않았다 — 끝점이 큰 상자와 작은 상자에 함께 든다
+
+    draft = read(*items)
+
+    assert graph(draft.chart)[1] == [("n1", "n2", ""), ("n2", "n3", "")]  # 끝점이 큰 상자에도 들지만 가까운 작은 상자로 간다
+
+
+def test_a_lonely_box_stays_a_box() -> None:
+    draft = read(*column(3), box(60, "flowChartProcess", 3_500_000, 3_500_000, "혼자"))
+
+    assert "혼자" in [b.text for b in draft.chart.boxes]
+    assert [(i.code, i.severity) for i in check_flowchart(draft.chart)] == [("flowchart_unlinked", "warn")]  # 막지 않고 알린다
+
+
+def test_the_report_names_each_guessed_arrow_and_the_counts_carry_the_numbers() -> None:
+    draft = convert_body(f"<w:p>{f.make_canvas_run(shapes.flow_shapes(True, glued=False))}</w:p>")
+
+    report = [i for i in draft.report if i.code == "flow_draft"]
+    counts = dict(draft.counts)
+
+    assert report and "장비 상태 확인 → 이상 있음?" in report[0].text
+    assert (counts["flow.box"], counts["flow.arrow"], counts["flow.guessed"], counts["flow.loose"]) == (6, 6, 8, 0)
+
+
+def test_a_group_inside_a_canvas_is_read() -> None:
+    inner = "".join([shapes.shape(3, "flowChartProcess", (0, 0, 1828800, 457200), "시험"), shapes.shape(4, "flowChartTerminator", (0, 685800, 1828800, 457200), "끝")])
+    group = (
+        '<wpg:wgp><wpg:cNvPr id="90" name="Group"/><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="1143000" y="1371600"/><a:ext cx="1828800" cy="1143000"/>'
+        f'<a:chOff x="0" y="0"/><a:chExt cx="1828800" cy="1143000"/></a:xfrm></wpg:grpSpPr>{inner}</wpg:wgp>'
+    )
+    xml = shapes.shape(1, "flowChartTerminator", (1143000, 0, 1828800, 457200), "시작") + shapes.shape(2, "flowChartProcess", (1143000, 685800, 1828800, 457200), "접수") + group
+    xml += shapes.link(11, (2057400, 457200, 0, 228600), 1, 2) + shapes.link(12, (2057400, 1143000, 0, 228600), 2, 3) + shapes.link(13, (2057400, 1371600 + 457200, 0, 228600), 3, 4)
+    tree = read_body(f"<w:p>{f.make_canvas_run(xml)}</w:p>")
+    (drawing,) = (r.drawing for p in iter_paragraphs(tree.body) for r in p.runs if isinstance(r, DrawingRef))
+
+    draft = read_flow(drawing)
+
+    assert len(drawing.shapes) == 7 and draft is not None
+    assert [b.text for b in draft.chart.boxes] == ["시작", "접수", "시험", "끝"]
+    assert draft.loose == 0
+
+
+def test_a_flipped_group_flips_its_children_and_the_line_ends() -> None:
+    inner = "".join(
+        [
+            shapes.shape(1, "flowChartTerminator", (0, 0, 1828800, 457200), "시작"),
+            shapes.shape(2, "flowChartProcess", (0, 685800, 1828800, 457200), "접수"),
+            shapes.shape(3, "flowChartTerminator", (0, 1371600, 1828800, 457200), "끝"),
+            shapes.link(11, (914400, 457200, 0, 228600)),
+            shapes.link(12, (914400, 1143000, 0, 228600)),
+        ]
+    )
+    group = (
+        '<wpg:wgp><wpg:cNvPr id="90" name="Group"/><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm flipV="1"><a:off x="0" y="0"/><a:ext cx="1828800" cy="1828800"/>'
+        f'<a:chOff x="0" y="0"/><a:chExt cx="1828800" cy="1828800"/></a:xfrm></wpg:grpSpPr>{inner}</wpg:wgp>'
+    )
+    tree = read_body(f"<w:p>{f.make_canvas_run(group)}</w:p>")
+    (drawing,) = (r.drawing for p in iter_paragraphs(tree.body) for r in p.runs if isinstance(r, DrawingRef))
+
+    top = min(drawing.shapes, key=lambda s: s.y if not s.is_connector else 10**9)
+    draft = read_flow(drawing)
+
+    assert get_shape_text(top) == "끝"  # 위아래로 뒤집힌 묶음은 '끝'이 맨 위에 보인다
+    assert all(s.flip_v for s in drawing.shapes)
+    assert draft is not None and len(draft.chart.arrows) == 2 and draft.loose == 0
+
+
+def test_match_uses_kinds_neighbours_and_yes_no_when_a_box_is_missing() -> None:
+    ko = Flowchart(
+        "TD",
+        (Box("n1", "terminal", "시작"), Box("n2", "process", "점검"), Box("n3", "decision", "적합?"), Box("n4", "process", "기록"), Box("n5", "terminal", "끝")),
+        tuple(Arrow(a, b) for a, b in zip(["n1", "n2", "n3", "n4"], ["n2", "n3", "n4", "n5"], strict=True)),
+        {f"n{i}": (i, 1) for i in range(1, 6)},
+    )
+    en = Flowchart(
+        "TD",
+        (Box("n1", "terminal", "Start"), Box("n2", "decision", "Pass?"), Box("n3", "process", "Record"), Box("n4", "terminal", "End")),
+        tuple(Arrow(a, b) for a, b in zip(["n1", "n2", "n3"], ["n2", "n3", "n4"], strict=True)),
+        {f"n{i}": (i, 1) for i in range(1, 5)},
+    )
+
+    matched = match_flow_boxes(ko, en)
+
+    assert [(b.text, b.id) for b in matched.boxes] == [("Start", "n1"), ("Pass?", "n3"), ("Record", "n4"), ("End", "n5")]
+
+
+def test_match_keeps_yes_with_yes_when_the_places_are_swapped() -> None:
+    ko = Flowchart(
+        "TD",
+        (Box("n1", "decision", "적합?"), Box("n2", "process", "폐기"), Box("n3", "process", "다음 공정"), Box("n4", "terminal", "끝")),
+        (Arrow("n1", "n3", "예"), Arrow("n1", "n2", "아니오"), Arrow("n3", "n4"), Arrow("n2", "n4")),
+        {"n1": (1, 1), "n2": (1, 2), "n3": (2, 1), "n4": (3, 1)},
+    )
+    en = Flowchart(
+        "TD",
+        (Box("n1", "decision", "Pass?"), Box("n2", "process", "Next process"), Box("n3", "process", "Discard"), Box("n4", "terminal", "End")),
+        (Arrow("n1", "n3", "No"), Arrow("n1", "n2", "Yes"), Arrow("n3", "n4"), Arrow("n2", "n4")),
+        {"n1": (1, 1), "n2": (1, 2), "n3": (2, 1), "n4": (3, 1)},
+    )
+
+    matched = match_flow_boxes(ko, en)
+
+    names = {b.id: b.text for b in matched.boxes}
+    assert {(names[a.source], names[a.target], a.text) for a in matched.arrows if a.text} == {("Pass?", "Discard", "No"), ("Pass?", "Next process", "Yes")}
+    assert {b.id for b in matched.boxes if b.text == "Discard"} == {"n2"}  # 예/Yes · 아니오/No가 같은 갈래로 짝지어졌다

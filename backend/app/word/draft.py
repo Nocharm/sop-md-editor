@@ -39,7 +39,7 @@ class ReportItem:
 class DraftImage:
     """원문이 가리키는 그림 파일 하나(같은 파일은 하나) — 원문에는 asset:<asset_id>로 들어 있다."""
 
-    asset_id: str  # a- + 8자. 파일 내용에서 뽑아 같은 파일이면 늘 같다
+    asset_id: str  # a- + 8자. 파일 내용에서 뽑아 늘 같다 — 같은 그림을 쓴 다른 문서와도 겹치므로 문서를 만들 때(W5) 새 id로 바꿔 넣는다
     sha256: str
     kind: str  # png | jpeg는 그대로 쓰고, 나머지(emf · wmf · gif · bmp)는 브라우저가 PNG로 바꿔 올린다(D61)
     width_mm: float  # 문서에 놓인 폭(여러 곳이면 가장 넓은 것), 모르면 0

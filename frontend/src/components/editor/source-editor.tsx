@@ -1,5 +1,5 @@
 // 원문 편집 화면 — 화면 머리(메타 줄에 차수 칩 · 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 오른쪽 칸 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게 · 의견을 단 글 칠하기) · 오른쪽 칸(editor-side — 서버 미리보기 | 의견), 오른쪽 아래 검사 알약.
-// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
+// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
 "use client";
@@ -32,6 +32,7 @@ import { formatMessage, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
+import { isAnswerLost } from "@/lib/review-errors";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
 import { useAutosave } from "@/lib/use-autosave";
@@ -192,7 +193,8 @@ interface SourceEditorProps {
   requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
   sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
-  onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패) — 판을 다시 읽는다
+  onSaved?: (source: string) => void; // 저장이 받아들여진 글 — 판 화면이 머리(문서 번호 · 제목 · Rev.)를 맞춘다
+  onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
   onOpenPairs: () => void; // 짝 보기 화면으로
@@ -210,6 +212,7 @@ export function SourceEditor({
   requestedThreadId = null,
   sideWork,
   onReload,
+  onSaved,
   onRevisionChanged,
   onOpenedNext,
   onOpenSource,
@@ -228,6 +231,7 @@ export function SourceEditor({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
+  const [isRevisionBusy, setIsRevisionBusy] = useState(false); // 판 단추를 누른 때부터 답까지
   const [isSideShown, setIsSideShown] = useState(true);
   const ownSideWork = useSideWork(revisionId, source.lang, requestedThreadId !== null);
   const side = sideWork ?? ownSideWork;
@@ -243,7 +247,9 @@ export function SourceEditor({
     view,
     initialVersion: source.version,
     canWrite: source.can_write,
-    onSaved: keptText.handleSaved,
+    onSaved: handleSaved,
+    onLeave: keptText.leave,
+    onNotDraft: onRevisionChanged,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
@@ -274,6 +280,7 @@ export function SourceEditor({
   const otherLang = pickOtherLang(langs, source.lang);
   useLangShortcut(otherLang ? () => handleSelectTab(otherLang) : null); // 두 언어일 때만 Alt+L을 잡는다
   const isReadOnly = autosave.state === "readonly";
+  const isMoveBlocked = isSwitching || isRevisionBusy || isFreezing; // 다른 언어로 옮기지 않는다 — 얼리는 잠금은 이 편집기의 것이라 거기까지 가지 못한다. 얼린 뒤에도 이 편집기가 내려갈 때까지(isFreezing)
   const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
   const { overview } = review;
   const keptFlow = keptFlows.offered;
@@ -290,6 +297,17 @@ export function SourceEditor({
   // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) isRestoring은 처음 값으로 돌아간다
   function reopenSource() {
     setIsRestoring(true);
+    onReload();
+  }
+
+  function handleSaved(savedText: string) {
+    keptText.handleSaved(savedText);
+    onSaved?.(savedText);
+  }
+
+  // 충돌 막대에서 내 글을 버리겠다고 확인했다 — 새 편집기에 남긴 글로 다시 내놓지 않는다
+  function reopenDiscarding() {
+    autosave.discard();
     onReload();
   }
 
@@ -343,7 +361,7 @@ export function SourceEditor({
 
   // 친 글을 먼저 서버에 — 짝 줄은 저장된 글로 찾고(D25), 떠나는 편집기의 글을 잃지 않게. 못 보내면 까닭과 함께 머문다. 옮긴 뒤에는 바쁜 채로 둔다(이 편집기가 내려간다)
   async function runSwitch(move: () => Promise<void>) {
-    if (isSwitching) return;
+    if (isMoveBlocked) return;
     setIsSwitching(true);
     setSwitchFailure(null);
     const saved = await autosave.flush();
@@ -388,9 +406,8 @@ export function SourceEditor({
         const pair = await getPairLine(revisionId, source.lang, lang, spot.line);
         await onLanguageAdded(lang, pair.line, spot.top);
       } catch (error) {
-        // 서버가 규칙으로 거절했다(이미 있음 · 남이 얼림 · 작성자가 바뀜, 또는 더한 뒤 짝 줄 · 판 읽기) — 화면의 판이 낡았으니 다시 읽어 탭을 서버와 맞춘다.
-        // 닿지 못한 실패에는 다시 읽지 않는다 — 판 읽기마저 실패하면 편집 화면이 오류 글로 바뀐다
-        if (error instanceof ApiError && error.code !== null) onRevisionChanged();
+        // 화면의 판이 낡았다 — 규칙으로 거절했으면(이미 있음 · 남이 얼림 · 작성자가 바뀜) 서버가 앞서 있고, 답이 끊겼으면 이미 더해졌을 수 있다. 다시 읽어 탭을 서버와 맞춘다
+        if (isAnswerLost(error) || (error instanceof ApiError && error.code !== null)) onRevisionChanged();
         throw error;
       }
     });
@@ -539,7 +556,7 @@ export function SourceEditor({
               langs={langs}
               addable={revision.addable_langs}
               current={source.lang}
-              busy={isSwitching}
+              busy={isMoveBlocked}
               onSelect={handleSelectTab}
               onAdd={handleAddLang}
             />
@@ -565,6 +582,8 @@ export function SourceEditor({
               onOpenedNext={onOpenedNext}
               onSelectBlocker={handleSelectBlocker}
               onFreezing={setIsFreezing}
+              onBusy={setIsRevisionBusy}
+              isBlocked={isSwitching}
               onViewThreads={handleViewThreads}
               menuItems={menuItems}
             />
@@ -599,10 +618,10 @@ export function SourceEditor({
           </Button>
         </div>
       </div>
-      {keptText.text !== null ? <KeptTextBanner text={keptText.text} onDiscard={keptText.discard} /> : null}
+      {keptText.text !== null ? <KeptTextBanner text={keptText.text} olderCount={keptText.olderCount} onDiscard={keptText.discard} /> : null}
       {keptFlow ? <KeptFlowBanner flow={keptFlow} isReadOnly={isReadOnly} onDiscard={() => keptFlows.drop(keptFlow.origin)} /> : null}
       {autosave.state === "auth" ? <AuthBanner readText={readEditorText} onSignIn={signInAgain ? handleSignInAgain : null} /> : null}
-      {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={readEditorText} /> : null}
+      {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={reopenDiscarding} readText={readEditorText} /> : null}
       {readOnlyReason ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
           <p data-testid="editor-readonly-reason">{readOnlyReason}</p>

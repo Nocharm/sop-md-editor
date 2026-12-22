@@ -128,6 +128,12 @@ def test_header_is_not_read_when_a_header_is_broken() -> None:
     assert [i.code for i in check_pairs(en, build_pair_side("ko", broken)) if i.code == "pair_header_lang"] == []
 
 
+def test_a_one_letter_hangul_text_is_untranslated_only_without_latin_letters() -> None:
+    """흐름도의 "예" · "끝"처럼 글 전체가 한글 한 글자 — 영어 글 속의 한 글자("(시)")는 전처럼 조용하다."""
+    assert all(is_wrong_lang_text(text, "en") for text in ("예", "끝", "5 회", "끝."))
+    assert not any(is_wrong_lang_text(text, "en") for text in ("Weigh the material (시)", "5 mL 을", "5", "→"))
+
+
 def test_wrong_lang_text_predicate() -> None:
     assert is_wrong_lang_text("열 개씩", "en") and not is_wrong_lang_text("ten items", "en")
     assert is_wrong_lang_text("Weigh the sample now", "ko") and not is_wrong_lang_text("Weigh the sample 시료", "ko")

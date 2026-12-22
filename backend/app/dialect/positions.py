@@ -22,7 +22,7 @@ from app.dialect.flowchart.types import Flowchart
 from app.dialect.flowchart.view import read_flowchart_block, read_flowchart_text
 from app.dialect.markers import ATX_CLOSING_RE, TRAILING_MARKER_RE
 from app.dialect.parser import _MARKDOWN
-from app.dialect.tables import BR_RE, split_table_row
+from app.dialect.tables import BR_RE, is_headless, split_table_row
 from app.dialect.tree import is_figure, is_flowchart_fence, read_fence_text
 from app.dialect.types import ParsedDocument
 
@@ -232,23 +232,27 @@ def _trace_table(parsed: ParsedDocument, index: int) -> list[TracedText]:
     row = column = -1
     row_end = 0
     lead = ""
+    headless = is_headless(grid)  # 나무가 싣지 않는 빈 머리 줄은 글에도 없다
+    shown = 0  # 지금까지 낸 줄 수 — 줄 앞의 줄바꿈은 이것으로 정한다
     for at in range(index + 1, len(parsed.tokens)):
         token = parsed.tokens[at]
         if token.type == "table_close":
             break
         if token.type == "tr_open":
-            row, column, lead = row + 1, 0, "\n" if row >= 0 else ""
+            row, column = row + 1, 0
+            lead = "\n" if shown else ""
+            shown += 0 if headless and row == 0 else 1
             line = _get_first_line(token)
             text = table.meta["rows"][line - first]
             row_end = parsed.line_starts[line] + len(parsed.lines[line])
             cells = _find_cells(text, row_end - len(text))
         elif token.type in ("th_open", "td_open"):
-            if not grid.rows[row][column].covered:
+            if not grid.rows[row][column].covered and not (headless and row == 0):
                 base, piece = cells[column] if column < len(cells) else (row_end, "")  # 모자란 칸은 파서가 채운 빈 칸이다
                 traced.append(_trace_cell(lead, base, piece, parsed.tokens[at + 1]))
                 lead = "\t"
             column += 1
-        elif token.type == "tr_close" and lead != "\t":
+        elif token.type == "tr_close" and lead != "\t" and not (headless and row == 0):
             traced.append(TracedText(lead, (), row_end, row_end))
     return traced
 

@@ -1,11 +1,13 @@
-// auth-provider 시험 — 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 친 원문과 쓰던 의견은 쓴 사람에게만 돌아온다.
-import { act, useSyncExternalStore, type ReactNode } from "react";
+// auth-provider 시험 — 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 친 원문과 쓰던 의견은 쓴 사람에게만 돌아오고, 그 글(그리던 흐름도도)이 있는 동안은 어느 화면에서 창을 닫아도 묻는다.
+import { act, useState, useSyncExternalStore, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { buildKeptFlowKey, dropFlow, keepFlow } from "@/lib/kept-flow";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useUnsentWork } from "@/lib/use-unsent-work";
 import { createAuthDriver, makeStoredUser, type AuthDriver } from "@/test-utils/auth-driver";
-import { changeValue, findTestId, hasTestId, installDomHarness, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { makeBox, makeGraph } from "@/test-utils/flow-fixtures";
 
 import { AuthProvider } from "./auth-provider";
 
@@ -97,11 +99,22 @@ describe("AuthProvider — what was written in this tab", () => {
     );
   }
 
+  /** 그 글을 쓰던 화면과, 앱 안의 다른 화면 */
+  function Screens() {
+    const [isAway, setIsAway] = useState(false);
+    return (
+      <>
+        <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
+        {isAway ? null : <Draft />}
+      </>
+    );
+  }
+
   async function renderDraft(driver: AuthDriver) {
     mocks.holder.driver = driver;
     await renderUi(
       <AuthProvider>
-        <Draft />
+        <Screens />
       </AuthProvider>,
     );
   }
@@ -133,6 +146,52 @@ describe("AuthProvider — what was written in this tab", () => {
     expect(listKept()).toEqual([]);
   });
 
+  it("is asked about when the window closes, whatever screen is open — but not on the way to the sign-in", async () => {
+    const driver = createAuthDriver(makeStoredUser({ isExpired: false, loginId: "qa.member" }));
+    await renderDraft(driver);
+    await act(async () => findTestId("draft").focus());
+    await changeValue("draft", "쓰던 의견");
+    await clickTestId("go");
+    expect(isAskedOnClose()).toBe(true);
+    await clickTestId("go");
+    await changeValue("draft", "");
+    expect(isAskedOnClose()).toBe(false);
+
+    await clickTestId("kept"); // 저장하지 못해 남긴 원문
+    await clickTestId("go");
+    expect(isAskedOnClose()).toBe(true);
+    await act(async () => driver.update({ user: null, isAuthenticated: false })); // 로그인하러 Keycloak으로 가는 길 — 탭의 글은 남는다
+    expect(isAskedOnClose()).toBe(false);
+    await signInAs(driver, "qa.member");
+    expect(isAskedOnClose()).toBe(true);
+    await act(async () => driver.update({ user: null, isAuthenticated: false }));
+    await signInAs(driver, "prod.member");
+    expect(isAskedOnClose()).toBe(false);
+  });
+
+  it("is asked about for a flowchart that was being drawn too, until it is applied or thrown away", async () => {
+    await renderDraft(createAuthDriver(makeStoredUser({ isExpired: false, loginId: "qa.member" })));
+    const key = buildKeptFlowKey("qa.member", 8, "en"); // 지금 열지 않은 판의 것
+    const origin = { id: null, markdown: null };
+    await act(async () => {
+      keepFlow(key, { origin, graph: makeGraph([makeBox("n1")]) });
+    });
+    expect(isAskedOnClose()).toBe(true);
+    await act(async () => dropFlow(key, origin));
+    expect(isAskedOnClose()).toBe(false);
+  });
+
+  it("is asked about in dev mode too, even before the screen it was written on is opened again", async () => {
+    mocks.holder.mode = "dev";
+    window.sessionStorage.setItem("smde.unsentReview.1.dev.admin.7.ko", "{}");
+    await renderUi(
+      <AuthProvider>
+        <p data-testid="page">page</p>
+      </AuthProvider>,
+    );
+    expect(isAskedOnClose()).toBe(true);
+  });
+
   it("is told apart by the subject when the token carries no login id", async () => {
     window.sessionStorage.setItem("smde.unsentReview.1.u1.7.ko", JSON.stringify({ draft: { turn: 1, kind: "comment", anchor: null, body: "u1의 글", suggestion: "" }, cards: {} }));
     const driver = createAuthDriver(null);
@@ -146,14 +205,14 @@ describe("AuthProvider — what was written in this tab", () => {
     window.localStorage.setItem("smde.devUser", "qa.lead");
     window.sessionStorage.setItem("smde.unsentReview.1.qa.lead.7.en", "{}");
     window.sessionStorage.setItem("smde.unsentReview.1.qa.member.7.ko", "{}");
-    window.sessionStorage.setItem("smde.keptText.qa.lead.7.en", "내가 친 글");
-    window.sessionStorage.setItem("smde.keptText.qa.member.7.ko", "남이 친 글");
+    window.sessionStorage.setItem("smde.keptText.1.qa.lead.7.en", '["내가 친 글"]');
+    window.sessionStorage.setItem("smde.keptText.1.qa.member.7.ko", '["남이 친 글"]');
     window.sessionStorage.setItem("smde.keptText.7.ko", "주인을 모르는 옛 꼴");
     await renderUi(
       <AuthProvider>
         <p data-testid="page">page</p>
       </AuthProvider>,
     );
-    expect(listKept().sort()).toEqual(["smde.keptText.qa.lead.7.en", "smde.unsentReview.1.qa.lead.7.en"]);
+    expect(listKept().sort()).toEqual(["smde.keptText.1.qa.lead.7.en", "smde.unsentReview.1.qa.lead.7.en"]);
   });
 });

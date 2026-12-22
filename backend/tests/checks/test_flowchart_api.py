@@ -19,6 +19,7 @@ from app.checks.flowcharts import (
     FlowLineModel,
 )
 import app.dialect.flowchart.view as view_module
+from app.dialect import parse_document
 from app.checks.flowcharts import _build_draw_out, _build_format_out, _build_parse_out
 from app.settings import settings
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS
@@ -332,6 +333,30 @@ def test_format_keeps_the_head_of_a_list_item_and_a_quote(client: TestClient) ->
     assert listed == '- 순서\n\n  ```mermaid\n  flowchart TD\n      a["나"]\n      b["다"]\n      a --> b\n  ```'
     assert quoted == '> ```mermaid\n> flowchart TD\n>     a["나"]\n>     b["다"]\n>     a --> b\n> ```'
     assert read_graph(client, listed)["boxes"][1]["text"] == "다" and read_graph(client, quoted)["boxes"][1]["text"] == "다"
+
+
+@pytest.mark.parametrize(
+    ("before", "block", "after"),
+    [
+        ("", ">- ```mermaid\n>   flowchart TD\n>   a --> b\n>   ```", "\n> 뒤\n"),
+        ("- 항목\n\n", "   ```mermaid\n   flowchart TD\n   a --> b\n     ```", "\n  뒤\n"),
+        ("1. 항목\n\n", "\t```mermaid\n    flowchart TD\n    a --> b\n     ```", "\n   뒤\n"),
+        ("- 항목\n\n", "  ```mermaid\n  flowchart TD\n\ta --> b", "\n- 다음\n"),
+    ],
+    ids=["marker glued to a quote", "closing line deeper than the opening", "tab and spaces", "never closed, tab inside"],
+)
+def test_a_formatted_block_put_back_keeps_the_document_around_it(client: TestClient, before: str, block: str, after: str) -> None:
+    """그리기 창은 품은 목록 없이 블록 줄만 보낸다 — 닫는 줄을 안쪽 글로 읽거나 안쪽 줄이 목록 밖으로 나가면 그 뒤의 글이 모두 코드가 된다."""
+    graph = read_graph(client, block)
+    graph["boxes"].append(box("c", text="새"))
+
+    written = format_graph(client, graph, block).json()["markdown"]
+
+    old, new = parse_document(before + block + after), parse_document(before + written + after)
+    assert [(token.type, token.content) for token in new.tokens if token.type != "fence"] == [(token.type, token.content) for token in old.tokens if token.type != "fence"]
+    [fence] = [token for token in new.tokens if token.type == "fence"]
+    assert [found.text for found in fence.meta["flowchart"].chart.boxes] == ["a", "b", "새"]
+    assert not [issue for issue in new.issues if issue.code == "flowchart_syntax"]
 
 
 def test_format_reads_a_crlf_block_and_writes_lf(client: TestClient) -> None:

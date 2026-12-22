@@ -44,6 +44,7 @@ class _HtmlWriter:
         attrs = _format_block_attrs(block)
         out = self.out
         if kind == "heading":
+            attrs += ' class="md-sentence"' if block.get("sentence") else ""  # 문장 조항은 보통 굵기(D54)
             out.append(f"<h{block['level']}{attrs}>")
             self.write_inlines(block["c"])
             out.append(f"</h{block['level']}>")
@@ -99,7 +100,7 @@ class _HtmlWriter:
         out.append(f'<table class="md-table"{attrs}>')
         occupied: set[tuple[int, int]] = set()
         for r, row in enumerate(rows):
-            if r == 0:
+            if r == 0 and header_rows:  # 머리 없는 표(D57)는 <thead> 없이 바로 몸
                 out.append("<thead>")
             if r == header_rows:
                 out.append("<tbody>")

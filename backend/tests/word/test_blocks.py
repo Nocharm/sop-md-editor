@@ -42,14 +42,16 @@ def test_a_cell_with_only_a_number_takes_its_title_from_the_next_cell() -> None:
     assert [(item.code, item.text) for item in draft.report] == [("title_missing", "7.1.2")]
 
 
-def test_a_third_column_opens_only_around_a_nested_table_and_keeps_its_name() -> None:
+def test_three_columns_stay_a_table_even_around_a_nested_table() -> None:
+    """푸는 표는 두 열뿐이다(D56) — 셋째 열은 행과 열로만 어느 단계의 무엇인지 안다."""
     limits = table(2, row("탱크", "용량"), row("A", "300 L"))
     plain = table(3, row("단계", "내용", "기준"), row("7.1.1", "노즐을 씻는다.", "얼룩 없음"))
     nested = table(3, row("단계", "내용", "기준"), row("7.1.1", "노즐을 씻는다.", cell(f.p("아래 표") + limits)))
     head = CHAPTER + f.p("7.1 세척", "Heading2")
 
     assert "| 7.1.1 | 노즐을 씻는다. | 얼룩 없음 |" in body_of(head + plain)
-    assert body_of(head + nested).split("\n\n")[2:] == ["### 7.1.1 노즐을 씻는다.", "**기준**", "아래 표", "| 탱크 | 용량  |\n| ---- | ----- |\n| A    | 300 L |"]
+    assert "| 7.1.1 | 노즐을 씻는다. | 아래 표<br>(↓) |" in body_of(head + nested).split("\n\n")[2]
+    assert body_of(head + nested).split("\n\n")[3:] == ["| 탱크 | 용량  |\n| ---- | ----- |\n| A    | 300 L |"]
 
 
 def test_one_bullet_per_language_next_to_a_number_is_the_title_in_both() -> None:

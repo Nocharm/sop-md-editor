@@ -2,7 +2,7 @@
 // 어느 흐름도였는지는 블록 표지로, 표지가 아직 없으면 그리기를 시작한 때의 글로 안다. 표지는 같은데 글이 다르면 그사이 원문이 바뀐 것이다 — 창이 알리고, 덮기 전에 묻는다.
 import type { DocLang } from "./api-documents";
 import type { FlowGraph } from "./api-flowchart";
-import { buildOwnedKey, keepInTab, readInTab, removeInTab, removeOthersInTab } from "./tab-storage";
+import { buildOwnedKey, keepInTab, listOwnKeys, readInTab, removeInTab, removeOthersInTab } from "./tab-storage";
 
 const KEY_ROOT = "smde.keptFlow.";
 const KEY_PREFIX = `${KEY_ROOT}1.`; // 남기는 꼴(KeptFlow)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
@@ -17,6 +17,8 @@ export interface KeptFlow {
   origin: FlowOrigin;
   graph: FlowGraph;
 }
+
+const listeners = new Set<() => void>();
 
 export function buildKeptFlowKey(loginId: string, revisionId: number, lang: DocLang): string {
   return buildOwnedKey(KEY_PREFIX, loginId, revisionId, lang);
@@ -41,13 +43,26 @@ function listOthers(key: string, { id, markdown }: FlowOrigin): KeptFlow[] {
 
 /** 같은 흐름도에 그리던 것이 있으면 갈아 끼운다. 남기지 못했으면 false */
 export function keepFlow(key: string, flow: KeptFlow): boolean {
-  return keepInTab(key, JSON.stringify([...listOthers(key, flow.origin), flow]));
+  const isInTab = keepInTab(key, JSON.stringify([...listOthers(key, flow.origin), flow]));
+  listeners.forEach((notify) => notify());
+  return isInTab;
 }
 
 export function dropFlow(key: string, origin: FlowOrigin): void {
   const others = listOthers(key, origin);
   if (others.length === 0) removeInTab(key);
   else keepInTab(key, JSON.stringify(others));
+  listeners.forEach((notify) => notify());
+}
+
+export function subscribeKeptFlows(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** loginId가 그리던 흐름도가 어느 판 · 언어에든 있는가 — 창을 닫으면 사라진다 */
+export function hasKeptFlow(loginId: string): boolean {
+  return listOwnKeys(KEY_PREFIX, loginId).length > 0;
 }
 
 function isFrom({ origin }: KeptFlow, { id, markdown }: FlowOrigin): boolean {

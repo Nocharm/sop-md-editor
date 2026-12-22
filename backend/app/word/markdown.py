@@ -1,35 +1,39 @@
 """쓰기 — 블록을 방언 원문으로 쓰고, 쓴 글을 다시 해석해 화면에 보일 글이 블록의 글과 같은지 본다(D60).
 
 이스케이프를 여기서 다 맞추려 하지 않는다. 방언 해석은 app.dialect 한 곳이니 그 파서로 되읽어, 다르게 읽힌 블록만 한 단계씩 서식을 덜고 더 이스케이프해
-다시 쓴다(stage). 그래도 다르면 그 블록을 text_lost로 보고한다 — 번호 목록의 번호 · 제목 단계 · 표 모양도 함께 견준다.
+다시 쓴다(stage). 그래도 다르면 그 블록을 text_lost로 보고한다 — 번호 목록의 번호 · 제목 단계 · 표 모양과, 글자마다의 취소선 · 링크 주소도 함께 견준다(지운 글이
+살아 있는 글로, 산 글이 지운 글로 읽히면 뜻이 뒤집힌다). 굵게 · 기울임은 모양일 뿐이라 견주지 않는다.
 """
 
 import itertools
 import json
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
-from collections.abc import Set as AbstractSet
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
+from urllib.parse import unquote
 
 from app.dialect import DocTree, GridCell, TableGrid, build_doc_tree, check_dialect, format_table, parse_document, validate_grid
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.mermaid import format_flowchart
-from app.dialect.positions import read_visible_text
+from app.dialect.positions import iter_visible_runs, read_visible_text
+from app.dialect.tables import is_headless
 from app.word.blocks import Block, CellText, TableText
 from app.word.clauses import MAX_HEADING_DEPTH, format_parts
 from app.word.text import Finding, Piece, escape_all, escape_line_start, find_escapes, read_plain
 
 MAX_TABLE_PAD = 40  # 표 열을 맞추는 칸 수(D57) — 더 긴 칸은 맞추지 않는다. 늘리면 긴 칸이 든 표의 원문이 몇 배로 분다
-MAX_PASSES = 8  # 쓰고 되읽는 판 수 — 블록마다 네 단계라 보통 네 판 안에 끝난다. 다 쓰고도 다른 블록은 text_lost로 알린다
-FULL, STRIKE_ONLY, PLAIN, FLAT = range(4)  # 블록을 쓰는 단계 — 서식 그대로 · 취소선만(지운 글이 살아 있는 글로 읽히면 뜻이 바뀐다) · 서식 없이 모두 이스케이프 · 목록 표시도 글로
+MAX_PASSES = 8  # 쓰고 되읽는 판 수 — 블록마다 다섯 단계라 보통 다섯 판 안에 끝난다. 다 쓰고도 다른 블록은 text_lost로 알린다
+# 블록을 쓰는 단계 — 서식 그대로 · 취소선만 · 취소선 끝의 부호를 밖으로(뺀 부호는 strike_lost) · 서식 없이 모두 이스케이프(링크만 남긴다) · 링크와 목록 표시도 글로
+FULL, STRIKE_ONLY, STRIKE_TRIMMED, PLAIN, FLAT = range(5)
 HEAD_JOINER = " / "  # 머리 행이 여럿인 표를 한 줄로 접을 때 · 캡션이 언어마다 있을 때
 PLACE_WORDS = {"ko": ("도형", "그림을 넣으세요"), "en": ("Drawing", "Insert the picture here")}  # 그림 · 도형이 있던 자리에 두는 글
 _MARKS = (("strike", "~~"), ("bold", "**"), ("italic", "*"))
 _BRACKETS = {"(": ")", "[": "]", "{": "}", "<": ">", "“": "”", "‘": "’", "「": "」", "『": "』", "【": "】", "〔": "〕", "《": "》", "〈": "〉"}
 _UNSAFE_URL_RE = re.compile(r"[\s<>\\]")
 Shape = tuple[tuple[tuple[int, int], ...], ...]  # 표 — 줄마다 칸의 (colspan, rowspan)
+Marks = tuple[tuple[str, bool, str], ...]  # 빈칸을 뺀 글을 (글, 취소선, 링크 주소)가 같은 조각으로
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,7 @@ class _Reading:
     marker: str = ""  # 목록 항목의 첫 블록이면 "-" 또는 "3."
     depth: int = 0  # 둘러싼 목록 수
     shape: Shape = ()
+    marks: Marks = ()
 
 
 def write_source(meta: Mapping[str, str], items: Sequence[tuple[str, Block]], lang: str) -> Written:
@@ -68,14 +73,8 @@ def write_source(meta: Mapping[str, str], items: Sequence[tuple[str, Block]], la
         stages.update(worse)
     texts = {block_id: writer.readings[block_id].text for block_id in sorted(broken) if block_id in writer.readings}
     lost = [(block_id, Finding("text_lost", text, len(text))) for block_id, text in texts.items() if text]
-    lost.extend((block_id, Finding("strike_lost", read_plain(struck))) for block_id, block in items if stages[block_id] >= PLAIN and (struck := _pick_struck(block)))
     lost.extend(("", Finding("text_lost", value, len(value))) for name, value in meta.items() if parsed.front_matter.get(name, "") != value)
     return Written(source, tree, (*writer.findings, *lost))
-
-
-def _pick_struck(block: Block) -> list[Piece]:
-    lines = [block.pieces, *block.captions, *(line for row in (block.table.rows if block.table is not None else ()) for cell in row for line in cell.lines)]
-    return [piece for line in lines for piece in line if piece.strike]
 
 
 def _write_front_matter(meta: Mapping[str, str], lang: str) -> str:
@@ -112,7 +111,25 @@ def _iter_readings(blocks: Sequence[dict[str, Any]], depth: int, marker: str) ->
         elif block.get("id"):
             shape = tuple(tuple((cell["cs"], cell["rs"]) for cell in row["cells"]) for row in block["rows"]) if kind == "table" else ()
             name = f"heading{block['level']}" if kind == "heading" else kind
-            yield block["id"], _Reading(name, _fold_spaces(read_visible_text(block)), own, depth, shape)
+            yield block["id"], _Reading(name, _fold_spaces(read_visible_text(block)), own, depth, shape, _fold_marks(_iter_marked(block)))
+
+
+def _iter_marked(block: dict[str, Any]) -> Iterator[tuple[str, bool, str]]:
+    """화면 글을 (글, 취소선, 링크 주소)로 — 주소가 곧 글인 링크는 방언이 주소를 ""로 주므로 글이 주소다."""
+    for link, group in itertools.groupby(iter_visible_runs(block), key=lambda run: next((value for name, value in run[1] if name == "link"), False)):
+        runs = list(group)
+        address = "" if link is False else str(link) or "".join(text for text, _ in runs)
+        yield from ((text, any(name == "strike" for name, _ in marks), address) for text, marks in runs)
+
+
+def _fold_marks(runs: Iterable[tuple[str, bool, str]]) -> Marks:
+    kept = [("".join(text.split()), struck, _fold_address(address)) for text, struck, address in runs]
+    return tuple(("".join(text for text, _, _ in group), *key) for key, group in itertools.groupby((run for run in kept if run[0]), key=lambda run: run[1:]))
+
+
+def _fold_address(address: str) -> str:
+    """같은 주소의 다른 표기 — 원문에 적을 때 글자를 바꾸고(% 표기) 파서가 다시 바꾼다."""
+    return unquote(address).casefold().removeprefix("mailto:")
 
 
 # --- 줄 안 ---
@@ -120,21 +137,54 @@ def _iter_readings(blocks: Sequence[dict[str, Any]], depth: int, marker: str) ->
 
 def write_inline(pieces: Sequence[Piece], lang: str, *, is_title: bool = False, stage: int = FULL) -> str:
     """조각들 → 인라인 원문. is_title(제목 · 표 머리 · 캡션)이면 스타일이 준 굵게와 통째 기울임을 뺀다 — 꼴은 앱이 정한다."""
+    return _write_prepared(_prepare_pieces(pieces, is_title=is_title, stage=stage), lang, stage)
+
+
+def _prepare_pieces(pieces: Sequence[Piece], *, is_title: bool, stage: int) -> list[Piece]:
+    """이 단계에서 쓸 서식만 남긴 조각들 — 글자는 하나도 더하거나 빼지 않는다."""
     if stage >= PLAIN:
-        return "".join(escape_all(piece.text) if piece.kind == "text" else _write_object(piece, lang) for piece in pieces)
+        return [replace(piece, bold=False, italic=False, strike=False, href=piece.href if stage == PLAIN else "") for piece in pieces]
     is_slanted = is_title and all(piece.italic for piece in pieces if piece.text.strip())
     keeps_bold, keeps_italic = stage == FULL and not is_title, stage == FULL and not is_slanted
     items = [replace(piece, bold=piece.bold and keeps_bold, italic=piece.italic and keeps_italic) for piece in pieces]
-    for name, _ in _MARKS:
-        if any(getattr(piece, name) for piece in items):
-            items = _trim_mark(items, name)
-    spots = frozenset(find_escapes(read_plain(items)))
+    if not any(piece.href or piece.bold or piece.italic or piece.strike for piece in items):
+        return items
+    out: list[Piece] = []
+    groups = [list(group) for _, group in itertools.groupby(items, key=lambda piece: piece.href)]  # 링크 안팎의 서식은 따로 닫힌다 — ~~지운 [글](…)~~은 읽히지 않는다
+    for index, group in enumerate(groups):
+        after = groups[index + 1] if index + 1 < len(groups) else []
+        edges = (")" if index and groups[index - 1][0].href else read_plain(out[-1:])[-1:], "[" if after and after[0].href else read_plain(after[:1])[:1])
+        for name, _ in _MARKS:
+            if any(getattr(piece, name) for piece in group):
+                group = _trim_mark(group, name, ("[", "]") if group[0].href else edges, trims_punct=name != "strike" or stage == STRIKE_TRIMMED)
+        out.extend(group)
+    return out
+
+
+def _write_prepared(pieces: Sequence[Piece], lang: str, stage: int) -> str:
+    spots = frozenset() if stage >= PLAIN else frozenset(find_escapes(read_plain(pieces)))
     written: list[tuple[Piece, str]] = []
     offset = 0
-    for piece in items:
-        written.append((piece, _write_piece(piece, lang, offset, spots)))
+    for piece in pieces:
+        text = piece.text
+        if piece.kind != "text":
+            text = _write_object(piece, lang)
+        elif stage >= PLAIN:
+            text = escape_all(text)
+        elif spots or piece.href:
+            text = "".join("\\" + char if offset + index in spots or piece.href and char in "[]" else char for index, char in enumerate(text))
+        written.append((piece, text))
         offset += len(piece.text)
-    return _write_marked(written, _MARKS)
+    out: list[str] = []
+    for href, group in itertools.groupby(written, key=lambda item: item[0].href):
+        text = _write_marked(list(group), _MARKS)
+        body = text.strip()
+        if href and body:
+            address = _UNSAFE_URL_RE.sub(lambda found: f"%{ord(found.group()):02X}", href)
+            start = text.index(body)
+            text = f"{text[:start]}[{body}](<{address}>){text[start + len(body) :]}"
+        out.append(text)
+    return "".join(out)
 
 
 def _write_marked(written: Sequence[tuple[Piece, str]], marks: Sequence[tuple[str, str]]) -> str:
@@ -146,20 +196,6 @@ def _write_marked(written: Sequence[tuple[Piece, str]], marks: Sequence[tuple[st
         text = _write_marked(list(group), rest)
         out.append(f"{sign}{text}{sign}" if is_on else text)
     return "".join(out)
-
-
-def _write_piece(piece: Piece, lang: str, offset: int, spots: AbstractSet[int]) -> str:
-    if piece.kind != "text":
-        return _write_object(piece, lang)
-    is_link = bool(piece.href)
-    text = piece.text
-    if spots or is_link:
-        text = "".join("\\" + char if offset + index in spots or is_link and char in "[]" else char for index, char in enumerate(text))
-    if not is_link or not text.strip():
-        return text
-    body = text.strip()
-    address = _UNSAFE_URL_RE.sub(lambda found: f"%{ord(found.group()):02X}", piece.href)
-    return text.replace(body, f"[{body}](<{address}>)", 1)
 
 
 def _write_object(piece: Piece, lang: str) -> str:
@@ -176,8 +212,9 @@ def _is_word(char: str) -> bool:
     return bool(char) and not char.isspace() and not _is_punct(char)
 
 
-def _trim_mark(pieces: Sequence[Piece], name: str) -> list[Piece]:
-    """서식 끝의 빈칸과, 글자에 바로 붙은 문장부호를 서식 밖으로 — "**(주의)**는"은 CommonMark가 강조로 읽지 않아 "(**주의**)는"으로 쓴다."""
+def _trim_mark(pieces: Sequence[Piece], name: str, edges: tuple[str, str], *, trims_punct: bool) -> list[Piece]:
+    """서식 끝의 빈칸과, 글자에 바로 붙은 문장부호를 서식 밖으로 — "**(주의)**는"은 CommonMark가 강조로 읽지 않아 "(**주의**)는"으로 쓴다. edges는 이 조각들 바로
+    앞뒤의 글자. trims_punct가 아니면 부호는 서식 안에 둔다(취소선은 부호가 빠지면 뜻이 바뀐다)."""
     out: list[Piece] = []
     groups = [(is_on, list(group)) for is_on, group in itertools.groupby(pieces, key=lambda piece: bool(getattr(piece, name)))]
     for index, (is_on, group) in enumerate(groups):
@@ -185,24 +222,41 @@ def _trim_mark(pieces: Sequence[Piece], name: str) -> list[Piece]:
             out.extend(group)
             continue
         text = read_plain(group)
-        before = read_plain(out)[-1:] if out and out[-1].kind == "text" else ""
-        after = read_plain(groups[index + 1][1][:1])[:1] if index + 1 < len(groups) else ""
+        before = read_plain(out[-1:])[-1:] if out else edges[0]
+        after = read_plain(groups[index + 1][1][:1])[:1] if index + 1 < len(groups) else edges[1]
+
+        def is_loose(char: str, neighbor: str) -> bool:
+            return char.isspace() or trims_punct and _is_punct(char) and _is_word(neighbor)
+
         start, end = 0, len(text)
-        while start < end and (text[start].isspace() or _is_punct(text[start]) and _is_word(text[start - 1] if start else before)):
+        while start < end and is_loose(text[start], text[start - 1] if start else before):
             start += 1
-        while end > start and (text[end - 1].isspace() or _is_punct(text[end - 1]) and _is_word(text[end] if end < len(text) else after)):
+        while end > start and is_loose(text[end - 1], text[end] if end < len(text) else after):
             end -= 1
-        if start < end < len(text) and _BRACKETS.get(text[start]) == text[end]:
+        if trims_punct and start < end < len(text) and _BRACKETS.get(text[start]) == text[end]:
             start += 1  # 닫는 괄호만 밖으로 나가면 "(**"가 짝을 잃는다
-        elif 0 < start < end and _BRACKETS.get(text[start - 1]) == text[end - 1]:
+        elif trims_punct and 0 < start < end and _BRACKETS.get(text[start - 1]) == text[end - 1]:
             end -= 1
         offset = 0
         for piece in group:
             cuts = sorted({0, len(piece.text), *(min(max(spot - offset, 0), len(piece.text)) for spot in (start, end))})
             for left, right in itertools.pairwise(cuts):
                 out.append(replace(piece, text=piece.text[left:right], **({} if start <= offset + left < end else {name: False})))
+            if not piece.text:
+                out.append(piece)  # 아이콘 · 그림
             offset += len(piece.text)
     return out
+
+
+def _find_faded(before: Sequence[Piece], after: Sequence[Piece]) -> Iterator[str]:
+    """취소선이 하나라도 빠진 지운 글들 — before는 Word의 조각, after는 같은 글자를 쓸 서식으로 나눈 조각."""
+    kept = [piece.strike or char.isspace() for piece in after for char in piece.text]
+    offset = 0
+    for is_struck, group in itertools.groupby(before, key=lambda piece: piece.strike):
+        text = read_plain(list(group))
+        if is_struck and not all(kept[offset : offset + len(text)]):
+            yield text.strip()
+        offset += len(text)
 
 
 # --- 블록 ---
@@ -226,6 +280,8 @@ class _SourceWriter:
         self._lines: list[str] = []
         self._stack: list[_OpenItem] = []
         self._is_after_item = False
+        self._runs: list[tuple[str, bool, str]] = []  # 지금 블록이 화면에 보일 (글, 취소선, 링크 주소)
+        self._lost: list[Finding] = []  # 지금 블록이 이 단계에서 잃은 서식
 
     def write(self, items: Sequence[tuple[str, Block]]) -> str:
         for index, (block_id, block) in enumerate(items):
@@ -239,7 +295,9 @@ class _SourceWriter:
         is_item = bool(block.marker) and stage < FLAT
         lead, marker = self._open_item(block) if is_item else (self._close_items(block), "")
         depth = len(self._stack)
+        self._runs, self._lost = [], []
         kind, lines, text, shape = self._render(block_id, block, stage)
+        self.findings.extend((block_id, finding) for finding in self._lost)
         if opens_why:
             self._lines.extend([f"{lead}:::why"])
         rest = lead if not is_item else " " * self._stack[-1].indent
@@ -252,7 +310,16 @@ class _SourceWriter:
         if closes_why:
             self._lines.append(f"{lead}:::")
         self._is_after_item = is_item
-        self.readings[block_id] = _Reading(kind, _fold_spaces(text), marker, depth, shape)
+        self.readings[block_id] = _Reading(kind, _fold_spaces(text), marker, depth, shape, _fold_marks(self._runs))
+
+    def _write_line(self, pieces: Sequence[Piece], stage: int, *, is_title: bool = False) -> str:
+        """줄 하나를 쓴다 — 되읽을 때 견줄 서식과, 이 단계에서 남기지 못한 취소선 · 링크를 함께 적어 둔다."""
+        kept = _prepare_pieces(pieces, is_title=is_title, stage=stage)
+        self._runs.extend((self._read_shown([piece]), piece.strike, piece.href) for piece in kept)
+        self._lost.extend(Finding("strike_lost", text) for text in _find_faded(pieces, kept))
+        if stage == FLAT:
+            self._lost.extend(Finding("link_lost", href) for href in dict.fromkeys(piece.href for piece in pieces if piece.href))
+        return _write_prepared(kept, self.lang, stage)
 
     def _open_item(self, block: Block) -> tuple[str, str]:
         """목록 항목을 연다 — (줄 머리, 보이는 표시). 번호가 앞 항목을 잇지 않으면 표시를 . ↔ )로 바꿔 새 목록으로 만든다(번호는 값 그대로)."""
@@ -285,27 +352,27 @@ class _SourceWriter:
         if block.kind == "figure" and block.image is not None:
             caption = [piece for index, pieces in enumerate(block.captions) for piece in ([Piece("text", HEAD_JOINER)] if index else []) + list(pieces)]
             has_bracket = any(char in "[]" for char in read_plain(caption))  # 이름표를 일찍 닫는 글자 — 캡션에서는 드물어 통째로 이스케이프한다
-            alt = write_inline(caption, self.lang, is_title=True, stage=max(stage, PLAIN) if has_bracket else stage)
+            alt = self._write_line(caption, max(stage, PLAIN) if has_bracket else stage, is_title=True)
             return "figure", [f"![{alt}](asset:{block.image.key})"], self._read_shown(caption), ()
         if block.kind == "place" and block.flow is not None:
             # 읽은 글은 그림에 쓰이는 차례(상자 → 화살표)다 — 되읽은 흐름도(read_visible_text)와 같은 규칙
             shown = "\n".join(label.text for label in list_labels(block.flow))
+            self._runs.append((shown, False, ""))  # 되읽은 쪽의 서식 견줌(_iter_marked)도 상자 · 화살표 글을 한 덩이로 준다
             return "flowchart", ["```mermaid", *format_flowchart(block.flow).split("\n"), "```"], shown, ()
         if block.kind == "place":
             word, missing = PLACE_WORDS[self.lang]
             text = f"〔{word}: {HEAD_JOINER.join(block.texts)}〕" if block.texts else f"〔{missing}〕"
-            return "para", [write_inline([Piece("text", text)], self.lang, stage=stage)], text, ()
-        text = self._read_shown(block.pieces)
-        body = write_inline(block.pieces, self.lang, is_title=block.kind == "heading", stage=stage)
+            return "para", [self._write_line([Piece("text", text)], stage)], text, ()
         number = format_parts(block.parts)
+        label = "" if not block.marker or stage < FLAT else f"{block.value}." if block.marker == "1" else "•"
+        self._runs.append((label or number, False, ""))
+        text = self._read_shown(block.pieces)
+        body = self._write_line(block.pieces, stage, is_title=block.kind == "heading")
         if block.kind == "heading" and len(block.parts) <= MAX_HEADING_DEPTH:
             level = max(1, min(block.level, MAX_HEADING_DEPTH))
             return f"heading{level}", [" ".join(filter(None, ["#" * level, number, body]))], f"{number} {text}", ()
-        if block.marker and stage == FLAT:
-            label = f"{block.value}." if block.marker == "1" else "•"
-            text, body = f"{label} {text}", f"{label} {body}"
-        elif number:
-            text, body = f"{number} {text}", f"{number} {body}"
+        if lead := label or number:
+            text, body = f"{lead} {text}", f"{lead} {body}"
         return "para", [escape_line_start(body)], text, ()
 
     def _render_table(self, block_id: str, table: TableText, stage: int) -> tuple[str, list[str], str, Shape]:
@@ -320,6 +387,8 @@ class _SourceWriter:
             grid = TableGrid(grid.aligns, tuple(tuple(GridCell(cell.text) for cell in row) for row in grid.rows), 1)
             shown = [[*shown[0], *[""] * (width - len(shown[0]))]] + [[self._read_cell(cell) for cell in row] for row in body]
         shape = tuple(tuple((cell.colspan, cell.rowspan) for cell in row if not cell.covered) for row in grid.rows)
+        if is_headless(grid):  # 빈 머리 줄은 원문에만 있고 그리지 않는다 — 나무에도 없다
+            shown, shape = shown[1:], shape[1:]
         text = "\n".join("\t".join(row) for row in shown)
         return "table", format_table(grid, max_pad=MAX_TABLE_PAD).split("\n"), text, shape
 
@@ -334,7 +403,7 @@ class _SourceWriter:
         )
 
     def _write_cell(self, cell: CellText, stage: int, *, is_title: bool) -> str:
-        text = "\n".join(filter(None, (write_inline(line, self.lang, is_title=is_title, stage=stage) for line in cell.lines)))
+        text = "\n".join(filter(None, (self._write_line(line, stage, is_title=is_title) for line in cell.lines)))
         return "\\^^" if text.strip() == "^^" else text  # 그대로 두면 위 칸과 합치는 표시로 읽힌다
 
     def _read_cell(self, cell: CellText) -> str:

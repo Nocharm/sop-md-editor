@@ -20,6 +20,15 @@
   line-height: 1.35;
 }
 
+.md-doc h1.md-sentence,
+.md-doc h2.md-sentence,
+.md-doc h3.md-sentence,
+.md-doc h4.md-sentence,
+.md-doc h5.md-sentence,
+.md-doc h6.md-sentence {
+  font-weight: 400; /* 문장으로 된 조항(D54) — 서버가 단다 */
+}
+
 .md-doc h1 {
   font-size: 1.45em;
 }

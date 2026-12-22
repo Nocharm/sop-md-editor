@@ -127,6 +127,7 @@ class _Field:
     code: str = ""
     ff: Element | None = None  # 옛 양식 필드의 값(w:ffData)
     has_result: bool = False  # 결과 구간에 글 · 그림이 하나라도 나왔다
+    href: str | None = None  # HYPERLINK 필드의 바깥 주소 — separate에서 코드를 한 번만 읽어 둔다(결과 run마다 다시 읽지 않는다)
 
 
 class _FieldStack:
@@ -144,13 +145,15 @@ class _FieldStack:
     def separate(self) -> None:
         if self.items and self.items[-1].phase == "code":
             self.items[-1].phase = "result"
+            self.items[-1].href = _read_hyperlink_target(self.items[-1].code)
 
     def end(self) -> _Field | None:
         return self.items.pop() if self.items else None
 
     def add_code(self, text: str) -> None:
         if self.items and self.items[-1].phase == "code" and len(self.items[-1].code) < MAX_FIELD_CODE_CHARS:
-            self.items[-1].code += text
+            # 더한 뒤 자른다 — 한 조각이 상한을 넘게 길어도 코드는 상한까지만 든다
+            self.items[-1].code = (self.items[-1].code + text[:MAX_FIELD_CODE_CHARS])[:MAX_FIELD_CODE_CHARS]
 
     def mark_result(self) -> None:
         for item in self.items:
@@ -159,10 +162,8 @@ class _FieldStack:
 
     def get_href(self) -> str | None:
         for item in reversed(self.items):
-            if item.phase == "result":
-                href = _read_hyperlink_target(item.code)
-                if href is not None:
-                    return href
+            if item.phase == "result" and item.href is not None:
+                return item.href
         return None
 
     def drop_unclosed(self) -> int:

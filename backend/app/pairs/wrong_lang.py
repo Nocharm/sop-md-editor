@@ -9,6 +9,7 @@ from collections.abc import Sequence
 _HANGUL_CHARS = "가-힣ㄱ-ㅎㅏ-ㅣ"  # 완성형 음절 · 자모 — 옛 한글 자모는 쓰지 않는다
 _HANGUL_WORD_RE = re.compile(f"[{_HANGUL_CHARS}]{{2,}}")  # 한글 낱말 — 한 글자("을")는 낱말로 안 친다
 _HANGUL_RE = re.compile(f"[{_HANGUL_CHARS}]")
+_LATIN_RE = re.compile("[A-Za-z]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
 _ENGLISH_WORD_RE = re.compile(r"(?<![A-Za-z])[A-Z]?[a-z]{2,}(?![A-Za-z])")  # 보통 영어 낱말 꼴 — mM · pH · NaCl · HCl 같은 단위와 화학식은 이 꼴이 아니다
 _UNIT_WORDS = frozenset("ml ul mg ug ng kg min mins hr hrs sec secs rpm psi psig bar kpa mpa mm cm nm um ph ppm ppb cfu mol".split())  # 낱말로 세지 않는 단위
@@ -31,11 +32,12 @@ def _compose(text: str) -> str:
 
 
 def is_wrong_lang_text(text: str, lang: str) -> bool:
-    """이 글이 `lang`(en · ko)으로 쓰이지 않은 듯한가(영어 쪽 표는 has_untranslated_row로). en: 한글 낱말이 있음.
-    ko: 한글이 하나도 없는데 보통 영어 낱말이 `MIN_LATIN_WORDS` 이상 — SOP · QA · GMP 같은 약어, 문서 번호, 단위, 화학식은 낱말로 안 센다."""
+    """이 글이 `lang`(en · ko)으로 쓰이지 않은 듯한가(영어 쪽 표는 has_untranslated_row로). en: 한글 낱말이 있음, 또는 한글은 한 글자뿐인데 로마자가
+    없음("예" · "끝" — 흐름도의 짧은 글). ko: 한글이 하나도 없는데 보통 영어 낱말이 `MIN_LATIN_WORDS` 이상 — SOP · QA · GMP 같은 약어, 문서 번호, 단위,
+    화학식은 낱말로 안 센다."""
     text = _compose(text)
     if lang == "en":
-        return _HANGUL_WORD_RE.search(text) is not None
+        return _HANGUL_WORD_RE.search(text) is not None or (_HANGUL_RE.search(text) is not None and _LATIN_RE.search(text) is None)
     if lang == "ko":
         if _HANGUL_RE.search(text):
             return False

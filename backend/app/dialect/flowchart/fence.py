@@ -4,6 +4,7 @@
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.dialect.flowchart.mermaid import format_flowchart
@@ -14,6 +15,7 @@ _LIST_MARKER_RE = re.compile(r"[-+*]|\d{1,9}[.)]")
 _OPENING_RE = re.compile(r"(?P<head>(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*)(?P<fence>`{3,}|~{3,})(?P<info>.*)")
 _CLOSING_RE = re.compile(r"(?: {0,3}|[ \t]*>[ \t>]*)(?P<fence>`{3,}|~{3,})[ \t]*")  # 머리를 뗀 뒤 남은 들여쓰기 0~3칸(인용 머리가 덜 떨어진 줄은 `>`까지 허용)
 DEFAULT_INFO = "mermaid"
+TAB_WIDTH = 4  # 마크다운의 탭 — 다음 4의 배수 칸까지
 
 
 @dataclass(frozen=True)
@@ -29,42 +31,70 @@ class FenceBlock:
     after: tuple[str, ...]  # 닫는 줄 뒤
 
 
+@dataclass(frozen=True)
+class FenceLines:
+    """파서가 본 울타리의 줄(tree.py read_fence_lines) — 닫지 않은 울타리가 어디서 끝나는지는 품은 목록의 깊이에 달려, 블록 줄만 보고는 짐작이다."""
+
+    opening: int  # 여는 줄
+    size: int  # 안쪽 줄 수
+    end: int  # 끝(제외) — 닫는 줄이 있으면 그 다음 줄
+
+
 def read_fence_prefix(opening: str) -> str:
-    """여는 울타리 줄의 앞 — 인용 ">"는 그대로, 목록 표시는 같은 폭의 빈칸(다음 줄부터 쓸 머리)."""
+    """여는 울타리 줄의 앞 — 인용 ">"는 그대로, 목록 표시는 같은 폭의 빈칸(다음 줄부터 쓸 머리).
+
+    ">" 바로 뒤에 붙은 목록 표시(">- ")는 빈칸으로 바꾸면 인용이 첫 빈칸을 제 것으로 먹어 한 칸 얕아진다 — 하나 더 둔다. 그 뒤로는 자리가 밀려 탭의 폭이
+    달라지므로 탭을 원래 폭의 빈칸으로 푼다."""
     found = _OPENING_RE.fullmatch(opening)
     head = found.group("head") if found else ""
-    return _LIST_MARKER_RE.sub(lambda marker: " " * len(marker.group()), head)
+    prefix, column, is_moved = "", 0, False
+    for at, char in enumerate(_LIST_MARKER_RE.sub(lambda marker: " " * len(marker.group()), head)):  # 글자 수가 head와 같다
+        if head[at] not in " \t>" and head[at - 1 : at] == ">":
+            prefix, is_moved = prefix + " ", True
+        width = TAB_WIDTH - column % TAB_WIDTH if char == "\t" else 1
+        prefix += " " * width if is_moved and char == "\t" else char
+        column += width
+    return prefix
 
 
-def split_fence_block(markdown: str) -> FenceBlock | None:
-    """블록 글(줄 그대로) → 울타리 가르기. 울타리가 없으면 None. 첫 울타리만 본다."""
+def split_fence_block(markdown: str, seen: FenceLines | None = None) -> FenceBlock | None:
+    """블록 글(줄 그대로) → 울타리 가르기. 울타리가 없으면 None. seen이 있으면 파서가 본 그 줄로 가르고, 없으면 첫 울타리를 글만 보고 찾는다 — 닫지 않은 울타리의
+    끝은 들여쓰기로 짐작한 것이라, 안쪽을 바꿔 쓸 때는 seen을 준다."""
     lines = markdown.split("\n")
+    if seen is not None:
+        return _cut_fence(lines, seen)
     for number, line in enumerate(lines):
         opened = _OPENING_RE.fullmatch(line)
-        if opened is None:
-            continue
-        fence, info = opened.group("fence"), opened.group("info")
-        if fence[0] == "`" and "`" in info:  # 백틱 울타리의 정보 글에 백틱이 있으면 울타리가 아니라 글 속 코드
+        if opened is None or (opened.group("fence")[0] == "`" and "`" in opened.group("info")):  # 백틱 울타리의 정보 글에 백틱이 있으면 울타리가 아니라 글 속 코드
             continue
         prefix = read_fence_prefix(line)
-        end = next((i for i in range(number + 1, len(lines)) if _is_closing(_strip_prefix(lines[i], prefix), fence)), None)
-        if end is None:  # 닫지 않은 울타리는 그것을 품은 목록 항목 · 인용이 끝나는 줄에서 끝난다(파서와 같게) — 그 뒤 글은 울타리 밖이라 건드리지 않는다
-            stop = next((i for i in range(number + 1, len(lines)) if not _is_inside(lines[i], prefix)), len(lines))
-            while stop > number + 1 and not lines[stop - 1].strip():  # 뒤쪽 빈 줄도 밖으로
-                stop -= 1
-            inner, closing, after = lines[number + 1 : stop], None, tuple(lines[stop:])
-        else:
-            inner, closing, after = lines[number + 1 : end], lines[end], tuple(lines[end + 1 :])
-        return FenceBlock(
-            before=tuple(lines[:number]),
-            opening=line,
-            prefix=prefix,
-            info=info.strip(),
-            body="\n".join(_strip_prefix(row, prefix) for row in inner),
-            closing=closing,
-            after=after,
-        )
+        closing = next((i for i in range(number + 1, len(lines)) if _is_closing(_strip_prefix(lines[i], prefix), opened.group("fence"))), None)
+        # 닫지 않은 울타리는 그것을 품은 목록 항목 · 인용이 끝나는 줄에서 끝난다 — 그 뒤 글은 울타리 밖이라 건드리지 않는다
+        stop = closing if closing is not None else next((i for i in range(number + 1, len(lines)) if not _is_inside(lines[i], prefix)), len(lines))
+        return _cut_fence(lines, FenceLines(number, stop - number - 1, stop if closing is None else stop + 1))
     return None
+
+
+def _cut_fence(lines: Sequence[str], seen: FenceLines) -> FenceBlock | None:
+    opening = lines[seen.opening]
+    opened = _OPENING_RE.fullmatch(opening)
+    if opened is None:
+        return None
+    prefix = read_fence_prefix(opening)
+    first, stop = seen.opening + 1, seen.opening + 1 + seen.size
+    closing = lines[stop] if stop < seen.end else None
+    end = seen.end
+    while closing is None and stop > first and not lines[stop - 1].strip():  # 닫지 않은 울타리의 뒤쪽 빈 줄은 밖으로
+        stop = end = stop - 1
+    return FenceBlock(
+        before=tuple(lines[: seen.opening]),
+        opening=opening,
+        prefix=prefix,
+        info=opened.group("info").strip(),
+        body="\n".join(_strip_prefix(row, prefix) for row in lines[first:stop]),
+        closing=closing,
+        after=tuple(lines[end:]),
+    )
 
 
 def join_fence_block(block: FenceBlock, body: str) -> str:
@@ -88,12 +118,17 @@ def _is_closing(line: str, fence: str) -> bool:
 
 
 def _is_inside(line: str, prefix: str) -> bool:
-    """닫지 않은 울타리 안에 이 줄이 드는가 — 인용은 `>`로 이어지는 줄, 목록은 같은 들여쓰기(빈 줄은 안), 머리가 없으면 끝까지."""
+    """닫지 않은 울타리 안에 이 줄이 드는가 — 인용은 `>`로 이어지는 줄, 목록은 같은 깊이의 들여쓰기(빈 줄은 안), 머리가 없으면 끝까지."""
     if not prefix:
         return True
     if ">" in prefix:
         return line.lstrip().startswith(">")
-    return not line.strip() or line.startswith(prefix)
+    return not line.strip() or measure_indent(line) >= measure_indent(prefix)
+
+
+def measure_indent(line: str) -> int:
+    """줄 앞 빈칸의 폭(칸) — 탭은 다음 4의 배수 칸까지라 글자 수와 다르다."""
+    return len(line[: len(line) - len(line.lstrip(" \t"))].expandtabs(TAB_WIDTH))
 
 
 def _strip_prefix(line: str, prefix: str) -> str:

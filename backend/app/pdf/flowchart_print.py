@@ -1,6 +1,6 @@
 """흐름도 인쇄 크기 판정 — 그림이 한 쪽에 맞게 줄어든 뒤의 글자 크기가 너무 작으면 경고(D47, flowchart_small).
 
-식은 styles/lib.typ `render-flowchart`의 배율과 같다(tests/pdf/test_flowchart_print.py가 PDF의 실제 글자 크기로 묶는다).
+식은 styles/lib.typ `render-flowchart`의 배율과 같다(tests/pdf/test_flowchart_pdf.py가 PDF의 실제 글자 크기로 묶는다).
 쪽 틀은 인쇄 꼴 파일(sop.typ · wi.typ — A4, 위 30 · 나머지 20 mm)의 일이라 여기 상수는 그 가정이다 — 회사 인쇄 꼴이 오면 함께 바꾼다.
 목록 · 상자 · 인용 안은 겹마다 칸이 좁아져(아래 INDENT 상수 — Typst의 실제 칸 폭으로 잰 값, 시험이 PDF 글자 크기로 묶는다) 그만큼 좁은 폭으로 배율을 센다.
 """

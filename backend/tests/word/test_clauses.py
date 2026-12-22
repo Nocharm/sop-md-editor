@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.word.clauses import Candidate, find_clauses, read_mark
+from app.word.clauses import Candidate, Chain, find_clauses, read_mark
 from app.word.text import detect_lang
 from app.word.types import ListNumber
 
@@ -82,7 +82,7 @@ def pick(*lines: str, has_titles: bool = False) -> list[str]:
         rest = text[mark.length :].strip()
         candidates.append(Candidate(mark, rest, detect_lang(rest), line != text, number))
         kept.append(text)
-    return [kept[index] for index in sorted(find_clauses(candidates, has_titles=has_titles))]
+    return [kept[index] for index in sorted(find_clauses(candidates, has_titles=has_titles).clauses)]
 
 
 def test_lists_that_restart_at_one_do_not_break_the_chapters() -> None:
@@ -106,9 +106,17 @@ def test_the_second_language_starts_over() -> None:
 
 
 def test_appendix_numbers_never_mix_with_the_body() -> None:
+    body = ["#1. 목적", "#2. 절차", "2.1 준비"]
+
+    assert pick(*body, "Appendix 1 점검표", "1. 수평", "2. 라벨", "3. 눈금", "3.1 확인") == ["1. 목적", "2. 절차", "2.1 준비"]
+    assert pick(*body, "#Appendix 1 점검표", "", "2.1 수평", "#Appendix 2 기록지", "", "1.1 라벨") == ["1. 목적", "2. 절차", "2.1 준비"]
+
+
+def test_an_appendix_line_is_text_when_the_clause_before_it_goes_on() -> None:
+    """본문에 적은 "Appendix 1 …" 한 줄이 뒤의 조항을 모두 부록으로 끌고 가지 않는다 — 사이에 목록이 있어도 앞 조항의 바로 다음 번호면 본문이다."""
     lines = ["#1. 목적", "#2. 절차", "2.1 준비", "Appendix 1 점검표", "1. 수평", "2. 라벨", "2.2 눈금", "#3. 기록"]
 
-    assert pick(*lines) == ["1. 목적", "2. 절차", "2.1 준비", "3. 기록"]
+    assert pick(*lines) == ["1. 목적", "2. 절차", "2.1 준비", "2.2 눈금", "3. 기록"]
 
 
 def test_a_styled_number_is_kept_even_out_of_order() -> None:
@@ -129,7 +137,7 @@ def test_plain_chapters_with_text_between_them_are_found() -> None:
 
 
 def test_no_candidates() -> None:
-    assert find_clauses([]) == frozenset()
+    assert find_clauses([]) == Chain()
 
 
 def test_many_candidates_stay_linear() -> None:

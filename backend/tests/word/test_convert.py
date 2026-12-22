@@ -15,7 +15,7 @@ from app.word.draft import ImportDraft
 from app.word.types import MAX_SOURCE_CHARS, TOO_LARGE, WordLimits, WordRejected
 from app.word.worker import run_word_worker_sync
 from tests.word import docx_factory as f
-from tests.word.converting import convert, convert_body, list_codes, list_issues, read_body
+from tests.word.converting import convert, convert_body, list_codes, list_issues, list_shown, read_body
 from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, build_shapes, cell, icon, para, row, table
 
 GOLDEN = pathlib.Path(__file__).parent / "golden"
@@ -30,17 +30,18 @@ REPORTS = {
         ("toc_dropped", "", "1. 목적 2", 6), ("header_footer_dropped", "", "Standard Operating Procedure SOP-QA-7001 Ver. 31.0", 2),
     ],
     "SHAPE_2_auto_number_interleaved": [("number_restyled", "", "1) · 2) · 3)", 3)],
-    "SHAPE_3_ko_en_two_columns": [("step_head_dropped", "b-0001", "국문 | English", 1)],
+    "SHAPE_3_ko_en_two_columns": [("lang_columns_opened", "b-0001", "국문 | English", 1), ("head_line_dropped", "", "SOP-QA-7003 저울 사용 / Balance use", 1)],
     "SHAPE_4_flowcharts": [
-        ("flow_draft", "b-0002", "boxes 6 / arrows 6 / guessed 0 / unlinked 0", 1), ("flow_draft", "b-0005", "boxes 6 / arrows 6 / guessed 6 / unlinked 0", 1),
-        ("flow_draft", "b-0008", "boxes 5 / arrows 4 / guessed 4 / unlinked 0", 1),
+        ("flow_draft", "b-0002", "아니오: 이상 있음? → 작업 시작 / 예: 이상 있음? → 담당 부서에 알림", 1),
+        ("flow_draft", "b-0005", "시작 → 장비 상태 확인 / 장비 상태 확인 → 이상 있음? / 이상 있음? → 담당 부서에 알림 / 이상…", 1),
+        ("flow_draft", "b-0008", "공정 시작 → 7.1.1 장비 상태 확인 / 7.1.1 장비 상태 확인 → 이상 있음? / 이상 있음? →…", 1),
         ("marks_on_picture_lost", "b-0010", "밸브 A", 2), ("textbox_placed", "b-0013", "떠 있는 글상자의 글", 1),
     ],
     "SHAPE_5_format_traps": [
         ("value_not_clause", "b-0012", "2.5 mL 보다 적게 남은 시료를 고른다.", 1), ("value_not_clause", "b-0013", "0.5 M 염화칼륨 용액은 전극 보관에 쓴다.", 1),
         ("nested_table_moved", "b-0022", "단계 | 내용 | 기준", 1), ("letter_list_plain", "b-0028", "a.", 2), ("hidden_dropped", "", "보이지 않는 글", 8), ("tracked_accepted", "", "", 2),
     ],
-    "SHAPE_6_page_frame": [],
+    "SHAPE_6_page_frame": [("head_line_dropped", "", "SOP-QA-7006 틀 표 문서", 1)],
     "SHAPE_7_appendix_auto_numbers": [],
 }
 
@@ -241,16 +242,16 @@ def test_a_document_with_nothing_in_it_is_an_empty_source() -> None:
     assert (read_body(draft), draft.report, draft.images) == ("", (), ())
 
 
-def test_a_table_with_only_a_header_row_does_not_vanish_quietly() -> None:
+def test_a_table_with_only_a_header_row_stays_a_table() -> None:
     draft = convert_body(table(2, row("국문", "English")))
 
-    assert [(item.code, item.block_id, item.text) for item in draft.report] == [("step_head_dropped", "", "국문 | English")]
+    assert (list_shown(draft.sources[0].text), draft.report) == (["국문", "English"], ())
 
 
 def test_the_draft_comes_back_from_the_child_process() -> None:
     data = build_shapes()["SHAPE_2_auto_number_interleaved.docx"]
 
-    outcome = run_word_worker_sync(data, target=convert_module.convert_word, allowed_modules=("app.word.draft",), splitter=None)
+    outcome = run_word_worker_sync(data)
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
     assert isinstance(outcome.value, ImportDraft)
