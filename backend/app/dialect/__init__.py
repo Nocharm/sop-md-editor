@@ -6,7 +6,7 @@ from app.dialect.html import render_html
 from app.dialect.inline_icons import ICON_KEY_PATTERN
 from app.dialect.labels import CONTAINER_LABELS
 from app.dialect.markers import MARKER_LINE_RE, apply_edits, ensure_block_ids, new_block_id
-from app.dialect.offsets import from_utf16_index, to_utf16_edit, to_utf16_edits, to_utf16_index
+from app.dialect.offsets import Utf16Index, from_utf16_index, to_utf16_edit, to_utf16_edits, to_utf16_index
 from app.dialect.parser import normalize_source, parse_document
 from app.dialect.tables import format_table, read_table_grid, split_table_row, validate_grid
 from app.dialect.tree import build_doc_tree, iter_text_nodes
@@ -41,6 +41,7 @@ __all__ = [
     "StrayMarker",
     "TableGrid",
     "TextEdit",
+    "Utf16Index",
     "apply_edits",
     "build_doc_tree",
     "check_dialect",

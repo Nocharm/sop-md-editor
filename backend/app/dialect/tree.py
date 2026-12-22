@@ -24,9 +24,21 @@ def build_doc_tree(parsed: ParsedDocument) -> DocTree:
     return {"meta": meta, "lang": lang, "blocks": _TreeReader(parsed.tokens, lang).read_blocks(None)}
 
 
+def read_block_node(parsed: ParsedDocument, index: int) -> Node | None:
+    """parsed.tokens[index]에서 시작하는 블록 하나의 노드 — build_doc_tree의 그 노드와 같다(검토 의견은 긴 문서에서 몇 블록만 본다)."""
+    reader = _TreeReader(parsed.tokens, parsed.front_matter.get("lang", ""))
+    reader.pos = index
+    return reader.read_block(parsed.tokens[index])
+
+
 def read_asset_id(src: object) -> str | None:
     found = ASSET_REF_RE.fullmatch(src) if isinstance(src, str) else None
     return found.group(1) if found else None
+
+
+def is_figure(children: Sequence[Token]) -> bool:
+    """그림 하나뿐인 문단 — 캡션 있는 그림이 된다."""
+    return len(children) == 1 and children[0].type == "image"
 
 
 class _TreeReader:
@@ -120,7 +132,7 @@ class _TreeReader:
 
 
 def _read_paragraph(children: list[Token], line: int, block_id: object) -> Node:
-    if len(children) == 1 and children[0].type == "image":  # 그림 하나뿐인 문단 = 캡션 있는 그림
+    if is_figure(children):
         image = children[0]
         asset = read_asset_id(image.attrs.get("src"))
         return {"t": "figure", "line": line, "id": block_id, "asset": asset, "c": _read_inlines(image.children)}
