@@ -1,4 +1,4 @@
-// 편집 화면의 흐름도 이음 시험 — 여는 길 넷(넣기 메뉴 · 커서가 흐름도 안 · /flowchart · 미리보기 두 번 누름), 그 줄만 바꾸는 적용, 목록 안, 열지 못하는 때(너무 큼 · 흐름도 아님 · 읽기 전용 · 그사이 바뀜)를 fetch 스텁으로 본다. 그림 칸은 대역이다.
+// 편집 화면의 흐름도 이음 시험 — 여는 길 넷(넣기 메뉴 · 커서가 흐름도 안 · /flowchart · 미리보기 두 번 누름), 그 줄만 바꾸는 적용, 목록 안, 열지 못하는 때(너무 큼 · 흐름도 아님 · 읽기 전용 · 그사이 바뀜), 검토 중에 상자를 눌러 의견을 달기와 두 번 눌러 열기를 fetch 스텁으로 본다. 그림 칸은 대역이다.
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,8 +9,8 @@ import { MESSAGES } from "@/lib/i18n-messages";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { readFlowCanvas } from "@/test-utils/flow-canvas-stub";
 import { drawGraph, makeSampleGraph } from "@/test-utils/flow-fixtures";
-import { makeQuietReview } from "@/test-utils/review-fixtures";
-import { installRangeBoxes, readBody } from "@/test-utils/review-page";
+import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
+import { installRangeBoxes, pressOn, readBody } from "@/test-utils/review-page";
 
 import { SourceEditor } from "./source-editor";
 
@@ -252,6 +252,37 @@ describe("SourceEditor — a flowchart that is there", () => {
     expect(readTestId("flow-error")).toBe(MESSAGES.en["flow.not-applied"]);
     expect(hasTestId("flow-copy")).toBe(true);
     expect(view.state.doc.toString()).toBe(changed);
+  });
+});
+
+describe("SourceEditor — a flowchart under review", () => {
+  const NEW_THREAD = "POST /api/revisions/7/review/threads";
+  const routes = {
+    "GET /api/revisions/7/review": () => json(200, makeOverview({ rounds: [makeRound()], actions: ["comment"] })),
+    [NEW_THREAD]: () => json(201, makeThread(8, { revision_id: 7, quote: "시작" })),
+  };
+
+  it("takes a comment on the box that was pressed, and leaves the cursor where it was", async () => {
+    const { view, fetchMock } = await mountEditor({ routes });
+    await putCursor(view, 2);
+    await pressOn(findFigure());
+    await clickTestId("review-toolbar-comment");
+    expect(readTestId("review-compose-quote")).toBe("시작");
+    await changeValue("review-compose-body", "누가 시작하나요?");
+    await clickTestId("review-compose-submit");
+    expect(readBody(fetchMock, NEW_THREAD)).toMatchObject({ kind: "comment", anchor: { block_id: "b-flow", quote: "시작", prefix: "", suffix: "", start: 0 } });
+    expect(view.state.selection.main.head).toBe(2);
+  });
+
+  it("still opens the window with a double click, without the tools of the first press", async () => {
+    await mountEditor({ routes });
+    await pressOn(findFigure());
+    expect(await doubleClick(findFigure())).toBe(true);
+    expect(readFlowCanvas().graph).toEqual(makeSampleGraph());
+    expect(hasTestId("review-toolbar")).toBe(false);
+    await clickTestId("flow-cancel");
+    expect(hasTestId("flow-dialog")).toBe(false);
+    expect(hasTestId("review-toolbar")).toBe(false);
   });
 });
 

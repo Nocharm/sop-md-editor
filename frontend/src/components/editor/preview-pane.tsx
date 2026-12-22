@@ -1,4 +1,5 @@
 // 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로. 글을 고르면 그 옆에 의견 도구(할 수 있을 때만), 흐름도를 두 번 누르면 그리기 창(고칠 수 있을 때만).
+// 흐름도의 상자 · 화살표 글은 한 번 누르면 그 글이 골라진다(의견을 남길 수 있을 때) — 두 번 누르면 고르기를 거두고 창을 연다.
 "use client";
 
 import type { EditorView } from "@codemirror/view";
@@ -7,11 +8,12 @@ import { useMemo, useRef, useState, type MouseEvent } from "react";
 import { SelectionToolbar, TOOLBAR_SIZE } from "@/components/review/selection-toolbar";
 import { describeApiError } from "@/lib/api";
 import type { AnchorInput } from "@/lib/api-review";
-import { MAX_QUOTE_LENGTH } from "@/lib/block-text";
+import { findFlowText, MAX_QUOTE_LENGTH } from "@/lib/block-text";
 import { useT } from "@/lib/i18n";
-import { readPickedText, type PickedText } from "@/lib/picked-text";
+import { readPickedText, releaseFlowText, selectFlowText, type PickedText } from "@/lib/picked-text";
 import { sanitizePreviewHtml } from "@/lib/preview-html";
 import type { ComposeDraft } from "@/lib/review-model";
+import { useFlowTexts } from "@/lib/use-flow-texts";
 import { useMediaBlobs, type MediaLoader } from "@/lib/use-media-blobs";
 import { useScrollSync } from "@/lib/use-scroll-sync";
 import { useTextSelection } from "@/lib/use-text-selection";
@@ -63,6 +65,8 @@ export function PreviewPane({
   useMediaBlobs(mediaLoader, root, safeHtml.__html);
   useScrollSync(view, root, safeHtml.__html);
   useTextSelection(pick ? root : null, (range) => setPicked(range && root ? readPickedText(root, range, TOOLBAR_SIZE) : null));
+  const shown = pick && !pick.isPaused ? picked : null;
+  useFlowTexts(root, safeHtml.__html, { canPick: pick !== null, label: t("review.flow-texts"), picked: shown?.anchor ?? null });
 
   function handleMouseDown(event: MouseEvent<HTMLDivElement>) {
     if (event.detail > 1) {
@@ -70,12 +74,16 @@ export function PreviewPane({
       if (onOpenFlowchart && pressedFlowchart.current) event.preventDefault();
       return;
     }
+    if (pick && !event.shiftKey) releaseFlowText(event.target); // Shift는 고른 것을 넓힌다
     pressedFlowchart.current = event.target instanceof Element ? event.target.closest<HTMLElement>(FLOWCHART_SELECTOR) : null;
   }
 
   function handleDoubleClick() {
     const line = Number(pressedFlowchart.current?.dataset.line);
-    if (onOpenFlowchart && Number.isInteger(line)) onOpenFlowchart(line);
+    if (!onOpenFlowchart || !Number.isInteger(line)) return;
+    document.getSelection()?.removeAllRanges(); // 첫 누름이 고른 상자 — 두면 창을 닫은 뒤에도 의견 도구가 남는다
+    setPicked(null);
+    onOpenFlowchart(line);
   }
 
   function handleClick(event: MouseEvent<HTMLDivElement>) {
@@ -83,15 +91,17 @@ export function PreviewPane({
     const target = event.target;
     if (!(target instanceof Element) || target.closest("a")) return; // 링크는 링크대로 연다
     if (window.getSelection()?.isCollapsed === false) return; // 글을 골라 복사하는 중
+    const flowText = pick ? findFlowText(target) : null;
+    if (flowText && selectFlowText(flowText)) return; // 원문으로는 가지 않는다 — 편집기가 포커스를 가져가면 고른 것이 풀리고, 굴러서 둘째 누름이 빗나간다
     const block = target.closest<HTMLElement>("[data-line]");
     const line = Number(block?.dataset.line);
     if (Number.isInteger(line)) onSelectLine(line);
   }
 
   function handlePick(kind: ComposeDraft["kind"]) {
-    if (!pick || !picked) return;
+    if (!pick || !shown) return;
     setPicked(null);
-    pick.onPick(kind, picked.anchor);
+    pick.onPick(kind, shown.anchor);
   }
 
   return (
@@ -118,12 +128,15 @@ export function PreviewPane({
         // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
         <div className="md-doc" onMouseDown={handleMouseDown} onClick={handleClick} onDoubleClick={handleDoubleClick} dangerouslySetInnerHTML={safeHtml} />
       )}
-      {pick && picked && !pick.isPaused ? (
+      {pick && shown ? (
         <SelectionToolbar
-          place={picked.place}
+          key={`${shown.anchor.block_id}-${shown.anchor.start}`}
+          place={shown.place}
+          takesFocus={shown.how === "flow-keys"}
+          isLate={shown.how === "flow" && onOpenFlowchart !== null}
           canComment={pick.canComment}
           canSuggest={pick.canSuggest}
-          isTooLong={Array.from(picked.anchor.quote).length > MAX_QUOTE_LENGTH}
+          isTooLong={Array.from(shown.anchor.quote).length > MAX_QUOTE_LENGTH}
           onComment={() => handlePick("comment")}
           onSuggest={() => handlePick("suggestion")}
           onClose={() => setPicked(null)}

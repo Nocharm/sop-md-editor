@@ -1,7 +1,9 @@
 // 블록 글 시험 — 미리보기 HTML(서버 app/dialect/html.py 꼴)에서 블록 글을 모으고, 고른 범위 → 닻 → 범위가 맞물리는지. 서버와 같은 글인지는 block-text-cases.test.ts가 서버 견본으로 본다.
 import { afterEach, describe, expect, it } from "vitest";
 
-import { buildAnchorFromRange, findBlock, findBlockRange, findMarkRange, isPointInRange, readBlockText, readTopBlock } from "./block-text";
+import { FLOW_HTML, FLOW_TEXT } from "@/test-utils/review-page";
+
+import { buildAnchorFromRange, findBlock, findBlockRange, findFlowText, findMarkRange, findMarkTarget, isPointInRange, listFlowTexts, readBlockText, readTopBlock } from "./block-text";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -157,6 +159,50 @@ describe("buildAnchorFromRange", () => {
     space.setStart(findText(root, "가 나").node, 1);
     space.setEnd(findText(root, "가 나").node, 2);
     expect(buildAnchorFromRange(root, space)).toBeNull();
+  });
+});
+
+describe("a drawn flowchart", () => {
+  function boxOf(root: Element, index: number): Element {
+    return root.querySelectorAll("g")[index];
+  }
+
+  it("is one line for each box and then each arrow text, with the lines the server wrapped joined again", () => {
+    expect(readBlockText(mount(FLOW_HTML).children[0])).toBe(FLOW_TEXT);
+    const broken = mount('<figure data-block-id="b-flow"><svg><g class="md-flow-box"><text>기준에\n</text><text>맞나?</text></g><g class="md-flow-box"><rect></rect><text></text></g><g class="md-flow-box"><text>끝</text></g></svg></figure>');
+    expect(readBlockText(broken.children[0])).toBe("기준에\n맞나?\n\n끝"); // SVG 글의 줄바꿈은 원문의 <br>, 빈 줄은 글 없는 상자
+  });
+
+  it("anchors a drag to one box — the first one it touches with some text", () => {
+    const root = mount(FLOW_HTML);
+    expect(buildAnchorFromRange(root, selectText(root, "온도를", "잰다"))).toMatchObject({ quote: "온도를 잰다", prefix: "칭량실의 ", suffix: "\n확인\n확인\n예", start: 5 });
+    expect(buildAnchorFromRange(root, selectText(root, "잰다", "예"))).toMatchObject({ quote: "잰다", start: 9 });
+    const range = document.createRange();
+    range.setStart(findText(root, "잰다").node, 2); // 첫 상자의 맨 끝에서 끌기 시작했다
+    range.setEnd(findText(root, "예").node, 1);
+    expect(buildAnchorFromRange(root, range)).toMatchObject({ quote: "확인", start: 12 });
+  });
+
+  it("knows which of the same boxes was picked by its place", () => {
+    const root = mount(FLOW_HTML);
+    const starts = [1, 2].map((index) => {
+      const range = document.createRange();
+      range.selectNodeContents(boxOf(root, index));
+      return buildAnchorFromRange(root, range)?.start;
+    });
+    expect(starts).toEqual([12, 15]);
+    expect(findFlowText(findMarkRange(root, { block_id: "b-flow", start: 15, quote: "확인" })?.startContainer ?? null)).toBe(boxOf(root, 2));
+  });
+
+  it("finds the box of anything inside it, and scrolls to the whole box", () => {
+    const root = mount(`<p data-block-id="b-aaaa">글</p>${FLOW_HTML}`);
+    expect(findFlowText(root.querySelector("rect"))).toBe(boxOf(root, 0));
+    expect(findFlowText(root.querySelector("path.md-flow-line"))).toBeNull();
+    expect(findFlowText(root.children[0].firstChild)).toBeNull();
+    expect(listFlowTexts(root)).toHaveLength(4);
+    expect(findMarkTarget(root, { block_id: "b-aaaa", start: 0, quote: "글" })?.toString()).toBe("글"); // 문단의 글은 그 범위
+    expect(findMarkTarget(root, { block_id: "b-flow", start: 12, quote: "확인" })).toBe(boxOf(root, 1));
+    expect(findMarkTarget(root, { block_id: "b-flow", start: null, quote: "없는 글" })).toBe(findBlock(root, "b-flow"));
   });
 });
 

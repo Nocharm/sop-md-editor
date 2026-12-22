@@ -92,6 +92,17 @@ function isInsidePair(text: string, index: number): boolean {
   return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
+/** 이 마디가 든 흐름도의 글(상자나 화살표 글의 <g>) — 흐름도 밖이거나 상자 사이면 null */
+export function findFlowText(node: EventTarget | null): SVGElement | null {
+  const element = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
+  return element?.closest<SVGElement>(FLOW_TEXT_SELECTOR) ?? null;
+}
+
+/** 흐름도 하나(svg)나 미리보기 전체의 상자 · 화살표 글 — 글이 없는 상자는 고를 것이 없어 뺀다 */
+export function listFlowTexts(root: Element): SVGElement[] {
+  return Array.from(root.querySelectorAll<SVGElement>(FLOW_TEXT_SELECTOR)).filter((item) => (item.textContent ?? "").trim() !== "");
+}
+
 /** 표지로 블록 찾기 — 같은 표지가 둘이면 먼저 나온 것(서버와 같게) */
 export function findBlock(root: Element, blockId: string): HTMLElement | null {
   return BLOCK_ID_RE.test(blockId) ? root.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`) : null;
@@ -178,6 +189,12 @@ export function findMarkRange(root: Element, { block_id: blockId, start, quote }
   const reading = readBlock(block);
   const end = start + quote.length;
   return toSingleLine(reading.text.slice(start, end)) === toSingleLine(quote) ? buildRange(reading, start, end) : null;
+}
+
+/** 고른 것이 보이게 굴릴 곳 — 그 글(흐름도면 그 상자째 — SVG 글의 범위는 브라우저마다 재는 것이 다르다), 자리를 모르면 블록 */
+export function findMarkTarget(root: Element, mark: SelectedMark): Element | Range | null {
+  const range = findMarkRange(root, mark);
+  return range ? (findFlowText(range.startContainer) ?? range) : findBlock(root, mark.block_id);
 }
 
 /** 누른 점이 그 글 위인가 — 줄마다 상자가 하나라 여러 줄에 걸친 글의 줄 끝 빈 곳은 아니다 */

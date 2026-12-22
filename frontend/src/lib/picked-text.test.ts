@@ -1,7 +1,9 @@
-// 고른 글 읽기 시험 — 블록 안의 글이면 닻과 도구 자리(굴린 만큼 내용 안의 자리로), 블록 밖이면 null.
+// 고른 글 읽기 시험 — 블록 안의 글이면 닻과 도구 자리(굴린 만큼 내용 안의 자리로), 블록 밖이면 null. 흐름도의 상자는 누르면 그 글 전체가 골라지고 도구는 상자를 덮지 않는다.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { readPickedText } from "./picked-text";
+import { FLOW_HTML } from "@/test-utils/review-page";
+
+import { readPickedText, releaseFlowText, selectFlowText } from "./picked-text";
 
 const TOOLBAR = { width: 100, height: 30 };
 
@@ -36,9 +38,52 @@ describe("readPickedText", () => {
     expect(picked?.place).toEqual({ center: 300 + 20 - 200, top: 240 + 20 + 6 - 100 + 1000 }); // 6px는 고른 글과 도구 사이
   });
 
+  it("puts the tools under the whole box when the words are in a flowchart, so that they never cover what was pressed", () => {
+    const { pane } = mountPane();
+    pane.innerHTML = FLOW_HTML;
+    vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 100, 400, 500));
+    const box = pane.querySelectorAll("g")[1];
+    box.getBoundingClientRect = () => new DOMRect(260, 200, 160, 60); // 글(300, 240, 40, 20)은 그 가운데다
+    const picked = readPickedText(pane, selectText(box.querySelector("text")?.firstChild as Text, 0, 2), TOOLBAR);
+    expect(picked).toMatchObject({ anchor: { quote: "확인", start: 12 }, how: "flow" });
+    expect(picked?.place).toEqual({ center: 260 + 80 - 200, top: 200 + 60 + 6 - 100 });
+  });
+
   it("gives nothing for text outside a block with a marker, or for spaces only", () => {
     const { pane, block, outside } = mountPane();
     expect(readPickedText(pane, selectText(outside, 0, 2), TOOLBAR)).toBeNull();
     expect(readPickedText(pane, selectText(block, 3, 4), TOOLBAR)).toBeNull();
+  });
+});
+
+describe("selectFlowText", () => {
+  function mountFlow(html: string): SVGElement[] {
+    const { pane } = mountPane();
+    pane.innerHTML = html;
+    return [...pane.querySelectorAll("g")];
+  }
+
+  it("selects all the lines of the pressed box", () => {
+    const [first, second] = mountFlow(FLOW_HTML);
+    expect(selectFlowText(first)).toBe(true);
+    expect(document.getSelection()?.toString().replace(/\s+/g, " ")).toBe("칭량실의 온도를 잰다");
+    expect(selectFlowText(second)).toBe(true);
+    expect(document.getSelection()?.toString()).toBe("확인");
+  });
+
+  it("has nothing to select in a box without text, or in a flowchart the save has not marked yet", () => {
+    const [empty] = mountFlow('<figure data-block-id="b-flow"><svg><g class="md-flow-box"><rect></rect><text></text></g></svg></figure>');
+    expect(selectFlowText(empty)).toBe(false);
+    const [unmarked] = mountFlow(FLOW_HTML.replace(' data-block-id="b-flow"', ""));
+    expect(selectFlowText(unmarked)).toBe(false);
+  });
+
+  it("lets go of a box that is pressed again, but not of text picked elsewhere", () => {
+    const [first, second] = mountFlow(FLOW_HTML);
+    selectFlowText(first);
+    releaseFlowText(second.querySelector("path"));
+    expect(document.getSelection()?.isCollapsed).toBe(false);
+    releaseFlowText(first.querySelector("rect"));
+    expect(document.getSelection()?.isCollapsed).toBe(true);
   });
 });

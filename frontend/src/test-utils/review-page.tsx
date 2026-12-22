@@ -17,6 +17,15 @@ export const HTML =
   '<h2 data-line="0" data-block-id="b-head">6.2 원료 칭량</h2>' +
   '<p data-line="4" data-block-id="b-aaaa">칭량은 <strong>0.5%</strong> 이내로 한다.</p>' +
   '<p data-line="6" data-block-id="b-bbbb">저울을 닦는다.</p>';
+/** 그린 흐름도(서버 app/dialect/flowchart/svg.py 꼴) — 두 줄로 나뉜 상자, 글이 똑같은 상자 둘, 화살표 글 하나. 블록 글은 FLOW_TEXT */
+export const FLOW_HTML =
+  '<figure class="md-flow-figure" data-line="8" data-block-id="b-flow"><svg class="md-flow" viewBox="0 0 160 150" width="224" height="210">' +
+  '<path class="md-flow-line" fill="none" stroke="currentColor" d="M60 40L60 52"/>' +
+  '<g class="md-flow-box" data-box-id="n1"><rect fill="#fff" stroke="currentColor" x="2" y="2" width="118" height="34" rx="0"/><text x="61" y="16">칭량실의 온도를 </text><text x="61" y="28">잰다</text></g>' +
+  '<g class="md-flow-box" data-box-id="n2"><path fill="#fff" stroke="currentColor" d="M61 52L120 72L61 92L2 72Z"/><text x="61" y="76">확인</text></g>' +
+  '<g class="md-flow-box" data-box-id="n3"><rect fill="#fff" stroke="currentColor" x="2" y="110" width="118" height="22" rx="0"/><text x="61" y="124">확인</text></g>' +
+  '<g class="md-flow-label"><rect fill="#fff" x="63" y="94" width="10" height="12"/><text x="64" y="103">예</text></g></svg></figure>';
+export const FLOW_TEXT = "칭량실의 온도를 잰다\n확인\n확인\n예";
 const EN_HTML = '<h2 data-line="0" data-block-id="b-head">6.2 Weighing</h2><p data-line="4" data-block-id="b-bbbb">Wipe the balance.</p>';
 
 export const COMMENT = makeThread(1, { anchor: makeAnchor(4, 4, { block_id: "b-bbbb", block_line: 6 }), quote: "닦는다", messages: [makeMessage(10, "무엇으로?")] });
@@ -104,6 +113,26 @@ export async function selectText(from: string, to: string = from): Promise<void>
     start.node.parentElement?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     document.getSelection()?.setBaseAndExtent(start.node, start.index, end.node, end.index + to.length);
     end.node.parentElement?.dispatchEvent(new Event("pointerup", { bubbles: true }));
+  });
+  await settle();
+}
+
+/** 누름 하나 — 브라우저의 차례 그대로(포인터 · 마우스 · 클릭), 빈 곳을 누르면 고르기가 풀리는 것까지. detail은 몇 번째 누름인지 */
+export async function pressOn(target: Element, detail = 1): Promise<void> {
+  await act(async () => {
+    target.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    const isAllowed = target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail }));
+    if (isAllowed) document.getSelection()?.removeAllRanges(); // 막지 않은 누름은 앞의 고르기를 푼다
+    target.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, detail }));
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+  });
+  await settle();
+}
+
+export async function pressKey(target: Element, key: string): Promise<void> {
+  await act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
   await settle();
 }

@@ -35,9 +35,10 @@ export function useTextSelection(root: HTMLElement | null, onSelect: (range: Ran
       // 골라 둔 글을 다시 누르면 고르기는 손을 뗀 뒤에야 풀린다 — 한 박자 뒤에 읽는다
       if (wasInside) timer = setTimeout(() => report(readRange(area)), 0);
     }
-    // 글쇠로 넓히거나 다른 곳에 포커스가 가서 풀릴 때 — 누르고 있는 동안의 것은 손을 뗄 때 읽는다
+    // 글쇠로 넓히거나 다른 곳에 포커스가 가서 풀릴 때 — 누르고 있는 동안의 것은 손을 뗄 때 읽는다.
+    // 도구에 포커스가 있는 동안은(글쇠로 골랐다) 골라 둔 것이 그대로다 — 포커스가 옮겨 가며 고르기를 푸는 브라우저에서 도구가 뜨자마자 닫히지 않게
     function handleSelectionChange() {
-      if (press === "none") report(readRange(area));
+      if (press === "none" && !document.activeElement?.closest(SELECTION_TOOL)) report(readRange(area));
     }
 
     document.addEventListener("pointerdown", handlePointerDown, true);

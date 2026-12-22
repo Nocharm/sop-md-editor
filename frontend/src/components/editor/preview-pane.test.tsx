@@ -1,10 +1,10 @@
-// 미리보기 칸 시험 — 화면이 다시 그려져도 채운 그림이 남는다(저장 상태가 바뀔 때마다 편집 화면은 다시 그린다), 흐름도의 글은 긁어서 의견을 달고 두 번 누르면 그리기 창이 열린다.
+// 미리보기 칸 시험 — 화면이 다시 그려져도 채운 그림이 남는다(저장 상태가 바뀔 때마다 편집 화면은 다시 그린다), 흐름도의 상자는 누르면 골라져 의견을 달고(긁어서 일부만도 된다) 두 번 누르면 그리기 창이 열린다.
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useMediaLoader } from "@/lib/use-media-blobs";
 import { clickTestId, findTestId, hasTestId, installDomHarness, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
-import { installRangeBoxes } from "@/test-utils/review-page";
+import { installRangeBoxes, pressOn } from "@/test-utils/review-page";
 
 import { PreviewPane } from "./preview-pane";
 
@@ -53,18 +53,25 @@ describe("PreviewPane — drawing again", () => {
 describe("PreviewPane — a flowchart", () => {
   const HTML = '<figure class="md-flow-figure" data-line="4" data-block-id="b-flow"><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">시작한다</text></g></svg></figure>';
 
-  function FlowHost({ onOpen, onPick }: { onOpen: ((line: number) => void) | null; onPick: () => void }) {
+  interface FlowHostProps {
+    onOpen: ((line: number) => void) | null;
+    onPick: (() => void) | null; // null = 의견을 남길 수 없는 때
+    onSelectLine?: (line: number) => void;
+    html?: string;
+  }
+
+  function FlowHost({ onOpen, onPick, onSelectLine = () => undefined, html = HTML }: FlowHostProps) {
     const mediaLoader = useMediaLoader();
     return (
       <PreviewPane
-        html={HTML}
+        html={html}
         pending={false}
         isLoaded
         error={null}
         view={null}
-        pick={{ canComment: true, canSuggest: false, isPaused: false, onPick }}
+        pick={onPick ? { canComment: true, canSuggest: false, isPaused: false, onPick } : null}
         mediaLoader={mediaLoader}
-        onSelectLine={() => undefined}
+        onSelectLine={onSelectLine}
         onOpenFlowchart={onOpen}
       />
     );
@@ -101,6 +108,55 @@ describe("PreviewPane — a flowchart", () => {
     await clickTestId("review-toolbar-comment");
     expect(onPick).toHaveBeenCalledWith("comment", expect.objectContaining({ block_id: "b-flow", quote: "시작" }));
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("picks the box that was pressed instead of going to its source line", async () => {
+    const onPick = vi.fn();
+    const onSelectLine = vi.fn();
+    await renderUi(<FlowHost onOpen={vi.fn()} onPick={onPick} onSelectLine={onSelectLine} />);
+    await pressOn(findText());
+    expect(findTestId("review-toolbar").className).toContain("review-toolbar-late"); // 두 번 누르는 것일 수 있다
+    expect(findText().closest("g")?.hasAttribute("data-review-picked")).toBe(true);
+    await clickTestId("review-toolbar-comment");
+    expect(onPick).toHaveBeenCalledWith("comment", expect.objectContaining({ block_id: "b-flow", quote: "시작한다", start: 0 }));
+    expect(onSelectLine).not.toHaveBeenCalled();
+    await pressOn(findTestId("preview-pane").querySelector("svg") as Element); // 상자 밖의 그림은 여느 블록처럼
+    expect(onSelectLine.mock.calls).toEqual([[4]]);
+  });
+
+  it("goes to the source line as before while there is nothing to comment on", async () => {
+    const onSelectLine = vi.fn();
+    await renderUi(<FlowHost onOpen={vi.fn()} onPick={null} onSelectLine={onSelectLine} />);
+    await pressOn(findText());
+    expect(onSelectLine.mock.calls).toEqual([[4]]);
+    expect(findText().closest("g")?.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("goes to the source line of a flowchart the save has not marked yet, which cannot take a comment", async () => {
+    const onSelectLine = vi.fn();
+    await renderUi(<FlowHost onOpen={vi.fn()} onPick={vi.fn()} onSelectLine={onSelectLine} html={HTML.replace(' data-block-id="b-flow"', "")} />);
+    await pressOn(findText());
+    expect(onSelectLine.mock.calls).toEqual([[4]]);
+  });
+
+  it("puts the tools away when the second press opens the drawing window", async () => {
+    const onOpen = vi.fn();
+    await renderUi(<FlowHost onOpen={onOpen} onPick={vi.fn()} />);
+    await pressOn(findText());
+    expect(hasTestId("review-toolbar")).toBe(true);
+    await pressOn(findText(), 2);
+    await act(async () => press(findText(), "dblclick", 2));
+    await settle();
+    expect(onOpen.mock.calls).toEqual([[4]]);
+    expect(hasTestId("review-toolbar")).toBe(false);
+    expect(document.getSelection()?.isCollapsed).toBe(true); // 창을 닫은 뒤에 되살아나지 않게
+    expect(findText().closest("g")?.hasAttribute("data-review-picked")).toBe(false);
+  });
+
+  it("shows the tools at once where a double click opens nothing", async () => {
+    await renderUi(<FlowHost onOpen={null} onPick={vi.fn()} />);
+    await pressOn(findText());
+    expect(findTestId("review-toolbar").className).not.toContain("review-toolbar-late");
   });
 
   it("opens on a double click without picking the word under it", async () => {
