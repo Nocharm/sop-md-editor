@@ -1,4 +1,4 @@
-// 블록 글(검토 계약) — 미리보기의 블록 요소([data-block-id])에서 서버 app/review/anchors.py와 같은 글을 모으고, 고른 글(DOM Range)과 블록 글 자리를 서로 옮긴다. 순수 DOM 함수.
+// 블록 글(검토 계약) — 미리보기의 블록 요소([data-block-id])에서 서버(app/dialect/positions.py read_visible_text)와 같은 글을 모으고, 고른 글(DOM Range)과 블록 글 자리를 서로 옮긴다. 순수 DOM 함수.
 // 규칙: 글 노드 그대로(<pre> 밖의 \n은 빈칸 하나) · <br>은 \n · 표는 칸 사이 \t, 줄 사이 \n · 사전에 없는 아이콘 · 빠진 그림 · 방언 밖 글은 건너뜀. 자리는 UTF-16. 규칙을 바꾸면 서버와 docs/architecture/review-api.md를 같은 커밋에서.
 import type { AnchorInput } from "./api-review";
 import type { SelectedMark } from "./review-model";
@@ -27,8 +27,10 @@ function readBlock(block: Element): BlockReading {
 
   function walk(node: Node, isInPre: boolean): void {
     if (node instanceof Text) {
-      pieces.push({ node, start: text.length });
-      text += isInPre ? node.data : node.data.replace(/[\n\r]/g, " ");
+      // 울타리 맨 앞의 빈 줄은 서버도 뺀다 — HTML은 읽을 때마다 <pre> 바로 뒤의 줄바꿈 하나를 버려(정화에서 한 번, 그릴 때 한 번) 남는 수가 일정하지 않다
+      const skipped = isInPre && text === "" ? node.data.search(/[^\n]|$/) : 0;
+      pieces.push({ node, start: text.length - skipped });
+      text += isInPre ? node.data.slice(skipped) : node.data.replace(/[\n\r]/g, " ");
       return;
     }
     if (!(node instanceof Element) || node.matches(SKIPPED_SELECTOR)) return;
@@ -57,7 +59,7 @@ export function readBlockText(block: Element): string {
 /** 블록 안 DOM 경계의 블록 글 자리. 구분자는 모두 공백이라 다듬을 때 빠지니 글 노드만 본다 */
 function findTextOffset({ pieces }: BlockReading, container: Node, offset: number): number {
   const own = pieces.find((piece) => piece.node === container);
-  if (own) return own.start + offset;
+  if (own) return Math.max(0, own.start + offset);
   const boundary = document.createRange();
   boundary.setStart(container, offset);
   let found = 0;

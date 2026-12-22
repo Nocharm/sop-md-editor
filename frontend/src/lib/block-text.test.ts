@@ -119,6 +119,15 @@ describe("buildAnchorFromRange", () => {
     expect(buildAnchorFromRange(root, half)?.quote).toBe("😀😀");
   });
 
+  it("leaves out blank lines at the start of a code block, however many the HTML kept", () => {
+    const root = mount('<pre class="md-code" data-block-id="b-aaaa"></pre>');
+    root.children[0].append("\n\n\nkg = 1\nmg");
+    expect(readBlockText(root.children[0])).toBe("kg = 1\nmg");
+    expect(buildAnchorFromRange(root, selectText(root, "= 1"))).toMatchObject({ quote: "= 1", prefix: "kg ", suffix: "\nmg", start: 3 });
+    expect(findBlockRange(root, "b-aaaa", 3, 6)?.toString()).toBe("= 1");
+    expect(buildAnchorFromRange(root, selectText(root, "\n\n\nkg"))).toMatchObject({ quote: "kg", start: 0 });
+  });
+
   it("limits the text around the selection to 32 characters", () => {
     const root = mount(`<p data-block-id="b-aaaa">${"가".repeat(50)}X${"나".repeat(50)}</p>`);
     expect(buildAnchorFromRange(root, selectText(root, "X"))).toMatchObject({ prefix: "가".repeat(32), suffix: "나".repeat(32), start: 50 });
