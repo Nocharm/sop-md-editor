@@ -11,7 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.clock import now
-from app.dialect import ParsedDocument, TextEdit, apply_edits, ensure_block_ids, normalize_source, parse_document
+from app.dialect import (
+    ParsedDocument,
+    TextEdit,
+    apply_edits,
+    ensure_block_ids,
+    normalize_source,
+    parse_document,
+    set_front_matter_value,
+)
 from app.directory import get_active_employee
 from app.documents.models import (
     Document,
@@ -30,6 +38,7 @@ from app.templates.models import TemplateRuleSet
 from app.templates.rules import build_skeleton
 from app.templates.service import get_active_rule_set
 
+PRINT_LANGS: tuple[Lang, ...] = ("en", "ko")  # 더할 수 있는 언어의 차례 — 영어 → 한국어(U13)
 SNAPSHOT_COALESCE = timedelta(minutes=10)  # 자동 저장 기록 하나가 덮는 창(D11, 기록을 처음 만든 때부터) — 늘리면 기록이 성기고, 줄이면 행이 는다
 
 
@@ -69,6 +78,16 @@ class RevisionView:
     sources: tuple[SourceMeta, ...]
 
 
+def list_addable_langs(
+    revision: Revision, sources: Sequence[RevisionSource | SourceMeta], *, login_id: str, sysadmin: bool
+) -> list[Lang]:
+    """더할 수 있는 언어 판정 한 곳(D23) — draft이고 그 판 원문의 작성자 중 하나나 관리자면 없는 언어, 아니면 없음. 화면은 이 목록만 본다."""
+    if revision.state != "draft" or not (sysadmin or any(source.author_login == login_id for source in sources)):
+        return []
+    have = {source.lang for source in sources}
+    return [lang for lang in PRINT_LANGS if lang not in have]
+
+
 def can_write_source(revision: Revision, source: RevisionSource, login_id: str) -> bool:
     """원문 쓰기 판정 한 곳(D10) — draft 판의 그 원문 작성자만. 관리자도 남의 원문은 쓰지 못한다."""
     return revision.state == "draft" and source.author_login == login_id
@@ -90,7 +109,7 @@ async def create_document(
     parsed = parse_document(build_skeleton(rule_set.skeleton[lang], title=title, lang=lang, kind=kind, dept=dept_name))
     text = apply_edits(parsed.source, ensure_block_ids(parsed))
     at = now()
-    document = Document(kind=kind, dept_code=dept_code, title=title, created_by=actor, created_at=at)
+    document = Document(kind=kind, dept_code=dept_code, title=title, created_lang=lang, created_by=actor, created_at=at)
     session.add(document)
     await session.flush()
     revision = Revision(document_id=document.id, seq=1, state="draft", rule_set_id=rule_set.id, created_by=actor, created_at=at)
@@ -99,7 +118,7 @@ async def create_document(
     source = RevisionSource(revision_id=revision.id, lang=lang, source=text, version=1, author_login=actor, updated_by=actor, updated_at=at)
     session.add(source)
     await session.flush()
-    await _copy_front_matter(session, revision, parsed.front_matter)
+    await _copy_front_matter(session, revision, parsed.front_matter, lang=lang)
     add_snapshot(session, source, reason="created", actor=actor, at=at)
     await record_event(session, revision.id, "created", actor, {})
     await session.commit()
@@ -225,6 +244,38 @@ async def change_author(session: AsyncSession, *, revision_id: int, lang: Lang, 
     return row
 
 
+async def add_source(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str) -> RevisionSource:
+    """둘째 언어 더하기(D23) — 지금 원문을 표지째 복사하고 머리 lang만 바꾼다. 판 잠금 → draft · 이미 있음 · 권한 순서가 판정이다."""
+    revision = await session.get(Revision, revision_id, with_for_update=True, populate_existing=True)
+    if revision is None:
+        raise_rule(404, "revision_not_found")
+    if revision.state != "draft":
+        raise_rule(409, "revision_not_draft")
+    query = select(RevisionSource).where(RevisionSource.revision_id == revision_id).order_by(RevisionSource.id)
+    sources = list((await session.execute(query.execution_options(populate_existing=True))).scalars())
+    if any(existing.lang == lang for existing in sources):
+        raise_rule(409, "lang_exists")
+    if lang not in list_addable_langs(revision, sources, login_id=actor, sysadmin=is_sysadmin(actor)):
+        raise_rule(403, "not_allowed")
+    origin = sources[0]  # 언어는 둘뿐이니 이 판에 없는 언어를 더한다는 것은 원문이 하나라는 뜻
+    at = now()
+    row = RevisionSource(
+        revision_id=revision.id,
+        lang=lang,
+        source=set_front_matter_value(origin.source, "lang", lang),
+        version=1,
+        author_login=actor,
+        updated_by=actor,
+        updated_at=at,
+    )
+    session.add(row)
+    await session.flush()
+    add_snapshot(session, row, reason="created", actor=actor, at=at)
+    await record_event(session, revision.id, "language", actor, {"lang": lang, "from_lang": origin.lang})
+    await session.commit()
+    return row
+
+
 async def list_snapshots(session: AsyncSession, *, revision_id: int, lang: Lang) -> list[SourceSnapshot]:
     """저장 기록 목록(새것부터) — 글은 읽지 않는다(raiseload: 목록에서 글을 건드리면 바로 오류)."""
     source = await load_source(session, revision_id, lang)
@@ -299,7 +350,7 @@ async def _write_source(
         current = (await session.execute(select(RevisionSource.version).where(RevisionSource.id == source.id))).scalar_one()
         raise_rule(409, "version_conflict", current_version=current)
     await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at)
-    await _copy_front_matter(session, revision, parsed.front_matter)
+    await _copy_front_matter(session, revision, parsed.front_matter, lang=source.lang)
     return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
 
 
@@ -332,14 +383,16 @@ async def _record_autosave(session: AsyncSession, *, source_id: int, version: in
     )
 
 
-async def _copy_front_matter(session: AsyncSession, revision: Revision, front_matter: Mapping[str, str]) -> None:
-    """목록용 사본(D3) — 판의 Rev.는 늘, 문서 번호 · 제목은 이 판이 문서의 마지막 판일 때만.
+async def _copy_front_matter(session: AsyncSession, revision: Revision, front_matter: Mapping[str, str], *, lang: str) -> None:
+    """목록용 사본(D3) — 문서를 만든 언어(D29)의 원문일 때만, 판의 Rev.는 늘, 문서 번호 · 제목은 이 판이 문서의 마지막 판일 때만.
     제목 칸은 비울 수 없어 머리의 제목이 비면 앞 사본을 둔다."""
+    document = await load_document(session, revision.document_id)
+    if lang != document.created_lang:
+        return
     revision.rev_label = _clip_text(front_matter.get("rev"), 50)
     latest_seq = (await session.execute(select(func.max(Revision.seq)).where(Revision.document_id == revision.document_id))).scalar_one()
     if revision.seq != latest_seq:
         return
-    document = await load_document(session, revision.document_id)
     document.doc_no = _clip_text(front_matter.get("doc_no"), 100)
     title = _clip_text(front_matter.get("title"), 300)
     if title is not None:

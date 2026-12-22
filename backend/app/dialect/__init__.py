@@ -1,7 +1,7 @@
 """SOP 방언 핵심(순수 — DB · FastAPI · 설정을 들이지 않는다). 미리보기 · 검사 · PDF가 이 한 해석을 쓴다."""
 
 from app.dialect.check import check_dialect
-from app.dialect.front_matter import read_front_matter
+from app.dialect.front_matter import read_front_matter, set_front_matter_value
 from app.dialect.html import render_html
 from app.dialect.inline_icons import ICON_KEY_PATTERN
 from app.dialect.labels import CONTAINER_LABELS
@@ -54,6 +54,7 @@ __all__ = [
     "read_front_matter",
     "read_table_grid",
     "render_html",
+    "set_front_matter_value",
     "split_table_row",
     "to_utf16_edit",
     "to_utf16_edits",

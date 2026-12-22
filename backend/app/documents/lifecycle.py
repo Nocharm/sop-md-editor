@@ -17,6 +17,7 @@ from app.clock import now
 from app.dialect import DocTree, Issue, ParsedDocument, build_doc_tree, parse_document
 from app.documents.models import Document, Revision, RevisionSource
 from app.documents.service import SourceMeta, add_snapshot, load_document, record_event
+from app.documents.service import list_addable_langs as list_addable_langs  # 판정은 service 한 곳(add_source가 쓴다) — 화면 쪽은 lifecycle로 부른다
 from app.errors import raise_rule
 from app.pdf.service import delete_stored_pdfs, store_revision_pdf, typeset_revision
 from app.sysadmin import is_sysadmin
