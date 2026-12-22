@@ -209,7 +209,7 @@ export function listDepartments(): Promise<Department[]> {
   return apiFetch<Department[]>("/api/directory/departments");
 }
 
-/** deptCode는 그 부서와 아래 부서 사람만 — 차수 창의 "부서에서 고르기"는 q를 비우고 부른다 */
+/** deptCode는 그 부서와 아래 부서 사람만 — 차수 창의 "부서에서 고르기"는 q를 비우고 부른다. limit은 200까지(없으면 20) — 넘으면 422 */
 export function searchEmployees(q: string, options: { deptCode?: string; limit?: number } = {}): Promise<Employee[]> {
   const query = new URLSearchParams({ q });
   if (options.deptCode) query.set("dept_code", options.deptCode);

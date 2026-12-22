@@ -7,7 +7,8 @@ import type { Lang } from "./i18n-messages";
 /** 글자 — 서버 한도(의견 글 · 답글 · 제안 글) */
 export const MAX_MESSAGE_LENGTH = 4000;
 
-/** 카드가 부르는 쪽에 부탁하는 일 — 카드는 API를 모르고 검토 화면 · 편집 화면이 옮긴다(받기는 편집기의 저장이 먼저다). 거절 · 닫기의 body는 답글 칸에 쓰던 글 */
+/** 카드가 부르는 쪽에 부탁하는 일 — 카드는 API를 모르고 검토 화면 · 편집 화면이 옮긴다(받기는 편집기의 저장이 먼저다). 거절 · 닫기의 body는 답글 칸에 쓰던 글.
+ * 받기는 함께 받은 thread(누를 때 카드가 보이던 것)의 suggestion_text를 다듬지 않고 보낸다 — 다시 읽은 것으로 바꾸면 작성자가 읽지 않은 제안이 들어간다 */
 export type ThreadRequest =
   | { type: "accept" | "unaccept" | "reopen" }
   | { type: "reject"; body: string }

@@ -77,7 +77,7 @@ export interface ThreadAnchor {
   block_line: number | null; // 지금 저장된 원문에서 그 블록의 첫 줄, 블록이 없으면 null
   text_start: number | null; // 블록 글 안(lib/block-text.ts). 블록 전체 · 낡음이면 null
   text_end: number | null;
-  source_from: number | null; // 원문 안 — 편집 화면이 칠한다. 못 옮기면 null(블록 줄로 간다)
+  source_from: number | null; // 원문 안 — 편집 화면이 칠한다(블록 전체면 그 글 모두). 못 옮기면 null(블록 줄로 간다)
   source_to: number | null;
 }
 
@@ -95,7 +95,7 @@ export interface ThreadOrigin {
   thread_id: number;
   lang: DocLang;
   quote: string;
-  suggestion_text: string | null; // null = 의견을 "반영함"으로 닫음
+  suggestion_text: string | null; // 지금 받은 제안일 때만 — null은 의견을 "반영함"으로 닫았거나 그 뒤에 받기를 취소한 것
 }
 
 export interface ThreadView {
@@ -233,9 +233,9 @@ export function deleteMessage(messageId: number): Promise<{ thread: ThreadView |
   return apiFetch<{ thread: ThreadView | null }>(`/api/review/messages/${messageId}`, { method: "DELETE" });
 }
 
-/** 제안 글을 원문에 넣는다 — version은 화면이 가진 저장된 원문의 것(다르면 409 version_conflict) */
-export function acceptThread(threadId: number, version: number): Promise<AppliedView> {
-  return apiFetch<AppliedView>(`/api/review/threads/${threadId}/accept`, buildInit("POST", { version }));
+/** 제안 글을 원문에 넣는다 — version은 화면이 가진 저장된 원문의 것(다르면 409 version_conflict). suggestionText는 작성자가 카드에서 본 제안 글 그대로(다듬지 않는다) — 검토자가 그 사이 고쳤으면 409 review_suggestion_changed */
+export function acceptThread(threadId: number, version: number, suggestionText: string): Promise<AppliedView> {
+  return apiFetch<AppliedView>(`/api/review/threads/${threadId}/accept`, buildInit("POST", { version, suggestion_text: suggestionText }));
 }
 
 export function unacceptThread(threadId: number, version: number): Promise<AppliedView> {
