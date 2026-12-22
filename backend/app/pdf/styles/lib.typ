@@ -14,6 +14,19 @@
 
 #let find-file(files, kind, id) = if id == none { none } else { files.at(kind + ":" + id, default: none) }
 
+// 머리의 lang은 사람이 쓴 글이다 — Typst가 모르는 값이면 조판이 멈추므로 아는 언어만 넘긴다
+#let pick-lang(tree) = if tree.lang in ("ko", "en") { tree.lang } else { "en" }
+
+// 세트(한 언어의 문서 — D28)의 처음 · 끝. 인쇄 꼴이 세트마다 쪽 틀(set page)을 다시 두면 Typst가 그 세트를 새 쪽에서 연다
+#let begin-set() = {
+  pagebreak(weak: true) // 쪽 틀이 바뀌어 이미 새 쪽이다 — 빈 쪽은 만들지 않고 "세트마다 새 쪽"을 적어 둔다
+  counter(page).update(1)
+  place(top + left, []) // 보이지 않는 자리 하나 — 표지 · 쪽 번호만 있으면 Typst가 쪽을 만들지 않아 글이 빈 세트의 머리말 쪽이 빠진다
+}
+// 끝 표지 — 바닥글이 그 세트의 쪽 수(끝 표지가 놓인 쪽의 쪽 번호)를 읽는다. 세트마다 하나라 i번째 표지가 i번째 세트의 끝
+#let end-set(i) = [#metadata(i) <set-end>]
+#let count-set-pages(i) = counter(page).at(query(<set-end>).at(i).location()).first() // context 안에서 부른다
+
 #let render-inlines(nodes, files) = {
   for node in nodes {
     let t = node.t

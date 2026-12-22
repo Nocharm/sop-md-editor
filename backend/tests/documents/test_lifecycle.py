@@ -2,6 +2,7 @@
 
 import hashlib
 import itertools
+import re
 from typing import Any
 
 import httpx2
@@ -29,7 +30,7 @@ from tests.documents import (
     run_async,
     save_and_read,
 )
-from tests.pdf import read_pdf_text
+from tests.pdf import freeze_revision, read_pdf_pages, read_pdf_text
 
 _DOC_NUMBERS = itertools.count(1)
 FM_REV_3 = '---\ndoc_no: "SOP-QA-001"\ntitle: "칭량"\ntype: SOP\nlang: ko\nrev: "3"\n---\n\n# 1 목적\n'
@@ -80,7 +81,7 @@ def get_revision(client: TestClient, revision_id: int, login_id: str = "prod.mem
 
 
 def get_pdf(client: TestClient, revision_id: int) -> httpx2.Response:
-    return client.get(f"/api/revisions/{revision_id}/pdf", params={"lang": "ko"}, headers=as_user("prod.member"))
+    return client.get(f"/api/revisions/{revision_id}/pdf", headers=as_user("prod.member"))
 
 
 def read_code(response: httpx2.Response) -> tuple[int, str]:
@@ -133,7 +134,7 @@ def test_freeze_stores_pdf_and_locks(client: TestClient) -> None:
     assert pdf.status_code == 200 and "DRAFT" not in text and "원료 칭량" in text
     assert pdf.headers["content-disposition"] == f"attachment; filename*=UTF-8''{doc_no}_Rev1_ko.pdf"
     [freeze] = [event for event in list_events(client, ids) if event["kind"] == "freeze"]
-    assert (freeze["actor"], freeze["payload"]) == ("qa.member", {"pdf_sha256": {"ko": hashlib.sha256(pdf.content).hexdigest()}})
+    assert (freeze["actor"], freeze["payload"]) == ("qa.member", {"pdf_sha256": hashlib.sha256(pdf.content).hexdigest()})
     snapshots = list_snapshots(client, ids)
     assert (snapshots[0]["reason"], snapshots[0]["version"]) == ("freeze", get_source(client, ids, "qa.member")["version"])
     saved = put_source(client, ids, "qa.member", build_clean_source(doc_no, body="바꾼 글\n"), base=snapshots[0]["version"])
@@ -376,3 +377,38 @@ def test_pair_warnings_do_not_block_freeze(client: TestClient) -> None:
     r = post_freeze(client, ids.revision_id, "qa.member")
 
     assert r.status_code == 200, r.text
+
+
+def test_freeze_two_languages_keeps_one_pdf(client: TestClient) -> None:
+    """두 언어 판의 보관본은 한 파일(영어 세트 → 한국어 세트) — 행 하나, 사건의 sha256도 글 하나(D28)."""
+    ids, en = make_translated_pair(client)
+    doc_no = parse_document(en).front_matter["doc_no"]
+
+    r = post_freeze(client, ids.revision_id, "qa.member")
+
+    assert r.status_code == 200, r.text
+    assert count_stored_pdfs(client, ids.revision_id) == 1
+    [freeze] = [event for event in list_events(client, ids) if event["kind"] == "freeze"]
+    digest = freeze["payload"]["pdf_sha256"]
+    assert isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
+    pdf = get_pdf(client, ids.revision_id)
+    assert hashlib.sha256(pdf.content).hexdigest() == digest
+    assert pdf.headers["content-disposition"] == f"attachment; filename*=UTF-8''{doc_no}_Rev1_en-ko.pdf"
+    pages = read_pdf_pages(pdf.content)
+    assert len(pages) == 2 and "Purpose" in pages[0] and "목적" not in pages[0] and "목적" in pages[1]
+    assert post_unfreeze(client, ids.revision_id, "qa.member", "반려").status_code == 200
+    assert count_stored_pdfs(client, ids.revision_id) == 0
+    [unfreeze] = [event for event in list_events(client, ids) if event["kind"] == "unfreeze"]
+    assert unfreeze["payload"] == {"reason": "반려", "pdf_sha256": digest}
+
+
+def test_unfreeze_without_a_stored_pdf_records_null(client: TestClient) -> None:
+    """얼림 API 전에 얼린 판처럼 보관본이 없으면 지운 것이 없다 — 사건의 pdf_sha256은 null."""
+    ids, _ = create_clean_revision(client)
+    freeze_revision(ids.revision_id)
+
+    r = post_unfreeze(client, ids.revision_id, "qa.member", "반려")
+
+    assert r.status_code == 200, r.text
+    [unfreeze] = [event for event in list_events(client, ids) if event["kind"] == "unfreeze"]
+    assert unfreeze["payload"] == {"reason": "반려", "pdf_sha256": None}

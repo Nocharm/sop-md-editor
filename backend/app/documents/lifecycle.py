@@ -71,8 +71,8 @@ def check_freeze_extras(
 
 async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str) -> Revision:
     """얼림 차례(이 차례가 판정이다): 판 잠금(저장과 같은 FOR UPDATE — 검사와 얼림 사이에 저장이 끼지 않게) → draft · 권한 →
-    언어마다 검사 모음 + 얼림 검사, 막는 것이 있으면 409 checks_blocking → 언어마다 물자국 없이 조판 →
-    상태를 조건부로 바꾸고 원문 version 대조 → 보관본 · freeze 기록 · 사건 → commit 하나. 조판 · 보관이 실패하면 판은 draft 그대로."""
+    언어마다 검사 모음 + 얼림 검사, 막는 것이 있으면 409 checks_blocking → 물자국 없이 한 번 조판(두 언어면 한 파일에 두 세트 — D28) →
+    상태를 조건부로 바꾸고 원문 version 대조 → 보관본 하나 · 언어마다 freeze 기록 · 사건 → commit 하나. 조판 · 보관이 실패하면 판은 draft 그대로."""
     revision = await _lock_revision(session, revision_id)
     if revision.state != "draft":
         raise_rule(409, "revision_not_draft")
@@ -98,9 +98,7 @@ async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str
     ]
     if blocking:
         raise_rule(409, "checks_blocking", issues=blocking)
-    pdfs: dict[str, bytes] = {}
-    for item in checked:
-        pdfs[item.row.lang] = await typeset_revision(session, revision, item.tree, lang=item.row.lang, draft=False)
+    pdf = await typeset_revision(session, revision, {item.row.lang: item.tree for item in checked}, draft=False)
     at = now()
     changed = await session.execute(
         update(Revision)
@@ -112,24 +110,23 @@ async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str
         await session.rollback()
         raise_rule(409, "revision_not_draft")
     await _ensure_versions_unchanged(session, revision.id, checked)
+    await store_revision_pdf(session, revision_id=revision.id, data=pdf, actor=actor)
     for item in checked:
-        await store_revision_pdf(session, revision_id=revision.id, lang=item.row.lang, data=pdfs[item.row.lang], actor=actor)
         add_snapshot(session, item.row, reason="freeze", actor=actor, at=at)
-    digests = {lang: hashlib.sha256(data).hexdigest() for lang, data in pdfs.items()}
-    await record_event(session, revision.id, "freeze", actor, {"pdf_sha256": digests})
+    await record_event(session, revision.id, "freeze", actor, {"pdf_sha256": hashlib.sha256(pdf).hexdigest()})
     await session.commit()
     return revision
 
 
 async def unfreeze_revision(session: AsyncSession, *, revision_id: int, actor: str, reason: str) -> Revision:
-    """얼림 풀기(승인 시스템이 돌려보냄) — frozen → draft, 보관본을 지우고 사유와 지운 PDF의 sha256을 사건에(D8)."""
+    """얼림 풀기(승인 시스템이 돌려보냄) — frozen → draft, 보관본을 지우고 사유와 지운 PDF의 sha256(없었으면 null)을 사건에(D8)."""
     revision = await _lock_revision(session, revision_id)
     if revision.state != "frozen":
         raise_rule(409, "not_frozen")
     _ensure_allowed(revision, await _load_sources(session, revision.id, with_text=False), actor, "unfreeze")
-    digests = await delete_stored_pdfs(session, revision_id=revision.id)
+    digest = await delete_stored_pdfs(session, revision_id=revision.id)
     revision.state, revision.frozen_at, revision.frozen_by = "draft", None, None
-    await record_event(session, revision.id, "unfreeze", actor, {"reason": reason, "pdf_sha256": digests})
+    await record_event(session, revision.id, "unfreeze", actor, {"reason": reason, "pdf_sha256": digest})
     await session.commit()
     return revision
 

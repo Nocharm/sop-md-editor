@@ -1,11 +1,10 @@
-// PDF 받기 단추 — 판 원문의 PDF를 인증 헤더로 받아 서버가 지은 이름으로 저장한다(초안은 DRAFT 물자국). 받는 동안 막고, 실패는 까닭을.
+// PDF 받기 단추 — 판의 PDF 한 파일(두 언어면 영어 → 한국어 세트)을 인증 헤더로 받아 서버가 지은 이름으로 저장한다(초안은 DRAFT 물자국). 받는 동안 막고, 실패는 까닭을.
 "use client";
 
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
-import type { DocLang } from "@/lib/api-documents";
 import { fetchRevisionPdf } from "@/lib/api-preview";
 import { useT } from "@/lib/i18n";
 import type { FlushResult } from "@/lib/use-autosave";
@@ -13,12 +12,11 @@ import { useFileSave } from "@/lib/use-file-save";
 
 interface PdfButtonProps {
   revisionId: number;
-  lang: DocLang;
   isDraft: boolean; // 초안 PDF에는 서버가 DRAFT 물자국을 찍는다 — 단추에도 알린다
   flush?: () => Promise<FlushResult>; // 서버는 저장된 글로 조판한다 — 받기 앞에서 친 글을 먼저 보낸다
 }
 
-export function PdfButton({ revisionId, lang, isDraft, flush }: PdfButtonProps) {
+export function PdfButton({ revisionId, isDraft, flush }: PdfButtonProps) {
   const t = useT();
   const saveFile = useFileSave();
   const [isBusy, setIsBusy] = useState(false);
@@ -33,8 +31,8 @@ export function PdfButton({ revisionId, lang, isDraft, flush }: PdfButtonProps) 
         setFailure(saved.failure);
         return;
       }
-      const { blob, fileName } = await fetchRevisionPdf(revisionId, lang);
-      saveFile(blob, fileName ?? `revision-${revisionId}-${lang}.pdf`);
+      const { blob, fileName } = await fetchRevisionPdf(revisionId);
+      saveFile(blob, fileName ?? `revision-${revisionId}.pdf`);
     } catch (error) {
       setFailure(error);
     } finally {

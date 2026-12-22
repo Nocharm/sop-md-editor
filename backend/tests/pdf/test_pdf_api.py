@@ -1,4 +1,5 @@
-"""PDF API tests — drafts are typeset on request with the DRAFT mark, frozen revisions serve the stored copy, failures are 422."""
+"""PDF API tests — drafts are typeset on request with the DRAFT mark, frozen revisions serve the stored copy, failures are 422.
+A revision is one file: an English set then a Korean set when it has both languages."""
 
 import logging
 
@@ -7,14 +8,24 @@ import typst
 from fastapi.testclient import TestClient
 
 from app.pdf import service
-from tests.documents import as_user, post_doc, save_and_read
+from tests.documents import DocIds, as_user, post_doc, save_and_read
+from tests.documents.test_languages import post_source, save_text
 from tests.images import make_png
 from tests.media import post_icon
-from tests.pdf import FRONT, count_first_page_images, freeze_revision, read_pdf_text
+from tests.pdf import FRONT, FRONT_EN, count_first_page_images, count_page_images, count_pages, freeze_revision, read_pdf_pages, read_pdf_text
 
 
-def get_pdf(client: TestClient, revision_id: int, lang: str = "ko"):  # noqa: ANN201
-    return client.get(f"/api/revisions/{revision_id}/pdf", params={"lang": lang}, headers=as_user("prod.member"))
+def get_pdf(client: TestClient, revision_id: int, **params: str):  # noqa: ANN201
+    return client.get(f"/api/revisions/{revision_id}/pdf", params=params, headers=as_user("prod.member"))
+
+
+def make_two_language_draft(client: TestClient, ko_body: str = "원료 칭량\n", en_body: str = "Weigh the material.\n") -> DocIds:
+    """한국어로 만든 판에 영어를 더하고 영어 원문을 영어 머리 · 글로 바꾼다 — 영어가 둘째로 더해져도 인쇄는 영어 세트가 먼저다."""
+    ids = post_doc(client, "qa.member")
+    save_and_read(client, ids, FRONT + ko_body)
+    assert post_source(client, ids.revision_id, "qa.member", "en").status_code == 201
+    save_text(client, ids, FRONT_EN + en_body, lang="en")
+    return ids
 
 
 def test_pdf_draft_header_and_watermark(client: TestClient) -> None:
@@ -27,6 +38,39 @@ def test_pdf_draft_header_and_watermark(client: TestClient) -> None:
     page = read_pdf_text(r.content)
     assert r.headers["content-type"] == "application/pdf" and all(s in page for s in ["SOP-QA-001", "Rev. 4", "DRAFT", "원료 칭량"])
     assert r.headers["content-disposition"] == "attachment; filename*=UTF-8''SOP-QA-001_Rev4_ko_DRAFT.pdf"
+
+
+def test_pdf_two_language_draft_is_one_file_english_first(client: TestClient) -> None:
+    ids = make_two_language_draft(client)
+
+    r = get_pdf(client, ids.revision_id)
+
+    assert r.status_code == 200, r.text
+    pages = read_pdf_pages(r.content)
+    english = next(i for i, page in enumerate(pages) if "Weighing SOP" in page)
+    korean = next(i for i, page in enumerate(pages) if "칭량 SOP" in page)
+    assert english < korean
+    assert all("DRAFT" in page for page in pages)
+    assert r.headers["content-disposition"] == "attachment; filename*=UTF-8''SOP-QA-001_Rev4_en-ko_DRAFT.pdf"
+
+
+def test_pdf_embeds_media_used_only_by_the_korean_set(client: TestClient) -> None:
+    assert post_icon(client, "pdf-ko-mark").status_code == 201
+    ids = post_doc(client, "qa.member")
+    upload = client.post(
+        f"/api/documents/{ids.document_id}/assets", headers=as_user("qa.member"), files={"file": ("f.png", make_png(3, 2), "image/png")}
+    )
+    asset_id = upload.json()["id"]
+    save_and_read(client, ids, FRONT + f"보호구 :icon[pdf-ko-mark] 착용\n\n![그림 1](asset:{asset_id})\n")
+    assert post_source(client, ids.revision_id, "qa.member", "en").status_code == 201
+    save_text(client, ids, FRONT_EN + "Wear the goggles.\n", lang="en")
+
+    r = get_pdf(client, ids.revision_id)
+
+    assert r.status_code == 200, r.text
+    assert count_pages(r.content) == 2
+    assert (count_page_images(r.content, 0), count_page_images(r.content, 1)) == (0, 2)  # 영어 세트(첫 쪽)는 그림을 쓰지 않는다
+    assert "[pdf-ko-mark]" not in read_pdf_text(r.content)
 
 
 def test_pdf_filename_is_percent_encoded(client: TestClient) -> None:
@@ -83,6 +127,16 @@ def test_frozen_revision_serves_the_stored_copy(client: TestClient) -> None:
     assert r.headers["content-disposition"] == "attachment; filename*=UTF-8''SOP-QA-001_Rev4_ko.pdf"
 
 
+def test_frozen_two_language_revision_serves_the_one_stored_copy(client: TestClient) -> None:
+    ids = make_two_language_draft(client)
+    freeze_revision(ids.revision_id, stored=b"%PDF-stored-copy")
+
+    r = get_pdf(client, ids.revision_id)
+
+    assert (r.status_code, r.content) == (200, b"%PDF-stored-copy")
+    assert r.headers["content-disposition"] == "attachment; filename*=UTF-8''SOP-QA-001_Rev4_en-ko.pdf"
+
+
 def test_frozen_revision_without_a_stored_copy_is_typeset_without_the_mark(client: TestClient) -> None:
     ids = post_doc(client, "qa.member")
     save_and_read(client, ids, FRONT + "원료 칭량\n")
@@ -102,16 +156,17 @@ def test_store_revision_pdf_replaces_the_copy(client: TestClient) -> None:
     assert get_pdf(client, ids.revision_id).content == b"%PDF-second"
 
 
-def test_pdf_missing_revision_source_and_bad_lang(client: TestClient) -> None:
+def test_pdf_missing_revision_and_an_old_lang_query(client: TestClient) -> None:
     ids = post_doc(client, "qa.member")
+    save_and_read(client, ids, FRONT + "본문\n")
 
     missing = get_pdf(client, 999999)
-    no_source = get_pdf(client, ids.revision_id, "en")
-    bad_lang = get_pdf(client, ids.revision_id, "fr")
+    other_lang = get_pdf(client, ids.revision_id, lang="en")  # 언어를 고르던 옛 질의 — 이제 판의 PDF 한 파일이라 무시된다
+    bad_lang = get_pdf(client, ids.revision_id, lang="fr")
 
     assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "revision_not_found")
-    assert (no_source.status_code, no_source.json()["detail"]["code"]) == (404, "source_not_found")
-    assert bad_lang.status_code == 422
+    assert [r.status_code for r in (other_lang, bad_lang)] == [200, 200]
+    assert all(r.headers["content-disposition"].endswith("SOP-QA-001_Rev4_ko_DRAFT.pdf") for r in (other_lang, bad_lang))
 
 
 def test_pdf_failure_is_422(client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:

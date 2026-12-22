@@ -62,9 +62,9 @@ export async function formatTables(grids: readonly TableGrid[]): Promise<string[
   return markdown;
 }
 
-/** 초안은 DRAFT 물자국으로 그때그때 조판, 얼린 · 발행 판은 보관본. 저장 이름은 서버가 짓는다 */
-export function fetchRevisionPdf(revisionId: number, lang: DocLang): Promise<{ blob: Blob; fileName: string | null }> {
-  return apiFetchBlob(`/api/revisions/${revisionId}/pdf?lang=${lang}`);
+/** 판의 PDF 한 파일 — 두 언어면 영어 세트 → 한국어 세트(backend D28). 초안은 DRAFT 물자국으로 그때그때 조판, 얼린 · 발행 판은 보관본. 저장 이름은 서버가 짓는다 */
+export function fetchRevisionPdf(revisionId: number): Promise<{ blob: Blob; fileName: string | null }> {
+  return apiFetchBlob(`/api/revisions/${revisionId}/pdf`);
 }
 
 export function buildAssetImagePath(assetId: string): string {
