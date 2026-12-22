@@ -93,7 +93,7 @@ function openInBrowser(url: string): void {
 }
 
 function guardNavigation(event: { preventDefault(): void }, url: string, isMainFrame: boolean): void {
-  const verdict = decideNavigation(url, getAllowedOrigins());
+  const verdict = decideNavigation(url, getAllowedOrigins(), isMainFrame);
   if (verdict === "allow") return;
   event.preventDefault();
   // Only a top-level navigation is something the person asked for; a frame going elsewhere is just stopped

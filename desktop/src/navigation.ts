@@ -29,8 +29,12 @@ export function parseHttpUrl(value: string): URL | null {
   return parsed !== null && isHttpUrl(parsed) ? parsed : null;
 }
 
+/** The address of a frame whose text the page writes itself (<iframe srcdoc>) — the original Word pane, which brings its own sandbox and CSP */
+const INLINE_FRAME_URL = "about:srcdoc";
+
 /** One verdict for every way out of the window — will-navigate, will-redirect, window.open, subframes */
-export function decideNavigation(url: string, allowed: AllowedOrigins): NavigationVerdict {
+export function decideNavigation(url: string, allowed: AllowedOrigins, isMainFrame = true): NavigationVerdict {
+  if (!isMainFrame && url === INLINE_FRAME_URL) return "allow";
   const parsed = parseUrl(url);
   if (parsed === null || !isHttpUrl(parsed)) return "deny"; // file: data: javascript: blob: about: mailto: …
   if (parsed.origin === allowed.serverOrigin) return "allow";
