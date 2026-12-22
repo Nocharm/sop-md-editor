@@ -157,3 +157,55 @@ describe("createMediaLoader", () => {
     expect(readSources(root)).toEqual(["blob:test/2"]);
   });
 });
+
+describe("createMediaLoader — reload", () => {
+  it("fetches only that picture again, puts the new object URL on its images and lets go of the old one", async () => {
+    const fetchMock = stubPictures();
+    const loader = createMediaLoader();
+    const root = makeRoot('<p><img class="md-img" data-asset-id="a1" alt="x"><img class="md-img" data-asset-id="a2" alt="y"></p>');
+    loader.fill(root);
+    await settle();
+    expect(readSources(root)).toEqual(["blob:test/1", "blob:test/2"]);
+    loader.reload("/api/assets/a1");
+    await settle();
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual(["/api/assets/a1", "/api/assets/a2", "/api/assets/a1"]);
+    expect(readSources(root)).toEqual(["blob:test/3", "blob:test/2"]);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:test/2");
+  });
+
+  it("does not let the late answer of an older fetch cover the newer one, and lets that older URL go", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))),
+    );
+    const loader = createMediaLoader();
+    const root = makeRoot('<img class="md-img" data-asset-id="a1" alt="x">');
+    loader.fill(root); // 첫 받기
+    loader.reload("/api/assets/a1"); // 그림이 바뀌었다 — 둘째 받기
+    const png = () => new Response("png", { status: 200, headers: { "Content-Type": "image/png" } });
+    answers[1](png()); // 새 것이 먼저 온다
+    await settle();
+    expect(readSources(root)).toEqual(["blob:test/1"]);
+    answers[0](png()); // 옛 것이 늦게 온다
+    await settle();
+    expect(readSources(root)).toEqual(["blob:test/1"]);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/2");
+  });
+
+  it("clears the failed mark once the picture arrives", async () => {
+    let ok = false;
+    vi.stubGlobal("fetch", vi.fn(async () => (ok ? new Response("png", { status: 200, headers: { "Content-Type": "image/png" } }) : new Response("{}", { status: 404 }))));
+    const loader = createMediaLoader();
+    const root = makeRoot('<img class="md-img" data-asset-id="a1" alt="x">');
+    loader.fill(root);
+    await settle();
+    expect(root.querySelector("img")?.classList.contains("md-media-failed")).toBe(true);
+    ok = true;
+    loader.reload("/api/assets/a1");
+    await settle();
+    expect(root.querySelector("img")?.classList.contains("md-media-failed")).toBe(false);
+    expect(readSources(root)).toEqual(["blob:test/1"]);
+  });
+});

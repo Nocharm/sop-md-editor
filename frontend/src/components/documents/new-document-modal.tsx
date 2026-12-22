@@ -1,12 +1,14 @@
-// 새 문서 창 — 종류 · 언어(기본값 없음) · 제목 · 부서(선택). 만들면 그 판의 편집 화면으로 간다.
+// 새 문서 창 — [빈 문서 | Word에서]. 빈 문서는 종류 · 언어(기본값 없음) · 제목 · 부서(선택)로 만들어 그 판의 편집 화면으로 간다. Word에서는 파일을 올려 미리보기 화면으로(components/imports).
 "use client";
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { UploadStep } from "@/components/imports/upload-step";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { describeApiError } from "@/lib/api";
+import type { PickedFile } from "@/lib/picked-file";
 import { createDocument, listDepartments, listDocKinds, type DocLang } from "@/lib/api-documents";
 import { buildCreateInput, MAX_TITLE_LENGTH, type CreateInputError } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
@@ -15,14 +17,21 @@ import { useApiResource } from "@/lib/use-api-resource";
 const FIELD_CLASS = "h-8 w-full rounded-md border border-line-2 bg-surface px-2 text-sm";
 const DOC_LANGS: DocLang[] = ["ko", "en"];
 
+type NewDocumentMode = "blank" | "word";
+const MODES: readonly NewDocumentMode[] = ["blank", "word"];
+const MODE_CLASS =
+  "inline-flex h-7 items-center px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-soft-ink";
+
 interface NewDocumentModalProps {
   onClose: () => void;
+  initialFile?: PickedFile | null; // 편집기에 놓은 Word 파일 — 있으면 Word에서로 열린다(놓는 순간 바이트 읽기를 시작한 것)
 }
 
-export function NewDocumentModal({ onClose }: NewDocumentModalProps) {
+export function NewDocumentModal({ onClose, initialFile = null }: NewDocumentModalProps) {
   const t = useT();
   const [uiLang] = useLang();
   const router = useRouter();
+  const [mode, setMode] = useState<NewDocumentMode>(initialFile ? "word" : "blank");
   const kinds = useApiResource("doc-kinds", listDocKinds);
   const departments = useApiResource("departments", listDepartments);
   const [kind, setKind] = useState("");
@@ -53,20 +62,41 @@ export function NewDocumentModal({ onClose }: NewDocumentModalProps) {
 
   const loadError = kinds.error ?? departments.error;
 
+  const handleClose = onClose; // 읽는 중에 닫으면 Word에서 부품이 사라지며 요청을 끊는다
+
   return (
     <Modal
       title={t("new-doc.title")}
-      onClose={onClose}
+      onClose={handleClose}
       testId="new-doc-modal"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} data-testid="new-doc-cancel">{t("common.cancel")}</Button>
-          <Button variant="primary" onClick={handleSubmit} disabled={isSubmitting} data-testid="new-doc-submit">
-            {t("new-doc.submit")}
-          </Button>
+          <Button variant="ghost" onClick={handleClose} data-testid="new-doc-cancel">{t("common.cancel")}</Button>
+          {mode === "blank" ? (
+            <Button variant="primary" onClick={handleSubmit} disabled={isSubmitting} data-testid="new-doc-submit">
+              {t("new-doc.submit")}
+            </Button>
+          ) : null}
         </>
       }
     >
+      <div role="group" aria-label={t("new-doc.mode")} className="mb-3 inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
+        {MODES.map((option) => (
+          <button
+            key={option}
+            type="button"
+            data-testid={`new-doc-mode-${option}`}
+            aria-current={option === mode ? "page" : undefined}
+            onClick={() => setMode(option)}
+            className={MODE_CLASS}
+          >
+            {t(`new-doc.mode.${option}`)}
+          </button>
+        ))}
+      </div>
+      {mode === "word" ? (
+        <UploadStep initialFile={initialFile} isFromEditor={initialFile !== null} />
+      ) : (
       <div className="flex flex-col gap-3 text-sm">
         <label className="flex flex-col gap-1">
           {t("new-doc.kind")}
@@ -120,6 +150,7 @@ export function NewDocumentModal({ onClose }: NewDocumentModalProps) {
           <p data-testid="new-doc-error" className="text-danger">{describeApiError(submitError ?? loadError, t)}</p>
         ) : null}
       </div>
+      )}
     </Modal>
   );
 }
