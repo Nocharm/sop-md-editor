@@ -1,0 +1,67 @@
+// 언어 탭 — 화면 머리 메타 줄 오른쪽의 작은 분할 단추 [English | 한국어 | 짝 보기](D26 · U16)와 더할 수 있는 언어의 흐린 "+ 한국어".
+// 있는 언어 · 더할 언어는 서버 값(sources · addable_langs)을 그리기만 한다. Alt+L은 부르는 쪽이 듣고(use-lang-shortcut), 여기는 탭 묶음의 툴팁 · aria-keyshortcuts로 알린다.
+import type { DocLang } from "@/lib/api-documents";
+import { useT } from "@/lib/i18n";
+import { orderLangs } from "@/lib/lang-switch-model";
+
+export type LangTabTarget = DocLang | "pairs";
+
+interface LangTabsProps {
+  langs: DocLang[]; // 판에 있는 원문의 언어(서버 차례 그대로 받아 영어 먼저 놓는다)
+  addable: DocLang[]; // 서버 판정(addable_langs) — 이 사람이 지금 더할 수 있는 언어
+  current: LangTabTarget;
+  busy: boolean; // 바꾸는 중 — 모든 단추를 막아 두 번 옮기지 않게
+  onSelect: (target: LangTabTarget) => void; // 지금 탭은 부르지 않는다
+  onAdd: (lang: DocLang) => void;
+}
+
+// 고른 탭은 soft 바탕(설계 개편 6.2 — 검정은 주 단추에만)
+const TAB_CLASS =
+  "inline-flex h-7 items-center px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover disabled:opacity-50 aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-soft-ink";
+
+export function LangTabs({ langs, addable, current, busy, onSelect, onAdd }: LangTabsProps) {
+  const t = useT();
+  const ordered = orderLangs(langs);
+  const canSwitch = ordered.length > 1; // Alt+L · 짝 보기는 두 언어일 때만
+  const tabs: LangTabTarget[] = canSwitch ? [...ordered, "pairs"] : ordered;
+  return (
+    <div
+      data-testid="lang-tabs"
+      role="group"
+      aria-label={t("lang-tabs.label")}
+      title={canSwitch ? t("lang-tabs.shortcut") : undefined}
+      aria-keyshortcuts={canSwitch ? "Alt+L" : undefined}
+      className="ml-2 flex flex-wrap items-center gap-1"
+    >
+      <div className="inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
+        {tabs.map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            data-testid={`lang-tab-${tab}`}
+            aria-current={tab === current ? "page" : undefined}
+            disabled={busy}
+            onClick={() => {
+              if (tab !== current) onSelect(tab);
+            }}
+            className={TAB_CLASS}
+          >
+            {tab === "pairs" ? t("lang-tabs.pairs") : t(`lang.${tab}`)}
+          </button>
+        ))}
+      </div>
+      {orderLangs(addable).map((lang) => (
+        <button
+          key={lang}
+          type="button"
+          data-testid={`lang-add-${lang}`}
+          disabled={busy}
+          onClick={() => onAdd(lang)}
+          className="inline-flex h-7 items-center rounded-md px-2 text-xs whitespace-nowrap text-ink-3 hover:bg-hover hover:text-ink disabled:opacity-50"
+        >
+          {t("lang-tabs.add", { lang: t(`lang.${lang}`) })}
+        </button>
+      ))}
+    </div>
+  );
+}
