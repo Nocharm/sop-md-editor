@@ -8,10 +8,13 @@ from typing import TypeVar
 
 from app.ai.segments import Segment, can_replace, is_same_shape, match_segments, needs_translation, read_segments
 from app.pairs.check import PairBlock, PairSide, find_untranslated
+from app.pairs.verdicts import CheckPair
 from app.templates.rules import RuleSet, find_section_name
 
 MAX_BATCH_CHARS = 2_000  # 한 번에 물을 글자 수 — 올리면 한 번이 길어져(답 ≈ 1,000토큰) 멈춤이 늦고, 내리면 부르는 수가 는다
 MAX_BATCH_PIECES = 40  # 한 번에 물을 조각 수 — 짧은 칸이 많은 표에서 답의 JSON이 길어지지 않게
+MAX_CHECK_CHARS = 4_000  # 번역 확인 한 번에 물을 두 쪽 글자 수의 합 — 짝마다 두 글이 가니 초안(2,000)의 두 배. 답은 짝마다 한 줄이라 길어지지 않는다
+MAX_CHECK_PAIRS = 20  # 번역 확인 한 번에 물을 짝 수 — 한 요청의 block_ids 상한이기도 하다
 MAX_BLOCK_CHARS = 8_000  # 블록 하나의 상한(too_long) — 나눠 물어도 요청 하나의 240초 안에 다 모이지 않는다
 
 _MANY_TEXTS = frozenset({"table", "flowchart"})  # 글이 여럿인 블록 — 하나하나 누가 썼는지 본다. 문단 · 제목은 블록 하나로 정한다(find_untranslated)
@@ -72,13 +75,20 @@ def build_batches(targets: Iterable[DraftTarget]) -> list[list[str]]:
     return [[target.block_id for target in batch] for batch in pack(targets, lambda target: (target.chars, max(1, len(target.asked))))]
 
 
-def pack(items: Iterable[Item], measure: Callable[[Item], tuple[int, int]]) -> list[list[Item]]:
-    """앞에서부터 MAX_BATCH_CHARS자 · MAX_BATCH_PIECES조각까지 — 하나가 한도를 넘으면 그것만으로 한 묶음."""
+def build_check_batches(pairs: Iterable[CheckPair]) -> list[list[str]]:
+    """번역 확인으로 화면이 한 요청에 하나씩 보낼 묶음 — 안 본 짝의 블록 표지 목록(MAX_CHECK_CHARS자 · MAX_CHECK_PAIRS짝). 큰 짝은 혼자 한 묶음이다."""
+    return [[pair.block_id for pair in batch] for batch in pack(pairs, lambda pair: (pair.chars, 1), max_chars=MAX_CHECK_CHARS, max_pieces=MAX_CHECK_PAIRS)]
+
+
+def pack(
+    items: Iterable[Item], measure: Callable[[Item], tuple[int, int]], *, max_chars: int = MAX_BATCH_CHARS, max_pieces: int = MAX_BATCH_PIECES
+) -> list[list[Item]]:
+    """앞에서부터 max_chars자 · max_pieces조각까지(기본은 초안의 한도, 번역 확인은 제 한도를 준다) — 하나가 한도를 넘으면 그것만으로 한 묶음."""
     batches: list[list[Item]] = []
     chars = pieces = 0
     for item in items:
         more_chars, more_pieces = measure(item)
-        if not batches or chars + more_chars > MAX_BATCH_CHARS or pieces + more_pieces > MAX_BATCH_PIECES:
+        if not batches or chars + more_chars > max_chars or pieces + more_pieces > max_pieces:
             batches.append([])
             chars = pieces = 0
         batches[-1].append(item)

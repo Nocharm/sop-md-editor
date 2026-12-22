@@ -113,7 +113,7 @@ def test_the_state_counts_what_this_person_can_draft(client: TestClient, model: 
     author, other, admin, reader = (get_state(client, ids, login_id) for login_id in ("qa.member", "qa.lead", "dev.admin", "prod.member"))
 
     assert author == {
-        "is_on": True, "can_check": True, "drafts": [{"lang": "ko", "blocks": 0, "batches": []}], "check": {"seen": 0, "suspects": 0, "batches": []}
+        "is_on": True, "can_check": True, "drafts": [{"lang": "ko", "blocks": 0, "batches": []}], "check": {"seen": 0, "suspects": 0, "unseen": 0, "skipped": {"same_text": 3}, "batches": []}
     }
     assert other["drafts"] == [{"lang": "en", "blocks": 3, "batches": [["b-p001", "b-p002", "b-p003"]]}] and other["can_check"]
     assert (admin["drafts"], admin["can_check"]) == ([], True) and (reader["drafts"], reader["can_check"]) == ([], False)
