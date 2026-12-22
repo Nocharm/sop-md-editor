@@ -188,3 +188,14 @@ def test_layout_only_difference_marks_nothing() -> None:
     assert diff_flowchart(moved, plain) == empty
     assert diff_flowchart(plain, moved) == empty
     assert diff_flowchart(plain, plain) == empty
+
+
+def test_diff_pairs_parallel_arrows_by_equal_text_first() -> None:
+    yes_no = read('flowchart TD\n  A --> B\n  A -->|"예"| B\n  A -->|"아니오"| B')
+    no_yes = read('flowchart TD\n  A --> B\n  A -->|"아니오"| B\n  A -->|"예"| B')
+    without_yes = read('flowchart TD\n  A --> B\n  A -->|"아니오"| B')
+    empty = FlowchartDiff(frozenset(), frozenset(), frozenset(), frozenset())
+
+    assert diff_flowchart(yes_no, no_yes) == empty
+    assert diff_flowchart(yes_no, without_yes).only_arrows == frozenset({1})  # 차례로 짝지었다면 "예"가 바뀐 것으로 · "아니오"가 지워진 것으로 보인다
+    assert diff_flowchart(yes_no, without_yes).changed_arrows == frozenset()

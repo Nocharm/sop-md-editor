@@ -77,7 +77,8 @@ def test_compare_shows_the_drawn_figure_and_words_of_the_source() -> None:
 
     assert diff.status == "changed" and any(kind == "add" and "점검" in text for kind, text in diff.words or [])
     assert diff.new_html.startswith('<figure class="md-flow-figure"') and "점검" in diff.new_html
-    assert render_block_html(new, "b-fc01", icons={}) == diff.new_html
+    assert 'md-flow-box md-flow-changed" data-box-id="n2"' in diff.new_html  # 바뀐 상자는 판 비교가 표시한다(F7)
+    assert render_block_html(new, "b-fc01", icons={}) == diff.new_html.replace(" md-flow-changed", "")  # 표시를 빼면 미리보기와 같은 그림
 
 
 def test_flowchart_inside_a_list_item_is_drawn_from_the_stripped_text() -> None:

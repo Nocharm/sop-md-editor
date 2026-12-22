@@ -1,0 +1,61 @@
+/* 판 비교의 흐름도 표시 — 바뀐 상자 · 화살표에 서버가 단 클래스(backend app/dialect/flowchart/svg.py MARK_KINDS)를 칠한다.
+   preview.css에 두지 않는다 — 그 파일은 흑백 PDF와 같은 모양을 지키고(preview-css.test.ts), 이것은 비교 화면에서만 얹는 표시다.
+   색만으로 가르지 않는다: 더함 = 굵은 실선, 지움 = 점선(굵기는 그대로), 바뀜 = 굵은 일점쇄선 + 다른 색. 단위는 그림의 pt(서버가 그린 선 0.7). 범례 견본(.compare-flow-swatch)이 같은 규칙을 쓴다 */
+.md-doc .md-flow-box.md-flow-added > :first-child,
+.md-doc .md-flow-line.md-flow-added,
+.md-doc .md-flow-head.md-flow-added,
+.compare-flow-swatch[data-kind="added"] {
+  stroke: var(--status-published-ink);
+  stroke-width: 2.4;
+}
+
+.md-doc .md-flow-box.md-flow-removed > :first-child,
+.md-doc .md-flow-line.md-flow-removed,
+.md-doc .md-flow-head.md-flow-removed,
+.compare-flow-swatch[data-kind="removed"] {
+  stroke: var(--danger-ink);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+
+.md-doc .md-flow-box.md-flow-changed > :first-child,
+.md-doc .md-flow-line.md-flow-changed,
+.md-doc .md-flow-head.md-flow-changed,
+.compare-flow-swatch[data-kind="changed"] {
+  stroke: var(--warn-ink);
+  stroke-width: 2.4;
+  stroke-dasharray: 6 2 1 2;
+}
+
+/* 화살촉은 칠한 모양(선 · 상자의 fill은 서버가 정한 것이라 건드리지 않는다) — 속이 검게 남지 않게 같은 색으로 채우고, 점선이 끊어 보이지 않게 실선으로 */
+.md-doc .md-flow-head.md-flow-added {
+  fill: var(--status-published-ink);
+}
+
+.md-doc .md-flow-head.md-flow-removed {
+  fill: var(--danger-ink);
+}
+
+.md-doc .md-flow-head.md-flow-changed {
+  fill: var(--warn-ink);
+}
+
+.md-doc .md-flow-head.md-flow-removed,
+.md-doc .md-flow-head.md-flow-changed {
+  stroke-dasharray: none;
+}
+
+.md-doc .md-flow-box.md-flow-added text,
+.md-doc .md-flow-label.md-flow-added text {
+  fill: var(--status-published-ink);
+}
+
+.md-doc .md-flow-box.md-flow-removed text,
+.md-doc .md-flow-label.md-flow-removed text {
+  fill: var(--danger-ink);
+}
+
+.md-doc .md-flow-box.md-flow-changed text,
+.md-doc .md-flow-label.md-flow-changed text {
+  fill: var(--warn-ink);
+}

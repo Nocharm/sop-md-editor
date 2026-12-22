@@ -9,7 +9,7 @@ import { PreviewHtml } from "@/components/preview-html";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
-import { compareSources, type BlockDiff, type BlockStatus } from "@/lib/api-revisions";
+import { compareSources, type BlockDiff, type BlockStatus, type FlowNote, type FlowNoteKind } from "@/lib/api-revisions";
 import { groupUnchanged, isFolded, locateGroups, pickWordsForSide } from "@/lib/compare-model";
 import { useT } from "@/lib/i18n";
 import { useApiResource } from "@/lib/use-api-resource";
@@ -32,6 +32,37 @@ function isDocLang(value: string | null): value is DocLang {
   return value === "ko" || value === "en";
 }
 
+const FLOW_KINDS: readonly FlowNoteKind[] = ["added", "removed", "changed"];
+
+function FlowLegend({ testId }: { testId: string }) {
+  const t = useT();
+  return (
+    <p data-testid={testId} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 pt-1 text-xs text-ink-3">
+      <span>{t("compare.flow.legend")}</span>
+      {FLOW_KINDS.map((kind) => (
+        <span key={kind} className="flex items-center gap-1">
+          <svg width="28" height="8" aria-hidden="true">
+            <line x1="0" x2="28" y1="4" y2="4" className="compare-flow-swatch" data-kind={kind} />
+          </svg>
+          {t(`compare.status.${kind}`)}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+// 색 · 선 모양을 못 보는 사람에게 바뀐 상자 · 화살표를 글로 읽어 준다 — 그림의 글은 그대로 두고 옆에 둔다
+function FlowNotes({ notes }: { notes: FlowNote[] }) {
+  const t = useT();
+  return (
+    <ul className="sr-only">
+      {notes.map((note, index) => (
+        <li key={index}>{t(`compare.flow.note.${note.kind}.${note.part}`, { text: note.text, shape: note.box_kind ? t(`flow.kind.${note.box_kind}`) : "" })}</li>
+      ))}
+    </ul>
+  );
+}
+
 interface CellProps {
   block: BlockDiff;
   side: Side;
@@ -42,9 +73,15 @@ interface CellProps {
 function Cell({ block, side, mode, testId }: CellProps) {
   const source = side === "old" ? block.old_source : block.new_source;
   const html = side === "old" ? block.old_html : block.new_html;
+  const notes = side === "old" ? block.old_marks : block.new_marks;
   let content = null;
   if (mode === "preview") {
-    content = html ? <PreviewHtml html={html} /> : null;
+    content = html ? (
+      <>
+        <PreviewHtml html={html} />
+        {notes && notes.length > 0 ? <FlowNotes notes={notes} /> : null}
+      </>
+    ) : null;
   } else if (block.words) {
     content = pickWordsForSide(block.words, side).map(([op, text], index) =>
       op === "del" ? (
@@ -177,6 +214,12 @@ function BlockRow({ index, block, mode }: { index: number; block: BlockDiff; mod
   return (
     <div data-testid={`compare-block-${index}`} data-status={block.status} className={`border-b border-l-4 border-b-line last:border-b-0 ${STATUS_BAND[block.status]}`}>
       <p className="px-3 pt-1 text-xs text-ink-3">{t(`compare.status.${block.status}`)}</p>
+      {block.layout_only ? (
+        <p data-testid={`compare-layout-only-${index}`} className="px-3 text-xs text-ink-3">
+          {t("compare.flow.layout")}
+        </p>
+      ) : null}
+      {mode === "preview" && ((block.old_marks?.length ?? 0) > 0 || (block.new_marks?.length ?? 0) > 0) ? <FlowLegend testId={`compare-flow-legend-${index}`} /> : null}
       <div className="grid grid-cols-2 divide-x divide-line">
         <Cell block={block} side="old" mode={mode} testId={`compare-old-${index}`} />
         <Cell block={block} side="new" mode={mode} testId={`compare-new-${index}`} />

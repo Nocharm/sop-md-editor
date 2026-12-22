@@ -5,7 +5,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
-from app.documents.compare import DiffStatus, Word
+from app.dialect.flowchart.types import BoxKind
+from app.documents.compare import DiffStatus, FlowNoteKind, FlowNotePart, Word
 from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
 from app.ids import BodyId
@@ -182,6 +183,13 @@ class CompareSideOut(BaseModel):
     label: str
 
 
+class FlowNoteOut(BaseModel):
+    kind: FlowNoteKind
+    part: FlowNotePart
+    text: str
+    box_kind: BoxKind | None = None  # 상자만 — process · decision · terminal
+
+
 class BlockDiffOut(BaseModel):
     status: DiffStatus
     block_id: str | None
@@ -190,6 +198,9 @@ class BlockDiffOut(BaseModel):
     old_html: str | None
     new_html: str | None
     words: list[Word] | None  # changed만 — [쪽, 낱말], 이어 붙이면 양쪽 원문
+    layout_only: bool = False  # 흐름도 짝에서 자리 · 방향만 바뀜(상자 · 화살표 · 글은 같음)
+    old_marks: list[FlowNoteOut] | None = None  # 흐름도 짝에서 그림에 표시한 것 — 스크린 리더용 말(옛 · 새 쪽)
+    new_marks: list[FlowNoteOut] | None = None
 
 
 class CompareOut(BaseModel):
