@@ -1,4 +1,4 @@
-// End-to-end smoke for the one-language loop (phase 1, T18) — eight steps on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8) and the two languages (phase 2, steps 9-11) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1)
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -96,8 +96,8 @@ function editorUrl(revisionId) {
   return BASE_URL + "/documents/" + state.docId + "/revisions/" + revisionId;
 }
 
-async function readServerSource(context, loginId, revisionId) {
-  const response = await context.request.get(BASE_URL + "/api/revisions/" + revisionId + "/sources/ko", { headers: { "X-Dev-User": loginId } });
+async function readServerSource(context, loginId, revisionId, lang = "ko") {
+  const response = await context.request.get(BASE_URL + "/api/revisions/" + revisionId + "/sources/" + lang, { headers: { "X-Dev-User": loginId } });
   assert(response.ok(), "GET source " + revisionId + " answered " + response.status());
   return (await response.json()).source;
 }
@@ -438,6 +438,162 @@ async function step8AdminPromoteIcon() {
   assert(icons.find((icon) => icon.key === "goggles")?.status === "official", "the server does not list goggles as official");
 }
 
+// ---------- phase 2: two languages ----------
+
+const BLOCK_MARKER_RE = /\{#(b-[a-z0-9]+)\}/g;
+const EN_CHAPTERS = { "목적": "Purpose", "적용 범위": "Scope", "책임": "Responsibilities", "절차": "Procedures" }; // the SOP template names (backend templates/defaults/sop.json)
+const NUMBER_MARK = " 30 min"; // a number only the English text has: the pair check warns, it does not block
+const EN_ONLY_TEXT = "English only paragraph.";
+
+function readBlockMarkers(text) {
+  return [...text.matchAll(BLOCK_MARKER_RE)].map((match) => match[1]);
+}
+
+function readUrlParam(page, name) {
+  return new URL(page.url()).searchParams.get(name);
+}
+
+async function readPairLine(context, from, to, line) {
+  const query = "?from=" + from + "&to=" + to + "&line=" + line;
+  const response = await context.request.get(BASE_URL + "/api/revisions/" + state.rev2 + "/pair-line" + query, { headers: { "X-Dev-User": "qa.member" } });
+  assert(response.ok(), "GET pair-line answered " + response.status());
+  return response.json();
+}
+
+// a paste over the whole text (select all + insert) — the editor autosaves it like typing, the server adds missing block markers
+async function replaceEditorText(page, text) {
+  await byId(page, "editor-source").locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(text);
+  await waitSavedAfterEdit(page);
+}
+
+function setRev(text, rev) {
+  return text.replace(/^rev: .*$/m, 'rev: "' + rev + '"');
+}
+
+async function openLangTab(page, lang) {
+  await byId(page, "lang-tab-" + lang).click();
+  await page.waitForURL((url) => url.searchParams.get("lang") === lang && /\/revisions\/\d+$/.test(url.pathname));
+  await waitAttribute(page, "lang-tab-" + lang, "aria-current", "page");
+  await byId(page, "editor-source").waitFor();
+}
+
+async function step9AddLanguage() {
+  const page = await state.qa.newPage();
+  state.page = page;
+  await openEditor(page, state.rev2);
+  await waitAttribute(page, "lang-tab-ko", "aria-current", "page");
+  assert((await byId(page, "lang-tab-pairs").count()) === 0, "the pairs tab shows on a one-language revision");
+  await byId(page, "lang-add-en").click();
+  await page.waitForURL((url) => url.searchParams.get("lang") === "en");
+  await waitAttribute(page, "lang-tab-en", "aria-current", "page");
+  await byId(page, "editor-source").waitFor();
+  assert((await byId(page, "editor-lang").innerText()).includes("English"), "the editor does not say English");
+  assert((await byId(page, "lang-add-en").count()) === 0, "English can still be added");
+  const en = await readServerSource(state.qa, "qa.member", state.rev2, "en");
+  const ko = await readServerSource(state.qa, "qa.member", state.rev2, "ko");
+  assert(/^lang: "?en"?$/m.test(en), "the copy is not marked lang en");
+  const markers = readBlockMarkers(ko);
+  assert(markers.length > 0 && JSON.stringify(readBlockMarkers(en)) === JSON.stringify(markers), "the English copy does not keep the Korean block markers in order");
+  // the cursor on the first chapter heading, then Alt+L: the Korean editor opens at the partner line
+  const enLine = en.split("\n").findIndex((line) => line.startsWith("# 1 "));
+  assert(enLine > 0, "no chapter heading in the English copy");
+  await byId(page, "editor-source").locator(".cm-line", { hasText: "목적" }).first().click();
+  await page.keyboard.press("Alt+KeyL");
+  await page.waitForURL((url) => url.searchParams.get("lang") === "ko");
+  await waitAttribute(page, "lang-tab-ko", "aria-current", "page");
+  const pair = await readPairLine(state.qa, "en", "ko", enLine);
+  assert(pair.found && Number(readUrlParam(page, "line")) === pair.line, "Alt+L opened line " + readUrlParam(page, "line") + ", the pair line is " + pair.line);
+  assert(!(await readEditorText(page)).includes("¬"), "Alt+L typed a character");
+}
+
+async function step10PairView() {
+  const page = state.page;
+  await openLangTab(page, "en");
+  // a number only in English: click the line, stand right after TAB-B-EDIT (before the block marker) and type
+  await byId(page, "editor-source").locator(".cm-line", { hasText: TEAM_MARK }).first().click();
+  await page.keyboard.press("Home");
+  for (let step = 0; step < TEAM_MARK.length; step += 1) await page.keyboard.press("ArrowRight");
+  await page.keyboard.type(NUMBER_MARK);
+  await waitSavedAfterEdit(page);
+  assert((await readServerSource(state.qa, "qa.member", state.rev2, "en")).includes(TEAM_MARK + NUMBER_MARK), "the English edit did not reach the server");
+
+  await byId(page, "lang-tab-pairs").click();
+  await page.waitForURL((url) => url.pathname.endsWith("/revisions/" + state.rev2 + "/pairs"));
+  await byId(page, "pairs-table").waitFor();
+  const countText = await byId(page, "pairs-count").innerText();
+  const count = Number(/\d+/.exec(countText)?.[0] ?? "0");
+  assert(count >= 1, "no row needs a look: " + countText);
+  // step through the mismatched rows until the number difference (other rows warn about untranslated text)
+  let selected = -1;
+  for (let step = 0; step < count && selected < 0; step += 1) {
+    await byId(page, "pairs-next").click();
+    const row = page.locator('[data-testid^="pairs-row-"][data-selected="true"]');
+    await row.waitFor();
+    const index = Number((await row.getAttribute("data-testid")).replace("pairs-row-", ""));
+    const issues = await byId(page, "pairs-issues-" + index).innerText();
+    if (/Some numbers do not match/.test(issues)) selected = index;
+  }
+  assert(selected >= 0, "pairs-next never reached the row with the number difference");
+  await shoot(page, "10a-pair-view-number");
+  await byId(page, "pairs-cell-" + selected + "-en").dblclick();
+  await page.waitForURL((url) => url.searchParams.get("lang") === "en" && /\/revisions\/\d+$/.test(url.pathname));
+  await byId(page, "editor-source").waitFor();
+  const opened = Number(readUrlParam(page, "line"));
+  const en = await readServerSource(state.qa, "qa.member", state.rev2, "en");
+  assert(en.split("\n")[opened]?.includes(TEAM_MARK + NUMBER_MARK), "the double-click opened line " + opened + ", not the changed paragraph");
+}
+
+async function step11TwoSetPdf() {
+  const page = state.page;
+  // English: translate the chapter names (a copied language keeps the Korean ones until translated), bump Rev., one paragraph only English has
+  const en = await readServerSource(state.qa, "qa.member", state.rev2, "en");
+  let translated = setRev(en, "2");
+  for (const [ko, enName] of Object.entries(EN_CHAPTERS)) translated = translated.replace(new RegExp("^(# \\d+ )" + ko + "( |$)", "m"), "$1" + enName + "$2");
+  translated = translated.replace(/\s*$/, "\n\n" + EN_ONLY_TEXT + "\n");
+  await replaceEditorText(page, translated);
+  const savedEn = await readServerSource(state.qa, "qa.member", state.rev2, "en");
+  assert(/^# 1 Purpose/m.test(savedEn) && new RegExp(EN_ONLY_TEXT.replace(".", "\\.") + " \\{#b-").test(savedEn), "the English text was not saved with its new block marker");
+  // Korean: the same Rev.
+  await openLangTab(page, "ko");
+  await replaceEditorText(page, setRev(await readServerSource(state.qa, "qa.member", state.rev2, "ko"), "2"));
+
+  let outcome = await clickFreeze(page);
+  assert(outcome === "blocked", "the freeze went through although Korean lacks a block");
+  await shoot(page, "11a-freeze-blocked-pair");
+  const items = byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]');
+  const texts = await items.allInnerTexts();
+  const missing = texts.findIndex((text) => text.includes("한국어") && /Missing here/.test(text));
+  assert(missing >= 0, "the blocked list has no Korean pair_missing: " + texts.join(" | "));
+  assert(texts.length === 1, "something else blocks the freeze too: " + texts.join(" | "));
+  await items.nth(missing).click();
+  await byId(page, "freeze-blocked").waitFor({ state: "detached" });
+  await page.waitForURL((url) => url.searchParams.get("lang") === "ko");
+  await byId(page, "editor-source").waitFor();
+  // the check pill offers the fix: a copy of the English block to translate
+  await byId(page, "check-pill").click();
+  await byId(page, "check-panel").waitFor();
+  const checkTexts = await byId(page, "check-panel").locator('[data-testid^="check-item-"]').allInnerTexts();
+  const fixIndex = checkTexts.findIndex((text) => /Missing here/.test(text));
+  assert(fixIndex >= 0, "the Korean checks have no pair_missing: " + checkTexts.join(" | "));
+  await byId(page, "check-fix-" + fixIndex).click();
+  await waitSavedAfterEdit(page);
+  assert((await readServerSource(state.qa, "qa.member", state.rev2, "ko")).includes(EN_ONLY_TEXT), "the fix did not put the copy into the Korean text");
+
+  outcome = await clickFreeze(page);
+  if (outcome !== "frozen") throw new Error("still blocked after the fix: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 300));
+  await waitAttribute(page, "revision-state", "data-state", "frozen");
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), byId(page, "pdf-download").click()]);
+  const name = download.suggestedFilename();
+  assert(/_en-ko\.pdf$/.test(name) && !name.includes("_DRAFT"), "the two-language PDF name is " + name);
+  const response = await state.qa.request.get(BASE_URL + "/api/revisions/" + state.rev2 + "/pdf", { headers: { "X-Dev-User": "qa.member" } });
+  assert(response.ok(), "GET pdf answered " + response.status());
+  const body = await response.body();
+  assert(body.subarray(0, 5).toString("latin1") === "%PDF-", "the PDF from the API does not start with %PDF");
+  if (SHOTS) writeFileSync(join(SHOT_DIR, "shots", "11-two-set.pdf"), body);
+}
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -447,6 +603,9 @@ const STEPS = [
   [6, "pdf-draft", step6PdfDraft],
   [7, "freeze-publish-next-compare", step7FreezePublishNextCompare],
   [8, "admin-promote-icon", step8AdminPromoteIcon],
+  [9, "add-language", step9AddLanguage],
+  [10, "pair-view", step10PairView],
+  [11, "two-set-pdf", step11TwoSetPdf],
 ];
 
 async function main() {
