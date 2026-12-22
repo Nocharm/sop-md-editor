@@ -1,4 +1,4 @@
-// Updates (W10): the installer that electron-updater downloaded is installed only when `<installer>.sig` carries our Ed25519 signature over a manifest naming this file, the version latest.yml announced (newer than this app) and this file's sha512 — on plain HTTP the feed and the file can be swapped together, a signature over the bytes alone would let any old signed installer pass as a newer one, and an unsigned build gets no check from electron-updater. Pure: no electron or electron-updater import (main hands in a port).
+// Updates (W10): the installer that electron-updater downloaded is installed only when `<installer>.sig` carries our ML-DSA-87 signature over a manifest naming this file, the version latest.yml announced (newer than this app) and this file's sha512 — on plain HTTP the feed and the file can be swapped together, a signature over the bytes alone would let any old signed installer pass as a newer one, and an unsigned build gets no check from electron-updater. Pure: no electron or electron-updater import (main hands in a port).
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { win32 } from "node:path";
 
@@ -10,7 +10,8 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // ms — W10: every 6 hours
 const QUIT_CHECK_DEADLINE_MS = 15_000; // ms — a held quit waits this long for the re-check (a ~120 MB installer hashes in about a second), then quits without installing
 const QUIT_FALLBACK_MS = 5_000; // ms — electron-updater quits on its next tick once the installer runs; if it could not start it, the held quit still ends after this
 const SIGNATURE_TIMEOUT_MS = 30_000; // ms — one deadline for the request and its body: a feed that does not answer must not hold the update forever
-const SIGNATURE_MAX_BYTES = 4096; // bytes — the signed manifest is about 350; a reply past this is not ours, and reading stops there instead of buffering it
+export const SIGNATURE_MAX_BYTES = 16 * 1024; // bytes — an ML-DSA-87 .sig is about 6.4 KB (a 4,627-byte signature in base64 plus the manifest); a reply past this is not ours, and reading stops there instead of buffering it
+export const UPDATE_KEY_TYPE = "ml-dsa-87"; // W10 (2026-12-22): the one key type the app takes — a 2026-12-02 government notice recommends ML-DSA-87 or P-384 over Ed25519, and Electron 45 and Node 24 sign and verify ML-DSA-87 with their own crypto. release-keygen · release-sign · app-config read it from here
 export const MANIFEST_FORMAT = 1; // the manifest release-sign.mjs signs — a new form gets a new number, and this app refuses the others
 const VERSION_PATTERN = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/; // x.y.z only (no pre-release), each part below 10^9 so it stays an exact number
 
@@ -142,11 +143,11 @@ export function isNewerVersion(offered: string, current: string): boolean {
   return false;
 }
 
-/** The payload bytes when the .sig (`{ payload, signature }`, both base64) holds our Ed25519 signature over exactly them, else null — never a throw */
+/** The payload bytes when the .sig (`{ payload, signature }`, both base64) holds our ML-DSA-87 signature over exactly them, else null — never a throw */
 function readSignedPayload(signatureText: string, publicKeyPem: string): Buffer | null {
   try {
     const key = createPublicKey(publicKeyPem);
-    if (key.asymmetricKeyType !== "ed25519") return null;
+    if (key.asymmetricKeyType !== UPDATE_KEY_TYPE) return null;
     const envelope: unknown = JSON.parse(signatureText);
     if (typeof envelope !== "object" || envelope === null || !("payload" in envelope) || !("signature" in envelope)) return null;
     const { payload, signature } = envelope;
@@ -204,7 +205,7 @@ export function pickInstallerUrl(update: Pick<DownloadedUpdate, "files" | "path"
 
 function isUsablePublicKey(pem: string): boolean {
   try {
-    return createPublicKey(pem).asymmetricKeyType === "ed25519";
+    return createPublicKey(pem).asymmetricKeyType === UPDATE_KEY_TYPE;
   } catch {
     return false;
   }

@@ -1,4 +1,4 @@
-// Build config (resources/app-config.json): reads the build environment into { serverUrl, updatePublicKey, updateUrl }. The server address goes through the same normalizer the app uses (dist/config.js — run the build first); a wrong value throws instead of shipping a broken installer.
+// Build config (resources/app-config.json): reads the build environment into { serverUrl, updatePublicKey, updateUrl }. The server address goes through the same normalizer the app uses (dist/config.js) and the key must be of the one type the app takes (dist/updater.js) — run the build first; a wrong value throws instead of shipping a broken installer.
 import { createPublicKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,6 +8,11 @@ const require = createRequire(import.meta.url);
 /** @returns {(value: unknown) => string | null} */
 function loadNormalizeServerUrl() {
   return require("../dist/config.js").normalizeServerUrl;
+}
+
+/** @returns {string} */
+function loadUpdateKeyType() {
+  return require("../dist/updater.js").UPDATE_KEY_TYPE;
 }
 
 /**
@@ -25,7 +30,8 @@ function readPublicKey(value, readText) {
   } catch {
     throw new Error("SMDE_UPDATE_PUBLIC_KEY is not a PEM public key");
   }
-  if (key.asymmetricKeyType !== "ed25519") throw new Error("SMDE_UPDATE_PUBLIC_KEY must be an Ed25519 key");
+  const keyType = loadUpdateKeyType();
+  if (key.asymmetricKeyType !== keyType) throw new Error(`SMDE_UPDATE_PUBLIC_KEY must be an ${keyType.toUpperCase()} key — make one with npm run release:keygen`);
   return key.export({ type: "spki", format: "pem" }).toString();
 }
 

@@ -1,4 +1,4 @@
-// Signs an update installer with the private key: writes <installer>.sig — our Ed25519 signature over a small manifest of the installer's file name, version and sha512 (W10: a signature over the bytes alone would let an old signed installer pass as a newer version) — and checks it with the app's own verifier before writing.
+// Signs an update installer with the private key: writes <installer>.sig — our ML-DSA-87 signature over a small manifest of the installer's file name, version and sha512 (W10: a signature over the bytes alone would let an old signed installer pass as a newer version) — and checks it with the app's own verifier before writing.
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -43,14 +43,14 @@ export function parseSignArguments(argv) {
  */
 export function signInstaller(privateKeyFile, installerFile, options = {}) {
   // The app's own rules (dist/updater.js — run the build first): the version form, the manifest it accepts, the check it runs
-  const { MANIFEST_FORMAT, hashInstaller, parseReleaseVersion, verifyUpdateSignature } = require("../dist/updater.js");
+  const { MANIFEST_FORMAT, UPDATE_KEY_TYPE, hashInstaller, parseReleaseVersion, verifyUpdateSignature } = require("../dist/updater.js");
   let privateKey;
   try {
     privateKey = createPrivateKey(readFileSync(privateKeyFile, "utf8"));
   } catch {
     throw new Error("the key file is not a PEM private key");
   }
-  if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("the key must be an Ed25519 private key");
+  if (privateKey.asymmetricKeyType !== UPDATE_KEY_TYPE) throw new Error(`the key must be an ${UPDATE_KEY_TYPE.toUpperCase()} private key — make one with npm run release:keygen`);
   const fileName = basename(installerFile);
   const nameVersion = INSTALLER_NAME_PATTERN.exec(fileName)?.[1];
   const version = options.version ?? nameVersion;

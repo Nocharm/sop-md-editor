@@ -1,13 +1,13 @@
-// app-config 시험 — 빌드 env → 빌드 설정: 빈 env는 모두 null, 주소 다듬기, 공개 키 PEM 확인(개인 키 · 다른 종류 거절), 업데이트 주소 기본값.
+// app-config 시험 — 빌드 env → 빌드 설정: 빈 env는 모두 null, 주소 다듬기, 공개 키 PEM 확인(개인 키 · ML-DSA-87 아닌 종류 거절), 업데이트 주소 기본값.
 import { generateKeyPairSync } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
 import { buildAppConfig } from "../scripts/app-config.mjs";
 
-const ed = generateKeyPairSync("ed25519");
-const PUBLIC_PEM = ed.publicKey.export({ type: "spki", format: "pem" }).toString();
-const PRIVATE_PEM = ed.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+const pair = generateKeyPairSync("ml-dsa-87");
+const PUBLIC_PEM = pair.publicKey.export({ type: "spki", format: "pem" }).toString();
+const PRIVATE_PEM = pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
 describe("buildAppConfig", () => {
   it("gives all null for an empty environment", () => {
@@ -32,11 +32,13 @@ describe("buildAppConfig", () => {
     expect(buildAppConfig({ SMDE_UPDATE_PUBLIC_KEY: "keys/public.pem" }, { readText: (path) => (path === "keys/public.pem" ? PUBLIC_PEM : "") }).updatePublicKey).toBe(PUBLIC_PEM);
   });
 
-  it("throws for a key that is not a PEM public Ed25519 key — a private key above all", () => {
+  it("throws for a key that is not a PEM public ML-DSA-87 key — a private key above all, and the Ed25519 keys of before (W10)", () => {
     expect(() => buildAppConfig({ SMDE_UPDATE_PUBLIC_KEY: "not a key" }, { readText: () => "not a key" })).toThrow(/SMDE_UPDATE_PUBLIC_KEY/);
     expect(() => buildAppConfig({ SMDE_UPDATE_PUBLIC_KEY: PRIVATE_PEM })).toThrow(/private key/);
     const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" }).toString();
-    expect(() => buildAppConfig({ SMDE_UPDATE_PUBLIC_KEY: rsa })).toThrow(/Ed25519/);
+    expect(() => buildAppConfig({ SMDE_UPDATE_PUBLIC_KEY: rsa })).toThrow(/ML-DSA-87/);
+    const ed25519 = generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString();
+    expect(() => buildAppConfig({ SMDE_UPDATE_PUBLIC_KEY: ed25519 })).toThrow(/ML-DSA-87/);
   });
 
   it("uses its own feed address when given and refuses a bad one", () => {

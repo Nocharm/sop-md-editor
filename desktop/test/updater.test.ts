@@ -1,4 +1,4 @@
-// updater 시험 — 서명 매니페스트 확인(맞음 · 한 바이트 · 다른 이름 · 다른 판 · 다른 키 · 깨진 글), 판 비교, 서명 주소, 시작 조건(키 · 판 꼴이 없으면 시작 안 함), 받은 설치 파일은 매니페스트가 이 파일 이름 · 알린 판 · 해시와 맞고 지금보다 새 판일 때만 설치 준비 — release-sign.mjs가 서명한 옛 판을 새 판으로 내밀어도 거절.
+// updater 시험 — 서명 매니페스트 확인(맞음 · 한 바이트 · 다른 이름 · 다른 판 · 다른 키 · ML-DSA-87 아닌 키 · 깨진 글), 판 비교, 서명 주소, 시작 조건(키 · 판 꼴이 없으면 시작 안 함), 받은 설치 파일은 매니페스트가 이 파일 이름 · 알린 판 · 해시와 맞고 지금보다 새 판일 때만 설치 준비 — release-sign.mjs가 서명한 옛 판을 새 판으로 내밀어도 거절.
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,12 +8,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { createReleaseKeys } from "../scripts/release-keygen.mjs";
 import { signInstaller } from "../scripts/release-sign.mjs";
-import { buildSignatureUrl, isNewerVersion, pickInstallerUrl, startUpdater, verifyUpdateSignature, type DownloadedUpdate, type UpdaterDeps, type UpdaterPort } from "../src/updater";
+import { buildSignatureUrl, isNewerVersion, pickInstallerUrl, SIGNATURE_MAX_BYTES, startUpdater, verifyUpdateSignature, type DownloadedUpdate, type UpdaterDeps, type UpdaterPort } from "../src/updater";
 
 function makeKeys(): { publicPem: string; privateKey: KeyObject } {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const { publicKey, privateKey } = generateKeyPairSync("ml-dsa-87");
   return { publicPem: publicKey.export({ type: "spki", format: "pem" }).toString(), privateKey };
 }
+
+/** The algorithm the app used before 2026-12-22 — its keys must not be taken any more (W10) */
+const ED25519 = generateKeyPairSync("ed25519");
+const ED25519_PUBLIC_PEM = ED25519.publicKey.export({ type: "spki", format: "pem" }).toString();
 
 const INSTALLER = Buffer.from("installer bytes");
 const INSTALLER_NAME = "sop-md-editor-setup-0.2.0.exe";
@@ -62,6 +66,14 @@ describe("verifyUpdateSignature", () => {
       expect(verifyUpdateSignature(text, installer, keys.publicPem)).toEqual({ isValid: false, reason: "signature" });
     }
     expect(verifyUpdateSignature(signature, installer, "not a key")).toEqual({ isValid: false, reason: "signature" });
+  });
+
+  it("takes only an ML-DSA-87 key: an Ed25519 key and its signature are refused (W10, 2026-12-22)", () => {
+    const edSignature = makeManifestSignature(ED25519.privateKey, { file: INSTALLER_NAME, version: "0.2.0", data: INSTALLER });
+    expect(verifyUpdateSignature(edSignature, installer, ED25519_PUBLIC_PEM)).toEqual({ isValid: false, reason: "signature" });
+    expect(verifyUpdateSignature(signature, installer, keys.publicPem).isValid).toBe(true);
+    expect(Buffer.from((JSON.parse(signature) as { signature: string }).signature, "base64")).toHaveLength(4627); // an ML-DSA-87 signature
+    expect(Buffer.byteLength(signature)).toBeLessThan(SIGNATURE_MAX_BYTES);
   });
 
   it("refuses a signed payload that is not a format-1 manifest", () => {
@@ -277,8 +289,9 @@ describe("startUpdater", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("does not start without a public key, a feed, a package, Windows or an x.y.z app version — and never builds the port", () => {
+  it("does not start without an ML-DSA-87 public key, a feed, a package, Windows or an x.y.z app version — and never builds the port", () => {
     const cases = [
+      { settings: { updatePublicKey: ED25519_PUBLIC_PEM, updateUrl: "http://10.0.0.5:8080/desktop/" } },
       { currentVersion: "0.1.0-beta.1" },
       { currentVersion: "" },
       { settings: { updatePublicKey: null, updateUrl: "http://10.0.0.5:8080/desktop/" } },
@@ -331,7 +344,7 @@ describe("startUpdater", () => {
   it("does not install a file whose signature is wrong, missing or for other bytes, and removes it", async () => {
     const wrongSignature = makeManifestSignature(keys.privateKey, { file: INSTALLER_NAME, version: "0.2.0", data: Buffer.from("something else") });
     const rawOverBytes = sign(null, INSTALLER, keys.privateKey).toString("base64"); // the old .sig form, over the bytes alone
-    const cases = [{ signatureText: wrongSignature }, { signatureText: "" }, { signatureText: rawOverBytes }, { signatureText: goodSignature, signatureStatus: 404 }, { signatureText: "x".repeat(5000) }, { signatureText: goodSignature, fileBytes: Buffer.from("swapped") }];
+    const cases = [{ signatureText: wrongSignature }, { signatureText: "" }, { signatureText: rawOverBytes }, { signatureText: goodSignature, signatureStatus: 404 }, { signatureText: "x".repeat(SIGNATURE_MAX_BYTES + 1) }, { signatureText: goodSignature, fileBytes: Buffer.from("swapped") }];
     for (const overrides of cases) {
       const harness = makeHarness(overrides, keys.publicPem);
       const handle = startUpdater(harness.deps);
@@ -380,7 +393,7 @@ describe("startUpdater", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(handle?.isReady()).toBe(false);
     expect(harness.rejections).toEqual(["fetch"]);
-    expect(reply.pulled()).toBeLessThanOrEqual(5); // a 4 KiB limit is passed on the fifth 1 KiB piece
+    expect(reply.pulled()).toBeLessThanOrEqual(SIGNATURE_MAX_BYTES / 1024 + 1); // the limit is passed on the 1 KiB piece after it fills
     expect(reply.isCancelled()).toBe(true);
     expect(harness.removed).toEqual([DOWNLOADED.file]);
     handle?.stop();

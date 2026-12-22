@@ -45,12 +45,12 @@ $env:SMDE_SERVER_URL = "http://<server-ip>:<port>"; $env:SMDE_UPDATE_PUBLIC_KEY 
 
 ## 릴리스 (업데이트 서명)
 
-평문 HTTP 망에서는 업데이트 목록(latest.yml)과 파일을 함께 바꿔치기할 수 있고, 우리가 예전에 서명한 옛 설치 파일도 그 `.sig`와 함께 새 판이라며 다시 내밀 수 있다. 그래서 `.sig`는 설치 파일 이름 · 판 · sha512를 담은 작은 매니페스트에 우리 Ed25519 키로 서명하고, 앱은 받은 파일 이름 · latest.yml이 알린 판(지금 판보다 커야) · 받은 파일의 해시가 매니페스트와 모두 맞을 때만 깐다(W10).
+평문 HTTP 망에서는 업데이트 목록(latest.yml)과 파일을 함께 바꿔치기할 수 있고, 우리가 예전에 서명한 옛 설치 파일도 그 `.sig`와 함께 새 판이라며 다시 내밀 수 있다. 그래서 `.sig`는 설치 파일 이름 · 판 · sha512를 담은 작은 매니페스트에 우리 ML-DSA-87 키로 서명하고, 앱은 받은 파일 이름 · latest.yml이 알린 판(지금 판보다 커야) · 받은 파일의 해시가 매니페스트와 모두 맞을 때만 깐다(W10).
 
 1. **키 만들기(한 번)** — 저장소 밖 폴더에. 비밀 키 파일은 `0600`, 저장소 안 경로는 거절한다. 비밀 키는 잃으면 업데이트를 못 내고 새면 누구나 업데이트를 낼 수 있다 — 사용자가 보관한다.
-   `npm run release:keygen -- --out ~/smde-keys` → 공개 키 PEM을 찍는다(`SMDE_UPDATE_PUBLIC_KEY`에).
+   `npm run release:keygen -- --out ~/smde-keys` → 먼저 빌드(tsc)하고 ML-DSA-87 키 쌍을 만들어 공개 키 PEM(약 3.6 KB)을 찍는다(`SMDE_UPDATE_PUBLIC_KEY`에). 앱은 ML-DSA-87 키만 받는다 — 2026-12-22 전의 Ed25519 키는 빌드 설정이 거절한다.
 2. **빌드** — `package.json` `version`을 올린 뒤 위 `dist:win` → `release/sop-md-editor-setup-<x.y.z>.exe` · `.exe.blockmap` · `latest.yml`. 판은 `x.y.z`만 쓴다 — 앱은 지금보다 큰 판만 깔고, `-beta` 같은 꼬리가 붙은 판의 앱은 업데이트를 켜지 않는다.
-3. **서명** — `npm run release:sign -- --key ~/smde-keys/smde-update-private.pem --version <x.y.z> release/sop-md-editor-setup-<x.y.z>.exe` → `<설치 파일>.sig`(JSON `{ payload, signature }` — `payload`는 매니페스트 `{ format: 1, file, version, sha512 }`의 base64, `signature`는 그 바이트의 Ed25519 서명). `--version`을 빼면 파일 이름의 판을 쓰고, 판을 못 읽거나 둘이 다르면 쓰지 않는다. 쓰기 전에 앱이 쓰는 확인 함수로 한 번 더 본다.
+3. **서명** — `npm run release:sign -- --key ~/smde-keys/smde-update-private.pem --version <x.y.z> release/sop-md-editor-setup-<x.y.z>.exe` → `<설치 파일>.sig`(JSON `{ payload, signature }` — `payload`는 매니페스트 `{ format: 1, file, version, sha512 }`의 base64, `signature`는 그 바이트의 ML-DSA-87 서명 — 4,627바이트라 `.sig`는 약 6.4 KB). `--version`을 빼면 파일 이름의 판을 쓰고, 판을 못 읽거나 둘이 다르면 쓰지 않는다. 쓰기 전에 앱이 쓰는 확인 함수로 한 번 더 본다.
 4. **올리기** — 서버 `/desktop/` 자리에 같은 빌드의 넷을 같이: `.exe` · `.exe.blockmap` · `latest.yml` · `.exe.sig`. (서버 자리 — nginx `location` · 폴더 마운트 — 는 배포 단계에서 사용자가 정한다.)
 5. 앱이 켠 지 30초 뒤와 6시간마다 확인해 받아 두고(내려받기 · 확인 중에는 새 확인을 하지 않는다), 매니페스트가 맞으면 도움말에 "다시 시작해 업데이트"가 나타난다. 깔기는 그 메뉴나 앱을 끝낼 때뿐이고(메뉴면 깐 뒤 앱이 다시 뜨고, 끝낼 때면 뜨지 않는다), 둘 다 먼저 페이지를 보내고(저장하지 않은 변경이 있으면 나가기/머무르기 — 머무르면 깔지 않는다) 받은 파일을 다시 읽어 해시가 같을 때만 설치 프로그램을 띄운다 — 그 사이 바뀌었으면 깔지 않고 지우며, 끝낼 때는 그냥 끝낸다(다시 확인이 15초를 넘겨도 그냥 끝낸다). 서명이 없거나 틀리거나 이름 · 판 · 해시 하나라도 어긋나거나 지금보다 새 판이 아니면 깔지 않고 파일을 지운다.
 
