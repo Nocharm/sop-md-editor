@@ -10,7 +10,6 @@ from typing import Any
 
 from app.dialect import ParsedDocument, Utf16Index, build_doc_tree, parse_document
 from app.dialect.flowchart.labels import FlowLabel
-from app.dialect.flowchart.view import read_flowchart_text
 from app.dialect.positions import Marks, SourceSpan, TracedText, iter_visible_runs, read_drawn_labels, read_visible_text, trace_block
 from app.dialect.tree import read_block_node
 
@@ -95,12 +94,6 @@ class ReviewBlock:
     def parts(self) -> list[TextPart]:
         starts = accumulate((len(label.text) + 1 for label in self.labels), initial=0)  # 글 사이에 줄바꿈 하나
         return [TextPart(at, at + len(label.text), label) for label, at in zip(self.labels, starts, strict=False)] or [TextPart(0, len(self.text))]
-
-    @property
-    def unread_lines(self) -> set[int]:
-        """흐름도에서 읽지 못했거나 진짜 Mermaid가 다르게 읽을 줄(flowchart_syntax — 울타리 안 줄)."""
-        issues = read_flowchart_text(self._node["v"]).issues if self.kind == "flowchart" else ()
-        return {issue.line for issue in issues if issue.code == "flowchart_syntax"}
 
     @cached_property
     def marks(self) -> list[Marks]:

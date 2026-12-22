@@ -102,6 +102,13 @@ def test_text_spans_point_into_the_source() -> None:
         assert "".join(piece[0] for piece in trace_label(raw, item.span[0])) == item.text
 
 
+def test_a_code_right_after_an_ampersand_is_its_own_piece() -> None:
+    """"&"와 "#quot;"는 따로 풀린다 — 한 조각으로 묶으면 그 사이의 글 자리를 잃어 따옴표 하나를 고치지 못한다."""
+    assert trace_label("A&#quot;B#quot; &amp;", 10) == [
+        ("A&", 10, 12, True), ('"', 12, 18, False), ("B", 18, 19, True), ('"', 19, 25, False), (" ", 25, 26, True), ("&", 26, 31, False)
+    ]
+
+
 # --- 거절 꼴 — 읽은 만큼 그리고 줄마다 이슈 -----------------------------------------------------
 
 

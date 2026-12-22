@@ -26,6 +26,7 @@ from app.review import (
     resolve_anchor,
     revert_suggestion,
 )
+from tests.dialect.flowchart.test_official_grammar import read_officially
 from tests.documents import apply_utf16_edits
 from tests.review import pick
 from tests.review.block_text_cases import REGENERATE, build_case, load_cases
@@ -732,9 +733,12 @@ def test_a_one_line_suggestion_keeps_the_line_break_of_a_box() -> None:
 
 
 def read_chart(review: ReviewSource) -> Flowchart:
+    """흐름도의 그래프 — 다 읽히는 것만. 쓰는 꼴(늘 따옴표)이면 Mermaid 공식 문법의 렉서로도 같은 상자 · 글 · 화살표로 읽힌다."""
     fence = next(token for token in review.parsed.tokens if token.type == "fence")
     chart, issues = read_flowchart(fence.content)
     assert chart is not None and issues == []
+    _, boxes, arrows = read_officially(fence.content)
+    assert boxes == {box.id: (box.kind, box.text) for box in chart.boxes} and arrows == [(arrow.source, arrow.target, arrow.text) for arrow in chart.arrows], fence.content
     return chart
 
 
@@ -779,10 +783,19 @@ def test_suggestions_on_a_flowchart_written_by_hand(quote: str, suggestion: str,
     check_suggestion(HAND, quote, suggestion, expected)
 
 
+def test_a_box_beside_lines_that_are_not_read_still_takes_a_suggestion() -> None:
+    """부분 집합 밖의 줄(묶음 · 점선 · 색)은 검사가 막지만 나머지는 그려져 있다 — 그 상자의 글은 고칠 수 있고, 읽지 못한 줄은 그대로 남는다."""
+    source = FLOW.replace("    n1 --> n2\n", "    subgraph 묶음\n    n1 -.-> n2\n    end\n    style n1 fill:#fff\n")
+
+    check_suggestion(source, "시작", "준비", source.replace("시작", "준비"))
+    check_suggestion(source, "아니오", "아니오 (격리)", source.replace("아니오", "아니오 (격리)"))
+    check_suggestion(source, "시작", "<시작>", source.replace("시작", "<시작>"))  # 한글 앞의 "<"는 태그가 아니다
+
+
 def test_a_suggestion_that_cannot_go_into_a_flowchart_is_known_before_it_is_taken() -> None:
     review = build_review_source(HAND)
 
-    for quote, suggestion in (("확인", "확인 (2회)"), ("B", "나"), ("나눠 쓴 글", "다른 글"), ("이어서", ""), ("md", "가" * 499)):
+    for quote, suggestion in (("확인", "확인 (2회)"), ("B", "나"), ("나눠 쓴 글", "다른 글"), ("이어서", ""), ("md", "가" * 499), ("1", "b"), (" 확인", "lt;")):
         assert build_suggestion_edits(resolve_anchor(review, pick(review, quote)), suggestion) is None, quote
 
 
@@ -801,10 +814,12 @@ def test_random_flowcharts_take_and_return_suggestions(seed: int) -> None:
                 continue
             start = rng.randrange(part.start, part.end)
             end = rng.randint(start + 1, part.end)
-            suggestion = "".join(rng.choices(words, k=rng.randint(0, 4)))
+            suggestion, anchor = "".join(rng.choices(words, k=rng.randint(0, 4))), build_anchor(block, start, end)
+            is_offered = build_suggestion_edits(resolve_anchor(review, anchor), suggestion) is not None
             for _ in range(2):
-                change = apply_suggestion(review, build_anchor(block, start, end), suggestion)
-                if isinstance(change, str):  # 다 지운 화살표 글, 고른 글 밖의 빈칸 · "&"가 새 줄바꿈 · 코드와 붙는 드문 것
+                change = apply_suggestion(review, anchor, suggestion)
+                assert is_offered is isinstance(change, SourceChange)  # 받기 단추가 켜져 있으면 받아진다
+                if isinstance(change, str):  # 다 지운 화살표 글, 고른 글 밖의 빈칸 · "<" · "&"가 새 글과 붙어 달리 읽히는 드문 것
                     assert change == "markup"
                     refused += 1
                     break

@@ -134,21 +134,26 @@ def test_a_word_left_between_two_changes_may_be_about_something_else() -> None:
     assert show(change.review, carry_anchor(review, change, pick(review, "맞춘다")).anchor) == "습도는 25 %로 [맞춘다]."  # 뒤는 끝까지 그대로다
 
 
-def test_the_comments_on_the_other_boxes_stay_and_the_one_on_the_changed_box_waits() -> None:
+def test_a_change_in_one_box_leaves_the_comments_on_the_others_alone() -> None:
     """상자를 눌러 단 의견은 상자 글 전체에 있다 — 그 상자의 제안을 받으면 덮이고, 취소하면 제자리로. 다른 상자는 글이 같아도 상관없다."""
-    source = '{#b-p001}\n```mermaid\nflowchart TD\n    n1["확인"]\n    n2["확인"]\n    n3["온도 25℃"]\n    n1 -->|"예"| n2\n    n2 -->|"예"| n3\n```\n'
+    source = '{#b-p001}\n```mermaid\nflowchart TD\n    n1["확인"]\n    n2["확인"]\n    n1 -->|"예"| n2\n    n2 -->|"예"| n1\n```\n'
     review = build_review_source(source)
     change = accept(review, "확인", "점검 후 확인")
-    marked = {quote_nth: carry_anchor(review, change, pick(review, quote_nth[0], nth=quote_nth[1])) for quote_nth in (("확인", 0), ("확인", 1), ("예", 0), ("25℃", 0))}
+    covered, beside, answer = (carry_anchor(review, change, pick(review, quote, nth=nth)) for quote, nth in (("확인", 0), ("확인", 1), ("예", 0)))
 
-    assert show(change.review, marked["확인", 0].anchor) == "text_changed" and marked["확인", 0].covered_at == 0
-    assert show(change.review, marked["확인", 1].anchor) == "점검 후 확인\n[확인]\n온도 25℃\n예\n예"
-    assert show(change.review, marked["예", 0].anchor) == "점검 후 확인\n확인\n온도 25℃\n[예]\n예"
-    humid = accept(change.review, "온도", "습도")
-    assert show(humid.review, carry_anchor(change.review, humid, marked["25℃", 0].anchor).anchor) == "점검 후 확인\n확인\n습도 [25℃]\n예\n예"
+    assert show(change.review, covered.anchor) == "text_changed" and covered.covered_at == 0  # 새 글에도 "확인"이 있지만 제안이 고쳐 쓴 글이다
+    assert show(change.review, beside.anchor) == "점검 후 확인\n[확인]\n예\n예"
+    assert show(change.review, answer.anchor) == "점검 후 확인\n확인\n[예]\n예"
     back = undo(change.review, change)
-    assert back.review.parsed.source == source
-    assert restore_anchor(back, marked["확인", 0].anchor, 0) == pick(review, "확인")
+    assert back.review.parsed.source == source and restore_anchor(back, covered.anchor, 0) == pick(review, "확인")
+
+
+def test_a_value_left_in_a_rewritten_box_may_be_about_something_else() -> None:
+    """문단에서와 같다 — 속도 25에 단 의견이 온실 25로 가지 않는다. 이웃 상자의 글이 그대로인 것은 근거가 아니다."""
+    review = build_review_source('{#b-p001}\n```mermaid\nflowchart TD\n    n1["속도 25"]\n    n2["결과를 기록지에 적고 서명한다"]\n    n1 --> n2\n```\n')
+    change = accept(review, "속도 25", "온실 25")
+
+    assert show(change.review, carry_anchor(review, change, pick(review, "25")).anchor) == "text_changed"
 
 
 def test_a_rewritten_sentence_does_not_hand_its_comment_to_another_value() -> None:

@@ -32,8 +32,8 @@ from itertools import accumulate, product
 from typing import Literal
 
 from app.dialect import TextEdit, apply_edits
-from app.dialect.flowchart.labels import clean_label_part, write_label_part
-from app.dialect.flowchart.mermaid import BARE_LABEL_RE
+from app.dialect.flowchart.labels import clean_label_part, write_label_changes
+from app.dialect.flowchart.mermaid import BARE_LABEL_RE, unescape_label
 from app.dialect.flowchart.types import MAX_LABEL_CHARS
 from app.review.blocks import ReviewBlock, ReviewSource, build_review_source
 
@@ -223,7 +223,7 @@ def apply_suggestion(review: ReviewSource, anchor: Anchor, suggestion: str) -> S
             continue
         tried.append(edits)
         change = _check_edits(review, block, edits, target, changes)
-        applied = _record_applied(review, block, change) if change is not None and not _has_side_effect(block, change) else None
+        applied = _record_applied(review, block, change) if change is not None and not _has_new_marks(block, change) else None
         if change is not None and applied is not None:
             return replace(change, applied=applied)
     return "markup"
@@ -556,8 +556,9 @@ def _build_edits(
     block: ReviewBlock, target: Target, changes: Sequence[Target], *, is_escaped: bool = False, is_outside: bool = False
 ) -> list[TextEdit] | None:
     """바뀐 곳마다 원문 고침 하나 — 원문에 옮길 수 없는 곳이 하나라도 있으면 None. is_outside면 끼워 넣는 글을 닿은 표시(굵게 · 링크)의 반대쪽에 둔다."""
-    if block.labels:
-        return _build_label_edits(block, target, [target] if is_escaped else changes)
+    if block.labels:  # 바뀐 낱말만, 그대로 둔 옆 글자까지 달리 적어야 하면 고른 글을 통째로
+        options = [[target]] if is_escaped else [changes, [target]]
+        return next((edits for option in options if (edits := _build_label_edits(block, target, option)) is not None), None)
     start, end, text = target
     if is_escaped and len(changes) > 1:
         low, high = changes[0][0], changes[-1][1]
@@ -575,8 +576,8 @@ def _build_edits(
 
 
 def _build_label_edits(block: ReviewBlock, target: Target, changes: Sequence[Target]) -> list[TextEdit] | None:
-    """흐름도 글의 고침 — 바뀐 곳마다, 고친 상자 글 전체를 Mermaid가 읽을 꼴로 적어 본 것에서 그만큼만 가져온다. 글만 고칠 길이 없으면 None: 글을 적지 않은 상자(id가 곧
-    글이다) · 여러 화살표가 나눠 쓰는 글(A & B -->|글| C) · 다 지운 화살표 글(그림에서 줄이 사라진다) · 따옴표 없이 적은 글에 넣는 괄호."""
+    """흐름도 글의 고침 — 바뀐 곳마다 Mermaid가 읽을 꼴로(write_label_changes). 글만 고칠 길이 없으면 None: 글을 적지 않은 상자(id가 곧 글이다) · 여러 화살표가 나눠
+    쓰는 글(A & B -->|글| C) · 다 지운 화살표 글(그림에서 줄이 사라진다) · 따옴표 없이 적은 글에 넣는 괄호."""
     start, end, text = target
     part = block.find_part(start, end)
     spot = block.find_enclosing_range(part.start, part.end) if part is not None else None
@@ -586,19 +587,14 @@ def _build_label_edits(block: ReviewBlock, target: Target, changes: Sequence[Tar
     is_shared = sum(other.span == label.span for other in block.labels) > 1
     if not label.is_written or is_shared or len(changed) > MAX_LABEL_CHARS or (label.is_arrow and not changed):
         return None
-    edits: list[TextEdit] = []
-    shift = -part.start
-    for low, high, new in changes:
-        place, written = block.find_edit_range(low, high), write_label_part(changed, low + shift, low + shift + len(new))
-        if place is None or written is None:
-            return None
-        edits.append(TextEdit(*place, written))
-        shift += len(new) - (high - low)
-    if block.source[spot[0] - 1] != '"':
-        raw = apply_edits(block.source[slice(*spot)], [TextEdit(edit.start - spot[0], edit.end - spot[0], edit.text) for edit in edits])
-        if BARE_LABEL_RE.fullmatch(raw) is None:
-            return None
-    return edits
+    places = [block.find_edit_range(low, high) for low, high, _ in changes]
+    pieces = write_label_changes(label.text, [(low - part.start, high - part.start, new) for low, high, new in changes])
+    if pieces is None or None in places:
+        return None
+    edits = [TextEdit(*place, piece) for place, piece in zip(places, pieces, strict=True) if place is not None]
+    raw = apply_edits(block.source[slice(*spot)], [TextEdit(edit.start - spot[0], edit.end - spot[0], edit.text) for edit in edits])
+    is_quoted = block.source[spot[0] - 1] == '"'
+    return edits if unescape_label(raw) == changed and (is_quoted or BARE_LABEL_RE.fullmatch(raw)) else None
 
 
 def _find_changes(old: str, new: str, *, at: int) -> tuple[Target, ...]:
@@ -670,14 +666,11 @@ def _check_edits(
     return SourceChange(tuple(edits), changed, spot, target, changes) if spot is not None else None
 
 
-def _has_side_effect(block: ReviewBlock, change: SourceChange) -> bool:
-    """넣은 글이 글 말고도 바꾼 것이 있는지 — 고른 글과 그 옆 글자에는 없던 서식이 생겼거나(이름표만 쓴 링크 "[r]"는 글을 고치면 다른 주소로 간다), 흐름도의 그 줄을 이제
-    Mermaid가 다르게 읽는다(고른 글 앞의 "<"가 뒤에 글자가 와 태그가 된다)."""
+def _has_new_marks(block: ReviewBlock, change: SourceChange) -> bool:
+    """넣은 글에 고른 글과 그 옆 글자에는 없던 서식이 생겼는지 — 이름표만 쓴 링크("[r]")는 글을 고치면 다른 주소로 간다."""
     start, end, text = change.target
     after = change.review.get_block(block.id)
-    if after is None or not after.unread_lines <= block.unread_lines:
-        return True
-    return not {(), *block.marks[max(0, start - 1) : end + 1]}.issuperset(after.marks[start : start + len(text)])
+    return after is None or not {(), *block.marks[max(0, start - 1) : end + 1]}.issuperset(after.marks[start : start + len(text)])
 
 
 def _record_applied(review: ReviewSource, block: ReviewBlock, change: SourceChange) -> AppliedSuggestion | None:
