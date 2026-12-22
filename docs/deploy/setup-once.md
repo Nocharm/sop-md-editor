@@ -14,6 +14,7 @@
 | ⑥ | 백업 폴더 · 첫 덤프 확인 | A6 |
 | ⑦ | HR 동기화 처음 켜기 — 미리 보기 · 한 번 맞추기 뒤에 자동 | A7 |
 | ⑧ | 메일 처음 켜기 — 시험 메일이 sent가 된 뒤에 검토 차수를 연다 | A8 |
+| ⑨ | AI 켜기 — 관리 화면 시험이 ok가 된 뒤에 쓴다 | A9 |
 
 ## A1. 서버 전제
 
@@ -65,6 +66,11 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `MAIL_DOMAIN` | 받는 주소 = `<로그인 id>@<이 도메인>` — sop-archivist 서버 `.env`의 같은 줄과 같은 값 |
 | `APP_PUBLIC_URL` | 메일 속 링크의 앞 `http://<server-ip>:<APP_PORT>`(끝 `/` 없이) |
 | `REVIEW_DIGEST_MINUTES` | 새 의견 · 답글을 한 통으로 묶는 간격(분), 비우면 30 |
+| `AI_ENABLED` | 사내 AI(번역 초안 · 번역 확인)를 켠다. 처음에는 비움(false) — A9의 시험이 통과한 뒤 `true` |
+| `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` | sop-archivist 서버 `.env`의 같은 이름 줄을 그대로(OpenAI 호환 주소 `http://<ai-gateway>/v1`). 토큰이 비면 `Authorization` 헤더를 보내지 않는다. 시크릿은 서버 `.env`에만 |
+| `AI_ENDPOINTS` | 모델이나 서버가 둘 이상이면 JSON 배열 — 있으면 위 셋 대신(저쪽이 쓰면 그대로). 부를 차례는 적힌 순서 |
+| `AI_TIMEOUT_SECONDS` · `AI_MAX_TOKENS` · `AI_MAX_CONCURRENCY` | 모델 하나에 한 번 부르는 기한(비우면 120초) · 답의 상한(비우면 8000 — 생각 토큰이 들어 작으면 빈 답) · 한꺼번에 묻는 수(비우면 2 — 자리가 없으면 차례를 지켜 30초까지 기다리고 그래도 없으면 화면이 10초 뒤 다시 한다) |
+| `AI_ALLOW_PUBLIC_ADDRESS` | 비움(false) — 접속한 상대가 **공인 IP**면 글을 보내기 전에 멈춘다(원문이 사내 모델 밖으로 나가지 않게, 관리 화면 문제 이름 `public_address`). 사내 모델이 공인 대역 주소에 있는 곳만 `true`(A9) |
 
 - backend에는 `env_file`이 없다. 새 env는 `settings.py` · `.env.example` · `docker-compose.yml` backend `environment:` 세 곳이 함께 움직인다(`backend/tests/test_deploy_config.py`가 본다).
 - 값에 `$`가 들어가면 compose가 변수로 읽으니 `$$`로 쓴다.
@@ -185,4 +191,47 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
   ```
   ```powershell
   cd backend; .venv\Scripts\python -m scripts.fake_smtp_server --out .\smoke-mail --port 9788
+  ```
+
+## A9. AI 켜기
+
+번역 초안 · 번역 확인(6단계)은 사내 AI 모델을 **사람이 누를 때만** 부른다. 모델은 sop-archivist가 쓰는 것과 같은 OpenAI 호환 게이트웨이이고, 앱은 `http.client`로 `POST <AI_BASE_URL>/chat/completions`를 직접 부른다(외부 모델 · SDK · MCP 없음). AI를 켜지 않아도 저장 · 검토 · PDF · 얼림은 그대로 돈다.
+
+1. **물어 둘 것** — sop-archivist와 **같은 모델 · 같은 토큰**을 나눠 써도 되는지, 그 GPU에서 이 앱의 동시 수(기본 2)를 더 써도 되는지(저쪽 `AI_MAX_CONCURRENCY`는 4 — 두 앱이 함께 돌면 모델 쪽에는 최대 6이 동시에 간다. 모델이 느려지면 이 앱의 `AI_MAX_CONCURRENCY`를 1로 내린다). 게이트웨이가 https이고 사설 CA면 이 앱에는 CA 칸이 아직 없다(필요하면 알린다).
+2. **줄 넣기** — 서버 `.env`에 sop-archivist의 AI 줄을 그대로 옮긴다(값은 서버에서만, 이 문서와 저장소에는 쓰지 않는다):
+   ```
+   AI_ENABLED=true
+   AI_BASE_URL=http://<ai-gateway>/v1
+   AI_API_TOKEN=<토큰 — 게이트웨이가 요구할 때만>
+   AI_MODEL=<model-name>
+   AI_TIMEOUT_SECONDS=120
+   AI_MAX_TOKENS=8000
+   AI_MAX_CONCURRENCY=2
+   ```
+   모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
+3. **배포** — 파이프라인. 요청 하나는 모델 차례와 다시 하기를 다 써도 240초까지(앱 nginx는 `/api/ai/` · `/api/admin/ai/`만 270초 기다린다 — 앞단 프록시를 두면 그 기한도).
+4. **시험** — 시스템 관리자 계정으로 관리 화면 AI 탭의 **시험**(`POST /api/admin/ai/test`, 화면은 8단계) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
+
+   | code | 뜻 |
+   |---|---|
+   | `off` | `AI_ENABLED`가 false |
+   | `bad_config` | 설정이 틀림 — `GET /api/admin/ai`의 `problems`: `bad_endpoints`(`AI_ENDPOINTS`가 JSON 배열이 아니거나 `name` · `base_url`이 비었거나 칸이 글이 아님) · `bad_url`(http · https 주소가 아님 — 빈칸 · 한글 · 닫히지 않은 `[` · 글자 포트 · 점 둘) · `bad_token`(토큰에 한글 · 빈칸 · 줄바꿈 — 안내 글을 그대로 둔 것 같은 때) · `no_model`(모델 이름이 없음) · `public_address`(주소가 공인 IP이거나, 이름이 공인 IP로 풀렸다 — 사내 모델이 맞으면 `AI_ALLOW_PUBLIC_ADDRESS=true`). **앱은 그대로 뜨고 AI만 꺼진다** — 값은 안 보이고 이름만 보인다 |
+   | `unknown_model` | 고른 모델이 설정에 없음 |
+   | `busy` | 동시 수 자리가 30초를 기다려도 비지 않음 |
+   | `public_address` | 접속한 상대가 공인 IP — 글은 보내지 않았다 |
+   | `timeout` | `AI_TIMEOUT_SECONDS` 안에 답이 없음(모델이 느리거나 `AI_MAX_TOKENS`가 너무 큼) |
+   | `refused` | 접속 실패 · 4xx(`401`이면 토큰) · 5xx — 게이트웨이 주소 · 토큰 · 모델 이름부터 |
+   | `bad_reply` | 답은 왔으나 JSON으로 읽을 수 없음(생각만 하고 끝남 · 잘림 — `AI_MAX_TOKENS`를 올린다) |
+
+5. **쓴 수 보기** — 같은 `GET /api/admin/ai`가 모델마다 마지막 성공 · 실패 시각과 코드, 최근 30일의 기능별 호출 수 · 물은 조각 수 · 토큰 · 걸린 시간의 가운데값 · 걸린 까닭별 수를 준다. 글 · 프롬프트 · 답 · 주소 · 토큰은 기록에도 로그에도 없다(`ai_calls`는 30일 뒤 지운다).
+
+- 로컬에서 미리 해 보려면 가짜 AI `backend/scripts/fake_ai_server.py`(OpenAI 호환, 장면 `POST /_mode` — 503 · 느림 · 울타리 · 숫자 빠뜨림 · 잘림). 배선 확인용이라 번역 품질의 근거가 아니다:
+
+  ```bash
+  cd backend && .venv/bin/python -m scripts.fake_ai_server --port 9789
+  AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake .venv/bin/uvicorn app.main:app --port 8787
+  ```
+  ```powershell
+  cd backend; .venv\Scripts\python -m scripts.fake_ai_server --port 9789
+  $env:AI_ENABLED="true"; $env:AI_BASE_URL="http://127.0.0.1:9789/v1"; $env:AI_MODEL="fake"; .venv\Scripts\uvicorn app.main:app --port 8787
   ```
