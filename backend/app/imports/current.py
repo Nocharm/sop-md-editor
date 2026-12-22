@@ -1,9 +1,10 @@
-"""판에 이어진 지금의 들여오기 — 얼림 · 발행 · 확정 · 다시 들여오기가 함께 읽는다. 한 판에 여럿이면(다시 들여오기) 마지막 것이 지금 것이다.
+"""판에 이어진 지금의 들여오기 — 얼림 · 발행 · 확정 · 다시 들여오기가 함께 읽는다. 한 판에 여럿이면(다시 들여오기) 마지막에 **넣은** 것이 지금 것이다(models.IS_CURRENT).
 
 documents.lifecycle이 부르므로 lifecycle을 들이지 않는다(순환 import).
 """
 
 from collections.abc import Collection, Mapping
+from datetime import datetime
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,20 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.documents.models import Revision, RevisionSource
 from app.errors import raise_rule
 from app.imports.access import ImportSituation
-from app.imports.models import WordImport, WordImportImage
+from app.imports.models import IS_CURRENT, WordImport, WordImportImage
 from app.review.models import ReviewRound
 
 
 async def load_current_import(session: AsyncSession, revision_id: int) -> WordImport | None:
-    """그 판을 만들었거나 마지막으로 바꾼 들여오기 — 아직 적용하지 않은 읽기(read)는 치지 않는다."""
-    query = (
-        select(WordImport)
-        .where(WordImport.revision_id == revision_id, WordImport.state != "read")
-        .order_by(WordImport.id.desc())
-        .limit(1)
-        .execution_options(populate_existing=True)
-    )
-    return (await session.execute(query)).scalar_one_or_none()
+    """그 판을 만들었거나 마지막으로 바꾼 들여오기 — 아직 넣지 않은 읽기와 갈음된 것은 치지 않는다."""
+    query = select(WordImport).where(WordImport.revision_id == revision_id, IS_CURRENT).execution_options(populate_existing=True)
+    return (await session.execute(query)).scalar_one_or_none()  # 판마다 하나 — 색인이 지킨다
 
 
 async def is_awaiting_check(session: AsyncSession, revision_id: int) -> bool:
@@ -34,15 +29,11 @@ async def is_awaiting_check(session: AsyncSession, revision_id: int) -> bool:
 
 
 async def find_unchecked_revisions(session: AsyncSession, revision_ids: Collection[int]) -> set[int]:
-    """이 판들 가운데 대조를 끝내지 않은 들여온 판 — 판마다 마지막 들여오기만 본다. 문서 목록이 부른다."""
+    """이 판들 가운데 대조를 끝내지 않은 들여온 판. 문서 목록이 부른다."""
     if not revision_ids:
         return set()
-    query = select(WordImport.revision_id, WordImport.state).where(WordImport.revision_id.in_(revision_ids), WordImport.state != "read").order_by(WordImport.id)
-    states: dict[int, str] = {}
-    for revision_id, state in (await session.execute(query)).tuples():
-        if revision_id is not None:
-            states[revision_id] = state
-    return {revision_id for revision_id, state in states.items() if state == "created"}
+    query = select(WordImport.revision_id).where(WordImport.revision_id.in_(revision_ids), IS_CURRENT, WordImport.state == "created")
+    return {revision_id for revision_id in await session.scalars(query) if revision_id is not None}
 
 
 async def load_situation(session: AsyncSession, revision: Revision, current: WordImport | None) -> ImportSituation:
@@ -59,6 +50,13 @@ async def load_situation(session: AsyncSession, revision: Revision, current: Wor
         has_open_round=await session.scalar(open_round) is not None,
         authors=frozenset(authors),
     )
+
+
+async def supersede_imports(session: AsyncSession, revision_id: int, at: datetime) -> None:
+    """그 판의 지금 들여오기를 갈음된 것으로 — 새 읽기를 넣기 바로 앞에 부른다(지금 것은 판마다 하나다). 앞 Word는 더 견줄 것이 아니라 바이트를 바로 지운다 —
+    대외비를 발행까지 두지 않는다. 이름 · 해시 · 보고는 남는다. commit은 부르는 쪽."""
+    query = update(WordImport).where(WordImport.revision_id == revision_id, IS_CURRENT).values(superseded_at=at, data=None)
+    await session.execute(query.execution_options(synchronize_session=False))
 
 
 async def check_seen_versions(session: AsyncSession, revision_id: int, versions: Mapping[str, int]) -> None:

@@ -8,6 +8,7 @@
 import hashlib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -22,7 +23,7 @@ from app.documents.service import SourceMeta, add_snapshot, load_document, load_
 from app.errors import raise_rule
 from app.imports.access import ReimportMode, ReimportRefusal, find_reimport_mode, find_reimport_refusal
 from app.imports.compose import REDRAWN_KINDS, Composed, Draft, Picture, ReportLine, rank_blocks, sort_report
-from app.imports.current import check_seen_versions, load_current_import, load_situation
+from app.imports.current import check_seen_versions, load_current_import, load_situation, supersede_imports
 from app.imports.inherit import ASSET_NAME_RE, Inherited, inherit_ids, keep_head, rename_blocks, rename_marks
 from app.imports.models import WordImport, WordImportImage
 from app.imports.report import locate_report
@@ -213,17 +214,16 @@ async def apply_import(session: AsyncSession, *, import_id: int, actor: str, ver
         raise_rule(422, "import_too_large", reason="source", max=MAX_SOURCE_CHARS)
     if mode == "next":
         revision = await add_next_revision(session, document_id=target.document.id, actor=actor)
-    await _write_sources(session, revision, outcome, mode=mode, actor=actor)
+    at = now()
+    await _write_sources(session, revision, outcome, mode=mode, actor=actor, at=at)
     used = {asset_id for final in outcome.finals.values() for asset_id in final.asset_ids}
     await add_assets(session, row, draft, names, icon_names, used, target.document.id, actor, existing=target.asset_files.keys())
     await add_icons(session, row, composed, {key for final in outcome.finals.values() for key in final.icon_keys}, actor)
-    if mode == "replace":  # 앞 Word는 더 견줄 것이 아니다 — 대외비를 발행까지 두지 않는다. 이름 · 해시 · 보고는 남는다
-        superseded = (WordImport.revision_id == revision.id, WordImport.id != row.id, WordImport.state != "read")
-        await session.execute(update(WordImport).where(*superseded).values(data=None).execution_options(synchronize_session=False))
+    await supersede_imports(session, revision.id, at)  # 넣은 때를 적기 앞에 — 판의 지금 들여오기는 하나다. 새로 연 판이면 갈음할 것이 없다
     row.report = locate_report(outcome.report, {lang: final.parsed for lang, final in outcome.finals.items()})
     row.must_count = sum(item["level"] == MUST for item in row.report)
     row.marks = rename_marks(row.marks, outcome.inherited)
-    row.revision_id, row.sources, row.images, row.icons, row.choices = revision.id, None, [], [], {}
+    row.revision_id, row.applied_at, row.sources, row.images, row.icons, row.choices = revision.id, at, None, [], [], {}
     await session.execute(delete(WordImportImage).where(WordImportImage.import_id == row.id))
     payload = {"import_id": row.id, "layout": row.layout, "langs": sorted(outcome.finals), "kept_langs": sorted(outcome.kept), "mode": mode}
     await record_event(session, revision.id, "import", actor, payload)
@@ -231,10 +231,9 @@ async def apply_import(session: AsyncSession, *, import_id: int, actor: str, ver
     return target.document.id, revision.id
 
 
-async def _write_sources(session: AsyncSession, revision: Revision, outcome: Outcome, *, mode: ReimportMode, actor: str) -> None:
+async def _write_sources(session: AsyncSession, revision: Revision, outcome: Outcome, *, mode: ReimportMode, actor: str, at: datetime) -> None:
     """원문마다 저장과 같은 길(write_source — 표지 확인 · 초안 표시 · 조건부 UPDATE · 목록 사본)로 바꾸고, 앞 글은 먼저 기록 import로. 새 판이면 앞 글은 앞 판이 갖고 있다.
     처음 생기는 언어는 원문을 더한다 — 작성자는 더한 사람(둘째 언어 더하기와 같다)."""
-    at = now()
     query = select(RevisionSource).where(RevisionSource.revision_id == revision.id).with_for_update().execution_options(populate_existing=True)
     rows = {source.lang: source for source in await session.scalars(query)}
     for lang, final in outcome.finals.items():

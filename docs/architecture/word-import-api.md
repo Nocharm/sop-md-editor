@@ -107,7 +107,7 @@ interface HeadChange {
 
 // RevisionOut에 더하는 칸 — 들여온 판이 아니면 null
 interface RevisionImport {
-  import_id: number;
+  import_id: number;                     // 이 판의 지금 들여오기 — 여럿을 다시 들여왔으면 올린 차례가 아니라 마지막에 넣은 것
   is_confirmed: boolean;
   confirmed_by: ReviewPerson | null;     // review-api.md의 그 꼴
   confirmed_at: string | null;

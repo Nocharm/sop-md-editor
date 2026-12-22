@@ -323,7 +323,7 @@ async def create_document(
     await add_icons(session, row, composed, {key for final in finals.values() for key in final.icon_keys}, actor)
     row.report = locate_report(composed.report, {lang: final.parsed for lang, final in finals.items()})
     row.must_count = sum(item["level"] == MUST for item in row.report)
-    row.revision_id, row.sources, row.images, row.icons, row.choices = revision.id, None, [], [], {}
+    row.revision_id, row.applied_at, row.sources, row.images, row.icons, row.choices = revision.id, now(), None, [], [], {}
     await session.execute(delete(WordImportImage).where(WordImportImage.import_id == row.id))
     await session.commit()
     return document, revision

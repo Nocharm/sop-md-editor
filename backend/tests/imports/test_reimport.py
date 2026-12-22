@@ -126,6 +126,33 @@ def test_the_new_word_must_be_compared_again_and_the_old_one_is_gone(client: Tes
     assert (read_file_state(client, view["id"])["size"], read_file_state(client, reading["id"])["size"]) == (None, reading["size"])
 
 
+def test_the_reading_that_was_put_in_last_is_the_one_to_compare(client: TestClient) -> None:
+    """읽기 둘을 올린 차례와 거꾸로 넣어도 — 확정 · 보고 · 원래 Word · 목록이 원문을 만든 쪽의 것이다. id는 올린 차례라 그것으로 고르면 대조하지 않은 글이 확정된다."""
+    view, ids = make_imported(client)
+    first = read_reimport(client, ids, build_two_language_docx(f.p("먼저 올린 글이다."), f.p("The text uploaded first.")))
+    second = read_reimport(client, ids, build_two_language_docx(f.p("나중에 올린 글이다."), f.p("The text uploaded later.")))
+    assert first["id"] < second["id"]
+
+    assert apply(client, second).status_code == 200
+    stale = apply(client, first)  # 그 사이 원문이 바뀌었다 — 화면이 지금 것을 다시 본다
+    assert apply(client, call(client, "GET", f"/{first['id']}").json()).status_code == 200
+
+    assert refuse_code(stale)[1]["code"] == "version_conflict"
+    assert "먼저 올린 글이다." in get_source(client, ids, "qa.member")["source"]
+    imported = get_revision(client, ids)["imported"]
+    assert (imported["import_id"], imported["must_count"], imported["has_file"]) == (first["id"], sum(item["level"] == "must" for item in first["report"]), True)
+    kept = call(client, "GET", f"/{first['id']}/file")
+    assert kept.status_code == 200 and len(kept.content) == first["size"]
+    assert refuse_code(call(client, "GET", f"/{second['id']}/file")) == (404, {"code": "import_file_gone"})  # 갈음된 Word의 바이트는 남기지 않는다
+    assert refuse_code(confirm(client, second["id"], read_versions(client, ids))) == (409, {"code": "import_changed"})
+    listed = {row["id"]: row["revision"]["is_imported_draft"] for row in client.get("/api/documents", headers=as_user("qa.member")).json()}
+    assert listed[ids.document_id] is True
+    assert confirm(client, first["id"], read_versions(client, ids)).status_code == 200
+    listed = {row["id"]: row["revision"]["is_imported_draft"] for row in client.get("/api/documents", headers=as_user("qa.member")).json()}
+    assert listed[ids.document_id] is False  # 나중에 올린 쪽이 아직 created라도
+    assert post_freeze(client, ids.revision_id, "qa.member").status_code == 200
+
+
 def test_after_publishing_anyone_opens_the_next_draft_from_a_new_word(client: TestClient) -> None:
     view, ids = make_imported(client, title="합성 저울 사용")
     publish(client, view, ids)

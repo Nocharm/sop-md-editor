@@ -10,7 +10,7 @@ from app.clock import as_kst
 from app.documents.schemas import RevisionImportOut
 from app.documents.service import RevisionView
 from app.imports.access import ImportSituation, list_import_actions
-from app.imports.models import WordImport
+from app.imports.models import IS_CURRENT, WordImport
 from app.review.views import load_people
 from app.sysadmin import is_sysadmin
 
@@ -18,15 +18,14 @@ from app.sysadmin import is_sysadmin
 async def load_import_outs(
     session: AsyncSession, views: Sequence[RevisionView], *, login_id: str, latest_seq: int, open_round_ids: Collection[int]
 ) -> dict[int, RevisionImportOut]:
-    """들여온 판만 — 판이 몇이든 질의 하나(확정한 사람이 있으면 둘). 한 판에 여럿이면(다시 들여오기) 마지막 것이다. latest_seq는 그 문서의 마지막 판 차례,
+    """들여온 판만 — 판이 몇이든 질의 하나(확정한 사람이 있으면 둘). 한 판에 여럿이면(다시 들여오기) 마지막에 넣은 것(IS_CURRENT)이다. latest_seq는 그 문서의 마지막 판 차례,
     open_round_ids는 검토 차수가 열린 판 — 부르는 쪽이 이미 읽은 것이다."""
     by_id = {view.revision.id: view for view in views}
     columns = (WordImport.revision_id, WordImport.state, WordImport.must_count, WordImport.confirmed_by, WordImport.confirmed_at)
     query = (
         select(WordImport, WordImport.data.is_not(None))
-        .where(WordImport.revision_id.in_(by_id), WordImport.state != "read")
+        .where(WordImport.revision_id.in_(by_id), IS_CURRENT)
         .options(load_only(*columns))
-        .order_by(WordImport.id)
     )
     rows = {row.revision_id: (row, has_file) for row, has_file in (await session.execute(query)).tuples().all()}
     people = await load_people(session, [row.confirmed_by for row, _ in rows.values()])

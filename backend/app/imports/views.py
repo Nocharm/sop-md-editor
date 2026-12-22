@@ -19,7 +19,7 @@ from app.documents.models import Document, Lang, Revision, RevisionSource
 from app.documents.schemas import SourceMetaOut
 from app.errors import raise_rule
 from app.imports.compose import ASSET_REF_RE, Composed, Draft, IconPlan, ReportLine
-from app.imports.models import WordImport
+from app.imports.models import IS_CURRENT, WordImport
 from app.imports.reimport import Outcome, Target, build_outcome, list_picture_files, load_target
 from app.imports.report import locate_report, track_report
 from app.imports.schemas import (
@@ -219,10 +219,10 @@ def _build_head(row: WordImport) -> dict[str, dict[str, HeadValueOut]]:
 
 
 async def _load_same_files(session: AsyncSession, row: WordImport, document_id: int | None) -> list[SameFileOut]:
-    """같은 파일로 만든 다른 문서 — 막지 않고 알린다(D65)."""
+    """지금 글이 같은 파일에서 온 다른 문서 — 막지 않고 알린다(D65)."""
     query = (
         select(Document)
-        .where(Document.id.in_(select(Revision.document_id).join(WordImport, WordImport.revision_id == Revision.id).where(WordImport.sha256 == row.sha256, WordImport.state != "read")))
+        .where(Document.id.in_(select(Revision.document_id).join(WordImport, WordImport.revision_id == Revision.id).where(WordImport.sha256 == row.sha256, IS_CURRENT)))
         .order_by(Document.id)
     )
     found = (await session.scalars(query)).all()
