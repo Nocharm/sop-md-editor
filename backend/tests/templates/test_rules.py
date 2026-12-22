@@ -38,6 +38,8 @@ def changed(path: list[str | int], value: Any) -> dict[str, Any]:
     ("raw", "path"),
     [
         (changed(["sections", "severity"], "stop"), "sections.severity"),
+        (changed(["sections", "severity"], "suspect"), "sections.severity"),  # suspect는 AI 결과의 무게라 관리자 규칙이 고를 수 없다
+        (changed(["numbering", "severity"], "suspect"), "numbering.severity"),
         (changed(["sections", "items", 1, "key"], "purpose"), "sections.items[1].key"),
         (changed(["sections", "items", 0, "names"], {"en": "Purpose"}), "sections.items[0].names"),
         (changed(["sections", "items", 0, "required"], "yes"), "sections.items[0].required"),

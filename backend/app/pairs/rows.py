@@ -11,6 +11,7 @@ from typing import NamedTuple
 from app.dialect import IconView, Issue
 from app.documents.compare import FRONT_MATTER_ID, render_blocks_html, render_front_matter_html
 from app.pairs.check import PRIMARY_LANG, TEXT_HASH_CHARS, PairBlock, PairSide, _find_text_start, check_pairs, find_insert_spot
+from app.pairs.verdicts import HashKey, PairVerdict, pick_suspect
 
 SECONDARY_LANG = "ko"  # 짝 보기의 둘째 쪽 — 영어 → 한국어 차례(U13)
 
@@ -31,6 +32,7 @@ class PairRow:
     sides: Mapping[str, PairCell | None]  # 언어 → 칸, 그 언어에 없으면 None
     issues: tuple[tuple[str, Issue], ...]  # (검사를 돌린 쪽 언어, 이슈) — 줄 · 고침은 그 언어 원문 기준
     chapter: str | None = None  # 이 행이 든 장 — 바로 위(제 자신 포함) 1단계 제목의 표지, 첫 장 앞이면 None
+    suspect: PairVerdict | None = None  # 지금 두 글의 해시에 남은 AI 의심(닫은 것도) — 의심이 없는 짝은 None(D81)
 
 
 def find_pair_line(source: PairSide, target: PairSide, line: int) -> tuple[int, bool]:
@@ -54,10 +56,11 @@ def build_pair_rows(
     *,
     icons: Mapping[str, Mapping[str, IconView]],
     draftable: Mapping[str, AbstractSet[str]] | None = None,
+    verdicts: Mapping[HashKey, PairVerdict] | None = None,
     only: AbstractSet[str] | None = None,
 ) -> list[PairRow]:
     """머리 행 + 짝 블록 행. 차례는 영어 차례이고 한국어에만 있는 블록은 한국어에서 바로 앞 짝 블록의 행 뒤에(짝 블록이 앞에 없으면 머리 행 뒤). draftable은 언어마다 AI 초안을
-    받을 수 있는 블록(app.ai.targets), only가 있으면 그 표지의 행만 — **짝 보기 전체와 AI가 바꾼 몇 행이 같은 함수에서 나온다.**"""
+    받을 수 있는 블록(app.ai.targets), verdicts는 저장된 번역 확인 결과(해시 열쇠), only가 있으면 그 표지의 행만 — **짝 보기 전체와 AI가 바꾼 몇 행이 같은 함수에서 나온다.**"""
     sides = {PRIMARY_LANG: en, SECONDARY_LANG: ko}
     html = {lang: render_blocks_html(side.parsed, icons=icons[lang], only=only) for lang, side in sides.items()}
     issues = _group_issues(en, ko)
@@ -72,7 +75,8 @@ def build_pair_rows(
         cells = {
             lang: _build_cell(side.blocks.get(block_id), html[lang], can_draft=block_id in (draftable or {}).get(lang, ())) for lang, side in sides.items()
         }
-        rows.append(PairRow(block_id, cells, tuple(issues.get(block_id, ())), chapter))
+        suspect = pick_suspect(en.blocks.get(block_id), ko.blocks.get(block_id), verdicts, lang=PRIMARY_LANG) if verdicts else None
+        rows.append(PairRow(block_id, cells, tuple(issues.get(block_id, ())), chapter, suspect))
     return rows
 
 
