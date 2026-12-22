@@ -58,7 +58,7 @@ def test_db_backup_sidecar_reuses_the_db_image_and_backend_reads_its_folder_read
     assert "${BACKUP_DIR:-./backups}:/backups" in sidecar["volumes"]  # 쓰기 마운트는 사이드카만
     assert sidecar["entrypoint"] == ["sh", "/db-backup.sh"]
     assert sidecar["depends_on"]["db"]["condition"] == "service_healthy"
-    assert sidecar["deploy"]["resources"]["limits"]["memory"] == "64M"
+    assert sidecar["deploy"]["resources"]["limits"]["memory"] == "512M"  # pg_dump는 큰 값 하나(COPY 한 메시지)의 약 4배를 쓴다 — 64M이면 큰 PDF · 그림 행에서 OOM
     backend = services["backend"]
     assert "${BACKUP_DIR:-./backups}:/backups:ro" in backend["volumes"]
     assert backend["environment"]["APP_BACKUP_DIR"] == "/backups"  # 호스트 경로 BACKUP_DIR과 이름을 나눈 컨테이너 안 경로

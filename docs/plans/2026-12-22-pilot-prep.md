@@ -49,15 +49,15 @@ P1 → (P2 ∥ P3) → P4. P2와 P3은 다른 워크트리에서 함께 돈다 �
 
 **바꿀 것**(설계 S1~S9)
 - 클라이언트는 표준 라이브러리(`urllib.request` + `asyncio.to_thread`, 기한 전부 180초 · 부서 60초 · 한 사람 10초). 실패는 `HrSourceError`(글은 예외 클래스 이름 · HTTP 상태만). 주소 · 토큰 · 행 값은 로그 · DB · 응답에 싣지 않는다.
-- 지우지 않는다: 피드에서 빠지거나 status가 재직이 아니면 `active=false`, 다시 나타나면 되살림. 부서도 같다(`source` · `active`). dev 행은 손대지 않는다.
-- 지키는 문: 머리 count ≠ 행 수 · 빈 피드 · 비활성으로 바뀌는 수 > `HR_SYNC_DEACTIVATE_CAP_PCT`% × 관리 중 재직 행(0이면 끔) → 아무것도 바꾸지 않고 기록만. 같은 loginId 여럿은 재직 행. 피드에 없는 칸은 저장된 값.
+- 사람은 지우지 않는다: 피드에서 빠지거나 status가 재직이 아니면 `active=false`, 다시 나타나면 되살림. 부서는 지운다(HR 부서만, `source`) — 그 부서를 가리키는 문서는 바꾸지 않고 고아 부서로 본다(사용자 결정 2026-12-22, bpm처럼). dev 행은 손대지 않는다.
+- 지키는 문: 머리 count ≠ 행 수 · 빈 피드 · 비활성으로 바뀌는 사람 > `HR_SYNC_DELETE_CAP_PCT`% × 관리 중 재직 행, 또는 지울 부서 > 같은 % × 관리 부서(0이면 끔) → 아무것도 바꾸지 않고 기록만. 같은 loginId 여럿은 재직 행. 피드에 없는 칸은 저장된 값.
 - 조직 단계(orgLevels) · 조직도는 옮기지 않는다.
 - 밤 06:30 KST + 따라잡기(마지막 성공이 24시간보다 오래면 기동 5분 뒤). `HR_SYNC_ENABLED`가 밤 · 로그인 둘을 켠다. 관리자 미리 보기 · 지금 맞추기는 주소 · 키만 있으면.
 - 로그인: `/api/me`가 keycloak · 켜짐이면 그 사람을 하루(KST) 한 번 맞춘다(10초, 실패는 경고 한 줄 — 응답은 그대로).
-- 관리자 API(`app/hr/router.py`, `require_sysadmin`): `GET /api/admin/hr-sync`(configured · enabled · next_run_at · 마지막 성공 · 실패) · `GET /api/admin/hr-sync/preview`(쓰지 않음, 새 · 비활성 될 loginId 표본 50) · `POST /api/admin/hr-sync`(요약, 멈춤은 오류가 아니라 요약의 `aborted_reason`) · `GET /api/admin/hr-sync/runs?limit=`. 거절은 `raise_rule`: 503 `hr_not_configured` · 502 `hr_source_failed`(context `reason`) · 409 `hr_sync_too_soon` · 409 `hr_sync_running`.
-- 리비전 `0010_hr_sync`: `hr_sync_runs`, `departments.source`(server_default `'hr'`, 이미 있는 행은 `'dev'`), `departments.active`(`sa.true()`). dev 시드 부서는 `source="dev"`.
-- `directory.list_departments`는 재직 부서만, 새 문서는 비활성 부서를 `unknown_department`로 거절(옛 문서는 그대로).
-- settings · `.env.example` · compose: `N8N_HR_URL` · `N8N_HR_TOKEN` · `HR_SYNC_ENABLED`(false) · `HR_SYNC_DEACTIVATE_CAP_PCT`(20).
+- 관리자 API(`app/hr/router.py`, `require_sysadmin`): `GET /api/admin/hr-sync`(configured · enabled · next_run_at · 마지막 성공 · 실패) · `GET /api/admin/hr-sync/preview`(쓰지 않음, 새 · 비활성 될 loginId 표본 50) · `POST /api/admin/hr-sync`(요약, 멈춤은 오류가 아니라 요약의 `aborted_reason`) · `GET /api/admin/hr-sync/runs?limit=` · `GET /api/admin/hr-sync/orphans`(고아 부서 — 부서 코드와 문서). 거절은 `raise_rule`: 503 `hr_not_configured` · 502 `hr_source_failed`(context `reason`) · 409 `hr_sync_too_soon` · 409 `hr_sync_running`.
+- 리비전 `0010_hr_sync`: `hr_sync_runs`, `departments.source`(server_default `'hr'`, 이미 있는 행은 `'dev'`). dev 시드 부서는 `source="dev"`.
+- `directory.list_departments`는 그대로(있는 부서 모두), 새 문서는 없는 부서를 `unknown_department`로 거절(옛 문서는 그대로 — 고아 부서).
+- settings · `.env.example` · compose: `N8N_HR_URL` · `N8N_HR_TOKEN` · `HR_SYNC_ENABLED`(false) · `HR_SYNC_DELETE_CAP_PCT`(20).
 - 가짜 HR `backend/scripts/fake_hr_server.py`: 표준 라이브러리, `--port` 기본 9787, 경로 무엇이든 POST, `X-API-Key` = env `FAKE_HR_TOKEN`(기본 `fake-hr-token`), 합성 부서 넷 · 직원 여덟(퇴직 하나), `FAKE_HR_SCENARIO` = normal · empty · count-mismatch · mass-leave.
 - 프런트 파일은 고치지 않는다.
 
@@ -68,9 +68,9 @@ P1 → (P2 ∥ P3) → P4. P2와 P3은 다른 워크트리에서 함께 돈다 �
 
 **참고**: sop-archivist `frontend/src/components/admin/hr-sync-panel.tsx`(화면 꼴만).
 
-**파일**: `api-admin.ts`(HR 넷), `components/admin/directory-tab.tsx`, 관리 탭 `directory`, i18n `admin.tab.directory` · `admin.directory.*`, 스모크 13 · README(backend env `N8N_HR_URL=http://127.0.0.1:9787/webhook/hr` · `N8N_HR_TOKEN=fake-hr-token`, 터미널 넷째에 가짜 HR), `frontend/CLAUDE.md`, `PROGRESS.md`.
+**파일**: `api-admin.ts`(HR 다섯), `components/admin/directory-tab.tsx`, 관리 탭 `directory`, i18n `admin.tab.directory` · `admin.directory.*`, 스모크 13 · README(backend env `N8N_HR_URL=http://127.0.0.1:9787/webhook/hr` · `N8N_HR_TOKEN=fake-hr-token`, 터미널 넷째에 가짜 HR), `frontend/CLAUDE.md`, `PROGRESS.md`.
 
-**화면**: 상태(설정됨 · 켜짐 · 다음 실행 · 마지막 성공 · 실패), 미리 보기 → 수(본 · 새 · 고침 · 비활성 · 되살림, 부서) + 표본, 지금 맞추기(비활성이 있으면 확인 창) → 요약, 기록 표(최근 20).
+**화면**: 상태(설정됨 · 켜짐 · 다음 실행 · 마지막 성공 · 실패), 미리 보기 → 수(본 · 새 · 고침 · 비활성 · 되살림, 부서) + 표본, 지금 맞추기(비활성이 있으면 확인 창) → 요약, 기록 표(최근 20), 고아 부서 목록(부서 코드 · 문서 — 누르면 그 문서).
 
 **스모크 13 `admin-directory-sync`**: dev.admin 관리 → Directory sync → 설정됨 · 꺼짐 → 미리 보기 → 새 N → 지금 맞추기 → 만든 수 N · 기록 맨 위 성공 → `GET /api/directory/employees?q=<합성 id>`가 그 사람을 찾음.
 

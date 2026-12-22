@@ -1,11 +1,13 @@
 """DB 백업 목록 · 받기 · 지금 백업 요청 — db-backup 사이드카가 쓰는 폴더를 읽기만 하고, 요청은 batch_job_runs 줄로 남긴다.
 
-사이드카(scripts/db-backup.sh)와 계약: 덤프 이름 꼴(PREFIX), 5초마다 갱신하는 .alive, ('db_backup', 'requested') 줄 —
+사이드카(scripts/db-backup.sh)와 계약: 덤프 이름 꼴(PREFIX), 5초마다 갱신하는 표지 파일(ALIVE_FILE), ('db_backup', 'requested') 줄 —
 사이드카가 집으며 'running'으로 바꾸고 덤프가 끝나면 지운다. backend는 폴더를 읽기 전용으로 붙인다(compose).
 출처: sop-archivist backend/app/backups.py (2026-12-22 복사 후 수정)
 """
 
+import os
 import re
+import stat
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +25,7 @@ JOB_DB_BACKUP = "db_backup"
 BACKUP_NAME_RE = re.compile(r"^sop-md-editor_\d{8}-\d{6}\.dump$")
 # 사이드카가 5초마다 .alive를 갱신한다 — 이만큼(초) 그대로면 멈춘 것으로 본다. 덤프 실패 뒤 60초 쉬는 동안도 이보다 짧다
 STALE_AFTER_SECONDS = 120
-ALIVE_FILE = ".alive"
+ALIVE_FILE = ".alive-sop-md-editor"  # 앱 이름을 붙인다 — 한 NAS 폴더를 두 앱이 나눠도 서로의 표지를 보지 않게
 REQUESTED = "requested"  # batch_job_runs.outcome — 지금 백업 요청, 사이드카가 집기 전
 RUNNING = "running"  # 사이드카가 집어 덤프를 뜨는 동안 — 끝나면(성공 · 실패) 사이드카가 지운다
 PENDING_OUTCOMES = (REQUESTED, RUNNING)  # 실행 결과가 아니라 batch-runs 목록에서 뺀다
@@ -79,12 +81,12 @@ def list_backup_files(backup_dir: str) -> list[BackupFile]:
         if not BACKUP_NAME_RE.fullmatch(path.name):
             continue
         try:
-            stat = path.stat()
+            info = os.lstat(path)  # 링크를 따라가지 않는다 — 폴더 밖 파일을 덤프로 내주지 않게
         except OSError:  # 보존 정리가 그사이 지웠다
             continue
-        if not path.is_file():
+        if not stat.S_ISREG(info.st_mode):
             continue
-        files.append(BackupFile(path.name, stat.st_size, datetime.fromtimestamp(stat.st_mtime, tz=clock.KST)))
+        files.append(BackupFile(path.name, info.st_size, datetime.fromtimestamp(info.st_mtime, tz=clock.KST)))
     return sorted(files, key=lambda item: item.name, reverse=True)
 
 
@@ -93,7 +95,7 @@ def find_backup_file(backup_dir: str, name: str) -> Path | None:
         return None
     path = Path(backup_dir) / name
     try:
-        return path if path.is_file() else None
+        return path if stat.S_ISREG(os.lstat(path).st_mode) else None
     except OSError:
         return None
 
