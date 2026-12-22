@@ -4,7 +4,8 @@
 
 - 모두 로그인해야 한다. 시각은 ISO 8601(KST), 날짜는 `YYYY-MM-DD`(KST).
 - 글 위치는 UTF-16 code unit(브라우저 문자열), 줄은 0부터.
-- 거절은 `{"detail": {"code": …, …}}` — 화면 문구는 `rule.<code>`(까닭이 있으면 `rule.<code>.<reason>`).
+- 거절은 `{"detail": {"code": …, …}}` — 화면 문구는 `rule.<code>`(까닭이 있으면 `rule.<code>.<reason>`). 칸 하나로 못 가리는 본문(빈 의견 · 고른 글과 같은 제안 등)은 요청 검증 422(코드 없음)다.
+- 없는(그사이 남이 버리거나 지운) 차수 · 의견 · 글은 404이고 코드는 `review_round_closed` · `review_thread_closed` · `review_message_locked`를 그대로 쓴다 — 문구가 그대로 맞고, 코드가 있어 화면이 목록을 다시 읽는다.
 - **블록 글** = 미리보기에서 그 블록에 보이는 글(`app/review/anchors.py` 머리 주석). 화면은 같은 규칙으로 DOM을 걸어 모은다: 글 노드 그대로(`<pre>` 밖의 `\n`은 빈칸 하나), `<br>`은 `\n`, 표는 칸 사이 `\t` · 줄 사이 `\n`, `.md-icon-missing` · `.md-missing` · `.md-raw` 안은 건너뜀. 두 쪽 시험이 `backend/tests/review/block_text_cases.json`을 같이 본다.
 
 ## 꼴
@@ -163,7 +164,7 @@ interface AssignedView {                               // 나에게 열린 차�
 | `POST /api/review/threads/{id}/resolve` | `{applied: boolean, body?: string}` | `ThreadView` | `review_thread_closed` 409 |
 | `POST /api/review/threads/{id}/reopen` | | `ThreadView` | `review_thread_closed` 409(열려 있거나 받은 의견) |
 | `GET /api/review/assigned` | | `AssignedView[]`(안 끝낸 것 먼저 → 마감 가까운 차례) | |
-| `GET /api/directory/employees?q=&dept_code=&limit=` | | 지금 꼴(`dept_code`는 그 부서와 아래 부서 사람만 — 차수 창 "부서에서 고르기") | |
+| `GET /api/directory/employees?q=&dept_code=&limit=` | | 지금 꼴(`dept_code`는 그 부서와 아래 부서 사람만 — 차수 창 "부서에서 고르기", `limit`은 1 ~ 200 · 기본 20) | |
 
 ## 규칙
 

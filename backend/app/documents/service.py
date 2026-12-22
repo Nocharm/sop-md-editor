@@ -246,9 +246,7 @@ async def change_author(session: AsyncSession, *, revision_id: int, lang: Lang, 
 
 async def add_source(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str) -> RevisionSource:
     """둘째 언어 더하기(D23) — 지금 원문을 표지째 복사하고 머리 lang만 바꾼다. 판 잠금 → draft · 이미 있음 · 권한 순서가 판정이다."""
-    revision = await session.get(Revision, revision_id, with_for_update=True, populate_existing=True)
-    if revision is None:
-        raise_rule(404, "revision_not_found")
+    revision = await lock_revision(session, revision_id)
     if revision.state != "draft":
         raise_rule(409, "revision_not_draft")
     query = select(RevisionSource).where(RevisionSource.revision_id == revision_id).order_by(RevisionSource.id)
@@ -306,12 +304,17 @@ async def record_event(session: AsyncSession, revision_id: int, kind: EventKind,
     session.add(RevisionEvent(revision_id=revision_id, kind=kind, actor=actor, at=now(), payload=dict(payload)))
 
 
-async def _lock_source(session: AsyncSession, revision_id: int, lang: Lang) -> tuple[Revision, RevisionSource]:
-    """판 → 원문 차례로 잠근다(PG FOR UPDATE, sqlite는 FOR UPDATE를 쓰지 않는다 — 그때는 조건부 UPDATE가 지킨다).
-    얼림 같은 판 상태 바꾸기도 판부터 잠가 차례가 엇갈리지 않는다."""
+async def lock_revision(session: AsyncSession, revision_id: int) -> Revision:
+    """판 행 잠금(PG FOR UPDATE, sqlite는 FOR UPDATE를 쓰지 않는다) — 판 · 원문 · 검토를 바꾸는 일은 모두 이것부터라 차례가 엇갈리지 않는다."""
     revision = await session.get(Revision, revision_id, with_for_update=True, populate_existing=True)
     if revision is None:
         raise_rule(404, "revision_not_found")
+    return revision
+
+
+async def _lock_source(session: AsyncSession, revision_id: int, lang: Lang) -> tuple[Revision, RevisionSource]:
+    """판 → 원문 차례로 잠근다. FOR UPDATE가 없는 sqlite에서는 저장의 조건부 UPDATE가 지킨다."""
+    revision = await lock_revision(session, revision_id)
     query = (
         select(RevisionSource)
         .where(RevisionSource.revision_id == revision_id, RevisionSource.lang == lang)

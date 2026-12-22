@@ -14,6 +14,7 @@ from app.dialect import IconView, normalize_source, parse_document, to_utf16_edi
 from app.documents import compare, lifecycle, service
 from app.documents.models import Document, Revision, SourceSnapshot
 from app.documents.schemas import (
+    ActiveRoundOut,
     AddSourceIn,
     AuthorOut,
     BlockDiffOut,
@@ -29,6 +30,7 @@ from app.documents.schemas import (
     PublishIn,
     RestoreSnapshotIn,
     RevisionOut,
+    RevisionReviewOut,
     RevisionSummaryOut,
     RuleSetRefOut,
     SaveSourceIn,
@@ -43,6 +45,7 @@ from app.documents.schemas import (
 from app.errors import raise_rule
 from app.ids import PathId
 from app.media.icons import load_icon_views
+from app.review.context import ReviewSummary, load_review_summaries
 from app.sysadmin import is_sysadmin
 from app.text_input import StoredText
 
@@ -103,7 +106,7 @@ async def get_document(
         dept_code=document.dept_code,
         created_by=document.created_by,
         created_at=document.created_at,
-        revisions=_build_revision_outs(views, login_id=login_id, latest_seq=latest_seq),
+        revisions=await _load_revision_outs(session, views, login_id=login_id, latest_seq=latest_seq),
     )
 
 
@@ -264,12 +267,15 @@ async def get_events(
 async def _load_revision_out(session: AsyncSession, revision: Revision, login_id: str) -> RevisionOut:
     document = await service.load_document(session, revision.document_id)
     views = await service.load_revision_views(session, document, [revision])
-    [out] = _build_revision_outs(views, login_id=login_id, latest_seq=await lifecycle.load_latest_seq(session, document.id))
+    [out] = await _load_revision_outs(session, views, login_id=login_id, latest_seq=await lifecycle.load_latest_seq(session, document.id))
     return out
 
 
-def _build_revision_outs(views: Sequence[service.RevisionView], *, login_id: str, latest_seq: int) -> list[RevisionOut]:
+async def _load_revision_outs(
+    session: AsyncSession, views: Sequence[service.RevisionView], *, login_id: str, latest_seq: int
+) -> list[RevisionOut]:
     sysadmin = is_sysadmin(login_id)
+    reviews = await load_review_summaries(session, views, login_id=login_id)
     return [
         RevisionOut(
             id=view.revision.id,
@@ -287,9 +293,18 @@ def _build_revision_outs(views: Sequence[service.RevisionView], *, login_id: str
                 view.revision, view.sources, login_id=login_id, sysadmin=sysadmin, is_latest=view.revision.seq == latest_seq
             ),
             addable_langs=lifecycle.list_addable_langs(view.revision, view.sources, login_id=login_id, sysadmin=sysadmin),
+            review=_build_review_out(reviews[view.revision.id]),
         )
         for view in views
     ]
+
+
+def _build_review_out(summary: ReviewSummary) -> RevisionReviewOut:
+    active = summary.round
+    return RevisionReviewOut(
+        round=ActiveRoundOut(no=active.no, state=active.state, due_on=active.due_on) if active is not None else None,
+        open_counts=dict(summary.open_counts),
+    )
 
 
 def _build_block_diff_outs(old: str, new: str, icons: Mapping[str, IconView]) -> list[BlockDiffOut]:

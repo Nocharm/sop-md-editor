@@ -134,7 +134,7 @@ def test_freeze_stores_pdf_and_locks(client: TestClient) -> None:
     assert pdf.status_code == 200 and "DRAFT" not in text and "원료 칭량" in text
     assert pdf.headers["content-disposition"] == f"attachment; filename*=UTF-8''{doc_no}_Rev1_ko.pdf"
     [freeze] = [event for event in list_events(client, ids) if event["kind"] == "freeze"]
-    assert (freeze["actor"], freeze["payload"]) == ("qa.member", {"pdf_sha256": hashlib.sha256(pdf.content).hexdigest()})
+    assert (freeze["actor"], freeze["payload"]) == ("qa.member", {"pdf_sha256": hashlib.sha256(pdf.content).hexdigest(), "open_thread_ids": []})
     snapshots = list_snapshots(client, ids)
     assert (snapshots[0]["reason"], snapshots[0]["version"]) == ("freeze", get_source(client, ids, "qa.member")["version"])
     saved = put_source(client, ids, "qa.member", build_clean_source(doc_no, body="바꾼 글\n"), base=snapshots[0]["version"])
