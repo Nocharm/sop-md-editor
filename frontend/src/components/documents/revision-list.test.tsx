@@ -1,9 +1,10 @@
-// 판 목록 시험 — 작성자 넘기기 단추는 초안의 작성자(또는 관리자)에게만, 판 단추는 서버 actions대로.
+// 판 목록 시험 — 작성자 넘기기 단추는 초안의 작성자(또는 관리자)에게만, 판 단추는 서버 actions대로, 검토 차수는 상태 옆 칩으로, 얼리기 앞의 "의견 보기"는 첫 의견으로.
 import { describe, expect, it, vi } from "vitest";
 
 import type { DocumentDetail, RevisionDetail } from "@/lib/api-documents";
 import type { Me } from "@/lib/use-me";
-import { hasTestId, renderUi, installDomHarness } from "@/test-utils/dom-harness";
+import { clickTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { makeThread } from "@/test-utils/review-fixtures";
 
 import { RevisionList } from "./revision-list";
 
@@ -59,5 +60,24 @@ describe("RevisionList — revision buttons", () => {
     await mountList([makeRevision(2, "published", ["open_next"]), makeRevision(1, "published")], AUTHOR);
     expect(hasTestId("revision-action-open_next-2")).toBe(true);
     expect(hasTestId("revision-action-open_next-1")).toBe(false);
+  });
+});
+
+describe("RevisionList — review", () => {
+  it("shows the round of a revision beside its status", async () => {
+    const inReview = { ...makeRevision(2, "draft"), review: { round: { no: 3, state: "open" as const, due_on: null }, open_counts: { en: 1 } } };
+    await mountList([inReview, makeRevision(1, "published")], AUTHOR);
+    expect(readTestId("revision-round-2")).toBe("Review R3");
+    expect(hasTestId("revision-round-1")).toBe(false);
+  });
+
+  it("goes to the first comment left open when freezing asks", async () => {
+    const thread = makeThread(12, { lang: "en" });
+    stubApi({ "GET /api/revisions/1/review/threads": () => json(200, { versions: { en: 1 }, threads: [thread, makeThread(13)] }) });
+    const onOpenThread = vi.fn();
+    await renderUi(<RevisionList document={makeDocument([makeRevision(1, "draft", ["freeze"])])} me={AUTHOR} onChanged={vi.fn()} onOpenedNext={vi.fn()} onOpenThread={onOpenThread} />);
+    await clickTestId("revision-action-freeze-1");
+    await clickTestId("freeze-open-threads-view");
+    expect(onOpenThread).toHaveBeenCalledWith(1, thread);
   });
 });

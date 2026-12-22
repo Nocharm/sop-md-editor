@@ -1,5 +1,5 @@
-// 검토 시험 견본 — 사람 · 차수 · 의견을 계약(docs/architecture/review-api.md) 꼴로 짓는다. 시험 파일에서만 부른다.
-import type { ReviewPerson, RoundView, ThreadAnchor, ThreadMessage, ThreadView } from "@/lib/api-review";
+// 검토 시험 견본 — 사람 · 차수 · 의견 · 판의 검토 읽기 답을 계약(docs/architecture/review-api.md) 꼴로 짓는다. 시험 파일에서만 부른다.
+import type { ReviewOverview, ReviewPerson, RoundView, ThreadAnchor, ThreadMessage, ThreadView } from "@/lib/api-review";
 
 export function makePerson(loginId: string, names: Partial<ReviewPerson> = {}): ReviewPerson {
   return { login_id: loginId, name: "", korean_name: "", department: "", korean_dept: "", ...names };
@@ -63,5 +63,17 @@ export function makeRound(extra: Partial<RoundView> = {}): RoundView {
     closed_reason: null,
     actions: [],
     ...extra,
+  };
+}
+
+export function makeOverview(extra: Partial<ReviewOverview> = {}): ReviewOverview {
+  return { rounds: [], actions: [], open_counts: {}, is_mail_on: true, review_url: "http://server.test/documents/3/revisions/7/review", ...extra };
+}
+
+/** 편집 화면이 열 때 읽는 검토 — 차수도 의견도 없는 판("METHOD /경로" → 답) */
+export function makeQuietReview(revisionId: number, lang: "en" | "ko" = "ko"): Record<string, () => Response> {
+  return {
+    [`GET /api/revisions/${revisionId}/review`]: () => Response.json(makeOverview()),
+    [`GET /api/revisions/${revisionId}/review/threads?lang=${lang}`]: () => Response.json({ versions: { [lang]: 1 }, threads: [] }),
   };
 }

@@ -604,6 +604,7 @@ describe("SourceEditor — inserting", () => {
 
 describe("SourceEditor — flushing before freeze and PDF", () => {
   const FREEZE = "POST /api/revisions/7/freeze";
+  const OPEN_THREADS = "GET /api/revisions/7/review/threads"; // 얼리기 앞에서 두 언어의 의견을 새로 읽는다
   const SAVED = { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" };
 
   function listCallKeys(fetchMock: ReturnType<typeof stubApi>): string[] {
@@ -611,11 +612,11 @@ describe("SourceEditor — flushing before freeze and PDF", () => {
   }
 
   it("saves the unsaved typing before it asks the server to freeze", async () => {
-    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [FREEZE]: () => json(200, makeRevision()) });
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [OPEN_THREADS]: () => json(200, { versions: { ko: 2 }, threads: [] }), [FREEZE]: () => json(200, makeRevision()) });
     const view = await mount(SOURCE, () => {}, { actions: ["freeze"] });
     await typeAt(view, 1, "!");
     await clickTestId("revision-action-freeze");
-    expect(listCallKeys(fetchMock)).toEqual([SAVE, FREEZE]);
+    expect(listCallKeys(fetchMock)).toEqual([SAVE, OPEN_THREADS, FREEZE]);
     expect(JSON.parse(String(findCall(fetchMock, SAVE)?.body))).toEqual({ source: "가!\n", base_version: 1 });
   });
 
@@ -652,7 +653,7 @@ describe("SourceEditor — freeze blockers", () => {
   const THREE_LINES: SourceView = { ...SOURCE, source: "가\n나\n다\n" };
 
   function stubBlocked(lang: "ko" | "en", line: number) {
-    stubApi({ [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
+    stubApi({ "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }), [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
   }
 
   it("moves the cursor to the line of a blocker in this language", async () => {
