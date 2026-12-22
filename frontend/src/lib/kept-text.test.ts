@@ -1,7 +1,7 @@
 // 저장하지 못해 남긴 글 단위 시험 — 사람 · 판 · 언어마다 한 자리, 여럿이면 새것부터 하나씩만, 로그인한 사람이 바뀌면 앞사람의 것(주인을 모르는 옛 꼴까지)은 지운다, 서버 글과 같으면 보일 것이 없다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildKeptTextKey, forgetKeptTexts, forgetOthersText, forgetText, keepText, listOfferedTexts, readKeptTexts } from "./kept-text";
+import { buildKeptTextKey, forgetKeptTexts, forgetOthersText, forgetText, hasKeptText, keepText, listOfferedTexts, readKeptTexts } from "./kept-text";
 
 const KEY = buildKeptTextKey("qa.member", 7, "ko");
 
@@ -39,6 +39,22 @@ describe("kept text", () => {
     expect(readKeptTexts(KEY)).toEqual(["나!\n", "가!\n"]);
     forgetKeptTexts();
     expect(readKeptTexts(KEY)).toEqual(["가!\n"]);
+  });
+
+  it("counts for the one who typed it, in whatever revision — also when the tab could not take it", () => {
+    const other = buildKeptTextKey("qa.member", 8, "en");
+    keepText(other, "가!\n");
+    forgetKeptTexts(); // 새로 고쳤다
+    expect([hasKeptText("qa.member"), hasKeptText("member")]).toEqual([true, false]);
+    forgetText(other, "가!\n");
+    expect(hasKeptText("qa.member")).toBe(false);
+
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    keepText(KEY, "나!\n");
+    expect([hasKeptText("qa.member"), hasKeptText("member")]).toEqual([true, false]);
   });
 
   it("is given up when it cannot be read, instead of breaking the editor every time", () => {

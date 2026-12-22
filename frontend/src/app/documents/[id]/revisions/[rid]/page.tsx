@@ -16,7 +16,6 @@ import { useT } from "@/lib/i18n";
 import { buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
 import { waitForLastSaves } from "@/lib/last-saves";
 import { useApiResource } from "@/lib/use-api-resource";
-import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
 interface RevisionSourceProps {
@@ -99,7 +98,6 @@ export default function RevisionEditorPage() {
   const requestedThreadId = requestedThread !== null && /^\d+$/.test(requestedThread) ? Number(requestedThread) : null;
   // 언어를 바꾸거나 얼리거나 저장된 글로 다시 열면 편집기가 새로 뜬다(key) — 보던 칸은 여기서 들어 남긴다. 쓰던 의견 · 답글은 다른 화면에 다녀와도 남는다(unsent-work)
   const sideWork = useSideWork(revisionId, lang ?? null, requestedThreadId !== null);
-  useLeaveWarning(sideWork.hasUnsent);
 
   function openSource(nextLang: DocLang, line: number, top?: number) {
     router.push(buildSourceHref(params.id, revisionId, nextLang, line, top));

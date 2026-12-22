@@ -1,7 +1,7 @@
 // 이 탭에 글 두기 시험 — 열쇠마다 주인, 저장소가 막히면 남기지 못했다고 알린다, 다른 사람의 것과 주인을 모르는 것만 지운다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildOwnedKey, keepInTab, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
+import { buildOwnedKey, keepInTab, listOwnKeys, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
 
 beforeEach(() => {
   window.sessionStorage.clear();
@@ -51,6 +51,7 @@ describe("the owner in the key", () => {
     const mine = ["x.1.member.7.ko", "x.1.member.8.en"];
     const others = ["x.1.qa.member.7.ko", "x.1.lead.7.ko", "x.7.ko", "x.0.member.7.ko"];
     for (const key of [...mine, ...others, "oidc.user"]) window.sessionStorage.setItem(key, "글");
+    expect(listOwnKeys("x.1.", "member").sort()).toEqual(mine);
     removeOthersInTab("x.", "x.1.", "member");
     expect(Object.keys(window.sessionStorage).sort()).toEqual([...mine, "oidc.user"].sort());
   });

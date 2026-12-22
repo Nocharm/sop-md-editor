@@ -3,11 +3,10 @@
 // 쓴 글은 이 탭의 sessionStorage에도 둬 새로 고침 · 다시 로그인 뒤에 되살린다. 보냈거나 버렸으면 지우고, 같은 탭에 다른 사람이 로그인하면 앞사람의 것을 지운다(forgetOthersWork).
 import type { DocLang } from "./api-documents";
 import { hasTypedDraft, hasUnsentText, NO_WORK, type CardWork, type ComposeDraft } from "./review-model";
-import { buildOwnedKey, keepInTab, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
+import { buildOwnedKey, keepInTab, listOwnKeys, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
 
 const KEY_ROOT = "smde.unsentReview.";
 const KEY_PREFIX = `${KEY_ROOT}1.`; // 남기는 꼴(KeptWork)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
-const LANGS: readonly DocLang[] = ["en", "ko"];
 
 /** 새 의견 쓰기 */
 export interface ComposeState {
@@ -74,7 +73,7 @@ export function updateUnsentWork(key: string, change: (work: UnsentWork) => Unse
   const next = change(readUnsentWork(key));
   works.set(key, next);
   const typed = pickTyped(next);
-  if (typed) keepInTab(key, JSON.stringify(typed)); // 못 남겨도 이 모듈이 들고 있어 앱 안에서는 남는다 — 창을 닫을 때는 화면이 묻는다
+  if (typed) keepInTab(key, JSON.stringify(typed)); // 못 남겨도 이 모듈이 들고 있어 앱 안에서는 남는다 — 창을 닫을 때는 인증 층이 묻는다
   else removeInTab(key);
   listeners.forEach((notify) => notify());
 }
@@ -89,9 +88,10 @@ export function hasTypedWork(work: UnsentWork): boolean {
   return pickTyped(work) !== null;
 }
 
-/** 그 판의 어느 언어에든 — 보고 있지 않은 언어에 쓰던 글도 창을 닫으면 사라진다 */
-export function hasUnsentWork(loginId: string, revisionId: number): boolean {
-  return LANGS.some((lang) => hasTypedWork(readUnsentWork(buildUnsentKey(loginId, revisionId, lang))));
+/** loginId가 쓰다 만 글이 어느 판 · 언어에든 있는가 — 새로 고친 뒤 아직 열지 않은 화면의 것까지. 창을 닫으면 사라진다 */
+export function hasUnsentWork(loginId: string): boolean {
+  const isMine = ([key, work]: [string, UnsentWork]) => hasTypedWork(work) && readKeyOwner(KEY_PREFIX, key) === loginId; // 탭에 두지 못한 것은 여기에만 있다
+  return [...works].some(isMine) || listOwnKeys(KEY_PREFIX, loginId).length > 0; // 탭에는 쓴 글이 있을 때만 둔다
 }
 
 /** 다시 연 화면에 지난번에 본 거절을 남기지 않는다. 보내지 못한 글이 있는 카드의 까닭은 둔다 — 그 글이 왜 아직 여기 있는지 말해 준다 */

@@ -1,7 +1,7 @@
 // 저장하지 못한 원문 — 사람 · 판 · 언어마다. 다시 로그인하러 갈 때와 서버에 없는 글을 둔 채 편집 화면을 떠날 때 남기고, 같은 사람이 돌아온 편집 화면에서 서버 글과 다르면 복사하도록 보인다. 편집기에는 넣지 않는다 — 서버 글이 기준이고, 그 사이 남이 고쳤을 수 있다.
 // 여럿일 수 있다: 아직 복사하지 않은 글이 있는데 또 떠나면 함께 둔다(새 글이 앞의 글을 말없이 덮지 않게). 이 모듈이 들고, 새로 고침 · 다시 로그인 뒤에도 남게 이 탭의 sessionStorage에도 둔다(tab-storage.ts).
 import type { DocLang } from "./api-documents";
-import { buildOwnedKey, keepInTab, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
+import { buildOwnedKey, keepInTab, listOwnKeys, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
 
 const KEY_ROOT = "smde.keptText.";
 const KEY_PREFIX = `${KEY_ROOT}1.`; // 남기는 꼴(글 목록)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
@@ -59,6 +59,12 @@ export function forgetText(key: string, text: string): void {
 export function subscribeKeptText(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** loginId가 남긴 글이 어느 판 · 언어에든 있는가 — 창을 닫으면 사라진다 */
+export function hasKeptText(loginId: string): boolean {
+  const isMine = ([key, kept]: [string, KeptTexts]) => kept.length > 0 && readKeyOwner(KEY_PREFIX, key) === loginId; // 탭에 두지 못한 것은 여기에만 있다
+  return [...texts].some(isMine) || listOwnKeys(KEY_PREFIX, loginId).length > 0;
 }
 
 /** loginId가 이 탭에 로그인했다 — 다른 사람이 친 글을 지운다. 같은 사람이 다시 로그인한 것이면(세션이 끝난 뒤) 그대로 남는다 */

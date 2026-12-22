@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 import { makeAnchor, makeMessage, makeThread } from "@/test-utils/review-fixtures";
 import {
   COMMENT,
@@ -442,18 +442,18 @@ describe("picking the text again", () => {
   });
 });
 
-describe("going to another screen of the app", () => {
-  /** 문서 화면에 다녀오는 앱 — 그동안 검토 화면은 내려간다 */
-  function App() {
-    const [isAway, setIsAway] = useState(false);
-    return (
-      <>
-        <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
-        {isAway ? null : <ReviewPage />}
-      </>
-    );
-  }
+/** 문서 화면에 다녀오는 앱 — 그동안 검토 화면은 내려간다 */
+function App() {
+  const [isAway, setIsAway] = useState(false);
+  return (
+    <AuthLayer>
+      <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
+      {isAway ? null : <ReviewPage />}
+    </AuthLayer>
+  );
+}
 
+describe("going to another screen of the app", () => {
   it("keeps the words written so far, and forgets a comment that got through meanwhile", async () => {
     const held = holdAnswer(() => json(201, makeThread(3, { quote: "0.5%" })));
     stubPage({ [CREATE]: held.route });
@@ -480,7 +480,7 @@ describe("going to another screen of the app", () => {
 describe("closing the window", () => {
   it("asks only while there are words that were not sent", async () => {
     stubTwoLangs({ [THREADS]: () => json(200, makeThreads([MINE, COMMENT])) });
-    await renderUi(<ReviewPage />);
+    await renderUi(<App />);
     await selectText("0.5%");
     await clickTestId("review-toolbar-suggest");
     await clickTestId("review-message-edit-20");
@@ -503,5 +503,19 @@ describe("closing the window", () => {
 
     await changeValue("review-message-form-20-body", "까닭");
     expect(isAskedOnClose()).toBe(true);
+  });
+
+  it("asks on another screen of the app too, until they are sent or thrown away", async () => {
+    stubPage();
+    await renderUi(<App />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("go");
+    expect(isAskedOnClose()).toBe(true);
+    await clickTestId("go");
+    await clickTestId("review-compose-cancel");
+    await clickTestId("go");
+    expect(isAskedOnClose()).toBe(false);
   });
 });

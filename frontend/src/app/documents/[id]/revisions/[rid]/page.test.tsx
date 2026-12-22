@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocLang, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
 import { forgetUnsentWork } from "@/lib/unsent-work";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
 
 import RevisionEditorPage from "./page";
@@ -455,7 +455,11 @@ describe("RevisionEditorPage — comments", () => {
 
   it("asks before the window closes over an unsent comment, whichever language is open", async () => {
     stubReviewed();
-    await renderUi(<RoutedPage />);
+    await renderUi(
+      <AuthLayer>
+        <RoutedPage />
+      </AuthLayer>,
+    );
     await clickTestId("editor-side-threads");
     await clickTestId("review-general-add");
     expect(isAskedOnClose()).toBe(false); // 칸을 열기만 했다

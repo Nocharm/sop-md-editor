@@ -10,7 +10,6 @@ import { useLoginId } from "./signed-in-user";
 import {
   buildUnsentKey,
   forgetSeenRefusals,
-  hasUnsentWork,
   NO_COMPOSE,
   NO_UNSENT_WORK,
   readUnsentWork,
@@ -37,7 +36,6 @@ export interface UnsentWorkStore {
   work: UnsentWork; // 이 언어의 것
   cards: CardWorkStore;
   compose: ComposeStore;
-  hasUnsent: boolean; // 다른 언어의 것까지 — 창을 닫을 때 묻는다
 }
 
 /** 지금 로그인한 사람의 것만. lang이 null이면(판을 아직 못 읽음) 하던 일이 없는 셈이다 */
@@ -48,11 +46,6 @@ export function useUnsentWork(revisionId: number, lang: DocLang | null): UnsentW
     subscribeUnsentWork,
     () => (key === null ? NO_UNSENT_WORK : readUnsentWork(key)),
     () => NO_UNSENT_WORK,
-  );
-  const hasUnsent = useSyncExternalStore(
-    subscribeUnsentWork,
-    () => hasUnsentWork(loginId, revisionId),
-    () => false,
   );
 
   function update(change: (current: UnsentWork) => UnsentWork) {
@@ -69,7 +62,6 @@ export function useUnsentWork(revisionId: number, lang: DocLang | null): UnsentW
 
   return {
     work,
-    hasUnsent,
     cards: {
       works: work.cards,
       update: (threadId, change) =>
