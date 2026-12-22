@@ -174,7 +174,8 @@
   outline-offset: 3px;
 }
 
-.md-doc :is(p, h1, h2, h3, h4, h5, h6, figure, pre)[data-ai-draft]::after {
+.md-doc :is(p, h1, h2, h3, h4, h5, h6, figure, pre)[data-ai-draft]::after,
+.md-doc table[data-ai-draft]::before {
   content: "AI";
   margin-left: 0.5em;
   border: 1px solid var(--warn-ink);
@@ -185,6 +186,13 @@
   font-size: 0.7em;
   font-weight: 400;
   vertical-align: 0.15em;
+}
+
+/* 표 안에 든 꼬리표는 칸이 되어 표의 모양을 바꾼다 — 제목(caption) 자리에 두면 표 위에 따로 선다. 아래 여백은 점선(3px 바깥)을 비킬 만큼 */
+.md-doc table[data-ai-draft]::before {
+  display: table-caption;
+  margin: 0 0 6px;
+  width: max-content;
 }
 
 /* 상자(Why · 참고 · 주의)는 PDF처럼 모두 같은 회색 굵은 띠 — 상자 종류는 이름표가 알린다 */
