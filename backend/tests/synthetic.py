@@ -12,15 +12,20 @@ MARKUP_PIECES = (
     "가나", "다", "a", "b c", "1", "2.", "3회", "±0.5%", " ", " ", " ", "  ", "\n", "\n", "  \n", "\\\n", "\n\n", "\n\n", "\t", "😀", "\N{IDEOGRAPHIC SPACE}", "\N{NO-BREAK SPACE}",
     "*", "**", "_", "__", "~~", "~", "`", "``", "[", "]", "(", ")", "!", "<", ">", "&", "\\", "|", "||", "^^", ":", "{#", "}", "\"", "#", "=",
     "**굵게**", "_a_", "`코드`", "[a](b)", "[a](b \"c\")", "[r]", "[r][r]", "[r][]", "![c](asset:a-abcd1234)", "<http://a.b/c>", "<a@b.co>", "http://x.y",
-    "<br>", "<b>", "</b>", "&amp;", "&lt;", "&#10;", "&#x41;", "&nope;", "\\*", "\\|", "\\\\", "\\[", "\\]", "\\a", ":icon[goggles]", ":icon[", "\\:icon[x]", "{#b-aaaa}",
+    "<br>", "<b>", "</b>", "&amp;", "&lt;", "&#10;", "&#x41;", "&nope;", "\\*", "\\|", "\\\\", "\\[", "\\]", "\\a", ":icon[goggles]", ":icon[", "\\:icon[x]", "{#b-aaaa}", "{#b-aaaa .ai-draft}", "{#b-bbbb .ai-draft}", "{#b-cccc .other}",
     "\n- ", "\n1. ", "\n2) ", "\n> ", "\n>", "\n    ", "\n\t", "\n# ", "\n## ", " ##", "\n---\n", "\n===\n", "\n::: note\n", "\n:::\n", "\n```\n", "\n~~~\n",
     "\n| a | b |\n|---|---|\n| ", " | ", " |\n| ", " |\n", "\n[r]: /u 't'\n",
 )  # 방언이 읽는 표시와 그것을 깨는 조각 — 이어 붙이면 겹치고 끊긴 마크다운이 나온다
 
 
+def build_random_markup(rng: random.Random, *, pieces: int = 30) -> str:
+    """Random markup as typed — unmarked, with stray and AI draft markers in it."""
+    return "".join(rng.choice(MARKUP_PIECES) for _ in range(rng.randint(1, pieces)))
+
+
 def build_random_source(rng: random.Random, *, pieces: int = 30) -> str | None:
     """Random markup as the save step would leave it, or None when marking it never settles."""
-    source = "".join(rng.choice(MARKUP_PIECES) for _ in range(rng.randint(1, pieces)))
+    source = build_random_markup(rng, pieces=pieces)
     for _ in range(4):
         try:
             marked = mark_blocks(source)
@@ -41,6 +46,7 @@ def mark_blocks(source: str) -> str:
 
 
 FLOW_TEXTS = ("확인", "확인", "기록", "승인", "예", "온도 25℃ (±2℃) 확인", "SOP-QA-001에 따라<br>세척", 'pH < 7 & "적합"', "#3; <b>", "😀 점검 👩‍🔬", "칭량실의 온도가 20~25℃이고 상대습도가 60% 이하인지 확인한다")
+_ARROW_LINE_RE = re.compile(r"    (\w+)( -->(?:\|.*\|)? )(\w+)")
 FLOW_WRAPS = (("", ""), ("1. 단계\n\n", "   "), ("", "> "), ("- 항목\n\n  > 인용\n  >\n", "  > "))  # (앞의 글, 줄 머리) — 울타리가 든 곳
 
 
@@ -53,11 +59,23 @@ def build_flowchart(rng: random.Random) -> Flowchart:
     return Flowchart(rng.choice(("TD", "LR")), boxes, arrows, cells)
 
 
-def build_flowchart_source(rng: random.Random, chart: Flowchart | None = None) -> str:
-    """One flowchart as the drawing dialog writes it — at the top level, in a list item, in a quote or in both — with a marker on every block."""
+def build_flowchart_source(rng: random.Random, chart: Flowchart | None = None, *, shares_texts: bool = False) -> str:
+    """One flowchart as the drawing dialog writes it — at the top level, in a list item, in a quote or in both — with a marker on every block. shares_texts adds what only a person
+    types: a line where several arrows share one text."""
     lead, head = rng.choice(FLOW_WRAPS)
-    block = format_flowchart_block(chart if chart is not None else build_flowchart(rng))
-    return mark_blocks(lead + "\n".join(head + line for line in block.split("\n")) + "\n")
+    lines = format_flowchart_block(chart if chart is not None else build_flowchart(rng)).split("\n")
+    if shares_texts:
+        lines = [_share_arrow_text(rng, line) if rng.random() < 0.5 else line for line in lines]
+    return mark_blocks(lead + "\n".join(head + line for line in lines) + "\n")
+
+
+def _share_arrow_text(rng: random.Random, line: str) -> str:
+    """`n1 -->|"예"| n2` with one more box on one of its ends — two arrows, one text in the source."""
+    found = _ARROW_LINE_RE.fullmatch(line)
+    if found is None:
+        return line
+    start, arrow, end = found.groups()
+    return f"    {start} & {end}{arrow}{end}" if rng.random() < 0.5 else f"    {start}{arrow}{end} & {start}"
 
 
 def build_long_source(chars: int = 200_000) -> str:

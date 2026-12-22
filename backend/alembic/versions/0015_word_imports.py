@@ -1,7 +1,7 @@
 """word imports — uploaded Word files with their drafts and pictures, icon aliases, picture widths; import events and the 'import' snapshot reason
 
 Revision ID: 0015
-Revises: 0013
+Revises: 0014
 Create Date: 2026-12-23
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0015"
-down_revision: str | Sequence[str] | None = "0013"
+down_revision: str | Sequence[str] | None = "0014"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -23,8 +23,8 @@ NEW_KINDS = (
     "kind IN ('created', 'author', 'restore', 'freeze', 'unfreeze', 'publish', 'language', 'review_round', 'review_accept', 'review_unaccept',"
     " 'import', 'import_confirm')"
 )
-OLD_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review')"
-NEW_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review', 'import')"
+OLD_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review', 'ai_draft')"
+NEW_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review', 'ai_draft', 'import')"
 
 
 def upgrade() -> None:

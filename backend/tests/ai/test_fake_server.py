@@ -48,9 +48,9 @@ def set_mode(base: str, mode: str, **extra: object) -> int:
 
 
 def translate(base: str, *texts: str) -> list[str]:
-    reply = ask(base, "translate", {"items": [{"n": i, "kind": "text", "text": text} for i, text in enumerate(texts, 1)]})
+    reply = ask(base, "translate", {"items": [{"key": f"k{i:02}", "kind": "text", "text": text} for i, text in enumerate(texts)]})
     data = read_json_object(reply.content, ("items",))  # type: ignore[attr-defined]
-    assert data is not None
+    assert data is not None and [item["key"] for item in data["items"]] == [f"k{i:02}" for i in range(len(texts))]  # 열쇠는 받은 그대로
     return [item["text"] for item in data["items"]]
 
 
@@ -69,11 +69,11 @@ def test_units_change_only_right_after_a_number() -> None:
 
 
 def test_the_check_task_flags_pairs_whose_numbers_differ(fake_ai: Starter) -> None:
-    reply = ask(fake_ai(), "check", {"pairs": [{"n": 1, "kind": "text", "en": "within 30 minutes", "ko": "30분 안에"}, {"n": 2, "kind": "text", "en": "within 30 hours", "ko": "30분 안에"}]})
+    reply = ask(fake_ai(), "check", {"pairs": [{"key": "k47", "kind": "text", "en": "within 30 minutes", "ko": "30분 안에"}, {"key": "r08", "kind": "text", "en": "within 30 hours", "ko": "30분 안에"}]})
 
     items = read_json_object(reply.content, ("items",))["items"]  # type: ignore[attr-defined]
-    assert items[0] == {"n": 1, "verdict": "ok"}
-    assert (items[1]["n"], items[1]["verdict"], items[1]["note_en"] != "", items[1]["note_ko"] != "") == (2, "meaning", True, True)
+    assert items[0] == {"key": "k47", "verdict": "ok"}
+    assert (items[1]["key"], items[1]["verdict"], items[1]["note_en"] != "", items[1]["note_ko"] != "") == ("r08", "meaning", True, True)
 
 
 def test_ping_and_unknown_tasks(fake_ai: Starter) -> None:
@@ -106,18 +106,18 @@ def test_drop_number_removes_the_digits_from_the_translation(fake_ai: Starter) -
 
 
 def test_fence_mode_wraps_the_answer_in_thinking_a_code_fence_and_chatter(fake_ai: Starter) -> None:
-    reply = ask(fake_ai("fence"), "translate", {"items": [{"n": 1, "text": "절차"}]})
+    reply = ask(fake_ai("fence"), "translate", {"items": [{"key": "k47", "text": "절차"}]})
 
     assert reply.content.startswith("Thinking") and "```json" in reply.content and reply.content.endswith("Hope it helps.")  # type: ignore[attr-defined]
-    assert read_json_object(reply.content, ("items",)) == {"items": [{"n": 1, "text": "Procedures"}]}  # type: ignore[attr-defined]
+    assert read_json_object(reply.content, ("items",)) == {"items": [{"key": "k47", "text": "Procedures"}]}  # type: ignore[attr-defined]
 
 
 def test_cut_mode_stops_halfway_with_finish_reason_length(fake_ai: Starter) -> None:
-    reply = ask(fake_ai("cut"), "translate", {"items": [{"n": i, "text": f"절차 {i}"} for i in range(1, 7)]})
+    reply = ask(fake_ai("cut"), "translate", {"items": [{"key": f"k{i:02}", "text": f"절차 {i}"} for i in range(1, 7)]})
 
     assert reply.is_cut  # type: ignore[attr-defined]
     kept = read_complete_items(reply.content)  # type: ignore[attr-defined]
-    assert 0 < len(kept) < 6 and kept[0] == {"n": 1, "text": "Procedures 1"}
+    assert 0 < len(kept) < 6 and kept[0] == {"key": "k01", "text": "Procedures 1"}
 
 
 def test_null_mode_answers_with_null_content(fake_ai: Starter) -> None:

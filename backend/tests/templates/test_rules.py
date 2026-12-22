@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from app.dialect import apply_edits, parse_document
-from app.templates.rules import RuleError, build_skeleton, check_template, parse_rules, parse_skeleton
+from app.templates.rules import RuleError, build_skeleton, check_template, find_section_name, parse_rules, parse_skeleton
 from app.templates.service import DEFAULTS_DIR
 
 SOP_DEFAULT = json.loads((DEFAULTS_DIR / "sop.json").read_text(encoding="utf-8"))
@@ -94,6 +94,13 @@ def test_section_extra_in_the_other_language_name_fixes_to_this_languages_name()
     assert any(i.code == "section_missing" for i in check(src.replace("# 1 목적 {#b-h001}\n", ""), lang="en"))
 
 
+def test_find_section_name_gives_the_chapter_name_of_this_language() -> None:
+    names = {("목적", "en"): "Purpose", ("적용   범위", "en"): "Scope", ("PROCEDURES", "ko"): "절차", ("Purpose", "en"): None, ("목적", "ko"): None, ("기타", "en"): None, ("", "en"): None}
+    names |= {("목적 (Purpose)", "en"): "Purpose", ("Scope / 적용 범위", "ko"): "적용 범위", ("목적 (Scope)", "en"): None}  # both names of one chapter
+
+    assert {key: find_section_name(SOP_RULES, *key) for key in names} == names
+
+
 def test_section_extra_without_a_known_name_has_no_fix() -> None:
     [unknown] = [i for i in check(FRONT + "# 1 Whatever\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n") if i.code == "section_extra"]
 
@@ -122,6 +129,29 @@ def test_an_english_name_beside_the_korean_chapter_is_a_leftover() -> None:
     both = check(FRONT + "# 1 목적\n\n# 2 Purpose\n\n# 3 적용 범위\n\n# 4 책임\n\n# 5 절차\n")
 
     assert [(i.code, dict(i.args)["name"], len(i.fix)) for i in both] == [("section_extra", "Purpose", 1)]
+
+
+def test_korean_source_accepts_a_chapter_named_in_both_languages() -> None:
+    """옛 Word 문서의 국문은 "목적 (Purpose)"처럼 두 이름을 함께 쓴다 — 들여오면 장마다 section_missing 막음으로 시작했다."""
+    body = "# 1 목적 (Purpose)\n\n원료를 바르게 칭량한다.\n\n# 2 적용 범위(SCOPE)\n\n# 3 Responsibilities / 책임\n\n# 4 절차 Procedures\n"
+
+    assert check(FRONT + body) == []
+    assert ("section_missing", "block", 0) in codes(check(FRONT + body.replace("# 2 적용 범위(SCOPE)\n", "# 2 목적 (Scope)\n")))  # 서로 다른 장의 이름을 섞은 것은 아니다
+    assert [c[:2] for c in codes(check(FRONT + body.replace("# 2 적용 범위(SCOPE)\n\n# 3 Responsibilities / 책임\n", "# 2 책임 (Responsibilities)\n\n# 3 적용 범위 (Scope)\n")))] == [("section_order", "block")]
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_two_chapter_names_in_an_untranslated_copy_are_blocked_and_fixed_to_this_language(lang: str) -> None:
+    """D23 — 두 이름을 쓴 원문을 베낀 직후의 사본. 받으면 한 줄도 옮기지 않은 세트가 막음 없이 얼린다."""
+    text = "원료를 바르게 칭량한다." if lang == "en" else "Weigh the material."
+    src = FRONT.replace("lang: ko", f"lang: {lang}") + f"# 1 목적 (Purpose)\n\n{text}\n\n# 2 적용 범위 (Scope)\n\n# 3 책임 (Responsibilities)\n\n# 4 절차 (Procedures)\n"
+    issues = check(src, lang=lang)
+
+    assert [i.code for i in issues].count("section_missing") == 4
+    fixed = src
+    for issue in sorted((i for i in issues if i.fix), key=lambda i: -i.fix[0].start):
+        fixed = apply_edits(fixed, issue.fix)
+    assert ("# 1 Purpose\n" if lang == "en" else "# 1 목적\n") in fixed and check(fixed, lang=lang) == []
 
 
 def test_english_source_still_fixes_korean_section_names_and_a_korean_name_is_not_taken_for_english() -> None:

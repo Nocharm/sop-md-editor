@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import Any
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
@@ -45,11 +46,13 @@ def parse_document(source: str) -> ParsedDocument:
     lines = tuple(source.split("\n"))
     line_starts = _find_line_starts(lines)
     marker_lines = find_marker_lines(lines)
-    tokens = _MARKDOWN.parse(erase_marker_lines(lines, marker_lines))
+    env: dict[str, Any] = {}
+    tokens = _MARKDOWN.parse(erase_marker_lines(lines, marker_lines), env)
     literal = _find_literal_lines(tokens, marker_lines)
     if literal:  # 드문 경우만 두 번 읽는다 — 울타리 코드 안 "{#b-…}" 줄을 지우면 코드 글이 바뀌고, 문단 끝 줄의 표지를 지우면 문단이 표지를 잃는다
         marker_lines = {n: found for n, found in marker_lines.items() if n not in literal}
-        tokens = _MARKDOWN.parse(erase_marker_lines(lines, marker_lines))
+        env = {}
+        tokens = _MARKDOWN.parse(erase_marker_lines(lines, marker_lines), env)
     front_matter: dict[str, str] = {}
     issues: list[Issue] = []
     if tokens and tokens[0].type == "front_matter":
@@ -68,6 +71,7 @@ def parse_document(source: str) -> ParsedDocument:
         blocks=blocks,
         strays=strays,
         issues=tuple(issues),
+        references={label: str(found["href"]) for label, found in env.get("references", {}).items()},
     )
 
 

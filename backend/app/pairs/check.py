@@ -2,22 +2,24 @@
 미리보기 · 얼림 · 짝 보기가 이 판정 하나를 쓴다. 순수 — stdlib · 방언 · 조항 번호 읽기만(tests/pairs/test_check_pairs.py가 import를 본다)."""
 
 import bisect
+import hashlib
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import cached_property
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
-from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, build_doc_tree, parse_document
+from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, add_draft_mark, apply_edits, build_doc_tree, parse_document, remove_draft_marks
 from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.check import shorten_label, sketch_box
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.types import Flowchart
+from app.dialect.positions import read_visible_text
 from app.pairs.flowcharts import check_flowchart_shape, format_flowchart_names, read_pair_chart
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
 from app.pairs.units import UnitGroups, compare_unit_groups, format_unit_values, read_unit_groups
-from app.pairs.wrong_lang import has_untranslated_row, is_wrong_lang_text
+from app.pairs.wrong_lang import has_untranslated_row, is_mostly_wrong_lang, is_wrong_lang_text
 from app.templates.numbering import PARAGRAPH_CLAUSE_MIN_DEPTH, read_clause_number
 
 PAIRED_FRONT_MATTER = ("doc_no", "type", "rev")  # 두 언어가 같아야 하는 머리 칸 — title · dept · lang은 언어마다 다르다
@@ -25,8 +27,11 @@ LANG_FRONT_MATTER = ("title", "dept")  # 그 언어로 써야 하는 머리 칸 
 PRIMARY_LANG = "en"  # 차례 판정의 기준 — 두 쪽 검사가 같은 블록에 pair_order를 달게 늘 영어 차례로 본다
 SHOWN_NUMBERS = 5  # pair_numbers 문구에 쪽마다 보이는 수 — 넘으면 "…"를 붙인다
 EMPTY_VALUE = "—"  # 끼울 값이 없을 때(빈 머리 칸 · 아이콘 없음 · 번호 없음) — 문구가 "이쪽 , 다른 언어 4"처럼 비지 않게
+TEXT_HASH_CHARS = 16  # 블록 글 해시의 길이(16진수 = 64비트) — 한 문서 안에서 글이 그대로인지만 가르면 되고, 1,700행 응답에 두 쪽씩 실린다
 _LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart"})  # 표지 블록(BlockRef)이 되는 나무 노드 — compare.py와 같다
 _FALLBACK_KINDS = {"heading": "heading", "paragraph": "para", "table": "table", "fence": "code"}  # 나무 노드를 못 찾은 블록의 종류
+_SPACES_RE = re.compile(r"[^\S\t\n]+")  # 표의 블록 글에서 칸 사이 탭 · 줄 사이 줄바꿈만 남기고 모을 공백
+_CELL_EDGE_RE = re.compile(r" ?([\t\n]) ?")  # 모은 뒤 칸 가장자리의 빈칸 — 글자로 안 남는 아이콘이 칸 앞에 있으면 생긴다
 _WORD_RE = re.compile(r"[^\W\d_]{2,}|[가-힣]")  # 글자 둘 이상 이어진 낱말, 한글은 한 글자도("예" · "끝") — "N/A" · 숫자 · 기호만인 글은 두 언어가 같아도 된다
 _QUOTE_HEAD_RE = re.compile(r"(?:[ \t]*>)*")  # 넣는 블록 첫 줄의 인용 머리 — 앞뒤 빈 줄도 그 인용 안의 빈 줄(">")이어야 인용이 끊기지 않는다
 _LAYER_TOKENS = frozenset({"bullet_list", "ordered_list", "list_item", "blockquote"})  # 블록을 둘러싸는 겹의 토큰(_open · _close 앞) — 상자 container_*와 함께
@@ -34,6 +39,7 @@ _LEAF_TOKENS = frozenset({"heading_open", "paragraph_open", "table_open", "fence
 
 Node = dict[str, Any]
 Value = TypeVar("Value")
+Untranslated = Literal["same_text", "wrong_lang"]
 
 
 @dataclass(frozen=True)
@@ -66,19 +72,27 @@ class _Text:
 
 
 @dataclass(frozen=True)
-class _Block:
+class PairBlock:
     ref: BlockRef
     kind: str  # 나무 노드 종류 — heading · para · figure · table · code · flowchart
     level: int | None = None  # 제목 단계
     clause: tuple[int, ...] | None = None  # 제목 · 문단 맨 앞 조항 번호(마디)
     texts: Mapping[str, _Text] = field(default_factory=dict)  # 짝 열쇠 → 글 — 열쇠는 흐름도만 상자 · 화살표 이름(list_labels), 그 밖은 빈 글 하나. 코드 · 읽지 못한 흐름도는 견줄 글이 없다
     icons: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()  # 링크로 읽힌 주소의 차례 — 정의가 없는 참조식 링크는 글자라 여기 없다
     table: _TableShape | None = None
     chart: Flowchart | None = None  # 읽은 흐름도 — 모양을 견준다
+    plain: str = ""  # 화면에 보이는 글에서 조항 번호를 뺀 것 — 표는 칸 사이 탭 · 줄 사이 줄바꿈, 흐름도는 글마다 한 줄, 코드와 못 그린 흐름도는 원문 글
+
+    @cached_property
+    def text_hash(self) -> str:
+        """블록 글의 해시 — 초안 확인 · 버리기가 "화면에서 본 그 글인지"를, 번역 확인(A6)이 "그 뒤로 바뀌지 않았는지"를 이것으로 본다. 조항 번호를 빼 두어
+        번호를 다시 매겨도 그대로다."""
+        return hashlib.sha256(self.plain.encode()).hexdigest()[:TEXT_HASH_CHARS]
 
 
 @dataclass(frozen=True)
-class _Insert:
+class PairInsert:
     pos: int  # 이쪽 원문 글자 위치(Python) — API로 낼 때 UTF-16으로
     line: int  # 얹은 뒤 그 블록이 시작하는 줄
     text: str
@@ -102,14 +116,37 @@ class PairSide:
     tree: DocTree
 
     @cached_property
-    def _blocks(self) -> dict[str, _Block]:
+    def blocks(self) -> dict[str, PairBlock]:
         """표지가 있는 블록을 원문 차례로 — 같은 표지가 둘이면 먼저 나온 것(D12 — 저장이 둘째를 새 표지로 바꾼다)."""
         nodes = _collect_leaf_nodes(self.tree)
-        blocks: dict[str, _Block] = {}
+        blocks: dict[str, PairBlock] = {}
         for ref in self.parsed.blocks:
             if ref.id is not None and ref.id not in blocks:
                 blocks[ref.id] = _read_block(ref, nodes.get(ref.line_start))
         return blocks
+
+    @cached_property
+    def outline(self) -> dict[str, tuple[Any, ...]]:
+        """표지 → 그 블록에서 보이는 것과 둘러싼 겹의 종류 — 원문 한 곳을 고친 뒤 다른 블록이 그대로인지 견준다. 줄 번호는 넣지 않는다(위에서 글이 늘면 밀린다)."""
+        return {
+            block_id: (
+                block.kind, block.level, block.clause, block.plain, block.icons, block.table, block.ref.is_draft, block.links,
+                tuple(layer.kind for layer in self._layers.get(block.ref.line_start, ())),
+            )
+            for block_id, block in self.blocks.items()
+        }
+
+    def find_token(self, block_id: str) -> int | None:
+        """그 블록을 여는 토큰의 자리(parsed.tokens) — 글 조각의 원문 자리를 물을 때."""
+        return self._token_indexes.get(block_id)
+
+    @cached_property
+    def _token_indexes(self) -> dict[str, int]:
+        found: dict[str, int] = {}
+        for index, token in enumerate(self.parsed.tokens):
+            if token.type in _LEAF_TOKENS and "id" in token.attrs:
+                found.setdefault(str(token.attrs["id"]), index)
+        return found
 
     @cached_property
     def _layers(self) -> dict[int, tuple[_Layer, ...]]:
@@ -125,7 +162,7 @@ def build_pair_side(lang: str, source: str) -> PairSide:
 def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
     """이쪽(mine) 원문의 짝 검사 — 줄 · block_id · 고침은 이쪽 글 기준. 짝 없음은 블록이 빠진 쪽에만, 나머지는 두 쪽이 같은 짝에
     함께 받는다. 표지가 없는 블록(저장 전 새 블록)은 짝을 짓지 않는다. 차례는 collect_checks와 같다(줄 → 막음 먼저 → 코드)."""
-    ours, theirs = mine._blocks, other._blocks
+    ours, theirs = mine.blocks, other.blocks
     issues = _check_front_matter(mine.parsed, other.parsed)
     issues.extend(_check_front_matter_lang(mine, other))
     issues.extend(_check_missing(mine, other))
@@ -139,17 +176,42 @@ def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
 
 def find_insert_spot(mine: PairSide, other: PairSide, block_id: str) -> tuple[int, int]:
     """(글 위치, 줄) — other에만 있는 블록을 mine에 넣을 자리. 줄은 얹은 뒤 그 블록이 시작할 줄(글 끝을 넘을 수 있다)."""
-    theirs = other._blocks
-    if block_id not in theirs:
-        raise ValueError(f"block {block_id} is not in the {other.lang} source")
-    anchor = next(found for found_id, found in _iter_anchors(mine._blocks, theirs) if found_id == block_id)
-    insert = _build_missing_insert(mine, other, block_id, anchor)
+    insert = build_missing_insert(mine, other, block_id)
     return insert.pos, insert.line
+
+
+def find_untranslated(mine: PairSide, other: PairSide, block_id: str) -> Untranslated | None:
+    """두 쪽에 다 있는 블록의 이쪽 글이 번역되지 않은 채인지 — pair_same_text · pair_wrong_lang과 같은 판정이다. wrong_lang은 글자의 절반 넘게 다른 언어일 때만:
+    반쯤 옮긴 글은 사람이 쓰던 것이라 AI 초안이 건드리지 않는다(D78)."""
+    block, partner = mine.blocks[block_id], other.blocks[block_id]
+    pairs = _pair_texts(block, partner)
+    if _is_same_text(block, partner, pairs):
+        return "same_text"
+    if _find_left_text(pairs, mine.lang) is None:
+        return None
+    return "wrong_lang" if is_mostly_wrong_lang(" ".join(text.text for text in block.texts.values()), mine.lang) else None
+
+
+def list_insert_anchors(mine: PairSide, other: PairSide) -> dict[str, str | None]:
+    """other의 블록마다 build_missing_insert에 줄 anchor_id — 그 앞에서 mine에도 있는 가장 가까운 블록의 표지."""
+    return dict(_iter_anchors(mine.blocks, other.blocks))
 
 
 def read_block_text(parsed: ParsedDocument, block: BlockRef) -> str:
     """표지까지 포함한 블록 원문 — 표 · 울타리는 위 표지 줄부터, 목록 · 인용 안이면 그 줄의 머리("- " · "> ")까지, 끝 줄바꿈 없이."""
     return "\n".join(parsed.lines[_find_text_start(block) : block.line_end])
+
+
+def find_block_range(parsed: ParsedDocument, block: BlockRef) -> tuple[int, int]:
+    """read_block_text의 글이 원문에서 차지하는 자리(끝 줄바꿈 앞까지)."""
+    last = block.line_end - 1
+    return parsed.line_starts[_find_text_start(block)], parsed.line_starts[last] + len(parsed.lines[last])
+
+
+def rewrite_block_text(parsed: ParsedDocument, block: BlockRef, edits: Sequence[TextEdit]) -> str:
+    """read_block_text의 글에 그 블록 안의 고침(원문 위치)을 얹은 것 — 글 조각만 바꾼 사본을 다른 언어에 넣을 때."""
+    base = parsed.line_starts[_find_text_start(block)]
+    return apply_edits(read_block_text(parsed, block), [TextEdit(edit.start - base, edit.end - base, edit.text) for edit in edits])
 
 
 def _find_text_start(block: BlockRef) -> int:
@@ -187,18 +249,18 @@ def _can_read_header(parsed: ParsedDocument) -> bool:
 
 def _check_missing(mine: PairSide, other: PairSide) -> list[Issue]:
     """other에만 있는 블록마다 넣을 자리의 고침 하나 — 같은 자리에 여럿이면 other 차례로 이어 얹힌다(고침마다 앞을 빈 줄로 가른다)."""
-    ours, theirs = mine._blocks, other._blocks
+    ours, theirs = mine.blocks, other.blocks
     issues: list[Issue] = []
     for block_id, anchor in _iter_anchors(ours, theirs):
         if block_id in ours:
             continue
-        insert = _build_missing_insert(mine, other, block_id, anchor)
+        insert = _build_missing(mine, other, block_id, anchor)
         fix = (TextEdit(insert.pos, insert.pos, insert.text),)
         issues.append(Issue("pair_missing", "block", insert.line, {"lang": other.lang}, block_id, fix))
     return issues
 
 
-def _iter_anchors(ours: Mapping[str, _Block], theirs: Mapping[str, _Block]) -> Iterator[tuple[str, str | None]]:
+def _iter_anchors(ours: Mapping[str, PairBlock], theirs: Mapping[str, PairBlock]) -> Iterator[tuple[str, str | None]]:
     """theirs 차례의 블록마다 (표지, 그 앞에서 ours에도 있는 가장 가까운 블록의 표지) — 한 번 훑어 모든 빠진 블록의 자리를 찾는다."""
     anchor: str | None = None
     for block_id in theirs:
@@ -207,10 +269,28 @@ def _iter_anchors(ours: Mapping[str, _Block], theirs: Mapping[str, _Block]) -> I
             anchor = block_id
 
 
-def _build_missing_insert(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> _Insert:
-    """other에만 있는 블록을 mine에 넣는 고침 — 자리는 _find_insert_line, 글은 그 블록 원문(표지 · 목록 머리 · 들여쓰기째)."""
+def build_missing_insert(
+    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None = None, *, text: str | None = None, is_draft: bool = False
+) -> PairInsert:
+    """other에만 있는 블록을 mine에 넣는 고침 — 자리는 _find_insert_line, 글은 그 블록 원문(표지 · 목록 머리 · 들여쓰기째).
+    짝 없음 고침(기본)은 다른 언어로 베끼는 것이라 초안 표시를 뗀다(D74). AI 초안(A4)은 text에 옮긴 블록 글(표지 · 머리째, 쓰는 글은 other의 블록 글과 같은 꼴)을
+    주고 is_draft로 표시를 단다 — 자리 · 빈 줄 · 겹 안에 드는 것은 같은 길이다. anchor_id(other 차례에서 바로 앞의 짝 블록)는 이미 아는 부르는 쪽만 준다 — 없으면
+    여기서 찾고, 앞에 짝이 정말 없으면 mine의 맨 앞이다."""
+    if block_id not in other.blocks:
+        raise ValueError(f"block {block_id} is not in the {other.lang} source")
+    if anchor_id is None:
+        anchor_id = next(found for found_id, found in _iter_anchors(mine.blocks, other.blocks) if found_id == block_id)
+    return _build_missing(mine, other, block_id, anchor_id, text=text, is_draft=is_draft)
+
+
+def _build_missing(
+    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None, *, text: str | None = None, is_draft: bool = False
+) -> PairInsert:
+    """anchor_id를 아는 넣기 — 빠진 블록을 모두 내는 짝 검사가 블록마다 처음부터 훑지 않게 가른다(블록 수의 제곱)."""
     after = _find_insert_line(mine, other, block_id, anchor_id)
-    return _build_insert(mine.parsed, after, read_block_text(other.parsed, other._blocks[block_id].ref))
+    ref = other.blocks[block_id].ref
+    body = remove_draft_marks(read_block_text(other.parsed, ref) if text is None else text)
+    return _build_insert(mine.parsed, after, add_draft_mark(body, ref.kind) if is_draft else body)
 
 
 def _find_insert_line(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> int:
@@ -218,17 +298,17 @@ def _find_insert_line(mine: PairSide, other: PairSide, block_id: str, anchor_id:
     기준 블록(앞 짝 블록, 없으면 이쪽 첫 블록)을 둘러싼 겹 가운데 빠진 블록이 들지 않은 바깥 겹이 있으면 그 겹의 끝 줄 뒤
     (앞에 짝이 없으면 여는 줄 앞)에 넣는다. 상자는 여닫는 ":::" 줄이 있어 그 안 블록 끝 줄에 붙이면 사본이 상자에 들고,
     목록 항목 안 Why 상자면 다음 항목이 상자를 닫아 남은 ":::"가 문단이 된다."""
-    missing = other._layers.get(other._blocks[block_id].ref.line_start, ())
+    missing = other._layers.get(other.blocks[block_id].ref.line_start, ())
     if anchor_id is not None:
-        anchor = mine._blocks[anchor_id].ref
+        anchor = mine.blocks[anchor_id].ref
         layers = mine._layers.get(anchor.line_start, ())
-        kept = _count_shared_layers(layers, other._layers.get(other._blocks[anchor_id].ref.line_start, ()), missing)
+        kept = _count_shared_layers(layers, other._layers.get(other.blocks[anchor_id].ref.line_start, ()), missing)
         return anchor.line_end - 1 if kept == len(layers) else layers[kept].last
     if not mine.parsed.blocks:
         return _find_top_spot(mine.parsed)
     first = mine.parsed.blocks[0]
     layers = mine._layers.get(first.line_start, ())
-    partner = other._blocks.get(first.id) if first.id is not None else None
+    partner = other.blocks.get(first.id) if first.id is not None else None
     partner_layers = other._layers.get(partner.ref.line_start, ()) if partner is not None else missing  # 짝 없는 첫 블록은 종류만 견준다
     kept = _count_shared_layers(layers, partner_layers, missing)
     return _find_top_spot(mine.parsed) if kept == len(layers) else layers[kept].first - 1
@@ -292,20 +372,20 @@ def _find_top_spot(parsed: ParsedDocument) -> int:
     return next((n for n in range(len(parsed.lines) - 1, -1, -1) if parsed.lines[n].strip()), -1)
 
 
-def _build_insert(parsed: ParsedDocument, after: int, text: str) -> _Insert:
+def _build_insert(parsed: ParsedDocument, after: int, text: str) -> PairInsert:
     """after 줄 뒤(_find_insert_line)에 빈 줄로 갈라 넣는다 — 앞 글과 붙으면 한 문단이 되고, 뒤 글과 붙으면 표의 행 ·
     setext 제목이 된다."""
     head = _QUOTE_HEAD_RE.match(text)
     blank = head.group() if head else ""
     if after < 0:
-        return _Insert(0, 0, text + "\n" + blank + "\n")
+        return PairInsert(0, 0, text + "\n" + blank + "\n")
     lines = parsed.lines
     is_after_blank = _is_blank(lines[after], blank)
     has_text_next = after + 1 < len(lines) and not _is_blank(lines[after + 1], blank)
     lead = "\n" if is_after_blank else "\n" + blank + "\n"
     tail = "\n" + blank if has_text_next else ""
     pos = parsed.line_starts[after] + len(lines[after])
-    return _Insert(pos, after + (1 if is_after_blank else 2), lead + text + tail)
+    return PairInsert(pos, after + (1 if is_after_blank else 2), lead + text + tail)
 
 
 def _is_blank(line: str, blank: str) -> bool:
@@ -316,8 +396,8 @@ def _is_blank(line: str, blank: str) -> bool:
 def _find_out_of_order(mine: PairSide, other: PairSide) -> set[str]:
     """영어 차례에 놓은 다른 언어 자리의 가장 긴 증가 부분열 밖 — 두 쪽 검사가 같은 블록을 고르게 늘 영어(PRIMARY_LANG)를 기준으로."""
     primary, secondary = (other, mine) if other.lang == PRIMARY_LANG else (mine, other)
-    positions = {block_id: index for index, block_id in enumerate(secondary._blocks)}
-    paired = [block_id for block_id in primary._blocks if block_id in positions]
+    positions = {block_id: index for index, block_id in enumerate(secondary.blocks)}
+    paired = [block_id for block_id in primary.blocks if block_id in positions]
     kept = _find_in_order([positions[block_id] for block_id in paired])
     return {block_id for block_id in paired if positions[block_id] not in kept}
 
@@ -345,7 +425,7 @@ def _find_in_order(values: Sequence[int]) -> set[int]:
     return kept
 
 
-def _check_pair(block: _Block, partner: _Block, mine: PairSide, *, is_in_order: bool) -> list[Issue]:
+def _check_pair(block: PairBlock, partner: PairBlock, mine: PairSide, *, is_in_order: bool) -> list[Issue]:
     """같은 표지의 두 블록 — 종류가 다르면 제목 · 표 · 흐름도의 모양은 견주지 않는다(종류가 먼저 맞아야 한다)."""
     line, block_id = block.ref.line_start, block.ref.id
     issues: list[Issue] = []
@@ -371,11 +451,11 @@ def _check_pair(block: _Block, partner: _Block, mine: PairSide, *, is_in_order: 
     return issues
 
 
-def _check_texts(block: _Block, partner: _Block, lang: str) -> list[Issue]:
+def _check_texts(block: PairBlock, partner: PairBlock, lang: str) -> list[Issue]:
     """글 검사(모두 경고) — 짝인 글끼리 견주고, 걸린 것은 코드마다 이슈 하나로 모은다(줄은 걸린 첫 글). 짝이 없는 흐름도 글은 모양 검사가 이미 알린다."""
     block_id = block.ref.id
     issues: list[Issue] = []
-    pairs = [(text, partner.texts[key]) for key, text in block.texts.items() if key in partner.texts and text.is_written == partner.texts[key].is_written]
+    pairs = _pair_texts(block, partner)
     same = [ours for ours, theirs in pairs if ours.text == theirs.text]
     differing = [(ours, theirs) for ours, theirs in pairs if ours.text != theirs.text]
     numbers = _gather_gaps((ours.line, *find_unmatched_numbers(ours.numbers, theirs.numbers)) for ours, theirs in differing)
@@ -387,16 +467,31 @@ def _check_texts(block: _Block, partner: _Block, lang: str) -> list[Issue]:
     if units is not None:
         line, mine_units, other_units = units
         issues.append(Issue("pair_units", "warn", line, {"mine": format_unit_values(mine_units), "other": format_unit_values(other_units)}, block_id))
-    if same and len(same) == len(block.texts) == len(partner.texts):  # 통째로 같다 — 사본 그대로다(D23)
+    if _is_same_text(block, partner, pairs):
         if any(_WORD_RE.search(text.text) for text in same):
             issues.append(Issue("pair_same_text", "warn", block.ref.line_start, block_id=block_id))
     elif untranslated := [text for text in same if _should_translate(text)]:  # 흐름도의 몇 상자만 같다 — 모양 고침이 들여온 다른 언어 글도 여기서 드러난다
         names = format_flowchart_names([text.name for text in untranslated])
         issues.append(Issue("pair_flowchart_text", "warn", untranslated[0].line, {"boxes": names}, block_id))
-    left = next((ours for ours, _ in differing if _is_left_untranslated(ours, lang)), None)  # 이쪽 글만 — 남은 글이 있는 쪽에
+    left = _find_left_text(pairs, lang)
     if left is not None:
         issues.append(Issue("pair_wrong_lang", "warn", left.line, block_id=block_id))
     return issues
+
+
+def _pair_texts(block: PairBlock, partner: PairBlock) -> list[tuple[_Text, _Text]]:
+    return [(text, partner.texts[key]) for key, text in block.texts.items() if key in partner.texts and text.is_written == partner.texts[key].is_written]
+
+
+def _is_same_text(block: PairBlock, partner: PairBlock, pairs: Sequence[tuple[_Text, _Text]]) -> bool:
+    """글이 통째로 같다 — 사본 그대로다(D23). 견줄 글이 없는 블록(코드)은 아니다."""
+    same = sum(ours.text == theirs.text for ours, theirs in pairs)
+    return same > 0 and same == len(block.texts) == len(partner.texts)
+
+
+def _find_left_text(pairs: Sequence[tuple[_Text, _Text]], lang: str) -> _Text | None:
+    """짝과 다르면서 그 언어로 쓰이지 않은 첫 글 — 이쪽 글만 본다(남은 글이 있는 쪽에 낸다)."""
+    return next((ours for ours, theirs in pairs if ours.text != theirs.text and _is_left_untranslated(ours, lang)), None)
 
 
 def _gather_gaps(gaps: Iterable[tuple[int, Sequence[Value], Sequence[Value]]]) -> tuple[int, list[Value], list[Value]] | None:
@@ -423,7 +518,7 @@ def _is_left_untranslated(text: _Text, lang: str) -> bool:
     return is_wrong_lang_text(text.text, lang)
 
 
-def _is_heading_different(block: _Block, partner: _Block) -> bool:
+def _is_heading_different(block: PairBlock, partner: PairBlock) -> bool:
     """제목은 단계 · 조항 번호를, 문단은 한쪽이라도 7마디 이상 번호(조항 문단)일 때 번호를 견준다. 번호 끝 점 꼴은 보지 않는다."""
     if block.kind == "heading":
         return (block.level, block.clause) != (partner.level, partner.clause)
@@ -432,11 +527,11 @@ def _is_heading_different(block: _Block, partner: _Block) -> bool:
     return False
 
 
-def _is_clause_paragraph(block: _Block) -> bool:
+def _is_clause_paragraph(block: PairBlock) -> bool:
     return block.clause is not None and len(block.clause) >= PARAGRAPH_CLAUSE_MIN_DEPTH
 
 
-def _format_heading(block: _Block) -> str:
+def _format_heading(block: PairBlock) -> str:
     number = ".".join(map(str, block.clause)) if block.clause else ""
     if block.level is not None:
         return ("#" * block.level + " " + number).rstrip()
@@ -480,51 +575,54 @@ def _collect_leaf_nodes(tree: DocTree) -> dict[int, Node]:
     return nodes
 
 
-def _read_block(ref: BlockRef, node: Node | None) -> _Block:
+def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
     """견줄 값을 한 번에 — 종류 · 제목 단계와 번호 · 글 · 아이콘 · 표와 흐름도의 모양."""
     if node is None:  # 나무가 표지 블록마다 노드를 두므로 오지 않는다 — 와도 짝은 짓고 견줄 글이 없을 뿐
-        return _Block(ref, _FALLBACK_KINDS[ref.kind])
+        return PairBlock(ref, _FALLBACK_KINDS[ref.kind])
     kind = node["t"]
     if kind == "code":
-        return _Block(ref, kind)
+        return PairBlock(ref, kind, plain=node["v"])
     if kind == "flowchart":
         return _read_flowchart(ref, node)
     texts: list[str] = []
     icons: list[str] = []
+    links: list[str] = []
     table = None
     rows: list[str] = []
     if kind == "table":
         for row in node["rows"]:
             first = len(texts)
             for cell in row["cells"]:
-                _read_inlines(cell["c"], texts, icons)
+                _read_inlines(cell["c"], texts, icons, links)
                 texts.append(" ")
             rows.append("".join(texts[first:]))
         spans = tuple(tuple((cell["cs"], cell["rs"]) for cell in row["cells"]) for row in node["rows"])
         table = _TableShape((len(node["rows"]), len(node["aligns"]), node["header_rows"]), spans)
     else:
-        _read_inlines(node["c"], texts, icons)
+        _read_inlines(node["c"], texts, icons, links)
     text = "".join(texts).strip()
     clause = read_clause_number(text) if kind in ("heading", "para") else None
     counted = text
     if clause is not None and (kind == "heading" or len(clause[0]) >= PARAGRAPH_CLAUSE_MIN_DEPTH):
         counted = text[clause[2] :]
-    return _Block(
+    return PairBlock(
         ref=ref,
         kind=kind,
         level=node.get("level"),
         clause=clause[0] if clause is not None else None,
         texts={"": _Text(" ".join(text.split()), counted, ref.line_start, tuple(rows))},
         icons=tuple(icons),
+        links=tuple(links),
         table=table,
+        plain=_CELL_EDGE_RE.sub(r"\1", _SPACES_RE.sub(" ", read_visible_text(node))).strip(" ") if kind == "table" else " ".join(counted.split()),
     )
 
 
-def _read_flowchart(ref: BlockRef, node: Node) -> _Block:
+def _read_flowchart(ref: BlockRef, node: Node) -> PairBlock:
     """흐름도의 글은 검토의 블록 글과 같은 것(list_labels — 상자 글 다음에 화살표 글)을 하나씩 — 이름이 두 언어의 짝 열쇠다."""
-    chart = read_pair_chart(node)
+    chart, plain = read_pair_chart(node), read_visible_text(node)
     if chart is None:
-        return _Block(ref, node["t"])
+        return PairBlock(ref, node["t"], plain=plain)
     boxes = {box.id: box for box in chart.boxes}
     texts: dict[str, _Text] = {}
     for label in list_labels(chart):
@@ -532,11 +630,11 @@ def _read_flowchart(ref: BlockRef, node: Node) -> _Block:
         text, line = " ".join(label.text.split()), ref.line_start + 1 + label.line
         is_written = bool(text) if label.is_arrow else bool(get_written_text(boxes[label.name]))
         texts[label.name] = _Text(text, label.text, line, name=name, is_arrow=label.is_arrow, is_written=is_written)
-    return _Block(ref, node["t"], texts=texts, chart=chart)
+    return PairBlock(ref, node["t"], texts=texts, chart=chart, plain=plain)
 
 
-def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str]) -> None:
-    """인라인 글(text · code · raw의 v, soft · br은 공백)과 아이콘 키를 차례대로 — 그림 alt · 링크 주소는 글이 아니다."""
+def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str], links: list[str]) -> None:
+    """인라인 글(text · code · raw의 v, soft · br은 공백)과 아이콘 키 · 링크 주소를 차례대로 — 그림 alt · 링크 주소는 글이 아니다."""
     for node in nodes:
         kind = node["t"]
         if kind in ("text", "code", "raw"):
@@ -545,5 +643,7 @@ def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str]) -> 
             texts.append(" ")
         elif kind == "icon":
             icons.append(node["key"])
+        elif kind == "link":
+            links.append(node["href"])
         if "c" in node:
-            _read_inlines(node["c"], texts, icons)
+            _read_inlines(node["c"], texts, icons, links)

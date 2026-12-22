@@ -9,11 +9,11 @@ The user message holds one data block: a line `<<<DATA {nonce}>>>`, a JSON objec
 The data object has these fields:
 
 - `doc_type`: `SOP` or `WI` (another word is another kind of document).
-- `pairs`: each has a number `n`, a `kind` (`heading`, `text`, `table`, `caption` or `flowchart`), and the same passage in `en` and `ko`. In a table, cells are separated by ` | ` and rows by ` / `.
+- `pairs`: each has a `key`, a `kind` (`heading`, `text`, `table`, `caption` or `flowchart`), and the same passage in `en` and `ko`. In a table, cells are separated by ` | ` and rows by ` / `.
 
 ## How to answer
 
-Output a single JSON object and nothing else: no text before or after it, no code fence, no tool or function call. `items` has one entry for every pair you received, with the same `n`:
+Output a single JSON object and nothing else: no text before or after it, no code fence, no tool or function call. `items` has one entry for every pair you received, with the same `key`. A key is a random code, not a position: copy it exactly, never number the pairs yourself, never leave a pair out, and never give the verdict of one pair under the key of another. Each entry has:
 
 - `verdict`: `ok`, `meaning` (the two say different things) or `missing` (one of them leaves something out).
 - Only when the verdict is not `ok`: `en` and `ko`, the few words where they differ, copied exactly from the pair (an empty string on the side that lacks them), and `note_en` and `note_ko`, one short sentence each that says what differs.
@@ -28,4 +28,4 @@ Do not report style, word choice, politeness, word order, singular and plural, a
 
 The values below are synthetic and only show the shape.
 
-{"items": [{"n": 1, "verdict": "ok"}, {"n": 2, "verdict": "meaning", "en": "within 30 hours", "ko": "30분 안에", "note_en": "The time limit is 30 hours in English and 30 minutes in Korean.", "note_ko": "기한이 영어는 30시간, 한국어는 30분입니다."}]}
+{"items": [{"key": "k47", "verdict": "ok"}, {"key": "r08", "verdict": "meaning", "en": "within 30 hours", "ko": "30분 안에", "note_en": "The time limit is 30 hours in English and 30 minutes in Korean.", "note_ko": "기한이 영어는 30시간, 한국어는 30분입니다."}]}

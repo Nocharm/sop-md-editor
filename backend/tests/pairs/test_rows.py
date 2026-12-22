@@ -103,3 +103,35 @@ def test_pair_rows_carry_both_sides_issues() -> None:
     assert [lang for lang, _ in missing] == ["ko"] and missing[0][1].args == {"lang": "en"}
     assert missing[0][1].line >= BODY_LINE
     assert sorted(lang for lang, issue in by_id["b-p001"].issues if issue.code == "pair_numbers") == ["en", "ko"]
+
+
+def test_pair_rows_tell_the_chapter_the_draft_mark_and_what_can_be_drafted() -> None:
+    en = make_side("en", "Intro. {#b-p000}\n\n# 1 Purpose {#b-h001}\n\n## 1.1 Safety {#b-h011}\n\nOne. {#b-p001 .ai-draft}\n\n# 2 Scope {#b-h002}\n\n둘. {#b-p002}\n")
+    ko = make_side("ko", "머리말. {#b-p000}\n\n# 1 목적 {#b-h001}\n\n## 1.1 안전 {#b-h011}\n\n하나. {#b-p001}\n\n한국어만. {#b-p009}\n\n# 2 범위 {#b-h002}\n\n둘. {#b-p002}\n")
+
+    rows = {row.block_id: row for row in build_pair_rows(en, ko, icons={"en": {}, "ko": {}}, draftable={"en": {"b-p002", "b-p009"}})}
+
+    assert {block_id: row.chapter for block_id, row in rows.items()} == {
+        "front-matter": None, "b-p000": None, "b-h001": "b-h001", "b-h011": "b-h001", "b-p001": "b-h001", "b-p009": "b-h001", "b-h002": "b-h002", "b-p002": "b-h002",
+    }
+    assert [block_id for block_id, row in rows.items() if row.sides["en"] is not None and row.sides["en"].is_draft] == ["b-p001"]
+    assert [(lang, block_id) for block_id, row in rows.items() for lang, cell in row.sides.items() if cell is not None and cell.can_draft] == [("en", "b-p002")]
+    assert rows["b-p009"].sides["en"] is None  # a block this language does not have has no cell to say it in
+    assert rows["b-p002"].sides["en"].text_hash == rows["b-p002"].sides["ko"].text_hash != rows["b-p001"].sides["ko"].text_hash
+    assert all(len(cell.text_hash) == 16 for row in rows.values() for cell in row.sides.values() if cell is not None)
+
+
+def test_a_few_rows_are_the_same_as_in_the_whole_view() -> None:
+    en, ko = make_side("en", EN + "\nThird. {#b-p003}\n"), make_side("ko", KO)
+    icons = {"en": {}, "ko": {}}
+
+    whole = {row.block_id: row for row in build_pair_rows(en, ko, icons=icons)}
+
+    assert build_pair_rows(en, ko, icons=icons, only={"b-p003", "b-p001", "b-nope"}) == [whole["b-p001"], whole["b-p003"]]
+    assert build_pair_rows(en, ko, icons=icons, only={"front-matter"}) == [whole["front-matter"]] and build_pair_rows(en, ko, icons=icons, only=set()) == []
+
+
+def test_the_header_row_has_a_hash_of_its_values() -> None:
+    rows = [build_pair_rows(make_side("en", EN), make_side("ko", KO), icons={"en": {}, "ko": {}})[0] for _ in range(2)]
+
+    assert rows[0] == rows[1] and rows[0].sides["en"].text_hash != rows[0].sides["ko"].text_hash
