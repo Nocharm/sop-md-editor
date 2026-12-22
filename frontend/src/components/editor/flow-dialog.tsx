@@ -11,7 +11,7 @@ import { Icon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
 import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
-import { formatFlowchart, type FlowGraph, type FlowKind, type ParseFlowchartOut } from "@/lib/api-flowchart";
+import { drawFlowchart, formatFlowchart, isTooBigToDraw, type FlowGraph, type FlowKind, type ParseFlowchartOut } from "@/lib/api-flowchart";
 import type { Issue } from "@/lib/api-preview";
 import {
   addBox,
@@ -124,7 +124,7 @@ export function FlowDialog({ lang, source, onApply, onClose }: FlowDialogProps) 
 
   const graph = history.present;
   const isDirty = graph !== initial; // 되돌려 처음으로 오면 고친 것이 없다
-  const { drawn, isPending, error: drawError } = useFlowDrawing(graph, source?.parsed.drawing ?? null);
+  const { drawn, isPending, error: drawError, retry } = useFlowDrawing(graph, source?.parsed.drawing ?? null);
   // 되돌리면 고른 상자 · 화살표가 사라질 수 있다 — 있는 것만
   const box = graph.boxes.find(({ id }) => id === picked.boxId) ?? null;
   const arrowIndex = picked.arrow !== null && box !== null && graph.arrows[picked.arrow]?.source === box.id ? picked.arrow : null;
@@ -211,11 +211,14 @@ export function FlowDialog({ lang, source, onApply, onClose }: FlowDialogProps) 
   }
 
   async function handleApply() {
-    const sent = pinDrawnCells(graph, drawn);
+    let sent = graph;
     setIsBusy(true);
     setFailure(null);
     setIsAsking(false);
     try {
+      // 지금 그래프의 그림을 받은 뒤에만 쓴다 — 너무 커서 그리지 못하는 흐름도를 넣으면 다시 열 수 없고, 자동으로 놓인 칸도 그 그림에서 읽는다
+      const current = drawn?.graph === graph ? drawn : { graph, drawing: (await drawFlowchart(graph)).drawing };
+      sent = pinDrawnCells(graph, current);
       const markdown = await formatFlowchart(sent, source?.markdown ?? null);
       if (!isClosed.current && !onApply(markdown)) setFailure({ kind: "not-applied", text: markdown });
     } catch (error) {
@@ -253,7 +256,7 @@ export function FlowDialog({ lang, source, onApply, onClose }: FlowDialogProps) 
       <Button data-testid="flow-cancel" onClick={handleClose}>
         {t("common.cancel")}
       </Button>
-      <Button variant="primary" data-testid="flow-apply" disabled={isBusy || graph.boxes.length === 0} aria-busy={isBusy} onClick={() => void handleApply()}>
+      <Button variant="primary" data-testid="flow-apply" disabled={isBusy || graph.boxes.length === 0 || isTooBigToDraw(drawError)} aria-busy={isBusy} onClick={() => void handleApply()}>
         {t("flow.apply")}
       </Button>
     </>
@@ -273,7 +276,7 @@ export function FlowDialog({ lang, source, onApply, onClose }: FlowDialogProps) 
           onArrange={() => edit(clearCells(graph), picked)}
         />
         {source ? <LostLines issues={source.parsed.issues} /> : null}
-        {failure || drawError !== null ? <FlowProblem failure={failure} drawError={drawError} /> : null}
+        {failure || drawError !== null ? <FlowProblem failure={failure} drawError={drawError} isDrawn={drawn !== null} onDrawAgain={retry} /> : null}
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_18.75rem] grid-rows-[minmax(0,1fr)] gap-3">
           {/* 그림 칸을 받는 동안에도 오른쪽 칸이 제자리에 있게 자리를 먼저 잡는다 */}
           <div className="min-h-0 min-w-0">
@@ -389,19 +392,37 @@ function LostLines({ issues }: { issues: readonly Issue[] }) {
   );
 }
 
-function describeProblem(failure: ApplyFailure | null, drawError: unknown, t: Translate): string {
-  if (failure === null) return t("flow.draw-failed", { reason: describeApiError(drawError, t) });
-  return failure.kind === "failed" ? t("flow.apply-failed", { reason: describeApiError(failure.error, t) }) : t("flow.not-applied");
+interface FlowProblemProps {
+  failure: ApplyFailure | null;
+  drawError: unknown;
+  isDrawn: boolean; // 앞의 그림이라도 보인다
+  onDrawAgain: () => void;
 }
 
-function FlowProblem({ failure, drawError }: { failure: ApplyFailure | null; drawError: unknown }) {
+function describeProblem({ failure, drawError, isDrawn }: FlowProblemProps, t: Translate): string {
+  if (failure?.kind === "not-applied") return t("flow.not-applied");
+  const error = failure ? failure.error : drawError;
+  if (isTooBigToDraw(error)) return t("flow.too-big");
+  const reason = describeApiError(error, t);
+  if (failure) return t("flow.apply-failed", { reason });
+  return t(isDrawn ? "flow.draw-failed" : "flow.draw-none", { reason });
+}
+
+function FlowProblem(props: FlowProblemProps) {
   const t = useT();
+  const { failure, drawError, onDrawAgain } = props;
   const text = failure?.text ?? null;
+  const canDrawAgain = drawError !== null && !(drawError instanceof ApiError && drawError.code !== null); // 규칙으로 거절한 그래프는 다시 청해도 같은 답이다
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <p data-testid="flow-error" role="alert" className="text-danger">
-        {describeProblem(failure, drawError, t)}
+        {describeProblem(props, t)}
       </p>
+      {canDrawAgain ? (
+        <Button size="sm" data-testid="flow-draw-again" onClick={onDrawAgain}>
+          {t("flow.draw-again")}
+        </Button>
+      ) : null}
       {text !== null ? <CopyTextButton testId="flow-copy" size="sm" label={t("flow.copy")} readText={() => text} /> : null}
     </div>
   );

@@ -20,6 +20,7 @@ installDomHarness();
 
 const DRAW = "POST /api/dialect/flowcharts/draw";
 const FORMAT = "POST /api/dialect/flowcharts/format";
+const TOO_BIG = () => json(422, { detail: { code: "flowchart_invalid", reason: "too_big" } });
 const BLOCK = "```mermaid\nflowchart TD\n    n1 --> n2\n```"; // 고치던 블록의 줄
 const WRITTEN = "```mermaid\n(the server wrote this)\n```";
 
@@ -386,12 +387,46 @@ describe("FlowDialog — applying", () => {
     expect(handlers.onApply).not.toHaveBeenCalled();
   });
 
-  it("says why the chart cannot be drawn, with nothing to copy, and keeps the last drawing", async () => {
-    await mountDialog({ graph: makeSampleGraph() }, { [DRAW]: () => json(422, { detail: { code: "flowchart_invalid", reason: "too_big" } }) });
+  it("does not write a chart too large to draw — it could not be opened again — and keeps the last drawing", async () => {
+    await mountDialog({ graph: makeSampleGraph() }, { [DRAW]: TOO_BIG });
     await clickTestId("flow-add-process");
     await waitForDrawing();
-    expect(readTestId("flow-error")).toBe(`The drawing is not up to date — ${MESSAGES.en["rule.flowchart_invalid.too_big"]}`);
-    expect(hasTestId("flow-copy")).toBe(false);
+    expect(readTestId("flow-error")).toBe(MESSAGES.en["flow.too-big"]);
+    expect(findTestId<HTMLButtonElement>("flow-apply").disabled).toBe(true);
+    expect(hasTestId("flow-draw-again")).toBe(false); // 같은 그래프는 다시 청해도 같은 답이다
+    expect(hasTestId("flow-box-n1")).toBe(true);
+    await clickTestId("flow-undo");
+    expect(hasTestId("flow-error")).toBe(false);
+    expect(findTestId<HTMLButtonElement>("flow-apply").disabled).toBe(false);
+  });
+
+  it("draws before it writes, so a chart too large does not slip in while its drawing is on the way", async () => {
+    const { fetchMock, handlers } = await mountDialog({ graph: makeSampleGraph() }, { [DRAW]: TOO_BIG });
+    await clickTestId("flow-add-process");
+    await clickTestId("flow-apply"); // 그림을 청하기도 전에
+    expect(listCalls(fetchMock)).toEqual([DRAW]);
+    expect(readTestId("flow-error")).toBe(MESSAGES.en["flow.too-big"]);
+    expect(handlers.onApply).not.toHaveBeenCalled();
+  });
+
+  it("writes the cells of the chart as it is now, not of the last drawing", async () => {
+    const graph = makeSampleGraph();
+    const placed = { ...graph, boxes: graph.boxes.map((box, index) => ({ ...box, row: index + 1, col: 1 })) };
+    const { fetchMock } = await mountDialog({ graph: placed });
+    await clickTestId("flow-add-process");
+    await clickTestId("flow-apply");
+    expect(listCalls(fetchMock)).toEqual([DRAW, FORMAT]);
+    expect(readBodies(fetchMock, FORMAT)[0].graph.boxes.map(({ row }) => row)).not.toContain(null);
+  });
+
+  it("draws again when asked — also when the very first drawing did not come", async () => {
+    let isUp = false;
+    await mountDialog({}, { [DRAW]: (init) => (isUp ? json(200, { drawing: drawGraph(JSON.parse(String(init?.body)).graph), issues: [] }) : json(503, {})) });
+    expect(readTestId("flow-error")).toBe(`The drawing did not come — ${MESSAGES.en["status.503"]}`);
+    expect(hasTestId("flow-box-n1")).toBe(false);
+    isUp = true;
+    await clickTestId("flow-draw-again");
+    expect(hasTestId("flow-error")).toBe(false);
     expect(hasTestId("flow-box-n1")).toBe(true);
   });
 

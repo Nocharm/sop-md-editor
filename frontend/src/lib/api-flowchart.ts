@@ -1,6 +1,6 @@
 // 흐름도 API — 흐름도 블록 글 ↔ 그래프 · 그림 값(backend app/checks/flowcharts.py, 계약 docs/architecture/flowchart-api.md 꼴 그대로). 저장하지 않는다.
 // 배치 · 선 · 크기 · Mermaid 글은 서버가 정한다 — 화면은 받은 값을 그린다. 길이의 단위는 pt, 칸(행 · 열)은 1부터 위 · 왼쪽에서.
-import { apiFetch } from "./api";
+import { ApiError, apiFetch } from "./api";
 import type { Issue } from "./api-preview";
 
 export type FlowKind = "process" | "decision" | "terminal"; // 처리 · 판단 · 시작/끝
@@ -90,6 +90,11 @@ export function parseFlowchart(markdown: string): Promise<ParseFlowchartOut> {
 /** 그래프 → 그림. 꼴 · 한도가 틀리면 422 flowchart_invalid {reason} */
 export function drawFlowchart(graph: FlowGraph, signal?: AbortSignal): Promise<DrawFlowchartOut> {
   return apiFetch<DrawFlowchartOut>("/api/dialect/flowcharts/draw", buildPostInit({ graph }, signal));
+}
+
+/** 그릴 수 없을 만큼 크다 — 쓰기(format)는 이것을 막지 않지만, 넣은 뒤에는 너무 커서 다시 열 수 없다 */
+export function isTooBigToDraw(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "flowchart_invalid" && error.context.reason === "too_big";
 }
 
 /** 그래프 → 블록 글. markdown은 고치던 블록의 줄(안쪽만 새로 쓴다), 새 흐름도면 null(울타리째) */
