@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from app.dialect import apply_edits, parse_document
-from app.templates.rules import RuleError, build_skeleton, check_template, parse_rules, parse_skeleton
+from app.templates.rules import RuleError, build_skeleton, check_template, find_section_name, parse_rules, parse_skeleton
 from app.templates.service import DEFAULTS_DIR
 
 SOP_DEFAULT = json.loads((DEFAULTS_DIR / "sop.json").read_text(encoding="utf-8"))
@@ -92,6 +92,12 @@ def test_section_extra_in_the_other_language_name_fixes_to_this_languages_name()
     assert "## 1.1 세부" in fixed  # 장(h1)만 — 템플릿에 없는 하위 제목은 그대로
     assert [i.code for i in check(fixed, lang="en")] == []
     assert any(i.code == "section_missing" for i in check(src.replace("# 1 목적 {#b-h001}\n", ""), lang="en"))
+
+
+def test_find_section_name_gives_the_chapter_name_of_this_language() -> None:
+    names = {("목적", "en"): "Purpose", ("적용   범위", "en"): "Scope", ("PROCEDURES", "ko"): "절차", ("Purpose", "en"): None, ("목적", "ko"): None, ("기타", "en"): None, ("", "en"): None}
+
+    assert {key: find_section_name(SOP_RULES, *key) for key in names} == names
 
 
 def test_section_extra_without_a_known_name_has_no_fix() -> None:

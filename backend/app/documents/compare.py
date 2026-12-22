@@ -4,6 +4,7 @@ import bisect
 import difflib
 import re
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from html import escape
 from typing import Any, Literal
@@ -153,12 +154,13 @@ def render_block_html(parsed: ParsedDocument, block_id: str, *, icons: Mapping[s
     return _BlockRenderer(parsed, icons).render(block)
 
 
-def render_blocks_html(parsed: ParsedDocument, *, icons: Mapping[str, IconView]) -> dict[str, str]:
-    """표지가 있는 블록마다 render_block_html과 같은 미리보기 — 나무를 한 번만 만든다(짝 보기가 블록마다 부르면 제곱으로 느려진다). 표지가 겹치면 먼저 나온 것."""
+def render_blocks_html(parsed: ParsedDocument, *, icons: Mapping[str, IconView], only: AbstractSet[str] | None = None) -> dict[str, str]:
+    """표지가 있는 블록마다 render_block_html과 같은 미리보기 — 나무를 한 번만 만든다(짝 보기가 블록마다 부르면 제곱으로 느려진다). 표지가 겹치면 먼저 나온 것.
+    only가 있으면 그 표지만(AI 초안은 한 번에 몇 행만 바꾼다)."""
     renderer = _BlockRenderer(parsed, icons)
     html: dict[str, str] = {}
     for block in parsed.blocks:
-        if block.id is not None and block.id not in html:
+        if block.id is not None and block.id not in html and (only is None or block.id in only):
             html[block.id] = renderer.render(block)
     return html
 

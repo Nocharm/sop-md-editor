@@ -12,6 +12,7 @@ _HANGUL_RE = re.compile(f"[{_HANGUL_CHARS}]")
 _LATIN_RE = re.compile("[A-Za-z]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
 _ENGLISH_WORD_RE = re.compile(r"(?<![A-Za-z])[A-Z]?[a-z]{2,}(?![A-Za-z])")  # 보통 영어 낱말 꼴 — mM · pH · NaCl · HCl 같은 단위와 화학식은 이 꼴이 아니다
+_CAPS_WORD_RE = re.compile(r"(?<![A-Za-z])[A-Z]{6,}(?![A-Za-z])")  # 모두 대문자로 쓴 낱말(WARNING) — 여섯 글자부터: 그보다 짧으면 대개 약어다(HPLC · ELISA)
 _UNIT_WORDS = frozenset("ml ul mg ug ng kg min mins hr hrs sec secs rpm psi psig bar kpa mpa mm cm nm um ph ppm ppb cfu mol".split())  # 낱말로 세지 않는 단위
 MIN_LATIN_WORDS = 3  # 한국어 쪽에 한글 없이 이만큼 이상의 영어 낱말이 있으면 번역이 안 된 글 — 올리면 짧은 글을 놓치고, 내리면 장비 · 약어 이름이 걸린다
 
@@ -31,6 +32,27 @@ def _compose(text: str) -> str:
     return text if text.isascii() else unicodedata.normalize("NFC", text)
 
 
+def _list_english_words(text: str) -> list[str]:
+    return [word for word in _ENGLISH_WORD_RE.findall(text) if word.lower() not in _UNIT_WORDS]
+
+
+def is_mostly_wrong_lang(text: str, lang: str) -> bool:
+    """글자의 절반 넘게 다른 언어인가(D78) — 한글 글자와 보통 꼴 영어 낱말의 글자를 견준다. 약어 · 단위 · 화학식은 두 언어가 그대로 같이 써서 어느 쪽으로도 세지 않는다
+    (세면 "SOP-QA-001에 따라 HPLC를 세척한다"가 반쯤 옮긴 글로 보인다)."""
+    text = _compose(text)
+    hangul, english = len(_HANGUL_RE.findall(text)), sum(map(len, _list_english_words(text)))
+    return hangul > english if lang == "en" else english > hangul
+
+
+def has_translatable_text(text: str, lang: str) -> bool:
+    """`lang`으로 옮길 글자가 있는가 — en: 한글이 있음. ko: 한글이 없고 보통 꼴이나 여섯 글자 넘는 대문자 영어 낱말이 있음. "10" · "mg" · "N/A" · "HPLC" ·
+    "SOP-QA-001"은 두 언어가 같다."""
+    text = _compose(text)
+    if lang == "en":
+        return _HANGUL_RE.search(text) is not None
+    return _HANGUL_RE.search(text) is None and (bool(_list_english_words(text)) or _CAPS_WORD_RE.search(text) is not None)
+
+
 def is_wrong_lang_text(text: str, lang: str) -> bool:
     """이 글이 `lang`(en · ko)으로 쓰이지 않은 듯한가(영어 쪽 표는 has_untranslated_row로). en: 한글 낱말이 있음, 또는 한글은 한 글자뿐인데 로마자가
     없음("예" · "끝" — 흐름도의 짧은 글). ko: 한글이 하나도 없는데 보통 영어 낱말이 `MIN_LATIN_WORDS` 이상 — SOP · QA · GMP 같은 약어, 문서 번호, 단위,
@@ -41,5 +63,5 @@ def is_wrong_lang_text(text: str, lang: str) -> bool:
     if lang == "ko":
         if _HANGUL_RE.search(text):
             return False
-        return sum(word.lower() not in _UNIT_WORDS for word in _ENGLISH_WORD_RE.findall(text)) >= MIN_LATIN_WORDS
+        return len(_list_english_words(text)) >= MIN_LATIN_WORDS
     return False

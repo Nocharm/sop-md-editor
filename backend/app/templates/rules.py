@@ -134,6 +134,18 @@ def _fold_name(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _list_foreign_names(rules: RuleSet, lang: str) -> dict[str, SectionRule]:
+    """다른 언어의 장 이름(접은 글) → 그 장."""
+    return {_fold_name(rule.names[other]): rule for rule in rules.sections for other in LANGS if other != lang and other in rule.names}
+
+
+def find_section_name(rules: RuleSet, name: str, lang: str) -> str | None:
+    """name이 다른 언어의 장 이름이면 그 장의 lang 이름, 아니면 None — 검사의 고침(section_extra)과 AI 초안이 같은 이름으로 바꾼다(D78, 관리자가 정한 값이라
+    사람이 확인할 것이 없다)."""
+    rule = _list_foreign_names(rules, lang).get(_fold_name(name))
+    return rule.names[lang] if rule is not None else None
+
+
 def _build_rename_fix(parsed: ParsedDocument, line: int, content: str, number: tuple[Any, ...] | None, new_name: str) -> tuple[TextEdit, ...]:
     """제목 줄에서 장 이름 글자만 바꾸는 고침 — 표지 · 번호 · 앞 `#`은 그대로. 이름을 줄에서 그대로 못 찾으면(여러 줄 setext 제목 · 줄 끝 `#`만 다른 꼴 …) 고침을 달지 않는다."""
     text = parsed.lines[line]
@@ -161,9 +173,7 @@ def _list_english_names(parsed: ParsedDocument, rules: RuleSet) -> dict[str, int
 def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
     order = {_fold_name(rule.names.get(lang, "")): index for index, rule in enumerate(rules.sections)}
     english = _list_english_names(parsed, rules) if lang == "ko" else {}
-    foreign = {  # 다른 언어의 장 이름 → 그 장 — 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
-        _fold_name(rule.names[other]): rule for rule in rules.sections for other in LANGS if other != lang and other in rule.names
-    }
+    foreign = _list_foreign_names(rules, lang)  # 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
     issues: list[Issue] = []
     found: set[int] = set()
     furthest = -1
