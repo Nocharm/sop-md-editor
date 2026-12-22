@@ -1,4 +1,7 @@
 // 미리보기 HTML 거르기 시험 — 서버(app/dialect/html.py)가 내는 꼴은 남기고 스크립트 · 처리기 · 위험한 주소 · 낯선 클래스 · 글 맞춤 밖 style은 지운다.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { sanitizePreviewHtml } from "./preview-html";
@@ -89,5 +92,70 @@ describe("sanitizePreviewHtml — compare front matter", () => {
     const out = parseHtml(sanitizePreviewHtml('<table class="md-meta"><tbody><tr><th>doc_no</th><td>SOP-001</td></tr></tbody></table>'));
     expect(out.querySelector("table.md-meta th")?.textContent).toBe("doc_no");
     expect(out.querySelector("table.md-meta td")?.textContent).toBe("SOP-001");
+  });
+});
+
+// 서버가 그린 흐름도 SVG 견본 — backend 시험(tests/dialect/flowchart/test_svg_samples.py)이 만들어 두고 두 쪽이 같은 파일을 본다
+const SAMPLES: Record<string, string> = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "../../../backend/tests/dialect/flowchart/svg_samples.json"), "utf8"),
+);
+
+function readCanonical(html: string): string {
+  // xmlns는 HTML 안에서 쓸모가 없어 거르개가 지운다 — 견본 쪽에서도 떼고 같은 직렬화로 맞춘다
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  box.querySelector("svg")?.removeAttribute("xmlns");
+  return box.innerHTML;
+}
+
+describe("sanitizePreviewHtml — flowchart figure", () => {
+  it("keeps every SVG the server draws as it is", () => {
+    const names = Object.keys(SAMPLES);
+    expect(names.length).toBeGreaterThanOrEqual(10);
+    for (const name of names) {
+      const figure = `<figure class="md-flow-figure" data-line="3" data-block-id="b-fc01">${SAMPLES[name]}</figure>`;
+      expect(sanitizePreviewHtml(figure), name).toBe(readCanonical(figure));
+    }
+  });
+
+  it("keeps the figure's text and classes of the compare marks", () => {
+    const out = parseHtml(sanitizePreviewHtml(SAMPLES["markup-text"]));
+    expect(out.querySelector("svg")?.getAttribute("viewBox")).toMatch(/^0 0 /);
+    expect(Array.from(out.querySelectorAll("text"), (node) => node.textContent).join("")).toContain('pH <script> & "따옴표" (괄호)') // 줄은 낱말 사이에서 나뉘고 줄 끝 빈칸이 남는다;
+    expect(out.querySelector("script")).toBeNull();
+    const marked = parseHtml(sanitizePreviewHtml(SAMPLES["marked"]));
+    expect(Array.from(marked.querySelectorAll("g.md-flow-box"), (node) => node.getAttribute("class"))[0]).toContain("md-flow-added");
+    expect(marked.querySelector("path.md-flow-line.md-flow-changed")).not.toBeNull();
+  });
+
+  it("drops scripts, handlers, outside references and every SVG attribute outside its allowed form", () => {
+    const hostile = [
+      "<svg><script>alert(1)</script></svg>",
+      '<svg onload="alert(1)"><rect/></svg>',
+      '<svg><a href="javascript:alert(1)"><text>x</text></a></svg>',
+      '<svg><image href="https://evil.example/x.png"/></svg>',
+      '<svg><use href="#x"/></svg>',
+      "<svg><foreignObject><img src=x onerror=alert(1)></foreignObject></svg>",
+      "<svg><style>*{color:red}</style></svg>",
+      '<svg><text fill="url(https://evil.example/)">x</text></svg>',
+      '<svg class="fixed md-flow"><rect style="fill:url(//x)" stroke="url(#a)"/></svg>',
+      '<svg><path d="M0 0 C 10 10 20 20 30 30" fill="red"/></svg>',
+      '<svg><g data-box-id="a b&quot;c"><text x="1;2" font-family="url(x)">t</text></g></svg>',
+    ].join("");
+
+    const out = sanitizePreviewHtml(hostile);
+
+    expect(out).not.toMatch(/script|onload|onerror|javascript|<image|<use|foreignObject|<style|<a |https|url\(|fixed|style=/i);
+    const root = parseHtml(out);
+    expect(root.querySelector("path")?.hasAttribute("d")).toBe(false);
+    expect(root.querySelector("path")?.hasAttribute("fill")).toBe(false);
+    expect(root.querySelector("g")?.hasAttribute("data-box-id")).toBe(false);
+    expect(root.querySelector("text")?.getAttributeNames()).toEqual([]);
+  });
+
+  it("does not let HTML elements carry the drawing's attributes", () => {
+    const out = parseHtml(sanitizePreviewHtml('<p x="1" y="2" fill="none" d="M0 0" width="9" data-box-id="n1">a</p><img width="999999" alt="t">'));
+    expect(readAttrs(out, "p")).toEqual({});
+    expect(readAttrs(out, "img")).toEqual({ alt: "t" });
   });
 });

@@ -7,15 +7,36 @@ const ALLOWED_TAGS = [
 ];
 // 주소가 아닌 속성 — DOMPurify는 허용한 속성 값도 주소 규칙(ALLOWED_URI_REGEXP)으로 보므로 따로 알린다. start는 서버가 번호 목록에 쓴다
 const PLAIN_ATTR = ["data-line", "data-block-id", "data-icon-key", "data-icon-status", "data-asset-id", "colspan", "rowspan", "rel", "target", "start"];
-const ALLOWED_ATTR = [...PLAIN_ATTR, "class", "style", "alt", "href"]; // src는 없다 — 그림은 useMediaBlobs가 인증 헤더로 받아 꽂는다
+// 흐름도 그림(서버가 그린 SVG, D42) — 태그 다섯과 속성 열네 개만. image · use · foreignObject · style · a · script는 없고, 속성은 SVG 안에서만, 값 꼴까지 본다
+const SVG_TAGS = ["svg", "g", "path", "rect", "text"];
+const NUMBER = "-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?"; // Python `:g`가 아주 크거나 작은 수에 지수 꼴을 쓴다
+const NUMBER_RE = new RegExp(`^${NUMBER}$`);
+const SVG_ATTR_RES: Record<string, RegExp> = {
+  viewbox: new RegExp(`^0 0 ${NUMBER} ${NUMBER}$`),
+  width: NUMBER_RE,
+  height: NUMBER_RE,
+  x: NUMBER_RE,
+  y: NUMBER_RE,
+  rx: NUMBER_RE,
+  "stroke-width": NUMBER_RE,
+  "font-size": NUMBER_RE,
+  d: /^[MLZ0-9eE.+\- ]+$/, // 꺾은선과 화살촉 — 곡선 · 호 명령은 쓰지 않는다
+  fill: /^(?:none|currentColor|#fff)$/, // url(…)로 바깥 자원을 부르지 못하게 값까지 본다
+  stroke: /^(?:none|currentColor|#fff)$/,
+  "text-anchor": /^(?:start|middle|end)$/,
+  "font-family": /^[\p{L}\p{N} ,'-]+$/u,
+  "data-box-id": /^[\w-]{1,64}$/,
+};
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ALLOWED_ATTR = [...PLAIN_ATTR, ...Object.keys(SVG_ATTR_RES), "class", "style", "alt", "href"]; // src는 없다 — 그림은 useMediaBlobs가 인증 헤더로 받아 꽂는다
 const LINK_RE = /^(?:https?|mailto):/i; // href만 이 규칙을 탄다
 const TEXT_ALIGN_RE = /^\s*text-align\s*:\s*(?:left|center|right)\s*;?\s*$/i; // 서버는 표 칸 맞춤만 style로 쓴다
 const CLASS_RE = /^md-[a-z0-9-]+$/; // 서버 클래스는 md- 접두 — 앱의 Tailwind 클래스(fixed · inset-0 …)를 끌어 쓰지 못하게
 
 const CONFIG: Config = {
-  ALLOWED_TAGS,
+  ALLOWED_TAGS: [...ALLOWED_TAGS, ...SVG_TAGS],
   ALLOWED_ATTR,
-  ADD_URI_SAFE_ATTR: PLAIN_ATTR,
+  ADD_URI_SAFE_ATTR: [...PLAIN_ATTR, ...Object.keys(SVG_ATTR_RES)],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
   ALLOWED_URI_REGEXP: LINK_RE,
@@ -26,7 +47,9 @@ let purifier: Purifier | null = null;
 // 고리는 이 미리보기 전용 인스턴스에만 건다 — 기본 인스턴스에 걸면 다른 쓰임(붙여넣기 변환 등)에도 걸린다
 function createPurifier(win: Window & typeof globalThis): Purifier {
   const created = DOMPurify(win);
-  created.addHook("uponSanitizeAttribute", (_node, data) => {
+  created.addHook("uponSanitizeAttribute", (node, data) => {
+    const valueRe = SVG_ATTR_RES[data.attrName.toLowerCase()];
+    if (valueRe && !(node.namespaceURI === SVG_NS && valueRe.test(data.attrValue))) data.keepAttr = false; // SVG 밖 · 정한 꼴 밖의 값은 버린다
     if (data.attrName === "style" && !TEXT_ALIGN_RE.test(data.attrValue)) data.keepAttr = false;
     if (data.attrName === "class") {
       data.attrValue = data.attrValue.split(/\s+/).filter((name) => CLASS_RE.test(name)).join(" ");
