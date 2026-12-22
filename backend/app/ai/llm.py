@@ -368,6 +368,7 @@ async def ask_model(
     fields: Sequence[str] = ("items",),
     pieces: int = 0,
     is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+    limit_seconds: float | None = None,
     only_model: str | None = None,
     try_once: bool = False,
 ) -> LlmReply:
@@ -375,6 +376,7 @@ async def ask_model(
 
     AiOff · AiBusy · AiDisconnected · AiUnavailable(reason)을 올린다. 기록(ai_calls)은 어느 쪽이든 한 줄. only_model · try_once는 관리자 시험용
     (그 모델 하나에 다시 하기 없이 한 번 — only_model은 모델 이름이나 get_model_label의 이름). pieces는 물은 조각 수.
+    limit_seconds — 요청 하나가 여러 번 물을 때 남은 시간(REQUEST_LIMIT_SECONDS를 나눠 쓴다). 없으면 이 물음이 전부 쓴다.
     """
     config = read_ai_config()
     if not is_ai_on():
@@ -383,6 +385,7 @@ async def ask_model(
     chosen = [e for e in endpoints if only_model is None or only_model in (e.model, get_model_label(e, endpoints))]
     messages = [{"role": "system", "content": system}, {"role": "user", "content": wrap_data({"task": task, **{key: value for key, value in payload.items() if key != "task"}})}]
     started = time.monotonic()
+    limit = REQUEST_LIMIT_SECONDS if limit_seconds is None else min(limit_seconds, REQUEST_LIMIT_SECONDS)
     try:
         await _acquire_slot(is_disconnected)
     except (AiBusy, AiDisconnected) as exc:
@@ -397,7 +400,7 @@ async def ask_model(
         else:
             async def run() -> None:
                 try:
-                    async with asyncio.timeout(max(0.05, REQUEST_LIMIT_SECONDS - (time.monotonic() - started))):  # 자리 기다림까지 한 상한
+                    async with asyncio.timeout(max(0.05, limit - (time.monotonic() - started))):  # 자리 기다림까지 한 상한
                         await _try_models(chosen, messages, fields, try_once=try_once, outcome=outcome, all_endpoints=endpoints)
                 except TimeoutError:
                     outcome.code = "timeout"

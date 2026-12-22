@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import and_, func, select, update
@@ -42,6 +42,13 @@ from app.templates.service import get_active_rule_set
 
 PRINT_LANGS: tuple[Lang, ...] = ("en", "ko")  # 더할 수 있는 언어의 차례 — 영어 → 한국어(U13)
 SNAPSHOT_COALESCE = timedelta(minutes=10)  # 자동 저장 기록 하나가 덮는 창(D11, 기록을 처음 만든 때부터) — 늘리면 기록이 성기고, 줄이면 행이 는다
+
+
+class HasAuthor(Protocol):
+    """원문 행이거나, 글 없이 읽은 그 원문의 칸."""
+
+    @property
+    def author_login(self) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -90,7 +97,7 @@ def list_addable_langs(
     return [lang for lang in PRINT_LANGS if lang not in have]
 
 
-def can_write_source(revision: Revision, source: RevisionSource, login_id: str) -> bool:
+def can_write_source(revision: Revision, source: HasAuthor, login_id: str) -> bool:
     """원문 쓰기 판정 한 곳(D10) — draft 판의 그 원문 작성자만. 관리자도 남의 원문은 쓰지 못한다."""
     return revision.state == "draft" and source.author_login == login_id
 

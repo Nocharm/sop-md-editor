@@ -13,7 +13,7 @@ from app.templates.models import TemplateRuleSet
 # 값 목록은 Literal 하나에서 — CHECK 제약과 서비스 타입이 어긋나지 않게(바꾸면 리비전으로 CHECK도 바꾼다)
 Lang = Literal["ko", "en"]
 RevisionState = Literal["draft", "frozen", "published"]
-SnapshotReason = Literal["created", "autosave", "restore", "author", "freeze", "review"]
+SnapshotReason = Literal["created", "autosave", "restore", "author", "freeze", "review", "ai_draft"]
 EventKind = Literal[
     "created", "author", "restore", "freeze", "unfreeze", "publish", "language", "review_round", "review_accept", "review_unaccept"
 ]
@@ -86,7 +86,8 @@ class RevisionSource(Base):
 
 
 class SourceSnapshot(Base):
-    """원문 저장 기록 — 자동 저장은 같은 사람의 기록을 창(처음 만든 때부터 10분) 안에서만 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 · 고침 제안 받기(review) 전에는 늘 새로(D11 · D35)."""
+    """원문 저장 기록 — 자동 저장은 같은 사람의 기록을 창(처음 만든 때부터 10분) 안에서만 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 · 고침 제안 받기(review) 전에는 늘 새로(D11 · D35),
+    AI 초안을 넣기 전에는 한 번 돌릴 때마다 하나(ai_draft — D75)."""
 
     __tablename__ = "source_snapshots"
     __table_args__ = (
