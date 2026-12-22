@@ -124,6 +124,29 @@ def test_an_english_name_beside_the_korean_chapter_is_a_leftover() -> None:
     assert [(i.code, dict(i.args)["name"], len(i.fix)) for i in both] == [("section_extra", "Purpose", 1)]
 
 
+def test_korean_source_accepts_a_chapter_named_in_both_languages() -> None:
+    """옛 Word 문서의 국문은 "목적 (Purpose)"처럼 두 이름을 함께 쓴다 — 들여오면 장마다 section_missing 막음으로 시작했다."""
+    body = "# 1 목적 (Purpose)\n\n원료를 바르게 칭량한다.\n\n# 2 적용 범위(SCOPE)\n\n# 3 Responsibilities / 책임\n\n# 4 절차 Procedures\n"
+
+    assert check(FRONT + body) == []
+    assert ("section_missing", "block", 0) in codes(check(FRONT + body.replace("# 2 적용 범위(SCOPE)\n", "# 2 목적 (Scope)\n")))  # 서로 다른 장의 이름을 섞은 것은 아니다
+    assert [c[:2] for c in codes(check(FRONT + body.replace("# 2 적용 범위(SCOPE)\n\n# 3 Responsibilities / 책임\n", "# 2 책임 (Responsibilities)\n\n# 3 적용 범위 (Scope)\n")))] == [("section_order", "block")]
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_two_chapter_names_in_an_untranslated_copy_are_blocked_and_fixed_to_this_language(lang: str) -> None:
+    """D23 — 두 이름을 쓴 원문을 베낀 직후의 사본. 받으면 한 줄도 옮기지 않은 세트가 막음 없이 얼린다."""
+    text = "원료를 바르게 칭량한다." if lang == "en" else "Weigh the material."
+    src = FRONT.replace("lang: ko", f"lang: {lang}") + f"# 1 목적 (Purpose)\n\n{text}\n\n# 2 적용 범위 (Scope)\n\n# 3 책임 (Responsibilities)\n\n# 4 절차 (Procedures)\n"
+    issues = check(src, lang=lang)
+
+    assert [i.code for i in issues].count("section_missing") == 4
+    fixed = src
+    for issue in sorted((i for i in issues if i.fix), key=lambda i: -i.fix[0].start):
+        fixed = apply_edits(fixed, issue.fix)
+    assert ("# 1 Purpose\n" if lang == "en" else "# 1 목적\n") in fixed and check(fixed, lang=lang) == []
+
+
 def test_english_source_still_fixes_korean_section_names_and_a_korean_name_is_not_taken_for_english() -> None:
     src = FRONT.replace("lang: ko", "lang: en") + "# 1 목적\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n"
 
