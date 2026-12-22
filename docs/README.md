@@ -3,7 +3,7 @@
 | 폴더 | 무엇 |
 |---|---|
 | `specs/` | 설계 — [`2026-12-21-sop-md-editor-design.md`](specs/2026-12-21-sop-md-editor-design.md) (승인 2026-12-21, U1~U16) |
-| `plans/` | 구현 계획 — 설계 §6.13의 단계마다 하나(지금: 3단계 검토) |
+| `plans/` | 구현 계획 — 설계 §6.13의 단계마다 하나(지금: 3단계 검토 · 4단계 흐름도 · 5단계 Word 들여오기) |
 | `architecture/` | 두 쪽이 함께 보는 API 계약 — 검토 [`review-api.md`](architecture/review-api.md) · 흐름도 [`flowchart-api.md`](architecture/flowchart-api.md) |
 | `deploy/` | 서버 배포 — [`setup-once.md`](deploy/setup-once.md) · 백업 [`backup.md`](deploy/backup.md) |
 | `qa/` | 검증 · 미룬 것 |
@@ -24,6 +24,7 @@
 - [plans/2026-12-22-phase3-review.md](plans/2026-12-22-phase3-review.md) — 3단계 검토 계획(결정 D31~D41 추천 · 스텝 R1~R6 · 스모크 14~17)
 - [architecture/review-api.md](architecture/review-api.md) — 검토(3단계) API 계약: 차수 · 의견 · 닻의 꼴, 길, 거절 코드
 - [architecture/flowchart-api.md](architecture/flowchart-api.md) — 흐름도(4단계) API 계약: 그래프 · 그림 값, parse · draw · format
+- [plans/2026-12-22-phase5-word-import.md](plans/2026-12-22-phase5-word-import.md) — 5단계 Word 들여오기 계획(결정 D52~D70 추천 · 스텝 W0~W9)
 - [plans/2026-12-22-phase4-flowchart.md](plans/2026-12-22-phase4-flowchart.md) — 4단계 흐름도 계획(결정 D42~D51 추천 · 스텝 F0~F9 · 스모크 18~22)
 - [specs/2026-12-21-visual-redesign-design.md](specs/2026-12-21-visual-redesign-design.md) — 화면 모양 개편 설계(배치 C · 모노 아연 · 사람마다 포인트 색 · 흑백 미리보기 · PDF 글꼴 Pretendard, V1~V10)
 - [qa/2026-12-21-phase1-deferred.md](qa/2026-12-21-phase1-deferred.md) — 1단계에서 미룬 작은 것(작업별 Minor · 최종 검토 판정)
