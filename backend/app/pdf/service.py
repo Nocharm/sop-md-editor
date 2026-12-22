@@ -21,6 +21,7 @@ from app.media.assets import load_asset_ids, read_asset
 from app.media.icons import load_icon_views, read_icon_image
 from app.pdf.build import FILE_EXTENSIONS, build_pdf, has_print_form, typst_slots
 from app.pdf.models import RevisionPdf
+from app.pdf.typst_process import TIMEOUT, TypstFailed
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +67,13 @@ async def typeset_revision(session: AsyncSession, revision: Revision, trees: Map
     async with typst_slots:
         try:
             return await asyncio.to_thread(build_pdf, ordered, kind=document.kind, draft=draft, files=files, widths=widths)
-        except RuntimeError as exc:  # typst.TypstError도 RuntimeError
-            error = type(exc).__name__
-    # except 밖에서 거절 — Typst 메시지에는 원문 글이 실릴 수 있어 예외를 잇지도 남기지도 않고 클래스 이름만 로그에
-    logger.warning("pdf build failed", extra={"revision_id": revision.id, "error": error})
+        except TypstFailed as exc:
+            failure = exc
+    logger.warning("pdf build failed", extra={"revision_id": revision.id, "error": failure.reason})
+    if failure.is_too_heavy:
+        raise_rule(422, "pdf_failed", reason="too_heavy")
+    if failure.reason == TIMEOUT:
+        raise_rule(422, "pdf_failed", reason="timeout")
     raise_rule(422, "pdf_failed")
 
 
