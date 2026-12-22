@@ -37,6 +37,8 @@ _GRID_LINE_RE = re.compile(r"%%[ \t]*grid(?:[ \t]+(?P<items>.*))?")
 _GRID_ITEM_RE = re.compile(rf"({ID}):(\d{{1,2}}),(\d{{1,2}})")  # 칸은 1~99(API 계약 bad_cell과 같다)
 MAX_CELL = 99
 _DIRECTIVE_RE = re.compile(r"%%\{")
+_STYLE_WORD_RE = re.compile(r"style|classDef")
+_CODE_AFTER_COLON_RE = re.compile(r":[^\s:#]*#")
 _DIRECTION_WORD_RE = re.compile(r"direction(?=[^\S\n]+(?:TB|TD|BT|RL|LR))", re.IGNORECASE)  # 진짜 Mermaid는 글 속에서도 방향 지시로 읽는다 — 문법(/.*direction\s+TB[^\n]*/)에 낱말 경계가 없어 "direction TBD" · "direction TB로"도
 _RAW_LABEL_LIMIT = MAX_LABEL_CHARS * 10  # 글자 참조 하나(#1114111; 10자)가 글자 하나가 되니 날 글이 이보다 길면 풀기 전에 줄을 막는다
 # 따옴표 글, 아니면 양 끝이 빈칸이 아닌 글 — 끝을 빈칸 아닌 글자로 못 박아 닫는 글 앞 빈칸 되돌림이 이차로 늘지 않게(2만 자 한 줄)
@@ -49,7 +51,10 @@ _PIPE_RE = re.compile(rf"\|[ \t]*{_TEXT}[ \t]*\|[ \t]*")
 _INLINE_LABEL_RE = re.compile(
     r'[ \t]*--[ \t]*(?:"(?P<quoted>[^"]*)"|(?P<bare>[^\s>"-](?:(?:[^"-]|-(?!-))*(?:[^\s"-]|-(?!-)))?))[ \t]*--+>[ \t]*'
 )
+_LINK_HEADS = "xo<"  # 선의 앞머리 — "-->" 바로 앞에 붙은 이 글자는 진짜 Mermaid가 선의 것으로 읽는다
+_HEAD_ID_RE = re.compile(r"[0-9]*[xo](?=--)")  # 그래서 "x-->B" · "1o-->B"의 상자 id도 읽지 못한다
 _OTHER_LINK_RE = re.compile(r"[ \t]*(?:[xo<]?--+[-xo>]|[xo<]?==+[=xo>]|[xo<]?-?\.+-[xo>]?|~~~+)[ \t]*")
+_LINK_ID_RE = re.compile(r'[^\s"\[\](){}|]+@(?=[^{"])')  # 선의 이름(e1@-->) — "--"에 붙여 적은 글에 "@"가 있으면 진짜 Mermaid는 거기까지를 이것으로 읽는다
 _CLASS_RE = re.compile(rf":::{ID}")
 _JOIN_RE = re.compile(r"[ \t]+&[ \t]+")
 _TRAILING_RE = re.compile(r"[ \t]*(?=;|$)")
@@ -197,6 +202,8 @@ class _Reader:
         return found.end()
 
     def _read_statements(self, line: str, pos: int) -> None:
+        if _loses_semicolon(line):
+            self._report(line)
         while pos < len(line):
             if line[pos] in "; \t":
                 pos += 1
@@ -257,6 +264,8 @@ class _Reader:
         elif box_id not in self.boxes:
             id_span = (self.base + found.start(), self.base + found.end())
             self.boxes[box_id] = Box(box_id, "process", box_id, self.number, id_span=id_span)  # 모양 없이 적은 id는 id가 글인 상자
+        if _HEAD_ID_RE.match(line, found.start()):
+            self._report(line)
         classed = _CLASS_RE.match(line, pos)
         if classed is not None:
             self._report(line)
@@ -271,7 +280,7 @@ class _Reader:
             for closer in closers:
                 found = _SHAPE_PATTERNS[(opener, closer)].match(line, pos + len(opener))
                 if found is not None:
-                    if not is_known or (opener == "[" and (found.group("bare") or "").startswith(("/", "\\"))):  # "[/a]"는 진짜 Mermaid가 사다리꼴 여는 글로 읽는다
+                    if not is_known or _is_bare_misread(found.group("bare"), opener):
                         self._report(line)
                     return kind, *self._read_label(found, line), found.end()
         return None
@@ -283,13 +292,18 @@ class _Reader:
             if found is None:
                 inline = _INLINE_LABEL_RE.match(line, pos)
                 if inline is not None:
-                    if not line[pos].isspace() and (line[pos - 1].isalnum() or line[pos - 1] in "_-"):
-                        self._report(line)  # "A--글-->B"는 진짜 Mermaid가 id의 일부로 읽을 수 있다 — 읽되 알린다
+                    is_glued = not line[pos].isspace() and (line[pos - 1].isalnum() or line[pos - 1] in "_-")
+                    end = inline.end("bare")  # 따옴표 글이면 -1
+                    is_head_lost = end > 0 and line[end - 1] in _LINK_HEADS and line[end] == "-"
+                    if is_glued or is_head_lost or _LINK_ID_RE.match(line, pos):
+                        self._report(line)  # "A--글-->B"는 진짜 Mermaid가 id의 일부로 읽을 수 있고, "-- No-->"는 끝의 o가 선의 머리로 가 글이 "N"이 된다 — 읽되 알린다
                     return *self._read_label(inline, line), inline.end()
                 return None
             self._report(line)  # 점선 · 굵은 선 · 화살촉 다른 선은 보통 화살표로 읽는다
         pos = found.end()
         label = _PIPE_RE.match(line, pos)
+        if label is not None and _is_bare_misread(label.group("bare")):
+            self._report(line)
         return (*self._read_label(label, line), label.end()) if label is not None else ("", None, pos)
 
     def _read_label(self, found: re.Match[str], line: str) -> tuple[str, Span]:
@@ -319,6 +333,18 @@ class _Reader:
         self.reported.add(number)
         text = line if len(line) <= SNIPPET_CHARS else line[: SNIPPET_CHARS - 1] + "…"
         self.issues.append(Issue("flowchart_syntax", "block", number, {"text": text}))
+
+
+def _is_bare_misread(bare: str | None, opener: str = "") -> bool:
+    """따옴표 없는 글을 진짜 Mermaid는 글로 읽지 않는지 — 맨 앞의 "~~~"는 어디서나 선이고, "[/" · "[\\"는 사다리꼴 상자를 연다."""
+    return bare is not None and (bare.startswith("~~~") or (opener == "[" and bare.startswith(("/", "\\"))))
+
+
+def _loses_semicolon(line: str) -> bool:
+    """진짜 Mermaid가 글자 코드를 풀기 전에 이 줄의 마지막 ";"를 떼는지 — 색을 적는 줄(style · classDef)을 고치려는 규칙(/style.*:\\S*#.*;/)이 글도 가리지 않아
+    "style:#quot;가#quot;"의 끝 코드가 깨진다. 같은 뜻을 줄 길이에 비례하는 시간에 본다."""
+    word = _STYLE_WORD_RE.search(line)
+    return word is not None and _CODE_AFTER_COLON_RE.search(line, word.end(), max(word.end(), line.rfind(";"))) is not None
 
 
 def decode_numeric_reference(digits: str, base: int) -> str | None:
@@ -416,8 +442,13 @@ def trace_label(raw: str, start: int) -> list[tuple[str, int, int, bool]]:
     return pieces
 
 
-def escape_label(text: str) -> str:
-    """따옴표로 감쌀 글 — Mermaid가 다르게 읽는 자리만 #코드;로. 괄호 · | · ; · 한글은 따옴표 안에서 그대로다."""
+def escape_label(text: str, lead: str = "") -> str:
+    """따옴표로 감쌀 글 — Mermaid가 다르게 읽는 자리만 #코드;로. 괄호 · | · ; · 한글은 따옴표 안에서 그대로다. lead는 같은 줄에서 이 글 앞에 적히는 상자 id다."""
+    written = _escape_text(text)
+    return _escape_text(text, is_colon_coded=True) if _loses_semicolon(lead + written) else written
+
+
+def _escape_text(text: str, *, is_colon_coded: bool = False) -> str:
     text = clean_label_text(text)  # 날 CR · 제어 글자가 원문에 나가면 줄이 갈리거나 울타리가 깨진다
     text = _HASH_CODE_RE.sub(r"#35;\1;", text)  # "#3;"이 글자 코드로 읽히지 않게
     text = text.replace('"', "#quot;")
@@ -425,6 +456,8 @@ def escape_label(text: str) -> str:
     text = re.sub(r"\\(?=[nN])", "#92;", text)
     text = text.replace("%%{", "#37;%{")  # 진짜 Mermaid는 글 속 %%{…}%%도 설정 지시로 떼어 낸다
     text = _DIRECTION_WORD_RE.sub(lambda found: f"#{ord(found.group()[0])};{found.group()[1:]}", text)  # "direction TB"도 방향 지시로 읽힌다
+    if is_colon_coded:
+        text = text.replace(":", "#58;")
     if _AMP_REFERENCE_RE.sub(_decode_reference, text) != text:  # "&lt;" · "&copy" · "&#13;"처럼 글자 참조로 읽힐 때만 — 위 치환이 만든 "#92;"가 앞 &와 붙는 것까지 본 뒤에
         text = text.replace("&", "#amp;")
     joined = "<br>".join(line.strip() for line in text.split("\n")) or " "  # Mermaid는 빈 따옴표("")를 읽지 못한다
@@ -441,9 +474,9 @@ def format_flowchart(chart: Flowchart) -> str:
         lines.append("    %% grid " + " ".join(f"{b.id}:{chart.cells[b.id][0]},{chart.cells[b.id][1]}" for b in chart.boxes if b.id in chart.cells))
     for box in chart.boxes:
         opener, closer = _WRAPS[box.kind]
-        lines.append(f'    {box.id}{opener}"{escape_label(box.text)}"{closer}')
+        lines.append(f'    {box.id}{opener}"{escape_label(box.text, box.id)}"{closer}')
     for arrow in chart.arrows:
-        label = f'|"{escape_label(arrow.text)}"|' if arrow.text else ""
+        label = f'|"{escape_label(arrow.text, arrow.source)}"|' if arrow.text else ""
         lines.append(f"    {arrow.source} -->{label} {arrow.target}")
     written = "\n".join(lines)
     if len(written) > MAX_FLOWCHART_CHARS:  # 쓴 글이 읽기 한도를 넘으면 다음에 열 때 읽히지 않는다
