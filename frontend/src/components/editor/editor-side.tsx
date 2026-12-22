@@ -1,5 +1,5 @@
-// 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n]으로 둘을 번갈아 보인다(D40). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
-// 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨기기만 한다. 쓰던 답글 · 고치던 글 · 새 의견은 이 칸보다 위에서 받는다(side — 편집기가 언어 · version마다 새로 떠도 남게).
+// 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n | 원래 Word]로 번갈아 보인다(D40 · D67 — 원래 Word는 들여온 판에만). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
+// 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨기기만 하며, 원래 Word는 처음 열 때 그린 뒤 보이지만 않게 한다(다시 그리면 몇 초다). 쓰던 답글 · 고치던 글 · 새 의견은 이 칸보다 위에서 받는다(side — 편집기가 언어 · version마다 새로 떠도 남게).
 // 새 의견은 세 길 — 미리보기에서 글을 골라, 커서가 든 문단 전체에, 문서 전체에.
 "use client";
 
@@ -10,7 +10,7 @@ import { RoundSummary } from "@/components/review/round-summary";
 import { ThreadComposer } from "@/components/review/thread-composer";
 import { ThreadPanel } from "@/components/review/thread-panel";
 import { Button } from "@/components/ui/button";
-import type { DocLang } from "@/lib/api-documents";
+import type { DocLang, RevisionImport } from "@/lib/api-documents";
 import type { BlockInfo } from "@/lib/api-preview";
 import { createThread, type AnchorInput, type ThreadView } from "@/lib/api-review";
 import { UnsavedTypingError } from "@/lib/autosave-model";
@@ -25,6 +25,8 @@ import { useOnEarlierAnswer } from "@/lib/use-on-earlier-answer";
 import type { UsePreviewResult } from "@/lib/use-preview";
 import type { SideWork } from "@/lib/use-side-work";
 
+import { OriginalDownload } from "./original-download";
+import { OriginalPane } from "./original-pane";
 import { PreviewPane } from "./preview-pane";
 
 const TAB_CLASS =
@@ -44,6 +46,7 @@ interface EditorSideProps {
   side: SideWork;
   review: EditorReview;
   openCount: number; // 이 언어의 열린 의견 수
+  imported: RevisionImport | null; // Word에서 들여온 판이면 — 원래 Word 칸이 생긴다
   preview: UsePreviewResult;
   view: EditorView | null;
   mediaLoader: MediaLoader;
@@ -60,6 +63,7 @@ export function EditorSide({
   side,
   review,
   openCount,
+  imported,
   preview,
   view,
   mediaLoader,
@@ -71,12 +75,16 @@ export function EditorSide({
   onEditRound,
 }: EditorSideProps) {
   const t = useT();
-  const { tab, showTab, cards, compose } = side;
+  const { showTab, cards, compose } = side;
+  const tab = side.tab === "original" && !imported ? "preview" : side.tab;
   const { draft, isBusy: isPosting, error: postError } = compose;
   const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const isThreads = tab === "threads";
+  const isOriginal = tab === "original";
+  const [isOriginalOpened, setIsOriginalOpened] = useState(false);
+  if (isOriginal && !isOriginalOpened) setIsOriginalOpened(true);
   useOnEarlierAnswer(`${revisionId}-${lang}`, side.isSending, review.reload);
-  const cursorBlockId = useCursorBlock(isShown && isThreads ? view : null, preview);
+  const cursorBlockId = useCursorBlock(isShown && tab !== "preview" ? view : null, preview);
   const actions = review.overview?.actions ?? [];
   const canComment = actions.includes("comment");
   const canSuggest = actions.includes("suggest");
@@ -127,12 +135,17 @@ export function EditorSide({
     <div className={isShown ? "flex min-h-0 min-w-0 flex-col gap-2" : "hidden"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div role="group" aria-label={t("review.side-toggle")} className="inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
-          <button type="button" data-testid="editor-side-preview" aria-pressed={!isThreads} onClick={() => showTab("preview")} className={TAB_CLASS}>
+          <button type="button" data-testid="editor-side-preview" aria-pressed={tab === "preview"} onClick={() => showTab("preview")} className={TAB_CLASS}>
             {t("editor.preview")}
           </button>
           <button type="button" data-testid="editor-side-threads" aria-pressed={isThreads} onClick={() => showTab("threads")} className={TAB_CLASS}>
             {t("review.panel")} <span data-testid="editor-thread-count">{openCount}</span>
           </button>
+          {imported ? (
+            <button type="button" data-testid="editor-side-original" aria-pressed={isOriginal} onClick={() => showTab("original")} className={TAB_CLASS}>
+              {t("original.tab")}
+            </button>
+          ) : null}
         </div>
         {isThreads && canComment ? (
           // 보내는 동안은 새로 시작하지 못한다 — 앞 의견의 답과 뒤섞이지 않게
@@ -153,12 +166,18 @@ export function EditorSide({
             </Button>
           </div>
         ) : null}
+        {isOriginal && imported?.has_file ? (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="text-xs text-ink-3">{t("original.hint")}</span>
+            <OriginalDownload importId={imported.import_id} />
+          </div>
+        ) : null}
       </div>
-      {/* 둘을 한 칸에 겹친다 — 가려진 미리보기도 제 크기로 놓여 있어야 굴림을 맞춘다 */}
+      {/* 모두 한 칸에 겹친다 — 가려진 미리보기도 제 크기로 놓여 있어야 굴림을 맞춘다 */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] *:[grid-area:1/1]">
         <PreviewPane
           isHidden={!isShown}
-          isCovered={isThreads}
+          isCovered={tab !== "preview"}
           pick={canComment || canSuggest ? { canComment, canSuggest, isPaused: isPosting, onPick: startDraft } : null}
           mediaLoader={mediaLoader}
           html={preview.html}
@@ -195,6 +214,24 @@ export function EditorSide({
             onRequest={review.sendRequest}
           />
         </div>
+        {imported && isOriginalOpened ? (
+          <div className={`min-h-0 min-w-0 ${isOriginal ? "" : "invisible"}`}>
+            {imported.has_file ? (
+              <OriginalPane
+                importId={imported.import_id}
+                lang={lang}
+                isActive={isShown && isOriginal}
+                cursorBlockId={cursorBlockId}
+                readBlocks={preview.readBlocks}
+                onSelectLine={onSelectLine}
+              />
+            ) : (
+              <p data-testid="original-gone" className="text-sm text-ink-3">
+                {t("rule.import_file_gone")}
+              </p>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -1,0 +1,20 @@
+// 원래 Word API — 보기용 사본 · 블록마다의 문단 번호 · 원래 파일. 꼴은 docs/architecture/word-import-api.md 그대로(backend app/imports/router.py).
+// 대외비 원문이라 셋 다 브라우저 캐시에 남기지 않는다 — 서버도 no-store로 답하지만 보내는 쪽에서도 막는다.
+import { apiFetch, apiFetchBlob } from "./api";
+import type { DocLang } from "./api-documents";
+
+const NO_STORE: RequestInit = { cache: "no-store" };
+
+/** 보기용 사본 docx — 부를 때마다 서버가 격리 자식에서 만든다(몇 초) */
+export async function fetchOriginalView(importId: number): Promise<Blob> {
+  return (await apiFetchBlob(`/api/imports/${importId}/view`, NO_STORE)).blob;
+}
+
+/** 블록 표지 → 보기용 사본의 문단 번호. 들여오지 않은 언어면 비어 있다 */
+export async function fetchOriginalMarks(importId: number, lang: DocLang): Promise<Record<string, number>> {
+  return (await apiFetch<{ marks: Record<string, number> }>(`/api/imports/${importId}/marks?lang=${lang}`, NO_STORE)).marks;
+}
+
+export function fetchOriginalFile(importId: number): Promise<{ blob: Blob; fileName: string | null }> {
+  return apiFetchBlob(`/api/imports/${importId}/file`, NO_STORE);
+}

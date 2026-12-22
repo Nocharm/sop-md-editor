@@ -16,6 +16,7 @@
     "@codemirror/view": "6.44.3",
     "@xyflow/react": "13.0.3",
     "codemirror": "6.0.2",
+    "docx-preview": "0.4.1",
     "dompurify": "3.5.2",
     "next": "16.4.5",
     "oidc-client-ts": "^3.5.0",

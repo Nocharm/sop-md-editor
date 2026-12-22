@@ -1,0 +1,295 @@
+// 원래 Word 칸 시험 — 진짜 React · 그리개(jsdom)에서 처음 보일 때 한 번 그리기, 커서 따라가기(사람이 굴리는 동안은 쉼), 문단 · 링크 · 글쇠, 다시 떠도 다시 그리지 않기, 실패하면 까닭만.
+// jsdom의 틀은 srcdoc을 읽지 않는 빈 문서다 — 막는 속성과 CSP는 original-render.test가 글자로 본다.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { act, useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { DocLang } from "@/lib/api-documents";
+import type { BlockInfo } from "@/lib/api-preview";
+import { MESSAGES } from "@/lib/i18n-messages";
+import { forgetOriginal } from "@/lib/use-original-view";
+import { findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+
+import { OriginalPane } from "./original-pane";
+
+installDomHarness();
+beforeEach(forgetOriginal);
+
+const VIEW = "GET /api/imports/5/view";
+const KO = "GET /api/imports/5/marks?lang=ko";
+const EN = "GET /api/imports/5/marks?lang=en";
+const samples = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../backend/tests/word/view_samples.json"), "utf8")) as { name: string; docx: string; paragraphs: { mark: number; text: string }[] }[];
+const sample = samples.find(({ name }) => name === "SHAPE_6_page_frame") as (typeof samples)[number];
+const docx = Uint8Array.from(atob(sample.docx), (char) => char.charCodeAt(0));
+
+function findMark(text: string): number {
+  const found = sample.paragraphs.find((paragraph) => paragraph.text === text);
+  if (!found) throw new Error(`the sample has no ${text}`);
+  return found.mark;
+}
+
+const PURPOSE = findMark("1.목적");
+const STEP = findMark("2.2실행");
+const TABLE = findMark("항목");
+const BLOCKS: BlockInfo[] = [
+  { id: "b-goal", kind: "heading", line_start: 3, line_end: 4 },
+  { id: "b-table", kind: "table", line_start: 6, line_end: 10 },
+  { id: "b-step", kind: "heading", line_start: 12, line_end: 13 },
+  { id: "b-new", kind: "paragraph", line_start: 14, line_end: 15 }, // 들여온 뒤에 썼다
+  { id: null, kind: "paragraph", line_start: 16, line_end: 17 }, // 아직 저장하지 않았다
+];
+const MARKS = { "b-goal": PURPOSE, "b-table": TABLE, "b-step": STEP };
+
+interface PaneState {
+  isActive: boolean;
+  isMounted: boolean;
+  cursorBlockId: string | null;
+  lang: DocLang;
+}
+
+async function mountPane(routes: Parameters<typeof stubApi>[0] = {}, given: Partial<PaneState> = {}) {
+  const fetchMock = stubApi({ [VIEW]: () => new Response(docx), [KO]: () => json(200, { marks: MARKS }), [EN]: () => json(200, { marks: {} }), ...routes });
+  const onSelectLine = vi.fn<(line: number) => void>();
+  let patch: (next: Partial<PaneState>) => void = () => {};
+  function Host() {
+    const [state, setState] = useState<PaneState>({ isActive: true, isMounted: true, cursorBlockId: null, lang: "ko", ...given });
+    patch = (next) => setState((current) => ({ ...current, ...next }));
+    const { isMounted, ...props } = state;
+    return isMounted ? <OriginalPane importId={5} readBlocks={() => BLOCKS} onSelectLine={onSelectLine} {...props} /> : null;
+  }
+  await renderUi(<Host />);
+  await waitForDrawing();
+  return {
+    fetchMock,
+    onSelectLine,
+    update: async (next: Partial<PaneState>) => {
+      await act(async () => patch(next));
+      await waitForDrawing();
+    },
+  };
+}
+
+/** 그리개를 불러오고 그리는 동안 — 그리거나 실패할 때까지, 그리고 틀이 뜰 때까지 */
+async function waitForDrawing(): Promise<void> {
+  for (let turn = 0; turn < 50 && hasTestId("original-loading"); turn += 1) await settle(); // 시험이 답을 붙들어 두었거나 칸이 숨어 있으면 그대로 돌아간다
+  await settle();
+}
+
+function getFrameDoc(): Document {
+  const doc = findTestId<HTMLIFrameElement>("original-frame").contentDocument;
+  if (!doc) throw new Error("the frame has no document");
+  return doc;
+}
+
+function readPicked(): string[] {
+  return Array.from(getFrameDoc().querySelectorAll(".original-picked"), (element) => `${element.localName}:${element.textContent?.trim().slice(0, 6)}`);
+}
+
+const ROW_HEIGHT = 100; // 문단 n은 위에서 n × 100px, 틀의 높이는 300px
+
+/** jsdom은 배치하지 않는다 — 문단 번호대로 줄을 세우고 틀의 높이를 준다 */
+function installLayout(): void {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measure(this: Element) {
+    const mark = this.querySelector('span[id^="p"]');
+    const top = Number(mark?.id.slice(1) ?? 0) * ROW_HEIGHT - (this.ownerDocument.documentElement.scrollTop ?? 0);
+    return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 20 });
+  });
+}
+
+function giveHeight(): void {
+  Object.defineProperty(getFrameDoc().documentElement, "clientHeight", { configurable: true, value: 300 });
+}
+
+async function dispatchInFrame(target: Element | Document, event: Event): Promise<boolean> {
+  let isPassed = true;
+  await act(async () => {
+    isPassed = target.dispatchEvent(event);
+  });
+  await settle();
+  return isPassed;
+}
+
+function press(text: string): Promise<boolean> {
+  const mark = getFrameDoc().getElementById(`p${findMark(text)}`);
+  return dispatchInFrame(mark?.parentElement as Element, new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+describe("OriginalPane — drawing", () => {
+  it("asks for nothing until it is shown, then draws once", async () => {
+    const { fetchMock, update } = await mountPane({}, { isActive: false });
+    expect(listCalls(fetchMock)).not.toContain(VIEW);
+    await update({ isActive: true });
+    expect(getFrameDoc().body.textContent).toContain("이 절차는 합성 틀 표를 시험한다.");
+    await update({ isActive: false });
+    await update({ isActive: true });
+    expect(listCalls(fetchMock).filter((call) => call === VIEW)).toHaveLength(1);
+  });
+
+  it("keeps the drawing when the editor is built again, as for the other language", async () => {
+    const { fetchMock, update } = await mountPane();
+    const drawn = getFrameDoc().querySelector("section");
+    await update({ isMounted: false });
+    await update({ isMounted: true, lang: "en" });
+    expect(getFrameDoc().querySelector("section")).toBe(drawn);
+    expect(listCalls(fetchMock).filter((call) => call === VIEW)).toHaveLength(1);
+  });
+
+  it("takes up the drawing it had begun when the editor is built again in the meantime", async () => {
+    let answer: (response: Response) => void = () => {};
+    const { fetchMock, update } = await mountPane({ [VIEW]: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    expect(readTestId("original-loading")).toBe(MESSAGES.en["original.loading"]);
+    await update({ isMounted: false });
+    answer(new Response(docx));
+    await update({ isMounted: true });
+    expect(getFrameDoc().querySelectorAll("section").length).toBeGreaterThan(0);
+    expect(listCalls(fetchMock).filter((call) => call === VIEW)).toHaveLength(1);
+  });
+
+  it("does not let the browser keep the file", async () => {
+    const { fetchMock } = await mountPane();
+    expect(fetchMock.mock.calls.map(([, init]) => init?.cache)).toEqual(["no-store", "no-store", "no-store"]);
+  });
+
+  it("writes the words on boxes in the language of the screen", async () => {
+    await mountPane();
+    const { style } = getFrameDoc().documentElement;
+    expect(style.getPropertyValue("--original-shape")).toBe(JSON.stringify(MESSAGES.en["original.shape"]));
+    expect(style.getPropertyValue("--original-picture")).toBe(JSON.stringify(MESSAGES.en["original.picture"]));
+  });
+});
+
+describe("OriginalPane — what cannot be shown", () => {
+  it("says why the file did not come, and tries again when it is opened again", async () => {
+    let isGone = true;
+    const { fetchMock, update } = await mountPane({ [VIEW]: () => (isGone ? json(503, { detail: { code: "import_busy" } }) : new Response(docx)) });
+    expect(readTestId("original-error")).toContain(MESSAGES.en["rule.import_busy"]);
+    expect(hasTestId("original-frame")).toBe(false);
+    isGone = false;
+    await update({ isActive: false });
+    await update({ isActive: true });
+    expect(hasTestId("original-error")).toBe(false);
+    expect(getFrameDoc().querySelectorAll("section").length).toBeGreaterThan(0);
+    expect(listCalls(fetchMock).filter((call) => call === VIEW)).toHaveLength(2);
+  });
+
+  it("says so when the document cannot be drawn, without its text", async () => {
+    await mountPane({ [VIEW]: () => new Response("not a zip") });
+    expect(readTestId("original-error")).toBe(MESSAGES.en["original.draw-failed"]);
+    expect(hasTestId("original-frame")).toBe(false);
+  });
+
+  it("still shows the document when the places did not come, and says it does not follow", async () => {
+    await mountPane({ [KO]: () => json(500, {}) }, { cursorBlockId: "b-goal" });
+    expect(readTestId("original-marks-error")).toContain(MESSAGES.en["status.500"]);
+    expect(getFrameDoc().querySelectorAll("section").length).toBeGreaterThan(0);
+    expect(readPicked()).toEqual([]);
+  });
+});
+
+describe("OriginalPane — following the cursor", () => {
+  it("marks where the block came from and brings it into view, a table as a whole", async () => {
+    installLayout();
+    const { update } = await mountPane({}, { cursorBlockId: "b-goal" });
+    giveHeight();
+    expect(readPicked()).toEqual(["p:1. 목적"]);
+    await update({ cursorBlockId: "b-step" });
+    expect(readPicked()).toEqual(["p:2.2 실행"]);
+    expect(getFrameDoc().documentElement.scrollTop).toBe(STEP * ROW_HEIGHT + 10 - 150); // 가운데로
+    await update({ cursorBlockId: "b-table" });
+    expect(readPicked()).toEqual(["table:항목값압력1"]);
+  });
+
+  it("clears the mark for a block written after the import and stays where it is", async () => {
+    installLayout();
+    const { update } = await mountPane({}, { cursorBlockId: "b-step" });
+    const before = getFrameDoc().documentElement.scrollTop;
+    await update({ cursorBlockId: "b-new" });
+    expect(readPicked()).toEqual([]);
+    expect(getFrameDoc().documentElement.scrollTop).toBe(before);
+  });
+
+  it("does not pull the page from under a scrolling hand, and follows again a moment later", async () => {
+    installLayout();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { update } = await mountPane({}, { cursorBlockId: "b-goal" });
+    giveHeight();
+    const doc = getFrameDoc();
+    doc.documentElement.scrollTop = 40;
+    await dispatchInFrame(doc, new Event("scroll"));
+    await update({ cursorBlockId: "b-step" });
+    expect(readPicked()).toEqual(["p:2.2 실행"]); // 표시는 옮긴다
+    expect(doc.documentElement.scrollTop).toBe(40);
+    now += 1_001;
+    await update({ cursorBlockId: "b-goal" });
+    await update({ cursorBlockId: "b-step" });
+    expect(doc.documentElement.scrollTop).toBe(STEP * ROW_HEIGHT + 10 - 150);
+  });
+
+  it("comes back to where the person left it when the cursor has not moved, however long that was", async () => {
+    installLayout();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { update } = await mountPane({}, { cursorBlockId: "b-step" });
+    giveHeight();
+    const doc = getFrameDoc();
+    doc.documentElement.scrollTop = 70;
+    await dispatchInFrame(doc, new Event("scroll"));
+    now += 60_000;
+    await update({ isActive: false, cursorBlockId: null });
+    doc.documentElement.scrollTop = 0; // 숨은 동안 브라우저가 되돌렸다
+    await update({ isActive: true, cursorBlockId: "b-step" });
+    expect(doc.documentElement.scrollTop).toBe(70);
+  });
+});
+
+describe("OriginalPane — pressing the page", () => {
+  it("goes to the block of the pressed paragraph, or of the one before it", async () => {
+    const { onSelectLine } = await mountPane();
+    await press("2.2실행");
+    await press("압력"); // 표 안 — 표 블록
+    await press("이절차는합성틀표를시험한다."); // 블록의 표에 없는 문단
+    expect(onSelectLine.mock.calls).toEqual([[12], [6], [3]]);
+  });
+
+  it("leaves the cursor alone while text is being selected", async () => {
+    const { onSelectLine } = await mountPane();
+    const doc = getFrameDoc();
+    vi.spyOn(doc, "getSelection").mockReturnValue({ isCollapsed: false } as Selection);
+    await press("2.2실행");
+    expect(onSelectLine).not.toHaveBeenCalled();
+  });
+
+  it("opens a link in a new tab from this screen — the frame may open none", async () => {
+    const opened: string[][] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function open(this: HTMLAnchorElement) {
+      opened.push([this.getAttribute("href") ?? "", this.target, this.rel]);
+    });
+    const { onSelectLine } = await mountPane();
+    const paragraph = getFrameDoc().querySelector("section p") as Element;
+    const link = document.createElement("a");
+    link.setAttribute("href", "https://example.com/a");
+    paragraph.append(link);
+    expect(await dispatchInFrame(link, new MouseEvent("click", { bubbles: true, cancelable: true }))).toBe(false); // 틀이 옮겨 가지 않는다
+    expect(opened).toEqual([["https://example.com/a", "_blank", "noopener noreferrer"]]);
+    expect(onSelectLine).not.toHaveBeenCalled();
+  });
+
+  it("passes shortcuts on to the app, and keeps the browser's own when the app wants them", async () => {
+    await mountPane();
+    const heard: string[] = [];
+    const listen = (event: KeyboardEvent) => {
+      heard.push(`${event.ctrlKey ? "Ctrl+" : ""}${event.key}`);
+      if (event.key === "s") event.preventDefault();
+    };
+    window.addEventListener("keydown", listen);
+    const send = (init: KeyboardEventInit) => dispatchInFrame(getFrameDoc(), new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    expect(await send({ key: "s", ctrlKey: true })).toBe(false); // 브라우저의 "페이지 저장" 창이 뜨지 않는다
+    expect(await send({ key: "c", ctrlKey: true })).toBe(true); // 복사는 그대로
+    expect(await send({ key: "PageDown" })).toBe(true);
+    window.removeEventListener("keydown", listen);
+    expect(heard).toEqual(["Ctrl+s", "Ctrl+c"]);
+  });
+});

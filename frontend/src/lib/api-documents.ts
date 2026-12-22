@@ -1,7 +1,7 @@
 // 문서 · 판 · 원문 · 저장 기록 · 종류 · 직원 · 부서 API 호출과 응답 꼴 — backend app/documents/schemas.py · directory · templates 그대로.
 // 글 위치(TextEdit)는 UTF-16 code unit이라 브라우저 문자열 색인과 같다 — 변환하지 않는다.
 import { apiFetch } from "./api";
-import type { RevisionReviewSummary } from "./api-review";
+import type { ReviewPerson, RevisionReviewSummary } from "./api-review";
 
 /** 문서 언어 — 화면 언어(Lang)와 따로다 */
 export type DocLang = "ko" | "en";
@@ -42,6 +42,17 @@ export interface SourceMeta {
   updated_by: string;
 }
 
+/** Word에서 들여온 판의 사정(docs/architecture/word-import-api.md) — 원래 Word 칸과 확정이 이것을 본다 */
+export interface RevisionImport {
+  import_id: number;
+  is_confirmed: boolean;
+  confirmed_by: ReviewPerson | null;
+  confirmed_at: string | null;
+  must_count: number; // 꼭 볼 것의 수
+  has_file: boolean; // 원래 Word가 남아 있다
+  actions: ("confirm" | "delete_file" | "reimport")[]; // 서버 판정 — 지금 이 사람이 할 수 있는 것
+}
+
 export interface RevisionDetail {
   id: number;
   document: { id: number; doc_no: string | null; title: string; kind: string };
@@ -57,6 +68,7 @@ export interface RevisionDetail {
   actions: RevisionAction[];
   addable_langs: DocLang[]; // 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다(영어 → 한국어 차례)
   review: RevisionReviewSummary; // 지금 검토 차수(초안은 여닫을 수 있는 사람에게만)와 언어마다 열린 의견 수
+  imported?: RevisionImport | null; // 들여온 판이 아니면 null — 이 칸이 없는 서버(들여오기 API 전)도 같은 뜻으로 읽는다
 }
 
 export interface DocumentDetail {

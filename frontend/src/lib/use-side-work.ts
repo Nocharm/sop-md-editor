@@ -1,4 +1,4 @@
-// 편집 화면 오른쪽 칸에서 하던 일 — 보던 칸(미리보기 | 의견)과 보내지 않은 글(use-unsent-work). 편집기는 언어 · 판 상태 · version마다 새로 뜨므로(key) 그 위의 판 화면이 이것을 들고 넘긴다.
+// 편집 화면 오른쪽 칸에서 하던 일 — 보던 칸(미리보기 | 의견 | 원래 Word)과 보내지 않은 글(use-unsent-work). 편집기는 언어 · 판 상태 · version마다 새로 뜨므로(key) 그 위의 판 화면이 이것을 들고 넘긴다.
 "use client";
 
 import { useState } from "react";
@@ -7,7 +7,7 @@ import type { DocLang } from "./api-documents";
 import { hasTypedWork } from "./unsent-work";
 import { useUnsentWork, type UnsentWorkStore } from "./use-unsent-work";
 
-export type EditorTab = "preview" | "threads";
+export type EditorTab = "preview" | "threads" | "original";
 
 export interface SideWork extends UnsentWorkStore {
   tab: EditorTab;

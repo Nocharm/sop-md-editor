@@ -1,0 +1,226 @@
+// 원래 Word 그리기 시험 — 진짜 docx-preview로 서버가 만든 사본(backend tests/word/view_samples.json)을 그려 문단 · 번호 · 그림이 하나도 빠지지 않는지, 거르기가 아는 것만 남기는지.
+// 표본이 없으면 읽다가 실패한다 — 조용히 건너뛰지 않는다. 사본의 꼴을 바꾸면 backend에서 표본을 다시 뽑고 이 시험을 본다.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { cleanRendered, drawOriginal, filterStyles, fitPages, FRAME_HTML, FRAME_SANDBOX, markTarget, openOriginal, readPressedParagraph, type DrawnOriginal } from "./original-render";
+
+interface Sample {
+  name: string;
+  docx: string; // base64
+  paragraphs: { mark: number; text: string; pictures: number }[]; // 빈칸을 뺀 글
+  around: string[]; // 머리말 · 꼬리말 · 각주
+}
+
+const samples = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../backend/tests/word/view_samples.json"), "utf8")) as Sample[];
+const copies = samples.filter(({ name }) => name !== "raw");
+
+function readSample(name: string): Blob {
+  const sample = samples.find((candidate) => candidate.name === name);
+  if (!sample) throw new Error(`no sample ${name}`);
+  return new Blob([Uint8Array.from(atob(sample.docx), (char) => char.charCodeAt(0))]);
+}
+
+const EM_SPACE = String.fromCharCode(0x2003); // 그리개가 탭 대신 그리는 빈칸
+
+/** 화면에 보이는 글 — 감추는 것(그리개가 새로 센 각주 번호)을 빼고 빈칸 없이 */
+function readShown(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll(".ov_smde-note")) hidden.remove();
+  return (copy.textContent ?? "").replaceAll(EM_SPACE, "").replace(/\s+/g, "");
+}
+
+// jsdom에는 MathMLElement가 없어 수식 요소에 style이 없다 — 그리개가 거기에 쓰다 멈춘다. 브라우저에는 있다
+beforeAll(() => {
+  const holder = document.createElement("span");
+  Object.defineProperty(Element.prototype, "style", { configurable: true, get: () => holder.style });
+});
+afterAll(() => {
+  Reflect.deleteProperty(Element.prototype, "style");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+describe("drawing the server's view copies with the real painter", () => {
+  it("has samples to draw", () => {
+    expect(copies.length).toBeGreaterThan(5);
+  });
+
+  it.each(copies)("draws every paragraph once, with its number, text and pictures — $name", async ({ name, paragraphs, around }) => {
+    const { body } = await drawOriginal(readSample(name));
+    const marks = new Map(Array.from(body.querySelectorAll('span[id^="p"]'), (mark) => [mark.id, mark]));
+    expect(marks.size).toBe(paragraphs.length);
+    const drawn = paragraphs.map(({ mark }) => {
+      const paragraph = marks.get(`p${mark}`)?.closest("p");
+      if (!paragraph) throw new Error(`p${mark} is not drawn`);
+      return { mark, text: readShown(paragraph), pictures: paragraph.querySelectorAll("img, .original-missing").length };
+    });
+    expect(drawn).toEqual(paragraphs);
+    const all = readShown(body);
+    for (const text of around) expect(all).toContain(text);
+  });
+
+  it("puts a place of the same size where the browser cannot draw a picture", async () => {
+    const { body } = await drawOriginal(readSample("everything"));
+    const missing = Array.from(body.querySelectorAll<HTMLElement>(".original-missing"), ({ style }) => [style.width, style.height].map(Number.parseFloat));
+    expect(missing).toEqual([
+      [72, 72], // EMF
+      [141.73, 70.87], // TIFF
+    ]);
+    expect(body.querySelectorAll('img[src^="data:image/png;base64,"]')).toHaveLength(1);
+  });
+
+  it("starts a page where Word did, keeps a wide page wide, and hides a cell that is merged into the one above", async () => {
+    const { body } = await drawOriginal(readSample("everything"));
+    const pages = Array.from(body.querySelectorAll<HTMLElement>("section"));
+    expect(pages.map(({ style }) => Number.parseFloat(style.width))).toEqual([841.9, 841.9, 595.3]);
+    expect(readShown(pages[1])).toContain("새쪽의글");
+    expect(readShown(pages[2])).toBe("머리말의글2.마지막장꼬리말의글");
+    expect(body.querySelectorAll("td[data-merged]")).toHaveLength(1);
+  });
+
+  it("keeps web and mail links only", async () => {
+    const { body } = await drawOriginal(readSample("everything"));
+    expect(Array.from(body.querySelectorAll("a"), (link) => [link.getAttribute("href"), link.target])).toEqual([
+      ["https://example.com/a", "_blank"],
+      ["mailto:qa@example.com", "_blank"],
+    ]);
+  });
+
+  it("holds on its own when a file reaches it without the server's cleaning", async () => {
+    vi.stubGlobal("requestAnimationFrame", () => 0); // 그리개가 옛 도형의 크기를 다음 틀에서 재는데 jsdom에는 그 함수가 없다
+    const { styles, body } = await drawOriginal(readSample("raw"));
+    expect(readShown(body)).toContain("Bad0글");
+    expect(body.querySelectorAll("iframe, script, svg, image, form, object")).toHaveLength(0);
+    expect(body.querySelectorAll("a[href]")).toHaveLength(0);
+    for (const text of [styles, body.innerHTML]) expect(text).not.toMatch(/url\(|@import|(?<![\w-])position:|inset|behavior|javascript:|tracker\.example|:host/i);
+    expect(styles).toContain("rgb(31, 73, 125)"); // 멀쩡한 스타일은 남는다
+  });
+});
+
+describe("filterStyles", () => {
+  it.each([
+    ["an import", '@import url("http://x.example/a.css"); .ov { color: red }', ".ov { color: red; }"],
+    ["an outside picture", ".ov { background-image: url(http://x.example/a.png); color: red }", ".ov { color: red; }"],
+    ["a picture through an escape", ".ov { background: u\\72l(http://x.example/a.png); color: red }", ".ov { color: red; }"],
+    ["a font", "@font-face { font-family: x; src: url(http://x.example/a.woff) } .ov { color: red }", ".ov { color: red; }"],
+    ["a cover", ".ov { position: fixed; inset: 0; z-index: 9; color: red }", ".ov { color: red; }"],
+    ["hidden text", ".ov { display: none; visibility: hidden; color: red }", ".ov { color: red; }"],
+    ["hyphens that are not in the document", ".ov { hyphens: auto; color: red }", ".ov { color: red; }"],
+  ])("drops %s and keeps the rest", (_, css, expected) => {
+    expect(filterStyles(css).replace(/\s+/g, " ")).toBe(expected);
+  });
+
+  it("keeps what the painter writes", () => {
+    const css = "p.ov_s1 { font-family: 'Times New Roman', '맑은 고딕'; margin-top: 6.00pt; line-height: calc(100% + 3pt); border-left: 0.50pt solid black; text-align: center }";
+    const kept = filterStyles(css);
+    for (const part of ["Times New Roman", "맑은 고딕", "margin-top: 6pt", "calc(100% + ", "solid", "text-align: center"]) expect(kept).toContain(part);
+  });
+});
+
+describe("cleanRendered", () => {
+  function clean(html: string): string {
+    const { body } = new DOMParser().parseFromString(html, "text/html"); // 창이 없는 문서라 읽는 동안 아무것도 돌거나 불러오지 않는다
+    cleanRendered(body);
+    return body.innerHTML;
+  }
+
+  it.each([
+    ["scripts", "<p>글<script>alert(1)</script></p>"],
+    ["frames", '<p>글</p><iframe srcdoc="x"></iframe>'],
+    ["forms", "<form><input></form><p>글</p>"],
+    ["drawings that can call out", '<p>글</p><svg><image href="http://x.example/a.png"></image></svg>'],
+  ])("removes %s", (_, html) => {
+    expect(clean(html)).toBe("<p>글</p>");
+  });
+
+  it("removes handlers, script links and outside addresses", () => {
+    expect(clean('<p onclick="alert(1)" title="x">글</p>')).toBe("<p>글</p>");
+    expect(clean('<a href="javascript:alert(1)">글</a>')).toBe("<a>글</a>");
+    expect(clean('<a href=" JavaScript:alert(1)">글</a>')).toBe("<a>글</a>");
+    expect(clean('<p style="position: fixed; background-image: url(http://x.example/a.png); color: red">글</p>')).toBe('<p style="color: red;">글</p>');
+    expect(clean('<img src="http://x.example/a.png">')).toBe('<span class="original-missing"></span>');
+  });
+
+  it("keeps a picture in its line", () => {
+    expect(clean('<div style="display: inline-block; position: relative"><img src="data:image/png;base64,AA=="></div>')).toBe(
+      '<div style="display: inline-block;"><img src="data:image/png;base64,AA=="></div>',
+    );
+  });
+});
+
+describe("the frame", () => {
+  it("runs no script and calls nowhere", () => {
+    expect(FRAME_SANDBOX).toBe("allow-same-origin");
+    const csp = /Content-Security-Policy" content="([^"]*)"/.exec(FRAME_HTML)?.[1];
+    expect(csp).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:");
+  });
+
+  async function openSample(name: string): Promise<{ doc: Document; original: DrawnOriginal; close: () => void }> {
+    const original = await drawOriginal(readSample(name));
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const doc = frame.contentDocument as Document;
+    return { doc, original, close: openOriginal(doc, original) };
+  }
+
+  it("hides what the painter counted or doubled on its own, and nothing else", async () => {
+    const { doc } = await openSample("everything");
+    const isHidden = (element: Element) => doc.defaultView?.getComputedStyle(element).display === "none";
+    const hidden = Array.from(doc.body.querySelectorAll("*")).filter((element) => element instanceof HTMLElement && isHidden(element)); // jsdom은 수식 요소의 꼴을 재지 못한다
+    expect(new Set(hidden.map((element) => element.className || element.localName))).toEqual(new Set(["ov_smde-note", "ov_smde-host", "td"]));
+    expect(hidden.filter(({ localName }) => localName === "td").map(readShown)).toEqual([""]);
+    expect(hidden.filter(({ className }) => className === "ov_smde-host").map(readShown)).toEqual(["", ""]);
+  });
+
+  it("gives the drawing back when it closes, so the next frame does not draw again", async () => {
+    const { doc, original, close } = await openSample("SHAPE_6_page_frame");
+    expect(doc.body.contains(original.body)).toBe(true);
+    expect(doc.head.querySelectorAll("style")).toHaveLength(1);
+    close();
+    expect(original.body.ownerDocument).toBe(document);
+    expect(doc.body.childElementCount + doc.head.querySelectorAll("style").length).toBe(0);
+  });
+
+  it("fits every page to the pane on its own", async () => {
+    const { doc } = await openSample("everything");
+    Object.defineProperty(doc.documentElement, "clientWidth", { value: 24 + 397 });
+    fitPages(doc);
+    const zooms = Array.from(doc.querySelectorAll<HTMLElement>("section"), ({ style }) => Number(style.getPropertyValue("zoom")));
+    expect(zooms.map((zoom) => zoom.toFixed(2))).toEqual(["0.35", "0.35", "0.50"]);
+  });
+
+  it("marks the paragraph, the whole table, or the box that stands for a shape — and one place at a time", async () => {
+    const { doc } = await openSample("everything");
+    const { paragraphs } = samples.find(({ name }) => name === "everything") as Sample;
+    const find = (text: string) => paragraphs.find((paragraph) => paragraph.text === text)?.mark ?? 0;
+    const describeMark = (element: HTMLElement | null) => element && `${element.localName} ${readShown(element).slice(0, 12)}`;
+    expect(describeMark(markTarget(doc, { paragraph: find("2)둘째항목"), isTable: false }))).toBe("p 2)둘째항목");
+    expect(describeMark(markTarget(doc, { paragraph: find("묶은머리"), isTable: true }))).toMatch(/^table 묶은머리/);
+    expect(describeMark(markTarget(doc, { paragraph: find("오른쪽1"), isTable: false }))).toBe("p 오른쪽1");
+    expect(describeMark(markTarget(doc, { paragraph: find("이상있음?"), isTable: false }))).toMatch(/^table 시작/); // 도형은 상자째
+    expect(describeMark(markTarget(doc, { paragraph: find("글상자의글"), isTable: false }))).toBe("p 글상자의글");
+    expect(doc.querySelectorAll(".original-picked")).toHaveLength(1);
+    expect(markTarget(doc, { paragraph: 9999, isTable: false })).toBeNull();
+    expect(markTarget(doc, null)).toBeNull();
+    expect(doc.querySelectorAll(".original-picked")).toHaveLength(0);
+  });
+
+  it("knows which paragraph was pressed — also beside the text of a cell, but not in a header or a note", async () => {
+    const { doc } = await openSample("everything");
+    const { paragraphs } = samples.find(({ name }) => name === "everything") as Sample;
+    const mark = paragraphs.find(({ text }) => text === "오른쪽1")?.mark;
+    const cell = doc.getElementById(`p${mark}`)?.closest("td") as Element;
+    expect(readPressedParagraph(cell)).toBe(mark);
+    expect(readPressedParagraph(cell.querySelector("p > span:last-child") as Element)).toBe(mark);
+    expect(readPressedParagraph(doc.querySelector("header p") as Element)).toBeNull();
+    expect(readPressedParagraph(doc.querySelector("li p") as Element)).toBeNull();
+    const lone = paragraphs.find(({ text }) => text === "홀로선글상자")?.mark;
+    expect(readPressedParagraph(doc.getElementById(`p${lone}`)?.closest("td") as Element)).toBe(lone); // 감춘 문단이 아니라 보이는 글
+  });
+});
