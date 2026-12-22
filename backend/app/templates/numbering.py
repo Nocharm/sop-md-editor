@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from app.dialect import Issue, ParsedDocument, Severity, TextEdit
+from app.dialect import Issue, ParsedDocument, RuleSeverity, TextEdit
 
 CLAUSE_NUMBER_RE = re.compile(r"^(\d+(?:\.\d+)*)(\.?)(?=\s)")
 PARAGRAPH_CLAUSE_MIN_DEPTH = 7  # 이 마디부터는 제목이 아니라 문단이 조항을 이룬다(제목은 6단계까지)
@@ -28,7 +28,7 @@ def read_clause_number(text: str) -> tuple[tuple[int, ...], bool, int] | None:
     return tuple(int(part) for part in found.group(1).split(".")), found.group(2) == ".", found.end()
 
 
-def check_numbering(parsed: ParsedDocument, *, severity: Severity) -> list[Issue]:
+def check_numbering(parsed: ParsedDocument, *, severity: RuleSeverity) -> list[Issue]:
     ids = {block.line_start: block.id for block in parsed.blocks}
     issues: list[Issue] = []
     previous: tuple[int, ...] = ()

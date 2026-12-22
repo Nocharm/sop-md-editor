@@ -77,9 +77,9 @@ def test_a_changed_prompt_gets_a_new_version() -> None:
     assert prints == PROMPT_PRINTS, "a prompt changed — raise its number in app/ai/llm.py PROMPT_VERSIONS and write the new print here"
 
 
-PURE_MODULES = ("segments", "replies", "targets", "payloads", "insert")
+PURE_MODULES = ("segments", "replies", "targets", "payloads", "insert", "check_replies")
 PURE_IMPORTS = (
-    "app.dialect", "app.pairs.check", "app.pairs.numbers", "app.pairs.units", "app.pairs.wrong_lang", "app.templates.numbering", "app.templates.rules",
+    "app.dialect", "app.pairs.check", "app.pairs.numbers", "app.pairs.units", "app.pairs.verdicts", "app.pairs.wrong_lang", "app.templates.numbering", "app.templates.rules",
     "app.text_input", "app.pdf.glyphs", "markdown_it", *(f"app.ai.{name}" for name in PURE_MODULES),
 )
 

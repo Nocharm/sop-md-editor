@@ -22,7 +22,6 @@ SHAPES: dict[str, type[BaseModel]] = {
     "AiRunResult.failed": schemas.DraftFailureOut,
     "PairSuspect": PairSuspectOut,
 }
-NOT_YET = {("POST", "/api/ai/revisions/{id}/check"), ("PATCH", "/api/ai/pair-checks/{id}")}  # A6이 만든다 — 만들면 이 줄을 뺀다
 
 
 def read_code() -> str:
@@ -76,7 +75,7 @@ def test_every_route_of_the_contract_exists_and_no_other() -> None:
         for method in route.methods
     }
 
-    assert served == written - NOT_YET
+    assert served == written
 
 
 def test_refusals_of_the_ai_routes_are_written_in_the_contract() -> None:

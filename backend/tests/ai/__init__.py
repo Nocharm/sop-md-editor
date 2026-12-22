@@ -1,4 +1,4 @@
-"""AI 시험 도우미 — 진짜 소켓의 가짜 모델 서버(원시 · 가짜 AI 서버), 설정 바꾸기, ai_calls 읽기, call_chat 자리의 번역 모델(FakeModel)."""
+"""AI 시험 도우미 — 진짜 소켓의 가짜 모델 서버(원시 · 가짜 AI 서버), 설정 바꾸기, ai_calls 읽기, call_chat 자리의 번역 모델(FakeModel) · 번역 확인 모델(FakeChecker)."""
 
 import json
 import re
@@ -164,3 +164,35 @@ class FakeModel:
     def asked(self) -> list[list[str]]:
         """물음마다 보낸 조각 글."""
         return [[item["text"] for item in payload["items"]] for payload in self.payloads]
+
+
+@dataclass
+class FakeChecker:
+    """call_chat 자리에 끼우는 번역 확인 모델 — 구분 줄 사이의 pairs를 읽어 짝마다 judge(짝)로 답한다. None이면 그 짝을 빠뜨리고, {"verdict": ...} 칸은 열쇠를 붙여 그대로 돌려준다.
+
+    on_call · mix_up은 FakeModel과 같다 — 모델이 생각하는 사이 다른 사람이 저장하는 일을, 답의 짜임을 망치는 일을 여기서 흉내 낸다."""
+
+    judge: Callable[[dict[str, Any]], dict[str, Any] | None] = lambda pair: {"verdict": "ok"}
+    on_call: Callable[[int], Awaitable[None]] | None = None
+    mix_up: Callable[[int, list[dict[str, Any]]], list[dict[str, Any]]] | None = None
+    payloads: list[dict[str, Any]] = field(default_factory=list)
+    systems: list[str] = field(default_factory=list)
+
+    async def __call__(self, _endpoint: AiEndpoint, messages: list[dict[str, str]], *, max_tokens: int, timeout: float) -> AiReply:
+        system, user = messages
+        found = DATA_RE.search(user["content"])
+        assert found is not None
+        payload = json.loads(found.group(2))
+        self.systems.append(system["content"])
+        self.payloads.append(payload)
+        if self.on_call is not None:
+            await self.on_call(len(self.payloads))
+        items = [{"key": pair["key"], **verdict} for pair in payload["pairs"] if (verdict := self.judge(pair)) is not None]
+        if self.mix_up is not None:
+            items = self.mix_up(len(self.payloads), items)
+        return AiReply(json.dumps({"items": items}, ensure_ascii=False), False, 11, 7)
+
+    @property
+    def asked(self) -> list[list[tuple[str, str]]]:
+        """물음마다 보낸 짝의 (영어, 한국어) 글."""
+        return [[(pair["en"], pair["ko"]) for pair in payload["pairs"]] for payload in self.payloads]

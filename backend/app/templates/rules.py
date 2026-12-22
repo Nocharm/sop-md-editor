@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, get_args
 
-from app.dialect import Issue, ParsedDocument, Severity, TextEdit
+from app.dialect import Issue, ParsedDocument, RuleSeverity, TextEdit
 from app.templates.numbering import check_numbering, read_clause_number
 
 LANGS = ("en", "ko")
@@ -33,10 +33,10 @@ class SectionRule:
 class RuleSet:
     kind: str
     front_matter_required: tuple[str, ...]
-    front_matter_severity: Severity
+    front_matter_severity: RuleSeverity
     sections: tuple[SectionRule, ...]
-    sections_severity: Severity
-    numbering_severity: Severity
+    sections_severity: RuleSeverity
+    numbering_severity: RuleSeverity
 
 
 def parse_rules(raw: Mapping[str, Any]) -> RuleSet:
@@ -110,9 +110,9 @@ def _read_object(raw: Mapping[str, Any], key: str) -> Mapping[str, Any]:
     return value
 
 
-def _read_severity(section: Mapping[str, Any], path: str) -> Severity:
+def _read_severity(section: Mapping[str, Any], path: str) -> RuleSeverity:
     value = section.get("severity")
-    if value not in get_args(Severity):
+    if value not in get_args(RuleSeverity):
         raise RuleError(f"{path}.severity", "must be block or warn")
     return value
 

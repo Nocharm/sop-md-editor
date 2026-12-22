@@ -40,7 +40,8 @@ interface PairSuspect {
   ko: string;
   note_en: string;                                    // 까닭 한 문장 — 화면 언어의 것을 보인다. 글로만 그린다(HTML 아님)
   note_ko: string;
-  dismissed_by: Person | null;                        // "문제없음"을 누른 사람
+  dismissed_by: Person | null;                        // "문제없음"을 누른 사람 — 닫은 의심도 행에 남아 되돌릴 수 있다
+  dismissed_at: string | null;                        // 닫은 때(ISO, KST)
 }
 
 // GET /api/revisions/{id}/pairs의 행(PairRow)에 더하는 칸
@@ -57,8 +58,8 @@ interface PairRowAi {
 |---|---|---|---|
 | `GET /api/ai/revisions/{id}` | | `AiState` | |
 | `POST /api/ai/revisions/{id}/draft` | `{lang, block_ids: string[], run: string}` — 한 묶음(서버가 나눠 준 것). 같은 `run`(화면이 만든 임의 글, 40자까지)의 첫 쓰기만 저장 기록 `ai_draft`(바꾸기 전 글)를 남긴다 | `AiRunResult` | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason: timeout \| refused \| bad_reply}` 503 · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403 |
-| `POST /api/ai/revisions/{id}/check` | `{block_ids: string[]}` | `AiRunResult` | 위와 같고 `not_allowed` 403(작성자 · 관리자가 아님) |
-| `PATCH /api/ai/pair-checks/{id}` | `{dismissed: boolean}` | `{rows: PairRow[], state: AiState}` | `pair_check_not_found` 404 · `not_allowed` 403 |
+| `POST /api/ai/revisions/{id}/check` | `{block_ids: string[]}` — `state.check.batches`의 한 묶음(20개까지) | `AiRunResult` — `failed`의 까닭은 `no_reply`(답에 없어 안 본 채) · `changed`(그사이 글이 바뀌었거나 이제 물을 짝이 아님)뿐 | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason}` 503 · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_allowed` 403(그 판 원문의 작성자도 관리자도 아님) |
+| `PATCH /api/ai/pair-checks/{id}` | `{dismissed: boolean}` — `suspect.id` | `{rows: PairRow[], state: AiState}` — 그 의심이 선 행 모두 | `pair_check_not_found` 404(없거나 의심이 아닌 줄) · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_allowed` 403. **AI가 꺼져도 된다** |
 | `POST /api/revisions/{id}/sources/{lang}/drafts` | `{action: "confirm" \| "discard", blocks: {block_id, hash, partner_hash}[]}` — 화면에서 나란히 본 두 글의 해시(행의 두 칸에 있다), 2,000개까지. `partner_hash`는 다른 언어의 칸, 그 칸이 `null`이면 `null` — **빠뜨리면 422** | `{rows: PairRow[], changed: string[], state: AiState}` — 그사이 바뀐 블록은 건너뛰고 `changed`에. rows는 보낸 블록 모두의 지금 행(건너뛴 것도, 지워진 블록은 빠진다) | `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403. **AI가 꺼져도 된다** |
 | `GET /api/admin/ai` | | `{is_on, problems: string[], models: {name, last_ok_at, last_failed_at, last_code}[], days: 30, uses: {feature, calls, items, failed: {[reason]: number}, median_ms, tokens}[]}` | `not_admin` 403 |
 | `POST /api/admin/ai/test` | `{model: string \| null}` | `{ok, code, model, latency_ms}` | `not_admin` 403 |
@@ -71,6 +72,16 @@ interface PairRowAi {
 - `hash`는 화면에 보이는 블록 **글**의 것이다(표는 칸을 가르고, 흐름도는 상자 · 화살표 글). 조항 번호는 들지 않아 번호를 다시 매겨도 그대로고, 두 언어의 같은 글은 해시도 같다. **글이 아닌 것은 들지 않는다** — 아이콘, 합쳐진 칸의 모양(칸 수가 같으면), 화살표가 잇는 상자와 상자의 종류 · 자리, 제목 단계, 그림 파일, 링크 주소, 굵게. 그래서 그것만 바뀐 글은 확인 · 버리기가 막지 않고 번역 확인의 결과도 그대로다(그것은 짝 검사가 본다).
 - 초안이 들어가면 그 아래 행들의 `line`이 밀린다. 그 행들은 `rows`에 싣지 않으니(긴 문서에서 묶음마다 수백 행이다), 줄로 옮겨 가기 전에 짝 보기를 다시 읽는다.
 - `ai_busy` · `ai_unavailable`은 503이지만 `detail.code`가 늘 있다 — 코드가 없는 503은 앞단(nginx)의 것이고 서버가 했는지 모른다.
+
+## 번역 확인 (A6)
+
+- **`state.check`** — `seen`: 본 짝(블록 수, 의심이 없는 것도) · `suspects`: 닫지 않은 의심 · `batches`: 아직 안 본 짝의 묶음(블록 표지, 두 쪽 4,000자 · 20짝씩). `batches`는 **물을 수 있는 사람(`can_check`)에게만** 오고 아니면 빈 목록이다. **안 본 짝의 수는 `batches`의 길이를 더한 값**이다 — 얼림 확인 창의 "의심 n · 안 본 짝 n"은 `GET /api/ai/revisions/{id}`의 `check.suspects`와 이 합으로 그린다(얼림은 이 수로 막히지 않는다). 얼림 응답에는 경고 목록이 없어 따로 길을 만들지 않았다.
+- **행의 `suspect`** — 지금 두 글의 해시에 남은 의심(닫은 것 포함). 의심이 없는 짝에는 `null`이고 아무 표시도 하지 않는다(머리에 "본 짝 n"만). 두 글 가운데 하나라도 바뀌면 다른 열쇠가 되어 의심이 저절로 사라지고 그 짝은 "안 본 짝"이 된다. 다음 판에서 글이 그대로면 결과도 그대로다.
+- **묻지 않는 짝**: 짝 없음 · 글이 같음 · 종류가 다름 · 표 모양이 다름 · 확인 안 한 초안(그리고 물을 글이 없는 짝 · 코드 글). 이 짝들은 `batches`에도 `seen`에도 들지 않는다.
+- **미리보기 · 검사 모음**에는 무게 `suspect`인 `ai_suspect`(`args`: `mine` · `other` = 다른 낱말, 없으면 `—`)가 든다. 친 글의 해시로 보니 글을 고치면 사라지고, 닫은 의심은 내지 않으며, 얼림을 막지 않고 경고 수에도 들지 않는다. `severity`는 이제 `"block" | "warn" | "suspect"`다 — 알약 · `groupChecks`가 셋으로 가른다.
+- **닫기 · 되돌리기**는 그 판(문서의 마지막 판, 초안)의 원문 작성자 중 하나나 관리자가 한다. 얼린 · 발행된 판에서는 새로 닫을 수 없다(읽기만). 이미 닫힌 것을 또 닫아도 처음 닫은 사람 · 때가 남는다. 글이 같은 짝이 여러 블록이면 한 번의 닫기가 그 블록들에 모두 선다(`rows`가 모두 온다).
+- 모델이 말한 다른 낱말(`en` · `ko`)이 그 글에 없으면 낱말만 빈 글로 버리고 의심은 남는다. 까닭 글(`note_en` · `note_ko`)은 HTML · 링크 · 보이지 않는 글자를 걷고 300자에서 자른 글로만 온다.
+- 답의 열쇠가 모르는 것이거나 겹치면 그 답을 하나도 쓰지 않고 새 열쇠로 모두 한 번 더 묻는다. 답에 빠진 짝은 `no_reply`로 안 본 채 남아 다시 누르면 다시 묻는다.
 
 ## 규칙
 
