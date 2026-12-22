@@ -1,6 +1,6 @@
 # desktop/CLAUDE.md
 
-윈도우 앱(Electron 45 · TypeScript) 구조와 desktop에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실린다. 개요 · 명령은 루트 [`CLAUDE.md`](../CLAUDE.md), 설계는 [`docs/specs/2026-12-22-desktop-app-design.md`](../docs/specs/2026-12-22-desktop-app-design.md)(W1~W13), 계획은 [`docs/plans/2026-12-22-desktop-app.md`](../docs/plans/2026-12-22-desktop-app.md). 경로는 `desktop/` 기준.
+윈도우 앱(Electron 45 · TypeScript) 구조와 desktop에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실린다. 개요 · 명령은 루트 [`CLAUDE.md`](../CLAUDE.md), 설계는 [`docs/specs/2026-12-22-desktop-app-design.md`](../docs/specs/2026-12-22-desktop-app-design.md)(W1~W13, 계획에서 옮긴 것은 §9). 경로는 `desktop/` 기준.
 Electron 45는 학습한 것과 다르다 — API를 쓰기 전에 `node_modules/electron/electron.d.ts`에서 이름 · 꼴을 본다. 샌드박스 preload의 범위는 `require`(electron만) · `process`(`argv` 있음) · `exports` · `module` · `global`뿐이다 — `Buffer` · `setImmediate` · 로컬 파일 require가 없다.
 
 ## 구조 (작업이 모듈을 더할 때 한 줄씩)
