@@ -59,6 +59,12 @@ async def load_both_sides(session: AsyncSession, revision_id: int) -> dict[str, 
     return stored
 
 
+async def load_versions(session: AsyncSession, revision_id: int) -> dict[str, tuple[int, int]]:
+    """언어 → (원문 id, version) — 글을 읽지 않는다. 잠근 뒤 "계획할 때 본 두 글이 그대로인가"만 볼 때."""
+    query = select(RevisionSource.lang, RevisionSource.id, RevisionSource.version).where(RevisionSource.revision_id == revision_id)
+    return {lang: (source_id, version) for lang, source_id, version in (await session.execute(query)).all()}
+
+
 def keep_side(source_id: int, version: int, side: PairSide) -> None:
     """그 version의 해석을 둔다 — AI 초안은 쓰기 전에 확인하느라 이미 해석했으니 다음 요청이 다시 하지 않게. 같은 원문의 지난 version은 더 묻는 곳이 없어 자리를 비운다."""
     for old in [key for key in _cache if key[0] == source_id and key[1] < version]:

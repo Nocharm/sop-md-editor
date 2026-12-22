@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from app.ai import insert
 from app.ai.insert import Draft, InsertPlan, discard_drafts, plan_insert
 from app.ai.replies import SOFT_PROBLEMS, check_reply, clean_reply
 from app.ai.targets import DraftTarget, list_targets
@@ -295,13 +296,72 @@ def test_a_discarded_draft_is_the_copy_again_without_the_mark(start: str) -> Non
 
 
 def test_discarding_a_draft_whose_shape_a_person_changed_copies_the_whole_block() -> None:
-    ko = "앞 {#b-p001}\n\n- {#b-x}\n\n{#b-t001}\n| 가 | 나 |\n|---|---|\n| 다 | 라 |\n\n뒤 {#b-p002}\n".replace("- {#b-x}\n\n", "")
+    ko = "앞 {#b-p001}\n\n{#b-t001}\n| 가 | 나 |\n|---|---|\n| 다 | 라 |\n\n뒤 {#b-p002}\n"
     en = "Before {#b-p001}\n\n{#b-t001 .ai-draft}\n| a | b | c |\n|---|---|---|\n| d | e | f |\n| g | h | i |\n\nAfter {#b-p002}\n"
 
     side, kept = discard_drafts(make_side("en", en), make_side("ko", ko), ["b-t001"])
 
     assert kept == []
     assert side.parsed.source == FRONT_EN + "Before {#b-p001}\n\n{#b-t001}\n| 가 | 나 |\n|---|---|\n| 다 | 라 |\n\nAfter {#b-p002}\n"
+
+
+CHART = '{#b-f001%s}\n```mermaid\nflowchart TD\n    n1["%s"]\n    n2%s\n    n1 --> n2\n```\n'
+
+
+def count_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """계획이 원문을 다시 해석할 때마다 하나씩."""
+    parses: list[str] = []
+    real = insert.build_pair_side
+
+    def build(lang: str, source: str) -> PairSide:
+        parses.append(lang)
+        return real(lang, source)
+
+    monkeypatch.setattr(insert, "build_pair_side", build)
+    return parses
+
+
+def test_a_flowchart_draft_a_person_redrew_goes_back_to_the_other_languages_drawing(monkeypatch: pytest.MonkeyPatch) -> None:
+    ko = CHART % ("", "시작", '{"합격?"}')
+    parses = count_parses(monkeypatch)
+
+    side, kept = discard_drafts(make_side("en", CHART % (" .ai-draft", "Start", '["Passed?"]')), make_side("ko", ko), ["b-f001"])
+
+    assert kept == [] and side.parsed.source == FRONT_EN + ko
+    assert len(parses) == 2  # the words alone, then the whole block
+
+
+def test_many_drafts_go_back_in_a_few_looks_whatever_a_person_did_to_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = [f"b-q{number:03}" for number in range(200)]
+    ko = "".join(f"{number}번 글이다. {{#{block_id}}}\n\n" for number, block_id in enumerate(ids) if number != 7) + CHART % ("", "시작", '{"합격?"}')
+    en = "".join(f"{'## ' if number % 3 == 0 else ''}Text {number}. {{#{block_id} .ai-draft}}\n\n" for number, block_id in enumerate(ids))
+    parses = count_parses(monkeypatch)
+
+    side, kept = discard_drafts(make_side("en", en + CHART % (" .ai-draft", "Start", '["Passed?"]')), make_side("ko", ko), [*ids, "b-f001"])
+
+    assert kept == ["b-q007"] and side.parsed.source.replace("Text 7. {#b-q007 .ai-draft}\n\n", "") == FRONT_EN + ko
+    assert len(parses) == 2
+
+
+def test_what_was_not_sorted_out_in_time_is_left_alone_and_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    mine, other = make_side("en", RICH_KO), make_side("ko", RICH_KO)
+    drafts = [translate(target) for target in find_targets(mine, other).values()]
+    broken = {draft.block_id for draft in drafts[::2]}
+    monkeypatch.setattr(insert, "_find_broken", lambda before, after, other, drafted, known: broken & drafted.keys())  # and nobody can tell more than that
+    parses = count_parses(monkeypatch)
+
+    plan = plan_insert(mine, other, drafts)
+
+    assert len(parses) == insert.MAX_REPARSES and set(plan.inserted) == {draft.block_id for draft in drafts} - broken
+    assert plan.undecided and {*plan.refused, *plan.undecided} == broken
+
+
+def test_a_marker_that_was_only_text_does_not_come_alive_next_to_a_draft() -> None:
+    mine = make_side("en", "A {#b-p001}\n\n\t다 {#b-p003}\n")  # indented by hand: code, not a block
+
+    plan = insert_all(mine, make_side("ko", "가 {#b-p001}\n\n- 나 {#b-p003}\n"))
+
+    assert plan.refused == ("b-p003",) and plan.side is mine  # below a list item it would be a paragraph with the same marker
 
 
 def test_a_draft_whose_original_is_gone_cannot_go_back() -> None:

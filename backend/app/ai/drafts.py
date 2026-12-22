@@ -1,22 +1,22 @@
 """AI 초안 만들기(D75 · D77 · D79)와 확인 · 버리기(D74).
 
-만들기의 차례: **읽기(짧은 세션) → 모델 부르기(세션 없음 — 한 번에 40초씩 걸린다) → 쓰기.** 해석 · 확인은 잠그기 전에 하고, 잠근 뒤에는 두 원문의 version만 대조한다. 그사이 바뀌었으면
-잠근 채 다시 보아 글이 달라진 블록만 changed로 뺀다. 쓰기는 저장과 같은 길(documents.service의 잠금 · 판정 · write_source)이고, 한 번 돌리기(run)의 첫 쓰기 앞에만 저장 기록 ai_draft를 남긴다.
-확인 · 버리기는 모델을 부르지 않아 AI가 꺼져도 된다. 로그에는 판 id · 언어 · 수 · 까닭 코드만."""
+만들기의 차례: **읽기(짧은 세션) → 모델 부르기(세션 없음 — 한 번에 40초씩 걸린다) → 쓰기.** 쓰기는 만들기 · 확인 · 버리기가 한 길이다(_write): **해석 · 확인은 잠그기 전에** 하고, 잠근 뒤에는
+두 원문의 version만 대조한다. 그사이 누가 저장했으면 잠금을 놓고 새 글에 다시 맞추어 글이 달라진 블록만 changed로 뺀다. 저장과 같은 길(documents.service의 잠금 · 가드 · write_source)이고,
+한 번 돌리기(run)의 첫 쓰기 앞에만 저장 기록 ai_draft를 남긴다. 확인 · 버리기는 모델을 부르지 않아 AI가 꺼져도 된다. 로그에는 판 id · 언어 · 수 · 까닭 코드만."""
 
 import logging
 import time
 from collections import Counter, OrderedDict
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import llm
-from app.ai.insert import Draft, InsertPlan, discard_drafts, plan_insert
+from app.ai.insert import Draft, discard_drafts, plan_insert
 from app.ai.llm import AiBusy, AiDisconnected, AiOff, AiUnavailable, ask_model, load_prompt
 from app.ai.payloads import PayloadContext, Piece, build_context, build_translate_payload, read_sections
 from app.ai.replies import SOFT_PROBLEMS, DraftFailure, check_reply, clean_reply, is_unchanged, read_items
@@ -26,19 +26,18 @@ from app.ai.views import PairView, load_pair_view
 from app.clock import now
 from app.db import SessionLocal
 from app.dialect import apply_edits, build_confirm_edits
-from app.documents.models import Lang, Revision, RevisionSource
-from app.documents.service import add_snapshot, load_revision, lock_source, write_source
+from app.documents.models import Lang, Revision
+from app.documents.service import add_snapshot, check_writable, load_revision, lock_source, write_source
 from app.errors import raise_rule
 from app.pairs.check import PairSide, build_pair_side
-from app.pairs.partner import keep_side
+from app.pairs.partner import keep_side, load_versions
 from app.text_input import MAX_SOURCE_CHARS
 
 logger = logging.getLogger(__name__)
-Result = TypeVar("Result")
 
 RUN_LIMIT_SECONDS = llm.REQUEST_LIMIT_SECONDS  # 요청 하나가 모델을 기다리는 전체 상한 — 큰 블록을 나눠 묻고 다시 물어도 nginx의 270초 안에 원문까지 쓴다
 MIN_ASK_SECONDS = 15.0  # 이만큼도 남지 않았으면 더 묻지 않는다 — 답이 오기 전에 끊길 물음은 GPU만 쓴다
-MAX_WRITE_TRIES = 5  # 쓰는 사이 다른 저장이 끼었을 때 — Postgres는 판 잠금이 막아 한 번이면 되고, 잠금이 없는 sqlite(로컬)만 다시 한다
+MAX_WRITE_TRIES = 5  # 계획을 세우는 사이(긴 문서에서 1초 안팎) 다른 저장이 끼었을 때 다시 하는 횟수 — 자동 저장은 몇 초에 한 번이라 거듭 끼는 일은 드물고, 다 쓰면 changed로 돌려준다
 MAX_KEPT_RUNS = 256  # 기억할 돌리기 수 — 단일 워커의 메모리라 재시작하면 잊고, 그때는 저장 기록이 하나 더 남을 뿐이다
 
 _written_runs: OrderedDict[tuple[int, str, str], None] = OrderedDict()  # (원문 id, 누른 사람, run) — 저장 기록을 이미 남긴 돌리기
@@ -80,8 +79,10 @@ async def create_drafts(
     if drafts:
         if await is_disconnected():  # 답을 받은 뒤에 떠났다 — 보는 사람이 없는 원문을 바꾸지 않는다
             raise AiDisconnected
-        view, inserted, lost = await _write_drafts(revision_id, lang, drafts, run=run, actor=actor)
-        failed.update(lost)
+        view, plan = await _write(
+            revision_id, lang, actor, [draft.block_id for draft in drafts], lambda latest: _plan_drafts(latest, lang, drafts), run=run
+        )
+        inserted, failed = plan.done, {**failed, **plan.lost}
     else:
         inserted = ()
     counts = dict(Counter(failed.values()))
@@ -97,17 +98,8 @@ async def settle_drafts(
     *, revision_id: int, lang: Lang, action: Literal["confirm", "discard"], picks: Mapping[str, str], actor: str
 ) -> SettleOutcome:
     """확인(표시를 지운다) · 버리기(다른 언어의 사본으로) — picks는 표지마다 화면에서 본 글의 해시. 다른 글이면 그 블록은 건너뛴다."""
-
-    async def attempt(session: AsyncSession) -> SettleOutcome:
-        revision, row, view = await _lock_view(session, revision_id, lang, actor)
-        side, changed = await run_in_threadpool(_settle, view, lang, action, picks)
-        if side is not view.get_side(lang):
-            view = await _save_side(session, revision, row, view, lang, side, actor)
-        return SettleOutcome(view, frozenset(picks), tuple(changed))
-
-    async with SessionLocal() as session:  # 한 언어뿐인 판 · 권한은 잠그기 전에 거절한다
-        await _load_writable_view(session, await load_revision(session, revision_id), lang, actor)
-    return await _retry_write(attempt)
+    view, plan = await _write(revision_id, lang, actor, picks, lambda latest: _plan_settle(latest, lang, action, picks))
+    return SettleOutcome(view, frozenset(picks), tuple(plan.lost))
 
 
 async def _load_writable_view(session: AsyncSession, revision: Revision, lang: Lang, actor: str) -> PairView:
@@ -120,42 +112,6 @@ async def _load_writable_view(session: AsyncSession, revision: Revision, lang: L
     if lang not in view.access.draft_langs:
         raise_rule(403, "not_author")
     return view
-
-
-async def _lock_view(session: AsyncSession, revision_id: int, lang: Lang, actor: str) -> tuple[Revision, RevisionSource, PairView]:
-    """판 → 원문을 잠근 뒤(저장과 같은 차례) 지금 글과 판정을 다시 읽는다 — 기다리는 사이 얼렸거나 작성자가 바뀌었을 수 있다."""
-    revision, row = await lock_source(session, revision_id, lang)
-    return revision, row, await _load_writable_view(session, revision, lang, actor)
-
-
-async def _retry_write(attempt: Callable[[AsyncSession], Awaitable[Result]]) -> Result:
-    """attempt를 세션 하나에서 — version이 그 사이 바뀌어 저장이 거절되면(잠금이 없는 sqlite) 처음부터 다시."""
-    for left in reversed(range(MAX_WRITE_TRIES)):
-        async with SessionLocal() as session:
-            try:
-                return await attempt(session)
-            except HTTPException as exc:
-                if not left or not isinstance(exc.detail, dict) or exc.detail.get("code") != "version_conflict":
-                    raise
-                await session.rollback()
-    raise RuntimeError("unreachable: the last write attempt returns or raises")
-
-
-async def _save_side(
-    session: AsyncSession, revision: Revision, row: RevisionSource, view: PairView, lang: Lang, side: PairSide, actor: str, *, keep_before: bool = False
-) -> PairView:
-    """저장과 같은 길로 쓰고 commit한다 — keep_before면 바꾸기 전 글을 ai_draft 기록으로 먼저 남긴다."""
-    at, base = now(), view.stored[lang].version
-    if row.version != base:  # sqlite에서만 — 잠근 행과 읽은 글 사이에 저장이 끼었다
-        raise_rule(409, "version_conflict", current_version=row.version)
-    if keep_before:
-        add_snapshot(session, row, reason="ai_draft", actor=actor, at=at)
-    result = await write_source(session, revision=revision, source=row, actor=actor, text=side.parsed.source, base_version=base, at=at)
-    await session.commit()
-    if result.source != side.parsed.source:  # 표지가 없던 블록에 저장이 표지를 달았다(늘 저장을 거친 원문이면 없는 일)
-        side = await run_in_threadpool(build_pair_side, lang, result.source)
-    keep_side(view.stored[lang].source_id, result.version, side)
-    return view.replace_side(lang, version=result.version, side=side)
 
 
 # --- 모델에 묻기 -------------------------------------------------------------------------------------------------------------------
@@ -268,33 +224,61 @@ def _mark_unchanged_blocks(pieces: Sequence[Piece]) -> None:
 # --- 원문에 쓰기 -------------------------------------------------------------------------------------------------------------------
 
 
-async def _write_drafts(
-    revision_id: int, lang: Lang, drafts: Sequence[Draft], *, run: str, actor: str
-) -> tuple[PairView, tuple[str, ...], dict[str, DraftFailure]]:
-    """(쓴 뒤의 두 언어, 넣은 블록, 못 넣은 까닭). 해석 · 확인은 잠그기 전에 — 긴 문서에서 다른 저장을 막지 않게."""
-    async with SessionLocal() as session:  # 모델을 기다리는 사이 나란히 보낸 묶음이 이미 들어갔을 수 있다 — 지금 글에 얹어 본다
-        planned_for = await _load_writable_view(session, await load_revision(session, revision_id), lang, actor)
-    planned = await run_in_threadpool(_plan, planned_for, lang, drafts)
+@dataclass(frozen=True)
+class _Plan:
+    """잠그기 전에 세운 것."""
 
-    async def attempt(session: AsyncSession) -> tuple[PairView, tuple[str, ...], dict[str, DraftFailure]]:
-        nonlocal planned_for, planned
-        revision, row, latest = await _lock_view(session, revision_id, lang, actor)
-        if latest.versions != planned_for.versions:  # 그 짧은 사이 또 저장했다 — 이번에는 잠근 채 본다(저장이 잦아도 끝난다)
-            planned_for, planned = latest, await run_in_threadpool(_plan, latest, lang, drafts)
-        plan, lost = planned
-        if not plan.inserted:
-            return latest, (), lost
-        key = (latest.stored[lang].source_id, actor, run)
-        after = await _save_side(session, revision, row, latest, lang, plan.side, actor, keep_before=key not in _written_runs)
+    side: PairSide  # 쓸 글 — 쓸 것이 없으면 계획에 쓴 그 글 그대로
+    done: tuple[str, ...] = ()
+    lost: Mapping[str, DraftFailure] = field(default_factory=dict)  # 하지 못한 블록과 까닭
+
+
+async def _write(
+    revision_id: int, lang: Lang, actor: str, block_ids: Iterable[str], build_plan: Callable[[PairView], _Plan], *, run: str | None = None
+) -> tuple[PairView, _Plan]:
+    """(쓴 뒤의 두 언어, 한 것). 지금 글에 계획을 세우고(긴 문서에서 1초 안팎) 그 글이 그대로일 때만 쓴다 — 계획하는 동안 다른 저장을 막지 않는다. 저장이 거듭 끼면 아무것도 쓰지 않는다."""
+    for _ in range(MAX_WRITE_TRIES):
+        async with SessionLocal() as session:
+            view = await _load_writable_view(session, await load_revision(session, revision_id), lang, actor)
+        plan = await run_in_threadpool(build_plan, view)
+        if plan.side is view.get_side(lang):
+            return view, plan
+        written = await _write_side(revision_id, view, lang, plan.side, actor, run=run)
+        if written is not None:
+            return written, plan
+    return view, _Plan(view.get_side(lang), lost=dict.fromkeys(block_ids, "changed"))
+
+
+async def _write_side(revision_id: int, view: PairView, lang: Lang, side: PairSide, actor: str, *, run: str | None) -> PairView | None:
+    """저장과 같은 길로 — 잠근 채 하는 일은 저장과 같다. 두 원문 가운데 하나라도 view와 다르면 None. run이 있으면 그 돌리기의 첫 쓰기 앞에 지금 글을 ai_draft 기록으로 남긴다."""
+    source_id, base = view.versions[lang]
+    key = None if run is None else (source_id, actor, run)
+    async with SessionLocal() as session:
+        revision, row = await lock_source(session, revision_id, lang)
+        try:
+            check_writable(revision, row, actor, base)  # 기다리는 사이 얼렸거나 작성자가 바뀌었을 수 있다
+            if await load_versions(session, revision_id) != view.versions:
+                return None
+            at = now()
+            if key is not None and key not in _written_runs:
+                add_snapshot(session, row, reason="ai_draft", actor=actor, at=at)
+            result = await write_source(session, revision=revision, source=row, actor=actor, text=side.parsed.source, base_version=base, at=at)
+        except HTTPException as exc:
+            if isinstance(exc.detail, dict) and exc.detail.get("code") == "version_conflict":
+                return None
+            raise
+        await session.commit()
+    if key is not None:
         _keep_run(key)
-        return after, plan.inserted, lost
+    if result.source != side.parsed.source:  # 표지가 없던 블록에 저장이 표지를 달았다(늘 저장을 거친 원문이면 없는 일)
+        side = await run_in_threadpool(build_pair_side, lang, result.source)
+    keep_side(source_id, result.version, side)
+    return view.replace_side(lang, version=result.version, side=side)
 
-    return await _retry_write(attempt)
 
-
-def _plan(view: PairView, lang: Lang, drafts: Sequence[Draft]) -> tuple[InsertPlan, dict[str, DraftFailure]]:
-    """초안을 지금 글에 맞춰 얹어 본다 — 물은 뒤로 두 글 가운데 하나라도 바뀐 블록은 changed, 얹으면 다른 곳이 바뀌거나 새 막음이 생기는 블록은 shape."""
-    targets = view.targets[lang]
+def _plan_drafts(view: PairView, lang: Lang, drafts: Sequence[Draft]) -> _Plan:
+    """초안을 지금 글에 얹어 본다 — 물은 뒤로 두 글 가운데 하나라도 바뀐 블록은 changed, 얹으면 다른 곳이 바뀌거나 새 막음이 생기는 블록은 shape."""
+    mine, targets = view.get_side(lang), view.targets[lang]
     lost: dict[str, DraftFailure] = {}
     fresh: list[Draft] = []
     for draft in drafts:
@@ -303,24 +287,15 @@ def _plan(view: PairView, lang: Lang, drafts: Sequence[Draft]) -> tuple[InsertPl
             lost[draft.block_id] = "changed"
         else:
             fresh.append(replace(draft, target=target))
-    mine = view.get_side(lang)
     plan = plan_insert(mine, view.get_other(lang), fresh)
-    lost.update(dict.fromkeys(plan.refused, "shape"))
+    lost.update({**dict.fromkeys(plan.refused, "shape"), **dict.fromkeys(plan.undecided, "changed")})
     if len(plan.side.parsed.source) > max(MAX_SOURCE_CHARS, len(mine.parsed.source)):  # 넘겨 넣으면 그 뒤로 작성자가 저장하지 못한다
-        lost.update(dict.fromkeys(plan.inserted, "too_long"))
-        plan = InsertPlan(mine, (), plan.refused)
-    return plan, lost
+        return _Plan(mine, lost={**lost, **dict.fromkeys(plan.inserted, "too_long")})
+    return _Plan(plan.side, plan.inserted, lost)
 
 
-def _keep_run(key: tuple[int, str, str]) -> None:
-    _written_runs[key] = None
-    _written_runs.move_to_end(key)
-    while len(_written_runs) > MAX_KEPT_RUNS:
-        _written_runs.popitem(last=False)
-
-
-def _settle(view: PairView, lang: Lang, action: Literal["confirm", "discard"], picks: Mapping[str, str]) -> tuple[PairSide, list[str]]:
-    """(확인하거나 버린 뒤의 원문, 건너뛴 블록). 이미 확인한 블록을 또 확인하는 것은 된 것으로, 버리는 것은 바뀐 것으로 본다 — 사람이 확인한 글을 버리지 않는다."""
+def _plan_settle(view: PairView, lang: Lang, action: Literal["confirm", "discard"], picks: Mapping[str, str]) -> _Plan:
+    """확인하거나 버린 뒤의 글 — 화면에서 본 글이 아니면 changed. 이미 확인한 블록을 또 확인하는 것은 된 것으로, 버리는 것은 바뀐 것으로 본다(사람이 확인한 글을 버리지 않는다)."""
     mine = view.get_side(lang)
     ready: list[str] = []
     changed: list[str] = []
@@ -331,8 +306,17 @@ def _settle(view: PairView, lang: Lang, action: Literal["confirm", "discard"], p
         elif block.ref.is_draft:
             ready.append(block_id)
     if not ready:
-        return mine, changed
-    if action == "confirm":
-        return build_pair_side(lang, apply_edits(mine.parsed.source, build_confirm_edits(mine.parsed, set(ready)))), changed
-    side, kept = discard_drafts(mine, view.get_other(lang), ready)
-    return side, [*changed, *kept]
+        side = mine
+    elif action == "confirm":
+        side = build_pair_side(lang, apply_edits(mine.parsed.source, build_confirm_edits(mine.parsed, set(ready))))
+    else:
+        side, kept = discard_drafts(mine, view.get_other(lang), ready)
+        changed += kept
+    return _Plan(side, lost=dict.fromkeys(changed, "changed"))
+
+
+def _keep_run(key: tuple[int, str, str]) -> None:
+    _written_runs[key] = None
+    _written_runs.move_to_end(key)
+    while len(_written_runs) > MAX_KEPT_RUNS:
+        _written_runs.popitem(last=False)

@@ -144,15 +144,15 @@ def test_a_draft_whose_original_was_deleted_is_reported_as_changed(client: TestC
 def test_a_save_in_between_is_kept_by_a_confirm(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     ids = make_revision(client, en=DRAFTED)
     seen = read_hashes(client, ids, "b-p001")
-    real, saved = drafts._settle, []
+    real, saved = drafts._plan_settle, []
 
-    def settle_after_a_save(*args: Any) -> Any:  # sqlite에는 행 잠금이 없다 — 저장이 끼면 version이 막고 다시 한다
+    def save_while_planning(*args: Any) -> Any:
         if not saved:
             saved.append(True)
             client.portal.call(save_as, ids, "en", lambda source: source.replace("Write the result.", "Write down the result."))  # type: ignore[union-attr]
         return real(*args)
 
-    monkeypatch.setattr(drafts, "_settle", settle_after_a_save)
+    monkeypatch.setattr(drafts, "_plan_settle", save_while_planning)
 
     assert read_answer(post_settle(client, ids, "confirm", seen))["changed"] == []
     assert read_body(client, ids) == DRAFTED.replace("b-p001 .ai-draft", "b-p001").replace("Write the result.", "Write down the result.")

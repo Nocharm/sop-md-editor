@@ -1,17 +1,20 @@
 """초안을 원문에 넣기 · 버리기 — 글 조각만 바꾼 원문을 만들고 **다시 해석해 확인한다**(D77): 초안 블록 밖은 그대로이고, 초안 블록은 짝과 종류 · 모양이 같고, 새 막음이 없을 때만 넣는다.
-블록은 통째로 넣거나 안 넣는다. 순수(DB 없음) — 잠그기 전에 스레드에서 돌리고, 쓰기는 drafts.py가 저장과 같은 길로 한다."""
+블록은 통째로 넣거나 안 넣는다. 한꺼번에 얹어 보고 어긋나면 탓인 블록을 나눠 찾는데, 해석하는 횟수에 상한이 있다(MAX_REPARSES). 순수(DB 없음) — **잠그기 전에** 스레드에서 돌리고, 쓰기는
+drafts.py가 저장과 같은 길로 한다."""
 
 import bisect
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 from app.ai.replies import encode_text, fit_cell
 from app.ai.segments import Segment, read_segments
 from app.ai.targets import DraftTarget, read_spots
 from app.dialect import DRAFT_MARK, TextEdit, apply_edits, check_dialect, find_draft_mark, remove_draft_marks
 from app.pairs.check import (
+    PairBlock,
     PairSide,
     build_missing_insert,
     build_pair_side,
@@ -22,6 +25,10 @@ from app.pairs.check import (
     rewrite_block_text,
 )
 from app.pdf.glyphs import check_glyphs
+
+MAX_REPARSES = 16  # 계획 하나에서 원문을 다시 해석하는 횟수 — 20만 자에서 한 번이 0.1~0.2초다. 탓인 블록 하나를 40개 가운데서 찾을 만큼이고, 넘으면 아직 못 정한 블록은 손대지 않고 돌려준다
+
+Item = TypeVar("Item")
 
 
 @dataclass(frozen=True)
@@ -51,6 +58,7 @@ class InsertPlan:
     side: PairSide  # 넣은 뒤의 이쪽 원문
     inserted: tuple[str, ...]
     refused: tuple[str, ...]  # 까닭 shape
+    undecided: tuple[str, ...] = ()  # 해석할 횟수를 다 써서 탓인지 보지 못했다
 
 
 def plan_insert(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> InsertPlan:
@@ -63,7 +71,9 @@ def plan_insert(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> Ins
         return InsertPlan(side, (), ())
     known = _Known({(issue.code, issue.block_id) for issue in check_pairs(mine, other)}, _count_blocking(mine), _list_unprintable(mine))
     waiting = [sorted(drafts, key=lambda draft: order[draft.block_id])]
-    while waiting:
+    for _ in range(MAX_REPARSES):
+        if not waiting:
+            break
         group = waiting.pop(0)
         trying = sorted([*accepted, *group], key=lambda draft: order[draft.block_id])  # 같은 자리에 넣는 블록들이 다른 언어의 차례로 놓이게
         tried = _apply_drafts(mine, other, trying)
@@ -73,48 +83,66 @@ def plan_insert(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> Ins
         elif len(group) == 1:
             refused.append(group[0].block_id)
         else:
-            guilty = [draft for draft in group if draft.block_id in broken]
-            innocent = [draft for draft in group if draft.block_id not in broken]
-            if not guilty or not innocent:  # 어느 것 탓인지 모른다 — 반씩
-                guilty, innocent = group[: len(group) // 2], group[len(group) // 2 :]
-            waiting = [innocent, guilty, *waiting]
-    return InsertPlan(side, tuple(draft.block_id for draft in accepted), tuple(refused))
+            waiting = [*_split(group, [draft.block_id in broken for draft in group]), *waiting]
+    undecided = tuple(draft.block_id for group in waiting for draft in group)
+    return InsertPlan(side, tuple(draft.block_id for draft in accepted), tuple(refused), undecided)
 
 
 def discard_drafts(mine: PairSide, other: PairSide, block_ids: Sequence[str]) -> tuple[PairSide, list[str]]:
-    """초안을 다른 언어의 사본으로 되돌리고 표시를 뗀다(D74) — 되돌린 원문과, 되돌리지 못한 블록(다른 언어에서 그 블록이 사라졌거나 다른 블록이 바뀜)."""
-    back = _copy_back(mine, other, block_ids)
-    if back is not None:
-        return back, []
-    side, kept = mine, []
-    for block_id in block_ids:  # 하나가 안 되면 하나씩 — 조각으로 안 되는 것(그 뒤에 사람이 모양을 바꿈)은 블록을 통째로
-        back = _copy_back(side, other, [block_id]) or _copy_back(side, other, [block_id], is_whole=True)
-        if back is None:
-            kept.append(block_id)
-        else:
-            side = back
-    return side, kept
-
-
-def _copy_back(mine: PairSide, other: PairSide, block_ids: Sequence[str], *, is_whole: bool = False) -> PairSide | None:
-    """그 블록들을 사본으로 되돌린 원문 — 하나라도 사본이 되지 않거나 다른 블록이 바뀌면 None."""
-    edits: list[TextEdit] = []
+    """초안을 다른 언어의 사본으로 되돌리고 표시를 뗀다(D74) — 되돌린 원문과, 되돌리지 못한 블록(다른 언어에서 그 블록이 사라졌거나, 되돌리면 다른 블록이 바뀌거나, 해석할 횟수를 다
+    씀). 글 조각만 되돌려 보고, 그것으로 사본이 되지 않으면(그 뒤에 사람이 모양을 바꿈) 블록을 통째로."""
+    edits: dict[str, list[TextEdit]] = {}
+    whole: set[str] = set()  # 통째로 되돌리는 블록
     for block_id in block_ids:
-        found = None
         if block_id in other.blocks:
-            found = _build_copy_edits(mine, other, block_id) if is_whole else _build_discard_edits(mine, other, block_id)
-        if found is None:
-            return None
-        edits += found
-    side = build_pair_side(mine.lang, apply_edits(mine.parsed.source, edits))
-    if _has_other_change(mine, side, set(block_ids)):
-        return None
-    pairs = [(side.blocks.get(block_id), other.blocks[block_id]) for block_id in block_ids]
-    is_copy = all(
-        ours is not None and not ours.ref.is_draft and (ours.kind, ours.plain, ours.icons, ours.table) == (theirs.kind, theirs.plain, theirs.icons, theirs.table)
-        for ours, theirs in pairs
-    )
-    return side if is_copy else None
+            pieces = _build_discard_edits(mine, other, block_id)
+            edits[block_id] = pieces if pieces is not None else _build_copy_edits(mine, other, block_id)
+            if pieces is None:
+                whole.add(block_id)
+    side = mine
+    done: list[str] = []
+    kept = [block_id for block_id in block_ids if block_id not in edits]
+    waiting = [list(edits)] if edits else []
+    for _ in range(MAX_REPARSES):
+        if not waiting:
+            break
+        group = waiting.pop(0)
+        trying = [*done, *group]
+        tried = build_pair_side(mine.lang, apply_edits(mine.parsed.source, [edit for block_id in trying for edit in edits[block_id]]))
+        broken = _find_suspects(mine, tried, set(trying)) | {block_id for block_id in trying if not _is_copy(tried, other, block_id)}
+        guilty = {block_id for block_id in group if block_id in broken or len(group) == 1}
+        if not broken:
+            done, side = trying, tried
+        elif guilty - whole:  # 조각으로 안 되는 것만 통째로 바꿔 같은 묶음을 다시
+            edits.update({block_id: _build_copy_edits(mine, other, block_id) for block_id in guilty - whole})
+            whole |= guilty
+            waiting.insert(0, group)
+        elif len(group) == 1:
+            kept.append(group[0])
+        else:
+            waiting = [*_split(group, [block_id in guilty for block_id in group]), *waiting]
+    return side, [*kept, *(block_id for group in waiting for block_id in group)]
+
+
+def _split(group: list[Item], are_guilty: Sequence[bool]) -> list[list[Item]]:
+    """[탓이 아닌 것, 탓인 것] — 어느 것 탓인지 모르면 반씩."""
+    if all(are_guilty) or not any(are_guilty):
+        return [group[: len(group) // 2], group[len(group) // 2 :]]
+    return [[item for item, is_guilty in zip(group, are_guilty, strict=True) if is_guilty is wanted] for wanted in (False, True)]
+
+
+def _is_copy(mine: PairSide, other: PairSide, block_id: str) -> bool:
+    ours = mine.blocks.get(block_id)
+    return ours is not None and not ours.ref.is_draft and _read_look(ours) == _read_look(other.blocks[block_id])
+
+
+def _read_look(block: PairBlock) -> tuple[object, ...]:
+    """사본이면 같아야 하는 것 — 보이는 글과 모양. 흐름도는 상자의 종류 · 화살표 · 사람이 정한 자리까지(글 조각만 되돌리면 그 뒤에 사람이 고쳐 그린 것이 남는다)."""
+    chart = block.chart
+    drawn = None
+    if chart is not None:
+        drawn = (chart.direction, [(box.id, box.kind) for box in chart.boxes], [(arrow.source, arrow.target) for arrow in chart.arrows], dict(chart.cells))
+    return block.kind, block.level, block.plain, block.icons, block.table, drawn
 
 
 def _apply_drafts(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> PairSide:
@@ -174,10 +202,9 @@ def _build_copy_edits(mine: PairSide, other: PairSide, block_id: str) -> list[Te
 
 
 def _find_broken(before: PairSide, after: PairSide, other: PairSide, drafted: Mapping[str, bool], known: _Known) -> set[str]:
-    """얹은 원문에서 어긋난 초안 블록 — 다른 블록이 바뀌었으면 어느 것 탓인지 몰라 모두(부르는 쪽이 나눠 본다)."""
-    if _has_other_change(before, after, drafted.keys()):
-        return set(drafted)
-    broken = {
+    """얹은 원문에서 어긋난 초안 블록 — 어느 것 탓인지 모르면 모두(부르는 쪽이 나눠 본다)."""
+    broken = _find_suspects(before, after, drafted.keys())
+    broken |= {
         block_id
         for block_id, is_ai in drafted.items()
         if block_id not in after.blocks or after.blocks[block_id].kind != other.blocks[block_id].kind or (is_ai and not after.blocks[block_id].ref.is_draft)
@@ -190,13 +217,22 @@ def _find_broken(before: PairSide, after: PairSide, other: PairSide, drafted: Ma
     return broken | _find_newly_blocked(after, drafted.keys(), known) | _find_unprintable(after, other, drafted.keys(), known)
 
 
-def _has_other_change(before: PairSide, after: PairSide, changed: AbstractSet[str]) -> bool:
-    """changed 밖의 블록이 하나라도 달라졌는지 — 차례 · 글 · 모양 · 둘러싼 겹."""
-
-    def keep(side: PairSide) -> list[object]:
-        return [(ref.id, side.outline.get(ref.id or "")) for ref in side.parsed.blocks if ref.id not in changed]
-
-    return keep(before) != keep(after)
+def _find_suspects(before: PairSide, after: PairSide, changed: AbstractSet[str]) -> set[str]:
+    """changed 밖의 블록이 하나라도 달라졌으면(차례 · 글 · 모양 · 둘러싼 겹) 그 탓일 수 있는 changed 블록 — 달라진 구간과 바로 앞뒤의 것. 그대로면 빈 것."""
+    refs = after.parsed.blocks
+    counts = Counter(ref.id for ref in refs if ref.id is not None)
+    doubled = {block_id for block_id in changed if counts[block_id] > 1}  # 글자일 뿐이던 표지(들여쓴 코드 속)가 블록이 됐다 — 저장이 그 문단에 새 표지를 달아 버린다
+    places = [at for at, ref in enumerate(refs) if ref.id not in changed]
+    ours = [(ref.id, before.outline.get(ref.id or "")) for ref in before.parsed.blocks if ref.id not in changed]
+    theirs = [(refs[at].id, after.outline.get(refs[at].id or "")) for at in places]
+    if ours == theirs:
+        return doubled
+    shorter = min(len(ours), len(theirs))
+    head = next((at for at in range(shorter) if ours[at] != theirs[at]), shorter)
+    tail = next((at for at in range(shorter - head) if ours[-1 - at] != theirs[-1 - at]), shorter - head)
+    start, stop = places[head - 1] + 1 if head else 0, places[-tail] if tail else len(refs)
+    near = {ref.id for ref in refs[start:stop] if ref.id is not None and ref.id in changed}
+    return near | doubled | {block_id for block_id in changed if block_id not in after.blocks} or set(changed)
 
 
 def _find_newly_blocked(after: PairSide, drafted: AbstractSet[str], known: _Known) -> set[str]:
