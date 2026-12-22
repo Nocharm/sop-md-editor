@@ -30,6 +30,7 @@ interface ReportItem {
   line: number | null;                   // 그 블록의 첫 줄(미리보기가 그리로 굴린다)
   text: string;                          // 짧은 글, 없으면 ""
   count: number;
+  block_state: "same" | "edited" | "gone" | null;   // 만든 뒤에만 — 그 블록이 지금 저장된 원문에 그대로인지 · 고쳐졌는지 · 지워졌는지. 자리가 없던 보고와 만들기 전에는 null
 }
 
 interface UnknownIcon {                  // 사전에 없는 그림의 아이콘 — 모르는 것과, 전에 누가 이어 둔 것(from_alias)
@@ -80,7 +81,8 @@ interface ImportView {
   has_file: boolean;                     // 원래 Word가 남아 있다
   counts: Record<string, number>;        // 이름 → 수(글 없음) — "수만 복사"의 재료. read.ms는 읽는 데 걸린 시간
 }
-// 만든 뒤(created)에는 icons · images · checks가 비고, report는 만들 때의 것(줄도 그때의 원문)이다
+// 만든 뒤(created)에는 icons · images · checks가 비고, report는 만들 때의 것이되 줄과 block_state는 지금 저장된 원문의 것이다 — 며칠에 걸쳐 대조하는 확인 목록(W8)이
+// 이것을 쓴다. 본 것인지(체크)는 서버에 두지 않는다
 
 // RevisionOut에 더하는 칸 — 들여온 판이 아니면 null
 interface RevisionImport {
@@ -90,7 +92,7 @@ interface RevisionImport {
   confirmed_at: string | null;
   must_count: number;                    // 꼭 볼 것의 수
   has_file: boolean;
-  actions: ("confirm" | "delete_file" | "reimport")[];   // 지금 이 사람이 할 수 있는 것(confirm · reimport는 그 길이 생기는 W8부터 온다)
+  actions: ("confirm" | "delete_file" | "reimport")[];   // 지금 이 사람이 할 수 있는 것 — 판정은 app/imports/access.py 한 곳
 }
 // RevisionOut.imported: RevisionImport | null
 ```
@@ -113,7 +115,7 @@ interface RevisionImport {
 | `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`) | |
 | `GET /api/imports/{id}/file` | | 원래 Word, `no-store` | `import_file_gone` 404 |
 | `DELETE /api/imports/{id}/file` | | 204 — 해시 · 이름 · 보고는 남는다 | `not_allowed` 403 |
-| `POST /api/imports/{id}/confirm` | `{version: Partial<Record<DocLang, number>>}` — 작성자가 본 원문들의 version | `RevisionOut` | `revision_not_draft` 409 · `version_conflict` 409 · `not_allowed` 403 |
+| `POST /api/imports/{id}/confirm` | `{versions: Partial<Record<DocLang, number>>}` — 화면이 본 원문들의 version, 판의 모든 언어 | `RevisionOut` — 원문은 바뀌지 않는다. 남이 먼저 끝냈으면 그대로 | `revision_not_draft` 409 · `import_changed` 409(그 사이 다시 들여왔다) · `version_conflict {current_version}` 409(그 사이 고쳤거나 언어를 더했다) · `not_allowed` 403(작성자 · 관리자만, 적용하지 않은 읽기) |
 | `POST /api/revisions/{id}/reimport` | multipart `file` | 201 `ImportView`(그 판에 이어진 읽기 — 만들기 대신 아래 apply) | `import_not_allowed_now` 409 + 읽기의 거절 |
 | `POST /api/imports/{id}/apply` | `{versions}` | `{document_id, revision_id}` — 확정 전이면 같은 판의 원문을 바꾸고(앞 글은 저장 기록 `import`), 마지막 판이 발행됐으면 새 판 초안 | `import_used` · `import_images_pending` · `version_conflict` 409 |
 
@@ -128,7 +130,7 @@ interface RevisionImport {
 - **뺀 아이콘**은 알림 `icon_dropped`(count = 쓰인 수)로 남는다. 아이콘뿐이던 문단은 통째로 빠지고, 빼면 번호가 밀리거나 조항이 사라지는 자리(목록 항목 · 제목)에는 "—"가 남는다.
 - **읽기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 503 `import_busy`(`detail.code`가 있다 — 답이 끊긴 것과 가른다). 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.
-- **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**는 그 문서가 처음 발행될 때 지운다.
-- **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 줄 0). 확정은 원문을 바꾸지 않는다.
+- **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**(바이트)는 그 판이 발행될 때 발행과 한 트랜잭션에서 지운다 — 이름 · 해시 · 보고 · 표지 표는 남는다. 작성자 · 관리자는 먼저 지울 수 있다(`DELETE …/file`).
+- **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 첫 원문에 한 번 · 줄 0). 확정은 원문을 바꾸지 않는다. 다음 판 열기로 연 판은 앞 판의 글을 베낀 것이라 확정이 없다.
 - **짝은 억지로 짓지 않는다**(D59) — 짝을 못 찾은 블록이 있는 조항은 보고 `pair_check`로, 블록은 짝 검사 `pair_missing`으로 보인다.
 - 한도: 파일 25 MB · 풀린 합 200 MiB · 원문 50만 자(언어마다). nginx `location /api/imports`만 `client_max_body_size 26m` · 기한 150초(줄 서기 30 + 읽기 60 + 그림 검사 20 + 여유).

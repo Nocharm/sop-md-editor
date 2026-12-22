@@ -11,7 +11,8 @@ from app.checks.collect import SourceContext, collect_checks
 from app.checks.router import PreviewOut, build_preview_out
 from app.clock import as_kst
 from app.dialect import IconView
-from app.documents.models import Document, Lang, Revision
+from app.dialect import parse_document
+from app.documents.models import Document, Lang, Revision, RevisionSource
 from app.errors import raise_rule
 from app.imports.compose import ASSET_REF_RE, Composed, Draft, IconPlan
 from app.imports.models import WordImport
@@ -24,7 +25,8 @@ from app.imports.schemas import (
     SameFileOut,
     UnknownIconOut,
 )
-from app.imports.service import HEAD_NAMES, compose_draft, load_open_draft, locate_report, read_head
+from app.imports.report import locate_report, track_report
+from app.imports.service import HEAD_NAMES, compose_draft, load_open_draft, read_head
 from app.media.icons import load_icon_views
 from app.pairs import PairSide, build_pair_side
 from app.templates.rules import RuleSet, parse_rules
@@ -57,7 +59,7 @@ async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
     }
     if draft is None:
         has_file = bool(await session.scalar(select(WordImport.data.is_not(None)).where(WordImport.id == row.id)))
-        report = [ReportItemOut(**item) for item in row.report]
+        report = [ReportItemOut(**item) for item in await _load_tracked_report(session, row)]
         return ImportOut(
             **base, state="created", langs=list(base["head"]), report=report, icons=[], images=[], images_pending=0, checks={}, document_id=document_id, has_file=has_file
         )
@@ -86,6 +88,13 @@ async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
         document_id=None,
         has_file=True,
     )
+
+
+async def _load_tracked_report(session: AsyncSession, row: WordImport) -> list[dict[str, object]]:
+    """만든 뒤의 보고 — 줄은 지금 저장된 원문의 것이고, 그 뒤 고쳐졌거나 지워진 블록을 알린다. 며칠에 걸쳐 대조하는 확인 목록이 이것을 쓴다."""
+    query = select(RevisionSource.lang, RevisionSource.source).where(RevisionSource.revision_id == row.revision_id)
+    sources = dict((await session.execute(query)).tuples().all()) if row.revision_id is not None else {}
+    return await run_in_threadpool(lambda: track_report(row.report, {lang: parse_document(text) for lang, text in sources.items()}))
 
 
 async def load_import_preview(session: AsyncSession, row: WordImport, lang: Lang) -> PreviewOut:

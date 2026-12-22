@@ -14,10 +14,11 @@ from app.auth import get_current_user
 from app.checks.router import PreviewOut
 from app.db import get_session
 from app.documents.models import Lang
-from app.documents.schemas import CreatedDocumentOut
+from app.documents.router import load_revision_out
+from app.documents.schemas import CreatedDocumentOut, RevisionOut
 from app.ids import PathId
 from app.imports import service
-from app.imports.schemas import ChangeLayoutIn, CreateFromImportIn, IconChoicesIn, ImportOut
+from app.imports.schemas import ChangeLayoutIn, CreateFromImportIn, IconChoicesIn, ImportOut, SeenVersionsIn
 from app.imports.views import load_import_out, load_import_preview
 from app.media.images import IMAGE_HEADERS, MAX_ASSET_BYTES
 
@@ -105,6 +106,15 @@ async def create_document(
         head={lang: head.model_dump() for lang, head in body.head.items()},
     )  # fmt: skip
     return CreatedDocumentOut(document_id=document.id, revision_id=revision.id)
+
+
+@router.post("/{import_id}/confirm", response_model=RevisionOut)
+async def confirm_import(
+    import_id: PathId, body: SeenVersionsIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RevisionOut:
+    """대조 끝(D66) — 그 판 원문의 작성자 중 하나나 관리자. 확정 전에는 얼릴 수 없다(import_not_confirmed)."""
+    revision = await service.confirm_import(session, import_id=import_id, actor=actor, versions=body.versions)
+    return await load_revision_out(session, revision, actor)
 
 
 @router.get("/{import_id}/file")

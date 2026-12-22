@@ -1,4 +1,4 @@
-"""들여오기 서비스 — 읽어 두기 · 배치 바꿔 다시 읽기 · 아이콘과 그림 고르기 · 문서 만들기 · 원래 Word 받기와 지우기(D61 · D62 · D65).
+"""들여오기 서비스 — 읽어 두기 · 배치 바꿔 다시 읽기 · 아이콘과 그림 고르기 · 문서 만들기 · 대조 끝(확정) · 원래 Word 받기와 지우기(D61 · D62 · D65 · D66).
 
 읽은 초안(원문 · 보고)은 행에 그대로 두고 고름만 따로 적는다 — 보일 때와 만들 때 compose가 같은 방법으로 얹는다. 만들기 전에는 올린 사람만 보고, 쓰기는 늘 행을 잠근 뒤
 아직 만들지 않았는지 다시 본다(읽는 데 1분이 걸려 그 사이 만들어졌을 수 있다).
@@ -9,7 +9,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import PurePath
 from typing import Any
 
@@ -19,14 +19,17 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clock import now
 from app.dialect import ICON_KEY_PATTERN, ParsedDocument, apply_edits, build_doc_tree, ensure_block_ids, parse_document, set_front_matter_value
-from app.documents.models import Document, Lang, Revision, RevisionSource
-from app.documents.service import add_document, load_new_document_refs
+from app.documents.models import Document, Lang, Revision
+from app.documents.service import add_document, load_new_document_refs, load_revision, lock_revision, record_event
 from app.errors import raise_rule
 from app.imports.access import list_import_actions
-from app.imports.compose import Composed, Draft, Picture, ReportLine, compose_import
+from app.imports.compose import Composed, Draft, Picture, compose_import
+from app.imports.current import check_seen_versions, load_current_import, load_situation
 from app.imports.models import WordImport, WordImportImage
 from app.imports.reading import CheckedImage, check_images, read_word, take_turn
+from app.imports.report import locate_report
 from app.media.assets import add_asset, clean_filename, draw_asset_id
 from app.media.icons import add_icon, load_icon, load_icon_files, set_icon_alias
 from app.media.images import MAX_ASSET_BYTES, MAX_ICON_BYTES, ensure_printable_image, sniff_image
@@ -380,14 +383,32 @@ async def _add_assets(
             await session.flush()
 
 
-def locate_report(report: Sequence[ReportLine], parsed: Mapping[str, ParsedDocument]) -> list[ReportLine]:
-    """보고에 그 블록의 첫 줄을 단다 — 고름으로 사라진 블록의 보고는 자리 없이 남는다."""
-    lines = {(lang, block.id): block.line_start for lang, document in parsed.items() for block in document.blocks if block.id}
-    located = []
-    for item in report:
-        line = lines.get((item["lang"], item["block_id"]))
-        located.append({**item, "lang": item["lang"] or None, "block_id": item["block_id"] if line is not None else None, "line": line})
-    return located
+# --- 확정 ---
+
+
+async def confirm_import(session: AsyncSession, *, import_id: int, actor: str, versions: Mapping[str, int]) -> Revision:
+    """원래 Word와 대조를 끝냈다(D66) — 원문은 그대로고 얼림의 막음(import_not_confirmed)만 풀린다. versions는 화면이 본 원문들의 version — 판의 모든 언어의
+    것이어야 한다(그 사이 언어가 더해졌으면 본 적이 없다). 남이 먼저 끝냈으면 할 일이 없다."""
+    row = await load_import(session, import_id, actor)
+    if row.state == "read" or row.revision_id is None:  # 적용하지 않은 읽기 — 확정할 판이 없다
+        raise_rule(403, "not_allowed")
+    revision = await lock_revision(session, row.revision_id)
+    row = _require_visible(await session.get(WordImport, import_id, with_for_update=True, populate_existing=True), actor)
+    current = await load_current_import(session, revision.id)
+    if revision.state != "draft":
+        raise_rule(409, "revision_not_draft")
+    if current is None or current.id != row.id:  # 그 사이 다시 들여왔다 — 본 것과 다른 Word다
+        raise_rule(409, "import_changed")
+    if row.state == "confirmed":
+        return revision
+    situation = await load_situation(session, revision, row)
+    if "confirm" not in list_import_actions(situation, login_id=actor, sysadmin=is_sysadmin(actor)):
+        raise_rule(403, "not_allowed")
+    await check_seen_versions(session, revision.id, versions)
+    row.state, row.confirmed_by, row.confirmed_at = "confirmed", actor, now()
+    await record_event(session, revision.id, "import_confirm", actor, {"import_id": row.id})
+    await session.commit()
+    return revision
 
 
 # --- 원래 Word · 버리기 ---
@@ -411,8 +432,10 @@ async def read_file(session: AsyncSession, *, import_id: int, login_id: str) -> 
 async def delete_file(session: AsyncSession, *, import_id: int, login_id: str) -> None:
     """들여와 만든 판의 원래 Word를 먼저 지운다 — 해시 · 이름 · 보고는 남는다. 이미 지웠으면 할 일이 없다. 만들기 전의 것은 통째로 버린다(delete_import)."""
     row = await load_import(session, import_id, login_id)
-    authors = set(await session.scalars(select(RevisionSource.author_login).where(RevisionSource.revision_id == row.revision_id)))
-    if row.state == "read" or "delete_file" not in list_import_actions(authors, login_id=login_id, sysadmin=is_sysadmin(login_id), has_file=True):
+    if row.state == "read" or row.revision_id is None:
+        raise_rule(403, "not_allowed")
+    situation = replace(await load_situation(session, await load_revision(session, row.revision_id), row), has_file=True)
+    if "delete_file" not in list_import_actions(situation, login_id=login_id, sysadmin=is_sysadmin(login_id)):
         raise_rule(403, "not_allowed")
     await session.execute(update(WordImport).where(WordImport.id == import_id).values(data=None))
     await session.commit()

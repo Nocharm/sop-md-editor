@@ -48,6 +48,7 @@ class RevisionSummaryOut(BaseModel):
     rev: str | None
     authors: list[AuthorOut]
     updated_at: datetime
+    is_imported_draft: bool  # Word에서 들여와 아직 원래 문서와 대조하지 않은 초안
 
 
 class DocumentRowOut(BaseModel):

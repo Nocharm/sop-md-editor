@@ -411,7 +411,7 @@ def test_the_original_file_can_be_downloaded_and_removed_by_the_authors_only(cli
     after = call(client, "GET", f"/{view['id']}").json()
     assert (after["has_file"], after["file_name"], after["size"], after["report"]) == (False, "SOP 저울 사용.docx", len(data), view["report"])
     actions = {login: client.get(f"/api/revisions/{ids.revision_id}", headers=as_user(login)).json()["imported"]["actions"] for login in ("qa.member", "dev.admin")}
-    assert actions == {"qa.member": [], "dev.admin": []}
+    assert actions == {"qa.member": ["confirm", "reimport"], "dev.admin": ["confirm", "reimport"]}
 
 
 def test_who_may_remove_the_original_is_listed_with_the_revision(client: TestClient, sysadmin: None) -> None:
@@ -422,7 +422,7 @@ def test_who_may_remove_the_original_is_listed_with_the_revision(client: TestCli
         for login in ("qa.member", "dev.admin", "prod.member")
     }
 
-    assert actions == {"qa.member": ["delete_file"], "dev.admin": ["delete_file"], "prod.member": []}
+    assert actions == {"qa.member": ["confirm", "reimport", "delete_file"], "dev.admin": ["confirm", "reimport", "delete_file"], "prod.member": []}
     plain = client.post("/api/documents", headers=as_user("qa.member"), json={"kind": "SOP", "lang": "ko", "title": "빈 문서"}).json()
     assert client.get(f"/api/revisions/{plain['revision_id']}", headers=as_user("qa.member")).json()["imported"] is None
 

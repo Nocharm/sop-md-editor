@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field
 
 from app.documents.models import Lang
+from app.imports.report import BlockState
 from app.text_input import StoredText
 
 ImportLayout = Literal["ko_only", "en_only", "sets_ko_en", "sets_en_ko", "interleaved", "columns"]  # app.word.languages.LAYOUTS와 같다
@@ -43,6 +44,7 @@ class ReportItemOut(BaseModel):
     line: int | None
     text: str
     count: int
+    block_state: BlockState | None = None  # 만든 뒤에만 — 그 블록이 지금 원문에 그대로(same) · 고쳐짐(edited) · 지워짐(gone), 자리가 없던 보고는 None
 
 
 class LinkChoice(BaseModel):
@@ -128,6 +130,12 @@ class ImportHeadIn(BaseModel):
     title: Annotated[HeadText, AfterValidator(_require_text), Field(max_length=300)]
     rev: Annotated[HeadText, Field(max_length=50)]
     dept: Annotated[HeadText, Field(max_length=300)]
+
+
+class SeenVersionsIn(BaseModel):
+    """화면이 본 원문들의 version — 판의 모든 언어. 하나라도 지금과 다르면 그 사이 누가 고쳤으니 거절한다."""
+
+    versions: Annotated[dict[Lang, Annotated[int, Field(ge=1)]], Field(min_length=1)]
 
 
 class CreateFromImportIn(BaseModel):

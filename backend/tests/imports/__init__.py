@@ -115,3 +115,24 @@ def create_document(client: TestClient, view: Mapping[str, Any], **options: Any)
 
 def refuse_code(response: httpx2.Response) -> tuple[int, dict[str, Any]]:
     return response.status_code, response.json()["detail"]
+
+
+def make_imported(client: TestClient, data: bytes | None = None, login_id: str = "qa.member", **options: Any) -> tuple[dict[str, Any], DocIds]:
+    """들여와 만든 문서 하나 — 얼릴 수 있게 문서 번호는 하나뿐이다(DB를 나눠 쓴다). options는 만들기 본문의 것(번호 밖의 머리 칸 · created_lang …)."""
+    view = read_import(client, data or build_two_language_docx(), login_id)
+    return view, create_document(client, view, login_id=login_id, **{"doc_no": f"SOP-IMP-{next(_seeds):05d}", **options})
+
+
+def get_revision(client: TestClient, ids: DocIds, login_id: str = "qa.member") -> dict[str, Any]:
+    response = client.get(f"/api/revisions/{ids.revision_id}", headers=as_user(login_id))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def read_versions(client: TestClient, ids: DocIds) -> dict[str, int]:
+    """화면이 아는 원문들의 version."""
+    return {meta["lang"]: meta["version"] for meta in get_revision(client, ids)["sources"]}
+
+
+def confirm(client: TestClient, import_id: int, versions: Mapping[str, int], login_id: str = "qa.member") -> httpx2.Response:
+    return call(client, "POST", f"/{import_id}/confirm", login_id, json={"versions": dict(versions)})

@@ -27,11 +27,11 @@ SHAPES: dict[str, type[BaseModel]] = {
     "ImportView": schemas.ImportOut,
     "RevisionImport": RevisionImportOut,
 }
-LATER = {  # 뒤 스텝이 만드는 길 — 만들면 여기서 뺀다(W7 보기용 사본, W8 확정 · 다시 들여오기)
-    ("GET", "/api/imports/{id}/view"), ("GET", "/api/imports/{id}/marks"), ("POST", "/api/imports/{id}/confirm"),
+LATER = {  # 뒤 스텝이 만드는 길 — 만들면 여기서 뺀다(W7 보기용 사본, W8 다시 들여오기)
+    ("GET", "/api/imports/{id}/view"), ("GET", "/api/imports/{id}/marks"),
     ("POST", "/api/revisions/{id}/reimport"), ("POST", "/api/imports/{id}/apply"),
 }  # fmt: skip
-LATER_CODES = {"import_not_allowed_now", "import_not_confirmed"}  # 앞의 것은 거절, 뒤의 것은 얼림 검사(W8)
+LATER_CODES = {"import_not_allowed_now"}  # W8 다시 들여오기
 
 
 def read_shapes() -> dict[str, set[str]]:
