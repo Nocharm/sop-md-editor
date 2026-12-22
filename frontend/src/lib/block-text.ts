@@ -1,7 +1,7 @@
 // 블록 글(검토 계약) — 미리보기의 블록 요소([data-block-id])에서 서버(app/dialect/positions.py read_visible_text)와 같은 글을 모으고, 고른 글(DOM Range)과 블록 글 자리를 서로 옮긴다. 순수 DOM 함수.
 // 규칙: 글 노드 그대로(<pre> 밖의 \n은 빈칸 하나) · <br>은 \n · 표는 칸 사이 \t, 줄 사이 \n · 사전에 없는 아이콘 · 빠진 그림 · 방언 밖 글은 건너뜀. 자리는 UTF-16. 규칙을 바꾸면 서버와 docs/architecture/review-api.md를 같은 커밋에서.
 import type { AnchorInput } from "./api-review";
-import type { SelectedMark } from "./review-model";
+import { toSingleLine, type SelectedMark } from "./review-model";
 
 const BLOCK_SELECTOR = "[data-block-id]";
 const SKIPPED_SELECTOR = ".md-icon-missing, .md-missing, .md-raw"; // 아이콘 등록 · 그림 올림에 따라 글이 달라지지 않게
@@ -82,17 +82,15 @@ export function findBlock(root: Element, blockId: string): HTMLElement | null {
   return BLOCK_ID_RE.test(blockId) ? root.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`) : null;
 }
 
-/** 고른 범위 → 닻. 고르기의 시작이 든 블록이 기준이고, 블록 둘을 가로지르면 첫 블록의 끝까지. 앞뒤 공백은 뺀다(윈도우는 낱말을 두 번 누르면 뒤 빈칸까지 골라진다). 블록 밖이거나 남는 글이 없으면 null */
-export function buildAnchorFromRange(root: Element, range: Range): AnchorInput | null {
+/** 범위 가운데 이 블록에 든 글의 닻. 앞뒤 공백은 빼고, 남는 글이 없으면 null */
+function buildBlockAnchor(root: Element, block: HTMLElement, range: Range): AnchorInput | null {
   const { startContainer, startOffset, endContainer, endOffset } = range;
-  const origin = startContainer instanceof Element ? startContainer : startContainer.parentElement;
-  const block = origin?.closest<HTMLElement>(BLOCK_SELECTOR);
-  const blockId = block?.dataset.blockId;
-  if (!block || !blockId || findBlock(root, blockId) !== block) return null; // 같은 표지의 둘째 블록(저장이 새 표지로 바꾸기 전)도 서버가 첫 블록에서 찾으니 닻이 되지 못한다
+  const { blockId } = block.dataset;
+  if (!blockId || findBlock(root, blockId) !== block) return null; // 같은 표지의 둘째 블록(저장이 새 표지로 바꾸기 전)은 서버가 첫 블록에서 찾으니 닻이 되지 못한다
 
   const reading = readBlock(block);
   const { text } = reading;
-  let start = findTextOffset(reading, startContainer, startOffset);
+  let start = block.contains(startContainer) ? findTextOffset(reading, startContainer, startOffset) : 0;
   let end = block.contains(endContainer) ? findTextOffset(reading, endContainer, endOffset) : text.length;
   if (isInsidePair(text, start)) start -= 1;
   if (isInsidePair(text, end)) end += 1;
@@ -107,6 +105,22 @@ export function buildAnchorFromRange(root: Element, range: Range): AnchorInput |
     suffix: Array.from(text.slice(end)).slice(0, CONTEXT_CHARS).join(""),
     start,
   };
+}
+
+/** 고른 범위 → 닻. 고르기의 시작이 든 블록이 기준이고(블록 밖이면 null), 블록 둘을 가로지르면 첫 블록의 끝까지. 앞뒤 공백은 뺀다(윈도우는 낱말을 두 번 누르면 뒤 빈칸까지 골라진다).
+ * 앞 문단의 맨 끝에서 끌기 시작하면 그 문단에는 고른 글이 없다 — 화면에 골라져 보이는 다음 블록으로 */
+export function buildAnchorFromRange(root: Element, range: Range): AnchorInput | null {
+  const { startContainer } = range;
+  const origin = startContainer instanceof Element ? startContainer : startContainer.parentElement;
+  const first = origin?.closest<HTMLElement>(BLOCK_SELECTOR);
+  if (!first || !root.contains(first)) return null;
+  const blocks = Array.from(root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+  for (const block of blocks.slice(blocks.indexOf(first))) {
+    if (!range.intersectsNode(block)) return null;
+    const anchor = buildBlockAnchor(root, block, range);
+    if (anchor) return anchor;
+  }
+  return null;
 }
 
 /** 칸 맨 위에 걸친 블록과 그 높이(칸 위에서 px, 위로 지나갔으면 음수) — 언어를 바꾸면 같은 표지(짝)의 블록을 같은 높이에 세운다(U16) */
@@ -135,12 +149,13 @@ export function findBlockRange(root: Element, blockId: string, start: number, en
   return block ? buildRange(readBlock(block), start, end) : null;
 }
 
-/** 칠할 글의 범위 — 그 자리의 글이 quote와 같을 때만. 화면의 미리보기가 서버 원문보다 낡았으면 같은 자리에 다른 글이 있을 수 있다 */
+/** 칠할 글의 범위 — 그 자리의 글이 quote와 같을 때만. 화면의 미리보기가 서버 원문보다 낡았으면 같은 자리에 다른 글이 있을 수 있다. 칸 경계 · 줄바꿈은 빈칸과 같다고 본다 — 받은 제안은 한 줄로 적은 글에 서버가 칸 경계를 되살려 넣은 것이다 */
 export function findMarkRange(root: Element, { block_id: blockId, start, quote }: SelectedMark): Range | null {
   const block = findBlock(root, blockId);
   if (!block || start === null || quote === "") return null;
   const reading = readBlock(block);
-  return reading.text.startsWith(quote, start) ? buildRange(reading, start, start + quote.length) : null;
+  const end = start + quote.length;
+  return toSingleLine(reading.text.slice(start, end)) === toSingleLine(quote) ? buildRange(reading, start, end) : null;
 }
 
 /** 누른 점이 그 글 위인가 — 줄마다 상자가 하나라 여러 줄에 걸친 글의 줄 끝 빈 곳은 아니다 */

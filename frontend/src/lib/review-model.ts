@@ -50,11 +50,8 @@ export function listThreadPeople(threads: readonly ThreadView[]): ReviewPerson[]
 // 서버 차례와 같게: 문서 전체 → 원문 차례(블록 줄 · 글 자리) → 낡은 것
 function compareThreads(a: ThreadView, b: ThreadView): number {
   const rank = (thread: ThreadView) => ({ general: 0, ok: 1, stale: 2 })[thread.anchor.state];
-  return (
-    rank(a) - rank(b) ||
-    (a.anchor.block_line ?? 0) - (b.anchor.block_line ?? 0) ||
-    (a.anchor.text_start ?? 0) - (b.anchor.text_start ?? 0)
-  );
+  const line = (thread: ThreadView) => thread.anchor.block_line ?? Number.MAX_SAFE_INTEGER; // 문단이 사라진 의견은 맨 끝
+  return rank(a) - rank(b) || line(a) - line(b) || (a.anchor.text_start ?? 0) - (b.anchor.text_start ?? 0);
 }
 
 /** 서버 답 하나를 목록에 — 있으면 그 자리에서 바꾸고, 새것이면 문서 차례에 넣는다(다시 읽은 목록이 곧 차례를 확정한다) */
@@ -88,9 +85,11 @@ export interface SelectedMark {
   quote: string;
 }
 
-export function toTextMark({ anchor, quote }: ThreadView): TextMark | null {
-  if (anchor.state !== "ok" || anchor.block_id === null || anchor.text_start === null || quote === "") return null;
-  return { block_id: anchor.block_id, start: anchor.text_start, quote };
+/** 받은 제안의 자리에는 고른 글이 아니라 넣은 글이 있다 */
+export function toTextMark({ state, anchor, quote, suggestion_text: suggestion }: ThreadView): TextMark | null {
+  const text = state === "accepted" ? (suggestion ?? "").trim() : quote;
+  if (anchor.state !== "ok" || anchor.block_id === null || anchor.text_start === null || text === "") return null;
+  return { block_id: anchor.block_id, start: anchor.text_start, quote: text };
 }
 
 export function toSelectedMark(thread: ThreadView): SelectedMark | null {

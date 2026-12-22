@@ -65,6 +65,8 @@ describe("the comment list", () => {
     ];
     expect(placeThread(list, makeThread(5, { anchor: makeAnchor(7, 2) })).map(({ id }) => id)).toEqual([1, 2, 5, 3, 4]);
     expect(placeThread(list, makeThread(6, { anchor: GENERAL_ANCHOR })).map(({ id }) => id)).toEqual([1, 6, 2, 3, 4]);
+    const missing = makeThread(7, { anchor: { ...STALE_ANCHOR, reason: "block_missing", block_line: null } });
+    expect(placeThread(list, missing).map(({ id }) => id)).toEqual([1, 2, 3, 4, 7]); // 문단이 사라진 의견은 서버도 맨 끝에 둔다
     expect(placeThread(list, makeThread(3, { state: "resolved" })).map(({ id, state }) => `${id} ${state}`)).toEqual(["1 open", "2 open", "3 resolved", "4 open"]);
   });
 
@@ -81,6 +83,7 @@ describe("the comment list", () => {
 describe("marks on the preview", () => {
   it("paints only text the server still found, and points at the paragraph for the rest", () => {
     expect(toTextMark(makeThread(1))).toEqual({ block_id: "b-aaaa", start: 4, quote: "0.5%" });
+    expect(toTextMark(makeThread(1, { state: "accepted", suggestion_text: "0.3%" }))).toEqual({ block_id: "b-aaaa", start: 4, quote: "0.3%" }); // 그 자리에는 넣은 글이 있다
     expect(toTextMark(makeThread(1, { anchor: STALE_ANCHOR }))).toBeNull();
     expect(toTextMark(makeThread(1, { anchor: GENERAL_ANCHOR, quote: "" }))).toBeNull();
     expect(toSelectedMark(makeThread(1, { anchor: STALE_ANCHOR }))).toEqual({ block_id: "b-aaaa", start: null, quote: "0.5%" });

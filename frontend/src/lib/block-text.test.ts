@@ -95,6 +95,14 @@ describe("buildAnchorFromRange", () => {
     expect(buildAnchorFromRange(root, selectText(root, "문단 끝", "둘째"))).toMatchObject({ block_id: "b-aaaa", quote: "문단 끝.", suffix: "" });
   });
 
+  it("goes to the paragraph that looks selected when the drag began at the very end of the one above", () => {
+    const root = mount('<p data-block-id="b-aaaa">첫 문단. </p><p data-block-id="b-img1"><img class="md-img" alt="저울"></p><p data-block-id="b-bbbb">둘째 문단 전체</p>');
+    const range = document.createRange();
+    range.setStart(findText(root, "첫 문단").node, 5); // 마침표 뒤 — 남은 것은 빈칸뿐
+    range.setEnd(findText(root, "둘째").node, 5);
+    expect(buildAnchorFromRange(root, range)).toMatchObject({ block_id: "b-bbbb", quote: "둘째 문단", prefix: "", start: 0 });
+  });
+
   it("reads a triple-click, which ends at the start of the next paragraph", () => {
     const root = mount('<p data-block-id="b-aaaa">한 문단.</p><p data-block-id="b-bbbb">다음</p>');
     const range = document.createRange();
@@ -199,6 +207,12 @@ describe("findMarkRange", () => {
     expect(findMarkRange(root, { block_id: "b-aaaa", start: 4, quote: "0.5%" })?.toString()).toBe("0.5%");
     expect(findMarkRange(root, { block_id: "b-aaaa", start: 4, quote: "0.3%" })).toBeNull();
     expect(findMarkRange(root, { block_id: "b-aaaa", start: null, quote: "0.5%" })).toBeNull();
+  });
+
+  it("takes a cell break for a space — an accepted one-line suggestion had its breaks put back", () => {
+    const root = mount(TABLE);
+    expect(findMarkRange(root, { block_id: "b-tab1", start: 0, quote: "항목 기준 온도" })?.toString()).toBe("항목기준온도");
+    expect(findMarkRange(root, { block_id: "b-tab1", start: 0, quote: "항목-기준" })).toBeNull();
   });
 });
 
