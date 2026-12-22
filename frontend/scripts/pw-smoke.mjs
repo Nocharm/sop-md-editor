@@ -601,10 +601,10 @@ const SMOKE_DUMP_NAME = "sop-md-editor_20261222-060000.dump";
 const SMOKE_DUMP_BYTES = Buffer.concat([Buffer.from("smoke dump bytes "), Buffer.from([0, 1, 255, 254]), Buffer.from(" 0123456789")]); // not valid UTF-8, so a text round trip would break it
 
 async function step12AdminBackups() {
-  // the backend reads backend/smoke-backups (APP_BACKUP_DIR=./smoke-backups); a fresh .alive makes the sidecar look alive for the next 120 s
+  // the backend reads backend/smoke-backups (APP_BACKUP_DIR=./smoke-backups); a fresh heartbeat (.alive-sop-md-editor, backend app/backups.py ALIVE_FILE) makes the sidecar look alive for the next 120 s
   const folder = join(REPO_ROOT, "backend", "smoke-backups");
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, ".alive"), "");
+  writeFileSync(join(folder, ".alive-sop-md-editor"), "");
   writeFileSync(join(folder, SMOKE_DUMP_NAME), SMOKE_DUMP_BYTES);
 
   const context = await openUser("dev.admin");

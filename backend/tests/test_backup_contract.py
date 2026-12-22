@@ -9,6 +9,7 @@ from app.models import BatchJobRun
 ROOT = Path(__file__).resolve().parents[2]
 SIDECAR = (ROOT / "scripts" / "db-backup.sh").read_text(encoding="utf-8")
 DEPLOY = (ROOT / "ci" / "deploy.sh").read_text(encoding="utf-8")
+SMOKE = (ROOT / "frontend" / "scripts" / "pw-smoke.mjs").read_text(encoding="utf-8")
 PREFIX = "sop-md-editor_"
 
 
@@ -27,6 +28,8 @@ def test_heartbeat_file_name_is_the_same_in_the_sidecar_and_backend() -> None:
     match = re.search(r'^ALIVE="\$BACKUP_DIR/([^"]+)"', SIDECAR, re.MULTILINE)
     assert match is not None
     assert match.group(1) == backups.ALIVE_FILE == ".alive-sop-md-editor"
+    # 스모크 12단계가 사이드카 대신 놓는 표지도 같은 이름이어야 상태가 ready다
+    assert f'"{backups.ALIVE_FILE}"' in SMOKE
 
 
 def test_outcome_words_are_the_same_in_the_sidecar_and_backend() -> None:
