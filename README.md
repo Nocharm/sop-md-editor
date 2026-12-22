@@ -47,6 +47,8 @@ py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 
 설정은 `.env.example`을 `.env`로 복사해 고친다(기본은 sqlite 파일이라 없어도 뜬다). 
 
+HR 동기화(관리자 API `/api/admin/hr-sync` — 직원 · 부서를 사내 n8n 웹훅에서 맞춘다)를 로컬에서 보려면 가짜 웹훅을 띄우고 backend를 그쪽으로 둔다: `.venv/bin/python -m scripts.fake_hr_server --port 9787`(PowerShell `.venv\Scripts\python -m scripts.fake_hr_server --port 9787`) + backend env `N8N_HR_URL=http://127.0.0.1:9787/webhook/hr` · `N8N_HR_TOKEN=fake-hr-token`. 장면 · 실행법은 [`backend/scripts/fake_hr_server.py`](backend/scripts/fake_hr_server.py) 머리.
+
 frontend(Node, `frontend/`에서):
 
 ```bash

@@ -3,7 +3,7 @@
 
 import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,6 +13,8 @@ from app.checks import router as checks_router
 from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.documents import router as documents_router
+from app.hr import router as hr_router
+from app.hr.scheduler import run_hr_sync_loop
 from app.media import router as media_router
 from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
@@ -32,8 +34,16 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             await seed_dev_directory(session)
     async with SessionLocal() as session:
         await seed_default_rule_sets(session)
-    yield
-    await engine.dispose()
+    # HR 밤 맞추기 — HR_SYNC_ENABLED와 웹훅 주소 · 키가 함께일 때만(관리자 미리 보기 · 지금 맞추기는 켬 없이도 된다)
+    hr_task = asyncio.create_task(run_hr_sync_loop()) if settings.is_hr_auto_sync_on() else None
+    try:
+        yield
+    finally:
+        if hr_task is not None:
+            hr_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await hr_task
+        await engine.dispose()
 
 
 app = FastAPI(title="SOP MD Editor", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
@@ -43,6 +53,7 @@ app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(directory.router)
 app.include_router(admin_jobs.router)
+app.include_router(hr_router.router)
 app.include_router(templates_router.router)
 app.include_router(documents_router.router)
 app.include_router(media_router.router)

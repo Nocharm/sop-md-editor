@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     app_sysadmins: str = ""
     # db-backup 사이드카가 덤프를 쓰는 폴더의 컨테이너 안 경로(compose가 /backups를 읽기 전용으로 붙인다). 비면 백업 화면 기능이 꺼진다(로컬 기본)
     app_backup_dir: str = ""
+    # 사내 n8n HR 웹훅 — sop-archivist · bpm과 같은 원천 · 같은 env 이름(설계 S1 · S12). 주소와 키가 다 있어야 관리자 미리 보기 · 지금 맞추기가 열린다
+    n8n_hr_url: str = ""  # 예: http://<n8n-host>:5678/webhook/<path> — http · https만
+    n8n_hr_token: str = ""  # X-API-Key 시크릿 — 서버 .env에만
+    # 자동 맞추기 둘(매일 06:30 KST · 로그인 때 그 사람)을 켠다. 꺼져 있어도 관리자의 미리 보기 · 지금 맞추기는 된다(설계 S7)
+    hr_sync_enabled: bool = False
+    # 한 번 맞추기가 바꾸는 관리 행(source=hr)의 상한(%) — 넘으면 아무것도 바꾸지 않고 멈춘다. 사람은 비활성으로 바뀌는 수 ÷ 재직 관리 행
+    # (사람은 지우지 않는다 — 떠나면 비활성), 부서는 지워질 수 ÷ 관리 부서 행. 둘 중 하나라도 넘으면 멈춘다. 0 = 문 끔
+    hr_sync_delete_cap_pct: int = 20
 
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""
@@ -39,6 +47,14 @@ class Settings(BaseSettings):
 
     def sysadmin_login_ids(self) -> set[str]:
         return {x.strip() for x in self.app_sysadmins.split(",") if x.strip()}
+
+    def is_hr_configured(self) -> bool:
+        """HR 웹훅 주소와 키가 다 있다 — 관리자 미리 보기 · 지금 맞추기의 조건."""
+        return bool(self.n8n_hr_url.strip() and self.n8n_hr_token.strip())
+
+    def is_hr_auto_sync_on(self) -> bool:
+        """밤 · 로그인 자동 맞추기 — 켬(HR_SYNC_ENABLED)과 주소 · 키가 함께일 때만."""
+        return self.hr_sync_enabled and self.is_hr_configured()
 
 
 settings = Settings()
