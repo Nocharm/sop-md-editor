@@ -13,7 +13,6 @@ import { useIntervalWhile } from "@/lib/use-interval";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
 const MAIL_POLL_MS = 3000; // 보낸 줄이 sent · failed가 될 때까지 다시 읽는 간격
-const RETRYABLE_STATES: readonly string[] = ["failed", "skipped"]; // backend retry_mail이 받는 상태
 const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
 const STATE_CLASS: Record<string, string> = {
   sent: "text-status-published-ink",
@@ -43,7 +42,9 @@ export function MailTab() {
   const data = mail.data;
   const watched = watchedId === null ? null : (data?.mails.find((row) => row.id === watchedId) ?? null);
   const isWaiting = watchedId !== null && (watched === null || isStillSending(watched)); // 줄이 목록에 아직 없는 동안도 기다린다
-  useIntervalWhile(isWaiting, MAIL_POLL_MS, mail.reload);
+  useIntervalWhile(isWaiting, MAIL_POLL_MS, () => {
+    if (!mail.isFetching) mail.reload(); // 읽는 중에 다시 부르면 그 답을 버린다 — 3초보다 느린 답이 영영 안 보이지 않게
+  });
 
   async function handleTest() {
     setActionError(null);
@@ -120,7 +121,7 @@ export function MailTab() {
             ) : (
               <div className="overflow-x-auto">
                 <table data-testid="mail-table" className="w-full text-left text-sm">
-                  <thead className="text-xs text-ink-3">
+                  <thead className="text-xs whitespace-nowrap text-ink-3">
                     <tr>
                       <th className="py-1 pr-3 font-medium">{t("admin.mail.col.kind")}</th>
                       <th className="py-1 pr-3 font-medium">{t("admin.mail.col.to")}</th>
@@ -138,14 +139,14 @@ export function MailTab() {
                     {data.mails.map((row) => (
                       <tr key={row.id} data-testid={`mail-row-${row.id}`} data-state={row.state} data-kind={row.kind} className="align-top">
                         <td className="py-1.5 pr-3 whitespace-nowrap">{labelOf(t, "kind", row.kind)}</td>
-                        <td className="py-1.5 pr-3 font-mono text-xs [overflow-wrap:anywhere]">{row.to_login}</td>
+                        <td className="min-w-36 py-1.5 pr-3 font-mono text-xs [overflow-wrap:anywhere]">{row.to_login}</td>
                         <td className="min-w-40 py-1.5 pr-3 [overflow-wrap:anywhere]">{row.subject}</td>
                         <td className={`py-1.5 pr-3 whitespace-nowrap ${STATE_CLASS[row.state] ?? "text-ink-2"}`}>{labelOf(t, "row", row.state)}</td>
                         <td className="py-1.5 pr-3 tabular-nums">{row.attempts}</td>
                         <td className="py-1.5 pr-3 text-xs whitespace-nowrap text-ink-2">{formatDateTime(row.created_at, lang)}</td>
                         <td className="min-w-32 py-1.5 pr-3 text-xs text-ink-3 [overflow-wrap:anywhere]">{row.last_error}</td>
                         <td className="py-1.5">
-                          {RETRYABLE_STATES.includes(row.state) ? (
+                          {row.can_retry ? (
                             <Button data-testid={`mail-retry-${row.id}`} size="sm" aria-label={t("admin.mail.retry-aria", { id: row.id })} disabled={!canAct} onClick={() => void handleRetry(row.id)}>
                               {t("admin.mail.retry")}
                             </Button>

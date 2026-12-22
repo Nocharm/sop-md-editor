@@ -111,6 +111,7 @@ export interface MailRow {
   created_at: string;
   sent_at: string | null;
   next_attempt_at: string | null;
+  can_retry: boolean; // 다시 보낼 수 있는 줄(실패 · 건너뜀) — 서버 판정
 }
 
 /** configured가 거짓이면 missing(비어 있는 env 이름)과 problems(채워졌지만 쓸 수 없는 설정의 짧은 코드)가 까닭 */
