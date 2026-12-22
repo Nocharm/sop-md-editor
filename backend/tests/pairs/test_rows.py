@@ -1,0 +1,92 @@
+"""Pair line and pair rows tests (D26 · D27) — where a cursor line goes in the other language, and the side by side rows."""
+
+from app.pairs.rows import build_pair_rows, find_pair_line
+from tests.pairs import make_side
+
+BODY_LINE = 9  # the front matter takes lines 0-8 (8 header lines and a blank line), the body starts on line 9
+
+EN = "# 1 Purpose {#b-h001}\n\nFirst step.\nSecond line of it. {#b-p001}\n\nSecond step. {#b-p002}\n"
+KO = "# 1 목적 {#b-h001}\n\n첫 단계.\n그 둘째 줄. {#b-p001}\n\n둘째 단계. {#b-p002}\n"
+
+
+def test_find_pair_line_on_a_block() -> None:
+    en, ko = make_side("en", EN), make_side("ko", KO)
+
+    first = find_pair_line(en, ko, BODY_LINE + 2)  # the first line of the paragraph
+    second = find_pair_line(en, ko, BODY_LINE + 3)  # the second line of the same block
+
+    assert first == (BODY_LINE + 2, True) and second == first
+
+
+def test_find_pair_line_off_block() -> None:
+    en, ko = make_side("en", EN), make_side("ko", KO)
+
+    assert find_pair_line(en, ko, 2) == (0, True)  # inside the header
+    assert find_pair_line(en, ko, BODY_LINE - 1) == (0, True)  # the blank line before the first block
+    assert find_pair_line(en, ko, BODY_LINE + 1) == (BODY_LINE, True)  # a blank line goes to the block before it
+    assert find_pair_line(en, ko, 500) == (BODY_LINE + 5, True)  # past the end goes to the last block
+
+
+def test_find_pair_line_without_a_pair() -> None:
+    en = make_side("en", EN + "\nExtra. {#b-p003}\n")
+    ko = make_side("ko", KO)
+
+    line, found = find_pair_line(en, ko, BODY_LINE + 7)
+
+    assert found is False and line >= BODY_LINE + 5
+
+
+def test_find_pair_line_without_blocks() -> None:
+    en, ko = make_side("en", EN), make_side("ko", "")
+
+    assert find_pair_line(en, ko, BODY_LINE + 2)[1] is False
+    assert find_pair_line(ko, en, 5) == (0, True)
+
+
+def test_pair_rows_order() -> None:
+    en = make_side("en", "# 1 A {#b-h001}\n\nOne. {#b-p001}\n\nTwo. {#b-p002}\n")
+    ko = make_side("ko", "# 1 가 {#b-h001}\n\n둘. {#b-p002}\n\n셋. {#b-p003}\n")
+
+    rows = build_pair_rows(en, ko, icons={"en": {}, "ko": {}})
+
+    assert [row.block_id for row in rows] == ["front-matter", "b-h001", "b-p001", "b-p002", "b-p003"]
+    by_id = {row.block_id: row for row in rows}
+    assert by_id["b-p001"].sides["ko"] is None and by_id["b-p001"].sides["en"] is not None
+    assert by_id["b-p003"].sides["en"] is None and by_id["b-p003"].sides["ko"] is not None
+    assert by_id["b-h001"].sides["en"][0] == BODY_LINE and by_id["b-h001"].sides["ko"][0] == BODY_LINE
+
+
+def test_pair_rows_out_of_order_pair_stays_at_the_english_place() -> None:
+    en = make_side("en", "One. {#b-p001}\n\nTwo. {#b-p002}\n\nThree. {#b-p003}\n")
+    ko = make_side("ko", "셋. {#b-p003}\n\n하나. {#b-p001}\n\n둘. {#b-p002}\n")
+
+    rows = build_pair_rows(en, ko, icons={"en": {}, "ko": {}})
+
+    assert [row.block_id for row in rows] == ["front-matter", "b-p001", "b-p002", "b-p003"]
+    moved = next(row for row in rows if row.block_id == "b-p003")
+    assert ("en", "pair_order") in [(lang, issue.code) for lang, issue in moved.issues]
+    assert ("ko", "pair_order") in [(lang, issue.code) for lang, issue in moved.issues]
+
+
+def test_pair_rows_wrap_list_blocks() -> None:
+    en = make_side("en", "- a thing {#b-li01}\n- another {#b-li02}\n")
+    ko = make_side("ko", "- 하나 {#b-li01}\n- 둘 {#b-li02}\n")
+
+    rows = build_pair_rows(en, ko, icons={"en": {}, "ko": {}})
+
+    second = next(row for row in rows if row.block_id == "b-li02")
+    assert "<li" in second.sides["en"][1] and "<li" in second.sides["ko"][1]
+    assert "another" in second.sides["en"][1] and "another" not in next(row for row in rows if row.block_id == "b-li01").sides["en"][1]
+
+
+def test_pair_rows_carry_both_sides_issues() -> None:
+    en = make_side("en", "Take 30 minutes. {#b-p001}\n\nOnly in English. {#b-p002}\n")
+    ko = make_side("ko", "45분 걸린다. {#b-p001}\n")
+
+    rows = build_pair_rows(en, ko, icons={"en": {}, "ko": {}})
+
+    by_id = {row.block_id: row for row in rows}
+    missing = [(lang, issue) for lang, issue in by_id["b-p002"].issues if issue.code == "pair_missing"]
+    assert [lang for lang, _ in missing] == ["ko"] and missing[0][1].args == {"lang": "en"}
+    assert missing[0][1].line >= BODY_LINE
+    assert sorted(lang for lang, issue in by_id["b-p001"].issues if issue.code == "pair_numbers") == ["en", "ko"]

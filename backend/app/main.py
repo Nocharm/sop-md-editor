@@ -14,6 +14,7 @@ from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.documents import router as documents_router
 from app.media import router as media_router
+from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
 from app.routers import auth, directory, me
 from app.settings import settings
@@ -45,6 +46,7 @@ app.include_router(templates_router.router)
 app.include_router(documents_router.router)
 app.include_router(media_router.router)
 app.include_router(checks_router.router)
+app.include_router(pairs_router.router)
 app.include_router(pdf_router.router)
 
 
