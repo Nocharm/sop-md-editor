@@ -1,6 +1,6 @@
 # 시범 준비 1 — HR 동기화 · 일간 백업 (설계)
 
-> 2026-12-22 · 상태: 결정 확인(사용자 2026-12-22 확인 페이지 — S5만 추천과 다르게, 나머지는 추천대로). 제품 설계 [`2026-12-21-sop-md-editor-design.md`](2026-12-21-sop-md-editor-design.md) §6.11 · §9.1의 "한 부서 시범 전" 조건 가운데 로컬에서 만들 수 있는 둘. 옮겨 오는 방식의 원본은 sop-archivist(읽기만) `backend/app/hr/` · `scripts/db-backup.sh` · `docs/deploy/backup.md`.
+> 2026-12-22 · 상태: 결정 확인(사용자 2026-12-22 확인 페이지 — S5만 추천과 다르게, 나머지는 추천대로), **구현 끝**(2026-12-22, 스텝 P1~P4 — 계획 파일은 지웠다, git 기록에 남는다). 제품 설계 [`2026-12-21-sop-md-editor-design.md`](2026-12-21-sop-md-editor-design.md) §6.11 · §9.1의 "한 부서 시범 전" 조건 가운데 로컬에서 만들 수 있는 둘. 옮겨 오는 방식의 원본은 sop-archivist(읽기만) `backend/app/hr/` · `scripts/db-backup.sh` · `docs/deploy/backup.md`.
 
 ## 1. 목표 · 하지 않는 것 · 실패 조건
 
