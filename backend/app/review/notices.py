@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.review.mail_jobs import queue_review_requests
 from app.review.models import NoticeKind, ReviewMessage, ReviewNotice, ReviewRound, ReviewRoundReviewer, ReviewThread
 from app.settings import settings
 
@@ -29,6 +30,7 @@ async def record_notice(
     )
 
 
-async def request_review_mail(session: AsyncSession, review_round: ReviewRound, reviewers: Sequence[ReviewRoundReviewer]) -> None:
+async def request_review_mail(session: AsyncSession, review_round: ReviewRound, reviewers: Sequence[ReviewRoundReviewer], *, actor: str) -> None:
     """차수를 보낼 때(그 차수의 모두)와 열린 차수에 사람을 더할 때(더한 사람만) 부른다 — 부르는 쪽 트랜잭션 안이고 commit은 부르는 쪽이 한다.
-    아직 아무것도 하지 않는다: 검토 메일이 사람마다 요청 한 통을 줄에 넣고 reviewer.requested_at을 채운다."""
+    사람마다 요청 한 통을 줄에 넣고(actor가 부탁한 사람), 줄이 쌓인 사람만 reviewer.requested_at을 채운다(app/review/mail_jobs.py)."""
+    await queue_review_requests(session, review_round, reviewers, asker_login=actor)

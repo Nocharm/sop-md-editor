@@ -81,7 +81,7 @@ async def update_round(session: AsyncSession, *, round_id: int, actor: str, chan
     if row.state == "open" and is_changed:
         await session.flush()
         if new_members:
-            await request_review_mail(session, row, new_members)
+            await request_review_mail(session, row, new_members, actor=actor)
         await _record_round_event(session, row, actor, "edited")
     await session.commit()
 
@@ -194,7 +194,7 @@ def _add_reviewers(session: AsyncSession, row: ReviewRound, login_ids: Sequence[
 async def _open_round(session: AsyncSession, row: ReviewRound, reviewers: Sequence[ReviewRoundReviewer], actor: str) -> None:
     row.state, row.sent_by, row.sent_at = "open", actor, now()
     await session.flush()
-    await request_review_mail(session, row, reviewers)
+    await request_review_mail(session, row, reviewers, actor=actor)
     await _record_round_event(session, row, actor, "sent")
 
 
