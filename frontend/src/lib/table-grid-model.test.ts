@@ -7,7 +7,7 @@ import {
   createGrid,
   deleteColumn,
   deleteRow,
-  findTableRange,
+  findBlockRange,
   insertColumn,
   insertRow,
   mergeCells,
@@ -137,7 +137,7 @@ describe("setCellText", () => {
   });
 });
 
-describe("findTableRange", () => {
+describe("findBlockRange", () => {
   const blocks: BlockInfo[] = [
     { id: null, kind: "paragraph", line_start: 0, line_end: 1 },
     { id: "b-tabl", kind: "table", line_start: 3, line_end: 5 },
@@ -147,13 +147,26 @@ describe("findTableRange", () => {
     const doc = Text.of(["a", "", "{#b-tabl}", "| x |", "| --- |", "b"]);
     const findLinePos = (line: number) => doc.line(line + 1).from;
     const from = doc.line(4).from;
-    expect(findTableRange(blocks, from + 2, findLinePos, doc)).toEqual({ from, to: doc.line(5).to });
-    expect(findTableRange(blocks, 0, findLinePos, doc)).toBeNull();
+    expect(findBlockRange(blocks, "table", from + 2, findLinePos, doc)).toEqual({ from, to: doc.line(5).to });
+    expect(findBlockRange(blocks, "table", 0, findLinePos, doc)).toBeNull();
+  });
+
+  it("tells a flowchart from a table beside it, and takes whole lines with the head of the list they are in", () => {
+    const doc = Text.of(["1. step", "", "   ```mermaid", "   flowchart TD", "   ```", "| x |", "| --- |"]);
+    const both: BlockInfo[] = [
+      { id: null, kind: "fence", line_start: 2, line_end: 5 },
+      { id: null, kind: "table", line_start: 5, line_end: 7 },
+    ];
+    const findLinePos = (line: number) => doc.line(line + 1).from;
+    const inFence = doc.line(4).to;
+    expect(findBlockRange(both, "fence", inFence, findLinePos, doc)).toEqual({ from: doc.line(3).from, to: doc.line(5).to });
+    expect(findBlockRange(both, "table", inFence, findLinePos, doc)).toBeNull();
+    expect(findBlockRange(both, "fence", doc.line(6).from, findLinePos, doc)).toBeNull();
   });
 
   it("follows text typed since the preview through findLinePos", () => {
     const doc = Text.of(["typed", "a", "", "{#b-tabl}", "| x |", "| --- |"]);
     const findLinePos = (line: number) => doc.line(line + 2).from; // 미리보기 뒤 맨 위에 한 줄을 쳤다
-    expect(findTableRange(blocks, doc.line(6).to, findLinePos, doc)).toEqual({ from: doc.line(5).from, to: doc.line(6).to });
+    expect(findBlockRange(blocks, "table", doc.line(6).to, findLinePos, doc)).toEqual({ from: doc.line(5).from, to: doc.line(6).to });
   });
 });

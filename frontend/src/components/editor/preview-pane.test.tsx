@@ -1,9 +1,10 @@
-// 미리보기 칸 시험 — 화면이 다시 그려져도 채운 그림이 남는다(저장 상태가 바뀔 때마다 편집 화면은 다시 그린다).
-import { useState } from "react";
+// 미리보기 칸 시험 — 화면이 다시 그려져도 채운 그림이 남는다(저장 상태가 바뀔 때마다 편집 화면은 다시 그린다), 흐름도의 글은 긁어서 의견을 달고 두 번 누르면 그리기 창이 열린다.
+import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useMediaLoader } from "@/lib/use-media-blobs";
-import { clickTestId, installDomHarness, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { clickTestId, findTestId, hasTestId, installDomHarness, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { installRangeBoxes } from "@/test-utils/review-page";
 
 import { PreviewPane } from "./preview-pane";
 
@@ -46,5 +47,83 @@ describe("PreviewPane — drawing again", () => {
 
     expect(readSrc()).toBe(filled);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PreviewPane — a flowchart", () => {
+  const HTML = '<figure class="md-flow-figure" data-line="4" data-block-id="b-flow"><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">시작한다</text></g></svg></figure>';
+
+  function FlowHost({ onOpen, onPick }: { onOpen: ((line: number) => void) | null; onPick: () => void }) {
+    const mediaLoader = useMediaLoader();
+    return (
+      <PreviewPane
+        html={HTML}
+        pending={false}
+        isLoaded
+        error={null}
+        view={null}
+        pick={{ canComment: true, canSuggest: false, isPaused: false, onPick }}
+        mediaLoader={mediaLoader}
+        onSelectLine={() => undefined}
+        onOpenFlowchart={onOpen}
+      />
+    );
+  }
+
+  function press(target: Element, type: string, detail: number): boolean {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, detail });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  function findText(): Element {
+    const text = findTestId("preview-pane").querySelector("text");
+    if (!text) throw new Error("the flowchart is not in the preview");
+    return text;
+  }
+
+  beforeEach(installRangeBoxes);
+
+  it("still takes a comment on text dragged over inside it", async () => {
+    const onOpen = vi.fn();
+    const onPick = vi.fn();
+    await renderUi(<FlowHost onOpen={onOpen} onPick={onPick} />);
+    const text = findText();
+    let isBlocked = true;
+    await act(async () => {
+      text.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      isBlocked = press(text, "mousedown", 1);
+      document.getSelection()?.setBaseAndExtent(text.firstChild as Node, 0, text.firstChild as Node, 2);
+      text.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    });
+    await settle();
+    expect(isBlocked).toBe(false);
+    await clickTestId("review-toolbar-comment");
+    expect(onPick).toHaveBeenCalledWith("comment", expect.objectContaining({ block_id: "b-flow", quote: "시작" }));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens on a double click without picking the word under it", async () => {
+    const onOpen = vi.fn();
+    await renderUi(<FlowHost onOpen={onOpen} onPick={vi.fn()} />);
+    const text = findText();
+    await act(async () => {
+      press(text, "mousedown", 1);
+      press(text, "click", 1);
+      expect(press(text, "mousedown", 2)).toBe(true);
+      press(text, "click", 2);
+      press(text, "dblclick", 2);
+    });
+    expect(onOpen.mock.calls).toEqual([[4]]);
+    expect(hasTestId("review-toolbar")).toBe(false);
+  });
+
+  it("leaves the double click to the browser when it cannot be edited", async () => {
+    await renderUi(<FlowHost onOpen={null} onPick={vi.fn()} />);
+    await act(async () => {
+      press(findText(), "mousedown", 1);
+      expect(press(findText(), "mousedown", 2)).toBe(false);
+      press(findText(), "dblclick", 2);
+    });
   });
 });

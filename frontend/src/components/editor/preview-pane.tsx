@@ -1,8 +1,8 @@
-// 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로. 글을 고르면 그 옆에 의견 도구(할 수 있을 때만).
+// 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로. 글을 고르면 그 옆에 의견 도구(할 수 있을 때만), 흐름도를 두 번 누르면 그리기 창(고칠 수 있을 때만).
 "use client";
 
 import type { EditorView } from "@codemirror/view";
-import { useMemo, useState, type MouseEvent } from "react";
+import { useMemo, useRef, useState, type MouseEvent } from "react";
 
 import { SelectionToolbar, TOOLBAR_SIZE } from "@/components/review/selection-toolbar";
 import { describeApiError } from "@/lib/api";
@@ -15,6 +15,8 @@ import type { ComposeDraft } from "@/lib/review-model";
 import { useMediaBlobs, type MediaLoader } from "@/lib/use-media-blobs";
 import { useScrollSync } from "@/lib/use-scroll-sync";
 import { useTextSelection } from "@/lib/use-text-selection";
+
+const FLOWCHART_SELECTOR = ".md-flow-figure, .md-flowchart"; // 그린 흐름도 · 그리지 못해 글로 보이는 흐름도(backend app/dialect/html.py)
 
 /** 고른 글에 할 수 있는 것(서버 actions)과 고른 뒤 */
 export interface PreviewPick {
@@ -35,19 +37,49 @@ interface PreviewPaneProps {
   pick?: PreviewPick | null; // null이면 고른 글에 도구가 뜨지 않는다(복사는 늘 된다)
   mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
+  onOpenFlowchart?: ((line: number) => void) | null; // 두 번 누른 흐름도의 줄 — 없으면(읽기 전용) 두 번 누름은 여느 글처럼 낱말을 고른다
 }
 
-export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = false, isCovered = false, pick = null, mediaLoader, onSelectLine }: PreviewPaneProps) {
+export function PreviewPane({
+  html,
+  pending,
+  isLoaded,
+  error,
+  view,
+  isHidden = false,
+  isCovered = false,
+  pick = null,
+  mediaLoader,
+  onSelectLine,
+  onOpenFlowchart = null,
+}: PreviewPaneProps) {
   const t = useT();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [picked, setPicked] = useState<PickedText | null>(null);
+  // 첫 누름이 닿은 흐름도 — 첫 누름에 원문이 그 줄로 굴러 미리보기도 따라 움직이므로, 둘째 누름 때 손 밑에 있는 것으로 정하면 다른 블록이 된다
+  const pressedFlowchart = useRef<HTMLElement | null>(null);
   // 객체째 고정한다(components/preview-html.tsx와 같은 까닭) — 새 객체면 React가 innerHTML을 다시 써서, 저장 상태가 바뀌기만 해도 채운 그림과 고른 글이 사라진다
   const safeHtml = useMemo(() => ({ __html: sanitizePreviewHtml(html) }), [html]);
   useMediaBlobs(mediaLoader, root, safeHtml.__html);
   useScrollSync(view, root, safeHtml.__html);
   useTextSelection(pick ? root : null, (range) => setPicked(range && root ? readPickedText(root, range, TOOLBAR_SIZE) : null));
 
+  function handleMouseDown(event: MouseEvent<HTMLDivElement>) {
+    if (event.detail > 1) {
+      // 둘째 누름은 낱말을 고른다 — 막지 않으면 그리기 창 뒤에 의견 도구가 뜬다. 끌어서 고르는 것(첫 누름)은 그대로다
+      if (onOpenFlowchart && pressedFlowchart.current) event.preventDefault();
+      return;
+    }
+    pressedFlowchart.current = event.target instanceof Element ? event.target.closest<HTMLElement>(FLOWCHART_SELECTOR) : null;
+  }
+
+  function handleDoubleClick() {
+    const line = Number(pressedFlowchart.current?.dataset.line);
+    if (onOpenFlowchart && Number.isInteger(line)) onOpenFlowchart(line);
+  }
+
   function handleClick(event: MouseEvent<HTMLDivElement>) {
+    if (event.detail > 1 && onOpenFlowchart && pressedFlowchart.current) return; // 곧 창이 열린다 — 커서를 또 옮기지 않는다
     const target = event.target;
     if (!(target instanceof Element) || target.closest("a")) return; // 링크는 링크대로 연다
     if (window.getSelection()?.isCollapsed === false) return; // 글을 골라 복사하는 중
@@ -84,7 +116,7 @@ export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = f
         </p>
       ) : (
         // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
-        <div className="md-doc" onClick={handleClick} dangerouslySetInnerHTML={safeHtml} />
+        <div className="md-doc" onMouseDown={handleMouseDown} onClick={handleClick} onDoubleClick={handleDoubleClick} dangerouslySetInnerHTML={safeHtml} />
       )}
       {pick && picked && !pick.isPaused ? (
         <SelectionToolbar
