@@ -13,6 +13,7 @@
 | ⑤ | 첫 배포와 확인 | A5 |
 | ⑥ | 백업 폴더 · 첫 덤프 확인 | A6 |
 | ⑦ | HR 동기화 처음 켜기 — 미리 보기 · 한 번 맞추기 뒤에 자동 | A7 |
+| ⑧ | 메일 처음 켜기 — 시험 메일이 sent가 된 뒤에 검토 차수를 연다 | A8 |
 
 ## A1. 서버 전제
 
@@ -55,6 +56,13 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `N8N_HR_TOKEN` | 웹훅의 X-API-Key 시크릿 — sop-archivist와 같은 값 |
 | `HR_SYNC_ENABLED` | 밤(06:30 KST) · 로그인 자동 맞추기. 처음에는 비움(false) — A7의 첫 맞추기를 본 뒤 `true` |
 | `HR_SYNC_DELETE_CAP_PCT` | 한 번 맞추기가 비활성으로 바꿀 사람 · 지울 부서의 상한(관리 행의 %), 비우면 20, 0 = 끔 |
+| `SMTP_HOST` · `SMTP_PORT` | 사내 SMTP 릴레이 주소와 포트(비우면 25). 주소가 없으면 메일이 꺼진다(A8) |
+| `SMTP_STARTTLS` | 릴레이가 STARTTLS를 요구하면 `true`(비우면 false). 인증서는 서버가 아는 CA로 검증한다 |
+| `SMTP_USERNAME` · `SMTP_PASSWORD` | 릴레이 로그인 — IP 허용 릴레이면 비운다. 암호는 서버 `.env`에만 |
+| `MAIL_FROM` | 보내는 주소 `noreply@<mail-domain>` 또는 `이름 <noreply@<mail-domain>>` |
+| `MAIL_DOMAIN` | 받는 주소 = `<로그인 id>@<이 도메인>` — sop-archivist 서버 `.env`의 같은 줄과 같은 값 |
+| `APP_PUBLIC_URL` | 메일 속 링크의 앞 `http://<server-ip>:<APP_PORT>`(끝 `/` 없이) |
+| `REVIEW_DIGEST_MINUTES` | 새 의견 · 답글을 한 통으로 묶는 간격(분), 비우면 30 |
 
 - backend에는 `env_file`이 없다. 새 env는 `settings.py` · `.env.example` · `docker-compose.yml` backend `environment:` 세 곳이 함께 움직인다(`backend/tests/test_deploy_config.py`가 본다).
 - 값에 `$`가 들어가면 compose가 변수로 읽으니 `$$`로 쓴다.
@@ -132,3 +140,23 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
 - **지키는 문** — 응답의 count와 행 수가 다름 · 빈 피드 · 한 번에 비활성(사람)이나 지움(부서)이 관리 행의 `HR_SYNC_DELETE_CAP_PCT`%(기본 20)를 넘음. 하나라도 걸리면 아무것도 바꾸지 않고 기록에 까닭을 남긴다. 조직 개편처럼 정말 많이 바뀌는 날은 미리 보기로 확인한 뒤 `HR_SYNC_DELETE_CAP_PCT=0`으로 배포해 한 번 맞추고 되돌린다.
 - **사람은 지우지 않는다** — 피드에서 빠지거나 status가 active가 아니면 비활성(옛 판의 작성자 이름은 남는다), 다시 오면 되살린다. **피드에서 빠진 HR 부서는 지운다** — 그 부서를 가리키던 문서는 dept_code를 그대로 두고 관리 화면의 고아 부서(`GET /api/admin/hr-sync/orphans`)에 보인다. dev 시드 행(개발 스택)은 건드리지 않는다.
 - 로그 · 기록에는 수 · loginId · 까닭만 남는다(웹훅 주소 · 키 · 이름 없음). 로컬에서 미리 해 보려면 가짜 웹훅 `backend/scripts/fake_hr_server.py`.
+
+## A8. 메일 처음 켜기
+
+검토 요청 · 의견 묶음 · 마감 전날 알림은 사내 SMTP 릴레이로 나간다(앱이 `smtplib`로 직접 보내고 메일 줄은 DB `mail_outbox`에 남는다). `SMTP_HOST` · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL` 넷이 다 있어야 켜지고, 하나라도 비면 메일 줄은 `skipped`(`mail_off`)로 남고 보내기 고리는 뜨지 않는다.
+
+1. **물어 둘 것** — 앱 서버가 릴레이에 닿는지(허용 IP · 인증 여부), 포트 · STARTTLS, 보내는 주소, 로그인 id로 만든 주소(`<id>@<MAIL_DOMAIN>`)를 실제로 받는 도메인인지.
+2. **줄 넣기** — 서버 `.env`에 A2 표의 SMTP 줄 · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL`(값은 서버에서만).
+3. **배포** — 파이프라인. 배포 로그는 `.env` 값을 찍지 않는다.
+4. **시험 메일** — 시스템 관리자 계정으로 관리 화면 **Mail** 탭 → `POST /api/admin/mail/test`(Send test mail). 부른 관리자 자신의 주소로 한 통이 쌓이고, 15초 안에 `sent`가 되어야 한다. 탭 · `GET /api/admin/mail`의 `missing`은 비어 있는 env **이름**만 보인다.
+5. **sent 확인** — 받은 편지함에서 메일을 열고 본문 맨 아래 링크가 이 앱을 여는지 본다. `failed`면 `last_error`가 까닭이다: `ConnectionRefusedError` · `TimeoutError` · `gaierror`는 주소 · 포트 · 망, `SMTPAuthenticationError 535`는 계정, `SMTPRecipientsRefused 550`은 받는 주소 도메인, `SSLError`는 STARTTLS 인증서. 실패는 1 · 5 · 15 · 60분 뒤 다시 하고 다섯 번째에 `failed`다. 서버가 보낸 글 · 주소는 기록에 남기지 않는다.
+
+- 로그 · 목록에는 id · 종류 · 상태 · 까닭 코드만 남는다 — 주소 · 제목 · 본문 · 암호는 없다.
+- 로컬에서 미리 해 보려면 가짜 SMTP `backend/scripts/fake_smtp_server.py`(받은 메일이 폴더에 `<n>.eml`로 쌓인다, 실행법은 파일 머리).
+
+  ```bash
+  cd backend && .venv/bin/python -m scripts.fake_smtp_server --out ./smoke-mail --port 9788
+  ```
+  ```powershell
+  cd backend; .venv\Scripts\python -m scripts.fake_smtp_server --out .\smoke-mail --port 9788
+  ```
