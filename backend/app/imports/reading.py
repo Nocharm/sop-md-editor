@@ -1,4 +1,4 @@
-"""올린 Word 읽기 — 격리 자식을 한 번에 하나만 돌리고(D70), 자식의 까닭을 화면의 거절로 옮기고, 그림을 지금의 그림 검사로 거른다.
+"""올린 Word 읽기와 보기용 사본 만들기 — 격리 자식을 한 번에 하나만 돌리고(D70), 자식의 까닭을 화면의 거절로 옮기고, 그림을 지금의 그림 검사로 거른다.
 
 잠금이 둘이다. `_turn`은 요청 하나의 읽기 · 그림 검사 · 저장을 통째로 덮는다 — 그림 바이트(200 MiB까지)가 부모 메모리에 한 벌만 있게. 기다리는 요청은 파일을 디스크에 둔 채라
 메모리도 스레드도 쥐지 않는다. `_child`는 자식 하나를 스레드 안에서 덮는다 — 기다리던 코루틴이 취소돼도 스레드와 자식은 기한까지 도니, 앞의 자물쇠만으로는 자식이 둘이 된다.
@@ -9,7 +9,7 @@ import asyncio
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator, Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import NoReturn
@@ -24,7 +24,7 @@ from app.word.draft import DraftImage, ImportDraft
 from app.word.languages import LAYOUTS
 from app.word.text import READABLE_IMAGES
 from app.word.types import MAX_FILE_BYTES
-from app.word.worker import WorkerOutcome, run_word_worker_sync
+from app.word.worker import Value, WorkerOutcome, run_view_worker_sync, run_word_worker_sync
 
 logger = logging.getLogger(__name__)
 
@@ -66,30 +66,48 @@ async def take_turn() -> AsyncIterator[None]:
 
 async def read_word(data: bytes, *, file_name: str, layout: str | None, icons: Mapping[str, str]) -> ImportDraft:
     """Word 바이트 → 초안(take_turn 안에서). 받지 못하면 까닭을 거절로 낸다. 걸린 시간은 counts의 read.ms에."""
-    started = time.monotonic()
-    outcome = await asyncio.to_thread(_run_alone, data, file_name, layout, dict(icons))
-    duration_ms = round((time.monotonic() - started) * 1000)
-    if outcome is None:
-        raise_rule(503, "import_busy")
+    outcome, duration_ms = await _run_alone(lambda: run_word_worker_sync(data, file_name=file_name, layout=layout, icons=dict(icons)))
     draft = outcome.value
     if draft is None or not _is_usable(draft):
-        code, error = (outcome.code, outcome.error_class) if draft is None else (worker.PARSE_ERROR, "UnexpectedDraft")
-        level = logging.INFO if outcome.outcome == "rejected" else logging.WARNING  # 받지 않는 파일은 흔한 일, 자식의 실패는 우리가 볼 일
-        logger.log(level, "word import not read: %s %s", code, error, extra={"code": code, "error": error, "size": len(data), "duration_ms": duration_ms})
-        _refuse(replace(outcome, code=code), data)
+        failed = outcome if draft is None else replace(outcome, code=worker.PARSE_ERROR, error_class="UnexpectedDraft")
+        _log_failure("word import not read", failed, data, duration_ms)
+        _refuse(failed, data)
     if not dict(draft.counts).get("chars.word"):
         raise_rule(422, "import_empty")
     return replace(draft, counts=(*draft.counts, ("read.ms", duration_ms)))
 
 
-def _run_alone(data: bytes, file_name: str, layout: str | None, icons: dict[str, str]) -> WorkerOutcome | None:
-    """스레드에서 — 앞의 자식이 아직 돌면(취소된 요청이 남긴 것) 그만큼 기다리고, 그래도 안 끝나면 None."""
-    if not _child.acquire(timeout=QUEUE_SECONDS):
-        return None
-    try:
-        return run_word_worker_sync(data, file_name=file_name, layout=layout, icons=icons)
-    finally:
-        _child.release()
+async def make_view(data: bytes, *, is_plain: bool) -> bytes:
+    """Word 바이트 → 보기용 사본(take_turn 안에서) — 이미 읽은 파일이라도 다시 푸는 일이라 읽기와 같은 자리 · 같은 거절이다."""
+    outcome, duration_ms = await _run_alone(lambda: run_view_worker_sync(data, is_plain=is_plain))
+    if outcome.value is None:
+        _log_failure("word view copy not made", outcome, data, duration_ms)
+        _refuse(outcome, data)
+    return outcome.value
+
+
+async def _run_alone(run: Callable[[], WorkerOutcome[Value]]) -> tuple[WorkerOutcome[Value], int]:
+    """자식 하나를 스레드에서 — (결과, 걸린 ms). 앞의 자식이 아직 돌면(취소된 요청이 남긴 것) 그만큼 기다리고, 그래도 안 끝나면 거절한다."""
+
+    def run_in_turn() -> WorkerOutcome[Value] | None:
+        if not _child.acquire(timeout=QUEUE_SECONDS):
+            return None
+        try:
+            return run()
+        finally:
+            _child.release()
+
+    started = time.monotonic()
+    outcome = await asyncio.to_thread(run_in_turn)
+    if outcome is None:
+        raise_rule(503, "import_busy")
+    return outcome, round((time.monotonic() - started) * 1000)
+
+
+def _log_failure(message: str, outcome: WorkerOutcome[Value], data: bytes, duration_ms: int) -> None:
+    code, error = outcome.code, outcome.error_class
+    level = logging.INFO if outcome.outcome == "rejected" else logging.WARNING  # 받지 않는 파일은 흔한 일, 자식의 실패는 우리가 볼 일
+    logger.log(level, "%s: %s %s", message, code, error, extra={"code": code, "error": error, "size": len(data), "duration_ms": duration_ms})
 
 
 def _is_usable(draft: ImportDraft) -> bool:
@@ -100,7 +118,7 @@ def _is_usable(draft: ImportDraft) -> bool:
     return is_known and len(set(langs)) == len(langs) and len(set(names)) == len(names) and all(icon.sha256 in files for icon in draft.icons)
 
 
-def _refuse(outcome: WorkerOutcome, data: bytes) -> NoReturn:
+def _refuse(outcome: WorkerOutcome[Value], data: bytes) -> NoReturn:
     """자식의 까닭 → 화면의 거절(docs/architecture/word-import-api.md) — max는 그 단위의 수(file은 MB)."""
     code = outcome.code
     if code == word.PDF:

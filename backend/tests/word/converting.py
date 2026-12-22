@@ -2,6 +2,7 @@
 
 import itertools
 import re
+import unicodedata
 from collections.abc import Iterator, Sequence
 from typing import Any
 
@@ -64,6 +65,29 @@ def _read_blocks(source: str) -> dict[str, str]:
 
     walk(build_doc_tree(parse_document(source))["blocks"])
     return out
+
+
+def iter_blocks(source: str) -> Iterator[tuple[str, str, list[str], str]]:
+    """원문의 블록 — (표지, 종류, 보이는 글줄들, 그림 id)."""
+
+    def walk(blocks: Sequence[dict[str, Any]]) -> Iterator[tuple[str, str, list[str], str]]:
+        for block in blocks:
+            if block["t"] == "list":
+                for item in block["items"]:
+                    yield from walk(item["blocks"])
+            elif "blocks" in block:
+                yield from walk(block["blocks"])
+            elif block["t"] == "table":
+                yield block["id"], "table", [read_visible_text({"t": "para", "c": found["c"]}) for line in block["rows"] for found in line["cells"]], ""
+            else:
+                yield block["id"], block["t"], read_visible_text(block).split("\n"), block.get("asset", "")
+
+    yield from walk(build_doc_tree(parse_document(source))["blocks"])
+
+
+def list_words(text: str) -> set[str]:
+    """낱말들 — 옮기며 부호와 번호의 꼴이 바뀌므로("1." → "1") 글자와 수만 본다."""
+    return {word for word in re.split(r"[\W_]+", unicodedata.normalize("NFKC", text)) if word}
 
 
 def list_pair_issues(draft: ImportDraft) -> list[tuple[str, str]]:

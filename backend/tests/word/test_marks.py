@@ -1,22 +1,17 @@
 """블록 → Word 문단(DraftSource.marks) — 블록마다 하나씩 있고, 그 문단의 글이 정말 그 블록의 글인지. 원래 Word를 옆에 볼 때 이 번호로 따라간다."""
 
 import dataclasses
-import re
-import unicodedata
-from collections.abc import Iterator, Sequence
 from typing import Any
 
 import pytest
 
-from app.dialect import build_doc_tree, parse_document
-from app.dialect.positions import read_visible_text
 from app.word.draft import DraftSource, ImportDraft
 from app.word.languages import LAYOUTS
 from app.word.reader import read_word
 from app.word.text import EMPTY_TITLE, iter_paragraphs, read_node_text, read_number_label
 from app.word.types import ImageRef, NoteRef, Paragraph
 from tests.word import docx_factory as f
-from tests.word.converting import convert, convert_body
+from tests.word.converting import convert, convert_body, iter_blocks, list_words
 from tests.word.random_docs import build_random_doc
 from tests.word.shapes import CLAUSE, MEDIA, STYLES, build_shapes, cell, flow_shapes, lists, order_nums, para, row, table
 
@@ -26,29 +21,6 @@ PLACE_MARKS = ("〔그림을 넣으세요〕", "〔Insert the picture here〕", 
 def list_paragraphs(data: bytes) -> dict[int, Paragraph]:
     """읽기 층의 번호 → 문단(글상자 · 도형 안까지)."""
     return {paragraph.index: paragraph for paragraph in iter_paragraphs(read_word(data).body)}
-
-
-def iter_blocks(source: str) -> Iterator[tuple[str, str, list[str], str]]:
-    """원문의 블록 — (표지, 종류, 보이는 글줄들, 그림 id)."""
-
-    def walk(blocks: Sequence[dict[str, Any]]) -> Iterator[tuple[str, str, list[str], str]]:
-        for block in blocks:
-            if block["t"] == "list":
-                for item in block["items"]:
-                    yield from walk(item["blocks"])
-            elif "blocks" in block:
-                yield from walk(block["blocks"])
-            elif block["t"] == "table":
-                yield block["id"], "table", [read_visible_text({"t": "para", "c": found["c"]}) for line in block["rows"] for found in line["cells"]], ""
-            else:
-                yield block["id"], block["t"], read_visible_text(block).split("\n"), block.get("asset", "")
-
-    yield from walk(build_doc_tree(parse_document(source))["blocks"])
-
-
-def list_words(text: str) -> set[str]:
-    """낱말들 — 옮기며 부호와 번호의 꼴이 바뀌므로("1." → "1") 글자와 수만 본다."""
-    return {word for word in re.split(r"[\W_]+", unicodedata.normalize("NFKC", text)) if word}
 
 
 def find_wrong_marks(data: bytes, draft: ImportDraft) -> list[str]:
