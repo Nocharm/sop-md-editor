@@ -18,7 +18,7 @@ const SNAPSHOT_ROWS = [
 ];
 const EVENT_ROWS = [
   { kind: "created", actor: "writer.one", at: "2026-12-21T10:00:00+09:00", payload: {} },
-  { kind: "unfreeze", actor: "dev.admin", at: "2026-12-21T13:00:00+09:00", payload: { reason: "fix a typo", pdf_sha256: {} } },
+  { kind: "unfreeze", actor: "dev.admin", at: "2026-12-21T13:00:00+09:00", payload: { reason: "fix a typo", pdf_sha256: "9f2c".repeat(16) } }, // 지운 보관본 하나의 sha256(없었으면 null)
 ];
 
 function stubHistory(extra: Parameters<typeof stubApi>[0] = {}) {

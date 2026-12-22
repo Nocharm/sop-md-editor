@@ -318,7 +318,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
             <Button data-testid="history-toggle" variant="ghost" aria-pressed={isHistoryOpen} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsHistoryOpen((isOpen) => !isOpen)}>
               {t("history.toggle")}
             </Button>
-            <PdfButton revisionId={revisionId} lang={source.lang} isDraft={revisionState === "draft"} flush={autosave.flush} />
+            <PdfButton revisionId={revisionId} isDraft={revisionState === "draft"} flush={autosave.flush} />
             <RevisionActions
               variant="split"
               revision={revision}

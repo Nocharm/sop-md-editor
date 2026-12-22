@@ -27,7 +27,7 @@ const HEADER = { crumbs: [], title: "Gloves", meta: null }; // 판 화면이 지
 const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
 const RENUMBER = "POST /api/revisions/7/renumber";
-const PDF = "GET /api/revisions/7/pdf?lang=ko";
+const PDF = "GET /api/revisions/7/pdf"; // 판의 PDF 한 파일 — 언어 질의 없음
 const TABLE_PARSE = "POST /api/dialect/tables/parse";
 const TABLE_FORMAT = "POST /api/dialect/tables/format";
 const ICONS = "GET /api/icons";
@@ -414,6 +414,22 @@ describe("SourceEditor — PDF", () => {
     await settle();
     expect(saved).toEqual([{ download: "SOP-001_Rev.1_DRAFT.pdf", href: "blob:test/pdf" }]);
     expect(host.querySelector<HTMLButtonElement>('[data-testid="pdf-download"]')?.disabled).toBe(false);
+  });
+
+  it("names the file revision-<id>.pdf when the server sends no name", async () => {
+    stubApi({ [PDF]: () => new Response(new Blob(["%PDF"]), { status: 200 }) });
+    URL.createObjectURL = vi.fn(() => "blob:test/pdf");
+    URL.revokeObjectURL = vi.fn();
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    await mount();
+
+    await clickTestId("pdf-download");
+    await settle();
+
+    expect(saved).toEqual(["revision-7.pdf"]);
   });
 
   it("says why the PDF could not be made", async () => {
