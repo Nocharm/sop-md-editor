@@ -8,9 +8,10 @@ from app.dialect import BlockRef, Issue, ParsedDocument, TextEdit
 from app.dialect.flowchart.cells import place_boxes
 from app.dialect.flowchart.change import ArrowKey, align_flowchart, get_written_text, index_arrows, list_lost_texts
 from app.dialect.flowchart.check import name_box, shorten_label, sketch_box
-from app.dialect.flowchart.fence import format_flowchart_block, split_fence_block
+from app.dialect.flowchart.fence import FenceLines, format_flowchart_block, split_fence_block
 from app.dialect.flowchart.types import Arrow, Box, Cell, Direction, Flowchart
 from app.dialect.flowchart.view import read_flowchart_text
+from app.dialect.tree import is_flowchart_fence, read_fence_lines
 
 SHOWN_NAMES = 3  # 문구에 쪽마다 보이는 상자 · 화살표 수 — 넘으면 남은 수를 "+2"로
 SHOWN_LOST = 8  # 고침이 지울 글은 더 보인다 — 화면이 이것을 보이고 묻는다
@@ -76,18 +77,19 @@ def _read_layout(chart: Flowchart) -> tuple[Direction, dict[str, Cell]]:
 
 def _build_fix(parsed: ParsedDocument, ref: BlockRef, aligned: Flowchart) -> tuple[TextEdit, ...]:
     """울타리의 안쪽 줄만 바꾸는 고침 하나 — 여닫는 줄과 줄 머리(목록의 들여쓰기 · ">")는 이쪽 것 그대로. 쓴 글이 흐름도의 글자 한도를 넘으면 고침이 없다."""
-    fence = split_fence_block("\n".join(parsed.lines[ref.line_start : ref.line_end]))
-    if fence is None or any(line.strip() for line in fence.after):  # 파서와 다르게 갈랐다(닫지 않은 울타리에 탭과 빈칸이 섞임) — 옛 줄이 남아 흐름도를 깨뜨린다
+    token = next(token for token in parsed.tokens if is_flowchart_fence(token) and token.map is not None and token.map[0] == ref.line_start)
+    rows = parsed.lines[ref.line_start : ref.line_end]
+    fence = split_fence_block("\n".join(rows), FenceLines(0, read_fence_lines(token).size, len(rows)))
+    if fence is None:  # 파서가 울타리로 읽은 줄이라 오지 않는다
         return ()
     try:
         written = format_flowchart_block(aligned, fence).split("\n")
     except ValueError:
         return ()
-    above = len(fence.before) + 1
     below = len(fence.after) + (fence.closing is not None)
-    first, last = ref.line_start + above, ref.line_end - below - 1
+    first, last = ref.line_start + 1, ref.line_end - below - 1
     start, end = parsed.line_starts[first], parsed.line_starts[last] + len(parsed.lines[last])
-    return (TextEdit(start, end, "\n".join(written[above : len(written) - below])),)
+    return (TextEdit(start, end, "\n".join(written[1 : len(written) - below])),)
 
 
 def _name_sides(mine: tuple[Flowchart, Sequence[Part]], other: tuple[Flowchart, Sequence[Part]]) -> tuple[str, str]:

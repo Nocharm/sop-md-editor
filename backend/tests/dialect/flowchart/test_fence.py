@@ -10,8 +10,9 @@ from app.dialect.flowchart.fence import (
     read_fence_prefix,
     split_fence_block,
 )
-from app.dialect.flowchart.mermaid import read_flowchart
+from app.dialect.flowchart.mermaid import format_flowchart, read_flowchart
 from app.dialect.flowchart.types import Arrow, Box, Flowchart
+from app.dialect.tree import read_fence_lines, read_fence_text
 
 FENCE = "```"
 
@@ -22,6 +23,10 @@ CASES = {
     "nested list": f"- 하나\n  1. 둘\n\n     {FENCE}mermaid\n     flowchart TD\n     A[가] --> B[나]\n     {FENCE}\n",
     "quote": f"> 인용\n>\n> {FENCE}mermaid\n> flowchart TD\n> A[가] --> B[나]\n> {FENCE}\n",
     "quote with a blank line": f"> {FENCE}mermaid\n> flowchart TD\n>\n> A[가] --> B[나]\n> {FENCE}\n",
+    "marker glued to a quote": f">- {FENCE}mermaid\n>   flowchart TD\n>   A[가] --> B[나]\n>   {FENCE}\n> 뒤\n",
+    "number glued to a quote": f">1. {FENCE}mermaid\n>    flowchart TD\n>    A[가] --> B[나]\n>    {FENCE}\n>2. 다음\n",
+    "marker glued to an inner quote": f"- >- {FENCE}mermaid\n  >   flowchart TD\n  >   A[가] --> B[나]\n  >   {FENCE}\n- 다음\n",
+    "tab after a glued marker": f">-\t{FENCE}mermaid\n>    flowchart TD\n>    A[가] --> B[나]\n>    {FENCE}\n>-\t다음\n",
     "box in list": f"1. 단계\n\n   ::: note\n   {FENCE}mermaid\n   flowchart TD\n   A[가] --> B[나]\n   {FENCE}\n   :::\n2. 다음\n",
     "tilde longer": "~~~~ mermaid\nflowchart TD\nA[가] --> B[나]\n~~~~\n끝\n",
     "four backticks": "````mermaid\nflowchart TD\nA[가] --> B[나]\n````\n",
@@ -118,6 +123,13 @@ def test_prefix_of_opening_lines() -> None:
     assert read_fence_prefix("> ```mermaid") == "> "
     assert read_fence_prefix("> - ```mermaid") == ">   "
     assert read_fence_prefix("글 ```mermaid") == ""  # 울타리 줄이 아니면 빈 머리
+    # ">" 바로 뒤의 목록 표시 — 그 자리가 빈칸이 되면 인용이 하나를 먹는다. 처음에는 한 칸 모자라 안쪽 줄이 목록 밖으로 나가고 뒤 글이 코드가 됐다
+    assert read_fence_prefix(">- ```mermaid") == ">   "
+    assert read_fence_prefix(">10. ```mermaid") == ">     "
+    assert read_fence_prefix(">>- ```mermaid") == ">>   "
+    assert read_fence_prefix(">- > ```mermaid") == ">   > "
+    assert read_fence_prefix(">-\t```mermaid") == ">    "  # 탭은 원래 폭(두 칸)의 빈칸으로 — 한 칸 밀려 폭이 달라진다
+    assert read_fence_prefix("> -\t```mermaid") == ">  \t"  # 밀리지 않으면 그대로 둔다
 
 
 def test_no_fence_and_code_in_text() -> None:
@@ -149,6 +161,29 @@ def test_join_with_empty_body() -> None:
     joined = join_fence_block(block, "")
     assert joined.split("\n")[-2:] == ["> ```", ""]
     assert "flowchart" not in joined
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "- ```mermaid\n  flowchart TD\n\tA[가] --> B[나]\n  B --> C\n- 다음\n",  # 탭으로 들여쓴 안쪽 줄 — 처음에는 여기서 울타리가 끝난 줄 알았다
+        "- 항목\n\n     ```mermaid\n  flowchart TD\n  A[가] --> B[나]\n\n뒤\n",  # 여는 줄보다 얕아도 항목 안이다
+        "- 항목\n\n  ```mermaid\n  flowchart TD\n  A[가] --> B[나]\n     ```\n  뒤\n",  # 여는 줄보다 깊은 닫는 줄
+        "- ```mermaid\n  flowchart TD\n  A[가] --> B[나]\n\n\n",
+    ],
+    ids=["tab", "shallow", "deep-closing", "blank-tail"],
+)
+def test_the_lines_the_parser_saw_decide_where_the_fence_ends(source: str) -> None:
+    parsed = parse_document(source)
+    token = next(token for token in parsed.tokens if token.type == "fence")
+
+    block = split_fence_block(source, read_fence_lines(token))
+
+    assert block is not None and format_flowchart(read_block(block)) == format_flowchart(read_flowchart(read_fence_text(token))[0])
+    written = format_flowchart_block(Flowchart("LR", (Box("Z", "process", "새"),), ()), block)
+    [again] = [token for token in parse_document(written).tokens if token.type == "fence"]
+    assert read_fence_text(again).rstrip("\n") == 'flowchart LR\n    Z["새"]'  # 안쪽이 통째로 바뀌고 옛 줄이 남지 않는다
+    assert [token.content for token in parse_document(written).tokens if token.type == "inline"] == [token.content for token in parsed.tokens if token.type == "inline"]
 
 
 def test_lines_less_indented_than_the_prefix_are_still_read() -> None:

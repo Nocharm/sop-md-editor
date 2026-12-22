@@ -305,6 +305,8 @@ WRAPS = [
     pytest.param("- 하나 {#b-one1}\n  1. 둘 {#b-two2}\n\n", "     ", "     ", "     ", "", id="nested list"),
     pytest.param("> 인용 {#b-quot}\n>\n", "> ", "> ", "> ", ">\n> 뒤 {#b-next}\n", id="quote"),
     pytest.param("> 인용 {#b-quot}\n>\n", "> ", "> 1. ", ">    ", ">\n> 뒤 {#b-next}\n", id="first line of an item in a quote"),
+    pytest.param("> 인용 {#b-quot}\n>\n", ">", ">- ", ">   ", "> 뒤 {#b-next}\n", id="marker glued to a quote"),
+    pytest.param("", ">", ">1.\t", ">    ", ">2. 뒤 {#b-next}\n", id="number glued to a quote with a tab"),
     pytest.param("- 항목 {#b-item}\n\n  > 인용 {#b-quot}\n  >\n", "  > ", "  > ", "  > ", "", id="quote in a list"),
     pytest.param("1. 단계 {#b-step}\n\n   ::: note\n", "   ", "   ", "   ", "   :::\n2. 다음 {#b-next}\n", id="box in a list"),
 ]
