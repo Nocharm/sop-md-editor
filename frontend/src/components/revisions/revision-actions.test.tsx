@@ -28,6 +28,7 @@ function makeRevision(actions: RevisionAction[]): RevisionDetail {
     effective_on: null,
     sources: [],
     actions,
+    addable_langs: [],
   };
 }
 

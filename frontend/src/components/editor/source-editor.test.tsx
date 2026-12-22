@@ -1,11 +1,11 @@
-// 원문 편집 화면 이음 시험 — 진짜 React · CodeMirror(jsdom)에서 저장 · 읽기 전용 · 충돌, 미리보기 · 검사 칸 · 고침 · 번호 다시 매기기 · PDF 받기를 fetch 스텁으로 본다.
+// 원문 편집 화면 이음 시험 — 진짜 React · CodeMirror(jsdom)에서 저장 · 읽기 전용 · 충돌, 미리보기 · 검사 칸 · 고침 · 번호 다시 매기기 · PDF 받기 · 언어 바꾸기 · 더하기를 fetch 스텁으로 본다.
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDialogPolyfill } from "@/test-utils/dom-harness";
 
-import type { RevisionAction, RevisionDetail, SourceView } from "@/lib/api-documents";
+import type { DocLang, RevisionAction, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
 import type { Issue, PreviewOut } from "@/lib/api-preview";
 import { I18nProvider } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
@@ -76,7 +76,7 @@ async function settle() {
   });
 }
 
-function makeRevision(actions: RevisionAction[] = []): RevisionDetail {
+function makeRevision(actions: RevisionAction[] = [], extra: Partial<RevisionDetail> = {}): RevisionDetail {
   return {
     id: 7,
     document: { id: 3, doc_no: null, title: "Gloves", kind: "SOP" },
@@ -90,13 +90,24 @@ function makeRevision(actions: RevisionAction[] = []): RevisionDetail {
     effective_on: null,
     sources: [],
     actions,
+    addable_langs: [],
+    ...extra,
   };
+}
+
+function makeMeta(lang: DocLang): SourceMeta {
+  return { lang, version: 1, author_login: "writer.one", author_name: "Writer One", updated_at: "2026-12-21T12:00:00+09:00", updated_by: "writer.one" };
 }
 
 interface MountOptions {
   actions?: RevisionAction[];
+  revision?: Partial<RevisionDetail>; // 원문 목록 · 더할 언어 같은 판 값
   initialLine?: number;
-  onOpenSource?: (lang: "ko" | "en", line: number) => void;
+  initialTop?: number;
+  onOpenSource?: (lang: DocLang, line: number, top?: number) => void;
+  onOpenPairs?: () => void;
+  onLanguageAdded?: (lang: DocLang, line: number, top?: number) => Promise<void>;
+  onRevisionChanged?: () => void;
 }
 
 async function mount(source: SourceView = SOURCE, onReload: () => void = () => {}, options: MountOptions = {}) {
@@ -105,14 +116,17 @@ async function mount(source: SourceView = SOURCE, onReload: () => void = () => {
     root.render(
       <I18nProvider>
         <SourceEditor
-          revision={makeRevision(options.actions)}
+          revision={makeRevision(options.actions, options.revision)}
           source={source}
           header={HEADER}
           initialLine={options.initialLine}
+          initialTop={options.initialTop}
           onReload={onReload}
-          onRevisionChanged={() => {}}
+          onRevisionChanged={options.onRevisionChanged ?? (() => {})}
           onOpenedNext={() => {}}
           onOpenSource={options.onOpenSource ?? (() => {})}
+          onOpenPairs={options.onOpenPairs ?? (() => {})}
+          onLanguageAdded={options.onLanguageAdded ?? (async () => {})}
         />
       </I18nProvider>,
     );
@@ -771,5 +785,183 @@ describe("SourceEditor — frame", () => {
     expect(findTestId("preview-toggle").getAttribute("aria-pressed")).toBe("false");
     expect(findTestId("preview-pane").hidden).toBe(true);
     expect(readTestId("check-count-block")).toBe("Blocking 1");
+  });
+});
+
+describe("SourceEditor — language switch", () => {
+  const EIGHT_LINES: SourceView = { ...SOURCE, source: "a\nb\nc\nd\ne\nf\ng\nh\n" };
+  const TWO_LANGS: Partial<RevisionDetail> = { sources: [makeMeta("ko"), makeMeta("en")] };
+  const ONE_LANG: Partial<RevisionDetail> = { sources: [makeMeta("ko")], addable_langs: ["en"] };
+  const SAVED = { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" };
+  const REFUSED = () => json(422, { detail: [{ type: "string_too_long", loc: ["body", "source"], msg: "too long" }] });
+  const ADD_SOURCE = "POST /api/revisions/7/sources";
+
+  function buildPairLineKey(from: DocLang, to: DocLang, line: number): string {
+    return `GET /api/revisions/7/pair-line?from=${from}&to=${to}&line=${line}`;
+  }
+
+  function listCallKeys(fetchMock: ReturnType<typeof stubApi>): string[] {
+    return fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input)}`).filter((key) => key !== PREVIEW);
+  }
+
+  async function putCursorOnLine(view: EditorView, line: number) {
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.line(line + 1).from } });
+    });
+  }
+
+  /** Alt+L을 원문 칸에서 — 창의 캡처 듣기가 CodeMirror보다 먼저 받는다. macOS Option+L은 ¬를 친다 */
+  async function pressAltL(view: EditorView): Promise<KeyboardEvent> {
+    const event = new KeyboardEvent("keydown", { key: "¬", code: "KeyL", altKey: true, bubbles: true, cancelable: true });
+    await act(async () => {
+      view.contentDOM.dispatchEvent(event);
+    });
+    await settle();
+    return event;
+  }
+
+  it("switches to the pair of the cursor block at the same height", async () => {
+    const pairLine = buildPairLineKey("ko", "en", 5);
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [pairLine]: () => json(200, { line: 7, found: true }) });
+    const onOpenSource = vi.fn();
+    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenSource });
+    await typeAt(view, 0, "!");
+    await putCursorOnLine(view, 5);
+
+    await clickTestId("lang-tab-en");
+
+    expect(listCallKeys(fetchMock)).toEqual([SAVE, pairLine]); // 친 글이 서버에 간 뒤에 짝 줄을 묻는다 — 서버는 저장된 글로 짝을 찾는다
+    expect(onOpenSource).toHaveBeenCalledWith("en", 7, expect.any(Number));
+  });
+
+  it("stays when the flush fails", async () => {
+    const fetchMock = stubApi({ [SAVE]: REFUSED });
+    const onOpenSource = vi.fn();
+    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenSource });
+    await typeAt(view, 0, "!");
+
+    await clickTestId("lang-tab-en");
+
+    expect(listCallKeys(fetchMock)).toEqual([SAVE]);
+    expect(onOpenSource).not.toHaveBeenCalled();
+    expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["status.422"]}`);
+    expect(findTestId<HTMLButtonElement>("lang-tab-en").disabled).toBe(false); // 고친 뒤 다시 누를 수 있다
+  });
+
+  it("Alt+L toggles between the two languages", async () => {
+    const pairLine = buildPairLineKey("ko", "en", 5);
+    const fetchMock = stubApi({ [pairLine]: () => json(200, { line: 7, found: true }) });
+    const onOpenSource = vi.fn();
+    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenSource });
+    await putCursorOnLine(view, 5);
+
+    const event = await pressAltL(view);
+
+    expect(event.defaultPrevented).toBe(true); // 원문에 ¬가 들어가지 않는다
+    expect(view.state.doc.toString()).toBe(EIGHT_LINES.source);
+    expect(listCallKeys(fetchMock)).toEqual([pairLine]);
+    expect(onOpenSource).toHaveBeenCalledWith("en", 7, expect.any(Number));
+
+    // 한 언어 판이면 아무것도 하지 않는다 — 글쇠도 그대로 둔다
+    await act(async () => root?.unmount());
+    const lonelyFetch = stubApi({});
+    const onLonelyOpen = vi.fn();
+    const lonelyView = await mount(EIGHT_LINES, () => {}, { revision: ONE_LANG, onOpenSource: onLonelyOpen });
+    const lonelyEvent = await pressAltL(lonelyView);
+    expect(lonelyEvent.defaultPrevented).toBe(false);
+    expect(listCallKeys(lonelyFetch)).toEqual([]);
+    expect(onLonelyOpen).not.toHaveBeenCalled();
+  });
+
+  it("leaves Alt+L to an open dialog", async () => {
+    const fetchMock = stubApi({});
+    const onOpenSource = vi.fn();
+    await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenSource });
+    await clickTestId("insert-table"); // 표 격자 창 — 옮기면 창에 쓰던 것을 잃는다
+    const event = new KeyboardEvent("keydown", { key: "¬", code: "KeyL", altKey: true, bubbles: true, cancelable: true });
+
+    await act(async () => {
+      findTestId("table-grid-rows").dispatchEvent(event);
+    });
+    await settle();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(listCallKeys(fetchMock)).toEqual([]);
+    expect(onOpenSource).not.toHaveBeenCalled();
+  });
+
+  it("adds a language and opens it at the same place", async () => {
+    const pairLine = buildPairLineKey("ko", "en", 3);
+    const fetchMock = stubApi({
+      [SAVE]: () => json(200, SAVED),
+      [ADD_SOURCE]: () => json(201, makeMeta("en")),
+      [pairLine]: () => json(200, { line: 4, found: true }),
+    });
+    const onLanguageAdded = vi.fn<(lang: DocLang, line: number, top?: number) => Promise<void>>(async () => {});
+    const view = await mount(EIGHT_LINES, () => {}, { revision: ONE_LANG, onLanguageAdded });
+    await typeAt(view, 0, "!");
+    await putCursorOnLine(view, 3);
+
+    await clickTestId("lang-add-en");
+
+    expect(listCallKeys(fetchMock)).toEqual([SAVE, ADD_SOURCE, pairLine]);
+    expect(readJsonBody(fetchMock, ADD_SOURCE)).toEqual({ lang: "en" });
+    expect(onLanguageAdded).toHaveBeenCalledWith("en", 4, expect.any(Number));
+  });
+
+  it("says why the language could not be added, stays and reads the revision again", async () => {
+    stubApi({ [ADD_SOURCE]: () => json(409, { detail: { code: "lang_exists" } }) });
+    const onLanguageAdded = vi.fn<(lang: DocLang, line: number, top?: number) => Promise<void>>(async () => {});
+    const onRevisionChanged = vi.fn();
+    await mount(EIGHT_LINES, () => {}, { revision: ONE_LANG, onLanguageAdded, onRevisionChanged });
+
+    await clickTestId("lang-add-en");
+
+    expect(onLanguageAdded).not.toHaveBeenCalled();
+    expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["rule.lang_exists"]}`);
+    expect(onRevisionChanged).toHaveBeenCalledTimes(1); // 남이 먼저 더했거나 판이 얼었다 — 탭이 서버와 맞게
+    expect(findTestId<HTMLButtonElement>("lang-add-en").disabled).toBe(false);
+  });
+
+  it("keeps the revision as it is when the server could not be reached", async () => {
+    stubApi({
+      [ADD_SOURCE]: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    const onRevisionChanged = vi.fn();
+    await mount(EIGHT_LINES, () => {}, { revision: ONE_LANG, onRevisionChanged });
+
+    await clickTestId("lang-add-en");
+
+    expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["error.network"]}`);
+    expect(onRevisionChanged).not.toHaveBeenCalled(); // 판 읽기마저 실패하면 편집 화면이 오류 글로 바뀐다
+  });
+
+  it("opens the side-by-side view after the typing is saved", async () => {
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED) });
+    const onOpenPairs = vi.fn();
+    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenPairs });
+    await typeAt(view, 0, "!");
+
+    await clickTestId("lang-tab-pairs");
+
+    expect(listCallKeys(fetchMock)).toEqual([SAVE]);
+    expect(onOpenPairs).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens at the given top", async () => {
+    stubApi({});
+    const scrollIntoView = vi.spyOn(EditorView, "scrollIntoView");
+    const view = await mount(EIGHT_LINES, () => {}, { initialLine: 3, initialTop: 120 });
+    expect(view.state.selection.main.head).toBe(6);
+    expect(scrollIntoView).toHaveBeenCalledWith(6, { y: "start", yMargin: 120 });
+  });
+
+  it("puts the line in the middle when no top is given", async () => {
+    stubApi({});
+    const scrollIntoView = vi.spyOn(EditorView, "scrollIntoView");
+    await mount(EIGHT_LINES, () => {}, { initialLine: 3 });
+    expect(scrollIntoView).toHaveBeenCalledWith(6, { y: "center" });
   });
 });

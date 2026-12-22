@@ -8,6 +8,7 @@ export interface UseCodeMirrorOptions {
   readOnly: boolean;
   extensions: Extension[]; // 만들 때 한 번만 읽는다
   initialSelection?: number; // 만들 때 커서를 둘 자리(글 위치) — 있으면 그 자리가 보이게 굴린다
+  initialTop?: number; // px — 있으면 커서 줄을 편집기 위에서 이만큼 아래에(언어를 바꿔 같은 높이로 올 때, D26), 없으면 가운데
   onDocChange: (update: ViewUpdate) => void;
 }
 
@@ -21,7 +22,7 @@ function buildReadOnly(readOnly: boolean): Extension {
   return EditorState.readOnly.of(readOnly);
 }
 
-export function useCodeMirror({ initial, readOnly, extensions, initialSelection, onDocChange }: UseCodeMirrorOptions): UseCodeMirrorResult {
+export function useCodeMirror({ initial, readOnly, extensions, initialSelection, initialTop, onDocChange }: UseCodeMirrorOptions): UseCodeMirrorResult {
   const [view, setView] = useState<EditorView | null>(null);
   const docChangeRef = useRef(onDocChange); // CodeMirror 듣기는 effect 밖에서 불리므로 ref로 최신 처리기를 읽는다
   const [readOnlySlot] = useState(() => new Compartment());
@@ -42,7 +43,11 @@ export function useCodeMirror({ initial, readOnly, extensions, initialSelection,
         ],
       }),
     });
-    if (initialSelection !== undefined) created.dispatch({ effects: EditorView.scrollIntoView(created.state.selection.main.head, { y: "center" }) });
+    if (initialSelection !== undefined) {
+      const head = created.state.selection.main.head;
+      // y "start" + yMargin = 그 줄 머리를 굴림 칸 위에서 yMargin px 아래에 세운다
+      created.dispatch({ effects: EditorView.scrollIntoView(head, initialTop === undefined ? { y: "center" } : { y: "start", yMargin: initialTop }) });
+    }
     setView(created);
     return () => {
       created.destroy();

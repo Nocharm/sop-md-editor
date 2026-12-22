@@ -1,5 +1,6 @@
-// 원문 편집 화면 — 화면 머리(저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 미리보기 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기, 오른쪽 아래 검사 알약.
-// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기는 서버가 계산한 것을 얹기만 한다.
+// 원문 편집 화면 — 화면 머리(메타 줄 끝 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 미리보기 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기, 오른쪽 아래 검사 알약.
+// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
+// 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
@@ -11,8 +12,9 @@ import { flushSync } from "react-dom";
 
 import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { describeApiError } from "@/lib/api";
-import type { DocLang, RevisionDetail, SourceView } from "@/lib/api-documents";
+import { ApiError, describeApiError } from "@/lib/api";
+import { addSource, type DocLang, type RevisionDetail, type SourceView } from "@/lib/api-documents";
+import { getPairLine } from "@/lib/api-pairs";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
@@ -23,11 +25,13 @@ import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-sl
 import { formatMessage, useT } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { keepText } from "@/lib/kept-text";
+import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
 import { findTableRange } from "@/lib/table-grid-model";
 import { useAutosave } from "@/lib/use-autosave";
 import { useCodeMirror } from "@/lib/use-codemirror";
 import { useKeptText } from "@/lib/use-kept-text";
+import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
 
@@ -44,6 +48,7 @@ import { IconRegisterDialog } from "./icon-register-dialog";
 import { ImageDialog } from "./image-dialog";
 import { InsertToolbar } from "./insert-toolbar";
 import { KeptTextBanner } from "./kept-text-banner";
+import { LangTabs, type LangTabTarget } from "./lang-tabs";
 import { PdfButton } from "./pdf-button";
 import { PreviewPane } from "./preview-pane";
 import { SaveStatus } from "./save-status";
@@ -70,15 +75,16 @@ function ignoreDocChange(): void {}
 interface CodeMirrorPaneProps {
   initial: string;
   initialSelection?: number;
+  initialTop?: number;
   readOnly: boolean;
   viewRef: Ref<EditorView | null>;
   extraExtensions: readonly Extension[]; // 마운트 때 한 번 — 편집기를 다시 짜지 않는다
 }
 
-function CodeMirrorPane({ initial, initialSelection, readOnly, viewRef, extraExtensions }: CodeMirrorPaneProps) {
+function CodeMirrorPane({ initial, initialSelection, initialTop, readOnly, viewRef, extraExtensions }: CodeMirrorPaneProps) {
   const t = useT();
   const [extensions] = useState(() => buildExtensions(extraExtensions));
-  const { ref, view } = useCodeMirror({ initial, initialSelection, readOnly, extensions, onDocChange: ignoreDocChange });
+  const { ref, view } = useCodeMirror({ initial, initialSelection, initialTop, readOnly, extensions, onDocChange: ignoreDocChange });
   // 만든 편집기를 부모의 자동 저장에 넘긴다 — 읽기 전용은 자동 저장의 답에 따라 부모가 정해 다시 내려 준다
   useImperativeHandle<EditorView | null, EditorView | null>(viewRef, () => view, [view]);
   return (
@@ -93,6 +99,23 @@ function CodeMirrorPane({ initial, initialSelection, readOnly, viewRef, extraExt
 }
 
 type RenumberNote = { type: "none" } | { type: "stale" } | { type: "failed"; error: unknown }; // stale = 기다리는 사이 친 글에 닿은 고침을 버렸다
+
+interface SwitchFailure {
+  error: unknown; // 저장 거절 · 짝 줄 · 더하기 실패의 까닭
+}
+
+interface CursorSpot {
+  line: number; // 0부터
+  top: number; // px — 그 줄 머리가 굴림 칸 위에서 떨어진 높이
+}
+
+/** 커서 줄과 그 줄 머리의 화면 높이 — 새 언어 편집기가 짝 줄을 같은 높이에 세운다(D26). 높이 지도(lineBlockAt)로 재서 그려지지 않은 줄도 잰다 */
+function readCursorSpot(view: EditorView): CursorSpot {
+  const head = view.state.selection.main.head;
+  // coordsAtPos는 그려진 범위 밖이면 null이고, 감싼 줄이면 커서가 있는 아랫줄을 준다 — 짝 줄은 그 블록 첫 줄 머리로 서니 줄 머리끼리 맞춘다
+  const lineTop = view.lineBlockAt(head).top + view.documentTop - view.scrollDOM.getBoundingClientRect().top;
+  return { line: view.state.doc.lineAt(head).number - 1, top: fitTop(lineTop, view.scrollDOM.clientHeight, view.defaultLineHeight) };
+}
 
 type InsertDialog = { kind: "table"; target: TableTarget | null } | { kind: "image" } | { kind: "icon" } | { kind: "icon-register" };
 
@@ -117,15 +140,30 @@ interface SourceEditorProps {
   revision: RevisionDetail;
   header: EditorHeader; // 판 화면이 지은 경로 · 제목 · 메타 — 단추는 자동 저장(flush)을 가진 이 칸이 얹는다
   source: SourceView;
-  initialLine?: number; // 열 때 커서를 둘 줄(0부터) — 얼림 막힘 목록에서 다른 언어로 올 때
+  initialLine?: number; // 열 때 커서를 둘 줄(0부터) — 얼림 막힘 목록 · 언어 탭에서 다른 언어로 올 때
+  initialTop?: number; // px — 열 때 그 줄을 편집기 위에서 이만큼 아래에(언어를 바꿔 같은 높이로 올 때), 없으면 가운데
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
-  onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행) — 판을 다시 읽는다
+  onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
-  onOpenSource: (lang: DocLang, line: number) => void; // 다른 언어 원문의 그 줄로
+  onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
+  onOpenPairs: () => void; // 짝 보기 화면으로
+  onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>; // 더한 언어로 — 판을 다시 읽은 뒤에 옮긴다(낡은 판에는 새 원문이 없다)
 }
 
 /** 다른 원문 · 다른 판으로 다시 열 때는 부르는 쪽이 key를 바꿔 새로 마운트한다(편집기 · 자동 저장 · 미리보기가 함께 처음부터) */
-export function SourceEditor({ revision, header, source, initialLine, onReload, onRevisionChanged, onOpenedNext, onOpenSource }: SourceEditorProps) {
+export function SourceEditor({
+  revision,
+  header,
+  source,
+  initialLine,
+  initialTop,
+  onReload,
+  onRevisionChanged,
+  onOpenedNext,
+  onOpenSource,
+  onOpenPairs,
+  onLanguageAdded,
+}: SourceEditorProps) {
   const t = useT();
   const { id: revisionId, state: revisionState } = revision;
   const documentId = revision.document.id;
@@ -137,6 +175,8 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
   const [isPreviewShown, setIsPreviewShown] = useState(true);
+  const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다
+  const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
   const autosave = useAutosave({
@@ -164,6 +204,9 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
     iconPreviewExtension(createIconUrlReader(mediaLoader)),
   ]);
   useIconPreviewRefresh(view, mediaLoader);
+  const langs = revision.sources.map((meta) => meta.lang);
+  const otherLang = pickOtherLang(langs, source.lang);
+  useLangShortcut(otherLang ? () => handleSelectTab(otherLang) : null); // 두 언어일 때만 Alt+L을 잡는다
   const isReadOnly = autosave.state === "readonly";
   const isLocked = isReadOnly || isRestoring; // 되돌린 뒤 다시 읽기를 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
 
@@ -189,6 +232,61 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
     const saved = await autosave.flush();
     if (!saved.ok) return saved;
     return { ok: true, version: autosave.readVersion() ?? source.version };
+  }
+
+  // 친 글을 먼저 서버에 — 짝 줄은 저장된 글로 찾고(D25), 떠나는 편집기의 글을 잃지 않게. 못 보내면 까닭과 함께 머문다. 옮긴 뒤에는 바쁜 채로 둔다(이 편집기가 내려간다)
+  async function runSwitch(move: () => Promise<void>) {
+    if (isSwitching) return;
+    setIsSwitching(true);
+    setSwitchFailure(null);
+    const saved = await autosave.flush();
+    if (!saved.ok) {
+      stopSwitch(saved.failure);
+      return;
+    }
+    try {
+      await move();
+    } catch (error) {
+      stopSwitch(error);
+    }
+  }
+
+  function stopSwitch(error: unknown) {
+    setSwitchFailure({ error });
+    setIsSwitching(false);
+  }
+
+  function readSpot(): CursorSpot {
+    return view ? readCursorSpot(view) : { line: 0, top: 0 };
+  }
+
+  // 언어 탭 · Alt+L — 짝 보기는 저장 뒤 그 화면으로, 언어는 커서 줄의 짝 줄(서버)을 같은 높이로
+  function handleSelectTab(target: LangTabTarget) {
+    if (target === "pairs") {
+      void runSwitch(async () => onOpenPairs());
+      return;
+    }
+    void runSwitch(async () => {
+      const spot = readSpot();
+      const pair = await getPairLine(revisionId, source.lang, target, spot.line);
+      onOpenSource(target, pair.line, spot.top);
+    });
+  }
+
+  function handleAddLang(lang: DocLang) {
+    void runSwitch(async () => {
+      try {
+        await addSource(revisionId, lang);
+        const spot = readSpot();
+        const pair = await getPairLine(revisionId, source.lang, lang, spot.line);
+        await onLanguageAdded(lang, pair.line, spot.top);
+      } catch (error) {
+        // 서버가 규칙으로 거절했다(이미 있음 · 남이 얼림 · 작성자가 바뀜, 또는 더한 뒤 짝 줄 · 판 읽기) — 화면의 판이 낡았으니 다시 읽어 탭을 서버와 맞춘다.
+        // 닿지 못한 실패에는 다시 읽지 않는다 — 판 읽기마저 실패하면 편집 화면이 오류 글로 바뀐다
+        if (error instanceof ApiError && error.code !== null) onRevisionChanged();
+        throw error;
+      }
+    });
   }
 
   // 막힘 목록의 줄 — 이 언어면 지금 원문의 그 줄로, 다른 언어면 그 원문을 그 줄에서 열도록 부른 쪽에 맡긴다
@@ -311,7 +409,24 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
         testId="editor-header"
         crumbs={header.crumbs}
         title={header.title}
-        meta={header.meta}
+        meta={
+          <>
+            {header.meta}
+            <LangTabs
+              langs={langs}
+              addable={revision.addable_langs}
+              current={source.lang}
+              busy={isSwitching}
+              onSelect={handleSelectTab}
+              onAdd={handleAddLang}
+            />
+            {switchFailure ? (
+              <span data-testid="lang-switch-error" role="alert" className="text-xs text-danger">
+                {t("lang-tabs.switch-failed", { reason: describeApiError(switchFailure.error, t) })}
+              </span>
+            ) : null}
+          </>
+        }
         actions={
           <>
             <SaveStatus state={autosave.state} savedAt={autosave.savedAt} sourceUpdatedAt={source.updated_at} failure={autosave.failure} />
@@ -388,6 +503,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
         <CodeMirrorPane
           initial={source.source}
           initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
+          initialTop={initialTop}
           readOnly={isLocked} viewRef={setView} extraExtensions={insertExtensions} />
         <PreviewPane
           isHidden={!isPreviewShown}

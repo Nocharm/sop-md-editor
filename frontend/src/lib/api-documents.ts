@@ -54,6 +54,7 @@ export interface RevisionDetail {
   effective_on: string | null;
   sources: SourceMeta[];
   actions: RevisionAction[];
+  addable_langs: DocLang[]; // 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다(영어 → 한국어 차례)
 }
 
 export interface DocumentDetail {
@@ -158,6 +159,11 @@ export function getDocument(id: number): Promise<DocumentDetail> {
 
 export function getRevision(revisionId: number): Promise<RevisionDetail> {
   return apiFetch<RevisionDetail>(`/api/revisions/${revisionId}`);
+}
+
+/** 둘째 언어 더하기(D23) — 서버가 지금 원문을 표지째 복사해 머리 lang만 바꾼다(작성자 = 더한 사람). 409 lang_exists · revision_not_draft, 403 not_allowed */
+export function addSource(revisionId: number, lang: DocLang): Promise<SourceMeta> {
+  return apiFetch<SourceMeta>(`/api/revisions/${revisionId}/sources`, jsonInit("POST", { lang }));
 }
 
 export function getSource(revisionId: number, lang: DocLang): Promise<SourceView> {

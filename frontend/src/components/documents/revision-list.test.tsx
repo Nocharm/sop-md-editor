@@ -23,6 +23,7 @@ function makeRevision(id: number, state: RevisionDetail["state"], actions: Revis
     effective_on: null,
     sources: [{ lang: "en", version: 1, author_login: "writer.one", author_name: "Writer One", updated_at: "2026-12-21T12:00:00+09:00", updated_by: "writer.one" }],
     actions,
+    addable_langs: [],
   };
 }
 

@@ -35,6 +35,7 @@ const REVISION: RevisionDetail = {
   effective_on: null,
   sources: [],
   actions: [],
+  addable_langs: [],
 };
 
 const SAVE = "PUT /api/revisions/7/sources/ko";
@@ -44,7 +45,7 @@ const SIGNED_OUT = () => json(401, { detail: "missing bearer token" });
 const SAVED = () => json(200, { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" });
 
 async function mountEditor(signInAgain: SignInAgain | null): Promise<EditorView> {
-  const editor = <SourceEditor revision={REVISION} source={SOURCE} header={{ crumbs: [], title: "Gloves", meta: null }} onReload={() => {}} onRevisionChanged={() => {}} onOpenedNext={() => {}} onOpenSource={() => {}} />;
+  const editor = <SourceEditor revision={REVISION} source={SOURCE} header={{ crumbs: [], title: "Gloves", meta: null }} onReload={() => {}} onRevisionChanged={() => {}} onOpenedNext={() => {}} onOpenSource={() => {}} onOpenPairs={() => {}} onLanguageAdded={async () => {}} />;
   await renderUi(signInAgain ? <SignInAgainContext.Provider value={signInAgain}>{editor}</SignInAgainContext.Provider> : editor);
   const content = document.querySelector(".cm-content");
   const view = content instanceof HTMLElement ? EditorView.findFromDOM(content) : null;
