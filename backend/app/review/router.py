@@ -9,6 +9,7 @@ from app.documents.models import Lang
 from app.ids import PathId
 from app.review import rounds, thread_views, threads, views
 from app.review.schemas import (
+    AcceptIn,
     AppliedOut,
     AssignedOut,
     CreateRoundIn,
@@ -22,9 +23,9 @@ from app.review.schemas import (
     RoundOut,
     ThreadOut,
     ThreadsOut,
+    UnacceptIn,
     UpdateMessageIn,
     UpdateRoundIn,
-    WriteSourceIn,
 )
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -137,15 +138,17 @@ async def delete_message(
 
 @router.post("/review/threads/{thread_id}/accept", response_model=AppliedOut)
 async def accept_suggestion(
-    thread_id: PathId, body: WriteSourceIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    thread_id: PathId, body: AcceptIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> AppliedOut:
-    change = await threads.accept_suggestion(session, thread_id=thread_id, actor=actor, base_version=body.version)
+    change = await threads.accept_suggestion(
+        session, thread_id=thread_id, actor=actor, base_version=body.version, suggestion_text=body.suggestion_text
+    )
     return await thread_views.load_applied_out(session, thread_id, actor, change)
 
 
 @router.post("/review/threads/{thread_id}/unaccept", response_model=AppliedOut)
 async def unaccept_suggestion(
-    thread_id: PathId, body: WriteSourceIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    thread_id: PathId, body: UnacceptIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> AppliedOut:
     change = await threads.unaccept_suggestion(session, thread_id=thread_id, actor=actor, base_version=body.version)
     return await thread_views.load_applied_out(session, thread_id, actor, change)

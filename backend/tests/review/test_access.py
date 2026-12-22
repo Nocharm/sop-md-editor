@@ -149,6 +149,13 @@ def test_own_last_message_can_be_changed_while_the_comment_is_open(writers: list
     assert access_of("reviewer").list_message_actions(make_thread(state=state), messages, mine, has_follow_up=has_follow_up) == expected
 
 
+def test_words_left_by_someone_who_is_no_longer_in_the_review_stay_as_they_are() -> None:
+    """차수에서 뺀 검토자(남과 같다)와 초안에만 든 사람 — 전에 쓴 글이 있어도 고치지 못한다."""
+    for who, rounds in (("outsider", "open"), ("drafted", "draft")):
+        message = ReviewMessage(author=who)
+        assert access_of(who, rounds=rounds).list_message_actions(make_thread(), [message], message, has_follow_up=False) == []
+
+
 def test_only_the_last_of_my_messages_can_be_changed() -> None:
     first, second = ReviewMessage(author="reviewer"), ReviewMessage(author="reviewer")
     access = access_of("reviewer")

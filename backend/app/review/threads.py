@@ -155,11 +155,14 @@ async def reopen_thread(session: AsyncSession, *, thread_id: int, actor: str) ->
     await session.commit()
 
 
-async def accept_suggestion(session: AsyncSession, *, thread_id: int, actor: str, base_version: int) -> AppliedChange:
-    """제안 받기(D35) — 저장과 같은 잠금 · 가드를 지난 뒤, 지금 원문에서 고른 글을 다시 찾아 제안 글로 바꾼다. 바꾸기 전 글은 review 기록으로 남는다."""
+async def accept_suggestion(session: AsyncSession, *, thread_id: int, actor: str, base_version: int, suggestion_text: str) -> AppliedChange:
+    """제안 받기(D35) — 저장과 같은 잠금 · 가드를 지난 뒤, 지금 원문에서 고른 글을 다시 찾아 제안 글로 바꾼다. 바꾸기 전 글은 review 기록으로 남는다.
+    suggestion_text는 작성자가 화면에서 본 제안 글 — 검토자는 답을 받기 전까지 제안을 고칠 수 있어, 본 것과 다르면 넣지 않고 다시 읽게 한다."""
     context, revision, source, thread = await _lock_for_writing(session, thread_id, actor, base_version)
     _ensure_action(context, thread, "accept")
-    before, change = await run_in_threadpool(_try_accept, source.source, read_anchor(thread), thread.suggestion_text or "")
+    if thread.suggestion_text != suggestion_text:
+        raise_rule(409, "review_suggestion_changed")
+    before, change = await run_in_threadpool(_try_accept, source.source, read_anchor(thread), suggestion_text)
     if isinstance(change, str):
         raise_rule(409, "review_cannot_apply", reason=change)
     applied = await _write_change(session, revision, source, actor, before, change)
@@ -379,7 +382,7 @@ async def _lock_for_writing(
 async def _lock_message(
     session: AsyncSession, message_id: int, actor: str, action: MessageAction
 ) -> tuple[ReviewThread, list[ReviewMessage], ReviewMessage]:
-    """자기 글을 고치거나 지울 수 있는지까지 본다 — 그 의견의 글 모두와 함께."""
+    """자기 글을 고치거나 지울 수 있는지까지 본다 — 그 의견의 글 모두와 함께 돌려준다."""
     thread_id = await session.scalar(select(ReviewMessage.thread_id).where(ReviewMessage.id == message_id))
     if thread_id is None:
         raise_rule(404, "review_message_locked")
@@ -392,6 +395,8 @@ async def _lock_message(
     if action not in context.access.list_message_actions(thread, messages, message, has_follow_up=has_follow_up):
         if not context.access.is_draft:
             raise_rule(409, "revision_not_draft")
+        if not context.access.is_participant:
+            raise_rule(403, "review_not_participant")
         raise_rule(409, "review_message_locked")
     return thread, messages, message
 

@@ -142,9 +142,18 @@ def call_thread(client: TestClient, thread_id: int, action: str, login_id: str =
     return client.post(f"/api/review/threads/{thread_id}/{action}", headers=as_user(login_id), json=body)
 
 
+def post_accept(client: TestClient, thread: dict[str, Any], version: int, login_id: str = AUTHOR) -> httpx2.Response:
+    """화면에 보이는 의견(thread)을 받는다 — 작성자가 본 제안 글을 함께 보낸다."""
+    return call_thread(client, thread["id"], "accept", login_id, version=version, suggestion_text=thread["suggestion_text"] or "")
+
+
 def write_source(client: TestClient, ids: DocIds, thread_id: int, action: str, login_id: str = AUTHOR, lang: str = "ko") -> dict[str, Any]:
-    """받기 · 받기 취소 — 지금 version으로."""
-    response = call_thread(client, thread_id, action, login_id, version=get_source(client, ids, login_id, lang)["version"])
+    """받기(accept) · 받기 취소(unaccept) — 방금 읽은 화면에서."""
+    version = get_source(client, ids, login_id, lang)["version"]
+    if action == "accept":
+        response = post_accept(client, get_thread(client, ids, thread_id, login_id), version, login_id)
+    else:
+        response = call_thread(client, thread_id, action, login_id, version=version)
     assert response.status_code == 200, response.text
     return response.json()
 

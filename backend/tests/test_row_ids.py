@@ -48,7 +48,7 @@ ID_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/review/threads/{id}/messages", {"body": "x"}),
     ("PATCH", "/api/review/messages/{id}", {"body": "x"}),
     ("DELETE", "/api/review/messages/{id}", None),
-    ("POST", "/api/review/threads/{id}/accept", {"version": 1}),
+    ("POST", "/api/review/threads/{id}/accept", {"version": 1, "suggestion_text": "x"}),
     ("POST", "/api/review/threads/{id}/unaccept", {"version": 1}),
     ("POST", "/api/review/threads/{id}/reject", {}),
     ("POST", "/api/review/threads/{id}/resolve", {"applied": False}),

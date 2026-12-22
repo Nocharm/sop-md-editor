@@ -24,6 +24,7 @@ from tests.review import (
     get_thread,
     list_threads,
     make_review,
+    patch_round,
     post_thread,
     read_refusal,
     select_text,
@@ -215,6 +216,24 @@ def test_i_can_change_my_words_until_someone_answers(client: TestClient) -> None
     assert read_refusal(by_author) == (409, {"code": "review_message_locked"}) == read_refusal(late)
 
 
+def test_a_reviewer_dropped_from_the_round_no_longer_changes_their_words(client: TestClient) -> None:
+    """뺀 사람의 의견은 남는다 — 남긴 채로. 다시 넣으면 다시 고칠 수 있다."""
+    ids = make_review(client, reviewers=(REVIEWER, OTHER))
+    round_id = get_overview(client, ids.revision_id)["rounds"][0]["id"]
+    thread = comment(client, ids, "질문", OTHER)
+    opening = thread["messages"][0]["id"]
+    assert patch_round(client, round_id, reviewers=[REVIEWER]).status_code == 200
+
+    seen = get_thread(client, ids, thread["id"], OTHER)
+    refused = [patch_message(client, opening, OTHER, body="바꾼 질문"), drop_message(client, opening, OTHER)]
+    assert patch_round(client, round_id, reviewers=[REVIEWER, OTHER]).status_code == 200
+    back = patch_message(client, opening, OTHER, body="바꾼 질문")
+
+    assert (seen["state"], seen["actions"], seen["messages"][0]["body"], seen["messages"][0]["actions"]) == ("open", [], "질문", [])
+    assert [read_refusal(response) for response in refused] == [(403, {"code": "review_not_participant"})] * 2
+    assert back.status_code == 200 and back.json()["messages"][0]["body"] == "바꾼 질문"
+
+
 def test_what_an_edit_cannot_say(client: TestClient) -> None:
     ids = make_review(client)
     suggestion, plain = suggest(client, ids, "±0.5%", "±0.3%"), comment(client, ids, "질문")
@@ -250,7 +269,7 @@ def test_deleting_the_first_words_deletes_the_comment(client: TestClient) -> Non
     assert (gone.status_code, gone.json()) == (200, {"thread": None}) and list_threads(client, ids)["threads"] == []
     after = [
         *(call_thread(client, thread["id"], action, **body) for action, body in (("messages", {"body": "x"}), ("reject", {}), ("resolve", {"applied": False}), ("reopen", {}))),
-        *(call_thread(client, thread["id"], action, version=1) for action in ("accept", "unaccept")),
+        *(call_thread(client, thread["id"], action, version=1, suggestion_text="x") for action in ("accept", "unaccept")),
     ]
     assert [read_refusal(response) for response in after] == [(404, {"code": "review_thread_closed"})] * 6
     assert [read_refusal(response) for response in (patch_message(client, opening, body="x"), drop_message(client, opening))] == [(404, {"code": "review_message_locked"})] * 2

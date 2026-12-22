@@ -102,8 +102,11 @@ class ReviewAccess:
     def list_message_actions(
         self, thread: ReviewThread, messages: Sequence[ReviewMessage], message: ReviewMessage, *, has_follow_up: bool
     ) -> list[MessageAction]:
-        """자기 글이고 뒤에 글이 없을 때만 — 답을 받은 글이 뒤에서 바뀌지 않게. messages는 그 의견의 글 모두(쓴 차례)."""
-        if not self.is_draft or thread.state != "open" or message.author != self.login_id or message is not messages[-1]:
+        """참여자의 자기 글이고 뒤에 글이 없을 때만 — 답을 받은 글이 뒤에서 바뀌지 않게, 차수에서 뺀 검토자가 남긴 글을 나중에 바꾸지 않게.
+        messages는 그 의견의 글 모두(쓴 차례)."""
+        if not self.is_draft or not self.is_participant or thread.state != "open":
+            return []
+        if message.author != self.login_id or message is not messages[-1]:
             return []
         # 받았다가 취소했거나 다시 연 의견 — 다른 언어의 따라 고칠 것이 이 의견을 가리키는 동안은 남겨 둔다
         return ["edit"] if has_follow_up and is_opening_message(thread, messages, message) else ["edit", "delete"]

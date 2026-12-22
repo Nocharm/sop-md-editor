@@ -160,8 +160,12 @@ class ResolveIn(BaseModel):
     body: MessageText = ""
 
 
-class WriteSourceIn(BaseModel):
+class UnacceptIn(BaseModel):
     version: int = Field(ge=1)  # 화면이 가진 저장된 원문의 version
+
+
+class AcceptIn(UnacceptIn):
+    suggestion_text: SuggestionText  # 작성자가 화면에서 본 제안 글 — 그 사이 검토자가 고친 글이 모르게 들어가지 않게
 
 
 class ThreadAnchorOut(BaseModel):

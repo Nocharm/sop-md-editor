@@ -26,6 +26,7 @@ from tests.review import (
     list_threads,
     make_review,
     open_round,
+    post_accept,
     post_thread,
     read_refusal,
     select_text,
@@ -74,16 +75,16 @@ def test_only_the_author_of_that_text_can_accept(client: TestClient, sysadmin: N
     korean, plain = suggest(client, ids, "±0.5%", "±0.3%"), comment(client, ids, "질문")
     version = get_source(client, ids, AUTHOR)["version"]
 
-    others = [call_thread(client, korean["id"], "accept", login_id, version=version) for login_id in (REVIEWER, OTHER, "dev.admin")]
-    a_comment = call_thread(client, plain["id"], "accept", version=version)
-    stale_screen = call_thread(client, korean["id"], "accept", version=version - 1)
-    no_version = call_thread(client, korean["id"], "accept")
+    others = [post_accept(client, korean, version, login_id) for login_id in (REVIEWER, OTHER, "dev.admin")]
+    a_comment = post_accept(client, plain, version)
+    stale_screen = post_accept(client, korean, version - 1)
+    incomplete = [call_thread(client, korean["id"], "accept", **body) for body in ({"version": version}, {"suggestion_text": "±0.3%"})]
 
     assert [read_refusal(response) for response in others] == [(403, {"code": "not_author"})] * 3  # OTHER는 영어 원문의 작성자다
     assert get_thread(client, ids, korean["id"], OTHER)["actions"] == ["reject", "resolve", "reply"]
     assert read_refusal(a_comment) == (403, {"code": "not_allowed"})
     assert read_refusal(stale_screen) == (409, {"code": "version_conflict", "current_version": version})
-    assert no_version.status_code == 422
+    assert [response.status_code for response in incomplete] == [422, 422]
     assert get_source(client, ids, AUTHOR)["version"] == version and get_thread(client, ids, korean["id"])["state"] == "open"
 
 
@@ -93,9 +94,9 @@ def test_accept_and_undo_only_in_their_own_state(client: TestClient) -> None:
     version = get_source(client, ids, AUTHOR)["version"]
     early = call_thread(client, first["id"], "unaccept", version=version)
     call_thread(client, second["id"], "reject")
-    rejected = call_thread(client, second["id"], "accept", version=version)
+    rejected = post_accept(client, second, version)
     write_source(client, ids, first["id"], "accept")
-    twice = call_thread(client, first["id"], "accept", version=version + 1)
+    twice = post_accept(client, first, version + 1)
     others = [call_thread(client, first["id"], "reject"), call_thread(client, first["id"], "resolve", applied=True), call_thread(client, first["id"], "reopen")]
 
     assert [read_refusal(response) for response in (early, rejected, twice, *others)] == [(409, {"code": "review_thread_closed"})] * 6
@@ -103,6 +104,21 @@ def test_accept_and_undo_only_in_their_own_state(client: TestClient) -> None:
     assert replied.json()["state"] == "accepted" and replied.json()["messages"][0]["actions"] == []
     freeze_revision(ids.revision_id)
     assert read_refusal(call_thread(client, first["id"], "unaccept", version=version + 1)) == (409, {"code": "revision_not_draft"})
+
+
+def test_a_suggestion_changed_while_the_author_looked_is_not_taken(client: TestClient) -> None:
+    """검토자는 답을 받기 전까지 제안을 고칠 수 있고 그때 원문의 version은 그대로다 — 작성자가 읽지 않은 글이 원문에 들어가면 안 된다."""
+    ids = make_review(client)
+    seen = suggest(client, ids, "±0.5%", "±0.3%")
+    edited = client.patch(f"/api/review/messages/{seen['messages'][0]['id']}", headers=as_user(REVIEWER), json={"body": "", "suggestion_text": "±5%"})
+    before = get_source(client, ids, AUTHOR)
+
+    refused = post_accept(client, seen, before["version"])
+    untouched = get_source(client, ids, AUTHOR)
+    taken = post_accept(client, edited.json(), before["version"])
+
+    assert read_refusal(refused) == (409, {"code": "review_suggestion_changed"}) and untouched == before
+    assert taken.status_code == 200 and "**±5%**" in read_text(client, ids)
 
 
 def test_a_suggestion_that_cannot_go_in_says_why(client: TestClient) -> None:
@@ -114,7 +130,7 @@ def test_a_suggestion_that_cannot_go_in_says_why(client: TestClient) -> None:
     before = get_source(client, ids, AUTHOR)
 
     shown = {thread["id"]: (thread["apply_blocked"], "accept" in thread["actions"]) for thread in list_threads(client, ids)["threads"]}
-    refused = [read_refusal(call_thread(client, thread["id"], "accept", version=before["version"])) for thread in (across_bold, gone)]
+    refused = [read_refusal(post_accept(client, thread, before["version"])) for thread in (across_bold, gone)]
 
     assert shown == {around_bold["id"]: (None, True), across_bold["id"]: ("markup", False), gone["id"]: ("stale", False)}  # 굵은 글을 두고 사이에 넣는 것은 된다
     assert refused == [(409, {"code": "review_cannot_apply", "reason": reason}) for reason in ("markup", "stale")]
@@ -169,7 +185,7 @@ def test_a_save_that_lands_first_wins(client: TestClient, monkeypatch: pytest.Mo
         return revision, source
 
     monkeypatch.setattr(threads, "lock_source", lock_then_race)
-    refused = call_thread(client, thread["id"], "accept", version=version)
+    refused = post_accept(client, thread, version)
 
     assert read_refusal(refused) == (409, {"code": "version_conflict", "current_version": version + 1})
     assert get_thread(client, ids, thread["id"])["state"] == "open" and get_source(client, ids, AUTHOR)["version"] == version

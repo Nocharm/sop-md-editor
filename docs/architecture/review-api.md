@@ -156,8 +156,8 @@ interface AssignedView {                               // 나에게 열린 차�
 | `GET /api/revisions/{id}/review/threads?lang=` | | `ThreadsView`(`lang`이 없으면 모든 언어) | |
 | `POST /api/revisions/{id}/review/threads` | `{lang, kind: "comment" \| "suggestion", anchor: {block_id, quote, prefix, suffix, start} \| null, suggestion_text: string \| null, body: string}` | 201 `ThreadView` | `review_round_closed` 409(열린 차수가 없다) · `review_not_participant` 403 · `review_anchor_not_found` 422(그 사이 원문이 바뀌어 고른 글이 없다) |
 | `POST /api/review/threads/{id}/messages` | `{body}` | 201 `ThreadView` | `review_not_participant` 403 |
-| `PATCH /api/review/messages/{id}` | `{body, suggestion_text?}`(suggestion_text는 제안의 첫 글만) | `ThreadView` | `review_message_locked` 409(남의 글 · 답글이 있음 · 닫힌 의견) |
-| `DELETE /api/review/messages/{id}` | | `{thread: ThreadView \| null}`(첫 글을 지우면 의견째 — null) | `review_message_locked` 409 |
+| `PATCH /api/review/messages/{id}` | `{body, suggestion_text?}`(suggestion_text는 제안의 첫 글만) | `ThreadView` | `review_not_participant` 403(차수에서 빠진 검토자도) · `review_message_locked` 409(남의 글 · 답글이 있음 · 닫힌 의견) |
+| `DELETE /api/review/messages/{id}` | | `{thread: ThreadView \| null}`(첫 글을 지우면 의견째 — null) | `review_not_participant` 403 · `review_message_locked` 409 |
 | `POST /api/review/threads/{id}/accept` | `{version, suggestion_text}` — 작성자가 화면에서 본 제안 글 | `AppliedView` | `review_thread_closed` 409 · `review_suggestion_changed` 409(그 사이 검토자가 제안을 고침) · `review_cannot_apply {reason: stale \| markup}` 409 · `version_conflict` 409 · `not_author` 403 |
 | `POST /api/review/threads/{id}/unaccept` | `{version}` | `AppliedView` | `review_unaccept_changed` 409 · `review_thread_closed` 409(받은 의견이 아님) · `version_conflict` · `not_author` |
 | `POST /api/review/threads/{id}/reject` | `{body?: string}`(까닭 — 답글로 남는다) | `ThreadView` | `review_thread_closed` 409 |
