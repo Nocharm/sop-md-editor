@@ -38,14 +38,14 @@ def department_row(dept_code: str, **fields: Any) -> dict[str, Any]:
 
 
 class FakeResponse:
-    """urlopen 응답 흉내 — with 문 · headers.get · read(n)."""
+    """urlopen 응답 흉내 — with 문 · headers.get · read1(n)(클라이언트는 recv 한 번씩 읽는다 — read(n)는 두지 않는다)."""
 
     def __init__(self, body: bytes, content_length: str | None = None) -> None:
         self._stream = io.BytesIO(body)
         self.headers = {} if content_length is None else {"Content-Length": content_length}
 
-    def read(self, size: int = -1) -> bytes:
-        return self._stream.read(size)
+    def read1(self, size: int = -1) -> bytes:
+        return self._stream.read1(size)
 
     def __enter__(self) -> "FakeResponse":
         return self
@@ -69,6 +69,7 @@ class FakeHr:
     department_count: Any = None
     error: BaseException | None = None  # 있으면 모든 요청에서 던진다
     gate: threading.Event | None = None  # 있으면 열릴 때까지 답하지 않는다(맞추기 도중을 잡는 시험)
+    single_gate: threading.Event | None = None  # 있으면 한 사람 묻기(loginId)만 열릴 때까지 답하지 않는다
     requests: list[urllib.request.Request] = field(default_factory=list)
 
     @property
@@ -77,11 +78,13 @@ class FakeHr:
 
     def __call__(self, request: urllib.request.Request, timeout: float) -> FakeResponse:
         self.requests.append(request)
+        body = json.loads(request.data)  # type: ignore[arg-type]
         if self.gate is not None:
             self.gate.wait(5)
+        if self.single_gate is not None and "loginId" in body:
+            self.single_gate.wait(5)
         if self.error is not None:
             raise self.error
-        body = json.loads(request.data)  # type: ignore[arg-type]
         if body.get("kind") == "departments":
             return answer(self.departments, self.department_count)
         if "loginId" in body:

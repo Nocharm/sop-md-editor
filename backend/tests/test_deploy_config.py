@@ -1,16 +1,37 @@
 """Deploy config guard — every Settings field reaches the backend container, and the compose file keeps its safety settings."""
 
+import re
 from pathlib import Path
 
 import yaml
 
+from app.hr.client import HR_ALL_TIMEOUT_SECONDS, HR_DEPARTMENTS_TIMEOUT_SECONDS, MAX_RESPONSE_BYTES, WAIT_MARGIN_SECONDS
 from app.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
+MEMORY_UNITS = {"K": 1024, "M": 1024**2, "G": 1024**3}
+JSON_PARSE_FACTOR = 25  # HR 응답을 풀면 바이트의 약 16 ~ 25배(작은 행일수록 큼 — 64 MiB → 행 객체까지 RSS 1.6 GiB 실측), 위쪽 끝으로 잡는다
+TIMEOUT_DIRECTIVES = ("proxy_read_timeout", "proxy_send_timeout")
+
+Directive = tuple[str, str]
 
 
 def load_compose() -> dict:
     return yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+
+
+def read_memory_bytes(value: str) -> int:
+    return int(value[:-1]) * MEMORY_UNITS[value[-1]]
+
+
+def read_nginx_locations() -> dict[str, list[Directive]]:
+    """nginx/default.conf의 location 덩이 → {경로: [(지시어, 값) 차례대로]} — 덩이 안에 중괄호가 없는 꼴만 읽는다."""
+    text = "\n".join(line.split("#", 1)[0] for line in (ROOT / "nginx" / "default.conf").read_text(encoding="utf-8").splitlines())
+    locations = {}
+    for path, body in re.findall(r"location\s+(\S+)\s*\{([^{}]*)\}", text):
+        directives = [statement.strip().split(None, 1) for statement in body.split(";") if statement.strip()]
+        locations[path] = [(name, " ".join(rest)) for name, *rest in directives]
+    return locations
 
 
 def test_every_settings_field_is_mapped_in_compose_backend_environment() -> None:
@@ -62,3 +83,22 @@ def test_db_backup_sidecar_reuses_the_db_image_and_backend_reads_its_folder_read
     backend = services["backend"]
     assert "${BACKUP_DIR:-./backups}:/backups:ro" in backend["volumes"]
     assert backend["environment"]["APP_BACKUP_DIR"] == "/backups"  # 호스트 경로 BACKUP_DIR과 이름을 나눈 컨테이너 안 경로
+
+
+def test_hr_response_cap_leaves_room_in_the_backend_memory_limit() -> None:
+    # 응답 파싱은 지키는 문보다 먼저 돈다 — 상한 안의 큰 피드 하나가 bad_payload가 아니라 OOM으로 backend를 죽이지 않게 절반 안
+    limit = read_memory_bytes(load_compose()["services"]["backend"]["deploy"]["resources"]["limits"]["memory"])
+    assert MAX_RESPONSE_BYTES * JSON_PARSE_FACTOR <= limit // 2, "lower MAX_RESPONSE_BYTES in app/hr/client.py or raise the backend memory limit"
+
+
+def test_nginx_gives_the_hr_sync_routes_time_for_both_feeds() -> None:
+    locations = read_nginx_locations()
+    api, hr_sync = locations["/api/"], locations["/api/admin/hr-sync"]
+    # 미리 보기 · 지금 맞추기는 부서 피드 뒤 직원 피드를 차례로 받는다 — 프록시가 먼저 끊으면 504(지금 맞추기는 뒤에서 끝까지 돈다)
+    needed = HR_DEPARTMENTS_TIMEOUT_SECONDS + HR_ALL_TIMEOUT_SECONDS + 2 * WAIT_MARGIN_SECONDS
+    timeouts = {name: value for name, value in hr_sync if name in TIMEOUT_DIRECTIVES}
+    assert set(timeouts) == set(TIMEOUT_DIRECTIVES)
+    for name, value in timeouts.items():
+        assert value.endswith("s") and int(value[:-1]) > needed, f"{name} {value} must exceed {needed}s (nginx/default.conf)"
+    # 나머지는 /api/와 같아야 한다 — nginx는 이웃 location의 proxy_set_header · add_header를 물려받지 않는다
+    assert [item for item in hr_sync if item[0] not in TIMEOUT_DIRECTIVES] == [item for item in api if item[0] not in TIMEOUT_DIRECTIVES]

@@ -1,5 +1,6 @@
 """HR 전부 맞추기 · 미리 보기 · 한 사람 맞추기 — 진짜 DB 길, 웹훅만 가짜."""
 
+import asyncio
 import email.message
 import threading
 import time
@@ -15,6 +16,7 @@ from app.db import SessionLocal
 from app.hr import history, service
 from app.hr.client import HrSourceError
 from app.hr.service import HrSyncPreview, HrSyncRunning, HrSyncSummary, HrSyncTooSoon
+from app.models import Employee
 from app.settings import settings
 from tests.documents import run_async
 from tests.hr import (
@@ -62,6 +64,19 @@ def fill_feed(hr: FakeHr, people: list[str] = FIVE_PEOPLE, departments: list[str
     hr.departments = [department_row(code) for code in departments]
 
 
+def wait_until(condition: Any, seconds: float = 5.0) -> None:
+    """앱 루프에서 도는 일이 거기까지 갈 때까지 — 시험 스레드에서 기다린다."""
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert condition()
+
+
+def drop_key(row: dict[str, Any], key: str) -> dict[str, Any]:
+    """피드 행에서 칸 하나를 뺀다 — n8n 쪽 변경으로 칸이 빠지거나 이름이 바뀐 피드."""
+    return {name: value for name, value in row.items() if name != key}
+
+
 def test_first_sync_creates_people_and_departments(client: TestClient, hr: FakeHr) -> None:
     hr.departments = [department_row("HR-T-HQ"), department_row("HR-T-QA", parentDeptCode="HR-T-HQ", level=2, name="QA", nameKo="품질")]
     hr.employees = [
@@ -99,7 +114,7 @@ def test_changed_fields_are_updated_and_absent_ones_kept(client: TestClient, hr:
     assert hq is not None and (hq.name, hq.name_ko, hq.level) == ("New HQ", "부서 HR-T-HQ", 1)
 
 
-def test_a_department_moved_to_the_top_loses_its_stored_parent(client: TestClient, hr: FakeHr) -> None:
+def test_a_null_parent_moves_the_department_to_the_top(client: TestClient, hr: FakeHr) -> None:
     hr.departments = [department_row("HR-T-HQ"), department_row("HR-T-QA", parentDeptCode="HR-T-HQ", level=2)]
     hr.employees = [employee_row("hr.t1")]
     run_sync(client)
@@ -109,8 +124,22 @@ def test_a_department_moved_to_the_top_loses_its_stored_parent(client: TestClien
 
     assert summary.aborted_reason is None and summary.counts.departments_updated == 1
     qa = run_async(client, lambda: read_department("HR-T-QA"))
-    # parentDeptCode null은 HR에서 "꼭대기"라는 뜻 — 다른 칸처럼 저장된 값을 지키면 옛 상위 부서 아래에 남는다
+    # 키가 있고 null이면 HR에서 "꼭대기"라는 뜻 — 다른 칸처럼 저장된 값을 지키면 옛 상위 부서 아래에 남는다
     assert qa is not None and (qa.parent_dept_code, qa.level, qa.name_ko) == (None, 1, "부서 HR-T-QA")
+
+
+def test_a_feed_without_the_parent_key_keeps_the_stored_parent(client: TestClient, hr: FakeHr) -> None:
+    hr.departments = [department_row("HR-T-HQ"), department_row("HR-T-QA", parentDeptCode="HR-T-HQ", level=2)]
+    hr.employees = [employee_row("hr.t1")]
+    run_sync(client)
+    hr.departments = [drop_key(row, "parentDeptCode") for row in hr.departments]
+
+    summary = run_sync(client)
+
+    assert (summary.aborted_reason, summary.counts.departments_updated) == (None, 0)
+    qa = run_async(client, lambda: read_department("HR-T-QA"))
+    # 키를 빠뜨린 피드 하나가 모든 부서를 꼭대기로 올리지 않는다 — 키가 없으면 지키고, null이면 꼭대기
+    assert qa is not None and qa.parent_dept_code == "HR-T-HQ"
 
 
 def test_people_who_leave_are_deactivated_never_deleted_and_come_back(client: TestClient, hr: FakeHr) -> None:
@@ -142,6 +171,21 @@ def test_a_status_other_than_active_deactivates(client: TestClient, hr: FakeHr) 
     assert (summary.counts.deactivated, summary.counts.updated) == (1, 0)
     person = run_async(client, lambda: read_employee("hr.t3"))
     assert person is not None and person.active is False
+
+
+def test_a_feed_without_status_keeps_who_has_left_and_adds_newcomers_as_active(client: TestClient, hr: FakeHr) -> None:
+    fill_feed(hr)
+    hr.employees[2] = employee_row("hr.t3", status="inactive")
+    run_sync(client)
+    hr.employees = [drop_key(row, "status") for row in [*hr.employees, employee_row("hr.new")]]
+
+    summary = run_sync(client)
+
+    assert (summary.aborted_reason, summary.counts.reactivated, summary.counts.created) == (None, 0, 1)
+    left = run_async(client, lambda: read_employee("hr.t3"))
+    assert left is not None and left.active is False  # status가 빠진 피드가 떠난 사람을 되살리지 않는다
+    newcomer = run_async(client, lambda: read_employee("hr.new"))
+    assert newcomer is not None and newcomer.active is True  # 새 사람은 재직(모델 기본값)
 
 
 def test_dev_rows_are_never_touched(client: TestClient, hr: FakeHr) -> None:
@@ -338,6 +382,67 @@ def test_a_second_sync_while_one_runs_is_refused(client: TestClient, hr: FakeHr)
     assert first.result(timeout=10).aborted_reason is None
 
 
+def test_a_full_sync_waits_for_a_login_lookup_already_asking(client: TestClient, hr: FakeHr, monkeypatch: pytest.MonkeyPatch) -> None:
+    fill_feed(hr)
+    hr.employees.append(employee_row("hr.race"))
+    hr.single_gate = threading.Event()
+    load_employees = service._load_employees
+
+    async def load_then_let_the_login_finish(session: Any) -> dict[str, Employee]:
+        employees = await load_employees(session)
+        deadline = time.monotonic() + 5  # 기다리지 않는 맞추기에서는 여기서 한 사람이 같은 사람을 넣고 커밋한다
+        while service._state.single_in_flight and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        return employees
+
+    monkeypatch.setattr(service, "_load_employees", load_then_let_the_login_finish)
+
+    async def login() -> bool:
+        async with SessionLocal() as session:
+            return await service.sync_one(session, "hr.race")
+
+    async def full_sync() -> HrSyncSummary:
+        async with SessionLocal() as session:
+            return await service.run_full_sync(session, "schedule")
+
+    single = client.portal.start_task_soon(login)  # type: ignore[union-attr]
+    wait_until(lambda: len(hr.requests) == 1)  # 한 사람 맞추기가 HR에 묻는 중(잠금보다 먼저 시작했다)
+    whole = client.portal.start_task_soon(full_sync)  # type: ignore[union-attr]
+    wait_until(lambda: {"kind": "employees", "status": "all"} in hr.bodies)
+    hr.single_gate.set()
+
+    assert single.result(timeout=10) is True
+    summary = whole.result(timeout=20)  # 기다리지 않으면 같은 PK INSERT로 IntegrityError — 회차 전체가 internal_error
+    assert (summary.aborted_reason, summary.counts.created) == (None, 5)  # hr.race는 한 사람 맞추기가 넣었다
+
+
+def test_after_todays_full_sync_people_with_an_hr_row_are_not_asked_at_login(client: TestClient, hr: FakeHr) -> None:
+    fill_feed(hr)
+    run_sync(client)
+    asked = len(hr.requests)
+    hr.employees.append(employee_row("hr.newcomer"))  # 밤 맞추기 뒤에 온 사람
+
+    assert run_sync_one(client, "hr.t1") is False
+    assert run_sync_one(client, "hr.newcomer") is True
+
+    # 오늘 전부 맞추기가 본 사람은 같은 n8n을 다시 부르지 않는다(설계 S8 "오늘 아직 안 맞췄으면"), HR 행이 없는 사람은 묻는다
+    assert hr.bodies[asked:] == [{"kind": "employees", "loginId": "hr.newcomer"}]
+    service._state.full_synced_on = date(2026, 1, 1)  # 전부 맞추기가 어제였다면
+    hr.employees[1] = employee_row("hr.t2", name="Renamed")
+    assert run_sync_one(client, "hr.t2") is True
+
+
+def test_a_stopped_full_sync_does_not_spare_the_login_lookup(client: TestClient, hr: FakeHr) -> None:
+    fill_feed(hr)
+    run_sync(client)
+    service.reset_sync_state()  # 다음 날 · 새 프로세스처럼 — 오늘 맞춘 표시가 없다
+    hr.departments = []
+    assert run_sync(client).aborted_reason == "departments_empty"
+    hr.employees[0] = employee_row("hr.t1", name="Renamed")
+
+    assert run_sync_one(client, "hr.t1") is True  # 멈춘 회차는 오늘 맞춘 것이 아니다
+
+
 def test_manual_sync_waits_five_minutes_after_the_last_start(client: TestClient, hr: FakeHr) -> None:
     fill_feed(hr)
     run_sync(client, "manual")
@@ -405,6 +510,21 @@ def test_sync_one_creates_the_person_once_a_day(client: TestClient, hr: FakeHr) 
     hr.employees = [employee_row("hr.solo", name="Solo Renamed")]
     assert run_sync_one(client, "hr.solo") is True
     assert len(hr.requests) == 2
+
+
+def test_sync_one_without_status_keeps_the_stored_active_flag(client: TestClient, hr: FakeHr) -> None:
+    hr.employees = [employee_row("hr.solo", status="inactive")]
+    run_sync_one(client, "hr.solo")
+    service._state.single_synced_on["hr.solo"] = date(2026, 1, 1)  # 어제 물은 것으로
+    hr.employees = [drop_key(employee_row("hr.solo", name="Solo Renamed"), "status"), drop_key(employee_row("hr.fresh"), "status")]
+
+    assert run_sync_one(client, "hr.solo") is True
+    assert run_sync_one(client, "hr.fresh") is True
+
+    solo = run_async(client, lambda: read_employee("hr.solo"))
+    assert solo is not None and (solo.name, solo.active) == ("Solo Renamed", False)
+    fresh = run_async(client, lambda: read_employee("hr.fresh"))
+    assert fresh is not None and fresh.active is True
 
 
 def test_sync_one_leaves_unknown_and_dev_people_alone(client: TestClient, hr: FakeHr) -> None:

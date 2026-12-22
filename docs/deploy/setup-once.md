@@ -125,9 +125,9 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
 직원 · 부서 디렉터리(작성자 이름 · 부서 고르기)는 사내 n8n HR 웹훅에서 온다 — sop-archivist와 같은 웹훅 · 같은 env 이름이라 그 서버 `.env`의 `N8N_HR_URL` · `N8N_HR_TOKEN` 줄을 그대로 옮긴다. 자동 맞추기는 사람이 첫 결과를 본 뒤에 켠다.
 
 1. `.env`에 `N8N_HR_URL` · `N8N_HR_TOKEN`을 넣고 `HR_SYNC_ENABLED`는 비우거나 `false` → 배포.
-2. 관리자 계정으로 **미리 보기**(관리 → 직원 동기화(Directory sync) 탭의 Preview, API `GET /api/admin/hr-sync/preview`) — 아무것도 쓰지 않는다. 볼 것: `would_abort`가 비었는지, `created`가 전 직원 수(떠난 사람 포함)와 비슷한지, `departments_created`, 원천 오류면 502의 `reason`(`HTTP 401`은 키, `ConnectionRefusedError` · `TimeoutError`는 주소 · 망).
+2. 관리자 계정으로 **미리 보기**(관리 → 직원 동기화(Directory sync) 탭의 Preview, API `GET /api/admin/hr-sync/preview`) — 아무것도 쓰지 않는다. 볼 것: `would_abort`가 비었는지, `created`가 전 직원 수(떠난 사람 포함)와 비슷한지, `departments_created`, 원천 오류면 502의 `reason`(`HTTP 401`은 키, `ConnectionRefusedError` · `TimeoutError`는 주소 · 망, `bad_url`은 `N8N_HR_URL` 꼴, `bad_payload`는 응답 꼴이나 16 MiB 상한). 피드가 크면 미리 보기 · 지금 동기화가 몇 분 걸린다(부서 60초 + 직원 180초까지 — 앱 nginx는 `/api/admin/hr-sync`만 250초 기다린다, 앞단 프록시를 두면 그 기한도).
 3. **지금 동기화**(Sync now) 한 번(`POST /api/admin/hr-sync`) — 결과의 `aborted_reason`이 비었는지, 기록(`GET /api/admin/hr-sync/runs`)에 success 한 줄. 관리자 지금 동기화는 마지막 시작 뒤 5분 안에는 다시 할 수 없다(409).
-4. `.env`에 `HR_SYNC_ENABLED=true` → 다시 배포. 그 뒤로 매일 06:30 KST에 전부 맞추고(같은 서버의 bpm 03:30 · 04:00, sop-archivist 05:00 백업 · 05:30 HR, 이 앱 06:00 백업과 겹치지 않게), keycloak 로그인 때 그 사람만 하루 한 번 맞춘다. 상태(`GET /api/admin/hr-sync`)에 `enabled: true` · `next_run_at`. 배포로 밤 하나를 놓쳤으면(마지막 성공이 24시간보다 오래) 기동 5분 뒤 한 번 따라잡는다.
+4. `.env`에 `HR_SYNC_ENABLED=true` → 다시 배포. 그 뒤로 매일 06:30 KST에 전부 맞추고(같은 서버의 bpm 03:30 · 04:00, sop-archivist 05:00 백업 · 05:30 HR, 이 앱 06:00 백업과 겹치지 않게), keycloak 로그인 때 그 사람만 하루 한 번 맞춘다(그날 전부 맞추기가 성공했으면 HR 행이 있는 사람은 다시 묻지 않는다). 상태(`GET /api/admin/hr-sync`)에 `enabled: true` · `next_run_at`. 배포로 밤 하나를 놓쳤으면(마지막 성공이 24시간보다 오래) 기동 5분 뒤 한 번 따라잡는다.
 
 - **지키는 문** — 응답의 count와 행 수가 다름 · 빈 피드 · 한 번에 비활성(사람)이나 지움(부서)이 관리 행의 `HR_SYNC_DELETE_CAP_PCT`%(기본 20)를 넘음. 하나라도 걸리면 아무것도 바꾸지 않고 기록에 까닭을 남긴다. 조직 개편처럼 정말 많이 바뀌는 날은 미리 보기로 확인한 뒤 `HR_SYNC_DELETE_CAP_PCT=0`으로 배포해 한 번 맞추고 되돌린다.
 - **사람은 지우지 않는다** — 피드에서 빠지거나 status가 active가 아니면 비활성(옛 판의 작성자 이름은 남는다), 다시 오면 되살린다. **피드에서 빠진 HR 부서는 지운다** — 그 부서를 가리키던 문서는 dept_code를 그대로 두고 관리 화면의 고아 부서(`GET /api/admin/hr-sync/orphans`)에 보인다. dev 시드 행(개발 스택)은 건드리지 않는다.
