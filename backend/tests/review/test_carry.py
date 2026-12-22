@@ -8,6 +8,8 @@ from os.path import commonprefix
 
 import pytest
 
+from app.dialect.flowchart.fence import format_flowchart_block
+from app.dialect.flowchart.types import Arrow, Box, Flowchart
 from app.review import (
     Anchor,
     AppliedSuggestion,
@@ -130,6 +132,28 @@ def test_a_word_left_between_two_changes_may_be_about_something_else() -> None:
 
     assert show(change.review, carry_anchor(review, change, pick(review, "25")).anchor) == "text_changed"
     assert show(change.review, carry_anchor(review, change, pick(review, "맞춘다")).anchor) == "습도는 25 %로 [맞춘다]."  # 뒤는 끝까지 그대로다
+
+
+def test_a_change_in_one_box_leaves_the_comments_on_the_others_alone() -> None:
+    """상자를 눌러 단 의견은 상자 글 전체에 있다 — 그 상자의 제안을 받으면 덮이고, 취소하면 제자리로. 다른 상자는 글이 같아도 상관없다."""
+    source = '{#b-p001}\n```mermaid\nflowchart TD\n    n1["확인"]\n    n2["확인"]\n    n1 -->|"예"| n2\n    n2 -->|"예"| n1\n```\n'
+    review = build_review_source(source)
+    change = accept(review, "확인", "점검 후 확인")
+    covered, beside, answer = (carry_anchor(review, change, pick(review, quote, nth=nth)) for quote, nth in (("확인", 0), ("확인", 1), ("예", 0)))
+
+    assert show(change.review, covered.anchor) == "text_changed" and covered.covered_at == 0  # 새 글에도 "확인"이 있지만 제안이 고쳐 쓴 글이다
+    assert show(change.review, beside.anchor) == "점검 후 확인\n[확인]\n예\n예"
+    assert show(change.review, answer.anchor) == "점검 후 확인\n확인\n[예]\n예"
+    back = undo(change.review, change)
+    assert back.review.parsed.source == source and restore_anchor(back, covered.anchor, 0) == pick(review, "확인")
+
+
+def test_a_value_left_in_a_rewritten_box_may_be_about_something_else() -> None:
+    """문단에서와 같다 — 속도 25에 단 의견이 온실 25로 가지 않는다. 이웃 상자의 글이 그대로인 것은 근거가 아니다."""
+    review = build_review_source('{#b-p001}\n```mermaid\nflowchart TD\n    n1["속도 25"]\n    n2["결과를 기록지에 적고 서명한다"]\n    n1 --> n2\n```\n')
+    change = accept(review, "속도 25", "온실 25")
+
+    assert show(change.review, carry_anchor(review, change, pick(review, "25")).anchor) == "text_changed"
 
 
 def test_a_rewritten_sentence_does_not_hand_its_comment_to_another_value() -> None:
@@ -285,6 +309,7 @@ def test_carried_anchors_stay_on_their_words(seed: int) -> None:
 # ── 받기와 취소를 섞어 — 의견은 제 글자에 있거나 낡아 있고, 받은 차례의 거꾸로 취소하면 모두 처음 자리다
 
 WORDS = ("칭량은", "3회", "30분", "세척한다.", "정제수로", "5", "25", "℃", "±0.5%", "이내로", "건조", "2–8", "😀", "(a)", "1.5", "10,000", "QA-001", "승인", "미승인", "pH", "300")
+TYPO = "flowchat"  # 머리를 잘못 적어 그리지 못한 흐름도 — 원문이 글로 보이고, 이것을 고친 제안을 받으면 그림이 된다
 Ids = list[int]
 
 
@@ -312,8 +337,11 @@ class Page:
         block = self.block
         spans = [found.span() for found in re.finditer(r"\S+", block.text)]
         for _ in range(rng.randint(2, 6)):
-            first = rng.randrange(len(spans))
-            anchor = build_anchor(block, spans[first][0], spans[min(len(spans) - 1, first + rng.choice((0, 0, 0, 1, 2, 5)))][1])
+            first = 0 if self.block.text.startswith(TYPO) and rng.random() < 0.3 else rng.randrange(len(spans))
+            part = block.find_part(*spans[first])  # 흐름도의 의견은 상자 하나를 넘지 않는다
+            assert part is not None
+            end = min(part.end, spans[min(len(spans) - 1, first + rng.choice((0, 0, 0, 1, 2, 5)))][1])
+            anchor = build_anchor(block, spans[first][0], end)
             self.comments.append(Comment(anchor, self.read_ids(anchor) or []))
 
     @property
@@ -355,12 +383,13 @@ class Page:
         assert can_revert(self.review, applied) is (change is not None)
         if change is None:
             return False
-        assert [(text, self.block.text[start:end]) for start, end, text in change.changes] == comment.swapped  # 받을 때의 비교를 그대로 뒤집는다
+        block = self.block.undrawn if change.block.is_literal else self.block  # 그림이 되게 한 제안이면 울타리 글에서 되돌린다
+        assert [(text, block.text[start:end]) for start, end, text in change.changes] == comment.swapped  # 받을 때의 비교를 그대로 뒤집는다
         self.carry(comment, change, comment.covered)
         low = change.edits[0].start - len(commonprefix([applied.source_after, applied.source_before]))
         self.review, self.ids = change.review, self.ids[:low] + comment.ids_before + self.ids[low + len(applied.source_after) :]
         start = change.target[0] + applied.replaced.index(comment.anchor.quote)
-        comment.anchor, comment.applied = build_anchor(self.block, start, start + len(comment.anchor.quote)), None
+        comment.anchor, comment.applied = build_anchor(change.block, start, start + len(comment.anchor.quote)), None
         self.accepted.remove(comment)
         return True
 
@@ -389,13 +418,24 @@ class Page:
 
 
 def build_block(rng: random.Random) -> str:
+    if rng.random() < 0.25:
+        return build_flowchart_block(rng)
     if rng.random() < 0.6:
         return " ".join(word if rng.random() < 0.85 else f"**{word}**" for word in rng.choices(WORDS, k=rng.randint(1, 24))) + "\n"
     row = f"| {rng.choice(WORDS)} | {rng.choice(WORDS)} |\n"
     return "| a | b |\n|---|---|\n" + "".join(row if rng.random() < 0.5 else f"| {rng.choice(WORDS)} | {rng.choice(WORDS)} |\n" for _ in range(rng.randint(1, 8)))
 
 
+def build_flowchart_block(rng: random.Random) -> str:
+    boxes = tuple(Box(f"n{number}", "process", " ".join(rng.choices(WORDS, k=rng.randint(1, 5))).replace(" 5", "\n5")) for number in range(rng.randint(1, 5)))
+    ends = [(rng.choice(boxes).id, rng.choice(boxes).id) for _ in range(rng.randint(0, 4))]
+    block = format_flowchart_block(Flowchart("TD", boxes, tuple(Arrow(source, target, rng.choice(("", "승인", "미승인", "5 25"))) for source, target in ends))) + "\n"
+    return block.replace("flowchart", TYPO) if rng.random() < 0.3 else block
+
+
 def rewrite(rng: random.Random, quote: str) -> str:
+    if quote.startswith(TYPO) and rng.random() < 0.7:
+        return quote.replace(TYPO, "flowchart")
     words = quote.split(" ")
     return rng.choice(
         [

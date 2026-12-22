@@ -157,3 +157,65 @@ describe("startPreview", () => {
     expect(editor.requests).toHaveLength(1);
   });
 });
+
+describe("waitForShown", () => {
+  /** 기다린 끝 — 아직이면 "waiting" */
+  function watch(promise: Promise<boolean>) {
+    let end: unknown = "waiting";
+    promise.then(
+      (isShown) => (end = isShown),
+      (error: unknown) => (end = error),
+    );
+    return () => end;
+  }
+
+  it("waits for the first preview, through typing that asks again, and is over at once after it", async () => {
+    const editor = setUp();
+    const readEnd = watch(editor.controller.waitForShown());
+    editor.type(1, "!");
+    await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
+    expect(readEnd()).toBe("waiting");
+    editor.requests[1].answer.resolve(makePreview("<p>가!</p>"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readEnd()).toBe(true);
+    expect(await editor.controller.waitForShown()).toBe(true);
+    expect(editor.requests).toHaveLength(2);
+  });
+
+  it("gives the reason when the first preview does not come, and asks again the next time", async () => {
+    const editor = setUp();
+    const failure = new Error("offline");
+    const readEnd = watch(editor.controller.waitForShown());
+    editor.requests[0].answer.reject(failure);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readEnd()).toBe(failure);
+
+    const readNextEnd = watch(editor.controller.waitForShown());
+    expect(editor.requests).toHaveLength(2);
+    editor.requests[1].answer.resolve(makePreview("<p>가</p>"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readNextEnd()).toBe(true);
+  });
+
+  it("waits on when the request that failed is followed by one for text typed since", async () => {
+    const editor = setUp();
+    const readEnd = watch(editor.controller.waitForShown());
+    editor.type(1, "!");
+    editor.requests[0].answer.reject(new Error("offline"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readEnd()).toBe("waiting");
+    await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
+    editor.requests[1].answer.resolve(makePreview("<p>가!</p>"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readEnd()).toBe(true);
+  });
+
+  it("is over without a preview when the editor goes away", async () => {
+    const editor = setUp();
+    const readEnd = watch(editor.controller.waitForShown());
+    editor.controller.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readEnd()).toBe(false);
+    expect(await editor.controller.waitForShown()).toBe(false);
+  });
+});

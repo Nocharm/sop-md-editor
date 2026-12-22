@@ -27,6 +27,7 @@ from app.media.assets import load_asset_ids
 from app.media.icons import load_icon_views
 from app.pairs import PairSide, check_pairs
 from app.pairs.partner import load_partner_side
+from app.pdf.flowchart_print import check_flowchart_print
 from app.pdf.glyphs import check_glyphs
 from app.templates.rules import RuleSet, check_template, parse_rules
 from app.templates.service import get_rule_set
@@ -90,6 +91,7 @@ def collect_checks(
         *check_icons(tree, icons, parsed.source),
         *check_assets(tree, asset_ids),
         *check_glyphs(tree),
+        *check_flowchart_print(tree),
     ]
     if partner is not None:
         issues.extend(check_pairs(PairSide(lang, parsed, tree), partner))

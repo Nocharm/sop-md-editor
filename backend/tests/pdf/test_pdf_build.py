@@ -38,7 +38,7 @@ ALL_BLOCKS = FRONT + """# 1 목적
 
 ```mermaid
 flowchart TD
-  A --> B
+  n1(["흐름도 시작"]) --> n2(["흐름도 끝"])
 ```
 
 ```text
@@ -143,7 +143,7 @@ def test_pdf_draws_every_block_kind() -> None:
     text = read_pdf_text(build_pdf([tree_of(ALL_BLOCKS)], kind="SOP", draft=False, files={}))
 
     expected = ["굵게", "기울임", "지움", "코드 글", "링크 글", "나쁜 링크", "끝에 공백 둘", "다음 줄", "이어진 줄", "1.1 범위", "점 둘", "넷째",
-                "인용 글", "참고", "상자 안 글", "[flowchart — 4단계]", "A --> B", "코드 블록 가나다", "<div>원시 블록</div>",
+                "인용 글", "참고", "상자 안 글", "흐름도 시작", "흐름도 끝", "코드 블록 가나다", "<div>원시 블록</div>",
                 "구분", "비고", "다", "라", "z"]
     assert [s for s in expected if s not in text] == []
     assert "\x00" not in text

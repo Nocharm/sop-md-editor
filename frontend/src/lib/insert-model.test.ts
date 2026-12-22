@@ -104,6 +104,12 @@ describe("buildInsertion", () => {
     const picture = formatImageMarkdown("c", "a-abcdefgh");
     expect(insert("1. step", "image", 7, 7, { payload: picture }).text).toBe("1. step\n\n   ![c](asset:a-abcdefgh)");
   });
+
+  it("puts every line of a flowchart from the server inside the list item, and on its own under a plain line", () => {
+    const payload = "```mermaid\nflowchart TD\n    n1[\"a\"]\n```";
+    expect(insert("10. step\n11. next", "flowchart", 3, 3, { payload }).text).toBe("10. step\n\n    ```mermaid\n    flowchart TD\n        n1[\"a\"]\n    ```\n\n11. next");
+    expect(insert("x", "flowchart", 1, 1, { payload }).text).toBe(`x\n\n${payload}`);
+  });
 });
 
 describe("formatImageMarkdown", () => {
@@ -118,6 +124,7 @@ describe("filterInsertItems", () => {
     expect(filterInsertItems(INSERT_ITEMS, "h2").map((item) => item.id)).toEqual(["h2"]);
     expect(filterInsertItems(INSERT_ITEMS, "WARN").map((item) => item.id)).toEqual(["warning"]);
     expect(filterInsertItems(INSERT_ITEMS, "표").map((item) => item.id)).toEqual(["table"]);
+    expect(filterInsertItems(INSERT_ITEMS, "흐름").map((item) => item.id)).toEqual(["flowchart"]);
     expect(filterInsertItems(INSERT_ITEMS, "zzz")).toEqual([]);
   });
 });

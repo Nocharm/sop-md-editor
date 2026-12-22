@@ -16,7 +16,7 @@ from app.errors import raise_rule
 from app.review.access import RoundAction, RoundMembers
 from app.review.context import ReviewContext, load_context
 from app.review.models import ReviewRound, ReviewRoundReviewer
-from app.review.notices import request_review_mail
+from app.review.notices import notify_due_changed, request_review_mail
 
 
 class RoundChanges(TypedDict, total=False):
@@ -66,6 +66,7 @@ async def update_round(session: AsyncSession, *, round_id: int, actor: str, chan
     _ensure_action(context, members, "edit")
     row = members.round
     due_on = changes.get("due_on", row.due_on)
+    previous_due_on = row.due_on
     message = changes.get("message", row.message)
     wanted = changes.get("reviewers", [reviewer.login_id for reviewer in members.reviewers])
     added = [login_id for login_id in wanted if members.find_reviewer(login_id) is None]
@@ -81,7 +82,9 @@ async def update_round(session: AsyncSession, *, round_id: int, actor: str, chan
     if row.state == "open" and is_changed:
         await session.flush()
         if new_members:
-            await request_review_mail(session, row, new_members)
+            await request_review_mail(session, row, new_members, actor=actor)
+        if due_on != previous_due_on:
+            await notify_due_changed(session, row, skip=added)
         await _record_round_event(session, row, actor, "edited")
     await session.commit()
 
@@ -194,7 +197,7 @@ def _add_reviewers(session: AsyncSession, row: ReviewRound, login_ids: Sequence[
 async def _open_round(session: AsyncSession, row: ReviewRound, reviewers: Sequence[ReviewRoundReviewer], actor: str) -> None:
     row.state, row.sent_by, row.sent_at = "open", actor, now()
     await session.flush()
-    await request_review_mail(session, row, reviewers)
+    await request_review_mail(session, row, reviewers, actor=actor)
     await _record_round_event(session, row, actor, "sent")
 
 

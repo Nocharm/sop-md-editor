@@ -14,6 +14,11 @@ const TIMER_MESSAGE =
   "setTimeout/setInterval/requestAnimationFrame is limited to shared hooks (src/lib/use-*.ts). " +
   "A timer usually hides an ordering problem: wait on the real event (a promise, ResizeObserver, transitionend) or use a shared hook.";
 
+// React Flow는 흐름도 그리기 창의 그림 칸 하나만 들이고, 그 칸도 창을 열 때만 받는다 — 어디서 한 번이라도 그냥 들이면 편집 화면을 열 때마다 받는다
+const FLOW_CANVAS = "src/components/editor/flow-canvas.tsx";
+const LAZY_CANVAS_MESSAGE = "Load the canvas with next/dynamic (see flow-dialog.tsx); a static import puts React Flow into the editor page. Types may be imported with `import type`.";
+const FLOW_LIBRARY_MESSAGE = "Only flow-canvas.tsx imports React Flow. Put the behaviour there and pass plain props and callbacks.";
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -38,6 +43,21 @@ const eslintConfig = defineConfig([
         { object: "window", property: "setTimeout", message: TIMER_MESSAGE },
         { object: "window", property: "setInterval", message: TIMER_MESSAGE },
         { object: "window", property: "requestAnimationFrame", message: TIMER_MESSAGE },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    ignores: [FLOW_CANVAS, ...TESTS],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["@xyflow/*"], message: FLOW_LIBRARY_MESSAGE },
+            { group: ["**/flow-canvas"], message: LAZY_CANVAS_MESSAGE, allowTypeImports: true },
+          ],
+        },
       ],
     },
   },

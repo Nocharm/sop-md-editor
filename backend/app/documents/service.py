@@ -33,6 +33,7 @@ from app.documents.models import (
 )
 from app.errors import raise_rule
 from app.models import Department, Employee
+from app.review.notices import move_author_notices
 from app.sysadmin import is_sysadmin
 from app.templates.models import TemplateRuleSet
 from app.templates.rules import build_skeleton
@@ -239,6 +240,7 @@ async def change_author(session: AsyncSession, *, revision_id: int, lang: Lang, 
     previous = row.author_login
     add_snapshot(session, row, reason="author", actor=actor, at=now())
     row.author_login = new_author
+    await move_author_notices(session, revision_id=revision.id, lang=lang, previous=previous, new_author=new_author)  # 안 보낸 알림은 새 작성자에게
     await record_event(session, revision.id, "author", actor, {"from": previous, "to": new_author})
     await session.commit()
     return row

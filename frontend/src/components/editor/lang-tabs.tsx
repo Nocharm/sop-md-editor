@@ -1,4 +1,4 @@
-// 언어 탭 — 화면 머리 메타 줄 오른쪽의 작은 분할 단추 [English | 한국어 | 짝 보기](D26 · U16)와 더할 수 있는 언어의 흐린 "+ 한국어".
+// 언어 탭 — 화면 머리 메타 줄 오른쪽의 작은 분할 단추 [English | 한국어 | 짝 보기](D26 · U16)와 더할 수 있는 언어의 흐린 "+ 한국어". 검토 화면은 짝 보기를 뺀다(hasPairs).
 // 있는 언어 · 더할 언어는 서버 값(sources · addable_langs)을 그리기만 한다. Alt+L은 부르는 쪽이 듣고(use-lang-shortcut), 여기는 탭 묶음의 툴팁 · aria-keyshortcuts로 알린다.
 import type { DocLang } from "@/lib/api-documents";
 import { useT } from "@/lib/i18n";
@@ -11,6 +11,7 @@ interface LangTabsProps {
   addable: DocLang[]; // 서버 판정(addable_langs) — 이 사람이 지금 더할 수 있는 언어
   current: LangTabTarget;
   busy: boolean; // 바꾸는 중 — 모든 단추를 막아 두 번 옮기지 않게
+  hasPairs?: boolean; // 두 언어일 때 짝 보기 탭 — 검토 화면에는 없다
   onSelect: (target: LangTabTarget) => void; // 지금 탭은 부르지 않는다
   onAdd: (lang: DocLang) => void;
 }
@@ -19,11 +20,11 @@ interface LangTabsProps {
 const TAB_CLASS =
   "inline-flex h-7 items-center px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover disabled:opacity-50 aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-soft-ink";
 
-export function LangTabs({ langs, addable, current, busy, onSelect, onAdd }: LangTabsProps) {
+export function LangTabs({ langs, addable, current, busy, hasPairs = true, onSelect, onAdd }: LangTabsProps) {
   const t = useT();
   const ordered = orderLangs(langs);
   const canSwitch = ordered.length > 1; // Alt+L · 짝 보기는 두 언어일 때만
-  const tabs: LangTabTarget[] = canSwitch ? [...ordered, "pairs"] : ordered;
+  const tabs: LangTabTarget[] = canSwitch && hasPairs ? [...ordered, "pairs"] : ordered;
   return (
     <div
       data-testid="lang-tabs"
