@@ -8,7 +8,7 @@ from markdown_it.token import Token
 
 from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.labels import get_container_label
-from app.dialect.tables import BR_RE
+from app.dialect.tables import BR_RE, is_headless
 from app.dialect.types import DocTree, ParsedDocument, TableGrid
 
 ASSET_REF_RE = re.compile(r"asset:(a-[a-z0-9]{8})")  # D19 — 그림 주소는 앱 자산 id("a-" + 8자)만
@@ -82,7 +82,11 @@ class _TreeReader:
             inline = self.tokens[self.pos + 1]
             self.pos += 3
             if kind == "heading_open":
-                return {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": _read_inlines(inline.children)}
+                nodes = _read_inlines(inline.children)
+                heading: Node = {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": nodes}
+                if _is_sentence_title(_read_plain_text(nodes)):
+                    heading["sentence"] = True  # 있을 때만 — 그리개가 보통 굵기로 그린다(D54). 목차 · 번호 · 짝 검사는 지금처럼 제목으로 본다
+                return heading
             return _read_paragraph(inline.children or [], line, block_id)
         if kind in ("bullet_list_open", "ordered_list_open"):
             return self.read_list(token, line)
@@ -124,6 +128,7 @@ class _TreeReader:
     def read_table(self, token: Token, line: int, block_id: object) -> Node:
         """칸 인라인은 markdown-it 칸 토큰에서, 병합은 격자에서 — 덮인 칸은 버린다."""
         grid: TableGrid = token.meta["grid"]
+        headless = is_headless(grid)  # 빈 머리 줄은 나무에 싣지 않는다 — 열 번호는 격자 기준이라 줄 번호만 센다
         rows: list[Node] = []
         cells: list[Node] = []
         r = c = -1
@@ -132,7 +137,8 @@ class _TreeReader:
             part = self.tokens[self.pos]
             if part.type == "tr_open":
                 r, c, cells = r + 1, 0, []
-                rows.append({"line": part.map[0] if part.map else line, "cells": cells})
+                if not (headless and r == 0):
+                    rows.append({"line": part.map[0] if part.map else line, "cells": cells})
             elif part.type in ("th_open", "td_open"):
                 cell = grid.rows[r][c]
                 if not cell.covered:
@@ -141,7 +147,25 @@ class _TreeReader:
                 c += 1
             self.pos += 1
         self.pos += 1
-        return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": grid.header_rows, "rows": rows}
+        return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": 0 if headless else grid.header_rows, "rows": rows}
+
+
+# 번호 + 글 + 끝맺음. 번호 꼴은 app/templates/numbering.py CLAUSE_NUMBER_RE와 같다(템플릿이 방언을 들이므로 여기서 다시 쓴다)
+SENTENCE_TITLE_RE = re.compile(r"^\d+(?:\.\d+)*\.?\s+\S.*[.。?？]$", re.DOTALL)
+
+
+# 줄임말의 마침표는 문장 끝이 아니다 — "4.2 Weighing, sieving, etc." · "3.1 Form No."
+ABBREVIATION_END_RE = re.compile(r"(?<![A-Za-z])(?:etc|rev|ltd|inc|co|corp|nos?|vs|approx|max|min|vol|fig|e\.g|i\.e)\.$", re.IGNORECASE)
+
+
+def _is_sentence_title(text: str) -> bool:
+    """번호가 있고 마침표 · 물음표로 끝나는 제목 — "5.1.1 Weigh the sample." 같은 문장 조항. 번호만 있는 "1." 이나 번호 없는 제목, 줄임말로 끝나는 제목은 아니다."""
+    title = text.strip()
+    return SENTENCE_TITLE_RE.match(title) is not None and ABBREVIATION_END_RE.search(title) is None
+
+
+def _read_plain_text(nodes: Sequence[Node]) -> str:
+    return "".join(node.get("v", "") + _read_plain_text(node.get("c", ())) for node in nodes)
 
 
 def _read_flowchart(token: Token, line: int, block_id: object) -> Node:

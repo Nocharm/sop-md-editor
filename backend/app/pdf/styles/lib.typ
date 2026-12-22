@@ -97,7 +97,8 @@
   for b in blocks {
     let t = b.t
     if t == "heading" {
-      heading(level: b.level, render-inlines(b.c, files))
+      // 문장으로 된 조항(sentence, D54)은 보통 굵기 — 제목의 굵기는 글자 쪽에서 이기도록 본문을 text(weight)로 싼다
+      heading(level: b.level, if b.at("sentence", default: false) { text(weight: "regular", render-inlines(b.c, files)) } else { render-inlines(b.c, files) })
     } else if t == "para" {
       par(render-inlines(b.c, files))
     } else if t == "figure" {
