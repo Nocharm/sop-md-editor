@@ -36,7 +36,7 @@ def test_list_shows_newest_first_without_bodies_or_addresses(client: TestClient,
     assert (data["configured"], data["missing"], data["problems"]) == (True, [], [])
     assert [row["subject"] for row in data["mails"]] == ["mail 2", "mail 1", "mail 0"]
     first = data["mails"][0]
-    assert set(first) == {"id", "kind", "to_login", "subject", "state", "attempts", "last_error", "created_at", "sent_at", "next_attempt_at"}
+    assert set(first) == {"id", "kind", "to_login", "subject", "state", "attempts", "last_error", "created_at", "sent_at", "next_attempt_at", "can_retry"}
     assert (first["to_login"], first["state"], first["attempts"]) == ("user2", "sent", 1)
     assert "Secret body" not in response.text and "@mail.test" not in response.text
 
@@ -150,6 +150,17 @@ def test_retry_of_a_line_queued_while_mail_was_off_works_once_it_is_on(client: T
     response = client.post(f"/api/admin/mail/{mail_id}/retry", headers=ADMIN)
 
     assert response.json()["state"] == "queued"
+
+
+def test_the_list_says_which_lines_can_be_sent_again(client: TestClient, sysadmin: None, fake_smtp: FakeSmtp) -> None:
+    """The screen draws the button from this value alone, so it must agree with what retry takes."""
+    ids = {state: run_async(client, lambda: queue_and_commit("a.user")).id for state in ("queued", "sent", "failed", "skipped")}
+    for state, mail_id in ids.items():
+        run_async(client, lambda mail_id=mail_id, state=state: force_state(mail_id, state))
+
+    listed = {row["id"]: row["can_retry"] for row in client.get("/api/admin/mail", headers=ADMIN).json()["mails"]}
+
+    assert {state: listed[mail_id] for state, mail_id in ids.items()} == {"queued": False, "sent": False, "failed": True, "skipped": True}
 
 
 def test_retry_refuses_lines_that_are_not_failed_or_skipped(client: TestClient, sysadmin: None, fake_smtp: FakeSmtp) -> None:

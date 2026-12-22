@@ -1,6 +1,6 @@
 # 검토 API 계약 (3단계)
 
-3단계 검토의 backend(`app/review/`)와 화면(`frontend/src/lib/api-review.ts`)이 함께 보는 계약. 결정은 계획 · 설계의 D31~D41, 판정은 모두 서버(`app/review/access.py`)가 하고 화면은 `actions`만 그린다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
+3단계 검토의 backend(`app/review/`)와 화면(`frontend/src/lib/api-review.ts`)이 함께 보는 계약. 결정은 설계 §11(D31~D41), 판정은 모두 서버(`app/review/access.py`)가 하고 화면은 `actions`만 그린다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
 
 - 모두 로그인해야 한다. 시각은 ISO 8601(KST), 날짜는 `YYYY-MM-DD`(KST).
 - 글 위치는 UTF-16 code unit(브라우저 문자열), 줄은 0부터.

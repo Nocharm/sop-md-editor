@@ -4,7 +4,7 @@
 
 **SOP 마크다운 편집기(가칭 sop-md-editor)** — 회사의 SOP · WI를 Word 대신 마크다운으로 쓰는 브라우저 편집기(FastAPI + Next.js, 사내 서버에 docker compose로 배포 예정). 원문은 언어마다 마크다운 한 벌, 화면은 원문 + 미리보기(B), 낼 것은 PDF 하나(영어 세트 → 한국어 세트, EQUIS에 올림). **설계: [`docs/specs/2026-12-21-sop-md-editor-design.md`](docs/specs/2026-12-21-sop-md-editor-design.md)**(결정 U1~U16), 계획은 `docs/plans/`(단계마다 하나), 진행은 `PROGRESS.md`.
 
-> 상태: 1단계(한 언어로 끝까지) · 2단계(두 언어 — 둘째 언어 더하기 · 짝 검사 · 같은 자리 전환 · 짝 보기 · PDF 한 파일 두 세트, 결정 D23~D30은 설계 §10) · 윈도우 앱(B안 — 서버를 여는 설치 프로그램 · 로그인 한 번 · 서명 확인 업데이트, 설계 `docs/specs/2026-12-22-desktop-app-design.md`)이 로컬 main에(2026-12-22), 원격 없음. 시범 준비 1(HR 동기화 · 일간 백업 — 설계 `docs/specs/2026-12-22-pilot-prep-design.md`)도 끝. 다음은 3단계 검토(계획 `docs/plans/2026-12-22-phase3-review.md` — 스모크 14~17 · 관리 Mail 탭은 R6), 회사에서 할 확인(서버 `.env` · 첫 HR 동기화 · 윈도우 PC `desktop/README.md`)은 배포 때.
+> 상태: 1단계(한 언어로 끝까지) · 2단계(두 언어 — 둘째 언어 더하기 · 짝 검사 · 같은 자리 전환 · 짝 보기 · PDF 한 파일 두 세트, 결정 D23~D30은 설계 §10) · 윈도우 앱(B안 — 서버를 여는 설치 프로그램 · 로그인 한 번 · 서명 확인 업데이트, 설계 `docs/specs/2026-12-22-desktop-app-design.md`)이 로컬 main에(2026-12-22), 원격 없음. 시범 준비 1(HR 동기화 · 일간 백업 — 설계 `docs/specs/2026-12-22-pilot-prep-design.md`)과 3단계 검토(차수 · 의견 · 고침 제안 받기 · 검토 메일, 결정 D31~D41은 설계 §11 · API 계약 `docs/architecture/review-api.md`)도 끝. 다음은 4단계 흐름도(계획 `docs/plans/2026-12-22-phase4-flowchart.md`) → 5단계 Word 들여오기 → 6단계 AI, 회사에서 할 확인(서버 `.env` · 첫 HR 동기화 · 윈도우 PC `desktop/README.md`)은 배포 때.
 > **참고 저장소 `~/Documents/sop-archivist`는 읽기만 — 고치지 않는다 (사용자 결정 2026-12-21).** 서버 제약 · 인증 · 배포 틀 · 규칙을 거기서 가져왔다. 코드를 옮겨 올 때는 복사해 이 저장소에서 고치고, 파일 머리 주석에 출처(경로 · 날짜)를 적는다.
 
 ## 원칙 (설계에서)

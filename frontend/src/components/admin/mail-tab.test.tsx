@@ -10,7 +10,7 @@ import { MailTab } from "./mail-tab";
 installDomHarness();
 
 function makeRow(id: number, over: Partial<MailRow> = {}): MailRow {
-  return { id, kind: "review_request", to_login: "qa.member", subject: "[SOP] Review request", state: "sent", attempts: 1, last_error: null, created_at: "2026-12-22T09:00:00+09:00", sent_at: "2026-12-22T09:00:05+09:00", next_attempt_at: null, ...over };
+  return { id, kind: "review_request", to_login: "qa.member", subject: "[SOP] Review request", state: "sent", attempts: 1, last_error: null, created_at: "2026-12-22T09:00:00+09:00", sent_at: "2026-12-22T09:00:05+09:00", next_attempt_at: null, can_retry: false, ...over };
 }
 
 function makeList(over: Partial<MailList> = {}): MailList {
@@ -51,7 +51,7 @@ describe("MailTab", () => {
   it("names the missing env, explains each setting problem and turns every button off when mail is off", async () => {
     stubApi({
       [LIST]: () =>
-        json(200, makeList({ configured: false, missing: ["SMTP_HOST", "APP_PUBLIC_URL"], problems: ["bad_security", "brand_new_code"], mails: [makeRow(3, { state: "skipped", last_error: "not_configured" })] })),
+        json(200, makeList({ configured: false, missing: ["SMTP_HOST", "APP_PUBLIC_URL"], problems: ["bad_security", "brand_new_code"], mails: [makeRow(3, { can_retry: true, state: "skipped", last_error: "not_configured" })] })),
     });
     await renderUi(<MailTab />);
     expect(findTestId("mail-state").getAttribute("data-configured")).toBe("false");
@@ -118,7 +118,7 @@ describe("MailTab", () => {
   it("sends a failed row again and follows it", async () => {
     let isRetried = false;
     const fetchMock = stubApi({
-      [LIST]: () => json(200, makeList({ mails: [makeRow(5, isRetried ? { state: "queued", attempts: 0 } : { state: "failed", attempts: 5, last_error: "SMTPRecipientsRefused" })] })),
+      [LIST]: () => json(200, makeList({ mails: [makeRow(5, isRetried ? { state: "queued", attempts: 0 } : { state: "failed", attempts: 5, last_error: "SMTPRecipientsRefused", can_retry: true })] })),
       "POST /api/admin/mail/5/retry": () => {
         isRetried = true;
         return json(202, { id: 5, state: "queued" });
@@ -133,9 +133,42 @@ describe("MailTab", () => {
     expect(hasTestId("mail-waiting")).toBe(true);
   });
 
+  it("asks for one resend however often the button is pressed", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const fetchMock = stubApi({
+      [LIST]: () => json(200, makeList({ mails: [makeRow(6, { can_retry: true, state: "failed" })] })),
+      "POST /api/admin/mail/6/retry": () => new Promise<Response>((resolve) => answers.push(resolve)),
+    });
+    await renderUi(<MailTab />);
+    await clickTestId("mail-retry-6");
+    expect(findTestId<HTMLButtonElement>("mail-retry-6").disabled).toBe(true);
+    await clickTestId("mail-retry-6");
+    expect(listCalls(fetchMock).filter((call) => call.startsWith("POST"))).toHaveLength(1);
+    answers[0](json(202, { id: 6, state: "queued" }));
+  });
+
+  it("still shows an answer that takes longer than the reading interval", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    let reads = 0;
+    stubApi({
+      [LIST]: () => {
+        reads += 1;
+        return reads === 1 ? json(200, makeList()) : new Promise<Response>((resolve) => answers.push(resolve));
+      },
+      "POST /api/admin/mail/test": () => json(202, { id: 7, state: "queued" }),
+    });
+    await renderUi(<MailTab />);
+    await clickTestId("mail-test-run");
+    await advance(9000);
+    expect(reads).toBe(2); // the read under way is not thrown away for a newer one
+    answers[0](json(200, makeList({ mails: [makeRow(7, { kind: "test" })] })));
+    await advance(0);
+    expect(findTestId("mail-row-7").getAttribute("data-state")).toBe("sent");
+  });
+
   it("shows the refusal text of the server", async () => {
     stubApi({
-      [LIST]: () => json(200, makeList({ mails: [makeRow(9, { state: "failed", last_error: "x" })] })),
+      [LIST]: () => json(200, makeList({ mails: [makeRow(9, { can_retry: true, state: "failed", last_error: "x" })] })),
       "POST /api/admin/mail/9/retry": () => json(409, { detail: { code: "mail_not_retryable", state: "sent" } }),
     });
     await renderUi(<MailTab />);

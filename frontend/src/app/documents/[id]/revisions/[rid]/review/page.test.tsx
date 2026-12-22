@@ -294,6 +294,16 @@ describe("ReviewPage — who can do what", () => {
     expect(findTestId("review-open-in-editor-2").getAttribute("href")).toBe("/documents/9/revisions/5?lang=ko&thread=2");
   });
 
+  it("lets the author reopen here, too, a comment whose accepted text is gone", async () => {
+    const lost: ThreadView = { ...SUGGESTION, state: "accepted", actions: ["reopen", "reply"], closed_by: WRITER, closed_at: "2026-12-22T14:30:00+09:00" };
+    const fetchMock = stubPage({ [THREADS]: () => json(200, makeThreads([lost])), "POST /api/review/threads/2/reopen": () => json(200, SUGGESTION) });
+    navigation.query = "lang=ko&thread=2";
+    await renderUi(<ReviewPage />);
+    expect(readTestId("review-card-accept-lost-2")).toBe(MESSAGES.en["review.accept-lost"]);
+    await clickTestId("review-action-reopen-2");
+    expect(listCalls(fetchMock)).toContain("POST /api/review/threads/2/reopen");
+  });
+
   it("finishes the review and takes it back", async () => {
     const fetchMock = stubPage({
       "POST /api/review/rounds/31/done": (init) => {

@@ -1,5 +1,5 @@
 // 검토 시험 견본 — 사람 · 차수 · 의견 · 판의 검토 읽기 답을 계약(docs/architecture/review-api.md) 꼴로 짓는다. 시험 파일에서만 부른다.
-import type { ReviewOverview, ReviewPerson, RoundView, ThreadAnchor, ThreadMessage, ThreadView } from "@/lib/api-review";
+import type { ReviewOverview, ReviewPerson, RoundView, ThreadAnchor, ThreadMessage, ThreadOrigin, ThreadView } from "@/lib/api-review";
 
 export function makePerson(loginId: string, names: Partial<ReviewPerson> = {}): ReviewPerson {
   return { login_id: loginId, name: "", korean_name: "", department: "", korean_dept: "", ...names };
@@ -21,6 +21,11 @@ export const GENERAL_ANCHOR: ThreadAnchor = { state: "general", reason: null, bl
 
 /** 낡은 닻 — 문단은 남았는데 고른 글이 바뀌었다 */
 export const STALE_ANCHOR: ThreadAnchor = { ...GENERAL_ANCHOR, state: "stale", reason: "text_changed", block_id: "b-aaaa", block_line: 4 };
+
+/** 따라 고칠 것의 원래 의견 — 영어에서 받은 고침 */
+export function makeOrigin(extra: Partial<ThreadOrigin> = {}): ThreadOrigin {
+  return { thread_id: 7, lang: "en", quote: "±0.5%", suggestion_text: "±0.3%", is_undone: false, ...extra };
+}
 
 export function makeThread(id: number, extra: Partial<ThreadView> = {}): ThreadView {
   return {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Employee } from "@/lib/api-documents";
 import type { RoundView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makePerson, makeRound, REVIEWER } from "@/test-utils/review-fixtures";
 import { readBody } from "@/test-utils/review-page";
 
@@ -177,6 +177,7 @@ describe("RoundDialog — email is off", () => {
     const copied: { text: string; isInDialog: boolean }[] = [];
     const execCommand = vi.fn(() => {
       const area = document.querySelector<HTMLTextAreaElement>("textarea[readonly]");
+      area?.focus(); // 브라우저에서는 글을 고르면 포커스도 옮겨 간다
       copied.push({ text: area?.value ?? "", isInDialog: area?.closest("dialog") !== null });
       return isAllowed;
     });
@@ -236,6 +237,15 @@ describe("RoundDialog — closing", () => {
     expect(handlers.onClose).not.toHaveBeenCalled();
     await pressEscape(); // 물은 뒤 또 닫으려 하면 닫는다
     expect(handlers.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before the browser window closes over it too, until it is saved", async () => {
+    await mountDialog({ [UPDATE]: () => json(200, DRAFT), [SEND]: () => json(422, { detail: { code: "review_due_required" } }) }, { round: DRAFT });
+    expect(isAskedOnClose()).toBe(false);
+    await changeValue("round-message", "아직 쓰는 중");
+    expect(isAskedOnClose()).toBe(true);
+    await clickTestId("round-submit"); // 보내기는 거절됐지만 적은 것은 초안에 있다
+    expect(isAskedOnClose()).toBe(false);
   });
 
   it("closes when told to discard", async () => {

@@ -12,6 +12,7 @@ import { copyText } from "@/lib/clipboard";
 import { useT } from "@/lib/i18n";
 import { buildReviewHref } from "@/lib/review-model";
 import { useKstToday } from "@/lib/use-kst-today";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
 
 import { ReviewerPicker } from "./reviewer-picker";
 
@@ -44,6 +45,8 @@ export function RoundDialog({ documentId, revisionId, round, nextNo, isMailOn, r
 
   const fields: RoundFields = { reviewers: reviewers.map((person) => person.login_id), due_on: dueOn || null, message };
   const [savedFields, setSavedFields] = useState(() => JSON.stringify(fields)); // 연 때(또는 초안으로 남은 때)의 것 — 다르면 닫기 전에 묻는다
+  const isDirty = JSON.stringify(fields) !== savedFields;
+  useLeaveWarning(isDirty);
   const isOpenRound = round?.state === "open";
   const link = reviewUrl ?? `${window.location.origin}${buildReviewHref(documentId, revisionId)}`; // 서버가 바깥 주소를 모르면 지금 보는 주소로
 
@@ -72,7 +75,7 @@ export function RoundDialog({ documentId, revisionId, round, nextNo, isMailOn, r
 
   // 한 번만 묻는다 — 물은 뒤 또 닫으려 하면 닫는다(브라우저도 두 번째 Escape는 막지 못하게 한다)
   function handleClose() {
-    if (!isAsking && JSON.stringify(fields) !== savedFields) setIsAsking(true);
+    if (!isAsking && isDirty) setIsAsking(true);
     else onClose();
   }
 

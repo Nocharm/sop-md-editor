@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { I18nProvider } from "@/lib/i18n";
+import { forgetUnsentWork } from "@/lib/unsent-work";
 
 type Route = (init: RequestInit | undefined) => Response | Promise<Response>;
 
@@ -81,6 +82,13 @@ export async function changeValue(id: string, value: string): Promise<void> {
   await settle();
 }
 
+/** 창을 닫거나 새로 고치려 한다 — 브라우저가 "떠날까요?"를 물으면 true */
+export function isAskedOnClose(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 /** beforeEach · afterEach를 건다 — 시험 파일 맨 위(describe 밖)에서 한 번 */
 const dialogOpeners = new WeakMap<HTMLDialogElement, Element | null>();
 const realFocus = HTMLElement.prototype.focus; // 모듈을 읽을 때 한 번 — 매 시험 다시 감싸지 않게
@@ -115,7 +123,8 @@ export function installDomHarness(): void {
   beforeEach(() => {
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
     window.localStorage.clear();
-    window.sessionStorage.clear(); // 다시 로그인 전 남긴 글(smde.keptText.*)이 다음 시험으로 넘어가지 않게
+    window.sessionStorage.clear(); // 다시 로그인 전 남긴 글(smde.keptText.*) · 보내지 않은 검토 글이 다음 시험으로 넘어가지 않게
+    forgetUnsentWork();
     installDialogPolyfill();
   });
   afterEach(async () => {

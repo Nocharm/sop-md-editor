@@ -1,4 +1,4 @@
-// 의견 카드 시험 — 단추는 서버 actions대로만, 고침 제안의 지움 · 더함, 낡음 까닭, 따라 고칠 것, 닫힌 의견, 답글과 거절에 실리는 글, 내 글 고치기 · 지우기.
+// 의견 카드 시험 — 단추는 서버 actions대로만, 고침 제안의 지움 · 더함, 낡음 까닭, 넣을 수 없는 까닭, 따라 고칠 것 · 되돌릴 일, 닫힌 의견, 받은 글이 사라진 의견, 답글과 거절에 실리는 글, 내 글 고치기 · 지우기.
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,7 +6,7 @@ import type { ThreadAction, ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { NO_WORK, type CardWork, type ThreadRequest } from "@/lib/review-model";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, readTestId, renderUi } from "@/test-utils/dom-harness";
-import { GENERAL_ANCHOR, makeMessage, makeThread, STALE_ANCHOR, WRITER } from "@/test-utils/review-fixtures";
+import { GENERAL_ANCHOR, makeMessage, makeOrigin, makeThread, STALE_ANCHOR, WRITER } from "@/test-utils/review-fixtures";
 
 import { ThreadCard } from "./thread-card";
 
@@ -86,12 +86,25 @@ describe("ThreadCard — what it shows", () => {
     expect(readTestId("review-card-stale-1")).toBe(`${MESSAGES.en["review.outdated"]} · ${MESSAGES.en["review.stale.text_changed"]}`);
   });
 
+  it.each(["markup", "too_long"] as const)("tells the writer why the server cannot put a suggestion in: %s", async (reason) => {
+    await mountCard(makeThread(1, { kind: "suggestion", suggestion_text: "0.3%", apply_blocked: reason, actions: ["reject", "resolve"] }));
+    expect(readTestId("review-card-blocked-1")).toBe(MESSAGES.en[`rule.review_cannot_apply.${reason}`]);
+  });
+
+  it.each<[string, Partial<ThreadView>]>([
+    ["someone who could not accept it anyway", { apply_blocked: "too_long", actions: ["reply"] }],
+    ["an outdated one, which has its own line", { apply_blocked: "stale", anchor: STALE_ANCHOR, actions: ["reject", "resolve"] }],
+  ])("does not tell it to %s", async (_, extra) => {
+    await mountCard(makeThread(1, { kind: "suggestion", suggestion_text: "0.3%", ...extra }));
+    expect(hasTestId("review-card-blocked-1")).toBe(false);
+  });
+
   it("tells about the change made in the other language, with one button to mark it applied", async () => {
     const { requests } = await mountCard(
       makeThread(1, {
         kind: "follow_up",
         quote: "",
-        origin: { thread_id: 7, lang: "en", quote: "±0.5%", suggestion_text: "±0.3%" },
+        origin: makeOrigin(),
         messages: [],
         actions: ["reply", "resolve"],
       }),
@@ -103,9 +116,36 @@ describe("ThreadCard — what it shows", () => {
     expect(requests()).toEqual([{ type: "resolve", applied: true, body: "" }]);
   });
 
-  it("says only where a follow-up came from when no accepted text stands behind it any more", async () => {
-    await mountCard(makeThread(1, { kind: "follow_up", quote: "", origin: { thread_id: 7, lang: "en", quote: "wipe", suggestion_text: null }, messages: [], actions: [] }));
+  it("says only where a follow-up came from when a comment was marked applied — nobody knows to what", async () => {
+    await mountCard(makeThread(1, { kind: "follow_up", quote: "", origin: makeOrigin({ quote: "wipe", suggestion_text: null }), messages: [], actions: [] }));
     expect(readTestId("review-card-origin-1")).toBe("From a comment on “wipe” in English. Check whether this needs a change too.");
+  });
+
+  it.each([
+    ["±0.3%", "The accepted change in English was taken back: “±0.5%” → “±0.3%”. If you followed it here, change it back."],
+    ["", "Deleted text was put back in English: “±0.5%”. If you deleted it here too, put it back."],
+  ])("asks to change it back, under another name, once the accept in the other language was undone (%j)", async (suggestion_text, text) => {
+    await mountCard(makeThread(1, { kind: "follow_up", quote: "", origin: makeOrigin({ suggestion_text, is_undone: true }), messages: [], actions: ["resolve"] }));
+    expect(findTestId("review-card-1").querySelector("header")?.textContent).toContain(MESSAGES.en["review.undo-task"]);
+    expect(findTestId("review-card-1").textContent).not.toContain(MESSAGES.en["review.follow-up"]);
+    expect(readTestId("review-card-origin-1")).toBe(text);
+    expect(listButtonIds()).toEqual(["review-action-apply-1"]);
+  });
+
+  it("says that the accepted text is gone when the server lets it be reopened instead of undone", async () => {
+    const accepted = { kind: "suggestion", state: "accepted", suggestion_text: "0.3%", anchor: STALE_ANCHOR, closed_by: WRITER, closed_at: "2026-12-22T14:30:00+09:00" } as const;
+    await mountCard(makeThread(1, { ...accepted, actions: ["reopen", "reply"] }));
+    expect(readTestId("review-card-accept-lost-1")).toBe(MESSAGES.en["review.accept-lost"]);
+    expect(hasTestId("review-card-stale-1")).toBe(false); // 같은 말을 두 번 하지 않는다
+    expect(listButtonIds()).toEqual(["review-action-reopen-1"]);
+  });
+
+  it.each<[string, Partial<ThreadView>]>([
+    ["an accept that can still be undone", { state: "accepted", actions: ["unaccept"] }],
+    ["a comment that was closed", { state: "resolved", actions: ["reopen"] }],
+  ])("does not say so for %s", async (_, extra) => {
+    await mountCard(makeThread(1, extra));
+    expect(hasTestId("review-card-accept-lost-1")).toBe(false);
   });
 
   it("says when a comment is on the whole document", async () => {

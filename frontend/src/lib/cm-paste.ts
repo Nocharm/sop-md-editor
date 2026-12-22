@@ -1,7 +1,7 @@
 // 붙여넣기 · 끌어 놓기 — 그림 파일은 문서 자산으로 올려 그림 줄로, 서식 글(text/html)은 방언 마크다운으로(paste-model), 글만 오면 CodeMirror에 맡긴다.
 // Word는 서식 글과 함께 그 글을 찍은 그림을 싣기도 해 서식 글이 있으면 그것을 쓰고, 그림만 남는 서식 글(웹 "그림 복사")일 때만 그림 파일을 올린다.
 import { EditorSelection, StateEffect, StateField, type Extension } from "@codemirror/state";
-import { ViewPlugin, type EditorView } from "@codemirror/view";
+import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 
 import { dispatchInsertion } from "./cm-slash-menu";
 import { formatImageMarkdown } from "./insert-model";
@@ -73,8 +73,14 @@ export function pasteExtension({ canUploadImages, uploadImage, onNote }: PasteOp
   const plugin = ViewPlugin.fromClass(
     class {
       isDestroyed = false;
+      waiting: { id: number; markdown: string }[] = []; // 다 올렸는데 원문이 잠겨 있다(의견 받기의 답을 기다림 등) — 풀리면 그 자리에 넣는다
 
       constructor(readonly view: EditorView) {}
+
+      update({ startState, state }: ViewUpdate) {
+        // 여기서 바로 넣을 수 없다 — CodeMirror는 갱신 도중의 갱신을 막는다
+        if (startState.readOnly && !state.readOnly && this.waiting.length > 0) queueMicrotask(() => this.insertWaiting());
+      }
 
       destroy() {
         this.isDestroyed = true;
@@ -95,12 +101,26 @@ export function pasteExtension({ canUploadImages, uploadImage, onNote }: PasteOp
 
       finish(id: number, markdown: string | null, error: unknown) {
         if (this.isDestroyed) return;
+        if (markdown === null) {
+          this.view.dispatch({ effects: removeSpot.of(id) });
+          onNote({ kind: "upload-failed", error });
+        } else if (this.view.state.readOnly) {
+          this.waiting.push({ id, markdown });
+        } else {
+          this.insert(id, markdown);
+        }
+      }
+
+      insertWaiting() {
+        if (this.isDestroyed || this.view.state.readOnly) return;
+        const ready = this.waiting;
+        this.waiting = [];
+        for (const { id, markdown } of ready) this.insert(id, markdown);
+      }
+
+      insert(id: number, markdown: string) {
         const spot = this.view.state.field(uploadSpots).find((found) => found.id === id);
         this.view.dispatch({ effects: removeSpot.of(id) });
-        if (markdown === null) {
-          onNote({ kind: "upload-failed", error });
-          return;
-        }
         const isInserted = spot !== undefined && dispatchInsertion(this.view, "image", { at: spot.pos, payload: markdown });
         onNote(isInserted ? null : { kind: "readonly" });
       }

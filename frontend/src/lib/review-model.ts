@@ -40,6 +40,12 @@ export function filterThreads(threads: readonly ThreadView[], filter: ThreadFilt
   );
 }
 
+/** 사람 이름 자리에 적는 것의 문구 — 따라 고칠 것, 그 받기가 취소됐으면 되돌릴 일(서버의 is_undone). 사람이 단 의견이면 null */
+export function getTaskKey({ kind, origin }: ThreadView): string | null {
+  if (kind !== "follow_up") return null;
+  return origin?.is_undone ? "review.undo-task" : "review.follow-up";
+}
+
 /** 의견을 단 사람들 — 나온 차례로 한 번씩 */
 export function listThreadPeople(threads: readonly ThreadView[]): ReviewPerson[] {
   const people = new Map<string, ReviewPerson>();
@@ -79,7 +85,7 @@ export interface MessageEdit {
   isTouched: boolean; // 한 글자라도 고쳤다 — 고치기를 열기만 한 것은 잃을 것이 없다
 }
 
-/** 의견 카드 하나에서 하던 일. 카드가 아니라 목록 쪽(use-card-work)이 든다 — 다시 읽거나 거르거나 언어를 바꿔 카드가 사라져도 쓰던 글과 보내는 중인 것이 남게 */
+/** 의견 카드 하나에서 하던 일. 카드가 아니라 unsent-work.ts가 든다 — 다시 읽거나 거르거나 다른 화면에 가 카드가 사라져도 쓰던 글과 보내는 중인 것이 남게 */
 export interface CardWork {
   reply: string;
   edit: MessageEdit | null;
