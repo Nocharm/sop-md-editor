@@ -16,6 +16,7 @@ import { useT } from "@/lib/i18n";
 import { buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
 import { waitForLastSaves } from "@/lib/last-saves";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
 interface RevisionSourceProps {
@@ -82,11 +83,13 @@ export default function RevisionEditorPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const revisionId = Number(params.rid);
-  // 방금 떠난 편집기가 보낸 저장이 문서 번호 · 제목을 바꿨을 수 있다 — 판도 그 답 뒤에 읽는다
-  const { data: loaded, error, isLoading, reload } = useApiResource(`revision-${revisionId}`, async () => {
-    await waitForLastSaves(revisionId);
+  // 다시 읽다 끊겨도 지금 판을 둔다 — 얼림의 답이 끊긴 때처럼 망이 흔들릴 때 편집기가 오류 글로 바뀌면 치던 사람이 쫓겨난다
+  const kept = useKeptResource(`revision-${revisionId}`, async () => {
+    await waitForLastSaves(revisionId); // 방금 떠난 편집기가 보낸 저장이 문서 번호 · 제목을 바꿨을 수 있다
     return getRevision(revisionId);
   });
+  useRereadUntilReached(kept);
+  const { data: loaded, error, isLoading, reload } = kept;
   const [added, setAdded] = useState<AddedRevision | null>(null);
   const revision = added && added.base === loaded ? added.fresh : loaded;
   const requested = searchParams.get("lang");

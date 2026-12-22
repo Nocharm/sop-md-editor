@@ -80,7 +80,6 @@
 - T2: 상자(`:::`)의 첫 블록이 빠진 경우 고치기는 그 블록만 넣고 상자는 넣지 않는다 — 번역자가 상자를 손으로 둘러야 한다.
 - T4: `GET pairs` · `pair-line`은 부를 때마다 두 원문을 읽고 파싱한다(캐시 없음, 50만 자에 한쪽 약 0.3초) — 전체 시간은 재지 않았다.
 - T5: 두 세트 PDF의 쪽 머리 · 바닥 · DRAFT는 글 뽑기와 스모크 그림으로만 봤다. T5 전에 쓴 얼림 사건은 `pdf_sha256`이 사전 꼴로 남는다(프런트는 읽지 않음).
-- T6: 언어를 더한 뒤 짝 줄 · 판 다시 읽기가 망 문제로 실패하면 화면이 옛 판(`+ English`)에 남는다 — 다시 누르면 409 `lang_exists`가 판을 다시 읽는다(막다른 길은 아님).
 - T7: 짝 보기의 고정 칸 머리는 페이지가 굴러갈 때만 봤다 — 안쪽 굴림 상자가 생기면 다시 본다.
 - 최종 검토: sqlite에서 얼림이 조판하는 사이 둘째 언어를 더하면 판이 아직 draft이고 FOR UPDATE가 없어 더하기가 commit되고, 얼림도 검사한 원문의 version만 대조해 지나간다 — 판은 원문 [en, ko]로 얼지만 더한 원문은 `collect_checks` · `check_freeze_extras` · 짝 검사를 안 거쳤고 보관본 PDF에는 처음 언어 세트뿐(Postgres는 더하기가 판 잠금을 기다려 frozen을 본다). `_ensure_versions_unchanged`가 원문 집합이 바뀌었을 때(`set(current)`가 검사한 원문 id들과 다름)도 되돌리고 409 `version_conflict` (`backend/app/documents/lifecycle.py:247`).
 - 최종 검토: `set_front_matter_value`가 머리를 파서와 다르게 찾는다 — `----`로 여닫거나 들여쓴 `  ---` · `...`로 닫은 머리를 파서는 머리로 읽는데, 언어 더하기는 맨 위에 새 `---` / `lang: en` / `---`를 얹어 옛 머리가 표지 없는 본문이 되고 더한 원문에 doc_no · type · rev가 없어 번역자가 머리를 다시 짤 때까지 `pair_front_matter` · 템플릿 검사가 막는다. `lang:` 줄이 둘이면 첫 줄을 바꾸는데 YAML은 마지막 줄을 써 사본이 여전히 ko. 머리 줄 범위와 실제로 쓰이는 칸 줄(마지막 것)을 파서의 front matter 토큰 map에서 (`backend/app/dialect/front_matter.py:31`).

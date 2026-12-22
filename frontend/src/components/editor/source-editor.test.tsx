@@ -962,7 +962,7 @@ describe("SourceEditor — language switch", () => {
     expect(findTestId<HTMLButtonElement>("lang-add-en").disabled).toBe(false);
   });
 
-  it("keeps the revision as it is when the server could not be reached", async () => {
+  it("reads the revision again when no answer came, for the language may be there already", async () => {
     stubApi({
       [ADD_SOURCE]: () => {
         throw new TypeError("Failed to fetch");
@@ -974,7 +974,7 @@ describe("SourceEditor — language switch", () => {
     await clickTestId("lang-add-en");
 
     expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["error.network"]}`);
-    expect(onRevisionChanged).not.toHaveBeenCalled(); // 판 읽기마저 실패하면 편집 화면이 오류 글로 바뀐다
+    expect(onRevisionChanged).toHaveBeenCalledTimes(1);
   });
 
   it("opens the side-by-side view after the typing is saved", async () => {

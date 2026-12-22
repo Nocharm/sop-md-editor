@@ -376,6 +376,54 @@ describe("RevisionActions — next revision", () => {
   });
 });
 
+describe("RevisionActions — when only the answer is lost", () => {
+  const PRESS: [RevisionAction, string, () => Promise<void>][] = [
+    ["freeze", FREEZE, () => clickTestId("revision-action-freeze")],
+    [
+      "unfreeze",
+      UNFREEZE,
+      async () => {
+        await clickTestId("revision-action-unfreeze");
+        await changeValue("unfreeze-reason", "fix a typo");
+        await clickTestId("unfreeze-confirm");
+      },
+    ],
+    [
+      "publish",
+      PUBLISH,
+      async () => {
+        await clickTestId("revision-action-publish");
+        await changeValue("publish-approved-on", "2026-12-01");
+        await changeValue("publish-effective-on", "2026-12-15");
+        await clickTestId("publish-confirm");
+      },
+    ],
+    ["open_next", OPEN_NEXT, () => clickTestId("revision-action-open_next")],
+  ];
+
+  it.each(PRESS)("reads the revision again, for the server may have done it: %s", async (action, key, press) => {
+    let presses = 0;
+    stubApi({ [THREADS]: giveThreads([]), [key]: () => ((presses += 1) === 1 ? json(504, {}) : Promise.reject(new TypeError("network down"))) });
+    const { handlers, view } = mountActions([action]);
+    await view;
+    await press();
+    expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+    if (action === "unfreeze" || action === "publish") await clickTestId(`${action}-confirm`); // 창은 쓴 것을 든 채 남는다
+    else await press();
+    expect(handlers.onChanged).toHaveBeenCalledTimes(2);
+    expect(handlers.onOpenedNext).not.toHaveBeenCalled();
+  });
+
+  it.each(PRESS)("does not when the server said no: %s", async (action, key, press) => {
+    stubApi({ [THREADS]: giveThreads([]), [key]: () => json(403, { detail: { code: "not_allowed" } }) });
+    const { handlers, view } = mountActions([action]);
+    await view;
+    await press();
+    expect(document.body.textContent).toContain(MESSAGES.en["rule.not_allowed"]);
+    expect(handlers.onChanged).not.toHaveBeenCalled();
+  });
+});
+
 describe("RevisionActions — split (editor header)", () => {
   it("shows the next step as the black primary button and the rest behind ⋯", async () => {
     const { view } = mountActions(["unfreeze", "publish"], { variant: "split" });

@@ -12,6 +12,7 @@ import type { RevisionAction, RevisionDetail } from "@/lib/api-documents";
 import { listThreads, type ThreadView } from "@/lib/api-review";
 import { freezeRevision, openNextRevision, readFreezeBlockers, type FreezeBlocker } from "@/lib/api-revisions";
 import { useT } from "@/lib/i18n";
+import { isAnswerLost } from "@/lib/review-errors";
 import { pickPrimaryAction } from "@/lib/revision-actions-model";
 import type { FlushResult } from "@/lib/use-autosave";
 
@@ -37,7 +38,7 @@ export interface RevisionMenuItem {
 interface RevisionActionsProps {
   revision: Pick<RevisionDetail, "id" | "document" | "actions">;
   flush?: () => Promise<FlushResult>; // 얼리기 앞에서 친 글을 서버에 — 없으면(편집기 밖) 보낼 글이 없다
-  onChanged: () => void; // 판 상태가 바뀌었다 — 다시 읽는다
+  onChanged: () => void; // 판 상태가 바뀌었다(답을 받지 못했으면 바뀌었을 수 있다) — 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onSelectBlocker: (blocker: FreezeBlocker) => void;
   onFreezing?: (isFreezing: boolean) => void; // 얼리는 동안 원문을 잠그라고 — 얼린 뒤에는 풀라고 하지 않는다(판이 다시 읽혀 편집기가 새로 뜰 때까지)
@@ -118,10 +119,16 @@ export function RevisionActions({
     } catch (error) {
       const blockers = readFreezeBlockers(error);
       if (blockers) setDialog({ type: "blocked", blockers });
-      else setNote({ type: "failed", error });
+      else handleFailure(error);
     } finally {
       if (!isFrozen) onFreezing?.(false);
     }
+  }
+
+  // 답만 끊겼으면 서버는 이미 했을 수 있다 — 판을 다시 읽어 맞춘다. 그대로 두면 얼린 판에 계속 친다
+  function handleFailure(error: unknown) {
+    setNote({ type: "failed", error });
+    if (isAnswerLost(error)) onChanged();
   }
 
   function handleFreezeAnyway() {
@@ -134,7 +141,7 @@ export function RevisionActions({
       const opened = await openNextRevision(revision.document.id);
       onOpenedNext(opened.id);
     } catch (error) {
-      setNote({ type: "failed", error });
+      handleFailure(error);
     }
   }
 
@@ -246,8 +253,8 @@ export function RevisionActions({
           onClose={() => setDialog(null)}
         />
       ) : null}
-      {dialog?.type === "unfreeze" ? <UnfreezeDialog revisionId={revision.id} onDone={handleDone} onClose={() => setDialog(null)} /> : null}
-      {dialog?.type === "publish" ? <PublishDialog revisionId={revision.id} onDone={handleDone} onClose={() => setDialog(null)} /> : null}
+      {dialog?.type === "unfreeze" ? <UnfreezeDialog revisionId={revision.id} onDone={handleDone} onAnswerLost={onChanged} onClose={() => setDialog(null)} /> : null}
+      {dialog?.type === "publish" ? <PublishDialog revisionId={revision.id} onDone={handleDone} onAnswerLost={onChanged} onClose={() => setDialog(null)} /> : null}
     </>
   );
 }

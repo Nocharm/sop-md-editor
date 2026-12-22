@@ -1,10 +1,12 @@
 // 판 편집 화면 시험 — 언어를 더하면 판을 다시 읽은 뒤에 새 언어로 옮기고(낡은 판에는 새 원문이 없다), 언어 탭 · 짝 보기를 주소로, ?line · ?top · ?thread를 편집기에 넘기고, 보던 오른쪽 칸이 언어를 바꿔도 남고, 얼리는 사이나 떠났다 곧바로 돌아와도 친 글을 잃지 않는다.
 import { EditorView } from "@codemirror/view";
 import { act, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocLang, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { forgetUnsentWork } from "@/lib/unsent-work";
+import { REREAD_RETRY_MS } from "@/lib/use-kept-resource";
 import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
 
@@ -70,6 +72,10 @@ beforeEach(() => {
   // jsdom에는 글 범위의 자리 재기가 없다 — CodeMirror가 커서 줄로 굴릴 때(scrollIntoView) 다음 틀에서 잰다
   Range.prototype.getClientRects ??= () => document.createElement("span").getClientRects();
   Range.prototype.getBoundingClientRect ??= () => document.createElement("span").getBoundingClientRect();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("RevisionEditorPage — languages", () => {
@@ -242,6 +248,72 @@ describe("RevisionEditorPage — freezing", () => {
     await clickTestId("lang-tab-en");
     expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
     expect(findEditor().state.doc.toString()).toBe(SOURCE.source);
+  });
+
+  /** 얼리기의 답이 오다 끊긴다 — 서버는 이미 얼렸거나(isDone) 닿지도 못했다. reread는 그 뒤 판을 다시 읽는 답 */
+  async function freezeAndLoseAnswer(isDone: boolean, reread: (answer: () => Response) => Response | Promise<Response> = (answer) => answer()) {
+    let isAsked = false;
+    let isFrozen = false;
+    const revision = () => json(200, { ...makeRevision(["ko"], []), state: isFrozen ? "frozen" : "draft", actions: isFrozen ? ["unfreeze"] : ["freeze"] });
+    stubPage({
+      [REVISION]: () => (isAsked ? reread(revision) : revision()),
+      [SOURCE_KO]: () => json(200, { ...SOURCE, can_write: !isFrozen }),
+      [SAVE_KO]: () => (isFrozen ? json(409, { detail: { code: "revision_not_draft" } }) : json(200, { version: 2, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" })),
+      "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }),
+      "POST /api/revisions/7/freeze": () => {
+        isAsked = true;
+        isFrozen = isDone;
+        throw new TypeError("network down");
+      },
+    });
+    await renderUi(<RevisionEditorPage />);
+    const before = findEditor();
+    await clickTestId("revision-action-freeze");
+    return before;
+  }
+
+  it("shows the frozen revision when only the answer was lost", async () => {
+    await freezeAndLoseAnswer(true);
+    expect(findTestId("revision-state").dataset.state).toBe("frozen");
+    expect(findEditor().state.readOnly).toBe(true);
+    expect(hasTestId("revision-action-freeze")).toBe(false);
+  });
+
+  it("offers what was typed before it knew", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {}); // 떠나며 보낸 저장을 얼린 판이 거절한다
+    let release: () => void = () => {};
+    await freezeAndLoseAnswer(true, (answer) => new Promise<Response>((resolve) => (release = () => resolve(answer()))));
+    await type("모르고 친 글 ");
+    await act(async () => release());
+    await settle();
+    expect(findEditor().state.doc.toString()).toBe(SOURCE.source);
+    expect(hasTestId("editor-kept-text")).toBe(true);
+  });
+
+  it.each<[string, (answer: () => Response) => Response]>([
+    ["never got there", (answer) => answer()],
+    ["got lost, and the revision cannot be read again either", () => json(502, {})],
+  ])("goes on writing in the same editor when the request %s", async (_, reread) => {
+    const before = await freezeAndLoseAnswer(false, reread);
+    expect(findEditor()).toBe(before);
+    expect(before.state.readOnly).toBe(false);
+    expect(findTestId("revision-action-note").textContent).toBe(MESSAGES.en["error.network"]);
+    await type("이어 친 글 ");
+    await pressSave();
+    expect(findTestId("editor-save-status").dataset.state).toBe("idle");
+  });
+
+  it("finds out by itself that it was frozen once the server is back", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let isDown = true;
+    await freezeAndLoseAnswer(true, (answer) => (isDown ? json(502, {}) : answer()));
+    expect(findTestId("revision-state").dataset.state).toBe("draft");
+    expect(hasTestId("editor-error")).toBe(true);
+    isDown = false;
+    await act(async () => vi.advanceTimersByTimeAsync(REREAD_RETRY_MS));
+    await settle();
+    expect(findTestId("revision-state").dataset.state).toBe("frozen");
+    expect(hasTestId("editor-error")).toBe(false);
   });
 
   it("goes to the other language again once it asked about open comments, or was refused", async () => {

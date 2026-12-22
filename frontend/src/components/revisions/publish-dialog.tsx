@@ -8,14 +8,16 @@ import { Modal } from "@/components/ui/modal";
 import { describeApiError } from "@/lib/api";
 import { publishRevision } from "@/lib/api-revisions";
 import { useT } from "@/lib/i18n";
+import { isAnswerLost } from "@/lib/review-errors";
 
 interface PublishDialogProps {
   revisionId: number;
   onDone: () => void;
+  onAnswerLost: () => void; // 이미 발행됐을 수 있다 — 판을 다시 읽는다(됐으면 이 창도 거둬진다)
   onClose: () => void;
 }
 
-export function PublishDialog({ revisionId, onDone, onClose }: PublishDialogProps) {
+export function PublishDialog({ revisionId, onDone, onAnswerLost, onClose }: PublishDialogProps) {
   const t = useT();
   const [approvedOn, setApprovedOn] = useState("");
   const [effectiveOn, setEffectiveOn] = useState("");
@@ -31,6 +33,7 @@ export function PublishDialog({ revisionId, onDone, onClose }: PublishDialogProp
     } catch (caught) {
       setError(caught);
       setIsBusy(false);
+      if (isAnswerLost(caught)) onAnswerLost();
     }
   }
 

@@ -30,6 +30,7 @@ import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-sl
 import { formatMessage, useT } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
+import { isAnswerLost } from "@/lib/review-errors";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
 import { findTableRange } from "@/lib/table-grid-model";
@@ -345,9 +346,8 @@ export function SourceEditor({
         const pair = await getPairLine(revisionId, source.lang, lang, spot.line);
         await onLanguageAdded(lang, pair.line, spot.top);
       } catch (error) {
-        // 서버가 규칙으로 거절했다(이미 있음 · 남이 얼림 · 작성자가 바뀜, 또는 더한 뒤 짝 줄 · 판 읽기) — 화면의 판이 낡았으니 다시 읽어 탭을 서버와 맞춘다.
-        // 닿지 못한 실패에는 다시 읽지 않는다 — 판 읽기마저 실패하면 편집 화면이 오류 글로 바뀐다
-        if (error instanceof ApiError && error.code !== null) onRevisionChanged();
+        // 화면의 판이 낡았다 — 규칙으로 거절했으면(이미 있음 · 남이 얼림 · 작성자가 바뀜) 서버가 앞서 있고, 답이 끊겼으면 이미 더해졌을 수 있다. 다시 읽어 탭을 서버와 맞춘다
+        if (isAnswerLost(error) || (error instanceof ApiError && error.code !== null)) onRevisionChanged();
         throw error;
       }
     });
