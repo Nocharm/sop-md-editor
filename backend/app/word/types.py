@@ -117,6 +117,7 @@ class ImageRef:
     is_anchor: bool = False  # 떠 있는 그림(wp:anchor)
     is_ole: bool = False  # 개체(w:object)의 미리보기 그림
     is_linked: bool = False  # 파일에 들어 있지 않고 바깥 주소로 연결된 그림 — 열지 않는다
+    is_turned: bool = False  # 돌리거나 뒤집어 놓은 그림 — 그림 파일은 그 전 그대로다
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,7 @@ Inline = Run | Break | NoteRef | ImageRef | DrawingRef | TextBox | UnknownGraphi
 class ListNumber:
     """문단에 걸린 자동 번호(Word가 보여 주는 글자로 푼 것)."""
 
-    label: str  # 번호 글자 — 글머리표면 그 기호(사설 영역 · "o"는 "•"), 번호가 안 보이는 수준이면 ""
+    label: str  # 번호 글자 — 글머리표면 그 모양의 유니코드(모르는 모양은 "•"), 번호가 안 보이는 수준 · 숨긴 문단이면 ""
     fmt: str  # numFmt(decimal · lowerLetter · upperRoman · bullet · koreanCounting …)
     level: int  # 수준(ilvl, 0부터)
     list_id: str  # 목록 정의(abstractNum) id — 같은 정의를 쓰는 목록은 번호가 이어진다
@@ -208,6 +209,7 @@ class ListNumber:
 class Paragraph:
     runs: tuple[Inline, ...]
     path: str  # 부분 이름으로 시작하는 xml 경로("document/body/p[3]" 꼴), 500자까지
+    index: int  # 읽은 차례(1부터, 문서에 하나뿐 — 글상자 · 도형 안 문단은 그것을 품은 문단 다음). 보기용 사본의 책갈피 번호라 다른 데서 다시 세지 않는다
     style_name: str = ""  # 스타일 이름(적힌 대소문자 그대로, 스타일이 없으면 "")
     heading_level: int | None = None  # 제목 스타일 · 개요 수준(1부터), 본문이면 None
     is_caption: bool = False  # 스타일이 caption
@@ -238,6 +240,11 @@ class Table:
 
 
 Node = Paragraph | Table
+
+
+def is_turned(shape: Shape) -> bool:
+    """도형 묶음 속 사진을 돌리거나 뒤집어 놓았는가 — 홀로 놓인 그림은 ImageRef.is_turned."""
+    return shape.rot % 360 != 0 or shape.flip_h or shape.flip_v
 
 
 def get_shape_text(shape: Shape) -> str:
@@ -297,6 +304,7 @@ class TreeCounts:
     """나무에 다 싣지 않은 것의 수 — 보고(알림 단계)의 재료."""
 
     hidden_chars: int = 0  # 숨긴 글(run은 hidden 표시로 남아 있다)의 글자 수
+    hidden_objects: int = 0  # 숨긴 글에 든 그림 · 도형 · 각주 — Word에 보이지 않아 나무에 없다
     comments: int = 0  # 메모 참조
     underline_runs: int = 0
     color_runs: int = 0
@@ -309,7 +317,7 @@ class TreeCounts:
     unknown_fields: int = 0  # 결과 없이 닫혀 Placeholder로 남긴 모르는 필드
     unclosed_fields: int = 0  # 닫히지 않은 채 문단이 끝난 필드(코드 구간의 글은 버렸다)
     decorative_shapes: int = 0  # 글도 연결선도 사진도 없어 버린 도형(꾸밈)
-    empty_tables: int = 0  # 행이 모두 지워져 노드를 내지 않은 표
+    empty_tables: int = 0  # 행이 모두 지워졌거나 숨어 노드를 내지 않은 표
 
 
 @dataclass(frozen=True)
@@ -324,3 +332,4 @@ class WordTree:
     has_language_halves: bool  # 한글 절반 · 영어 절반을 가르는 책갈피나 스타일 한 쌍이 있다
     core_title: str  # docProps/core.xml의 제목(500자까지)
     raw_texts: tuple[str, ...] = field(default=())  # 누락 대조용 — 나무와 다른 길로 모은 본문 문단 글(숨긴 글 뺌, 문단마다 하나)
+    hidden_rows: tuple[TableRow, ...] = ()  # 통째로 숨겨 Word에 보이지 않는 표 행 — 표에는 없고, 뺀 글을 보고할 때 본다

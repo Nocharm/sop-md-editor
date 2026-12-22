@@ -39,7 +39,7 @@ from app.pairs import PairSide, build_pair_side
 from app.templates.rules import RuleSet, parse_rules
 from app.templates.service import get_active_rule_set
 
-IMAGE_CODES = frozenset({"image_cropped", "image_unusable", "marks_on_picture_lost"})  # 그림에 걸린 보고 — 그 블록의 그림도 목록에 싣는다
+IMAGE_CODES = frozenset({"image_cropped", "image_turned", "image_unusable", "marks_on_picture_lost"})  # 그림에 걸린 보고 — 그 블록의 그림도 목록에 싣는다
 
 
 @dataclass(frozen=True)

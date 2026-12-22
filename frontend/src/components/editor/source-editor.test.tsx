@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDialogPolyfill, isAskedOnClose } from "@/test-utils/dom-harness";
+import { makeAiState } from "@/test-utils/pair-fixtures";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import type { DocLang, RevisionAction, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
@@ -98,6 +99,7 @@ function makeRevision(actions: RevisionAction[] = [], extra: Partial<RevisionDet
     actions,
     addable_langs: [],
     review: { round: null, open_counts: {} },
+    imported: null,
     ...extra,
   };
 }
@@ -614,6 +616,7 @@ describe("SourceEditor — inserting", () => {
 describe("SourceEditor — flushing before freeze and PDF", () => {
   const FREEZE = "POST /api/revisions/7/freeze";
   const OPEN_THREADS = "GET /api/revisions/7/review/threads"; // 얼리기 앞에서 두 언어의 의견을 새로 읽는다
+  const AI_STATE = "GET /api/ai/revisions/7"; // 그리고 AI 번역 확인의 수
   const SAVED = { version: 2, id_edits: [], saved_at: "2026-12-21T13:05:00+09:00" };
 
   function listCallKeys(fetchMock: ReturnType<typeof stubApi>): string[] {
@@ -621,11 +624,11 @@ describe("SourceEditor — flushing before freeze and PDF", () => {
   }
 
   it("saves the unsaved typing before it asks the server to freeze", async () => {
-    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [OPEN_THREADS]: () => json(200, { versions: { ko: 2 }, threads: [] }), [FREEZE]: () => json(200, makeRevision()) });
+    const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [OPEN_THREADS]: () => json(200, { versions: { ko: 2 }, threads: [] }), [AI_STATE]: () => json(200, makeAiState()), [FREEZE]: () => json(200, makeRevision()) });
     const view = await mount(SOURCE, () => {}, { actions: ["freeze"] });
     await typeAt(view, 1, "!");
     await clickTestId("revision-action-freeze");
-    expect(listCallKeys(fetchMock)).toEqual([SAVE, OPEN_THREADS, FREEZE]);
+    expect(listCallKeys(fetchMock)).toEqual([SAVE, OPEN_THREADS, AI_STATE, FREEZE]); // 얼리기 앞에서 AI 번역 확인의 수도 읽는다
     expect(JSON.parse(String(findCall(fetchMock, SAVE)?.body))).toEqual({ source: "가!\n", base_version: 1 });
   });
 
@@ -662,7 +665,7 @@ describe("SourceEditor — freeze blockers", () => {
   const THREE_LINES: SourceView = { ...SOURCE, source: "가\n나\n다\n" };
 
   function stubBlocked(lang: "ko" | "en", line: number) {
-    stubApi({ "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }), [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
+    stubApi({ "GET /api/ai/revisions/7": () => json(200, makeAiState()), "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }), [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
   }
 
   it("moves the cursor to the line of a blocker in this language", async () => {

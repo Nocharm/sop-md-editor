@@ -6,7 +6,8 @@ from typing import Any, Literal
 
 from markdown_it.token import Token
 
-Severity = Literal["block", "warn"]
+Severity = Literal["block", "warn", "suspect"]  # 이슈의 무게 — suspect는 AI의 번역 의심(D81): 얼림을 막지 않고 경고 수에도 들지 않는다
+RuleSeverity = Literal["block", "warn"]  # 관리자 규칙 JSON이 고를 수 있는 무게 — suspect는 규칙이 아니라 AI 결과라 받지 않는다
 BlockKind = Literal["heading", "paragraph", "table", "fence"]
 Align = Literal["", "left", "center", "right"]
 DocTree = dict[str, Any]  # JSON 나무(D6) — 미리보기 HTML(Python)과 PDF(Typst)가 같은 값을 그린다

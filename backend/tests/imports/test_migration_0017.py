@@ -1,4 +1,4 @@
-"""리비전 0016 — 판에 넣은 때와 갈음된 때, 지금 들여오기는 판마다 하나. 전에 만든 판은 판을 만든 때로 채우고, 원래 Word는 건드리지 않는다."""
+"""리비전 0017 — 판에 넣은 때와 갈음된 때, 지금 들여오기는 판마다 하나. 전에 만든 판은 판을 만든 때로 채우고, 원래 Word는 건드리지 않는다."""
 
 from pathlib import Path
 
@@ -29,9 +29,9 @@ def read_marks(engine: Engine) -> dict[int, tuple[str | None, str | None, bytes 
 
 
 def test_upgrade_marks_the_import_of_each_revision_and_keeps_one_current(tmp_path: Path) -> None:
-    db_path = tmp_path / "m0016.db"
+    db_path = tmp_path / "m0017.db"
     config = make_config(db_path)
-    command.upgrade(config, "0015")
+    command.upgrade(config, "0016")
     engine = create_engine(f"sqlite:///{db_path}")
     try:
         with engine.begin() as conn:
@@ -41,7 +41,7 @@ def test_upgrade_marks_the_import_of_each_revision_and_keeps_one_current(tmp_pat
         insert_import(engine, 2, "confirmed", 1)  # 옛 앱은 한 판에 하나만 넣지만, 있으면 마지막에 올린 것만 지금 것이다
         insert_import(engine, 3, "read", None)
 
-        command.upgrade(config, "0016")
+        command.upgrade(config, "0017")
 
         assert read_marks(engine) == {
             1: ("2026-12-22 09:00:00", "2026-12-22 09:00:00", b"abc"),
@@ -54,13 +54,13 @@ def test_upgrade_marks_the_import_of_each_revision_and_keeps_one_current(tmp_pat
             conn.execute(text("UPDATE word_imports SET superseded_at = '2026-12-23 11:00:00' WHERE id = 2"))
             conn.execute(text("UPDATE word_imports SET applied_at = '2026-12-23 11:00:00', revision_id = 1, state = 'created' WHERE id = 3"))
 
-        command.downgrade(config, "0015")
+        command.downgrade(config, "0016")
 
         assert {"applied_at", "superseded_at"}.isdisjoint({column["name"] for column in inspect(engine).get_columns("word_imports")})
         with engine.connect() as conn:
             assert conn.execute(text("SELECT count(*) FROM word_imports WHERE data IS NOT NULL")).scalar() == 3  # 내려도 원래 Word는 남는다
 
-        command.upgrade(config, "0016")
+        command.upgrade(config, "0017")
 
         assert "ix_word_imports_current" in {index["name"] for index in inspect(engine).get_indexes("word_imports")}
     finally:

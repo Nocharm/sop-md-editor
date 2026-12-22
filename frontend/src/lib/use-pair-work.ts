@@ -6,7 +6,7 @@
 import { useRef, useState } from "react";
 
 import { isAiAnswerLost, type AiRun, type AiRunPlan } from "./ai-run-model";
-import { checkBatch, draftBatch, getAiState, SETTLE_LIMIT, settleDrafts, type AiState, type DraftAction } from "./api-ai";
+import { checkBatch, draftBatch, getAiState, setPairCheckDismissed, SETTLE_LIMIT, settleDrafts, type AiState, type DraftAction } from "./api-ai";
 import type { DocLang } from "./api-documents";
 import { getPairs } from "./api-pairs";
 import { LAST_SAVE_WAIT_MS } from "./autosave-model";
@@ -33,13 +33,17 @@ export interface PairWork {
   run: AiRun | null;
   settling: ReadonlySet<string>; // 확인 · 버리기의 답을 기다리는 블록
   settleFailure: SettleFailure | null;
+  closing: ReadonlySet<number>; // 닫거나 되돌리는 답을 기다리는 의심의 id
+  dismissFailure: unknown; // 닫지 못한 까닭(없으면 null) — 그 의심이 이제 없으면(404) 행을 다시 읽었다
   startRun: (plan: AiRunPlan) => void;
   stopRun: () => void;
   settle: (action: DraftAction, targets: readonly DraftTarget[]) => void;
   clearNotice: (blockId: string, at: number) => void; // 사람이 본 알림을 거둔다 — at은 누른 때
+  dismiss: (checkId: number, isDismissed: boolean) => void; // "문제없음"과 그 되돌리기 — AI가 꺼져도 된다
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const NO_IDS: ReadonlySet<number> = new Set();
 
 /** 지금 — 누른 사건의 timeStamp와 견줄 수 있게 사건의 시계로(performance.now()와 같지만, 시험의 jsdom은 시작점이 다르다) */
 function readEventClock(): number {
@@ -71,6 +75,9 @@ export function usePairWork(revisionId: number): PairWork {
   const ai = useKeptResource(`ai-${revisionId}`, () => waitForLastSaves(revisionId).then(() => getAiState(revisionId)));
   const [settling, setSettling] = useState(NONE);
   const [settleFailure, setSettleFailure] = useState<SettleFailure | null>(null);
+  const [closing, setClosing] = useState(NO_IDS);
+  const [dismissFailure, setDismissFailure] = useState<unknown>(null);
+  const dismissQueue = useRef<Promise<void>>(Promise.resolve()); // 하나씩 보낸다 — 겹친 닫기의 낡은 수가 뒤에 와서 새 수를 덮지 않게
   const settleQueue = useRef<Promise<void>>(Promise.resolve()); // 하나씩 보낸다 — 답의 남은 수가 보낸 차례로 놓이게
   useRereadUntilReached(pairs);
   useRereadUntilReached(ai, { withFirst: true }); // AI 줄이 없는 것만 보고 화면을 다시 열 사람은 없다
@@ -124,6 +131,22 @@ export function usePairWork(revisionId: number): PairWork {
   function startAnew(): void {
     if (pairs.data && pairs.data.notices.size > 0) pairs.patch(dropOldNotices); // 없으면 얹지 않는다 — 얹으면 나가 있던 다시 읽기를 버리고 또 읽는다
     setSettleFailure(null);
+    setDismissFailure(null);
+  }
+
+  // 의심을 닫는 사이 그 글이 바뀌었으면(404) · 판이 얼었으면(409) · 답이 끊겼으면 어느 쪽인지 모르니 모두 다시 읽는다. 쓰기가 아니라 last-saves에는 적지 않는다
+  async function sendDismiss(checkId: number, isDismissed: boolean): Promise<void> {
+    setDismissFailure(null);
+    try {
+      const answer = await setPairCheckDismissed(checkId, isDismissed);
+      pairs.patch((shown) => ({ ...shown, rows: replaceRows(shown.rows, answer.rows) }));
+      ai.patch(() => answer.state);
+    } catch (error) {
+      setDismissFailure(error);
+      reread();
+    } finally {
+      setClosing((current) => new Set([...current].filter((id) => id !== checkId)));
+    }
   }
 
   return {
@@ -132,6 +155,13 @@ export function usePairWork(revisionId: number): PairWork {
     run,
     settling,
     settleFailure,
+    closing,
+    dismissFailure,
+    dismiss(checkId, isDismissed) {
+      if (closing.has(checkId)) return;
+      setClosing((current) => new Set([...current, checkId]));
+      dismissQueue.current = dismissQueue.current.then(() => sendDismiss(checkId, isDismissed));
+    },
     startRun(plan) {
       startAnew();
       start(plan);

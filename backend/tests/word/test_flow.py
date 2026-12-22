@@ -19,7 +19,7 @@ W, H = 1_828_800, 457_200  # 상자 크기(EMU)
 
 
 def text_nodes(text: str) -> tuple[Paragraph, ...]:
-    return tuple(Paragraph(runs=(Run(line),), path="p") for line in text.split("\n")) if text else ()
+    return tuple(Paragraph(runs=(Run(line),), path="p", index=number) for number, line in enumerate(text.split("\n"), start=1)) if text else ()
 
 
 def box(ident: int, geom: str, x: int, y: int, text: str, *, w: int = W, h: int = H, line: bool = True) -> Shape:

@@ -40,6 +40,7 @@ REPORT_LEVELS: Mapping[str, str] = {
     "field_empty": MUST,  # 값이 저장되지 않은 Word 필드 — 〔필드 이름〕을 두었다
     "image_unusable": MUST,  # 쓸 수 없는 그림(TIFF · 바깥에 연결된 그림) — 자리만 두었다
     "image_cropped": MUST,  # Word에서 자른 그림 — 자르기 전 그림이 들어간다
+    "image_turned": MUST,  # Word에서 돌리거나 뒤집은 그림 — 그 전 그림이 들어간다
     "marks_on_picture_lost": MUST,  # 사진 위에 얹은 도형 — 글만 남았다(count = 도형 수)
     "graphic_lost": MUST,  # 도형 · 차트 — 자리와 글만 남았다(흐름도로 읽히면 flow_draft, 그 밖에 자리를 못 찾은 글도 이것)
     "flow_draft": MUST,  # 도형 흐름도를 Mermaid 초안으로 바꿨다(D63)
@@ -62,6 +63,7 @@ REPORT_LEVELS: Mapping[str, str] = {
     "header_footer_dropped": NOTE,
     "comments_dropped": NOTE,
     "hidden_dropped": NOTE,  # count = 글자 수
+    "hidden_object_dropped": NOTE,  # 숨긴 글에 든 그림 · 도형 · 각주(count = 수)
     "format_dropped": NOTE,  # 밑줄 · 글자색 · 쪽 나눔
     "tracked_accepted": NOTE,
     "letter_list_plain": NOTE,  # a. · 가. 항목 — 글자를 그대로 둔 문단

@@ -15,7 +15,18 @@ export interface AiState {
   is_on: boolean; // 거짓이면 만들기 · 번역 확인을 그리지 않는다(초안 확인 · 문제없음은 그대로)
   can_check: boolean; // 번역 확인 · 문제없음을 누를 수 있다
   drafts: DraftWork[]; // 내가 쓸 수 있는 언어만 — 초안의 확인 · 버리기도 이 언어에만
-  check: { seen: number; suspects: number; batches: string[][] }; // 묶음은 아직 안 본 짝
+  check: AiCheckState;
+}
+
+/** 물을 수 없어 뺀 짝의 까닭 — 문구는 pairs.ai.skipped.<code>. 서버가 먼저 새 까닭을 더해도 화면은 코드 이름으로 */
+export type CheckSkipReason = "missing" | "same_text" | "other_kind" | "other_shape" | "draft" | "too_long";
+
+export interface AiCheckState {
+  seen: number; // 본 짝 — 의심이 없는 것도
+  suspects: number; // 닫지 않은 의심
+  unseen: number; // 안 본 짝 — 권한과 상관없이 센 수(읽기만 하는 사람 · 얼린 판은 batches가 비어도 있다). "안 본 짝 n"은 이것만 쓴다
+  skipped: Readonly<Record<string, number>>; // 물을 수 없어 뺀 짝 — 까닭마다 수
+  batches: string[][]; // 아직 안 본 짝의 묶음 — 물을 수 있는 사람에게만
 }
 
 /** 못 만든 까닭 — 문구는 ai.reason.<code> */
@@ -74,7 +85,7 @@ export function checkBatch(revisionId: number, blockIds: string[], signal: Abort
   return apiFetch<AiRunResult>(`/api/ai/revisions/${revisionId}/check`, buildInit("POST", { block_ids: blockIds }, signal));
 }
 
-/** "문제없음"과 그 취소 — 404 pair_check_not_found(그사이 글이 바뀌어 결과가 없다), 403 not_allowed */
+/** "문제없음"과 그 취소 — 404 pair_check_not_found(그사이 글이 바뀌어 결과가 없다 — 다시 읽는다), 403 not_allowed. AI가 꺼져도 된다 */
 export function setPairCheckDismissed(checkId: number, dismissed: boolean): Promise<{ rows: PairRow[]; state: AiState }> {
   return apiFetch<{ rows: PairRow[]; state: AiState }>(`/api/ai/pair-checks/${checkId}`, buildInit("PATCH", { dismissed }));
 }

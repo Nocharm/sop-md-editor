@@ -644,9 +644,12 @@ def test_pictures_the_pdf_cannot_draw_are_reported_instead_of_refusing_the_file(
     assert client.get(f"/api/revisions/{ids.revision_id}/pdf", headers=as_user("qa.member")).status_code == 200
 
 
-def test_a_cropped_picture_is_listed_with_its_report(client: TestClient) -> None:
-    cropped = f.make_drawing_run("photo.png", cx=1_800_000, cy=1_200_000).replace("</a:blip>", "</a:blip><a:srcRect l=\"10000\"/>").replace("/><a:stretch>", '/><a:srcRect l="10000"/><a:stretch>')
-    view = read_import(client, build_korean_docx(para(cropped), media={"photo.png": make_picture()}))
+@pytest.mark.parametrize(
+    ("change", "code"), [(("<a:stretch>", '<a:srcRect l="10000"/><a:stretch>'), "image_cropped"), (("<a:xfrm>", '<a:xfrm rot="5400000">'), "image_turned")], ids=["cropped", "turned"]
+)
+def test_a_picture_changed_in_word_is_listed_with_its_report(client: TestClient, change: tuple[str, str], code: str) -> None:
+    changed = f.make_drawing_run("photo.png", cx=1_800_000, cy=1_200_000).replace(*change)
+    view = read_import(client, build_korean_docx(para(changed), media={"photo.png": make_picture()}))
 
-    assert [item["code"] for item in view["report"] if item["level"] == "must"] == ["image_cropped"]
+    assert [item["code"] for item in view["report"] if item["level"] == "must"] == [code]
     assert [(image["kind"], image["needs_png"]) for image in view["images"]] == [("png", False)]

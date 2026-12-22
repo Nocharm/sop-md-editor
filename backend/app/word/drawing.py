@@ -16,7 +16,7 @@ A = x.A_NS
 WPC = "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
 WPG = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"
 WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
-PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+PIC = x.PIC_NS
 
 A_GRAPHIC = f"{{{A}}}graphic"
 A_XFRM, A_OFF, A_EXT, A_CH_OFF, A_CH_EXT = (

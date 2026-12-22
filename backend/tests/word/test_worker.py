@@ -15,6 +15,7 @@ from app.word import convert as convert_module
 from app.word import worker
 from app.word.draft import ImportDraft
 from app.word.types import WordLimits
+from app.word.view_copy import build_view_copy
 from tests.word import worker_targets as targets
 from tests.word.shapes import build_shapes
 
@@ -313,6 +314,14 @@ def test_a_picture_the_child_cuts_short_is_crashed() -> None:
     assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc/self/oom_score_adj는 리눅스에만 있다")
+def test_the_kernel_takes_the_child_before_the_app_when_memory_runs_out() -> None:
+    outcome = run("read_oom_score")
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    assert dict(outcome.value.counts) == {"n": 1000}  # type: ignore[union-attr]
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_NPROC · RLIMIT_FSIZE는 리눅스에서만 건다")
 def test_after_reading_the_request_the_child_can_neither_fork_nor_write_files() -> None:
     outcome = run("try_forbidden_things")
@@ -349,6 +358,80 @@ def test_control_characters_in_a_refusal_code_are_a_parse_error() -> None:
 
     assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
     assert "FORGED" not in repr(outcome)
+
+
+# --- 보기용 사본(W7) — 같은 자식 · 같은 한도, 답은 바이트 하나 ---
+
+
+def run_view_child(mode: str, **options):  # type: ignore[no-untyped-def]
+    return worker.run_view_worker_sync(b"x", _target=(CHILDREN, mode), _child_module=CHILDREN, **options)
+
+
+def test_the_view_entry_points_cannot_name_another_target() -> None:
+    parameters = inspect.signature(worker.run_view_worker_sync).parameters
+
+    assert {name for name in parameters if not name.startswith("_")} == {"data", "limits", "is_plain", "timeout_s", "memory_mib"}
+    assert parameters["_target"].default == ("app.word.view_copy", "build_view_copy")
+    assert set(inspect.signature(worker.run_view_worker).parameters) == {"data", "limits", "is_plain"}
+
+
+def test_the_view_copy_comes_back_equal_to_the_in_process_one() -> None:
+    for name, data in build_shapes().items():
+        outcome = worker.run_view_worker_sync(data)
+
+        assert (outcome.outcome, outcome.error_class) == ("ok", None), name
+        assert outcome.value == build_view_copy(data), name
+    plain = asyncio.run(worker.run_view_worker(data, is_plain=True)).value
+    assert plain == build_view_copy(data, is_plain=True) != outcome.value
+
+
+def test_a_file_we_do_not_take_is_refused_the_same_way_for_the_view() -> None:
+    outcome = asyncio.run(worker.run_view_worker(b"%PDF-1.4"))
+
+    assert (outcome.outcome, outcome.code) == ("rejected", "pdf")
+    assert worker.run_view_worker_sync(b"x" * 11, WordLimits(max_file_bytes=10)).what == "file"
+
+
+def test_a_failure_while_making_the_view_keeps_only_the_class_name() -> None:
+    outcome = worker.run_view_worker_sync(b"abc", _target=(TARGETS, "raise_with_text"))
+
+    assert (outcome.outcome, outcome.code, outcome.error_class) == ("failed", worker.PARSE_ERROR, "ValueError")
+    assert "secret" not in repr(outcome)
+
+
+def test_a_view_over_the_limit_stops_inside_the_child() -> None:
+    outcome = worker.run_view_worker_sync(b"abc", WordLimits(max_file_bytes=1000), _target=(TARGETS, "view_too_big"))
+
+    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("failed", worker.RESULT_TOO_LARGE, "view", 2000)
+
+
+@pytest.mark.parametrize("mode", ["view_no_blob", "view_two_blobs", "view_empty", "view_negative", "view_bool", "view_extra_key", "view_draft_instead", "not_json"])
+def test_a_view_reply_with_a_wrong_shape_is_a_parse_error(mode: str) -> None:
+    outcome = run_view_child(mode, timeout_s=20)
+
+    assert (outcome.outcome, outcome.code, outcome.value) == ("failed", worker.PARSE_ERROR, None), mode
+
+
+@pytest.mark.parametrize(("mode", "what", "limit"), [("view_lies_bigger", "view", 2000), ("view_long_meta", "meta", worker.MAX_VIEW_META_BYTES)])
+def test_a_view_that_promises_too_much_is_refused_without_waiting(mode: str, what: str, limit: int) -> None:
+    started = time.monotonic()
+    outcome = run_view_child(mode, limits=WordLimits(max_file_bytes=1000), timeout_s=20)
+
+    assert (outcome.outcome, outcome.code, outcome.what, outcome.limit) == ("failed", worker.RESULT_TOO_LARGE, what, limit)
+    assert time.monotonic() - started < 10
+
+
+def test_a_view_cut_short_is_crashed_and_a_silent_child_is_timed_out() -> None:
+    assert run_view_child("view_short", timeout_s=20).code == worker.CRASHED
+    assert run_view_child("never_answer", timeout_s=2).code == worker.TIMEOUT
+
+
+def test_a_view_reply_is_not_taken_for_a_draft() -> None:
+    assert run_view_child("view_ok", timeout_s=20).value == b"abc"
+    assert run_child("view_ok", timeout_s=20).code == worker.PARSE_ERROR
+
+
+# --- 기다림의 부품 ---
 
 
 def test_reading_one_byte_at_a_time_does_not_cost_an_object_per_byte() -> None:

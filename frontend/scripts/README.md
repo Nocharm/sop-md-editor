@@ -1,8 +1,8 @@
 # frontend/scripts
 
-## pw-smoke.mjs — 한 언어 한 바퀴 + 두 언어 + 백업 탭 + 직원 동기화 탭 + 검토 + 흐름도 스모크
+## pw-smoke.mjs — 한 언어 한 바퀴 + 두 언어 + 백업 탭 + 직원 동기화 탭 + 검토 + 흐름도 + AI 스모크
 
-브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11), 관리 백업 탭(12), 관리 직원 동기화 탭(13), 3단계 검토(14~17), 4단계 흐름도(18~22)를 스물두 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
+브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11), 관리 백업 탭(12), 관리 직원 동기화 탭(13), 3단계 검토(14~17), 4단계 흐름도(18~22), 6단계 AI(27~30)를 스물여섯 단계로 돈다(번호 23~26은 5단계 Word 들여오기의 자리라 비워 둔다). 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
 
 1. new-document — qa.member로 새 SOP 문서(ko) 만들기 → 편집 화면
 2. insert-blocks — 장 `# 5` · 조항 `## 5.1` · Why 상자(안에 글과 아이콘 `:icon[goggles]`, 임시 등록) · 병합 표 · 그림 넣기 → Saved · 미리보기에 `colspan` · 아이콘 · 그림, 표와 그림은 상자 밖
@@ -26,10 +26,14 @@
 20. flowchart-pair — `+ English` → 영어 사본의 상자 · 답 · 장 이름을 번역 → 한국어에서 그리기 창으로 상자 하나 더함 → 영어 검사에 `pair_flowchart_boxes` 막음 → 고치기 → 영어 상자 글은 그대로이고 새 상자만 한국어 글 · 모양은 한국어와 같음 → 검사가 `pair_flowchart_text`로 그 상자만 가리킴
 21. flowchart-review — dev.admin이 차수를 열고 qa.member를 검토자로 → 검토 화면에서 처리 상자를 누르면 상자 글 전체가 골라지고(`getSelection()`) 고침 제안 → API 의견이 제안 · 닻 ok → dev.admin 편집 화면에서 받기 → 그 상자 글만 바뀌고 모양(칸 · 화살표)과 울타리의 다른 줄은 그대로
 22. flowchart-freeze-compare — 얼림(영어 쪽에 남은 따라 고칠 것을 알리는 확인 창을 지나) → 두 세트 PDF · 발행 → 다음 판에서 상자 글 하나 고침 → API compare가 바뀐 상자 하나(옛 · 새 쪽 모두, 더함 · 뺌 없음, 배치만 아님) → 비교 화면의 미리보기에서 두 그림에 `md-flow-changed` 상자가 하나씩
+27. ai-draft — dev.admin이 새 문서(ko)를 만들어 머리 칸을 채우고, **가짜 AI가 아는 낱말로만 쓴** 본문을 넣는다(장마다 하나: 문단 · 목록 둘(하나는 아이콘 `:icon[goggles]`) · 병합 표(`원료 || 장갑`) · 문단 · 흐름도 상자 셋) → `+ English` → 한국어 문단 하나(`30분` → `20분`)를 고침 → 영어 검사에 `pair_wrong_lang` 경고(AI를 한 번도 안 부른 채 — API `check.seen` 0) → `lang-tab-pairs` → `pairs-ai-draft-en`("Make drafts 10 → English")을 눌러 `pairs-ai-progress`가 "Drafts 10 / 10 · Finished."이고 `pairs-ai-failed`는 없음 → 영어 원문: 표지가 **여섯 블록에만** `.ai-draft`(장 제목 넷은 템플릿 이름으로 바뀌고 표시 없음) · 두 언어의 블록 표지 차례 · 표 줄의 모양(칸은 T, `||` · `^^` 그대로) · 아이콘 차례 · 흐름도 상자 id · 종류 · 화살표(API parse)가 짝과 같고 상자 글에 한글 낱말이 없음 · API 행의 초안 6 · 남은 만들기 0 → 영어 편집 화면의 검사 알약 `check-count-block`이 "Blocking 6"이고 막음 여섯이 모두 `ai_draft`("AI wrote this text …") → 얼림을 누르면 **창 없이**(번역 확인을 쓴 적 없는 판은 AI 안내 창이 없다) `freeze-blocked`의 항목 여섯이 모두 그것
+28. ai-confirm — 짝 보기를 새로 열어 `pairs-ai-next`("Drafts to confirm 6")를 누름 → 첫 초안 행이 고르고 포커스됨(이때 표시가 든 채로 PDF를 읽어 `ai-draft`가 없고 `weighing`이 있음) → 0.5초 뒤(포커스가 온 0.4초 안의 Enter는 일부러 안 듣는다) Enter **한 번** → `pairs-draft-<i>-en`이 그 행에서만 사라지고(API 초안 5) 고른 행이 다음 초안 행(포커스째) → 장 제목 행의 `pairs-chapter-<i>`("Confirm chapter (n)")를 누르고 `pairs-ask-yes-<i>`로 그 장의 n개만(API 수로 대조) 확인, 남은 장이 없을 때까지 → `pairs-ai-next`가 없고 API 초안 0 · 영어 원문에 `ai-draft` 없음 → 영어 원문의 저장 기록(`/sources/en/snapshots`)에 `ai_draft` **하나**(한 번 돌린 만들기) → PDF(`/pdf`)를 backend 가상환경의 pypdf로 읽어 `ai-draft` 글자가 없고 영어 초안 낱말(`weighing`)이 있음
+29. ai-check — 영어 문단의 `20 minutes`를 `20 hours`로 → 영어 검사에 `pair_units`("carry different units") 경고(AI 없이 — `check.seen` 0 · `check-count-suspect` 없음) → 짝 보기의 `pairs-ai-check`("Check translations n", n은 서버의 안 본 짝 수) → "Checked n / n · Finished." → `data-suspect="open"` 행이 **하나**(`pairs-suspect-<i>` `data-verdict="meaning"` · 까닭 줄이 있음 · `pairs-ai-check-summary`의 `data-suspects` 1 · `pairs-ai-check-note`) → 영어 편집 화면의 알약에 `check-count-suspect`("Suspect 1") → 짝 보기의 `pairs-suspect-dismiss-<i>`("No problem") → 행이 `dismissed` · API 의심 0 · 본 짝 수는 그대로 · 편집 화면 알약에서 의심이 사라짐 → 한국어 문단을 고치면(`동안` → `안에`) API 안 본 짝 +1 · 본 짝 −1, 짝 보기 요약이 "Not seen n"
+30. ai-down — 한국어 끝에 문단 둘을 더함(영어에 없음) → 첫 문단의 `pairs-make-<i>`로 초안 하나(가짜 AI 정상) → 가짜 AI를 `503`으로 → 둘째 문단의 `pairs-make-<i>` → `pairs-ai-error`가 "The company AI model …"이고 `pairs-ai-stop`이 없음(멈춤), 영어에 아무것도 안 들어감 → 모델이 꺼진 채로 `pairs-confirm-<i>-en`으로 첫 초안 확인(API 초안 0 · 만들 블록 1) → 영어 편집 화면에서 그 글을 고쳐 저장(서버 원문에 반영) · PDF 받기(`ai-draft` 없음) → 영어 검사의 "Missing here" 고치기로 둘째 문단의 사본을 넣고 → 얼림(창은 AI 안내 하나뿐이고 "Pairs AI has not looked at: 2" — 수를 못 읽었다는 창 · 저장하지 못한 글 · 열린 의견이 뜨면 실패) → frozen. **끝에서 가짜 AI의 장면을 `normal`로 되돌린다**(실패해도 되돌린다)
 
 ### 돌리기 (처음 한 번 + 매번)
 
-**새 DB**로 시작한다 — 아이콘 키 `goggles`와 문서 번호가 겹치면 2 · 7 · 8단계가 실패한다. 터미널 다섯 — 가짜 HR 서버(13단계), 가짜 SMTP 서버(14~17단계), backend, frontend, 스모크.
+**새 DB**로 시작한다 — 아이콘 키 `goggles`와 문서 번호가 겹치면 2 · 7 · 8단계가 실패한다. 터미널 여섯 — 가짜 HR 서버(13단계), 가짜 SMTP 서버(14~17단계), 가짜 AI 서버(27~30단계), backend, frontend, 스모크.
 
 ```bash
 # 터미널 1 — 가짜 HR 서버 :9787(13단계, backend/ 에서 — 합성 직원 · 부서, 표준 라이브러리만)
@@ -41,11 +45,15 @@ cd backend
 rm -rf smoke-mail   # 지난 판의 메일이 남지 않게(스크립트는 이 판의 문서 제목으로 메일을 고르니 남아도 틀리진 않는다)
 .venv/bin/python -m scripts.fake_smtp_server --out ./smoke-mail --port 9788
 
+# 터미널 2b — 가짜 AI 서버 :9789(27~30단계, backend/ 에서 — 사내 AI를 흉내 낸 OpenAI 호환 서버, 표준 라이브러리만. 단계가 장면을 /_mode로 바꾸고 끝에 normal로 되돌린다)
+cd backend
+.venv/bin/python -m scripts.fake_ai_server --port 9789
+
 # 터미널 3 — backend :8787, 새 sqlite 파일
 cd backend
 rm -f smoke.db
 rm -rf smoke-backups   # 12단계가 폴더를 새로 만든다 — 지난 요청 줄은 DB와 함께 사라진다
-DATABASE_URL=sqlite+aiosqlite:///./smoke.db AUTH_MODE=dev APP_SYSADMINS=dev.admin APP_BACKUP_DIR=./smoke-backups N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token SMTP_HOST=127.0.0.1 SMTP_PORT=9788 MAIL_FROM=sop@example.test MAIL_DOMAIN=example.test APP_PUBLIC_URL=http://localhost:3787 .venv/bin/uvicorn app.main:app --port 8787
+DATABASE_URL=sqlite+aiosqlite:///./smoke.db AUTH_MODE=dev APP_SYSADMINS=dev.admin APP_BACKUP_DIR=./smoke-backups N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token SMTP_HOST=127.0.0.1 SMTP_PORT=9788 MAIL_FROM=sop@example.test MAIL_DOMAIN=example.test APP_PUBLIC_URL=http://localhost:3787 AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake .venv/bin/uvicorn app.main:app --port 8787
 
 # 터미널 4 — frontend :3787
 cd frontend
@@ -68,6 +76,10 @@ cd backend
 Remove-Item -Recurse -ErrorAction SilentlyContinue smoke-mail
 .venv\Scripts\python -m scripts.fake_smtp_server --out .\smoke-mail --port 9788
 
+# 터미널 2b — 가짜 AI 서버 :9789(27~30단계, backend\ 에서)
+cd backend
+.venv\Scripts\python -m scripts.fake_ai_server --port 9789
+
 # 터미널 3 — backend :8787, 새 sqlite 파일
 cd backend
 Remove-Item -ErrorAction SilentlyContinue smoke.db
@@ -75,6 +87,7 @@ Remove-Item -Recurse -ErrorAction SilentlyContinue smoke-backups   # 12단계가
 $env:DATABASE_URL = "sqlite+aiosqlite:///./smoke.db"; $env:AUTH_MODE = "dev"; $env:APP_SYSADMINS = "dev.admin"; $env:APP_BACKUP_DIR = "./smoke-backups"
 $env:N8N_HR_URL = "http://127.0.0.1:9787/webhook/hr"; $env:N8N_HR_TOKEN = "fake-hr-token"   # 13단계 — HR_SYNC_ENABLED는 켜지 않는다
 $env:SMTP_HOST = "127.0.0.1"; $env:SMTP_PORT = "9788"; $env:MAIL_FROM = "sop@example.test"; $env:MAIL_DOMAIN = "example.test"; $env:APP_PUBLIC_URL = "http://localhost:3787"   # 14~17단계 — 메일이 켜진다
+$env:AI_ENABLED = "true"; $env:AI_BASE_URL = "http://127.0.0.1:9789/v1"; $env:AI_MODEL = "fake"   # 27~30단계 — AI가 가짜 서버로 켜진다(토큰은 없어도 된다)
 .venv\Scripts\uvicorn app.main:app --port 8787
 
 # 터미널 4 — frontend :3787
@@ -94,7 +107,9 @@ node frontend/scripts/pw-smoke.mjs
 |---|---|
 | `BASE_URL` | 프런트 주소(기본 `http://localhost:3787`) — `/api`도 이 주소로 간다(Next 프록시) |
 | `HEADED=1` | 창을 띄워 본다(기본은 headless) |
-| `SHOTS=1` | 통과한 단계의 화면도 `.dev/smoke/shots/`에 남긴다(보고용 — 4a 충돌 막대 · 5a 다른 사람 읽기 전용 · 7a 얼림 막힘 · 7b 발행 화면 · 10a 짝 보기 숫자 다름 행 · 11a 두 언어 얼림 막힘 · 14a 차수 초안 · 15a 카드 셋 · 16a 받은 뒤 · 17a 얼림 확인 창 포함, 11단계의 PDF는 `11-two-set.pdf`, 18a 그리기 창 · 18b 미리보기 그림 · 19a 놓일 자리 표시 · 19b 초안 PDF `19b-flowchart-draft.pdf` · 20a 상자 짝 막음 · 20b 같은 글 경고 · 21a 상자를 골라 제안 · 21b 받은 뒤 · 22a 두 세트 PDF `22a-flowchart-two-set.pdf` · 22b 비교 화면의 표시) |
+| `FAKE_AI_URL` | 가짜 AI 서버 주소(기본 `http://127.0.0.1:9789`) — 단계가 장면을 바꾸러 `/_mode`만 부른다. backend의 `AI_BASE_URL`은 그쪽 `/v1`이어야 한다 |
+| `SMOKE_PYTHON` | 28단계가 PDF 글을 읽을 파이썬(기본 `backend/.venv`의 것 — pypdf가 든다) |
+| `SHOTS=1` | 통과한 단계의 화면도 `.dev/smoke/shots/`에 남긴다(보고용 — 4a 충돌 막대 · 5a 다른 사람 읽기 전용 · 7a 얼림 막힘 · 7b 발행 화면 · 10a 짝 보기 숫자 다름 행 · 11a 두 언어 얼림 막힘 · 14a 차수 초안 · 15a 카드 셋 · 16a 받은 뒤 · 17a 얼림 확인 창 포함, 11단계의 PDF는 `11-two-set.pdf`, 18a 그리기 창 · 18b 미리보기 그림 · 19a 놓일 자리 표시 · 19b 초안 PDF `19b-flowchart-draft.pdf` · 20a 상자 짝 막음 · 20b 같은 글 경고 · 21a 상자를 골라 제안 · 21b 받은 뒤 · 22a 두 세트 PDF `22a-flowchart-two-set.pdf` · 22b 비교 화면의 표시 · 27a 초안이 든 짝 보기 · 27b 초안 때문에 얼림이 막힘 · 28a Enter 한 번 · 28b 초안이 다 확인됨 · 29a 의심 행 · 29b 알약의 의심 · 30a 모델이 거절한 까닭 · 30b 모델이 꺼진 채 얼림) |
 
 ```bash
 HEADED=1 BASE_URL=http://localhost:3787 node frontend/scripts/pw-smoke.mjs
@@ -109,5 +124,6 @@ $env:HEADED = "1"; $env:BASE_URL = "http://localhost:3787"; node frontend/script
 - 시스템에 Chrome이 있어야 한다(`channel: "chrome"`). 3 · 4단계는 자동 저장 3초를 기다려 한 번 도는 데 1~2분 걸린다.
 - 6 · 7 · 11단계는 서버가 Typst로 PDF를 조판한다 — backend 의존성이 깔려 있어야 한다.
 - 9~11단계는 7단계가 연 판 2에서 이어 간다 — 한 단계만 따로 돌릴 수 없다. 12단계는 다른 단계와 독립이지만 backend에 `APP_BACKUP_DIR=./smoke-backups`가 있어야 한다(없으면 상태가 `off`로 실패). 14~17단계는 이어 간다(14가 만든 문서를 15~17이 쓴다). 18~22단계도 이어 간다 — 18이 새 문서를 만들고 19~22가 그것을 쓰며(19는 18의 그림, 20은 19의 그림을 쓴다) 따로 설정할 것은 없다. 18~22는 서버가 SVG를 그리고 Typst가 PDF를 조판하므로 backend 의존성이 깔려 있어야 하고, 21 · 22는 14~17과 같은 가짜 SMTP 설정에서 돈다 — 14가 서 있어야 한다. 가짜 SMTP 서버가 `backend/smoke-mail`에 쓰고(폴더가 다르면 `SMOKE_MAIL_DIR`), backend의 `SMTP_*` · `MAIL_*` · `APP_PUBLIC_URL`이 없으면 메일이 꺼져 14단계가 메일을 못 찾아 실패한다(메일 고리가 15초라 최대 40초 기다린다). 13단계도 독립이지만 가짜 HR 서버와 backend `N8N_HR_URL` · `N8N_HR_TOKEN`이 있어야 하고(없으면 설정됨이 거짓이라 실패), `HR_SYNC_ENABLED`는 켜지 않는다(꺼짐을 확인한다). 새 DB여야 새 직원 8 · 새 부서 4가 맞는다 — 같은 DB에 두 번 돌리면 미리 보기 수가 달라 실패한다.
+- 27~30단계는 AI를 쓴다 — **backend에 `AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake`와 가짜 AI 서버가 없으면 27단계가 그 까닭을 말하며 실패하고 멈춘다**(그 앞 22단계는 AI 없이 설정해도 그대로 돈다). 28~29는 27이 만든 문서를 잇고(27 → 28 → 29 → 30), 27은 2 · 8단계가 만든 아이콘 `goggles`(정식 — 없으면 얼림이 `icon_unknown`으로 막힌다)와 흐름도 해석 호출에 18단계의 dev.admin 연결을 쓴다. 문서는 가짜 AI가 아는 한글 낱말(`backend/scripts/fake_ai_server.py`의 `KO_TO_EN`)만으로 썼다 — 모르는 낱말이 남은 답은 `language`로 걸러져 초안이 안 들어간다. 같은 문서를 backend 시험(`backend/tests/ai/test_smoke_document.py`)도 같은 API로 돌리니, 문서 글을 고치면 그쪽도 함께. 가짜 AI는 배선 확인용이라 번역 품질의 근거가 아니다. 29단계의 의심은 가짜 AI의 규칙(숫자 · 단위가 다르면 meaning)이 낸 것이다. 30단계는 얼린 판으로 끝난다.
 - 스크립트는 로그인 대신 dev 모드(`smde.devUser` · `X-Dev-User`)를 쓴다 — `AUTH_MODE=dev`가 아닌 서버에는 돌리지 않는다. 운영 · 개발 서버 DB에 돌리지 않는다(문서 · 아이콘이 남는다).
 - 화면 문구는 영어(`smde.lang=en`)로 맞춰 읽는다.

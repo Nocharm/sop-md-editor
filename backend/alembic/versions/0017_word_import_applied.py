@@ -1,7 +1,7 @@
 """word_imports — when a reading was put into its revision and when another one replaced it
 
-Revision ID: 0016
-Revises: 0015
+Revision ID: 0017
+Revises: 0016
 Create Date: 2026-12-23
 
 A revision can be imported again, and readings can be applied in another order than they were uploaded. The one that made the text
@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0016"
-down_revision: str | Sequence[str] | None = "0015"
+revision: str = "0017"
+down_revision: str | Sequence[str] | None = "0016"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -31,7 +31,7 @@ def upgrade() -> None:
         "UPDATE word_imports SET applied_at = (SELECT revisions.created_at FROM revisions WHERE revisions.id = word_imports.revision_id)"
         " WHERE state <> 'read' AND revision_id IS NOT NULL"
     )
-    # 0015까지의 앱은 한 판에 하나만 넣는다 — 그래도 여럿이면 옛 규칙(마지막에 올린 것)대로 하나만 남긴다. 파일은 지우지 않는다
+    # 0016까지의 앱은 한 판에 하나만 넣는다 — 그래도 여럿이면 옛 규칙(마지막에 올린 것)대로 하나만 남긴다. 파일은 지우지 않는다
     op.execute(
         "UPDATE word_imports SET superseded_at = applied_at WHERE state <> 'read' AND revision_id IS NOT NULL AND EXISTS ("
         "SELECT 1 FROM word_imports AS later WHERE later.revision_id = word_imports.revision_id AND later.state <> 'read' AND later.id > word_imports.id)"

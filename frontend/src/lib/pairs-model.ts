@@ -14,16 +14,22 @@ export type PairRequest =
   | { type: "confirm"; blockId: string; lang: DocLang | null; isMovingOn: boolean; pressedAt: number } // lang이 없으면 그 행의 초안 모두, pressedAt은 누른 사건의 timeStamp
   | { type: "ask-discard"; blockId: string; lang: DocLang }
   | { type: "ask-chapter"; blockId: string }
-  | { type: "answer"; isYes: boolean };
+  | { type: "answer"; isYes: boolean }
+  | { type: "dismiss"; blockId: string; checkId: number; isDismissed: boolean }; // 의심을 "문제없음"으로 닫거나 되돌린다
 
 /** 아직 아무도 확인하지 않은 AI 초안이 있는 행 — 누가 쓸 수 있는지와 상관없이 */
 export function hasDraft(row: PairRow): boolean {
   return LANG_ORDER.some((lang) => row[lang]?.is_draft);
 }
 
-/** 살펴볼 행인가 — 검사가 붙었거나, 아직 아무도 확인하지 않은 AI 초안 */
+/** 닫지 않은 AI 의심이 선 행 — 닫은 의심은 되돌릴 수 있게 행에 남아도 살펴볼 것이 아니다 */
+export function hasOpenSuspect(row: PairRow): boolean {
+  return row.suspect !== null && row.suspect.dismissed_by === null;
+}
+
+/** 살펴볼 행인가 — 검사가 붙었거나, 아직 아무도 확인하지 않은 AI 초안이거나, 닫지 않은 의심 */
 function needsLook(row: PairRow): boolean {
-  return row.issues.length > 0 || hasDraft(row);
+  return row.issues.length > 0 || hasDraft(row) || hasOpenSuspect(row);
 }
 
 /** 살펴볼 행의 색인(위에서 아래) */
@@ -41,6 +47,17 @@ export function stepMismatch(rows: readonly PairRow[], current: number | null, d
   if (direction === 1) return indexes.find((index) => current === null || index > current) ?? null;
   const before = indexes.filter((index) => current === null || index < current);
   return before.length > 0 ? before[before.length - 1] : null;
+}
+
+// ── 번역 확인
+
+const SKIP_ORDER: readonly string[] = ["missing", "same_text", "other_kind", "other_shape", "draft", "too_long"];
+
+/** 물을 수 없어 뺀 짝 — 까닭마다 수, 수가 0인 것은 뺀다. 아는 까닭은 정한 차례로, 서버가 먼저 더한 까닭은 그 뒤에 코드 이름으로 */
+export function listSkipped(state: AiState | null): { reason: string; count: number }[] {
+  const entries = Object.entries(state?.check.skipped ?? {}).filter(([, count]) => count > 0);
+  const rank = (reason: string) => (SKIP_ORDER.includes(reason) ? SKIP_ORDER.indexOf(reason) : SKIP_ORDER.length);
+  return entries.map(([reason, count]) => ({ reason, count })).sort((a, b) => rank(a.reason) - rank(b.reason) || a.reason.localeCompare(b.reason));
 }
 
 // ── AI 초안
@@ -135,6 +152,8 @@ export interface RowWork {
   changed: ChangedReason | null; // 알림 — 서버가 건너뛴 것은 다른 탭에서 확인해 이제 초안이 아닌 행에도
   chapterDrafts: number; // 이 행이 장 제목이면 그 장에서 내가 확인할 초안 수
   ask: PairAsk | null;
+  canDismiss: boolean; // 문제없음을 누르고 되돌릴 수 있다(서버 can_check) — AI가 꺼져도
+  isClosing: boolean; // 이 행의 의심을 닫거나 되돌리는 답을 기다린다
 }
 
 /** 못 만든 것 하나 — 목록에서 그 행으로 간다 */
@@ -159,9 +178,11 @@ export interface PairViewInput {
   settling: ReadonlySet<string>;
   notices: ReadonlyMap<string, RowNotice>;
   ask: PairAsk | null;
+  closing?: ReadonlySet<number>; // 닫거나 되돌리는 답을 기다리는 의심의 id
 }
 
 // 같은 뜻이면 늘 같은 배열 — 행에 넘겨도 답이 올 때마다 다시 그려지지 않는다
+const NO_CLOSING: ReadonlySet<number> = new Set();
 const LANG_SETS: readonly (readonly DocLang[])[] = [[], ["en"], ["ko"], ["en", "ko"]];
 
 function readWritable(state: AiState | null): readonly DocLang[] {
@@ -189,7 +210,7 @@ function buildFailureKey(lang: DocLang | null, blockId: string): string {
 }
 
 /** 화면이 그릴 AI 일 모두 — 서버가 보낸 것(행 · AiState)과 지금 돌리는 것 · 보내는 것에서 */
-export function buildPairView(rows: readonly PairRow[], { state, run, settling, notices, ask }: PairViewInput): PairView {
+export function buildPairView(rows: readonly PairRow[], { state, run, settling, notices, ask, closing = NO_CLOSING }: PairViewInput): PairView {
   const writable = readWritable(state);
   const chapters = groupByChapter(rows, writable, settling);
   const untranslated = new Map(state?.is_on ? state.drafts.map(({ lang, batches }) => [lang, new Set(batches.flat())]) : []); // AI가 꺼졌으면 만들 것이 없다
@@ -221,6 +242,8 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
       changed: readNotice(row),
       chapterDrafts: chapters.get(blockId)?.length ?? 0,
       ask: ask?.blockId === blockId ? ask : null,
+      canDismiss: state?.can_check === true,
+      isClosing: row.suspect !== null && closing.has(row.suspect.id),
     };
   }
 

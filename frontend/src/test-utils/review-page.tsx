@@ -51,6 +51,7 @@ export function makeRevision(langs: DocLang[] = ["ko"], state: RevisionDetail["s
     actions: [],
     addable_langs: [],
     review: { round: null, open_counts: {} },
+    imported: null,
   };
 }
 

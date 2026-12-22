@@ -1,4 +1,4 @@
-"""들여오기 API(5단계 W5 · W8) — 계약은 docs/architecture/word-import-api.md. 로그인한 누구나 들여오고(D65), 만들기 전에는 올린 사람만 본다.
+"""들여오기 API(5단계 W5 · W7 · W8) — 계약은 docs/architecture/word-import-api.md. 로그인한 누구나 들여오고(D65), 만들기 전에는 올린 사람만 본다.
 
 올린 Word에서 나온 바이트를 내주는 길(그림 · 원래 Word)은 문서 그림과 같은 머리(sandbox CSP · nosniff)를 달고, 브라우저가 그릴 수 있는 PNG · JPEG 말고는 내려받기로만 준다 —
 Word 속의 SVG · HTML이 이 앱의 주소에서 열리지 않게. 모든 응답은 브라우저가 담아 두지 않는다(대외비).
@@ -18,7 +18,8 @@ from app.documents.router import load_revision_out
 from app.documents.schemas import CreatedDocumentOut, RevisionOut
 from app.ids import PathId
 from app.imports import reimport, service
-from app.imports.schemas import ApplyImportIn, ChangeLayoutIn, CreateFromImportIn, IconChoicesIn, ImportOut, SeenVersionsIn
+from app.imports.original import make_original_view, read_marks
+from app.imports.schemas import ApplyImportIn, ChangeLayoutIn, CreateFromImportIn, IconChoicesIn, ImportOut, OriginalMarksOut, SeenVersionsIn
 from app.imports.views import load_import_out, load_import_preview
 from app.media.images import IMAGE_HEADERS, MAX_ASSET_BYTES
 
@@ -134,6 +135,21 @@ async def confirm_import(
     """대조 끝(D66) — 그 판 원문의 작성자 중 하나나 관리자. 확정 전에는 얼릴 수 없다(import_not_confirmed)."""
     revision = await service.confirm_import(session, import_id=import_id, actor=actor, versions=body.versions)
     return await load_revision_out(session, revision, actor)
+
+
+@router.get("/{import_id}/view")
+async def get_original_view(
+    import_id: PathId, plain: bool = False, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> Response:
+    data = await make_original_view(session, import_id=import_id, login_id=login_id, is_plain=plain)
+    return Response(content=data, media_type=DOCX_TYPE, headers={**IMAGE_HEADERS, **NO_STORE, "Content-Disposition": "attachment"})
+
+
+@router.get("/{import_id}/marks", response_model=OriginalMarksOut)
+async def get_original_marks(
+    import_id: PathId, lang: Lang, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> OriginalMarksOut:
+    return OriginalMarksOut(marks=await read_marks(session, import_id=import_id, login_id=login_id, lang=lang))
 
 
 @router.get("/{import_id}/file")

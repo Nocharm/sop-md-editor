@@ -29,7 +29,7 @@ SHAPES: dict[str, type[BaseModel]] = {
     "HeadChange": schemas.HeadChangeOut,
     "RevisionImport": RevisionImportOut,
 }
-LATER = {("GET", "/api/imports/{id}/view"), ("GET", "/api/imports/{id}/marks")}  # 뒤 스텝이 만드는 길 — 만들면 여기서 뺀다(W7 보기용 사본)
+LATER: set[tuple[str, str]] = set()  # 뒤 스텝이 만드는 길 — 만들면 여기서 뺀다
 LATER_CODES: set[str] = set()
 
 

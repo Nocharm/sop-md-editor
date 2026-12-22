@@ -145,6 +145,10 @@ class ImportOut(BaseModel):
     target: ReimportTargetOut | None  # 다시 들여올 읽기면 — 만든 뒤에는 None
 
 
+class OriginalMarksOut(BaseModel):
+    marks: dict[str, int]  # 블록 표지 → 보기용 사본의 문단 번호(책갈피 p<n>)
+
+
 class ChangeLayoutIn(BaseModel):
     layout: ImportLayout
 

@@ -13,6 +13,7 @@ class DraftSource:
 
     lang: str  # ko | en
     text: str
+    marks: tuple[tuple[str, int], ...]  # 블록 표지 → 그 블록이 온 Word 문단(Paragraph.index = 보기용 사본의 책갈피 p<n>), 원문 차례. 문단이 하나도 없는 표만 빠진다
 
 
 @dataclass(frozen=True)

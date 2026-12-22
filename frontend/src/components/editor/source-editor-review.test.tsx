@@ -75,6 +75,7 @@ function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
     actions: [],
     addable_langs: [],
     review: { round: null, open_counts: { ko: 9 } },
+    imported: null,
     ...extra,
   };
 }

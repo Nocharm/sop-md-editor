@@ -37,6 +37,7 @@ function makeDocument(state: RevisionDetail["state"]): DocumentDetail {
     actions: state === "draft" ? ["freeze"] : ["unfreeze"],
     addable_langs: [],
     review: { round: null, open_counts: {} },
+    imported: null,
   };
   return { id: 3, doc_no: "SOP-001", title: "Gloves", kind: "SOP", dept_code: null, created_by: "writer.one", created_at: "2026-12-01T09:00:00+09:00", revisions: [revision] };
 }
@@ -55,6 +56,7 @@ describe("DocumentPage — when the list is behind the server", () => {
     stubApi({
       "GET /api/me": () => json(200, ME),
       [DOCUMENT]: () => json(200, makeDocument(state)),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
       "POST /api/revisions/7/freeze": () => {
         state = "frozen";

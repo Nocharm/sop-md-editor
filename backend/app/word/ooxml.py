@@ -12,6 +12,7 @@ R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+PIC_NS = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 DC_NS = "http://purl.org/dc/elements/1.1/"
 
 
@@ -23,8 +24,8 @@ DOCUMENT_PART = "word/document.xml"
 CORE_PART = "docProps/core.xml"
 
 W_BODY, W_P, W_TBL, W_TR, W_TC = w("body"), w("p"), w("tbl"), w("tr"), w("tc")
-W_PPR, W_RPR, W_PSTYLE, W_NUM_PR, W_NUM_ID, W_OUTLINE_LVL = (
-    w("pPr"), w("rPr"), w("pStyle"), w("numPr"), w("numId"), w("outlineLvl"),
+W_PPR, W_RPR, W_PSTYLE, W_NUM_PR, W_NUM_ID, W_OUTLINE_LVL, W_IND = (
+    w("pPr"), w("rPr"), w("pStyle"), w("numPr"), w("numId"), w("outlineLvl"), w("ind"),
 )
 W_ILVL, W_NUM, W_ABSTRACT_NUM, W_ABSTRACT_NUM_ID, W_LVL = (
     w("ilvl"), w("num"), w("abstractNum"), w("abstractNumId"), w("lvl"),
@@ -35,11 +36,12 @@ W_START, W_NUM_FMT, W_LVL_TEXT, W_SUFF, W_NUM_STYLE_LINK = (
 W_NUM_ID_ATTR = w("numId")
 W_LVL_OVERRIDE, W_START_OVERRIDE = w("lvlOverride"), w("startOverride")
 W_TBL_PR, W_TBL_GRID, W_GRID_COL, W_TBL_PR_EX = w("tblPr"), w("tblGrid"), w("gridCol"), w("tblPrEx")
-W_TR_PR, W_TC_PR, W_GRID_BEFORE, W_GRID_SPAN, W_V_MERGE, W_TBL_HEADER = (
-    w("trPr"), w("tcPr"), w("gridBefore"), w("gridSpan"), w("vMerge"), w("tblHeader"),
+W_TR_PR, W_TC_PR, W_GRID_BEFORE, W_GRID_SPAN, W_V_MERGE, W_TBL_HEADER, W_HIDDEN = (
+    w("trPr"), w("tcPr"), w("gridBefore"), w("gridSpan"), w("vMerge"), w("tblHeader"), w("hidden"),
 )
 W_SECT_PR, W_SDT_PR, W_SDT_END_PR, W_CUSTOM_XML_PR = w("sectPr"), w("sdtPr"), w("sdtEndPr"), w("customXmlPr")
 W_T, W_TAB, W_PTAB, W_BR, W_CR = w("t"), w("tab"), w("ptab"), w("br"), w("cr")
+W_LAST_PAGE_BREAK = w("lastRenderedPageBreak")  # Word가 마지막에 쪽을 나눈 자리 — 보기용 사본만 쓴다
 W_NO_BREAK_HYPHEN, W_SOFT_HYPHEN, W_SYM = w("noBreakHyphen"), w("softHyphen"), w("sym")
 W_INSTR_TEXT, W_DEL_TEXT, W_DEL_INSTR_TEXT = w("instrText"), w("delText"), w("delInstrText")
 W_TXBX_CONTENT = w("txbxContent")
@@ -50,7 +52,7 @@ W_CELL_INS, W_CELL_DEL = w("cellIns"), w("cellDel")
 W_ID, W_FOOTNOTE_REFERENCE, W_ENDNOTE_REFERENCE = w("id"), w("footnoteReference"), w("endnoteReference")
 W_STYLE, W_NAME, W_BASED_ON, W_FOOTNOTE, W_ENDNOTE = w("style"), w("name"), w("basedOn"), w("footnote"), w("endnote")
 W_VAL, W_TYPE, W_CHAR, W_STYLE_ID, W_FONT = w("val"), w("type"), w("char"), w("styleId"), w("font")
-W_BOOKMARK_START = w("bookmarkStart")
+W_BOOKMARK_START, W_BOOKMARK_END = w("bookmarkStart"), w("bookmarkEnd")
 W_SDT, W_DOC_PART_OBJ, W_DOC_PART_GALLERY = w("sdt"), w("docPartObj"), w("docPartGallery")
 W_FLD_CHAR, W_FLD_CHAR_TYPE, W_TABS, W_LEADER, W_W = w("fldChar"), w("fldCharType"), w("tabs"), w("leader"), w("w")
 W_R, W_HYPERLINK, W_VERT_ALIGN, W_VANISH, W_B, W_I = w("r"), w("hyperlink"), w("vertAlign"), w("vanish"), w("b"), w("i")
@@ -74,6 +76,8 @@ W_FF_DATA, W_CHECK_BOX, W_DD_LIST, W_TEXT_INPUT, W_LIST_ENTRY, W_RESULT = w("ffD
 W_DEFAULT, W_CHECKED, W_SUB_DOC, W_POSITION = w("default"), w("checked"), w("subDoc"), w("position")
 W_FLD_SIMPLE = w("fldSimple")
 W_LVL_RESTART, W_IS_LGL = w("lvlRestart"), w("isLgl")
+W_HEADER_REF, W_FOOTER_REF, W_PG_SZ, W_PG_MAR, W_COLS, W_TITLE_PG = w("headerReference"), w("footerReference"), w("pgSz"), w("pgMar"), w("cols"), w("titlePg")
+W_PAGE_BREAK_BEFORE, W_FRAME_PR, W_TBLP_PR, W_TBL_STYLE = w("pageBreakBefore"), w("framePr"), w("tblpPr"), w("tblStyle")
 M_OMATH, M_OMATH_PARA = f"{{{M_NS}}}oMath", f"{{{M_NS}}}oMathPara"
 ROOT_RELS_PART = "_rels/.rels"
 

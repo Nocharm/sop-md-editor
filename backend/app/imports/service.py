@@ -113,6 +113,7 @@ async def _check_draft(draft: ImportDraft, *, aliases: Mapping[str, str], stored
         # 이어 둔 것은 읽을 때의 것을 적어 둔다 — 화면을 연 뒤에 남이 이은 것이 본 적 없이 문서에 들어가지 않게
         "icons": [{**asdict(icon), "alias_key": aliases.get(icon.sha256)} for icon in draft.icons],
         "counts": {name: number for name, number in draft.counts if _COUNT_NAME_RE.fullmatch(name)},
+        "marks": {source.lang: dict(source.marks) for source in draft.sources},
     }
     return columns, await check_images(image for image in draft.images if image.asset_id not in stored)
 

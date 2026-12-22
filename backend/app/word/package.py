@@ -1,4 +1,4 @@
-"""docx 꾸러미 읽기 — 안전 zip · 단 하나의 XML 읽기 함수 `parse_xml` · 관계(rels).
+"""docx 꾸러미 읽기 — 안전 zip · 단 하나의 XML 읽기 함수 `parse_xml` · 관계(rels). 보기용 사본을 묶는 쓰기 둘(`format_xml` · `write_package`)도 여기 있다.
 
 남이 올린 파일이라 여기서 막는다: 항목 수 · 압축 비율 · 풀린 합 · 경로 탈출 · 크기 속임 · 겹친 이름 · 암호 항목, XML의 DTD(엔티티 폭탄 ·
 바깥 엔티티) · 깊이 · 요소 수. 관계의 바깥 주소는 열지 않는다. XML을 읽는 표준 파서 호출은 `parse_xml` 안에만 있다(tests/word가 소스를 훑어 막는다).
@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from io import BytesIO
 from urllib.parse import unquote
-from xml.etree.ElementTree import Element, ParseError, fromstring
+from xml.etree.ElementTree import Element, ParseError, fromstring, register_namespace, tostring
 from xml.parsers import expat
 
 from app.word import ooxml
@@ -42,6 +42,8 @@ _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _ENCRYPTED_FLAG = 0x1  # zip 일반 목적 비트 0 — 항목 암호화
 # STORED · DEFLATED만 받는다 — bz2 · LZMA는 풀 때 쓰는 메모리 · 시간이 선언 크기와 따로 놀아(압축 폭탄) 한도로 막기 어렵고 Word는 쓰지 않는다
 _ALLOWED_COMPRESSION = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+_FIXED_TIME = (1980, 1, 1, 0, 0, 0)  # 우리가 쓰는 zip 항목의 시각 — 같은 입력이면 같은 바이트가 되게(1980은 zip이 적을 수 있는 가장 이른 해)
+_MEDIA_LEVEL, _TEXT_LEVEL = 1, 6  # 압축 세기 — 사진은 이미 눌려 있어 세게 해도 시간만 든다
 
 
 @dataclass(frozen=True)
@@ -193,6 +195,25 @@ def _scan_xml(content: bytes, limits: WordLimits) -> None:
         raise WordRejected(INVALID_XML) from error
     except (LookupError, ValueError, UnicodeError) as error:
         raise WordRejected(INVALID_XML, "encoding") from error
+
+
+for _prefix, _uri in (("w", ooxml.W_NS), ("r", ooxml.R_NS), ("wp", ooxml.WP_NS), ("a", ooxml.A_NS), ("m", ooxml.M_NS), ("pic", ooxml.PIC_NS)):
+    register_namespace(_prefix, _uri)  # 쓸 때의 접두 — 없으면 ns0 · ns1로 나온다(뜻은 같다)
+
+
+def format_xml(root: Element) -> bytes:
+    """요소 나무 → XML 바이트 — 글과 속성은 표준 쓰개가 이스케이프한다."""
+    return tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def write_package(entries: Iterable[tuple[str, bytes]]) -> bytes:
+    """(이름, 내용)들 → zip 바이트 — zip을 쓰는 유일한 자리다."""
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name, content in entries:
+            info = zipfile.ZipInfo(name, _FIXED_TIME)
+            archive.writestr(info, content, zipfile.ZIP_DEFLATED, _TEXT_LEVEL if name.endswith((".xml", ".rels")) else _MEDIA_LEVEL)
+    return out.getvalue()
 
 
 def find_main_part(archive: zipfile.ZipFile, limits: WordLimits) -> str:

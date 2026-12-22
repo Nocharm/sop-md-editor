@@ -69,7 +69,7 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `AI_ENABLED` | 사내 AI(번역 초안 · 번역 확인)를 켠다. 처음에는 비움(false) — 관리 화면의 시험은 켜야(`true`) 돌아가니, 줄을 넣고 `true`로 배포한 뒤 AI 탭의 시험이 `ok`가 되면 쓰기 시작 |
 | `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` | sop-archivist 서버 `.env`의 같은 이름 줄을 그대로(OpenAI 호환 주소 `http://<ai-gateway>/v1`). 토큰이 비면 `Authorization` 헤더를 보내지 않는다. 시크릿은 서버 `.env`에만 |
 | `AI_ENDPOINTS` | 모델이나 서버가 둘 이상이면 JSON 배열 — 있으면 위 셋 대신(저쪽이 쓰면 그대로). 부를 차례는 적힌 순서 |
-| `AI_TIMEOUT_SECONDS` · `AI_MAX_TOKENS` · `AI_MAX_CONCURRENCY` | 모델 하나에 한 번 부르는 기한(비우면 120초) · 답의 상한(비우면 8000 — 생각 토큰이 들어 작으면 빈 답) · 한꺼번에 묻는 수(비우면 2 — 자리가 없으면 차례를 지켜 30초까지 기다리고 그래도 없으면 화면이 10초 뒤 다시 한다) |
+| `AI_TIMEOUT_SECONDS` · `AI_MAX_TOKENS` · `AI_MAX_CONCURRENCY` | 모델 하나에 한 번 부르는 기한(비우면 120초 — 더 크게 적어도 120초다, 요청 전체 상한 240초의 절반까지만) · 답의 상한(비우면 8000 — 생각 토큰이 들어 작으면 빈 답) · 한꺼번에 묻는 수(비우면 2 — 자리가 없으면 차례를 지켜 30초까지 기다리고 그래도 없으면 화면이 10초 뒤 다시 한다) |
 | `AI_ALLOW_PUBLIC_ADDRESS` | 비움(false) — 접속한 상대가 **공인 IP**면 글을 보내기 전에 멈춘다(원문이 사내 모델 밖으로 나가지 않게, 관리 화면 문제 이름 `public_address`). 사내 모델이 공인 대역 주소에 있는 곳만 `true`(A9) |
 
 - backend에는 `env_file`이 없다. 새 env는 `settings.py` · `.env.example` · `docker-compose.yml` backend `environment:` 세 곳이 함께 움직인다(`backend/tests/test_deploy_config.py`가 본다).
@@ -219,7 +219,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    | `unknown_model` | 고른 모델이 설정에 없음 |
    | `busy` | 동시 수 자리가 30초를 기다려도 비지 않음 |
    | `public_address` | 접속한 상대가 공인 IP — 글은 보내지 않았다 |
-   | `timeout` | `AI_TIMEOUT_SECONDS` 안에 답이 없음(모델이 느리거나 `AI_MAX_TOKENS`가 너무 큼) |
+   | `timeout` | `AI_TIMEOUT_SECONDS` 안에 답이 없음(모델이 느리거나 `AI_MAX_TOKENS`가 너무 큼 — 120초보다 크게 적어도 120초) |
    | `refused` | 접속 실패 · 4xx(`401`이면 토큰) · 5xx — 게이트웨이 주소 · 토큰 · 모델 이름부터 |
    | `bad_reply` | 답은 왔으나 JSON으로 읽을 수 없음(생각만 하고 끝남 · 잘림 — `AI_MAX_TOKENS`를 올린다) |
 

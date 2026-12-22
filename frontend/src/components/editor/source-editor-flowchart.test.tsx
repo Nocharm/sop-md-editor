@@ -77,6 +77,7 @@ function makeEditor(text: string, source?: Partial<SourceView>) {
         actions: [],
         addable_langs: [],
         review: { round: null, open_counts: {} },
+        imported: null,
       }}
       header={{ crumbs: [], title: "칭량", meta: null }}
       source={{ lang: "ko", source: text, version: 1, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", can_write: true, ...source }}

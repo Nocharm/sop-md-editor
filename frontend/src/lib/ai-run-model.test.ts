@@ -171,12 +171,12 @@ describe("plans", () => {
   });
 
   it("runs the translation check the same way, counting pairs nobody has checked", () => {
-    const state = { ...makeAiState([]), check: { seen: 10, suspects: 0, batches: [["b-1", "b-2"], ["b-3"], ["b-4"]] } };
+    const state = { ...makeAiState([]), check: { seen: 10, suspects: 0, unseen: 4, skipped: {}, batches: [["b-1", "b-2"], ["b-3"], ["b-4"]] } };
     const plan = buildCheckPlan(state);
     if (!plan) throw new Error("no plan");
     expect(plan.total).toBe(4);
     const { run } = takeBatches(createRun(plan));
-    const next = acceptAnswer(run, 0, { failed: [], state: { ...state, check: { seen: 12, suspects: 1, batches: [["b-3"], ["b-4"]] } } });
+    const next = acceptAnswer(run, 0, { failed: [], state: { ...state, check: { seen: 12, suspects: 1, unseen: 2, skipped: {}, batches: [["b-3"], ["b-4"]] } } });
     expect(countDone(next)).toBe(2);
     expect(buildCheckPlan(makeAiState([]))).toBeNull();
   });
@@ -190,5 +190,18 @@ describe("describeAiError", () => {
     expect(describeAiError(new ApiError(403, "not_author", {}, "no"), t, "pairs.ai.confirm-failed")).toContain("rule.not_author");
     expect(describeAiError(new ApiError(0, null, {}, "down"), t, "pairs.ai.confirm-failed")).toBe("pairs.ai.answer-lost");
     expect(describeAiError(new ApiError(504, null, {}, "gateway"), t)).toBe("pairs.ai.answer-lost");
+  });
+});
+
+describe("the check run counts by what the server says is unseen", () => {
+  it("ends by the server's number, also when the person cannot send the pairs themselves", () => {
+    const state = { ...makeAiState([]), check: { seen: 1, suspects: 0, unseen: 3, skipped: {}, batches: [["b-1"], ["b-2"]] } };
+    const plan = buildCheckPlan(state);
+    if (!plan) throw new Error("no plan");
+    expect([plan.total, plan.left]).toEqual([2, 3]);
+    const { run } = takeBatches(createRun(plan));
+    const next = acceptAnswer(run, 0, { failed: [], state: { ...state, check: { ...state.check, unseen: 2, batches: [["b-2"]] } } });
+    expect(next.left).toBe(2);
+    expect(buildCheckPlan({ ...state, can_check: false, check: { ...state.check, batches: [] } })).toBeNull(); // 안 본 짝이 있어도 물을 수 없으면 일감이 없다
   });
 });
