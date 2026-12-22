@@ -18,9 +18,12 @@ def test_the_pair_missing_fix_copies_a_draft_block_without_its_mark() -> None:
     en = make_side("en", "# 1 Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002 .ai-draft}\n\n{#b-t001 .ai-draft}\n| a |\n|---|\n| 1 |\n")
 
     issues = [issue for issue in check_pairs(ko, en) if issue.code == "pair_missing"]
+    inserts = [build_missing_insert(ko, en, str(issue.block_id)) for issue in issues]
     fixed = ko.parsed.source
     for issue in reversed(issues):
         fixed = apply_edits(fixed, issue.fix)
+
+    assert [(TextEdit(insert.pos, insert.pos, insert.text),) for insert in inserts] == [issue.fix for issue in issues]  # one call for one block finds the same place
 
     assert [issue.block_id for issue in issues] == ["b-p002", "b-t001"]
     assert ".ai-draft" not in fixed and "{#b-p002}" in fixed and "{#b-t001}\n| a |" in fixed
@@ -41,6 +44,7 @@ def test_a_translated_draft_block_goes_into_the_place_of_its_twin(block_id: str,
 
     insert = build_missing_insert(ko, en, block_id, anchor, text=text, is_draft=True)
     out = apply_edits(ko.parsed.source, [TextEdit(insert.pos, insert.pos, insert.text)])
+    assert build_missing_insert(ko, en, block_id, text=text, is_draft=True) == insert  # the block before it is found here when the caller does not know it
 
     parsed = parse_document(out)
     [block] = [block for block in parsed.blocks if block.id == block_id]
@@ -50,6 +54,27 @@ def test_a_translated_draft_block_goes_into_the_place_of_its_twin(block_id: str,
     assert insert.line == block.line_start - (1 if kind == "table" else 0)
     assert [issue.code for issue in check_dialect(parsed)] == ["ai_draft"]
     assert out.startswith(FRONT_KO)
+
+
+@pytest.mark.parametrize("text", ["## 1.1 안전 {#b-h002} ##", "안전 {#b-h002}\n----", "여러 줄\n제목 {#b-h002}\n==="])
+def test_a_draft_heading_goes_in_however_its_twin_is_written(text: str) -> None:
+    ko, en = make_side("ko", "# 1 목적 {#b-h001}\n"), make_side("en", "# 1 Purpose {#b-h001}\n\n" + text + "\n")
+
+    insert = build_missing_insert(ko, en, "b-h002", text=text, is_draft=True)
+    out = apply_edits(ko.parsed.source, [TextEdit(insert.pos, insert.pos, insert.text)])
+
+    assert text.replace("{#b-h002}", "{#b-h002 .ai-draft}") in out
+    assert [(block.id, block.kind, block.is_draft) for block in parse_document(out).blocks] == [("b-h001", "heading", False), ("b-h002", "heading", True)]
+
+
+def test_a_missing_insert_needs_a_block_of_the_other_side_and_starts_the_source_when_nothing_is_before_it() -> None:
+    ko, en = make_side("ko", "나중 글. {#b-p009}\n"), make_side("en", "First. {#b-p001}\n\nLater. {#b-p009}\n")
+
+    insert = build_missing_insert(ko, en, "b-p001", text="처음. {#b-p001}", is_draft=True)
+
+    assert [block.id for block in parse_document(apply_edits(ko.parsed.source, [TextEdit(insert.pos, insert.pos, insert.text)])).blocks] == ["b-p001", "b-p009"]
+    with pytest.raises(ValueError, match="b-nope is not in the en source"):
+        build_missing_insert(ko, en, "b-nope")
 
 
 def test_a_mark_in_the_text_given_to_a_missing_insert_is_not_doubled_and_a_plain_one_stays_plain() -> None:
