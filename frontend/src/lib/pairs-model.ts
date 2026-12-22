@@ -1,4 +1,4 @@
-// 짝 보기의 순수 계산 — 살펴볼 행 오가기, AI 초안의 다음 것 · 장 묶음 · 행마다의 사정(PairView), 서버가 건너뛴 까닭, 서버 답의 행 바꿔 끼우기. 무엇이 어긋났고 초안이고 만들 수 있는지는 서버(app/pairs · app/ai)가 정했고 여기는 고르고 세기만 한다.
+// 짝 보기의 순수 계산 — 살펴볼 행 오가기, AI 초안의 다음 것 · 장 묶음 · 행마다의 사정(PairView), 행에 다는 알림(서버가 건너뜀 · 다시 읽어 보니 글이 바뀜), 서버 답을 목록에. 무엇이 어긋났고 초안이고 만들 수 있는지는 서버(app/pairs · app/ai)가 정했고 여기는 고르고 세기만 한다.
 import { listWorkingBlocks, type AiRun } from "./ai-run-model";
 import type { AiState, DraftAction, DraftFailure, SeenBlock, SettleDraftsResult } from "./api-ai";
 import type { DocLang } from "./api-documents";
@@ -11,7 +11,7 @@ export type PairRequest =
   | { type: "move"; blockId: string } // 글쇠로 옮겨 감 — 고르고 포커스 · 굴림까지
   | { type: "open"; blockId: string; lang: DocLang } // 칸을 두 번 누름 — 그 언어 편집 화면의 그 자리로
   | { type: "make"; blockId: string; lang: DocLang }
-  | { type: "confirm"; blockId: string; lang: DocLang | null; isMovingOn: boolean } // lang이 없으면 그 행의 초안 모두
+  | { type: "confirm"; blockId: string; lang: DocLang | null; isMovingOn: boolean; pressedAt: number } // lang이 없으면 그 행의 초안 모두, pressedAt은 누른 사건의 timeStamp
   | { type: "ask-discard"; blockId: string; lang: DocLang }
   | { type: "ask-chapter"; blockId: string }
   | { type: "answer"; isYes: boolean };
@@ -60,6 +60,7 @@ export interface PairAsk {
   trigger: AskTrigger; // 물은 단추(data-asks) — 취소하면 포커스를 그리로 돌린다
   action: DraftAction;
   targets: DraftTarget[];
+  changedCount: number; // targets 가운데 방금 글이 바뀐 것 — 장을 물을 때 적는다
 }
 
 /** 이 행에서 내가 확인하거나 버릴 초안 — 두 쪽 모두 초안일 수도 있다 */
@@ -70,8 +71,35 @@ export function listRowDrafts(row: PairRow, writable: readonly DocLang[]): Draft
   });
 }
 
-/** 서버가 건너뛴 까닭 — 글이 바뀐 언어(둘 다면 both), 글은 그대로인데 이미 확인됨(confirmed)이나 할 수 없음(kept). 문구는 pairs.ai.changed-row.<까닭> */
+/** 행에 알릴 까닭 — 글이 바뀐 언어(둘 다면 both), 또는 글은 그대로인데 서버가 건너뜀: 이미 확인됨(confirmed) · 할 수 없음(kept). 문구는 pairs.ai.changed-row.<까닭> */
 export type ChangedReason = DocLang | "both" | "confirmed" | "kept";
+
+/** 행에 단 알림 — 거둔 것은 reason이 null이고 때만 남는다 */
+export interface RowNotice {
+  reason: ChangedReason | null;
+  at: number; // 달거나 거둔 때 — 누른 사건의 timeStamp와 같은 시계
+}
+
+export const NO_NOTICES: ReadonlyMap<string, RowNotice> = new Map();
+
+export const CONFIRM_HOLD_MS = 400; // 포커스가 오거나 알림이 뜨고 걷힌 뒤 확인을 듣지 않는 때 — 줄이면 잇달아 친 것이 읽지 않은 초안을 확인한다
+
+/** 읽은 글이 이제 다르다는 알림인가 — 나머지 까닭은 글이 그대로다 */
+function isTextChange(reason: ChangedReason | null): boolean {
+  return reason === "en" || reason === "ko" || reason === "both";
+}
+
+/** 확인을 누르면 — wait: 알림이 방금 뜨거나 걷혀 듣지 않는다(알림도 그대로) · clear: 글이 바뀌었다는 알림을 거두기만 한다 — 그것을 본 사람이 다시 눌러야 확인이다 · confirm */
+export function judgeConfirm(notice: RowNotice | undefined, pressedAt: number): "wait" | "clear" | "confirm" {
+  if (notice === undefined) return "confirm";
+  if (pressedAt - notice.at < CONFIRM_HOLD_MS) return "wait";
+  return isTextChange(notice.reason) ? "clear" : "confirm";
+}
+
+/** 확인하려는 것 가운데 글이 바뀌었는데 아직 거두지 않은 것 */
+export function countChanged(targets: readonly DraftTarget[], notices: ReadonlyMap<string, RowNotice>): number {
+  return targets.filter(({ block_id: blockId }) => isTextChange(notices.get(blockId)?.reason ?? null)).length;
+}
 
 function explainOne({ lang, hash, partner_hash: partnerHash }: DraftTarget, row: PairRow | undefined): ChangedReason {
   const partner = PARTNER_LANG[lang];
@@ -104,7 +132,7 @@ export interface RowWork {
   makeState: MakeState;
   failure: DraftFailure | null; // 만들지 못한 까닭 — 아직 만들 수 있는 동안만
   isSettling: boolean; // 확인 · 버리기의 답을 기다린다
-  changed: ChangedReason | null; // 서버가 확인 · 버리기를 건너뛰었다 — 다른 탭에서 확인해 이제 초안이 아닌 것도
+  changed: ChangedReason | null; // 알림 — 서버가 건너뛴 것은 다른 탭에서 확인해 이제 초안이 아닌 행에도
   chapterDrafts: number; // 이 행이 장 제목이면 그 장에서 내가 확인할 초안 수
   ask: PairAsk | null;
 }
@@ -122,14 +150,14 @@ export interface PairView {
   chapters: ReadonlyMap<string, DraftTarget[]>; // 장 제목의 표지 → 그 장에서 내가 확인할 초안
   draftCount: number; // 내가 확인할 초안 — 보내는 중인 것은 뺀다
   failures: FailedRow[];
-  changedIds: string[]; // 서버가 건너뛴 블록 — 위에서 아래
+  changedIds: string[]; // 알림이 달린 블록 — 위에서 아래
 }
 
 export interface PairViewInput {
   state: AiState | null;
   run: AiRun | null;
   settling: ReadonlySet<string>;
-  changed: ReadonlyMap<string, ChangedReason>;
+  notices: ReadonlyMap<string, RowNotice>;
   ask: PairAsk | null;
 }
 
@@ -161,7 +189,7 @@ function buildFailureKey(lang: DocLang | null, blockId: string): string {
 }
 
 /** 화면이 그릴 AI 일 모두 — 서버가 보낸 것(행 · AiState)과 지금 돌리는 것 · 보내는 것에서 */
-export function buildPairView(rows: readonly PairRow[], { state, run, settling, changed, ask }: PairViewInput): PairView {
+export function buildPairView(rows: readonly PairRow[], { state, run, settling, notices, ask }: PairViewInput): PairView {
   const writable = readWritable(state);
   const chapters = groupByChapter(rows, writable, settling);
   const untranslated = new Map(state?.is_on ? state.drafts.map(({ lang, batches }) => [lang, new Set(batches.flat())]) : []); // AI가 꺼졌으면 만들 것이 없다
@@ -174,6 +202,12 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
     return blockIds !== undefined && (row[lang]?.can_draft ?? blockIds.has(row.block_id));
   }
 
+  // 답을 기다리는 행에는 달지 않는다(여기서 한 일이거나, 곧 답이 까닭을 단다). 남이 확인할 초안이면 다시 읽고 확인하라고 하지 않는다
+  function readNotice(row: PairRow): ChangedReason | null {
+    const isNotMine = hasDraft(row) && listRowDrafts(row, writable).length === 0;
+    return settling.has(row.block_id) || isNotMine ? null : (notices.get(row.block_id)?.reason ?? null);
+  }
+
   function buildWork(row: PairRow): RowWork {
     const { block_id: blockId } = row;
     const makeLang = writable.find((lang) => canMake(row, lang)) ?? null;
@@ -184,7 +218,7 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
       makeState: isMaking ? "making" : isBlocked ? "blocked" : "ready",
       failure: makeLang === null || isMaking ? null : (reasons.get(buildFailureKey(makeLang, blockId)) ?? null),
       isSettling: settling.has(blockId),
-      changed: changed.get(blockId) ?? null,
+      changed: readNotice(row),
       chapterDrafts: chapters.get(blockId)?.length ?? 0,
       ask: ask?.blockId === blockId ? ask : null,
     };
@@ -228,8 +262,49 @@ export function replaceRows(rows: readonly PairRow[], answered: readonly PairRow
   return rows.map((row) => pickRow(row, byId.get(row.block_id) ?? row));
 }
 
-/** 모두 다시 읽었어도 그대로인 행은 앞의 객체로 */
-export function reusePairRows(previous: PairsResult, next: PairsResult): PairsResult {
-  const byId = indexRows(previous.rows);
-  return { ...next, rows: next.rows.map((row) => pickRow(byId.get(row.block_id), row)) };
+/** 화면에 보이는 짝 행과 거기 단 알림 — 글과 알림이 함께 바뀌게 한 자료로 든다 */
+export interface ShownPairs extends PairsResult {
+  notices: ReadonlyMap<string, RowNotice>;
+  readAt: number; // 이 읽기의 답이 온 때 — 여기서 단 알림의 때
+}
+
+/** 다시 읽은 행의 글이 보이던 것과 다르면 그 까닭 — 앞에 단 알림을 아직 거두지 않았으면 함께(그 뒤로 읽은 적이 없다). 글이 그대로면 null */
+function explainReread(before: PairRow, row: PairRow, unseen: ChangedReason | null): ChangedReason | null {
+  const reason = explainOne(listRowDrafts(before, LANG_ORDER)[0], row);
+  if (!isTextChange(reason)) return null;
+  return isTextChange(unseen) && unseen !== reason ? "both" : reason;
+}
+
+/**
+ * 화면이 스스로 모두 다시 읽은 것 — 그대로인 행은 앞의 객체로 두고, 글이 바뀐 초안에는 알림을 단다. 읽던 글이 말없이 바뀌면 이어 누른 확인이 읽지 않은 글을 확인한다.
+ * 여기서 한 확인 · 버리기 · 만들기는 걸리지 않는다 — 초안이 아니게 되거나 새로 초안이 될 뿐이다(두 쪽 모두 초안인 행에서 한쪽을 버린 것은 그 답이 알림을 걷는다).
+ * 고른 적 없는 행에도 단다 — 고르지 않고 읽다 단추만 누를 수 있어 무엇을 읽었는지 화면은 모르고, 안 읽은 것이어도 초안은 바뀌기 전 원문을 옮긴 것이다.
+ */
+export function placeReread(shown: ShownPairs, read: ShownPairs): ShownPairs {
+  const byId = indexRows(shown.rows);
+  const notices = new Map(shown.notices);
+  const rows = read.rows.map((next) => {
+    const before = byId.get(next.block_id);
+    const row = pickRow(before, next);
+    if (!before || row === before || !hasDraft(before)) return row;
+    const reason = explainReread(before, row, notices.get(row.block_id)?.reason ?? null);
+    if (!hasDraft(row)) notices.delete(row.block_id); // 다른 사람이 확인했다
+    else if (reason !== null) notices.set(row.block_id, { reason, at: read.readAt });
+    return row;
+  });
+  return { ...read, rows, notices };
+}
+
+/** 확인 · 버리기의 답 — 된 것의 알림은 걷고 건너뛴 것에는 까닭을 단다 */
+export function placeSettled(shown: ShownPairs, targets: readonly DraftTarget[], answer: Pick<SettleDraftsResult, "rows" | "changed">, at: number): ShownPairs {
+  const notices = new Map(shown.notices);
+  for (const { block_id: blockId } of targets) notices.delete(blockId);
+  for (const [blockId, reason] of explainChanged(targets, answer)) notices.set(blockId, { reason, at });
+  return { ...shown, rows: replaceRows(shown.rows, answer.rows), notices };
+}
+
+/** 새 일을 시작할 때 — 이제 초안이 아니라 다시 누를 것이 없는 행의 알림을 걷는다. 초안의 알림은 사람이 거두거나 그 행의 답이 올 때까지 남는다 */
+export function dropOldNotices(shown: ShownPairs): ShownPairs {
+  const drafts = new Set(shown.rows.filter(hasDraft).map((row) => row.block_id));
+  return { ...shown, notices: new Map([...shown.notices].filter(([blockId]) => drafts.has(blockId))) };
 }

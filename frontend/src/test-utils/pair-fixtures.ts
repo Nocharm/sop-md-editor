@@ -124,7 +124,7 @@ export function createPairServer(rows: PairRow[], { batchSize = 1 }: { batchSize
       const other = lang === "en" ? row?.ko : row?.en;
       if (!side || side.hash !== hash || (other?.hash ?? null) !== partnerHash) return true;
       if (action === "discard" && !(side.is_draft && other)) return true; // 이미 확인된 글과, 돌아갈 글이 없는 초안은 버리지 않는다
-      changeSide(blockId, lang, action === "discard" && other ? { ...other, can_draft: true } : { ...side, is_draft: false });
+      changeSide(blockId, lang, action === "discard" && other ? { ...other, is_draft: false, can_draft: true } : { ...side, is_draft: false });
       return false;
     });
     return json(200, { rows: listRows(blockIds), changed: changed.map((block) => block.block_id), state: server.buildState() }); // 건너뛴 것도 지금 행으로, 지워진 블록은 빠진다

@@ -29,7 +29,7 @@ export interface KeptResource<T> {
 }
 
 interface KeptOptions<T> {
-  reuse?: (previous: T, next: T) => T; // 다시 읽은 것에서 그대로인 조각을 앞의 객체로 — memo한 자식이 다시 그려지지 않게. 모듈에 하나인 함수를 준다(새 함수면 다시 읽는다)
+  reuse?: (previous: T, next: T) => T; // 다시 읽은 것을 보이던 것 위에 놓는 법 — 그대로인 조각은 앞의 객체로 두어 memo한 자식이 다시 그려지지 않게. 모듈에 하나인 순수 함수를 준다(새 함수면 다시 읽는다)
 }
 
 /** key가 바뀌면 새로 읽는다. 다른 key의 자료는 보이지 않는다 */

@@ -1,4 +1,4 @@
-// 짝 보기 한 행의 AI 일 — 단추 칸(초안이면 확인 · 버리기, 번역 안 한 블록이면 AI 초안, 장 제목이면 이 장 확인)과 그 아래 줄(물음 · 못 만든 까닭 · 서버가 건너뛴 까닭). 행의 격자 안에 놓인다.
+// 짝 보기 한 행의 AI 일 — 단추 칸(초안이면 확인 · 버리기, 번역 안 한 블록이면 AI 초안, 장 제목이면 이 장 확인)과 그 아래 줄(물음 · 못 만든 까닭 · 글이 바뀌었거나 서버가 건너뛴 알림). 행의 격자 안에 놓인다.
 // 무엇을 할 수 있는지는 서버 값에서 온 work만 보고, 누르면 onRequest로 부탁한다(글쇠 Enter는 pair-table이 듣는다). 단추 칸은 두 글 칸과 따로라 확인해 단추가 사라져도 글이 다시 흐르지 않고, 두 번 눌러도 편집 화면으로 가지 않는다.
 "use client";
 
@@ -41,7 +41,7 @@ export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: P
                 aria-keyshortcuts={canTab ? "Enter" : undefined}
                 tabIndex={tabIndex}
                 disabled={isSettling}
-                onClick={() => onRequest({ type: "confirm", blockId, lang, isMovingOn: false })}
+                onClick={(event) => onRequest({ type: "confirm", blockId, lang, isMovingOn: false, pressedAt: event.timeStamp })}
               >
                 {t("pairs.ai.confirm")}
                 {/* 지금 친 Enter가 이것을 확인할 때만(포커스가 행이나 이 단추에) — 자리는 늘 있어 옆 단추가 밀리지 않는다 */}
@@ -97,7 +97,10 @@ export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: P
       </div>
       {ask ? (
         <div role="gridcell" data-testid={`pairs-ask-${index}`} className={`${NOTE_CLASS} flex flex-wrap items-center gap-2`}>
-          <span id={askId}>{t(ask.action === "confirm" ? "pairs.ai.chapter-ask" : "pairs.ai.discard-ask", { n: ask.targets.length })}</span>
+          <span id={askId}>
+            {t(ask.action === "confirm" ? "pairs.ai.chapter-ask" : "pairs.ai.discard-ask", { n: ask.targets.length })}
+            {ask.changedCount > 0 ? <span className="text-warn"> {t("pairs.ai.chapter-changed", { n: ask.changedCount })}</span> : null}
+          </span>
           <Button size="sm" data-testid={`pairs-ask-yes-${index}`} aria-describedby={askId} onClick={() => onRequest({ type: "answer", isYes: true })}>
             {ask.action === "confirm" ? t("pairs.ai.chapter-yes", { n: ask.targets.length }) : t("pairs.ai.discard")}
           </Button>

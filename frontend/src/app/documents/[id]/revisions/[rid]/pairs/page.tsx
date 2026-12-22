@@ -18,7 +18,18 @@ import { getPairLine, type PairRow } from "@/lib/api-pairs";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
-import { buildPairView, findNextDraft, listMismatchRows, listRowDrafts, stepMismatch, type PairAsk, type PairRequest } from "@/lib/pairs-model";
+import {
+  buildPairView,
+  countChanged,
+  findNextDraft,
+  judgeConfirm,
+  listMismatchRows,
+  listRowDrafts,
+  NO_NOTICES,
+  stepMismatch,
+  type PairAsk,
+  type PairRequest,
+} from "@/lib/pairs-model";
 import { scrollToRow } from "@/lib/row-view";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useLatestTurn } from "@/lib/use-latest-turn";
@@ -42,7 +53,7 @@ export default function PairsPage() {
   const router = useRouter();
   const revisionId = Number(params.rid);
   const { data: revision } = useApiResource(`revision-${revisionId}`, () => getRevision(revisionId));
-  const { pairs, ai, run, settling, changed, settleFailure, startRun, stopRun, settle } = usePairWork(revisionId);
+  const { pairs, ai, run, settling, settleFailure, startRun, stopRun, settle, clearNotice } = usePairWork(revisionId);
   const [selected, setSelected] = useState<string | null>(null); // 고른 행의 블록 표지
   const [ask, setAsk] = useState<PairAsk | null>(null);
   const [followed, setFollowed] = useState<string | null>(null); // 이미 고른 ?block — 주소가 바뀔 때만 따라간다
@@ -53,9 +64,10 @@ export default function PairsPage() {
   }
 
   const rows = pairs.data?.rows ?? NO_ROWS;
+  const notices = pairs.data?.notices ?? NO_NOTICES;
   const state = ai.data;
   const mismatchCount = useMemo(() => listMismatchRows(rows).length, [rows]);
-  const view = useMemo(() => buildPairView(rows, { state, run, settling, changed, ask }), [rows, state, run, settling, changed, ask]);
+  const view = useMemo(() => buildPairView(rows, { state, run, settling, notices, ask }), [rows, state, run, settling, notices, ask]);
   const selectedIndex = rows.findIndex((row) => row.block_id === selected);
   const current = selectedIndex === -1 ? null : selectedIndex; // 고른 행이 다시 읽은 목록에 없으면 고르지 않은 것과 같다
   const mediaLoader = useMediaLoader();
@@ -114,12 +126,15 @@ export default function PairsPage() {
     stayOn(blockId);
   }
 
-  function confirmRow(blockId: string, lang: DocLang | null, isMovingOn: boolean) {
+  function confirmRow(blockId: string, lang: DocLang | null, isMovingOn: boolean, pressedAt: number) {
     const row = findRow(blockId);
     if (!row || settling.has(blockId)) return;
     const drafts = listRowDrafts(row, view.writable);
     const targets = drafts.filter((draft) => lang === null || draft.lang === lang);
     if (targets.length === 0) return;
+    const turn = judgeConfirm(notices.get(blockId), pressedAt);
+    if (turn === "clear") clearNotice(blockId, pressedAt);
+    if (turn !== "confirm") return;
     setAsk(null); // 버릴지 묻던 행을 확인했다 — 남은 물음에 답하면 확인한 글이 버려진다
     settle("confirm", targets);
     const next = isMovingOn && targets.length === drafts.length ? findNextDraft(rows, blockId, view.writable, settling) : null;
@@ -180,17 +195,17 @@ export default function PairsPage() {
         makeDraft(request.blockId, request.lang);
         break;
       case "confirm":
-        confirmRow(request.blockId, request.lang, request.isMovingOn);
+        confirmRow(request.blockId, request.lang, request.isMovingOn, request.pressedAt);
         break;
       case "ask-discard": {
         const row = findRow(request.blockId);
         const targets = row ? listRowDrafts(row, view.writable).filter(({ lang }) => lang === request.lang) : [];
-        if (targets.length > 0) setAsk({ blockId: request.blockId, trigger: `discard-${request.lang}`, action: "discard", targets });
+        if (targets.length > 0) setAsk({ blockId: request.blockId, trigger: `discard-${request.lang}`, action: "discard", targets, changedCount: 0 });
         break;
       }
       case "ask-chapter": {
         const targets = view.chapters.get(request.blockId);
-        if (targets) setAsk({ blockId: request.blockId, trigger: "chapter", action: "confirm", targets });
+        if (targets) setAsk({ blockId: request.blockId, trigger: "chapter", action: "confirm", targets, changedCount: countChanged(targets, notices) });
         break;
       }
       case "answer":

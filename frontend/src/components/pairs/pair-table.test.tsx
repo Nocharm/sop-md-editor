@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiState } from "@/lib/api-ai";
 import type { PairRow } from "@/lib/api-pairs";
 import { buildDraftPlan, createRun, takeBatches, type AiRun } from "@/lib/ai-run-model";
-import { buildPairView, replaceRows, reusePairRows, type PairRequest } from "@/lib/pairs-model";
+import { buildPairView, placeReread, replaceRows, type PairRequest } from "@/lib/pairs-model";
 import { clickTestId, findTestId, hasTestId, installDomHarness, renderUi } from "@/test-utils/dom-harness";
 import { makeAiState, makeCopiedRow, makeDraftRow, makeMissingRow, makePairRow, makeSide } from "@/test-utils/pair-fixtures";
 
@@ -40,7 +40,7 @@ async function mountTable(initial: Shown) {
     const [shown, setShown] = useState(initial);
     change = (next) => setShown((current) => ({ ...current, ...next }));
     const { rows, state, run = null, settling = NONE, selected = null } = shown;
-    return <PairTable rows={rows} view={buildPairView(rows, { state, run, settling, changed: new Map(), ask: null })} selected={selected} arrival={null} toolbar={null} onRequest={onRequest} />;
+    return <PairTable rows={rows} view={buildPairView(rows, { state, run, settling, notices: new Map(), ask: null })} selected={selected} arrival={null} toolbar={null} onRequest={onRequest} />;
   }
   await renderUi(<Host />);
   return {
@@ -93,7 +93,8 @@ describe("PairTable with 1,700 rows", () => {
   it("redraws nothing when everything was read again and is the same", async () => {
     const state = makeAiState(batches);
     const { redraw } = await mountTable({ rows, state });
-    const again = reusePairRows({ rows }, { rows: rows.map((row) => structuredClone(row)) }).rows;
+    const show = (shown: PairRow[]) => ({ rows: shown, notices: new Map(), readAt: 0 });
+    const again = placeReread(show(rows), show(rows.map((row) => structuredClone(row)))).rows;
     expect(await redraw({ rows: again, state: makeAiState(batches) })).toBe(0);
   });
 
@@ -125,10 +126,10 @@ describe("PairTable keys", () => {
 
   it("confirms with Enter on the row or its button, and only a draft", async () => {
     const { onRequest } = await mountTable({ rows, state });
-    await press(findTestId("pairs-row-1"), "Enter");
-    expect(onRequest).toHaveBeenLastCalledWith({ type: "confirm", blockId: "b-2", lang: null, isMovingOn: true });
+    const onRow = await press(findTestId("pairs-row-1"), "Enter");
+    expect(onRequest).toHaveBeenLastCalledWith({ type: "confirm", blockId: "b-2", lang: null, isMovingOn: true, pressedAt: onRow.timeStamp });
     const onButton = await press(findTestId("pairs-confirm-1-en"), "Enter");
-    expect(onRequest).toHaveBeenLastCalledWith({ type: "confirm", blockId: "b-2", lang: "en", isMovingOn: true });
+    expect(onRequest).toHaveBeenLastCalledWith({ type: "confirm", blockId: "b-2", lang: "en", isMovingOn: true, pressedAt: onButton.timeStamp });
     expect(onButton.defaultPrevented).toBe(true); // 브라우저가 누름으로 또 부르지 않게
     onRequest.mockClear();
     await press(findTestId("pairs-row-0"), "Enter");
@@ -175,7 +176,7 @@ describe("PairTable for different people", () => {
     expect(findTestId("pairs-confirm-0-en").parentElement?.textContent).toContain("English");
     expect(findTestId("pairs-confirm-0-ko").parentElement?.textContent).toContain("한국어");
     await clickTestId("pairs-confirm-0-ko");
-    expect(onRequest).toHaveBeenNthCalledWith(1, { type: "confirm", blockId: "b-1", lang: "ko", isMovingOn: false });
+    expect(onRequest).toHaveBeenNthCalledWith(1, { type: "confirm", blockId: "b-1", lang: "ko", isMovingOn: false, pressedAt: expect.any(Number) });
   });
 
   it("offers one draft button on a copied text and on an empty cell", async () => {

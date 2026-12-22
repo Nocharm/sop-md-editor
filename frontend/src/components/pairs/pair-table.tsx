@@ -9,12 +9,10 @@ import type { DocLang } from "@/lib/api-documents";
 import type { PairRow } from "@/lib/api-pairs";
 import { useT } from "@/lib/i18n";
 import { LANG_ORDER } from "@/lib/lang-switch-model";
-import { listRowDrafts, type PairRequest, type PairView } from "@/lib/pairs-model";
+import { CONFIRM_HOLD_MS, listRowDrafts, type PairRequest, type PairView } from "@/lib/pairs-model";
 import { isRowSeen, scrollToRow } from "@/lib/row-view";
 
 import { PAIR_GRID, PairTableRow } from "./pair-table-row";
-
-const ENTER_HOLD_MS = 400; // 포커스가 온 뒤 Enter로 확인하지 않는 때 — 줄이면 잇달아 친 Enter가 읽지 않은 다음 초안까지 확인한다
 
 /** Enter가 확인할 것 — 행에서 쳤으면 그 행의 초안 모두(null), 확인 단추에서 쳤으면 그 언어, 다른 단추 · 고리면 없음(undefined) */
 function readEnterLang(target: EventTarget, rowElement: HTMLElement): DocLang | null | undefined {
@@ -60,9 +58,9 @@ export function PairTable({ rows, view, selected, arrival, toolbar, onRequest }:
       const lang = readEnterLang(target, element);
       if (lang === undefined) return;
       event.preventDefault();
-      if (event.timeStamp - arrivedAt.current < ENTER_HOLD_MS) return;
+      if (event.timeStamp - arrivedAt.current < CONFIRM_HOLD_MS) return;
       if (isRowSeen(element)) {
-        onRequest({ type: "confirm", blockId: rows[index].block_id, lang, isMovingOn: true });
+        onRequest({ type: "confirm", blockId: rows[index].block_id, lang, isMovingOn: true, pressedAt: event.timeStamp });
         return;
       }
       scrollToRow(element, "nearest"); // 포커스를 둔 채 굴려 지나간 행 — 보이게만 하고, 읽은 뒤에 친 Enter가 확인한다

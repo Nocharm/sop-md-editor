@@ -8,15 +8,19 @@ import type { PairRow } from "./api-pairs";
 import { MESSAGES } from "./i18n-messages";
 import {
   buildPairView,
+  CONFIRM_HOLD_MS,
   explainChanged,
   findNextDraft,
+  judgeConfirm,
   listMismatchRows,
   listRowDrafts,
+  placeReread,
   replaceRows,
-  reusePairRows,
   stepMismatch,
   type ChangedReason,
   type PairViewInput,
+  type RowNotice,
+  type ShownPairs,
 } from "./pairs-model";
 
 const NONE: ReadonlySet<string> = new Set();
@@ -29,7 +33,11 @@ function makeRow(blockId: string, withIssue: boolean): PairRow {
 const ROWS = [makeRow("front-matter", false), makeRow("b-a", true), makeRow("b-b", false), makeRow("b-c", true)];
 
 function view(rows: PairRow[], input: Partial<PairViewInput> = {}) {
-  return buildPairView(rows, { state: makeAiState([]), run: null, settling: NONE, changed: new Map(), ask: null, ...input });
+  return buildPairView(rows, { state: makeAiState([]), run: null, settling: NONE, notices: new Map(), ask: null, ...input });
+}
+
+function show(rows: PairRow[], notices: [string, RowNotice][] = [], readAt = 0): ShownPairs {
+  return { rows, notices: new Map(notices), readAt };
 }
 
 function runOne(blockId: string, batches: string[][]): AiRun {
@@ -121,7 +129,8 @@ describe("buildPairView", () => {
   it("does not count drafts that are being sent, and names what was skipped — also when it is no draft any more", () => {
     const rows = [makeDraftRow("b-1"), makeDraftRow("b-2"), makePairRow("b-3")];
     expect(view(rows, { settling: new Set(["b-1"]) }).draftCount).toBe(1);
-    const skipped = view(rows, { changed: new Map([["b-3", "confirmed"], ["b-2", "ko"], ["b-gone", "both"]]) });
+    const notices = new Map<string, RowNotice>([["b-3", { reason: "confirmed", at: 0 }], ["b-2", { reason: "ko", at: 0 }], ["b-1", { reason: null, at: 0 }], ["b-gone", { reason: "both", at: 0 }]]);
+    const skipped = view(rows, { notices });
     expect(skipped.changedIds).toEqual(["b-2", "b-3"]);
     expect(skipped.works.map((work) => work.changed)).toEqual([null, "ko", "confirmed"]);
   });
@@ -174,6 +183,28 @@ describe("explainChanged", () => {
   });
 });
 
+describe("judgeConfirm", () => {
+  const at = 5000;
+  const late = at + CONFIRM_HOLD_MS;
+
+  it("confirms a row that has no notice, however fast", () => {
+    expect(judgeConfirm(undefined, at)).toBe("confirm");
+  });
+
+  it.each<[ChangedReason | null, "clear" | "confirm"]>([
+    ["en", "clear"],
+    ["ko", "clear"],
+    ["both", "clear"],
+    ["kept", "confirm"], // 글은 읽은 그대로다
+    ["confirmed", "confirm"],
+    [null, "confirm"], // 이미 거뒀다
+  ])("%s — hears nothing right after the notice came or went, then %s", (reason, turn) => {
+    expect(judgeConfirm({ reason, at }, at - 10)).toBe("wait"); // 그리느라 늦게 처리된 누름
+    expect(judgeConfirm({ reason, at }, late - 1)).toBe("wait");
+    expect(judgeConfirm({ reason, at }, late)).toBe(turn);
+  });
+});
+
 describe("findNextDraft", () => {
   const rows = [makeDraftRow("b-1"), makePairRow("b-2"), makeDraftRow("b-3"), makeDraftRow("b-4")];
 
@@ -200,16 +231,33 @@ describe("putting answers in the list", () => {
   });
 
   it("keeps the unchanged rows when everything was read again, also with a row added or gone", () => {
-    const previous = { rows: [makePairRow("b-1"), makePairRow("b-2"), makePairRow("b-3")] };
-    const next = reusePairRows(previous, { rows: [makePairRow("b-1"), makePairRow("b-new"), makePairRow("b-3", { ko: null })] });
+    const previous = show([makePairRow("b-1"), makePairRow("b-2"), makePairRow("b-3")]);
+    const next = placeReread(previous, show([makePairRow("b-1"), makePairRow("b-new"), makePairRow("b-3", { ko: null })]));
     expect(next.rows.map((row) => row.block_id)).toEqual(["b-1", "b-new", "b-3"]);
     expect(next.rows[0]).toBe(previous.rows[0]);
     expect(next.rows[2]).not.toBe(previous.rows[2]);
   });
 
   it("notices a line that moved", () => {
-    const previous = { rows: [makePairRow("b-1")] };
-    const moved = { rows: [makePairRow("b-1", { en: makeSide("b-1 in English", { line: 4 }) })] };
-    expect(reusePairRows(previous, moved).rows[0].en?.line).toBe(4);
+    const moved = show([makePairRow("b-1", { en: makeSide("b-1 in English", { line: 4 }) })]);
+    expect(placeReread(show([makePairRow("b-1")]), moved).rows[0].en?.line).toBe(4);
+  });
+
+  it("notes a draft whose text changed at the time it was read, and keeps the other notices", () => {
+    const shown = show([makeDraftRow("b-1"), makeDraftRow("b-2"), makePairRow("b-3")], [["b-2", { reason: "ko", at: 10 }], ["b-3", { reason: "confirmed", at: 10 }]]);
+    const read = show([makeDraftRow("b-1", { ko: null }), makeDraftRow("b-2"), makePairRow("b-3")], [], 70);
+    expect([...placeReread(shown, read).notices]).toEqual([["b-2", { reason: "ko", at: 10 }], ["b-3", { reason: "confirmed", at: 10 }], ["b-1", { reason: "ko", at: 70 }]]);
+  });
+
+  it.each<[string, ChangedReason | null, ChangedReason]>([
+    ["the same language again", "ko", "ko"],
+    ["the other language before", "en", "both"],
+    ["both before", "both", "both"],
+    ["one the person has seen", null, "ko"],
+    ["one that was not about the text", "kept", "ko"],
+  ])("puts a change of the Korean text together with %s", (_, before, after) => {
+    const shown = show([makeDraftRow("b-1")], [["b-1", { reason: before, at: 10 }]]);
+    const read = show([makeDraftRow("b-1", { ko: makeSide("new") })], [], 70);
+    expect(placeReread(shown, read).notices.get("b-1")).toEqual({ reason: after, at: 70 });
   });
 });
