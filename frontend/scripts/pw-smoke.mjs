@@ -1642,6 +1642,16 @@ async function readDraftsToConfirm(page) {
   return (await buttons.count()) === 0 ? 0 : Number(/\d+/.exec(await buttons.innerText())?.[0] ?? "0");
 }
 
+// the page shows a confirmation at once and takes it back if the server refuses — so the server's own count is read until it says the same
+async function waitServerDrafts(page, wanted) {
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    const count = countAiDrafts(await readAiRows());
+    if (count === wanted || Date.now() > deadline) return count;
+    await page.waitForTimeout(200);
+  }
+}
+
 async function waitDraftsToConfirm(page, wanted) {
   await page.waitForFunction(
     (count) => {
@@ -1682,8 +1692,9 @@ async function step27AiDraft() {
   let filled = skeleton.replace(/^doc_no: ""/m, 'doc_no: "' + AI_DOC_NO + '"').replace(/^rev: ""/m, 'rev: "1"');
   assert(filled.includes(AI_DOC_NO) && /^rev: "1"/m.test(filled), "the skeleton has no empty doc_no / rev line to fill");
   for (const [heading, body] of Object.entries(AI_BODIES)) {
-    assert(filled.includes(heading + "\n"), "the skeleton has no chapter " + heading);
-    filled = filled.replace(heading + "\n", () => heading + "\n\n" + body + "\n");
+    const line = filled.split("\n").find((text) => text === heading || text.startsWith(heading + " {#b-")); // a saved heading carries its marker
+    assert(line, "the skeleton has no chapter " + heading);
+    filled = filled.replace(line + "\n", () => line + "\n\n" + body + "\n");
   }
   await replaceEditorText(page, filled);
   const korean = await readAiSource("ko");
@@ -1774,7 +1785,8 @@ async function step28AiConfirm() {
   await byId(page, "pairs-draft-" + first.index + "-en").waitFor({ state: "detached" });
   const second = await readSelectedRow(page);
   assert(second !== null && second.index > first.index && second.hasDraft && second.isFocused, "after the Enter the selected row is " + JSON.stringify(second) + ", the next draft row is after row " + first.index);
-  assert(countAiDrafts(await readAiRows()) === left - 1, "one Enter confirmed " + (left - countAiDrafts(await readAiRows())) + " rows");
+  const afterEnter = await waitServerDrafts(page, left - 1);
+  assert(afterEnter === left - 1, "one Enter confirmed " + (left - afterEnter) + " rows");
   await shoot(page, "28a-one-enter");
 
   // the chapters: each chapter title row has "Confirm chapter (n)", the question names how many, one yes confirms those and no others
@@ -1789,8 +1801,8 @@ async function step28AiConfirm() {
     await button.click();
     await byId(page, "pairs-ask-" + index).waitFor();
     await byId(page, "pairs-ask-yes-" + index).click();
-    await byId(page, testId).waitFor({ state: "detached" });
-    const after = countAiDrafts(await readAiRows());
+    await waitDraftsToConfirm(page, before - named); // the button itself is gone as soon as the question opens
+    const after = await waitServerDrafts(page, before - named);
     assert(named > 0 && after === before - named, "the chapter question named " + named + " drafts, the rows went from " + before + " to " + after);
   }
   assert((await page.locator('[data-testid^="pairs-chapter-"]').count()) === 0, "a chapter still offers a confirmation after nine questions");

@@ -24,7 +24,7 @@ export const PAIR_GRID = {
 } as const;
 
 // 초안 표시는 칸의 꼬리표와 왼쪽 점선이 맡는다 — 미리보기가 블록에 스스로 그리는 같은 표시(preview.css [data-ai-draft])는 겹치지 않게 거둔다. preview.css는 층 밖이라 !가 있어야 이긴다
-const CELL_CLASS = "flex min-w-0 items-start gap-2 px-3 py-2 [&>.md-doc]:min-w-0 [&>.md-doc]:flex-1 [&_[data-ai-draft]]:outline-none! [&_[data-ai-draft]]:after:content-none!";
+const CELL_CLASS = "flex min-w-0 items-start gap-2 px-3 py-2 [&>.md-doc]:min-w-0 [&>.md-doc]:flex-1 [&_[data-ai-draft]]:outline-none! [&_[data-ai-draft]]:after:content-none! [&_table[data-ai-draft]]:before:content-none!";
 
 interface PairTableRowProps extends RowWork {
   row: PairRow;
