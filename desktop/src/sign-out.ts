@@ -129,10 +129,15 @@ export async function forgetStoredSignIn(store: SignInStore, fetchFn: FetchLike,
   return { users, revocation, isCleared };
 }
 
-/** One session.clearStorageData call of sign-out: the cookies of one origin, or of every origin when origin is absent */
+/** One session.clearStorageData call of sign-out: the cookies of one origin (of every origin when origin is absent), or the server origin's service workers and cache storage */
 export interface CookieClear {
   origin?: string;
-  storages: ["cookies"];
+  storages: ["cookies"] | ["serviceworkers", "cachestorage"];
+}
+
+/** W7: the web app registers no service worker, but one planted on the plain-HTTP LAN would outlive the sign-out and read the next sign-in through the bridge */
+function buildServerClears(serverOrigin: string | null): CookieClear[] {
+  return serverOrigin === null ? [] : [{ origin: serverOrigin, storages: ["serviceworkers", "cachestorage"] }];
 }
 
 /** The cookies of every Keycloak origin sign-out knows of — the one /api/auth/mode named and each stored user's authority — or, knowing none, all of them: the default session is this app's alone */
@@ -152,7 +157,11 @@ export interface SignOutDeps {
   fetchFn: FetchLike;
   /** The Keycloak origin /api/auth/mode named — null when that answer never came */
   authOrigin: string | null;
+  /** The server this app opens — its service workers and cache storage are cleared too */
+  serverOrigin: string | null;
   clearStorageData(options: CookieClear): Promise<void>;
+  /** The session's HTTP cache — a poisoned cached file must not outlive the sign-out either */
+  clearCache(): Promise<void>;
   timeoutMs?: number;
 }
 
@@ -169,7 +178,7 @@ async function clearCookies(clearStorageData: SignOutDeps["clearStorageData"], c
     try {
       await clearStorageData(options);
     } catch (error) {
-      console.error("sign-out: cookies not cleared", { error: readErrorName(error) }); // not the origin: addresses stay out of the log
+      console.error("sign-out: storage not cleared", { storages: options.storages.join(","), error: readErrorName(error) }); // not the origin: addresses stay out of the log
       isCleared = false;
     }
   }
@@ -179,6 +188,11 @@ async function clearCookies(clearStorageData: SignOutDeps["clearStorageData"], c
 /** W13 in order — revoke, clear the store, clear the Keycloak cookies. The cookies are a step of their own: a failed revocation or store must not leave the Keycloak session behind. Never throws */
 export async function runSignOut(deps: SignOutDeps): Promise<SignOutResult> {
   const forgotten = await forgetStoredSignIn(deps.store, deps.fetchFn, deps.timeoutMs);
-  const areCookiesCleared = await clearCookies(deps.clearStorageData, buildCookieClears(deps.authOrigin, forgotten.users));
+  const areCookiesCleared = await clearCookies(deps.clearStorageData, [...buildCookieClears(deps.authOrigin, forgotten.users), ...buildServerClears(deps.serverOrigin)]);
+  try {
+    await deps.clearCache();
+  } catch (error) {
+    console.warn("sign-out: cache not cleared", { error: readErrorName(error) }); // the sign-in is not in it — not a reason to warn the person
+  }
   return { revocation: forgotten.revocation, isComplete: forgotten.isCleared && areCookiesCleared };
 }

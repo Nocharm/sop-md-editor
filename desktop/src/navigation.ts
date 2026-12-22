@@ -63,6 +63,11 @@ export function isLocalPageUrl(frameUrl: string | undefined, pagesDir: string): 
 }
 
 /** Permission requests and checks: only the clipboard write, only from the server */
+/** A service worker script fetch (Chromium sends `Service-Worker: script`) — the web app has none; the secure-origin switch would let a plain-HTTP origin register one (W7) */
+export function isServiceWorkerScriptRequest(headers: Record<string, string>): boolean {
+  return Object.entries(headers).some(([name, value]) => name.toLowerCase() === "service-worker" && value === "script");
+}
+
 export function isPermissionAllowed(permission: string, requestingUrl: string, serverOrigin: string | null): boolean {
   if (serverOrigin === null || !ALLOWED_PERMISSIONS.has(permission)) return false;
   const url = parseUrl(requestingUrl);

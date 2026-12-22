@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { decideNavigation, isLocalPageUrl, isPermissionAllowed, readAuthOrigin } from "../src/navigation";
+import { decideNavigation, isLocalPageUrl, isPermissionAllowed, isServiceWorkerScriptRequest, readAuthOrigin } from "../src/navigation";
 
 const allowed = { serverOrigin: "http://10.0.0.5:8080", authOrigin: "http://10.0.0.6:8080" };
 
@@ -88,5 +88,19 @@ describe("isPermissionAllowed", () => {
     expect(isPermissionAllowed("clipboard-sanitized-write", "file:///opt/app/pages/setup.html", "http://10.0.0.5:8080")).toBe(false);
     expect(isPermissionAllowed("clipboard-sanitized-write", "not a url", "http://10.0.0.5:8080")).toBe(false);
     expect(isPermissionAllowed("clipboard-sanitized-write", "http://10.0.0.5:8080/", null)).toBe(false);
+  });
+});
+
+describe("isServiceWorkerScriptRequest", () => {
+  // The secure-origin switch lets the plain-HTTP server register service workers; the web app has none, so their scripts are refused (W7)
+  it("refuses a service worker script request, whatever the header case", () => {
+    expect(isServiceWorkerScriptRequest({ "Service-Worker": "script" })).toBe(true);
+    expect(isServiceWorkerScriptRequest({ "service-worker": "script" })).toBe(true);
+  });
+
+  it("lets every other request through", () => {
+    expect(isServiceWorkerScriptRequest({ Accept: "text/html" })).toBe(false);
+    expect(isServiceWorkerScriptRequest({})).toBe(false);
+    expect(isServiceWorkerScriptRequest({ "Service-Worker-Navigation-Preload": "true" })).toBe(false);
   });
 });

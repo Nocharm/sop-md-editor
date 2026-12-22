@@ -252,6 +252,8 @@ describe("buildCookieClears", () => {
 });
 
 describe("runSignOut", () => {
+  const noCache = async (): Promise<void> => undefined;
+
   const ENTRIES: Array<[string, string]> = [
     [USER_KEY, storeUser({ refresh_token: REFRESH })],
     [`user:${OTHER_AUTHORITY}:${CLIENT_ID}`, storeUser({ refresh_token: OTHER_USER.refreshToken })],
@@ -279,14 +281,29 @@ describe("runSignOut", () => {
       events.push("cookies");
       jar.cleared.push(options);
     });
-    expect(await runSignOut({ store, fetchFn, authOrigin: "http://10.0.0.6:8080", clearStorageData: jar.clearStorageData })).toEqual({ revocation: "revoked", isComplete: true });
+    expect(await runSignOut({ serverOrigin: null, clearCache: noCache,  store, fetchFn, authOrigin: "http://10.0.0.6:8080", clearStorageData: jar.clearStorageData })).toEqual({ revocation: "revoked", isComplete: true });
     expect(events).toEqual(["revoke", "revoke", "clear", "cookies", "cookies"]);
     expect(jar.cleared.map((options) => options.origin)).toEqual(["http://10.0.0.6:8080", "http://10.0.0.7:8080"]);
   });
 
+  it("also clears the server origin's service workers, cache storage and the HTTP cache", async () => {
+    const jar = createCookieJar();
+    const clearCache = vi.fn(async () => undefined);
+    const result = await runSignOut({ store: createStore(ENTRIES), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: "http://10.0.0.6:8080", serverOrigin: "http://10.0.0.5:3787", clearStorageData: jar.clearStorageData, clearCache });
+    expect(jar.cleared).toContainEqual({ origin: "http://10.0.0.5:3787", storages: ["serviceworkers", "cachestorage"] });
+    expect(clearCache).toHaveBeenCalledTimes(1);
+    expect(result.isComplete).toBe(true);
+  });
+
+  it("says the sign-out did not finish when the server origin's service workers could not be cleared", async () => {
+    const jar = createCookieJar(["http://10.0.0.5:3787"]);
+    const result = await runSignOut({ store: createStore(ENTRIES), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: "http://10.0.0.6:8080", serverOrigin: "http://10.0.0.5:3787", clearStorageData: jar.clearStorageData, clearCache: async () => undefined });
+    expect(result.isComplete).toBe(false);
+  });
+
   it("clears the Keycloak cookies of the stored users when /api/auth/mode never answered", async () => {
     const jar = createCookieJar();
-    await runSignOut({ store: createStore(ENTRIES), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: null, clearStorageData: jar.clearStorageData });
+    await runSignOut({ serverOrigin: null, clearCache: noCache,  store: createStore(ENTRIES), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: null, clearStorageData: jar.clearStorageData });
     expect(jar.cleared).toEqual([
       { origin: "http://10.0.0.6:8080", storages: ["cookies"] },
       { origin: "http://10.0.0.7:8080", storages: ["cookies"] },
@@ -295,7 +312,7 @@ describe("runSignOut", () => {
 
   it("clears every cookie when it knows no Keycloak origin at all", async () => {
     const jar = createCookieJar();
-    expect(await runSignOut({ store: createStore([]), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: null, clearStorageData: jar.clearStorageData })).toEqual({ revocation: "skipped", isComplete: true });
+    expect(await runSignOut({ serverOrigin: null, clearCache: noCache,  store: createStore([]), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: null, clearStorageData: jar.clearStorageData })).toEqual({ revocation: "skipped", isComplete: true });
     expect(jar.cleared).toEqual([{ storages: ["cookies"] }]);
   });
 
@@ -307,21 +324,21 @@ describe("runSignOut", () => {
       clear: vi.fn(async (): Promise<boolean> => Promise.reject(new TypeError("refresh-SECRET not cleared"))),
     };
     const jar = createCookieJar();
-    expect(await runSignOut({ store, fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: "http://10.0.0.6:8080", clearStorageData: jar.clearStorageData })).toEqual({ revocation: "failed", isComplete: false });
+    expect(await runSignOut({ serverOrigin: null, clearCache: noCache,  store, fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: "http://10.0.0.6:8080", clearStorageData: jar.clearStorageData })).toEqual({ revocation: "failed", isComplete: false });
     expect(store.clear).toHaveBeenCalledTimes(1);
     expect(jar.cleared).toEqual([{ origin: "http://10.0.0.6:8080", storages: ["cookies"] }]);
     expect(JSON.stringify([...warn.mock.calls, ...error.mock.calls])).not.toContain("SECRET");
   });
 
   it("says sign-out is not complete when the store could not be cleared", async () => {
-    const result = await runSignOut({ store: createStore(ENTRIES, [], false), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: null, clearStorageData: createCookieJar().clearStorageData });
+    const result = await runSignOut({ serverOrigin: null, clearCache: noCache,  store: createStore(ENTRIES, [], false), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: null, clearStorageData: createCookieJar().clearStorageData });
     expect(result).toEqual({ revocation: "revoked", isComplete: false });
   });
 
   it("goes on with the other origins when one cannot be cleared, and says sign-out is not complete", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const jar = createCookieJar(["http://10.0.0.6:8080"]);
-    const result = await runSignOut({ store: createStore(ENTRIES), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: "http://10.0.0.6:8080", clearStorageData: jar.clearStorageData });
+    const result = await runSignOut({ serverOrigin: null, clearCache: noCache,  store: createStore(ENTRIES), fetchFn: createFetch(answerKeycloak()).fetchFn, authOrigin: "http://10.0.0.6:8080", clearStorageData: jar.clearStorageData });
     expect(result.isComplete).toBe(false);
     expect(jar.cleared.map((options) => options.origin)).toEqual(["http://10.0.0.7:8080"]);
     const logged = JSON.stringify(error.mock.calls);

@@ -55,8 +55,8 @@ export interface UpdaterPort {
   onError(listener: (error: unknown) => void): void;
   /** true when a newer version exists (the download starts by itself) */
   check(): Promise<boolean>;
-  /** Starts the installer electron-updater downloaded, then quits the app */
-  quitAndInstall(): void;
+  /** Starts the installer electron-updater downloaded, then quits the app — runAfter starts the app again once installed (Restart to update), not after an install on quit */
+  quitAndInstall(runAfter: boolean): void;
 }
 
 /** The part of a fetch Response the signature read uses — the body is read piece by piece, never buffered whole first */
@@ -88,6 +88,8 @@ export interface UpdaterDeps {
   onReadyChange(isReady: boolean): void;
   /** app.quit() — ends a quit the updater held for its re-check */
   quitApp(): void;
+  /** Lets the page go before an installer starts: the page may ask about unsaved edits (will-prevent-unload) — false when the person stays. The installer kills the app, so it never starts while the page could still refuse */
+  leavePage(): Promise<boolean>;
   log: UpdaterLog;
 }
 
@@ -95,7 +97,7 @@ export type CheckOutcome = "up-to-date" | "available" | "ready" | "failed";
 
 export interface UpdaterHandle {
   checkNow(): Promise<CheckOutcome>;
-  /** Restart to update: reads and hashes the verified file again, then starts its installer (the app quits) — false when nothing is ready or the file changed (the update is then withdrawn) */
+  /** Restart to update: lets the page go, reads and hashes the verified file again, then starts its installer and the app again — false when nothing is ready, the person stays on the page (the update stays ready) or the file changed (the update is then withdrawn) */
   quitAndInstall(): Promise<boolean>;
   /** before-quit: true once, when an update is ready — the caller prevents that quit; the updater re-checks and installs, or quits the app itself, within QUIT_CHECK_DEADLINE_MS */
   holdQuitForInstall(): boolean;
@@ -342,7 +344,7 @@ export function startUpdater(deps: UpdaterDeps): UpdaterHandle | null {
   }
 
   /** The file may have been replaced on disk since its check: hash it again, and only then start its installer */
-  async function recheckAndInstall(): Promise<boolean> {
+  async function recheckAndInstall(runAfter: boolean): Promise<boolean> {
     const target = verified;
     if (phase !== "ready" || target === null) return false;
     const current = generation;
@@ -360,7 +362,7 @@ export function startUpdater(deps: UpdaterDeps): UpdaterHandle | null {
     }
     setPhase("installing"); // no check, download or second install from here, and the next before-quit goes through
     try {
-      port.quitAndInstall();
+      port.quitAndInstall(runAfter);
     } catch (error) {
       log.warn("update not installed", { step: "install", error: readErrorName(error) });
       return false;
@@ -369,17 +371,49 @@ export function startUpdater(deps: UpdaterDeps): UpdaterHandle | null {
     return true;
   }
 
-  function quitAndInstall(): Promise<boolean> {
-    // The menu and a held quit may ask at once: one re-check, one installer
-    pendingInstall ??= recheckAndInstall().finally(() => {
+  function installOnce(runAfter: boolean): Promise<boolean> {
+    // The menu and a held quit may ask at once: one re-check, one installer (with the first asker's runAfter)
+    pendingInstall ??= recheckAndInstall(runAfter).finally(() => {
       pendingInstall = null;
     });
     return pendingInstall;
   }
 
+  async function askToLeavePage(): Promise<"left" | "stayed" | "failed"> {
+    try {
+      return (await deps.leavePage()) ? "left" : "stayed";
+    } catch (error) {
+      log.warn("update not installed", { step: "leave", error: readErrorName(error) });
+      return "failed";
+    }
+  }
+
+  async function quitAndInstall(): Promise<boolean> {
+    if (phase !== "ready") return false;
+    const answer = await askToLeavePage();
+    if (answer === "stayed") log.info("update kept", { step: "leave" });
+    return answer === "left" ? installOnce(true) : false;
+  }
+
   function holdQuitForInstall(): boolean {
     if (isQuitHeld || phase !== "ready") return false;
     isQuitHeld = true; // once: the quit that follows (electron-updater's or the one below) goes through
+    void finishHeldQuit();
+    return true;
+  }
+
+  async function finishHeldQuit(): Promise<void> {
+    // The page answers first, outside the deadline — the person may take their time over unsaved edits
+    const answer = await askToLeavePage();
+    if (answer === "stayed") {
+      isQuitHeld = false; // they keep working: no quit, the update stays ready, and the next quit is held again
+      log.info("update kept", { step: "leave" });
+      return;
+    }
+    if (answer === "failed") {
+      deps.quitApp(); // a plain quit without the install — the page's own question still comes up on the way
+      return;
+    }
     let isSettled = false;
     const deadline = setTimeout(() => {
       generation += 1; // a re-check still reading must not start the installer during this quit
@@ -393,11 +427,10 @@ export function startUpdater(deps: UpdaterDeps): UpdaterHandle | null {
       if (isInstallStarted) setTimeout(deps.quitApp, QUIT_FALLBACK_MS);
       else deps.quitApp();
     }
-    void quitAndInstall().then(settle, (error: unknown) => {
+    void installOnce(false).then(settle, (error: unknown) => {
       log.warn("update not installed", { step: "quit", error: readErrorName(error) });
       settle(false);
     });
-    return true;
   }
 
   async function checkNow(): Promise<CheckOutcome> {
