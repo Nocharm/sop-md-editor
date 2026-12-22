@@ -1,4 +1,4 @@
-// 원문 편집 화면의 친 글 지키기 시험 — 저장이 401(조용한 갱신 뒤)이면 복사 · 다시 로그인 막대, 로그인하러 가거나 저장하지 못한 채 다른 화면으로 가면 글을 이 탭에 남기고, 같은 사람이 돌아오면 서버 글과 다를 때만 복사 · 버리기 막대. 마지막 저장이 되면 지운다. 다른 사람이면 보이지 않고 지워진다.
+// 원문 편집 화면의 친 글 지키기 시험 — 저장이 401(조용한 갱신 뒤)이면 복사 · 다시 로그인 막대, 로그인하러 가거나 저장하지 못한 채 다른 화면으로 가면 글을 이 탭에 남기고, 같은 사람이 돌아오면 서버 글과 다를 때만 복사 · 버리기 막대(복사하지 않은 글은 묻고 버린다). 마지막 저장이 되면 지운다. 다른 사람이면 보이지 않고 지워진다.
 import { EditorView } from "@codemirror/view";
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ import { keepText, readKeptTexts } from "@/lib/kept-text";
 import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
 import { LoginIdContext } from "@/lib/signed-in-user";
 import { useForgetOthers } from "@/lib/use-forget-others";
-import { clickTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi as stubRoutes } from "@/test-utils/dom-harness";
+import { clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi as stubRoutes } from "@/test-utils/dom-harness";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import { SourceEditor } from "./source-editor";
@@ -132,6 +132,21 @@ describe("SourceEditor — sign-in ended", () => {
     await clickTestId("editor-auth-signin");
     expect(readTestId("editor-auth-keep-failed")).toBe(MESSAGES.en["editor.auth.keep-failed"]);
     expect(signInAgain).not.toHaveBeenCalled();
+    expect(hasTestId("editor-kept-text")).toBe(false); // 글은 이 편집기에 그대로 있다 — 편집기에 없는 글처럼 내놓지 않는다
+    expect(readKeptTexts(KEPT_KEY)).toEqual([]);
+  });
+
+  it("goes on offering the same text left behind before, when the tab cannot keep it again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    keepText(KEPT_KEY, "가!\n");
+    const view = await mountEditor(vi.fn<SignInAgain>(async () => {}));
+    await typeAndSave(view);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await clickTestId("editor-auth-signin");
+    expect(readKeptTexts(KEPT_KEY)).toEqual(["가!\n"]);
   });
 
   it("offers only the copy without a sign-in (dev mode)", async () => {
@@ -160,6 +175,50 @@ describe("SourceEditor — text kept before signing in again", () => {
     await clickTestId("editor-kept-text-discard");
     expect(hasTestId("editor-kept-text")).toBe(false);
     expect(window.sessionStorage.getItem(KEPT_KEY)).toBeNull();
+  });
+
+  /** 마우스로 — 몇 번째 누름인지까지. 두 번 누르면 둘째는 그 자리에 새로 온 것을 누른다 */
+  async function press(id: string, count: number) {
+    await act(async () => findTestId(id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: count })));
+    await settle();
+  }
+
+  it("asks before it throws away a text that was not copied, and takes a double click for one", async () => {
+    for (const text of ["앞의 글\n", "새 글\n"]) keepText(KEPT_KEY, text);
+    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    await mountEditor(null);
+
+    await press("editor-kept-text-discard", 1);
+    expect(readTestId("editor-kept-text")).toContain(MESSAGES.en["editor.kept.discard-confirm"]);
+    for (const id of ["editor-kept-text-discard-confirm", "editor-kept-text-discard-cancel"]) await press(id, 2);
+    expect(hasTestId("editor-kept-text-discard-confirm")).toBe(true);
+    expect(document.activeElement).toBe(findTestId("editor-kept-text-discard-cancel")); // 글쇠로 두 번 눌러도 버리지 않는다
+    await press("editor-kept-text-discard-cancel", 0);
+    expect(readKeptTexts(KEPT_KEY)).toEqual(["새 글\n", "앞의 글\n"]);
+
+    await press("editor-kept-text-discard", 1);
+    await press("editor-kept-text-discard-confirm", 1);
+    await press("editor-kept-text-discard", 2);
+    expect(readKeptTexts(KEPT_KEY)).toEqual(["앞의 글\n"]);
+    expect(readTestId("editor-kept-text")).toContain(MESSAGES.en["editor.kept.message"]); // 앞의 글은 아직 묻지도 않았다
+  });
+
+  it("no longer asks once the text was copied, but does when the copy failed", async () => {
+    const copied = stubClipboard();
+    keepText(KEPT_KEY, "가 kept\n");
+    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    await mountEditor(null);
+    await clickTestId("editor-kept-text-discard");
+    await clickTestId("editor-kept-text-copy");
+    expect(copied).toEqual(["가 kept\n"]);
+    expect(hasTestId("editor-kept-text-discard-confirm")).toBe(false);
+
+    keepText(KEPT_KEY, "가 kept 2\n");
+    await settle();
+    Object.defineProperty(document, "execCommand", { value: () => false, configurable: true });
+    await clickTestId("editor-kept-text-copy");
+    await clickTestId("editor-kept-text-discard");
+    expect(hasTestId("editor-kept-text-discard-confirm")).toBe(true);
   });
 
   it("forgets a kept text that is already the server text", async () => {
@@ -278,6 +337,7 @@ describe("SourceEditor — leaving with text the server does not have", () => {
     await clickTestId("editor-kept-text-copy");
     await clickTestId("editor-kept-text-discard");
     expect(readTestId("editor-kept-text")).not.toContain("More from before");
+    expect(hasTestId("editor-kept-text-copy-result")).toBe(false); // 복사한 것은 버린 글이다
     await clickTestId("editor-kept-text-copy");
     await clickTestId("editor-kept-text-discard");
     expect(hasTestId("editor-kept-text")).toBe(false);

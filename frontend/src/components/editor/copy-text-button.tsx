@@ -12,16 +12,19 @@ type CopyResult = "copied" | "failed";
 interface CopyTextButtonProps {
   testId: string;
   readText: () => string; // 누를 때 읽는다 — 그 사이 친 글까지
+  onCopied?: () => void;
   size?: ComponentProps<typeof Button>["size"];
 }
 
-export function CopyTextButton({ testId, readText, size }: CopyTextButtonProps) {
+export function CopyTextButton({ testId, readText, onCopied, size }: CopyTextButtonProps) {
   const t = useT();
   const [copyResult, setCopyResult] = useState<CopyResult | null>(null);
 
   async function handleCopy() {
     // copyText는 첫 await 앞에서 복사한다 — 평문 HTTP의 execCommand 폴백은 누른 그 순간에만 된다
-    setCopyResult((await copyText(readText())) ? "copied" : "failed");
+    const isCopied = await copyText(readText());
+    setCopyResult(isCopied ? "copied" : "failed");
+    if (isCopied) onCopied?.();
   }
 
   return (

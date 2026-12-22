@@ -34,7 +34,12 @@ export function useKeptText(revisionId: number, lang: DocLang, serverText: strin
   return {
     text: offered,
     olderCount: older.length,
-    keep: (source) => keepText(key, source),
+    keep(source) {
+      const wasKept = readKeptTexts(key).includes(source);
+      const isInTab = keepText(key, source);
+      if (!isInTab && !wasKept) forgetText(key, source); // 부르는 쪽이 떠나지 않아 글은 편집기에 그대로다 — 편집기에 없는 글처럼 내놓지 않는다
+      return isInTab;
+    },
     leave(source) {
       keepText(key, source);
       return () => forgetText(key, source);
