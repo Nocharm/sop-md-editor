@@ -1,20 +1,24 @@
-// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages and the window state. Verdicts live in the pure modules; this file only wires them.
+// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages, the window state, the sign-in store behind the bridge (W5) and sign-out (W13). Verdicts live in the pure modules; this file only wires them.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, screen, session, shell, type MenuItemConstructorOptions, type MessageBoxOptions, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell, type MenuItemConstructorOptions, type MessageBoxOptions, type WebContents } from "electron";
 
+import { createSafeStorageEncryptor, openAuthStore, type AuthStore } from "./auth-store";
 import { APP_ID, readAppConfig, readUserSettings, resolveServerOrigin, shouldTreatAsSecure, writeUserSettings } from "./config";
 import { readErrorName } from "./error-name";
+import { isServerFrame, registerAuthStoreIpc, type BridgeStore } from "./ipc";
 import { registerLocalPageIpc } from "./local-ipc";
 import { formatMessage, MESSAGES, pickLang, type AppLang, type MessageKey } from "./messages";
 import { decideNavigation, isLocalPageUrl, isPermissionAllowed, readAuthOrigin, type AllowedOrigins } from "./navigation";
+import { findStoredOidcUser, revokeRefreshToken, type RevokeResult } from "./sign-out";
 import { fitWindowState, MIN_WINDOW_SIZE, readWindowState, writeWindowState } from "./window-state";
 
 const AUTH_MODE_TIMEOUT_MS = 5000; // ms — a server that has not answered /api/auth/mode by then is shown as unreachable
 const ERR_ABORTED = -3; // Chromium net error: the load was replaced or cancelled (a newer load, a blocked redirect) — not a failure to show
 const NO_ORIGIN = ""; // before a server is set: matches no http(s) origin, so nothing opens in the window
 const LOCAL_PRELOAD_ID = "smde-local-pages";
+const SERVER_ORIGIN_ARGUMENT = "--smde-server-origin="; // read by preload.ts — the bridge appears only on this origin
 
 type LocalPage = "setup" | "offline";
 
@@ -26,9 +30,12 @@ interface AppState {
   shown: "server" | LocalPage;
   /** Bumped by every load the app starts — a slow /api/auth/mode answer must not replace a page opened after it was asked */
   loadId: number;
+  authStore: AuthStore | null;
+  /** From the sign-out click until the server page is open again: writes from the old page are dropped */
+  isSigningOut: boolean;
 }
 
-const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0 };
+const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0, authStore: null, isSigningOut: false };
 
 function t(key: MessageKey, vars?: Record<string, string>): string {
   return formatMessage(state.lang, key, vars);
@@ -40,6 +47,10 @@ function getSettingsPath(): string {
 
 function getWindowStatePath(): string {
   return join(app.getPath("userData"), "window-state.json");
+}
+
+function getAuthStorePath(): string {
+  return join(app.getPath("userData"), "auth-store.bin");
 }
 
 function getAppConfigPath(): string {
@@ -155,11 +166,13 @@ function reloadWindow(): void {
 }
 
 async function showAbout(): Promise<void> {
+  const detail = t("about.detail", { version: app.getVersion(), server: state.serverOrigin ?? t("about.no-server") });
+  const isMemoryOnly = state.authStore !== null && !state.authStore.persistent;
   const options: MessageBoxOptions = {
     type: "info",
     title: t("menu.about"),
     message: t("app.name"),
-    detail: t("about.detail", { version: app.getVersion(), server: state.serverOrigin ?? t("about.no-server") }),
+    detail: isMemoryOnly ? `${detail}\n\n${t("about.memory-only")}` : detail,
     buttons: [t("about.ok")],
   };
   const win = state.window;
@@ -176,7 +189,7 @@ function buildMenu(): Menu {
       label: t("menu.file"),
       submenu: [
         { id: "server-address", label: t("menu.server-address"), click: () => void showLocalPage("setup") },
-        { id: "sign-out", label: t("menu.sign-out"), visible: false, enabled: false }, // kept for the sign-out step; hidden until it does something
+        { id: "sign-out", label: t("menu.sign-out"), click: () => void signOut() },
         { type: "separator" },
         { role: "quit", label: t("menu.quit") },
       ],
@@ -199,6 +212,28 @@ function buildMenu(): Menu {
       submenu: [{ id: "about", label: t("menu.about"), click: () => void showAbout() }],
     },
   ]);
+}
+
+/** W13: revoke the offline token, forget the stored sign-in and the Keycloak cookies, then open the server again (its login card) */
+async function signOut(): Promise<void> {
+  const store = state.authStore;
+  if (store === null || state.isSigningOut) return;
+  state.isSigningOut = true;
+  try {
+    const user = findStoredOidcUser(await store.entries());
+    // The PC side is cleared whatever Keycloak answers — a shared PC must not keep a 30-day token
+    const revocation: RevokeResult = user === null ? "skipped" : await revokeRefreshToken(user, (url, init) => net.fetch(url, init));
+    await store.clear();
+    if (state.authOrigin !== null) await session.defaultSession.clearStorageData({ origin: state.authOrigin, storages: ["cookies"] });
+    console.info("signed out", { revocation });
+  } catch (error) {
+    console.error("sign-out incomplete", { error: readErrorName(error) });
+  }
+  try {
+    await openServer();
+  } finally {
+    state.isSigningOut = false;
+  }
 }
 
 function saveWindowState(win: BrowserWindow): void {
@@ -235,6 +270,9 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
+      preload: join(__dirname, "preload.js"),
+      // The server origin is fixed for the life of the process (a new address restarts the app)
+      additionalArguments: state.serverOrigin === null ? [] : [`${SERVER_ORIGIN_ARGUMENT}${state.serverOrigin}`],
     },
   });
   if (saved.isMaximized) win.maximize();
@@ -257,8 +295,24 @@ function focusWindow(): void {
   win.focus();
 }
 
+/** Before the server page loads: its first read of the sign-in goes through these handlers */
+async function openSignInStore(): Promise<void> {
+  const store = await openAuthStore(getAuthStorePath(), createSafeStorageEncryptor(safeStorage));
+  state.authStore = store;
+  if (!store.persistent) console.warn("auth store: encryption unavailable, the sign-in is kept in memory only");
+  const bridgeStore: BridgeStore = {
+    get: (key) => store.get(key),
+    // A renewal that lands during sign-out must not put the user back before the page is reloaded
+    set: (key, value) => (state.isSigningOut ? Promise.resolve() : store.set(key, value)),
+    remove: (key) => store.remove(key),
+    getAllKeys: () => store.getAllKeys(),
+  };
+  registerAuthStoreIpc(ipcMain, bridgeStore, (frameUrl) => state.serverOrigin !== null && isServerFrame(frameUrl, state.serverOrigin));
+}
+
 async function handleReady(): Promise<void> {
   state.lang = pickLang(app.getLocale());
+  await openSignInStore(); // safeStorage answers only after ready
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
     callback(isPermissionAllowed(permission, details.requestingUrl, state.serverOrigin));

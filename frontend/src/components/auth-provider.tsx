@@ -1,4 +1,4 @@
-// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트 + 토큰 공급(setTokenSource · setTokenRenewer) + 다시 로그인(SignInAgainContext)을 씌운다.
+// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트(만료된 저장 로그인은 조용한 갱신을 먼저) + 토큰 공급(setTokenSource · setTokenRenewer) + 다시 로그인(SignInAgainContext)을 씌운다.
 // 출처: sop-archivist frontend/src/components/providers.tsx (2026-12-21 복사 후 줄임 — 세션 · 앱 셸 · 로그아웃 · 자동 prompt=none 로그인을 뺐다)
 "use client";
 
@@ -14,6 +14,7 @@ import { getUserManager, sanitizeReturnPath } from "@/lib/keycloak-login";
 import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
 import { useAuthModeLoader } from "@/lib/use-auth-mode";
 import { useRedirect } from "@/lib/use-redirect";
+import { useStoredSessionRenew } from "@/lib/use-stored-session-renew";
 
 const LOGIN_PATH = "/login";
 
@@ -52,7 +53,9 @@ function AuthGate({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const pathname = usePathname();
   const isLoginPage = pathname === LOGIN_PATH;
-  const isSettled = !auth.isLoading && !auth.activeNavigator;
+  // 다시 켠 앱 · 덮었다 연 노트북: access 토큰은 만료됐어도 refresh 토큰이 있으면 로그인 화면이 번쩍이기 전에 갱신을 기다린다
+  const isRenewing = useStoredSessionRenew(auth);
+  const isSettled = !auth.isLoading && !auth.activeNavigator && !isRenewing;
   // 조용한 갱신은 /login을 숨은 iframe으로 불러온다 — 그 안에서 홈으로 이동하면 부모가 받을 응답이 사라진다
   const isInFrame = window.self !== window.top;
 
@@ -66,7 +69,7 @@ function AuthGate({ children }: { children: ReactNode }) {
 
   if (isLoginPage) {
     // 콜백을 처리하는 중이거나 이미 로그인됐으면(이동 대기) 로그인 카드가 끼어들지 않게 한다
-    return auth.isLoading || auth.isAuthenticated ? <AuthLoading /> : <>{children}</>;
+    return auth.isLoading || auth.isAuthenticated || isRenewing ? <AuthLoading /> : <>{children}</>;
   }
   return auth.isAuthenticated ? <>{children}</> : <AuthLoading />;
 }

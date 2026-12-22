@@ -1,7 +1,8 @@
-// keycloak-login 단위 시험 — OIDC 설정(콜백 주소 · 평문 HTTP에서 PKCE 끄기)과 로그인 뒤 돌아갈 경로 거르기.
+// keycloak-login 단위 시험 — OIDC 설정(콜백 주소 · 평문 HTTP에서 PKCE 끄기 · 윈도우 앱 다리가 있을 때만 사용자 저장소와 오프라인 범위)과 로그인 뒤 돌아갈 경로 거르기.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthModeInfo } from "./auth-mode";
+import type { DesktopBridge } from "./desktop-bridge";
 import { buildOidcSettings, sanitizeReturnPath } from "./keycloak-login";
 
 const INFO: AuthModeInfo = {
@@ -10,8 +11,21 @@ const INFO: AuthModeInfo = {
   keycloakClientId: "sop-md-editor-frontend",
 };
 
+function createBridge(): DesktopBridge {
+  return {
+    version: 1,
+    authStore: {
+      get: async () => null,
+      set: async () => {},
+      remove: async () => null,
+      getAllKeys: async () => [],
+    },
+  };
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(window, "smdeDesktop");
 });
 
 describe("buildOidcSettings", () => {
@@ -35,6 +49,26 @@ describe("buildOidcSettings", () => {
   it("keeps PKCE on when crypto.subtle exists (HTTPS, localhost)", () => {
     vi.stubGlobal("crypto", { subtle: {} });
     expect(buildOidcSettings(INFO, "http://localhost:3787").disablePKCE).toBe(false);
+  });
+
+  it("keeps the user in the app's store and asks for an offline token when the app bridge is there", () => {
+    const bridge = createBridge();
+    const settings = buildOidcSettings(INFO, "http://<server-ip>:4787", bridge);
+    expect(settings.userStore).toBe(bridge.authStore);
+    expect(settings.scope).toBe("openid offline_access");
+  });
+
+  it("leaves the store and the scope to the library defaults in a browser", () => {
+    for (const settings of [buildOidcSettings(INFO, "http://<server-ip>:4787", null), buildOidcSettings(INFO, "http://<server-ip>:4787")]) {
+      expect("userStore" in settings).toBe(false);
+      expect("scope" in settings).toBe(false);
+    }
+  });
+
+  it("reads the bridge from the window by default", () => {
+    const bridge = createBridge();
+    Reflect.set(window, "smdeDesktop", bridge);
+    expect(buildOidcSettings(INFO, "http://<server-ip>:4787").userStore).toBe(bridge.authStore);
   });
 });
 

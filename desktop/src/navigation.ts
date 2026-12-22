@@ -23,6 +23,12 @@ function isHttpUrl(url: URL): boolean {
   return url.protocol === "http:" || url.protocol === "https:";
 }
 
+/** An http(s) address, or null for anything else (no scheme, file:, javascript:, …) */
+export function parseHttpUrl(value: string): URL | null {
+  const parsed = parseUrl(value);
+  return parsed !== null && isHttpUrl(parsed) ? parsed : null;
+}
+
 /** One verdict for every way out of the window — will-navigate, will-redirect, window.open, subframes */
 export function decideNavigation(url: string, allowed: AllowedOrigins): NavigationVerdict {
   const parsed = parseUrl(url);
