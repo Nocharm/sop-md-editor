@@ -1,8 +1,8 @@
 # frontend/scripts
 
-## pw-smoke.mjs — 한 언어 한 바퀴 + 두 언어 + 백업 탭 + 직원 동기화 탭 + 검토 스모크
+## pw-smoke.mjs — 한 언어 한 바퀴 + 두 언어 + 백업 탭 + 직원 동기화 탭 + 검토 + 흐름도 스모크
 
-브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11), 관리 백업 탭(12), 관리 직원 동기화 탭(13), 3단계 검토(14~17)를 열일곱 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
+브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11), 관리 백업 탭(12), 관리 직원 동기화 탭(13), 3단계 검토(14~17), 4단계 흐름도(18~22)를 스물두 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
 
 1. new-document — qa.member로 새 SOP 문서(ko) 만들기 → 편집 화면
 2. insert-blocks — 장 `# 5` · 조항 `## 5.1` · Why 상자(안에 글과 아이콘 `:icon[goggles]`, 임시 등록) · 병합 표 · 그림 넣기 → Saved · 미리보기에 `colspan` · 아이콘 · 그림, 표와 그림은 상자 밖
@@ -21,6 +21,11 @@
 15. review-comment — qa.member로 홈의 "Review requests" 줄 → 검토 화면 → 진짜 마우스 끌기로 굵게가 든 문장에서 낱말 하나(`gowning`)를 골라 고침 제안(→ `dressing`) · 다른 문단의 낱말(`logbook`)에 의견 · 문서 전체 의견 → 카드 셋(API도 제안 · 의견 · 문서 전체 셋, 닻 ok)
 16. review-accept — dev.admin 편집 화면 → 의견 3 → 원문 끝에 한 글자(`Z`)를 친 뒤 바로 제안 받기 → 편집기 글에 제안한 낱말과 친 글자가 다 있고 Saved, 서버 원문도 같음 · 카드 accepted → 받기 취소 → 원래 낱말 · 카드 open → 다시 받기 → 의견 하나 닫기(resolved)
 17. review-freeze-warning — 얼림 → 확인 창의 안 닫힌 의견 수 1 → 그대로 얼리기 → frozen · API 사건 `freeze`의 `open_thread_ids`가 남은 의견 하나 · 차수 닫힘(`closed_reason` frozen)
+18. flowchart-draw — dev.admin이 새 문서(ko)를 만들어 머리 칸을 채우고, 제목 줄 끝에서 + Insert의 `흐름도` → 시작 · 처리 · 끝(`n1` ~ `n3`)으로 열림 → 처리 상자 글 · 판단 상자 더하기(`n4`) → 처리 상자 왼쪽 점에서 판단 상자로 마우스로 끌어 잇기(선이 하나 늘어남) · 오른쪽 칸의 "다음 상자" 목록과 잇기 단추로 판단의 두 답(예 → 끝, 아니오 → 처리) → 적용 → 창이 닫히고 원문에 `mermaid` 울타리(자리 줄은 아직 없음) · API parse가 상자 4 · 화살표 5를 읽음 · 미리보기 그림의 상자 4개 · 글마다 브라우저의 `getBBox`가 상자 안
+19. flowchart-move-pdf — 미리보기 그림의 빈 곳을 두 번 누름(의견 도구가 뜨지 않음) → 판단 상자를 맨 왼쪽 밖으로 끌어 새 열(놓일 자리 표시 `flow-drop-mark`) · 시작 상자는 화살표 키로 한 칸 → 적용 → 원문에 `%% grid` 줄(API parse의 칸이 창의 칸과 같음) · 글이 상자 안 → 다시 열면 같은 칸 → 닫기 → PDF 받기(`_DRAFT` · `%PDF`)
+20. flowchart-pair — `+ English` → 영어 사본의 상자 · 답 · 장 이름을 번역 → 한국어에서 그리기 창으로 상자 하나 더함 → 영어 검사에 `pair_flowchart_boxes` 막음 → 고치기 → 영어 상자 글은 그대로이고 새 상자만 한국어 글 · 모양은 한국어와 같음 → 검사가 `pair_flowchart_text`로 그 상자만 가리킴
+21. flowchart-review — dev.admin이 차수를 열고 qa.member를 검토자로 → 검토 화면에서 처리 상자를 누르면 상자 글 전체가 골라지고(`getSelection()`) 고침 제안 → API 의견이 제안 · 닻 ok → dev.admin 편집 화면에서 받기 → 그 상자 글만 바뀌고 모양(칸 · 화살표)과 울타리의 다른 줄은 그대로
+22. flowchart-freeze-compare — 얼림(영어 쪽에 남은 따라 고칠 것을 알리는 확인 창을 지나) → 두 세트 PDF · 발행 → 다음 판에서 상자 글 하나 고침 → API compare가 바뀐 상자 하나(옛 · 새 쪽 모두, 더함 · 뺌 없음, 배치만 아님) → 비교 화면의 미리보기에서 두 그림에 `md-flow-changed` 상자가 하나씩
 
 ### 돌리기 (처음 한 번 + 매번)
 
@@ -89,7 +94,7 @@ node frontend/scripts/pw-smoke.mjs
 |---|---|
 | `BASE_URL` | 프런트 주소(기본 `http://localhost:3787`) — `/api`도 이 주소로 간다(Next 프록시) |
 | `HEADED=1` | 창을 띄워 본다(기본은 headless) |
-| `SHOTS=1` | 통과한 단계의 화면도 `.dev/smoke/shots/`에 남긴다(보고용 — 4a 충돌 막대 · 5a 다른 사람 읽기 전용 · 7a 얼림 막힘 · 7b 발행 화면 · 10a 짝 보기 숫자 다름 행 · 11a 두 언어 얼림 막힘 · 14a 차수 초안 · 15a 카드 셋 · 16a 받은 뒤 · 17a 얼림 확인 창 포함, 11단계의 PDF는 `11-two-set.pdf`) |
+| `SHOTS=1` | 통과한 단계의 화면도 `.dev/smoke/shots/`에 남긴다(보고용 — 4a 충돌 막대 · 5a 다른 사람 읽기 전용 · 7a 얼림 막힘 · 7b 발행 화면 · 10a 짝 보기 숫자 다름 행 · 11a 두 언어 얼림 막힘 · 14a 차수 초안 · 15a 카드 셋 · 16a 받은 뒤 · 17a 얼림 확인 창 포함, 11단계의 PDF는 `11-two-set.pdf`, 18a 그리기 창 · 18b 미리보기 그림 · 19a 놓일 자리 표시 · 19b 초안 PDF `19b-flowchart-draft.pdf` · 20a 상자 짝 막음 · 20b 같은 글 경고 · 21a 상자를 골라 제안 · 21b 받은 뒤 · 22a 두 세트 PDF `22a-flowchart-two-set.pdf` · 22b 비교 화면의 표시) |
 
 ```bash
 HEADED=1 BASE_URL=http://localhost:3787 node frontend/scripts/pw-smoke.mjs
@@ -103,6 +108,6 @@ $env:HEADED = "1"; $env:BASE_URL = "http://localhost:3787"; node frontend/script
 
 - 시스템에 Chrome이 있어야 한다(`channel: "chrome"`). 3 · 4단계는 자동 저장 3초를 기다려 한 번 도는 데 1~2분 걸린다.
 - 6 · 7 · 11단계는 서버가 Typst로 PDF를 조판한다 — backend 의존성이 깔려 있어야 한다.
-- 9~11단계는 7단계가 연 판 2에서 이어 간다 — 한 단계만 따로 돌릴 수 없다. 12단계는 다른 단계와 독립이지만 backend에 `APP_BACKUP_DIR=./smoke-backups`가 있어야 한다(없으면 상태가 `off`로 실패). 14~17단계는 이어 간다(14가 만든 문서를 15~17이 쓴다) — 14가 서 있어야 한다. 가짜 SMTP 서버가 `backend/smoke-mail`에 쓰고(폴더가 다르면 `SMOKE_MAIL_DIR`), backend의 `SMTP_*` · `MAIL_*` · `APP_PUBLIC_URL`이 없으면 메일이 꺼져 14단계가 메일을 못 찾아 실패한다(메일 고리가 15초라 최대 40초 기다린다). 13단계도 독립이지만 가짜 HR 서버와 backend `N8N_HR_URL` · `N8N_HR_TOKEN`이 있어야 하고(없으면 설정됨이 거짓이라 실패), `HR_SYNC_ENABLED`는 켜지 않는다(꺼짐을 확인한다). 새 DB여야 새 직원 8 · 새 부서 4가 맞는다 — 같은 DB에 두 번 돌리면 미리 보기 수가 달라 실패한다.
+- 9~11단계는 7단계가 연 판 2에서 이어 간다 — 한 단계만 따로 돌릴 수 없다. 12단계는 다른 단계와 독립이지만 backend에 `APP_BACKUP_DIR=./smoke-backups`가 있어야 한다(없으면 상태가 `off`로 실패). 14~17단계는 이어 간다(14가 만든 문서를 15~17이 쓴다). 18~22단계도 이어 간다 — 18이 새 문서를 만들고 19~22가 그것을 쓰며(19는 18의 그림, 20은 19의 그림을 쓴다) 따로 설정할 것은 없다. 18~22는 서버가 SVG를 그리고 Typst가 PDF를 조판하므로 backend 의존성이 깔려 있어야 하고, 21 · 22는 14~17과 같은 가짜 SMTP 설정에서 돈다 — 14가 서 있어야 한다. 가짜 SMTP 서버가 `backend/smoke-mail`에 쓰고(폴더가 다르면 `SMOKE_MAIL_DIR`), backend의 `SMTP_*` · `MAIL_*` · `APP_PUBLIC_URL`이 없으면 메일이 꺼져 14단계가 메일을 못 찾아 실패한다(메일 고리가 15초라 최대 40초 기다린다). 13단계도 독립이지만 가짜 HR 서버와 backend `N8N_HR_URL` · `N8N_HR_TOKEN`이 있어야 하고(없으면 설정됨이 거짓이라 실패), `HR_SYNC_ENABLED`는 켜지 않는다(꺼짐을 확인한다). 새 DB여야 새 직원 8 · 새 부서 4가 맞는다 — 같은 DB에 두 번 돌리면 미리 보기 수가 달라 실패한다.
 - 스크립트는 로그인 대신 dev 모드(`smde.devUser` · `X-Dev-User`)를 쓴다 — `AUTH_MODE=dev`가 아닌 서버에는 돌리지 않는다. 운영 · 개발 서버 DB에 돌리지 않는다(문서 · 아이콘이 남는다).
 - 화면 문구는 영어(`smde.lang=en`)로 맞춰 읽는다.

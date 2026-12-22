@@ -1,9 +1,10 @@
-// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13) and the review round (phase 3, steps 14-17) on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13), the review round (phase 3, steps 14-17) and the flowchart (phase 4, steps 18-22) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
 // Step 12 also needs the backend started with APP_BACKUP_DIR=./smoke-backups (relative to backend/).
 // Step 13 also needs the fake HR server (backend/scripts/fake_hr_server.py, port 9787) and the backend started with N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token (HR_SYNC_ENABLED stays off).
 // Steps 14-17 also need the fake SMTP server (backend/scripts/fake_smtp_server.py, port 9788, --out ./smoke-mail) and the backend started with SMTP_HOST=127.0.0.1 SMTP_PORT=9788 MAIL_FROM=sop@example.test MAIL_DOMAIN=example.test APP_PUBLIC_URL=http://localhost:3787 — step 14 reads the request mail from that folder (SMOKE_MAIL_DIR overrides the folder).
-// Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1)
+// Steps 18-22 follow one new document (dev.admin writes, qa.member reviews) and need no extra setup: 18 draws, 19 moves boxes and prints, 20 pairs two languages, 21 reviews a box, 22 freezes, publishes and compares (the open round's follow-up makes 22 confirm the freeze warning).
+// Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1, SHOTS=1 keeps one picture per step and the flowchart PDFs in .dev/smoke/shots)
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -978,6 +979,492 @@ async function step17ReviewFreezeWarning() {
   assert(overview.rounds[0]?.state === "closed" && overview.rounds[0].closed_reason === "frozen", "the round is " + JSON.stringify([overview.rounds[0]?.state, overview.rounds[0]?.closed_reason]));
 }
 
+// ---------- phase 4: flowcharts (steps 18-22) — one new document that dev.admin writes and qa.member reviews ----------
+
+const FLOW_TITLE = "Flow SOP " + RUN_TAG;
+const FLOW_DOC_NO = "SOP-FLW-" + RUN_TAG;
+const FLOW_TEXT = { process: "시료 칭량", decision: "기준에 적합한가?", added: "기록 보관", suggested: "시료 정밀 칭량", changed: "공정 종료" };
+const FLOW_ANSWER_YES = "예";
+const FLOW_ANSWER_NO = "아니오";
+const FLOW_EN_TEXT = { n1: "Start", n2: "Weigh the sample", n3: "End", n4: "Within the limit?", "예": "Yes", "아니오": "No" }; // by box id, and by the Korean answer: the English copy of the drawing
+const FLOW_PREVIEW_SVG = '[data-testid="preview-pane"] .md-flow-figure > svg.md-flow'; // the server's drawing in the preview (backend app/dialect/html.py)
+const flow = { docId: 0, revId: 0, rev2: 0, admin: null, page: null, cells: null };
+
+function flowEditorUrl(revisionId, lang = null) {
+  return BASE_URL + "/documents/" + flow.docId + "/revisions/" + revisionId + (lang ? "?lang=" + lang : "");
+}
+
+function readFlowSource(lang = "ko", revisionId = flow.revId) {
+  return readServerSource(flow.admin, "dev.admin", revisionId, lang);
+}
+
+async function postApi(context, loginId, path, data) {
+  const response = await context.request.post(BASE_URL + path, { headers: { "X-Dev-User": loginId }, data });
+  assert(response.ok(), "POST " + path + " answered " + response.status());
+  return response.json();
+}
+
+// the first mermaid fence of a source: its lines and where they sit
+function readFence(source) {
+  const lines = source.split("\n");
+  const open = lines.findIndex((line) => /^\s*```mermaid\s*$/.test(line));
+  assert(open >= 0, "the source has no mermaid fence");
+  const close = lines.findIndex((line, index) => index > open && /^\s*```\s*$/.test(line));
+  assert(close > open, "the mermaid fence is not closed");
+  return { open, close, text: lines.slice(open, close + 1).join("\n") };
+}
+
+// what the server reads from the fence of a source (the same parse the drawing window opens with)
+async function readFlowGraph(source) {
+  const parsed = await postApi(flow.admin, "dev.admin", "/api/dialect/flowcharts/parse", { markdown: readFence(source).text });
+  assert(parsed.issues.filter((issue) => issue.severity === "block").length === 0, "the server cannot read the flowchart: " + JSON.stringify(parsed.issues));
+  return parsed.graph;
+}
+
+function sameCells(left, right) {
+  const sorted = (cells) => JSON.stringify(Object.entries(cells).sort(([a], [b]) => a.localeCompare(b)));
+  return sorted(left) === sorted(right);
+}
+
+function summarizeShape(graph) {
+  return JSON.stringify({ direction: graph.direction, boxes: graph.boxes.map(({ id, kind, row, col }) => [id, kind, row, col]), arrows: graph.arrows.map(({ source, target }) => [source, target]) });
+}
+
+// the dialog redraws 150 ms after the last edit: busy goes up at once and comes down with the new drawing
+async function waitFlowDrawn(page) {
+  await page.waitForFunction(() => document.querySelector('[data-testid="flow-canvas"]')?.getAttribute("aria-busy") === "false");
+}
+
+// a long text wraps into several <text> lines with no space between them in textContent, so the compare drops all spaces
+async function waitBoxText(page, boxId, text) {
+  await page.waitForFunction(
+    ([id, wanted]) => (document.querySelector('[data-testid="flow-box-' + id + '"]')?.textContent ?? "").replace(/\s+/g, "").includes(wanted),
+    [boxId, text.replace(/\s+/g, "")],
+  );
+}
+
+async function waitFlowBoxes(page, ids) {
+  await byId(page, "flow-canvas").waitFor();
+  for (const id of ids) await byId(page, "flow-box-" + id).waitFor();
+  await waitFlowDrawn(page);
+}
+
+async function readFlowCells(page) {
+  return page.locator('[data-testid^="flow-box-n"]').evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => [node.getAttribute("data-testid").replace("flow-box-", ""), [Number(node.getAttribute("data-row")), Number(node.getAttribute("data-col"))]])),
+  );
+}
+
+// a real mouse drag from the middle of one element to a point (the box to its own spot, a handle to another box)
+async function dragBetween(page, fromBox, to, steps = 15) {
+  await page.mouse.move(fromBox.x + fromBox.width / 2, fromBox.y + fromBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps });
+}
+
+// every text of every drawn box lies inside the box (the browser's font, the preview's SVG)
+async function measureFlowTexts(page) {
+  return page.evaluate(async (selector) => {
+    await document.fonts.ready;
+    const result = { boxes: 0, texts: 0, outside: [] };
+    for (const group of document.querySelectorAll(selector + " g.md-flow-box")) {
+      result.boxes += 1;
+      const shape = group.firstElementChild.getBBox();
+      for (const text of group.querySelectorAll("text")) {
+        result.texts += 1;
+        const inner = text.getBBox();
+        const isInside = inner.x >= shape.x - 0.5 && inner.y >= shape.y - 0.5 && inner.x + inner.width <= shape.x + shape.width + 0.5 && inner.y + inner.height <= shape.y + shape.height + 0.5;
+        if (!isInside) result.outside.push((text.textContent ?? "") + " " + JSON.stringify([inner.x, inner.y, inner.width, inner.height]) + " not in " + JSON.stringify([shape.x, shape.y, shape.width, shape.height]));
+      }
+    }
+    return result;
+  }, FLOW_PREVIEW_SVG);
+}
+
+async function expectTextsInsideBoxes(page, boxCount) {
+  await page.locator(FLOW_PREVIEW_SVG).first().waitFor();
+  const measured = await measureFlowTexts(page);
+  assert(measured.boxes === boxCount, "the preview draws " + measured.boxes + " boxes, expected " + boxCount);
+  assert(measured.texts >= boxCount && measured.outside.length === 0, "a text lies outside its box: " + measured.outside.join(" | "));
+}
+
+// the preview drawing: press twice on an empty corner to open the drawing window on it
+async function openFlowFromPreview(page) {
+  const figure = page.locator(FLOW_PREVIEW_SVG).first();
+  await figure.waitFor();
+  const frame = await figure.boundingBox();
+  await figure.dblclick({ position: { x: Math.max(frame.width - 4, 1), y: 4 } });
+  await byId(page, "flow-dialog").waitFor();
+  assert((await byId(page, "review-toolbar").count()) === 0, "the comment tool opened over the drawing window");
+}
+
+async function readCheckTexts(page) {
+  if ((await byId(page, "check-panel").count()) === 0) await byId(page, "check-pill").click();
+  await byId(page, "check-panel").waitFor();
+  return byId(page, "check-panel").locator('[data-testid^="check-item-"]').allInnerTexts();
+}
+
+// the server checks the other language's saved text: wait until the list says it
+async function waitCheckTexts(page, isWanted, label) {
+  const deadline = Date.now() + SAVE_TIMEOUT_MS;
+  let texts = [];
+  for (;;) {
+    texts = await readCheckTexts(page);
+    if (isWanted(texts)) return texts;
+    if (Date.now() > deadline) throw new Error("the checks never showed " + label + ": " + texts.join(" | "));
+    await page.waitForTimeout(400);
+  }
+}
+
+async function step18FlowchartDraw() {
+  const context = await openUser("dev.admin");
+  flow.admin = context;
+  const page = await context.newPage();
+  flow.page = page;
+  state.page = page;
+  await page.goto(BASE_URL + "/");
+  await byId(page, "new-doc-open").click();
+  await byId(page, "new-doc-modal").waitFor();
+  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
+  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
+  await byId(page, "new-doc-lang-ko").check();
+  await byId(page, "new-doc-title").fill(FLOW_TITLE);
+  await byId(page, "new-doc-submit").click();
+  await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
+  const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
+  assert(found, "no document / revision id in " + page.url());
+  flow.docId = Number(found[1]);
+  flow.revId = Number(found[2]);
+  await byId(page, "editor-source").waitFor();
+  await waitAttribute(page, "revision-state", "data-state", "draft");
+  // the header is filled now: step 22 freezes this document
+  const skeleton = await readFlowSource();
+  const filled = skeleton.replace(/^doc_no: ""/m, 'doc_no: "' + FLOW_DOC_NO + '"').replace(/^rev: ""/m, 'rev: "1"');
+  assert(filled.includes(FLOW_DOC_NO) && /^rev: "1"/m.test(filled), "the skeleton has no empty doc_no / rev line to fill");
+  await replaceEditorText(page, filled);
+
+  // the cursor at the end of a heading line, then the + Insert menu: a new drawing starts as start -> process -> end
+  await byId(page, "editor-source").locator(".cm-line", { hasText: "목적" }).first().click();
+  await page.keyboard.press("End");
+  await byId(page, "insert-more").click();
+  await byId(page, "insert-flowchart").click();
+  await byId(page, "flow-dialog").waitFor();
+  await waitFlowBoxes(page, ["n1", "n2", "n3"]);
+  assert((await page.locator('[data-testid^="flow-line-"]').count()) === 2, "a new drawing does not start with two arrows");
+
+  // text of the process box through the right column, then a decision box
+  await byId(page, "flow-box-n2").click();
+  await byId(page, "flow-box-text").fill(FLOW_TEXT.process);
+  await waitBoxText(page, "n2", FLOW_TEXT.process);
+  await byId(page, "flow-add-decision").click();
+  await byId(page, "flow-box-text").fill(FLOW_TEXT.decision);
+  await waitAttribute(page, "flow-box-n4", "data-kind", "decision");
+  await waitBoxText(page, "n4", FLOW_TEXT.decision);
+  await waitFlowDrawn(page);
+
+  // connect by dragging from the left handle of the process box onto the decision box: one more line
+  const lines = page.locator('[data-testid^="flow-line-"]');
+  const before = await lines.count();
+  await byId(page, "flow-box-n2").hover(); // the handles show on hover
+  const handle = await byId(page, "flow-handle-n2-left").boundingBox();
+  const target = await byId(page, "flow-box-n4").boundingBox();
+  await dragBetween(page, handle, { x: target.x + target.width / 2, y: target.y + target.height / 2 });
+  await page.mouse.up();
+  await page.waitForFunction((wanted) => document.querySelectorAll('[data-testid^="flow-line-"]').length === wanted, before + 1);
+  await waitFlowDrawn(page);
+
+  // connect from the right column: the decision box -> end box and back to the process box, each answer written on the arrow
+  await byId(page, "flow-box-n4").click();
+  await byId(page, "flow-connect-target").selectOption("n3");
+  await byId(page, "flow-connect").click();
+  await byId(page, "flow-arrow-text-0").fill(FLOW_ANSWER_YES);
+  await byId(page, "flow-connect-target").selectOption("n2");
+  await byId(page, "flow-connect").click();
+  await byId(page, "flow-arrow-text-1").fill(FLOW_ANSWER_NO);
+  await waitFlowDrawn(page);
+  assert((await lines.count()) === 5, "the drawing has " + (await lines.count()) + " lines, expected 5");
+  await shoot(page, "18a-flow-dialog");
+
+  await byId(page, "flow-apply").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+  await waitSavedAfterEdit(page);
+  const source = await readFlowSource();
+  assert(source.includes("```mermaid") && !/^\s*%% grid /m.test(source), "the source has no fence, or a grid line although nothing was moved by hand");
+  const graph = await readFlowGraph(source);
+  const texts = Object.fromEntries(graph.boxes.map((box) => [box.id, box.text]));
+  assert(graph.boxes.length === 4 && graph.arrows.length === 5, "the server reads " + graph.boxes.length + " boxes and " + graph.arrows.length + " arrows");
+  assert(texts.n2 === FLOW_TEXT.process && texts.n4 === FLOW_TEXT.decision && graph.boxes.find(({ id }) => id === "n4")?.kind === "decision", "the box texts are " + JSON.stringify(texts));
+  assert(JSON.stringify(graph.arrows.filter(({ source: from }) => from === "n4").map(({ target: to, text }) => [to, text])) === JSON.stringify([["n3", FLOW_ANSWER_YES], ["n2", FLOW_ANSWER_NO]]), "the decision arrows are " + JSON.stringify(graph.arrows));
+  assert(graph.arrows.some(({ source: from, target: to }) => from === "n2" && to === "n4"), "the dragged arrow n2 -> n4 is not in the source");
+  await expectTextsInsideBoxes(page, 4);
+  await shoot(page, "18b-flow-preview");
+}
+
+async function step19FlowchartMovePdf() {
+  const page = flow.page;
+  state.page = page;
+  await openFlowFromPreview(page);
+  await waitFlowBoxes(page, ["n1", "n2", "n3", "n4"]);
+  const first = await readFlowCells(page);
+
+  // press-and-drag the decision box to the left of the first column: a new column opens there (the drop mark shows), the other boxes move right
+  const boxes = await page.locator('[data-testid^="flow-box-n"]').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().left));
+  const decision = await byId(page, "flow-box-n4").boundingBox();
+  await dragBetween(page, decision, { x: Math.min(...boxes) - 20, y: decision.y + decision.height / 2 }); // the drop spot follows the middle of the dragged box
+  await byId(page, "flow-drop-mark").waitFor({ state: "attached" });
+  await shoot(page, "19a-flow-drop-mark");
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('[data-testid="flow-box-n4"]')?.getAttribute("data-col") === "1");
+  await waitFlowDrawn(page);
+  const dropped = await readFlowCells(page);
+  assert(dropped.n4[1] === 1 && dropped.n1[1] > first.n1[1], "the drop did not open a column at the left: " + JSON.stringify([first, dropped]));
+
+  // one box by the arrow key: the start box moves one column to the right
+  await byId(page, "flow-box-n1").click();
+  const before = Number(await byId(page, "flow-box-n1").getAttribute("data-col"));
+  assert((await page.evaluate(() => document.activeElement?.closest(".react-flow__node")?.getAttribute("data-id") ?? "")) === "n1", "the start box does not hold the focus");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction((was) => Number(document.querySelector('[data-testid="flow-box-n1"]')?.getAttribute("data-col")) !== was, before);
+  await waitFlowDrawn(page);
+  const moved = await readFlowCells(page);
+
+  await byId(page, "flow-apply").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+  await waitSavedAfterEdit(page);
+  const source = await readFlowSource();
+  assert(/^\s*%% grid /m.test(source), "no grid line in the source after the boxes were moved");
+  const graph = await readFlowGraph(source);
+  flow.cells = Object.fromEntries(graph.boxes.map(({ id, row, col }) => [id, [row, col]]));
+  assert(sameCells(flow.cells, moved), "the grid line " + JSON.stringify(flow.cells) + " is not the layout of the window " + JSON.stringify(moved));
+  await expectTextsInsideBoxes(page, 4);
+
+  // open it again: the same cells; closing with no edit asks nothing
+  await openFlowFromPreview(page);
+  await waitFlowBoxes(page, ["n1", "n2", "n3", "n4"]);
+  const reopened = await readFlowCells(page);
+  assert(sameCells(reopened, flow.cells), "the cells after opening again are " + JSON.stringify(reopened) + ", saved " + JSON.stringify(flow.cells));
+  await byId(page, "flow-cancel").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), byId(page, "pdf-download").click()]);
+  assert(download.suggestedFilename().includes("_DRAFT"), "the PDF file name has no _DRAFT: " + download.suggestedFilename());
+  const bytes = readFileSync(await download.path());
+  assert(bytes.subarray(0, 5).toString("latin1") === "%PDF-", "the draft PDF does not start with %PDF");
+  if (SHOTS) {
+    mkdirSync(join(SHOT_DIR, "shots"), { recursive: true });
+    writeFileSync(join(SHOT_DIR, "shots", "19b-flowchart-draft.pdf"), bytes);
+  }
+}
+
+async function step20FlowchartPair() {
+  const page = flow.page;
+  state.page = page;
+  await page.goto(flowEditorUrl(flow.revId));
+  await byId(page, "editor-source").waitFor();
+  await byId(page, "lang-add-en").click();
+  await page.waitForURL((url) => url.searchParams.get("lang") === "en");
+  await waitAttribute(page, "lang-tab-en", "aria-current", "page");
+  await byId(page, "editor-source").waitFor();
+
+  // English: the copy holds the Korean texts - translate the boxes, the answers and the chapter names (the template checks them), like step 11
+  const copy = await readFlowSource("en");
+  const korean = await readFlowGraph(copy);
+  const english = { boxes: {}, answers: {} };
+  let translated = copy;
+  for (const box of korean.boxes) {
+    english.boxes[box.id] = FLOW_EN_TEXT[box.id];
+    assert(english.boxes[box.id], "no English text for the box " + box.id);
+    translated = translated.split('"' + box.text + '"').join('"' + english.boxes[box.id] + '"');
+  }
+  for (const answer of [FLOW_ANSWER_YES, FLOW_ANSWER_NO]) translated = translated.split('"' + answer + '"').join('"' + FLOW_EN_TEXT[answer] + '"');
+  for (const [ko, enName] of Object.entries(EN_CHAPTERS)) translated = translated.replace(new RegExp("^(# \\d+ )" + ko + "( |$)", "m"), "$1" + enName + "$2");
+  await replaceEditorText(page, translated);
+  const englishGraph = await readFlowGraph(await readFlowSource("en"));
+  assert(summarizeShape(englishGraph) === summarizeShape(korean) && englishGraph.boxes.every(({ id, text }) => text === english.boxes[id]), "the English drawing is " + JSON.stringify(englishGraph.boxes));
+
+  // Korean: one more box through the drawing window
+  await openLangTab(page, "ko");
+  await openFlowFromPreview(page);
+  await waitFlowBoxes(page, ["n1", "n2", "n3", "n4"]);
+  await byId(page, "flow-add-process").click();
+  await byId(page, "flow-box-text").fill(FLOW_TEXT.added);
+  await waitBoxText(page, "n5", FLOW_TEXT.added);
+  await waitFlowDrawn(page);
+  await byId(page, "flow-apply").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+  await waitSavedAfterEdit(page);
+  assert((await readFlowGraph(await readFlowSource("ko"))).boxes.length === 5, "the Korean drawing has no fifth box");
+
+  // English: the pair check blocks, the fix takes the Korean shape and keeps every English text
+  await openLangTab(page, "en");
+  const blocked = await waitCheckTexts(page, (texts) => texts.some((text) => /flowchart boxes differ/.test(text)), "the differing boxes");
+  const fixIndex = blocked.findIndex((text) => /flowchart boxes differ/.test(text));
+  await shoot(page, "20a-pair-flowchart-boxes");
+  await byId(page, "check-fix-" + fixIndex).click(); // the English side loses no text of its own, so there is nothing to ask
+  await waitSavedAfterEdit(page);
+  const fixed = await readFlowGraph(await readFlowSource("en"));
+  assert(fixed.boxes.length === 5 && summarizeShape(fixed) === summarizeShape(await readFlowGraph(await readFlowSource("ko"))), "the fix did not take the Korean shape: " + summarizeShape(fixed));
+  for (const [id, text] of Object.entries(english.boxes)) assert(fixed.boxes.find((box) => box.id === id)?.text === text, "the fix changed the English text of " + id);
+  assert(fixed.boxes.find(({ id }) => id === "n5")?.text === FLOW_TEXT.added, "the new box carries " + JSON.stringify(fixed.boxes.find(({ id }) => id === "n5")?.text) + ", expected the Korean text");
+  assert(JSON.stringify(fixed.arrows.filter(({ text }) => text !== "").map(({ text }) => text).sort()) === JSON.stringify([FLOW_EN_TEXT["아니오"], FLOW_EN_TEXT["예"]].sort()), "the English answers changed: " + JSON.stringify(fixed.arrows));
+
+  // the checks now say the one untranslated box, and no longer the shape
+  const after = await waitCheckTexts(page, (texts) => !texts.some((text) => /flowchart boxes differ/.test(text)) && texts.some((text) => /flowchart texts are the same/.test(text)), "the untranslated box only");
+  const same = after.find((text) => /flowchart texts are the same/.test(text));
+  assert(same.includes(FLOW_TEXT.added), "the same-text check does not name the new box: " + same);
+  assert(!same.includes(FLOW_EN_TEXT.n2) && !same.includes(FLOW_EN_TEXT.n4), "the same-text check names a translated box: " + same);
+  await shoot(page, "20b-pair-flowchart-text");
+}
+
+async function step21FlowchartReview() {
+  const page = flow.page;
+  state.page = page;
+  await page.goto(flowEditorUrl(flow.revId, "ko"));
+  await byId(page, "editor-source").waitFor();
+  await byId(page, "revision-state").waitFor();
+  const dueOn = formatKstDate(3);
+  await byId(page, "revision-more").click();
+  await byId(page, "round-open-menu").click();
+  await byId(page, "round-dialog").waitFor();
+  await byId(page, "round-reviewer-search").fill("qa.member");
+  await byId(page, "round-reviewer-option-qa.member").click();
+  await byId(page, "round-reviewer-qa.member").waitFor();
+  await byId(page, "round-due").fill(dueOn);
+  await byId(page, "round-save-draft").click();
+  await byId(page, "round-dialog").waitFor({ state: "detached" });
+  await byId(page, "editor-round-chip").click();
+  await byId(page, "round-send").click();
+  await waitAttribute(page, "review-round-chip", "data-state", "open");
+
+  // the reviewer presses a box of the drawing: the whole text of the box is picked, and the tool offers a suggestion
+  const context = await openUser("qa.member");
+  const reviewer = await context.newPage();
+  await reviewer.goto(BASE_URL + "/documents/" + flow.docId + "/revisions/" + flow.revId + "/review?lang=ko");
+  await byId(reviewer, "review-doc").waitFor();
+  const box = byId(reviewer, "review-doc").locator("g.md-flow-box").filter({ hasText: FLOW_TEXT.process });
+  await box.first().waitFor();
+  await box.first().click();
+  await reviewer.waitForFunction((wanted) => (window.getSelection()?.toString() ?? "").replace(/\s+/g, " ").trim() === wanted, FLOW_TEXT.process);
+  await byId(reviewer, "review-toolbar").waitFor();
+  await byId(reviewer, "review-toolbar-suggest").click();
+  assert((await byId(reviewer, "review-compose-quote").innerText()).replace(/\s+/g, " ").trim() === FLOW_TEXT.process, "the suggestion form does not quote the whole box text");
+  await byId(reviewer, "review-compose").locator("textarea").first().fill(FLOW_TEXT.suggested);
+  await shoot(reviewer, "21a-flow-box-suggest");
+  await byId(reviewer, "review-compose-submit").click();
+  await byId(reviewer, "review-compose").waitFor({ state: "detached" });
+  await waitThreadCards(reviewer, 1);
+  const threads = (await readApi(context, "qa.member", "/api/revisions/" + flow.revId + "/review/threads")).threads;
+  assert(threads.length === 1 && threads[0].kind === "suggestion" && threads[0].quote === FLOW_TEXT.process && threads[0].suggestion_text === FLOW_TEXT.suggested && threads[0].anchor.state === "ok", "the server thread is " + JSON.stringify(threads.map((thread) => [thread.kind, thread.quote, thread.suggestion_text, thread.anchor.state])));
+  await context.close();
+
+  // the author takes it: only that box's text changes, the shape (cells, arrows) stays
+  const beforeSource = await readFlowSource();
+  const beforeGraph = await readFlowGraph(beforeSource);
+  await page.goto(flowEditorUrl(flow.revId, "ko"));
+  await byId(page, "editor-source").waitFor();
+  await byId(page, "editor-side-threads").click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="editor-thread-count"]')?.textContent?.trim() === "1");
+  await byId(page, "review-action-accept-" + threads[0].id).click();
+  await waitAttribute(page, "review-card-" + threads[0].id, "data-state", "accepted");
+  await waitSaveState(page, ["idle"]);
+  const afterSource = await readFlowSource();
+  const afterGraph = await readFlowGraph(afterSource);
+  assert(summarizeShape(afterGraph) === summarizeShape(beforeGraph), "the accepted suggestion changed the shape: " + summarizeShape(afterGraph));
+  assert(JSON.stringify(afterGraph.arrows) === JSON.stringify(beforeGraph.arrows), "the accepted suggestion changed an arrow text");
+  const changedBoxes = afterGraph.boxes.filter((after, index) => after.text !== beforeGraph.boxes[index].text).map(({ id, text }) => [id, text]);
+  assert(JSON.stringify(changedBoxes) === JSON.stringify([["n2", FLOW_TEXT.suggested]]), "the changed box texts are " + JSON.stringify(changedBoxes));
+  assert(readFence(afterSource).text.split("\n").filter((line, index) => line !== readFence(beforeSource).text.split("\n")[index]).length === 1, "more than one line of the fence changed");
+  await byId(page, "editor-source").locator(".cm-content").getByText(FLOW_TEXT.suggested).first().waitFor();
+  await shoot(page, "21b-flow-box-accepted");
+}
+
+// the freeze asks about the open comment (the follow-up the accepted suggestion opened on the English side) and may block: either way the end is the frozen state
+async function freezeFlowRevision(page) {
+  await byId(page, "revision-action-freeze").click();
+  const read = () =>
+    page.waitForFunction(() => {
+      if (document.querySelector('[data-testid="freeze-open-threads-dialog"]')) return "warning";
+      if (document.querySelector('[data-testid="freeze-blocked"]')) return "blocked";
+      return document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false;
+    });
+  let outcome = await (await read()).jsonValue();
+  if (outcome === "warning") {
+    await byId(page, "freeze-open-threads-confirm").click();
+    outcome = await (await page.waitForFunction(() => (document.querySelector('[data-testid="freeze-blocked"]') ? "blocked" : document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false))).jsonValue();
+  }
+  if (outcome === "blocked") throw new Error("the freeze is blocked by the checks: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 400));
+  await waitAttribute(page, "revision-state", "data-state", "frozen");
+}
+
+async function step22FlowchartFreezeCompare() {
+  const page = flow.page;
+  state.page = page;
+  await freezeFlowRevision(page);
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), byId(page, "pdf-download").click()]);
+  const name = download.suggestedFilename();
+  assert(/_en-ko\.pdf$/.test(name) && !name.includes("_DRAFT"), "the two-language PDF name is " + name);
+  const response = await flow.admin.request.get(BASE_URL + "/api/revisions/" + flow.revId + "/pdf", { headers: { "X-Dev-User": "dev.admin" } });
+  assert(response.ok(), "GET pdf answered " + response.status());
+  const body = await response.body();
+  assert(body.subarray(0, 5).toString("latin1") === "%PDF-", "the PDF from the API does not start with %PDF");
+  if (SHOTS) {
+    mkdirSync(join(SHOT_DIR, "shots"), { recursive: true });
+    writeFileSync(join(SHOT_DIR, "shots", "22a-flowchart-two-set.pdf"), body);
+  }
+
+  await byId(page, "revision-action-publish").click();
+  await byId(page, "publish-dialog").waitFor();
+  await byId(page, "publish-approved-on").fill("2026-12-01");
+  await byId(page, "publish-effective-on").fill("2026-12-15");
+  await byId(page, "publish-confirm").click();
+  await waitAttribute(page, "revision-state", "data-state", "published");
+  await byId(page, "revision-action-open_next").click();
+  await page.waitForURL((url) => /\/revisions\/\d+/.test(url.pathname) && !url.pathname.endsWith("/revisions/" + flow.revId));
+  flow.rev2 = Number(/\/revisions\/(\d+)/.exec(page.url())[1]);
+  await waitAttribute(page, "revision-state", "data-state", "draft");
+
+  // next revision: the text of one box changes (Korean), nothing else
+  await page.goto(flowEditorUrl(flow.rev2, "ko"));
+  await byId(page, "editor-source").waitFor();
+  await openFlowFromPreview(page);
+  await waitFlowBoxes(page, ["n1", "n2", "n3", "n4", "n5"]);
+  await byId(page, "flow-box-n3").click();
+  await byId(page, "flow-box-text").fill(FLOW_TEXT.changed);
+  await waitBoxText(page, "n3", FLOW_TEXT.changed);
+  await waitFlowDrawn(page);
+  await byId(page, "flow-apply").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+  await waitSavedAfterEdit(page);
+  const nextGraph = await readFlowGraph(await readFlowSource("ko", flow.rev2));
+  assert(nextGraph.boxes.find(({ id }) => id === "n3")?.text === FLOW_TEXT.changed, "the next revision does not carry the changed box text");
+
+  // the server's compare: one changed box on each side, nothing added or removed, not a layout-only change
+  const compared = await readApi(flow.admin, "dev.admin", "/api/compare?lang=ko&old=rev-" + flow.revId + "&new=rev-" + flow.rev2);
+  const marked = compared.blocks.filter((block) => (block.old_marks?.length ?? 0) > 0 || (block.new_marks?.length ?? 0) > 0);
+  assert(marked.length === 1, "the compare marks " + marked.length + " blocks, expected the one flowchart");
+  for (const marks of [marked[0].old_marks, marked[0].new_marks]) {
+    assert(marks.length === 1 && marks[0].kind === "changed" && marks[0].part === "box", "the marks are " + JSON.stringify(marks));
+  }
+  assert(marked[0].layout_only === false && marked[0].new_marks[0].text.includes(FLOW_TEXT.changed), "the compare block is " + JSON.stringify([marked[0].layout_only, marked[0].new_marks]));
+
+  // the compare screen (preview mode): the same box is marked on both drawings (the mark classes: backend app/dialect/flowchart/svg.py, colors in compare.css)
+  await page.goto(BASE_URL + "/documents/" + flow.docId + "/compare?lang=ko&old=rev-" + flow.revId + "&new=rev-" + flow.rev2);
+  await byId(page, "compare-old-label").waitFor();
+  await byId(page, "compare-mode-preview").click();
+  const legend = page.locator('[data-testid^="compare-flow-legend-"]');
+  await legend.first().waitFor();
+  assert((await legend.count()) === 1, "the compare screen shows " + (await legend.count()) + " flowchart legends");
+  const index = (await legend.first().getAttribute("data-testid")).replace("compare-flow-legend-", "");
+  for (const side of ["old", "new"]) {
+    const cell = byId(page, "compare-" + side + "-" + index);
+    await cell.locator("svg.md-flow").first().waitFor();
+    assert((await cell.locator("g.md-flow-box.md-flow-changed").count()) === 1, "the " + side + " drawing has " + (await cell.locator("g.md-flow-box.md-flow-changed").count()) + " changed boxes, expected 1");
+    assert((await cell.locator(".md-flow-added, .md-flow-removed").count()) === 0, "the " + side + " drawing marks an added or removed part");
+  }
+  assert((await byId(page, "compare-new-" + index).locator("g.md-flow-box.md-flow-changed").innerText()).replace(/\s+/g, "").includes(FLOW_TEXT.changed.replace(/\s+/g, "")), "the marked box on the new side is not the changed one");
+  await shoot(page, "22b-flow-compare-marks");
+}
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -996,6 +1483,11 @@ const STEPS = [
   [15, "review-comment", step15ReviewComment],
   [16, "review-accept", step16ReviewAccept],
   [17, "review-freeze-warning", step17ReviewFreezeWarning],
+  [18, "flowchart-draw", step18FlowchartDraw],
+  [19, "flowchart-move-pdf", step19FlowchartMovePdf],
+  [20, "flowchart-pair", step20FlowchartPair],
+  [21, "flowchart-review", step21FlowchartReview],
+  [22, "flowchart-freeze-compare", step22FlowchartFreezeCompare],
 ];
 
 async function main() {
