@@ -28,7 +28,7 @@ def run(name: str, data: bytes = b"abc", **options):  # type: ignore[no-untyped-
 
 
 def run_child(mode: str, data: bytes = b"x", path: str = "", module: str = CHILDREN, **options):  # type: ignore[no-untyped-def]
-    return worker.run_word_worker_sync(data, file_name=path, lang=mode, _child_module=module, **options)
+    return worker.run_word_worker_sync(data, file_name=path, layout=mode, _child_module=module, **options)
 
 
 def is_gone(pid: int, seconds: float = 5) -> bool:
@@ -64,9 +64,23 @@ def test_the_draft_comes_back_over_json_and_blobs_equal_to_the_in_process_one() 
         draft = outcome.value
         assert isinstance(draft, ImportDraft)
         expected = convert_module.convert_word(data, file_name=name)
-        assert normalize_ids(draft.sources[0].text) == normalize_ids(expected.sources[0].text), name
-        assert (draft.layout, draft.counts, draft.meta, draft.icons) == (expected.layout, expected.counts, expected.meta, expected.icons), name
+        assert [(source.lang, normalize_ids(source.text)) for source in draft.sources] == [(source.lang, normalize_ids(source.text)) for source in expected.sources], name
+        assert (draft.layout, draft.layout_origin, draft.counts, draft.meta, draft.icons) == (expected.layout, "read", expected.counts, expected.meta, expected.icons), name
+        assert [(i.code, i.level, i.lang, i.text, i.count) for i in draft.report] == [(i.code, i.level, i.lang, i.text, i.count) for i in expected.report], name
         assert [(i.sha256, i.data, i.width_mm) for i in draft.images] == [(i.sha256, i.data, i.width_mm) for i in expected.images], name
+
+
+def test_two_languages_and_the_layout_a_person_picked_reach_the_child_and_back() -> None:
+    """배치를 고쳐 다시 읽는 길 — 두 원문, 언어마다의 머리 칸, 보고 줄의 언어가 JSON을 지나도 남는다."""
+    data = build_shapes()["SHAPE_1_band_step_ko_then_en.docx"]
+
+    read, pinned = (worker.run_word_worker_sync(data, layout=layout).value for layout in (None, "ko_only"))
+
+    assert read is not None and pinned is not None
+    assert (read.layout, read.layout_origin, [source.lang for source in read.sources]) == ("sets_ko_en", "read", ["en", "ko"])
+    assert (pinned.layout, pinned.layout_origin, [source.lang for source in pinned.sources]) == ("ko_only", "pinned", ["ko"])
+    assert [field.lang for field in read.meta] == ["en"] * 5 + ["ko"] * 5
+    assert {item.lang for item in read.report if item.block_id} == {"en", "ko"}
 
 
 def test_korean_names_and_a_foreign_working_directory_reach_the_child(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,10 +90,10 @@ def test_korean_names_and_a_foreign_working_directory_reach_the_child(tmp_path: 
     monkeypatch.setenv("LANG", "C")  # 로케일이 UTF-8이 아니어도(컨테이너 기본) 한글이 깨지지 않는다
     monkeypatch.delenv("LC_ALL", raising=False)
 
-    outcome = worker.run_word_worker_sync(b"abc", file_name="한글 SOP ✓.docx", lang="ko", icons={"가나": "w-1"}, _target=(TARGETS, "echo_name"))
+    outcome = worker.run_word_worker_sync(b"abc", file_name="한글 SOP ✓.docx", layout="ko_only", icons={"가나": "w-1"}, _target=(TARGETS, "echo_name"))
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
-    assert outcome.value.counts == ((f"한글 SOP ✓.docx|ko|{['가나']}|3", 1),)  # type: ignore[union-attr]
+    assert outcome.value.counts == ((f"한글 SOP ✓.docx|ko_only|{['가나']}|3", 1),)  # type: ignore[union-attr]
 
 
 def test_async_wrapper_runs_in_a_thread() -> None:

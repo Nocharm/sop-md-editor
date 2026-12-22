@@ -14,12 +14,12 @@ TARGET = "tests.word.worker_targets"
 
 
 def tiny_draft(text: str = "x") -> ImportDraft:
-    return ImportDraft(layout="ko_only", sources=(), meta=(), report=(), images=(), icons=(), counts=(("n", len(text)),))
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=(("n", len(text)),))
 
 
-def echo_name(data: bytes, limits: WordLimits, *, file_name: str = "", lang: str | None = None, icons: dict[str, str] | None = None) -> ImportDraft:
-    """파일 이름 · 언어 · 아이콘 · 바이트 수가 한글 그대로 건너왔는지 보인다."""
-    return ImportDraft(layout="ko_only", sources=(), meta=(), report=(), images=(), icons=(), counts=((f"{file_name}|{lang}|{sorted(icons or {})}|{len(data)}", 1),))
+def echo_name(data: bytes, limits: WordLimits, *, file_name: str = "", layout: str | None = None, icons: dict[str, str] | None = None) -> ImportDraft:
+    """파일 이름 · 배치 · 아이콘 · 바이트 수가 한글 그대로 건너왔는지 보인다."""
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=((f"{file_name}|{layout}|{sorted(icons or {})}|{len(data)}", 1),))
 
 
 def sleep_forever(data: bytes, limits: WordLimits, **_rest: object) -> NoReturn:
@@ -65,7 +65,7 @@ def dump_environment(data: bytes, limits: WordLimits, **_rest: object) -> Import
         with open("/proc/self/environ", "rb") as handle:
             lines.append("proc=" + handle.read().replace(b"\0", b"\n").decode("utf-8", "replace"))
     lines.append(f"cwd={os.getcwd()} path0={sys.path[0]} flags={sys.flags.isolated}")
-    return ImportDraft(layout="ko_only", sources=(DraftSource("ko", "\n".join(lines)),), meta=(), report=(), images=(), icons=(), counts=())
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "\n".join(lines)),), meta=(), report=(), images=(), icons=(), counts=())
 
 
 def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
@@ -83,9 +83,9 @@ def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> Im
         results["write_blocked"] = 0
     except OSError:
         results["write_blocked"] = 1
-    return ImportDraft(layout="ko_only", sources=(), meta=(), report=(), images=(), icons=(), counts=tuple(sorted(results.items())))
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=tuple(sorted(results.items())))
 
 
 def long_title(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
     """제목이 2,000자를 훨씬 넘는 문서 — 문서 전체가 parse_error가 되면 안 된다."""
-    return ImportDraft(layout="ko_only", sources=(), meta=(DraftField("title", "긴 제목 " * 5000, "line"),), report=(), images=(), icons=(), counts=())
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(DraftField("title", "긴 제목 " * 5000, "line", "ko"),), report=(), images=(), icons=(), counts=())

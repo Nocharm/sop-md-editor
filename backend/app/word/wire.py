@@ -20,6 +20,7 @@ STATUS_OK, STATUS_REJECTED, STATUS_FAILED = 0, 1, 2
 MAX_CONFIG_BYTES = 4 * 1024 * 1024  # 부모가 자식에게 보내는 설정 JSON(한도 · 파일 이름 · 아는 아이콘)
 
 MAX_BLOBS = 2048  # 그림 덩이 수 — zip 항목 수 한도(2000)와 같은 크기
+LANGS = ("ko", "en")  # 머리 칸 · 보고 줄이 가리키는 원문
 MAX_SOURCES = 4
 MAX_META_FIELDS = 32
 MAX_REPORT_ITEMS = 20_000
@@ -84,13 +85,22 @@ def _check_word(value: object, where: str) -> str:
     return text
 
 
+def _check_choice(value: object, choices: tuple[str, ...], where: str) -> str:
+    """정해 둔 낱말 가운데 하나 — 언어 꼬리표가 빈 채로 넘어가면 화면이 어느 원문의 것인지 모른다."""
+    text = _check_str(value, MAX_SHORT_CHARS, where)
+    if text not in choices:
+        raise WireError(f"{where}: bad value")
+    return text
+
+
 def encode_draft(draft: ImportDraft) -> tuple[bytes, list[bytes]]:
     """초안 → (머리 JSON, 그림 덩이들). 그림 바이트는 JSON에 넣지 않고 크기만 적는다."""
     document = {
         "layout": draft.layout,
+        "layout_origin": draft.layout_origin,
         "sources": [{"lang": s.lang, "text": s.text} for s in draft.sources],
-        "meta": [{"name": f.name, "value": f.value, "origin": f.origin} for f in draft.meta],
-        "report": [{"code": i.code, "level": i.level, "block_id": i.block_id, "text": i.text, "count": i.count} for i in draft.report],
+        "meta": [{"name": f.name, "value": f.value, "origin": f.origin, "lang": f.lang} for f in draft.meta],
+        "report": [{"code": i.code, "level": i.level, "lang": i.lang, "block_id": i.block_id, "text": i.text, "count": i.count} for i in draft.report],
         "images": [
             {"asset_id": i.asset_id, "sha256": i.sha256, "kind": i.kind, "width_mm": i.width_mm, "block_ids": list(i.block_ids), "size": len(i.data)}
             for i in draft.images
@@ -149,24 +159,26 @@ def build_draft(document: dict[str, object], blobs: list[bytes] | None) -> Impor
 
     blobs가 None이면 그림 바이트 없이 꼴만 본다(부모가 그림을 받기 전에 JSON 전체를 먼저 검사하고 사전을 버리려고) — 그림 data는 b""이고 받은 뒤 dataclasses.replace로 채운다.
     """
-    entry = _check_object(document, ("layout", "sources", "meta", "report", "images", "icons", "counts"), "draft")
+    entry = _check_object(document, ("layout", "layout_origin", "sources", "meta", "report", "images", "icons", "counts"), "draft")
     sources = tuple(
         DraftSource(lang=_check_word(item["lang"], "sources.lang"), text=_check_str(item["text"], MAX_SOURCE_CHARS, "sources.text"))
         for item in (_check_object(raw, ("lang", "text"), "sources") for raw in _check_list(entry["sources"], MAX_SOURCES, "sources"))
     )
     meta = tuple(
-        DraftField(name=_check_label(item["name"], MAX_SHORT_CHARS, "meta.name"), value=_check_str(item["value"], MAX_META_VALUE_CHARS, "meta.value"), origin=_check_label(item["origin"], MAX_SHORT_CHARS, "meta.origin"))
-        for item in (_check_object(raw, ("name", "value", "origin"), "meta") for raw in _check_list(entry["meta"], MAX_META_FIELDS, "meta"))
+        DraftField(
+            name=_check_label(item["name"], MAX_SHORT_CHARS, "meta.name"), value=_check_str(item["value"], MAX_META_VALUE_CHARS, "meta.value"),
+            origin=_check_label(item["origin"], MAX_SHORT_CHARS, "meta.origin"), lang=_check_choice(item["lang"], LANGS, "meta.lang"),
+        )
+        for item in (_check_object(raw, ("name", "value", "origin", "lang"), "meta") for raw in _check_list(entry["meta"], MAX_META_FIELDS, "meta"))
     )
     report = []
     for raw in _check_list(entry["report"], MAX_REPORT_ITEMS, "report"):
-        item = _check_object(raw, ("code", "level", "block_id", "text", "count"), "report")
-        level = _check_str(item["level"], MAX_SHORT_CHARS, "report.level")
-        if level not in ("must", "note"):
-            raise WireError("report.level: bad value")
+        item = _check_object(raw, ("code", "level", "lang", "block_id", "text", "count"), "report")
+        block_id = _check_label(item["block_id"], MAX_SHORT_CHARS, "report.block_id")
         report.append(
             ReportItem(
-                code=_check_word(item["code"], "report.code"), level=level, block_id=_check_label(item["block_id"], MAX_SHORT_CHARS, "report.block_id"),
+                code=_check_word(item["code"], "report.code"), level=_check_choice(item["level"], ("must", "note"), "report.level"),
+                lang=_check_choice(item["lang"], LANGS if block_id else ("",), "report.lang"), block_id=block_id,
                 text=_check_str(item["text"], MAX_TEXT_CHARS, "report.text"), count=_check_int(item["count"], 0, MAX_INT, "report.count"),
             )
         )
@@ -207,5 +219,6 @@ def build_draft(document: dict[str, object], blobs: list[bytes] | None) -> Impor
             raise WireError("counts: bad pair")
         counts.append((_check_label(pair[0], MAX_SHORT_CHARS, "counts.name"), _check_int(pair[1], 0, 2**62, "counts.value")))
     return ImportDraft(
-        layout=_check_word(entry["layout"], "layout"), sources=sources, meta=meta, report=tuple(report), images=tuple(images), icons=tuple(icons), counts=tuple(counts),
+        layout=_check_word(entry["layout"], "layout"), layout_origin=_check_choice(entry["layout_origin"], ("read", "pinned"), "layout_origin"),
+        sources=sources, meta=meta, report=tuple(report), images=tuple(images), icons=tuple(icons), counts=tuple(counts),
     )

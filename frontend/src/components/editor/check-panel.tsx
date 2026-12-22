@@ -62,7 +62,7 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }:
               </button>
               {canFix && issue.fix.length > 0 && asked !== issue ? (
                 <Button data-testid={`check-fix-${index}`} onClick={() => (readLostText(issue) ? setAsked(issue) : onFix(issue))} className="shrink-0">
-                  {t("check-panel.fix")}
+                  {t(issue.code === "ai_draft" ? "check-panel.confirm" : "check-panel.fix")}
                 </Button>
               ) : null}
               {canFix && asked === issue ? (

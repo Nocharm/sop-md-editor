@@ -115,3 +115,17 @@ def test_messages_fill_only_args_the_code_sends() -> None:
                 names = ", ".join(sorted(extra))
                 problems.append(f"{lang} {key} shows {{{names}}} but {use.where} does not send it — drop it from {MESSAGES_PATH} or pass it there")
     assert not problems, "\n".join(problems)
+
+
+def test_word_report_codes_have_messages() -> None:
+    """Word 들여오기 보고의 코드(audit.REPORT_LEVELS)마다 import.<code> 문구가 en · ko에 있고, 끼우는 값은 ReportItem의 text · count뿐이다."""
+    from app.word.audit import REPORT_LEVELS
+
+    problems: list[str] = []
+    for lang, table in MESSAGE_TABLES.items():
+        messages = read_messages(table)
+        problems += [f"add import.{code} ({lang}) to {MESSAGES_PATH}" for code in REPORT_LEVELS if f"import.{code}" not in messages]
+        for key in (f"import.{code}" for code in REPORT_LEVELS):
+            extra = set(_PLACEHOLDER_RE.findall(messages.get(key, ""))) - {"text", "count"}
+            problems += [f"{lang} {key} shows {{{name}}} but a report line carries only text and count" for name in sorted(extra)]
+    assert not problems, "\n".join(problems)
