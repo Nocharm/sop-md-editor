@@ -66,7 +66,7 @@ def main() -> None:
         "bad_status": lambda: send(out, 9, draft_meta([]), 0),
         "huge_meta_head": lambda: child._write_all(out, wire.RESPONSE_HEAD.pack(wire.RESPONSE_MAGIC, wire.STATUS_OK, 2**31, 0)),
         "wrong_shape": lambda: send(out, wire.STATUS_OK, b'{"layout":"ko_only","layout_origin":"read","sources":"nope"}', 0),
-        "surrogate_text": lambda: send(out, wire.STATUS_OK, draft_meta([]).replace(b'"sources": []', b'"sources": [{"lang": "ko", "text": "\\ud800"}]'), 0),
+        "surrogate_text": lambda: send(out, wire.STATUS_OK, draft_meta([]).replace(b'"sources": []', b'"sources": [{"lang": "ko", "marks": [], "text": "\\ud800"}]'), 0),
         "refusal_with_garbage": lambda: send(out, wire.STATUS_REJECTED, b'{"code":5,"what":"","limit":null,"error_class":null}', 0),
         "two_blobs_over_limit": lambda: send(out, wire.STATUS_OK, draft_meta([image(600), image(600)]), 2, [b"a" * 600, b"b" * 600]),
         "sha_lies": lambda: send(out, wire.STATUS_OK, draft_meta([image(3)]), 1, [b"abc"]),

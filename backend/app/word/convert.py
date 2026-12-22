@@ -79,7 +79,7 @@ def build_draft(
     findings.sort(key=lambda item: -1 if item[1].code == "layout_guessed" else order.get(item[0].rpartition(":")[2], len(order)))
     images, unknown_icons = _collect_media(tree, reader, [(block_id, block) for block_id, row in output.iter_rows() for block in row.list_own_blocks()])
     return ImportDraft(
-        layout=found.name, layout_origin="read" if layout is None else "pinned", sources=tuple(DraftSource(lang, item.source) for lang, item in output.written.items()),
+        layout=found.name, layout_origin="read" if layout is None else "pinned", sources=tuple(DraftSource(lang, item.source, _list_marks(output, lang)) for lang, item in output.written.items()),
         meta=meta, report=build_report(findings), images=images, icons=unknown_icons, counts=_build_counts(tree, body, found, output, findings, images, unknown_icons),
     )
 
@@ -163,6 +163,12 @@ def _write_sources(rows: list[Row], ids: list[str], meta: Sequence[DraftField], 
     for place, block in blocks.items():
         places[block.order].append(place)
     return _Output(ids, rows, blocks, written, places)
+
+
+def _list_marks(output: _Output, lang: str) -> tuple[tuple[str, int], ...]:
+    """그 원문의 블록 표지마다 온 문단 — 함께 쓰는 블록 · 한 줄을 가른 두 블록은 두 원문에서 같은 문단이다."""
+    places = ((place.partition(":"), block.paragraph) for place, block in output.blocks.items())
+    return tuple((block_id, paragraph) for (own, _, block_id), paragraph in places if own == lang and paragraph)
 
 
 # --- 보고 ---

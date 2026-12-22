@@ -27,6 +27,7 @@ MAX_REPORT_ITEMS = 20_000
 MAX_ICONS = 2048
 MAX_COUNTS = 1000
 MAX_BLOCK_IDS = 20_000  # 그림 하나가 쓰인 블록 수
+MAX_MARKS = 50_000  # 원문 하나의 블록 수 — 블록은 표지까지 적어도 13자라 업무 한도(50만 자)의 원문에 이보다 적게 든다
 MAX_SOURCE_CHARS = 1_000_000  # 언어 하나의 원문 — 업무 한도(50만 자)의 두 배로 넉넉히, 그 위는 꼴이 틀린 것
 MAX_SHORT_CHARS = 64
 MAX_TEXT_CHARS = 2_000
@@ -93,12 +94,23 @@ def _check_choice(value: object, choices: tuple[str, ...], where: str) -> str:
     return text
 
 
+def _check_pairs(value: object, max_items: int, low: int, high: int, where: str) -> tuple[tuple[str, int], ...]:
+    """(이름, 수)들."""
+    pairs = []
+    for raw in _check_list(value, max_items, where):
+        pair = _check_list(raw, 2, where)
+        if len(pair) != 2:
+            raise WireError(f"{where}: bad pair")
+        pairs.append((_check_label(pair[0], MAX_SHORT_CHARS, f"{where}.name"), _check_int(pair[1], low, high, f"{where}.value")))
+    return tuple(pairs)
+
+
 def encode_draft(draft: ImportDraft) -> tuple[bytes, list[bytes]]:
     """초안 → (머리 JSON, 그림 덩이들). 그림 바이트는 JSON에 넣지 않고 크기만 적는다."""
     document = {
         "layout": draft.layout,
         "layout_origin": draft.layout_origin,
-        "sources": [{"lang": s.lang, "text": s.text} for s in draft.sources],
+        "sources": [{"lang": s.lang, "text": s.text, "marks": [[block_id, paragraph] for block_id, paragraph in s.marks]} for s in draft.sources],
         "meta": [{"name": f.name, "value": f.value, "origin": f.origin, "lang": f.lang} for f in draft.meta],
         "report": [{"code": i.code, "level": i.level, "lang": i.lang, "block_id": i.block_id, "text": i.text, "count": i.count} for i in draft.report],
         "images": [
@@ -161,8 +173,11 @@ def build_draft(document: dict[str, object], blobs: list[bytes] | None) -> Impor
     """
     entry = _check_object(document, ("layout", "layout_origin", "sources", "meta", "report", "images", "icons", "counts"), "draft")
     sources = tuple(
-        DraftSource(lang=_check_word(item["lang"], "sources.lang"), text=_check_str(item["text"], MAX_SOURCE_CHARS, "sources.text"))
-        for item in (_check_object(raw, ("lang", "text"), "sources") for raw in _check_list(entry["sources"], MAX_SOURCES, "sources"))
+        DraftSource(
+            lang=_check_word(item["lang"], "sources.lang"), text=_check_str(item["text"], MAX_SOURCE_CHARS, "sources.text"),
+            marks=_check_pairs(item["marks"], MAX_MARKS, 1, MAX_INT, "sources.marks"),
+        )
+        for item in (_check_object(raw, ("lang", "text", "marks"), "sources") for raw in _check_list(entry["sources"], MAX_SOURCES, "sources"))
     )
     meta = tuple(
         DraftField(
@@ -212,13 +227,8 @@ def build_draft(document: dict[str, object], blobs: list[bytes] | None) -> Impor
         if _HEX64_RE.fullmatch(sha256) is None:
             raise WireError("icons.sha256: bad value")
         icons.append(DraftIcon(sha256=sha256, key=_check_label(item["key"], MAX_SHORT_CHARS, "icons.key"), count=_check_int(item["count"], 0, MAX_INT, "icons.count")))
-    counts = []
-    for raw in _check_list(entry["counts"], MAX_COUNTS, "counts"):
-        pair = _check_list(raw, 2, "counts")
-        if len(pair) != 2:
-            raise WireError("counts: bad pair")
-        counts.append((_check_label(pair[0], MAX_SHORT_CHARS, "counts.name"), _check_int(pair[1], 0, 2**62, "counts.value")))
+    counts = _check_pairs(entry["counts"], MAX_COUNTS, 0, 2**62, "counts")
     return ImportDraft(
         layout=_check_word(entry["layout"], "layout"), layout_origin=_check_choice(entry["layout_origin"], ("read", "pinned"), "layout_origin"),
-        sources=sources, meta=meta, report=tuple(report), images=tuple(images), icons=tuple(icons), counts=tuple(counts),
+        sources=sources, meta=meta, report=tuple(report), images=tuple(images), icons=tuple(icons), counts=counts,
     )

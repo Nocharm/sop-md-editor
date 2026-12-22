@@ -110,6 +110,40 @@ class _Ctx:
     externals: dict[str, str]
 
 
+@dataclass(frozen=True)
+class Leaf:
+    """문단에서 화면에 보이는 조각 하나의 원래 요소 — 필드 코드 · 지운 글 · 고르지 않은 갈래는 여기 없다."""
+
+    element: Element  # w:t · w:tab · w:drawing …, 결과 없이 닫힌 필드의 값이면 닫는 w:fldChar
+    run: Element | None  # 그것이 든 w:r — 서식(w:rPr)이 여기 있다
+    href: str | None  # 바깥 링크 주소
+    is_hidden: bool  # 숨긴 글(w:vanish) — 스타일까지 본 판정
+    font: str  # 걸린 기호 글꼴(SYMBOL_FONTS의 값) — 보통 글꼴이면 ""
+    items: tuple[Inline, ...]  # 나무에 넣은 조각 — 앞 글에 이어 붙었거나 버린 꾸밈 도형이면 없다
+
+
+@dataclass
+class ParagraphTrace:
+    """읽은 문단 하나와 그 요소 — 보기용 사본(view_copy)이 나무와 같은 판정으로 다시 쓴다."""
+
+    element: Element  # w:p, 잠긴 캔버스의 글이면 a:p
+    leaves: list[Leaf] = field(default_factory=list)
+    paragraph: Paragraph | None = None  # 다 읽은 뒤에 찬다
+
+
+@dataclass(frozen=True)
+class WordSources:
+    """나무와 그것을 읽은 요소들 — 부분은 모두 변경 추적을 받아들인 모습이다."""
+
+    tree: WordTree
+    document: Part
+    margins: tuple[Part, ...]  # 머리말 · 꼬리말
+    notes: tuple[tuple[Note, Element], ...]
+    paragraphs: tuple[ParagraphTrace, ...]  # Paragraph.index 차례
+    styles: dict[str, Style]
+    numbering: Numbering
+
+
 @dataclass
 class _ParaState:
     path: str
@@ -117,6 +151,8 @@ class _ParaState:
     runs: list[Inline] = field(default_factory=list)
     bookmarks: list[str] = field(default_factory=list)
     boxes: int = 0  # 이 문단에서 읽은 글상자 수 — 글상자 안 문단 경로를 유일하게 한다
+    run: Element | None = None  # 지금 읽는 w:r
+    leaves: list[Leaf] | None = None  # 자취를 남기는 읽기에서만
 
 
 @dataclass
@@ -197,12 +233,13 @@ def read_word(data: bytes, limits: WordLimits | None = None) -> WordTree:
     """docx 바이트 → 구조 나무. 받지 않는 파일은 WordRejected(code)를 던진다."""
     limits = limits or WordLimits()
     try:
-        return _read_word(data, limits)
+        return read_sources(data, limits, keeps_trace=False).tree
     except RecursionError as error:
         raise WordRejected(TOO_DEEP, "recursion") from error
 
 
-def _read_word(data: bytes, limits: WordLimits) -> WordTree:
+def read_sources(data: bytes, limits: WordLimits, *, keeps_trace: bool = True) -> WordSources:
+    """docx 바이트 → 나무와 그것을 읽은 요소들. keeps_trace가 아니면 문단의 자취를 남기지 않는다(나무만 쓰는 읽기의 메모리)."""
     with open_package(data, limits) as archive:
         main = find_main_part(archive, limits)
         if main not in archive.NameToInfo:
@@ -229,7 +266,8 @@ def _read_word(data: bytes, limits: WordLimits) -> WordTree:
         dropped_notes = {tag: references_before[tag] - references_after[tag] for tag in (x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE)}
 
         styles = load_styles(archive, rels, limits)
-        reader = _Reader(archive, limits, styles, load_numbering(archive, rels, styles, limits))
+        numbering = load_numbering(archive, rels, styles, limits)
+        reader = _Reader(archive, limits, styles, numbering, keeps_trace=keeps_trace)
         body = document.root.find(x.W_BODY)
         if body is None:
             raise WordRejected(INVALID_FORMAT, "no_body")
@@ -238,20 +276,21 @@ def _read_word(data: bytes, limits: WordLimits) -> WordTree:
         raw_texts = reader.list_raw_texts(body)
         header_nodes = tuple(reader.read_container(p.root, p.label, _ctx_of(p)) for p in headers)
         footer_nodes = tuple(reader.read_container(p.root, p.label, _ctx_of(p)) for p in footers)
-        notes: list[Note] = []
+        notes: list[tuple[Note, Element]] = []
         for kind, tag, part in note_parts:
             reference = x.W_FOOTNOTE_REFERENCE if tag == x.W_FOOTNOTE else x.W_ENDNOTE_REFERENCE
             for note, note_path in x.iter_tagged(part.root, part.label, {tag}):
                 note_id = note.get(x.W_ID, "")
                 if note.get(x.W_TYPE) in x.SEPARATOR_NOTE_TYPES or note_id in dropped_notes[reference]:
                     continue
-                notes.append(Note(kind, note_id, reader.read_container(note, note_path, _ctx_of(part))))
-        return WordTree(
-            body=body_nodes, headers=header_nodes, footers=footer_nodes, notes=tuple(notes),
+                notes.append((Note(kind, note_id, reader.read_container(note, note_path, _ctx_of(part))), note))
+        tree = WordTree(
+            body=body_nodes, headers=header_nodes, footers=footer_nodes, notes=tuple(note for note, _ in notes),
             images=tuple(reader.images.values()), counts=TreeCounts(**vars(reader.counts)),
             revisions=RevisionSummary(*summary), has_language_halves=_has_language_halves(body, styles),
             core_title=_read_core_title(archive, limits), raw_texts=tuple(raw_texts),
         )
+        return WordSources(tree, document, (*headers, *footers), tuple(notes), tuple(reader.traces), styles, numbering)
 
 
 def _ctx_of(part: Part) -> _Ctx:
@@ -391,6 +430,21 @@ def _symbol_char(number: int) -> str | None:
     return chr(number)
 
 
+def read_sym(element: Element) -> str:
+    """기호 글꼴의 글자(w:sym) — 저장할 수 없는 코드(NUL · 짝 없는 서로게이트)는 U+FFFD, 코드가 아니면 거절."""
+    try:
+        code = int(element.get(x.W_CHAR, ""), 16)
+        char = chr(code)
+    except (ValueError, OverflowError) as error:
+        raise WordRejected(INVALID_FORMAT, "sym") from error
+    return _REPLACEMENT_CHAR if code == 0 or 0xD800 <= code <= 0xDFFF else char
+
+
+def read_symex(element: Element) -> str | None:
+    """Word 2016+ 기호(이모지 · 글꼴 밖 기호)의 글자 — Choice에는 w:t가 없고 글자 코드만 있다. 읽지 못하면 None."""
+    return _symbol_char(_hex_or_zero(element.get(f"{{{x.SYMEX_NS}}}char", "")))
+
+
 def read_field_fallback(item: _Field) -> Inline | None:
     """결과 없이 닫힌 필드가 화면에 보이던 값 — 옛 양식 체크상자 · 드롭다운 · 입력, SYMBOL, EQ. 못 알아보는 필드는 자리 표시.
 
@@ -434,7 +488,7 @@ def read_field_fallback(item: _Field) -> Inline | None:
 
 
 class _Reader:
-    def __init__(self, archive: zipfile.ZipFile, limits: WordLimits, styles: dict[str, Style], numbering: Numbering) -> None:
+    def __init__(self, archive: zipfile.ZipFile, limits: WordLimits, styles: dict[str, Style], numbering: Numbering, *, keeps_trace: bool) -> None:
         self.archive = archive
         self.limits = limits
         self.styles = styles
@@ -445,11 +499,22 @@ class _Reader:
         self.toc_ids: dict[int, set[str]] = {}
         self.fields = _FieldStack()
         self.nodes = 0
+        self.keeps_trace = keeps_trace
+        self.traces: list[ParagraphTrace] = []
+        self.paragraph_count = 0
 
     def _bump(self) -> None:
         self.nodes += 1
         if self.nodes > self.limits.max_tree_nodes:
             raise WordRejected(TOO_LARGE, "nodes", self.limits.max_tree_nodes)
+
+    def _open_paragraph(self, element: Element) -> tuple[int, ParagraphTrace | None]:
+        """문단 하나를 읽기 시작한다 — (읽은 차례, 자취). 안에 든 문단을 읽기 전에 불러야 차례가 화면에 놓인 차례다."""
+        self.paragraph_count += 1
+        trace = ParagraphTrace(element) if self.keeps_trace else None
+        if trace is not None:
+            self.traces.append(trace)
+        return self.paragraph_count, trace
 
     # --- 글자 서식 ---
 
@@ -531,13 +596,16 @@ class _Reader:
             if tag in _LEAF_TAGS and self.fields.in_code():
                 self.fields.mark_result()  # 안쪽 필드의 결과가 바깥 필드의 코드 구간에 있어도 그 안쪽 필드는 결과가 있는 것이다
                 continue  # 필드 코드 구간 — 화면에 안 보이는 글(안쪽 필드의 결과도)
+            start = len(state.runs)
             if tag == x.W_R:
                 own = self._read_fmt(child.find(x.W_RPR), state.base)
                 if own.hidden:
                     self.counts.hidden_chars += sum(len(t.text or "") for t in child.iter(x.W_T))
                 self.counts.underline_runs += own.underline
                 self.counts.color_runs += own.colored
+                outer, state.run = state.run, child
                 self._walk(child, own, href, state, ctx)
+                state.run = outer
             elif tag == x.W_HYPERLINK:
                 self._walk(child, fmt, ctx.externals.get(child.get(x.R_ID, "")) or href, state, ctx)
             elif tag == x.W_FLD_SIMPLE:
@@ -582,6 +650,8 @@ class _Reader:
                 self._read_vml(child, state, ctx)
             else:
                 self._walk(child, fmt, href, state, ctx)
+            if state.leaves is not None and (tag in _LEAF_TAGS or tag == x.W_LAST_PAGE_BREAK):
+                state.leaves.append(Leaf(child, state.run, href or self.fields.get_href(), fmt.hidden, fmt.font, tuple(state.runs[start:])))
 
     def _read_field_char(self, element: Element, state: _ParaState) -> None:
         kind = element.get(x.W_FLD_CHAR_TYPE)
@@ -598,6 +668,8 @@ class _Reader:
                     self.counts.unknown_fields += 1
                 if fallback is not None:
                     self._append(state, fallback)
+                    if state.leaves is not None:
+                        state.leaves.append(Leaf(element, state.run, None, False, "", (fallback,)))
 
     def _add_text(self, state: _ParaState, text: str, fmt: _Fmt, href: str | None, *, is_symbol: bool = False) -> None:
         if not text:
@@ -616,24 +688,11 @@ class _Reader:
             out.append(run)
 
     def _add_symbol(self, state: _ParaState, element: Element, fmt: _Fmt, href: str | None) -> None:
-        try:
-            code = int(element.get(x.W_CHAR, ""), 16)
-            char = chr(code)
-        except (ValueError, OverflowError) as error:
-            raise WordRejected(INVALID_FORMAT, "sym") from error
-        if code == 0 or 0xD800 <= code <= 0xDFFF:
-            char = _REPLACEMENT_CHAR  # NUL · 짝 없는 서로게이트는 저장할 수 없다
         font = SYMBOL_FONTS.get(element.get(x.W_FONT, "").lower(), fmt.font)
-        self._add_text(state, char, replace(fmt, font=font), href, is_symbol=True)
+        self._add_text(state, read_sym(element), replace(fmt, font=font), href, is_symbol=True)
 
     def _add_symex(self, state: _ParaState, element: Element, fmt: _Fmt, href: str | None) -> None:
-        """Word 2016+ 기호(이모지 · 글꼴 밖 기호) — Choice에는 w:t가 없고 글자 코드만 있다."""
-        raw = element.get(f"{{{x.SYMEX_NS}}}char", "")
-        try:
-            number = int(raw, 16)
-        except ValueError:
-            number = 0
-        char = _symbol_char(number)
+        char = read_symex(element)
         if char is None:
             self.counts.unknown_graphics += 1
             self._append(state, UnknownGraphic("symex"))
@@ -750,7 +809,8 @@ class _Reader:
     def _read_drawingml_text(self, root: Element) -> tuple[Node, ...]:
         """DrawingML 글(잠긴 캔버스의 a:p · a:r · a:t) → 문단 — 글상자와 같은 Paragraph로."""
         paragraphs: list[Node] = []
-        for index, para in enumerate(p for p in root.iter() if p.tag == x.A_P):
+        for number, para in enumerate((p for p in root.iter() if p.tag == x.A_P), start=1):
+            index, trace = self._open_paragraph(para)
             runs: list[Inline] = []
             for node in para:
                 if node.tag == x.A_R_TAG:
@@ -762,7 +822,10 @@ class _Reader:
                 elif node.tag == x.A_BR:
                     runs.append(Break("line"))
             self._bump()
-            paragraphs.append(Paragraph(runs=tuple(runs), path=f"lockedCanvas/p[{index + 1}]"))
+            paragraph = Paragraph(runs=tuple(runs), path=f"lockedCanvas/p[{number}]", index=index)
+            if trace is not None:
+                trace.paragraph = paragraph
+            paragraphs.append(paragraph)
         return tuple(paragraphs)
 
     def _read_vml(self, child: Element, state: _ParaState, ctx: _Ctx) -> None:
@@ -802,11 +865,12 @@ class _Reader:
 
     def read_paragraph(self, element: Element, path: str, ctx: _Ctx) -> Paragraph:
         self._bump()
+        index, trace = self._open_paragraph(element)
         style = read_para_style(element, self.styles)
         # 번호는 글 안 상자(같은 목록의 문단이 들어 있을 수 있다)를 읽기 전에 센다 — 문서 순서가 Word의 번호 순서다
         number = self.numbering.describe(style.number) if style.number is not None else None
         base = self._read_base(style.run_props)
-        state = _ParaState(_fit_path(path), base)
+        state = _ParaState(_fit_path(path), base, leaves=trace.leaves if trace is not None else None)
         self._walk(element, _Fmt(**base), None, state, ctx)  # type: ignore[arg-type] -- 키 이름이 _Fmt 칸과 같다
         self.counts.unclosed_fields += self.fields.drop_unclosed()
         text = "".join(run.text for run in state.runs if isinstance(run, Run))
@@ -815,12 +879,15 @@ class _Reader:
             reasons.add(TOC_STYLE)
         if _DOT_LEADER_RE.search(text) is not None or ("\t" in text and _has_dot_tab(element)):
             reasons.add(TOC_LEADER)
-        return Paragraph(
-            runs=tuple(state.runs), path=_fit_path(path), style_name=style.name, heading_level=style.heading_level,
+        paragraph = Paragraph(
+            runs=tuple(state.runs), path=_fit_path(path), index=index, style_name=style.name, heading_level=style.heading_level,
             is_caption=style.is_caption,
             toc_reasons=tuple(r for r in (TOC_STYLE, TOC_FIELD, TOC_SDT, TOC_LEADER) if r in reasons),
             number=number, bookmarks=tuple(state.bookmarks),
         )
+        if trace is not None:
+            trace.paragraph = paragraph
+        return paragraph
 
     def read_table(self, table: Element, path: str, ctx: _Ctx) -> Table | None:
         grid = table.find(x.W_TBL_GRID)
@@ -907,8 +974,7 @@ class _Reader:
                     bucket.append(_raw_sym_char(child))
                     self.fields.mark_result()
                 elif tag == x.SYMEX:
-                    char = _symbol_char(_hex_or_zero(child.get(f"{{{x.SYMEX_NS}}}char", "")))
-                    bucket.append(char or "")
+                    bucket.append(read_symex(child) or "")
                     self.fields.mark_result()
                 else:
                     visit(child, bucket, base)

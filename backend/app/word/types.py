@@ -208,6 +208,7 @@ class ListNumber:
 class Paragraph:
     runs: tuple[Inline, ...]
     path: str  # 부분 이름으로 시작하는 xml 경로("document/body/p[3]" 꼴), 500자까지
+    index: int  # 읽은 차례(1부터, 문서에 하나뿐 — 글상자 · 도형 안 문단은 그것을 품은 문단 다음). 보기용 사본의 책갈피 번호라 다른 데서 다시 세지 않는다
     style_name: str = ""  # 스타일 이름(적힌 대소문자 그대로, 스타일이 없으면 "")
     heading_level: int | None = None  # 제목 스타일 · 개요 수준(1부터), 본문이면 None
     is_caption: bool = False  # 스타일이 caption

@@ -65,7 +65,7 @@ def dump_environment(data: bytes, limits: WordLimits, **_rest: object) -> Import
         with open("/proc/self/environ", "rb") as handle:
             lines.append("proc=" + handle.read().replace(b"\0", b"\n").decode("utf-8", "replace"))
     lines.append(f"cwd={os.getcwd()} path0={sys.path[0]} flags={sys.flags.isolated}")
-    return ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "\n".join(lines)),), meta=(), report=(), images=(), icons=(), counts=())
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "\n".join(lines), ()),), meta=(), report=(), images=(), icons=(), counts=())
 
 
 def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
