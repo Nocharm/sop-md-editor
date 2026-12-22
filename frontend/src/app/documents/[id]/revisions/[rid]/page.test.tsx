@@ -1,9 +1,11 @@
-// 판 편집 화면 시험 — 언어를 더하면 판을 다시 읽은 뒤에 새 언어로 옮기고(낡은 판에는 새 원문이 없다), 언어 탭 · 짝 보기를 주소로, ?line · ?top을 편집기에 넘긴다.
+// 판 편집 화면 시험 — 언어를 더하면 판을 다시 읽은 뒤에 새 언어로 옮기고(낡은 판에는 새 원문이 없다), 언어 탭 · 짝 보기를 주소로, ?line · ?top · ?thread를 편집기에 넘기고, 보던 오른쪽 칸이 언어를 바꿔도 남는다.
 import { EditorView } from "@codemirror/view";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocLang, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
-import { clickTestId, hasTestId, installDomHarness, json, listCalls, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { makeQuietReview, makeThread } from "@/test-utils/review-fixtures";
 
 import RevisionEditorPage from "./page";
 
@@ -53,8 +55,11 @@ function makeRevision(langs: DocLang[], addable: DocLang[]): RevisionDetail {
   };
 }
 
+const QUIET_REVIEW = { ...makeQuietReview(7), ...makeQuietReview(7, "en") }; // 검토를 연 적 없는 판
+const BACKGROUND_READS: ReadonlySet<string> = new Set([PREVIEW, ...Object.keys(QUIET_REVIEW)]); // 편집 화면이 스스로 읽는 것
+
 function stubPage(routes: Parameters<typeof stubApi>[0]) {
-  return stubApi({ [SOURCE_KO]: () => json(200, SOURCE), [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }), ...routes });
+  return stubApi({ [SOURCE_KO]: () => json(200, SOURCE), [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }), ...QUIET_REVIEW, ...routes });
 }
 
 beforeEach(() => {
@@ -84,7 +89,7 @@ describe("RevisionEditorPage — languages", () => {
 
     await clickTestId("lang-add-en");
 
-    expect(listCalls(fetchMock).filter((key) => key !== PREVIEW)).toEqual([REVISION, SOURCE_KO, ADD_SOURCE, "GET /api/revisions/7/pair-line?from=ko&to=en&line=0", REVISION]);
+    expect(listCalls(fetchMock).filter((key) => !BACKGROUND_READS.has(key))).toEqual([REVISION, SOURCE_KO, ADD_SOURCE, "GET /api/revisions/7/pair-line?from=ko&to=en&line=0", REVISION]);
     expect(navigation.push).toHaveBeenCalledWith("/documents/9/revisions/7?lang=en&line=0&top=0");
     expect(readsWhenMoved).toBe(2); // 옮길 때는 이미 새 원문이 든 판이다 — 아니면 첫 원문(ko)으로 떨어진다
     expect(hasTestId("lang-tab-en")).toBe(true);
@@ -130,5 +135,47 @@ describe("RevisionEditorPage — languages", () => {
     await renderUi(<RevisionEditorPage />);
 
     expect(scrollIntoView).toHaveBeenCalledWith(4, { y: "center" });
+  });
+});
+
+describe("RevisionEditorPage — comments", () => {
+  const SELECTED = "GET /api/revisions/7/review/threads?lang=ko";
+
+  it("opens on the comment of the address, with the comments shown", async () => {
+    navigation.query = "lang=ko&thread=12";
+    stubPage({ [REVISION]: () => json(200, makeRevision(["ko"], [])), [SELECTED]: () => json(200, { versions: { ko: 1 }, threads: [makeThread(11), makeThread(12)] }) });
+    await renderUi(<RevisionEditorPage />);
+    expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
+    expect(findTestId("review-card-12").dataset.selected).toBe("true");
+    expect(findTestId("review-card-11").dataset.selected).toBe("false");
+  });
+
+  it.each(["", "&thread=", "&thread=abc"])("starts with the preview when the address names no comment (%s)", async (query) => {
+    navigation.query = `lang=ko${query}`;
+    stubPage({ [REVISION]: () => json(200, makeRevision(["ko"], [])) });
+    await renderUi(<RevisionEditorPage />);
+    expect(findTestId("editor-side-preview").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps showing the comments when the other language opens", async () => {
+    stubPage({
+      [REVISION]: () => json(200, makeRevision(["ko", "en"], [])),
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
+      "GET /api/revisions/7/pair-line?from=ko&to=en&line=0": () => json(200, { line: 0, found: true }),
+    });
+    // 주소가 바뀌면 화면이 다시 그려진다 — 진짜 라우터처럼
+    function Host() {
+      const [, setQuery] = useState(navigation.query);
+      navigation.push.mockImplementation((href) => {
+        navigation.query = href.split("?")[1];
+        setQuery(navigation.query);
+      });
+      return <RevisionEditorPage />;
+    }
+    await renderUi(<Host />);
+    await clickTestId("editor-side-threads");
+    await clickTestId("lang-tab-en");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
   });
 });

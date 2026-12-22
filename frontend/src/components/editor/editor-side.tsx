@@ -1,0 +1,219 @@
+// 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n]으로 둘을 번갈아 보인다(D40). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
+// 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨겨 둬 쓰던 답글 · 고치던 글 · 거르기가 남는다.
+// 새 의견은 세 길 — 미리보기에서 글을 골라, 커서가 든 문단 전체에, 문서 전체에. 쓰던 글은 여기서 든다.
+"use client";
+
+import type { EditorView } from "@codemirror/view";
+import { useState } from "react";
+
+import { RoundSummary } from "@/components/review/round-summary";
+import { ThreadComposer } from "@/components/review/thread-composer";
+import { ThreadPanel } from "@/components/review/thread-panel";
+import { Button } from "@/components/ui/button";
+import { describeApiError } from "@/lib/api";
+import type { DocLang } from "@/lib/api-documents";
+import { createThread, type AnchorInput } from "@/lib/api-review";
+import { useT, type Translate } from "@/lib/i18n";
+import { buildDraft, type ComposeDraft } from "@/lib/review-model";
+import type { FlushResult } from "@/lib/use-autosave";
+import { useCursorBlock } from "@/lib/use-cursor-block";
+import type { EditorReview } from "@/lib/use-editor-review";
+import type { MediaLoader } from "@/lib/use-media-blobs";
+import type { UsePreviewResult } from "@/lib/use-preview";
+
+import { PreviewPane } from "./preview-pane";
+
+export type EditorTab = "preview" | "threads";
+
+const TAB_CLASS =
+  "inline-flex h-7 items-center gap-1 px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:text-accent-soft-ink";
+
+/** 쓰던 새 의견 — line은 문단 전체 의견의 줄(1부터), 어느 문단인지 쓰는 칸에 적는다 */
+interface EditorDraft {
+  compose: ComposeDraft;
+  line: number | null;
+}
+
+type PostFailure = { type: "save-failed" | "failed"; error: unknown };
+
+function describeDraft({ compose, line }: EditorDraft, t: Translate): string {
+  if (compose.kind === "suggestion") return t("review.suggest");
+  if (compose.anchor === null) return t("review.general");
+  return line === null ? t("review.comment") : t("review.paragraph-line", { line });
+}
+
+interface EditorSideProps {
+  isShown: boolean; // 거짓이면 칸째 숨는다
+  tab: EditorTab;
+  review: EditorReview;
+  openCount: number; // 이 언어의 열린 의견 수
+  preview: UsePreviewResult;
+  view: EditorView | null;
+  mediaLoader: MediaLoader;
+  revisionId: number;
+  lang: DocLang;
+  flush: () => Promise<FlushResult>;
+  onChangeTab: (tab: EditorTab) => void;
+  onSelectLine: (line: number) => void; // 미리보기의 블록 → 원문 그 줄
+  onEditRound: () => void; // 차수 창을 연다
+}
+
+export function EditorSide({
+  isShown,
+  tab,
+  review,
+  openCount,
+  preview,
+  view,
+  mediaLoader,
+  revisionId,
+  lang,
+  flush,
+  onChangeTab,
+  onSelectLine,
+  onEditRound,
+}: EditorSideProps) {
+  const t = useT();
+  const [draft, setDraft] = useState<EditorDraft | null>(null);
+  const [isPosting, setIsPosting] = useState(false);
+  const [failure, setFailure] = useState<PostFailure | null>(null);
+  const isThreads = tab === "threads";
+  const cursorBlockId = useCursorBlock(isShown && isThreads ? view : null, preview);
+  const actions = review.overview?.actions ?? [];
+  const canComment = actions.includes("comment");
+  const canSuggest = actions.includes("suggest");
+
+  function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null, line: number | null = null) {
+    setDraft((current) => ({ compose: buildDraft(current?.compose ?? null, kind, anchor), line }));
+    setFailure(null);
+    review.selectThread(null);
+    onChangeTab("threads");
+  }
+
+  function handleParagraph() {
+    const block = preview.readBlocks().find(({ id }) => id !== null && id === cursorBlockId);
+    const head = block ? preview.findLinePos(block.line_start) : null;
+    if (!view || cursorBlockId === null || head === null) return;
+    startDraft("comment", { block_id: cursorBlockId, quote: "", prefix: "", suffix: "", start: 0 }, view.state.doc.lineAt(head).number);
+  }
+
+  function closeDraft() {
+    setDraft(null);
+    setFailure(null);
+  }
+
+  async function handlePost() {
+    if (!draft) return;
+    const { kind, anchor, body, suggestion } = draft.compose;
+    setIsPosting(true);
+    setFailure(null);
+    try {
+      const saved = await flush(); // 서버는 고른 글을 저장된 글에서 찾는다 — 미리보기는 저장 안 된 글로도 그린다
+      if (!saved.ok) {
+        setFailure({ type: "save-failed", error: saved.failure });
+        return;
+      }
+      const created = await createThread(revisionId, { lang, kind, anchor, suggestion_text: kind === "suggestion" ? suggestion.trim() : null, body: body.trim() });
+      closeDraft();
+      review.placeAnswer(created.id, created);
+      review.selectThread(created.id);
+    } catch (error) {
+      setFailure({ type: "failed", error });
+      review.reload(); // 그 사이 차수가 닫혔거나 판이 얼었을 수 있다 — 단추를 서버와 맞춘다. 쓰던 글은 남는다
+    } finally {
+      setIsPosting(false);
+    }
+  }
+
+  let failureText: string | null = null;
+  if (failure) {
+    const reason = describeApiError(failure.error, t);
+    failureText = failure.type === "save-failed" ? t("revision.action.save-failed", { reason }) : reason;
+  }
+
+  const composer = draft ? (
+    <ThreadComposer
+      key={`${draft.compose.kind}-${draft.compose.anchor?.block_id}-${draft.compose.anchor?.start}`} // 다시 고르면 새 칸에 포커스를 — 글은 초안이 들고 있다
+      kind={draft.compose.kind}
+      title={describeDraft(draft, t)}
+      quote={draft.compose.anchor?.quote ?? ""}
+      body={draft.compose.body}
+      suggestion={draft.compose.suggestion}
+      submitLabel={t("review.compose.submit")}
+      isBusy={isPosting}
+      error={failureText}
+      onChange={(value) => setDraft({ ...draft, compose: { ...draft.compose, ...value } })}
+      onSubmit={() => void handlePost()}
+      onCancel={closeDraft}
+    />
+  ) : null;
+
+  return (
+    <div className={isShown ? "flex min-h-0 min-w-0 flex-col gap-2" : "hidden"}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div role="group" aria-label={t("review.side-toggle")} className="inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
+          <button type="button" data-testid="editor-side-preview" aria-pressed={!isThreads} onClick={() => onChangeTab("preview")} className={TAB_CLASS}>
+            {t("editor.preview")}
+          </button>
+          <button type="button" data-testid="editor-side-threads" aria-pressed={isThreads} onClick={() => onChangeTab("threads")} className={TAB_CLASS}>
+            {t("review.panel")} <span data-testid="editor-thread-count">{openCount}</span>
+          </button>
+        </div>
+        {isThreads && canComment ? (
+          <div className="ml-auto flex flex-wrap gap-1.5">
+            <Button
+              size="sm"
+              data-testid="review-paragraph-add"
+              disabled={cursorBlockId === null}
+              title={cursorBlockId === null ? t("review.add-paragraph-hint") : undefined}
+              onClick={handleParagraph}
+            >
+              {t("review.add-paragraph")}
+            </Button>
+            <Button size="sm" data-testid="review-general-add" onClick={() => startDraft("comment", null)}>
+              {t("review.add-general")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {/* 둘을 한 칸에 겹친다 — 가려진 미리보기도 제 크기로 놓여 있어야 굴림을 맞춘다 */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] *:[grid-area:1/1]">
+        <PreviewPane
+          isHidden={!isShown}
+          isCovered={isThreads}
+          pick={canComment || canSuggest ? { canComment, canSuggest, onPick: startDraft } : null}
+          mediaLoader={mediaLoader}
+          html={preview.html}
+          pending={preview.pending}
+          isLoaded={preview.isLoaded}
+          error={preview.error}
+          view={view}
+          onSelectLine={onSelectLine}
+        />
+        <div className={isThreads ? "min-h-0 min-w-0" : "hidden"}>
+          <ThreadPanel
+            threads={review.threads}
+            error={review.threadsError}
+            selectedId={review.selectedId}
+            revealKey={review.revealKey}
+            focusBlockId={cursorBlockId}
+            canWrite={canComment || canSuggest}
+            top={
+              <RoundSummary
+                round={review.round}
+                actions={actions}
+                error={review.overviewError}
+                onEdit={onEditRound}
+                onChanged={review.placeRound}
+                onReload={review.reload}
+              />
+            }
+            composer={composer}
+            onSelect={(thread) => review.selectThread(thread.id)}
+            onRequest={review.sendRequest}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

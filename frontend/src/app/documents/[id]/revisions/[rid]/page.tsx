@@ -1,10 +1,11 @@
-// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문) · ?line(0부터) · ?top(그 줄을 편집기 위에서 px, D26). 머리의 경로 · 제목 · 메타는 여기서 짓고, 언어 탭 · 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
+// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문) · ?line(0부터) · ?top(그 줄을 편집기 위에서 px, D26) · ?thread=<의견 id>(의견 칸을 열고 그 카드를 고른다). 머리의 경로 · 제목 · 메타는 여기서 짓고, 언어 탭 · 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
 // 언어를 더하면 판을 직접 다시 받아(getRevision) 그 판으로 그린 뒤 새 언어로 옮긴다 — 낡은 판에는 새 원문이 없어 첫 원문으로 떨어진다.
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import type { EditorTab } from "@/components/editor/editor-side";
 import { SourceEditor, type EditorHeader } from "@/components/editor/source-editor";
 import { PageHeader } from "@/components/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -13,7 +14,7 @@ import { describeApiError } from "@/lib/api";
 import { getRevision, getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
-import { buildSourceHref, parseTop } from "@/lib/lang-switch-model";
+import { buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
 import { useApiResource } from "@/lib/use-api-resource";
 
 interface RevisionSourceProps {
@@ -22,10 +23,14 @@ interface RevisionSourceProps {
   lang: DocLang;
   initialLine?: number;
   initialTop?: number;
+  initialTab: EditorTab;
+  requestedThreadId: number | null;
+  onTabChange: (tab: EditorTab) => void;
   onRevisionChanged: () => void;
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void;
   onOpenPairs: () => void;
+  onOpenThread: (lang: DocLang, threadId: number) => void;
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>;
 }
 
@@ -35,18 +40,7 @@ interface AddedRevision {
   fresh: RevisionDetail;
 }
 
-function RevisionSource({
-  revision,
-  header,
-  lang,
-  initialLine,
-  initialTop,
-  onRevisionChanged,
-  onOpenedNext,
-  onOpenSource,
-  onOpenPairs,
-  onLanguageAdded,
-}: RevisionSourceProps) {
+function RevisionSource({ revision, header, lang, ...editorProps }: RevisionSourceProps) {
   const t = useT();
   // 상태가 바뀌면(얼림 · 풀기 · 발행) can_write도 바뀐다 — 상태를 key에 넣어 원문을 다시 읽는다
   const { data, error, reload } = useApiResource(`source-${revision.id}-${lang}-${revision.state}`, () => getSource(revision.id, lang));
@@ -73,14 +67,8 @@ function RevisionSource({
       revision={revision}
       header={header}
       source={data}
-      initialLine={initialLine}
-      initialTop={initialTop}
       onReload={reload}
-      onRevisionChanged={onRevisionChanged}
-      onOpenedNext={onOpenedNext}
-      onOpenSource={onOpenSource}
-      onOpenPairs={onOpenPairs}
-      onLanguageAdded={onLanguageAdded}
+      {...editorProps}
     />
   );
 }
@@ -99,9 +87,17 @@ export default function RevisionEditorPage() {
   const requestedLine = searchParams.get("line"); // 0부터 — 얼림 막힘 목록이 다른 언어 원문의 그 줄로 보낼 때
   const initialLine = requestedLine !== null && /^\d+$/.test(requestedLine) ? Number(requestedLine) : undefined;
   const initialTop = parseTop(searchParams.get("top"));
+  const requestedThread = searchParams.get("thread"); // 검토 화면의 "편집 화면에서 열기" · 얼리기 앞의 "의견 보기"
+  const requestedThreadId = requestedThread !== null && /^\d+$/.test(requestedThread) ? Number(requestedThread) : null;
+  const [tab, setTab] = useState<EditorTab>(requestedThreadId === null ? "preview" : "threads"); // 언어를 바꾸거나 얼려 편집기가 새로 떠도 보던 칸이 남는다
 
   function openSource(nextLang: DocLang, line: number, top?: number) {
     router.push(buildSourceHref(params.id, revisionId, nextLang, line, top));
+  }
+
+  function openThread(nextLang: DocLang, threadId: number) {
+    setTab("threads");
+    router.push(buildThreadHref(params.id, revisionId, nextLang, threadId));
   }
 
   // useApiResource의 reload는 다 읽기를 기다릴 수 없다 — 판을 직접 받아 그 판으로 그린 뒤에 옮긴다
@@ -148,10 +144,14 @@ export default function RevisionEditorPage() {
             lang={lang}
             initialLine={initialLine}
             initialTop={initialTop}
+            initialTab={tab}
+            requestedThreadId={requestedThreadId}
+            onTabChange={setTab}
             onRevisionChanged={reload}
             onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}
             onOpenSource={openSource}
             onOpenPairs={() => router.push(`/documents/${params.id}/revisions/${revisionId}/pairs`)}
+            onOpenThread={openThread}
             onLanguageAdded={handleLanguageAdded}
           />
         ) : (
