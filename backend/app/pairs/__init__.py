@@ -4,6 +4,7 @@ DB · API 쪽(다른 언어 저장 글 읽기 · 짝 행 · 라우터)은 제 �
 from app.pairs.check import (
     PAIRED_FRONT_MATTER,
     PRIMARY_LANG,
+    PairBlock,
     PairInsert,
     PairSide,
     build_missing_insert,
@@ -18,6 +19,7 @@ __all__ = [
     "NUMBER_TOLERANCE",
     "PAIRED_FRONT_MATTER",
     "PRIMARY_LANG",
+    "PairBlock",
     "PairInsert",
     "PairSide",
     "build_missing_insert",

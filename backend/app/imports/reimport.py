@@ -117,7 +117,7 @@ def build_outcome(composed: Composed, target: Target, heads: Mapping[str, Mappin
         *(_make_line("lang_kept", lang) for lang in kept),
         *(_make_line(f"head_kept_{change.name}", change.lang, change.word) for change in changes if f"head_kept_{change.name}" in REIMPORT_REPORT_LEVELS),
     ]
-    report = [{**item, "block_id": inherited.names.get(item["block_id"], item["block_id"])} for item in composed.report]
+    report = [{**item, "block_id": inherited.get_name(item["lang"], item["block_id"])} for item in composed.report]
     return Outcome(finals, kept, sort_report([*report, *added], rank_blocks([final.text for final in finals.values()])), changes, inherited)
 
 
