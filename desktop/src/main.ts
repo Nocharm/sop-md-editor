@@ -38,13 +38,15 @@ interface AppState {
   authStore: AuthStore | null;
   /** From the sign-out click until the server page is open again (from a saved new address until the relaunch): writes from the old page are dropped */
   isSigningOut: boolean;
+  /** Sign-out is waiting for the page to let go (it may ask about unsaved edits) */
+  isLeavingForSignOut: boolean;
   /** null when this build does not update itself (no key, not packaged, not Windows) */
   updater: UpdaterHandle | null;
   isUpdateReady: boolean;
   config: AppConfig;
 }
 
-const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0, authStore: null, isSigningOut: false, updater: null, isUpdateReady: false, config: { serverUrl: null, updatePublicKey: null, updateUrl: null } };
+const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0, authStore: null, isSigningOut: false, isLeavingForSignOut: false, updater: null, isUpdateReady: false, config: { serverUrl: null, updatePublicKey: null, updateUrl: null } };
 
 function t(key: MessageKey, vars?: Record<string, string>): string {
   return formatMessage(state.lang, key, vars);
@@ -296,9 +298,17 @@ const fetchWithNet: FetchLike = (url, init) => net.fetch(url, init);
 /** W13: revoke the offline tokens, forget the stored sign-in and the Keycloak cookies, then open the server again (its login card) — and say so when this PC may still keep the sign-in */
 async function signOut(): Promise<void> {
   const store = state.authStore;
-  if (store === null || state.isSigningOut) return;
-  // The page answers first: with unsaved edits the person may stay, and then nothing is revoked or cleared
-  if (!(await leaveCurrentPage())) return;
+  if (store === null || state.isSigningOut || state.isLeavingForSignOut) return;
+  // The page answers first: with unsaved edits the person may stay, and then nothing is revoked or cleared.
+  // Its own flag, not isSigningOut: that one drops the page's sign-in writes, and the person may stay
+  state.isLeavingForSignOut = true; // a second click meanwhile must not start a second sign-out
+  let isLeft = false;
+  try {
+    isLeft = await leaveCurrentPage();
+  } finally {
+    state.isLeavingForSignOut = false;
+  }
+  if (!isLeft) return;
   state.isSigningOut = true;
   let isComplete = false;
   try {
