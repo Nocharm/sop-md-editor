@@ -327,7 +327,7 @@ def _build_block_diff_outs(old: str, new: str, icons: Mapping[str, IconView]) ->
 
 
 def _build_flow_note_outs(notes: tuple[compare.FlowNote, ...] | None) -> list[FlowNoteOut] | None:
-    return None if notes is None else [FlowNoteOut(kind=note.kind, part=note.part, text=note.text) for note in notes]
+    return None if notes is None else [FlowNoteOut(kind=note.kind, part=note.part, text=note.text, box_kind=note.box_kind) for note in notes]
 
 
 def _build_document_ref(document: Document) -> DocumentRefOut:

@@ -34,6 +34,13 @@ describe("compare.css flowchart marks", () => {
     expect(swatch("changed")).toContain("var(--warn-ink)");
   });
 
+  it("fills the arrowhead with the mark colour but never fills the line or the box shape", () => {
+    for (const [kind, token] of [["added", "status-published-ink"], ["removed", "danger-ink"], ["changed", "warn-ink"]]) {
+      expect(compareCss).toMatch(new RegExp(`\\.md-flow-head\\.md-flow-${kind} \\{\\s*fill: var\\(--${token}\\);`));
+    }
+    expect(swatch("added") + swatch("removed") + swatch("changed")).not.toMatch(/(?<![-\w])fill:/);
+  });
+
   it("stays out of preview.css, which keeps the greyscale PDF look", () => {
     expect(previewCss.includes("md-flow-added") || previewCss.includes("md-flow-removed") || previewCss.includes("md-flow-changed")).toBe(false);
   });

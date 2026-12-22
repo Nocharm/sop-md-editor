@@ -68,8 +68,8 @@ interface FlowDrawing {
 
 | 칸 | 꼴 | 뜻 |
 |---|---|---|
-| `layout_only` | bool | 상자 · 화살표 · 글은 같고 자리(칸) · 방향만 바뀜 — 화면이 "배치만 바뀜" 한 줄을 보인다. 그 밖에는 늘 false |
-| `old_marks` · `new_marks` | `{kind: added \| removed \| changed, part: box \| arrow, text}[] \| null` | 그 쪽 그림(`old_html` · `new_html`)에 표시한 상자 · 화살표를 말로. 옛 그림에는 지운 것(removed), 새 그림에는 더한 것(added), 글 · 종류가 바뀐 것은 둘 다(changed). 화살표 `text`는 "나간 상자 → 들어간 상자: 글"(상자 이름은 글, 없으면 id). 표시할 것이 없거나 흐름도 짝이 아니면 null |
+| `layout_only` | bool | 상자 · 화살표 · 글은 같고 자리(칸) · 방향만 바뀜 — 화면이 "배치만 바뀜" 한 줄을 보인다(상자는 id로, 화살표는 나간 · 들어간 · 몇째 열쇠로 묶어 자리와 그림 크기를 견주므로 적은 차례만 바뀐 것은 아니다). 읽지 못한 줄이 있는 흐름도 · 그림이 같은(주석만 바뀐) 짝은 false. 그 밖에도 늘 false |
+| `old_marks` · `new_marks` | `{kind: added \| removed \| changed, part: box \| arrow, text, box_kind: process \| decision \| terminal \| null}[] \| null` | 그 쪽 그림(`old_html` · `new_html`)에 표시한 상자 · 화살표를 말로. 옛 그림에는 지운 것(removed), 새 그림에는 더한 것(added), 글 · 종류가 바뀐 것은 둘 다(changed). 상자 `text`는 이름(글의 첫 줄 30자, 없으면 id)이고 `box_kind`는 그 쪽 상자의 종류(종류만 바뀐 상자는 글이 같아 이것으로 갈린다). 화살표 `text`는 "나간 상자 → 들어간 상자: 글"(상자 이름 · 글 모두 30자까지 — 큰 흐름도에서 응답이 부풀지 않게), `box_kind`는 null. 상대 쪽에만 표시가 있으면 이 쪽은 `[]`(바뀐 것이 없다). 흐름도 짝이 아니거나 한쪽만 그릴 수 있으면 null |
 
 - 그림의 표시는 SVG 클래스 `md-flow-added` · `md-flow-removed` · `md-flow-changed` — 상자는 `<g class="md-flow-box …">`, 화살표는 선 · 화살촉 · 글 상자 셋 모두. 색과 선 모양은 비교 화면 CSS(`frontend/src/app/compare.css`)가 정한다 — `preview.css`와 PDF 그림에는 표시가 없다.
 - 상자는 id로, 화살표는 (나간 상자, 들어간 상자, 같은 둘 사이의 몇째)로 짝짓는다(`diff_flowchart`). 화살표 방향이 뒤집히면 옛 그림에 지움, 새 그림에 더함. 한쪽만 그릴 수 있거나 둘 다 못 그리면 지금처럼 글 비교만(`layout_only` false · marks null).

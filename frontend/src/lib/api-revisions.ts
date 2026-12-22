@@ -21,6 +21,8 @@ export interface FlowNote {
   kind: FlowNoteKind;
   part: "box" | "arrow";
   text: string;
+  /** 상자만 — 종류만 바뀐 상자는 글이 두 쪽에서 같아 말에 종류가 든다 */
+  box_kind: "process" | "decision" | "terminal" | null;
 }
 
 /** backend BlockDiffOut — words는 changed만, 이어 붙이면 양쪽 원문. 한도를 넘은 블록은 del 하나 + add 하나로 온다 */

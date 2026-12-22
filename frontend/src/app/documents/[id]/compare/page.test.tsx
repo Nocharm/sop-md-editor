@@ -37,8 +37,8 @@ const BLOCKS: BlockDiff[] = [
   makeBlock("changed", "b-0008", {
     old_html: '<figure class="md-flow-figure"><svg class="md-flow" viewBox="0 0 10 10"><g class="md-flow-box md-flow-removed" data-box-id="n1"><rect x="1" y="1" width="8" height="8"/><text x="5" y="5">Old</text></g></svg></figure>',
     new_html: '<figure class="md-flow-figure"><svg class="md-flow" viewBox="0 0 10 10"><g class="md-flow-box md-flow-added" data-box-id="n2"><rect x="1" y="1" width="8" height="8"/><text x="5" y="5">New</text></g></svg></figure>',
-    old_marks: [{ kind: "removed", part: "box", text: "Old" }],
-    new_marks: [{ kind: "added", part: "box", text: "New" }],
+    old_marks: [{ kind: "removed", part: "box", text: "Old", box_kind: "decision" }],
+    new_marks: [{ kind: "added", part: "box", text: "New", box_kind: "process" }],
   }),
   makeBlock("changed", "b-0009", { layout_only: true }),
 ];
@@ -92,8 +92,8 @@ describe("ComparePage", () => {
     await clickTestId("compare-mode-preview");
     expect(findTestId("compare-old-7").querySelector("g.md-flow-removed")?.getAttribute("data-box-id")).toBe("n1");
     expect(findTestId("compare-new-7").querySelector("g.md-flow-added")?.getAttribute("data-box-id")).toBe("n2");
-    expect(findTestId("compare-old-7").querySelector("ul.sr-only")?.textContent).toBe(MESSAGES.en["compare.flow.note.removed.box"].replace("{text}", "Old"));
-    expect(findTestId("compare-new-7").querySelector("ul.sr-only")?.textContent).toBe(MESSAGES.en["compare.flow.note.added.box"].replace("{text}", "New"));
+    expect(findTestId("compare-old-7").querySelector("ul.sr-only")?.textContent).toBe(MESSAGES.en["compare.flow.note.removed.box"].replace("{text}", "Old").replace("{shape}", MESSAGES.en["flow.kind.decision"]));
+    expect(findTestId("compare-new-7").querySelector("ul.sr-only")?.textContent).toBe(MESSAGES.en["compare.flow.note.added.box"].replace("{text}", "New").replace("{shape}", MESSAGES.en["flow.kind.process"]));
     const legend = findTestId("compare-flow-legend-7");
     expect(legend.textContent).toContain(MESSAGES.en["compare.flow.legend"]);
     expect(Array.from(legend.querySelectorAll("line"), (line) => line.getAttribute("data-kind"))).toEqual(["added", "removed", "changed"]);

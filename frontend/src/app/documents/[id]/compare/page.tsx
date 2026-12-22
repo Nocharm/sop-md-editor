@@ -57,7 +57,7 @@ function FlowNotes({ notes }: { notes: FlowNote[] }) {
   return (
     <ul className="sr-only">
       {notes.map((note, index) => (
-        <li key={index}>{t(`compare.flow.note.${note.kind}.${note.part}`, { text: note.text })}</li>
+        <li key={index}>{t(`compare.flow.note.${note.kind}.${note.part}`, { text: note.text, shape: note.box_kind ? t(`flow.kind.${note.box_kind}`) : "" })}</li>
       ))}
     </ul>
   );

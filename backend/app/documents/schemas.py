@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from app.dialect.flowchart.types import BoxKind
 from app.documents.compare import DiffStatus, FlowNoteKind, FlowNotePart, Word
 from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
@@ -186,6 +187,7 @@ class FlowNoteOut(BaseModel):
     kind: FlowNoteKind
     part: FlowNotePart
     text: str
+    box_kind: BoxKind | None = None  # 상자만 — process · decision · terminal
 
 
 class BlockDiffOut(BaseModel):

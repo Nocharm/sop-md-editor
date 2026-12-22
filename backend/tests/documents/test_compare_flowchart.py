@@ -6,6 +6,8 @@ from app.dialect import parse_document
 from app.dialect.flowchart.draw import draw_flowchart
 from app.dialect.flowchart.mermaid import read_flowchart
 from app.dialect.flowchart.svg import FlowMarks, render_svg
+from app.dialect.flowchart.view import read_flowchart_block
+from app.documents.router import _build_block_diff_outs as build_block_diff_outs
 from app.documents.compare import BlockDiff, compare_documents
 from app.documents.router import _build_block_diff_outs
 from tests.documents import as_user, get_source, list_snapshots, post_doc, save_and_read
@@ -126,7 +128,8 @@ def test_a_drawing_without_marks_is_the_one_the_preview_draws() -> None:
 
 
 def test_a_flowchart_that_cannot_be_drawn_on_one_side_compares_as_text() -> None:
-    broken = BASE.replace("c --> e", "").replace("flowchart TD", "flowchart TD\n    subgraph s\n    end")
+    broken = "flowchart TD"  # 상자가 없어 읽기부터 못 읽는다 — 그릴 수 있는 쪽이 하나뿐인 갈래
+    assert read_flowchart_block(broken).svg is None and read_flowchart_block(BASE).svg is not None
 
     diff = compare_charts(BASE, broken)
 
@@ -159,7 +162,7 @@ def test_the_compare_api_shapes_marks_and_layout_only() -> None:
     marked = next(block for block in _build_block_diff_outs(build_source(BASE), build_source(BASE.replace("칭량한다", "정확히 칭량한다")), {}) if block.block_id == "b-f001")
     placed = next(block for block in _build_block_diff_outs(build_source(BASE), build_source(BASE.replace("flowchart TD", "flowchart LR")), {}) if block.block_id == "b-f001")
 
-    assert marked.model_dump()["new_marks"] == [{"kind": "changed", "part": "box", "text": "정확히 칭량한다"}]
+    assert marked.model_dump()["new_marks"] == [{"kind": "changed", "part": "box", "text": "정확히 칭량한다", "box_kind": "process"}]
     assert (marked.layout_only, placed.layout_only, placed.old_marks) == (False, True, None)
 
 
@@ -174,3 +177,61 @@ def test_the_compare_api_sends_the_new_fields(client: TestClient) -> None:
     assert r.status_code == 200, r.text
     flow = next(block for block in r.json()["blocks"] if block["status"] == "added" and "flowchart" in block["new_source"])
     assert (flow["layout_only"], flow["old_marks"], flow["new_marks"]) == (False, None, None)
+
+
+def test_a_changed_order_of_lines_is_not_layout_only() -> None:
+    pinned = BASE.replace("flowchart TD", "flowchart TD\n    %% grid a:1,1 b:2,1 c:3,1 d:4,1")
+    lines = pinned.split("\n")
+    arrows = [line for line in lines if "-->" in line]
+    rest = [line for line in lines if "-->" not in line]
+    reordered = "\n".join([*rest, *arrows[1:], arrows[0]])
+
+    diff = compare_charts(pinned, reordered)
+
+    assert diff.status == "changed"
+    assert (diff.layout_only, diff.old_marks, diff.new_marks) == (False, None, None)
+
+
+def test_a_line_the_reader_skips_changing_is_not_called_layout_only() -> None:
+    old = BASE.replace("flowchart TD", "flowchart TD\n    %% grid a:1,1 b:2,1 c:3,1 d:3,2")
+    new = old.replace("a --> b", "a --> b\n    style a fill:#fff")
+
+    assert read_flowchart_block(new).svg is not None
+    diff = compare_charts(old.replace("%% grid a:1,1 b:2,1 c:3,1 d:3,2", ""), new)
+
+    assert diff.layout_only is False
+
+
+def test_a_box_whose_kind_only_changed_says_the_kind_on_each_side() -> None:
+    diff = compare_charts(BASE, BASE.replace('b["칭량한다"]', 'b{"칭량한다"}'))
+
+    assert [(note.text, note.box_kind) for note in diff.old_marks or ()] == [("칭량한다", "process")]
+    assert [(note.text, note.box_kind) for note in diff.new_marks or ()] == [("칭량한다", "decision")]
+
+
+def test_parallel_arrows_are_paired_by_equal_text_first() -> None:
+    two = 'flowchart TD\n    a{"적합?"}\n    b["끝"]\n    a -->|"예"| b\n    a -->|"아니오"| b'
+    swapped = 'flowchart TD\n    a{"적합?"}\n    b["끝"]\n    a -->|"아니오"| b\n    a -->|"예"| b'
+    one = 'flowchart TD\n    a{"적합?"}\n    b["끝"]\n    a -->|"아니오"| b'
+
+    assert [(note.kind, note.text) for note in compare_charts(two, swapped).old_marks or ()] == []
+    removed = compare_charts(two, one)
+    added = compare_charts(one, two)
+
+    assert [(note.kind, note.text) for note in removed.old_marks or ()] == [("removed", "적합? → 끝: 예")]
+    assert [(note.kind, note.text) for note in added.new_marks or ()] == [("added", "적합? → 끝: 예")]
+
+
+def test_the_notes_stay_short_for_a_big_flowchart() -> None:
+    long_a, long_b = "가" * 500, "나" * 500
+
+    def chart(label: str) -> str:
+        arrows = "\n".join(f'    a -->|"{label}{n}"| b' for n in range(120))
+        return f'{{#b-f001}}\n```mermaid\nflowchart TD\n    a["{long_a}"]\n    b["{long_b}"]\n{arrows}\n```\n'
+
+    [diff] = [out for out in build_block_diff_outs(chart("x"), chart("y"), {}) if out.block_id == "b-f001"]
+
+    notes = [*(diff.old_marks or []), *(diff.new_marks or [])]
+    assert len(notes) == 240  # 옛 120 지움 + 새 120 더함
+    assert max(len(note.text) for note in notes) <= 70  # 양 끝 이름 둘 30자씩 + 화살표 글 30자까지, 상자 글 500자를 되풀이하지 않는다
+    assert sum(len(note.text) for note in notes) < 20_000

@@ -105,11 +105,35 @@ class FlowchartDiff:
 def diff_flowchart(side: Flowchart, against: Flowchart) -> FlowchartDiff:
     """side 쪽 그림의 표시. 자리 · 방향만 다르면 모두 비어 있다."""
     theirs = {box.id: (box.kind, box.text) for box in against.boxes}
-    labels = dict(zip(list_arrow_keys(against.arrows), (arrow.text for arrow in against.arrows), strict=True))
-    keys = list_arrow_keys(side.arrows)
+    only_arrows, changed_arrows = _pair_arrows(side, against)
     return FlowchartDiff(
         frozenset(box.id for box in side.boxes if box.id not in theirs),
         frozenset(box.id for box in side.boxes if box.id in theirs and theirs[box.id] != (box.kind, box.text)),
-        frozenset(n for n, key in enumerate(keys) if key not in labels),
-        frozenset(n for n, key in enumerate(keys) if key in labels and labels[key] != side.arrows[n].text),
+        only_arrows,
+        changed_arrows,
     )
+
+
+def _pair_arrows(side: Flowchart, against: Flowchart) -> tuple[frozenset[int], frozenset[int]]:
+    """같은 두 상자 사이의 화살표는 같은 글끼리 먼저 짝짓고 남은 것만 차례로 — 나란한 화살표의 차례가 바뀌어도 "예"와 "아니오"가 뒤섞여 보이지 않는다.
+    (align_flowchart의 열쇠 짝짓기는 글을 물려주는 일이라 따로 둔다 — 여기는 표시만.)"""
+    ours: dict[tuple[str, str], list[int]] = {}
+    for n, arrow in enumerate(side.arrows):
+        ours.setdefault((arrow.source, arrow.target), []).append(n)
+    theirs: dict[tuple[str, str], list[str]] = {}
+    for arrow in against.arrows:
+        theirs.setdefault((arrow.source, arrow.target), []).append(arrow.text)
+    only: set[int] = set()
+    changed: set[int] = set()
+    for ends, indexes in ours.items():
+        waiting = theirs.get(ends, [])
+        unpaired = []
+        for n in indexes:
+            text = side.arrows[n].text
+            if text in waiting:
+                waiting.remove(text)  # 앞의 것부터 하나
+            else:
+                unpaired.append(n)
+        for position, n in enumerate(unpaired):
+            (changed if position < len(waiting) else only).add(n)
+    return frozenset(only), frozenset(changed)

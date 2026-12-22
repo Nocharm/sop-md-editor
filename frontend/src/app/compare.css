@@ -27,7 +27,19 @@
   stroke-dasharray: 6 2 1 2;
 }
 
-/* 화살촉은 칠한 모양이라 점선이 끊어 보이지 않게 실선으로, 색만 */
+/* 화살촉은 칠한 모양(선 · 상자의 fill은 서버가 정한 것이라 건드리지 않는다) — 속이 검게 남지 않게 같은 색으로 채우고, 점선이 끊어 보이지 않게 실선으로 */
+.md-doc .md-flow-head.md-flow-added {
+  fill: var(--status-published-ink);
+}
+
+.md-doc .md-flow-head.md-flow-removed {
+  fill: var(--danger-ink);
+}
+
+.md-doc .md-flow-head.md-flow-changed {
+  fill: var(--warn-ink);
+}
+
 .md-doc .md-flow-head.md-flow-removed,
 .md-doc .md-flow-head.md-flow-changed {
   stroke-dasharray: none;

@@ -12,9 +12,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dialect import BlockRef, IconView, ParsedDocument, build_doc_tree, render_html
-from app.dialect.flowchart.change import diff_flowchart
+from app.dialect.flowchart.change import diff_flowchart, list_arrow_keys
+from app.dialect.flowchart.check import name_box, shorten_label
+from app.dialect.flowchart.draw import FlowDrawing
 from app.dialect.flowchart.svg import FlowMarks, render_svg
-from app.dialect.flowchart.types import Box, Flowchart
+from app.dialect.flowchart.types import BoxKind, Flowchart
 from app.dialect.flowchart.view import FlowchartView, read_flowchart_block
 from app.documents.models import Lang, Revision, RevisionSource
 from app.documents.service import load_revision, load_snapshot, load_source
@@ -44,7 +46,8 @@ class FlowNote:
 
     kind: FlowNoteKind
     part: FlowNotePart
-    text: str  # 상자는 그 글(없으면 id), 화살표는 "나간 상자 → 들어간 상자"와 화살표 글
+    text: str  # 상자는 그 글(없으면 id), 화살표는 "나간 상자 → 들어간 상자"와 화살표 글 — 모두 첫 줄 30자까지(name_box · shorten_label: 큰 흐름도에서 응답이 부풀지 않게)
+    box_kind: BoxKind | None = None  # 상자만 — 종류만 바뀐 상자는 글이 두 쪽에서 같아 말에 종류가 있어야 한다
 
 
 @dataclass(frozen=True)
@@ -260,17 +263,29 @@ def _compare_flowcharts(old: _Side, new: _Side, old_renderer: _BlockRenderer, ne
     old_marks, old_notes = _build_marks(old_chart, new_chart, "removed")
     new_marks, new_notes = _build_marks(new_chart, old_chart, "added")
     if not old_notes and not new_notes:
-        is_layout_only = old.flow.drawing != new.flow.drawing  # 다르지 않은 그림은 주석 · 표기만 바뀐 것 — 글 비교가 보여 준다
+        has_unread_lines = any(issue.code == "flowchart_syntax" for flow in (old.flow, new.flow) for issue in flow.issues)  # 읽지 못한 줄이 바뀌었는지는 그림에서 알 수 없다
+        is_layout_only = not has_unread_lines and _read_layout(old_chart, old.flow.drawing) != _read_layout(new_chart, new.flow.drawing)  # 같은 그림은 주석 · 표기만 바뀐 것 — 글 비교가 보여 준다
         return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, words, layout_only=is_layout_only)
     old_html = old_renderer.render(old.block, svg=render_svg(old.flow.drawing, old_marks))
     new_html = new_renderer.render(new.block, svg=render_svg(new.flow.drawing, new_marks))
     return BlockDiff("changed", new.block_id, old.source, new.source, old_html, new_html, words, old_marks=old_notes, new_marks=new_notes)
 
 
+def _read_layout(chart: Flowchart, drawing: FlowDrawing) -> tuple[object, ...]:
+    """그림의 모양 — 크기와, 상자는 id로 화살표는 (나간, 들어간, 몇째) 열쇠로 묶은 자리. 상자 · 화살표를 적은 차례만 달라진 것은 같은 그림이다."""
+    return (
+        drawing.w,
+        drawing.h,
+        drawing.size,
+        {box.id: box for box in drawing.boxes},
+        dict(zip(list_arrow_keys(chart.arrows), drawing.arrows, strict=True)),
+    )
+
+
 def _build_marks(side: Flowchart, against: Flowchart, only_kind: FlowNoteKind) -> tuple[FlowMarks, tuple[FlowNote, ...]]:
     """side 그림의 표시와 그 말 — 상대에 없는 것은 only_kind(옛 쪽 removed · 새 쪽 added), 글 · 종류가 다른 것은 changed."""
     diff = diff_flowchart(side, against)
-    names = {box.id: _name_box(box) for box in side.boxes}
+    names = {box.id: name_box(box) for box in side.boxes}
     box_marks: dict[str, str] = {}
     arrow_marks: dict[int, str] = {}
     notes: list[FlowNote] = []
@@ -278,22 +293,15 @@ def _build_marks(side: Flowchart, against: Flowchart, only_kind: FlowNoteKind) -
         kind = only_kind if box.id in diff.only else "changed" if box.id in diff.changed else None
         if kind is not None:
             box_marks[box.id] = kind
-            notes.append(FlowNote(kind, "box", names[box.id]))
+            notes.append(FlowNote(kind, "box", names[box.id], box.kind))
     for n, arrow in enumerate(side.arrows):
         kind = only_kind if n in diff.only_arrows else "changed" if n in diff.changed_arrows else None
         if kind is not None:
             arrow_marks[n] = kind
             text = f"{names[arrow.source]} → {names[arrow.target]}"
-            notes.append(FlowNote(kind, "arrow", f"{text}: {_flatten_text(arrow.text)}" if arrow.text else text))
+            label = shorten_label(arrow.text)
+            notes.append(FlowNote(kind, "arrow", f"{text}: {label}" if label else text))
     return FlowMarks(box_marks, arrow_marks), tuple(notes)
-
-
-def _name_box(box: Box) -> str:
-    return _flatten_text(box.text) or box.id
-
-
-def _flatten_text(text: str) -> str:
-    return " ".join(text.split())
 
 
 def _build_removed(sides: Sequence[_Side]) -> list[BlockDiff]:
