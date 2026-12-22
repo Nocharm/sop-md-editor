@@ -38,14 +38,14 @@ class Icon(Base):
 
 
 class IconAlias(Base):
-    """Word에서 이 파일(sha256)은 이 아이콘이다 — 들여올 때 사람이 고른 것이 남아 다음 문서부터 저절로 맞는다(D62). 그 아이콘이 합쳐졌으면 읽을 때 끝 아이콘으로 간다."""
+    """Word 속 이 파일(sha256)을 사람이 이은 아이콘(D62). 그림이 서로 다르니 틀렸을 수 있다 — 다음 문서에는 미리 골라져 보일 뿐이고, 그 아이콘이 합쳐지면 치지 않는다."""
 
     __tablename__ = "icon_aliases"
 
     sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
     icon_key: Mapped[str] = mapped_column(ForeignKey("icons.key"))
-    created_by: Mapped[str] = mapped_column(String(100))  # 잘못 이은 별칭을 누가 만들었는지 되짚게
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    linked_by: Mapped[str] = mapped_column(String(100))  # 마지막에 고른 사람 — 잘못 이은 것을 되짚게
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class Asset(Base):

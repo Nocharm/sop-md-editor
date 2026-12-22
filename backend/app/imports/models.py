@@ -36,7 +36,7 @@ class WordImport(Base):
     sources: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))  # 언어 → 읽은 그대로의 원문(고름을 얹기 전), 만든 뒤 NULL
     report: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # 읽은 보고, 만들 때 고름까지 얹은 보고로 바꾼다
     images: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # 지금 배치의 원문이 쓰는 그림 — {asset_id, sha256, kind, width_mm}
-    icons: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # 사전에 없는 아이콘 — {sha256, key, count}
+    icons: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # 사전에 없는 그림의 아이콘 — {sha256, key, count, alias_key}
     choices: Mapped[dict[str, dict[str, str]]] = mapped_column(JSON, default=dict)  # 아이콘 파일 sha256 → 사람이 고른 것(IconChoice)
     counts: Mapped[dict[str, int]] = mapped_column(JSON)  # 이름 → 수(글 없음)
     must_count: Mapped[int] = mapped_column(Integer, default=0)  # 만들 때의 "꼭 볼 것" 수 — 판 목록이 보고를 통째로 읽지 않게

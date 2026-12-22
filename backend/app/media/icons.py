@@ -63,7 +63,8 @@ def add_icon(session: AsyncSession, *, actor: str, key: str, name_ko: str, name_
 class IconFiles:
     """Word 속 그림 파일로 아이콘을 찾는 표."""
 
-    keys: Mapping[str, str]  # 파일 sha256 → 사전 열쇠(끝 아이콘) — 아이콘 그림 자신과 사람이 이어 둔 별칭
+    keys: Mapping[str, str]  # 파일 sha256 → 사전 열쇠(끝 아이콘) — 사전의 그림과 바이트가 같아 묻지 않고 쓴다
+    aliases: Mapping[str, str]  # 파일 sha256 → 사람이 전에 이은 열쇠 — 다른 그림이라 사람이 봐야 한다. 합쳐진 아이콘에 이은 것은 뺀다(이은 사람이 본 그림이 아니다)
     ends: Mapping[str, str]  # 사전 열쇠 → 끝 열쇠 — 합쳐진 것만 다르다
 
 
@@ -71,18 +72,18 @@ async def load_icon_files(session: AsyncSession) -> IconFiles:
     """그림 바이트 없이 읽는다. 같은 그림이 둘이면 official이 먼저다."""
     rows = (await session.execute(select(Icon.key, Icon.sha256, Icon.merged_into).order_by(Icon.status != "official", Icon.key))).tuples().all()
     ends = {key: merged_into or key for key, _, merged_into in rows}
-    files = [*((sha256, key) for key, sha256, _ in rows), *(await session.execute(select(IconAlias.sha256, IconAlias.icon_key))).tuples()]
     keys: dict[str, str] = {}
-    for sha256, key in files:
+    for key, sha256, _ in rows:
         keys.setdefault(sha256, ends[key])
-    return IconFiles(keys, ends)
+    links = (await session.execute(select(IconAlias.sha256, IconAlias.icon_key))).tuples()
+    return IconFiles(keys, {sha256: key for sha256, key in links if ends.get(key) == key}, ends)
 
 
-async def add_icon_alias(session: AsyncSession, *, actor: str, sha256: str, key: str) -> None:
-    """이 파일은 이 아이콘 — 이미 이어진 파일이면 그대로 둔다(둘이 동시에 이으면 먼저 것). commit은 부르는 쪽."""
+async def set_icon_alias(session: AsyncSession, *, actor: str, sha256: str, key: str) -> None:
+    """이 파일을 이 아이콘에 잇는다 — 마지막에 고른 것이 앞의 것을 갈음한다(틀린 것이 영영 남지 않게). commit은 부르는 쪽."""
     insert = postgresql.insert if session.get_bind().dialect.name == "postgresql" else sqlite.insert
-    values = {"sha256": sha256, "icon_key": key, "created_by": actor, "created_at": now()}
-    await session.execute(insert(IconAlias).values(**values).on_conflict_do_nothing(index_elements=["sha256"]))
+    link = {"icon_key": key, "linked_by": actor, "linked_at": now()}
+    await session.execute(insert(IconAlias).values(sha256=sha256, **link).on_conflict_do_update(index_elements=["sha256"], set_=link))
 
 
 async def promote_icon(session: AsyncSession, *, actor: str, key: str) -> Icon:

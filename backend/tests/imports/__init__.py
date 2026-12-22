@@ -90,8 +90,8 @@ def get_preview(client: TestClient, import_id: int, lang: str = "ko") -> dict[st
     return response.json()
 
 
-def choose_icons(client: TestClient, import_id: int, choices: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
-    response = call(client, "PUT", f"/{import_id}/icons", json={"choices": choices})
+def choose_icons(client: TestClient, import_id: int, choices: Mapping[str, Mapping[str, str]], login_id: str = "qa.member") -> dict[str, Any]:
+    response = call(client, "PUT", f"/{import_id}/icons", login_id, json={"choices": choices})
     assert response.status_code == 200, response.text
     return response.json()
 

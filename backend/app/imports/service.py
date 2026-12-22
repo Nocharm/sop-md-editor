@@ -28,7 +28,7 @@ from app.imports.compose import Composed, Draft, Picture, ReportLine, compose_im
 from app.imports.models import WordImport, WordImportImage
 from app.imports.reading import CheckedImage, check_images, read_word, take_turn
 from app.media.assets import add_asset, clean_filename, draw_asset_id
-from app.media.icons import add_icon, add_icon_alias, load_icon, load_icon_files
+from app.media.icons import add_icon, load_icon, load_icon_files, set_icon_alias
 from app.media.images import MAX_ASSET_BYTES, MAX_ICON_BYTES, ensure_printable_image, sniff_image
 from app.media.models import Icon
 from app.pdf.build import FILE_EXTENSIONS
@@ -55,9 +55,11 @@ async def read_upload(session: AsyncSession, *, actor: str, file: UploadFile) ->
     async with take_turn():
         data = await file.read(MAX_FILE_BYTES + 1)
         file_name = clean_filename(file.filename or "", DEFAULT_FILE_NAME)
-        icons = (await load_icon_files(session)).keys
+        icons = await load_icon_files(session)
         await session.commit()  # 읽는 동안(1분까지) DB 연결을 쥐지 않는다
-        columns, images = await _check_draft(await read_word(data, file_name=file_name, layout=None, icons=icons), known=icons, stored=frozenset())
+        columns, images = await _check_draft(
+            await read_word(data, file_name=file_name, layout=None, icons=icons.keys), known=icons.keys, aliases=icons.aliases, stored=frozenset()
+        )
         row = WordImport(
             file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), size=len(data), data=data, state="read", choices={}, created_by=actor, **columns
         )
@@ -77,11 +79,14 @@ async def change_layout(session: AsyncSession, *, import_id: int, actor: str, la
         found = (await session.execute(query)).tuples().one_or_none()
         if found is None or found[0] is None:  # 줄 서 있는 동안 버렸다
             raise_rule(404, "import_not_found")
+        icons = await load_icon_files(session)
         # 사람이 이미 고른 아이콘은 그 사이 사전에 들어왔어도 아는 것으로 주지 않는다 — 고른 것(빼기 등)이 묻히지 않게
-        icons = {sha256: key for sha256, key in (await load_icon_files(session)).keys.items() if sha256 not in found[2]}
+        known = {sha256: key for sha256, key in icons.keys.items() if sha256 not in found[2]}
         stored = frozenset(await session.scalars(select(WordImportImage.asset_id).where(WordImportImage.import_id == import_id)))
         await session.commit()
-        columns, images = await _check_draft(await read_word(found[0], file_name=found[1], layout=layout, icons=icons), known=icons, stored=stored)
+        columns, images = await _check_draft(
+            await read_word(found[0], file_name=found[1], layout=layout, icons=known), known=known, aliases=icons.aliases, stored=stored
+        )
         row = await _lock_draft_row(session, import_id, actor)
         for name, value in columns.items():
             setattr(row, name, value)
@@ -90,8 +95,10 @@ async def change_layout(session: AsyncSession, *, import_id: int, actor: str, la
     return row
 
 
-async def _check_draft(draft: ImportDraft, *, known: Mapping[str, str], stored: AbstractSet[str]) -> tuple[dict[str, Any], list[CheckedImage]]:
-    """초안 → (행의 칸, 아직 담지 않은 그림). known은 읽을 때 준 아는 아이콘, stored는 이미 담은 그림.
+async def _check_draft(
+    draft: ImportDraft, *, known: Mapping[str, str], aliases: Mapping[str, str], stored: AbstractSet[str]
+) -> tuple[dict[str, Any], list[CheckedImage]]:
+    """초안 → (행의 칸, 아직 담지 않은 그림). known은 읽을 때 준 아는 아이콘, aliases는 사람이 전에 이어 둔 파일, stored는 이미 담은 그림.
 
     그림 검사는 행을 잠그기 전에 한다 — 수십 장이면 몇 초가 걸린다. 초안은 여기서 놓아야 그림을 담는 대로 메모리가 빈다.
     """
@@ -102,8 +109,9 @@ async def _check_draft(draft: ImportDraft, *, known: Mapping[str, str], stored: 
         "sources": {source.lang: source.text for source in draft.sources},
         "report": [asdict(item) for item in draft.report],
         "images": [{"asset_id": image.asset_id, "sha256": image.sha256, "kind": image.kind, "width_mm": image.width_mm} for image in draft.images],
-        # 이름을 고르지 않고 만든 아이콘의 열쇠는 읽기가 붙이는 임시 열쇠와 같아 사전에 있어도 모르는 것으로 온다
-        "icons": [asdict(icon) for icon in draft.icons if icon.sha256 not in known],
+        # 이름을 고르지 않고 만든 아이콘의 열쇠는 읽기가 붙이는 임시 열쇠와 같아 사전에 있어도 모르는 것으로 온다.
+        # 이어 둔 것은 읽을 때의 것을 적어 둔다 — 화면을 연 뒤에 남이 이은 것이 본 적 없이 문서에 들어가지 않게
+        "icons": [{**asdict(icon), "alias_key": aliases.get(icon.sha256)} for icon in draft.icons if icon.sha256 not in known],
         "counts": {name: number for name, number in draft.counts if _COUNT_NAME_RE.fullmatch(name)},
     }
     return columns, await check_images(image for image in draft.images if image.asset_id not in stored)
@@ -309,7 +317,11 @@ def _finish_source(source: str, head: Mapping[str, str]) -> _FinalSource:
 
 
 async def _add_icons(session: AsyncSession, row: WordImport, composed: Composed, used: AbstractSet[str], actor: str) -> None:
-    """새 임시 아이콘과 별칭 — 별칭은 Word 속 파일의 해시라, PNG로 바꿔 등록한 아이콘도 다음 문서의 원래 그림과 맞는다."""
+    """새 임시 아이콘과 별칭 — 별칭은 Word 속 파일의 해시라, PNG로 바꿔 등록한 아이콘도 다음 문서의 원래 그림과 맞는다.
+
+    사람이 고른 것은 앞의 별칭을 갈음한다. 고르지 않아 생긴 아이콘은 그 사이 남이 고른 별칭을 덮지 않고, 미리 골라진 것을 그대로 둔 것은 고른 것이 아니라 두고 간다.
+    """
+    aliases = (await load_icon_files(session)).aliases
     for plan in composed.icons:
         key, media_type = plan.swap.value, plan.picture.media_type
         needs_alias = plan.swap.kind == "icon" and plan.sha256 in row.choices
@@ -322,12 +334,12 @@ async def _add_icons(session: AsyncSession, row: WordImport, composed: Composed,
             icon = add_icon(session, actor=actor, key=key, name_ko=key, name_en=key, media_type=media_type, data=data)
             try:
                 await session.flush()
-            except IntegrityError:  # 같은 그림이 든 Word 둘을 동시에 만든 쪽 — 다시 누르면 먼저 생긴 아이콘에 이어진다
+            except IntegrityError:  # 같은 그림이 든 Word 둘을 동시에 만든 쪽 — 다시 누르면 먼저 생긴 아이콘에 이어지거나(바이트가 같음) 다음 열쇠로 만든다
                 await session.rollback()
                 raise_rule(409, "icon_exists")
-            needs_alias = icon.sha256 != plan.sha256
+            needs_alias = needs_alias or (icon.sha256 != plan.sha256 and plan.sha256 not in aliases)
         if needs_alias:
-            await add_icon_alias(session, actor=actor, sha256=plan.sha256, key=key)
+            await set_icon_alias(session, actor=actor, sha256=plan.sha256, key=key)
 
 
 async def _add_assets(

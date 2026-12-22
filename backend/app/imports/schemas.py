@@ -71,6 +71,7 @@ class UnknownIconOut(BaseModel):
     count: int
     url: str
     choice: IconChoice | None  # 고르지 않았으면 None — 그대로 두면 임시 아이콘으로 만든다
+    from_alias: bool  # choice가 전에 누가 이어 둔 것 — 이 사람은 아직 고르지 않았다
 
 
 class ImportImageOut(BaseModel):

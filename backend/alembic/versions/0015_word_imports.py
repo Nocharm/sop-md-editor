@@ -32,8 +32,8 @@ def upgrade() -> None:
     op.create_table("icon_aliases",
     sa.Column("sha256", sa.String(length=64), nullable=False),
     sa.Column("icon_key", sa.String(length=40), nullable=False),
-    sa.Column("created_by", sa.String(length=100), nullable=False),
-    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("linked_by", sa.String(length=100), nullable=False),
+    sa.Column("linked_at", sa.DateTime(timezone=True), nullable=False),
     sa.ForeignKeyConstraint(["icon_key"], ["icons.key"], name=op.f("fk_icon_aliases_icon_key_icons")),
     sa.PrimaryKeyConstraint("sha256", name=op.f("pk_icon_aliases"))
     )

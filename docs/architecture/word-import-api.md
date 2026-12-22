@@ -32,14 +32,15 @@ interface ReportItem {
   count: number;
 }
 
-interface UnknownIcon {
+interface UnknownIcon {                  // 사전에 없는 그림의 아이콘 — 모르는 것과, 전에 누가 이어 둔 것(from_alias)
   sha256: string;
   count: number;                         // 쓰인 수
   url: string;                           // 작은 그림
-  choice: IconChoice | null;             // 사람이 고른 것, 아직이면 null(그대로 두면 임시 아이콘으로 만든다). 읽은 뒤 사전에 들어온 그림이면 그 아이콘에 잇기, 아이콘으로 담기에 큰 그림(512 KiB 넘음)이면 보통 그림으로 온다
+  choice: IconChoice | null;             // 사람이 고른 것이나 미리 골라진 것, 없으면 null(그대로 두면 임시 아이콘으로 만든다). 전에 이어 둔 그림과 읽은 뒤 사전에 들어온 그림은 그 아이콘에 잇기, 아이콘으로 담기에 큰 그림(512 KiB 넘음)은 보통 그림으로 온다
+  from_alias: boolean;                   // choice가 전에 누가 이어 둔 것이고 이 사람은 아직 고르지 않았다 — 화면이 "전에 이은 아이콘 — 그림이 맞는지 보세요"로 보여 준다(만들기를 막지 않는다). 고르면(같은 것이라도) false
 }
 type IconChoice =
-  | { action: "link"; key: string }      // 있는 아이콘에 잇기 — 별칭이 남아 다음 문서부터 저절로
+  | { action: "link"; key: string }      // 있는 아이콘에 잇기 — 만들면 별칭이 남아 다음 문서에는 미리 골라져 온다(from_alias)
   | { action: "new"; key: string }       // 새 임시 아이콘
   | { action: "image" }                  // 아이콘이 아니라 보통 그림
   | { action: "drop" };                  // 빼기
@@ -47,7 +48,7 @@ type IconChoice =
 interface ImportImage {
   asset_id: string;                      // 원문에 asset:<asset_id>로 들어 있다
   kind: "png" | "jpeg" | "emf" | "wmf" | "gif" | "bmp";
-  needs_png: boolean;                    // 브라우저가 PNG로 바꿔 올려야 한다(emf · wmf · gif · bmp이고 아직 안 올림)
+  needs_png: boolean;                    // 브라우저가 PNG로 바꿔 올려야 한다(emf · wmf · gif · bmp이고 아직 안 올림). icons의 그림은 문서에 쓰이지 않아도(잇기 · 빼기) 사람이 보고 견줘야 하니 바꾼다
   width_mm: number;                      // 모르면 0
   url: string;
 }
@@ -71,7 +72,7 @@ interface ImportView {
   report: ReportItem[];                  // 꼭 볼 것 먼저, 그 안은 문서 차례
   icons: UnknownIcon[];
   images: ImportImage[];                 // 화면이 할 일이 있는 것(needs_png)과 보고에 걸린 것만
-  images_pending: number;                // needs_png의 수 — 0이 아니면 만들 수 없다. 있는 아이콘에 잇거나 뺀 아이콘의 그림은 쓰이지 않으니 세지 않는다
+  images_pending: number;                // needs_png 가운데 문서에 쓰이는 것의 수 — 0이 아니면 만들 수 없다. 있는 아이콘에 잇거나 뺀 아이콘의 그림은 세지 않는다
   checks: Partial<Record<DocLang, { block: number; warn: number }>>;   // 만들었을 때의 검사 수(미리보기의 검사와 같은 함수). 장 이름 · 번호 규칙은 읽은 종류(head의 type)의 것이라, 화면에서 종류를 바꿔 만들면 달라질 수 있다
   same_file: SameFile[];
   document_id: number | null;            // created일 때
@@ -121,6 +122,7 @@ interface RevisionImport {
 - **미리보기 HTML의 그림**은 `<img data-asset-id="…">`로 오고, 화면이 `GET /api/imports/{id}/images/{asset_id}`로 받아 채운다(만든 뒤의 `/api/assets/…`가 아니다). **모르는 아이콘도** `<img class="md-icon" data-icon-key="…" data-asset-id="…">`로 와서 같은 길로 채운다 — `data-asset-id`가 있으면 그쪽이 먼저다. 아직 PNG로 바꾸지 않은 emf · wmf · gif · bmp는 그 길이 원래 바이트를 주므로 깨진 그림으로 보인다 — 화면은 바꾼 뒤에 미리보기를 다시 읽는다.
 - **브라우저가 바꾸지 못한 그림**(`needs_png`)은 `DELETE …/images/{asset_id}`로 포기한다 — 만들기(`document`)는 `images_pending`이 0이어야 하므로, 포기하지 않으면 계속할 길이 없다. 포기한 그림은 배치를 바꿔 다시 읽어도 포기한 채고 올린 PNG도 남는다(파일이 같으니 그림도 같다). 나중에 PNG를 올리면(`PUT`) 다시 쓴다.
 - **서버가 쓰지 못하는 그림**(깨짐 · 10 MiB나 화소 한도를 넘음 · 바꿀 그림이 32 MiB를 넘음)은 읽을 때부터 포기한 것과 같다 — 문서를 거절하지 않고 자리와 `image_unusable`을 남긴다.
+- **아이콘을 아는 길은 둘이다.** 사전의 그림과 바이트가 같으면 바로 그 아이콘이고 `icons`에 오지 않는다. 사람이 전에 이어 둔 그림(별칭)은 사전의 그림과 다른 그림이라 틀렸을 수 있으니, **말없이 쓰지 않고** `icons`에 미리 골라진 채로 온다(`from_alias`). 별칭은 문서를 만들 때 남고 **마지막에 고른 것**이 앞의 것을 갈음한다(누가 · 언제를 행에). `image` · `drop`은 그 문서에만이고 별칭은 그대로다. 별칭이 가리키는 아이콘이 합쳐졌으면 모르는 아이콘으로 온다. 별칭은 파일을 읽은 때의 것이다 — 화면을 연 뒤에 남이 이은 것은 다음 들여오기(와 다시 읽기)부터 온다.
 - **뺀 아이콘**은 알림 `icon_dropped`(count = 쓰인 수)로 남는다. 아이콘뿐이던 문단은 통째로 빠지고, 빼면 번호가 밀리거나 조항이 사라지는 자리(목록 항목 · 제목)에는 "—"가 남는다.
 - **읽기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 503 `import_busy`(`detail.code`가 있다 — 답이 끊긴 것과 가른다). 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.

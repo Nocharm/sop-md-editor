@@ -132,24 +132,129 @@ def test_linking_an_icon_leaves_an_alias_for_the_next_file(client: TestClient) -
     ids = create_document(client, view)
     assert read_source(client, ids).count(":icon[imp-goggles]") == 2
     alias = load_row(client, IconAlias, sha256)
-    assert (alias.icon_key, alias.created_by) == ("imp-goggles", "qa.member")
-    following = read_import(client, make_icon_file(picture), "prod.member")
-    assert following["icons"] == [] and ":icon[imp-goggles]" in read_source(client, create_document(client, following, login_id="prod.member"))
+    assert (alias.icon_key, alias.linked_by) == ("imp-goggles", "qa.member")
 
 
-def test_an_alias_follows_an_icon_that_was_merged_away(client: TestClient, sysadmin: None) -> None:
+def link_in_document(client: TestClient, picture: bytes, key: str, login_id: str = "qa.member") -> str:
+    """그 그림을 key에 이은 문서 하나를 만든다 — 별칭이 남는다. 그림의 해시를 돌려준다."""
+    view = read_import(client, make_icon_file(picture), login_id)
+    sha256 = view["icons"][0]["sha256"]
+    choose_icons(client, view["id"], {sha256: {"action": "link", "key": key}}, login_id)
+    create_document(client, view, login_id=login_id)
+    return sha256
+
+
+def list_choices(view: dict) -> list[tuple[dict | None, bool, int]]:  # type: ignore[type-arg]
+    return [(icon["choice"], icon["from_alias"], icon["count"]) for icon in view["icons"]]
+
+
+def test_an_icon_someone_linked_before_is_shown_picked_not_used_silently(client: TestClient) -> None:
+    """남이 잘못 이은 것일 수 있다 — 보안경 그림이 말없이 장갑이 되지 않게 그림과 함께 보인다. 만들기를 막지는 않는다."""
+    assert post_icon(client, "imp-linked-before", data=make_picture()).status_code == 201
+    picture = make_picture()
+    sha256 = link_in_document(client, picture, "imp-linked-before")
+
+    view = read_import(client, make_icon_file(picture), "prod.member")
+
+    assert list_choices(view) == [({"action": "link", "key": "imp-linked-before"}, True, 2)]
+    assert call(client, "GET", view["icons"][0]["url"].removeprefix("/api/imports"), "prod.member").content == picture
+    ids = create_document(client, view, login_id="prod.member")
+    assert read_source(client, ids).count(":icon[imp-linked-before]") == 2
+    assert load_row(client, IconAlias, sha256).linked_by == "qa.member"  # 그대로 둔 것은 고른 것이 아니다
+
+
+def test_a_different_pick_is_what_the_next_person_sees(client: TestClient) -> None:
+    for key in ("imp-wrong", "imp-right"):
+        assert post_icon(client, key, data=make_picture()).status_code == 201
+    picture = make_picture()
+    sha256 = link_in_document(client, picture, "imp-wrong")
+    linked_at = load_row(client, IconAlias, sha256).linked_at
+    view = read_import(client, make_icon_file(picture), "prod.member")
+
+    changed = choose_icons(client, view["id"], {sha256: {"action": "link", "key": "imp-right"}}, "prod.member")
+
+    assert list_choices(changed) == [({"action": "link", "key": "imp-right"}, False, 2)]
+    assert load_row(client, IconAlias, sha256).icon_key == "imp-wrong"  # 문서를 만들어야 남는다
+    assert read_source(client, create_document(client, view, login_id="prod.member")).count(":icon[imp-right]") == 2
+    alias = load_row(client, IconAlias, sha256)
+    assert (alias.icon_key, alias.linked_by) == ("imp-right", "prod.member") and alias.linked_at > linked_at
+    assert list_choices(read_import(client, make_icon_file(picture))) == [({"action": "link", "key": "imp-right"}, True, 2)]
+
+
+def test_picking_the_same_icon_again_counts_as_having_looked(client: TestClient) -> None:
+    assert post_icon(client, "imp-looked", data=make_picture()).status_code == 201
+    picture = make_picture()
+    sha256 = link_in_document(client, picture, "imp-looked")
+    view = read_import(client, make_icon_file(picture), "prod.member")
+
+    same = choose_icons(client, view["id"], {sha256: {"action": "link", "key": "imp-looked"}}, "prod.member")
+
+    assert list_choices(same) == [({"action": "link", "key": "imp-looked"}, False, 2)]
+
+
+@pytest.mark.parametrize("action", ["image", "drop"])
+def test_keeping_the_picture_or_leaving_it_out_is_for_that_document_only(client: TestClient, action: str) -> None:
+    assert post_icon(client, f"imp-only-{action}", data=make_picture()).status_code == 201
+    picture = make_picture()
+    sha256 = link_in_document(client, picture, f"imp-only-{action}")
+    view = read_import(client, make_icon_file(picture), "prod.member")
+
+    choose_icons(client, view["id"], {sha256: {"action": action}}, "prod.member")
+
+    assert ":icon[" not in read_source(client, create_document(client, view, login_id="prod.member"))
+    alias = load_row(client, IconAlias, sha256)
+    assert (alias.icon_key, alias.linked_by) == (f"imp-only-{action}", "qa.member")
+
+
+def test_a_file_that_is_the_dictionarys_own_picture_is_not_asked_about(client: TestClient) -> None:
+    """사전의 파일과 바이트가 같으면 같은 그림이다 — 누가 다른 것에 이어 두었어도 사전이 먼저다."""
+    picture = make_picture()
+    assert post_icon(client, "imp-elsewhere", data=make_picture()).status_code == 201
+    link_in_document(client, picture, "imp-elsewhere")
+    assert post_icon(client, "imp-itself", data=picture).status_code == 201
+
+    view = read_import(client, make_icon_file(picture))
+
+    assert view["icons"] == [] and read_source(client, create_document(client, view)).count(":icon[imp-itself]") == 2
+
+
+def test_a_link_to_an_icon_that_was_merged_away_is_forgotten(client: TestClient, sysadmin: None) -> None:
+    """합쳐진 뒤의 아이콘은 이은 사람이 본 적이 없다 — 별칭은 모르는 아이콘으로 돌아가고, 이 문서에서 고른 것은 합친 쪽으로 간다."""
     picture = make_picture()
     for key in ("imp-old", "imp-new"):
         assert post_icon(client, key, data=make_picture()).status_code == 201
-    view = read_import(client, make_icon_file(picture))
-    choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "link", "key": "imp-old"}})
+    sha256 = link_in_document(client, picture, "imp-old")
+    listed = read_import(client, make_icon_file(picture))
+    picked = read_import(client, make_icon_file(picture))
+    choose_icons(client, picked["id"], {sha256: {"action": "link", "key": "imp-old"}})
     assert admin_post(client, "/api/admin/icons/imp-new/promote").status_code == 200
     assert admin_post(client, "/api/admin/icons/imp-old/merge", into="imp-new").status_code == 200
 
-    source = read_source(client, create_document(client, view))
-    following = read_source(client, create_document(client, read_import(client, make_icon_file(picture))))
+    shown = call(client, "GET", f"/{listed['id']}").json()
+    following = read_import(client, make_icon_file(picture))
 
-    assert (source.count(":icon[imp-new]"), following.count(":icon[imp-new]")) == (2, 2)
+    assert list_choices(listed) == [({"action": "link", "key": "imp-old"}, True, 2)]
+    assert list_choices(shown) == list_choices(following) == [(None, False, 2)]
+    assert read_source(client, create_document(client, picked)).count(":icon[imp-new]") == 2
+    assert load_row(client, IconAlias, sha256).icon_key == "imp-new"
+
+
+def test_a_link_made_after_the_file_was_read_is_not_used_unseen(client: TestClient) -> None:
+    """화면을 열어 둔 사이 남이 이은 것 — 본 적 없는 아이콘이 들어가지 않고, 고르지 않은 쪽이 고른 것을 덮지도 않는다."""
+    assert post_icon(client, "imp-meanwhile", data=make_picture()).status_code == 201
+    emf = make_emf()
+    waiting = read_import(client, make_icon_file(emf, "mark.emf"))
+    view = read_import(client, make_icon_file(emf, "mark.emf"), "prod.member")
+    sha256 = view["icons"][0]["sha256"]
+    choose_icons(client, view["id"], {sha256: {"action": "link", "key": "imp-meanwhile"}}, "prod.member")
+    create_document(client, view, login_id="prod.member")
+
+    shown = call(client, "PUT", f"/{waiting['id']}/images/{get_name(waiting)}", content=make_picture()).json()
+    source = read_source(client, create_document(client, waiting))
+
+    assert list_choices(shown) == [(None, False, 2)] and source.count(f":icon[w-{sha256[:12]}]") == 2
+    alias = load_row(client, IconAlias, sha256)
+    assert (alias.icon_key, alias.linked_by) == ("imp-meanwhile", "prod.member")
 
 
 def test_a_new_icon_takes_the_key_a_person_typed(client: TestClient) -> None:
@@ -378,20 +483,48 @@ def test_an_icon_the_browser_converted_matches_the_original_picture_next_time(cl
 
     create_document(client, view)
 
-    alias = load_row(client, IconAlias, view["icons"][0]["sha256"])
-    assert alias.icon_key == f"w-{view['icons'][0]['sha256'][:12]}"
-    assert read_import(client, make_icon_file(emf, "mark.emf"))["icons"] == []
+    key = f"w-{view['icons'][0]['sha256'][:12]}"
+    assert load_row(client, IconAlias, view["icons"][0]["sha256"]).icon_key == key
+    assert list_choices(read_import(client, make_icon_file(emf, "mark.emf"))) == [({"action": "link", "key": key}, True, 2)]
 
 
-def test_the_picture_of_a_linked_or_dropped_icon_is_not_waited_for(client: TestClient) -> None:
+def test_a_converted_icon_whose_first_icon_was_merged_away_can_still_be_left_alone(client: TestClient, sysadmin: None) -> None:
+    """임시 열쇠는 파일에서 나와 늘 같다 — 그 열쇠의 아이콘이 이미 합쳐졌어도 고르지 않은 채 만들 수 있어야 하고, 다음 문서는 새것을 안다."""
+    emf = make_emf()
+    first = read_import(client, make_icon_file(emf, "mark.emf"))
+    call(client, "PUT", f"/{first['id']}/images/{get_name(first)}", content=make_picture())
+    create_document(client, first)
+    key = f"w-{first['icons'][0]['sha256'][:12]}"
+    assert post_icon(client, "imp-main", data=make_picture()).status_code == 201
+    assert admin_post(client, "/api/admin/icons/imp-main/promote").status_code == 200
+    assert admin_post(client, f"/api/admin/icons/{key}/merge", into="imp-main").status_code == 200
+    second = read_import(client, make_icon_file(emf, "mark.emf"))
+    call(client, "PUT", f"/{second['id']}/images/{get_name(second)}", content=make_picture())
+
+    source = read_source(client, create_document(client, second))
+
+    [made] = set(re.findall(r":icon\[([^\]]+)\]", source))
+    assert list_choices(second) == [(None, False, 2)] and made.startswith("w-") and made != key
+    assert list_choices(read_import(client, make_icon_file(emf, "mark.emf"))) == [({"action": "link", "key": made}, True, 2)]
+
+
+def test_the_picture_of_a_linked_or_dropped_icon_is_converted_only_to_be_seen(client: TestClient) -> None:
+    """쓰이지 않는 그림을 기다리느라 만들기가 막히지 않는다 — 그래도 사람이 견주려면 보여야 하니 화면은 바꿔 올린다."""
     assert post_icon(client, "imp-linked", data=make_picture()).status_code == 201
-    view = read_import(client, make_icon_file(make_emf(), "mark.emf"))
+    emf = make_emf()
+    view = read_import(client, make_icon_file(emf, "mark.emf"))
     sha256 = view["icons"][0]["sha256"]
 
-    pending = [choose_icons(client, view["id"], {sha256: choice})["images_pending"] for choice in ({"action": "image"}, {"action": "drop"}, {"action": "link", "key": "imp-linked"})]
+    views = [choose_icons(client, view["id"], {sha256: choice}) for choice in ({"action": "image"}, {"action": "drop"}, {"action": "link", "key": "imp-linked"})]
 
-    assert pending == [1, 0, 0]
+    assert [(item["images_pending"], [image["needs_png"] for image in item["images"]]) for item in views] == [(1, [True]), (0, [True]), (0, [True])]
     create_document(client, view)
+    following = read_import(client, make_icon_file(emf, "mark.emf"), "prod.member")
+    assert list_choices(following) == [({"action": "link", "key": "imp-linked"}, True, 2)]
+    assert (following["images_pending"], [image["needs_png"] for image in following["images"]]) == (0, [True])
+    seen = call(client, "PUT", f"/{following['id']}/images/{get_name(following)}", "prod.member", content=make_picture()).json()
+    assert (seen["images_pending"], seen["images"]) == (0, [])
+    create_document(client, following, login_id="prod.member")
 
 
 def test_pictures_the_pdf_cannot_draw_are_reported_instead_of_refusing_the_file(client: TestClient) -> None:

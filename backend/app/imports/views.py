@@ -70,11 +70,16 @@ async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
         state="read",
         langs=list(composed.sources),
         report=[ReportItemOut(**item) for item in report],
-        icons=[UnknownIconOut(sha256=plan.sha256, count=plan.count, url=_build_url(row.id, plan.picture.asset_id), choice=plan.choice) for plan in composed.icons],
+        icons=[
+            UnknownIconOut(
+                sha256=plan.sha256, count=plan.count, url=_build_url(row.id, plan.picture.asset_id), choice=plan.choice, from_alias=plan.from_alias
+            )
+            for plan in composed.icons
+        ],
         images=[
-            ImportImageOut(asset_id=name, kind=picture.kind, needs_png=name in composed.pending, width_mm=picture.width_mm, url=_build_url(row.id, name))
+            ImportImageOut(asset_id=name, kind=picture.kind, needs_png=name in composed.unconverted, width_mm=picture.width_mm, url=_build_url(row.id, name))
             for name, picture in draft.pictures.items()
-            if name in composed.pending or name in flagged
+            if name in composed.unconverted or name in flagged
         ],
         images_pending=len(composed.pending),
         checks=made.checks,
