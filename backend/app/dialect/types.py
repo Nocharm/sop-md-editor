@@ -36,6 +36,7 @@ class BlockRef:
     line_start: int
     line_end: int  # 제외(markdown-it map)
     marker: tuple[int, int] | None  # 지울 때의 자리 — 제목 · 문단: 앞 공백부터 "}"까지, 표 · 울타리: 표지 줄 전체와 "\n"
+    is_draft: bool = False  # 표지에 ".ai-draft" — AI가 쓰고 사람이 아직 확인하지 않은 글
 
 
 @dataclass(frozen=True)
