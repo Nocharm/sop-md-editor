@@ -19,6 +19,7 @@ from typing import NamedTuple
 from app.word.bilingual import HANGUL_RE, LENGTH_BASE, LENGTH_RATE, count_letters, count_numbers, split_line, split_table
 from app.word.blocks import Block, TableText
 from app.word.clauses import APPENDIX_RE, MAX_HEADING_DEPTH, is_sentence
+from app.word.flow import match_flow_boxes
 from app.word.glossary import Words, compare_words, find_words, get_section
 from app.word.text import Piece, detect_lang, read_plain
 
@@ -208,7 +209,8 @@ def _score_kind(en: Strand, ko: Strand, *, can_inherit: bool) -> float | None:
         is_same = a.image is not None and b.image is not None and a.image.key == b.image.key
         return (3.0 if is_same else -0.5) + _score_numbers(en.traits, ko.traits)
     if a.kind == "place":
-        return 0.5 + _score_numbers(en.traits, ko.traits)
+        is_same = _read_flow_shape(a) == _read_flow_shape(b)  # 모양이 다른 두 흐름도에서는 어느 상자가 어느 상자인지 모른다 — 잘못 이으면 예/아니오가 뒤바뀐다
+        return 0.5 + _score_numbers(en.traits, ko.traits) if is_same else None
     value = _score_text(en.traits, ko.traits)
     if a.kind == "heading":
         value += _score_section(a, b)
@@ -220,6 +222,11 @@ def _score_kind(en: Strand, ko: Strand, *, can_inherit: bool) -> float | None:
     if a.marker != b.marker:
         return value - (1.0 if a.marker and b.marker else 0.0 if can_inherit else 1.5)
     return value + (0.6 - 0.7 * (a.depth != b.depth) - 0.4 * (a.value != b.value) if a.marker else 0.2)
+
+
+def _read_flow_shape(block: Block) -> tuple[Counter[str], int] | None:
+    """흐름도의 모양 — (갈래마다의 상자 수, 화살표 수). 흐름도로 읽지 못한 도형이면 None."""
+    return None if block.flow is None else (Counter(box.kind for box in block.flow.boxes), len(block.flow.arrows))
 
 
 def _score_section(en: Block, ko: Block) -> float:
@@ -267,7 +274,7 @@ def _score_words(en: Traits, ko: Traits) -> float:
 def _is_doubtful(en: Strand, ko: Strand, value: float) -> bool:
     """차례 때문에 짝이 됐을 뿐인가 — 같은 낱말은 짝을 찾을 때만 치고 여기서는 뺀다. 한 조항의 줄들은 같은 물건을 말하기 쉬워("시료를 확인한다" · "Record the sample lot") 그것만으로는
     확실하지 않다."""
-    bonus = max(_score_words(en.traits, ko.traits), 0.0) if en.block.kind != "table" else 0.0  # 표의 점수에는 처음부터 없다
+    bonus = max(_score_words(en.traits, ko.traits), 0.0) if en.block.kind in ("heading", "para") else 0.0  # 표 · 도형의 점수에는 처음부터 없다
     return value - bonus < WEAK_SCORE
 
 
@@ -440,14 +447,21 @@ def pair_sets(en: Sequence[Strand], ko: Sequence[Strand]) -> list[Row]:
     for item in rows:
         if lacks_numbers:
             inherit_marks(item)
-        _match_levels(item)
+        _match_shapes(item)
     return rows
 
 
-def _match_levels(row: Row) -> None:
-    """번호 없는 제목의 단계는 두 언어가 같아야 한다 — 번호가 없으면 어느 쪽이 맞는지 알 수 없어, 앞에 온 언어의 것으로 맞춘다."""
-    if row.en is not None and row.ko is not None and row.en.kind == row.ko.kind == "heading" and not row.en.parts and not row.ko.parts:
-        row.en.level = row.ko.level = min((row.en, row.ko), key=lambda block: block.order).level
+def _match_shapes(row: Row) -> None:
+    """짝 검사가 같아야 한다고 보는 것 — 번호 없는 제목의 단계(어느 쪽이 맞는지 알 수 없어 앞에 온 언어의 것으로)와 흐름도 상자의 id(Word에는 두 언어를 잇는 이름이 없다)."""
+    en, ko = row.en, row.ko
+    if en is None or ko is None:
+        return
+    if en.kind == ko.kind == "heading" and not en.parts and not ko.parts:
+        en.level = ko.level = min((en, ko), key=lambda block: block.order).level
+    if en.flow is not None and ko.flow is not None:
+        en.flow = match_flow_boxes(ko.flow, en.flow)
+        links = [Counter((arrow.source, arrow.target) for arrow in flow.arrows) for flow in (en.flow, ko.flow)]
+        row.is_weak = row.is_weak or links[0] != links[1]  # 상자 수는 같아도 이음이 다르다 — id를 맞게 이었는지 모른다
 
 
 # --- 연달아 · 두 열 ---
@@ -493,7 +507,7 @@ def pair_neighbors(strands: Sequence[Strand], lead: str) -> list[Row]:
         made = _pair_group(group, lead, is_by_line=is_by_line)
         for item in made:
             inherit_marks(item)
-            _match_levels(item)
+            _match_shapes(item)
         _share_leftovers(made)
         spots = {id(block): index for index, item in enumerate(made) for block in (item.en, item.ko)}
         shared: dict[int, list[Row]] = {}

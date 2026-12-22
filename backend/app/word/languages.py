@@ -441,7 +441,7 @@ def _tell_sides(lines: Sequence[Strand], lead: str, other: str) -> None:
 def _is_same(a: Strand, b: Strand) -> bool:
     """두 블록이 글 · 모양 · 그림까지 같은가."""
     images = [strand.block.image.key if strand.block.image is not None else "" for strand in (a, b)]
-    is_alike = a.block.kind == b.block.kind and a.traits.text == b.traits.text and images[0] == images[1] and a.block.table == b.block.table
+    is_alike = a.block.kind == b.block.kind and a.traits.text == b.traits.text and images[0] == images[1] and a.block.table == b.block.table and a.block.flow == b.block.flow
     return is_alike and bool(a.traits.text or images[0])
 
 

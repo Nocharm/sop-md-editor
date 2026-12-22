@@ -229,7 +229,7 @@ def _count_objects(block: Block) -> Counter[str]:
     """블록이 원문에 적는 그림 · 아이콘(count_shown_objects와 같은 셈)."""
     counts = Counter(piece.key for piece in _iter_pieces(block) if piece.kind in ("icon", "image"))
     counts[WHY_ICON_KEY] += block.is_why
-    counts[""] += block.kind == "place" and not block.texts
+    counts[""] += block.kind == "place" and block.flow is None and not block.texts
     return counts
 
 
@@ -346,6 +346,9 @@ def _build_counts(
     for block in body.blocks:
         counts[f"block.{'item' if block.marker else block.kind}"] += 1
         counts[f"lang.{block.lang or 'none'}"] += 1
+        if block.flow is not None:  # 도형 흐름도 초안 — 짐작 · 못 이음 수는 글 없이 규칙을 맞출 재료다
+            for name, number in zip(("box", "arrow", "guessed", "loose"), block.flow_stats, strict=True):
+                counts[f"flow.{name}"] += number
     for kind, number in body.table_kinds.items():
         counts[f"table.{kind}"] += number
     for _, finding in findings:

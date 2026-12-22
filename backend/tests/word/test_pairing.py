@@ -1,15 +1,18 @@
 """번역 짝 — 맞춘 짝과 비워 둔 자리, 물려받은 번호, "짝 확인"(D58 · D59). 문서는 pair_docs.py · number_cases.py · shapes.py."""
 
+import itertools
+import re
 from collections.abc import Sequence
 
 import pytest
 
+from app.dialect.flowchart.mermaid import read_flowchart
 from app.word.pairing import SURE_POSTERIOR, WINDOW, Match, align
 from tests.word import docx_factory as f
 from tests.word.converting import convert, convert_body, get_source, list_codes, list_issues, list_pair_issues, read_body, read_pairs
 from tests.word.number_cases import CASES, NumberCase, build_case
 from tests.word.pair_docs import build_doc, convert_doc, measure_pairs
-from tests.word.shapes import build_shapes, icon, para, row, table
+from tests.word.shapes import build_shapes, flow_shapes, icon, para, row, table
 
 SHAPES = {name: f"SHAPE_{name}.docx" for name in ("1_band_step_ko_then_en", "2_auto_number_interleaved", "3_ko_en_two_columns")}
 GUESSED_TABLES = {"2_auto_number_interleaved": [("3.2 점검", 1)], "asis_interleaved": [("7.3 세척", 1)]}  # 칸마다 "로터 Rotor"인 표는 짐작으로 가른다 — 그 조항만 보게 한다
@@ -633,6 +636,59 @@ FRM-QA-0001
 
     assert read_pairs(draft)[4:] == [("아래 문서를 함께 따른다.", "Follow the documents below as well."), ("SOP-QA-0004 기록 관리", "SOP-QA-0004 Record management"), ("FRM-QA-0001", "FRM-QA-0001")]
     assert [code for code in list_codes(draft) if code in ("copied_to_both", "pair_check")] == []
+
+
+def read_boxes(source: str) -> list[dict[str, str]]:
+    """원문의 흐름도마다 상자 글 → id."""
+    charts = [read_flowchart(code)[0] for code in re.findall(r"```mermaid\n(.*?)\n```", source, re.DOTALL)]
+    return [{box.text: box.id for box in chart.boxes} for chart in charts if chart is not None]
+
+
+def draw_flow(*, is_ko: bool, without: int = 0, is_mirrored: bool = False) -> str:
+    """합성 흐름도 하나 — without은 뺄 도형(붙은 선도 뺀다), is_mirrored면 판단의 두 갈래("담당 부서에 알림" 4 · "작업 시작" 5)가 자리를 맞바꾼다."""
+    shapes = {int(found[1]): found[0] for found in re.finditer(r'<wps:wsp><wps:cNvPr id="(\d+)".*?</wps:wsp>', flow_shapes(is_ko, glued=True), re.DOTALL)}
+    if is_mirrored:
+        spots = [re.search(r"<a:off [^>]*/><a:ext [^>]*/>", shapes[number])[0] for number in (4, 5)]  # type: ignore[index]
+        shapes[4], shapes[5] = shapes[4].replace(spots[0], spots[1]), shapes[5].replace(spots[1], spots[0])
+    return para(f.make_canvas_run("".join(shape for number, shape in shapes.items() if number != without and f' id="{without}" idx=' not in shape)))
+
+
+def convert_flows(ko_flow: str, en_flow: str, *, is_by_line: bool):  # type: ignore[no-untyped-def]  # noqa: ANN201
+    ko = [f.p("1 업무 흐름", "Heading1"), f.p("아래 차례로 일한다."), ko_flow, f.p("2 기록", "Heading1"), f.p("값을 적는다.")]
+    en = [f.p("1 Work flow", "Heading1"), f.p("Work in the order below."), en_flow, f.p("2 Records", "Heading1"), f.p("Write the value.")]
+    return convert_body("".join(itertools.chain.from_iterable(zip(ko, en, strict=True)) if is_by_line else [*ko, *en]))
+
+
+@pytest.mark.parametrize("is_mirrored", [False, True], ids=["same_places", "mirrored"])
+@pytest.mark.parametrize("is_by_line", [False, True], ids=["sets", "by_line"])
+def test_a_flowchart_drawn_once_per_language_is_a_pair_with_the_same_box_ids(is_by_line: bool, is_mirrored: bool) -> None:
+    """Word에는 두 언어의 상자를 잇는 이름이 없고, 그린 자리가 다르면 읽는 차례로 붙인 id도 다르다 — 짝 검사는 상자를 id로 견준다."""
+    draft = convert_flows(draw_flow(is_ko=True), draw_flow(is_ko=False, is_mirrored=is_mirrored), is_by_line=is_by_line)
+
+    [first], [second] = (read_boxes(get_source(draft, lang)) for lang in ("ko", "en"))
+    names = {"시작": "Start", "장비 상태 확인": "Check the equipment", "이상 있음?": "Any problem?", "담당 부서에 알림": "Notify the owner", "작업 시작": "Start the work", "끝": "End"}
+    assert {ko_text: first[ko_text] for ko_text in names} == {ko_text: second[en_text] for ko_text, en_text in names.items()}
+    assert [item.code for item in draft.report if item.code in ("text_lost", "image_lost", "copied_to_both", "pair_check")] == []
+
+
+@pytest.mark.parametrize("is_by_line", [False, True], ids=["sets", "by_line"])
+def test_flowcharts_of_different_shapes_are_not_a_pair(is_by_line: bool) -> None:
+    """영문에 상자가 하나 모자라다 — 어느 상자가 빠졌는지 잘못 짚으면 "예"와 "아니오"의 상자가 맞바뀐 채 이어지므로 짝짓지 않고 묻는다."""
+    draft = convert_flows(draw_flow(is_ko=True), draw_flow(is_ko=False, without=2), is_by_line=is_by_line)
+
+    assert [len(read_boxes(get_source(draft, lang))) for lang in ("ko", "en")] == [1, 1]
+    assert [(text, count) for _, text, count in list_checks(draft)] == [("1 업무 흐름", 2)]
+
+
+def test_a_single_flowchart_is_shared_by_both_languages() -> None:
+    lines = "".join(f.p(text, "Heading1" if text[0].isdigit() else "") for text in ("1 업무 흐름", "1 Work flow", "아래 차례로 일한다.", "Work in the order below.", "값을 적는다.", "Write the value."))
+
+    draft = convert_body(lines + draw_flow(is_ko=True))
+
+    boxes = [read_boxes(get_source(draft, lang)) for lang in ("ko", "en")]
+    assert boxes[0] == boxes[1]
+    assert "시작" in boxes[0][0]
+    assert [(item.code, item.count) for item in draft.report if item.code in ("text_lost", "image_lost", "copied_to_both", "pair_check")] == [("copied_to_both", 1)]
 
 
 def test_an_icon_at_the_end_of_a_line_is_in_both_sources() -> None:
