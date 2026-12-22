@@ -18,10 +18,10 @@ from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
 from app.word.drawing import A_EXT, A_GRAPHIC, A_OFF, A_XFRM, PIC_PIC, PIC_SP_PR
-from app.word.numbering import format_number, read_list_layout
+from app.word.numbering import format_number, read_list_layout, starts_new_page
 from app.word.package import find_targets, format_xml, open_package, parse_xml, read_entry, write_package
 from app.word.reader import SYMBOL_FONTS, Leaf, read_sources, read_sym, read_symex
-from app.word.text import LINK_PREFIXES, map_symbols
+from app.word.text import LINK_PREFIXES, UNKNOWN_CHAR, map_symbols
 from app.word.types import (
     TOO_DEEP,
     DrawingRef,
@@ -53,6 +53,7 @@ _WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml."
 _BLIP_FILL = f"{{{x.PIC_NS}}}blipFill"
 _THEME_ELEMENTS = f"{{{x.A_NS}}}themeElements"
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_NOT_XML_RE = re.compile(f"[{chr(0)}-{chr(8)}{chr(0xB)}{chr(0xC)}{chr(0xE)}-{chr(0x1F)}{chr(0xFFFE)}{chr(0xFFFF)}]")  # 글자 코드로만 적힌 기호가 XML에 못 쓰는 글자일 수 있다 — 하나만 섞여도 문서 전체가 그려지지 않는다
 _NOTE_FORMATS = {"footnote": "decimal", "endnote": "lowerRoman"}  # Word의 기본 번호 꼴 — 문서가 딴 꼴을 골랐으면 꼴만 다르고 값은 같다
 _CUSTOM_MARK = x.w("customMarkFollows")  # 번호 대신 사람이 친 글(*)이 뒤따르는 각주 — 번호를 세지 않는다
 _ROTATION_RE = re.compile(r"-?[0-9]{1,9}")  # 1/60000도
@@ -90,7 +91,7 @@ def _make(tag: str, attributes: Mapping[str, str] | None = None, children: Itera
 
 def _make_text(text: str) -> Element:
     element = Element(x.W_T, {_XML_SPACE: "preserve"})
-    element.text = text
+    element.text = _NOT_XML_RE.sub(UNKNOWN_CHAR, text)
     return element
 
 
@@ -278,7 +279,7 @@ class _ViewWriter:
         section = [self._write_section(found)] if p_pr is not None and (found := p_pr.find(x.W_SECT_PR)) is not None else []
         if section and id(found) in self.last_of_page and not line.ends_page:
             line.end_page()
-        starts_page = line.starts_page and not self.is_new_page
+        starts_page = place == _BODY and not self.is_new_page and (line.starts_page or starts_new_page(element, self.word.styles))
         if place == _BODY:
             self.is_new_page = line.ends_page
         is_host = bool(line.boxes) and not (line.parts or label or section or starts_page)
@@ -287,7 +288,7 @@ class _ViewWriter:
         boxes = [_write_box(style, blocks) for style, blocks in line.boxes]
         if is_host:
             return boxes
-        # 허용 목록에 없어 빠지는 것 — 번호(글로 적었다) · 구역(따로 쓴다) · 떠 있는 틀(그리개가 흐름에서 빼 다른 글을 덮는다)
+        # 허용 목록에 없어 빠지는 것 — 번호(글로 적었다) · 구역과 앞에서 쪽 나누기(여기서 다시 적는다 — 쪽 맨 앞에서 또 넘기면 빈 쪽이 생긴다) · 떠 있는 틀(그리개가 흐름에서 빼 다른 글을 덮는다)
         props = next(iter(self.formats.pick(element, x.W_PPR)), _make(x.W_PPR))
         kept = [child for child in props if not (indent and child.tag == x.W_IND)]
         moved = self.formats.copy(_make(x.W_IND, indent)) if indent else None

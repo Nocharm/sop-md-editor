@@ -243,6 +243,7 @@ def test_a_field_packed_in_one_run_keeps_its_result_and_an_empty_one_its_value()
         ('<w:sym w:font="Arial" w:char="00B1"/>', "±"),
         ('<w:sym w:font="Arial" w:char="1F600"/>', chr(0x1F600)),
         ('<w:sym w:font="x;background:url(y)" w:char="00B1"/>', "±"),
+        ('<w:sym w:font="x;y" w:char="0001"/><w:t>가</w:t>', chr(0xFFFD) + "가"),  # XML에 못 쓰는 글자 — 문서 전체가 깨지지 않게
         ('<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr><w:t>5 mm</w:t>', "5 μμ"),  # Symbol의 m은 μ다 — 글꼴이 없으면 5 mm로 읽힌다
         ('<w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr><w:t>J 가</w:t>', chr(0xF04A) + " 가"),
         ('<w:sym w:font="Wingdings" w:char="F0FE"/>', chr(0xF0FE)),
@@ -432,6 +433,19 @@ def describe_pages(body: str) -> list[str]:
 )
 def test_pages_break_where_word_broke_them(body: str, expected: list[str]) -> None:
     assert describe_pages(body) == expected
+
+
+def test_a_style_that_starts_a_page_makes_no_empty_one() -> None:
+    """제목 1을 늘 새 쪽에서 시작하는 양식 — 문서의 첫 줄이거나 이미 넘긴 쪽의 첫 줄이면 Word는 또 넘기지 않는다."""
+    chapter = '<w:style w:type="paragraph" w:styleId="Chapter"><w:name w:val="Chapter"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style>'
+    child = '<w:style w:type="paragraph" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Chapter"/></w:style>'
+    off = '<w:p><w:pPr><w:pStyle w:val="Chapter"/><w:pageBreakBefore w:val="0"/></w:pPr>' + f.run("넘기지 않는 장") + "</w:p>"
+    body = f.p("첫 장", "Chapter") + f.p("글") + f.p("둘째 장", "Child") + para("글", PAGE) + f.p("셋째 장", "Chapter") + off + para("직접", ppr="<w:pageBreakBefore/>")
+    view = build_view_copy(build(body, styles=chapter + child))
+
+    starts = [paragraph.find(f"{x.W_PPR}/{x.W_PAGE_BREAK_BEFORE}") is not None for _, paragraph in list_marked(view)]
+    assert starts == [False, False, True, False, False, False, True]
+    assert not list(read_root(view, "word/styles.xml").iter(x.W_PAGE_BREAK_BEFORE))
 
 
 def test_a_document_without_a_page_size_is_drawn_on_a4_and_a_wide_section_stays_wide() -> None:

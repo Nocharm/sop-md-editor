@@ -56,7 +56,8 @@ class Style:
     outline_level: int | None
     num_ref: NumRef | None
     rpr: Element | None  # 글자 스타일의 글자 서식(w:rPr) — reader가 풀어 쓴다
-    indent: Element | None  # 문단 들여쓰기(w:ind) — read_list_indent가 목록 수준의 것과 견준다
+    indent: Element | None  # 문단 들여쓰기(w:ind) — read_list_layout이 목록 수준의 것과 견준다
+    page_break: Element | None  # 앞에서 쪽을 넘긴다(w:pageBreakBefore) — starts_new_page가 본다
 
 
 @dataclass(frozen=True)
@@ -240,6 +241,7 @@ def load_styles(archive: zipfile.ZipFile, relationships: Iterable[Relationship],
                 num_ref=read_num_ref(p_pr),
                 rpr=element.find(x.W_RPR),
                 indent=p_pr.find(x.W_IND) if p_pr is not None else None,
+                page_break=p_pr.find(x.W_PAGE_BREAK_BEFORE) if p_pr is not None else None,
             )
     return styles
 
@@ -435,3 +437,11 @@ def read_list_layout(paragraph: Element, styles: dict[str, Style], numbering: Nu
             if layer is not None and not any(name in merged for name in names):
                 merged.update({name: value for name in names if (value := layer.get(name)) is not None})
     return merged, level.rpr
+
+
+def starts_new_page(paragraph: Element, styles: dict[str, Style]) -> bool:
+    """문단 앞에서 쪽을 넘기는가 — 문단에 직접 적은 것이 먼저, 없으면 스타일과 그 조상(제목 1을 늘 새 쪽에서 시작하는 양식)."""
+    p_pr = paragraph.find(x.W_PPR)
+    own = p_pr.find(x.W_PAGE_BREAK_BEFORE) if p_pr is not None else None
+    settings = (own, *(style.page_break for style in _read_style_chain(p_pr, styles)[1]))
+    return x.is_on(next((found for found in settings if found is not None), None))
