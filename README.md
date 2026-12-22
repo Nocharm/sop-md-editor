@@ -49,6 +49,8 @@ py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 
 HR 동기화(관리자 API `/api/admin/hr-sync` — 직원 · 부서를 사내 n8n 웹훅에서 맞춘다)를 로컬에서 보려면 가짜 웹훅을 띄우고 backend를 그쪽으로 둔다: `.venv/bin/python -m scripts.fake_hr_server --port 9787`(PowerShell `.venv\Scripts\python -m scripts.fake_hr_server --port 9787`) + backend env `N8N_HR_URL=http://127.0.0.1:9787/webhook/hr` · `N8N_HR_TOKEN=fake-hr-token`. 장면 · 실행법은 [`backend/scripts/fake_hr_server.py`](backend/scripts/fake_hr_server.py) 머리.
 
+AI(번역 초안 · 번역 확인, 관리자 API `/api/admin/ai`)를 로컬에서 보려면 가짜 AI를 띄운다: `.venv/bin/python -m scripts.fake_ai_server --port 9789`(PowerShell `.venv\Scripts\python -m scripts.fake_ai_server --port 9789`) + backend env `AI_ENABLED=true` · `AI_BASE_URL=http://127.0.0.1:9789/v1` · `AI_MODEL=fake`. 장면 · 실행법은 [`backend/scripts/fake_ai_server.py`](backend/scripts/fake_ai_server.py) 머리, 서버에서 켜는 법은 [`docs/deploy/setup-once.md`](docs/deploy/setup-once.md) A9.
+
 frontend(Node, `frontend/`에서):
 
 ```bash

@@ -9,6 +9,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.ai import models as _ai_models  # noqa: F401  # Base.metadata에 표를 올린다
 from app.documents import models as _document_models  # noqa: F401  # Base.metadata에 표를 올린다
 from app.mail import models as _mail_models  # noqa: F401  # Base.metadata에 표를 올린다
 from app.media import models as _media_models  # noqa: F401  # Base.metadata에 표를 올린다
