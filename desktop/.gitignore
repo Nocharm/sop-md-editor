@@ -1,0 +1,4 @@
+# Build output — tsc (dist), electron-builder (release), the untracked build config (build/app-config.json)
+dist/
+release/
+build/

@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- Server address page: asked on first start when the build has no address, and from the File menu. Text comes from window.smdeLocal. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SOP Markdown Editor</title>
+    <link rel="stylesheet" href="pages.css">
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <main class="card">
+      <h1 data-text="setup.title"></h1>
+      <p data-text="setup.intro"></p>
+      <form id="setup-form" data-testid="setup-form" novalidate>
+        <label for="setup-server" data-text="setup.label"></label>
+        <input id="setup-server" data-testid="setup-server" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" required>
+        <p class="hint" data-text="setup.hint"></p>
+        <p id="setup-error" data-testid="setup-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="setup-cancel" data-testid="setup-cancel" type="button" data-text="setup.cancel" hidden></button>
+          <button id="setup-save" data-testid="setup-save" type="submit" class="primary" data-text="setup.save"></button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

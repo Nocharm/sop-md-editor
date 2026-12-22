@@ -1,0 +1,84 @@
+// App strings (menu, dialogs, local pages) in en and ko — the app follows the Windows display language. Pure: no electron import.
+
+export type AppLang = "en" | "ko";
+
+const EN = {
+  "app.name": "SOP Markdown Editor",
+  "menu.file": "File",
+  "menu.server-address": "Server address…",
+  "menu.sign-out": "Sign out",
+  "menu.quit": "Quit",
+  "menu.edit": "Edit",
+  "menu.view": "View",
+  "menu.reload": "Reload",
+  "menu.zoom-in": "Zoom in",
+  "menu.zoom-out": "Zoom out",
+  "menu.zoom-reset": "Actual size",
+  "menu.full-screen": "Full screen",
+  "menu.dev-tools": "Developer tools",
+  "menu.help": "Help",
+  "menu.about": "About",
+  "about.detail": "Version {version}\nServer: {server}",
+  "about.no-server": "not set",
+  "about.ok": "OK",
+  "setup.title": "Server address",
+  "setup.intro": "Enter the address of the SOP Markdown Editor server. Ask your administrator if you do not know it.",
+  "setup.label": "Address",
+  "setup.placeholder": "http://host:port",
+  "setup.hint": "http or https with the host and, if needed, the port — no path.",
+  "setup.save": "Save and restart",
+  "setup.cancel": "Cancel",
+  "setup.invalid": "This is not a server address. Use the form http://host:port.",
+  "setup.save-failed": "The address could not be saved. Try again.",
+  "offline.title": "Cannot reach the server",
+  "offline.message": "The app could not open {server}. Check the network, then try again.",
+  "offline.retry": "Try again",
+  "offline.change-server": "Server address…",
+} as const;
+
+export type MessageKey = keyof typeof EN;
+
+const KO: Record<MessageKey, string> = {
+  "app.name": "SOP Markdown Editor",
+  "menu.file": "파일",
+  "menu.server-address": "서버 주소…",
+  "menu.sign-out": "로그아웃",
+  "menu.quit": "끝내기",
+  "menu.edit": "편집",
+  "menu.view": "보기",
+  "menu.reload": "다시 읽기",
+  "menu.zoom-in": "확대",
+  "menu.zoom-out": "축소",
+  "menu.zoom-reset": "원래 크기",
+  "menu.full-screen": "전체 화면",
+  "menu.dev-tools": "개발 도구",
+  "menu.help": "도움말",
+  "menu.about": "정보",
+  "about.detail": "버전 {version}\n서버: {server}",
+  "about.no-server": "정하지 않음",
+  "about.ok": "확인",
+  "setup.title": "서버 주소",
+  "setup.intro": "SOP Markdown Editor 서버의 주소를 넣으세요. 모르면 관리자에게 물어보세요.",
+  "setup.label": "주소",
+  "setup.placeholder": "http://호스트:포트",
+  "setup.hint": "http 또는 https, 호스트와 필요하면 포트까지 — 경로 없이.",
+  "setup.save": "저장하고 다시 시작",
+  "setup.cancel": "취소",
+  "setup.invalid": "서버 주소가 아닙니다. http://호스트:포트 꼴로 넣으세요.",
+  "setup.save-failed": "주소를 저장하지 못했습니다. 다시 해 보세요.",
+  "offline.title": "서버에 닿지 않습니다",
+  "offline.message": "{server}를 열지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.",
+  "offline.retry": "다시 시도",
+  "offline.change-server": "서버 주소…",
+};
+
+export const MESSAGES: Record<AppLang, Record<MessageKey, string>> = { en: EN, ko: KO };
+
+/** Windows display language (app.getLocale) → app language. Korean in any region is ko, everything else en */
+export function pickLang(locale: string): AppLang {
+  return locale.toLowerCase().startsWith("ko") ? "ko" : "en";
+}
+
+export function formatMessage(lang: AppLang, key: MessageKey, vars: Record<string, string> = {}): string {
+  return MESSAGES[lang][key].replace(/\{(\w+)\}/g, (whole, name: string) => vars[name] ?? whole);
+}

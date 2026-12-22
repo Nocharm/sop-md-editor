@@ -32,6 +32,10 @@ npm install && npm run dev                  # :3787, /api는 BACKEND_URL(기본 
 npm run build                               # 경고 0이어야 한다
 npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 전 필수
 node frontend/scripts/pw-smoke.mjs           # 한 언어 한 바퀴 스모크(새 sqlite DB의 backend :8787 + frontend :3787 필요, 실행법 frontend/scripts/README.md)
+# desktop/ — 윈도우 앱(Electron 45). 창을 띄우는 start는 메인 세션만
+npm install                                 # Electron 실행 파일은 첫 실행 때 받는다
+npx vitest run && npm run typecheck && npm run build   # 커밋 전 필수(typecheck = src + test)
+npm start                                   # build 뒤 electron . — 서버 주소는 env SMDE_SERVER_URL, 없으면 처음 화면이 묻는다
 ```
 
 ## 일 크기에 맞는 절차
@@ -82,4 +86,4 @@ node frontend/scripts/pw-smoke.mjs           # 한 언어 한 바퀴 스모크(�
 @rules/common/git.md
 @rules/common/documentation.md
 
-**필요할 때 읽는 것**: 언어 · 폴더 규칙은 폴더 CLAUDE.md가 불러온다(`backend/CLAUDE.md` → `rules/languages/python.md` · `rules/backend/config.md`, `frontend/CLAUDE.md` → `rules/languages/typescript.md` · `rules/frontend/identifiers.md`). 두 폴더 CLAUDE.md는 그 폴더를 만드는 작업에서 함께 만든다. Docker는 `rules/backend/docker.md`(Dockerfile · compose를 고치기 전에).
+**필요할 때 읽는 것**: 언어 · 폴더 규칙은 폴더 CLAUDE.md가 불러온다(`backend/CLAUDE.md` → `rules/languages/python.md` · `rules/backend/config.md`, `frontend/CLAUDE.md` → `rules/languages/typescript.md` · `rules/frontend/identifiers.md`, `desktop/CLAUDE.md` → `rules/languages/typescript.md`). 폴더 CLAUDE.md는 그 폴더를 만드는 작업에서 함께 만든다. Docker는 `rules/backend/docker.md`(Dockerfile · compose를 고치기 전에).

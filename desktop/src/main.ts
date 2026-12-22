@@ -1,0 +1,306 @@
+// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages and the window state. Verdicts live in the pure modules; this file only wires them.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, screen, session, shell, type MenuItemConstructorOptions, type MessageBoxOptions, type WebContents } from "electron";
+
+import { APP_ID, readAppConfig, readUserSettings, resolveServerOrigin, shouldTreatAsSecure, writeUserSettings } from "./config";
+import { readErrorName } from "./error-name";
+import { registerLocalPageIpc } from "./local-ipc";
+import { formatMessage, MESSAGES, pickLang, type AppLang, type MessageKey } from "./messages";
+import { decideNavigation, isLocalPageUrl, isPermissionAllowed, readAuthOrigin, type AllowedOrigins } from "./navigation";
+import { fitWindowState, MIN_WINDOW_SIZE, readWindowState, writeWindowState } from "./window-state";
+
+const AUTH_MODE_TIMEOUT_MS = 5000; // ms — a server that has not answered /api/auth/mode by then is shown as unreachable
+const ERR_ABORTED = -3; // Chromium net error: the load was replaced or cancelled (a newer load, a blocked redirect) — not a failure to show
+const NO_ORIGIN = ""; // before a server is set: matches no http(s) origin, so nothing opens in the window
+const LOCAL_PRELOAD_ID = "smde-local-pages";
+
+type LocalPage = "setup" | "offline";
+
+interface AppState {
+  serverOrigin: string | null;
+  authOrigin: string | null;
+  lang: AppLang;
+  window: BrowserWindow | null;
+  shown: "server" | LocalPage;
+  /** Bumped by every load the app starts — a slow /api/auth/mode answer must not replace a page opened after it was asked */
+  loadId: number;
+}
+
+const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0 };
+
+function t(key: MessageKey, vars?: Record<string, string>): string {
+  return formatMessage(state.lang, key, vars);
+}
+
+function getSettingsPath(): string {
+  return join(app.getPath("userData"), "settings.json");
+}
+
+function getWindowStatePath(): string {
+  return join(app.getPath("userData"), "window-state.json");
+}
+
+function getAppConfigPath(): string {
+  // The build writes desktop/build/app-config.json and the installer copies it to resources/ (extraResources)
+  return app.isPackaged ? join(process.resourcesPath, "app-config.json") : join(app.getAppPath(), "build", "app-config.json");
+}
+
+function getPagesDir(): string {
+  return join(app.getAppPath(), "pages");
+}
+
+function getAllowedOrigins(): AllowedOrigins {
+  return { serverOrigin: state.serverOrigin ?? NO_ORIGIN, authOrigin: state.authOrigin };
+}
+
+function applyTestHooks(): void {
+  if (app.isPackaged) return; // an installed app ignores these variables
+  const userData = process.env.SMDE_DESKTOP_USER_DATA;
+  if (!userData) return;
+  mkdirSync(userData, { recursive: true }); // setPath throws for a folder that does not exist
+  app.setPath("userData", userData);
+  app.setPath("sessionData", userData); // cookies and caches too — a test run must not share the person's Keycloak session
+}
+
+function openInBrowser(url: string): void {
+  shell.openExternal(url).catch((error: unknown) => {
+    console.warn("default browser did not open", { error: readErrorName(error) });
+  });
+}
+
+function guardNavigation(event: { preventDefault(): void }, url: string, isMainFrame: boolean): void {
+  const verdict = decideNavigation(url, getAllowedOrigins());
+  if (verdict === "allow") return;
+  event.preventDefault();
+  // Only a top-level navigation is something the person asked for; a frame going elsewhere is just stopped
+  if (verdict === "external" && isMainFrame) openInBrowser(url);
+}
+
+/** Every web contents (the window, dev tools) gets the same verdict on every way out */
+function guardWebContents(contents: WebContents): void {
+  contents.on("will-attach-webview", (event) => {
+    event.preventDefault(); // the web app has no <webview>; one would be a second page without these guards
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (decideNavigation(url, getAllowedOrigins()) === "external") openInBrowser(url);
+    return { action: "deny" }; // one window only — an allowed address is not opened in a second one either
+  });
+  contents.on("will-navigate", (event) => guardNavigation(event, event.url, true));
+  contents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame) guardNavigation(event, event.url, false); // the main frame is will-navigate's
+  });
+  contents.on("will-redirect", (event) => guardNavigation(event, event.url, event.isMainFrame));
+}
+
+async function showLocalPage(page: LocalPage): Promise<void> {
+  const win = state.window;
+  if (win === null) return;
+  state.loadId += 1;
+  state.shown = page;
+  try {
+    await win.loadFile(join(getPagesDir(), `${page}.html`));
+  } catch (error) {
+    console.error("local page did not load", { page, error: readErrorName(error) });
+  }
+}
+
+type AuthModeResult = { isReachable: true; authOrigin: string | null } | { isReachable: false };
+
+async function fetchAuthOrigin(origin: string): Promise<AuthModeResult> {
+  try {
+    const response = await net.fetch(`${origin}/api/auth/mode`, { signal: AbortSignal.timeout(AUTH_MODE_TIMEOUT_MS), cache: "no-store", redirect: "error" });
+    if (!response.ok) {
+      console.warn("auth mode unavailable", { status: response.status });
+      return { isReachable: false };
+    }
+    return { isReachable: true, authOrigin: readAuthOrigin(await response.json()) };
+  } catch (error) {
+    console.warn("auth mode unavailable", { error: readErrorName(error) });
+    return { isReachable: false };
+  }
+}
+
+/** The Keycloak origin first (it decides what may open in the window), then the server's home page */
+async function openServer(): Promise<void> {
+  const win = state.window;
+  const origin = state.serverOrigin;
+  if (win === null) return;
+  if (origin === null) {
+    await showLocalPage("setup");
+    return;
+  }
+  const loadId = ++state.loadId;
+  const mode = await fetchAuthOrigin(origin);
+  if (loadId !== state.loadId) return; // the address page or another try was opened meanwhile
+  if (!mode.isReachable) {
+    await showLocalPage("offline");
+    return;
+  }
+  state.authOrigin = mode.authOrigin;
+  state.shown = "server";
+  try {
+    await win.loadURL(`${origin}/`);
+  } catch (error) {
+    console.warn("server page did not load", { error: readErrorName(error) }); // did-fail-load shows the offline page
+  }
+}
+
+function reloadWindow(): void {
+  const win = state.window;
+  if (win === null) return;
+  if (state.shown === "offline") void openServer();
+  else win.webContents.reload();
+}
+
+async function showAbout(): Promise<void> {
+  const options: MessageBoxOptions = {
+    type: "info",
+    title: t("menu.about"),
+    message: t("app.name"),
+    detail: t("about.detail", { version: app.getVersion(), server: state.serverOrigin ?? t("about.no-server") }),
+    buttons: [t("about.ok")],
+  };
+  const win = state.window;
+  await (win === null ? dialog.showMessageBox(options) : dialog.showMessageBox(win, options));
+}
+
+function buildMenu(): Menu {
+  // macOS is for development only: its first menu is the app menu, and copy · paste shortcuts need an Edit menu there
+  const macMenus: MenuItemConstructorOptions[] = process.platform === "darwin" ? [{ role: "appMenu" }, { role: "editMenu", label: t("menu.edit") }] : [];
+  const devTools: MenuItemConstructorOptions[] = app.isPackaged ? [] : [{ role: "toggleDevTools", label: t("menu.dev-tools") }];
+  return Menu.buildFromTemplate([
+    ...macMenus,
+    {
+      label: t("menu.file"),
+      submenu: [
+        { id: "server-address", label: t("menu.server-address"), click: () => void showLocalPage("setup") },
+        { id: "sign-out", label: t("menu.sign-out"), visible: false, enabled: false }, // kept for the sign-out step; hidden until it does something
+        { type: "separator" },
+        { role: "quit", label: t("menu.quit") },
+      ],
+    },
+    {
+      label: t("menu.view"),
+      submenu: [
+        { id: "reload", label: t("menu.reload"), accelerator: "CmdOrCtrl+R", click: reloadWindow },
+        { type: "separator" },
+        { role: "zoomIn", label: t("menu.zoom-in") },
+        { role: "zoomOut", label: t("menu.zoom-out") },
+        { role: "resetZoom", label: t("menu.zoom-reset") },
+        { type: "separator" },
+        { role: "togglefullscreen", label: t("menu.full-screen") },
+        ...devTools,
+      ],
+    },
+    {
+      label: t("menu.help"),
+      submenu: [{ id: "about", label: t("menu.about"), click: () => void showAbout() }],
+    },
+  ]);
+}
+
+function saveWindowState(win: BrowserWindow): void {
+  try {
+    writeWindowState(getWindowStatePath(), { bounds: win.getNormalBounds(), isMaximized: win.isMaximized() });
+  } catch (error) {
+    console.warn("window state not saved", { error: readErrorName(error) });
+  }
+}
+
+function restartApp(): void {
+  // After the IPC reply has gone; exit skips the windows' close events, so the window state is saved first
+  setImmediate(() => {
+    if (state.window !== null) saveWindowState(state.window);
+    app.relaunch();
+    app.exit(0);
+  });
+}
+
+function createWindow(): BrowserWindow {
+  const saved = fitWindowState(
+    readWindowState(getWindowStatePath()),
+    screen.getAllDisplays().map((display) => display.workArea),
+  );
+  const win = new BrowserWindow({
+    ...saved.bounds,
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
+    title: t("app.name"),
+    // Written out although they are the defaults — the window shows a remote page, so these must not drift
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      spellcheck: false,
+    },
+  });
+  if (saved.isMaximized) win.maximize();
+  win.on("close", () => saveWindowState(win));
+  win.on("closed", () => {
+    state.window = null;
+  });
+  win.webContents.on("did-fail-load", (_event, errorCode, _description, validatedURL, isMainFrame) => {
+    // Only a server or Keycloak page that did not load — a local page failing must not loop back to a local page
+    if (isMainFrame && errorCode !== ERR_ABORTED && decideNavigation(validatedURL, getAllowedOrigins()) === "allow") void showLocalPage("offline");
+  });
+  state.window = win;
+  return win;
+}
+
+function focusWindow(): void {
+  const win = state.window;
+  if (win === null) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+}
+
+async function handleReady(): Promise<void> {
+  state.lang = pickLang(app.getLocale());
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(isPermissionAllowed(permission, details.requestingUrl, state.serverOrigin));
+  });
+  ses.setPermissionCheckHandler((_contents, permission, requestingOrigin) => isPermissionAllowed(permission, requestingOrigin, state.serverOrigin));
+  // The local pages' preload runs in every frame of the session and exposes nothing outside file: pages
+  ses.registerPreloadScript({ type: "frame", id: LOCAL_PRELOAD_ID, filePath: join(__dirname, "local-preload.js") });
+  registerLocalPageIpc(ipcMain, {
+    isLocalPage: (frameUrl) => isLocalPageUrl(frameUrl, getPagesDir()),
+    readInit: () => ({ lang: state.lang, messages: MESSAGES[state.lang], server: state.serverOrigin }),
+    saveServer: (origin) => writeUserSettings(getSettingsPath(), { ...readUserSettings(getSettingsPath()), serverUrl: origin }),
+    restart: restartApp,
+    retry: () => void openServer(),
+    openSetup: () => void showLocalPage("setup"),
+  });
+  Menu.setApplicationMenu(buildMenu());
+  createWindow();
+  await openServer();
+}
+
+function main(): void {
+  applyTestHooks(); // before the lock — Chromium keeps the single-instance lock in the userData folder
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  app.enableSandbox();
+  const config = readAppConfig(getAppConfigPath());
+  state.serverOrigin = resolveServerOrigin({ settings: readUserSettings(getSettingsPath()), config, env: process.env.SMDE_SERVER_URL, isPackaged: app.isPackaged });
+  // Read once at start, before ready — so a changed address is saved and the app relaunched
+  if (state.serverOrigin !== null && shouldTreatAsSecure(state.serverOrigin)) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", state.serverOrigin);
+  app.setAppUserModelId(APP_ID);
+  app.on("second-instance", focusWindow);
+  app.on("web-contents-created", (_event, contents) => guardWebContents(contents));
+  app.on("window-all-closed", () => app.quit());
+  app
+    .whenReady()
+    .then(handleReady)
+    .catch((error: unknown) => {
+      console.error("start failed", { error: readErrorName(error) });
+      app.exit(1);
+    });
+}
+
+main();
