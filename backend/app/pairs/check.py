@@ -22,6 +22,8 @@ _UNREAD_KINDS = frozenset({"code", "flowchart"})  # 글을 번역하지 않는 �
 _FALLBACK_KINDS = {"heading": "heading", "paragraph": "para", "table": "table", "fence": "code"}  # 나무 노드를 못 찾은 블록의 종류
 _WORD_RE = re.compile(r"[^\W\d_]{2,}")  # 글자 둘 이상 이어진 낱말 — "N/A" · 숫자 · 기호만인 블록은 두 언어가 같아도 된다
 _QUOTE_HEAD_RE = re.compile(r"(?:[ \t]*>)*")  # 넣는 블록 첫 줄의 인용 머리 — 앞뒤 빈 줄도 그 인용 안의 빈 줄(">")이어야 인용이 끊기지 않는다
+_LAYER_TOKENS = frozenset({"bullet_list", "ordered_list", "list_item", "blockquote"})  # 블록을 둘러싸는 겹의 토큰(_open · _close 앞) — 상자 container_*와 함께
+_LEAF_TOKENS = frozenset({"heading_open", "paragraph_open", "table_open", "fence"})  # 표지 블록(BlockRef)이 되는 토큰 — 방언 collect_blocks와 같다
 
 Node = dict[str, Any]
 
@@ -52,6 +54,15 @@ class _Insert:
 
 
 @dataclass(frozen=True)
+class _Layer:
+    """표지 블록을 둘러싼 한 겹 — 상자(:::) · 목록 · 목록 항목 · 인용. 짝 없음 고침이 다른 언어와 같은 겹에 들어가게 쓴다."""
+
+    kind: str  # 여는 토큰 종류(container_why_open · ordered_list_open · list_item_open · blockquote_open …) — 두 언어의 같은 깊이 겹이 같은 겹인지 본다
+    first: int  # 여는 줄 — 이 겹 밖 앞에 넣으면 이 줄 앞에
+    last: int  # 끝 줄(상자는 닫는 ":::" 줄) — 이 겹 밖 뒤에 넣으면 이 줄 뒤에
+
+
+@dataclass(frozen=True)
 class PairSide:
     """짝 검사의 한쪽 — 언어와 해석한 원문 · 나무. 블록 색인은 처음 물을 때 한 번 만든다 — 캐시에 둔 다른 언어 쪽(D30)은 미리보기마다 다시 만들지 않는다."""
 
@@ -68,6 +79,11 @@ class PairSide:
             if ref.id is not None and ref.id not in blocks:
                 blocks[ref.id] = _read_block(ref, nodes.get(ref.line_start))
         return blocks
+
+    @cached_property
+    def _layers(self) -> dict[int, tuple[_Layer, ...]]:
+        """표지 블록 첫 줄 → 둘러싼 겹(바깥부터). 짝 없음 고침의 자리를 찾을 때만 처음 만든다."""
+        return _read_layers(self.parsed)
 
 
 def build_pair_side(lang: str, source: str) -> PairSide:
@@ -95,8 +111,7 @@ def find_insert_spot(mine: PairSide, other: PairSide, block_id: str) -> tuple[in
     if block_id not in theirs:
         raise ValueError(f"block {block_id} is not in the {other.lang} source")
     anchor = next(found for found_id, found in _iter_anchors(mine._blocks, theirs) if found_id == block_id)
-    after = anchor.ref.line_end - 1 if anchor is not None else _find_top_spot(mine.parsed)
-    insert = _build_insert(mine.parsed, after, read_block_text(other.parsed, theirs[block_id].ref))
+    insert = _build_missing_insert(mine, other, block_id, anchor)
     return insert.pos, insert.line
 
 
@@ -129,25 +144,101 @@ def _can_read_header(parsed: ParsedDocument) -> bool:
 def _check_missing(mine: PairSide, other: PairSide) -> list[Issue]:
     """other에만 있는 블록마다 넣을 자리의 고침 하나 — 같은 자리에 여럿이면 other 차례로 이어 얹힌다(고침마다 앞을 빈 줄로 가른다)."""
     ours, theirs = mine._blocks, other._blocks
-    top = _find_top_spot(mine.parsed)
     issues: list[Issue] = []
     for block_id, anchor in _iter_anchors(ours, theirs):
         if block_id in ours:
             continue
-        after = anchor.ref.line_end - 1 if anchor is not None else top
-        insert = _build_insert(mine.parsed, after, read_block_text(other.parsed, theirs[block_id].ref))
+        insert = _build_missing_insert(mine, other, block_id, anchor)
         fix = (TextEdit(insert.pos, insert.pos, insert.text),)
         issues.append(Issue("pair_missing", "block", insert.line, {"lang": other.lang}, block_id, fix))
     return issues
 
 
-def _iter_anchors(ours: Mapping[str, _Block], theirs: Mapping[str, _Block]) -> Iterator[tuple[str, _Block | None]]:
-    """theirs 차례의 블록마다 (표지, 그 앞에서 ours에도 있는 가장 가까운 블록의 이쪽 블록) — 한 번 훑어 모든 빠진 블록의 자리를 찾는다."""
-    anchor: _Block | None = None
+def _iter_anchors(ours: Mapping[str, _Block], theirs: Mapping[str, _Block]) -> Iterator[tuple[str, str | None]]:
+    """theirs 차례의 블록마다 (표지, 그 앞에서 ours에도 있는 가장 가까운 블록의 표지) — 한 번 훑어 모든 빠진 블록의 자리를 찾는다."""
+    anchor: str | None = None
     for block_id in theirs:
         yield block_id, anchor
         if block_id in ours:
-            anchor = ours[block_id]
+            anchor = block_id
+
+
+def _build_missing_insert(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> _Insert:
+    """other에만 있는 블록을 mine에 넣는 고침 — 자리는 _find_insert_line, 글은 그 블록 원문(표지 · 목록 머리 · 들여쓰기째)."""
+    after = _find_insert_line(mine, other, block_id, anchor_id)
+    return _build_insert(mine.parsed, after, read_block_text(other.parsed, other._blocks[block_id].ref))
+
+
+def _find_insert_line(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> int:
+    """넣을 줄(이 줄 뒤에). 줄 규칙(앞 짝 블록의 끝 줄 뒤, 없으면 이쪽 첫 블록 앞)은 other에서 빠진 블록도 든 겹 안에서만 —
+    기준 블록(앞 짝 블록, 없으면 이쪽 첫 블록)을 둘러싼 겹 가운데 빠진 블록이 들지 않은 바깥 겹이 있으면 그 겹의 끝 줄 뒤
+    (앞에 짝이 없으면 여는 줄 앞)에 넣는다. 상자는 여닫는 ":::" 줄이 있어 그 안 블록 끝 줄에 붙이면 사본이 상자에 들고,
+    목록 항목 안 Why 상자면 다음 항목이 상자를 닫아 남은 ":::"가 문단이 된다."""
+    missing = other._layers.get(other._blocks[block_id].ref.line_start, ())
+    if anchor_id is not None:
+        anchor = mine._blocks[anchor_id].ref
+        layers = mine._layers.get(anchor.line_start, ())
+        kept = _count_shared_layers(layers, other._layers.get(other._blocks[anchor_id].ref.line_start, ()), missing)
+        return anchor.line_end - 1 if kept == len(layers) else layers[kept].last
+    if not mine.parsed.blocks:
+        return _find_top_spot(mine.parsed)
+    first = mine.parsed.blocks[0]
+    layers = mine._layers.get(first.line_start, ())
+    partner = other._blocks.get(first.id) if first.id is not None else None
+    partner_layers = other._layers.get(partner.ref.line_start, ()) if partner is not None else missing  # 짝 없는 첫 블록은 종류만 견준다
+    kept = _count_shared_layers(layers, partner_layers, missing)
+    return _find_top_spot(mine.parsed) if kept == len(layers) else layers[kept].first - 1
+
+
+def _count_shared_layers(layers: Sequence[_Layer], partner_layers: Sequence[_Layer], missing: Sequence[_Layer]) -> int:
+    """기준 블록의 이쪽 겹 가운데 바깥부터 몇 겹이 빠진 블록도 품는지 — other에서 기준 블록과 빠진 블록이 함께 든 겹까지,
+    두 언어의 그 깊이 겹 종류가 같을 동안만(번역자가 짜임을 바꿨으면 그 겹부터 밖으로 나간다)."""
+    count = 0
+    for layer, partner_layer, missing_layer in zip(layers, partner_layers, missing, strict=False):
+        if partner_layer is not missing_layer or layer.kind != partner_layer.kind:
+            break
+        count += 1
+    return count
+
+
+def _read_layers(parsed: ParsedDocument) -> dict[int, tuple[_Layer, ...]]:
+    """토큰을 한 번 훑어 표지 블록 첫 줄마다 둘러싼 겹을 바깥부터 — 같은 겹은 같은 _Layer 하나라 is로 견준다."""
+    tokens = parsed.tokens
+    opened: list[int] = []  # 열려 있는 겹의 여는 토큰 자리 — 바깥부터
+    parents: dict[int, int | None] = {}
+    closes: dict[int, int] = {}
+    chains: dict[int, tuple[int, ...]] = {}
+    for index, token in enumerate(tokens):
+        name = token.type.rsplit("_", 1)[0]
+        if token.nesting != 0 and (name in _LAYER_TOKENS or name.startswith("container_")):
+            if token.nesting == 1:
+                parents[index] = opened[-1] if opened else None
+                opened.append(index)
+            else:
+                closes[opened.pop()] = index
+        elif token.type in _LEAF_TOKENS and token.map:
+            chains.setdefault(token.map[0], tuple(opened))
+    layers = {start: _build_layer(parsed, start, closes[start], parents[start]) for start in closes}
+    return {line: tuple(layers[start] for start in chain) for line, chain in chains.items()}
+
+
+def _build_layer(parsed: ParsedDocument, start: int, close: int, parent: int | None) -> _Layer:
+    """끝 줄 = 다음 형제 블록(없으면 부모 끝) 앞에서 빈 줄을 뺀 줄. 상자의 여는 토큰 map은 닫는 ":::" 줄을 빼고 목록 항목 map은
+    뒤의 빈 줄까지 들어 map 끝으로는 못 정한다. 다음 형제가 표지 줄을 단 표 · 울타리면 그 표지 줄부터가 형제다."""
+    tokens, lines = parsed.tokens, parsed.lines
+    first = tokens[start].map[0] if tokens[start].map else 0
+    following = tokens[close + 1] if close + 1 < len(tokens) else None
+    if following is not None and following.nesting != -1 and following.map:
+        is_marked = following.type in ("table_open", "fence") and "id" in following.attrs
+        bound = following.map[0] - 1 if is_marked else following.map[0]
+    elif parent is not None and tokens[parent].map:
+        bound = tokens[parent].map[1]
+    else:
+        bound = len(lines)
+    last = bound - 1
+    while last > first and not lines[last].strip():
+        last -= 1
+    return _Layer(tokens[start].type, first, last)
 
 
 def _find_top_spot(parsed: ParsedDocument) -> int:
@@ -158,8 +249,8 @@ def _find_top_spot(parsed: ParsedDocument) -> int:
 
 
 def _build_insert(parsed: ParsedDocument, after: int, text: str) -> _Insert:
-    """after 줄 뒤(짝 블록의 끝 줄, 없으면 _find_top_spot)에 빈 줄로 갈라 넣는다 — 앞 글과 붙으면 한 문단이 되고, 뒤 글과
-    붙으면 표의 행 · setext 제목이 된다."""
+    """after 줄 뒤(_find_insert_line)에 빈 줄로 갈라 넣는다 — 앞 글과 붙으면 한 문단이 되고, 뒤 글과 붙으면 표의 행 ·
+    setext 제목이 된다."""
     head = _QUOTE_HEAD_RE.match(text)
     blank = head.group() if head else ""
     if after < 0:

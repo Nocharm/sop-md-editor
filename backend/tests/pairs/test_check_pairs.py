@@ -3,9 +3,13 @@ tables, top, empty source), kind, heading, table size and merges, icons, numbers
 
 import ast
 import pathlib
+from typing import Any
 
-from app.dialect import apply_edits, build_doc_tree, parse_document
+import pytest
+
+from app.dialect import apply_edits, build_doc_tree, check_dialect, ensure_block_ids, parse_document, to_utf16_edits
 from app.pairs import build_pair_side, check_pairs, find_insert_spot, read_block_text
+from tests.documents import apply_utf16_edits
 from tests.pairs import FRONT_EN, FRONT_KO, check_bodies, list_found, make_side
 
 EN_BODY = (
@@ -106,6 +110,93 @@ def test_pair_missing_fix_inside_a_box_and_a_quote() -> None:
     [missing] = check_pairs(between, make_side("en", "> a {#b-q001}\n>\n> b {#b-q002}\n>\n> c {#b-q003}\n"))
     assert apply_edits(between.parsed.source, missing.fix) == FRONT_KO + "> 가 {#b-q001}\n>\n> b {#b-q002}\n>\n> 다 {#b-q003}\n"
     assert missing.line == FRONT_KO.count("\n") + 2
+
+
+# (en, ko) — ko에 없는 블록이 en에서는 앞 짝 블록(없으면 ko 첫 블록)을 둘러싼 상자 · 목록 항목 · 인용 밖에 있다
+BOUNDARY_PAIRS = [
+    pytest.param(
+        "# H {#b-head}\n\n::: note\nInside {#b-in01}\n:::\n\nAfter the box {#b-af01}\n",
+        "# 제목 {#b-head}\n\n::: note\n안 {#b-in01}\n:::\n",
+        id="after-a-box",
+    ),
+    pytest.param(
+        "1. Step one {#b-st01}\n\n   ::: why\n   Because it matters {#b-wy01}\n   :::\n\n2. Step two {#b-st02}\n",
+        "1. 첫 단계 {#b-st01}\n\n   ::: why\n   중요해서 {#b-wy01}\n   :::\n",
+        id="next-step-after-a-why-box",
+    ),
+    pytest.param(
+        "Intro {#b-intr}\n\n::: note\nInside {#b-in01}\n:::\n",
+        "::: note\n안 {#b-in01}\n:::\n",
+        id="before-a-box",
+    ),
+    pytest.param(
+        FRONT_EN + "1. Step one {#b-st01}\n\n   ::: why\n   Because it matters {#b-wy01}\n   :::\n\n   Then weigh. {#b-th01}\n\n2. Step two {#b-st02}\n",
+        FRONT_KO + "1. 첫 단계 {#b-st01}\n\n   ::: why\n   중요해서 {#b-wy01}\n   :::\n\n2. 둘째 단계 {#b-st02}\n",
+        id="same-step-after-a-why-box",
+    ),
+    pytest.param(
+        FRONT_EN + "1. Step one {#b-st01}\n\n   ::: why\n   Because it matters {#b-wy01}\n   :::\n\nAfter the steps {#b-af01}\n",
+        FRONT_KO + "1. 첫 단계 {#b-st01}\n\n   ::: why\n   중요해서 {#b-wy01}\n   :::\n",
+        id="after-a-list-that-ends-in-a-why-box",
+    ),
+    pytest.param(
+        FRONT_EN + "::: note\nInside 𝑥 {#b-in01}\n\nAlso inside {#b-in02}\n:::\n\nAfter the box {#b-af01}\n",
+        FRONT_KO + "::: note\n안 𝑥 {#b-in01}\n:::",  # 글 끝의 상자(끝 줄바꿈 없음) — 하나는 상자 안, 하나는 밖. 𝑥는 UTF-16에서 둘
+        id="inside-and-after-a-box-at-the-end",
+    ),
+    pytest.param(
+        FRONT_EN + "Intro {#b-intr}\n\n> ::: note\n> Inside {#b-in01}\n> :::\n",
+        FRONT_KO + "> ::: note\n> 안 {#b-in01}\n> :::\n",
+        id="before-a-box-in-a-quote",
+    ),
+    pytest.param(
+        FRONT_EN + "1. Step one {#b-st01}\n\n   ::: why\n   Because it matters {#b-wy01}\n   :::\n\n2. Step two {#b-st02}\n\n3. Step three {#b-st03}\n",
+        FRONT_KO + "1. 첫 단계 {#b-st01}\n\n   ::: why\n   중요해서 {#b-wy01}\n   :::\n\n3. 셋째 단계 {#b-st03}\n",
+        id="step-between-a-why-box-and-the-next-step",
+    ),
+    pytest.param(
+        FRONT_EN + "::: note\nInside {#b-in01}\n:::\n\nAfter the box {#b-af01}\n\n{#b-tb01}\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+        FRONT_KO + "::: note\n안 {#b-in01}\n:::\n{#b-tb01}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n",  # 닫는 줄 바로 아래 표지 줄 — 표지 줄과 표 사이에 넣지 않는다
+        id="between-a-box-and-a-marked-table",
+    ),
+]
+
+
+def read_shape(nodes: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+    """나무의 겹 모양 — 상자 · 인용 · 목록 항목에 든 블록 표지(글은 언어마다 다르니 보지 않는다)."""
+    shape: list[tuple[Any, ...]] = []
+    for node in nodes:
+        if node["t"] == "box":
+            shape.append(("box", node["kind"], read_shape(node["blocks"])))
+        elif node["t"] == "quote":
+            shape.append(("quote", read_shape(node["blocks"])))
+        elif node["t"] == "list":
+            shape.append(("list", node["ordered"], [read_shape(item["blocks"]) for item in node["items"]]))
+        else:
+            shape.append((node["t"], node.get("id")))
+    return shape
+
+
+@pytest.mark.parametrize(("en_source", "ko_source"), BOUNDARY_PAIRS)
+def test_pair_missing_fix_keeps_box_boundaries(en_source: str, ko_source: str) -> None:
+    en, ko = build_pair_side("en", en_source), build_pair_side("ko", ko_source)
+    new_ids = iter(f"b-new{n}" for n in range(1, 100))
+
+    missing = [issue for issue in check_pairs(ko, en) if issue.code == "pair_missing"]
+    edits = [edit for issue in missing for edit in issue.fix]
+    fixed = apply_edits(ko.parsed.source, edits)
+    saved = build_pair_side("ko", apply_edits(fixed, ensure_block_ids(parse_document(fixed), make_id=lambda: next(new_ids))))
+
+    assert missing
+    assert read_shape(saved.tree["blocks"]) == read_shape(en.tree["blocks"])  # 다른 언어와 같은 상자 · 목록 항목 · 인용에 — 저장이 단 새 표지도 없다
+    assert [issue.code for issue in check_pairs(saved, en) + check_pairs(en, saved) if issue.code == "pair_missing"] == []
+    assert [issue.code for issue in check_dialect(saved.parsed)] == [issue.code for issue in check_dialect(ko.parsed)]
+    utf16 = [{"start": edit.start, "end": edit.end, "text": edit.text} for edit in to_utf16_edits(ko.parsed.source, edits)]
+    assert apply_utf16_edits(ko.parsed.source, utf16) == fixed  # API가 내는 UTF-16 고침도 같은 글
+    for issue in missing:  # 줄은 그 고침 하나만 얹었을 때 블록이 시작하는 줄, 짝 줄(find_insert_spot)과 같은 자리
+        alone = parse_document(apply_edits(ko.parsed.source, issue.fix))
+        assert issue.line == next(block.line_start for block in alone.blocks if block.id == issue.block_id)
+        assert find_insert_spot(ko, en, str(issue.block_id)) == (issue.fix[0].start, issue.line)
 
 
 def test_pair_missing_fix_copies_a_table_with_its_marker_line() -> None:
