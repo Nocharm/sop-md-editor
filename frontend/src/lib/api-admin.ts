@@ -1,4 +1,4 @@
-// 관리자 API 호출과 응답 꼴 — backend app/templates/router.py(RuleSetOut · RuleSetIn)와 app/media/router.py(promote · merge), app/routers/admin_jobs.py(batch-runs · backups). 아이콘 목록은 api-media의 listIcons를 쓴다.
+// 관리자 API 호출과 응답 꼴 — backend app/templates/router.py(RuleSetOut · RuleSetIn)와 app/media/router.py(promote · merge), app/routers/admin_jobs.py(batch-runs · backups), HR 동기화 라우터(hr-sync). 아이콘 목록은 api-media의 listIcons를 쓴다.
 import { apiFetch, apiFetchBlob } from "./api";
 import type { IconEntry } from "./api-media";
 
@@ -97,4 +97,92 @@ export function requestBackup(): Promise<{ requested_at: string }> {
 /** 덤프 받기 — 인증 헤더가 필요해 링크가 아니라 blob으로 받는다(저장은 useFileSave) */
 export function fetchBackupFile(name: string): Promise<{ blob: Blob; fileName: string | null }> {
   return apiFetchBlob(`/api/admin/backups/${encodeURIComponent(name)}`);
+}
+
+/** HR 맞추기 한 번의 수 — 미리 보기 · 지금 맞추기 · 기록이 같은 꼴 */
+export interface HrSyncCounts {
+  scanned: number;
+  skipped: number;
+  duplicates: number;
+  managed: number;
+  created: number;
+  updated: number;
+  deactivated: number;
+  reactivated: number;
+  departments_scanned: number;
+  departments_skipped: number;
+  departments_created: number;
+  departments_updated: number;
+  departments_deleted: number;
+}
+
+export interface HrSyncStatus {
+  configured: boolean;
+  enabled: boolean;
+  next_run_at: string | null;
+  last_success_at: string | null;
+  /** detail은 "<code>[: <detail>]" 꼴 — admin-model parseHrReason */
+  last_failure: { at: string; detail: string | null } | null;
+}
+
+/** 아무것도 쓰지 않는 미리 보기 — 표본 목록은 서버가 50개로 자른다 */
+export interface HrSyncPreview extends HrSyncCounts {
+  would_abort: string | null;
+  create_login_ids: string[];
+  deactivate_login_ids: string[];
+  reactivate_login_ids: string[];
+  delete_dept_codes: string[];
+  orphan_documents_after: number;
+}
+
+/** 지키는 문에 걸려도 200 — aborted_reason이 채워진다 */
+export interface HrSyncResult extends HrSyncCounts {
+  trigger: "manual";
+  ran_at: string;
+  aborted_reason: string | null;
+}
+
+export type HrSyncTrigger = "schedule" | "catch_up" | "manual";
+
+export interface HrSyncRun extends HrSyncCounts {
+  id: number;
+  ran_at: string;
+  trigger: HrSyncTrigger;
+  outcome: "success" | "failure";
+  detail: string | null;
+}
+
+export interface OrphanDocument {
+  id: number;
+  title: string;
+  doc_no: string | null;
+}
+
+export interface OrphanDepartment {
+  dept_code: string;
+  documents: OrphanDocument[];
+}
+
+export function getHrSyncStatus(): Promise<HrSyncStatus> {
+  return apiFetch<HrSyncStatus>("/api/admin/hr-sync");
+}
+
+/** 주소 · 키가 없으면 503 hr_not_configured, 원천이 실패하면 502 hr_source_failed */
+export function previewHrSync(): Promise<HrSyncPreview> {
+  return apiFetch<HrSyncPreview>("/api/admin/hr-sync/preview");
+}
+
+/** 지금 맞추기 — 돌고 있으면 409 hr_sync_running, 마지막 시작 5분 안이면 409 hr_sync_too_soon, 그 밖은 previewHrSync와 같다 */
+export function runHrSync(): Promise<HrSyncResult> {
+  return apiFetch<HrSyncResult>("/api/admin/hr-sync", { method: "POST" });
+}
+
+/** 새 것이 앞 — limit 1..200 */
+export function listHrSyncRuns(limit: number): Promise<HrSyncRun[]> {
+  return apiFetch<HrSyncRun[]>(`/api/admin/hr-sync/runs?limit=${limit}`);
+}
+
+/** HR 설정이 없어도 읽힌다 — 우리 표만 본다 */
+export function listOrphanDepartments(): Promise<OrphanDepartment[]> {
+  return apiFetch<OrphanDepartment[]>("/api/admin/hr-sync/orphans");
 }

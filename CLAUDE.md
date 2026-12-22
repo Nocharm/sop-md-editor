@@ -31,7 +31,7 @@
 npm install && npm run dev                  # :3787, /api는 BACKEND_URL(기본 :8787)로 프록시
 npm run build                               # 경고 0이어야 한다
 npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 전 필수
-node frontend/scripts/pw-smoke.mjs           # 열두 단계 스모크(새 sqlite DB의 backend :8787 — `APP_BACKUP_DIR=./smoke-backups`로, 12단계가 씀 — + frontend :3787 필요, 실행법 frontend/scripts/README.md)
+node frontend/scripts/pw-smoke.mjs           # 열세 단계 스모크(새 sqlite DB의 backend :8787 + 가짜 HR 서버 + frontend :3787 필요 — 전제 env(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN`)와 실행법은 frontend/scripts/README.md)
 # desktop/ — 윈도우 앱(Electron 45). 창을 띄우는 start는 메인 세션만
 npm install                                 # Electron 실행 파일은 첫 실행 때 받는다
 npx vitest run && npm run typecheck && npm run build   # 커밋 전 필수(typecheck = src + test)

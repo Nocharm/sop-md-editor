@@ -1,8 +1,23 @@
 // 관리 화면 모델 단위 시험 — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
 import { describe, expect, it } from "vitest";
 
-import { filterIcons, findBatchRunAt, formatAge, formatBytes, getNextVersion, groupRuleSetsByKind, listMergeTargets, parseRulesJson } from "./admin-model";
-import type { RuleSetEntry } from "./api-admin";
+import {
+  buildRunCountArgs,
+  filterIcons,
+  findBatchRunAt,
+  formatAge,
+  formatBytes,
+  getNextVersion,
+  groupRuleSetsByKind,
+  isPreviewStale,
+  isSampleCapped,
+  listMergeTargets,
+  needsSyncConfirm,
+  parseHrReason,
+  parseRulesJson,
+} from "./admin-model";
+import { MESSAGES } from "./i18n-messages";
+import type { HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
 import type { IconEntry } from "./api-media";
 
 function makeIcon(key: string, status: IconEntry["status"], overrides: Partial<IconEntry> = {}): IconEntry {
@@ -114,5 +129,86 @@ describe("findBatchRunAt", () => {
     const runs = [{ job: "db_backup", outcome: "success", ran_at: "2026-12-22T06:00:00+09:00", detail: null }];
     expect(findBatchRunAt(runs, "db_backup", "success")).toBe("2026-12-22T06:00:00+09:00");
     expect(findBatchRunAt(runs, "db_backup", "failure")).toBeNull();
+  });
+});
+
+const ZERO_COUNTS: HrSyncCounts = {
+  scanned: 0, skipped: 0, duplicates: 0, managed: 0, created: 0, updated: 0, deactivated: 0, reactivated: 0,
+  departments_scanned: 0, departments_skipped: 0, departments_created: 0, departments_updated: 0, departments_deleted: 0,
+};
+
+function makePreview(over: Partial<HrSyncPreview> = {}): HrSyncPreview {
+  return { ...ZERO_COUNTS, would_abort: null, create_login_ids: [], deactivate_login_ids: [], reactivate_login_ids: [], delete_dept_codes: [], orphan_documents_after: 0, ...over };
+}
+
+describe("parseHrReason", () => {
+  it("splits the code from the detail after the first colon", () => {
+    expect(parseHrReason("employees_count_mismatch: 9 != 8")).toEqual({ code: "employees_count_mismatch", detail: "9 != 8" });
+    expect(parseHrReason("source_failed: HTTP 502: bad")).toEqual({ code: "source_failed", detail: "HTTP 502: bad" });
+  });
+
+  it("takes a bare code with no detail", () => {
+    expect(parseHrReason("employees_empty")).toEqual({ code: "employees_empty", detail: null });
+    expect(parseHrReason("internal_error: ")).toEqual({ code: "internal_error", detail: null });
+  });
+
+  it("keeps the whole text as the detail of an unknown code", () => {
+    expect(parseHrReason("brand_new: 3")).toEqual({ code: "unknown", detail: "brand_new: 3" });
+  });
+
+  it("returns null for nothing", () => {
+    expect(parseHrReason(null)).toBeNull();
+    expect(parseHrReason("  ")).toBeNull();
+  });
+
+  it("knows a code by its message, so every reason message has both languages and a new one needs no list", () => {
+    const keys = Object.keys(MESSAGES.en).filter((key) => key.startsWith("admin.directory.reason."));
+    expect(keys.length).toBeGreaterThanOrEqual(9);
+    for (const key of keys) {
+      expect(MESSAGES.ko[key], key).toBeTruthy();
+      const code = key.slice("admin.directory.reason.".length);
+      expect(parseHrReason(code + ": x")?.code, code).toBe(code);
+    }
+  });
+
+  it("does not take an inherited property name as a code", () => {
+    expect(parseHrReason("constructor: 1")).toEqual({ code: "unknown", detail: "constructor: 1" });
+  });
+});
+
+describe("needsSyncConfirm", () => {
+  it("asks when there is no preview yet", () => {
+    expect(needsSyncConfirm(null)).toBe(true);
+  });
+
+  it("asks when the preview shows deactivations or department deletions", () => {
+    expect(needsSyncConfirm(makePreview({ deactivated: 1 }))).toBe(true);
+    expect(needsSyncConfirm(makePreview({ departments_deleted: 2 }))).toBe(true);
+  });
+
+  it("does not ask for a preview that only adds and updates", () => {
+    expect(needsSyncConfirm(makePreview({ created: 8, updated: 2, reactivated: 1, departments_created: 4 }))).toBe(false);
+  });
+});
+
+describe("buildRunCountArgs / isSampleCapped", () => {
+  it("maps the counts to the run-counts message arguments", () => {
+    const args = buildRunCountArgs({ ...ZERO_COUNTS, created: 8, deactivated: 1, departments_created: 4, departments_deleted: 2 });
+    expect(args).toEqual({ created: 8, updated: 0, deactivated: 1, reactivated: 0, depts_created: 4, depts_updated: 0, depts_deleted: 2 });
+  });
+
+  it("says capped only when the total is more than the list shows", () => {
+    expect(isSampleCapped(Array.from({ length: 49 }, String), 49)).toBe(false);
+    expect(isSampleCapped(Array.from({ length: 50 }, String), 50)).toBe(false);
+    expect(isSampleCapped(Array.from({ length: 50 }, String), 51)).toBe(true);
+  });
+});
+
+describe("isPreviewStale", () => {
+  it("is stale only when a run is newer than the preview", () => {
+    expect(isPreviewStale("2026-12-22T10:00:00+09:00", "2026-12-22T10:00:01+09:00")).toBe(true);
+    expect(isPreviewStale("2026-12-22T10:00:00+09:00", "2026-12-22T09:59:59+09:00")).toBe(false);
+    expect(isPreviewStale("2026-12-22T10:00:00+09:00", null)).toBe(false);
+    expect(isPreviewStale("2026-12-22T01:00:00Z", "2026-12-22T10:00:01+09:00")).toBe(true);
   });
 });
