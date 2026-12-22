@@ -1,9 +1,9 @@
-"""그림 표 — icons(아이콘 사전) · assets(문서 그림)."""
+"""그림 표 — icons(아이콘 사전) · icon_aliases(Word 속 그림 파일 → 아이콘) · assets(문서 그림)."""
 
 from datetime import datetime
 from typing import Literal, get_args
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, LargeBinary, String
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Integer, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.clock import now
@@ -37,6 +37,17 @@ class Icon(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
+class IconAlias(Base):
+    """Word 속 이 파일(sha256)을 사람이 이은 아이콘(D62). 그림이 서로 다르니 틀렸을 수 있다 — 다음 문서에는 미리 골라져 보일 뿐이고, 그 아이콘이 합쳐지면 치지 않는다."""
+
+    __tablename__ = "icon_aliases"
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    icon_key: Mapped[str] = mapped_column(ForeignKey("icons.key"))
+    linked_by: Mapped[str] = mapped_column(String(100))  # 마지막에 고른 사람 — 잘못 이은 것을 되짚게
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Asset(Base):
     """문서에 붙은 그림 — id는 "a-" + 8자, 원문에는 asset:<id>로 쓴다(D19). 문서를 지우면 함께 지운다."""
 
@@ -49,5 +60,6 @@ class Asset(Base):
     data: Mapped[bytes] = mapped_column(LargeBinary)
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
+    width_mm: Mapped[float | None] = mapped_column(Float, default=None)  # Word에 놓였던 폭(D61) — 인쇄 꼴만 쓴다, 없으면 칸 폭의 80%
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

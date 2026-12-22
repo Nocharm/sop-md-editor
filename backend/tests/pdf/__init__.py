@@ -13,6 +13,7 @@ from app.documents.models import Revision
 from app.pdf.service import store_revision_pdf
 from app.settings import settings
 
+MM_PER_POINT = 25.4 / 72
 # 문서 머리 — 제목은 본문 글("원료 칭량")과 다르게 두어 본문이 찍혔는지 따로 본다
 FRONT = '---\ndoc_no: "SOP-QA-001"\ntitle: "칭량 SOP"\ntype: SOP\nlang: ko\nrev: "4"\n---\n\n'
 FRONT_EN = '---\ndoc_no: "SOP-QA-001"\ntitle: "Weighing SOP"\ntype: SOP\nlang: en\nrev: "4"\n---\n\n'  # 같은 판의 영어 세트 머리
@@ -41,6 +42,19 @@ def read_text_sizes(data: bytes, text: str) -> list[float]:
                 found.append(font_size * math.hypot(cm[0] * tm[0] + cm[2] * tm[1], cm[1] * tm[0] + cm[3] * tm[1]))
 
         page.extract_text(visitor_text=visit)
+    return found
+
+
+def read_image_widths(data: bytes) -> list[float]:
+    """그림마다 쪽에 찍힌 폭(mm) — 그릴 때의 변환 행렬에서 읽는다."""
+    found: list[float] = []
+    for page in PdfReader(io.BytesIO(data)).pages:
+
+        def visit(operator: bytes, _operands: object, cm: list[float], _tm: object) -> None:
+            if operator == b"Do":
+                found.append(math.hypot(cm[0], cm[1]) * MM_PER_POINT)
+
+        page.extract_text(visitor_operand_before=visit)
     return found
 
 

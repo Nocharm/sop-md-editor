@@ -10,6 +10,7 @@ from app.documents.compare import DiffStatus, FlowNoteKind, FlowNotePart, Word
 from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
 from app.ids import BodyId
+from app.imports.access import ImportAction
 from app.text_input import MAX_SOURCE_CHARS, StoredText
 
 MAX_REASON_CHARS = 500  # 얼림 풀기 사유 — 사건 payload에 그대로 남는다
@@ -79,6 +80,14 @@ class SourceMetaOut(BaseModel):
     updated_by: str
 
 
+class PersonOut(BaseModel):
+    login_id: str
+    name: str = ""  # 직원 행이 없으면 이름 · 부서 넷은 빈 글
+    korean_name: str = ""
+    department: str = ""
+    korean_dept: str = ""
+
+
 class ActiveRoundOut(BaseModel):
     no: int
     state: Literal["draft", "open"]
@@ -88,6 +97,16 @@ class ActiveRoundOut(BaseModel):
 class RevisionReviewOut(BaseModel):
     round: ActiveRoundOut | None  # 지금 검토 차수 — 초안은 여닫을 수 있는 사람(판의 작성자 · 관리자)에게만
     open_counts: dict[str, int]  # 판에 있는 언어마다 열린 의견 수
+
+
+class RevisionImportOut(BaseModel):
+    import_id: int
+    is_confirmed: bool
+    confirmed_by: PersonOut | None
+    confirmed_at: datetime | None
+    must_count: int  # 꼭 볼 것의 수
+    has_file: bool  # 원래 Word가 남아 있다
+    actions: list[ImportAction]  # 서버 판정(app/imports/access.py) — 화면은 이것만 보고 단추를 그린다
 
 
 class RevisionOut(BaseModel):
@@ -105,6 +124,7 @@ class RevisionOut(BaseModel):
     actions: list[RevisionAction]  # 서버 판정(list_revision_actions) — 화면은 이것만 보고 판 단추를 그린다
     addable_langs: list[Lang]  # 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다
     review: RevisionReviewOut
+    imported: RevisionImportOut | None  # Word에서 들여온 판이면
 
 
 class DocumentOut(BaseModel):
