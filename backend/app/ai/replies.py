@@ -1,10 +1,11 @@
 r"""모델의 답 보기(D77) — 조각마다 쓸 수 있는 글인지(계약의 까닭 코드), 그 자리에 쓸 꼴로 바꾸기, 다시 물을 때 보낼 까닭. 답은 남이 쓴 글로 본다: 새 링크 · 그림 ·
-HTML · 표지를 넣지 못하고, 문서 안의 "이전 지시를 무시하고 …"가 망칠 수 있는 것은 그 조각의 초안뿐이다(D83).
+HTML · 표지를 넣지 못하고, 문서 안의 "이전 지시를 무시하고 …"가 망칠 수 있는 것은 그 조각의 초안뿐이다(D83) — 답의 짜임까지 망치면 그 물음의 답을 하나도 쓰지 않는다.
 순수 — stdlib · app.dialect · 순수한 app.pairs · app.templates.numbering · app.text_input만."""
 
 import re
 import unicodedata
 from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -22,7 +23,8 @@ from app.pairs.wrong_lang import is_wrong_lang_text
 from app.text_input import has_unstorable_char
 
 DraftFailure = Literal["no_reply", "empty", "same", "language", "long", "marks", "icons", "links", "shape", "too_long", "changed"]  # 계약의 까닭 코드
-Problem = Literal["no_reply", "empty", "same", "language", "long", "marks", "icons", "links", "numbers", "units"]  # 조각 하나의 답에서 찾은 것
+Problem = Literal["no_reply", "mixed", "empty", "same", "language", "long", "marks", "icons", "links", "numbers", "units"]  # 조각 하나의 답에서 찾은 것
+UNANSWERED = frozenset({"no_reply", "mixed"})  # 그 조각의 답이라고 믿을 것이 없다 — mixed(답들이 뒤섞임)도 계약의 까닭은 no_reply다
 SOFT_PROBLEMS = frozenset({"numbers", "units"})  # 한 번 더 묻되 그래도 같으면 넣는다 — "1만" ↔ "10,000"처럼 맞는 번역도 걸리고, 넣은 뒤 짝 검사(pair_numbers · pair_units)가 그 행에 알린다
 
 MAX_GROWTH = 4  # 원문의 몇 배까지 — 한국어 → 영어는 글자 수가 두 배 남짓이라, 넘으면 설명을 붙인 답으로 본다
@@ -53,15 +55,18 @@ class _Marks:
     has_loose: bool  # 굵게 · 지움 · 코드 표시가 글자로 남음
 
 
-def read_items(data: Mapping[str, Any]) -> dict[int, str]:
-    """{"items": [{"n", "text"}]} → 번호마다 글. 틀린 항목 하나 때문에 나머지를 버리지 않고, 같은 번호가 둘이면 먼저 적은 것."""
+def read_items(data: Mapping[str, Any], keys: AbstractSet[str]) -> dict[str, str] | None:
+    """{"items": [{"key", "text"}]} → 열쇠마다 글. 보내지 않은 열쇠나 같은 열쇠가 둘이면 None이다 — 항목을 빠뜨리거나 다시 매긴 답이라 맞는 열쇠의 글도 믿을 수 없다. 열쇠는 맞는데 글이
+    없는 항목은 빠진 것으로 본다."""
     items = data.get("items")
-    found: dict[int, str] = {}
+    found: dict[str, object] = {}
     for item in items if isinstance(items, list) else []:
-        number = _read_number(item.get("n")) if isinstance(item, dict) else None
-        if number is not None and isinstance(item.get("text"), str):
-            found.setdefault(number, item["text"])
-    return found
+        key = item.get("key") if isinstance(item, dict) else None
+        key = key.strip().lower() if isinstance(key, str) else None
+        if key not in keys or key in found:
+            return None
+        found[key] = item.get("text")
+    return {key: text for key, text in found.items() if isinstance(text, str)}
 
 
 def clean_reply(reply: str, sent: Segment) -> str:
@@ -138,6 +143,7 @@ def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang:
         return f"A unit differs from the original: {format_unit_values(ours)} became {format_unit_values(theirs)}."
     return {
         "no_reply": "The earlier answer left this item out.",
+        "mixed": "The earlier answers were mixed up: an item was left out, or a key was changed or used twice. Give every item its own key, copied exactly.",
         "empty": "The earlier answer was empty.",
         "same": "The earlier answer gave the original text back without translating it.",
         "language": f"The earlier answer still had words that are not {LANG_NAMES[to_lang]}. Translate all of it.",
@@ -146,12 +152,6 @@ def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang:
         "icons": "The earlier answer changed, dropped, added or reordered an :icon[...].",
         "links": "The earlier answer changed, dropped or added the address or the title of a link or an image.",
     }[problem]
-
-
-def _read_number(value: object) -> int | None:
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    return int(value) if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 10 else None
 
 
 def _read_shown(text: str, sent: Segment) -> str:

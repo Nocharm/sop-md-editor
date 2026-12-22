@@ -19,8 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai import llm
 from app.ai.insert import Draft, discard_drafts, plan_insert
 from app.ai.llm import AiBusy, AiDisconnected, AiOff, AiUnavailable, ask_model, load_prompt
-from app.ai.payloads import PayloadContext, Piece, build_context, build_translate_payload, read_sections
-from app.ai.replies import SOFT_PROBLEMS, DraftFailure, check_reply, clean_reply, is_unchanged, read_items
+from app.ai.payloads import PayloadContext, Piece, build_context, build_translate_payload, draw_keys, read_sections
+from app.ai.replies import SOFT_PROBLEMS, UNANSWERED, DraftFailure, Problem, check_reply, clean_reply, is_unchanged, read_items
 from app.ai.targets import DraftTarget, pack
 from app.ai.usage import note_failures
 from app.ai.views import PairView, load_pair_view
@@ -143,7 +143,8 @@ class _Asker:
                 return
 
     async def _ask_batch(self, batch: Sequence[Piece], *, is_retry: bool) -> bool:
-        payload = await run_in_threadpool(build_translate_payload, self.context, batch, is_retry=is_retry)
+        keyed = dict(zip(draw_keys(len(batch)), batch, strict=True))
+        payload = await run_in_threadpool(build_translate_payload, self.context, keyed, is_retry=is_retry)
         while self.is_first or self._has_time():
             try:
                 reply = await ask_model(
@@ -160,7 +161,7 @@ class _Asker:
                     continue
                 return False
             self.is_first, self.stopped = False, None
-            await note_failures(reply.call_id, await run_in_threadpool(_take_replies, batch, reply.data, self.context.mine.lang))
+            await note_failures(reply.call_id, await run_in_threadpool(_take_replies, keyed, reply.data, self.context.mine.lang))
             return True
         self.is_out_of_time = self.stopped is None
         return False
@@ -189,10 +190,10 @@ async def _ask_drafts(
         problem = next((piece.problem for piece in found if piece.problem is not None and piece.problem not in SOFT_PROBLEMS), None)
         if problem is None:
             drafts.append(Draft(target, {piece.number: piece.text or "" for piece in found}, is_ai=bool(found)))
-        elif problem == "no_reply" and target.is_split and asker is not None and asker.is_out_of_time:
-            failed[target.block_id] = "too_long"  # 나눠 물었지만 이 모델의 빠르기로는 한 요청 안에 다 모이지 않는다 — 다시 눌러도 같다
+        elif problem in UNANSWERED:  # 나눠 물었는데 한 요청 안에 다 모이지 않았으면 too_long — 이 모델의 빠르기로는 다시 눌러도 같다
+            failed[target.block_id] = "too_long" if target.is_split and asker is not None and asker.is_out_of_time else "no_reply"
         else:
-            failed[target.block_id] = problem  # type: ignore[assignment]  # SOFT_PROBLEMS를 뺀 Problem은 모두 DraftFailure다
+            failed[target.block_id] = problem  # type: ignore[assignment]  # SOFT_PROBLEMS · UNANSWERED를 뺀 Problem은 모두 DraftFailure다
     if asker is not None and asker.stopped is not None and not any(draft.is_ai for draft in drafts):
         raise asker.stopped  # 넣을 초안이 하나도 없다 — "모델이 빠뜨렸다"가 아니라 모델이 답하지 않았거나 자리가 없던 것이다
     return drafts, failed
@@ -203,18 +204,23 @@ def _list_pieces(other: PairSide, targets: Sequence[DraftTarget]) -> list[Piece]
     return [Piece(target.block_id, number, target.segments[number], sections[target.block_id]) for target in targets for number in target.asked]
 
 
-def _take_replies(batch: Sequence[Piece], data: Mapping[str, Any], to_lang: str) -> dict[str, int]:
-    """답을 조각에 적고 까닭별 수를 돌려준다(사용량 기록 — 글 없이 수만). 둘째 답이 더 나쁘면(숫자만 달랐던 첫 답 뒤에 못 쓸 답) 첫 답을 둔다."""
-    replies = read_items(data)
-    counts: Counter[str] = Counter()
-    for number, piece in enumerate(batch, start=1):
-        text = clean_reply(replies[number], piece.segment) if number in replies else None
-        problem = check_reply(piece.segment, text, to_lang)
-        if problem is not None:
-            counts[problem] += 1
+def _take_replies(keyed: Mapping[str, Piece], data: Mapping[str, Any], to_lang: str) -> dict[str, int]:
+    """답을 조각에 적고 까닭별 수를 돌려준다(사용량 기록 — 글 없이 수만). **답이 뒤섞인 듯하면 하나도 쓰지 않는다**(mixed — 모두 다시 묻는다): 열쇠가 어긋났거나, 빠진 것이 있는데 다른
+    조각의 글도 원문과 안 맞는다 — 하나를 빠뜨리고 글을 한 칸씩 밀어 적으면 이렇게 보이고, 숫자 없는 조각들은 저마다 멀쩡해 보인다. 둘째 답이 더 나쁘면(숫자만 달랐던 첫 답 뒤에 못
+    쓸 답) 첫 답을 둔다."""
+    replies = read_items(data, keyed.keys())
+    results: dict[str, tuple[str | None, Problem | None]] = {}
+    for key, piece in keyed.items():
+        text = clean_reply(replies[key], piece.segment) if replies is not None and key in replies else None
+        results[key] = text, check_reply(piece.segment, text, to_lang)
+    found = {problem for _, problem in results.values() if problem is not None}
+    if replies is None or ("no_reply" in found and len(found) > 1):
+        results = dict.fromkeys(keyed, (None, "mixed"))
+    for key, (text, problem) in results.items():
+        piece = keyed[key]
         if problem is None or problem in SOFT_PROBLEMS or piece.problem not in SOFT_PROBLEMS:
             piece.text, piece.problem = text, problem
-    return dict(counts)
+    return dict(Counter(problem for _, problem in results.values() if problem is not None))
 
 
 def _mark_unchanged_blocks(pieces: Sequence[Piece]) -> None:

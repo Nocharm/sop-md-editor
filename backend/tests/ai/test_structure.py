@@ -1,7 +1,10 @@
 """AI 층의 경계를 소스로 본다 — 망으로 나가는 곳은 client.py 하나, 그것을 부르는 곳은 llm.py 하나, 외부 모델 · SDK · MCP는 코드에도 의존성에도 없다."""
 
 import ast
+import hashlib
 from pathlib import Path
+
+from app.ai import llm
 
 APP = Path(__file__).resolve().parents[2] / "app"
 BACKEND = APP.parent
@@ -62,6 +65,16 @@ def test_no_outside_model_sdk_in_the_code_or_the_requirements() -> None:
 
 def test_the_prompts_are_the_two_files_the_contract_names() -> None:
     assert sorted(path.name for path in (APP / "ai" / "prompts").iterdir()) == ["check.md", "translate.md"]
+
+
+PROMPT_PRINTS = {("translate", 2): "2d8c23fb585b", ("check", 2): "4420ad7771de"}  # (파일, 판) → 글의 지문
+
+
+def test_a_changed_prompt_gets_a_new_version() -> None:
+    """판 번호는 번역 확인의 결과와 함께 남는다(D83) — 같은 번호면 같은 글이어야 한다."""
+    prints = {(name, version): hashlib.sha256(llm.load_prompt(name).encode()).hexdigest()[:12] for name, version in llm.PROMPT_VERSIONS.items()}
+
+    assert prints == PROMPT_PRINTS, "a prompt changed — raise its number in app/ai/llm.py PROMPT_VERSIONS and write the new print here"
 
 
 PURE_MODULES = ("segments", "replies", "targets", "payloads", "insert")

@@ -6,7 +6,7 @@ from typing import get_args
 
 import pytest
 
-from app.ai.replies import SOFT_PROBLEMS, DraftFailure, Problem, check_reply, clean_reply, describe_problem, encode_text, fit_cell, read_items
+from app.ai.replies import SOFT_PROBLEMS, UNANSWERED, DraftFailure, Problem, check_reply, clean_reply, describe_problem, encode_text, fit_cell, read_items
 from app.ai.segments import Segment, SegmentKind
 
 KO = "30분 동안 칭량한다."
@@ -144,8 +144,8 @@ def test_a_box_shows_a_reference_as_letters_so_it_is_turned_into_its_character()
 
 
 def test_every_reason_is_a_contract_code_or_one_that_is_only_asked_again() -> None:
-    assert set(get_args(Problem)) - SOFT_PROBLEMS == set(get_args(DraftFailure)) - {"shape", "too_long", "changed"}
-    assert SOFT_PROBLEMS == {"numbers", "units"}
+    assert set(get_args(Problem)) - SOFT_PROBLEMS - UNANSWERED == set(get_args(DraftFailure)) - {"no_reply", "shape", "too_long", "changed"}
+    assert SOFT_PROBLEMS == {"numbers", "units"} and UNANSWERED == {"no_reply", "mixed"}  # both reach the screen as no_reply
 
 
 def test_the_model_is_told_what_was_wrong_in_one_sentence_without_the_text() -> None:
@@ -161,16 +161,19 @@ def test_the_model_is_told_what_was_wrong_in_one_sentence_without_the_text() -> 
 # --- 답 읽기 -----------------------------------------------------------------------------------------------------------------------
 
 
-def test_one_bad_item_does_not_lose_the_others() -> None:
-    data = {
-        "items": [
-            {"n": 1, "text": "a"}, {"n": "2", "text": "b"}, {"n": 3, "text": None}, {"n": 4}, {"text": "no number"}, "x", None, {"n": True, "text": "bool"},
-            {"n": 1, "text": "the second answer for one"}, {"n": 5, "text": "e", "html": "<b>"}, {"n": 1.0, "text": "float"}, {"n": "9" * 40, "text": "huge"},
-        ]
-    }
+KEYS = {"k47", "r08", "b00"}
 
-    assert read_items(data) == {1: "a", 2: "b", 5: "e"}
-    assert read_items({}) == read_items({"items": None}) == read_items({"items": {"n": 1}}) == {}
+
+def test_an_item_without_a_text_is_only_missing() -> None:
+    data = {"items": [{"key": "k47", "text": "a", "html": "<b>"}, {"key": " R08 ", "text": "b"}, {"key": "b00", "text": None}]}
+
+    assert read_items(data, KEYS) == {"k47": "a", "r08": "b"}
+    assert read_items({}, KEYS) == read_items({"items": None}, KEYS) == read_items({"items": {"key": "k47"}}, KEYS) == {}
+
+
+@pytest.mark.parametrize("odd", [{"key": "x99", "text": "c"}, {"key": "k47", "text": "c"}, {"key": "k47"}, {"key": 1, "text": "c"}, {"n": 2, "text": "c"}, {"text": "c"}, "c", None])
+def test_one_item_nobody_asked_for_makes_the_whole_answer_doubtful(odd: object) -> None:
+    assert read_items({"items": [{"key": "k47", "text": "a"}, odd]}, KEYS) is None
 
 
 def test_a_clause_number_the_model_put_back_is_taken_off() -> None:

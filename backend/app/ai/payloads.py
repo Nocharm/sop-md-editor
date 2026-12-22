@@ -2,7 +2,8 @@
 translate.md와 같아야 한다(tests/ai/test_payloads.py가 대조한다). 순수 — stdlib · 순수한 app.pairs · app.templates.rules만."""
 
 import re
-from collections.abc import Sequence
+import secrets
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from math import sqrt
 from typing import Any
@@ -15,6 +16,8 @@ from app.templates.rules import RuleSet
 MAX_EXAMPLES = 4  # 본보기 짝 — 용어를 앞의 번역과 맞추려고. 늘리면 입력 토큰이 는다
 MAX_EXAMPLE_CHARS = 300  # 본보기 한 쪽의 글자 수 — 긴 문단은 말의 재료보다 자리를 더 쓴다
 MAX_CONTEXT_CHARS = 200  # 앞뒤 글 — 대명사 · 이어지는 문장을 읽을 만큼만
+_KEY_LETTERS = "abcdefghjkmnpqrstuvwxyz"  # i · l · o는 숫자와 헷갈려 잘못 옮겨 적기 쉽다
+_KEY_NUMBERS = 100  # 글자 하나에 두 자리 수(00~99) — 한 물음의 조각 수(40)보다 훨씬 많아야 지어낸 열쇠가 우연히 맞지 않는다
 _EXAMPLE_KINDS = frozenset({"heading", "para", "figure"})  # 글이 하나인 블록 — 표 · 흐름도는 칸이 이어 붙어 본보기가 되지 않는다
 _LETTER_RE = re.compile(r"[^\W\d_]+")
 
@@ -65,9 +68,16 @@ def read_sections(side: PairSide) -> dict[str, str]:
     return sections
 
 
-def build_translate_payload(context: PayloadContext, pieces: Sequence[Piece], *, is_retry: bool = False) -> dict[str, Any]:
-    """한 번에 물을 것 — is_retry면 조각마다 앞의 답이 왜 안 됐는지(problems)도 싣는다."""
-    mine, other = context.mine, context.other
+def draw_keys(count: int) -> list[str]:
+    """조각마다 붙일 짧은 임의 열쇠("k47") — 한 물음 안에서 겹치지 않고 물을 때마다 새로 뽑는다. 차례 번호를 붙이면 모델이 첫 항목을 빠뜨리고 1부터 다시 매겨도 알 길이 없어, 남의 번역이
+    제자리인 듯 들어간다."""
+    drawn = secrets.SystemRandom().sample(range(len(_KEY_LETTERS) * _KEY_NUMBERS), count)
+    return [f"{_KEY_LETTERS[number // _KEY_NUMBERS]}{number % _KEY_NUMBERS:02d}" for number in drawn]
+
+
+def build_translate_payload(context: PayloadContext, keyed: Mapping[str, Piece], *, is_retry: bool = False) -> dict[str, Any]:
+    """한 번에 물을 것(열쇠 → 조각) — is_retry면 조각마다 앞의 답이 왜 안 됐는지(problems)도 싣는다."""
+    mine, other, pieces = context.mine, context.other, list(keyed.values())
     before, after = _read_neighbours(other, pieces[0].block_id, pieces[-1].block_id)
     payload: dict[str, Any] = {
         "from": other.lang,
@@ -77,14 +87,12 @@ def build_translate_payload(context: PayloadContext, pieces: Sequence[Piece], *,
         "examples": [{other.lang: theirs, mine.lang: ours} for theirs, ours in _pick_examples(context, pieces)],
         "before": before,
         "after": after,
-        "items": [
-            {"n": n, "kind": piece.segment.kind, "section": piece.section, "text": piece.segment.text} for n, piece in enumerate(pieces, start=1)
-        ],
+        "items": [{"key": key, "kind": piece.segment.kind, "section": piece.section, "text": piece.segment.text} for key, piece in keyed.items()],
     }
     if is_retry:
         payload["problems"] = [
-            {"n": n, "problem": describe_problem(piece.problem, piece.segment, piece.text, mine.lang)}
-            for n, piece in enumerate(pieces, start=1)
+            {"key": key, "problem": describe_problem(piece.problem, piece.segment, piece.text, mine.lang)}
+            for key, piece in keyed.items()
             if piece.problem is not None
         ]
     return payload

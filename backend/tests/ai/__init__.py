@@ -141,6 +141,7 @@ class FakeModel:
 
     translate: Callable[[dict[str, Any]], str | None] = lambda item: pretend(item["text"])
     on_call: Callable[[int], Awaitable[None]] | None = None
+    mix_up: Callable[[int, list[dict[str, Any]]], list[dict[str, Any]]] | None = None  # 답의 짜임을 망친다 — (물음의 차례, 바른 항목들) → 보낼 항목들
     payloads: list[dict[str, Any]] = field(default_factory=list)
     systems: list[str] = field(default_factory=list)
 
@@ -153,8 +154,11 @@ class FakeModel:
         self.payloads.append(payload)
         if self.on_call is not None:
             await self.on_call(len(self.payloads))
-        texts = [(item["n"], self.translate(item)) for item in payload["items"]]
-        return AiReply(json.dumps({"items": [{"n": n, "text": text} for n, text in texts if text is not None]}, ensure_ascii=False), False, 11, 7)
+        texts = [(item["key"], self.translate(item)) for item in payload["items"]]
+        items = [{"key": key, "text": text} for key, text in texts if text is not None]
+        if self.mix_up is not None:
+            items = self.mix_up(len(self.payloads), items)
+        return AiReply(json.dumps({"items": items}, ensure_ascii=False), False, 11, 7)
 
     @property
     def asked(self) -> list[list[str]]:

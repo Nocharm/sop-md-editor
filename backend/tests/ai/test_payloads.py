@@ -4,8 +4,10 @@ import json
 import re
 from typing import get_args
 
+import pytest
+
 from app.ai.llm import load_prompt
-from app.ai.payloads import MAX_CONTEXT_CHARS, MAX_EXAMPLES, Piece, build_context, build_translate_payload, read_sections
+from app.ai.payloads import MAX_CONTEXT_CHARS, MAX_EXAMPLES, Piece, build_context, build_translate_payload, draw_keys, read_sections
 from app.ai.replies import read_items
 from app.ai.segments import SegmentKind
 from app.ai.targets import list_targets
@@ -21,7 +23,8 @@ def build_payload(ko: str, en: str, *, is_retry: bool = False) -> dict:
     sections = read_sections(other)
     targets = list_targets(mine, other, created_lang="ko", rules=RULES)
     pieces = [Piece(target.block_id, n, target.segments[n], sections[target.block_id]) for target in targets.values() for n in target.asked]
-    return build_translate_payload(build_context(mine, other, doc_type="SOP", rules=RULES), pieces, is_retry=is_retry)
+    keyed = dict(zip(draw_keys(len(pieces)), pieces, strict=True))
+    return build_translate_payload(build_context(mine, other, doc_type="SOP", rules=RULES), keyed, is_retry=is_retry)
 
 
 def test_the_prompt_names_exactly_the_fields_that_are_sent() -> None:
@@ -40,13 +43,26 @@ def test_the_prompt_names_exactly_the_fields_that_are_sent() -> None:
 def test_the_reply_example_of_the_prompt_is_read() -> None:
     example = json.loads(PROMPT.strip().splitlines()[-1])
 
-    assert read_items(example) == {1: "Purpose", 2: "Wear :icon[goggles] safety goggles for at least 30 minutes."}
+    assert read_items(example, {"k47", "r08"}) == {"k47": "Purpose", "r08": "Wear :icon[goggles] safety goggles for at least 30 minutes."}
+
+
+@pytest.mark.parametrize("name", ["translate", "check"])
+def test_the_keys_of_the_examples_look_like_those_that_are_drawn(name: str) -> None:
+    example = json.loads(load_prompt(name).strip().splitlines()[-1])
+
+    assert all(re.fullmatch(r"[a-z]\d\d", item["key"]) for item in example["items"]) and "`n`" not in load_prompt(name)
+
+
+def test_every_piece_gets_a_key_of_its_own_that_says_nothing_about_its_place() -> None:
+    drawn = [draw_keys(40) for _ in range(20)]
+
+    assert all(len(set(keys)) == 40 and all(re.fullmatch(r"[a-hj-km-np-z]\d\d", key) for key in keys) for keys in drawn)
+    assert all(keys != sorted(keys) for keys in drawn) and len({tuple(keys) for keys in drawn}) == 20
 
 
 def test_the_pieces_carry_their_kind_and_the_clause_they_sit_under() -> None:
     items = build_payload(RICH_KO, "")["items"]
 
-    assert [item["n"] for item in items] == list(range(1, len(items) + 1))
     by_text = {item["text"]: (item["kind"], item["section"]) for item in items}
     assert by_text["안전"] == ("heading", "1 목적")  # a title sits under the title above it
     assert by_text["영점을 맞춘다."] == ("text", "1.1 안전") and by_text["혼합"] == ("cell", "1.1 안전")
@@ -98,4 +114,5 @@ def test_examples_are_confirmed_pairs_that_look_like_the_pieces() -> None:
 
 def test_problems_come_only_with_the_second_question() -> None:
     assert "problems" not in build_payload("글 {#b-p001}\n", "")
-    assert build_payload("글 {#b-p001}\n", "", is_retry=True)["problems"] == [{"n": 1, "problem": "The earlier answer left this item out."}]
+    again = build_payload("글 {#b-p001}\n", "", is_retry=True)
+    assert again["problems"] == [{"key": again["items"][0]["key"], "problem": "The earlier answer left this item out."}]
