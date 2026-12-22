@@ -4,16 +4,21 @@ import hashlib
 import logging
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 
 from app.db import SessionLocal
 from app.dialect import build_doc_tree, parse_document
 from app.documents.models import Document
 from app.imports import service
 from app.imports.models import WordImport, WordImportImage
+from app.imports.schemas import ImportOut
+from app.imports.views import load_import_out, load_import_preview
 from app.media.models import Asset, Icon
 from app.pdf.service import find_media
 from tests.documents import DocIds, as_user, get_source, list_events, list_snapshots, put_source, run_async
@@ -22,6 +27,7 @@ from tests.imports import (
     build_korean_docx,
     build_two_language_docx,
     call,
+    choose_icons,
     create_document,
     get_preview,
     icon_line,
@@ -275,6 +281,75 @@ def test_a_failure_halfway_leaves_nothing_behind(client: TestClient, monkeypatch
     monkeypatch.setattr(service, "add_asset", real)
     create_document(client, view)
     assert run_async(client, count_rows) == (before[0] + 1, before[1] + 1, before[2] + 1)
+
+
+def test_a_database_error_passes_as_it_is_and_leaves_nothing(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """교착처럼 사람이 고칠 수 없는 오류를 업무 거절로 꾸미지 않는다 — 다시 누르면 되고, 그때까지 아무것도 남지 않는다."""
+    view = read_import(client, make_two_language_file())
+    choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "new", "key": "imp-deadlock"}})
+    real = service.set_icon_alias
+
+    async def fail(*args: object, **kwargs: object) -> None:
+        raise OperationalError("INSERT", {}, Exception("synthetic deadlock"))
+
+    monkeypatch.setattr(service, "set_icon_alias", fail)
+    with pytest.raises(OperationalError):
+        post_document(client, view)
+
+    assert load_rows(client, select(Icon.key).where(Icon.key == "imp-deadlock")) == []
+    assert (call(client, "GET", f"/{view['id']}").json()["state"], load_rows(client, select(WordImport.revision_id).where(WordImport.id == view["id"]))) == ("read", [None])
+    monkeypatch.setattr(service, "set_icon_alias", real)
+    create_document(client, view)
+
+
+def test_rows_other_documents_also_write_are_written_last_and_in_one_order(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """같은 아이콘들이 든 문서 둘을 동시에 만들어도 서로의 잠금을 엇갈려 기다리지 않는다 — 그림(내 것)을 먼저, 아이콘 · 별칭은 파일 해시 차례로."""
+    media = {f"mark{number}.png": make_picture() for number in range(5)} | {"photo.png": make_picture(120, 80)}
+    view = read_import(client, build_korean_docx(*(icon_line(f"mark{number}.png", "작업한다.") for number in range(5)), picture_line("photo.png"), media=media))
+    choose_icons(client, view["id"], {item["sha256"]: {"action": "new", "key": f"imp-order-{index}"} for index, item in enumerate(view["icons"])})
+    written: list[str] = []
+
+    def watch(name: str) -> None:
+        real = getattr(service, name)
+
+        def record(*args: Any, **kwargs: Any) -> Any:
+            written.append("picture" if name == "add_asset" else hashlib.sha256(kwargs["data"]).hexdigest() if name == "add_icon" else kwargs["sha256"])
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(service, name, record)
+
+    for name in ("add_asset", "add_icon", "set_icon_alias"):
+        watch(name)
+    create_document(client, view)
+
+    files = sorted(item["sha256"] for item in view["icons"])
+    assert len(files) == 5 and written == ["picture", *(sha256 for file in files for sha256 in (file, file))]
+
+
+def test_looking_while_the_document_is_being_made_answers_with_the_document(client: TestClient) -> None:
+    """화면이 행을 읽은 바로 뒤에 다른 탭이 만들거나 버렸다 — 지운 그림을 찾다 오류가 나지 않고 지금 상태를 준다."""
+    made, thrown = (read_import(client, make_two_language_file()) for _ in range(2))
+
+    async def look() -> tuple[ImportOut, list[tuple[int, str]]]:
+        refused = []
+        async with SessionLocal() as viewer, SessionLocal() as reader, SessionLocal() as other:
+            seen, gone = [await service.load_import(viewer, view["id"], "qa.member") for view in (made, thrown)]
+            previewed = await service.load_import(reader, made["id"], "qa.member")
+            await service.create_document(
+                other, import_id=made["id"], actor="qa.member", kind="SOP", dept_code=None, created_lang="ko", layout=made["layout"], head={}
+            )
+            await service.delete_import(other, import_id=thrown["id"], actor="qa.member")
+            shown = await load_import_out(viewer, seen)
+            for answer in (load_import_out(viewer, gone), load_import_preview(reader, previewed, "ko")):
+                with pytest.raises(HTTPException) as refusal:
+                    await answer
+                refused.append((refusal.value.status_code, refusal.value.detail["code"]))  # type: ignore[index]
+        return shown, refused
+
+    shown, refused = run_async(client, look)
+
+    assert (shown.state, shown.images, shown.has_file) == ("created", [], True) and shown.document_id is not None
+    assert refused == [(404, "import_not_found"), (409, "import_used")]
 
 
 def test_pressing_create_twice_makes_one_document(client: TestClient) -> None:

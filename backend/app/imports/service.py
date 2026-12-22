@@ -36,6 +36,7 @@ from app.pdf.service import find_media
 from app.sysadmin import is_sysadmin
 from app.text_input import MAX_SOURCE_CHARS
 from app.word.audit import MUST
+from app.word.blocks import WHY_ICON_KEY
 from app.word.draft import ImportDraft
 from app.word.types import MAX_FILE_BYTES
 
@@ -58,7 +59,7 @@ async def read_upload(session: AsyncSession, *, actor: str, file: UploadFile) ->
         icons = await load_icon_files(session)
         await session.commit()  # 읽는 동안(1분까지) DB 연결을 쥐지 않는다
         columns, images = await _check_draft(
-            await read_word(data, file_name=file_name, layout=None, icons=icons.keys), known=icons.keys, aliases=icons.aliases, stored=frozenset()
+            await read_word(data, file_name=file_name, layout=None, icons=icons.keys), aliases=icons.aliases, stored=frozenset()
         )
         row = WordImport(
             file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), size=len(data), data=data, state="read", choices={}, created_by=actor, **columns
@@ -84,9 +85,7 @@ async def change_layout(session: AsyncSession, *, import_id: int, actor: str, la
         known = {sha256: key for sha256, key in icons.keys.items() if sha256 not in found[2]}
         stored = frozenset(await session.scalars(select(WordImportImage.asset_id).where(WordImportImage.import_id == import_id)))
         await session.commit()
-        columns, images = await _check_draft(
-            await read_word(found[0], file_name=found[1], layout=layout, icons=known), known=known, aliases=icons.aliases, stored=stored
-        )
+        columns, images = await _check_draft(await read_word(found[0], file_name=found[1], layout=layout, icons=known), aliases=icons.aliases, stored=stored)
         row = await _lock_draft_row(session, import_id, actor)
         for name, value in columns.items():
             setattr(row, name, value)
@@ -95,10 +94,8 @@ async def change_layout(session: AsyncSession, *, import_id: int, actor: str, la
     return row
 
 
-async def _check_draft(
-    draft: ImportDraft, *, known: Mapping[str, str], aliases: Mapping[str, str], stored: AbstractSet[str]
-) -> tuple[dict[str, Any], list[CheckedImage]]:
-    """초안 → (행의 칸, 아직 담지 않은 그림). known은 읽을 때 준 아는 아이콘, aliases는 사람이 전에 이어 둔 파일, stored는 이미 담은 그림.
+async def _check_draft(draft: ImportDraft, *, aliases: Mapping[str, str], stored: AbstractSet[str]) -> tuple[dict[str, Any], list[CheckedImage]]:
+    """초안 → (행의 칸, 아직 담지 않은 그림). aliases는 사람이 전에 이어 둔 파일, stored는 이미 담은 그림.
 
     그림 검사는 행을 잠그기 전에 한다 — 수십 장이면 몇 초가 걸린다. 초안은 여기서 놓아야 그림을 담는 대로 메모리가 빈다.
     """
@@ -109,9 +106,8 @@ async def _check_draft(
         "sources": {source.lang: source.text for source in draft.sources},
         "report": [asdict(item) for item in draft.report],
         "images": [{"asset_id": image.asset_id, "sha256": image.sha256, "kind": image.kind, "width_mm": image.width_mm} for image in draft.images],
-        # 이름을 고르지 않고 만든 아이콘의 열쇠는 읽기가 붙이는 임시 열쇠와 같아 사전에 있어도 모르는 것으로 온다.
         # 이어 둔 것은 읽을 때의 것을 적어 둔다 — 화면을 연 뒤에 남이 이은 것이 본 적 없이 문서에 들어가지 않게
-        "icons": [{**asdict(icon), "alias_key": aliases.get(icon.sha256)} for icon in draft.icons if icon.sha256 not in known],
+        "icons": [{**asdict(icon), "alias_key": aliases.get(icon.sha256)} for icon in draft.icons],
         "counts": {name: number for name, number in draft.counts if _COUNT_NAME_RE.fullmatch(name)},
     }
     return columns, await check_images(image for image in draft.images if image.asset_id not in stored)
@@ -159,19 +155,40 @@ def _require_unused(row: WordImport) -> WordImport:
     return row
 
 
+class DraftGone(Exception):
+    """행을 읽은 뒤에 그 들여오기가 문서가 됐거나 버려져 그림이 없다 — 행을 잠그지 않고 보는 쪽에서만 난다."""
+
+
+async def load_open_draft(session: AsyncSession, row: WordImport) -> Draft | None:
+    """잠그지 않고 볼 때 — 이미 문서가 됐으면 None. 행을 읽은 바로 뒤에 그렇게 됐으면 row도 지금 것으로 바꿔, 화면이 오류 대신 지금 상태를 받게 한다."""
+    if row.state != "read":
+        return None
+    try:
+        return await load_draft(session, row)
+    except DraftGone:
+        if await session.get(WordImport, row.id, populate_existing=True) is None:
+            raise_rule(404, "import_not_found")
+        if row.state == "read":  # 만들지도 버리지도 않았는데 그림이 없다 — 우리 잘못이라 그대로 올린다
+            raise
+        return None
+
+
 async def load_draft(session: AsyncSession, row: WordImport) -> Draft:
     """원문을 만드는 데 드는 것 — 그림은 바이트 없이. 다른 배치에서만 쓰던 그림의 행은 남아 있어도 뺀다."""
     query = select(WordImportImage.asset_id, WordImportImage.media_type, WordImportImage.size, WordImportImage.is_given_up)
     states = {asset_id: rest for asset_id, *rest in (await session.execute(query.where(WordImportImage.import_id == row.id))).tuples()}
+    if any(image["asset_id"] not in states for image in row.images):
+        raise DraftGone
     pictures = {
         image["asset_id"]: Picture(image["asset_id"], image["sha256"], image["kind"], image["width_mm"], *states[image["asset_id"]]) for image in row.images
     }
     return Draft(sources=row.sources or {}, report=row.report, pictures=pictures, icons=row.icons, choices=row.choices)
 
 
-async def compose_draft(session: AsyncSession, draft: Draft, *, asset_names: Mapping[str, str] | None = None) -> Composed:
+async def compose_draft(session: AsyncSession, draft: Draft, **names: Mapping[str, str]) -> Composed:
+    """names는 만들 때의 새 자산 id(compose_import의 asset_names · icon_asset_names). 긴 원문의 해석이 다른 요청을 막지 않게 스레드에서."""
     files = await load_icon_files(session)
-    return await run_in_threadpool(compose_import, draft, known=files.keys, ends=files.ends, asset_names=asset_names or {})  # 긴 원문의 해석이 다른 요청을 막지 않게
+    return await run_in_threadpool(compose_import, draft, known=files.keys, ends=files.ends, **names)
 
 
 # --- 고르기 ---
@@ -239,7 +256,9 @@ async def read_image(session: AsyncSession, *, import_id: int, login_id: str, as
     """그림 바이트와 종류 — 바꾼 PNG가 있으면 그것, 아직 바꾸지 않은 원래 바이트면 종류가 None."""
     picture = await _load_picture_row(session, await load_import(session, import_id, login_id), asset_id)
     data = await session.scalar(select(WordImportImage.data).where(WordImportImage.import_id == import_id, WordImportImage.asset_id == asset_id))
-    return picture.media_type, data or b""
+    if data is None:  # 두 번 묻는 사이 문서가 됐거나 버렸다
+        raise_rule(404, "asset_not_found")
+    return picture.media_type, data
 
 
 async def _load_picture_row(session: AsyncSession, row: WordImport, asset_id: str) -> WordImportImage:
@@ -275,9 +294,10 @@ async def create_document(
     draft = await load_draft(session, row)
     if created_lang not in draft.sources:
         raise_rule(404, "source_not_found")
-    # 초안의 그림 이름은 파일 내용에서 나와 같은 그림을 쓴 다른 문서와 겹친다 — 문서마다 새 id로
+    # 초안의 그림 이름은 파일 내용에서 나와 같은 그림을 쓴 다른 문서와 겹친다 — 문서마다 새 id로. 보통 그림으로 둔 아이콘은 찍을 폭이 달라 따로 받는다
     names = {asset_id: await draw_asset_id(session) for asset_id in draft.pictures}
-    composed = await compose_draft(session, draft, asset_names=names)
+    icon_names = {asset_id: await draw_asset_id(session) for asset_id in draft.pictures}
+    composed = await compose_draft(session, draft, asset_names=names, icon_asset_names=icon_names)
     if composed.pending:
         raise_rule(409, "import_images_pending", count=len(composed.pending))
     heads = {lang: {**read_head(row, lang), **head.get(lang, {}), "type": rule_set.kind} for lang in composed.sources}
@@ -290,8 +310,9 @@ async def create_document(
         created_lang=created_lang, sources={lang: final.text for lang, final in finals.items()}, front_matter=front_matter,
         event="import", payload={"import_id": row.id, "layout": row.layout, "langs": list(finals)},
     )  # fmt: skip
+    # 아이콘과 별칭은 다른 사람의 만들기와 같은 행을 두고 다툰다 — 오래 걸리는 그림을 먼저 넣어 잠근 시간을 줄인다
+    await _add_assets(session, row, draft, names, icon_names, {asset_id for final in finals.values() for asset_id in final.asset_ids}, document.id, actor)
     await _add_icons(session, row, composed, {key for final in finals.values() for key in final.icon_keys}, actor)
-    await _add_assets(session, row, draft, composed, names, {asset_id for final in finals.values() for asset_id in final.asset_ids}, document.id, actor)
     row.report = locate_report(composed.report, {lang: final.parsed for lang, final in finals.items()})
     row.must_count = sum(item["level"] == MUST for item in row.report)
     row.revision_id, row.sources, row.images, row.icons, row.choices = revision.id, None, [], [], {}
@@ -320,13 +341,14 @@ async def _add_icons(session: AsyncSession, row: WordImport, composed: Composed,
     """새 임시 아이콘과 별칭 — 별칭은 Word 속 파일의 해시라, PNG로 바꿔 등록한 아이콘도 다음 문서의 원래 그림과 맞는다.
 
     사람이 고른 것은 앞의 별칭을 갈음한다. 고르지 않아 생긴 아이콘은 그 사이 남이 고른 별칭을 덮지 않고, 미리 골라진 것을 그대로 둔 것은 고른 것이 아니라 두고 간다.
+    같은 아이콘이 든 문서 둘을 동시에 만들 때 서로를 기다리지 않게(교착) 늘 파일 해시 차례로 쓴다.
     """
     aliases = (await load_icon_files(session)).aliases
-    for plan in composed.icons:
+    for plan in sorted(composed.icons, key=lambda plan: plan.sha256):
         key, media_type = plan.swap.value, plan.picture.media_type
         needs_alias = plan.swap.kind == "icon" and plan.sha256 in row.choices
         if plan.new_key is not None:
-            if key not in used or media_type is None:
+            if media_type is None or key not in used and key != WHY_ICON_KEY:  # Why는 상자가 되어 원문에 표시가 남지 않는다
                 continue
             if await session.get(Icon, key) is not None:
                 raise_rule(409, "icon_exists")
@@ -343,20 +365,19 @@ async def _add_icons(session: AsyncSession, row: WordImport, composed: Composed,
 
 
 async def _add_assets(
-    session: AsyncSession, row: WordImport, draft: Draft, composed: Composed, names: Mapping[str, str], used: AbstractSet[str], document_id: int, actor: str
+    session: AsyncSession, row: WordImport, draft: Draft, names: Mapping[str, str], icon_names: Mapping[str, str], used: AbstractSet[str], document_id: int, actor: str
 ) -> None:
-    """원문에 남은 그림만 문서의 자산으로 — 하나씩 읽고 넣어 바이트가 메모리에 쌓이지 않게."""
-    from_icons = {plan.picture.asset_id for plan in composed.icons if plan.swap.kind == "image"}
+    """원문에 남은 그림만 문서의 자산으로 — 하나씩 읽고 넣어 바이트가 메모리에 쌓이지 않게. 큰 그림으로도 아이콘으로도 쓰인 파일은 폭이 다른 자산 둘이 된다."""
     for number, (asset_id, picture) in enumerate(draft.pictures.items(), start=1):
-        if names[asset_id] not in used or picture.media_type is None:
-            continue
-        _, data = await read_image(session, import_id=row.id, login_id=actor, asset_id=asset_id)
-        width_mm = picture.width_mm or (ICON_WIDTH_MM if asset_id in from_icons else None)
-        add_asset(
-            session, asset_id=names[asset_id], actor=actor, document_id=document_id, filename=f"image-{number}.{FILE_EXTENSIONS[picture.media_type]}",
-            media_type=picture.media_type, data=data, width_mm=width_mm,
-        )  # fmt: skip
-        await session.flush()
+        for new_id, prefix, width_mm in ((names[asset_id], "image", picture.width_mm or None), (icon_names[asset_id], "icon", ICON_WIDTH_MM)):
+            if new_id not in used or picture.media_type is None:
+                continue
+            _, data = await read_image(session, import_id=row.id, login_id=actor, asset_id=asset_id)
+            add_asset(
+                session, asset_id=new_id, actor=actor, document_id=document_id, filename=f"{prefix}-{number}.{FILE_EXTENSIONS[picture.media_type]}",
+                media_type=picture.media_type, data=data, width_mm=width_mm,
+            )  # fmt: skip
+            await session.flush()
 
 
 def locate_report(report: Sequence[ReportLine], parsed: Mapping[str, ParsedDocument]) -> list[ReportLine]:

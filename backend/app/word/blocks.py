@@ -65,7 +65,7 @@ from app.word.text import (
 )
 from app.word.types import ImageRef, ListNumber, Node, Paragraph, Shape, ShapeDrawing, Table, WordTree
 
-WHY_ICON_KEY = "why"  # 아이콘 사전에서 Why 표시의 열쇠 — 번호 목록 항목 안에서 이 아이콘으로 시작하는 문단은 :::why 상자가 된다(D55)
+WHY_ICON_KEY = "why"  # 아이콘 사전에서 Why 표시의 열쇠 — 이 아이콘으로 시작하는 문단이 상자가 되는 때는 is_why_paragraph
 MOVED_TABLE = "(↓)"  # 표 안의 표가 있던 칸 — 그 표는 바깥 표 바로 아래에 따로 둔다(D57)
 MIN_TITLES = 2  # 번호 없는 제목 스타일의 줄이 이만큼이면 그것으로 장을 여는 문서다
 MAX_STYLED_CHARS = 120  # 제목 스타일이 걸렸어도 이보다 길면 본문이다
@@ -1044,8 +1044,8 @@ class _Assembler:
         elif entry.level and entry.role != "inside" and mark is None and _is_title(entry):
             self._add_heading(entry, pieces, (), entry.level)
             return
-        elif pieces and pieces[0].kind == "icon" and pieces[0].key == WHY_ICON_KEY and tracker.is_ordered:
-            block.is_why, block.depth, pieces = True, tracker.depth, tidy_pieces(pieces[1:])
+        elif _starts_why(pieces, in_numbered_item=tracker.is_ordered):
+            block.depth = tracker.depth  # 앞 항목에 딸린 글 — 상자가 될지는 목록이 다 맺어진 뒤에 정한다(open_whys)
         elif entry.role == "inside":
             block.depth = tracker.depth
         else:
@@ -1069,6 +1069,17 @@ class _Assembler:
 
 def _add_label(pieces: Sequence[Piece], label: str) -> list[Piece]:
     return tidy_pieces([Piece("text", f"{label} ", bold=is_all_bold(pieces)), *pieces])
+
+
+def is_why_paragraph(icon_key: str, *, has_rest: bool, in_numbered_item: bool) -> bool:
+    """이 아이콘으로 시작하는 문단이 :::why 상자가 되는가(D55) — 번호 목록 항목 안이고, 아이콘 뒤에 남는 것이 있을 때. 읽을 때와, 들여온 뒤 사람이 그림을 Why에
+    이을 때(app.imports.swaps)가 이 판정을 함께 쓴다."""
+    return icon_key == WHY_ICON_KEY and has_rest and in_numbered_item
+
+
+def _starts_why(pieces: Sequence[Piece], *, in_numbered_item: bool) -> bool:
+    is_icon = bool(pieces) and pieces[0].kind == "icon"
+    return is_icon and is_why_paragraph(pieces[0].key, has_rest=bool(tidy_pieces(pieces[1:])), in_numbered_item=in_numbered_item)
 
 
 def nest_between_items(blocks: Sequence[Block]) -> None:
@@ -1113,6 +1124,21 @@ def _nest(blocks: Sequence[Block], item: Block) -> None:
         is_outside = is_outside or block.scope != item.scope or (not block.marker and block.depth < item.depth)
         if is_outside:
             block.depth = min(block.depth + item.depth, MAX_LIST_DEPTH)
+
+
+def open_whys(blocks: Sequence[Block]) -> None:
+    """번호 항목 안에서 Why 아이콘으로 시작하는 문단을 :::why 상자로. 항목 바로 뒤(사이에 Why뿐)에 밖으로 나와 있던 문단은 그 항목 안으로 들인다 — 두 언어를 연달아 쓴
+    문서에서는 다른 언어의 글이 사이에 있어 차례로 읽을 때는 모른다. 어느 항목 안인지는 nest_between_items까지 끝나야 정해지고, 쓰는 쪽(markdown)이 여닫는 차례로 본다."""
+    opened: list[str] = []  # 앞 블록까지 열려 있는 항목들의 표시("-" · "1")
+    for block in blocks:
+        if block.marker:
+            del opened[max(min(block.depth, len(opened) + 1) - 1, 0) :]
+            opened.append(block.marker)
+            continue
+        if block.kind == "para" and _starts_why(block.pieces, in_numbered_item="1" in opened):
+            block.depth = block.depth if "1" in opened[: block.depth] else len(opened)
+            block.is_why, block.pieces = True, tidy_pieces(block.pieces[1:])
+        del opened[block.depth :]
 
 
 def _nest_after_last(blocks: Sequence[Block], runs: Iterable[_Run]) -> None:

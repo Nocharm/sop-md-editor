@@ -4,15 +4,16 @@
 """
 
 import re
-from collections.abc import Container, Mapping, Sequence
+from collections import Counter
+from collections.abc import Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
 
-from app.dialect.markers import BLOCK_ID_PATTERN
-from app.imports.swaps import Swap, swap_media
+from app.dialect.markers import MARKER_RE
+from app.imports.swaps import Swap, Swapped, swap_media
 from app.media.images import MAX_ICON_BYTES
-from app.word.audit import MUST, NOTE
+from app.word.audit import MAX_REPORT_CHARS, MUST, NOTE, REPORT_LEVELS
 
 IconAction = Literal["link", "new", "image", "drop"]
 ReportLine = dict[str, Any]  # {code, level, lang, block_id, text, count} — 자리가 없으면 lang · block_id가 ""
@@ -23,7 +24,6 @@ CHOICE_REPORT_LEVELS: Mapping[str, str] = {
     "icon_dropped": NOTE,  # 빼기로 고른 아이콘(count = 쓰인 수)
 }
 ASSET_REF_RE = re.compile(r"\(asset:(a-[a-z0-9]{8})\)")
-_MARKER_RE = re.compile(r"\{#(" + BLOCK_ID_PATTERN + r")\}")
 
 
 @dataclass(frozen=True)
@@ -73,26 +73,28 @@ class Composed:
 
 
 def compose_import(
-    draft: Draft, *, known: Mapping[str, str], ends: Mapping[str, str], asset_names: Mapping[str, str] = MappingProxyType({})
+    draft: Draft,
+    *,
+    known: Mapping[str, str],
+    ends: Mapping[str, str],
+    asset_names: Mapping[str, str] = MappingProxyType({}),
+    icon_asset_names: Mapping[str, str] = MappingProxyType({}),
 ) -> Composed:
-    """known은 그림 파일 sha256 → 사전 열쇠(지금의 사전 — 읽은 뒤에 등록됐을 수 있다), ends는 합쳐진 열쇠 → 끝 열쇠, asset_names는 만들 때의 새 자산 id."""
+    """known은 그림 파일 sha256 → 사전 열쇠(지금의 사전 — 읽은 뒤에 등록됐을 수 있다), ends는 합쳐진 열쇠 → 끝 열쇠. asset_names는 만들 때의 새 자산 id,
+    icon_asset_names는 보통 그림으로 둔 아이콘의 것 — 같은 파일이 큰 그림으로도 쓰이면 찍을 폭이 달라 자산이 둘이다."""
     by_file = {picture.file_sha256: picture for picture in draft.pictures.values()}
-    icons = tuple(_plan_icon(icon, draft.choices.get(icon["sha256"]), by_file[icon["sha256"]], known, ends, asset_names) for icon in draft.icons)
-    swaps = {f"icon:{icon['key']}": plan.swap for icon, plan in zip(draft.icons, icons, strict=True)}
-    swaps.update((f"asset:{old}", Swap("image", new)) for old, new in asset_names.items())
-    swaps.update((f"asset:{asset_id}", Swap("missing")) for asset_id, picture in draft.pictures.items() if picture.is_given_up)
+    icons = tuple(_plan_icon(icon, draft.choices.get(icon["sha256"]), by_file[icon["sha256"]], known, ends, icon_asset_names) for icon in draft.icons)
+    plans = {f"icon:{icon['key']}": plan.swap for icon, plan in zip(draft.icons, icons, strict=True)}
+    plans.update((f"asset:{asset_id}", _plan_picture(picture, asset_names)) for asset_id, picture in draft.pictures.items())
+    swaps = {token: swap for token, swap in plans.items() if swap is not None}
     swapped = {lang: swap_media(source, lang, swaps) for lang, source in draft.sources.items()}
-    added = [
-        {"code": "image_unusable", "level": MUST, "lang": lang, "block_id": block_id, "text": "", "count": count}
-        for lang, item in swapped.items()
-        for block_id, count in item.missing.items()
-    ]
+    added = list(_list_swap_lines(swapped, swaps))
     if dropped := sum(plan.count for plan in icons if plan.swap.kind == "drop"):
-        added.append({"code": "icon_dropped", "level": NOTE, "lang": "", "block_id": "", "text": "", "count": dropped})
+        added.append(_make_line("icon_dropped", "", "", dropped))
     pending = _find_pending(draft, icons)
     return Composed(
         sources={lang: item.source for lang, item in swapped.items()},
-        report=sort_report([*draft.report, *added], list(draft.sources.values())),
+        report=sort_report([*draft.report, *added], rank_blocks(list(draft.sources.values()))),
         icons=icons,
         pending=pending,
         unconverted=pending | {plan.picture.asset_id for plan in icons if _is_raw(plan.picture)},
@@ -132,6 +134,26 @@ def _pick_key(key: str, sha256: str, taken: Container[str]) -> str:
     return next((name for name in (key, *turns) if name not in taken), key)
 
 
+def _plan_picture(picture: Picture, asset_names: Mapping[str, str]) -> Swap | None:
+    """글 사이나 제 줄의 그림 하나를 어떻게 할지 — 할 것이 없으면 None."""
+    if picture.is_given_up:
+        return Swap("missing")
+    return Swap("image", asset_names[picture.asset_id]) if picture.asset_id in asset_names else None
+
+
+def _list_swap_lines(swapped: Mapping[str, Swapped], swaps: Mapping[str, Swap]) -> Iterator[ReportLine]:
+    """표시를 바꾸며 생긴 꼭 볼 것 — 그림이 빠진 자리와, 끝내 달리 읽히는 블록."""
+    for lang, item in swapped.items():
+        missing = sum((Counter(places) for token, places in item.uses.items() if token in swaps and swaps[token].kind == "missing"), Counter())
+        yield from (_make_line("image_unusable", lang, block_id, count) for block_id, count in missing.items())
+        yield from (_make_line("text_lost", lang, block_id, len("".join(text.split())), text[:MAX_REPORT_CHARS]) for block_id, text in item.broken.items())
+
+
+def _make_line(code: str, lang: str, block_id: str, count: int, text: str = "") -> ReportLine:
+    level = CHOICE_REPORT_LEVELS.get(code) or REPORT_LEVELS[code]
+    return {"code": code, "level": level, "lang": lang, "block_id": block_id, "text": text, "count": count}
+
+
 def _find_pending(draft: Draft, icons: Sequence[IconPlan]) -> frozenset[str]:
     """바꿔야 하는데 아직 안 바꾼 그림 — 있는 아이콘에 잇거나 뺀 아이콘의 그림은 쓰이지 않으니 기다리지 않는다."""
     used = {plan.picture.asset_id for plan in icons if plan.new_key is not None or plan.swap.kind == "image"}
@@ -143,15 +165,15 @@ def _is_raw(picture: Picture) -> bool:
     return picture.media_type is None and not picture.is_given_up
 
 
-def sort_report(report: Sequence[ReportLine], sources: Sequence[str]) -> list[ReportLine]:
-    """꼭 볼 것 먼저, 그 안은 문서 차례 — 틀리면 나머지가 모두 틀리는 배치는 맨 앞, 자리가 없는 것은 맨 뒤. 읽은 차례(convert.build_draft)와 같다."""
-    ranks = _rank_blocks([_MARKER_RE.findall(source) for source in sources])
+def sort_report(report: Sequence[ReportLine], ranks: Mapping[str, tuple[int, int]]) -> list[ReportLine]:
+    """꼭 볼 것 먼저, 그 안은 문서 차례(rank_blocks) — 틀리면 나머지가 모두 틀리는 배치는 맨 앞, 자리가 없는 것은 맨 뒤. 읽은 차례(convert.build_draft)와 같다."""
     last = (len(ranks) + 1, 0)
     return sorted(report, key=lambda item: (item["level"] != MUST, item["code"] != "layout_guessed", ranks.get(item["block_id"], last)))
 
 
-def _rank_blocks(orders: Sequence[Sequence[str]]) -> dict[str, tuple[int, int]]:
+def rank_blocks(sources: Sequence[str]) -> dict[str, tuple[int, int]]:
     """두 원문의 블록을 한 차례로 — 번역 짝은 같은 표지라 겹치고, 한쪽에만 있는 블록은 제 원문의 앞 블록 바로 뒤다."""
+    orders = [[found[1] for found in MARKER_RE.finditer(source)] for source in sources]
     ranks = {block_id: (index, 0) for index, block_id in enumerate(orders[0])} if orders else {}
     for order in orders[1:]:
         at = (-1, 0)

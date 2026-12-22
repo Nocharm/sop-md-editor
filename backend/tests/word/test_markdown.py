@@ -100,6 +100,13 @@ def test_struck_text_stays_struck_when_other_formats_cannot_be_written() -> None
     assert written.findings == ()
 
 
+def test_a_tilde_before_struck_text_does_not_open_a_code_block() -> None:
+    """~ 뒤의 ~~지운 글~~은 줄 머리에서 울타리 ~~~로 읽혀 문서 끝까지 코드가 된다."""
+    written = write(Block("para", pieces=[Piece("text", "~"), Piece("text", "지운 글", strike=True)]))
+
+    assert body_of(written) == "\\~~~지운 글~~ {#b-0001}" and written.findings == ()
+
+
 def test_struck_text_that_cannot_stay_struck_is_reported() -> None:
     written = write(Block("para", pieces=[Piece("text", "지운 값 ~", strike=True)]))
 

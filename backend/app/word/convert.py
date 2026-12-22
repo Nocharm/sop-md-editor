@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from app.dialect import new_block_id
 from app.word.audit import build_report, count_shown_objects, find_lost, list_units, list_word_texts, merge_units, rewrite_split_lines
 from app.word.bilingual import split_line
-from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is_bare_text, nest_between_items
+from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is_bare_text, nest_between_items, open_whys
 from app.word.clauses import format_parts, is_sentence
 from app.word.draft import DraftField, DraftIcon, DraftImage, DraftSource, ImportDraft
 from app.word.languages import COLUMNS, INTERLEAVED, SETS_KO_EN, Layout, split_languages
@@ -155,6 +155,7 @@ def _write_sources(rows: list[Row], ids: list[str], meta: Sequence[DraftField], 
     for lang in langs:
         items = [(block_id, block) for block_id, row in zip(ids, rows, strict=True) if (block := row.get(lang)) is not None]
         nest_between_items([block for _, block in items])
+        open_whys([block for _, block in items])
         written[lang] = write_source({field.name: field.value for field in meta if field.lang == lang}, items, lang)
         if len(written[lang].source) > limits.max_source_chars:
             raise WordRejected(TOO_LARGE, "source", limits.max_source_chars)
@@ -204,7 +205,7 @@ def _iter_copied_lines(output: _Output) -> Iterator[tuple[str, list[str]]]:
     for place, block in output.blocks.items():
         if block.is_copy:
             twin = next(output.blocks[spot] for spot in _list_twin_places(output, place) if spot != place)
-            lines, others = (Counter(filter(str.strip, [*map(read_plain, iter_lines(item)), *item.texts])) for item in (block, twin))
+            lines, others = (Counter(filter(None, map(str.strip, [*map(read_plain, iter_lines(item)), *item.texts]))) for item in (block, twin))
             yield place, list((lines & others).elements())
 
 
@@ -238,12 +239,13 @@ def _iter_split_lines(body: Body, rows: Sequence[Row]) -> Iterator[tuple[str, st
     for row in rows:
         if row.en is None or row.ko is None or row.en.order != row.ko.order:
             continue
-        ko_lines, en_lines = (set(map(read_plain, iter_lines(block))) for block in (row.ko, row.en))
+        ko_lines, en_lines = ({read_plain(line).strip() for line in iter_lines(block)} for block in (row.ko, row.en))
         for line in iter_lines(body.blocks[row.ko.order]):
             parts = split_line(line)
-            if parts is None or read_plain(parts.ko) not in ko_lines or read_plain(parts.en) not in en_lines:
+            ko, en = ("", "") if parts is None else (read_plain(parts.ko).strip(), read_plain(parts.en).strip())  # 줄 앞의 Why 아이콘은 상자가 되며 빈칸째 빠졌다
+            if parts is None or ko not in ko_lines or en not in en_lines:
                 continue
-            text, joined = read_plain(line).strip(), f"{read_plain(parts.ko)} {read_plain(parts.en)}"
+            text, joined = read_plain(line).strip(), f"{ko} {en}"
             if squash_text(joined) != squash_text(text):
                 yield text, joined
 
