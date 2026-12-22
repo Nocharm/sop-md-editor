@@ -38,8 +38,8 @@ def test_too_many_boxes_or_arrows_or_characters_are_not_drawn() -> None:
     long_text = 'flowchart TD\n    A["' + "가" * MAX_FLOWCHART_CHARS + '"] --> B["나"]'
     for content in (many_boxes, many_arrows, long_text):
         view = read_flowchart_block(content)
-        assert "flowchart_too_big" in codes(view)
-        assert view.drawing is None and view.svg is None
+        assert codes(view).count("flowchart_too_big") == 1  # 읽는 동안 걸린다 — 그래프 검사가 또 내지 않는다
+        assert view.chart is None and view.drawing is None and view.svg is None
 
 
 def test_at_the_limit_it_still_draws() -> None:
