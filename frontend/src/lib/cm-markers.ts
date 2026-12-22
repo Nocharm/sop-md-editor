@@ -6,14 +6,17 @@ import { Decoration, EditorView, MatchDecorator, ViewPlugin, type DecorationSet,
 import { serverEditAnnotation } from "./editor-sync";
 
 // backend BLOCK_ID_PATTERN(b- + 소문자 · 숫자 4–12자)과 같은 폭 — 그 밖의 글은 흐리지 않아 사람이 틀린 표지를 본다
-const MARKER_SOURCE = String.raw`\{#b-[a-z0-9]{4,12}\}`;
+const MARKER_SOURCE = String.raw`\{#b-[a-z0-9]{4,12}(?: \.ai-draft)?\}`; // backend DRAFT_MARK — AI가 쓰고 사람이 아직 확인하지 않은 글
 const BLOCK_MARKER_RE = new RegExp(MARKER_SOURCE, "g");
 const LINE_END_MARKER_RE = new RegExp(String.raw`[ \t]*` + MARKER_SOURCE + String.raw`[ \t]*$`); // backend TRAILING_MARKER_RE와 같은 꼴
 const MARKER_ONLY_HEAD_RE = /^[ \t>]*$/; // 표지 앞이 들여쓰기 · 인용 머리뿐 = 표 · 울타리 위의 표지 줄
 
+const plainMarker = Decoration.mark({ class: "cm-block-marker" });
+const draftMarker = Decoration.mark({ class: "cm-block-marker cm-block-marker-draft" });
+
 const markerDecorator = new MatchDecorator({
   regexp: BLOCK_MARKER_RE,
-  decoration: Decoration.mark({ class: "cm-block-marker" }),
+  decoration: (match) => (match[0].includes(".ai-draft") ? draftMarker : plainMarker),
 });
 
 const markerPlugin = ViewPlugin.fromClass(
@@ -37,6 +40,7 @@ const markerPlugin = ViewPlugin.fromClass(
 
 const markerTheme = EditorView.baseTheme({
   ".cm-block-marker": { color: "var(--ink-4)", fontSize: "0.85em" },
+  ".cm-block-marker-draft": { color: "var(--warn-ink)" }, // 확인하지 않은 AI 초안 — 표시가 든 표지는 경고 색(D73)
 });
 
 /**

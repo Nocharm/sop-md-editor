@@ -104,6 +104,16 @@ describe("CheckPill", () => {
     expect(hasTestId("check-fix-ask-0")).toBe(false);
   });
 
+  it("names the fix of an unconfirmed AI draft \"Confirm\" and applies it at once", async () => {
+    const draft: Issue = { ...makeIssue("ai_draft", "block", 3), fix: [{ start: 8, end: 18, text: "" }] };
+    const { onFix } = await mountPill([draft]);
+    await clickTestId("check-pill");
+
+    expect(readTestId("check-fix-0")).toBe("Confirm");
+    await clickTestId("check-fix-0");
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(draft);
+  });
+
   it("applies a fix that deletes nothing at once", async () => {
     const plain: Issue = { ...makeIssue("pair_flowchart_boxes", "block", 3), args: { mine: "—", other: "[격리]", lost: "" }, fix: [{ start: 0, end: 1, text: "" }] };
     const { onFix } = await mountPill([plain]);

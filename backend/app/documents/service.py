@@ -18,6 +18,7 @@ from app.dialect import (
     ensure_block_ids,
     normalize_source,
     parse_document,
+    remove_draft_marks,
     set_front_matter_value,
 )
 from app.directory import get_active_employee
@@ -262,7 +263,7 @@ async def add_source(session: AsyncSession, *, revision_id: int, lang: Lang, act
     row = RevisionSource(
         revision_id=revision.id,
         lang=lang,
-        source=set_front_matter_value(origin.source, "lang", lang),
+        source=set_front_matter_value(remove_draft_marks(origin.source), "lang", lang),
         version=1,
         author_login=actor,
         updated_by=actor,

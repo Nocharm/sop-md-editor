@@ -94,8 +94,8 @@ class _TreeReader:
                 heading: Node = {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": nodes}
                 if _is_sentence_title(_read_plain_text(nodes)):
                     heading["sentence"] = True  # 있을 때만 — 그리개가 보통 굵기로 그린다(D54). 목차 · 번호 · 짝 검사는 지금처럼 제목으로 본다
-                return heading
-            return _read_paragraph(inline.children or [], line, block_id)
+                return _mark_draft(heading, token)
+            return _mark_draft(_read_paragraph(inline.children or [], line, block_id), token)
         if kind in ("bullet_list_open", "ordered_list_open"):
             return self.read_list(token, line)
         if kind == "blockquote_open":
@@ -107,12 +107,12 @@ class _TreeReader:
             label = get_container_label(box, self.lang)
             return {"t": "box", "line": line, "kind": box, "label": label, "blocks": self.read_blocks(f"container_{box}_close")}
         if kind == "table_open":
-            return self.read_table(token, line, block_id)
+            return _mark_draft(self.read_table(token, line, block_id), token)
         self.pos += 1
         if kind == "fence":
             if is_flowchart_fence(token):
-                return _read_flowchart(token, line, block_id)
-            return {"t": "code", "line": line, "id": block_id, "lang": read_fence_lang(token), "v": read_fence_text(token)}
+                return _mark_draft(_read_flowchart(token, line, block_id), token)
+            return _mark_draft({"t": "code", "line": line, "id": block_id, "lang": read_fence_lang(token), "v": read_fence_text(token)}, token)
         if kind == "code_block":
             return {"t": "code", "line": line, "id": None, "lang": "", "v": _drop_final_newline(token.content)}
         if kind == "hr":
@@ -174,6 +174,13 @@ def _is_sentence_title(text: str) -> bool:
 
 def _read_plain_text(nodes: Sequence[Node]) -> str:
     return "".join(node.get("v", "") + _read_plain_text(node.get("c", ())) for node in nodes)
+
+
+def _mark_draft(node: Node, token: Token) -> Node:
+    """AI 초안 표시(D73) — 미리보기만 쓴다(인쇄 꼴은 이 칸을 읽지 않는다). 표시가 없으면 칸도 없다."""
+    if token.meta.get("ai_draft"):
+        node["draft"] = True
+    return node
 
 
 def _read_flowchart(token: Token, line: int, block_id: object) -> Node:

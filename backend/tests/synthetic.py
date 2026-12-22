@@ -12,15 +12,20 @@ MARKUP_PIECES = (
     "가나", "다", "a", "b c", "1", "2.", "3회", "±0.5%", " ", " ", " ", "  ", "\n", "\n", "  \n", "\\\n", "\n\n", "\n\n", "\t", "😀", "\N{IDEOGRAPHIC SPACE}", "\N{NO-BREAK SPACE}",
     "*", "**", "_", "__", "~~", "~", "`", "``", "[", "]", "(", ")", "!", "<", ">", "&", "\\", "|", "||", "^^", ":", "{#", "}", "\"", "#", "=",
     "**굵게**", "_a_", "`코드`", "[a](b)", "[a](b \"c\")", "[r]", "[r][r]", "[r][]", "![c](asset:a-abcd1234)", "<http://a.b/c>", "<a@b.co>", "http://x.y",
-    "<br>", "<b>", "</b>", "&amp;", "&lt;", "&#10;", "&#x41;", "&nope;", "\\*", "\\|", "\\\\", "\\[", "\\]", "\\a", ":icon[goggles]", ":icon[", "\\:icon[x]", "{#b-aaaa}",
+    "<br>", "<b>", "</b>", "&amp;", "&lt;", "&#10;", "&#x41;", "&nope;", "\\*", "\\|", "\\\\", "\\[", "\\]", "\\a", ":icon[goggles]", ":icon[", "\\:icon[x]", "{#b-aaaa}", "{#b-aaaa .ai-draft}", "{#b-bbbb .ai-draft}", "{#b-cccc .other}",
     "\n- ", "\n1. ", "\n2) ", "\n> ", "\n>", "\n    ", "\n\t", "\n# ", "\n## ", " ##", "\n---\n", "\n===\n", "\n::: note\n", "\n:::\n", "\n```\n", "\n~~~\n",
     "\n| a | b |\n|---|---|\n| ", " | ", " |\n| ", " |\n", "\n[r]: /u 't'\n",
 )  # 방언이 읽는 표시와 그것을 깨는 조각 — 이어 붙이면 겹치고 끊긴 마크다운이 나온다
 
 
+def build_random_markup(rng: random.Random, *, pieces: int = 30) -> str:
+    """Random markup as typed — unmarked, with stray and AI draft markers in it."""
+    return "".join(rng.choice(MARKUP_PIECES) for _ in range(rng.randint(1, pieces)))
+
+
 def build_random_source(rng: random.Random, *, pieces: int = 30) -> str | None:
     """Random markup as the save step would leave it, or None when marking it never settles."""
-    source = "".join(rng.choice(MARKUP_PIECES) for _ in range(rng.randint(1, pieces)))
+    source = build_random_markup(rng, pieces=pieces)
     for _ in range(4):
         try:
             marked = mark_blocks(source)

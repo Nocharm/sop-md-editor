@@ -5,7 +5,17 @@ from app.dialect.front_matter import read_front_matter, set_front_matter_value
 from app.dialect.html import render_html
 from app.dialect.inline_icons import ICON_KEY_PATTERN
 from app.dialect.labels import CONTAINER_LABELS
-from app.dialect.markers import MARKER_LINE_RE, apply_edits, ensure_block_ids, new_block_id
+from app.dialect.markers import (
+    DRAFT_MARK,
+    MARKER_LINE_RE,
+    add_draft_mark,
+    apply_edits,
+    build_confirm_edits,
+    ensure_block_ids,
+    find_draft_mark,
+    new_block_id,
+    remove_draft_marks,
+)
 from app.dialect.offsets import Utf16Index, from_utf16_index, to_utf16_edit, to_utf16_edits, to_utf16_index
 from app.dialect.parser import normalize_source, parse_document
 from app.dialect.tables import format_table, read_table_grid, split_table_row, validate_grid
@@ -27,6 +37,7 @@ from app.dialect.types import (
 
 __all__ = [
     "CONTAINER_LABELS",
+    "DRAFT_MARK",
     "ICON_KEY_PATTERN",
     "MARKER_LINE_RE",
     "Align",
@@ -42,10 +53,14 @@ __all__ = [
     "TableGrid",
     "TextEdit",
     "Utf16Index",
+    "add_draft_mark",
     "apply_edits",
     "build_doc_tree",
     "check_dialect",
+    "build_confirm_edits",
     "ensure_block_ids",
+    "find_draft_mark",
+    "remove_draft_marks",
     "format_table",
     "from_utf16_index",
     "iter_text_nodes",

@@ -168,6 +168,25 @@
   min-height: 1.25em;
 }
 
+/* AI가 쓰고 사람이 아직 확인하지 않은 블록(D73) — 문서 모양이 아니라 편집 도움 표시라 경고 색 점선과 "AI" 꼬리표. PDF 인쇄 꼴은 이 칸을 읽지 않는다 */
+.md-doc [data-ai-draft] {
+  outline: 1px dashed var(--warn-ink);
+  outline-offset: 3px;
+}
+
+.md-doc :is(p, h1, h2, h3, h4, h5, h6, figure, pre)[data-ai-draft]::after {
+  content: "AI";
+  margin-left: 0.5em;
+  border: 1px solid var(--warn-ink);
+  border-radius: 3px;
+  padding: 0 0.3em;
+  color: var(--warn-ink);
+  font-family: inherit;
+  font-size: 0.7em;
+  font-weight: 400;
+  vertical-align: 0.15em;
+}
+
 /* 상자(Why · 참고 · 주의)는 PDF처럼 모두 같은 회색 굵은 띠 — 상자 종류는 이름표가 알린다 */
 .md-doc .md-box {
   margin: 0.6em 0;
