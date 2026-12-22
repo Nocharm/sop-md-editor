@@ -127,6 +127,16 @@ def render_block_html(parsed: ParsedDocument, block_id: str, *, icons: Mapping[s
     return _BlockRenderer(parsed, icons).render(block)
 
 
+def render_blocks_html(parsed: ParsedDocument, *, icons: Mapping[str, IconView]) -> dict[str, str]:
+    """표지가 있는 블록마다 render_block_html과 같은 미리보기 — 나무를 한 번만 만든다(짝 보기가 블록마다 부르면 제곱으로 느려진다). 표지가 겹치면 먼저 나온 것."""
+    renderer = _BlockRenderer(parsed, icons)
+    html: dict[str, str] = {}
+    for block in parsed.blocks:
+        if block.id is not None and block.id not in html:
+            html[block.id] = renderer.render(block)
+    return html
+
+
 class _BlockRenderer:
     """나무를 한 번 만들고, 표지 블록마다(나무 노드 줄 = 블록 첫 줄) 뿌리에서 그 노드까지의 길을 둔다."""
 
@@ -180,7 +190,7 @@ def _compare_front_matter(old: ParsedDocument, new: ParsedDocument) -> BlockDiff
     old_source, new_source = _read_front_matter_source(old), _read_front_matter_source(new)
     status: DiffStatus = "same" if old_source == new_source else "changed"
     words = None if status == "same" else _compare_words(old_source, new_source)
-    old_html, new_html = _render_front_matter(old.front_matter), _render_front_matter(new.front_matter)
+    old_html, new_html = render_front_matter_html(old.front_matter), render_front_matter_html(new.front_matter)
     return BlockDiff(status, FRONT_MATTER_ID, old_source, new_source, old_html, new_html, words)
 
 
@@ -192,7 +202,7 @@ def _read_front_matter_source(parsed: ParsedDocument) -> str:
     return "\n".join(parsed.lines[start:end])
 
 
-def _render_front_matter(meta: Mapping[str, str]) -> str:
+def render_front_matter_html(meta: Mapping[str, str]) -> str:
     """미리보기 HTML은 문서 머리를 그리지 않는다(PDF 머리 칸이 그린다) — 비교에서는 칸 이름 · 값 표로."""
     if not meta:
         return ""
