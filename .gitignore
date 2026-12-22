@@ -20,6 +20,8 @@ next-env.d.ts
 !.env.example
 
 # Local
+backups/
+smoke-backups/
 frontend/AGENTS.md
 .dev/
 .DS_Store

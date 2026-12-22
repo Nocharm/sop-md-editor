@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, MetaData, String
+from sqlalchemy import Boolean, DateTime, Integer, MetaData, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.clock import now
@@ -51,3 +51,23 @@ class Department(Base):
     name: Mapped[str] = mapped_column(String(300), default="")
     name_ko: Mapped[str] = mapped_column(String(300), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class BatchJobRun(Base):
+    """배치 작업 실행 기록 — (job, outcome)별 최신 1행만 남긴다(관리 화면의 마지막 성공 · 실패 소스).
+
+    db-backup 사이드카(scripts/db-backup.sh)가 psql로 같은 표에 직접 INSERT ... ON CONFLICT 한다 — 계약이다:
+    칸 이름 · 기본 키(job, outcome)를 바꾸면 사이드카의 SQL도 같은 커밋에서 고칠 것. 표는 backend 리비전 0009가
+    만든다(사이드카가 먼저 만들면 0009가 "already exists"로 깨지므로 생길 때까지 기다린다).
+    job 'db_backup'의 outcome은 success | failure(실행 결과)와 requested | running(지금 백업 요청 — app/backups.py).
+    """
+
+    __tablename__ = "batch_job_runs"
+
+    # 작업 식별자 — 'db_backup'(이후 'hr_sync')
+    job: Mapped[str] = mapped_column(String(40), primary_key=True)
+    # success | failure | requested | running — 결과별 최신 1행이 기본 키로 강제된다
+    outcome: Mapped[str] = mapped_column(String(10), primary_key=True)
+    ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # 성공 = 요약, 실패 = 사유, requested · running = 요청자 loginId
+    detail: Mapped[str | None] = mapped_column(Text, default=None)

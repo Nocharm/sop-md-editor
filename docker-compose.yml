@@ -1,7 +1,7 @@
 # 서버(사내 71번) 배포용 — 로컬 PC는 Docker 없이 네이티브 실행(CLAUDE.md Operations 참고)
 # 같은 서버의 다른 스택(sop-archivist · bpm)과 프로젝트 이름 · 호스트 포트가 겹치면 안 된다 — ci/deploy.sh가 .env의 APP_PORT를 거른다.
 # 메모리 상한: 공용 서버라 과예약 방지. docker compose v2는 swarm 없이도 deploy.resources.limits(memory)를 적용한다.
-# 출처: sop-archivist docker-compose.yml (2026-12-21 복사 후 줄임 — AI · 백업 사이드카 · db-viewer 없음)
+# 출처: sop-archivist docker-compose.yml (2026-12-21 복사 후 줄임 — AI · db-viewer 없음. 2026-12-22 일간 백업 사이드카 db-backup을 옮겨 옴, docs/deploy/backup.md)
 name: sop-md-editor
 
 services:
@@ -54,6 +54,12 @@ services:
       # dev 모드에서 X-Dev-User가 없을 때 쓰는 사용자 — Settings 기본값과 같다
       DEV_USER: ${DEV_USER:-dev.admin}
       APP_SYSADMINS: ${APP_SYSADMINS:-}
+      # 컨테이너 안 백업 폴더(아래 volumes와 짝) — 글자 그대로 둔다. .env의 BACKUP_DIR은 호스트 경로라 이름을 나눴다
+      APP_BACKUP_DIR: /backups
+    volumes:
+      # db-backup 사이드카와 같은 호스트 폴더 — 관리 화면의 백업 목록 · 받기. 읽기 전용: backend는 덤프를 지우거나 고치지 않는다
+      # ("Back up now" 요청은 DB 줄로 보낸다). 개발 스택에는 사이드카가 없어 빈 폴더가 붙고, 화면은 "사이드카 없음"을 보인다(.alive가 없다)
+      - ${BACKUP_DIR:-./backups}:/backups:ro
     depends_on:
       db:
         condition: service_healthy
@@ -84,6 +90,35 @@ services:
       resources:
         limits:
           memory: 1G
+
+  # 일간 DB 백업 사이드카 — 정책 · 복구 절차: docs/deploy/backup.md
+  # backend 상태에 묶지 않는다(backend가 죽어도 백업은 돈다) — db가 건강하면 기동한다.
+  db-backup:
+    image: postgres:16-alpine  # db와 같은 이미지 — pg_dump 버전 호환, 서버에 이미 있어 추가 반입 없음
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-sop_md_editor}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      PGDATABASE: ${POSTGRES_DB:-sop_md_editor}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./scripts/db-backup.sh:/db-backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    entrypoint: ["sh", "/db-backup.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+    # 백업 루프가 죽으면 조용히 백업이 멈추므로 자동 재기동
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          # pg_dump는 행 하나를 COPY 메시지 하나로 받고, libpq가 입력 버퍼를 두 배로 늘려 복사하며, bytea는 COPY에서 16진 글자(2배)다.
+          # revision_pdfs.data는 크기 한도가 없고 assets.data는 10 MiB까지라 가장 큰 값의 약 4배 + 수 MiB가 든다 — 64M이면 큰 PDF 한 행에서 OOM
+          # (2026-12-22 실측: 25 MiB 행은 64M에서 죽고(137), 100 MiB 행도 512M에서 정상)
+          memory: 512M
+        reservations:
+          memory: 16M
 
 volumes:
   pgdata:

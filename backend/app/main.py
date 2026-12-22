@@ -16,7 +16,7 @@ from app.documents import router as documents_router
 from app.media import router as media_router
 from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
-from app.routers import auth, directory, me
+from app.routers import admin_jobs, auth, directory, me
 from app.settings import settings
 from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
@@ -42,6 +42,7 @@ app = FastAPI(title="SOP MD Editor", docs_url="/api/docs", openapi_url="/api/ope
 app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(directory.router)
+app.include_router(admin_jobs.router)
 app.include_router(templates_router.router)
 app.include_router(documents_router.router)
 app.include_router(media_router.router)

@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     dev_user: str = "dev.admin"
     # 시스템 관리자 loginId(콤마 구분)
     app_sysadmins: str = ""
+    # db-backup 사이드카가 덤프를 쓰는 폴더의 컨테이너 안 경로(compose가 /backups를 읽기 전용으로 붙인다). 비면 백업 화면 기능이 꺼진다(로컬 기본)
+    app_backup_dir: str = ""
 
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""

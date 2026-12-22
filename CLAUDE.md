@@ -68,6 +68,7 @@ npm start                                   # build 뒤 electron . — 서버 �
 | 서버는 평문 HTTP 원격 IP | `crypto.randomUUID` · `crypto.subtle` · Clipboard 불가 → 폴백 함수. 검증은 localhost가 아닌 LAN IP로 |
 | 로그인은 Keycloak realm `ai-portal` | 이 앱의 public 클라이언트를 새로 만든다(주소 · 클라이언트 id는 `.env`). 다른 앱 클라이언트에 발급된 토큰은 거절(azp 대조) |
 | 운영 DB에 dev 인증 금지 | 운영 `AUTH_MODE=keycloak`. dev 모드는 헤더 `X-Dev-User`를 믿으므로 로컬 · 개발 스택만 |
+| 백업 사이드카 `db-backup` | `postgres:16-alpine`(db와 같은 이미지)이 `scripts/db-backup.sh`를 돌려 매일 06:00 KST 덤프(14일) — 같은 서버 05:00 · 05:30 작업과 비킨 시각. 운영 배포는 직전에 덤프 하나(못 뜨면 멈춤, 탈출구 `SMDE_PRE_DEPLOY_DUMP=skip`), `BACKUP_DIR`은 `./backups` 아니면 배포 폴더 밖 절대 경로(`docs/deploy/backup.md`). 개발 스택은 사이드카 없음 |
 | Alembic, 단일 워커 | 기동 때 `upgrade head` — `--workers` 금지. 모델을 바꾸면 리비전 필수. 운영 자료를 지우거나 바꾸는 리비전은 사용자 승인 |
 | 줄바꿈 | `.gitattributes` `* text=auto eol=lf`(ps1 · bat · cmd만 CRLF) |
 | 저장소에 넣지 않는 것 | 실서버 IP · 사내 호스트명(`<server-ip>` 같은 자리 표시), 시크릿 · `.env` |
