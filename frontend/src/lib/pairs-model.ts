@@ -1,6 +1,6 @@
-// 짝 보기의 순수 계산 — 살펴볼 행 오가기, AI 초안의 다음 것 · 장 묶음 · 행마다의 사정(PairView), 서버 답의 행 바꿔 끼우기. 무엇이 어긋났고 초안이고 만들 수 있는지는 서버(app/pairs · app/ai)가 정했고 여기는 고르고 세기만 한다.
+// 짝 보기의 순수 계산 — 살펴볼 행 오가기, AI 초안의 다음 것 · 장 묶음 · 행마다의 사정(PairView), 서버가 건너뛴 까닭, 서버 답의 행 바꿔 끼우기. 무엇이 어긋났고 초안이고 만들 수 있는지는 서버(app/pairs · app/ai)가 정했고 여기는 고르고 세기만 한다.
 import { listWorkingBlocks, type AiRun } from "./ai-run-model";
-import type { AiState, DraftAction, DraftFailure, SeenBlock } from "./api-ai";
+import type { AiState, DraftAction, DraftFailure, SeenBlock, SettleDraftsResult } from "./api-ai";
 import type { DocLang } from "./api-documents";
 import type { PairRow, PairsResult } from "./api-pairs";
 import { LANG_ORDER, orderLangs } from "./lang-switch-model";
@@ -45,14 +45,16 @@ export function stepMismatch(rows: readonly PairRow[], current: number | null, d
 
 // ── AI 초안
 
-/** 확인하거나 버릴 초안 하나 — hash는 누른 사람이 화면에서 본 글의 것 */
+const PARTNER_LANG: Readonly<Record<DocLang, DocLang>> = { en: "ko", ko: "en" };
+
+/** 확인하거나 버릴 초안 하나 — 두 해시는 누른(물은) 때 화면에 나란히 있던 글의 것 */
 export interface DraftTarget extends SeenBlock {
   lang: DocLang;
 }
 
 export type AskTrigger = "chapter" | `discard-${DocLang}`;
 
-/** 묻고 있는 일 — targets는 물을 때 화면에 있던 것 그대로다(해시까지). 묻는 사이 들어온 초안이나 바뀐 글을 읽지 않은 채 함께 확인하지 않게 */
+/** 묻고 있는 일 — targets는 물을 때 화면에 있던 것 그대로다(두 글의 해시까지). 묻는 사이 들어온 초안이나 바뀐 글을 읽지 않은 채 함께 확인하지 않게 */
 export interface PairAsk {
   blockId: string; // 물음을 보이는 행
   trigger: AskTrigger; // 물은 단추(data-asks) — 취소하면 포커스를 그리로 돌린다
@@ -64,8 +66,28 @@ export interface PairAsk {
 export function listRowDrafts(row: PairRow, writable: readonly DocLang[]): DraftTarget[] {
   return writable.flatMap((lang) => {
     const side = row[lang];
-    return side?.is_draft ? [{ lang, block_id: row.block_id, hash: side.hash }] : [];
+    return side?.is_draft ? [{ lang, block_id: row.block_id, hash: side.hash, partner_hash: row[PARTNER_LANG[lang]]?.hash ?? null }] : [];
   });
+}
+
+/** 서버가 건너뛴 까닭 — 글이 바뀐 언어(둘 다면 both), 글은 그대로인데 이미 확인됨(confirmed)이나 할 수 없음(kept). 문구는 pairs.ai.changed-row.<까닭> */
+export type ChangedReason = DocLang | "both" | "confirmed" | "kept";
+
+function explainOne({ lang, hash, partner_hash: partnerHash }: DraftTarget, row: PairRow | undefined): ChangedReason {
+  const partner = PARTNER_LANG[lang];
+  const isMineChanged = row?.[lang]?.hash !== hash;
+  const isPartnerChanged = (row?.[partner]?.hash ?? null) !== partnerHash;
+  if (isMineChanged && isPartnerChanged) return "both";
+  if (isMineChanged) return lang;
+  if (isPartnerChanged) return partner;
+  return row?.[lang]?.is_draft ? "kept" : "confirmed";
+}
+
+/** 건너뛴 블록마다 까닭 — 보낸 두 해시를 답의 지금 행과 견준다. 원문이 바뀐 것을 언어로 말하지 않으면 그대로인 초안만 다시 보고 확인한다 */
+export function explainChanged(targets: readonly DraftTarget[], { rows, changed }: Pick<SettleDraftsResult, "rows" | "changed">): Map<string, ChangedReason> {
+  const byId = indexRows(rows);
+  const skipped = new Set(changed);
+  return new Map(targets.filter((target) => skipped.has(target.block_id)).map((target) => [target.block_id, explainOne(target, byId.get(target.block_id))]));
 }
 
 /** from 아래의 다음 초안 행(from이 없으면 맨 위부터) — 끝에서 처음으로 돌지 않는다. settling은 지금 보내는 중인 블록 */
@@ -82,7 +104,7 @@ export interface RowWork {
   makeState: MakeState;
   failure: DraftFailure | null; // 만들지 못한 까닭 — 아직 만들 수 있는 동안만
   isSettling: boolean; // 확인 · 버리기의 답을 기다린다
-  isChanged: boolean; // 그사이 글이 바뀌어 서버가 건너뛰었다 — 다른 탭에서 확인해 이제 초안이 아닌 것도
+  changed: ChangedReason | null; // 서버가 확인 · 버리기를 건너뛰었다 — 다른 탭에서 확인해 이제 초안이 아닌 것도
   chapterDrafts: number; // 이 행이 장 제목이면 그 장에서 내가 확인할 초안 수
   ask: PairAsk | null;
 }
@@ -100,14 +122,14 @@ export interface PairView {
   chapters: ReadonlyMap<string, DraftTarget[]>; // 장 제목의 표지 → 그 장에서 내가 확인할 초안
   draftCount: number; // 내가 확인할 초안 — 보내는 중인 것은 뺀다
   failures: FailedRow[];
-  changedIds: string[]; // 그사이 글이 바뀌어 건너뛴 블록 — 위에서 아래
+  changedIds: string[]; // 서버가 건너뛴 블록 — 위에서 아래
 }
 
 export interface PairViewInput {
   state: AiState | null;
   run: AiRun | null;
   settling: ReadonlySet<string>;
-  changed: ReadonlySet<string>;
+  changed: ReadonlyMap<string, ChangedReason>;
   ask: PairAsk | null;
 }
 
@@ -162,7 +184,7 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
       makeState: isMaking ? "making" : isBlocked ? "blocked" : "ready",
       failure: makeLang === null || isMaking ? null : (reasons.get(buildFailureKey(makeLang, blockId)) ?? null),
       isSettling: settling.has(blockId),
-      isChanged: changed.has(blockId),
+      changed: changed.get(blockId) ?? null,
       chapterDrafts: chapters.get(blockId)?.length ?? 0,
       ask: ask?.blockId === blockId ? ask : null,
     };
@@ -178,7 +200,7 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
       const { makeLang: lang, failure: reason } = works[index];
       return lang !== null && reason !== null ? [{ row, lang, reason }] : [];
     }),
-    changedIds: rows.flatMap((row, index) => (works[index].isChanged ? [row.block_id] : [])),
+    changedIds: rows.flatMap((row, index) => (works[index].changed === null ? [] : [row.block_id])),
   };
 }
 

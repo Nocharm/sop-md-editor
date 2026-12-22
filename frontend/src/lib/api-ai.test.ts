@@ -43,10 +43,11 @@ describe("the AI API", () => {
     expect(read()).toMatchObject({ key: "PATCH /api/ai/pair-checks/31", body: { dismissed: true } });
   });
 
-  it("confirms drafts with the hash of the text that was on the screen", async () => {
+  it("confirms drafts with the hashes of both texts that were on the screen — null where the other language has none", async () => {
     const read = stubFetch();
-    await settleDrafts(7, "en", "confirm", [{ block_id: "b-1", hash: "abc" }]);
-    expect(read()).toMatchObject({ key: "POST /api/revisions/7/sources/en/drafts", body: { action: "confirm", blocks: [{ block_id: "b-1", hash: "abc" }] } });
+    const blocks = [{ block_id: "b-1", hash: "abc", partner_hash: "def" }, { block_id: "b-2", hash: "abc", partner_hash: null }];
+    await settleDrafts(7, "en", "confirm", blocks);
+    expect(read()).toMatchObject({ key: "POST /api/revisions/7/sources/en/drafts", body: { action: "confirm", blocks } });
   });
 
   it("gives the reason the model did not answer", async () => {

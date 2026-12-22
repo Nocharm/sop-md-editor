@@ -6,13 +6,13 @@
 import { useRef, useState } from "react";
 
 import { isAiAnswerLost, type AiRun, type AiRunPlan } from "./ai-run-model";
-import { checkBatch, draftBatch, getAiState, SETTLE_LIMIT, settleDrafts, type AiState, type DraftAction, type SeenBlock } from "./api-ai";
+import { checkBatch, draftBatch, getAiState, SETTLE_LIMIT, settleDrafts, type AiState, type DraftAction } from "./api-ai";
 import type { DocLang } from "./api-documents";
 import { getPairs, type PairRow, type PairsResult } from "./api-pairs";
 import { LAST_SAVE_WAIT_MS } from "./autosave-model";
 import { LANG_ORDER } from "./lang-switch-model";
 import { trackLastSave, waitForLastSaves } from "./last-saves";
-import { hasDraft, replaceRows, reusePairRows, type DraftTarget } from "./pairs-model";
+import { explainChanged, hasDraft, replaceRows, reusePairRows, type ChangedReason, type DraftTarget } from "./pairs-model";
 import { useAiRun } from "./use-ai-run";
 import { endWithin, sleep } from "./use-deadline";
 import { useKeptResource, useRereadUntilReached, type KeptResource } from "./use-kept-resource";
@@ -32,7 +32,7 @@ export interface PairWork {
   ai: KeptResource<AiState>;
   run: AiRun | null;
   settling: ReadonlySet<string>; // 확인 · 버리기의 답을 기다리는 블록
-  changed: ReadonlySet<string>; // 그사이 글이 바뀌어 서버가 건너뛴 블록 — 아직 초안이면 그 행에 다시 손댈 때까지, 아니면 다음 일을 할 때까지
+  changed: ReadonlyMap<string, ChangedReason>; // 서버가 건너뛴 블록과 까닭 — 아직 초안이면 그 행에 다시 손댈 때까지, 아니면 다음 일을 할 때까지
   settleFailure: SettleFailure | null;
   startRun: (plan: AiRunPlan) => void;
   stopRun: () => void;
@@ -40,14 +40,15 @@ export interface PairWork {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const NONE_CHANGED: ReadonlyMap<string, ChangedReason> = new Map();
 
 function addAll(current: ReadonlySet<string>, blockIds: readonly string[]): ReadonlySet<string> {
   return blockIds.length > 0 ? new Set([...current, ...blockIds]) : current;
 }
 
 /** 한 요청의 한도에 맞게 — 장 하나의 초안이 그보다 많을 일은 드물지만, 넘으면 하나도 확인되지 않는다 */
-function cutByLimit(blocks: SeenBlock[]): SeenBlock[][] {
-  return Array.from({ length: Math.ceil(blocks.length / SETTLE_LIMIT) }, (_, index) => blocks.slice(index * SETTLE_LIMIT, (index + 1) * SETTLE_LIMIT));
+function cutByLimit(targets: readonly DraftTarget[]): DraftTarget[][] {
+  return Array.from({ length: Math.ceil(targets.length / SETTLE_LIMIT) }, (_, index) => targets.slice(index * SETTLE_LIMIT, (index + 1) * SETTLE_LIMIT));
 }
 
 function removeAll(current: ReadonlySet<string>, blockIds: readonly string[]): ReadonlySet<string> {
@@ -60,7 +61,7 @@ export function usePairWork(revisionId: number): PairWork {
   const pairs = useKeptResource(`pairs-${revisionId}`, () => waitForLastSaves(revisionId).then(() => getPairs(revisionId)), { reuse: reusePairRows });
   const ai = useKeptResource(`ai-${revisionId}`, () => waitForLastSaves(revisionId).then(() => getAiState(revisionId)));
   const [settling, setSettling] = useState(NONE);
-  const [changed, setChanged] = useState(NONE);
+  const [changed, setChanged] = useState(NONE_CHANGED);
   const [settleFailure, setSettleFailure] = useState<SettleFailure | null>(null);
   const settleQueue = useRef<Promise<void>>(Promise.resolve()); // 하나씩 보낸다 — 답의 남은 수가 보낸 차례로 놓이게
   useRereadUntilReached(pairs);
@@ -89,13 +90,14 @@ export function usePairWork(revisionId: number): PairWork {
     onEnd: reread,
   });
 
-  async function sendBlocks(action: DraftAction, lang: DocLang, blocks: SeenBlock[]): Promise<void> {
+  async function sendTargets(action: DraftAction, lang: DocLang, targets: readonly DraftTarget[]): Promise<void> {
     try {
+      const blocks = targets.map(({ block_id, hash, partner_hash }) => ({ block_id, hash, partner_hash }));
       const answer = await settleDrafts(revisionId, lang, action, blocks);
       placeAnswer(answer);
-      setChanged((current) => addAll(current, answer.changed));
+      setChanged((current) => new Map([...current, ...explainChanged(targets, answer)]));
       const answered = new Set(answer.rows.map((row) => row.block_id));
-      const hasGone = blocks.some(({ block_id: blockId }) => !answered.has(blockId)); // 그사이 지워진 블록 — 그 행을 걷는다
+      const hasGone = targets.some(({ block_id: blockId }) => !answered.has(blockId)); // 그사이 지워진 블록 — 그 행을 걷는다
       if (action === "discard" || hasGone) pairs.reload(); // 사람이 줄을 더해 둔 초안을 버리면 그 아래 행들의 줄이 밀린다
     } catch (error) {
       setSettleFailure({ action, error });
@@ -106,16 +108,16 @@ export function usePairWork(revisionId: number): PairWork {
 
   async function sendSettle(action: DraftAction, targets: readonly DraftTarget[]): Promise<void> {
     for (const lang of LANG_ORDER) {
-      const blocks = targets.filter((target) => target.lang === lang).map(({ block_id, hash }) => ({ block_id, hash }));
-      for (const part of cutByLimit(blocks)) await sendBlocks(action, lang, part);
+      for (const part of cutByLimit(targets.filter((target) => target.lang === lang))) await sendTargets(action, lang, part);
     }
     setSettling((current) => removeAll(current, targets.map(({ block_id: blockId }) => blockId)));
   }
 
   /** 새 일을 시작할 때 — 손대는 블록의 알림과, 이제 초안이 아니라 다시 누를 것이 없는 블록의 알림을 걷는다 */
   function clearChanged(blockIds: readonly string[]): void {
-    const drafts = new Set((pairs.data?.rows ?? []).filter(hasDraft).map((row) => row.block_id));
-    setChanged((current) => removeAll(current, [...blockIds, ...[...current].filter((blockId) => !drafts.has(blockId))]));
+    const waiting = new Set((pairs.data?.rows ?? []).filter(hasDraft).map((row) => row.block_id));
+    for (const blockId of blockIds) waiting.delete(blockId);
+    setChanged((current) => new Map([...current].filter(([blockId]) => waiting.has(blockId))));
   }
 
   return {

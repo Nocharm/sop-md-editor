@@ -5,7 +5,19 @@ import { makeAiState, makeCopiedRow, makeDraftRow, makeMissingRow, makePairRow, 
 
 import { acceptAnswer, buildDraftPlan, createRun, takeBatches, type AiRun } from "./ai-run-model";
 import type { PairRow } from "./api-pairs";
-import { buildPairView, findNextDraft, listMismatchRows, replaceRows, reusePairRows, stepMismatch, type PairViewInput } from "./pairs-model";
+import { MESSAGES } from "./i18n-messages";
+import {
+  buildPairView,
+  explainChanged,
+  findNextDraft,
+  listMismatchRows,
+  listRowDrafts,
+  replaceRows,
+  reusePairRows,
+  stepMismatch,
+  type ChangedReason,
+  type PairViewInput,
+} from "./pairs-model";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -17,7 +29,7 @@ function makeRow(blockId: string, withIssue: boolean): PairRow {
 const ROWS = [makeRow("front-matter", false), makeRow("b-a", true), makeRow("b-b", false), makeRow("b-c", true)];
 
 function view(rows: PairRow[], input: Partial<PairViewInput> = {}) {
-  return buildPairView(rows, { state: makeAiState([]), run: null, settling: NONE, changed: NONE, ask: null, ...input });
+  return buildPairView(rows, { state: makeAiState([]), run: null, settling: NONE, changed: new Map(), ask: null, ...input });
 }
 
 function runOne(blockId: string, batches: string[][]): AiRun {
@@ -109,11 +121,56 @@ describe("buildPairView", () => {
   it("does not count drafts that are being sent, and names what was skipped — also when it is no draft any more", () => {
     const rows = [makeDraftRow("b-1"), makeDraftRow("b-2"), makePairRow("b-3")];
     expect(view(rows, { settling: new Set(["b-1"]) }).draftCount).toBe(1);
-    expect(view(rows, { changed: new Set(["b-3", "b-2", "b-gone"]) }).changedIds).toEqual(["b-2", "b-3"]);
+    const skipped = view(rows, { changed: new Map([["b-3", "confirmed"], ["b-2", "ko"], ["b-gone", "both"]]) });
+    expect(skipped.changedIds).toEqual(["b-2", "b-3"]);
+    expect(skipped.works.map((work) => work.changed)).toEqual([null, "ko", "confirmed"]);
   });
 
   it("gives the same language list for the same meaning — a new list would redraw every row", () => {
     expect(view(ROWS).writable).toBe(view(ROWS, { state: makeAiState([["b-9"]]) }).writable);
+  });
+});
+
+describe("listRowDrafts", () => {
+  it("takes the hashes of both texts as they stand side by side — null where the other language has no such block", () => {
+    expect(listRowDrafts(makeDraftRow("b-1"), ["en", "ko"])).toEqual([{ lang: "en", block_id: "b-1", hash: "hash of b-1 by AI", partner_hash: "hash of b-1 한국어" }]);
+    expect(listRowDrafts(makeDraftRow("b-1", { ko: null }), ["en"])).toEqual([{ lang: "en", block_id: "b-1", hash: "hash of b-1 by AI", partner_hash: null }]);
+  });
+
+  it("gives each of two drafts in a row the other one as its partner", () => {
+    const row = makeDraftRow("b-1", { ko: makeSide("AI가 쓴 글", { is_draft: true }) });
+    expect(listRowDrafts(row, ["en", "ko"]).map(({ lang, partner_hash }) => [lang, partner_hash])).toEqual([["en", "hash of AI가 쓴 글"], ["ko", "hash of b-1 by AI"]]);
+  });
+});
+
+describe("explainChanged", () => {
+  const draft = makeSide("new", { is_draft: true });
+
+  it.each<[ChangedReason, string, PairRow | null]>([
+    ["en", "the draft was changed", makeDraftRow("b-1", { en: draft })],
+    ["en", "the draft was deleted", makeDraftRow("b-1", { en: null })],
+    ["ko", "the original was changed", makeDraftRow("b-1", { ko: makeSide("new") })],
+    ["ko", "the original was deleted", makeDraftRow("b-1", { ko: null })],
+    ["both", "both were changed", makeDraftRow("b-1", { en: draft, ko: makeSide("new") })],
+    ["both", "the block is gone", null],
+    ["confirmed", "the same texts, confirmed in another tab", makePairRow("b-1", { en: makeSide("b-1 by AI") })],
+    ["kept", "nothing changed", makeDraftRow("b-1")],
+  ])("says %s when %s", (reason, _, row) => {
+    const answer = { rows: row ? [row] : [], changed: ["b-1"] };
+    expect([...explainChanged(listRowDrafts(makeDraftRow("b-1"), ["en"]), answer)]).toEqual([["b-1", reason]]);
+    expect(MESSAGES.en[`pairs.ai.changed-row.${reason}`]).toBeDefined();
+  });
+
+  it("names the language, not the side — the same change seen by the other language's author", () => {
+    const row = makePairRow("b-1", { ko: makeSide("AI가 쓴 글", { is_draft: true }) });
+    const changed = explainChanged(listRowDrafts(row, ["ko"]), { rows: [{ ...row, en: makeSide("new") }], changed: ["b-1"] });
+    expect(changed.get("b-1")).toBe("en");
+  });
+
+  it("speaks only of the blocks the server skipped", () => {
+    const targets = ["b-1", "b-2"].flatMap((blockId) => listRowDrafts(makeDraftRow(blockId), ["en"]));
+    const rows = [makePairRow("b-1", { en: makeSide("b-1 by AI") }), makeDraftRow("b-2", { ko: makeSide("new") })];
+    expect([...explainChanged(targets, { rows, changed: ["b-2"] })]).toEqual([["b-2", "ko"]]);
   });
 });
 

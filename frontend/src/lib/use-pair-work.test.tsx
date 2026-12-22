@@ -28,7 +28,7 @@ describe("usePairWork", () => {
     }
     await renderUi(<Host />);
     const read = () => current as unknown as PairWork;
-    const targets = Array.from({ length: 4001 }, (_, index) => ({ lang: "en" as const, block_id: `b-${index}`, hash: "h" }));
+    const targets = Array.from({ length: 4001 }, (_, index) => ({ lang: "en" as const, block_id: `b-${index}`, hash: "h", partner_hash: null }));
     await act(async () => read().settle("confirm", targets));
     await settle();
     expect(sent).toEqual([2000, 2000, 1]);

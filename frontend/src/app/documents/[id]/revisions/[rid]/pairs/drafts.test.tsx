@@ -83,6 +83,8 @@ function placeRow(id: string, top: number, height = 40): void {
 const listSent = (server: PairServer) => server.pending.map(({ blockIds }) => blockIds.join("+"));
 const copies = (count: number): PairRow[] => Array.from({ length: count }, (_, index) => makeCopiedRow(`b-${index + 1}`));
 const isDraft = (index: number) => hasTestId(`pairs-draft-${index}-en`);
+/** makeDraftRow의 두 글을 나란히 본 것 */
+const seen = (blockId: string) => ({ block_id: blockId, hash: `hash of ${blockId} by AI`, partner_hash: `hash of ${blockId} 한국어` });
 
 describe("making drafts", () => {
   it("sends the server's batches two at a time and puts each answer in its own rows", async () => {
@@ -272,7 +274,7 @@ describe("confirming and discarding", () => {
     expect(document.activeElement).toBe(findTestId("pairs-row-0"));
 
     await pressEnter();
-    expect(server.settled).toEqual([{ lang: "en", action: "confirm", blocks: [{ block_id: "b-1", hash: "hash of b-1 by AI" }] }]);
+    expect(server.settled).toEqual([{ lang: "en", action: "confirm", blocks: [seen("b-1")] }]);
     expect(isDraft(0)).toBe(false);
     expect(document.activeElement).toBe(findTestId("pairs-row-2"));
     expect(findTestId("pairs-row-2").dataset.selected).toBe("true");
@@ -317,7 +319,7 @@ describe("confirming and discarding", () => {
 
     await clickTestId("pairs-discard-0-en");
     await clickTestId("pairs-ask-yes-0");
-    expect(server.settled).toEqual([{ lang: "en", action: "discard", blocks: [{ block_id: "b-1", hash: "hash of b-1 by AI" }] }]);
+    expect(server.settled).toEqual([{ lang: "en", action: "discard", blocks: [seen("b-1")] }]);
     expect(isDraft(0)).toBe(false);
     expect(findTestId("pairs-cell-0-en").textContent).toBe("b-1 한국어"); // 다른 언어의 사본으로 — 다시 만들 수 있다
     expect(hasTestId("pairs-make-0")).toBe(true);
@@ -368,22 +370,28 @@ describe("confirming and discarding", () => {
     expect(document.activeElement).toBe(findTestId("pairs-row-0"));
   });
 
-  it("confirms only the texts that were there when it asked — not a draft that came in, nor a text that changed since", async () => {
+  it("confirms only the texts that were there when it asked — not a draft that came in, nor a row where either text changed since", async () => {
     const inChapter = { chapter: "b-h1" };
-    const server = createPairServer([makePairRow("b-h1", inChapter), makeDraftRow("b-1", inChapter), makeDraftRow("b-2", inChapter), makeCopiedRow("b-3", inChapter)]);
+    const drafts = ["b-1", "b-2", "b-3"].map((blockId) => makeDraftRow(blockId, inChapter));
+    const server = createPairServer([makePairRow("b-h1", inChapter), ...drafts, makeCopiedRow("b-4", inChapter)]);
     await openPage(server);
-    await clickTestId("pairs-make-3");
+    await clickTestId("pairs-make-4");
     await clickTestId("pairs-chapter-0");
     await answer(() => server.pending[0].answer());
     server.setRow(makeDraftRow("b-2", { ...inChapter, en: makeSide("fixed in another tab", { is_draft: true }) }));
-    await returnToTab(); // 화면은 이미 새 글을 보인다 — 그래도 물을 때 본 글로만 확인한다
+    server.setRow(makeDraftRow("b-3", { ...inChapter, ko: makeSide("끄지 않는다") }));
+    await returnToTab(); // 화면은 이미 새 글을 보인다 — 그래도 물을 때 나란히 본 두 글로만 확인한다
     expect(findTestId("pairs-cell-2-en").textContent).toContain("fixed in another tab");
+    expect(findTestId("pairs-cell-3-ko").textContent).toContain("끄지 않는다");
     await clickTestId("pairs-ask-yes-0");
-    expect(server.settled).toEqual([
-      { lang: "en", action: "confirm", blocks: [{ block_id: "b-1", hash: "hash of b-1 by AI" }, { block_id: "b-2", hash: "hash of b-2 by AI" }] },
-    ]);
-    expect([1, 2, 3].map(isDraft)).toEqual([false, true, true]);
-    expect(hasTestId("pairs-changed-2")).toBe(true);
+    expect(server.settled).toEqual([{ lang: "en", action: "confirm", blocks: [seen("b-1"), seen("b-2"), seen("b-3")] }]);
+    expect([1, 2, 3, 4].map(isDraft)).toEqual([false, true, true, true]);
+    expect(readTestId("pairs-changed-2")).toContain("The English text changed");
+    expect(readTestId("pairs-changed-3")).toContain("The Korean text changed");
+    expect(readTestId("pairs-ai-changed")).toBe("Skipped 2");
+
+    await clickTestId("pairs-confirm-4-en"); // 다른 행을 확인해도 다시 읽을 두 행의 알림은 남는다
+    expect([2, 3, 4].map((index) => hasTestId(`pairs-changed-${index}`))).toEqual([true, true, false]);
   });
 
   it("confirms both languages of a chapter when the person writes both", async () => {
@@ -406,7 +414,7 @@ describe("confirming and discarding", () => {
     await openPage(server);
     await clickTestId("pairs-discard-0-ko");
     await clickTestId("pairs-ask-yes-0");
-    expect(server.settled).toEqual([{ lang: "ko", action: "discard", blocks: [{ block_id: "b-1", hash: "hash of AI가 쓴 한국어" }] }]);
+    expect(server.settled).toEqual([{ lang: "ko", action: "discard", blocks: [{ block_id: "b-1", hash: "hash of AI가 쓴 한국어", partner_hash: "hash of b-1 by AI" }] }]);
     expect(isDraft(0)).toBe(true);
   });
 
@@ -427,8 +435,8 @@ describe("confirming and discarding", () => {
     expect(countReads()).toBe(1); // 그 행의 지금 글은 답에 있다
     expect(findTestId("pairs-cell-0-en").textContent).toContain("fixed in another tab");
     expect(isDraft(0)).toBe(true);
-    expect(readTestId("pairs-changed-0")).toContain("changed in the meantime");
-    expect(readTestId("pairs-ai-changed")).toBe("Changed in the meantime and left as they were: 1");
+    expect(readTestId("pairs-changed-0")).toBe("The English text changed in the meantime, so nothing was done. Read both texts again.");
+    expect(readTestId("pairs-ai-changed")).toBe("Skipped 1");
     expect(findTestId("pairs-ai-changed").getAttribute("role")).toBe("status");
     expect(findTestId("pairs-cell-2-en").firstChild?.firstChild).toBe(other);
 
@@ -440,6 +448,34 @@ describe("confirming and discarding", () => {
     expect(readTestId("pairs-ai-changed")).toBe("");
   });
 
+  it("does not confirm a draft whose original changed while it was read, and names the language to read again", async () => {
+    const server = threeDrafts();
+    await openPage(server);
+    server.setRow(makeDraftRow("b-1", { ko: makeSide("끄지 않는다") }));
+
+    await pressEnter(findTestId("pairs-row-0"));
+    expect(isDraft(0)).toBe(true);
+    expect(findTestId("pairs-cell-0-ko").textContent).toBe("끄지 않는다"); // 초안은 그대로라, 바뀐 쪽을 말하지 않으면 다시 봐도 모른다
+    expect(readTestId("pairs-changed-0")).toBe("The Korean text changed in the meantime, so nothing was done. Read both texts again.");
+
+    await clickTestId("pairs-confirm-0-en");
+    expect(server.settled.map(({ blocks }) => blocks[0].partner_hash)).toEqual(["hash of b-1 한국어", "hash of 끄지 않는다"]);
+    expect(isDraft(0)).toBe(false);
+    expect(hasTestId("pairs-changed-0")).toBe(false);
+  });
+
+  it("does not ask to read again when nothing changed — the other language has no text to go back to", async () => {
+    const server = createPairServer([makeDraftRow("b-1", { ko: null })]);
+    await openPage(server);
+    await clickTestId("pairs-discard-0-en");
+    await clickTestId("pairs-ask-yes-0");
+    expect(isDraft(0)).toBe(true);
+    expect(readTestId("pairs-changed-0")).toContain("could not be done here");
+    await clickTestId("pairs-confirm-0-en");
+    expect(isDraft(0)).toBe(false);
+    expect(server.settled.map(({ action, blocks }) => [action, blocks[0].partner_hash])).toEqual([["discard", null], ["confirm", null]]);
+  });
+
   it("does not throw away a draft that was confirmed in another tab, and says so until the next thing is done", async () => {
     const server = threeDrafts();
     await openPage(server);
@@ -447,7 +483,7 @@ describe("confirming and discarding", () => {
     await clickTestId("pairs-discard-0-en");
     await clickTestId("pairs-ask-yes-0");
     expect(findTestId("pairs-cell-0-en").textContent).toBe("b-1 by AI");
-    expect(readTestId("pairs-changed-0")).toContain("changed in the meantime");
+    expect(readTestId("pairs-changed-0")).toBe("This text was confirmed in the meantime, so it was not discarded.");
     await clickTestId("pairs-confirm-2-en");
     expect(hasTestId("pairs-changed-0")).toBe(false);
   });

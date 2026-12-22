@@ -1,4 +1,4 @@
-// 짝 보기 한 행의 AI 일 — 단추 칸(초안이면 확인 · 버리기, 번역 안 한 블록이면 AI 초안, 장 제목이면 이 장 확인)과 그 아래 줄(물음 · 못 만든 까닭 · 그사이 바뀜). 행의 격자 안에 놓인다.
+// 짝 보기 한 행의 AI 일 — 단추 칸(초안이면 확인 · 버리기, 번역 안 한 블록이면 AI 초안, 장 제목이면 이 장 확인)과 그 아래 줄(물음 · 못 만든 까닭 · 서버가 건너뛴 까닭). 행의 격자 안에 놓인다.
 // 무엇을 할 수 있는지는 서버 값에서 온 work만 보고, 누르면 onRequest로 부탁한다(글쇠 Enter는 pair-table이 듣는다). 단추 칸은 두 글 칸과 따로라 확인해 단추가 사라져도 글이 다시 흐르지 않고, 두 번 눌러도 편집 화면으로 가지 않는다.
 "use client";
 
@@ -22,7 +22,7 @@ interface PairRowAiProps {
 export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: PairRowAiProps) {
   const t = useT();
   const askId = useId();
-  const { makeLang, makeState, failure, isSettling, isChanged, chapterDrafts, ask } = work;
+  const { makeLang, makeState, failure, isSettling, changed, chapterDrafts, ask } = work;
   const tabIndex = canTab ? 0 : -1;
 
   return (
@@ -112,9 +112,9 @@ export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: P
           {t("pairs.ai.failed-row", { reason: t(`ai.reason.${failure}`) })}
         </p>
       ) : null}
-      {isChanged ? (
+      {changed !== null ? (
         <p role="gridcell" data-testid={`pairs-changed-${index}`} className={`${NOTE_CLASS} text-warn`}>
-          {t("pairs.ai.changed-row")}
+          {t(`pairs.ai.changed-row.${changed}`)}
         </p>
       ) : null}
     </>

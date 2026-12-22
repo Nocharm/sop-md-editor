@@ -40,7 +40,7 @@ async function mountTable(initial: Shown) {
     const [shown, setShown] = useState(initial);
     change = (next) => setShown((current) => ({ ...current, ...next }));
     const { rows, state, run = null, settling = NONE, selected = null } = shown;
-    return <PairTable rows={rows} view={buildPairView(rows, { state, run, settling, changed: NONE, ask: null })} selected={selected} arrival={null} toolbar={null} onRequest={onRequest} />;
+    return <PairTable rows={rows} view={buildPairView(rows, { state, run, settling, changed: new Map(), ask: null })} selected={selected} arrival={null} toolbar={null} onRequest={onRequest} />;
   }
   await renderUi(<Host />);
   return {

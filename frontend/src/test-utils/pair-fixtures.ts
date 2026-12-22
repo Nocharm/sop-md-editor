@@ -115,13 +115,15 @@ export function createPairServer(rows: PairRow[], { batchSize = 1 }: { batchSize
 
   function handleSettle(lang: DocLang, init: RequestInit | undefined): Response {
     const { action, blocks } = JSON.parse(String(init?.body)) as { action: DraftAction; blocks: SeenBlock[] };
+    if (blocks.some((block) => !("partner_hash" in block))) return json(422, {}); // 한쪽 글만 본 확인은 받지 않는다
     server.settled.push({ lang, action, blocks });
     const blockIds = blocks.map((block) => block.block_id);
-    const changed = blocks.filter(({ block_id: blockId, hash }) => {
+    const changed = blocks.filter(({ block_id: blockId, hash, partner_hash: partnerHash }) => {
       const row = server.rows.find((each) => each.block_id === blockId);
       const side = row?.[lang];
       const other = lang === "en" ? row?.ko : row?.en;
-      if (!side || side.hash !== hash || (action === "discard" && !(side.is_draft && other))) return true; // 이미 확인된 글은 버리지 않는다
+      if (!side || side.hash !== hash || (other?.hash ?? null) !== partnerHash) return true;
+      if (action === "discard" && !(side.is_draft && other)) return true; // 이미 확인된 글과, 돌아갈 글이 없는 초안은 버리지 않는다
       changeSide(blockId, lang, action === "discard" && other ? { ...other, can_draft: true } : { ...side, is_draft: false });
       return false;
     });

@@ -43,15 +43,16 @@ export type DraftAction = "confirm" | "discard";
 
 export const SETTLE_LIMIT = 2000; // 블록 — 한 요청에 확인하거나 버릴 수 있는 수(계약). 넘으면 422라 나눠 보낸다
 
-/** 화면에서 본 블록 — 그사이 글이 바뀌었으면(해시가 다르거나, 버리려는데 이미 확인됐으면) 서버가 건너뛴다 */
+/** 화면에서 나란히 본 두 글의 해시 — 그사이 하나라도 바뀌었으면(또는 버리려는데 이미 확인됐으면) 서버가 건너뛴다. 둘 다 있어야 하고 하나라도 빠지면 422 */
 export interface SeenBlock {
   block_id: string;
-  hash: string;
+  hash: string; // 확인하거나 버릴 글
+  partner_hash: string | null; // 다른 언어의 글 — 그 언어에 없는 블록이면 null
 }
 
 export interface SettleDraftsResult {
   rows: PairRow[]; // 보낸 블록 모두의 지금 행 — 건너뛴 것도, 지워진 블록은 빠진다
-  changed: string[]; // 그사이 글이 바뀌어 건너뛴 블록
+  changed: string[]; // 건너뛴 블록 — 까닭은 rows의 지금 글과 견줘 안다(pairs-model explainChanged)
   state: AiState;
 }
 
@@ -78,7 +79,7 @@ export function setPairCheckDismissed(checkId: number, dismissed: boolean): Prom
   return apiFetch<{ rows: PairRow[]; state: AiState }>(`/api/ai/pair-checks/${checkId}`, buildInit("PATCH", { dismissed }));
 }
 
-/** 초안을 확인하거나(표시를 지움) 버린다(다른 언어의 사본으로) — 409 revision_not_draft, 403 not_author */
+/** 초안을 확인하거나(표시를 지움) 버린다(다른 언어의 사본으로 — 버리기 전 글은 저장 기록에 남는다) — 409 revision_not_draft, 403 not_author */
 export function settleDrafts(revisionId: number, lang: DocLang, action: DraftAction, blocks: SeenBlock[]): Promise<SettleDraftsResult> {
   return apiFetch<SettleDraftsResult>(`/api/revisions/${revisionId}/sources/${lang}/drafts`, buildInit("POST", { action, blocks }));
 }
