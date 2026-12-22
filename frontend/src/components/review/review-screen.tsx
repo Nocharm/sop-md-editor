@@ -26,8 +26,6 @@ import {
   type ThreadRequest,
 } from "@/lib/review-model";
 import { sendThreadRequest } from "@/lib/thread-requests";
-import { useCardWork } from "@/lib/use-card-work";
-import { useCompose } from "@/lib/use-compose";
 import { useKeptResource } from "@/lib/use-kept-resource";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
@@ -36,6 +34,7 @@ import { useOnVisible } from "@/lib/use-on-visible";
 import { useReveal } from "@/lib/use-reveal";
 import { useTextHighlights } from "@/lib/use-text-highlights";
 import { useTextSelection } from "@/lib/use-text-selection";
+import { useUnsentWork } from "@/lib/use-unsent-work";
 
 import { ReviewHeader } from "./review-header";
 import { SelectionToolbar, TOOLBAR_SIZE } from "./selection-toolbar";
@@ -91,8 +90,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   const [turned, setTurned] = useState<{ lang: DocLang; from: ReturnType<typeof readTopBlock> } | null>(null); // 언어를 바꿀 때 읽던 블록과 그 높이
   const [doneError, setDoneError] = useState<unknown>(null);
   const [isDoneBusy, setIsDoneBusy] = useState(false);
-  const work = useCardWork(lang);
-  const compose = useCompose(lang);
+  const { cards, compose, hasUnsent } = useUnsentWork(revisionId, lang);
 
   const threadList = threads.data?.threads ?? null;
   const html = doc.data?.html ?? "";
@@ -121,7 +119,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     setPicked(next ? { ...next, lang } : null);
     if (next) setFocusBlockId(next.anchor.block_id);
   });
-  useLeaveWarning(work.hasUnsent || compose.hasUnsent);
+  useLeaveWarning(hasUnsent);
   useOnVisible(() => {
     overview.reload();
     threads.reload();
@@ -315,7 +313,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           focusKey={postedId === null ? null : String(postedId)}
           focusBlockId={focusBlockId}
           canWrite={canPick}
-          work={work}
+          work={cards}
           hiddenActions={EDITOR_ACTIONS}
           buildOpenHref={(thread) => `${editorHref}&thread=${thread.id}`}
           composer={

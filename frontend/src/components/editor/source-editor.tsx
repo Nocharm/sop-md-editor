@@ -192,7 +192,7 @@ export function SourceEditor({
   const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
   const [isSideShown, setIsSideShown] = useState(true);
-  const ownSideWork = useSideWork(source.lang, requestedThreadId === null ? "preview" : "threads");
+  const ownSideWork = useSideWork(revisionId, source.lang, requestedThreadId !== null);
   const side = sideWork ?? ownSideWork;
   const [roundDialog, setRoundDialog] = useState<{ round: RoundView | null } | null>(null); // 연 때의 차수(null이면 새로) — 뒤에서 다시 읽어도 쓰던 창이 바뀌지 않게
   const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다

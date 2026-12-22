@@ -1,5 +1,5 @@
 // 검토 화면에서 쓰던 글을 잃거나 두 번 보내지 않는지 — 보내는 사이, 서버가 거절한 뒤(차수가 닫혔다 · 판이 얼었다 · 남이 먼저 처리했다 · 의견이 지워졌다), 다른 언어를 보고 온 뒤, 창을 닫을 때.
-import { act } from "react";
+import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ThreadView } from "@/lib/api-review";
@@ -401,6 +401,41 @@ describe("picking the text again", () => {
     await clickTestId("review-compose-submit");
     expect(hasTestId("review-card-3")).toBe(true);
     expect(hasTestId("review-stale-bar")).toBe(false);
+  });
+});
+
+describe("going to another screen of the app", () => {
+  /** 문서 화면에 다녀오는 앱 — 그동안 검토 화면은 내려간다 */
+  function App() {
+    const [isAway, setIsAway] = useState(false);
+    return (
+      <>
+        <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
+        {isAway ? null : <ReviewPage />}
+      </>
+    );
+  }
+
+  it("keeps the words written so far, and forgets a comment that got through meanwhile", async () => {
+    const held = holdAnswer(() => json(201, makeThread(3, { quote: "0.5%" })));
+    stubPage({ [CREATE]: held.route });
+    await renderUi(<App />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("review-card-1");
+    await changeValue("review-reply-input-1", "쓰던 답글");
+    await clickTestId("go");
+    await clickTestId("go");
+    expect(readTestId("review-compose-quote")).toBe("0.5%");
+    expect([readField("review-compose-body"), readField("review-reply-input-1")]).toEqual(["쓰던 의견", "쓰던 답글"]);
+
+    await clickTestId("review-compose-submit");
+    await clickTestId("go");
+    await held.release();
+    await clickTestId("go");
+    expect(hasTestId("review-compose")).toBe(false);
+    expect(readField("review-reply-input-1")).toBe("쓰던 답글");
   });
 });
 

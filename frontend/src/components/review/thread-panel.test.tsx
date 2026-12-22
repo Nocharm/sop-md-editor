@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { useCardWork } from "@/lib/use-card-work";
+import { useUnsentWork } from "@/lib/use-unsent-work";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeAnchor, makeThread, WRITER } from "@/test-utils/review-fixtures";
 
@@ -20,9 +20,17 @@ const THREADS = [
   makeThread(4, { state: "resolved" }),
 ];
 
-async function mountPanel(threads: ThreadView[] | null, extra: Partial<Parameters<typeof ThreadPanel>[0]> = {}) {
+type PanelProps = Omit<Parameters<typeof ThreadPanel>[0], "work">;
+
+/** 카드마다 하던 일은 화면이 들고 넘긴다 */
+function Panel(props: PanelProps) {
+  const { cards } = useUnsentWork(5, "ko");
+  return <ThreadPanel {...props} work={cards} />;
+}
+
+async function mountPanel(threads: ThreadView[] | null, extra: Partial<PanelProps> = {}) {
   await renderUi(
-    <ThreadPanel
+    <Panel
       threads={threads}
       error={null}
       selectedId={null}
@@ -69,7 +77,7 @@ describe("ThreadPanel", () => {
     expect(findTestId<HTMLButtonElement>("review-filter-block").disabled).toBe(true);
   });
 
-  it.each<[string, ThreadView[], Partial<Parameters<typeof ThreadPanel>[0]>, string]>([
+  it.each<[string, ThreadView[], Partial<PanelProps>, string]>([
     ["nothing yet, and I may write", [], {}, "review.empty-hint"],
     ["nothing yet, and I may only read", [], { canWrite: false }, "review.empty"],
     ["everything is closed", [makeThread(4, { state: "resolved" })], {}, "review.empty-open"],
@@ -117,22 +125,20 @@ describe("ThreadPanel", () => {
     expect(findTestId<HTMLTextAreaElement>("review-reply-input-2").value).toBe("");
   });
 
-  it("finds half-written replies again after the whole panel was taken down, when they are kept above it", async () => {
+  it("finds half-written replies again after the whole panel was taken down", async () => {
     function Host() {
-      const work = useCardWork();
       const [isShown, setIsShown] = useState(true);
       return (
         <>
           <button type="button" data-testid="toggle" onClick={() => setIsShown((shown) => !shown)} />
           {isShown ? (
-            <ThreadPanel
+            <Panel
               threads={THREADS}
               error={null}
               selectedId={2}
               revealKey={null}
               focusBlockId={null}
               canWrite
-              work={work}
               onSelect={() => undefined}
               onRequest={async () => undefined}
             />

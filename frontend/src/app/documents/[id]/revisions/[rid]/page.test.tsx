@@ -4,6 +4,7 @@ import { act, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocLang, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
+import { forgetUnsentWork } from "@/lib/unsent-work";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
 
@@ -203,13 +204,14 @@ describe("RevisionEditorPage — comments", () => {
     expect(findTestId("editor-side-preview").getAttribute("aria-pressed")).toBe("true");
   });
 
-  /** 주소가 바뀌면 화면이 다시 그려진다 — 진짜 라우터처럼 */
+  /** 주소가 바뀌면 화면이 다시 그려진다 — 진짜 라우터처럼. 짝 보기로 가면 이 화면은 내려간다 */
   function RoutedPage() {
-    const [, setQuery] = useState(navigation.query);
+    const [address, setAddress] = useState("");
     navigation.push.mockImplementation((href) => {
-      navigation.query = href.split("?")[1];
-      setQuery(navigation.query);
+      navigation.query = href.split("?")[1] ?? "";
+      setAddress(href);
     });
+    if (address.endsWith("/pairs")) return <button type="button" data-testid="pairs-back" onClick={() => navigation.push("/documents/9/revisions/7?lang=ko")} />;
     return <RevisionEditorPage />;
   }
 
@@ -248,6 +250,29 @@ describe("RevisionEditorPage — comments", () => {
     expect(hasTestId("review-compose")).toBe(false); // 한국어 원문에 쓰던 의견이다
     await clickTestId("lang-tab-ko");
     expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
+  });
+
+  it("finds it again, in sight, after the side-by-side view — and after the page was loaded again", async () => {
+    stubReviewed();
+    await renderUi(<RoutedPage />);
+    await writeBoth();
+    await clickTestId("lang-tab-pairs");
+    expect(hasTestId("editor-source")).toBe(false);
+    await clickTestId("pairs-back");
+    expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
+    expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
+
+    await clickTestId("lang-tab-pairs");
+    forgetUnsentWork(); // 새로 고쳤다 — 탭의 저장소만 남는다
+    await clickTestId("pairs-back");
+    expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
+
+    await clickTestId("review-compose-cancel");
+    await changeValue("review-reply-input-12", "");
+    await clickTestId("lang-tab-pairs");
+    await clickTestId("pairs-back");
+    expect(findTestId("editor-side-preview").getAttribute("aria-pressed")).toBe("true"); // 되살릴 것이 없으면 미리보기부터
+    expect(hasTestId("review-compose")).toBe(false);
   });
 
   it("keeps what was being written when the editor starts over on the saved text", async () => {

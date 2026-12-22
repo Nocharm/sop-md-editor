@@ -79,7 +79,7 @@ export interface MessageEdit {
   isTouched: boolean; // 한 글자라도 고쳤다 — 고치기를 열기만 한 것은 잃을 것이 없다
 }
 
-/** 의견 카드 하나에서 하던 일. 카드가 아니라 목록 쪽(use-card-work)이 든다 — 다시 읽거나 거르거나 언어를 바꿔 카드가 사라져도 쓰던 글과 보내는 중인 것이 남게 */
+/** 의견 카드 하나에서 하던 일. 카드가 아니라 unsent-work.ts가 든다 — 다시 읽거나 거르거나 다른 화면에 가 카드가 사라져도 쓰던 글과 보내는 중인 것이 남게 */
 export interface CardWork {
   reply: string;
   edit: MessageEdit | null;
