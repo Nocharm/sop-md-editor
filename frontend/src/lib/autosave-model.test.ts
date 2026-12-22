@@ -16,6 +16,8 @@ const ALL_STATES: SaveState[] = ["idle", "dirty", "saving", "saving-dirty", "con
 const ALL_EVENTS: SaveEvent[] = [
   { type: "edit" },
   { type: "send" },
+  { type: "server-write" },
+  { type: "server-write-refused" },
   { type: "saved", version: 3 },
   { type: "conflict", currentVersion: 4 },
   { type: "failed" },
@@ -49,6 +51,13 @@ describe("nextSaveState", () => {
     expect(nextSaveState("idle", { type: "failed" })).toBe("idle");
     expect(nextSaveState("dirty", { type: "conflict", currentVersion: 4 })).toBe("dirty");
     expect(nextSaveState("idle", { type: "readonly" })).toBe("idle");
+  });
+
+  it("waits like a save while the server writes the saved text, and goes back when it refuses", () => {
+    expect(nextSaveState("idle", { type: "server-write" })).toBe("saving");
+    expect(nextSaveState("dirty", { type: "server-write" })).toBe("dirty"); // 저장 안 된 글이 있으면 시작하지 않는다
+    expect(nextSaveState("saving", { type: "server-write-refused" })).toBe("idle");
+    expect(nextSaveState("saving-dirty", { type: "server-write-refused" })).toBe("dirty");
   });
 
   it("keeps retrying after a failure while the user types", () => {

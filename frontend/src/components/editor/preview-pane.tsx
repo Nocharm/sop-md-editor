@@ -1,14 +1,28 @@
-// 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로.
+// 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로. 글을 고르면 그 옆에 의견 도구(할 수 있을 때만).
 "use client";
 
 import type { EditorView } from "@codemirror/view";
 import { useMemo, useState, type MouseEvent } from "react";
 
+import { SelectionToolbar, TOOLBAR_SIZE } from "@/components/review/selection-toolbar";
 import { describeApiError } from "@/lib/api";
+import type { AnchorInput } from "@/lib/api-review";
+import { MAX_QUOTE_LENGTH } from "@/lib/block-text";
 import { useT } from "@/lib/i18n";
+import { readPickedText, type PickedText } from "@/lib/picked-text";
 import { sanitizePreviewHtml } from "@/lib/preview-html";
+import type { ComposeDraft } from "@/lib/review-model";
 import { useMediaBlobs, type MediaLoader } from "@/lib/use-media-blobs";
 import { useScrollSync } from "@/lib/use-scroll-sync";
+import { useTextSelection } from "@/lib/use-text-selection";
+
+/** 고른 글에 할 수 있는 것(서버 actions)과 고른 뒤 */
+export interface PreviewPick {
+  canComment: boolean;
+  canSuggest: boolean;
+  isPaused: boolean; // 앞 의견을 보내는 중 — 도구만 감춘다. 골라 둔 글은 그대로라 답이 오면 다시 뜬다
+  onPick: (kind: ComposeDraft["kind"], anchor: AnchorInput) => void;
+}
 
 interface PreviewPaneProps {
   html: string;
@@ -17,16 +31,21 @@ interface PreviewPaneProps {
   error: unknown;
   view: EditorView | null;
   isHidden?: boolean; // 미리보기 끄기 — 칸만 숨기고 붙어 있는 굴림 맞춤 · 그림 채우기는 그대로 둔다
+  isCovered?: boolean; // 의견 칸이 앞에 있다 — 보이지만 않게 하고 자리는 지킨다. 굴림 맞춤이 잴 것이 있어 돌아오면 원문과 같은 곳이다
+  pick?: PreviewPick | null; // null이면 고른 글에 도구가 뜨지 않는다(복사는 늘 된다)
   mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
 }
 
-export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = false, mediaLoader, onSelectLine }: PreviewPaneProps) {
+export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = false, isCovered = false, pick = null, mediaLoader, onSelectLine }: PreviewPaneProps) {
   const t = useT();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const safeHtml = useMemo(() => sanitizePreviewHtml(html), [html]);
-  useMediaBlobs(mediaLoader, root, safeHtml);
-  useScrollSync(view, root, safeHtml);
+  const [picked, setPicked] = useState<PickedText | null>(null);
+  // 객체째 고정한다(components/preview-html.tsx와 같은 까닭) — 새 객체면 React가 innerHTML을 다시 써서, 저장 상태가 바뀌기만 해도 채운 그림과 고른 글이 사라진다
+  const safeHtml = useMemo(() => ({ __html: sanitizePreviewHtml(html) }), [html]);
+  useMediaBlobs(mediaLoader, root, safeHtml.__html);
+  useScrollSync(view, root, safeHtml.__html);
+  useTextSelection(pick ? root : null, (range) => setPicked(range && root ? readPickedText(root, range, TOOLBAR_SIZE) : null));
 
   function handleClick(event: MouseEvent<HTMLDivElement>) {
     const target = event.target;
@@ -35,6 +54,12 @@ export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = f
     const block = target.closest<HTMLElement>("[data-line]");
     const line = Number(block?.dataset.line);
     if (Number.isInteger(line)) onSelectLine(line);
+  }
+
+  function handlePick(kind: ComposeDraft["kind"]) {
+    if (!pick || !picked) return;
+    setPicked(null);
+    pick.onPick(kind, picked.anchor);
   }
 
   return (
@@ -46,7 +71,7 @@ export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = f
       aria-label={t("editor.preview")}
       aria-busy={pending}
       data-testid="preview-pane"
-      className="h-full min-h-0 min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4"
+      className={`relative h-full min-h-0 min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4 ${isCovered ? "invisible" : ""}`}
     >
       {error ? (
         <p data-testid="preview-error" role="status" className="mb-2 text-xs text-warn">
@@ -59,8 +84,19 @@ export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = f
         </p>
       ) : (
         // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
-        <div className="md-doc" onClick={handleClick} dangerouslySetInnerHTML={{ __html: safeHtml }} />
+        <div className="md-doc" onClick={handleClick} dangerouslySetInnerHTML={safeHtml} />
       )}
+      {pick && picked && !pick.isPaused ? (
+        <SelectionToolbar
+          place={picked.place}
+          canComment={pick.canComment}
+          canSuggest={pick.canSuggest}
+          isTooLong={Array.from(picked.anchor.quote).length > MAX_QUOTE_LENGTH}
+          onComment={() => handlePick("comment")}
+          onSuggest={() => handlePick("suggestion")}
+          onClose={() => setPicked(null)}
+        />
+      ) : null}
     </div>
   );
 }

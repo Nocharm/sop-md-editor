@@ -1,7 +1,7 @@
 // 언어 탭 · 같은 자리 전환의 순수 규칙 시험 — 탭 차례(영어 먼저), 오갈 다른 언어, URL ?top 읽기, 커서 줄 높이 맞추기, Alt+L 판별, 편집기 주소.
 import { describe, expect, it } from "vitest";
 
-import { buildSourceHref, fitTop, isLangShortcut, orderLangs, parseTop, pickOtherLang } from "./lang-switch-model";
+import { buildSourceHref, buildThreadHref, fitTop, isLangShortcut, orderLangs, parseTop, pickOtherLang } from "./lang-switch-model";
 
 describe("orderLangs", () => {
   it("puts English first whatever order the server sent", () => {
@@ -56,6 +56,12 @@ describe("isLangShortcut", () => {
     expect(isLangShortcut({ ...base, ctrlKey: true })).toBe(false);
     expect(isLangShortcut({ ...base, metaKey: true })).toBe(false);
     expect(isLangShortcut({ ...base, shiftKey: true })).toBe(false);
+  });
+});
+
+describe("buildThreadHref", () => {
+  it("opens a language on one comment", () => {
+    expect(buildThreadHref(9, 5, "en", 12)).toBe("/documents/9/revisions/5?lang=en&thread=12");
   });
 });
 

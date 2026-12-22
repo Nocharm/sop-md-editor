@@ -7,6 +7,8 @@ export type SaveState = "idle" | "dirty" | "saving" | "saving-dirty" | "conflict
 export type SaveEvent =
   | { type: "edit" }
   | { type: "send" }
+  | { type: "server-write" } // 저장된 글을 서버가 바꾸기 시작했다(의견 받기) — 저장처럼 답을 기다린다
+  | { type: "server-write-refused" } // 서버가 바꾸지 않았다 — 저장된 글 그대로다
   | { type: "saved"; version: number }
   | { type: "conflict"; currentVersion: number }
   | { type: "failed" }
@@ -16,8 +18,9 @@ export type SaveEvent =
 export const AUTOSAVE_DELAY_MS = 3000; // 마지막 타자 뒤 기다림 — 줄이면 저장 기록 · 요청이 늘어난다
 export const AUTOSAVE_RETRY_MS = 10000; // 닿지 못함 · 서버 오류 뒤 다시 시도 간격 — 줄이면 서버가 멈췄을 때 요청이 쌓인다
 
-const ANSWER_FOR: Record<Exclude<SaveEvent["type"], "edit" | "send">, SaveState> = {
+const ANSWER_FOR: Record<Exclude<SaveEvent["type"], "edit" | "send" | "server-write">, SaveState> = {
   saved: "idle",
+  "server-write-refused": "idle",
   conflict: "conflict",
   failed: "error",
   readonly: "readonly",
@@ -33,10 +36,11 @@ export function nextSaveState(state: SaveState, event: SaveEvent): SaveState {
       return state === "saving" ? "saving-dirty" : state;
     case "send":
       return state === "dirty" || state === "error" || state === "auth" ? "saving" : state;
+    case "server-write":
+      return state === "idle" ? "saving" : state;
     default:
       if (state !== "saving" && state !== "saving-dirty") return state;
-      if (event.type === "saved" && state === "saving-dirty") return "dirty";
-      return ANSWER_FOR[event.type];
+      return ANSWER_FOR[event.type] === "idle" && state === "saving-dirty" ? "dirty" : ANSWER_FOR[event.type]; // 기다리는 동안 친 글이 남았다
   }
 }
 

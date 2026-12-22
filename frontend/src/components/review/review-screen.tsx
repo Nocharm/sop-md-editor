@@ -10,28 +10,13 @@ import { Button } from "@/components/ui/button";
 import { ApiError, describeApiError } from "@/lib/api";
 import { getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { createPreview } from "@/lib/api-preview";
-import {
-  addMessage,
-  createThread,
-  deleteMessage,
-  getReviewOverview,
-  listThreads,
-  rejectThread,
-  reopenThread,
-  resolveThread,
-  setRoundDone,
-  updateMessage,
-  type AnchorInput,
-  type ThreadAction,
-  type ThreadView,
-} from "@/lib/api-review";
-import { buildAnchorFromRange, findBlock, findMarkRange, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
+import { createThread, getReviewOverview, listThreads, setRoundDone, type AnchorInput, type ThreadAction, type ThreadView } from "@/lib/api-review";
+import { findBlock, findMarkRange, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
 import { useT } from "@/lib/i18n";
 import { pickOtherLang } from "@/lib/lang-switch-model";
-import { clipToViewport, placeToolbar, type Placement } from "@/lib/reveal-model";
+import { readPickedText, type PickedText } from "@/lib/picked-text";
 import {
-  buildDraft,
-  hasTypedDraft,
+  buildThreadInput,
   pickActiveRound,
   pickNextThread,
   placeThread,
@@ -40,7 +25,9 @@ import {
   type ComposeDraft,
   type ThreadRequest,
 } from "@/lib/review-model";
+import { sendThreadRequest } from "@/lib/thread-requests";
 import { useCardWork } from "@/lib/use-card-work";
+import { useCompose } from "@/lib/use-compose";
 import { useKeptResource } from "@/lib/use-kept-resource";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
@@ -70,31 +57,10 @@ async function loadReviewDoc(revisionId: number, lang: DocLang): Promise<ReviewD
   return { version, html, canWrite };
 }
 
-/** 고른 글과 그 옆 도구의 자리 */
-interface PickedText {
-  lang: DocLang; // 언어를 바꾸면 앞 언어에서 고른 것은 없는 셈이다
-  anchor: AnchorInput;
-  place: Placement;
+/** 고른 글 — 언어를 바꾸면 앞 언어에서 고른 것은 없는 셈이다 */
+interface PickedInLang extends PickedText {
+  lang: DocLang;
 }
-
-function readPickedText(pane: HTMLElement, range: Range, lang: DocLang): PickedText | null {
-  const anchor = buildAnchorFromRange(pane, range);
-  if (!anchor) return null;
-  const box = pane.getBoundingClientRect();
-  const visible = clipToViewport(box, { width: window.innerWidth, height: window.innerHeight });
-  const { center, top } = placeToolbar(range.getBoundingClientRect(), visible, TOOLBAR_SIZE);
-  // 화면 자리 → 굴림 칸 내용 안의 자리(테두리 두께만큼 빼고 굴린 만큼 더한다)
-  return { lang, anchor, place: { center: center - box.left - pane.clientLeft + pane.scrollLeft, top: top - box.top - pane.clientTop + pane.scrollTop } };
-}
-
-/** 새 의견 쓰기 — 언어마다 따로 든다. 다른 언어를 보고 와도 쓰던 글과 보내는 중인 것이 그대로다(다시 눌러 두 번 보내지 않게) */
-interface ComposeState {
-  draft: ComposeDraft | null;
-  isBusy: boolean;
-  error: unknown; // 실패해도 쓰던 글은 초안에 남는다
-}
-
-const NO_COMPOSE: ComposeState = { draft: null, isBusy: false, error: null };
 
 function isRuleError(error: unknown): error is ApiError {
   return error instanceof ApiError && error.code !== null;
@@ -117,20 +83,20 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   const threads = useKeptResource(`review-threads-${revisionId}-${lang}`, () => listThreads(revisionId, lang));
   const doc = useKeptResource(`review-doc-${revisionId}-${lang}`, () => loadReviewDoc(revisionId, lang));
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
-  const [pickedText, setPicked] = useState<PickedText | null>(null);
+  const [pickedText, setPicked] = useState<PickedInLang | null>(null);
   const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
   const [selection, setSelection] = useState({ id: requestedThreadId, count: 0 }); // count — 같은 카드를 다시 골라도 그 글로 굴리게
-  const [composes, setComposes] = useState<Partial<Record<DocLang, ComposeState>>>({});
   const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const [lost, setLost] = useState<{ lang: DocLang; version: number } | null>(null); // 이 version의 미리보기에서 고른 글을 서버가 못 찾았다
   const [turned, setTurned] = useState<{ lang: DocLang; from: ReturnType<typeof readTopBlock> } | null>(null); // 언어를 바꿀 때 읽던 블록과 그 높이
   const [doneError, setDoneError] = useState<unknown>(null);
   const [isDoneBusy, setIsDoneBusy] = useState(false);
   const work = useCardWork(lang);
+  const compose = useCompose(lang);
 
   const threadList = threads.data?.threads ?? null;
   const html = doc.data?.html ?? "";
-  const { draft, isBusy: isPosting, error: postError } = composes[lang] ?? NO_COMPOSE;
+  const { draft, isBusy: isPosting, error: postError } = compose;
   const round = pickActiveRound(overview.data?.rounds ?? []);
   const canComment = overview.data?.actions.includes("comment") ?? false;
   const canSuggest = overview.data?.actions.includes("suggest") ?? false;
@@ -151,11 +117,11 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   useReveal(pane, html ? revealKey : null, (area) => (threadMark ? (findMarkRange(area, threadMark) ?? findBlock(area, threadMark.block_id)) : null), "center");
   useReveal(pane, html && turned?.lang === lang ? lang : null, (area) => (turned?.from ? findBlock(area, turned.from.block_id) : null), turned?.from?.top ?? 0);
   useTextSelection(pane, (range) => {
-    const next = range && pane && canPick ? readPickedText(pane, range, lang) : null;
-    setPicked(next);
+    const next = range && pane && canPick ? readPickedText(pane, range, TOOLBAR_SIZE) : null;
+    setPicked(next ? { ...next, lang } : null);
     if (next) setFocusBlockId(next.anchor.block_id);
   });
-  useLeaveWarning(work.hasUnsent || Object.values(composes).some((compose) => compose.draft !== null && hasTypedDraft(compose.draft)));
+  useLeaveWarning(work.hasUnsent || compose.hasUnsent);
   useOnVisible(() => {
     overview.reload();
     threads.reload();
@@ -208,77 +174,41 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     if (next) selectThread(next.id);
   }
 
-  function updateCompose(change: (current: ComposeState) => ComposeState) {
-    setComposes((all) => ({ ...all, [lang]: change(all[lang] ?? NO_COMPOSE) }));
-  }
-
   function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null) {
-    updateCompose((current) => ({ ...current, draft: buildDraft(current.draft, kind, anchor), error: null }));
+    compose.start(kind, anchor);
     setPicked(null);
     selectThread(null);
   }
 
-  function placeAnswer(thread: ThreadView) {
-    threads.update((current) => ({ ...current, threads: placeThread(current.threads, thread) }));
+  // 서버 답을 목록에 — 의견째 지워졌으면(null) 뺀다
+  function placeAnswer(id: number, answer: ThreadView | null) {
+    threads.update((current) => ({
+      ...current,
+      threads: answer ? placeThread(current.threads, answer) : current.threads.filter((thread) => thread.id !== id),
+    }));
     overview.reload(); // 열린 수 · 다른 언어의 따라 고칠 것
   }
 
-  async function handlePost(sent: ComposeDraft) {
-    updateCompose((current) => ({ ...current, isBusy: true, error: null }));
+  async function handlePost() {
+    let created: ThreadView;
     try {
-      const created = await createThread(revisionId, {
-        lang,
-        kind: sent.kind,
-        anchor: sent.anchor,
-        suggestion_text: sent.kind === "suggestion" ? sent.suggestion.trim() : null,
-        body: sent.body.trim(),
-      });
-      // 보낸 초안일 때만 비운다 — 답을 기다리는 사이 새로 시작한 것이면 그 글은 아직 아무 데도 없다
-      updateCompose((current) => ({ draft: current.draft === sent ? null : current.draft, isBusy: false, error: null }));
-      clearLost();
-      placeAnswer(created);
-      setSelection((current) => (current.id === null ? { id: created.id, count: current.count + 1 } : current)); // 기다리는 사이 다른 카드를 골랐으면 그대로 둔다
-      setPostedId(created.id);
+      created = await compose.post((sent) => createThread(revisionId, buildThreadInput(lang, sent)));
     } catch (error) {
-      updateCompose((current) => ({ ...current, isBusy: false, error }));
-      if (isRuleError(error)) {
-        if (error.code === "review_anchor_not_found" && doc.data) setLost({ lang, version: doc.data.version });
-        threads.reload();
-        overview.reload(); // 그 사이 차수가 닫혔거나 판이 얼었다 — 단추를 서버와 맞춘다
-      }
+      if (!isRuleError(error)) return; // 까닭은 쓰기 칸이 보인다
+      if (error.code === "review_anchor_not_found" && doc.data) setLost({ lang, version: doc.data.version });
+      threads.reload();
+      overview.reload(); // 그 사이 차수가 닫혔거나 판이 얼었다 — 단추를 서버와 맞춘다
+      return;
     }
-  }
-
-  async function runRequest(thread: ThreadView, request: ThreadRequest): Promise<void> {
-    switch (request.type) {
-      case "reply":
-        return placeAnswer(await addMessage(thread.id, request.body));
-      case "edit": {
-        const { body, suggestionText } = request;
-        return placeAnswer(await updateMessage(request.messageId, suggestionText === null ? { body } : { body, suggestion_text: suggestionText }));
-      }
-      case "delete": {
-        const { thread: left } = await deleteMessage(request.messageId);
-        if (left) return placeAnswer(left);
-        threads.update((current) => ({ ...current, threads: current.threads.filter(({ id }) => id !== thread.id) }));
-        overview.reload();
-        return;
-      }
-      case "reject":
-        return placeAnswer(await rejectThread(thread.id, request.body));
-      case "resolve":
-        return placeAnswer(await resolveThread(thread.id, request));
-      case "reopen":
-        return placeAnswer(await reopenThread(thread.id));
-      case "accept":
-      case "unaccept":
-        throw new Error(`${request.type} belongs to the editor`); // EDITOR_ACTIONS로 가려 오지 않는다
-    }
+    clearLost();
+    placeAnswer(created.id, created);
+    setSelection((current) => (current.id === null ? { id: created.id, count: current.count + 1 } : current)); // 기다리는 사이 다른 카드를 골랐으면 그대로 둔다
+    setPostedId(created.id);
   }
 
   async function handleRequest(thread: ThreadView, request: ThreadRequest): Promise<void> {
     try {
-      await runRequest(thread, request);
+      placeAnswer(thread.id, await sendThreadRequest(thread, request)); // 받기 · 받기 취소는 EDITOR_ACTIONS로 가려 오지 않는다
     } catch (error) {
       if (isRuleError(error)) threads.reload(); // 남이 먼저 처리했다 — 카드를 서버와 맞추고 까닭은 카드가 보인다
       throw error;
@@ -401,9 +331,9 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
                 isBusy={isPosting}
                 error={postError ? describeApiError(postError, t) : null}
                 lockedReason={isDraftLocked ? readonlyReason : null}
-                onChange={(value) => updateCompose((current) => (current.draft ? { ...current, draft: { ...current.draft, ...value } } : current))}
-                onSubmit={() => void handlePost(draft)}
-                onCancel={() => updateCompose(() => NO_COMPOSE)}
+                onChange={compose.change}
+                onSubmit={() => void handlePost()}
+                onCancel={compose.cancel}
               />
             ) : null
           }
