@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { describeApiError, ApiError } from "@/lib/api";
 import { listDepartments, listDocKinds, type DocLang } from "@/lib/api-documents";
-import { changeImportLayout, createImportDocument, deleteImport, getImport, putImportIcons, type IconChoice, type ImportLayout, type ImportView, type ReportItem } from "@/lib/api-imports";
+import { buildImportImagePath, changeImportLayout, createImportDocument, deleteImport, getImport, putImportIcons, type IconChoice, type ImportLayout, type ImportView, type ReportItem } from "@/lib/api-imports";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
@@ -210,10 +210,10 @@ export function ImportScreen({ importId }: { importId: number }) {
   }
 
   const pendingImages = view?.images.filter((image) => image.needs_png) ?? [];
-  // images_pending은 문서에 쓰이는 그림만 센다 — 이은 아이콘의 그림도 바뀌면 보여야 하니 키는 needs_png 목록으로
-  const needsPngCount = pendingImages.length;
+  // 바꿀 그림의 주소 — 목록에서 빠지는 그림만 다시 받는다(하나가 못 바뀌어도 나머지는 새 바이트로). 모르는 아이콘 카드는 image.url로, 미리보기는 들여오기의 그림 길로 받는다
+  const reloadPaths = pendingImages.flatMap((image) => [image.url, buildImportImagePath(importId, image.asset_id)]);
   const previewKey = view
-    ? `import-preview-${importId}-${currentLang}-${view.layout}-${view.icons.map((icon) => JSON.stringify(icon.choice)).join("")}-${needsPngCount === 0 ? "ready" : "converting"}`
+    ? `import-preview-${importId}-${currentLang}-${view.layout}-${view.icons.map((icon) => JSON.stringify(icon.choice)).join("")}-${images.skippedCount}`
     : "";
   const crumbs = [{ label: t("imports.page.back"), href: "/", testId: "import-back" }];
 
@@ -283,7 +283,7 @@ export function ImportScreen({ importId }: { importId: number }) {
                 {t("imports.layout.rereading")}
               </p>
             ) : (
-              <ImportPreview key={previewKey} importId={importId} lang={currentLang} previewKey={previewKey} focus={focus} />
+              <ImportPreview key={previewKey} importId={importId} lang={currentLang} previewKey={previewKey} focus={focus} reloadPaths={reloadPaths} />
             )}
             <ul data-testid="import-checks" className="flex flex-col gap-0.5 text-xs text-ink-3">
               {view.langs.map((lang) => {
@@ -328,7 +328,7 @@ export function ImportScreen({ importId }: { importId: number }) {
             ) : null}
             {pendingImages.length > 0 ? <ImageList images={pendingImages} work={images} /> : null}
             {view.icons.length > 0 ? (
-              <IconChoices key={needsPngCount === 0 ? "ready" : "converting"} icons={view.icons} drafts={store.draft.icons} errors={iconErrors} onDraft={setIconDraft} onApply={(sha) => void handleApplyIcon(sha)} />
+              <IconChoices reloadPaths={reloadPaths} icons={view.icons} drafts={store.draft.icons} errors={iconErrors} onDraft={setIconDraft} onApply={(sha) => void handleApplyIcon(sha)} />
             ) : null}
             {view.same_file.length > 0 ? (
               <section data-testid="import-same" className="flex flex-col gap-1 rounded-md border border-line p-2 text-xs">

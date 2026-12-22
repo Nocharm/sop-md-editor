@@ -10,7 +10,7 @@ import { buildIconImagePath } from "@/lib/api-preview";
 import { useLang, useT } from "@/lib/i18n";
 import { buildIconChoice, ICON_ACTIONS, MAX_ICON_KEY_LENGTH, readIconDraft, type IconAction, type IconDraft } from "@/lib/import-model";
 import { useApiResource, type ApiResource } from "@/lib/use-api-resource";
-import { useMediaLoader, useMediaUrl } from "@/lib/use-media-blobs";
+import { useMediaLoader, useMediaReload, useMediaUrl } from "@/lib/use-media-blobs";
 
 const FIELD_CLASS = "h-8 w-full rounded-md border border-line-2 bg-surface px-2 text-sm";
 
@@ -22,6 +22,7 @@ interface IconChoicesProps {
   errors: Readonly<Record<string, unknown>>; // 적용이 거절된 까닭 — 그 카드 밑에
   onDraft: (sha256: string, draft: IconDraft) => void;
   onApply: (sha256: string) => void;
+  reloadPaths: readonly string[]; // 지금 바꾸는 그림의 주소 — 바뀐 그림의 작은 그림만 다시 받는다
 }
 
 function IconPicture({ loader, url }: { loader: Loader; url: string }) {
@@ -132,9 +133,10 @@ function IconCard({ icon, index, loader, catalog, draft: pendingDraft, error, on
   );
 }
 
-export function IconChoices({ icons, drafts, errors, onDraft, onApply }: IconChoicesProps) {
+export function IconChoices({ icons, drafts, errors, onDraft, onApply, reloadPaths }: IconChoicesProps) {
   const t = useT();
   const loader = useMediaLoader();
+  useMediaReload(loader, reloadPaths);
   const catalog = useApiResource("icons", listIcons); // 카드마다 읽지 않고 한 번
   const rows = icons.map((icon, index) => ({ icon, index }));
   const unknown = rows.filter(({ icon }) => !icon.from_alias);

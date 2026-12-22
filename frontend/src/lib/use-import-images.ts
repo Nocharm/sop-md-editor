@@ -20,6 +20,7 @@ export interface ImportImages {
   statuses: Readonly<Record<string, ImageStatus>>; // 일꾼이 건드린 그림만 — 없으면 차례를 기다린다
   failures: Readonly<Record<string, ImageFailure>>; // failed · upload_failed인 그림의 까닭
   uploadErrors: Readonly<Record<string, unknown>>; // 올리기가 거절 · 끊긴 까닭(서버가 말한 것)
+  skippedCount: number; // 포기한 그림 수 — 서버 HTML이 그 자리를 문단으로 바꾸니 미리보기를 다시 읽을 때를 알린다
   redrawnCount: number; // 이 화면에서 브라우저가 다시 그려 올린 그림 수 — 원래와 견주라고 알린다
   retry: (assetId: string) => void;
   skip: (assetId: string) => Promise<void>; // 어느 상태에서든 — 기다림 · 바꾸는 중 · 실패
@@ -60,6 +61,7 @@ export function useImportImages(
   const [failures, setFailures] = useState<Record<string, ImageFailure>>(() => Object.fromEntries([...timedOut].map((id) => [id, "timeout" as const])));
   const [uploadErrors, setUploadErrors] = useState<Record<string, unknown>>({});
   const [redrawnCount, setRedrawnCount] = useState(0);
+  const [skippedCount, setSkippedCount] = useState(0);
   const [skipError, setSkipError] = useState<unknown>(null);
   const [kick, setKick] = useState(0); // 다시를 누르면 일꾼을 깨운다 — effect 밖에서는 useEffectEvent를 부를 수 없다
   const [stopped] = useState(() => new Set(timedOut)); // 다시 집지 않을 그림 — 실패 · 포기
@@ -178,6 +180,7 @@ export function useImportImages(
       const updated = await skipImportImage(importId, assetId);
       latest.current = updated.images;
       setStatus(assetId, null);
+      setSkippedCount((count) => count + 1);
       onView(updated);
     } catch (error) {
       stopped.delete(assetId); // 포기하지 못했다 — 그림은 아직 그대로다
@@ -190,6 +193,7 @@ export function useImportImages(
     statuses,
     failures,
     uploadErrors,
+    skippedCount,
     redrawnCount,
     retry(assetId) {
       stopped.delete(assetId);

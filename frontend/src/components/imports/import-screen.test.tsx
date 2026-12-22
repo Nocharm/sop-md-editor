@@ -637,3 +637,74 @@ describe("ImportScreen — smaller things", () => {
     expect(listCalls(fetchMock)).toContain("DELETE /api/imports/1/images/a-2");
   });
 });
+
+describe("ImportScreen — one picture that cannot be converted does not break the others", () => {
+  const EMF = (n: number) => ({ asset_id: `a-${n}`, kind: "emf" as const, needs_png: true, width_mm: 30, url: `/api/imports/1/images/a-${n}` });
+  const HTML = '<p data-line="0"><img class="md-img" data-asset-id="a-1" alt="1"><img class="md-img" data-asset-id="a-2" alt="2"><img class="md-img" data-asset-id="a-3" alt="3"></p>';
+
+  function setup(extra: Record<string, () => Response> = {}) {
+    const views = makeServer(makeImportView({ images: [EMF(1), EMF(2), EMF(3)], images_pending: 3 }));
+    const converted = new Set<string>();
+    let urlCount = 0;
+    URL.createObjectURL = vi.fn(() => `blob:n/${++urlCount}`);
+    URL.revokeObjectURL = vi.fn();
+    const bytesOf = (id: string) => () => new Response(converted.has(id) ? "new" : "old", { status: 200, headers: { "Content-Type": "image/png" } });
+    const done = (id: string) => () => {
+      converted.add(id);
+      views.server.view = { ...views.server.view, images: views.server.view.images.filter((image) => image.asset_id !== id), images_pending: views.server.view.images_pending - 1 };
+      return json(200, views.server.view);
+    };
+    const fetchMock = stubApi({
+      ...views.routes,
+      "GET /api/imports/1/preview?lang=ko": () => ((views.server.previewCalls.push("ko")), json(200, { html: HTML })),
+      "GET /api/imports/1/images/a-1": bytesOf("a-1"),
+      "GET /api/imports/1/images/a-2": bytesOf("a-2"),
+      "GET /api/imports/1/images/a-3": bytesOf("a-3"),
+      "PUT /api/imports/1/images/a-1": done("a-1"),
+      "PUT /api/imports/1/images/a-2": done("a-2"),
+      "PUT /api/imports/1/images/a-3": done("a-3"),
+      ...extra,
+    });
+    return { ...views, fetchMock, converted };
+  }
+  const sources = () => [...document.querySelectorAll<HTMLImageElement>('[data-testid="import-preview"] img')].map((img) => img.getAttribute("src"));
+
+  it("shows the two converted pictures with their new bytes while the third stays as it was", async () => {
+    const { server, fetchMock } = setup();
+    convert.mockImplementation(async () => (convert.mock.calls.length === 3 ? { failure: "failed" } : { png: new Blob(["png"], { type: "image/png" }) }));
+    await renderUi(<ImportScreen importId={1} />);
+    await settle();
+    await settle();
+    expect(findTestId("import-image-0").dataset.status).toBe("failed"); // a-3
+    const shown = sources();
+    expect(shown).toHaveLength(3);
+    expect(shown.every((src) => src !== null)).toBe(true);
+    // 바꾼 둘은 바꾼 뒤에 한 번 더 받았고(새 바이트), 못 바꾼 셋째는 처음 받은 것 그대로다
+    const gets = (id: string) => listCalls(fetchMock).filter((call) => call === `GET /api/imports/1/images/${id}`).length;
+    expect([gets("a-1"), gets("a-2"), gets("a-3")]).toEqual([3, 3, 2]); // 처음 받기 · 바꾸기 앞 일꾼이 읽은 바이트 · 새로 받기(셋째는 새로 받기 없음)
+    expect(new Set(shown).size).toBe(3);
+    expect(server.previewCalls).toEqual(["ko"]); // 미리보기를 통째로 다시 읽지 않았다
+  });
+
+  it("re-reads the preview when a picture is given up, since the server puts a paragraph in its place", async () => {
+    const { server } = setup({ "DELETE /api/imports/1/images/a-3": () => json(200, { ...makeImportView({ images: [EMF(1), EMF(2)], images_pending: 2 }) }) });
+    convert.mockReturnValue(new Promise(() => undefined));
+    await renderUi(<ImportScreen importId={1} />);
+    expect(server.previewCalls).toEqual(["ko"]);
+    await clickTestId("import-image-2-skip");
+    expect(server.previewCalls).toEqual(["ko", "ko"]);
+  });
+
+  it("gives the small picture of an unknown icon its new bytes too", async () => {
+    const icon = { ...ICON(0), url: "/api/imports/1/images/a-1" };
+    const { server } = setup();
+    server.view = { ...server.view, icons: [icon] };
+    convert.mockResolvedValue({ png: new Blob(["png"], { type: "image/png" }) });
+    await renderUi(<ImportScreen importId={1} />);
+    await settle();
+    await settle();
+    const card = findTestId("import-icon-0").querySelector("img");
+    expect(card).not.toBeNull();
+    expect(Number(card?.getAttribute("src")?.split("/")[1])).toBeGreaterThan(3); // 바꾸기 전 바이트의 주소(처음 받은 것)가 아니다
+  });
+});
