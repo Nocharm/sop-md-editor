@@ -2,12 +2,14 @@
 
 import re
 from collections.abc import Callable
+from typing import Any
 from xml.etree.ElementTree import Element
 from xml.sax.saxutils import escape
 
 import pytest
 
 from app.word import ooxml as x
+from app.word import view_copy
 from app.word.package import parse_xml
 from app.word.types import WordLimits, WordRejected
 from app.word.view_copy import build_view_copy
@@ -74,6 +76,38 @@ def test_nothing_hidden_beside_the_text_goes_along(hidden: str, place: str) -> N
 
     assert find_hidden(view) == []
     assert "7" in "".join(read_drawn(paragraph) for _, paragraph in list_marked(view))
+
+
+def test_no_element_we_were_given_is_in_the_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """베끼지 않고 새로 짓는다 — 받은 요소가 하나라도 사본의 나무에 들면 그 안에 숨긴 것이 함께 간다."""
+    given: list[Element] = []
+    written: list[Element] = []
+    read_sources, read_part, write_part = view_copy.read_sources, view_copy.parse_xml, view_copy.format_xml
+
+    def watch_sources(*args: Any) -> Any:
+        sources = read_sources(*args)
+        given.extend(element for root in (sources.document.root, *(part.root for part in sources.margins), *(note for _, note in sources.notes)) for element in root.iter())
+        return sources
+
+    def watch_part(*args: Any) -> Element:
+        root = read_part(*args)
+        given.extend(root.iter())
+        return root
+
+    def watch_copy(root: Element) -> bytes:
+        written.extend(root.iter())
+        return write_part(root)
+
+    monkeypatch.setattr(view_copy, "read_sources", watch_sources)
+    monkeypatch.setattr(view_copy, "parse_xml", watch_part)
+    monkeypatch.setattr(view_copy, "format_xml", watch_copy)
+    theme = f"<a:theme {f.NAMESPACES}><a:themeElements/></a:theme>".encode()
+    themed = add_relationships(build_everything(), [("rIdTheme", f"{f.REL}/theme", "theme/theme1.xml", False)], {"word/theme/theme1.xml": theme})
+    for data in (*build_shapes().values(), themed, build_hostile(), *(build_random_doc(seed).data for seed in range(20))):
+        build_view_copy(data)
+
+    assert len(given) > 5000 and len(written) > 5000
+    assert {id(element) for element in given}.isdisjoint(id(element) for element in written)
 
 
 @pytest.mark.parametrize("name", ["altChunk", "subDoc"])
