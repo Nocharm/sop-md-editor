@@ -1,4 +1,5 @@
-r"""화면 글과 원문 자리 — 표지 블록이 화면에 보이는 글(검토 의견의 기준)과, 그 글 조각마다 원문 어느 글자 범위에서 왔는지.
+r"""화면 글과 원문 자리 — 표지 블록이 화면에 보이는 글(검토 의견의 기준)과, 그 글 조각마다 원문 어느 글자 범위에서 왔는지. 그린 흐름도의 글은 상자 · 화살표
+글이고 자리는 읽을 때 적어 둔 것(flowchart/labels.py)이다.
 
 인라인 토큰은 자리를 갖지 않는다. 원문에서 글을 찾아 맞추면 목록 번호("1. **1** kg")나 링크 주소("[a](b)b")에 걸리므로, 토큰 차례대로 인라인
 원문을 처음부터 다시 걸으며 글과 표시(** · 주소 · 아이콘 …)를 빠짐없이 맞춘다 — 링크 · 코드 · 이스케이프가 어디서 끝나는지는 파서의 그 규칙에
@@ -15,10 +16,14 @@ from markdown_it.common.utils import mdTrim
 from markdown_it.rules_inline import StateInline, autolink, backtick, entity, escape, image, link
 from markdown_it.token import Token
 
+from app.dialect.flowchart.labels import FlowLabel, list_labels
+from app.dialect.flowchart.mermaid import trace_label
+from app.dialect.flowchart.types import Flowchart
+from app.dialect.flowchart.view import read_flowchart_block, read_flowchart_text
 from app.dialect.markers import ATX_CLOSING_RE, TRAILING_MARKER_RE
 from app.dialect.parser import _MARKDOWN
 from app.dialect.tables import BR_RE, split_table_row
-from app.dialect.tree import is_figure
+from app.dialect.tree import is_figure, is_flowchart_fence, read_fence_text
 from app.dialect.types import ParsedDocument
 
 _SPECIAL_RE = re.compile(r"[\\&]")  # 원문과 글이 달라질 수 있는 글자 — 이스케이프(\*) · 글자 참조(&amp;)의 시작
@@ -41,9 +46,9 @@ class SourceSpan:
 
 @dataclass(frozen=True)
 class TracedText:
-    """이어 읽는 글 한 덩이 — 제목 · 문단 · 캡션 · 울타리 · 표 칸."""
+    """이어 읽는 글 한 덩이 — 제목 · 문단 · 캡션 · 울타리 · 표 칸 · 흐름도의 상자나 화살표 글."""
 
-    lead: str  # 앞 덩이와의 사이(원문에 없는 글자) — 표 칸은 탭, 표 줄은 줄바꿈, 첫 덩이는 빈 글
+    lead: str  # 앞 덩이와의 사이(원문에 없는 글자) — 표 칸은 탭, 표 줄 · 흐름도 글은 줄바꿈, 첫 덩이는 빈 글
     spans: tuple[SourceSpan, ...]
     start: int  # 덩이가 원문에서 차지하는 범위 — 맨 앞뒤의 표시까지, 빈 표 칸은 칸의 빈칸 전체
     end: int
@@ -66,7 +71,8 @@ class _TraceMismatch(Exception):
 
 def read_visible_text(node: Node) -> str:
     """나무의 표지 블록 하나가 화면에 보이는 글 — <br>은 줄바꿈, <pre> 밖의 줄바꿈은 빈칸 하나, 표는 칸 사이 탭 · 줄 사이 줄바꿈, 그림 문단은 캡션,
-    아이콘 · 그림 · 원시 HTML은 빈 글(아이콘 등록이나 그림 유무로 글이 달라지지 않게). 화면도 미리보기 DOM을 같은 규칙으로 걷는다."""
+    아이콘 · 그림 · 원시 HTML은 빈 글(아이콘 등록이나 그림 유무로 글이 달라지지 않게). 그린 흐름도는 상자 글 다음에 화살표 글을 한 줄씩(list_labels), 그리지
+    못한 것은 원문 글이다. 화면도 미리보기 DOM을 같은 규칙으로 걷는다."""
     return "".join(text for text, _ in iter_visible_runs(node))
 
 
@@ -81,10 +87,18 @@ def iter_visible_runs(node: Node) -> Iterator[tuple[str, Marks]]:
                 if c:
                     yield "\t", ()
                 yield from _iter_inline_runs(cell["c"], ())
+    elif labels := read_drawn_labels(node):
+        yield "\n".join(label.text for label in labels), ()
     elif kind in ("code", "flowchart"):
         yield node["v"].lstrip("\n"), ()  # HTML은 읽을 때마다 <pre> 바로 뒤의 줄바꿈 하나를 버린다(화면은 정화까지 두 번 읽는다)
     else:
         yield from _iter_inline_runs(node["c"], ())
+
+
+def read_drawn_labels(node: Node) -> list[FlowLabel]:
+    """그린 흐름도의 상자 · 화살표 글 — 흐름도가 아니거나 그리지 못해 원문이 보이면 빈 목록(그린 것에는 상자가 하나는 있다)."""
+    chart = read_flowchart_text(node["v"]).chart if node["t"] == "flowchart" and node["svg"] is not None else None
+    return list_labels(chart) if chart is not None else []
 
 
 def _iter_inline_runs(nodes: Sequence[Node], marks: Marks) -> Iterator[tuple[str, Marks]]:
@@ -118,13 +132,17 @@ def _flatten_breaks(text: str) -> str:
     return text.replace("\n", " ").replace("\r", " ")
 
 
-def trace_block(parsed: ParsedDocument, index: int) -> list[TracedText] | None:
-    """parsed.tokens[index](제목 · 문단 · 표 · 울타리를 여는 토큰)의 글 덩이들 — lead와 조각을 이어 붙이면 read_visible_text와 같은 글이다."""
+def trace_block(parsed: ParsedDocument, index: int, *, as_source: bool = False) -> list[TracedText] | None:
+    """parsed.tokens[index](제목 · 문단 · 표 · 울타리를 여는 토큰)의 글 덩이들 — lead와 조각을 이어 붙이면 read_visible_text와 같은 글이다. as_source면 그린 흐름도도
+    그리지 못한 것처럼 울타리 글로."""
     token = parsed.tokens[index]
     try:
         if token.type == "table_open":
             return _trace_table(parsed, index)
         if token.type == "fence":
+            view = read_flowchart_block(read_fence_text(token)) if is_flowchart_fence(token) and not as_source else None  # 나무가 그린 그 그림(캐시)
+            if view is not None and view.chart is not None and view.svg is not None:
+                return _trace_flowchart(parsed, token, view.chart)
             return [_trace_fence(parsed, token)]
         return [_trace_paragraph(parsed, token, parsed.tokens[index + 1])]
     except _TraceMismatch:
@@ -175,6 +193,34 @@ def _trace_fence(parsed: ParsedDocument, token: Token) -> TracedText:
             spans.append(SourceSpan(text, at, at + len(text), True))
         at += len(text) + 1
     return TracedText("", _place(spans, spots), spots.starts[0], spots.get_end(len(spots.starts) - 1))
+
+
+def _trace_flowchart(parsed: ParsedDocument, token: Token, chart: Flowchart) -> list[TracedText]:
+    """그린 흐름도 — 상자 · 화살표 글마다 덩이 하나. 차례는 그림의 것이라 원문 자리가 뒤로 갈 수 있다(상자는 처음 나온 차례, 글은 마지막에 적은 것)."""
+    first, content = _get_first_line(token) + 1, read_fence_text(token)
+    texts = content.split("\n")
+    spots = _map_lines(parsed, first, parsed.lines[first : first + len(texts)], texts)
+    traced: list[TracedText] = []
+    for label in list_labels(chart):
+        if label.span is None:  # 원문에서 읽은 글에는 늘 자리가 있다
+            raise _TraceMismatch
+        start, end = label.span
+        spans = _place(_trace_label(label.text, content[start:end], start), spots)
+        traced.append(TracedText("\n" if traced else "", spans, spots.starts[start], spots.get_end(end - 1)))
+    return traced
+
+
+def _trace_label(text: str, raw: str, base: int) -> list[SourceSpan]:
+    """상자 글 하나의 조각 — <br> 조각은 읽을 때 버린 앞뒤 빈칸까지 가져, 조각이 원문에서도 이어진다(걸친 글을 고칠 수 있게)."""
+    pieces = [SourceSpan(*piece) for piece in trace_label(raw, base) if piece[0]]
+    if "".join(piece.text for piece in pieces) != text:  # 한도를 넘어 잘린 글(flowchart_syntax로 막힌 줄)
+        return [SourceSpan(text, base, base + len(raw), False)] if text else []
+    for at, piece in enumerate(pieces):
+        if piece.text == "\n":
+            start = pieces[at - 1].end if at else base
+            end = pieces[at + 1].start if at + 1 < len(pieces) else base + len(raw)
+            pieces[at] = replace(piece, start=start, end=end)
+    return pieces
 
 
 def _trace_table(parsed: ParsedDocument, index: int) -> list[TracedText]:

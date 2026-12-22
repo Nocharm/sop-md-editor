@@ -213,10 +213,8 @@ async def unaccept_suggestion(session: AsyncSession, *, thread_id: int, actor: s
     await _carry_anchors(session, thread, before, change, covered=thread.applied["covered"])
     _mark_open(thread)
     # 되돌린 글에서 닻을 새로 만든다 — 받아 둔 사이 옆 글이 바뀌었으면 처음 닻의 문맥으로는 못 찾을 수 있다
-    block = change.review.get_block(thread.block_id) if thread.block_id is not None else None
     start = change.target[0] + applied.replaced.index(thread.quote)  # 지운 제안이면 고른 글 옆의 빈칸도 함께 지웠다
-    if block is not None:
-        _write_anchor(thread, build_anchor(block, start, start + len(thread.quote)))
+    _write_anchor(thread, build_anchor(change.block, start, start + len(thread.quote)))
     await _undo_follow_ups(session, context, thread, actor, can_drop=True)
     await record_event(session, revision.id, "review_unaccept", actor, {"thread_id": thread.id, "lang": thread.lang, "version": result.version})
     await _notify(session, context, thread, actor=actor, kinds={thread.created_by: "reopened"})

@@ -1,4 +1,4 @@
-// 검토 화면 시험 — 글 고르기(jsdom의 진짜 Selection) → 도구 → 의견 · 고침 제안 POST가 계약과 같음, 422에서 쓰던 글 유지, 문서가 바뀐 띠, 탭으로 돌아와 다시 읽기, 참여자가 아닐 때, 검토 끝, 칠한 글 ↔ 카드.
+// 검토 화면 시험 — 글 고르기(jsdom의 진짜 Selection) → 도구 → 의견 · 고침 제안 POST가 계약과 같음, 422에서 쓰던 글 유지, 문서가 바뀐 띠, 탭으로 돌아와 다시 읽기, 참여자가 아닐 때, 검토 끝, 칠한 글 ↔ 카드, 흐름도의 상자나 흐름도 전체를 누르거나 글쇠로 고르기.
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ import { GENERAL_ANCHOR, makeAnchor, makeMessage, makeRound, makeThread, WRITER 
 import {
   COMMENT,
   CREATE,
+  FLOW_HTML,
   HTML,
   installRangeBoxes,
   makeOverview,
@@ -16,6 +17,8 @@ import {
   makeSource,
   makeThreads,
   OVERVIEW,
+  pressKey,
+  pressOn,
   PREVIEW,
   readBody,
   returnToTab,
@@ -388,6 +391,128 @@ describe("ReviewPage — text and cards point at each other", () => {
     expect(readTestId("review-count")).toBe("1");
     await clickTestId("review-card-2"); // 다른 카드로 가면 "열린 것"에서 빠진다
     expect(hasTestId("review-card-1")).toBe(false);
+  });
+});
+
+describe("ReviewPage — a flowchart", () => {
+  const preview = () => json(200, { html: HTML + FLOW_HTML, checks: [], blocks: [] });
+  const ON_BOX = makeThread(4, { anchor: makeAnchor(15, 2, { block_id: "b-flow", block_line: 8 }), quote: "확인" }); // 똑같은 상자 둘 가운데 둘째
+  const boxOf = (index: number) => findTestId("review-doc").querySelectorAll<SVGElement>("g")[index];
+
+  it("suggests a change on the box that was pressed, not on the other one with the same text", async () => {
+    const fetchMock = stubPage({ [PREVIEW]: preview, [CREATE]: () => json(201, ON_BOX) });
+    await renderUi(<ReviewPage />);
+    expect(readTestId("review-guide")).toContain(MESSAGES.en["review.guide-flow"]);
+    await pressOn(boxOf(2).querySelector("rect") as Element); // 글 밖을 눌러도 상자다
+    expect(boxOf(2).hasAttribute("data-review-picked")).toBe(true);
+    await clickTestId("review-toolbar-suggest");
+    expect(readTestId("review-compose-quote")).toBe("확인");
+    expect(boxOf(2).hasAttribute("data-review-current")).toBe(true); // 쓰는 동안 어느 상자인지
+    await changeValue("review-compose-suggestion", "점검");
+    await clickTestId("review-compose-submit");
+    expect(readBody(fetchMock, CREATE)).toEqual({
+      lang: "ko",
+      kind: "suggestion",
+      anchor: { block_id: "b-flow", quote: "확인", prefix: "칭량실의 온도를 잰다\n확인\n", suffix: "\n예", start: 15 },
+      suggestion_text: "점검",
+      body: "",
+    });
+  });
+
+  it("picks the text of an arrow, and all the lines of a box as one", async () => {
+    stubPage({ [PREVIEW]: preview });
+    await renderUi(<ReviewPage />);
+    await pressOn(boxOf(3).querySelector("text") as Element);
+    await clickTestId("review-toolbar-comment");
+    expect(readTestId("review-compose-quote")).toBe("예");
+    await pressOn(boxOf(0).querySelector("text") as Element);
+    await clickTestId("review-toolbar-comment");
+    expect(readTestId("review-compose-quote")).toBe("칭량실의 온도를 잰다");
+  });
+
+  it("keeps a part of a box that was dragged over, and picks the whole again when pressed", async () => {
+    stubPage({ [PREVIEW]: preview });
+    await renderUi(<ReviewPage />);
+    await selectText("온도를 ", "잰다");
+    await clickTestId("review-toolbar-comment");
+    expect(readTestId("review-compose-quote")).toBe("온도를 잰다");
+    await pressOn(boxOf(0));
+    await pressOn(boxOf(0)); // 이미 골라 둔 상자를 또 눌러도 그대로 골라져 있다
+    expect(hasTestId("review-toolbar")).toBe(true);
+    await clickTestId("review-toolbar-comment");
+    expect(readTestId("review-compose-quote")).toBe("칭량실의 온도를 잰다");
+  });
+
+  it("comments on the whole flowchart from an empty spot of the drawing, or on an arrow line", async () => {
+    const whole = makeThread(5, { anchor: makeAnchor(0, 0, { block_id: "b-flow", block_line: 8, text_start: null, text_end: null }), quote: "" });
+    const fetchMock = stubPage({ [PREVIEW]: preview, [CREATE]: () => json(201, whole) });
+    await renderUi(<ReviewPage />);
+    const drawing = boxOf(0).closest("svg") as SVGElement;
+    await pressOn(drawing.querySelector("path.md-flow-line") as Element);
+    expect([hasTestId("review-toolbar-comment"), hasTestId("review-toolbar-suggest")]).toEqual([true, false]);
+    await pressOn(findTestId("review-doc").querySelector("p") as Element); // 다른 곳을 누르면 풀린다
+    expect(hasTestId("review-toolbar")).toBe(false);
+
+    await pressOn(drawing);
+    await clickTestId("review-toolbar-comment");
+    expect(readTestId("review-compose")).toContain(MESSAGES.en["review.whole-flowchart"]);
+    expect(drawing.closest("figure")?.hasAttribute("data-review-current")).toBe(true); // 쓰는 동안 무엇에 다는지
+    await changeValue("review-compose-body", "순서를 바꾸세요");
+    await clickTestId("review-compose-submit");
+    expect(readBody(fetchMock, CREATE)).toEqual({
+      lang: "ko",
+      kind: "comment",
+      anchor: { block_id: "b-flow", quote: "", prefix: "", suffix: "", start: 0 },
+      suggestion_text: null,
+      body: "순서를 바꾸세요",
+    });
+  });
+
+  it("opens the card of a box with a comment and still lets me add another", async () => {
+    stubPage({ [PREVIEW]: preview, [THREADS]: () => json(200, makeThreads([SUGGESTION, COMMENT, ON_BOX])) });
+    await renderUi(<ReviewPage />);
+    expect([1, 2].map((index) => boxOf(index).hasAttribute("data-review-open"))).toEqual([false, true]);
+    await pressOn(boxOf(1));
+    expect(findTestId("review-card-4").dataset.selected).not.toBe("true");
+    await pressOn(boxOf(2));
+    expect(findTestId("review-card-4").dataset.selected).toBe("true");
+    expect(boxOf(2).hasAttribute("data-review-current")).toBe(true);
+    expect(hasTestId("review-toolbar")).toBe(true);
+  });
+
+  it("works without a mouse: Enter picks the box and goes to the tools, Escape comes back", async () => {
+    stubPage({ [PREVIEW]: preview });
+    await renderUi(<ReviewPage />);
+    const drawing = boxOf(0).closest("svg") as SVGElement;
+    await act(async () => drawing.focus());
+    await pressKey(drawing, "Enter"); // 상자로 옮기기 전에는 흐름도 전체
+    expect(document.activeElement).toBe(findTestId("review-toolbar-comment"));
+    expect(hasTestId("review-toolbar-suggest")).toBe(false);
+    await pressKey(findTestId("review-toolbar-comment"), "Escape");
+    expect(document.activeElement).toBe(drawing);
+    await pressKey(drawing, "ArrowDown");
+    await pressKey(boxOf(0), "ArrowDown");
+    await pressKey(boxOf(1), "Enter");
+    expect(document.activeElement).toBe(findTestId("review-toolbar-comment"));
+    await pressKey(findTestId("review-toolbar-comment"), "Escape");
+    expect(hasTestId("review-toolbar")).toBe(false);
+    expect(document.activeElement).toBe(boxOf(1));
+
+    await pressKey(boxOf(1), "Enter");
+    await clickTestId("review-toolbar-comment");
+    expect(readTestId("review-compose-quote")).toBe("확인");
+    expect(document.activeElement).toBe(findTestId("review-compose-body"));
+  });
+
+  it("is only a drawing to someone who cannot comment, but its comments can be opened", async () => {
+    stubPage({ [PREVIEW]: preview, [OVERVIEW]: () => json(200, makeOverview({ actions: [] })), [THREADS]: () => json(200, makeThreads([ON_BOX])) });
+    await renderUi(<ReviewPage />);
+    expect(boxOf(2).hasAttribute("tabindex")).toBe(false);
+    await pressOn(boxOf(2));
+    expect(findTestId("review-card-4").dataset.selected).toBe("true");
+    await pressOn(boxOf(2).closest("svg") as Element);
+    expect(hasTestId("review-toolbar")).toBe(false);
+    expect(document.getSelection()?.toString()).toBe("");
   });
 });
 

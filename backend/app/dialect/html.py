@@ -71,6 +71,8 @@ class _HtmlWriter:
             out.append("</div>")
         elif kind == "table":
             self.write_table(block, attrs)
+        elif kind == "flowchart" and block["svg"] is not None:
+            out.append(f'<figure class="md-flow-figure"{attrs}>{block["svg"]}</figure>')  # 서버가 그린 SVG 그대로 — 글은 svg.py가 이스케이프한다
         elif kind in ("flowchart", "code"):
             out.append(f'<pre class="md-{kind}"{attrs}>{_escape(block["v"])}</pre>')
         elif kind == "hr":

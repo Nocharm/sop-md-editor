@@ -167,7 +167,7 @@ def _build_parse_table_out(markdown: str) -> ParseTableOut:
     if any(line[:1] in (" ", "\t") for line in parsed.lines[block.line_start : block.line_end]):
         raise_rule(422, "not_a_table")
     grid: TableGrid = tables[0].meta["grid"]
-    return ParseTableOut(grid=_build_grid_out(grid), issues=_build_issue_outs(check_dialect(parsed), parsed.source))
+    return ParseTableOut(grid=_build_grid_out(grid), issues=build_issue_outs(check_dialect(parsed), parsed.source))
 
 
 def _build_format_markdown(grids: list[GridIn]) -> list[str]:
@@ -200,12 +200,12 @@ def _build_preview_out(source: str, ctx: SourceContext) -> PreviewOut:
     result = preview_source(source, ctx)
     return PreviewOut(
         html=result.html,
-        checks=_build_issue_outs(result.issues, result.source),
+        checks=build_issue_outs(result.issues, result.source),
         blocks=[BlockOut(id=b.id, kind=b.kind, line_start=b.line_start, line_end=b.line_end) for b in result.blocks],
     )
 
 
-def _build_issue_outs(issues: list[Issue], source: str) -> list[IssueOut]:
+def build_issue_outs(issues: list[Issue], source: str) -> list[IssueOut]:
     """고침 위치를 한 번에 UTF-16으로 — 고침이 수천 개여도 글을 한 번만 훑는다."""
     fixes = [edit for issue in issues for edit in issue.fix]
     converted = iter(_convert_edits(source, fixes))

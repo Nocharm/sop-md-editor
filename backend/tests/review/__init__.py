@@ -25,10 +25,15 @@ def pick(review: ReviewSource, quote: str, block_id: str = "b-p001", *, nth: int
     """블록 글에서 nth번째로 나오는 quote를 고른 닻 — 화면에서 고른 것과 같다."""
     block = review.get_block(block_id)
     assert block is not None, f"no block {block_id}"
+    start = find_nth(block.text, quote, nth)
+    return build_anchor(block, start, start + len(quote))
+
+
+def find_nth(text: str, quote: str, nth: int) -> int:
     start = -1
     for _ in range(nth + 1):
-        start = block.text.index(quote, start + 1)
-    return build_anchor(block, start, start + len(quote))
+        start = text.index(quote, start + 1)
+    return start
 
 
 def days_from_today(days: int) -> str:
@@ -99,15 +104,16 @@ def make_review(client: TestClient, source: str = REVIEW_SOURCE, *, two_langs: b
 
 def select_text(client: TestClient, ids: DocIds, quote: str, block_id: str = "b-p001", *, lang: str = "ko", nth: int = 0) -> dict[str, Any]:
     """화면이 보내는 닻 — 저장된 원문의 블록 글에서 nth번째 quote를 고른 것, 자리는 UTF-16."""
-    review = build_review_source(get_source(client, ids, AUTHOR, lang)["source"])
-    anchor, block = pick(review, quote, block_id, nth=nth), review.get_block(block_id)
+    block = build_review_source(get_source(client, ids, AUTHOR, lang)["source"]).get_block(block_id)
     assert block is not None
+    start = find_nth(block.text, quote, nth)
+    end = start + len(quote)
     return {
         "block_id": block_id,
         "quote": quote,
-        "prefix": anchor.prefix[-CONTEXT_CHARS:],
-        "suffix": anchor.suffix[:CONTEXT_CHARS],
-        "start": utf16_len(block.text[: anchor.start]),
+        "prefix": block.text[max(0, start - CONTEXT_CHARS) : start],
+        "suffix": block.text[end : end + CONTEXT_CHARS],
+        "start": utf16_len(block.text[:start]),
     }
 
 

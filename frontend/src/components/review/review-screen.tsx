@@ -11,10 +11,10 @@ import { ApiError, describeApiError } from "@/lib/api";
 import { getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { createPreview } from "@/lib/api-preview";
 import { createThread, getReviewOverview, listThreads, setRoundDone, type AnchorInput, type ThreadAction, type ThreadView } from "@/lib/api-review";
-import { findBlock, findMarkRange, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
+import { findBlock, findFlowText, findMarkRange, findMarkTarget, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
 import { useT } from "@/lib/i18n";
 import { pickOtherLang } from "@/lib/lang-switch-model";
-import { readPickedText, type PickedText } from "@/lib/picked-text";
+import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type PickedText } from "@/lib/picked-text";
 import { describeReviewError } from "@/lib/review-errors";
 import {
   buildThreadInput,
@@ -27,6 +27,7 @@ import {
   type ThreadRequest,
 } from "@/lib/review-model";
 import { sendThreadRequest } from "@/lib/thread-requests";
+import { useFlowTexts } from "@/lib/use-flow-texts";
 import { useKeptResource } from "@/lib/use-kept-resource";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
@@ -60,6 +61,13 @@ async function loadReviewDoc(revisionId: number, lang: DocLang): Promise<ReviewD
 /** 고른 글 — 언어를 바꾸면 앞 언어에서 고른 것은 없는 셈이다 */
 interface PickedInLang extends PickedText {
   lang: DocLang;
+}
+
+/** 쓰기 칸의 이름 — 이 화면에서 고른 글이 없는 의견은 흐름도 전체와 문서 전체뿐이다 */
+function getDraftTitleKey({ kind, anchor }: ComposeDraft): string {
+  if (kind === "suggestion") return "review.suggest";
+  if (anchor === null) return "review.general";
+  return anchor.quote ? "review.comment" : "review.whole-flowchart";
 }
 
 function isRuleError(error: unknown): error is ApiError {
@@ -113,10 +121,11 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   const draftAnchor = draft?.anchor ?? null;
   const threadMark = useMemo(() => (selectedThread ? toSelectedMark(selectedThread) : null), [selectedThread]);
   useTextHighlights(pane, html, marks, threadMark ?? draftAnchor); // 쓰기 시작하면 고른 카드가 풀린다 — 칸에 포커스가 가면 브라우저의 고르기도 풀려, 쓰는 글의 자리를 여기서 보인다
-  useReveal(pane, html ? revealKey : null, (area) => (threadMark ? (findMarkRange(area, threadMark) ?? findBlock(area, threadMark.block_id)) : null), "center");
+  useFlowTexts(pane, html, { canPick, label: t("review.flow-texts"), picked: picked?.anchor ?? null });
+  useReveal(pane, html ? revealKey : null, (area) => (threadMark ? findMarkTarget(area, threadMark) : null), "center");
   useReveal(pane, html && turned?.lang === lang ? lang : null, (area) => (turned?.from ? findBlock(area, turned.from.block_id) : null), turned?.from?.top ?? 0);
-  useTextSelection(pane, (range) => {
-    const next = range && pane && canPick ? readPickedText(pane, range, TOOLBAR_SIZE) : null;
+  useTextSelection(pane, (range, pressed) => {
+    const next = range && pane && canPick ? readPickedText(pane, range, TOOLBAR_SIZE, pressed) : null;
     setPicked(next ? { ...next, lang } : null);
     if (next) setFocusBlockId(next.anchor.block_id);
   });
@@ -157,20 +166,23 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     onReloadRevision();
   }
 
-  // 칠한 글을 누르면 그 카드로. 겹쳐 있으면 짧은 것부터, 다시 누르면 다음 것
+  // 칠한 글을 누르면 그 카드로. 겹쳐 있으면 짧은 것부터, 다시 누르면 다음 것. 흐름도에서는 의견을 남길 수 있으면 누른 글(빈 곳이면 흐름도 전체)도 골라진다
   function handleDocClick(event: MouseEvent<HTMLDivElement>) {
     const { target, clientX, clientY } = event;
     if (!pane || !(target instanceof Element) || target.closest("a, [data-selection-tool]")) return;
     if (window.getSelection()?.isCollapsed === false) return; // 글을 고르는 중
     const blockId = target.closest<HTMLElement>("[data-block-id]")?.dataset.blockId ?? null;
+    const flowText = findFlowText(target);
     setFocusBlockId(blockId);
     const hits = (threadList ?? []).filter((thread) => {
       const mark = thread.state === "open" && thread.anchor.block_id === blockId ? toTextMark(thread) : null;
       const range = mark ? findMarkRange(pane, mark) : null;
-      return range !== null && isPointInRange(range, clientX, clientY);
+      if (!range) return false;
+      return flowText ? findFlowText(range.startContainer) === flowText : isPointInRange(range, clientX, clientY); // 상자는 글 밖을 눌러도 그 상자다
     });
     const next = pickNextThread(hits, selection.id);
     if (next) selectThread(next.id);
+    if (canPick) selectFlowPart(target); // 도구는 끌어 고른 것과 같은 길로 뜬다(useTextSelection)
   }
 
   function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null) {
@@ -229,7 +241,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
 
   const readonlyReason = t(round?.state === "open" ? "review.readonly.not-participant" : "review.readonly.no-round");
   let guide: string | null = null;
-  if (canPick) guide = t(canSuggest ? "review.guide" : "review.guide-comment");
+  if (canPick) guide = t(canSuggest ? "review.guide" : "review.guide-comment") + (html.includes('class="md-flow-figure"') ? ` ${t("review.guide-flow")}` : "");
   else if (overview.data) guide = readonlyReason;
   // 쓰는 사이 차수가 닫혔거나 검토자에서 빠졌다 — 보낼 수 없는 글은 읽기 전용으로 남긴다. 새 차수가 열리면 다시 보낼 수 있다
   const isDraftLocked = draft !== null && overview.data !== null && !(draft.kind === "suggestion" ? canSuggest : canComment);
@@ -279,6 +291,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           aria-label={t("review.document")}
           aria-busy={doc.isFetching}
           data-testid="review-doc"
+          onMouseDown={canPick ? releaseFlowPart : undefined}
           onClick={handleDocClick}
           className="relative h-full min-h-0 min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4"
         >
@@ -295,9 +308,11 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           {doc.data ? <PreviewHtml html={html} /> : null}
           {picked ? (
             <SelectionToolbar
+              key={getPickKey(picked)}
               place={picked.place}
+              takesFocus={picked.how === "flow-keys"}
               canComment={canComment}
-              canSuggest={canSuggest}
+              canSuggest={canSuggest && picked.anchor.quote !== ""}
               isTooLong={Array.from(picked.anchor.quote).length > MAX_QUOTE_LENGTH}
               onComment={() => startDraft("comment", picked.anchor)}
               onSuggest={() => startDraft("suggestion", picked.anchor)}
@@ -321,7 +336,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
               <ThreadComposer
                 key={`${lang}-${draft.turn}`} // 다시 고르면(같은 자리라도) 새 칸에 포커스를 — 글은 초안이 들고 있다
                 kind={draft.kind}
-                title={t(draft.kind === "suggestion" ? "review.suggest" : draft.anchor ? "review.comment" : "review.general")}
+                title={t(getDraftTitleKey(draft))}
                 quote={draft.anchor?.quote ?? ""}
                 body={draft.body}
                 suggestion={draft.suggestion}

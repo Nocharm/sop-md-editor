@@ -1,4 +1,6 @@
 /* 전역 스타일 — Tailwind + 토큰. 이름은 토큰 역할(ink · line · surface…)로 잇는다. */
+/* 층 차례 — React Flow(흐름도 그리기 창)의 꼴은 바탕(preflight) 위, 우리 유틸리티 아래. 그 CSS는 창을 열 때 오므로 차례를 여기서 먼저 못 박는다 */
+@layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 @import "../styles/tokens.css";
 

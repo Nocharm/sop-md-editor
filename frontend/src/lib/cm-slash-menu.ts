@@ -1,5 +1,5 @@
 // 줄 첫머리 / 메뉴 — 넣기 막대와 같은 항목을 글자로 걸러 고른다. 상자 · ↑↓ Enter Esc는 basicSetup에 든 CodeMirror 자동 완성이 그린다.
-// 고르면 "/…"를 지우고 막대와 같은 넣기를 한 거래로(되돌리기 한 번) 한다. 표 · 그림 · 아이콘은 부르는 쪽이 창을 연다.
+// 고르면 "/…"를 지우고 막대와 같은 넣기를 한 거래로(되돌리기 한 번) 한다. 표 · 흐름도 · 그림 · 아이콘은 부르는 쪽이 창을 연다.
 import { ChangeSet, EditorState, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 

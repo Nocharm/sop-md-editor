@@ -50,10 +50,25 @@ interface EditorSideProps {
   lang: DocLang;
   flush: () => Promise<FlushResult>;
   onSelectLine: (line: number) => void; // 미리보기의 블록 → 원문 그 줄
+  onOpenFlowchart: ((line: number) => void) | null; // 두 번 누른 흐름도 → 그리기 창, null이면 고칠 수 없다
   onEditRound: () => void; // 차수 창을 연다
 }
 
-export function EditorSide({ isShown, side, review, openCount, preview, view, mediaLoader, revisionId, lang, flush, onSelectLine, onEditRound }: EditorSideProps) {
+export function EditorSide({
+  isShown,
+  side,
+  review,
+  openCount,
+  preview,
+  view,
+  mediaLoader,
+  revisionId,
+  lang,
+  flush,
+  onSelectLine,
+  onOpenFlowchart,
+  onEditRound,
+}: EditorSideProps) {
   const t = useT();
   const { tab, showTab, cards, compose } = side;
   const { draft, isBusy: isPosting, error: postError } = compose;
@@ -150,6 +165,7 @@ export function EditorSide({ isShown, side, review, openCount, preview, view, me
           error={preview.error}
           view={view}
           onSelectLine={onSelectLine}
+          onOpenFlowchart={onOpenFlowchart}
         />
         <div className={isThreads ? "min-h-0 min-w-0" : "hidden"}>
           <ThreadPanel

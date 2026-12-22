@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import math
 
 from pypdf import PdfReader
 from sqlalchemy import update
@@ -28,6 +29,19 @@ def read_pdf_text(data: bytes) -> str:
 def read_pdf_pages(data: bytes) -> list[str]:
     """쪽마다 글 — 두 세트 PDF에서 세트의 머리말 · 쪽 번호가 어느 쪽에 찍혔는지 본다."""
     return [page.extract_text() for page in PdfReader(io.BytesIO(data)).pages]
+
+
+def read_text_sizes(data: bytes, text: str) -> list[float]:
+    """PDF에서 `text`가 든 글줄의 실제 글자 크기(pt) — 글 크기 × 글줄 행렬 × 그림 변환(Typst가 SVG를 줄여 끼우면 변환에 배율이 든다)."""
+    found: list[float] = []
+    for page in PdfReader(io.BytesIO(data)).pages:
+
+        def visit(piece: str, cm: list[float], tm: list[float], _font: object, font_size: float) -> None:
+            if text in piece:
+                found.append(font_size * math.hypot(cm[0] * tm[0] + cm[2] * tm[1], cm[1] * tm[0] + cm[3] * tm[1]))
+
+        page.extract_text(visitor_text=visit)
+    return found
 
 
 def count_page_images(data: bytes, index: int) -> int:
