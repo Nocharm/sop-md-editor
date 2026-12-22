@@ -3,11 +3,12 @@
 import { UserManager, type UserManagerSettings } from "oidc-client-ts";
 
 import type { AuthModeInfo } from "./auth-mode";
+import { readDesktopBridge, type DesktopBridge } from "./desktop-bridge";
 
 const LOGIN_PATH = "/login";
 
-export function buildOidcSettings(info: AuthModeInfo, origin: string): UserManagerSettings {
-  return {
+export function buildOidcSettings(info: AuthModeInfo, origin: string, desktop: DesktopBridge | null = readDesktopBridge()): UserManagerSettings {
+  const settings: UserManagerSettings = {
     authority: info.keycloakIssuer,
     client_id: info.keycloakClientId,
     // 콜백과 조용한 갱신(숨은 iframe)이 모두 /login으로 돌아온다 — Keycloak 클라이언트의 Valid redirect URIs에 `<origin>/*`가 있어야 한다
@@ -16,6 +17,9 @@ export function buildOidcSettings(info: AuthModeInfo, origin: string): UserManag
     // Keycloak 클라이언트는 PKCE를 필수로 걸지 않고 선택으로 둔다 — 필수면 평문 HTTP 로그인이 거부된다.
     disablePKCE: !globalThis.crypto?.subtle,
   };
+  if (desktop === null) return settings;
+  // 윈도우 앱에서만: 사용자(토큰 포함)는 앱이 DPAPI로 암호화해 두고(sessionStorage가 아니라 껐다 켜도 남는다), 오프라인 토큰이라 SSO 세션이 끝나도 산다(설계 W4 · W5)
+  return { ...settings, userStore: desktop.authStore, scope: "openid offline_access" };
 }
 
 let cachedManager: { key: string; manager: UserManager } | null = null;

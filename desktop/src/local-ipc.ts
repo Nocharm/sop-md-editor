@@ -2,6 +2,7 @@
 import { normalizeServerUrl } from "./config";
 import { readErrorName } from "./error-name";
 import type { AppLang, MessageKey } from "./messages";
+import { readSenderFrameUrl, type SenderEvent, type SyncSenderEvent } from "./sender-frame";
 
 /** local-preload.ts writes the same strings — a sandboxed preload cannot import this file (test/local-ipc.test.ts compares the two) */
 export const LOCAL_PAGE_CHANNELS = {
@@ -35,26 +36,13 @@ export interface LocalPageDeps {
   openSetup(): void;
 }
 
-/** What is read of IpcMainEvent · IpcMainInvokeEvent — electron's ipcMain fits these, and so does a fake in the tests */
-interface SenderEvent {
-  readonly senderFrame: { readonly url: string } | null;
-}
-
-interface SyncSenderEvent extends SenderEvent {
-  returnValue: unknown;
-}
-
 export interface LocalPageIpc {
   on(channel: string, listener: (event: SyncSenderEvent, ...args: unknown[]) => void): unknown;
   handle(channel: string, listener: (event: SenderEvent, ...args: unknown[]) => unknown): unknown;
 }
 
-function readFrameUrl(event: SenderEvent): string | undefined {
-  return event.senderFrame?.url; // null once the frame navigated away or closed — not trusted
-}
-
 export function registerLocalPageIpc(ipc: LocalPageIpc, deps: LocalPageDeps): void {
-  const isTrusted = (event: SenderEvent) => deps.isLocalPage(readFrameUrl(event));
+  const isTrusted = (event: SenderEvent) => deps.isLocalPage(readSenderFrameUrl(event));
 
   ipc.on(LOCAL_PAGE_CHANNELS.init, (event) => {
     event.returnValue = isTrusted(event) ? deps.readInit() : null;
