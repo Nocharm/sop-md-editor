@@ -1,4 +1,5 @@
-"""AI draft marks and the comment anchors (D73) — a block with a mark reads and anchors like one without, and accepting or undoing a suggestion keeps the mark."""
+"""AI draft marks and the comment anchors (D73) — a block with a mark reads and anchors like one without, accepting or undoing a suggestion keeps the mark, and an undo
+that brings the AI's first text back brings its mark back too."""
 
 import pytest
 
@@ -48,6 +49,30 @@ def test_accepting_a_suggestion_keeps_the_mark_and_undoing_it_gives_the_source_b
     assert [block.is_draft for block in change.review.parsed.blocks] == [True, True, True, True]
     back = revert_suggestion(build_review_source(after), change.applied)
     assert back is not None and back.review.parsed.source == MARKED
+
+
+@pytest.mark.parametrize("block_id, quote, suggestion", [("b-h001", "목적", "범위"), ("b-p001", "이내로", "이하로"), ("b-p001", " 한다", ""), ("b-t001", "2–8 ℃", "5 ℃"), ("b-f001", "기록", "서명")])
+def test_undoing_a_suggestion_after_the_confirm_brings_the_mark_back(block_id: str, quote: str, suggestion: str) -> None:
+    """The person confirmed the text with the suggestion in it — what the undo puts back is the AI's own text, which nobody has read as final."""
+    review = build_review_source(MARKED)
+    change = apply_suggestion(review, pick(review, quote, block_id), suggestion)
+    assert isinstance(change, SourceChange) and change.applied is not None and change.applied.is_draft
+    confirmed = change.review.parsed.source.replace(f"{block_id} .ai-draft", block_id)
+
+    back = revert_suggestion(build_review_source(confirmed), change.applied)
+
+    assert back is not None and back.review.parsed.source == MARKED
+    assert apply_edits(confirmed, back.edits) == MARKED
+
+
+def test_undoing_a_suggestion_on_a_persons_text_leaves_it_plain() -> None:
+    review = build_review_source(PLAIN)
+    change = apply_suggestion(review, pick(review, "이내로", "b-p001"), "이하로")
+    assert isinstance(change, SourceChange) and change.applied is not None and not change.applied.is_draft
+
+    back = revert_suggestion(change.review, change.applied)
+
+    assert back is not None and back.review.parsed.source == PLAIN
 
 
 def test_an_anchor_finds_its_quote_again_after_the_mark_is_confirmed() -> None:

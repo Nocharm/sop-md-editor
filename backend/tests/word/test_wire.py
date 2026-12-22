@@ -2,6 +2,7 @@
 
 import copy
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -13,10 +14,11 @@ SHA = "ab" * 32
 
 def make_draft() -> ImportDraft:
     return ImportDraft(
-        layout="ko_only",
-        sources=(DraftSource("ko", "# 목적\n한글 글 ✓ \U0001f600 {#b-1}\n"),),
-        meta=(DraftField("doc_no", "SOP-QA-0001", "header"), DraftField("rev", "", "")),
-        report=(ReportItem("text_lost", "must", "b-1", "잃은 글", 2), ReportItem("toc_dropped", "note", "", "", 1)),
+        layout="sets_ko_en",
+        layout_origin="pinned",
+        sources=(DraftSource("en", "# Purpose {#b-1}\n"), DraftSource("ko", "# 목적\n한글 글 ✓ \U0001f600 {#b-1}\n")),
+        meta=(DraftField("doc_no", "SOP-QA-0001", "header", "en"), DraftField("rev", "", "", "ko")),
+        report=(ReportItem("text_lost", "must", "ko", "b-1", "잃은 글", 2), ReportItem("toc_dropped", "note", "", "", "", 1)),
         images=(DraftImage("a-1", SHA, "png", 12.5, ("b-1", "b-2"), b"\x89PNG data"), DraftImage("a-2", "cd" * 32, "emf", 0.0, (), b"")),
         icons=(DraftIcon(SHA, "w-1", 3),),
         counts=(("block.heading", 4), ("table.band", 1)),
@@ -61,6 +63,13 @@ def bad_documents() -> dict[str, dict[str, object]]:
     mutate("source_too_long", lambda d: d["sources"][0].update(text="x" * (wire.MAX_SOURCE_CHARS + 1)))  # type: ignore[index]
     mutate("too_many_sources", lambda d: d.update(sources=[d["sources"][0]] * (wire.MAX_SOURCES + 1)))  # type: ignore[index]
     mutate("report_level", lambda d: d["report"][0].update(level="loud"))  # type: ignore[index]
+    mutate("report_lang_missing", lambda d: d["report"][0].pop("lang"))  # type: ignore[index]
+    mutate("report_lang_empty_for_a_block", lambda d: d["report"][0].update(lang=""))  # type: ignore[index]
+    mutate("report_lang_without_a_block", lambda d: d["report"][1].update(lang="ko"))  # type: ignore[index]
+    mutate("meta_lang_missing", lambda d: d["meta"][0].pop("lang"))  # type: ignore[index]
+    mutate("meta_lang_empty", lambda d: d["meta"][0].update(lang=""))  # type: ignore[index]
+    mutate("layout_origin_missing", lambda d: d.pop("layout_origin"))
+    mutate("layout_origin_unknown", lambda d: d.update(layout_origin="guessed"))
     mutate("report_count_bool", lambda d: d["report"][0].update(count=True))  # type: ignore[index]
     mutate("report_count_negative", lambda d: d["report"][0].update(count=-1))  # type: ignore[index]
     mutate("report_count_float", lambda d: d["report"][0].update(count=1.5))  # type: ignore[index]
@@ -123,11 +132,12 @@ def test_a_refusal_note_is_checked_like_everything_else() -> None:
 
 def test_a_long_title_and_other_long_header_fields_pass() -> None:
     draft = make_draft()
-    long_meta = (DraftField("title", "긴 제목 " * 5000, "line"),)
+    long_meta = (DraftField("title", "긴 제목 " * 5000, "line", "ko"),)
+    too_long = (DraftField("title", "x" * (wire.MAX_META_VALUE_CHARS + 1), "", "ko"),)
 
-    assert roundtrip(ImportDraft(draft.layout, draft.sources, long_meta, draft.report, draft.images, draft.icons, draft.counts)).meta == long_meta
+    assert roundtrip(replace(draft, meta=long_meta)).meta == long_meta
     with pytest.raises(wire.WireError):
-        wire.build_draft(wire.parse_meta(wire.encode_draft(ImportDraft("ko_only", (), (DraftField("title", "x" * (wire.MAX_META_VALUE_CHARS + 1), ""),), (), (), (), ()))[0]), [])
+        wire.build_draft(wire.parse_meta(wire.encode_draft(replace(draft, meta=too_long))[0]), [image.data for image in draft.images])
 
 
 def test_the_shape_can_be_checked_without_the_pictures() -> None:

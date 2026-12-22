@@ -49,7 +49,7 @@ def main() -> None:
 def _run(config: dict[str, object], limits: WordLimits, data: bytes, reply: "_Reply") -> None:
     module_name, function_name = config["target"]  # type: ignore[misc]
     target = getattr(importlib.import_module(module_name), function_name)
-    draft = target(data, limits, file_name=config["file_name"], lang=config["lang"], icons=config["icons"])
+    draft = target(data, limits, file_name=config["file_name"], layout=config["layout"], icons=config["icons"])
     meta, blobs = wire.encode_draft(draft)
     max_meta = int(config["max_meta_bytes"])  # type: ignore[call-overload]
     if len(meta) > max_meta:

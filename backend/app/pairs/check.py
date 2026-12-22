@@ -174,11 +174,7 @@ def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
 
 def find_insert_spot(mine: PairSide, other: PairSide, block_id: str) -> tuple[int, int]:
     """(글 위치, 줄) — other에만 있는 블록을 mine에 넣을 자리. 줄은 얹은 뒤 그 블록이 시작할 줄(글 끝을 넘을 수 있다)."""
-    theirs = other.blocks
-    if block_id not in theirs:
-        raise ValueError(f"block {block_id} is not in the {other.lang} source")
-    anchor = next(found for found_id, found in _iter_anchors(mine.blocks, theirs) if found_id == block_id)
-    insert = build_missing_insert(mine, other, block_id, anchor)
+    insert = build_missing_insert(mine, other, block_id)
     return insert.pos, insert.line
 
 
@@ -256,7 +252,7 @@ def _check_missing(mine: PairSide, other: PairSide) -> list[Issue]:
     for block_id, anchor in _iter_anchors(ours, theirs):
         if block_id in ours:
             continue
-        insert = build_missing_insert(mine, other, block_id, anchor)
+        insert = _build_missing(mine, other, block_id, anchor)
         fix = (TextEdit(insert.pos, insert.pos, insert.text),)
         issues.append(Issue("pair_missing", "block", insert.line, {"lang": other.lang}, block_id, fix))
     return issues
@@ -272,11 +268,23 @@ def _iter_anchors(ours: Mapping[str, PairBlock], theirs: Mapping[str, PairBlock]
 
 
 def build_missing_insert(
-    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None, *, text: str | None = None, is_draft: bool = False
+    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None = None, *, text: str | None = None, is_draft: bool = False
 ) -> PairInsert:
     """other에만 있는 블록을 mine에 넣는 고침 — 자리는 _find_insert_line, 글은 그 블록 원문(표지 · 목록 머리 · 들여쓰기째).
     짝 없음 고침(기본)은 다른 언어로 베끼는 것이라 초안 표시를 뗀다(D74). AI 초안(A4)은 text에 옮긴 블록 글(표지 · 머리째, 쓰는 글은 other의 블록 글과 같은 꼴)을
-    주고 is_draft로 표시를 단다 — 자리 · 빈 줄 · 겹 안에 드는 것은 같은 길이다."""
+    주고 is_draft로 표시를 단다 — 자리 · 빈 줄 · 겹 안에 드는 것은 같은 길이다. anchor_id(other 차례에서 바로 앞의 짝 블록)는 이미 아는 부르는 쪽만 준다 — 없으면
+    여기서 찾고, 앞에 짝이 정말 없으면 mine의 맨 앞이다."""
+    if block_id not in other.blocks:
+        raise ValueError(f"block {block_id} is not in the {other.lang} source")
+    if anchor_id is None:
+        anchor_id = next(found for found_id, found in _iter_anchors(mine.blocks, other.blocks) if found_id == block_id)
+    return _build_missing(mine, other, block_id, anchor_id, text=text, is_draft=is_draft)
+
+
+def _build_missing(
+    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None, *, text: str | None = None, is_draft: bool = False
+) -> PairInsert:
+    """anchor_id를 아는 넣기 — 빠진 블록을 모두 내는 짝 검사가 블록마다 처음부터 훑지 않게 가른다(블록 수의 제곱)."""
     after = _find_insert_line(mine, other, block_id, anchor_id)
     ref = other.blocks[block_id].ref
     body = remove_draft_marks(read_block_text(other.parsed, ref) if text is None else text)

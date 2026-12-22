@@ -1,11 +1,12 @@
-"""Block marker tests — ensure_block_ids adds, renews and removes markers once."""
+"""Block marker tests — ensure_block_ids adds, renews and removes markers once and keeps the lone marker of an AI draft, a marker line glued to its table or fence is
+split again, and two rounds of edits become one."""
 
 import random
 from collections.abc import Callable
 
 import pytest
 
-from app.dialect import TextEdit, apply_edits, ensure_block_ids, new_block_id, parse_document
+from app.dialect import TextEdit, apply_edits, compose_edits, ensure_block_ids, new_block_id, parse_document, split_glued_markers
 
 SRC = (
     "# 1 목적\n"
@@ -66,6 +67,15 @@ def test_ensure_renews_duplicate() -> None:
     assert apply_edits(src, ensure_block_ids(parse_document(src), make_id=ids("b-cccc"))) == "가 {#b-aaaa}\n\n나 {#b-cccc}\n"
 
 
+def test_ensure_renews_the_whole_marker_not_only_its_id() -> None:
+    src = "가 {#b-aaaa}\n\n가 {#b-aaaa .ai-draft}\n"
+
+    [edit] = ensure_block_ids(parse_document(src), make_id=ids("b-cccc"))
+
+    # the editor lays this outside its undo history: undoing the paste then takes the replaced marker away whole, while new letters inside the old marker would stay behind
+    assert (src[edit.start : edit.end], edit.text) == ("{#b-aaaa .ai-draft}", "{#b-cccc .ai-draft}")
+
+
 def test_ensure_renews_a_duplicated_line_marker() -> None:
     src = "{#b-aaaa}\n| a |\n|---|\n\n가 {#b-aaaa}\n"
 
@@ -99,6 +109,54 @@ def test_ensure_blanks_an_orphan_marker_line_between_paragraph_lines() -> None:
     assert out == "앞 {#b-aaaa}\n\n뒤 {#b-bbbb}\n" and ensure_block_ids(parse_document(out)) == []
 
 
+@pytest.mark.parametrize(
+    "src, out",
+    [
+        ("글 {#b-aaaa}\n\n{#b-dddd .ai-draft}\n\n끝 {#b-bbbb}\n", None),  # only its text was deleted — an undo or new text there finds it again
+        ("글 {#b-aaaa}\n\n {#b-dddd .ai-draft}\n", None),
+        ("{#b-dddd .ai-draft}\n\n{#b-dddd .ai-draft}\n", "\n{#b-dddd .ai-draft}\n"),  # one is enough
+        ("글\n{#b-dddd .ai-draft}\n", "글 {#b-dddd .ai-draft}\n"),  # touching: what is left of the paragraph it ended
+        ("{#b-dddd .ai-draft}\n글\n", "\n글 {#b-dddd .ai-draft}\n"),
+        ("글\n{#b-dddd .ai-draft}\n\n끝 {#b-dddd .ai-draft}\n", "글 {#b-0001 .ai-draft}\n\n끝 {#b-dddd .ai-draft}\n"),  # its id is in use: the mark stays, the id is new
+        ("{#b-dddd .ai-draft}\n\n글 {#b-dddd}\n", "\n글 {#b-dddd}\n"),  # confirmed elsewhere under the same id
+        ("{#b-dddd}\n\n글 {#b-aaaa}\n", "\n글 {#b-aaaa}\n"),  # a plain one belongs to nothing
+    ],
+)
+def test_a_lone_draft_marker_waits_for_its_text(src: str, out: str | None) -> None:
+    once = ensure(src, ids("b-0001"))
+
+    assert once == (src if out is None else out)
+    assert ensure_block_ids(parse_document(once)) == []
+
+
+@pytest.mark.parametrize("mark", ["", " .ai-draft"])
+@pytest.mark.parametrize(
+    "apart",
+    [
+        "{#b-aaaa}\n| a |\n|---|\n| 1 |\n",
+        "{#b-aaaa}\n```mermaid\nflowchart TD\n```\n",
+        "글 {#b-bbbb}\n\n{#b-aaaa}\n~~~\n코드\n~~~\n",
+        "- 항목 {#b-bbbb}\n\n  {#b-aaaa}\n  | a |\n  |---|\n",
+        "> {#b-aaaa}\n> | a |\n> |---|\n",
+    ],
+    ids=["table", "flowchart", "fence", "table in a list item", "table in a quote"],
+)
+def test_a_marker_line_glued_to_its_block_is_split_again(apart: str, mark: str) -> None:
+    apart = apart.replace("{#b-aaaa}", f"{{#b-aaaa{mark}}}")
+    [line] = [line for line in apart.split("\n") if "b-aaaa" in line]
+    head = line[: line.index("{")]
+    glued = apart.replace(line + "\n" + head, line)  # Backspace at the start of the block's first line
+
+    assert glued != apart and ensure(glued) != apart  # the markers alone cannot tell
+    assert apply_edits(glued, split_glued_markers(parse_document(glued))) == apart
+    assert split_glued_markers(parse_document(apart)) == []
+
+
+def test_text_after_a_marker_is_only_split_off_when_a_block_starts_there() -> None:
+    for src in ("{#b-aaaa} 글\n", "글 {#b-aaaa}| a |\n|---|\n", "{#b-aaaa}\n", "글 {#b-aaaa}\n", "{#b-aaaa} `코드`\n"):
+        assert split_glued_markers(parse_document(src)) == []
+
+
 def test_ensure_leaves_a_clean_source_alone() -> None:
     clean = ensure(SRC)
 
@@ -119,6 +177,27 @@ def test_apply_edits_rejects_overlap() -> None:
         apply_edits("abcdef", [TextEdit(0, 3, ""), TextEdit(2, 4, "")])
     with pytest.raises(ValueError):
         apply_edits("abc", [TextEdit(2, 9, "")])
+
+
+def test_composed_edits_give_what_the_two_rounds_gave() -> None:
+    rng = random.Random(3)
+
+    def draw_edits(text: str) -> list[TextEdit]:
+        places = sorted(rng.randint(0, len(text)) for _ in range(rng.randint(0, 4) * 2))
+        return [TextEdit(start, end, rng.choice(("", "X", "YZ", text[start:end]))) for start, end in zip(places[::2], places[1::2], strict=True)]
+
+    for _ in range(5_000):
+        text = "abcdefghij"[: rng.randint(0, 10)]
+        first = draw_edits(text)
+        middle = apply_edits(text, first)
+        second = draw_edits(middle)
+
+        composed = compose_edits(len(text), first, second)
+
+        assert apply_edits(text, composed) == apply_edits(middle, second), (text, first, second)
+        assert composed == sorted(composed, key=lambda edit: (edit.start, edit.end))
+        assert all(left.end < right.start for left, right in zip(composed, composed[1:], strict=False))  # edits that touch are one
+    assert compose_edits(3, [], []) == []
 
 
 @pytest.mark.parametrize("src", ["문단\n     >\n", "문단\n\t>\n", "- 항목\n        >\n", "문단\n     >\n     >\n"])

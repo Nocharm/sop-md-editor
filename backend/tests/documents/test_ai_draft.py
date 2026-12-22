@@ -1,5 +1,5 @@
-"""AI draft mark through the API (D73, D74) — the preview marks and offers the confirm fix, an unconfirmed draft blocks freezing, a save and a restore
-keep the mark, a second language copies the text without it, and a block that differs only in its mark compares as the same."""
+"""AI draft mark through the API (D73, D74) — the preview marks and offers the confirm fix, an unconfirmed draft blocks freezing even when an edit took its marker, a save
+and a restore keep the mark, a second language copies the text without it, and a block that differs only in its mark compares as the same."""
 
 from fastapi.testclient import TestClient
 
@@ -48,6 +48,24 @@ def test_an_unconfirmed_draft_blocks_freezing_until_it_is_confirmed(client: Test
     assert ".ai-draft" not in fixed
     assert post_freeze(client, ids.revision_id, "qa.member").status_code == 200
     assert ".ai-draft" not in read_pdf_text(get_pdf(client, ids.revision_id).content)
+
+
+def test_a_draft_that_lost_its_marker_comes_back_marked_and_still_blocks_freezing(client: TestClient) -> None:
+    ids, source = create_draft_revision(client)
+    typed = source.replace(" {#b-d001 .ai-draft}", "") + "\n내가 쓴 문단. {#b-d001 .ai-draft}\n"  # Enter in front of the marker: it went on with the person's paragraph
+
+    saved = put_source(client, ids, "qa.member", typed, base=get_source(client, ids, "qa.member")["version"])
+
+    assert saved.status_code == 200, saved.text
+    stored = get_source(client, ids, "qa.member")["source"]
+    assert apply_utf16_edits(typed, saved.json()["id_edits"]) == stored  # the editor lays the mark on its own text
+    [ai, person] = [block for block in parse_document(stored).blocks if block.is_draft]
+    assert (ai.id not in ("b-d001", None), person.id) == (True, "b-d001") and "칭량은 ±0.5% 이내로 한다. {#" + str(ai.id) + " .ai-draft}" in stored
+    blocked = post_freeze(client, ids.revision_id, "qa.member")
+    assert read_code(blocked) == (409, "checks_blocking")
+    assert [issue["code"] for issue in blocked.json()["detail"]["issues"]] == ["ai_draft", "ai_draft"]
+    save_and_read(client, ids, stored.replace(DRAFT_MARK, ""))
+    assert post_freeze(client, ids.revision_id, "qa.member").status_code == 200
 
 
 def test_the_draft_pdf_prints_the_same_text_with_or_without_the_mark(client: TestClient) -> None:

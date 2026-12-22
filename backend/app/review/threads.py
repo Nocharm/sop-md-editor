@@ -238,7 +238,10 @@ def read_anchor(thread: ReviewThread) -> Anchor:
 
 def read_applied(thread: ReviewThread) -> AppliedSuggestion | None:
     stored = thread.applied
-    return AppliedSuggestion(**{**{name: stored[name] for name in APPLIED_FIELDS}, "anchor": Anchor(**stored["anchor"])}) if stored is not None else None
+    if stored is None:
+        return None
+    kept = {name: stored[name] for name in APPLIED_FIELDS if name in stored}  # 나중에 더한 칸은 앞서 받은 의견에 없다 — 기본값으로
+    return AppliedSuggestion(**{**kept, "anchor": Anchor(**stored["anchor"])})
 
 
 def is_too_long(before: int, after: int) -> bool:

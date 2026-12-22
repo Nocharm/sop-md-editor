@@ -218,8 +218,9 @@ def _is_value_row(grid: Grid) -> bool:
 # --- 갈래 ---
 
 
-def classify_table(grid: Grid, *, is_wi: bool) -> str:
-    """empty(빈 양식) · band(장 제목 띠) · toc(목차 표) · frame(틀 · 한 칸) · columns(국문 | 영문) · steps(단계 표) · category(칸 안에 표) · data."""
+def classify_table(grid: Grid, *, is_wi: bool, opens_columns: bool | None = None) -> str:
+    """empty(빈 양식) · band(장 제목 띠) · toc(목차 표) · frame(틀 · 한 칸) · columns(국문 | 영문) · steps(단계 표) · category(칸 안에 표) · data.
+    opens_columns는 두 열 표를 columns로 볼지 이미 정했을 때 — False면 보지 않고, True면 행이 적거나 글이 짧아도 본다."""
     if not any(cell.is_filled for cell in grid.cells):
         return "empty"
     if read_band(grid) is not None:
@@ -228,7 +229,7 @@ def classify_table(grid: Grid, *, is_wi: bool) -> str:
         return "toc"
     if all(len(row) <= 1 and all(cell.colspan == grid.n_cols for cell in row) for row in grid.rows):
         return "frame"
-    if find_lang_columns(grid) is not None:
+    if opens_columns is not False and find_lang_columns(grid, is_known=bool(opens_columns)) is not None:
         return "columns"
     if grid.n_cols != 2 or any(cell.col and cell.rowspan > 1 for cell in grid.cells):
         return "data"  # 셋째 열이나 여러 행에 걸친 내용은 행 · 열로만 짝을 안다(D56은 두 열만 푼다)
@@ -300,24 +301,30 @@ def _is_band_title(cell: Cell) -> bool:
     return 0 < len(cell.text) <= MAX_BAND_CHARS and len(lines) == len(langs) and all(node.number is None for node in lines)
 
 
-def find_lang_columns(grid: Grid) -> tuple[int, int] | None:
-    """국문 | 영문 두 열이 본문인 표의 (국문 열, 영문 열) — 행마다 두 칸이 서로의 번역일 때. 머리 글이 "국문 | 영문"이어도 낱말뿐인 용어집은 표로 둔다."""
+def find_lang_columns(grid: Grid, *, is_known: bool = False) -> tuple[int, int] | None:
+    """국문 | 영문 두 열이 본문인 표의 (국문 열, 영문 열) — 행마다 두 칸이 서로의 번역일 때. 머리 글이 "국문 | 영문"이어도 낱말뿐인 용어집은 표로 둔다.
+    is_known이면(두 열 문서로 이미 정했다) 행 수 · 문장 꼴을 묻지 않고 칸의 언어만 본다."""
     if grid.n_cols != 2 or any(cell.rowspan > 1 for cell in grid.cells):
         return None
     heads = [fold_name(cell.text) for cell in grid.rows[0]]
     is_named = len(heads) == 2 and (heads[0] in KO_HEADS and heads[1] in EN_HEADS or heads[0] in EN_HEADS and heads[1] in KO_HEADS)
     pairs = [(row[0].text, row[1].text) for row in grid.rows[int(is_named) :] if len(row) == 2 and row[0].text and row[1].text]
-    if not pairs or not is_named and len(pairs) < MIN_PAIR_ROWS:
+    if not pairs or not (is_named or is_known) and len(pairs) < MIN_PAIR_ROWS:
         return None
+    is_twin = _is_two_languages if is_known else _is_translated
     for ko, en in ((0, 1), (1, 0)):
-        if sum(_is_translated(pair[ko], pair[en]) for pair in pairs) >= (0.5 if is_named else PAIR_SHARE) * len(pairs):
+        if sum(is_twin(pair[ko], pair[en]) for pair in pairs) >= (0.5 if is_named else PAIR_SHARE) * len(pairs):
             return ko, en
     return None
 
 
+def _is_two_languages(ko: str, en: str) -> bool:
+    return detect_lang(ko) == "ko" and detect_lang(en) == "en"
+
+
 def _is_translated(ko: str, en: str) -> bool:
     """두 칸이 서로의 번역인 본문인가 — 같은 조항 번호로 시작하거나, 국문 문장과 영문 글이다."""
-    if detect_lang(ko) != "ko" or detect_lang(en) != "en":
+    if not _is_two_languages(ko, en):
         return False
     marks = [read_mark(text, None, is_styled=False) for text in (ko, en)]
     if all(mark is not None and mark.kind == "clause" for mark in marks) and marks[0].parts == marks[1].parts:  # type: ignore[union-attr]

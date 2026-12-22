@@ -1,4 +1,4 @@
-"""바꾸기 시험 도우미 — 표지를 차례로 뽑아 바꾸고, 원문을 되읽어 보이는 글 · 번호 차례를 꺼낸다."""
+"""바꾸기 시험 도우미 — 표지를 차례로 뽑아 바꾸고, 원문을 되읽어 보이는 글 · 번호 차례 · 번역 짝을 꺼낸다."""
 
 import itertools
 import re
@@ -7,6 +7,7 @@ from typing import Any
 
 from app.dialect import build_doc_tree, check_dialect, parse_document
 from app.dialect.positions import read_visible_text
+from app.pairs import build_pair_side, check_pairs
 from app.word.convert import convert_word
 from app.word.draft import ImportDraft
 from tests.word import docx_factory as f
@@ -21,15 +22,54 @@ def convert(data: bytes, **options: Any) -> ImportDraft:
 
 def convert_body(body: str, **options: Any) -> ImportDraft:
     """본문 XML만 주고 바꾼다 — 스타일 · 목록 · 그림은 꼴 일곱의 것."""
-    names = ("file_name", "lang", "icons", "limits")
+    names = ("file_name", "layout", "icons", "limits")
     picked = {name: options.pop(name) for name in names if name in options}
     return convert(f.build_docx(body, **{"styles": STYLES, "numbering": order_nums(lists()), "media": MEDIA, **options}), **picked)
 
 
-def read_body(draft: ImportDraft) -> str:
+def get_source(draft: ImportDraft, lang: str = "") -> str:
+    """그 언어의 원문 — lang이 없으면 하나뿐인 원문이어야 한다."""
+    [text] = [source.text for source in draft.sources if lang in ("", source.lang)]
+    return text
+
+
+def read_body(draft: ImportDraft, lang: str = "") -> str:
     """문서 머리를 뺀 원문 — 블록 표지는 뗀다."""
-    body = draft.sources[0].text.split("---\n", 2)[2]
+    body = get_source(draft, lang).split("---\n", 2)[2]
     return re.sub(r"(?m)^ *\{#b-\w+\}\n| \{#b-\w+\}$", "", body).strip("\n")
+
+
+def read_pairs(draft: ImportDraft) -> list[tuple[str, str]]:
+    """두 원문의 블록을 표지로 나란히 — (국문, 영문), 없는 쪽은 "". 표지는 convert가 b-0001부터 행 차례로 뽑은 것이라 표지 차례가 행 차례다."""
+    ko, en = (_read_blocks(get_source(draft, lang)) for lang in ("ko", "en"))
+    return [(ko.get(block_id, ""), en.get(block_id, "")) for block_id in sorted({**ko, **en})]
+
+
+def _read_blocks(source: str) -> dict[str, str]:
+    """표지 → 보이는 글(표는 빈 칸을 빼고 " | "로 잇는다)."""
+    out: dict[str, str] = {}
+
+    def walk(blocks: Sequence[dict[str, Any]]) -> None:
+        for block in blocks:
+            if block["t"] == "list":
+                for item in block["items"]:
+                    walk(item["blocks"])
+            elif "blocks" in block:
+                walk(block["blocks"])
+            elif block["t"] == "table":
+                texts = (read_visible_text({"t": "para", "c": cell["c"]}) for row in block["rows"] for cell in row["cells"])
+                out[block["id"]] = " | ".join(filter(None, texts))
+            else:
+                out[block["id"]] = read_visible_text(block)
+
+    walk(build_doc_tree(parse_document(source))["blocks"])
+    return out
+
+
+def list_pair_issues(draft: ImportDraft) -> list[tuple[str, str]]:
+    """앱의 짝 검사를 양쪽에서 — (코드, 무게)."""
+    en, ko = (build_pair_side(lang, get_source(draft, lang)) for lang in ("en", "ko"))
+    return [(issue.code, issue.severity) for mine, other in ((en, ko), (ko, en)) for issue in check_pairs(mine, other)]
 
 
 def list_codes(draft: ImportDraft) -> list[str]:
