@@ -176,10 +176,10 @@ def _format_level(instance: NumInstance, counters: dict[int, int], level: int, *
         return ""
     # 아직 쓰이지 않은 위 수준은 Word처럼 시작 값으로 보이고, 보인 값은 센 것으로 남긴다 — 남기지 않으면 뒤에 오는
     # 위 수준 문단(장을 넘기는 숨긴 빈 문단)이 시작 값을 다시 받아 다음 장의 단계가 앞 장 번호로 나온다
-    return _format_number(counters.setdefault(level, spec.start), "decimal" if as_decimal and spec.fmt != "bullet" else spec.fmt)
+    return format_number(counters.setdefault(level, spec.start), "decimal" if as_decimal and spec.fmt != "bullet" else spec.fmt)
 
 
-def _format_number(value: int, fmt: str) -> str:
+def format_number(value: int, fmt: str) -> str:
     """numFmt대로 쓴 번호 — 모르는 형식(koreanCounting 등)은 숫자로 쓴다."""
     if fmt in ("none", "bullet"):
         return ""

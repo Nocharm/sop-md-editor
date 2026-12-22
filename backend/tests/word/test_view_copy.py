@@ -18,16 +18,16 @@ from app.word.package import parse_xml
 from app.word.reader import read_word
 from app.word.text import iter_paragraphs
 from app.word.types import WordLimits, WordRejected
-from app.word.view_copy import BOX_STYLE, HOST_STYLE, IMAGE_TYPES, NO_IMAGE, SHAPE_STYLE, build_view_copy
+from app.word.view_copy import BOX_STYLE, HOST_STYLE, IMAGE_TYPES, NO_IMAGE, NOTE_STYLE, SHAPE_STYLE, build_view_copy
 from tests.word import docx_factory as f
 from tests.word.converting import convert
 from tests.word.helpers import rewrite_zip
 from tests.word.random_docs import build_random_doc
 from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, STYLES, build_shapes, cell, flow_shapes, lists, order_nums, para, row, shape, table
-from tests.word.view_samples import REGENERATE, SAMPLES_PATH, build_everything, build_samples, count_pictures, read_expected, unpack_sample
+from tests.word.view_samples import REGENERATE, SAMPLES_PATH, build_everything, build_samples, count_pictures, list_expected, unpack_sample
 
 HYPERLINK = f"{f.REL}/hyperlink"
-RUN_TAGS = {x.W_RPR, x.W_T, x.W_TAB, x.W_BR, x.W_SYM, x.W_DRAWING, x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE}
+RUN_TAGS = {x.W_RPR, x.W_T, x.W_TAB, x.W_BR, x.W_SYM, x.W_DRAWING}
 
 
 def build(body: str, **options: Any) -> bytes:
@@ -43,6 +43,15 @@ def read_root(view: bytes, name: str = "word/document.xml") -> Element:
     return parse_xml(read_parts(view)[name], WordLimits())
 
 
+def is_covered(run: Element) -> bool:
+    """화면이 감추는 run — 그리개가 새로 센 각주 번호뿐이다."""
+    style = run.find(f"{x.W_RPR}/{x.W_RSTYLE}")
+    if style is None or style.get(x.W_VAL) != NOTE_STYLE:
+        return False
+    assert [item.tag for item in run][1:] in ([x.W_FOOTNOTE_REFERENCE], [x.W_ENDNOTE_REFERENCE])
+    return True
+
+
 def read_drawn(paragraph: Element) -> str:
     """그리개가 이 문단에 그릴 글 — 그리개가 그리지 않는 요소가 있으면 시험이 멈춘다."""
     out: list[str] = []
@@ -50,8 +59,8 @@ def read_drawn(paragraph: Element) -> str:
         if child.tag in (x.M_OMATH, x.M_OMATH_PARA):
             out.extend(text.text or "" for text in child.iter(x.M_T))
         elif child.tag in (x.W_R, x.W_HYPERLINK):
-            runs = [child] if child.tag == x.W_R else list(child)
-            assert {run.tag for run in runs} == {x.W_R}
+            runs = [run for run in ([child] if child.tag == x.W_R else child) if not is_covered(run)]
+            assert {run.tag for run in runs} <= {x.W_R}
             for item in (item for run in runs for item in run):
                 assert item.tag in RUN_TAGS, item.tag
                 is_break = item.tag == x.W_BR and item.get(x.W_TYPE) != "page"
@@ -75,13 +84,13 @@ def find_differences(data: bytes) -> list[str]:
     """사본과 읽기 층이 어긋난 문단 — 책갈피가 없거나 겹치거나, 글 · 번호 · 그림 수가 다른 것."""
     tree, marked = read_word(data), list_marked(build_view_copy(data))
     drawn = dict(marked)
-    paragraphs = list(iter_paragraphs(tree.body))
-    if len(marked) != len(drawn) or drawn.keys() != {paragraph.index for paragraph in paragraphs}:
+    wanted = list_expected(tree)
+    if len(marked) != len(drawn) or drawn.keys() != {paragraph.index for paragraph, _ in wanted}:
         return ["marks differ from the paragraphs"]
     out = []
-    for paragraph in paragraphs:
+    for paragraph, expected in wanted:
         element = drawn[paragraph.index]
-        expected, shown, pictures = read_expected(paragraph), "".join(read_drawn(element).split()), count_pictures(paragraph)
+        shown, pictures = "".join(read_drawn(element).split()), count_pictures(paragraph)
         if expected != shown or pictures != len(list(element.iter(x.W_DRAWING))):
             out.append(f"p{paragraph.index}: {expected!r} -> {shown!r} ({pictures} pictures)")
     return out
@@ -156,16 +165,34 @@ def test_the_numbers_are_the_ones_the_source_was_given() -> None:
     assert compared > 50
 
 
-def test_notes_headers_and_footers_are_kept_and_have_no_mark() -> None:
-    reference = '<w:r><w:footnoteReference w:id="1"/></w:r>'
-    view = build_view_copy(build(para("본문", reference), footnotes=[f.p("각주 글")], endnotes=[f.p("미주 글")], headers=[f.p("머리말")], footers=[f.p("꼬리말")]))
+def note(number: int, kind: str = "footnote", extra: str = "") -> str:
+    return f'<w:r><w:{kind}Reference w:id="{number}"{extra}/></w:r>'
 
-    names = [name for name in read_parts(view) if name.startswith("word/") and name.endswith(".xml")]
-    texts = {name: [read_drawn(paragraph) for paragraph in read_root(view, name).iter(x.W_P)] for name in names}
-    assert texts["word/footnotes.xml"] == ["각주 글"] and texts["word/endnotes.xml"] == ["미주 글"]
-    assert (texts["word/header1.xml"], texts["word/footer2.xml"]) == (["머리말"], ["꼬리말"])
+
+def read_texts(view: bytes, name: str) -> list[str]:
+    return [read_drawn(paragraph) for paragraph in read_root(view, f"word/{name}.xml").iter(x.W_P)]
+
+
+def test_notes_headers_and_footers_are_kept_and_have_no_mark() -> None:
+    view = build_view_copy(build(para("본문", note(1), note(1, "endnote")), footnotes=[f.p("각주 글")], endnotes=[f.p("미주 글")], headers=[f.p("머리말")], footers=[f.p("꼬리말")]))
+
+    assert (read_texts(view, "footnotes"), read_texts(view, "endnotes")) == (["1 각주 글"], ["i 미주 글"])
+    assert (read_texts(view, "header1"), read_texts(view, "footer2")) == (["머리말"], ["꼬리말"])
     assert [number for number, _ in list_marked(view)] == [1]
-    assert not any(list(read_root(view, name).iter(x.W_BOOKMARK_START)) for name in names if name != "word/document.xml")
+    around = [name for name in read_parts(view) if re.fullmatch(r"word/(?:footnotes|endnotes|header1|footer2)\.xml", name)]
+    assert len(around) == 4 and not any(list(read_root(view, name).iter(x.W_BOOKMARK_START)) for name in around)
+
+
+def test_notes_are_numbered_in_the_order_they_are_pointed_at() -> None:
+    """그리개는 쪽마다 1부터 다시 센다 — 번호는 글로 적고 그리개의 것은 감춘다. 사람이 표시를 친 각주(*)는 세지 않는다."""
+    own = note(2, extra=' w:customMarkFollows="1"')
+    body = para("가", note(3)) + table(1, row(cell(para("나", own, "*")))) + para('<w:r><w:br w:type="page"/></w:r>', "다", note(1)) + para("라", note(9))
+    view = build_view_copy(build(body, footnotes=[f.p("하나"), f.p("* 둘"), f.p("셋"), f.p("가리킨 곳이 없는 각주")]))
+
+    assert [read_drawn(paragraph) for _, paragraph in list_marked(view)] == ["가1", "나*", "다2", "라"]
+    assert read_texts(view, "footnotes") == ["1 셋", "* 둘", "2 하나"]
+    references = [item.get(x.W_ID) for item in read_root(view).iter(x.W_FOOTNOTE_REFERENCE)]
+    assert references == [item.get(x.W_ID) for item in read_root(view, "word/footnotes.xml")]
 
 
 def test_tracked_changes_are_shown_accepted_and_hidden_text_is_not_shown() -> None:
@@ -215,6 +242,7 @@ def test_a_field_packed_in_one_run_keeps_its_result_and_an_empty_one_its_value()
         ('<w:sym w:font="Symbol" w:char="F0B1"/><w:t>2</w:t>', "±2"),
         ('<w:sym w:font="Arial" w:char="00B1"/>', "±"),
         ('<w:sym w:font="Arial" w:char="1F600"/>', chr(0x1F600)),
+        ('<w:sym w:font="x;background:url(y)" w:char="00B1"/>', "±"),
         ('<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr><w:t>5 mm</w:t>', "5 μμ"),  # Symbol의 m은 μ다 — 글꼴이 없으면 5 mm로 읽힌다
         ('<w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr><w:t>J 가</w:t>', chr(0xF04A) + " 가"),
         ('<w:sym w:font="Wingdings" w:char="F0FE"/>', chr(0xF0FE)),
@@ -248,7 +276,6 @@ def test_the_look_of_text_tables_and_pictures_is_carried_over() -> None:
     assert grid.find(f".//{x.W_TBL_HEADER}") is not None and grid.find(f".//{x.w('shd')}") is not None
     extent = root.find(f".//{x.WP_INLINE}/{x.WP_EXTENT}")
     assert extent is not None and (extent.get("cx"), extent.get("cy")) == ("1800000", "900000")
-    assert b"heading 1" in read_parts(view)["word/styles.xml"]
 
 
 def test_a_list_keeps_the_indent_and_the_look_its_level_gave_the_number() -> None:
@@ -496,6 +523,27 @@ def test_only_web_links_stay_links(address: str, is_kept: bool) -> None:
     assert len(paragraph.findall(x.W_HYPERLINK)) == is_kept
     outside = [item.get("Target", "") for item in read_root(view, "word/_rels/document.xml.rels") if item.get("TargetMode") == "External"]
     assert outside == ([address.replace("&amp;", "&")] if is_kept else [])
+
+
+def test_a_style_goes_along_under_a_short_name_of_our_own() -> None:
+    """스타일 id는 그리개가 CSS 선택자에 그대로 끼운다 — 이름을 바꿔도 가리키는 쪽과 이어받음이 함께 바뀐다."""
+    odd = 'Strange} * {position:fixed'
+    styles = (
+        '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults>'
+        f'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:color w:val="112233"/></w:rPr></w:style>'
+        f'<w:style w:type="paragraph" w:styleId="{odd}"><w:name w:val="x"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="right"/></w:pPr></w:style>'
+    )
+    view = build_view_copy(build(f.p("글", odd), styles=styles))
+
+    root = read_root(view, "word/styles.xml")
+    base, own = root.findall(x.W_STYLE)
+    [(_, paragraph)] = list_marked(view)
+    used = paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}")
+    assert used is not None and used.get(x.W_VAL) == own.get(x.W_STYLE_ID)
+    assert own.find(x.W_BASED_ON).get(x.W_VAL) == base.get(x.W_STYLE_ID)  # type: ignore[union-attr]
+    assert re.fullmatch(r"s\d+", own.get(x.W_STYLE_ID, "")) and own.find(f"{x.W_PPR}/{x.w('jc')}") is not None
+    assert base.get(x.w("default")) == "1" and root.find(f".//{x.w('sz')}") is not None
+    assert odd not in read_parts(view)["word/styles.xml"].decode()
 
 
 def test_hiding_written_in_a_style_does_not_hide_what_the_reader_saw() -> None:

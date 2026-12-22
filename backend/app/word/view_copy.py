@@ -2,19 +2,22 @@
 
 그리개는 자동 번호를 Word와 다르게 세고, 도형 · 글상자 · 내용 컨트롤이 감싼 칸 · 한 run에 든 필드 · 줄 안 바꿈 하이픈을 말없이 빠뜨린다. 원래 문서를 옆에 두고 견주는 화면이라
 빠진 글은 "원래 없던 글"로 읽힌다. 그래서 받은 XML을 고쳐 쓰지 않고, 읽기 층이 보인다고 본 조각(reader.Leaf)만으로 문단과 표를 새로 짠다.
+**받은 요소는 하나도 그대로 넣지 않는다** — 그리개는 이름공간을 보지 않고 이름만 보며 값을 CSS에 그대로 끼운다. 글은 새 요소에, 서식은 view_format의 허용 목록으로, 수식은 _rebuild_math로 옮겨 적는다.
 - 자동 번호는 글로 적는다 — 읽기 층이 센 글자 그대로라 원문에 쓴 번호와 같은 값이다. 번호 정의는 넣지 않으니 그리개가 따로 셀 길이 없다.
 - 본문의 문단마다 책갈피 p<Paragraph.index> — 블록이 온 문단(DraftSource.marks)과 같은 번호다. 문서에 있던 책갈피는 뺀다(이름이 겹칠 수 있다).
 - 글상자의 글은 그 문단 바로 뒤의 한 칸 표(BOX_STYLE)로, 그릴 수 없는 도형 · 차트는 안의 글과 사진만 든 표(SHAPE_STYLE)로 — 무엇인지는 화면이 "Word에서 보기"로 적는다.
+- 각주 번호도 글로 — 그리개는 쪽마다 1부터 다시 센다. 그리개가 찍는 번호는 화면이 감춘다(NOTE_STYLE).
 - 매크로 · 붙은 개체 · 바깥 그림 · 메모 · 글꼴 파일은 들어갈 길이 없다: 넣는 부분은 write가 적은 것뿐이고, 바깥 주소는 웹 링크(LINK_PREFIXES)만 남는다.
 """
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
 from app.word.drawing import A_EXT, A_GRAPHIC, A_OFF, A_XFRM, PIC_PIC, PIC_SP_PR
-from app.word.numbering import read_list_layout
+from app.word.numbering import format_number, read_list_layout
 from app.word.package import find_targets, format_xml, open_package, parse_xml, read_entry, write_package
 from app.word.reader import SYMBOL_FONTS, Leaf, read_sources, read_sym, read_symex
 from app.word.text import LINK_PREFIXES, map_symbols
@@ -29,12 +32,14 @@ from app.word.types import (
     WordLimits,
     WordRejected,
 )
+from app.word.view_format import FONT, SWITCH, FormatWriter
 
 # 화면(frontend src/lib/original-render.ts)이 함께 아는 이름 — 바꾸면 그 파일과 docs/architecture/word-import-api.md "보기용 사본"을 같은 커밋에서
 MARK_PREFIX = "p"  # 책갈피 이름의 머리 — 뒤는 Paragraph.index
 BOX_STYLE = "smde-box"  # 표 스타일 — 글상자
 SHAPE_STYLE = "smde-shape"  # 표 스타일 — 그리지 못한 도형 · 차트
 HOST_STYLE = "smde-host"  # 문단 스타일 — 상자만 든 문단. 그 상자 안 맨 앞에 두고 화면이 감춘다(빈 줄이 하나 더 보이지 않게)
+NOTE_STYLE = "smde-note"  # 글자 스타일 — 그리개가 쪽마다 새로 센 각주 번호. 화면이 감춘다(맞는 번호는 바로 앞에 글로 있다)
 IMAGE_TYPES: Mapping[str, str] = {  # 그림의 종류(머리 바이트로 가른 것) → 사본에 적는 형식. 화면은 이 형식을 보고 그릴 수 있는지 안다
     "png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif", "bmp": "image/bmp", "emf": "image/x-emf", "wmf": "image/x-wmf",
 }
@@ -47,17 +52,21 @@ _WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml."
 _BLIP_FILL = f"{{{x.PIC_NS}}}blipFill"
 _THEME_ELEMENTS = f"{{{x.A_NS}}}themeElements"
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
-_MC_IGNORABLE = f"{{{x.MC_NS}}}Ignorable"
-_M_VAL = f"{{{x.M_NS}}}val"
+_NOTE_FORMATS = {"footnote": "decimal", "endnote": "lowerRoman"}  # Word의 기본 번호 꼴 — 문서가 딴 꼴을 골랐으면 꼴만 다르고 값은 같다
+_CUSTOM_MARK = x.w("customMarkFollows")  # 번호 대신 사람이 친 글(*)이 뒤따르는 각주 — 번호를 세지 않는다
+_ROTATION_RE = re.compile(r"-?[0-9]{1,9}")  # 1/60000도
 _FONT_NAMES = {key: name.title() for name, key in SYMBOL_FONTS.items()}  # reader의 기호 글꼴 열쇠 → 글꼴 이름
 _PAGE_SIZE = {x.W_W: "11906", x.w("h"): "16838"}  # twip — 종이를 적지 않은 문서에서 Word가 쓰는 A4. 없으면 그리개가 종이 없이 그린다
 _PAGE_MARGINS = {x.w(side): value for side, value in (("top", "1440"), ("right", "1440"), ("bottom", "1440"), ("left", "1440"), ("header", "851"), ("footer", "992"))}
-_KEPT_SECTION_TAGS = frozenset({x.W_TYPE, x.W_PG_SZ, x.W_PG_MAR, x.W_COLS, x.W_TITLE_PG})
-# 문단 속성에서 빼는 것 — 번호는 글로 적었고, 떠 있는 틀(framePr)은 그리개가 흐름에서 빼 다른 글을 덮는다. 구역은 따로 새로 쓴다
-_DROPPED_PARA_TAGS = frozenset({x.W_NUM_PR, x.W_SECT_PR, x.W_RPR, x.W_FRAME_PR})
-# 그리개(docx-preview 0.4.1)가 아는 수식 요소와, 없으면 그리다 멈추는 자식 — 이 밖의 수식은 글로 적는다
+_SECTION_TAGS = (x.W_TYPE, x.W_PG_SZ, x.W_PG_MAR, x.W_COLS, x.W_TITLE_PG)
+# 그리개(docx-preview 0.4.1)가 아는 수식 요소 · 속성과, 없으면 그리다 멈추는 자식 — 이 밖의 수식은 글로 적는다
 _MATH_NAMES = frozenset("oMath oMathPara f func fName num den rad deg e sSup sSub sPre sup sub d nary eqArr lim limLow m mr box bar groupChr".split())
 _MATH_NEEDS = {"d": {"dPr"}, "groupChr": {"groupChrPr"}, "bar": {"barPr"}, "nary": {"e"}, "sPre": {"e"}, "rad": {"e", "deg"}}
+_MATH_SIGN = re.compile(r"\S{0,2}")  # 괄호 · 큰 연산자의 글자 하나(결합 글자까지)
+_MATH_SETTINGS: Mapping[str, re.Pattern[str] | frozenset[str]] = {
+    "chr": _MATH_SIGN, "begChr": _MATH_SIGN, "endChr": _MATH_SIGN, "pos": frozenset({"top", "bot"}), "vertJc": frozenset({"top", "bot"}), "degHide": SWITCH,
+}
+_M_VAL = f"{{{x.M_NS}}}val"
 
 # 덩이가 놓이는 자리 — 책갈피는 본문에만, 쪽 나눔은 본문 바로 아래에만 둔다(그리개가 칸 안의 쪽 나눔을 모른다)
 _BODY, _INNER, _MARGIN = "body", "inner", "margin"  # 본문 바로 아래 | 본문의 칸 · 상자 안 | 머리말 · 꼬리말 · 각주
@@ -106,15 +115,11 @@ def _write_text(text: str, font: str) -> list[Element]:
     return [*out, _make_text(plain)] if plain else out
 
 
-def _pick(element: Element | None, *tags: str) -> list[Element]:
-    """그 자식들 가운데 있는 것만, tags의 차례로."""
-    return [found for tag in tags if element is not None and (found := element.find(tag)) is not None]
-
-
 @dataclass
 class _Line:
     """새로 짜는 문단 하나의 내용."""
 
+    formats: FormatWriter
     parts: list[Element] = field(default_factory=list)  # w:r · w:hyperlink · m:oMath
     boxes: list[tuple[str, list[Element]]] = field(default_factory=list)  # 문단 뒤에 놓을 상자 — (표 스타일, 안의 덩이)
     breaks: list[tuple[int, bool]] = field(default_factory=list)  # 쪽 나눔 — (앞에 놓인 parts의 수, 사람이 넣은 것인가)
@@ -127,12 +132,13 @@ class _Line:
         """조각을 원래 run의 서식으로 — 같은 run · 같은 링크가 이어지면 한 w:r에 담는다."""
         source = (id(leaf.run), leaf.href)
         if self._run is None or self._source != source:
-            self._run, self._source = _make(x.W_R, children=_pick(leaf.run, x.W_RPR)), source
+            self._run, self._source = _make(x.W_R, children=self.formats.pick(leaf.run, x.W_RPR)), source
             self.parts.append(_make(x.W_HYPERLINK, {x.R_ID: link_id}, [self._run]) if link_id else self._run)
         self._run.append(child)
 
-    def add_math(self, parts: Iterable[Element]) -> None:
-        self.parts.extend(parts)
+    def add_part(self, part: Element) -> None:
+        """run 밖에 홀로 서는 것(수식 · 감추는 각주 표시) — 뒤에 오는 글은 새 run이다."""
+        self.parts.append(part)
         self._run = None
 
     def add_box(self, style: str, blocks: list[Element]) -> None:
@@ -165,7 +171,9 @@ class _ViewWriter:
         self.word = read_sources(data, limits)
         self.traces = {id(trace.element): trace for trace in self.word.paragraphs}
         self.images = {image.part: image for image in self.word.tree.images}
-        self.notes = {(note.kind, note.note_id) for note in self.word.tree.notes}
+        self.formats = FormatWriter(self.word.styles)
+        self.notes = {(note.kind, note.note_id): element for note, element in self.word.notes}
+        self.note_marks: dict[tuple[str, str], tuple[str, str]] = {}  # 가리킨 차례대로 — (사본의 id, 번호 글)
         self.relations: dict[tuple[str, str], str] = {}  # (종류, 대상) → 관계 id
         self.files: dict[str, bytes] = {}  # 그림 파일
         self.margin_names: dict[str, str] = {}  # 구역이 쓰는 머리말 · 꼬리말의 원래 부분 이름 → 사본의 이름
@@ -178,10 +186,10 @@ class _ViewWriter:
         blocks.append(self._write_section(body.find(x.W_SECT_PR)))
         roots = {"document": _make(x.w("document"), children=[_make(x.W_BODY, children=blocks)])}
         for part in self.word.margins:
-            if part.name in self.margin_names:
-                roots[self.margin_names[part.name]] = _make(part.root.tag, children=self._write_blocks(part.root, _MARGIN))
-        for kind in ("footnote", "endnote"):
-            notes = [_make(x.w(kind), {x.W_ID: note.note_id}, self._write_blocks(element, _MARGIN)) for note, element in self.word.notes if note.kind == kind]
+            if (name := self.margin_names.get(part.name)) is not None:
+                roots[name] = _make(x.w("hdr" if name.startswith("header") else "ftr"), children=self._write_blocks(part.root, _MARGIN))
+        for kind in _NOTE_FORMATS:
+            notes = [self._write_note(key) for key in self.note_marks if key[0] == kind]
             if notes:
                 roots[f"{kind}s"] = _make(x.w(f"{kind}s"), children=notes)
         for kind in ("styles", "theme"):
@@ -220,13 +228,10 @@ class _ViewWriter:
             if kind == "theme":
                 return None
             raise
-        if kind == "theme" and root.find(_THEME_ELEMENTS) is None:
+        copied = self.formats.copy(root)
+        if kind == "theme" and (copied is None or copied.find(_THEME_ELEMENTS) is None):
             return None  # 그리개는 이것이 없으면 멈춘다
-        root.attrib.pop(_MC_IGNORABLE, None)  # 접두를 가리키는 속성인데, 다시 쓰면 접두가 바뀐다
-        for props in list(root.iter(x.W_RPR)):
-            for hidden in props.findall(x.W_VANISH):
-                props.remove(hidden)  # 숨긴 글은 읽기 층이 이미 가렸다 — 그리개는 run이 다시 보이게 한 글까지 감춘다
-        return root
+        return copied
 
     # --- 덩이 ---
 
@@ -244,28 +249,25 @@ class _ViewWriter:
     def _write_table(self, table: Element, place: str) -> list[Element]:
         rows = []
         for row, _path in x.iter_tagged(table, "", x.ROW_TAGS):
-            cells = [_make(x.W_TC, children=[*_pick(cell, x.W_TC_PR), *self._write_blocks(cell, place)]) for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS)]
-            rows.append(_make(x.W_TR, children=[*_pick(row, x.W_TBL_PR_EX, x.W_TR_PR), *cells]))
-        if not rows:
-            return []
-        # 떠 있는 표(tblpPr)는 흐름 안에 — 그리개가 흐름에서 빼, 쪽에 그 표뿐이면 아래가 잘린다
-        props = [_make(x.W_TBL_PR, children=[child for child in found if child.tag != x.W_TBLP_PR]) for found in _pick(table, x.W_TBL_PR)]
-        return [_make(x.W_TBL, children=[*props, *_pick(table, x.W_TBL_GRID), *rows])]
+            cells = [_make(x.W_TC, children=[*self.formats.pick(cell, x.W_TC_PR), *self._write_blocks(cell, place)]) for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS)]
+            rows.append(_make(x.W_TR, children=[*self.formats.pick(row, x.W_TBL_PR_EX, x.W_TR_PR), *cells]))
+        # 떠 있는 표의 자리(tblpPr)는 허용 목록에 없다 — 그리개가 흐름에서 빼, 쪽에 그 표뿐이면 아래가 잘린다
+        return [_make(x.W_TBL, children=[*self.formats.pick(table, x.W_TBL_PR, x.W_TBL_GRID), *rows])] if rows else []
 
     def _write_paragraph(self, element: Element, place: str) -> list[Element]:
         trace = self.traces.get(id(element))
         if trace is None or trace.paragraph is None:  # 읽기 층이 버린 도형(한 그림에 500개 넘게 겹친 것 따위)의 글 — 원문에 없는 글일수록 여기서는 보여야 한다
             return [_make(x.W_P, children=[_make(x.W_R, children=[_make_text("".join(text.text or "" for text in element.iter(x.W_T)))])])]
         paragraph = trace.paragraph
-        line = _Line()
+        line = _Line(self.formats)
         for leaf in trace.leaves:
             self._add_leaf(line, leaf, place)
         line.settle_breaks()
         p_pr = element.find(x.W_PPR)
         indent, number_format = read_list_layout(element, self.word.styles, self.word.numbering) if paragraph.number is not None else ({}, None)
         mark = _write_mark(paragraph) if place != _MARGIN else []
-        label = _write_label(paragraph, next(iter(_pick(p_pr, x.W_RPR)), None), number_format)
-        section = [self._write_section(found) for found in _pick(p_pr, x.W_SECT_PR)]
+        label = self._write_label(paragraph, p_pr, number_format)
+        section = [self._write_section(found)] if p_pr is not None and (found := p_pr.find(x.W_SECT_PR)) is not None else []
         starts_page = line.starts_page and not self.is_new_page
         if place == _BODY:
             self.is_new_page = line.ends_page
@@ -275,9 +277,24 @@ class _ViewWriter:
         boxes = [_write_box(style, blocks) for style, blocks in line.boxes]
         if is_host:
             return boxes
-        kept = [child for child in p_pr if child.tag not in _DROPPED_PARA_TAGS and not (indent and child.tag == x.W_IND)] if p_pr is not None else []
-        extra = [*([_make(x.W_IND, indent)] if indent else []), *([_make(x.W_PAGE_BREAK_BEFORE)] if starts_page else []), *section]
+        # 허용 목록에 없어 빠지는 것 — 번호(글로 적었다) · 구역(따로 쓴다) · 떠 있는 틀(그리개가 흐름에서 빼 다른 글을 덮는다)
+        props = next(iter(self.formats.pick(element, x.W_PPR)), _make(x.W_PPR))
+        kept = [child for child in props if not (indent and child.tag == x.W_IND)]
+        moved = self.formats.copy(_make(x.W_IND, indent)) if indent else None
+        extra = [*([moved] if moved is not None else []), *([_make(x.W_PAGE_BREAK_BEFORE)] if starts_page else []), *section]
         return [_make(x.W_P, children=[_make(x.W_PPR, children=[*kept, *extra]), *mark, *label, *line.parts]), *boxes]
+
+    def _write_label(self, paragraph: Paragraph, p_pr: Element | None, number_format: Element | None) -> list[Element]:
+        """Word가 찍던 번호를 글로 — 글자는 읽기 층이 센 그대로, 서식은 문단 기호의 것 위에 목록 수준의 것(Word의 차례)."""
+        number = paragraph.number
+        if number is None or not number.label:
+            return []
+        props: dict[str, Element] = {}
+        for source in (*self.formats.pick(p_pr, x.W_RPR), self.formats.copy(number_format) if number_format is not None else None):
+            props.update({child.tag: child for child in source} if source is not None else {})
+        if number.fmt == "bullet":
+            props.pop(x.W_RFONTS, None)  # 기호 글꼴의 글자가 아니라 "•"로 적었다
+        return [_make(x.W_R, children=[_make(x.W_RPR, children=props.values()), _make_text(f"{number.label} ")])]
 
     def _write_section(self, section: Element | None) -> Element:
         """구역 — 종이 · 여백 · 단과 머리말 · 꼬리말만."""
@@ -289,9 +306,9 @@ class _ViewWriter:
             if target in margins:
                 kind = "header" if child.tag == x.W_HEADER_REF else "footer"
                 name = self.margin_names.setdefault(target, f"{kind}{len(self.margin_names) + 1}")
-                children.append(_make(child.tag, {x.W_TYPE: child.get(x.W_TYPE, "default"), x.R_ID: self._relate(kind, f"{name}.xml")}))
-            elif child.tag in _KEPT_SECTION_TAGS:
-                children.append(child)
+                which = child.get(x.W_TYPE, "")
+                children.append(_make(child.tag, {x.W_TYPE: which if which in ("first", "even") else "default", x.R_ID: self._relate(kind, f"{name}.xml")}))
+        children.extend(self.formats.pick(section, *_SECTION_TAGS))
         tags = {child.tag for child in children}
         children.extend(_make(tag, values) for tag, values in ((x.W_PG_SZ, _PAGE_SIZE), (x.W_PG_MAR, _PAGE_MARGINS)) if tag not in tags)
         return _make(x.W_SECT_PR, children=children)
@@ -305,10 +322,12 @@ class _ViewWriter:
         elif tag == x.W_TXBX_CONTENT:
             line.add_box(BOX_STYLE, self._write_blocks(leaf.element, _go_inside(place)))
         elif tag in (x.M_OMATH, x.M_OMATH_PARA):
-            line.add_math(_write_math(leaf.element))
+            line.add_part(_write_math(leaf.element))
         elif tag == x.W_LAST_PAGE_BREAK or tag == x.W_BR and leaf.element.get(x.W_TYPE) == "page":
             if place == _BODY:
                 line.add_page_break(is_hard=tag == x.W_BR)
+        elif tag in (x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE):
+            self._add_note(line, leaf, "footnote" if tag == x.W_FOOTNOTE_REFERENCE else "endnote")
         elif not leaf.is_hidden:
             href = leaf.href or ""
             link_id = self._relate("hyperlink", href) if href.lower().startswith(LINK_PREFIXES) else None
@@ -322,18 +341,40 @@ class _ViewWriter:
             return [_make(x.W_TAB)]
         if tag in (x.W_BR, x.W_CR):
             return [_make(x.W_BR)]  # 단 나눔도 — 그리개는 단을 넘기지 않고 앞뒤 글을 붙인다
-        if tag in (x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE):
-            kind = "footnote" if tag == x.W_FOOTNOTE_REFERENCE else "endnote"
-            return [element] if (kind, element.get(x.W_ID, "")) in self.notes else []
         if tag == x.W_SYM:
             name, char = element.get(x.W_FONT, ""), read_sym(element)
             font = SYMBOL_FONTS.get(name.lower(), leaf.font)
-            return _write_text(char, font) if font or ord(char) > 0xFFFF else [_make_symbol(name, ord(char))]
+            is_plain = bool(font) or ord(char) > 0xFFFF or FONT.fullmatch(name) is None  # 그 밖의 글꼴(수식 기호 …)은 이름이 있어야 그 글자로 보인다
+            return _write_text(char, font) if is_plain else [_make_symbol(name, ord(char))]
         if tag == x.W_FLD_CHAR:  # 결과 없이 닫힌 필드 — 읽기 층이 정한 값이나 자리 표시
             (item,) = leaf.items
             return _write_text(item.text, item.font) if isinstance(item, Run) else [_make_text(f"〔{item.text or item.kind}〕")]  # type: ignore[union-attr] -- 필드의 값은 글이나 자리 표시뿐이다
         text = "-" if tag == x.W_NO_BREAK_HYPHEN else read_symex(element) if tag == x.SYMEX else element.text if tag in (x.W_T, x.M_T) else None
         return _write_text(text, leaf.font) if text else []
+
+    def _add_note(self, line: _Line, leaf: Leaf, kind: str) -> None:
+        """각주를 가리키는 자리 — 번호는 가리킨 차례(Word와 같다)로 세어 글로, 각주를 쪽 아래에 그리게 하는 표시는 감추는 run에."""
+        key = (kind, leaf.element.get(x.W_ID, ""))
+        if key not in self.notes:
+            return
+        if key not in self.note_marks:
+            counted = sum(bool(mark) for (other, _), (_, mark) in self.note_marks.items() if other == kind)
+            has_own_mark = leaf.element.get(_CUSTOM_MARK) in ("1", "true", "on")
+            self.note_marks[key] = (str(len(self.note_marks) + 1), "" if has_own_mark else format_number(counted + 1, _NOTE_FORMATS[kind]))
+        note_id, mark = self.note_marks[key]
+        if mark:
+            line.add_part(_write_note_mark(mark))
+        hidden = _make(x.W_RPR, children=[_make(x.W_RSTYLE, {x.W_VAL: NOTE_STYLE})])
+        line.add_part(_make(x.W_R, children=[hidden, _make(leaf.element.tag, {x.W_ID: note_id})]))
+
+    def _write_note(self, key: tuple[str, str]) -> Element:
+        """각주 하나 — 번호를 그 글 앞에."""
+        note_id, mark = self.note_marks[key]
+        blocks = self._write_blocks(self.notes[key], _MARGIN)
+        first = next((block for block in blocks if block.tag == x.W_P), None)
+        if mark and first is not None:
+            first.insert(1, _write_note_mark(f"{mark} "))  # 문단 서식(w:pPr) 다음
+        return _make(x.w(key[0]), {x.W_ID: note_id}, blocks)
 
     def _add_graphic(self, line: _Line, leaf: Leaf, place: str) -> None:
         """그림은 글 가운데 그대로, 글상자의 글은 상자로, 그리지 못하는 것은 안의 글 · 사진과 함께 "도형" 상자로."""
@@ -383,11 +424,10 @@ class _ViewWriter:
         crop = next(source.iter(x.A_SRC_RECT), None) if source is not None else None
         frame = next(source.iter(A_XFRM), None) if source is not None else None
         extent = {"cx": str(width), "cy": str(height)} if width and height else {}  # 크기를 모르면 그림의 제 크기로
-        fill = [
-            _make(x.A_BLIP, {x.R_EMBED: self._relate("image", f"media/{name}")}),
-            *([_make(x.A_SRC_RECT, {side: value for side in "ltrb" if (value := crop.get(side))})] if crop is not None else []),
-        ]
-        turn = {"rot": value} if frame is not None and (value := frame.get("rot")) else {}
+        cut = self.formats.copy(crop) if crop is not None else None
+        fill = [_make(x.A_BLIP, {x.R_EMBED: self._relate("image", f"media/{name}")}), *([cut] if cut is not None else [])]
+        rotation = frame.get("rot", "") if frame is not None else ""
+        turn = {"rot": rotation} if _ROTATION_RE.fullmatch(rotation) else {}
         shape = [_make(A_XFRM, turn, [_make(A_OFF, {"x": "0", "y": "0"}), _make(A_EXT, extent)])] if extent else []
         picture = _make(PIC_PIC, children=[_make(_BLIP_FILL, children=fill), _make(PIC_SP_PR, children=shape)])
         graphic = _make(A_GRAPHIC, children=[_make(x.A_GRAPHIC_DATA, {"uri": x.PIC_NS}, [picture])])
@@ -403,18 +443,8 @@ def _write_mark(paragraph: Paragraph) -> list[Element]:
     return [_make(x.W_BOOKMARK_START, {x.W_ID: number, x.W_NAME: MARK_PREFIX + number}), _make(x.W_BOOKMARK_END, {x.W_ID: number})]
 
 
-def _write_label(paragraph: Paragraph, mark_format: Element | None, number_format: Element | None) -> list[Element]:
-    """Word가 찍던 번호를 글로 — 글자는 읽기 층이 센 그대로, 서식은 문단 기호의 것 위에 목록 수준의 것(Word의 차례)."""
-    number = paragraph.number
-    if number is None or not number.label:
-        return []
-    props: dict[str, Element] = {}
-    for source in (mark_format, number_format):
-        props.update({child.tag: child for child in source} if source is not None else {})
-    props.pop(x.W_VANISH, None)
-    if number.fmt == "bullet":
-        props.pop(x.W_RFONTS, None)  # 기호 글꼴의 글자가 아니라 "•"로 적었다
-    return [_make(x.W_R, children=[_make(x.W_RPR, children=props.values()), _make_text(f"{number.label} ")])]
+def _write_note_mark(text: str) -> Element:
+    return _make(x.W_R, children=[_make(x.W_RPR, children=[_make(x.W_VERT_ALIGN, {x.W_VAL: "superscript"})]), _make_text(text)])
 
 
 def _write_box(style: str, blocks: Sequence[Element]) -> Element:
@@ -429,18 +459,47 @@ def _write_box(style: str, blocks: Sequence[Element]) -> Element:
 # --- 수식 ---
 
 
-def _write_math(element: Element) -> list[Element]:
-    """그리개가 그릴 수 있는 수식은 그대로, 아니면 글로."""
-    if _is_drawable_math(element):
-        return [element]
-    return [_make(x.W_R, children=[_make_text(_read_math_text(element))])]
+def _write_math(element: Element) -> Element:
+    """그리개가 그릴 수 있는 수식은 새로 지어 그대로, 아니면 글로."""
+    rebuilt = _rebuild_math(element)
+    return rebuilt if rebuilt is not None else _make(x.W_R, children=[_make_text(_read_math_text(element))])
 
 
-def _is_drawable_math(element: Element) -> bool:
-    names = [x.get_local_name(child.tag) for child in element]
-    if not _MATH_NEEDS.get(x.get_local_name(element.tag), set()) <= set(names):
-        return False
-    return all(name == "r" or name.endswith("Pr") or name in _MATH_NAMES and _is_drawable_math(child) for name, child in zip(names, element, strict=True))
+def _rebuild_math(element: Element) -> Element | None:
+    """아는 수식 요소만으로 새로 짓는다 — 글(m:t)과 아는 설정만 옮기고, 그릴 수 없는 것이 섞였으면 None."""
+    name = _read_math_name(element)
+    if name == "r":  # 글자 run — 안에는 그림 · 개체도 들어갈 수 있다(w:pict …), 글만 옮긴다
+        text = _make(x.M_T)
+        text.text = "".join(part.text or "" for part in element.iter(x.M_T))
+        return _make(element.tag, children=[text])
+    if name not in _MATH_NAMES:
+        return None
+    parts: list[Element] = []
+    for child in element:
+        child_name = _read_math_name(child)
+        if child_name == f"{name}Pr":
+            parts.append(_make(child.tag, children=[_make(item.tag, {_M_VAL: value}) for item in child if (value := _read_math_setting(item)) is not None]))
+        elif child_name.endswith("Pr") or not child_name and next(child.iter(x.M_T), None) is None:
+            continue  # 그리개가 보지 않는 설정과, 수식 사이에 낀 글 없는 표지(책갈피 …)
+        elif (part := _rebuild_math(child)) is not None:
+            parts.append(part)
+        else:
+            return None
+    return _make(element.tag, children=parts) if _MATH_NEEDS.get(name, set()) <= {_read_math_name(part) for part in parts} else None
+
+
+def _read_math_name(element: Element) -> str:
+    """수식 이름공간의 이름 — 다른 이름공간이면 ""."""
+    space, _, name = element.tag.rpartition("}")
+    return name if space == f"{{{x.M_NS}" else ""
+
+
+def _read_math_setting(element: Element) -> str | None:
+    kind, value = _MATH_SETTINGS.get(_read_math_name(element)), element.get(_M_VAL)
+    if kind is None or value is None:
+        return None
+    is_fit = kind.fullmatch(value) is not None if isinstance(kind, re.Pattern) else value in kind
+    return value if is_fit else None
 
 
 def _read_math_text(element: Element) -> str:
