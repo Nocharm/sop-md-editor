@@ -1,4 +1,4 @@
-// local-ipc 시험 — 로컬 페이지(서버 주소 · 연결 실패)의 IPC: 보낸 프레임이 앱 페이지일 때만, 주소는 다듬어 저장 뒤 다시 시작, preload와 채널 글 대조.
+// local-ipc 시험 — 로컬 페이지(서버 주소 · 연결 실패)의 IPC: 보낸 프레임이 앱 페이지일 때만, 주소는 다듬어 저장 뒤 다시 시작(주소가 바뀌면 그 전에 저장된 로그인을 잊음), preload와 채널 글 대조.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -42,6 +42,7 @@ function setUp(overrides: Partial<LocalPageDeps> = {}) {
     isLocalPage: (url: string | undefined) => url === LOCAL_URL,
     readInit: () => init,
     saveServer: vi.fn<(origin: string) => void>(),
+    forgetSignIn: vi.fn<() => Promise<void>>(async () => {}),
     restart: vi.fn<() => void>(),
     retry: vi.fn<() => void>(),
     openSetup: vi.fn<() => void>(),
@@ -82,12 +83,52 @@ describe("registerLocalPageIpc", () => {
     expect(deps.restart).toHaveBeenCalledTimes(1);
   });
 
+  it("forgets the stored sign-in of the old server before the restart when the address changes", async () => {
+    let finishForgetting: () => void = () => {};
+    const forgetting = new Promise<void>((resolve) => {
+      finishForgetting = resolve;
+    });
+    const { ipc, deps, call } = setUp({ forgetSignIn: vi.fn(() => forgetting) });
+    const saved = call(ipc.handlers, LOCAL_PAGE_CHANNELS.saveServer, createEvent(LOCAL_URL), "http://10.0.0.6:8080");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(deps.saveServer).toHaveBeenCalledWith("http://10.0.0.6:8080");
+    expect(deps.forgetSignIn).toHaveBeenCalledTimes(1);
+    expect(deps.restart).not.toHaveBeenCalled(); // the relaunch waits for the revocation and the cleared store
+    finishForgetting();
+    expect(await saved).toEqual({ ok: true });
+    expect(deps.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the sign-in when the same address is saved again", async () => {
+    const { ipc, deps, call } = setUp();
+    expect(await call(ipc.handlers, LOCAL_PAGE_CHANNELS.saveServer, createEvent(LOCAL_URL), " http://10.0.0.5:8080/ ")).toEqual({ ok: true });
+    expect(deps.forgetSignIn).not.toHaveBeenCalled();
+    expect(deps.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets the sign-in when the first address is saved — whatever a store holds then is no server's", async () => {
+    const { ipc, deps, call } = setUp({ readInit: () => ({ lang: "en", messages: MESSAGES.en, server: null }) });
+    expect(await call(ipc.handlers, LOCAL_PAGE_CHANNELS.saveServer, createEvent(LOCAL_URL), "http://10.0.0.6:8080")).toEqual({ ok: true });
+    expect(deps.forgetSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("still restarts with the saved address when forgetting fails, and says so by class name only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { ipc, deps, call } = setUp({ forgetSignIn: vi.fn(async () => Promise.reject(new TypeError("refresh-SECRET"))) });
+    expect(await call(ipc.handlers, LOCAL_PAGE_CHANNELS.saveServer, createEvent(LOCAL_URL), "http://10.0.0.6:8080")).toEqual({ ok: true });
+    expect(deps.restart).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).toContain("TypeError");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("SECRET");
+    warn.mockRestore();
+  });
+
   it("refuses an address that is not a bare http(s) origin", async () => {
     const { ipc, deps, call } = setUp();
     for (const value of ["http://10.0.0.6:8080/app", "ftp://x", 42, undefined, "http://" + "a".repeat(3000)]) {
       expect(await call(ipc.handlers, LOCAL_PAGE_CHANNELS.saveServer, createEvent(LOCAL_URL), value)).toEqual({ ok: false, reason: "invalid" });
     }
     expect(deps.saveServer).not.toHaveBeenCalled();
+    expect(deps.forgetSignIn).not.toHaveBeenCalled();
     expect(deps.restart).not.toHaveBeenCalled();
   });
 
@@ -100,6 +141,7 @@ describe("registerLocalPageIpc", () => {
     });
     expect(await call(ipc.handlers, LOCAL_PAGE_CHANNELS.saveServer, createEvent(LOCAL_URL), "http://10.0.0.6:8080")).toEqual({ ok: false, reason: "write-failed" });
     expect(deps.restart).not.toHaveBeenCalled();
+    expect(deps.forgetSignIn).not.toHaveBeenCalled(); // the address did not change
     expect(JSON.stringify(warn.mock.calls)).not.toContain("disk full");
     expect(JSON.stringify(warn.mock.calls)).toContain("TypeError");
     warn.mockRestore();
