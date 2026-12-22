@@ -5,6 +5,7 @@ import base64
 import logging
 import re
 import struct
+import xml.etree.ElementTree as ElementTree
 from urllib.parse import unquote_to_bytes
 
 from app.errors import raise_rule
@@ -40,9 +41,10 @@ _SVG_CHAR_REF_RE = re.compile(r"&#(?:x([0-9a-f]+)|([0-9]+));", re.IGNORECASE)
 _URL_IGNORED_RE = re.compile(r"[\x00-\x20]+")  # 브라우저는 주소의 제어 글자 · 공백(탭 · 줄바꿈)을 지우고 읽는다 — "java<탭>script:"가 javascript:가 된다
 _SAFE_HREF_PREFIXES = ("#", "data:image/")  # 같은 문서 안 고리 · 그림 data: 주소만 — 나머지(http · 상대 경로 · //)는 바깥 파일을 읽는다
 _REPLACEMENT_CHAR = chr(0xFFFD)
-_SVG_ATTR_VALUE_RE = re.compile(r"""=\s*(?:"([^"]*)"|'([^']*)')""")  # 날 글의 따옴표가 진짜 경계 — 풀기 전에 칸부터 자른다
-_DATA_IMAGE_RE = re.compile(r"\s*data:image/([\w.+-]+)([^,]*),(.*)", re.IGNORECASE | re.DOTALL)
-_XML_ENTITIES = (("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&apos;", "'"), ("&amp;", "&"))  # &amp;는 끝에 — 한 번만 풀리게
+_URL_EDGE_CHARS = "".join(chr(code) for code in range(0x21))  # data: 풀개(WHATWG)가 앞뒤에서 걷는 C0 제어 글자 · 빈칸
+_URL_TAB_NEWLINE_RE = re.compile(r"[\t\n\r]")  # 주소 안 어디서든 지운다
+_DATA_BASE64_RE = re.compile(r";[ ]*base64[ ]*$", re.IGNORECASE)  # MIME 칸 끝의 ;base64
+_GZIP_MAGIC = b"\x1f\x8b"  # svgz — 풀개는 풀어서 그린다
 _BASE64_IGNORED_RE = re.compile(r"[^A-Za-z0-9+/]")
 _JPEG_SOF_MARKERS = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})  # 크기를 적는 SOFn(DHT C4 · JPG C8 · DAC CC 빼고)
 _JPEG_BARE_MARKERS = frozenset({0x01, *range(0xD0, 0xD8)})  # 길이 칸이 없는 표지(TEM · RSTn)
@@ -91,10 +93,11 @@ def _decode_char_ref(match: re.Match[str]) -> str:
 
 
 def find_image_size_problem(media_type: str, data: bytes) -> str | None:
-    """Typst에 넘기기 전에 머리에 적힌 크기만 읽는다 — 화소가 한도를 넘으면 "too_many_pixels", SVG 안에 PNG · JPEG · SVG 밖의 그림이 들었으면
-    "svg_inner_image", 아니면 None. 크기를 못 읽는 그림은 Typst가 판정한다(풀 수 없으면 메모리도 쓰지 않는다)."""
+    """Typst에 넘기기 전에 머리에 적힌 크기만 읽는다 — 화소가 한도를 넘으면 "too_many_pixels", SVG 안에 PNG · JPEG · SVG 밖의 그림이나
+    읽지 못하는 data:가 들었으면 "svg_inner_image", SVG를 XML로 읽지 못하면 "unprintable", 아니면 None. 크기를 못 읽는 PNG · JPEG는 Typst가 판정한다
+    (머리를 못 읽으면 풀개도 크기를 몰라 메모리를 잡지 못한다)."""
     if media_type == "image/svg+xml":
-        return _find_svg_inner_problem(data.decode("utf-8", errors="replace"), depth=0)
+        return _find_svg_inner_problem(data, depth=0)
     return _check_pixel_count(data)
 
 
@@ -136,36 +139,60 @@ def _read_jpeg_pixel_count(data: bytes) -> int | None:
     return None
 
 
-def _find_svg_inner_problem(text: str, depth: int) -> str | None:
-    for quoted, single in _SVG_ATTR_VALUE_RE.findall(text):
-        found = _DATA_IMAGE_RE.fullmatch(_decode_xml_value(quoted or single))
-        if found is None:
-            continue
-        kind, params, payload = found.groups()
-        data = _decode_data_payload(params, payload)
-        if data.startswith((_PNG_MAGIC, _JPEG_MAGIC)):
-            problem = _check_pixel_count(data)
-        elif kind.lower() == "svg+xml" and depth < MAX_SVG_NESTING:
-            problem = _find_svg_inner_problem(data.decode("utf-8", errors="replace"), depth + 1)
-        else:
-            problem = "svg_inner_image"  # GIF · WebP 같은 그림은 크기를 따로 읽지 않는다 — 올릴 수 있는 종류(PNG · JPEG)만 SVG 안에도
-        if problem is not None:
-            return problem
+def _find_svg_inner_problem(data: bytes, depth: int) -> str | None:
+    root = _parse_svg(data)
+    if root is None:
+        return "unprintable" if depth == 0 else "svg_inner_image"
+    # 진짜 XML 파서가 푼 속성 값만 본다 — 날 글의 따옴표를 짝짓으면 주석 · 글 내용의 따옴표 하나로 짝이 어긋난다. 모든 속성을 본다(href 밖은 그리지 않지만 거절 쪽으로)
+    for element in root.iter():
+        for value in element.attrib.values():
+            problem = _check_data_url(value, depth)
+            if problem is not None:
+                return problem
     return None
 
 
-def _decode_xml_value(value: str) -> str:
-    decoded = _SVG_CHAR_REF_RE.sub(_decode_char_ref, value)
-    for entity, char in _XML_ENTITIES:
-        decoded = decoded.replace(entity, char)
-    return decoded
+def _parse_svg(data: bytes) -> ElementTree.Element | None:
+    """읽을 수 없는 SVG(svgz · UTF-8이 아닌 글 · DTD · 깨진 XML)는 None — 풀개가 읽는 것을 우리가 못 읽으면 거절한다.
+    표준 XML 파서는 DTD의 엔티티를 풀므로(엔티티 폭탄) DTD가 든 글은 파서에 넘기지 않는다. 글로 넘겨 선언된 인코딩(UTF-16 등)이 이 검사를
+    비켜 가지 못하게 한다 — usvg도 UTF-8만 읽는다. defusedxml을 들이지 않는 까닭: DTD를 통째로 거절하니 이 경로에 남는 공격이 없다."""
+    if data.startswith(_GZIP_MAGIC):
+        return None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if "\x00" in text or _SVG_BANNED_RE.search(text):  # NUL은 XML에 올 수 없다 — UTF-16 글이 UTF-8로 읽힌 꼴
+        return None
+    try:
+        return ElementTree.fromstring(text)
+    except ElementTree.ParseError:
+        return None
 
 
-def _decode_data_payload(params: str, payload: str) -> bytes:
-    if ";base64" not in params.lower():
-        return unquote_to_bytes(payload)
+def _check_data_url(value: str, depth: int) -> str | None:
+    # WHATWG data: URL 풀개(usvg가 쓰는 data-url)와 같은 손질 — 앞뒤 걷기, 탭 · 줄바꿈 지우기, 앞머리는 대소문자 무시, # 뒤는 버림
+    url = _URL_TAB_NEWLINE_RE.sub("", value.strip(_URL_EDGE_CHARS))
+    if not url[:5].lower() == "data:":
+        return None
+    head, comma, body = url[5:].partition(",")
+    if not comma:
+        return "svg_inner_image"
+    is_base64 = _DATA_BASE64_RE.search(head) is not None
+    mime = _DATA_BASE64_RE.sub("", head).split(";", 1)[0].strip().lower()
+    payload = _decode_data_body(body.split("#", 1)[0], is_base64=is_base64)
+    if payload.startswith((_PNG_MAGIC, _JPEG_MAGIC)):
+        return _check_pixel_count(payload)
+    if mime == "image/svg+xml" and depth < MAX_SVG_NESTING:
+        return _find_svg_inner_problem(payload, depth + 1)
+    return "svg_inner_image"  # GIF · WebP · 글 · 너무 깊은 SVG — 크기를 읽지 않는 것은 받지 않는다(올릴 수 있는 종류만 SVG 안에도)
+
+
+def _decode_data_body(body: str, *, is_base64: bool) -> bytes:
+    if not is_base64:
+        return unquote_to_bytes(body)
     # 너그럽게 푼다(알파벳 밖 글자 · 덧붙임 빠짐) — 풀개가 받아 그리는 것을 놓치지 않게. 풀개가 거절할 것까지 읽으면 거절 쪽으로 기울 뿐이다
-    cleaned = _BASE64_IGNORED_RE.sub("", payload)
+    cleaned = _BASE64_IGNORED_RE.sub("", body)
     if len(cleaned) % 4 == 1:
         cleaned = cleaned[:-1]
     return base64.b64decode(cleaned + "=" * (-len(cleaned) % 4))

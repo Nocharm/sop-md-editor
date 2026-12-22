@@ -67,6 +67,7 @@
 ## 작은 것 정리(2026-12-22)에서 미룬 것
 
 - Ruling: 그림 검사 메모리는 자식 프로세스 + RLIMIT_AS 대신 머리 크기(화소 한도)로 막았다 — 이 맥에서 RLIMIT_AS를 시험할 수 없고 머리 판정은 결정적이다. SVG 안 GIF · WebP 같은 그림은 크기를 읽지 않고 거절한다 — cost if wrong: 그런 SVG를 쓰던 사람은 안의 그림을 PNG · JPEG로 바꿔야 한다
+- Ruling: SVG는 defusedxml 없이 표준 ElementTree로 읽는다 — 파서 앞에서 UTF-8 · NUL 없음 · DTD 없음을 확인하니 엔티티 폭탄 · 외부 엔티티가 오지 않고, 새 의존성이 필요 없다 — cost if wrong: 이 검사를 빼면 엔티티 폭탄이 열린다(시험 test_image_size_limit_never_hands_a_dtd_to_the_xml_parser가 지킨다)
 - minor (deferred): 번호 다시 매기기 답이 오는 사이 원문이 읽기 전용이 되면 applyEdits가 false — 고침이 알림 없이 사라지거나 stale 알림이 꺼진 단추를 가리킨다(읽기 전용 띠는 뜬다)
 - minor (deferred): cm-markers 표지 앞 옮기기가 커서만 남겨 옮긴 글 안의 선택 범위는 하나로 접힌다(지금 그렇게 부르는 곳은 없다), 커서가 친 글 밖이면 친 글 끝으로
 - minor (deferred): sniff_image는 이벤트 루프에서 돈다 — 10 MiB SVG면 루프가 0.3~0.7초 선다(전부터, 크기 훑기는 스레드로 옮겼다)

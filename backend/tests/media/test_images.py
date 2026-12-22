@@ -1,6 +1,7 @@
 """sniff_image — what counts as a PNG, JPEG or safe SVG (no script, no event attributes, no links outside the file)."""
 
 import base64
+import gzip
 import struct
 
 import pytest
@@ -135,3 +136,39 @@ def test_image_size_limit_refuses_other_pictures_inside_an_svg() -> None:
 
     assert find_image_size_problem("image/svg+xml", svg_with(as_data("gif", gif))) == "svg_inner_image"
     assert find_image_size_problem("image/svg+xml", svg_with(as_data("webp", b"RIFF\x00\x00\x00\x00WEBP"))) == "svg_inner_image"
+
+
+def test_image_size_limit_reads_a_data_url_the_way_the_svg_renderer_does() -> None:
+    # Typst(usvg)의 data: 풀개는 앞뒤 공백 · 제어 글자를 걷고 탭 · 줄바꿈을 지우며 MIME 앞뒤 공백을 무시한다
+    big = base64.b64encode(declare_png(20000, 20000)).decode()
+
+    assert find_image_size_problem("image/svg+xml", svg_with(f"da&#10;ta:image/png;base64,{big}")) == "too_many_pixels"
+    assert find_image_size_problem("image/svg+xml", svg_with(f"data: image/png ;base64,{big}")) == "too_many_pixels"
+    assert find_image_size_problem("image/svg+xml", svg_with(f"&#9; DATA:IMAGE/PNG;BASE64,{big}")) == "too_many_pixels"
+
+
+def test_image_size_limit_is_not_fooled_by_a_stray_quote_outside_attributes() -> None:
+    big = as_data("png", declare_png(20000, 20000))
+    in_text = SVG_OPEN + f"<text>a=\"</text><image width='9' height='9' href='{big}'/><text>\"</text></svg>"
+    in_comment = SVG_OPEN + f"<!-- =' --><image width='9' height='9' href=\"{big}\"/><!-- ' --></svg>"
+
+    assert find_image_size_problem("image/svg+xml", in_text.encode()) == "too_many_pixels"
+    assert find_image_size_problem("image/svg+xml", in_comment.encode()) == "too_many_pixels"
+
+
+def test_image_size_limit_refuses_what_it_cannot_read_inside_an_svg() -> None:
+    nested = (SVG_OPEN + f"<image width='9' height='9' href='{as_data('png', declare_png(20000, 20000))}'/></svg>").encode()
+
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("svg+xml", gzip.compress(nested)))) == "svg_inner_image"  # svgz — 풀개는 푼다
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("svg+xml", b"<svg><rect></svg>"))) == "svg_inner_image"
+    assert find_image_size_problem("image/svg+xml", (SVG_OPEN + "<rect class='data:text/plain,x'/></svg>").encode()) == "svg_inner_image"
+    assert find_image_size_problem("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'><rect></svg>") == "unprintable"
+
+
+def test_image_size_limit_never_hands_a_dtd_to_the_xml_parser() -> None:
+    # 표준 XML 파서는 DTD의 엔티티를 푼다(엔티티 폭탄) — DTD가 든 글은 파서 앞에서 거절한다. UTF-16은 그 검사를 비켜 가니 UTF-8만
+    dtd = b"<!DOCTYPE svg [<!ENTITY a 'aaaaaaaaaa'><!ENTITY b '&a;&a;&a;&a;&a;'>]><svg xmlns='http://www.w3.org/2000/svg'><text>&b;</text></svg>"
+
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("svg+xml", dtd))) == "svg_inner_image"
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("svg+xml", dtd.decode().encode("utf-16")))) == "svg_inner_image"
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("svg+xml", dtd.decode().encode("utf-16-le")))) == "svg_inner_image"
