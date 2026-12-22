@@ -176,6 +176,14 @@ describe("a plain marker stays beside its text", () => {
     expect(next.selection.ranges.map(({ head }) => head)).toEqual([2, "가x {#b-aaaa}\n나x".length]);
   });
 
+  it("gives each of many pasted copies an id nobody else has", () => {
+    const doc = Array.from({ length: 300 }, (_, number) => `문단 {#b-${String(number).padStart(4, "0")}}\n`).join("\n");
+    const state = EditorState.create({ doc, extensions: [blockMarkerExtension()] });
+    const next = state.update({ changes: { from: doc.length, insert: "\n" + doc }, userEvent: "input.paste" }).state.doc.toString();
+    expect(next.startsWith(doc)).toBe(true);
+    expect(new Set(next.match(/\{#b-\w+\}/g)).size).toBe(600);
+  });
+
   it("reads a line with a long run of spaces in linear time", () => {
     const gap = " ".repeat(60_000);
     const doc = Text.of([`a${gap}b {#b-aaaa .ai-draft}${gap}`, `a {#b-bbbb}${gap}x`]);

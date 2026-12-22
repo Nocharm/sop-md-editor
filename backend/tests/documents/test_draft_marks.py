@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from app.dialect import DRAFT_MARK, BlockRef, ParsedDocument, apply_edits, parse_document
+from app.dialect import DRAFT_MARK, BlockRef, ParsedDocument, apply_edits, draft_marks, parse_document
 from app.documents.service import _mark_blocks
 from tests.documents.draft_edits import REGENERATE, build_case, load_cases, number_new_ids
 
@@ -37,7 +37,7 @@ LOSING_EDITS = {
         "Weigh the material. {#b-new1 .ai-draft} \n\nRecord the weight. {#b-aaaa .ai-draft}\n",
     ),
     "a blank line between the marker line and its table": (TABLE, "{#b-tttt .ai-draft}\n\n" + ROWS, "\n{#b-new1 .ai-draft}\n" + ROWS),
-    "a caption between the marker line and its table": (TABLE, "{#b-tttt .ai-draft}\nTable 1. Limits\n" + ROWS, "\nTable 1. Limits {#b-tttt .ai-draft}\n{#b-new1 .ai-draft}\n" + ROWS),
+    "a caption between the marker line and its table": (TABLE, "{#b-tttt .ai-draft}\nTable 1. Limits\n" + ROWS, "\nTable 1. Limits {#b-new1}\n{#b-new2 .ai-draft}\n" + ROWS),
     "a caption on the marker line itself": (TABLE, "{#b-tttt .ai-draft}Table 1. Limits\n" + ROWS, "Table 1. Limits {#b-new1 .ai-draft}\n{#b-new2 .ai-draft}\n" + ROWS),
     "the insert toolbar on the marker line": (TABLE, "{#b-tttt .ai-draft}\n\n## \n\n" + ROWS, "\n## {#b-new1} \n\n{#b-new2 .ai-draft}\n" + ROWS),
     "Backspace at the start of the table": (HUMAN + "\n" + TABLE, HUMAN + "\n{#b-tttt .ai-draft}" + ROWS, HUMAN + "\n" + TABLE),
@@ -51,6 +51,11 @@ LOSING_EDITS = {
         "Weigh the material within ±0.5%.Human text. {#b-bbbb .ai-draft}\n",
         "Weigh the material within ±0.5%.\n\nHuman text. {#b-bbbb .ai-draft}\n",
         "Weigh the material within ±0.5%. {#b-new1 .ai-draft}\n\nHuman text. {#b-bbbb .ai-draft}\n",  # the person's half keeps the mark of the join — one confirm too many, not one too few
+    ),
+    "a list started on the next line, saved before its first word": (
+        "Weigh the material. {#b-aaaa .ai-draft}\n",
+        "Weigh the material. {#b-aaaa .ai-draft}\n1. \n",  # an empty item cannot interrupt a paragraph: the number reads as its last line until the save puts a marker there
+        "Weigh the material. {#b-new2 .ai-draft}\n1. {#b-new1 .ai-draft} \n",
     ),
     "the text alone wrapped in a box": (AI, "::: note\nWeigh the material within ±0.5%.\n:::\n {#b-aaaa .ai-draft}\n", "::: note\nWeigh the material within ±0.5%. {#b-new1 .ai-draft}\n:::\n"),
     "a table pasted in front of the marker": (
@@ -78,11 +83,15 @@ PLAIN_EDITS = {
     "deleted and something else written": (AI + "\n" + HUMAN, "Clean the balance after use.\n\n" + HUMAN),
     "deleted and a paragraph written that starts alike": (
         "Weigh the raw material within ±0.5% of the target and record the weight in the batch log. {#b-aaaa .ai-draft}\n",
-        "Weigh the raw material before the shift starts and close the door behind you.\n",
+        "Weigh the raw material on the big scale.\n",
     ),
     "a heading deleted and another written under its number": ("## 6.1 Safety {#b-aaaa .ai-draft}\n\n" + HUMAN, "## 6.1 Scope\n\n" + HUMAN),
     "a person's paragraph written next to a draft": (AI, AI + "\nThe supervisor signs the material log.\n"),
     "four words of a draft used in a person's paragraph": (AI, AI + "\nWeigh the material within ten minutes of opening it.\n"),
+    "a person's usual words in one more paragraph, a draft uses them too": (
+        "Record the weight of the material in the log. {#b-bbbb}\n\nRecord the weight of the material in the batch book. {#b-aaaa .ai-draft}\n",
+        "Record the weight of the material in the log. {#b-bbbb}\n\nRecord the weight of the material in the batch book. {#b-aaaa .ai-draft}\n\nRecord the weight of the material once more after drying.\n",
+    ),
     "a person's paragraph moved without its marker": (HUMAN + "\nMix it well. {#b-cccc}\n\n" + AI, "Mix it well. {#b-cccc}\n\n" + AI + "\nHuman text.\n"),
     "the same while a draft much like it was deleted": (
         "Weigh the material and record the weight. {#b-bbbb}\n\nWeigh the material and record the weight twice. {#b-aaaa .ai-draft}\n\nMix it well. {#b-cccc}\n",
@@ -182,22 +191,90 @@ def test_what_is_left_of_a_mostly_deleted_draft_is_still_a_draft() -> None:
     assert save("The lid is closed.\n", before) == "The lid is closed. {#b-new2}\n"  # shares two words and no more
 
 
-def test_a_long_source_whose_markers_are_all_gone_is_marked_again_in_time() -> None:
-    names = [make_word("w", number) for number in range(18_000)]
-    texts = [" ".join(names[number * 6 : number * 6 + 6]) + "." for number in range(3_000)]
-    before = "\n\n".join(f"{text} {{#b-{number:04d}{DRAFT_MARK if number % 2 else ''}}}" for number, text in enumerate(texts)) + "\n"
-    started = time.perf_counter()
-
-    _, _, stored = _mark_blocks("\n\n".join(texts) + "\n", before)  # pasted over itself from a place that shows no markers
-
-    assert time.perf_counter() - started < 3  # 0.5 here, and 5 when every new block was compared with every draft
-    assert [block.is_draft for block in parse_document(stored).blocks] == [bool(number % 2) for number in range(3_000)]
-
-
 def make_word(writer: str, number: int) -> str:
     """A word nobody else writes — letters only, since numbers are not read as words."""
     letters = "".join(chr(97 + number // 26**place % 26) for place in (3, 2, 1, 0))
     return writer + writer + letters
+
+
+ONE_WORD = ["Safety"] * 2_000
+WORDS = [make_word("w", number) for number in range(2_000)]
+TEMPLATE = [f"Record the weight of {word} in the batch log and tell the supervisor." for word in WORDS]  # every block has the same pairs of words but two
+SENTENCE = ["Record the weight of the material in the batch log and tell the supervisor."] * 2_000
+
+
+def build_mixed_texts(chars: int) -> list[str]:
+    """One-word paragraphs and paragraphs of the template in turn, at least `chars` characters with their markers."""
+    texts = [text for pair in zip(WORDS, TEMPLATE, strict=True) for text in pair]
+    while (size := sum(len(text) + 24 for text in texts)) < chars:
+        texts += [f"{WORDS[number % 2_000]} {make_word('v', number)} {TEMPLATE[number % 2_000]}" for number in range(min(2_000, (chars - size) // 100 + 1))]
+    return texts
+
+
+def build_half_drafts(texts: list[str]) -> str:
+    """Every second paragraph is a draft."""
+    return "\n\n".join(f"{text} {{#b-{number:05d}{'' if number % 2 else DRAFT_MARK}}}" for number, text in enumerate(texts)) + "\n"
+
+
+def time_save(typed: str, previous: str) -> tuple[float, str]:
+    """The faster of two saves, in seconds, and what it stores."""
+    times = []
+    for _ in range(2):
+        started = time.perf_counter()
+        _, _, stored = _mark_blocks(typed, previous)
+        times.append(time.perf_counter() - started)
+    return min(times), stored
+
+
+@pytest.mark.parametrize("texts", [ONE_WORD, WORDS, TEMPLATE, SENTENCE, build_mixed_texts(500_000)], ids=["one word", "one word each", "a template", "one sentence", "500,000 characters of both"])
+def test_the_worst_paste_takes_about_as_long_as_a_usual_save(texts: list[str]) -> None:
+    """The save runs in the only worker — work that grows with drafts times blocks would let one long source stop everybody (it took up to eleven seconds here)."""
+    before = build_half_drafts(texts)
+    usual, _ = time_save(before + "\nA person typed one more paragraph.\n", before)
+
+    gone, stored = time_save("\n\n".join(texts) + "\n", before)  # pasted over itself from a place that shows no markers
+    other, _ = time_save("\n\n".join(text.replace("Record", "Write").replace("tell", "ask") for text in texts) + "\n", before)
+
+    assert max(gone, other) < 2 * usual + 0.2, (usual, gone, other)
+    drafts = {text for number, text in enumerate(texts) if number % 2 == 0}
+    blocks = parse_document(stored)
+    assert all(block.is_draft for block in blocks.blocks if blocks.lines[block.line_start].partition(" {#")[0] in drafts)
+
+
+def test_words_that_are_everywhere_do_not_hide_a_draft_and_do_not_make_one() -> None:
+    """A phrase in many new blocks cannot tell which draft it came from. A new text made of such phrases is a draft, a person's own words between them are not."""
+    phrases = ["Not applicable here."] * 12 + ["Record the weight of the material in the log."] * 12
+    before = "\n\n".join(f"{text} {{#b-{number:04d} .ai-draft}}" for number, text in enumerate(phrases)) + "\n"
+    writer = Writer(random.Random(1))
+    own = [f"{writer.write('h', 1)} the {writer.write('h', 1)} of the {writer.write('h', 2)} and in the {writer.write('h', 2)}." for _ in range(40)]
+
+    assert all(block.is_draft for block in parse_document(save("\n\n".join(phrases) + "\n", before)).blocks)
+    assert read_drafts(save("\n\n".join(own) + "\n", before)) == []
+
+
+def test_drafts_replaced_by_a_long_text_of_a_person_leave_no_mark() -> None:
+    writer = Writer(random.Random(2))
+
+    def write_sentences(by: str) -> list[str]:
+        return [f"{writer.write(by, 1)} the {writer.write(by, 1)} of the {writer.write(by, 2)} and in the {writer.write(by, 2)}." for _ in range(1_500)]
+
+    before = "\n\n".join(f"{text} {{#b-{number:04d} .ai-draft}}" for number, text in enumerate(write_sentences("q"))) + "\n"
+
+    assert read_drafts(save("\n\n".join(write_sentences("h")) + "\n", before)) == []  # all pairs of the two texts are too many to compare, and need not be
+
+
+def test_a_save_that_would_compare_too_much_takes_every_new_block_for_a_draft(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = "Open the lid slowly. {#b-aaaa .ai-draft}\n\nWeigh the material twice. {#b-cccc .ai-draft}\n\n" + HUMAN + "\nMix it well. {#b-dddd}\n"
+    typed = "Open the lid slowly.\n\nWeigh the material twice.\n\nMix it well.\n\nThe supervisor signs the log.\n\n" + HUMAN
+    assert len(read_drafts(save(typed, before))) == 2
+    monkeypatch.setattr(draft_marks, "MAX_COMPARISONS", 1)
+
+    stored = save(typed, before)
+
+    parsed = parse_document(stored)
+    assert [parsed.lines[block.line_start].partition(" {#")[0] for block in parsed.blocks if not block.is_draft] == ["Mix it well.", "Human text."]  # what the person had before stays plain
+    confirmed = stored.replace(DRAFT_MARK, "")
+    assert save(confirmed, stored) == confirmed  # and one confirm frees the rest
 
 
 class Writer:

@@ -168,9 +168,9 @@ def new_block_id() -> str:
     return "b-" + "".join(secrets.choice(NEW_ID_ALPHABET) for _ in range(NEW_ID_LENGTH))
 
 
-def ensure_block_ids(parsed: ParsedDocument, *, make_id: Callable[[], str] = new_block_id) -> list[TextEdit]:
+def ensure_block_ids(parsed: ParsedDocument, *, make_id: Callable[[], str] = new_block_id, moved: Set[str] = frozenset()) -> list[TextEdit]:
     """블록마다 표지 하나 — 없는 블록에 넣고, 같은 표지의 둘째부터 새로 바꾸고, 외톨이를 지운다. 홀로 남은 초안 표지만은 닿아 있는 표지 없는 블록에 주거나, 없으면
-    그 자리에 둔다. 오름차순 · 겹치지 않음."""
+    그 자리에 둔다 — 글이 다른 데로 옮겨 간 초안(moved, 그 id들)의 것은 옮겨 간 글에만 주고 두지 않는다. 오름차순 · 겹치지 않음."""
     used = {block.id for block in parsed.blocks if block.id}
     taken = used | {stray.id for stray in parsed.strays}
     lone_drafts = _find_lone_drafts(parsed)
@@ -186,7 +186,8 @@ def ensure_block_ids(parsed: ParsedDocument, *, make_id: Callable[[], str] = new
     edits: list[TextEdit] = []
     for block in parsed.blocks:
         if block.id is None:
-            left = next((lone_drafts.pop(line) for line in (block.line_start - 1, block.line_end) if line in lone_drafts), None)
+            touching = (line for line in (block.line_start - 1, block.line_end) if line in lone_drafts and (block.is_draft or lone_drafts[line] not in moved))
+            left = next((lone_drafts.pop(line) for line in touching), None)
             if left is None:
                 edits.append(_build_insert(parsed, block, draw_id()))
             else:  # 표의 윗줄들이나 문단의 끝 줄만 지우고 남은 글 — 바로 위나 아래 줄의 표지가 그 글의 것이다
@@ -198,7 +199,7 @@ def ensure_block_ids(parsed: ParsedDocument, *, make_id: Callable[[], str] = new
             kept.add(block.id)
             if block.is_draft and block.marker is not None and not _holds_own_mark(parsed, block):  # 붙은 문단의 표시를 남은 표지로 옮긴다
                 edits.append(build_draft_edit(parsed, block))
-    waiting = {block_id: line for line, block_id in lone_drafts.items() if block_id not in used}  # 같은 표지가 둘이면 하나만
+    waiting = {block_id: line for line, block_id in lone_drafts.items() if block_id not in used and block_id not in moved}  # 같은 표지가 둘이면 하나만
     edits.extend(TextEdit(*stray.span, "") for stray in parsed.strays if waiting.get(stray.id) != stray.line)
     return sorted(edits, key=lambda edit: (edit.start, edit.end))
 

@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
@@ -348,7 +349,7 @@ async def write_source(
     session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
 ) -> SaveResult:
     """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
-    # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 수백이면 네 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
+    # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 있으면 앞 글도 해석해 세 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
     parsed, edits, final = await run_in_threadpool(_mark_blocks, text, source.source)
     version = base_version + 1
     written = await session.execute(
@@ -366,15 +367,16 @@ async def write_source(
 
 
 def _mark_blocks(text: str, previous: str = "") -> tuple[ParsedDocument, list[TextEdit], str]:
-    """원문을 해석해 표지가 없는 블록에 표지를 달고, 앞에 저장된 글(previous)의 확인 안 한 초안이 표시를 잃었으면 되살린다 — 해석 결과 · 고침 · 고친 글.
-    표시는 표지를 얹은 글을 다시 해석해 본다 — 친 글로는 표지가 끼어 문단으로 읽히던 것이 저장되면 표가 되기도 한다."""
+    """원문을 해석해 표지가 없는 블록에 표지를 달고, 앞에 저장된 글(previous)의 확인 안 한 초안이 표시를 잃었으면 되살린다 — 해석 결과 · 고침 · 고친 글."""
+    place_markers = partial(restore_draft_marks, parse_document(previous)) if DRAFT_MARK in previous else ensure_block_ids
     parsed = parse_document(text)
     length = len(parsed.source)
-    edits = split_glued_markers(parsed)
-    edits = compose_edits(length, edits, ensure_block_ids(parse_document(apply_edits(parsed.source, edits)))) if edits else ensure_block_ids(parsed)
+    glued = split_glued_markers(parsed)
+    edits = compose_edits(length, glued, place_markers(parse_document(apply_edits(parsed.source, glued)))) if glued else place_markers(parsed)
     final = apply_edits(parsed.source, edits)
-    if DRAFT_MARK in previous and (restored := restore_draft_marks(parse_document(previous), parse_document(final) if edits else parsed)):
-        edits = compose_edits(length, edits, restored)
+    # 외톨이 표지를 지운 글은 달리 읽히기도 한다(표지가 끼어 문단이던 것이 표 · 목록이 된다) — 초안이 있으면 그 글로 한 번 더 본다
+    if DRAFT_MARK in previous and any(not edit.text for edit in edits) and (again := place_markers(parse_document(final))):
+        edits = compose_edits(length, edits, again)
         final = apply_edits(parsed.source, edits)
     return parsed, edits, final
 

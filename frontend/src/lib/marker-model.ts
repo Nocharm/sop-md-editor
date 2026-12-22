@@ -157,15 +157,14 @@ export function listKept(doc: Text, from: number, to: number): Span[] {
  */
 export function renewCopiedIds(doc: Text, { from, to, text }: TypedChange, drawId: (length: number) => string): string {
   if (!text.includes("{#b-")) return text;
+  const readId = (marker: string) => marker.slice(2, marker.search(/[ }]/));
   const source = doc.toString();
-  const rest = source.slice(0, from) + "\n" + source.slice(to);
-  const seen = new Set<string>();
+  const taken = new Set([source.slice(0, from), source.slice(to)].flatMap((part) => (part.match(MARKER_RE) ?? []).map(readId))); // 붙인 표지마다 원문을 훑지 않는다
   return text.replace(MARKER_RE, (marker) => {
-    const id = marker.slice(2, marker.search(/[ }]/));
-    const isTaken = (candidate: string) => seen.has(candidate) || rest.includes(`{#${candidate}}`) || rest.includes(`{#${candidate}${DRAFT_MARK}}`);
+    const id = readId(marker);
     let next = id;
-    for (let turn = 0; turn < MAX_ID_DRAWS && isTaken(next); turn += 1) next = "b-" + drawId(id.length - 2);
-    seen.add(next);
+    for (let turn = 0; turn < MAX_ID_DRAWS && taken.has(next); turn += 1) next = "b-" + drawId(id.length - 2);
+    taken.add(next);
     return marker.replace(id, () => next);
   });
 }
