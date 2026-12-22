@@ -20,6 +20,7 @@ Electron 45는 학습한 것과 다르다 — API를 쓰기 전에 `node_modules
 - `src/window-state.ts` — 창 크기 · 자리(`parseWindowState` · `fitWindowState` — 제목 막대가 어느 화면에도 없으면 자리를 버려 가운데, 최소 크기) · 파일 읽기 쓰기. `src/atomic-file.ts` — `writeFileAtomic`(임시 파일 → flush → rename). `src/error-name.ts` — `readErrorName`(로그에 남길 오류 클래스 이름).
 - `pages/` — `setup.html` · `offline.html` + 각 `.js` · `pages.css`(CSP `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'`, 인라인 스크립트 · 스타일 없음, 글은 `smdeLocal.messages`를 `textContent`로, testid `setup-*` · `offline-*`).
 - `test/` — 순수 모듈 시험(vitest node 환경, Electron을 띄우지 않는다).
+- `e2e/` — 맥 전용 로그인 유지 확인(메인 세션이 돌린다): `keycloak-setup.sh`(시험용 Keycloak 컨테이너 `smde-kc-e2e` — realm · public 클라이언트 · 합성 사용자, 비밀번호는 `.dev/desktop-e2e/` 파일에만) · `login-keep.mjs`(playwright-core `_electron` + 시스템 Chrome, 일곱 가지). 돌리는 법 `e2e/README.md`.
 
 ## 불변식
 

@@ -63,6 +63,12 @@ $env:SMDE_SERVER_URL = "http://<server-ip>:<port>"; $env:SMDE_UPDATE_PUBLIC_KEY 
 - 사용자 기본 역할에 `offline_access` — 없으면 앱 로그인의 토큰 교환이 거절될 수 있다
 - realm Offline Session Idle(30일이면 그대로)
 
+## 맥에서 확인한 것 (2026-12-22)
+
+- **로그인 유지** — [`e2e/`](e2e/README.md)로 로컬 Keycloak에 대고 일곱 가지 통과(처음 로그인 · 브라우저 길 그대로 · SSO 세션이 끝난 뒤 다시 켜기 · 로그아웃 · 연결 실패 페이지 · 죽은 세션).
+- **설치 파일** — `dist:win`이 맥에서 Wine 없이 NSIS x64(약 122 MB)를 만든다. `file`로 PE, `resources/app-config.json`에 넣은 값, asar의 `dist/*.js` · `pages/`, fuses 값을 봤다. 임시 키로 `release:sign` → 앱의 확인 함수가 받아들이고, 한 바이트를 바꾸면 `hash`, 더 큰 판이라 속이면 `version`으로 거절.
+- **못 본 것**(아래 윈도우 PC 순서로): 설치 · 실행 자체, DPAPI(맥은 시험용 키체인), SmartScreen, 업데이트 내려받기 · 메뉴와 끝낼 때 깔기, 제거 때 앱 데이터 지우기, 파일 잠금 때 지우기 다시 시도, 창의 오른쪽 클릭 메뉴(편집기에서 실행 취소가 켜지는지), 회사 Keycloak의 `offline_access` 설정과 오프라인 세션 수명, 사내 PC 정책(AppLocker · 백신), 실제 서버 주소.
+
 ## 윈도우 PC 확인 순서
 
 맥에서 못 보는 것(DPAPI · 설치 · 업데이트 설치 · SmartScreen)을 이 차례로 본다.
