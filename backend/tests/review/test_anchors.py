@@ -22,6 +22,7 @@ from app.review import (
     build_suggestion_edits,
     can_revert,
     capture_selection,
+    carry_anchor,
     find_anchor,
     resolve_anchor,
     revert_suggestion,
@@ -142,6 +143,18 @@ def test_a_selection_from_an_old_screen_is_found_or_refused() -> None:
     assert capture(edited) is None  # 검토자가 고른 칸을 작성자가 이미 고쳤다 — 다른 줄의 "3회"에 달지 않는다
     block = build_review_source("\n".join(edited)).get_block("b-t001")
     assert block is not None and find_anchor(block.text, sent) is None  # 쌍둥이를 세지 않은 닻이어도 — 앞 문맥이 통째로 맞는 그 칸이 따로 보인다
+
+
+def test_a_comment_beside_a_control_character_finds_its_place() -> None:
+    """Word의 숨은 하이픈처럼 제어 글자가 섞인 글 — 흐름도의 닻이 상자 id를 가르는 글자(U+001F)가 문단에 있어도 그저 글이다."""
+    source = "정제수\x1f로 하루 3회 세척한다. {#b-p001}\n\n{#b-c001}\n```\nn1\x1f저울 영점\n```\n"
+
+    for quote, block_id in (("3회", "b-p001"), ("영점", "b-c001")):
+        review = build_review_source(source)
+        anchor = pick(review, quote, block_id)
+        assert "\x1f" in anchor.prefix
+        assert resolve_anchor(review, anchor).state == "ok"
+        assert resolve_anchor(build_review_source(source.replace("정제수", "맑은 정제수").replace("저울", "전자저울")), anchor).state == "ok"
 
 
 # ── 다시 찾기
@@ -763,8 +776,14 @@ def test_a_suggestion_on_one_of_the_same_texts_goes_to_that_box(nth: int, box: s
     [
         pytest.param("칭량", "계량", HAND.replace("칭량", "계량"), id="a word of a text without quotes"),
         pytest.param("확인", "확인 (2회)", "markup", id="brackets would close a box without quotes"),
-        pytest.param("바로 적은 글", "바로 [적은] 글", "markup", id="and an arrow text"),
+        pytest.param("바로 적은 글", "바로 [적은] 글", HAND.replace("바로 적은", "바로 [적은]"), id="but not a text inside the arrow"),
+        pytest.param("바로 적은 글", "바로 적은 No", HAND.replace("적은 글 -->", "적은 No -->"), id="which may end in an o before a blank"),
         pytest.param("확인", "확인|점검", "markup", id="a pipe"),
+        pytest.param("칭량", "/ 칭량", "markup", id="a slash would open another shape"),
+        pytest.param("칭량", "\\칭량", "markup", id="and a backslash"),
+        pytest.param("칭량", "~~~ 칭량", "markup", id="three tildes are a link"),
+        pytest.param("이어서", "~~~", "markup", id="in an arrow text too"),
+        pytest.param("칭량", "칭량 / ~~~", HAND.replace("칭량", "칭량 / ~~~"), id="but not after another word"),
         pytest.param("확인", '"확인"', HAND.replace("& 확인]", "& #quot;확인#quot;]"), id="quotes have their own code"),
         pytest.param("칭량 & 확인", "", "markup", id="a box without quotes cannot be emptied"),
         pytest.param("바로 적은 글", "바로 적은--글", "markup", id="a dash pair ends an inline arrow text"),
@@ -794,16 +813,26 @@ def test_a_box_beside_lines_that_are_not_read_still_takes_a_suggestion() -> None
 
 def test_a_suggestion_that_cannot_go_into_a_flowchart_is_known_before_it_is_taken() -> None:
     review = build_review_source(HAND)
+    refused = [("확인", "확인 (2회)"), ("B", "나"), ("B", "B2"), ("나눠 쓴 글", "다른 글"), ("이어서", ""), ("md", "가" * 499), ("1", "b"), (" 확인", "lt;")]
 
-    for quote, suggestion in (("확인", "확인 (2회)"), ("B", "나"), ("나눠 쓴 글", "다른 글"), ("이어서", ""), ("md", "가" * 499), ("1", "b"), (" 확인", "lt;")):
-        assert build_suggestion_edits(resolve_anchor(review, pick(review, quote)), suggestion) is None, quote
+    for quote, suggestion in (*refused, ("칭량", "/칭량"), ("칭량", "\\칭량"), ("칭량", "~~~칭량"), ("이어서", "~~~이어서")):
+        assert build_suggestion_edits(resolve_anchor(review, pick(review, quote)), suggestion) is None, (quote, suggestion)
+
+
+def test_a_code_that_mermaid_would_break_is_not_taken_into_the_line() -> None:
+    """"style"이 든 줄의 "가:"나"" — 진짜 Mermaid는 마지막 코드의 ";"를 뗀다. 고른 글 안이면 콜론까지 코드로 적고, 콜론이 고른 글 밖이면 넣지 않는다."""
+    source = FLOW.replace("시작", "style 가:나")
+
+    check_suggestion(source, "가:나", '가:"나"', source.replace("가:나", "가#58;#quot;나#quot;"))
+    check_suggestion(source, "나", '"나"', "markup")
+    check_suggestion(FLOW.replace("n4", "style4").replace("확인", "가:나"), "가:나", '가:"나"', "markup", nth=1)  # 낱말이 상자 id에 있다
 
 
 @pytest.mark.parametrize("seed", range(3))
 def test_random_flowcharts_take_and_return_suggestions(seed: int) -> None:
     """아무 글이나 아무 제안으로, 여러 번 받았다 취소해도 처음 원문이다 — 받으면 그 글만 바뀌고 모양은 그대로다."""
     rng = random.Random(seed)
-    words = ["확인", " ", "", "\n", "(", '"', "#3;", "<b>", "&lt;", "|", "-->", "😀", "℃", "\\n", "`", "direction TB", "%%{", "예", "\t", "\N{NO-BREAK SPACE}"]
+    words = ["확인", " ", "", "\n", "(", '"', "#3;", "<b>", "&lt;", "|", "-->", "😀", "℃", "\\n", "`", "direction TB", "%%{", "예", "\t", "\N{NO-BREAK SPACE}", "style", ":", "~~~", "/"]
     accepted = refused = 0
     for _ in range(50):
         source = build_flowchart_source(rng)
@@ -874,6 +903,28 @@ def test_a_comment_on_the_source_text_does_not_move_into_the_drawing() -> None:
     assert find_box(FLOW, anchor) == "text_changed"
 
 
+@pytest.mark.parametrize("indent", ["", "   "], ids=["alone", "in a list item"])
+def test_a_suggestion_can_turn_the_source_text_into_a_drawing(indent: str) -> None:
+    """그리지 못한 흐름도에는 원문이 보인다 — 오타를 고친 제안을 받으면 보이는 글이 통째로 달라지지만 원문에서 바뀐 것은 그 낱말뿐이다."""
+    drawn = "1. 단계 {#b-s001}\n\n" + "\n".join(indent + line for line in FLOW.split("\n")) + NEXT
+    source = drawn.replace("flowchart TD", "flowchat TD")
+    review = build_review_source(source)
+    typo, beside = pick(review, "flowchat"), pick(review, "시작")
+
+    assert build_suggestion_edits(resolve_anchor(review, typo), "flowchart") is not None
+    change = apply_suggestion(review, typo, "flowchart")
+    assert isinstance(change, SourceChange) and change.applied is not None and change.review.parsed.source == drawn
+    carried = carry_anchor(review, change, beside).anchor
+    assert [resolve_anchor(change.review, anchor).state for anchor in (change.applied.anchor, carried)] == ["stale", "stale"]  # 그림의 글이 아니다
+
+    boxed = apply_suggestion(change.review, pick(change.review, "아니오"), "아니오 (격리)")  # 그림이 된 뒤 상자의 제안도 받았다
+    assert isinstance(boxed, SourceChange) and can_revert(boxed.review, change.applied)
+    back = revert_suggestion(boxed.review, change.applied)
+    assert back is not None and back.review.parsed.source == source.replace("아니오", "아니오 (격리)")
+    assert find_box(back.review.parsed.source, carry_anchor(boxed.review, back, carried).anchor) is None  # 다시 원문에서 찾는다
+    assert back.block.text[slice(*back.target[:2])] != "flowchat" and back.block.text.startswith("flowchat TD")
+
+
 def test_a_comment_on_an_arrow_text_stays_on_that_arrow() -> None:
     source = FLOW.removesuffix("```") + '    n4 -->|"예"| n1\n    n5 -->|"아니오"| n1\n    n3 -->|"아니오"| n4\n```'
     anchor = pick(build_review_source(source), "아니오", nth=1)
@@ -881,6 +932,36 @@ def test_a_comment_on_an_arrow_text_stays_on_that_arrow() -> None:
     assert find_box(source, anchor) == "n5>n1"
     assert find_box(source.replace('    n3 -->|"아니오"| n5\n', ""), anchor) == "n5>n1"
     assert find_box(source.replace('    n5 -->|"아니오"| n1\n', ""), anchor) == "text_changed"
+
+
+def test_a_comment_on_an_arrow_text_follows_the_arrow_when_its_end_moves() -> None:
+    """화살표에 상자를 끼우면 글은 나가는 상자 곁에 남고 들어가는 상자만 바뀐다 — 그 상자에서 나가는 똑같은 글이 하나뿐일 때만 따라간다."""
+    review = build_review_source(FLOW)
+    whole, word = pick(review, "아니오"), pick(review, "니오")
+    inserted = FLOW.replace('n3 -->|"아니오"| n5', 'n3 -->|"아니오"| n6\n    n6["격리"]\n    n6 --> n5')
+
+    assert find_box(inserted, whole) == find_box(inserted, word) == "n3>n6"
+    assert find_box(inserted.replace("아니오", "아님"), whole) == "text_changed"
+    assert find_box(inserted.replace('"예"', '"아니오"'), whole) == "text_changed"  # n3에서 "아니오"가 둘 나간다
+    assert find_box(FLOW.replace('n3 -->|"아니오"| n5', 'n4 -->|"아니오"| n5'), whole) == "text_changed"  # 다른 상자의 글이 됐다
+
+
+def test_a_comment_on_one_of_two_same_answers_does_not_move_to_the_other() -> None:
+    source = FLOW.replace('"예"', '"아니오"')
+    anchor = pick(build_review_source(source), "아니오", nth=1)
+
+    assert find_box(source, anchor) == "n3>n5"
+    assert find_box(source.replace('    n3 -->|"아니오"| n5\n', ""), anchor) == "text_changed"  # n3>n4의 "아니오"는 다른 답이다
+
+
+def test_a_box_put_back_under_its_number_takes_its_comment_back() -> None:
+    """그리기 창은 열 때 원문에 있는 번호까지만 안다 — 가장 큰 번호의 상자를 지워 적용하고 다시 열어 똑같은 글의 상자를 더하면 그 번호가 되살아난다. 같은 글을 되살린
+    것이라 의견의 뜻은 틀리지 않아 받아들인다."""
+    anchor = pick(build_review_source(FLOW), "확인", nth=2)
+    without = FLOW.replace('    n5["확인"]\n', "").replace('    n3 -->|"아니오"| n5\n', "").replace(" n5:4,2", "")
+    again = without.removesuffix("```") + '    n5["확인"]\n    n1 --> n5\n```'
+
+    assert (find_box(without, anchor), find_box(again, anchor)) == ("text_changed", "n5")
 
 
 def test_a_selection_across_two_boxes_is_refused() -> None:

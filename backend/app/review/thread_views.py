@@ -174,6 +174,8 @@ def _place_thread(review: ReviewSource, query: _Query) -> _Placed:
     resolved = resolve_anchor(review, query.anchor)
     blocked = _find_apply_failure(review, resolved, query.suggestion) if query.suggestion is not None else None
     is_revertable = query.applied is not None and can_revert(review, query.applied)
+    if is_revertable and resolved.state == "stale":  # 글로 보이던 흐름도가 그림이 됐다 — 받은 글은 울타리에 그대로 있지만 그림의 글이 아니라, 흐름도 전체를 가리킨다
+        resolved = resolve_anchor(review, Anchor(query.anchor.block_id))
     return _Placed(_build_anchor_out(review, query.anchor, resolved), blocked, is_revertable)
 
 

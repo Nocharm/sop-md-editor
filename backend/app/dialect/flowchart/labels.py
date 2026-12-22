@@ -21,14 +21,18 @@ class FlowLabel:
     text: str
     span: Span | None  # 글이 온 자리(울타리 안) — 글을 적지 않은 상자는 그 id
     is_written: bool = True  # 거짓이면 글을 적지 않아 id가 곧 글이다 — 글만 고칠 길이 없다
-    is_arrow: bool = False
+    source: str | None = None  # 화살표의 글이면 그 화살표가 나가는 상자
+
+    @property
+    def is_arrow(self) -> bool:
+        return self.source is not None
 
 
 def list_labels(chart: Flowchart) -> list[FlowLabel]:
     """원문 차례의 상자 글, 이어서 원문 차례의 화살표 글 — svg.py가 <g>를 쓰는 차례와 같다. 글 없는 상자는 빈 글로 들고, 글 없는 화살표는 그림에도 글이 없어 뺀다."""
     boxes = [FlowLabel(box.id, box.text, box.span or box.id_span, box.span is not None) for box in chart.boxes]
     arrows = [
-        FlowLabel(f"{source}>{target}" + (f"#{nth + 1}" if nth else ""), arrow.text, arrow.span, is_arrow=True)
+        FlowLabel(f"{source}>{target}" + (f"#{nth + 1}" if nth else ""), arrow.text, arrow.span, source=source)
         for (source, target, nth), arrow in zip(list_arrow_keys(chart.arrows), chart.arrows, strict=True)
         if arrow.text
     ]

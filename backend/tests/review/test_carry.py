@@ -309,6 +309,7 @@ def test_carried_anchors_stay_on_their_words(seed: int) -> None:
 # ── 받기와 취소를 섞어 — 의견은 제 글자에 있거나 낡아 있고, 받은 차례의 거꾸로 취소하면 모두 처음 자리다
 
 WORDS = ("칭량은", "3회", "30분", "세척한다.", "정제수로", "5", "25", "℃", "±0.5%", "이내로", "건조", "2–8", "😀", "(a)", "1.5", "10,000", "QA-001", "승인", "미승인", "pH", "300")
+TYPO = "flowchat"  # 머리를 잘못 적어 그리지 못한 흐름도 — 원문이 글로 보이고, 이것을 고친 제안을 받으면 그림이 된다
 Ids = list[int]
 
 
@@ -336,7 +337,7 @@ class Page:
         block = self.block
         spans = [found.span() for found in re.finditer(r"\S+", block.text)]
         for _ in range(rng.randint(2, 6)):
-            first = rng.randrange(len(spans))
+            first = 0 if self.block.text.startswith(TYPO) and rng.random() < 0.3 else rng.randrange(len(spans))
             part = block.find_part(*spans[first])  # 흐름도의 의견은 상자 하나를 넘지 않는다
             assert part is not None
             end = min(part.end, spans[min(len(spans) - 1, first + rng.choice((0, 0, 0, 1, 2, 5)))][1])
@@ -382,12 +383,13 @@ class Page:
         assert can_revert(self.review, applied) is (change is not None)
         if change is None:
             return False
-        assert [(text, self.block.text[start:end]) for start, end, text in change.changes] == comment.swapped  # 받을 때의 비교를 그대로 뒤집는다
+        block = self.block.undrawn if change.block.is_literal else self.block  # 그림이 되게 한 제안이면 울타리 글에서 되돌린다
+        assert [(text, block.text[start:end]) for start, end, text in change.changes] == comment.swapped  # 받을 때의 비교를 그대로 뒤집는다
         self.carry(comment, change, comment.covered)
         low = change.edits[0].start - len(commonprefix([applied.source_after, applied.source_before]))
         self.review, self.ids = change.review, self.ids[:low] + comment.ids_before + self.ids[low + len(applied.source_after) :]
         start = change.target[0] + applied.replaced.index(comment.anchor.quote)
-        comment.anchor, comment.applied = build_anchor(self.block, start, start + len(comment.anchor.quote)), None
+        comment.anchor, comment.applied = build_anchor(change.block, start, start + len(comment.anchor.quote)), None
         self.accepted.remove(comment)
         return True
 
@@ -427,10 +429,13 @@ def build_block(rng: random.Random) -> str:
 def build_flowchart_block(rng: random.Random) -> str:
     boxes = tuple(Box(f"n{number}", "process", " ".join(rng.choices(WORDS, k=rng.randint(1, 5))).replace(" 5", "\n5")) for number in range(rng.randint(1, 5)))
     ends = [(rng.choice(boxes).id, rng.choice(boxes).id) for _ in range(rng.randint(0, 4))]
-    return format_flowchart_block(Flowchart("TD", boxes, tuple(Arrow(source, target, rng.choice(("", "승인", "미승인", "5 25"))) for source, target in ends))) + "\n"
+    block = format_flowchart_block(Flowchart("TD", boxes, tuple(Arrow(source, target, rng.choice(("", "승인", "미승인", "5 25"))) for source, target in ends))) + "\n"
+    return block.replace("flowchart", TYPO) if rng.random() < 0.3 else block
 
 
 def rewrite(rng: random.Random, quote: str) -> str:
+    if quote.startswith(TYPO) and rng.random() < 0.7:
+        return quote.replace(TYPO, "flowchart")
     words = quote.split(" ")
     return rng.choice(
         [

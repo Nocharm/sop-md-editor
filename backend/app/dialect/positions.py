@@ -132,14 +132,15 @@ def _flatten_breaks(text: str) -> str:
     return text.replace("\n", " ").replace("\r", " ")
 
 
-def trace_block(parsed: ParsedDocument, index: int) -> list[TracedText] | None:
-    """parsed.tokens[index](제목 · 문단 · 표 · 울타리를 여는 토큰)의 글 덩이들 — lead와 조각을 이어 붙이면 read_visible_text와 같은 글이다."""
+def trace_block(parsed: ParsedDocument, index: int, *, as_source: bool = False) -> list[TracedText] | None:
+    """parsed.tokens[index](제목 · 문단 · 표 · 울타리를 여는 토큰)의 글 덩이들 — lead와 조각을 이어 붙이면 read_visible_text와 같은 글이다. as_source면 그린 흐름도도
+    그리지 못한 것처럼 울타리 글로."""
     token = parsed.tokens[index]
     try:
         if token.type == "table_open":
             return _trace_table(parsed, index)
         if token.type == "fence":
-            view = read_flowchart_block(read_fence_text(token)) if is_flowchart_fence(token) else None  # 나무가 그린 그 그림(캐시)
+            view = read_flowchart_block(read_fence_text(token)) if is_flowchart_fence(token) and not as_source else None  # 나무가 그린 그 그림(캐시)
             if view is not None and view.chart is not None and view.svg is not None:
                 return _trace_flowchart(parsed, token, view.chart)
             return [_trace_fence(parsed, token)]

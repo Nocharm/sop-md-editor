@@ -42,9 +42,7 @@ _CODE_AFTER_COLON_RE = re.compile(r":[^\s:#]*#")
 _DIRECTION_WORD_RE = re.compile(r"direction(?=[^\S\n]+(?:TB|TD|BT|RL|LR))", re.IGNORECASE)  # 진짜 Mermaid는 글 속에서도 방향 지시로 읽는다 — 문법(/.*direction\s+TB[^\n]*/)에 낱말 경계가 없어 "direction TBD" · "direction TB로"도
 _RAW_LABEL_LIMIT = MAX_LABEL_CHARS * 10  # 글자 참조 하나(#1114111; 10자)가 글자 하나가 되니 날 글이 이보다 길면 풀기 전에 줄을 막는다
 # 따옴표 글, 아니면 양 끝이 빈칸이 아닌 글 — 끝을 빈칸 아닌 글자로 못 박아 닫는 글 앞 빈칸 되돌림이 이차로 늘지 않게(2만 자 한 줄)
-_BARE = r'[^"\[\](){}|\s](?:[^"\[\](){}|]*[^"\[\](){}|\s])?'
-_TEXT = rf'(?:"(?P<quoted>[^"]*)"|(?P<bare>{_BARE}))'
-BARE_LABEL_RE = re.compile(_BARE)  # 따옴표 없이 적을 수 있는 글(fullmatch) — 괄호 · 따옴표 · "|"가 들면 상자가 거기서 닫힌다
+_TEXT = r'(?:"(?P<quoted>[^"]*)"|(?P<bare>[^"\[\](){}|\s](?:[^"\[\](){}|]*[^"\[\](){}|\s])?))'
 _LINK_RE = re.compile(r"[ \t]*(?P<arrow>--+>)[ \t]*")
 _PIPE_RE = re.compile(rf"\|[ \t]*{_TEXT}[ \t]*\|[ \t]*")
 # 따옴표 없는 글은 끝이 빈칸이 아닌 글자 — 느긋한 되돌이가 빈칸 덩이마다 닫는 화살표를 다시 찾지 않게(2만 자 한 줄)
@@ -100,6 +98,13 @@ def read_flowchart(source: str) -> tuple[Flowchart | None, list[Issue]]:
     return _Reader(source).read()
 
 
+def probe_flowchart(source: str) -> tuple[Flowchart | None, int]:
+    """그래프와 flowchart_syntax로 알릴 곳의 수 — 이슈는 줄마다 하나라, 이미 막힌 줄에 진짜 Mermaid가 다르게 읽을 곳이 더 생기는지는 이것으로 안다."""
+    reader = _Reader(source)
+    chart = reader.read()[0] if len(source) <= MAX_FLOWCHART_CHARS else None
+    return chart, reader.report_count
+
+
 class _LimitExceeded(Exception):
     def __init__(self, boxes: int, arrows: int) -> None:
         super().__init__("flowchart limit exceeded")
@@ -118,6 +123,7 @@ class _Reader:
         self.comments: list[str] = []
         self.issues: list[Issue] = []
         self.reported: set[int] = set()  # flowchart_syntax를 낸 줄 — 줄마다 하나, 이슈가 많아도 줄 수에 비례하게
+        self.report_count = 0
         self.grid_lines: dict[str, int] = {}  # 상자 id → %% grid를 적은 줄 — 없는 상자 id를 알릴 때
         self.number = 0
 
@@ -328,6 +334,7 @@ class _Reader:
         self._report_at(self.number, line)
 
     def _report_at(self, number: int, line: str) -> None:
+        self.report_count += 1
         if number in self.reported:  # 줄마다 하나
             return
         self.reported.add(number)

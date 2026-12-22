@@ -148,7 +148,9 @@ def test_a_comment_rarely_moves_or_goes_stale(kind: Kind, edit: Edit, most_wrong
 
 
 # ── 흐름도 — "확인" · "예" 같은 똑같은 짧은 글이 많다. 문맥만 보면 고치거나 지운 글에 단 의견의 4~7%가 똑같은 다른 상자로 옮겨 붙고(줄 차례를 바꾸면 20%), 똑같은 상자를 곁에
-# 더하면 54%를 잃는다(2026-12-22, 이 모의에서 상자 id를 빼고 잰 것). id로 찾으니 둘 다 하나도 없어야 한다
+# 더하면 54%를 잃는다(2026-12-22, 이 모의에서 상자 id를 빼고 잰 것). id로 찾으니 둘 다 하나도 없어야 한다 — 상자 번호를 다시 쓰지 않는 한. 그리기 창은 열 때 원문에 있는 번호까지만
+# 알아, 가장 큰 번호의 상자를 지워 적용하고 다시 열어 똑같은 글의 상자를 더하면 옛 의견이 거기 붙는다(1,500번에 199번). 같은 글을 되살린 것이라 뜻은 틀리지 않아 받아들인다
+# (test_anchors.py test_a_box_put_back_under_its_number_takes_its_comment_back)
 
 BOX_TEXTS = ("확인", "확인", "기록", "승인", "검토", "원료 라벨을 대조한다", "저울을 닦고 영점을 맞춘다", "적합한가?")  # 어느 글도 다른 글에 들어 있지 않다
 ARROW_TEXTS = ("예", "아니오", "")
@@ -159,7 +161,7 @@ FlowSpot = str | tuple[str, str]  # 상자 id나 화살표의 (나간 상자, �
 class Flow:
     boxes: dict[str, str]  # id → 글, 원문 차례
     arrows: dict[tuple[str, str], str]
-    last: int  # 마지막에 쓴 번호 — 지운 번호도 다시 쓰지 않는다(그리기 창과 같게)
+    last: int  # 마지막에 쓴 번호 — 지운 번호도 다시 쓰지 않는다(그리기 창을 닫지 않은 동안과 같게)
 
     def add(self, text: str, at: int) -> None:
         self.last += 1
@@ -190,7 +192,7 @@ class Flow:
         return "\n".join(["{#b-p001}", "```mermaid", "flowchart TD", *boxes, *arrows, "```", ""])
 
 
-FlowEdit = Callable[[random.Random, Flow, FlowSpot], bool]  # 고른 글이 그 자리에 남았는지
+FlowEdit = Callable[[random.Random, Flow, FlowSpot], FlowSpot | None]  # 고른 글이 이제 있는 자리 — 고쳤거나 지웠으면 None
 
 
 def build_flow(rng: random.Random) -> Flow:
@@ -209,73 +211,100 @@ def pick_other_box(rng: random.Random, flow: Flow, spot: FlowSpot) -> str:
     return rng.choice([box_id for box_id in flow.boxes if box_id != spot and box_id not in spot])
 
 
-def fix_and_reuse_text(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def fix_and_reuse_text(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     old = dict(flow.list_texts())[spot]
     flow.set(pick_other_box(rng, flow, spot), old)
     flow.set(spot, pick_other_text(rng, old))
-    return False
+    return None
 
 
-def fix_and_add_old_box(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def fix_and_add_old_box(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     old = dict(flow.list_texts())[spot]
     flow.set(spot, pick_other_text(rng, old))
     add_same_box(rng, flow, spot, old)
-    return False
+    return None
 
 
-def delete_text(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def delete_text(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     if isinstance(spot, str):
         flow.drop(spot)
     else:
         del flow.arrows[spot]
-    return False
+    return None
 
 
-def delete_with_neighbours(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def delete_with_neighbours(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     """고른 상자와 앞뒤 상자 몇을 함께 — 남은 똑같은 상자가 고른 상자의 이웃과 맞닿는다."""
     ids = list(flow.boxes)
     at = ids.index(spot if isinstance(spot, str) else spot[0])
     for box_id in ids[max(0, at - rng.randint(0, 3)) : at + 1 + rng.randint(0, 3)]:
         flow.drop(box_id)
-    return False
+    return None
 
 
-def swap_texts(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def swap_texts(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     texts = dict(flow.list_texts())
     other = pick_other_box(rng, flow, spot)
     flow.set(spot, texts[other])
     flow.set(other, texts[spot])
-    return texts[spot] == texts[other]
+    return spot if texts[spot] == texts[other] else None
 
 
-def add_same_box(rng: random.Random, flow: Flow, spot: FlowSpot, text: str | None = None) -> bool:
+def add_same_box(rng: random.Random, flow: Flow, spot: FlowSpot, text: str | None = None) -> FlowSpot | None:
     ids = list(flow.boxes)
     flow.add(text if text is not None else dict(flow.list_texts())[spot], ids.index(spot if isinstance(spot, str) else spot[0]) + rng.choice((0, 1)))
-    return True
+    return spot
 
 
-def edit_other_box(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def edit_other_box(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     other = pick_other_box(rng, flow, spot)
     flow.set(other, pick_other_text(rng, flow.boxes[other]))
-    return True
+    return spot
 
 
-def delete_other_boxes(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def delete_other_boxes(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     for _ in range(rng.randint(1, len(flow.boxes) - 3)):
         flow.drop(pick_other_box(rng, flow, spot))
-    return True
+    return spot
 
 
-def reorder_lines(rng: random.Random, flow: Flow, spot: FlowSpot) -> bool:
+def reorder_lines(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
     boxes, arrows = list(flow.boxes.items()), list(flow.arrows.items())
     rng.shuffle(boxes)
     rng.shuffle(arrows)
     flow.boxes, flow.arrows = dict(boxes), dict(arrows)
-    return True
+    return spot
+
+
+def put_box_in_arrow(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
+    """화살표 사이에 상자를 끼운다 — 그리기 창처럼 글은 앞 토막에. 고른 것이 화살표면 그 화살표에."""
+    ends = rng.choice(list(flow.arrows)) if isinstance(spot, str) else spot
+    flow.add(rng.choice(BOX_TEXTS), list(flow.boxes).index(ends[0]) + 1)
+    added = f"n{flow.last}"
+    moved = move_arrow_end(flow, ends, added)
+    flow.arrows[(added, ends[1])] = ""
+    return moved if ends == spot else spot
+
+
+def turn_arrow(rng: random.Random, flow: Flow, spot: FlowSpot) -> FlowSpot | None:
+    """화살표의 끝을 다른 상자로 옮긴다."""
+    ends = rng.choice(list(flow.arrows)) if isinstance(spot, str) else spot
+    free = [box_id for box_id in flow.boxes if (ends[0], box_id) not in flow.arrows]
+    moved = move_arrow_end(flow, ends, rng.choice(free)) if free else spot
+    return moved if ends == spot else spot
+
+
+def move_arrow_end(flow: Flow, ends: tuple[str, str], target: str) -> FlowSpot | None:
+    """옮긴 화살표 — 같은 상자에서 똑같은 글이 또 나가면 어느 것이었는지 알 수 없으니 None."""
+    source, text = ends[0], flow.arrows[ends]
+    is_alone = sum(other[0] == source and flow.arrows[other] == text for other in flow.arrows) == 1
+    flow.arrows = {((source, target) if other == ends else other): label for other, label in flow.arrows.items()}
+    return (source, target) if is_alone else None
 
 
 FLOW_EDITS = [
-    fix_and_reuse_text, fix_and_add_old_box, delete_text, delete_with_neighbours, swap_texts, add_same_box, edit_other_box, delete_other_boxes, reorder_lines
+    fix_and_reuse_text, fix_and_add_old_box, delete_text, delete_with_neighbours, swap_texts, add_same_box, edit_other_box, delete_other_boxes, reorder_lines,
+    put_box_in_arrow, turn_arrow,
 ]
 
 
@@ -291,10 +320,10 @@ def test_a_comment_never_leaves_its_box(edit: FlowEdit) -> None:
         low, high = rng.choice([(0, len(text)), next(found.span() for found in re.finditer(r"\S+", text))])  # 상자 글 전체나 첫 낱말
         anchor = build_anchor(block, flow.locate(spot) + low, flow.locate(spot) + high)
 
-        is_kept = edit(rng, flow, spot)
+        place = edit(rng, flow, spot)
         found = resolve_anchor(build_review_source(flow.render()), anchor).text_range
 
-        expected = (flow.locate(spot) + low, flow.locate(spot) + high) if is_kept else None
+        expected = (flow.locate(place) + low, flow.locate(place) + high) if place is not None else None
         seen["right" if found == expected else "lost" if found is None else "wrong"] += 1
 
     assert seen == {"right": OFTEN // 2}

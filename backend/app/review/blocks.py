@@ -3,13 +3,14 @@
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import accumulate, pairwise
 from typing import Any
 
 from app.dialect import ParsedDocument, Utf16Index, build_doc_tree, parse_document
 from app.dialect.flowchart.labels import FlowLabel
+from app.dialect.flowchart.mermaid import probe_flowchart
 from app.dialect.positions import Marks, SourceSpan, TracedText, iter_visible_runs, read_drawn_labels, read_visible_text, trace_block
 from app.dialect.tree import read_block_node
 
@@ -85,6 +86,29 @@ class ReviewBlock:
         """그린 흐름도의 상자 · 화살표 글, 블록 글의 차례대로 — 다른 블록과 그리지 못한 흐름도는 빈 목록."""
         return read_drawn_labels(self._node)
 
+    @cached_property
+    def undrawn(self) -> "ReviewBlock":
+        """그린 흐름도를 그리지 못한 것처럼 — 보이는 글이 울타리 원문인 블록. 다른 블록은 그대로다."""
+        if not self.labels:
+            return self
+        node = {**self._node, "svg": None}
+        return replace(self, text=read_visible_text(node), _node=node)
+
+    @property
+    def fence_text(self) -> str:
+        """흐름도 울타리 안의 원문 — 상자 글의 자리(FlowLabel.span)는 이 글의 것이다."""
+        return self._node["v"]
+
+    @cached_property
+    def misread_count(self) -> int:
+        """흐름도에서 진짜 Mermaid가 다르게 읽을 곳의 수 — 받은 제안이 이것을 늘리지 않는지 본다."""
+        return probe_flowchart(self.fence_text)[1]
+
+    @property
+    def entry(self) -> OutlineEntry:
+        """문서의 짜임(ReviewSource.outline)에 이 블록이 드는 꼴."""
+        return self.kind, self.id, _read_shape(self._node), self.text
+
     @property
     def is_literal(self) -> bool:
         """빈칸 · 줄바꿈까지 글인 블록인지 — 코드와, 그리지 못해 원문이 보이는 흐름도."""
@@ -106,7 +130,7 @@ class ReviewBlock:
         mapped: list[_MappedText] = []
         walked: list[str] = []
         at = 0
-        for traced in trace_block(self._parsed, self._token_index) or []:
+        for traced in trace_block(self._parsed, self._token_index, as_source=not self.labels) or []:
             text = "".join(span.text for span in traced.spans)
             at += len(traced.lead)
             mapped.append(_MappedText(at, at + len(text), traced))

@@ -41,7 +41,9 @@ def test_a_label_is_named_by_its_box_or_its_arrow() -> None:
     chart = read(HAND)
     labels = list_labels(chart)
 
-    assert [(label.name, label.text) for label in labels if label.is_arrow] == [("C>E", "나눠 쓴 글"), ("D>E", "나눠 쓴 글"), ("A>B#3", "다시")]
+    assert [(label.name, label.source, label.text) for label in labels if label.is_arrow] == [
+        ("C>E", "C", "나눠 쓴 글"), ("D>E", "D", "나눠 쓴 글"), ("A>B#3", "A", "다시")
+    ]
     assert [(label.name, label.text, label.is_written) for label in labels if not label.is_arrow] == [
         ("B", "맞는가?", True), ("C", "C", False), ("D", "", True), ("E", "마지막", True), ("A", "뒤에 적은 글", True)
     ]
