@@ -105,6 +105,11 @@ class ReviewBlock:
         return probe_flowchart(self.fence_text)[1]
 
     @property
+    def is_draft(self) -> bool:
+        """AI가 쓰고 사람이 아직 확인하지 않은 블록인지(D73)."""
+        return bool(self._node.get("draft"))
+
+    @property
     def entry(self) -> OutlineEntry:
         """문서의 짜임(ReviewSource.outline)에 이 블록이 드는 꼴."""
         return self.kind, self.id, _read_shape(self._node), self.text

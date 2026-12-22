@@ -3,7 +3,8 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from functools import partial
+from typing import Any, Protocol
 
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import and_, func, select, update
@@ -12,13 +13,18 @@ from sqlalchemy.orm import defer
 
 from app.clock import now
 from app.dialect import (
+    DRAFT_MARK,
     ParsedDocument,
     TextEdit,
     apply_edits,
+    compose_edits,
     ensure_block_ids,
     normalize_source,
     parse_document,
+    remove_draft_marks,
+    restore_draft_marks,
     set_front_matter_value,
+    split_glued_markers,
 )
 from app.directory import get_active_employee
 from app.documents.models import (
@@ -43,11 +49,18 @@ PRINT_LANGS: tuple[Lang, ...] = ("en", "ko")  # 더할 수 있는 언어의 차�
 SNAPSHOT_COALESCE = timedelta(minutes=10)  # 자동 저장 기록 하나가 덮는 창(D11, 기록을 처음 만든 때부터) — 늘리면 기록이 성기고, 줄이면 행이 는다
 
 
+class HasAuthor(Protocol):
+    """원문 행이거나, 글 없이 읽은 그 원문의 칸."""
+
+    @property
+    def author_login(self) -> str: ...
+
+
 @dataclass(frozen=True)
 class SaveResult:
     version: int
     source: str
-    id_edits: list[TextEdit]  # 서버가 단 표지 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
+    id_edits: list[TextEdit]  # 서버가 단 표지와 되살린 초안 표시 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
     saved_at: datetime
 
 
@@ -89,7 +102,7 @@ def list_addable_langs(
     return [lang for lang in PRINT_LANGS if lang not in have]
 
 
-def can_write_source(revision: Revision, source: RevisionSource, login_id: str) -> bool:
+def can_write_source(revision: Revision, source: HasAuthor, login_id: str) -> bool:
     """원문 쓰기 판정 한 곳(D10) — draft 판의 그 원문 작성자만. 관리자도 남의 원문은 쓰지 못한다."""
     return revision.state == "draft" and source.author_login == login_id
 
@@ -262,7 +275,7 @@ async def add_source(session: AsyncSession, *, revision_id: int, lang: Lang, act
     row = RevisionSource(
         revision_id=revision.id,
         lang=lang,
-        source=set_front_matter_value(origin.source, "lang", lang),
+        source=set_front_matter_value(remove_draft_marks(origin.source), "lang", lang),
         version=1,
         author_login=actor,
         updated_by=actor,
@@ -340,11 +353,12 @@ def check_writable(revision: Revision, source: RevisionSource, actor: str, base_
 
 
 async def write_source(
-    session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
+    session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime, keeps_autosave: bool = False
 ) -> SaveResult:
-    """저장 차례 4~7 — 표지 달기 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
-    # 해석 · 표지 달기는 50만 자면 0.25초쯤 — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
-    parsed, edits, final = await run_in_threadpool(_mark_blocks, text)
+    """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에.
+    keeps_autosave면 창이 열린 자동 저장 기록(사람이 친 글)을 덮지 않고 새 기록을 연다 — 서버가 사람의 글을 바꾸거나 지우는 쓰기."""
+    # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 있으면 앞 글도 해석해 세 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
+    parsed, edits, final = await run_in_threadpool(_mark_blocks, text, source.source)
     version = base_version + 1
     written = await session.execute(
         update(RevisionSource)
@@ -355,20 +369,28 @@ async def write_source(
     if written.rowcount == 0:
         current = (await session.execute(select(RevisionSource.version).where(RevisionSource.id == source.id))).scalar_one()
         raise_rule(409, "version_conflict", current_version=current)
-    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at)
+    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at, is_new=keeps_autosave)
     await _copy_front_matter(session, revision, parsed.front_matter, lang=source.lang)
     return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
 
 
-def _mark_blocks(text: str) -> tuple[ParsedDocument, list[TextEdit], str]:
-    """원문을 해석해 표지가 없는 블록에 표지를 단다 — 해석 결과 · 단 표지 · 표지를 얹은 글."""
+def _mark_blocks(text: str, previous: str = "") -> tuple[ParsedDocument, list[TextEdit], str]:
+    """원문을 해석해 표지가 없는 블록에 표지를 달고, 앞에 저장된 글(previous)의 확인 안 한 초안이 표시를 잃었으면 되살린다 — 해석 결과 · 고침 · 고친 글."""
+    place_markers = partial(restore_draft_marks, parse_document(previous)) if DRAFT_MARK in previous else ensure_block_ids
     parsed = parse_document(text)
-    edits = ensure_block_ids(parsed)
-    return parsed, edits, apply_edits(parsed.source, edits)
+    length = len(parsed.source)
+    glued = split_glued_markers(parsed)
+    edits = compose_edits(length, glued, place_markers(parse_document(apply_edits(parsed.source, glued)))) if glued else place_markers(parsed)
+    final = apply_edits(parsed.source, edits)
+    # 외톨이 표지를 지운 글은 달리 읽히기도 한다(표지가 끼어 문단이던 것이 표 · 목록이 된다) — 초안이 있으면 그 글로 한 번 더 본다
+    if DRAFT_MARK in previous and any(not edit.text for edit in edits) and (again := place_markers(parse_document(final))):
+        edits = compose_edits(length, edits, again)
+        final = apply_edits(parsed.source, edits)
+    return parsed, edits, final
 
 
-async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime) -> None:
-    """이 사람의 마지막 autosave 기록의 창이 아직 열려 있으면(창 시작이 at - 10분보다 뒤) 그 행을 덮고, 아니면 새 행.
+async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime, is_new: bool = False) -> None:
+    """이 사람의 마지막 autosave 기록의 창이 아직 열려 있으면(창 시작이 at - 10분보다 뒤) 그 행을 덮고, 아니면(is_new도) 새 행.
     창 시작은 처음 만들 때 고정 — 덮을 때 saved_at만 바꾼다. 창 비교는 SQL에서(sqlite는 시각을 tz 없이 돌려준다)."""
     is_open = (SourceSnapshot.window_started_at > at - SNAPSHOT_COALESCE).label("is_open")
     query = (
@@ -377,7 +399,7 @@ async def _record_autosave(session: AsyncSession, *, source_id: int, version: in
         .order_by(SourceSnapshot.saved_at.desc(), SourceSnapshot.id.desc())
         .limit(1)
     )
-    last = (await session.execute(query)).one_or_none()
+    last = None if is_new else (await session.execute(query)).one_or_none()
     if last is not None and last.is_open:
         snapshot = last.SourceSnapshot
         snapshot.source, snapshot.version, snapshot.saved_at = text, version, at

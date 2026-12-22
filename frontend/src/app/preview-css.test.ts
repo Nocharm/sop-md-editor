@@ -1,4 +1,5 @@
 // 미리보기 흑백 지킴 시험 — preview.css가 문서 전용 회색 토큰만 쓰는지 본다. 미리보기는 흑백 PDF와 같아 보여야 한다(설계 V4 · 6.3).
+// 확인하지 않은 AI 초안의 표시(D73)가 블록 종류마다 있고 검토에서 골라도 남는지도 본다 — 빠지면 어느 글을 확인해야 하는지 화면에서 알 수 없다.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -8,7 +9,8 @@ const HOW_TO_FIX = "use the --doc-* tokens: the preview must look like the greys
 // 미리보기 위 편집 도움 표시(임시 아이콘 점선 · 빠진 그림 · 방언 밖 글)는 경고 · 막음 색을 그대로 쓴다 — 설계 6.3
 const ALLOWED_OUTSIDE_DOC = new Set(["--warn-ink", "--danger-ink"]);
 
-const previewCss = readFileSync(resolve(import.meta.dirname, "preview.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const readCss = (name: string) => readFileSync(resolve(import.meta.dirname, name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const previewCss = readCss("preview.css");
 const tokensCss = readFileSync(resolve(import.meta.dirname, "../styles/tokens.css"), "utf8");
 
 describe("preview.css stays greyscale", () => {
@@ -43,5 +45,33 @@ describe("preview.css stays greyscale", () => {
     expect(docColours.length).toBeGreaterThan(0);
     const tinted = docColours.filter(([, value]) => !/^#([0-9a-f]{2})\1\1$/i.test(value));
     expect(tinted, "--doc-* colours must be greys (#rrggbb with r = g = b) — design V4").toEqual([]);
+  });
+});
+
+describe("the mark of an unconfirmed AI draft", () => {
+  const DRAFT_TAGS = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "table", "figure", "pre"]; // backend app/dialect/html.py가 data-ai-draft를 다는 요소
+
+  /** 그 선택자를 쓰는 규칙들의 선언 — 뒤의 것이 이긴다 */
+  function readRules(css: string, element: Element): string {
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selectors]) => !selectors.includes("@") && !selectors.includes("::highlight"));
+    return rules.flatMap(([, selectors, body]) => (selectors.split(/,(?![^(]*\))/).some((selector) => element.matches(selector.trim().replace(/::(?:before|after)$/, ""))) ? [body] : [])).join("");
+  }
+
+  function buildBlock(tag: string, attributes: Record<string, string>): Element {
+    const doc = document.createElement("div");
+    doc.className = "md-doc";
+    const block = doc.appendChild(document.createElement(tag));
+    Object.entries({ "data-block-id": "b-aaaa", "data-ai-draft": "true", ...attributes }).forEach(([name, value]) => block.setAttribute(name, value));
+    return block;
+  }
+
+  it.each(DRAFT_TAGS)("tags a draft %s with \"AI\"", (tag) => {
+    expect(readRules(previewCss, buildBlock(tag, {}))).toContain('content: "AI"');
+  });
+
+  it("keeps the dashed line of a draft that is picked in a review, beside the line of the pick", () => {
+    const rules = readRules(previewCss + readCss("review.css"), buildBlock("p", { "data-review-current": "true" }));
+    expect(rules.match(/outline: [^;]+/g)?.at(-1)).toBe("outline: 1px dashed var(--warn-ink)");
+    expect(rules).toMatch(/box-shadow: [^;]*var\(--review-mark-line\)/);
   });
 });

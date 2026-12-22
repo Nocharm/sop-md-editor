@@ -26,6 +26,8 @@ def _format_block_attrs(block: Node) -> str:
     attrs = f' data-line="{_escape(block["line"])}"'
     if block.get("id"):
         attrs += f' data-block-id="{_escape(block["id"])}"'
+    if block.get("draft"):
+        attrs += ' data-ai-draft="true"'
     return attrs
 
 

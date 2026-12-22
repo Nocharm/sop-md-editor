@@ -444,7 +444,7 @@ async function step8AdminPromoteIcon() {
 
 // ---------- phase 2: two languages ----------
 
-const BLOCK_MARKER_RE = /\{#(b-[a-z0-9]+)\}/g;
+const BLOCK_MARKER_RE = /\{#(b-[a-z0-9]+)(?: \.ai-draft)?\}/g; // 초안 표시(D73)가 든 표지도 같은 id
 const EN_CHAPTERS = { "목적": "Purpose", "적용 범위": "Scope", "책임": "Responsibilities", "절차": "Procedures" }; // the SOP template names (backend templates/defaults/sop.json)
 const NUMBER_MARK = " 30 min"; // a number only the English text has: the pair check warns, it does not block
 const EN_ONLY_TEXT = "English only paragraph.";
