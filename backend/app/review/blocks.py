@@ -1,15 +1,17 @@
 """검토가 보는 원문 하나 — 표지 블록마다 화면 글과 그 글이 온 원문 자리(지도), 고친 뒤 다른 블록이 그대로인지 견줄 짜임. 순수 — stdlib · app.dialect만.
-블록 글의 규칙은 app/dialect/positions.py read_visible_text 한 곳이고, 쓰는 차례는 anchors.py 머리에 있다."""
+블록 글의 규칙은 app/dialect/positions.py read_visible_text 한 곳이고, 쓰는 차례는 anchors.py 머리에 있다. 그린 흐름도는 상자 · 화살표 글마다 나눠 본다(TextPart)."""
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from typing import Any
 
 from app.dialect import ParsedDocument, Utf16Index, build_doc_tree, parse_document
-from app.dialect.positions import Marks, SourceSpan, TracedText, iter_visible_runs, read_visible_text, trace_block
+from app.dialect.flowchart.labels import FlowLabel
+from app.dialect.flowchart.mermaid import probe_flowchart
+from app.dialect.positions import Marks, SourceSpan, TracedText, iter_visible_runs, read_drawn_labels, read_visible_text, trace_block
 from app.dialect.tree import read_block_node
 
 _LEAF_TOKENS = frozenset({"heading_open", "paragraph_open", "table_open", "fence"})  # 표지 블록이 되는 토큰 — 방언 collect_blocks와 같다
@@ -38,11 +40,24 @@ class _MappedSpan:
 
 @dataclass(frozen=True)
 class _MappedText:
-    """블록 글 [start, end)를 이루는 덩이 — 문단 하나, 표면 칸 하나."""
+    """블록 글 [start, end)를 이루는 덩이 — 문단 하나, 표면 칸 하나, 그린 흐름도면 상자나 화살표 글 하나."""
 
     start: int
     end: int
     source: TracedText
+
+
+@dataclass(frozen=True)
+class TextPart:
+    """닻과 고침이 넘지 않는 블록 글의 범위 — 보통은 블록 글 전체, 그린 흐름도는 상자나 화살표 글 하나."""
+
+    start: int
+    end: int
+    label: FlowLabel | None = None  # 흐름도의 글일 때
+
+    @property
+    def name(self) -> str | None:
+        return self.label.name if self.label is not None else None
 
 
 @dataclass(frozen=True, eq=False)
@@ -61,6 +76,49 @@ class ReviewBlock:
     def utf16(self) -> Utf16Index:
         return Utf16Index(self.text)
 
+    @property
+    def source(self) -> str:
+        """이 블록이 든 원문 전체 — 원문 자리는 모두 이 글의 것이다."""
+        return self._parsed.source
+
+    @cached_property
+    def labels(self) -> list[FlowLabel]:
+        """그린 흐름도의 상자 · 화살표 글, 블록 글의 차례대로 — 다른 블록과 그리지 못한 흐름도는 빈 목록."""
+        return read_drawn_labels(self._node)
+
+    @cached_property
+    def undrawn(self) -> "ReviewBlock":
+        """그린 흐름도를 그리지 못한 것처럼 — 보이는 글이 울타리 원문인 블록. 다른 블록은 그대로다."""
+        if not self.labels:
+            return self
+        node = {**self._node, "svg": None}
+        return replace(self, text=read_visible_text(node), _node=node)
+
+    @property
+    def fence_text(self) -> str:
+        """흐름도 울타리 안의 원문 — 상자 글의 자리(FlowLabel.span)는 이 글의 것이다."""
+        return self._node["v"]
+
+    @cached_property
+    def misread_count(self) -> int:
+        """흐름도에서 진짜 Mermaid가 다르게 읽을 곳의 수 — 받은 제안이 이것을 늘리지 않는지 본다."""
+        return probe_flowchart(self.fence_text)[1]
+
+    @property
+    def entry(self) -> OutlineEntry:
+        """문서의 짜임(ReviewSource.outline)에 이 블록이 드는 꼴."""
+        return self.kind, self.id, _read_shape(self._node), self.text
+
+    @property
+    def is_literal(self) -> bool:
+        """빈칸 · 줄바꿈까지 글인 블록인지 — 코드와, 그리지 못해 원문이 보이는 흐름도."""
+        return self.kind in ("code", "flowchart") and not self.labels
+
+    @cached_property
+    def parts(self) -> list[TextPart]:
+        starts = accumulate((len(label.text) + 1 for label in self.labels), initial=0)  # 글 사이에 줄바꿈 하나
+        return [TextPart(at, at + len(label.text), label) for label, at in zip(self.labels, starts, strict=False)] or [TextPart(0, len(self.text))]
+
     @cached_property
     def marks(self) -> list[Marks]:
         """글자마다의 서식 — 굵게 · 기울임 · 지움 · 코드 · 링크(주소까지)."""
@@ -72,7 +130,7 @@ class ReviewBlock:
         mapped: list[_MappedText] = []
         walked: list[str] = []
         at = 0
-        for traced in trace_block(self._parsed, self._token_index) or []:
+        for traced in trace_block(self._parsed, self._token_index, as_source=not self.labels) or []:
             text = "".join(span.text for span in traced.spans)
             at += len(traced.lead)
             mapped.append(_MappedText(at, at + len(text), traced))
@@ -90,13 +148,24 @@ class ReviewBlock:
                 at += len(span.text)
         return spans
 
+    def find_part(self, start: int, end: int) -> TextPart | None:
+        """글 [start, end)가 든 범위 — 상자 둘에 걸치면 None."""
+        return next((part for part in self.parts if part.start <= start and end <= part.end), None)
+
+    def find_named_part(self, name: str | None) -> TextPart | None:
+        """그 이름의 상자 · 화살표 글, 이름이 없으면(None) 보통 블록의 글 전체."""
+        return next((part for part in self.parts if part.name == name), None)
+
     def find_source_range(self, start: int, end: int) -> tuple[int, int] | None:
         """글 [start, end)의 첫 조각 시작 ~ 끝 조각 끝 — 사이에 ** 같은 표시가 있어도 된다(화면이 칠할 범위). 자리를 모르면 None."""
         spans = self._get_spans(start, end)
         if not spans:
             return None
         low, high = spans[0].find_source(max(start, spans[0].start)), spans[-1].find_source(min(end, spans[-1].end))
-        return None if low is None or high is None else (low, high)
+        if low is None or high is None:
+            return None
+        # 흐름도는 글 차례와 원문 차례가 다를 수 있다(뒤에 적은 상자가 먼저 나온다) — 상자 여럿이면 그 가운데 가장 앞과 뒤
+        return min([low, *(span.source.start for span in spans[1:])]), max([high, *(span.source.end for span in spans[:-1])])
 
     def find_edit_range(self, start: int, end: int, *, is_opening: bool = False) -> tuple[int, int] | None:
         """글 [start, end)를 바꿀 원문 범위 — 원문에서도 끊기지 않고 이어질 때만이고 표시(** · 링크 · 아이콘)나 칸 경계가 끼면 None. start == end면
@@ -218,7 +287,19 @@ def _read_outline(blocks: Sequence[Node]) -> Iterator[OutlineEntry]:
 
 
 def _read_shape(node: Node) -> object:
-    """글 말고 블록에서 달라지면 안 되는 것 — 제목 단계 · 코드 언어 · 표의 열 맞춤과 병합."""
+    """글 말고 블록에서 달라지면 안 되는 것 — 제목 단계 · 코드 언어 · 표의 열 맞춤과 병합 · 흐름도의 방향과 상자와 화살표와 칸."""
     if node["t"] == "table":
         return node["aligns"], node["header_rows"], [[(cell["cs"], cell["rs"]) for cell in row["cells"]] for row in node["rows"]]
+    if labels := read_drawn_labels(node):
+        return _cut_labels(node["v"], labels)
     return node.get("level"), node.get("lang"), node.get("asset")
+
+
+def _cut_labels(content: str, labels: Sequence[FlowLabel]) -> list[str]:
+    """흐름도 원문에서 상자 · 화살표 글을 도려낸 나머지 조각들 — 이것이 글자까지 같으면 글 말고는 그대로다."""
+    kept: list[str] = []
+    at = 0
+    for start, end in sorted({label.span for label in labels if label.span is not None and label.is_written}):
+        kept.append(content[at:start])
+        at = end
+    return [*kept, content[at:]]

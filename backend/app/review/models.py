@@ -66,7 +66,7 @@ class ReviewThread(Base):
     """의견 하나(D36) — 닻과 상태. 글은 review_messages에, 첫 글이 본문이다(따라 고칠 것에는 없다 — 화면이 원래 의견으로 글을 짓는다).
 
     닻(D34)은 읽을 때마다 지금 원문에서 다시 찾는다 — block_id부터 block_length까지 일곱 칸이 app/review/anchors.py Anchor 그대로이고, 위치 start는
-    블록 글 안의 Python 글자 자리다(API로 낼 때 UTF-16).
+    블록 글 안의 Python 글자 자리다(API로 낼 때 UTF-16). 흐름도면 상자 하나의 글 안이고, prefix 맨 앞에 그 상자 id가 있다.
     """
 
     __tablename__ = "review_threads"

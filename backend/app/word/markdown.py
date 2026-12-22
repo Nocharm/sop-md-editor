@@ -15,6 +15,7 @@ from typing import Any
 
 from app.dialect import DocTree, GridCell, TableGrid, build_doc_tree, check_dialect, format_table, parse_document, validate_grid
 from app.dialect.positions import read_visible_text
+from app.dialect.tables import is_headless
 from app.word.blocks import Block, CellText, TableText
 from app.word.clauses import MAX_HEADING_DEPTH, format_parts
 from app.word.text import Finding, Piece, escape_all, escape_line_start, find_escapes, read_plain
@@ -314,6 +315,8 @@ class _SourceWriter:
             grid = TableGrid(grid.aligns, tuple(tuple(GridCell(cell.text) for cell in row) for row in grid.rows), 1)
             shown = [[*shown[0], *[""] * (width - len(shown[0]))]] + [[self._read_cell(cell) for cell in row] for row in body]
         shape = tuple(tuple((cell.colspan, cell.rowspan) for cell in row if not cell.covered) for row in grid.rows)
+        if is_headless(grid):  # 빈 머리 줄은 원문에만 있고 그리지 않는다 — 나무에도 없다
+            shown, shape = shown[1:], shape[1:]
         text = "\n".join("\t".join(row) for row in shown)
         return "table", format_table(grid, max_pad=MAX_TABLE_PAD).split("\n"), text, shape
 

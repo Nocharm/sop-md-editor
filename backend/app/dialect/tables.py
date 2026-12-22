@@ -34,6 +34,11 @@ def parse_table_block(state: StateBlock, start_line: int, end_line: int, silent:
     return True
 
 
+def is_headless(grid: TableGrid) -> bool:
+    """머리 줄이 모두 빈 칸이고 몸이 있는 표 — 파이프 표는 머리 줄이 꼭 있어야 해 원문에는 빈 머리 줄이 남고, 그리는 쪽(미리보기 · PDF · 나무)은 그 줄을 그리지 않는다(D57)."""
+    return grid.header_rows == 1 and len(grid.rows) > 1 and all(cell.text == "" for cell in grid.rows[0])
+
+
 def split_table_row(line: str) -> list[str]:
     """바깥 "|"를 떼고 이스케이프 안 된 "|"로 가른 날 조각 — 길이 0 조각 = 병합 표시, 공백 조각 = 빈 칸."""
     pieces = PIPE_RE.split(mdTrim(line))

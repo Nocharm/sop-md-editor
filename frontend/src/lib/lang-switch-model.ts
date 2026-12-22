@@ -35,6 +35,11 @@ export function isLangShortcut(event: LangShortcutKey): boolean {
   return event.code === "KeyL" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 }
 
+/** 판 편집 화면의 그 언어 · 그 의견 — 의견 칸을 열고 그 카드를 고른 채로 */
+export function buildThreadHref(documentId: number | string, revisionId: number, lang: DocLang, threadId: number): string {
+  return `/documents/${documentId}/revisions/${revisionId}?${new URLSearchParams({ lang, thread: String(threadId) }).toString()}`;
+}
+
 /** 판 편집 화면의 그 언어 · 그 줄 — top이 있으면 그 줄을 편집기 위에서 그만큼 아래에 세운다 */
 export function buildSourceHref(documentId: string, revisionId: number, lang: DocLang, line: number, top?: number): string {
   const query = new URLSearchParams({ lang, line: String(line) });

@@ -1,16 +1,18 @@
-// 원문 편집 화면 — 화면 머리(메타 줄 끝 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 미리보기 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게) · 오른쪽 서버 미리보기, 오른쪽 아래 검사 알약.
-// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
+// 원문 편집 화면 — 화면 머리(메타 줄에 차수 칩 · 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 오른쪽 칸 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게 · 의견을 단 글 칠하기) · 오른쪽 칸(editor-side — 서버 미리보기 | 의견), 오른쪽 아래 검사 알약.
+// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
+// 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
 import type { ChangeSpec, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { basicSetup } from "codemirror";
-import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
+import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
 import { PageHeader, type PageHeaderProps } from "@/components/page-header";
+import { RoundChip } from "@/components/review/round-chip";
+import { RoundDialog } from "@/components/review/round-dialog";
 import { Button } from "@/components/ui/button";
 import { ApiError, describeApiError } from "@/lib/api";
 import { addSource, type DocLang, type RevisionDetail, type SourceView } from "@/lib/api-documents";
@@ -18,41 +20,51 @@ import { getPairLine } from "@/lib/api-pairs";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
+import type { RoundView, ThreadView } from "@/lib/api-review";
+import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
+import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
-import { formatMessage, useT } from "@/lib/i18n";
+import { describeCheck } from "@/lib/check-model";
+import { formatMessage, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
-import { keepText } from "@/lib/kept-text";
+import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
+import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
-import { findTableRange } from "@/lib/table-grid-model";
 import { useAutosave } from "@/lib/use-autosave";
+import { useBlockOpening, type BlockTarget, type FlowTarget, type OpenNote } from "@/lib/use-block-opening";
 import { useCodeMirror } from "@/lib/use-codemirror";
+import { useEditorReview } from "@/lib/use-editor-review";
+import { useKeptFlows } from "@/lib/use-kept-flows";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
+import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
 import { PublishedBanner } from "@/components/revisions/published-banner";
-import { RevisionActions } from "@/components/revisions/revision-actions";
+import { RevisionActions, type RevisionMenuItem } from "@/components/revisions/revision-actions";
 
 import { AuthBanner } from "./auth-banner";
 import { CheckPill } from "./check-pill";
 import { ConflictBanner } from "./conflict-banner";
 import { CopyTextButton } from "./copy-text-button";
+import { EditorSide } from "./editor-side";
+import { FlowDialog } from "./flow-dialog";
 import { IconPicker } from "./icon-picker";
 import { IconRegisterDialog } from "./icon-register-dialog";
 import { ImageDialog } from "./image-dialog";
 import { InsertToolbar } from "./insert-toolbar";
+import { KeptFlowBanner } from "./kept-flow-banner";
 import { KeptTextBanner } from "./kept-text-banner";
 import { LangTabs, type LangTabTarget } from "./lang-tabs";
 import { PdfButton } from "./pdf-button";
-import { PreviewPane } from "./preview-pane";
 import { SaveStatus } from "./save-status";
-import { TableGridDialog, type TableTarget } from "./table-grid-dialog";
+import { TableGridDialog } from "./table-grid-dialog";
 
 const EDITOR_THEME = EditorView.theme({
   "&": { height: "100%", fontSize: "14px" },
@@ -63,10 +75,10 @@ const EDITOR_THEME = EditorView.theme({
 const CHECK_FIX_EVENT = "check.fix";
 const RENUMBER_EVENT = "check.renumber";
 
-const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "image", "icon"]); // 고르기 창을 거쳐 넣는다
+const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon"]); // 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
-  return [basicSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
+  return [editorSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -79,9 +91,10 @@ interface CodeMirrorPaneProps {
   readOnly: boolean;
   viewRef: Ref<EditorView | null>;
   extraExtensions: readonly Extension[]; // 마운트 때 한 번 — 편집기를 다시 짜지 않는다
+  onClick: (event: MouseEvent<HTMLDivElement>) => void;
 }
 
-function CodeMirrorPane({ initial, initialSelection, initialTop, readOnly, viewRef, extraExtensions }: CodeMirrorPaneProps) {
+function CodeMirrorPane({ initial, initialSelection, initialTop, readOnly, viewRef, extraExtensions, onClick }: CodeMirrorPaneProps) {
   const t = useT();
   const [extensions] = useState(() => buildExtensions(extraExtensions));
   const { ref, view } = useCodeMirror({ initial, initialSelection, initialTop, readOnly, extensions, onDocChange: ignoreDocChange });
@@ -93,6 +106,7 @@ function CodeMirrorPane({ initial, initialSelection, initialTop, readOnly, viewR
       role="region"
       data-testid="editor-source"
       aria-label={t("editor.source")}
+      onClick={onClick}
       className="h-full min-h-0 overflow-hidden rounded-md border border-line bg-surface"
     />
   );
@@ -117,7 +131,40 @@ function readCursorSpot(view: EditorView): CursorSpot {
   return { line: view.state.doc.lineAt(head).number - 1, top: fitTop(lineTop, view.scrollDOM.clientHeight, view.defaultLineHeight) };
 }
 
-type InsertDialog = { kind: "table"; target: TableTarget | null } | { kind: "image" } | { kind: "icon" } | { kind: "icon-register" };
+type InsertDialog =
+  | { kind: "table"; target: BlockTarget | null }
+  | { kind: "flowchart"; target: FlowTarget | null; kept: KeptFlow | null }
+  | { kind: "image" }
+  | { kind: "icon" }
+  | { kind: "icon-register" };
+
+function describeOpenNote(note: OpenNote, t: Translate): string {
+  switch (note.kind) {
+    case "waiting":
+      return t("insert.waiting");
+    case "no-preview":
+      return t("insert.no-preview", { reason: describeApiError(note.error, t) });
+    case "opening":
+      return t("flow.opening");
+    case "changed":
+      return t("flow.open-changed");
+    case "too-big":
+      return t("flow.open-failed", { reason: describeCheck(note.issue, t) });
+    case "failed":
+      return t("flow.open-failed", { reason: describeApiError(note.error, t) });
+  }
+}
+
+/** 표 · 흐름도를 여는 중이거나 열지 못한 까닭 — 창이 뜨지 않으니 넣기 막대 곁에 적는다 */
+function OpenNoteLine({ note }: { note: OpenNote }) {
+  const t = useT();
+  const isWaiting = note.kind === "waiting" || note.kind === "opening";
+  return (
+    <span data-testid={`${note.tool}-open-note`} data-kind={note.kind} role="status" className={`text-xs ${isWaiting ? "text-ink-3" : "text-danger"}`}>
+      {describeOpenNote(note, t)}
+    </span>
+  );
+}
 
 /** 0부터 줄의 첫 글자 자리 — 줄이 글보다 많으면 끝 */
 function findLineStart(text: string, line: number): number {
@@ -142,11 +189,14 @@ interface SourceEditorProps {
   source: SourceView;
   initialLine?: number; // 열 때 커서를 둘 줄(0부터) — 얼림 막힘 목록 · 언어 탭에서 다른 언어로 올 때
   initialTop?: number; // px — 열 때 그 줄을 편집기 위에서 이만큼 아래에(언어를 바꿔 같은 높이로 올 때), 없으면 가운데
+  requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
+  sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
   onOpenPairs: () => void; // 짝 보기 화면으로
+  onOpenThread: (lang: DocLang, threadId: number) => void; // 다른 언어 원문의 그 의견으로
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>; // 더한 언어로 — 판을 다시 읽은 뒤에 옮긴다(낡은 판에는 새 원문이 없다)
 }
 
@@ -157,11 +207,14 @@ export function SourceEditor({
   source,
   initialLine,
   initialTop,
+  requestedThreadId = null,
+  sideWork,
   onReload,
   onRevisionChanged,
   onOpenedNext,
   onOpenSource,
   onOpenPairs,
+  onOpenThread,
   onLanguageAdded,
 }: SourceEditorProps) {
   const t = useT();
@@ -173,12 +226,17 @@ export function SourceEditor({
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
-  const [isPreviewShown, setIsPreviewShown] = useState(true);
+  const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
+  const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
+  const [isSideShown, setIsSideShown] = useState(true);
+  const ownSideWork = useSideWork(revisionId, source.lang, requestedThreadId !== null);
+  const side = sideWork ?? ownSideWork;
+  const [roundDialog, setRoundDialog] = useState<{ round: RoundView | null } | null>(null); // 연 때의 차수(null이면 새로) — 뒤에서 다시 읽어도 쓰던 창이 바뀌지 않게
   const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다
   const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
+  const keptFlows = useKeptFlows(revisionId, source.lang);
   const autosave = useAutosave({
     revisionId,
     lang: source.lang,
@@ -187,8 +245,15 @@ export function SourceEditor({
     canWrite: source.can_write,
     onSaved: keptText.handleSaved,
   });
+  const isThreadsShown = isSideShown && side.tab === "threads";
+  const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
+  const opening = useBlockOpening({
+    preview,
+    onOpenTable: (target) => setDialog({ kind: "table", target }),
+    onOpenFlowchart: (target, openedView) => setDialog({ kind: "flowchart", target, kept: findKept(target, openedView) }),
+  });
   // 확장은 마운트 때 한 번 짜인다 — 안에서 부르는 것은 늘 최신을 읽는 것만(setState · preview의 ref 함수 · 이 마운트 동안 바뀌지 않는 작성자 여부 · 문서 id)
   const [insertExtensions] = useState(() => [
     slashMenuExtension({
@@ -202,13 +267,18 @@ export function SourceEditor({
       onNote: setInsertNote,
     }),
     iconPreviewExtension(createIconUrlReader(mediaLoader)),
+    reviewMarksExtension(),
   ]);
   useIconPreviewRefresh(view, mediaLoader);
   const langs = revision.sources.map((meta) => meta.lang);
   const otherLang = pickOtherLang(langs, source.lang);
   useLangShortcut(otherLang ? () => handleSelectTab(otherLang) : null); // 두 언어일 때만 Alt+L을 잡는다
   const isReadOnly = autosave.state === "readonly";
-  const isLocked = isReadOnly || isRestoring; // 되돌린 뒤 다시 읽기를 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
+  const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
+  const { overview } = review;
+  const keptFlow = keptFlows.offered;
+  const round = overview ? review.round : revision.review.round; // 읽기 전에는 판이 준 요약으로
+  const openCount = review.threads ? countOpen(review.threads) : (revision.review.open_counts[source.lang] ?? 0);
 
   let readOnlyReason: string | null = null;
   if (isReadOnly) {
@@ -217,13 +287,50 @@ export function SourceEditor({
     else readOnlyReason = t("editor.readonly.not-author", { name: source.author_name || source.author_login });
   }
 
+  // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) isRestoring은 처음 값으로 돌아간다
+  function reopenSource() {
+    setIsRestoring(true);
+    onReload();
+  }
+
   function readEditorText(): string {
     return view?.state.doc.toString() ?? "";
   }
 
+  // 지금 여는 흐름도에 그리던 것 — 새 흐름도를 넣을 때는 원문에 없는 것을 내놓는다(고치던 흐름도가 사라졌으면 다시 열 길이 없다)
+  function findKept(target: FlowTarget | null, openedView: EditorView): KeptFlow | null {
+    const flows = keptFlows.read();
+    if (target) return findKeptFlow(flows, target);
+    return findLooseFlow(flows, { ids: preview.readBlocks().map(({ id }) => id), text: openedView.state.doc.toString() });
+  }
+
+  function showThreads() {
+    setIsSideShown(true);
+    side.showTab("threads");
+  }
+
+  // 원문의 칠한 글을 누르면 그 카드로 — 의견 칸이 보일 때만. 글을 고르는 중이면 그대로 둔다
+  function handleSourceClick(event: MouseEvent<HTMLDivElement>) {
+    if (!isThreadsShown || !(event.target instanceof Element) || !view?.state.selection.main.empty) return;
+    review.selectMarked(readMarkedThreads(event.target));
+  }
+
+  // 얼리기 앞의 "의견 보기" — 이 언어에 남은 것이 있으면 여기서, 없으면 그 언어의 편집 화면으로
+  function handleViewThreads(open: readonly ThreadView[]) {
+    const [first] = open;
+    const here = open.find((thread) => thread.lang === source.lang);
+    if (!here && first) {
+      onOpenThread(first.lang, first.id);
+      return;
+    }
+    showThreads();
+    review.reload(); // 얼리기가 새로 읽은 의견이다 — 이 칸의 목록은 그보다 낡았을 수 있다
+    if (here) review.selectThread(here.id);
+  }
+
   // 로그인이 끝나 저장이 401 — 지금 글을 이 탭에 남긴 뒤 로그인으로(돌아오면 남긴 글 막대가 보인다). 남기지 못하면 떠나지 않는다
   function handleSignInAgain(): boolean {
-    if (!signInAgain || !keepText(revisionId, source.lang, readEditorText())) return false;
+    if (!signInAgain || !keptText.keep(readEditorText())) return false;
     void signInAgain();
     return true;
   }
@@ -316,17 +423,6 @@ export function SourceEditor({
     return true;
   }
 
-  // 표 안이면 보인 미리보기의 표 자리(서버 판정)로 그 줄들을, 밖이면 새 표
-  function openTableDialog(targetView: EditorView) {
-    const range = findTableRange(preview.readBlocks(), targetView.state.selection.main.head, preview.findLinePos, targetView.state.doc);
-    const tracker = range ? preview.trackEdits() : null;
-    if (!range || !tracker) {
-      setDialog({ kind: "table", target: null });
-      return;
-    }
-    setDialog({ kind: "table", target: { ...range, markdown: targetView.state.sliceDoc(range.from, range.to), tracker } });
-  }
-
   // 넣기 막대와 / 메뉴가 함께 쓴다 — slash는 / 메뉴에서 지울 "/…"
   function runInsert(targetView: EditorView, item: InsertItem, slash?: { from: number; to: number }) {
     if (targetView.state.readOnly) {
@@ -334,19 +430,21 @@ export function SourceEditor({
       return;
     }
     setInsertNote(null);
+    opening.cancel(); // 여는 중이던 표 · 흐름도가 이제 넣는 것 위에 뜨지 않게
     if (!DIALOG_KINDS.has(item.kind)) {
       dispatchInsertion(targetView, item.kind, { level: item.level, remove: slash });
       targetView.focus();
       return;
     }
     if (slash) targetView.dispatch({ changes: slash, userEvent: "delete" });
-    if (item.kind === "table") openTableDialog(targetView);
+    if (item.kind === "table") opening.openTable(targetView);
+    else if (item.kind === "flowchart") opening.openFlowchart(targetView);
     else setDialog({ kind: item.kind === "image" ? "image" : "icon" });
   }
 
   // 창을 먼저 거둔다(flushSync) — 모달이 열린 동안은 바깥이 inert라 원문 focus()가 먹지 않고, 닫히며 창이 연 단추로 포커스를 돌려준다
   function closeDialog() {
-    if (dialog?.kind === "table") dialog.target?.tracker.stop();
+    if (dialog?.kind === "table" || dialog?.kind === "flowchart") dialog.target?.tracker.stop();
     flushSync(() => setDialog(null));
     view?.focus();
   }
@@ -365,6 +463,22 @@ export function SourceEditor({
     const range = target.tracker.mapRange(target.from, target.to);
     if (!range) return false;
     return finishInsert(applyEdits([{ ...range, insert: markdown }], INSERT_EVENT));
+  }
+
+  // 고치던 흐름도면 그 줄만, 새것이면 커서 아래에 — 넣지 못하면(그 글이 바뀜 · 읽기 전용) 창이 까닭과 그린 글을 보인다
+  function handleFlowApply(markdown: string): boolean {
+    if (!view || dialog?.kind !== "flowchart") return false;
+    const { target } = dialog;
+    if (!target) {
+      if (!dispatchInsertion(view, "flowchart", { payload: markdown })) return false;
+    } else {
+      const range = target.tracker.mapRange(target.from, target.to);
+      if (!range) return false;
+      const isSame = view.state.sliceDoc(range.from, range.to) === markdown; // 고친 것이 없으면 저장할 것도 만들지 않는다
+      if (!isSame && !applyEdits([{ ...range, insert: markdown }], INSERT_EVENT)) return false;
+    }
+    closeDialog();
+    return true;
   }
 
   function handleIconPick(key: string) {
@@ -402,6 +516,10 @@ export function SourceEditor({
     }
   }
 
+  const menuItems: RevisionMenuItem[] = overview?.actions.includes("open_round")
+    ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }]
+    : [];
+
   return (
     // 창 높이에 맞춘 틀 — 머리 · 도구 줄 · 띠를 뺀 나머지가 두 칸이고, 두 칸 아래는 검사 알약 자리만큼 비운다(알약이 미리보기 끝 줄을 덮지 않게)
     <div className="flex h-[calc(100dvh-3rem)] min-h-[36rem] min-w-0 flex-col gap-3">
@@ -412,6 +530,11 @@ export function SourceEditor({
         meta={
           <>
             {header.meta}
+            {round ? (
+              <button type="button" data-testid="editor-round-chip" className="inline-flex hover:underline" onClick={showThreads}>
+                <RoundChip round={round} />
+              </button>
+            ) : null}
             <LangTabs
               langs={langs}
               addable={revision.addable_langs}
@@ -441,6 +564,9 @@ export function SourceEditor({
               onChanged={onRevisionChanged}
               onOpenedNext={onOpenedNext}
               onSelectBlocker={handleSelectBlocker}
+              onFreezing={setIsFreezing}
+              onViewThreads={handleViewThreads}
+              menuItems={menuItems}
             />
           </>
         }
@@ -450,11 +576,12 @@ export function SourceEditor({
         <InsertToolbar
           disabled={isLocked || !view}
           canInsertImages={source.can_write}
-          note={insertNote}
+          note={isReadOnly && insertNote?.kind === "uploading" ? { kind: "readonly" } : insertNote} // 잠깐 잠긴 것이 아니면 다 올라가도 넣을 곳이 없다
           onInsert={(item) => {
             if (view) runInsert(view, item);
           }}
         />
+        {opening.note ? <OpenNoteLine note={opening.note} /> : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {renumberNote ? (
             <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
@@ -466,13 +593,14 @@ export function SourceEditor({
           <Button data-testid="renumber-run" disabled={isLocked || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
             {t("editor.renumber")}
           </Button>
-          {/* 끄면 미리보기 칸만 숨긴다 — 미리보기 계산 · 검사 · 표 자리는 계속 돈다 */}
-          <Button data-testid="preview-toggle" aria-pressed={isPreviewShown} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsPreviewShown((isShown) => !isShown)}>
-            {t("editor.preview")}
+          {/* 끄면 오른쪽 칸을 숨기기만 한다 — 미리보기 계산 · 검사 · 표 자리는 계속 돌고, 쓰던 의견도 남는다 */}
+          <Button data-testid="preview-toggle" aria-pressed={isSideShown} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsSideShown((isShown) => !isShown)}>
+            {t("review.side-toggle")}
           </Button>
         </div>
       </div>
       {keptText.text !== null ? <KeptTextBanner text={keptText.text} onDiscard={keptText.discard} /> : null}
+      {keptFlow ? <KeptFlowBanner flow={keptFlow} isReadOnly={isReadOnly} onDiscard={() => keptFlows.drop(keptFlow.origin)} /> : null}
       {autosave.state === "auth" ? <AuthBanner readText={readEditorText} onSignIn={signInAgain ? handleSignInAgain : null} /> : null}
       {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={readEditorText} /> : null}
       {readOnlyReason ? (
@@ -490,34 +618,70 @@ export function SourceEditor({
           lang={source.lang}
           canRestore={source.can_write}
           prepareRestore={prepareRestore}
-          onRestored={() => {
-            setIsRestoring(true); // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) 처음 값으로 돌아간다
-            onReload();
-          }}
+          onRestored={reopenSource}
           refreshKey={`${revisionState}-${source.version}`}
         />
       ) : null}
       <div
-        className={`mb-10 grid min-h-[16rem] flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isPreviewShown ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
+        className={`mb-10 grid min-h-[16rem] flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isSideShown ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
       >
-        <CodeMirrorPane
-          initial={source.source}
-          initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
-          initialTop={initialTop}
-          readOnly={isLocked} viewRef={setView} extraExtensions={insertExtensions} />
-        <PreviewPane
-          isHidden={!isPreviewShown}
-          mediaLoader={mediaLoader}
-          html={preview.html}
-          pending={preview.pending}
-          isLoaded={preview.isLoaded}
-          error={preview.error}
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          {/* 오른쪽 칸 머리와 같은 높이 — 두 칸의 위 끝이 나란해야 굴림 맞춘 줄이 나란히 선다 */}
+          {isSideShown ? <p className="flex h-7 items-center text-xs text-ink-3">{t("editor.source")}</p> : null}
+          <div className="min-h-0 flex-1">
+            <CodeMirrorPane
+              initial={source.source}
+              initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
+              initialTop={initialTop}
+              readOnly={isLocked}
+              viewRef={setView}
+              extraExtensions={insertExtensions}
+              onClick={handleSourceClick}
+            />
+          </div>
+        </div>
+        <EditorSide
+          isShown={isSideShown}
+          side={side}
+          review={review}
+          openCount={openCount}
+          preview={preview}
           view={view}
+          mediaLoader={mediaLoader}
+          revisionId={revisionId}
+          lang={source.lang}
+          flush={autosave.flush}
           onSelectLine={moveCursorToLine}
+          onOpenFlowchart={isLocked || !view ? null : (line) => opening.openFlowchartAt(view, line)}
+          onEditRound={() => setRoundDialog({ round: review.round })}
         />
       </div>
       <CheckPill checks={preview.checks} canFix={!isLocked} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
+      {roundDialog && overview ? (
+        <RoundDialog
+          documentId={documentId}
+          revisionId={revisionId}
+          round={roundDialog.round}
+          nextNo={(overview.rounds[0]?.no ?? 0) + 1}
+          isMailOn={overview.is_mail_on}
+          reviewUrl={overview.review_url}
+          onChanged={review.placeRound}
+          onRefused={review.reload}
+          onClose={() => setRoundDialog(null)}
+        />
+      ) : null}
       {dialog?.kind === "table" ? <TableGridDialog target={dialog.target} onClose={closeDialog} onApply={handleTableApply} /> : null}
+      {dialog?.kind === "flowchart" ? (
+        <FlowDialog
+          lang={source.lang}
+          source={dialog.target}
+          kept={dialog.kept}
+          keeper={keptFlows}
+          onSignIn={signInAgain ? handleSignInAgain : null}
+          onClose={closeDialog}
+          onApply={handleFlowApply}
+        />
+      ) : null}
       {dialog?.kind === "image" ? <ImageDialog documentId={documentId} onInsert={handleImageInsert} onClose={closeDialog} /> : null}
       {dialog?.kind === "icon" ? (
         <IconPicker loader={mediaLoader} onPick={handleIconPick} onRegister={() => setDialog({ kind: "icon-register" })} onClose={closeDialog} />

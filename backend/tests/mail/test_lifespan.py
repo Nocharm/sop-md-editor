@@ -22,6 +22,7 @@ def test_the_mail_loop_runs_only_when_mail_is_configured(monkeypatch: pytest.Mon
             raise
 
     monkeypatch.setattr(main, "run_mail_loop", fake_loop)
+    monkeypatch.setattr(main, "run_review_mail_loop", fake_loop)  # 검토 메일 고리도 같은 켜짐 조건
     monkeypatch.setattr(settings, "smtp_host", host)
     monkeypatch.setattr(settings, "mail_from", "noreply@mail.test")
     monkeypatch.setattr(settings, "mail_domain", "mail.test")
@@ -30,4 +31,4 @@ def test_the_mail_loop_runs_only_when_mail_is_configured(monkeypatch: pytest.Mon
     with TestClient(main.app) as app_client:
         assert app_client.get("/api/health").status_code == 200
 
-    assert events == (["started", "cancelled"] if expect_loop else [])
+    assert events == (["started", "started", "cancelled", "cancelled"] if expect_loop else [])

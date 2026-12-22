@@ -1,4 +1,4 @@
-// 관리자 API 호출과 응답 꼴 — backend app/templates/router.py(RuleSetOut · RuleSetIn)와 app/media/router.py(promote · merge), app/routers/admin_jobs.py(batch-runs · backups), HR 동기화 라우터(hr-sync). 아이콘 목록은 api-media의 listIcons를 쓴다.
+// 관리자 API 호출과 응답 꼴 — backend app/templates/router.py(RuleSetOut · RuleSetIn)와 app/media/router.py(promote · merge), app/routers/admin_jobs.py(batch-runs · backups), HR 동기화 라우터(hr-sync), app/mail/router.py(mail). 아이콘 목록은 api-media의 listIcons를 쓴다.
 import { apiFetch, apiFetchBlob } from "./api";
 import type { IconEntry } from "./api-media";
 
@@ -97,6 +97,46 @@ export function requestBackup(): Promise<{ requested_at: string }> {
 /** 덤프 받기 — 인증 헤더가 필요해 링크가 아니라 blob으로 받는다(저장은 useFileSave) */
 export function fetchBackupFile(name: string): Promise<{ blob: Blob; fileName: string | null }> {
   return apiFetchBlob(`/api/admin/backups/${encodeURIComponent(name)}`);
+}
+
+/** 메일 줄 하나 — 받는 주소 · 본문은 오지 않고 받는 사람은 로그인 id만(backend app/mail/router.py MailRowOut) */
+export interface MailRow {
+  id: number;
+  kind: string;
+  to_login: string;
+  subject: string;
+  state: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+  next_attempt_at: string | null;
+  can_retry: boolean; // 다시 보낼 수 있는 줄(실패 · 건너뜀) — 서버 판정
+}
+
+/** configured가 거짓이면 missing(비어 있는 env 이름)과 problems(채워졌지만 쓸 수 없는 설정의 짧은 코드)가 까닭 */
+export interface MailList {
+  configured: boolean;
+  missing: string[];
+  problems: string[];
+  mails: MailRow[];
+}
+
+export const MAIL_LIST_LIMIT = 50;
+
+/** 새 것이 앞 */
+export function listMails(limit: number = MAIL_LIST_LIMIT): Promise<MailList> {
+  return apiFetch<MailList>(`/api/admin/mail?limit=${limit}`);
+}
+
+/** 부른 관리자 자신에게 시험 메일 한 통(202) — 메일이 꺼져 있으면 409 mail_not_configured */
+export function sendTestMail(): Promise<{ id: number; state: string }> {
+  return apiFetch<{ id: number; state: string }>("/api/admin/mail/test", { method: "POST" });
+}
+
+/** failed · skipped 줄을 다시 보낼 줄로(202) — 그 밖의 상태는 409 mail_not_retryable, 줄이 없으면 404 mail_not_found */
+export function retryMail(id: number): Promise<{ id: number; state: string }> {
+  return apiFetch<{ id: number; state: string }>(`/api/admin/mail/${id}/retry`, { method: "POST" });
 }
 
 /** HR 맞추기 한 번의 수 — 미리 보기 · 지금 맞추기 · 기록이 같은 꼴 */
