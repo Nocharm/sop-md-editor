@@ -8,14 +8,13 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 
 from app.dialect import new_block_id
-from app.word.audit import build_report, find_lost, list_units
+from app.word.audit import build_report, count_shown_objects, find_lost, list_units, list_word_texts
 from app.word.blocks import Block, Body, build_blocks, nest_between_items
 from app.word.draft import DraftIcon, DraftImage, DraftSource, ImportDraft
 from app.word.markdown import write_source
 from app.word.meta import list_head_texts, read_head
 from app.word.reader import read_word
-from app.word.tables import read_node_text
-from app.word.text import Finding, InlineReader, Piece, squash_text
+from app.word.text import Finding, InlineReader, Piece, read_node_text, squash_text
 from app.word.types import TOO_DEEP, TOO_LARGE, Node, Paragraph, Run, WordLimits, WordRejected, WordTree
 
 EMU_PER_MM = 36_000
@@ -46,20 +45,23 @@ def build_draft(tree: WordTree, limits: WordLimits, *, file_name: str, lang: str
     meta = {field.name: field.value for field in head}
     body = build_blocks(tree, reader, is_wi=meta["type"] == "WI", head_texts=list_head_texts(head))
     chosen = lang or _pick_lang(body.blocks)
-    # W3은 여기서 body.blocks를 언어마다의 줄기로 가르고, 아래를 줄기마다 돌린다(짝 블록은 같은 표지)
+    # W3은 여기서 body.blocks를 언어마다의 줄기로 가르고, 원문 쓰기를 줄기마다 돌린다(짝 블록은 같은 표지). 아래 대조의 재료는 문서에 한 벌이라 두 원문을 합쳐 견준다
     nest_between_items(body.blocks)
     items = list(zip(_draw_ids(len(body.blocks), make_id), body.blocks, strict=True))
     written = write_source(meta, items, chosen)
     if len(written.source) > limits.max_source_chars:
         raise WordRejected(TOO_LARGE, "source", limits.max_source_chars)
+    objects, notes = reader.count_objects(tree.body)
+    texts = [*list_word_texts(tree, reader), *(item.number for item in body.dropped if item.number)]
     lost = find_lost(
-        tree.raw_texts, list_units(written.tree), dropped=(item.text for item in body.dropped), rewrites=reader.rewrites,
-        inserted=(note for _, block in items for note in block.inserted), auto_numbered={block_id for block_id, block in items if block.is_auto_numbered},
+        texts, list_units(written.tree), dropped=(item.text for item in body.dropped), inserted=notes,
+        auto_numbered={block_id for block_id, block in items if block.is_auto_numbered},
     )
+    lost_objects = (objects - count_shown_objects(written.tree)).total()
     findings = [
         *((block_id, finding) for block_id, block in items for finding in block.findings), *written.findings,
         *((block_id, Finding("text_lost", text, len(squash_text(text)))) for text, block_id in lost), *(("", finding) for finding in body.findings),
-        *(("", finding) for finding in _list_document_findings(tree, body)),
+        *([("", Finding("image_lost", "", lost_objects))] if lost_objects else []), *(("", finding) for finding in _list_document_findings(tree, body)),
     ]
     images, unknown_icons = _collect_media(tree, reader, items)
     layout = f"{chosen}_only"
@@ -84,10 +86,11 @@ def _draw_ids(count: int, make_id: Callable[[], str]) -> list[str]:
 def _list_document_findings(tree: WordTree, body: Body) -> Iterator[Finding]:
     """블록에 붙지 않는 알림 — 앱이 다시 만들거나 방언에 없는 것(D68)."""
     counts = tree.counts
-    toc = [item.text for item in body.dropped if item.code == "toc_dropped"]
+    toc, heads = ([item.text for item in body.dropped if item.code == code] for code in ("toc_dropped", "head_line_dropped"))
     margins = [text for part in (*tree.headers, *tree.footers) for node in part if (text := read_node_text(node))]
     formats = {"underline": counts.underline_runs, "color": counts.color_runs, "page break": counts.page_breaks}
     for code, text, count in (
+        ("head_line_dropped", " · ".join(heads), len(heads)),
         ("toc_dropped", next(iter(toc), ""), len(toc)),
         ("header_footer_dropped", next(iter(margins), ""), len(margins)),
         ("comments_dropped", "", counts.comments),

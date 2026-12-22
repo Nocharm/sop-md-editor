@@ -68,7 +68,7 @@ dept: ""
 
 3. Safety shoes {#b-0026}
 
-안전화 {#b-0027}
+   안전화 {#b-0027}
 
 #### 3.1.1.2 Press the START button. {#b-0028}
 
