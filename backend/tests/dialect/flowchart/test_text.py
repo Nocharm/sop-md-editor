@@ -3,9 +3,9 @@
 import random
 import unicodedata
 
-import time
-
+import app.dialect.flowchart.text as text_module
 from app.dialect.flowchart.text import _TOKEN_RE, ASCII_WIDTHS, FONT_SIZE, HANGUL_WIDTH, LETTERLIKE_WIDTH, OTHER_WIDTH, UNIT_WIDTH, count_broken_words, measure_text, wrap_text
+from tests.dialect.flowchart import count_calls
 from tests.dialect.flowchart.geometry import load_fonts
 from tests.dialect.flowchart.random_charts import EN_WORDS, KO_WORDS
 
@@ -135,8 +135,9 @@ def test_linear_wrap_gives_the_same_lines_as_remeasuring_every_line() -> None:
         assert _wrap(text, width) == wrap_slowly(text, width), (text, width)
 
 
-def test_wrapping_a_very_long_text_is_fast() -> None:
-    started = time.perf_counter()
+def test_wrapping_a_very_long_text_measures_each_letter_a_fixed_number_of_times() -> None:
+    """한 글자를 스물한 번까지 — 폭 일곱 가지로 나눠 보고, 나눌 때마다 낱말째 · 빈칸을 뗀 낱말째 · 글자째 잰다. 줄을 처음부터 다시 재면 넘는다."""
     for text in ("가" * 20_000, "A" * 20_000, "가 " * 10_000):
-        wrap_text(text, 60.0)
-    assert time.perf_counter() - started < 3.0  # 글자 제곱이면 수십 초
+        with count_calls(text_module, "_find_width") as read_measured:
+            wrap_text(text, 60.0)
+        assert 0 < read_measured() <= 21 * len(text)

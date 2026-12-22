@@ -10,7 +10,6 @@ import { buildKeptFlowKey, keepFlow } from "@/lib/kept-flow";
 import { SignInAgainContext } from "@/lib/sign-in-again";
 import { LoginIdContext } from "@/lib/signed-in-user";
 import { useForgetOthers } from "@/lib/use-forget-others";
-import { PREVIEW_DELAY_MS } from "@/lib/use-preview";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { readFlowCanvas } from "@/test-utils/flow-canvas-stub";
 import { drawGraph, makeSampleGraph } from "@/test-utils/flow-fixtures";
@@ -394,10 +393,7 @@ describe("SourceEditor — a flowchart under review", () => {
     await act(async () => view.dispatch({ changes: { from: 0, insert: "새 줄\n\n" } }));
     await pressOn(findFigure()); // 아직 앞의 미리보기다
     expect(hasTestId("review-toolbar")).toBe(true);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 50));
-    });
-    expect(findFigure().closest("figure")?.dataset.line).toBe("5");
+    while (findFigure().closest("figure")?.dataset.line !== "5") await settle(); // 새 미리보기는 타자가 멎고 PREVIEW_DELAY_MS 뒤에 온다
     await pressOn(findFigure(), 2);
     await act(async () => {
       findFigure().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));

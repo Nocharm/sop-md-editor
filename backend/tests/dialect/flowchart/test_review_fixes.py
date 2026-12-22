@@ -1,5 +1,6 @@
 """검토(opus)가 짚은 것을 못 박는 시험 — 읽기 · 쓰기 · 울타리 머리 · 그리기 한도 · 동시 계산."""
 
+import heapq
 import threading
 import time
 from dataclasses import replace
@@ -10,10 +11,11 @@ import app.dialect.flowchart.view as view_module
 from app.dialect.flowchart.draw import draw_flowchart, is_drawable
 from app.dialect.flowchart.fence import join_fence_block, split_fence_block
 from app.dialect.flowchart.mermaid import escape_label, format_flowchart, read_flowchart
-from app.dialect.flowchart.routes import ROUTE_WORK_LIMIT, estimate_route_work
+from app.dialect.flowchart.routes import ROUTE_POP_BUDGET, ROUTE_WORK_LIMIT, estimate_route_work
 from app.dialect.flowchart.cells import place_boxes
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_FLOWCHART_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
 from app.dialect.flowchart.view import read_flowchart_block
+from tests.dialect.flowchart import count_calls
 
 
 def read(source: str):
@@ -140,11 +142,13 @@ def make_staircase(count: int, returns: int) -> Flowchart:
 
 
 def test_hand_drawn_staircase_of_sixty_boxes_still_draws() -> None:
+    """손으로 그릴 만한 가장 무거운 그림 — 어림에 걸리지 않고, 길을 찾으며 꺼내는 칸도 예산에 여유가 있다."""
     chart = make_staircase(60, 11)
     assert is_drawable(chart)
-    started = time.perf_counter()
-    draw_flowchart(chart)
-    assert time.perf_counter() - started < 5.0
+    with count_calls(heapq, "heappop") as read_pops:
+        drawing = draw_flowchart(chart)
+    assert len(drawing.boxes) == 60 and len(drawing.arrows) == 70
+    assert 0 < read_pops() < ROUTE_POP_BUDGET * 0.8
 
 
 def test_a_big_scattered_chart_is_refused_instead_of_taking_seconds() -> None:
@@ -188,31 +192,6 @@ def test_the_same_text_called_from_threads_is_calculated_once(monkeypatch: pytes
 # --- 길 찾기 예산 · 글마다 잠금 -------------------------------------------------------------------------
 
 
-def count_pops(chart: Flowchart) -> int:
-    import app.dialect.flowchart.routes as routes
-
-    made: list[routes._Router] = []
-
-    class Counting(routes._Router):
-        def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
-            super().__init__(*args, **kwargs)
-            made.append(self)
-
-    original = routes._Router
-    routes._Router = Counting  # type: ignore[misc]
-    try:
-        draw_flowchart(chart)
-    finally:
-        routes._Router = original  # type: ignore[misc]
-    return made[-1].pops
-
-
-def test_the_hand_drawn_staircase_fits_the_pop_budget_with_room() -> None:
-    from app.dialect.flowchart.routes import ROUTE_POP_BUDGET
-
-    assert count_pops(make_staircase(60, 11)) < ROUTE_POP_BUDGET * 0.8
-
-
 def test_repeated_and_self_arrows_stay_cheap_and_scattered_cells_stay_inside_the_budget() -> None:
     import random
 
@@ -227,12 +206,9 @@ def test_repeated_and_self_arrows_stay_cheap_and_scattered_cells_stay_inside_the
     spots = sorted({(rng.randint(1, 12), rng.randint(1, 12)) for _ in range(400)})[:60]
     cases["scattered 12x12"] = Flowchart("TD", boxes60, tuple(Arrow(f"n{rng.randrange(60)}", f"n{rng.randrange(60)}") for _ in range(MAX_ARROWS)), dict(zip((f"n{k}" for k in range(60)), spots, strict=True)))
     for name, chart in cases.items():
-        started = time.perf_counter()
-        try:
+        with count_calls(heapq, "heappop") as read_pops:
             draw_flowchart(chart)
-        except ValueError:
-            pass  # refused is fine — taking long is not
-        assert time.perf_counter() - started < 2.5, name
+        assert 0 < read_pops() < ROUTE_POP_BUDGET / 5, name
 
 
 def test_a_search_over_the_pop_budget_stops_with_value_error_and_the_view_says_so(monkeypatch: pytest.MonkeyPatch) -> None:

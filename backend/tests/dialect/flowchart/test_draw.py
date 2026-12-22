@@ -1,18 +1,20 @@
 """그림 값 — 기하 검사(상자를 지나는 선 · 글 넘침 · 겹침), 두 언어 같은 칸 · 길, 자동 = 자리 줄로 적은 것, 크기 · 시간, API 계약의 칸 이름."""
 
+import heapq
 import random
 import re
-import time
 from dataclasses import FrozenInstanceError, fields, replace
 from pathlib import Path
 
 import pytest
 
+import app.dialect.flowchart.text as text_module
 from app.dialect.flowchart.cells import place_boxes
 from app.dialect.flowchart.draw import DrawnArrow, DrawnBox, DrawnLabel, FlowDrawing, FlowLine, draw_flowchart, is_drawable
 from app.dialect.flowchart.mermaid import read_flowchart
-from app.dialect.flowchart.routes import find_routes
+from app.dialect.flowchart.routes import ROUTE_POP_BUDGET, find_routes
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
+from tests.dialect.flowchart import count_calls
 from tests.dialect.flowchart.geometry import SHAPE_FAULTS, check_drawing, list_faults
 from tests.dialect.flowchart.mermaid_samples import CASES
 from tests.dialect.flowchart.random_charts import fix_cells, make_random, make_structured, make_text, scatter_cells
@@ -89,14 +91,14 @@ def test_arbitrary_wiring_never_crosses_boxes_or_overflows_text() -> None:
         assert {kind: n for kind, n in faults.items() if kind in SHAPE_FAULTS} == {}, k
 
 
-def test_sixty_boxes_and_one_hundred_twenty_arrows_draw_within_seconds() -> None:
+def test_sixty_boxes_and_one_hundred_twenty_arrows_draw_well_inside_the_route_budget() -> None:
     rng = random.Random(11)
     boxes = tuple(Box(f"n{k}", rng.choice(("process", "decision", "terminal")), make_text(rng, 1, 6)) for k in range(60))
     arrows = tuple(Arrow(f"n{rng.randrange(60)}", f"n{rng.randrange(60)}") for _ in range(120))
     chart = Flowchart("TD", boxes, arrows)
-    started = time.perf_counter()
-    drawing = draw_flowchart(chart)
-    assert time.perf_counter() - started < 3.0  # 한 번에 1초쯤 — 병렬 시험 때 흔들려도 넘지 않게 넉넉하게
+    with count_calls(heapq, "heappop") as read_pops:
+        drawing = draw_flowchart(chart)
+    assert 0 < read_pops() < ROUTE_POP_BUDGET / 4  # 지금 8만 — 화살표가 MANY_ARROWS를 넘으면 한 번만 찾는다
     assert {kind: n for kind, n in list_faults(check_drawing(drawing, arrows)).items() if kind in SHAPE_FAULTS} == {}
 
 
@@ -219,13 +221,13 @@ def test_field_names_match_the_api_contract() -> None:
     assert label is not None and names(DrawnLabel) == set(re.findall(r"(\w+):", label.group(1)))
 
 
-def test_sixty_boxes_of_the_longest_text_draw_within_seconds() -> None:
+def test_sixty_boxes_of_the_longest_text_draw_in_time_that_follows_the_letters() -> None:
     rng = random.Random(13)
     boxes = tuple(Box(f"n{k}", rng.choice(("process", "decision", "terminal")), ("긴 글 " * 200)[:MAX_LABEL_CHARS]) for k in range(MAX_BOXES))
     arrows = tuple(Arrow(f"n{k}", f"n{k + 1}", "가" * MAX_LABEL_CHARS) for k in range(MAX_BOXES - 1))
-    started = time.perf_counter()
-    drawing = draw_flowchart(Flowchart("TD", boxes, arrows))
-    assert time.perf_counter() - started < 5.0
+    with count_calls(text_module, "_find_width") as read_measured:
+        drawing = draw_flowchart(Flowchart("TD", boxes, arrows))
+    assert 0 < read_measured() < 40 * MAX_LABEL_CHARS * (len(boxes) + len(arrows))  # 지금 글자마다 31번 — 상자 폭을 고르느라 여러 폭으로 나눠 본다
     assert len(drawing.boxes) == MAX_BOXES
 
 
