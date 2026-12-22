@@ -15,10 +15,30 @@ BACKUP_DIR=/backups
 BACKUP_TIME="${BACKUP_TIME:-06:00}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"  # 보존 일수 — 초과분은 백업 성공 시마다 삭제
 PREFIX="sop-md-editor_"                        # 파일 이름 접두 — 같은 서버의 다른 스택 덤프와 구별. backend app/backups.py BACKUP_NAME_RE와 계약
-ALIVE="$BACKUP_DIR/.alive"                     # 바퀴마다 · 덤프 중에도 5초마다 갱신(with_heartbeat) — backend가 mtime으로 사이드카가 도는지 본다(app/backups.py STALE_AFTER_SECONDS)
+ALIVE="$BACKUP_DIR/.alive-sop-md-editor"      # 앱 이름을 붙여 한 폴더를 나눠 쓰는 다른 앱의 표지와 섞이지 않게(backend app/backups.py ALIVE_FILE와 계약). 바퀴마다 · 덤프 중에도 5초마다 갱신(with_heartbeat) — backend가 mtime으로 사이드카가 도는지 본다(app/backups.py STALE_AFTER_SECONDS)
 TICK_SECONDS=5                                 # 바퀴 간격(초) — "Back up now"가 집히기까지 걸리는 최대 시간
 # alpine(musl)엔 zoneinfo가 없어 TZ=Asia/Seoul이 조용히 UTC로 폴백 → POSIX 오프셋 표기 사용(KST는 DST 없음)
 KST="KST-9"
+
+# TERM · INT(docker stop · 다시 만들기)를 받으면 지금 뜨는 덤프를 거두고 .tmp를 지운다 — PID 1 sh는 trap 없는 TERM을 무시해 10초 뒤 SIGKILL이 되고,
+# SOP 원문이 든 반쯤 쓴 .tmp가 남아 목록에는 안 보이고 보존 정리도 못 지운다. 덤프를 뜨는 동안 집은 요청의 running 줄은 지우지 못한다 —
+# 다음 기동의 첫 take_request가 앞 줄로 지우니 요청은 사라진다(관리자가 Back up now를 다시 누른다).
+dump_pid=""
+heartbeat=""
+current_tmp=""
+on_term() {
+  [ -n "$dump_pid" ] && kill "$dump_pid" 2>/dev/null
+  [ -n "$heartbeat" ] && kill "$heartbeat" 2>/dev/null
+  [ -n "$current_tmp" ] && rm -f "$current_tmp"
+  exit 143
+}
+trap on_term TERM INT
+
+# sleep을 백그라운드로 두고 기다린다 — 포그라운드 sleep은 신호를 끝난 뒤에야 처리해 60초 쉬는 동안 stop이 SIGKILL로 번진다
+nap() {
+  sleep "$1" &
+  wait "$!"
+}
 
 log() { echo "[db-backup] $(TZ=$KST date '+%Y-%m-%d %H:%M:%S KST') $*"; }
 
@@ -75,19 +95,28 @@ run_backup() {
   tmp="$BACKUP_DIR/$name.tmp"
   note=""
   [ -n "$1" ] && note=" · $1"
-  if pg_dump -Fc -f "$tmp" && pg_restore --list "$tmp" >/dev/null; then
+  current_tmp="$tmp"
+  # 백그라운드로 뜨고 기다린다 — 포그라운드 명령이 도는 동안은 trap이 끝난 뒤에야 돌아 TERM이 늦는다
+  pg_dump -Fc -f "$tmp" &
+  dump_pid=$!
+  dump_ok=0
+  wait "$dump_pid" && dump_ok=1
+  dump_pid=""
+  if [ "$dump_ok" = 1 ] && pg_restore --list "$tmp" >/dev/null; then
     mv "$tmp" "$BACKUP_DIR/$name"
+    current_tmp=""
     size=$(du -h "$BACKUP_DIR/$name" | cut -f1)
     log "ok $name ($size)$note"
     record_status success "$name ($size)$note"
-    find "$BACKUP_DIR" -name "${PREFIX}*.dump" -mtime +"$RETENTION_DAYS" -delete
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name "${PREFIX}*.dump" -mtime +"$RETENTION_DAYS" -delete  # 하위 폴더 · 다른 접두의 파일은 건드리지 않는다
   else
     rm -f "$tmp"
+    current_tmp=""
     log "FAIL - dump or verify failed$note, retry in 60s"
     record_status failure "pg_dump or verify failed"
     finish_request
-    # 하루 한 번 판정이 바퀴마다(5초) 다시 뜨지 않게 쉰다 — .alive 기준(120초)보다 짧다
-    sleep 60
+    # 하루 한 번 판정이 바퀴마다(5초) 다시 뜨지 않게 쉰다 — 표지 기준(120초)보다 짧다
+    nap 60
     return 1
   fi
 }
@@ -98,7 +127,7 @@ run_backup() {
 # 본 셸이 PID 1이라 함께 사라지지만, 표지가 덤프보다 오래 살지 않게. touch 실패(읽기 전용 · 꽉 참)는 오류 한 줄일 뿐 덤프를 막지 않는다(set -e 없음).
 with_heartbeat() {
   (
-    trap 'kill "$!" 2>/dev/null; exit 0' TERM  # $!: 지금 자는 sleep — wait는 잡힌 신호에 곧바로 풀린다(POSIX)
+    trap 'kill "$!" 2>/dev/null; exit 0' TERM INT  # $!: 지금 자는 sleep — wait는 잡힌 신호에 곧바로 풀린다(POSIX)
     while kill -0 "$$" 2>/dev/null; do
       touch "$ALIVE"
       sleep "$TICK_SECONDS" &
@@ -110,13 +139,14 @@ with_heartbeat() {
   status=$?
   kill "$heartbeat" 2>/dev/null
   wait "$heartbeat"
+  heartbeat=""
   return "$status"
 }
 
 # "Back up now" 요청 집기 — backend(app/backups.py request_backup)가 쓴 requested 줄을 running으로 바꾸며 요청자를 읽는다
 # (화면은 running인 동안 "백업 중"을 두고, 덤프가 끝나 줄이 사라지면 새 목록을 받는다). 앞 바퀴가 못 지운 running은 먼저 지운다.
 # 요청자는 글자 · 숫자 · . _ - 만 남기고(기록 SQL 문자열에 그대로 들어간다) 비면 '-' — 집은 요청은 늘 덤프로 이어진다.
-# 요청이 없거나 표가 아직 없으면 빈 값.
+# 요청이 없거나 표가 아직 없으면 빈 값. 호출 쪽은 $(...) 하위 셸이라 여기서 table_seen을 켜도 본 셸에 남지 않는다 — 본 셸에서 has_status_table을 먼저 불러 둔다.
 take_request() {
   has_status_table || return 0
   # -q: 명령 태그("UPDATE 0")가 섞이면 요청으로 읽힌다
@@ -135,14 +165,20 @@ mkdir -p "$BACKUP_DIR"
 # 디렉터리가 이미 있으면(마운트·이전 배포) mkdir의 umask가 적용되지 않으므로 권한을 직접 맞춘다.
 # 예전 스크립트(umask 077)가 만든 0600 덤프도 함께 푼다 — 사람이 sudo로 만든 pre-restore-*는 건드리지 않는다.
 chmod 755 "$BACKUP_DIR"
-find "$BACKUP_DIR" -maxdepth 1 -name "${PREFIX}*.dump" -exec chmod 644 {} +
+find "$BACKUP_DIR" -maxdepth 1 -type f -name "${PREFIX}*.dump" -exec chmod 644 {} +
+# 앞 기동이 TERM 없이 죽어(SIGKILL · OOM) 남긴 반쯤 쓴 .tmp(배포 직전 덤프의 .pre-deploy.tmp 포함 — 같은 접두의 *.tmp) — 몇 분 지난 것만(지금 뜨는 배포 직전 덤프는 둔다)
+find "$BACKUP_DIR" -maxdepth 1 -type f -name "${PREFIX}*.tmp" -mmin +10 -delete
 log "started (daily at $BACKUP_TIME KST, retention ${RETENTION_DAYS}d, on-demand checks every ${TICK_SECONDS}s)"
 touch "$ALIVE"
 has_dump_today || with_heartbeat run_backup ""
 
 while :; do
   touch "$ALIVE"
-  requester=$(take_request)
+  requester=""
+  # 본 셸에서 먼저 — take_request는 하위 셸이라 거기서 켠 table_seen은 남지 않고, 안 부르면 5초마다 psql 접속이 하나 더 든다
+  if has_status_table; then
+    requester=$(take_request)
+  fi
   if [ -n "$requester" ]; then
     log "on-demand request from $requester"
     with_heartbeat run_backup "on demand by $requester" || :
@@ -154,5 +190,5 @@ while :; do
       with_heartbeat run_backup ""
     fi
   fi
-  sleep "$TICK_SECONDS"
+  nap "$TICK_SECONDS"
 done

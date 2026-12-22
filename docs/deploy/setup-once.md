@@ -25,7 +25,7 @@ ss -ltn | grep -E ':(7777|4444|9900|9901|9910) '   # 다른 스택이 쓰는 포
 
 ## A2. 배포 폴더와 `.env`
 
-배포 폴더는 서버 계정의 `/data/home_<계정>/deployments/sop-md-editor`(운영)와 `.../sop-md-editor-dev`(개발 스택) — 러너가 호스트와 **같은 경로**로 마운트해야 한다(bind mount가 호스트 경로여야 하기 때문). 폴더에는 `.env`만 손으로 둔다. 코드는 배포 작업이 `backend/` · `frontend/` · `nginx/` · `docker-compose.yml`로 복사한다.
+배포 폴더는 서버 계정의 `/data/home_<계정>/deployments/sop-md-editor`(운영)와 `.../sop-md-editor-dev`(개발 스택) — 러너가 호스트와 **같은 경로**로 마운트해야 한다(bind mount가 호스트 경로여야 하기 때문). 폴더에는 `.env`만 손으로 둔다. 코드는 배포 작업이 `backend/` · `frontend/` · `nginx/` · `scripts/` · `docker-compose.yml`로 복사한다.
 
 ```bash
 # PC에서 .env.example을 복사해 채운 뒤 서버로(scp는 bash · PowerShell 동일)
@@ -48,7 +48,7 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `KEYCLOAK_AUDIENCE` | 비움(aud 검증 생략) |
 | `APP_SYSADMINS` | 시스템 관리자의 Keycloak 로그인 아이디(`preferred_username`), 콤마 구분. 비우면 관리자가 없다 |
 | `DEV_USER` | 개발 스택의 dev 모드에서만 — X-Dev-User가 없을 때 쓰는 사용자 |
-| `BACKUP_DIR` | 백업 덤프를 둘 호스트 폴더. 비우면 `./backups`(배포 폴더 안이지만 배포가 지우지 않는다). 바꾸려면 **배포 폴더 밖 절대 경로**만(안쪽 · 다른 상대 경로는 배포가 거절). 개발 스택은 `./backups`만 |
+| `BACKUP_DIR` | 백업 덤프를 둘 호스트 폴더. 비우면 `./backups`(배포 폴더 안이지만 배포가 지우지 않는다). 바꾸려면 **배포 폴더 밖 절대 경로**만(안쪽 · 다른 상대 경로 · `backups`(앞 `./` 없음)는 배포가 거절). 앱 전용 폴더 하나로 — 홈이나 공용 상위 폴더 금지(사이드카가 0755로 바꾼다). 개발 스택은 `./backups`만 |
 | `BACKUP_RETENTION_DAYS` | 덤프 보관 일수, 비우면 14 |
 
 - backend에는 `env_file`이 없다. 새 env는 `settings.py` · `.env.example` · `docker-compose.yml` backend `environment:` 세 곳이 함께 움직인다(`backend/tests/test_deploy_config.py`가 본다).
@@ -96,7 +96,7 @@ GitLab 프로젝트 `Settings → CI/CD → Variables`에 폴더 경로를 둔�
 2. 배포 작업 로그는 `.env` 값을 찍지 않는다. `[deploy] done`이 보이면 서버에서 확인한다(배포 폴더에서):
 
 ```bash
-docker compose --project-name sop-md-editor ps        # proxy · frontend · backend · db가 Up, db healthy
+docker compose --project-name sop-md-editor ps        # proxy · frontend · backend · db · db-backup이 Up, db healthy
 curl -s http://localhost:<APP_PORT>/api/health; echo   # {"status":"ok"}
 curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycloakClientId sop-md-editor-frontend
 ```
@@ -113,4 +113,4 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
 운영 스택에는 `db-backup` 사이드카가 같이 뜬다(매일 06:00 KST, 14일 보관 — 정책 · 확인 · 복구는 [`backup.md`](backup.md)). 처음 세울 때 할 것은 둘이다.
 
 1. **폴더 결정** — 기본 `./backups`(배포 폴더 안)면 `.env`에 아무것도 안 써도 된다. 다른 디스크 · NAS를 쓰려면 `.env`에 `BACKUP_DIR=<배포 폴더 밖 절대 경로>`. 덤프에는 SOP 원문이 모두 들어 있으니 서버 계정만 들어오는 곳에 둔다.
-2. **첫 배포 뒤 확인** — `docker compose --project-name sop-md-editor ps db-backup`이 Up이고 `backups/.alive`가 5초마다 갱신되는지 본다. 첫 기동의 첫 덤프는 backend 마이그레이션보다 앞서 빈 스키마일 수 있으니 의미 있는 첫 덤프는 다음 06:00 KST 이후다(`backup.md` §2). 서버 밖 사본(`backup.md` §5)과 `.env` 사본은 운영자가 따로 챙긴다.
+2. **첫 배포 뒤 확인** — `docker compose --project-name sop-md-editor ps db-backup`이 Up이고 `backups/.alive-sop-md-editor`가 5초마다 갱신되는지 본다. 첫 기동의 첫 덤프는 backend 마이그레이션보다 앞서 빈 스키마일 수 있으니 의미 있는 첫 덤프는 다음 06:00 KST 이후다(`backup.md` §2). 서버 밖 사본(`backup.md` §5)과 `.env` 사본은 운영자가 따로 챙긴다.
