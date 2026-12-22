@@ -6,10 +6,11 @@ r"""화면 글과 원문 자리 — 표지 블록이 화면에 보이는 글(검
 
 import re
 from bisect import bisect_left
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from markdown_it.common.normalize_url import normalizeLink
 from markdown_it.common.utils import mdTrim
 from markdown_it.rules_inline import StateInline, autolink, backtick, entity, escape, image, link
 from markdown_it.token import Token
@@ -25,6 +26,7 @@ _SOFT_BREAK_RE = re.compile(r" ?\n[ \t]*")  # 파서가 줄 끝 빈칸 하나와
 _HARD_BREAK_RE = re.compile(r"(?: {2,}|\\)\n[ \t]*")
 
 Node = dict[str, Any]
+Marks = tuple[tuple[str, str | None], ...]  # 글자에 걸린 서식의 겹(바깥 것부터) — (종류, 링크 주소). 주소가 곧 글인 링크는 빈 글, 열 수 없는 주소는 None
 
 
 @dataclass(frozen=True)
@@ -65,27 +67,50 @@ class _TraceMismatch(Exception):
 def read_visible_text(node: Node) -> str:
     """나무의 표지 블록 하나가 화면에 보이는 글 — <br>은 줄바꿈, <pre> 밖의 줄바꿈은 빈칸 하나, 표는 칸 사이 탭 · 줄 사이 줄바꿈, 그림 문단은 캡션,
     아이콘 · 그림 · 원시 HTML은 빈 글(아이콘 등록이나 그림 유무로 글이 달라지지 않게). 화면도 미리보기 DOM을 같은 규칙으로 걷는다."""
+    return "".join(text for text, _ in iter_visible_runs(node))
+
+
+def iter_visible_runs(node: Node) -> Iterator[tuple[str, Marks]]:
+    """화면 글을 서식이 같은 조각으로 이어 낸다."""
     kind = node["t"]
     if kind == "table":
-        return "\n".join("\t".join(_read_inline_text(cell["c"]) for cell in row["cells"]) for row in node["rows"])
-    if kind in ("code", "flowchart"):
-        return node["v"].lstrip("\n")  # HTML은 읽을 때마다 <pre> 바로 뒤의 줄바꿈 하나를 버린다(화면은 정화까지 두 번 읽는다)
-    return _read_inline_text(node["c"])
+        for r, row in enumerate(node["rows"]):
+            if r:
+                yield "\n", ()
+            for c, cell in enumerate(row["cells"]):
+                if c:
+                    yield "\t", ()
+                yield from _iter_inline_runs(cell["c"], ())
+    elif kind in ("code", "flowchart"):
+        yield node["v"].lstrip("\n"), ()  # HTML은 읽을 때마다 <pre> 바로 뒤의 줄바꿈 하나를 버린다(화면은 정화까지 두 번 읽는다)
+    else:
+        yield from _iter_inline_runs(node["c"], ())
 
 
-def _read_inline_text(nodes: Sequence[Node]) -> str:
-    texts: list[str] = []
+def _iter_inline_runs(nodes: Sequence[Node], marks: Marks) -> Iterator[tuple[str, Marks]]:
     for node in nodes:
         kind = node["t"]
-        if kind in ("text", "code"):
-            texts.append(_flatten_breaks(node["v"]))
+        if kind == "text":
+            yield _flatten_breaks(node["v"]), marks
+        elif kind == "code":
+            yield _flatten_breaks(node["v"]), (*marks, (kind, None))
         elif kind == "soft":
-            texts.append(" ")
+            yield " ", marks
         elif kind == "br":
-            texts.append("\n")
+            yield "\n", marks
         elif "c" in node:
-            texts.append(_read_inline_text(node["c"]))
-    return "".join(texts)
+            yield from _iter_inline_runs(node["c"], (*marks, (kind, _read_address(node) if kind == "link" else None)))
+
+
+def _read_address(link: Node) -> str | None:
+    """링크의 주소 — 주소가 곧 글인 링크(<https://…>)는 글을 고치면 주소도 따라가니 주소를 적지 않는다."""
+    href, shown = link["href"], _join_runs(link["c"])
+    is_own = href is not None and (":" in shown or "@" in shown) and href in (normalizeLink(shown), normalizeLink(f"mailto:{shown}"))
+    return "" if is_own else href
+
+
+def _join_runs(nodes: Sequence[Node]) -> str:
+    return "".join(text for text, _ in _iter_inline_runs(nodes, ()))
 
 
 def _flatten_breaks(text: str) -> str:
@@ -359,8 +384,9 @@ class _InlineTracer:
         spans: list[SourceSpan] = []
         done = 0
         while done < len(expected):
-            special = _SPECIAL_RE.search(self.content, self.pos, self.limit)
-            end = min(special.start() if special else self.limit, self.pos + len(expected) - done)
+            limit = min(self.limit, self.pos + len(expected) - done)  # 이 토큰의 글까지만 — 문단 끝까지 찾으면 토큰 수의 제곱이 든다
+            special = _SPECIAL_RE.search(self.content, self.pos, limit)
+            end = special.start() if special else limit
             text = self.content[self.pos : end]
             if not text:
                 text, end = self.read_special()

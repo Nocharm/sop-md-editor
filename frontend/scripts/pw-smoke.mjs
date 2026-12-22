@@ -733,7 +733,8 @@ function parseMail(raw) {
   }
   const encoding = (headers.get("content-transfer-encoding") ?? "").toLowerCase();
   const decoded = encoding === "quoted-printable" ? decodeQuoted(body) : encoding === "base64" ? Buffer.from(body, "base64").toString("utf8") : Buffer.from(body, "latin1").toString("utf8");
-  return { to: headers.get("x-envelope-to") ?? headers.get("to") ?? "", subject: decodeHeader(headers.get("subject") ?? ""), body: decoded };
+  const to = (headers.get("x-envelope-to") ?? headers.get("to") ?? "").replace(/^<|>$/g, ""); // the envelope address comes as <a@b>
+  return { to, subject: decodeHeader(headers.get("subject") ?? ""), body: decoded };
 }
 
 function readMails() {

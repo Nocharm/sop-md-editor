@@ -9,7 +9,7 @@ from itertools import pairwise
 from typing import Any
 
 from app.dialect import ParsedDocument, Utf16Index, build_doc_tree, parse_document
-from app.dialect.positions import SourceSpan, TracedText, read_visible_text, trace_block
+from app.dialect.positions import Marks, SourceSpan, TracedText, iter_visible_runs, read_visible_text, trace_block
 from app.dialect.tree import read_block_node
 
 _LEAF_TOKENS = frozenset({"heading_open", "paragraph_open", "table_open", "fence"})  # 표지 블록이 되는 토큰 — 방언 collect_blocks와 같다
@@ -53,12 +53,18 @@ class ReviewBlock:
     kind: str  # 나무 노드 종류 — heading · para · figure · table · code · flowchart
     line: int  # 원문 첫 줄(0부터)
     text: str  # 화면에 보이는 글
+    _node: Node = field(repr=False)
     _parsed: ParsedDocument = field(repr=False)
     _token_index: int = field(repr=False)
 
     @cached_property
     def utf16(self) -> Utf16Index:
         return Utf16Index(self.text)
+
+    @cached_property
+    def marks(self) -> list[Marks]:
+        """글자마다의 서식 — 굵게 · 기울임 · 지움 · 코드 · 링크(주소까지)."""
+        return [marks for text, marks in iter_visible_runs(self._node) for _ in text]
 
     @cached_property
     def _texts(self) -> list[_MappedText]:
@@ -186,7 +192,7 @@ class ReviewSource:
         node = read_block_node(self.parsed, index) if index is not None else None
         if index is None or node is None:
             return None
-        return ReviewBlock(block_id, node["t"], node["line"], read_visible_text(node), self.parsed, index)
+        return ReviewBlock(block_id, node["t"], node["line"], read_visible_text(node), node, self.parsed, index)
 
 
 def build_review_source(source: str) -> ReviewSource:

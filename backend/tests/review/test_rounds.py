@@ -196,7 +196,7 @@ def test_a_race_for_the_same_round_is_refused_by_the_index(client: TestClient, m
 def test_editing_an_open_round_keeps_who_finished(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[list[str]] = []
 
-    async def record_request(_session: object, _round: ReviewRound, reviewers: list[ReviewRoundReviewer]) -> None:
+    async def record_request(_session: object, _round: ReviewRound, reviewers: list[ReviewRoundReviewer], *, actor: str) -> None:
         asked.append([reviewer.login_id for reviewer in reviewers])
 
     monkeypatch.setattr(rounds, "request_review_mail", record_request)
@@ -254,17 +254,17 @@ def test_only_authors_and_admins_open_and_change_rounds(client: TestClient, sysa
 
     by_other = post_round(client, ids.revision_id, OTHER)
     draft = open_round(client, ids.revision_id, "dev.admin", send=False)
-    refused = [
+    unseen = [
         patch_round(client, draft["id"], OTHER, message="x"),
-        call_round(client, draft["id"], "send", REVIEWER),
-        call_round(client, draft["id"], "discard", REVIEWER),
+        *(call_round(client, draft["id"], action, REVIEWER) for action in ("send", "discard", "close", "done")),
     ]
     sent = call_round(client, draft["id"], "send")
-    refused += [patch_round(client, draft["id"], REVIEWER, message="x"), call_round(client, draft["id"], "close", REVIEWER)]
+    refused = [patch_round(client, draft["id"], REVIEWER, message="x"), call_round(client, draft["id"], "close", REVIEWER)]
 
     assert read_refusal(by_other) == (403, {"code": "not_allowed"})
+    assert [read_refusal(response) for response in unseen] == [(404, {"code": "review_round_closed"})] * 5  # 초안이 있다는 것도 알리지 않는다
     assert sent.status_code == 200 and sent.json()["created_by"]["login_id"] == "dev.admin" and sent.json()["sent_by"]["login_id"] == AUTHOR
-    assert [read_refusal(response) for response in refused] == [(403, {"code": "not_allowed"})] * 5
+    assert [read_refusal(response) for response in refused] == [(403, {"code": "not_allowed"})] * 2
 
 
 def test_a_sent_round_is_not_a_draft_and_a_closed_one_is_over(client: TestClient) -> None:

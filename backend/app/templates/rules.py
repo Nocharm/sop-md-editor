@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, get_args
 
-from app.dialect import Issue, ParsedDocument, Severity
+from app.dialect import Issue, ParsedDocument, Severity, TextEdit
 from app.templates.numbering import check_numbering, read_clause_number
 
 LANGS = ("en", "ko")
@@ -133,8 +133,27 @@ def _fold_name(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _build_rename_fix(parsed: ParsedDocument, line: int, content: str, number: tuple[Any, ...] | None, new_name: str) -> tuple[TextEdit, ...]:
+    """제목 줄에서 장 이름 글자만 바꾸는 고침 — 표지 · 번호 · 앞 `#`은 그대로. 이름을 줄에서 그대로 못 찾으면(여러 줄 setext 제목 · 줄 끝 `#`만 다른 꼴 …) 고침을 달지 않는다."""
+    text = parsed.lines[line]
+    start = text.find(content)
+    if start < 0:
+        return ()
+    offset = number[2] if number else 0
+    rest = content[offset:]
+    name = rest.strip()
+    begin = start + offset + len(rest) - len(rest.lstrip())
+    if not name or text[begin : begin + len(name)] != name:
+        return ()
+    base = parsed.line_starts[line] + begin
+    return (TextEdit(base, base + len(name), new_name),)
+
+
 def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
     order = {_fold_name(rule.names.get(lang, "")): index for index, rule in enumerate(rules.sections)}
+    foreign = {  # 다른 언어의 장 이름 → 그 장 — 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
+        _fold_name(rule.names[other]): rule for rule in rules.sections for other in LANGS if other != lang and other in rule.names
+    }
     issues: list[Issue] = []
     found: set[int] = set()
     furthest = -1
@@ -147,7 +166,9 @@ def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[I
         name = name[number[2] :].strip() if number else name.strip()
         position = order.get(_fold_name(name))
         if position is None:
-            issues.append(Issue("section_extra", "warn", token.map[0], {"name": name}))
+            renamed = foreign.get(_fold_name(name)) if lang in LANGS else None
+            fix = _build_rename_fix(parsed, token.map[0], tokens[index + 1].content, number, renamed.names[lang]) if renamed else ()
+            issues.append(Issue("section_extra", "warn", token.map[0], {"name": name}, None, fix))
             continue
         found.add(position)
         if position < furthest:

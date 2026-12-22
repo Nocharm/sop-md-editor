@@ -1,4 +1,4 @@
-// 의견 칸 — 열린 수 · 거르기(열린 것/모두 · 사람 · 이 문단만)와 카드 목록. 자료 · 고른 카드 · 처리기는 부르는 쪽(검토 화면 · 편집 화면)이 주고, 여기서는 거르기와 카드마다 하던 일(쓰던 답글 · 고치던 글 · 보내는 중 · 안 된 까닭)을 든다.
+// 의견 칸 — 열린 수 · 거르기(열린 것/모두 · 사람 · 이 문단만)와 카드 목록. 자료 · 고른 카드 · 처리기 · 카드마다 하던 일(쓰던 답글 · 고치던 글 · 보내는 중 · 안 된 까닭)은 부르는 쪽(검토 화면 · 편집 화면)이 주고, 여기서는 거르기만 든다.
 // 고른 카드와 하던 일이 있는 카드는 거르기에 걸려도 남기고, 그 사이 지워진 의견에 쓰던 글은 목록 위에 까닭과 함께 남긴다. 밖에서 고르면(미리보기의 칠한 글 · 주소의 ?thread) 그 카드로 굴린다.
 "use client";
 
@@ -21,9 +21,9 @@ import {
   readUnsentText,
   type ThreadRequest,
 } from "@/lib/review-model";
-import { useCardWork, type CardWorkStore } from "@/lib/use-card-work";
 import { useFocusMove } from "@/lib/use-focus-move";
 import { useReveal } from "@/lib/use-reveal";
+import type { CardWorkStore } from "@/lib/use-unsent-work";
 
 import { ThreadCard } from "./thread-card";
 import { UnsentNote } from "./unsent-note";
@@ -38,7 +38,7 @@ interface ThreadPanelProps {
   focusKey?: string | null; // 이 값이 바뀌면 고른 카드로 포커스를 — 방금 남긴 의견(쓰기 칸이 사라진 자리)
   focusBlockId: string | null; // "이 문단만"의 문단 — 고른 의견 · 누른 문단(편집 화면이면 커서의 블록), 없으면 단추가 꺼진다
   canWrite: boolean; // 새 의견을 남길 수 있는가 — 빈 목록의 안내 글만 가른다
-  work?: CardWorkStore; // 카드마다 하던 일(use-card-work) — 칸이 내려가도 남겨야 하는 화면이 위에서 들고 넘긴다. 없으면 칸이 스스로 든다
+  work: CardWorkStore; // 카드마다 하던 일(use-unsent-work) — 칸이 내려가도 남는다
   hiddenActions?: readonly ThreadAction[];
   buildOpenHref?: (thread: ThreadView) => string;
   top?: ReactNode; // 거르기 위 — 편집 화면의 차수 요약 자리
@@ -69,8 +69,7 @@ export function ThreadPanel({
   const [personId, setPersonId] = useState<string | null>(null);
   const [isBlockOnly, setIsBlockOnly] = useState(false);
   const [list, setList] = useState<HTMLDivElement | null>(null);
-  const ownWork = useCardWork();
-  const { works, update } = work ?? ownWork;
+  const { works, update } = work;
 
   const people = useMemo(() => listThreadPeople(threads ?? []), [threads]);
   const shownPerson = people.some((person) => person.login_id === personId) ? personId : null; // 그 사람의 의견이 모두 지워졌으면 모두로

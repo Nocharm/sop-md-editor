@@ -10,7 +10,19 @@ from app.db import SessionLocal
 from app.review.models import ReviewNotice
 from app.settings import settings
 from tests.documents import DocIds, as_user, run_async
-from tests.review import AUTHOR, OTHER, REVIEWER, call_thread, comment, list_threads, make_review, suggest, write_source
+from tests.review import (
+    AUTHOR,
+    OTHER,
+    REVIEWER,
+    call_thread,
+    comment,
+    get_overview,
+    list_threads,
+    make_review,
+    patch_round,
+    suggest,
+    write_source,
+)
 
 SECOND = "dev.admin"  # 둘째 검토자
 
@@ -114,6 +126,38 @@ def test_accepting_tells_the_reviewer_and_the_other_author(client: TestClient, m
 
     assert accepted == [(REVIEWER, "accepted", AUTHOR), (OTHER, "follow_up", AUTHOR)] and undone == [(REVIEWER, "reopened", AUTHOR)]
     assert take_notices(client) == [(AUTHOR, "resolved", OTHER)]
+
+
+def test_a_follow_up_that_changed_its_meaning_is_told_again(client: TestClient, mail_on: None) -> None:
+    ids = make_two_reviewers(client)
+    thread = suggest(client, ids, "±0.5%", "±0.3%")
+    write_source(client, ids, thread["id"], "accept")
+    [follow_up] = [item for item in list_threads(client, ids)["threads"] if item["kind"] == "follow_up"]
+    call_thread(client, follow_up["id"], "messages", OTHER, body="곧 고칠게요")
+    take_notices(client)
+
+    write_source(client, ids, thread["id"], "unaccept")
+    undone = take_notices(client)
+    write_source(client, ids, thread["id"], "accept")
+
+    assert undone == [(REVIEWER, "reopened", AUTHOR), (OTHER, "follow_up", AUTHOR)]  # "따라 고치세요"가 "되돌리세요"로
+    assert take_notices(client) == [(REVIEWER, "accepted", AUTHOR), (OTHER, "follow_up", AUTHOR)]
+
+
+def test_people_dropped_from_the_round_hear_nothing_more(client: TestClient, mail_on: None) -> None:
+    """뺀 사람의 의견과 답글은 남는다 — 그 뒤의 일은 그 사람에게 알리지 않는다."""
+    ids = make_two_reviewers(client)
+    asked, suggested = comment(client, ids, "질문", SECOND), suggest(client, ids, "±0.5%", "±0.3%")
+    call_thread(client, suggested["id"], "messages", SECOND, body="찬성")
+    round_id = get_overview(client, ids.revision_id)["rounds"][0]["id"]
+    assert patch_round(client, round_id, reviewers=[REVIEWER]).status_code == 200
+    take_notices(client)
+
+    call_thread(client, asked["id"], "resolve", applied=False)
+    call_thread(client, suggested["id"], "messages", AUTHOR, body="받겠습니다")
+    write_source(client, ids, suggested["id"], "accept")
+
+    assert take_notices(client) == [(REVIEWER, "accepted", AUTHOR), (REVIEWER, "reply", AUTHOR), (OTHER, "follow_up", AUTHOR)]
 
 
 def test_deleted_words_are_not_announced(client: TestClient, mail_on: None) -> None:

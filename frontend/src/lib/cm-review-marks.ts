@@ -17,7 +17,7 @@ interface ReviewSpot {
   id: number;
   isOpen: boolean;
   from: number;
-  to: number; // from과 같으면 글 자리를 모른다(낡음 · 서식에 걸림) — 그때 from은 문단 첫 줄 머리
+  to: number; // from과 같으면 글 자리를 모른다(낡음 · 서식에 걸림) — 그때 from은 문단 첫 줄 안
 }
 
 interface ReviewMarks {
@@ -50,12 +50,8 @@ function buildSpots(threads: readonly ThreadView[], doc: Text): ReviewSpot[] {
   });
 }
 
-// 표시 양 끝에 붙여 친 글은 밖에 둔다. 글 자리를 모르는 것은 줄 머리에 친 글의 앞에 남는다(그 줄 안의 글이다)
+// 표시 양 끝에 붙여 친 글은 밖에 둔다. 글 자리를 모르는 것도 앞에 친 글 뒤로 — 문단 앞에 새 문단을 넣어도 그 문단을 가리키게
 function mapSpot(spot: ReviewSpot, changes: ChangeDesc): ReviewSpot {
-  if (spot.from === spot.to) {
-    const head = changes.mapPos(spot.from, -1);
-    return { ...spot, from: head, to: head };
-  }
   const from = changes.mapPos(spot.from, 1);
   return { ...spot, from, to: Math.max(from, changes.mapPos(spot.to, -1)) };
 }

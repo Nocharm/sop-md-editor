@@ -7,7 +7,7 @@ import { describeApiError } from "@/lib/api";
 import type { ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT, type Lang, type Translate } from "@/lib/i18n";
-import { toSingleLine } from "@/lib/review-model";
+import { getTaskKey, toSingleLine } from "@/lib/review-model";
 
 const LISTED_THREADS = 5; // 개 — 나머지는 수만 적는다. 모두는 의견 칸에서 본다
 
@@ -20,8 +20,9 @@ interface FreezeThreadsDialogProps {
 }
 
 function describeThread(thread: ThreadView, lang: Lang, t: Translate): string {
-  const who = thread.kind === "follow_up" ? t("review.follow-up") : displayPersonNameForLang(thread.created_by, lang);
-  const quote = thread.quote || thread.origin?.quote; // 따라 고칠 것은 문단 전체라, 다른 언어에서 받은 글로 알아보게
+  const taskKey = getTaskKey(thread);
+  const who = taskKey !== null ? t(taskKey) : displayPersonNameForLang(thread.created_by, lang);
+  const quote = thread.quote || thread.origin?.quote; // 따라 고칠 것 · 되돌릴 일은 문단 전체라, 다른 언어의 글로 알아보게
   if (quote) return `${who} — “${toSingleLine(quote)}”`;
   return `${who} — ${t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")}`;
 }

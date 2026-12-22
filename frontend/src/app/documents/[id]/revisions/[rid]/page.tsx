@@ -89,9 +89,9 @@ export default function RevisionEditorPage() {
   const initialTop = parseTop(searchParams.get("top"));
   const requestedThread = searchParams.get("thread"); // 검토 화면의 "편집 화면에서 열기" · 얼리기 앞의 "의견 보기"
   const requestedThreadId = requestedThread !== null && /^\d+$/.test(requestedThread) ? Number(requestedThread) : null;
-  // 언어를 바꾸거나 얼리거나 저장된 글로 다시 열면 편집기가 새로 뜬다(key) — 보던 칸과 쓰던 의견 · 답글은 여기서 들어 남긴다
-  const sideWork = useSideWork(lang ?? "", requestedThreadId === null ? "preview" : "threads");
-  useLeaveWarning(sideWork.cards.hasUnsent || sideWork.compose.hasUnsent);
+  // 언어를 바꾸거나 얼리거나 저장된 글로 다시 열면 편집기가 새로 뜬다(key) — 보던 칸은 여기서 들어 남긴다. 쓰던 의견 · 답글은 다른 화면에 다녀와도 남는다(unsent-work)
+  const sideWork = useSideWork(revisionId, lang ?? null, requestedThreadId !== null);
+  useLeaveWarning(sideWork.hasUnsent);
 
   function openSource(nextLang: DocLang, line: number, top?: number) {
     router.push(buildSourceHref(params.id, revisionId, nextLang, line, top));
