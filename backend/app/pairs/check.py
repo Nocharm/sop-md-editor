@@ -1,15 +1,19 @@
-"""짝 검사(D24) — 두 언어 원문을 같은 블록 표지로 짝지어 어긋남을 이쪽(mine) 원문의 줄 · 표지 · 고침으로 낸다.
+"""짝 검사(D24) — 두 언어 원문을 같은 블록 표지로 짝지어 어긋남을 이쪽(mine) 원문의 줄 · 표지 · 고침으로 낸다(흐름도의 모양은 flowcharts.py).
 미리보기 · 얼림 · 짝 보기가 이 판정 하나를 쓴다. 순수 — stdlib · 방언 · 조항 번호 읽기만(tests/pairs/test_check_pairs.py가 import를 본다)."""
 
 import bisect
 import re
-from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import cached_property
-from typing import Any
+from typing import Any, TypeVar
 
 from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, build_doc_tree, parse_document
+from app.dialect.flowchart.check import shorten_label, sketch_box
+from app.dialect.flowchart.labels import list_labels
+from app.dialect.flowchart.types import Flowchart
+from app.pairs.flowcharts import check_flowchart_shape, format_flowchart_names, read_pair_chart
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
 from app.pairs.units import UnitGroups, compare_unit_groups, format_unit_values, read_unit_groups
 from app.pairs.wrong_lang import has_untranslated_row, is_wrong_lang_text
@@ -21,14 +25,14 @@ PRIMARY_LANG = "en"  # 차례 판정의 기준 — 두 쪽 검사가 같은 블�
 SHOWN_NUMBERS = 5  # pair_numbers 문구에 쪽마다 보이는 수 — 넘으면 "…"를 붙인다
 EMPTY_VALUE = "—"  # 끼울 값이 없을 때(빈 머리 칸 · 아이콘 없음 · 번호 없음) — 문구가 "이쪽 , 다른 언어 4"처럼 비지 않게
 _LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart"})  # 표지 블록(BlockRef)이 되는 나무 노드 — compare.py와 같다
-_UNREAD_KINDS = frozenset({"code", "flowchart"})  # 글을 번역하지 않는 블록 — 수 · 같은 글을 보지 않는다
 _FALLBACK_KINDS = {"heading": "heading", "paragraph": "para", "table": "table", "fence": "code"}  # 나무 노드를 못 찾은 블록의 종류
-_WORD_RE = re.compile(r"[^\W\d_]{2,}")  # 글자 둘 이상 이어진 낱말 — "N/A" · 숫자 · 기호만인 블록은 두 언어가 같아도 된다
+_WORD_RE = re.compile(r"[^\W\d_]{2,}|[가-힣]")  # 글자 둘 이상 이어진 낱말, 한글은 한 글자도("예" · "끝") — "N/A" · 숫자 · 기호만인 글은 두 언어가 같아도 된다
 _QUOTE_HEAD_RE = re.compile(r"(?:[ \t]*>)*")  # 넣는 블록 첫 줄의 인용 머리 — 앞뒤 빈 줄도 그 인용 안의 빈 줄(">")이어야 인용이 끊기지 않는다
 _LAYER_TOKENS = frozenset({"bullet_list", "ordered_list", "list_item", "blockquote"})  # 블록을 둘러싸는 겹의 토큰(_open · _close 앞) — 상자 container_*와 함께
 _LEAF_TOKENS = frozenset({"heading_open", "paragraph_open", "table_open", "fence"})  # 표지 블록(BlockRef)이 되는 토큰 — 방언 collect_blocks와 같다
 
 Node = dict[str, Any]
+Value = TypeVar("Value")
 
 
 @dataclass(frozen=True)
@@ -38,22 +42,38 @@ class _TableShape:
 
 
 @dataclass(frozen=True)
-class _Block:
-    ref: BlockRef
-    kind: str  # 나무 노드 종류 — heading · para · figure · table · code · flowchart
-    level: int | None  # 제목 단계
-    clause: tuple[int, ...] | None  # 제목 · 문단 맨 앞 조항 번호(마디)
-    text: str  # 공백을 모은 블록 글(인라인 글 · 표는 모든 칸) — 코드 · 흐름도는 빈 글
-    numbers: tuple[float, ...]  # 블록 글의 수 — 제목 · 7마디 번호 문단의 조항 번호는 pair_heading이 보므로 뺀다
-    counted: str  # numbers를 읽은 글(조항 번호를 뺌, 공백은 그대로) — 단위도 여기서 읽는다(pair_units)
-    icons: tuple[str, ...]
-    table: _TableShape | None
+class _Text:
+    """두 언어를 견주는 글 하나 — 블록 글 전체, 흐름도는 상자 · 화살표 글마다. 상자 하나가 문단 하나 몫이라 모아서 견주면 두 상자의 값이 서로
+    바뀐 것을 놓친다."""
+
+    text: str  # 공백을 모은 글(인라인 글 · 표는 모든 칸)
+    counted: str  # 수 · 단위를 읽는 글 — 제목 · 7마디 번호 문단의 조항 번호는 pair_heading이 보므로 빼고, 공백은 그대로
+    line: int
     rows: tuple[str, ...] = ()  # 표의 줄마다 글 — 번역 안 된 줄이 있는지(pair_wrong_lang)
+    name: str = ""  # 흐름도 글의 이름 — 문구에 보인다([격리] · "아니오")
+    is_arrow: bool = False
+    is_written: bool = True  # 거짓이면 글을 적지 않아 id가 보이는 흐름도 상자 — 적은 쪽과는 견줄 글이 없다(모양 검사가 빠진 글로 알린다)
+
+    @cached_property
+    def numbers(self) -> tuple[float, ...]:
+        """글의 수 — 단위와 함께 처음 물을 때 한 번. 캐시에 둔 다른 언어 쪽(D30)은 미리보기마다 다시 읽지 않는다."""
+        return tuple(extract_numbers(self.counted))
 
     @cached_property
     def units(self) -> UnitGroups:
-        """수마다 붙은 단위 — 처음 물을 때 한 번. 캐시에 둔 다른 언어 쪽(D30)은 미리보기마다 다시 읽지 않는다."""
         return read_unit_groups(self.counted)
+
+
+@dataclass(frozen=True)
+class _Block:
+    ref: BlockRef
+    kind: str  # 나무 노드 종류 — heading · para · figure · table · code · flowchart
+    level: int | None = None  # 제목 단계
+    clause: tuple[int, ...] | None = None  # 제목 · 문단 맨 앞 조항 번호(마디)
+    texts: Mapping[str, _Text] = field(default_factory=dict)  # 짝 열쇠 → 글 — 열쇠는 흐름도만 상자 · 화살표 이름(list_labels), 그 밖은 빈 글 하나. 코드 · 읽지 못한 흐름도는 견줄 글이 없다
+    icons: tuple[str, ...] = ()
+    table: _TableShape | None = None
+    chart: Flowchart | None = None  # 읽은 흐름도 — 모양을 견준다
 
 
 @dataclass(frozen=True)
@@ -112,7 +132,7 @@ def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
     for block_id, block in ours.items():
         partner = theirs.get(block_id)
         if partner is not None:
-            issues.extend(_check_pair(block, partner, lang=mine.lang, is_in_order=block_id not in out_of_order))
+            issues.extend(_check_pair(block, partner, mine, is_in_order=block_id not in out_of_order))
     return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
 
 
@@ -324,8 +344,8 @@ def _find_in_order(values: Sequence[int]) -> set[int]:
     return kept
 
 
-def _check_pair(block: _Block, partner: _Block, *, lang: str, is_in_order: bool) -> list[Issue]:
-    """같은 표지의 두 블록 — 종류가 다르면 제목 · 표 모양은 견주지 않는다(종류가 먼저 맞아야 한다)."""
+def _check_pair(block: _Block, partner: _Block, mine: PairSide, *, is_in_order: bool) -> list[Issue]:
+    """같은 표지의 두 블록 — 종류가 다르면 제목 · 표 · 흐름도의 모양은 견주지 않는다(종류가 먼저 맞아야 한다)."""
     line, block_id = block.ref.line_start, block.ref.id
     issues: list[Issue] = []
     if block.kind != partner.kind:
@@ -338,31 +358,68 @@ def _check_pair(block: _Block, partner: _Block, *, lang: str, is_in_order: bool)
             issues.append(Issue("pair_table_size", "block", line, {"mine": mine_size, "other": other_size}, block_id))
         elif block.table.spans != partner.table.spans:
             issues.append(Issue("pair_table_merge", "block", line, block_id=block_id))
+    elif block.chart is not None and partner.chart is not None:
+        shape = check_flowchart_shape(mine.parsed, block.ref, block.chart, partner.chart)
+        if shape is not None:
+            issues.append(shape)
     if block.icons != partner.icons:
         issues.append(Issue("pair_icons", "block", line, {"mine": _join(block.icons), "other": _join(partner.icons)}, block_id))
     if not is_in_order:
         issues.append(Issue("pair_order", "block", line, block_id=block_id))
-    if block.kind in _UNREAD_KINDS or partner.kind in _UNREAD_KINDS:
-        return issues
-    mine_left, other_left = find_unmatched_numbers(block.numbers, partner.numbers)
-    if mine_left or other_left:
-        issues.append(Issue("pair_numbers", "warn", line, {"mine": _format_numbers(mine_left), "other": _format_numbers(other_left)}, block_id))
-    if block.numbers and partner.numbers:  # 안 맞는 수가 따로 있어도 본다 — "1일 1회 30분" ↔ "once a day for 30 hours"
-        mine_units, other_units = compare_unit_groups(block.units, partner.units)
-        if mine_units:
-            issues.append(Issue("pair_units", "warn", line, {"mine": format_unit_values(mine_units), "other": format_unit_values(other_units)}, block_id))
-    if block.text == partner.text:
-        if _WORD_RE.search(block.text):
-            issues.append(Issue("pair_same_text", "warn", line, block_id=block_id))
-    elif _is_left_untranslated(block, lang):  # 글이 같으면 위가 맡는다 — 이쪽 블록만(남은 글이 있는 쪽)
-        issues.append(Issue("pair_wrong_lang", "warn", line, block_id=block_id))
+    issues.extend(_check_texts(block, partner, mine.lang))
     return issues
 
 
-def _is_left_untranslated(block: _Block, lang: str) -> bool:
-    if lang == "en" and block.table is not None:  # 두 언어를 함께 적은 표가 있어 표는 줄마다 본다
-        return has_untranslated_row(block.rows)
-    return is_wrong_lang_text(block.text, lang)
+def _check_texts(block: _Block, partner: _Block, lang: str) -> list[Issue]:
+    """글 검사(모두 경고) — 짝인 글끼리 견주고, 걸린 것은 코드마다 이슈 하나로 모은다(줄은 걸린 첫 글). 짝이 없는 흐름도 글은 모양 검사가 이미 알린다."""
+    block_id = block.ref.id
+    issues: list[Issue] = []
+    pairs = [(text, partner.texts[key]) for key, text in block.texts.items() if key in partner.texts and text.is_written == partner.texts[key].is_written]
+    same = [ours for ours, theirs in pairs if ours.text == theirs.text]
+    differing = [(ours, theirs) for ours, theirs in pairs if ours.text != theirs.text]
+    numbers = _gather_gaps((ours.line, *find_unmatched_numbers(ours.numbers, theirs.numbers)) for ours, theirs in differing)
+    if numbers is not None:
+        line, mine_left, other_left = numbers
+        issues.append(Issue("pair_numbers", "warn", line, {"mine": _format_numbers(mine_left), "other": _format_numbers(other_left)}, block_id))
+    # 안 맞는 수가 따로 있어도 단위를 본다 — "1일 1회 30분" ↔ "once a day for 30 hours"
+    units = _gather_gaps((ours.line, *compare_unit_groups(ours.units, theirs.units)) for ours, theirs in differing if ours.numbers and theirs.numbers)
+    if units is not None:
+        line, mine_units, other_units = units
+        issues.append(Issue("pair_units", "warn", line, {"mine": format_unit_values(mine_units), "other": format_unit_values(other_units)}, block_id))
+    if same and len(same) == len(block.texts) == len(partner.texts):  # 통째로 같다 — 사본 그대로다(D23)
+        if any(_WORD_RE.search(text.text) for text in same):
+            issues.append(Issue("pair_same_text", "warn", block.ref.line_start, block_id=block_id))
+    elif untranslated := [text for text in same if _should_translate(text)]:  # 흐름도의 몇 상자만 같다 — 모양 고침이 들여온 다른 언어 글도 여기서 드러난다
+        names = format_flowchart_names([text.name for text in untranslated])
+        issues.append(Issue("pair_flowchart_text", "warn", untranslated[0].line, {"boxes": names}, block_id))
+    left = next((ours for ours, _ in differing if _is_left_untranslated(ours, lang)), None)  # 이쪽 글만 — 남은 글이 있는 쪽에
+    if left is not None:
+        issues.append(Issue("pair_wrong_lang", "warn", left.line, block_id=block_id))
+    return issues
+
+
+def _gather_gaps(gaps: Iterable[tuple[int, Sequence[Value], Sequence[Value]]]) -> tuple[int, list[Value], list[Value]] | None:
+    """글마다의 (줄, 이쪽에 남은 것, 다른 언어에 남은 것)을 하나로 — 줄은 처음 어긋난 글의 것, 어긋난 글이 없으면 None."""
+    found = [gap for gap in gaps if gap[1] or gap[2]]
+    if not found:
+        return None
+    return found[0][0], [value for _, mine, _ in found for value in mine], [value for _, _, other in found for value in other]
+
+
+def _should_translate(text: _Text) -> bool:
+    """두 언어에 똑같이 든 흐름도 글이 번역하지 않은 것인지. 화살표의 Yes · No · OK는 한국어 문서도 그대로 쓰는 답이라, 화살표는 한쪽 언어로 보아
+    분명히 다른 말일 때만(영어 쪽의 "아니오")."""
+    if text.is_arrow:
+        return is_wrong_lang_text(text.text, "en") or is_wrong_lang_text(text.text, "ko")
+    return _WORD_RE.search(text.text) is not None
+
+
+def _is_left_untranslated(text: _Text, lang: str) -> bool:
+    """표만 줄마다 본다 — 두 언어를 함께 적은 표(용어 | Term)가 있어서다. 흐름도는 상자가 문장이라 문단처럼 보되 상자마다 본다: 줄 규칙(영어 낱말이 하나도
+    없는 줄)을 쓰면 반만 옮긴 상자("Check 온도")를 놓치고, 모아서 보면 한국어 상자들 사이의 영어 상자 하나를 놓친다."""
+    if lang == "en" and text.rows:
+        return has_untranslated_row(text.rows)
+    return is_wrong_lang_text(text.text, lang)
 
 
 def _is_heading_different(block: _Block, partner: _Block) -> bool:
@@ -423,10 +480,14 @@ def _collect_leaf_nodes(tree: DocTree) -> dict[int, Node]:
 
 
 def _read_block(ref: BlockRef, node: Node | None) -> _Block:
-    """견줄 값을 한 번에 — 종류 · 제목 단계와 번호 · 글 · 수 · 아이콘 · 표 모양."""
+    """견줄 값을 한 번에 — 종류 · 제목 단계와 번호 · 글 · 아이콘 · 표와 흐름도의 모양."""
     if node is None:  # 나무가 표지 블록마다 노드를 두므로 오지 않는다 — 와도 짝은 짓고 견줄 글이 없을 뿐
-        return _Block(ref, _FALLBACK_KINDS[ref.kind], None, None, "", (), "", (), None)
+        return _Block(ref, _FALLBACK_KINDS[ref.kind])
     kind = node["t"]
+    if kind == "code":
+        return _Block(ref, kind)
+    if kind == "flowchart":
+        return _read_flowchart(ref, node)
     texts: list[str] = []
     icons: list[str] = []
     table = None
@@ -440,7 +501,7 @@ def _read_block(ref: BlockRef, node: Node | None) -> _Block:
             rows.append("".join(texts[first:]))
         spans = tuple(tuple((cell["cs"], cell["rs"]) for cell in row["cells"]) for row in node["rows"])
         table = _TableShape((len(node["rows"]), len(node["aligns"]), node["header_rows"]), spans)
-    elif kind not in _UNREAD_KINDS:
+    else:
         _read_inlines(node["c"], texts, icons)
     text = "".join(texts).strip()
     clause = read_clause_number(text) if kind in ("heading", "para") else None
@@ -452,13 +513,24 @@ def _read_block(ref: BlockRef, node: Node | None) -> _Block:
         kind=kind,
         level=node.get("level"),
         clause=clause[0] if clause is not None else None,
-        text=" ".join(text.split()),
-        numbers=tuple(extract_numbers(counted)),
-        counted=counted,
+        texts={"": _Text(" ".join(text.split()), counted, ref.line_start, tuple(rows))},
         icons=tuple(icons),
         table=table,
-        rows=tuple(rows),
     )
+
+
+def _read_flowchart(ref: BlockRef, node: Node) -> _Block:
+    """흐름도의 글은 검토의 블록 글과 같은 것(list_labels — 상자 글 다음에 화살표 글)을 하나씩 — 이름이 두 언어의 짝 열쇠다."""
+    chart = read_pair_chart(node)
+    if chart is None:
+        return _Block(ref, node["t"])
+    boxes = {box.id: box for box in chart.boxes}
+    texts: dict[str, _Text] = {}
+    for label in list_labels(chart):
+        name = f'"{shorten_label(label.text)}"' if label.is_arrow else sketch_box(boxes[label.name])
+        text, line = " ".join(label.text.split()), ref.line_start + 1 + label.line
+        texts[label.name] = _Text(text, label.text, line, name=name, is_arrow=label.is_arrow, is_written=label.is_written)
+    return _Block(ref, node["t"], texts=texts, chart=chart)
 
 
 def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str]) -> None:

@@ -1,6 +1,8 @@
 """두 흐름도 견주기 — 다른 언어의 모양에 맞추기(짝 고침)와 판 비교 표시."""
 
-from app.dialect.flowchart.change import FlowchartDiff, align_flowchart, diff_flowchart, list_arrow_keys
+import pytest
+
+from app.dialect.flowchart.change import FlowchartDiff, align_flowchart, diff_flowchart, index_arrows, list_arrow_keys, list_lost_texts
 from app.dialect.flowchart.mermaid import format_flowchart, read_flowchart
 from app.dialect.flowchart.types import Arrow, Box, Flowchart
 
@@ -70,6 +72,46 @@ def test_my_arrow_text_wins_over_other_text() -> None:
     mine = Flowchart("TD", (Box("a", "process", "가"), Box("b", "process", "나")), (Arrow("a", "b", "그렇다"),))
     other = Flowchart("TD", (Box("a", "process", "x"), Box("b", "process", "y")), (Arrow("a", "b", "Yes"),))
     assert align_flowchart(mine, other).arrows[0].text == "그렇다"
+
+
+def test_an_empty_box_here_takes_the_other_text() -> None:
+    mine = Flowchart("TD", (Box("a", "process", ""), Box("b", "process", "나")), ())
+    other = Flowchart("TD", (Box("a", "process", "x"), Box("b", "process", "")), ())
+    assert [box.text for box in align_flowchart(mine, other).boxes] == ["x", "나"]  # 이쪽이 비었으면 다른 쪽 글, 다른 쪽이 비어도 이쪽 글
+
+
+def test_a_box_that_only_shows_its_id_has_no_text_of_its_own() -> None:
+    mine, other = read('flowchart TD\n  a --> b["나"]\n  a --> c'), read('flowchart TD\n  a["x"] --> b["y"]')
+    assert [box.text for box in align_flowchart(mine, other).boxes] == ["x", "나"]
+    assert list_lost_texts(mine, other) == []  # c는 id뿐이라 지워질 글이 없다
+
+
+YES_NO = 's{"Pass?"} -->|"Yes"| t["End"]\n  s -->|"No"| u["Quarantine"] --> t'
+
+
+@pytest.mark.parametrize(
+    ("mine", "other", "labels", "lost"),
+    [
+        pytest.param(YES_NO, 's{"적합?"} -->|"예"| x["서명"] --> t["끝"]\n  s -->|"아니오"| u["격리"] --> t', {"s>x": "Yes", "s>u": "No"}, [], id="a box put on the arrow"),
+        pytest.param(YES_NO, 's{"적합?"} -->|"예"| x["서명"] --> y["날짜"] --> t["끝"]\n  s -->|"아니오"| u["격리"] --> t', {"s>x": "Yes", "s>u": "No"}, [], id="two boxes put on it"),
+        pytest.param('s{"Pass?"} -->|"Yes"| x["Sign"] --> t["End"]\n  s -->|"No"| u["Quarantine"]', 's{"적합?"} -->|"예"| t["끝"]\n  s -->|"아니오"| u["격리"]', {"s>t": "Yes", "s>u": "No"}, ["Sign"], id="a box taken out"),
+        pytest.param(YES_NO, 's{"적합?"} -->|"예"| t["끝"]\n  s -->|"보류"| v["보류함"] --> t', {"s>t": "Yes", "s>v": "보류"}, ["Quarantine", "No"], id="another branch instead"),
+        pytest.param(YES_NO, 's{"적합?"} -->|"예"| t["끝"] --> u["격리"]\n  s -->|"아니오"| s', {"s>t": "Yes", "s>s": "아니오"}, ["No"], id="the arrow goes to another box"),
+        pytest.param(YES_NO, 's{"적합?"} -->|"검토"| x{"다시?"} --> t["끝"]\n  x --> u["격리"] --> t', {"s>x": "검토"}, ["Yes", "No"], id="two answers for one arrow"),
+        pytest.param(YES_NO, 's{"적합?"} --> x["서명"] -->|"예"| t["끝"]\n  s -->|"아니오"| u["격리"] --> t', {"s>x": "", "x>t": "예", "s>u": "No"}, ["Yes"], id="the answer moved to the second half"),
+        pytest.param(YES_NO, 's{"적합?"} -->|"보류"| t["끝"]\n  s -->|"예"| t\n  s -->|"아니오"| u["격리"] --> t', {"s>t": "보류", "s>t#2": "예", "s>u": "No"}, ["Yes"], id="a second arrow between the same two"),
+    ],
+)
+def test_an_answer_follows_its_arrow_over_a_box_put_in_or_taken_out(mine: str, other: str, labels: dict[str, str], lost: list[str]) -> None:
+    """상자를 끼우거나 빼면 화살표의 끝만 바뀐다 — 판단의 답은 따라간다. 하나로 정해지지 않거나 뜻이 바뀌었을 수 있으면 다른 쪽 글을 두고 사라진 글로 알린다 —
+    잘못 이으면 "예"와 "아니오"가 소리 없이 뒤바뀐다."""
+    ours, theirs = read("flowchart TD\n  " + mine), read("flowchart TD\n  " + other)
+
+    aligned = align_flowchart(ours, theirs)
+
+    found = {f"{source}>{target}" + (f"#{nth + 1}" if nth else ""): arrow.text for (source, target, nth), arrow in index_arrows(aligned).items()}
+    assert labels.items() <= found.items()
+    assert [part.text for part in list_lost_texts(ours, theirs)] == lost
 
 
 def test_arrow_keys_tell_apart_arrows_between_the_same_two() -> None:

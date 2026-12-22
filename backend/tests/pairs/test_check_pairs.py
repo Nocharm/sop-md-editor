@@ -244,8 +244,12 @@ def test_pair_icons_numbers_same_text() -> None:
     ]
     assert check_bodies("## 6.2 Weighing {#b-h001}\n", "## 6.2 Weighing {#b-h001}\n") == [("pair_same_text", "warn", {})]
     assert check_bodies("N/A {#b-p001}\n", "N/A {#b-p001}\n") == []
-    flow = "{{#b-f001}}\n```mermaid\nA[{n} min] --> B\n```\n"
-    assert check_bodies(flow.format(n=30), flow.format(n=45)) == []  # 흐름도 · 코드 글은 수 · 같은 글을 보지 않는다
+    assert check_bodies("끝. {#b-p001}\n", "끝. {#b-p001}\n") == [("pair_same_text", "warn", {})]  # 한글은 한 글자도 낱말이다
+    code = "{{#b-f001}}\n```text\nwait {n} min\n```\n"
+    assert check_bodies(code.format(n=30), code.format(n=45)) == []  # 코드 글은 수 · 같은 글을 보지 않는다
+    # 흐름도는 이제 본다(D49) — 2단계에는 그림의 글을 읽지 못해 쉬었다. "30분" ↔ "45분"은 흐름도에서도 가장 위험하다. 나머지는 test_flowchart_pairs.py
+    flow = "{{#b-f001}}\n```mermaid\nflowchart TD\nA[{n} min] --> B\n```\n"
+    assert check_bodies(flow.format(n=30), flow.format(n=45)) == [("pair_numbers", "warn", {"mine": "30", "other": "45"})]
 
 
 def test_pair_order_uses_english_order_on_both_sides() -> None:
@@ -290,9 +294,9 @@ def test_a_repeated_marker_pairs_its_first_block() -> None:
 
 def test_pair_checks_are_pure() -> None:
     stdlib_ok = {"bisect", "collections", "dataclasses", "decimal", "functools", "math", "re", "typing", "unicodedata"}
-    app_ok = {"app.dialect", "app.pairs.check", "app.pairs.numbers", "app.pairs.units", "app.pairs.wrong_lang", "app.templates.numbering"}
+    app_ok = {"app.dialect", "app.pairs.check", "app.pairs.flowcharts", "app.pairs.numbers", "app.pairs.units", "app.pairs.wrong_lang", "app.templates.numbering"}
     root = pathlib.Path(__file__).resolve().parents[2] / "app" / "pairs"
-    for path in (root / name for name in ("__init__.py", "numbers.py", "units.py", "wrong_lang.py", "check.py")):
+    for path in (root / name for name in ("__init__.py", "numbers.py", "units.py", "wrong_lang.py", "flowcharts.py", "check.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
             for name in names:

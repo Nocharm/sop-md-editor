@@ -71,7 +71,7 @@ _SHAPES: tuple[tuple[str, tuple[str, ...], BoxKind, bool], ...] = (
 _SHAPE_PATTERNS = {
     (opener, closer): re.compile(rf"[ \t]*{_TEXT}[ \t]*{re.escape(closer)}") for opener, closers, _, _ in _SHAPES for closer in closers
 }
-_WRAPS: dict[BoxKind, tuple[str, str]] = {"process": ("[", "]"), "decision": ("{", "}"), "terminal": ("([", "])")}
+BOX_WRAPS: dict[BoxKind, tuple[str, str]] = {"process": ("[", "]"), "decision": ("{", "}"), "terminal": ("([", "])")}  # 상자 종류마다 쓰는 괄호 — 문구의 상자 이름(check.py sketch_box)도 이것
 _BREAK_RE = re.compile(r"<br\s*/?>|\\n", re.IGNORECASE)  # v13은 글자로 적은 \n도 줄바꿈으로 읽는다
 _HASH_CODE_RE = re.compile(r"#(\w+);")
 # 글자 참조 하나 — #이름; · #숫자; · &이름 · &#숫자; · &#x16진수; . 숫자는 우리 도우미가 풀고(html.unescape는 자릿수 상한이 없다), 이름만 html이 푼다
@@ -440,7 +440,7 @@ def format_flowchart(chart: Flowchart) -> str:
     if chart.cells:
         lines.append("    %% grid " + " ".join(f"{b.id}:{chart.cells[b.id][0]},{chart.cells[b.id][1]}" for b in chart.boxes if b.id in chart.cells))
     for box in chart.boxes:
-        opener, closer = _WRAPS[box.kind]
+        opener, closer = BOX_WRAPS[box.kind]
         lines.append(f'    {box.id}{opener}"{escape_label(box.text)}"{closer}')
     for arrow in chart.arrows:
         label = f'|"{escape_label(arrow.text)}"|' if arrow.text else ""

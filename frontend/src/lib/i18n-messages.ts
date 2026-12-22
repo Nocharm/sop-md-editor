@@ -746,10 +746,10 @@ const EN: Record<string, string> = {
   "check.pair_units": "The same numbers carry different units: {mine} here, {other} in the other language. Check the translation.",
   "check.pair_wrong_lang": "This text does not look like it is written in this document's language — some of the other language may be left over. Translate it, or leave it if it is a name or a standard term.",
   "check.pair_header_lang": "The {field} in the header does not look like it is written in this document's language. Translate it, or leave it if it is a name or a standard term.",
-  "check.pair_flowchart_boxes": "The flowchart boxes differ: {mine} here, {other} in the other language. Fix takes the other shape and keeps the text here.",
-  "check.pair_flowchart_arrows": "The flowchart arrows differ: {mine} here, {other} in the other language. Fix takes the other shape and keeps the text here.",
-  "check.pair_flowchart_layout": "The flowchart is laid out differently in the other language. Fix takes the other layout.",
-  "check.pair_flowchart_text": "These flowchart boxes have the same text in both languages: {boxes}. Translate them, or leave them if they really are the same.",
+  "check.pair_flowchart_boxes": "The flowchart boxes differ: {mine} here, {other} in the other language. Fix takes the other shape and keeps the text here. If this side is right, fix the other language instead.",
+  "check.pair_flowchart_arrows": "The flowchart arrows differ: {mine} here, {other} in the other language. Fix takes the other shape and keeps the text here. If this side is right, fix the other language instead.",
+  "check.pair_flowchart_layout": "The flowchart is laid out differently in the other language. Fix takes the other layout. If this side is right, fix the other language instead.",
+  "check.pair_flowchart_text": "These flowchart texts are the same in both languages: {boxes}. Translate them, or leave them if they really are the same.",
 };
 
 const KO: Record<string, string> = {
@@ -1495,10 +1495,10 @@ const KO: Record<string, string> = {
   "check.pair_units": "같은 숫자에 붙은 단위가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 번역을 확인하세요.",
   "check.pair_wrong_lang": "이 문서의 언어로 쓰이지 않은 글 같습니다 — 다른 언어의 글이 남아 있을 수 있습니다. 번역하거나, 이름이나 표준 용어면 그대로 두세요.",
   "check.pair_header_lang": "머리 정보의 {field}이(가) 이 문서의 언어로 쓰이지 않은 것 같습니다. 번역하거나, 이름이나 표준 용어면 그대로 두세요.",
-  "check.pair_flowchart_boxes": "흐름도 상자가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 고치기를 누르면 다른 쪽 모양에 이쪽 글을 넣습니다.",
-  "check.pair_flowchart_arrows": "흐름도 화살표가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 고치기를 누르면 다른 쪽 모양에 이쪽 글을 넣습니다.",
-  "check.pair_flowchart_layout": "흐름도의 배치가 다른 언어와 다릅니다. 고치기를 누르면 다른 쪽 배치로 맞춥니다.",
-  "check.pair_flowchart_text": "두 언어의 글이 같은 흐름도 상자입니다: {boxes}. 번역하거나, 정말 같은 글이면 그대로 두세요.",
+  "check.pair_flowchart_boxes": "흐름도 상자가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 고치기를 누르면 다른 쪽 모양에 이쪽 글을 넣습니다. 이쪽이 맞으면 다른 언어에서 고치세요.",
+  "check.pair_flowchart_arrows": "흐름도 화살표가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 고치기를 누르면 다른 쪽 모양에 이쪽 글을 넣습니다. 이쪽이 맞으면 다른 언어에서 고치세요.",
+  "check.pair_flowchart_layout": "흐름도의 배치가 다른 언어와 다릅니다. 고치기를 누르면 다른 쪽 배치로 맞춥니다. 이쪽이 맞으면 다른 언어에서 고치세요.",
+  "check.pair_flowchart_text": "흐름도에 두 언어의 글이 같은 상자 · 화살표가 있습니다: {boxes}. 번역하거나, 정말 같은 글이면 그대로 두세요.",
 };
 
 export const MESSAGES: Record<Lang, Record<string, string>> = { en: EN, ko: KO };

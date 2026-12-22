@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.pairs import partner
 from tests.checks import post_preview
-from tests.documents import DocIds, apply_utf16_edits, post_doc, save_and_read
+from tests.documents import DocIds, apply_utf16_edits, as_user, get_source, post_doc, save_and_read
 from tests.documents.test_languages import post_source, save_text
 
 KO_SRC = (
@@ -37,6 +37,32 @@ def test_preview_lists_pair_issues_against_the_saved_partner(client: TestClient)
     assert missing[0]["args"] == {"lang": "en"} and len(missing[0]["fix"]) == 1
     fixed = apply_utf16_edits(ko, missing[0]["fix"])
     assert "pair_missing" not in read_codes(post_preview(client, ids, fixed, lang="ko"))
+
+
+def test_a_flowchart_changed_in_one_language_is_judged_the_same_everywhere(client: TestClient) -> None:
+    """한국어에 상자 하나를 더함 → 영어 미리보기 · 짝 보기 · 얼림이 같은 검사(check_pairs)로 막고, 미리보기의 고침을 얹으면 번역할 상자만 남는다."""
+    chart = '```mermaid\nflowchart TD\n    n1["😀 칭량"]\n    n2{"맞는가?"}\n    n1 --> n2\n%s```\n'
+    ids = post_doc(client, "qa.member")
+    ko = save_and_read(client, ids, KO_SRC + "\n" + chart % "")
+    assert post_source(client, ids.revision_id, "qa.member", "en").status_code == 201
+    en = get_source(client, ids, "qa.member", "en")["source"].replace("😀 칭량", "Weigh 😀").replace("맞는가?", "Right?")
+    save_text(client, ids, en, lang="en")
+    save_text(client, ids, ko.replace("    n1 --> n2\n", '    n3["격리"]\n    n1 --> n2\n    n2 -->|"아니오"| n3\n'))
+
+    preview = [check for check in post_preview(client, ids, en, lang="en").json()["checks"] if check["code"].startswith("pair_flowchart")]
+    rows = client.get(f"/api/revisions/{ids.revision_id}/pairs", headers=as_user("qa.viewer")).json()["rows"]
+    freeze = client.post(f"/api/revisions/{ids.revision_id}/freeze", headers=as_user("qa.member"))
+
+    [shape] = preview
+    expected = ("pair_flowchart_boxes", {"mine": "—", "other": "[격리]", "lost": ""})
+    assert (shape["code"], shape["args"]) == expected and shape["severity"] == "block"
+    assert [(i["code"], i["args"]) for row in rows for i in row["issues"] if i["lang"] == "en" and i["code"].startswith("pair_flowchart")] == [expected]
+    assert freeze.status_code == 409
+    assert [(i["code"], i["args"]) for i in freeze.json()["detail"]["issues"] if i["lang"] == "en" and i["code"].startswith("pair_flowchart")] == [expected]
+    fixed = apply_utf16_edits(en, shape["fix"])  # 고침의 위치는 UTF-16 — 앞 줄의 😀가 둘로 센다
+    assert '    n1["Weigh 😀"]\n    n2{"Right?"}\n    n3["격리"]\n    n1 --> n2\n    n2 -->|"아니오"| n3\n```\n' in fixed
+    left = [(check["code"], check["args"]) for check in post_preview(client, ids, fixed, lang="en").json()["checks"] if check["code"].startswith("pair_flowchart")]
+    assert left == [("pair_flowchart_text", {"boxes": '[격리], "아니오"'})]
 
 
 def test_preview_has_no_pair_checks_for_one_language(client: TestClient) -> None:

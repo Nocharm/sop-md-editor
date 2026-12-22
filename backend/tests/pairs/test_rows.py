@@ -79,6 +79,19 @@ def test_pair_rows_wrap_list_blocks() -> None:
     assert "another" in second.sides["en"][1] and "another" not in next(row for row in rows if row.block_id == "b-li01").sides["en"][1]
 
 
+def test_pair_rows_carry_the_flowchart_issues_of_both_sides() -> None:
+    chart = "{#b-flow}\n```mermaid\nflowchart TD\n    n1[\"%s\"]\n%s```\n"
+    en = make_side("en", chart % ("Mix for 30 min", ""))
+    ko = make_side("ko", chart % ("45분 섞는다", '    n2["격리"]\n'))
+
+    row = next(row for row in build_pair_rows(en, ko, icons={"en": {}, "ko": {}}) if row.block_id == "b-flow")
+
+    assert [(lang, issue.code) for lang, issue in row.issues] == [
+        ("en", "pair_flowchart_boxes"), ("en", "pair_numbers"), ("ko", "pair_flowchart_boxes"), ("ko", "pair_numbers")
+    ]
+    assert "<svg" in row.sides["en"][1] and "격리" in row.sides["ko"][1]
+
+
 def test_pair_rows_carry_both_sides_issues() -> None:
     en = make_side("en", "Take 30 minutes. {#b-p001}\n\nOnly in English. {#b-p002}\n")
     ko = make_side("ko", "45분 걸린다. {#b-p001}\n")

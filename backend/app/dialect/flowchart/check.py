@@ -3,10 +3,11 @@
 이슈의 줄은 울타리 안 줄(0부터) — 문서 줄로 옮기는 것은 부르는 쪽이다.
 """
 
+from app.dialect.flowchart.mermaid import BOX_WRAPS
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_FLOWCHART_CHARS, Box, Flowchart
 from app.dialect.types import Issue
 
-NAME_CHARS = 30  # 문구에 싣는 상자 글의 길이 — 넘으면 줄임표
+NAME_CHARS = 30  # 문구에 싣는 상자 · 화살표 글의 길이 — 넘으면 줄임표
 
 
 def check_flowchart(chart: Flowchart, chars: int = 0) -> list[Issue]:
@@ -45,8 +46,18 @@ def _check_branches(chart: Flowchart) -> list[Issue]:
 
 def name_box(box: Box) -> str:
     """문구에 쓸 상자 이름 — 글의 첫 줄(길면 줄임표), 글이 없으면 id."""
-    first = next((line.strip() for line in box.text.split("\n") if line.strip()), "")
-    if not first:
-        return box.id
+    return shorten_label(box.text) or box.id
+
+
+def sketch_box(box: Box, *, with_id: bool = False) -> str:
+    """종류까지 보이는 상자 이름 — 원문과 같은 괄호로 [처리] · {판단} · ([시작/끝]). 글이 없는 상자와 with_id는 id도 — n4[격리]."""
+    opener, closer = BOX_WRAPS[box.kind]
+    text = shorten_label(box.text)
+    return f"{box.id if with_id or not text else ''}{opener}{text or ' '}{closer}"
+
+
+def shorten_label(text: str) -> str:
+    """문구에 싣는 글 — 첫 줄, 길면 줄임표. 글이 없으면 빈 글."""
+    first = next((line.strip() for line in text.split("\n") if line.strip()), "")
     return first if len(first) <= NAME_CHARS else first[: NAME_CHARS - 1] + "…"
 
