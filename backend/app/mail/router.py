@@ -37,6 +37,7 @@ class MailRowOut(BaseModel):
     created_at: datetime
     sent_at: datetime | None
     next_attempt_at: datetime | None
+    can_retry: bool  # 다시 보내기 단추를 그릴지 — 판정은 _can_retry 하나(retry_mail이 같은 것을 본다)
 
 
 class MailListOut(BaseModel):
@@ -53,6 +54,10 @@ class MailTestOut(BaseModel):
     state: str
 
 
+def _can_retry(row: MailOutbox) -> bool:
+    return row.state in ("failed", "skipped")
+
+
 def _as_row_out(row: MailOutbox) -> MailRowOut:
     return MailRowOut(
         id=row.id,
@@ -65,6 +70,7 @@ def _as_row_out(row: MailOutbox) -> MailRowOut:
         created_at=as_kst(row.created_at),
         sent_at=None if row.sent_at is None else as_kst(row.sent_at),
         next_attempt_at=None if row.next_attempt_at is None else as_kst(row.next_attempt_at),
+        can_retry=_can_retry(row),
     )
 
 
@@ -114,7 +120,7 @@ async def retry_mail(mail_id: PathId, _login_id: str = Depends(require_sysadmin)
         raise_rule(404, "mail_not_found")
     if not settings.is_mail_configured():
         raise_rule(409, "mail_not_configured")
-    if row.state not in ("failed", "skipped"):
+    if not _can_retry(row):
         raise_rule(409, "mail_not_retryable", state=row.state)
     now = clock.now()
     address = build_mail_address(row.to_login, settings.read_mail_domain())

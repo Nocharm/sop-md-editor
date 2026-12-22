@@ -61,7 +61,7 @@ npm install; npm run dev
 npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
 ```
 
-브라우저 스모크(열세 단계 — 한 언어 한 바퀴 · 두 언어 · 관리 백업 탭 · 관리 직원 동기화 탭): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN` 필요 — 12 · 13단계)와 가짜 HR 서버, frontend를 띄운 뒤. 전제 · 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
+브라우저 스모크(열일곱 단계 — 한 언어 한 바퀴 · 두 언어 · 관리 백업 탭 · 관리 직원 동기화 탭 · 검토): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN`은 12 · 13단계, `SMTP_*` · `MAIL_*` · `APP_PUBLIC_URL`은 14~17단계에 필요)와 가짜 HR · 가짜 SMTP 서버, frontend를 띄운 뒤. 전제 · 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
 
 ## 배포
 
