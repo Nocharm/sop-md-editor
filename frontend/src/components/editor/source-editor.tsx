@@ -7,7 +7,6 @@
 import { markdown } from "@codemirror/lang-markdown";
 import type { ChangeSpec, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { basicSetup } from "codemirror";
 import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
@@ -23,6 +22,7 @@ import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
+import { editorSetup } from "@/lib/cm-history";
 import { blockMarkerExtension } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
@@ -74,7 +74,7 @@ const RENUMBER_EVENT = "check.renumber";
 const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "image", "icon"]); // 고르기 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
-  return [basicSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
+  return [editorSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -518,7 +518,7 @@ export function SourceEditor({
         <InsertToolbar
           disabled={isLocked || !view}
           canInsertImages={source.can_write}
-          note={insertNote}
+          note={isReadOnly && insertNote?.kind === "uploading" ? { kind: "readonly" } : insertNote} // 잠깐 잠긴 것이 아니면 다 올라가도 넣을 곳이 없다
           onInsert={(item) => {
             if (view) runInsert(view, item);
           }}

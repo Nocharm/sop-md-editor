@@ -1,4 +1,4 @@
-// 편집 화면의 검토 이음 시험 — 진짜 React · CodeMirror(jsdom)에서 오른쪽 칸 바꾸기, 원문 칠하기와 카드 잇기, 받기(친 글 먼저 저장 · 잠금 · 되돌리기 밖 · 거절 · 충돌), 미리보기에서 골라 의견 남기기, 차수 칩 · 메뉴, 얼리기 앞의 의견 보기를 fetch 스텁으로 본다.
+// 편집 화면의 검토 이음 시험 — 진짜 React · CodeMirror(jsdom)에서 오른쪽 칸 바꾸기, 원문 칠하기와 카드 잇기, 받기(친 글 먼저 저장 · 잠금 · 되돌리기 기록 비움 · 잠긴 사이 끝난 그림 올리기 · 거절 · 충돌 · 끊긴 답), 미리보기에서 골라 의견 남기기, 차수 칩 · 메뉴, 얼리기 앞의 의견 보기를 fetch 스텁으로 본다.
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -260,7 +260,7 @@ describe("SourceEditor — accepting a suggestion", () => {
     return { thread: server.threads[0], version: server.version, edits: [{ start: start + 2, end: start + 3, text: "3" }], saved_at: "2026-12-22T15:02:00+09:00" };
   }
 
-  it("saves the typing first, locks the source while it waits, and puts the words in as saved text outside undo", async () => {
+  it("saves the typing first, locks the source while it waits, and puts the words in as saved text", async () => {
     let answer: (response: Response) => void = () => {};
     const { view, server, fetchMock } = await mountEditor({
       threads: [placeIn(TEXT, 1, "±0.5%", SUGGESTION)],
@@ -288,10 +288,14 @@ describe("SourceEditor — accepting a suggestion", () => {
     expect(listMarks()).toEqual(["1:selected:±0.3%"]);
     expect(countCalls(fetchMock, THREADS)).toBe(2); // 열 때 · 받은 뒤 — 이어지는 저장과 받기 사이에는 읽지 않는다
 
-    await press(view.contentDOM, "z"); // 되돌리기는 내가 친 글만
-    expect(view.state.doc.toString()).toBe(accepted.replace("먼저 ", ""));
+    await press(view.contentDOM, "z"); // 받기 앞의 타자는 되돌리지 않는다 — 받은 글과 겹쳤으면 글이 깨진다
+    expect(view.state.doc.toString()).toBe(accepted);
+    await type(view, 0, "더 ");
+    await press(view.contentDOM, "z"); // 그 뒤에 친 것은 되돌린다
+    expect(view.state.doc.toString()).toBe(accepted);
+    await type(view, 0, "더 ");
     await press(window, "s");
-    expect(readBody(fetchMock, SAVE)).toEqual({ source: accepted.replace("먼저 ", ""), base_version: 3 });
+    expect(readBody(fetchMock, SAVE)).toEqual({ source: `더 ${accepted}`, base_version: 3 });
   });
 
   it("undoes an accept the same way", async () => {
@@ -351,6 +355,35 @@ describe("SourceEditor — accepting a suggestion", () => {
     expect(readTestId("review-card-error-1")).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["status.422"]}`); // 제안이 거절된 것이 아니다
     expect(view.state.readOnly).toBe(false);
     expect(view.state.doc.toString()).toBe(`먼저 ${TEXT}`);
+  });
+
+  it("puts in a picture that finished uploading while it waited, once the source is open again", async () => {
+    let answer: (response: Response) => void = () => {};
+    let finishUpload: (response: Response) => void = () => {};
+    const { view, server } = await mountEditor({
+      threads: [placeIn(TEXT, 1, "±0.5%", SUGGESTION)],
+      routes: {
+        [ACCEPT]: () => new Promise<Response>((resolve) => (answer = resolve)),
+        "POST /api/documents/3/assets": () => new Promise<Response>((resolve) => (finishUpload = resolve)),
+      },
+    });
+    await clickTestId("editor-side-threads");
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files: [new File(["png"], "p.png", { type: "image/png" })], getData: () => "" } });
+    await act(async () => {
+      view.dispatch({ selection: { anchor: TEXT.length } });
+      view.contentDOM.dispatchEvent(paste);
+    });
+    await clickTestId("review-action-accept-1");
+    await act(async () => finishUpload(json(201, { id: "a-abcd1234", media_type: "image/png", filename: "p.png", size: 3 })));
+    await settle();
+    expect(view.state.doc.toString()).toBe(TEXT);
+    expect(hasTestId("paste-uploading")).toBe(true); // 아직 넣는 중이다 — 못 넣은 것이 아니다
+
+    await act(async () => answer(json(200, applySuggestion(server, TEXT))));
+    await settle();
+    expect(view.state.doc.toString()).toBe(`${TEXT.replace("±0.5%", "±0.3%")}\n![](asset:a-abcd1234)`);
+    expect(hasTestId("paste-uploading")).toBe(false);
   });
 
   describe("when only the answer is lost", () => {

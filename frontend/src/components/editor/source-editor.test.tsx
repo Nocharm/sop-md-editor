@@ -715,6 +715,16 @@ describe("SourceEditor — read-only in the middle of a session", () => {
     expect(readTestId("editor-readonly-copy-result")).toBe(MESSAGES.en["editor.conflict.copied"]);
   });
 
+  it("says that a picture still uploading has nowhere to go", async () => {
+    stubApi({ [SAVE]: () => json(403, { detail: { code: "not_author" } }), [ASSETS]: () => new Promise<Response>(() => {}) });
+    const view = await mount();
+    await paste(view, {}, [new File(["png"], "p.png", { type: "image/png" })]);
+    expect(readTestId("paste-uploading")).toBe(MESSAGES.en["paste.uploading"]);
+    await typeAndSave(view);
+    expect(readTestId("paste-uploading")).toBeNull();
+    expect(readTestId("insert-readonly")).toBe(MESSAGES.en["insert.readonly"]);
+  });
+
   it("offers no copy when the source was read-only from the start", async () => {
     stubApi({});
     await mount({ ...SOURCE, can_write: false });

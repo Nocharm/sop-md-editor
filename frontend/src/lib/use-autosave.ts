@@ -20,6 +20,7 @@ import {
   type SaveEvent,
   type SaveState,
 } from "./autosave-model";
+import { clearHistory } from "./cm-history";
 import { buildServerEditSpec, mapServerEdits, serverEditAnnotation } from "./editor-sync";
 
 export interface AutosaveStatus {
@@ -58,7 +59,7 @@ export interface AutosaveController {
   /** 저장 안 된 글을 지금 보내고 서버가 받을 때까지(또 친 글까지) 기다린다 — 얼림 · PDF · 되돌리기 앞에서 */
   flush: () => Promise<FlushResult>;
   /**
-   * 서버가 원문을 쓰는 일 — 친 글을 먼저 저장하고, 그 version으로 요청하는 동안 저장을 멈췄다가, 답의 고침을 서버 고침(되돌리기 기록 밖)으로 얹는다.
+   * 서버가 원문을 쓰는 일 — 친 글을 먼저 저장하고, 그 version으로 요청하는 동안 저장을 멈췄다가, 답의 고침을 서버 고침(되돌리기 기록 밖)으로 얹고 그 앞의 되돌리기 기록을 비운다.
    * 저장하지 못했으면(UnsavedTypingError) 묻지 않고, 서버가 거절하면 그 까닭을 던진다 — 글 · version은 그대로다. 부르는 쪽은 그동안 편집기를 잠근다.
    */
   applyServerWrite: <T extends ServerWriteAnswer>(request: (version: number) => Promise<T>) => Promise<T>;
@@ -243,7 +244,10 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved }: Au
     try {
       const mapped = mapServerEdits(answer.edits, flight.sentText.length, flight.changesSinceSend);
       if (mapped.length === answer.edits.length) changes = mapped; // 기다리는 사이 고친 글에 닿은 고침은 빠진다
-      if (changes !== null && !isStopped) view.dispatch(buildServerEditSpec(changes));
+      if (changes !== null && !isStopped) {
+        view.dispatch(buildServerEditSpec(changes));
+        clearHistory(view); // 서버가 바꾼 글 위에서 그 앞의 타자를 되돌리면 글이 깨진다 — 받은 것은 받기 취소로 되돌린다
+      }
     } catch (error) {
       changes = null;
       console.warn("autosave: the text the server wrote could not be placed", { error: error instanceof Error ? error.name : null });

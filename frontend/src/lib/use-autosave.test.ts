@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 import type { SaveSourceResult } from "./api-documents";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave-model";
+import { editorSetup } from "./cm-history";
 import { serverEditAnnotation } from "./editor-sync";
 import { startAutosave, type AutosaveStatus, type ServerWriteAnswer } from "./use-autosave";
 
@@ -435,6 +436,18 @@ describe("startAutosave — the server writes the source", () => {
     editor.type(0, "±");
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(editor.calls[1]).toEqual({ source: "±0.3% 이내로\n", base_version: 3 });
+  });
+
+  it("leaves nothing to undo under it — undoing the typing it cut into would break the text", async () => {
+    const editor = setUp("칭량은 이내로\n", [editorSetup]);
+    editor.type(4, "0.7% ");
+    const { reply, result } = startWrite(editor);
+    editor.answers[0].resolve(answer(2));
+    await vi.advanceTimersByTimeAsync(0);
+    reply.resolve(wrote(3, [{ start: 6, end: 7, text: "3" }]));
+    await result;
+    editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(editor.view.state.doc.toString()).toBe("칭량은 0.3% 이내로\n"); // 기록이 남아 있으면 "칭량은 3이내로"
   });
 
   it("does not ask the server when the typing could not be saved", async () => {
