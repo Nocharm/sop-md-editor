@@ -61,6 +61,11 @@ function listTabKeys(): string[] {
   }
 }
 
+/** loginId가 둔 것들의 열쇠 — 어느 판 · 언어에든 */
+export function listOwnKeys(prefix: string, loginId: string): string[] {
+  return listTabKeys().filter((key) => readKeyOwner(prefix, key) === loginId);
+}
+
 /** root로 시작하는 것 가운데 loginId의 것만 남긴다 — 주인을 모르는 옛 꼴도 지운다. prefix는 지금 꼴의 머리(root로 시작한다) */
 export function removeOthersInTab(root: string, prefix: string, loginId: string): void {
   for (const key of listTabKeys()) if (key.startsWith(root) && readKeyOwner(prefix, key) !== loginId) removeInTab(key);

@@ -1,5 +1,5 @@
 // 자동 저장 제어기를 아무 차례로나 돌리는 시험 — 치기 · 지우기 · 되돌리기 · 저장 · flush · 받기가 뒤섞이고, 서버는 늦게 답하며 표지를 달고 글을 바꾸고 때로는 답을 잃는다.
-// 어떤 차례에서도: "저장됨"이면 화면 글 · version이 서버와 같고, "저장 중"에 멈추지 않고, 친 글과 받은 글이 사라지지 않는다. 깨지면 씨앗(seed)이 그 차례다.
+// 어떤 차례에서도: "저장됨"이면 화면 글 · version이 서버와 같고, "저장 중"에 멈추지 않고, 친 글과 받은 글이 사라지지 않는다 — 떠난 뒤에는 서버에 없는 글이 남긴 글에 있다. 깨지면 씨앗(seed)이 그 차례다.
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,7 +107,17 @@ async function runOnce(seed: number, { hasUndo, canLoseAnswers }: Scenario) {
   const typed = new Set<string>();
   const view = new EditorView({ parent: document.body, state: EditorState.create({ doc: START, extensions: hasUndo ? [editorSetup] : [] }) });
   let status: AutosaveStatus | null = null;
-  const controller = startAutosave({ view, baseVersion: 1, save: server.save, onStatus: (next) => (status = next) });
+  const kept = new Set<string>(); // 떠나며 남긴 글 — 서버에 들어갔다고 하면 뺀다
+  const controller = startAutosave({
+    view,
+    baseVersion: 1,
+    save: server.save,
+    onStatus: (next) => (status = next),
+    onLeave: (text) => {
+      kept.add(text);
+      return () => kept.delete(text);
+    },
+  });
   const readState = () => (status as AutosaveStatus | null)?.state ?? "idle";
   const pending: Promise<unknown>[] = [];
   let accepts = 0; // 답을 기다리는 받기 — 그동안 화면은 원문을 잠근다
@@ -153,10 +163,15 @@ async function runOnce(seed: number, { hasUndo, canLoseAnswers }: Scenario) {
     checkSaved();
   }
   const isClosedEarly = pick(3) === 0; // 남은 글을 떠나며 보낸다
-  if (isClosedEarly) controller.stop();
+  const shown = view.state.doc.toString();
+  if (isClosedEarly) pending.push(controller.stop());
   await vi.advanceTimersByTimeAsync(200_000);
   await Promise.all(pending);
 
+  if (isClosedEarly) {
+    const gone = [...typed].filter((text) => shown.includes(text) && ![server.text, ...kept].some((place) => place.includes(text)));
+    expect({ seed, gone }).toEqual({ seed, gone: [] });
+  }
   if (!isClosedEarly) {
     expect({ seed, state: readState() }).not.toMatchObject({ state: expect.stringContaining("saving") as string });
     checkSaved();
@@ -164,7 +179,7 @@ async function runOnce(seed: number, { hasUndo, canLoseAnswers }: Scenario) {
   if (!hasUndo && !canLoseAnswers) {
     expect({ seed, state: readState() }).not.toEqual({ seed, state: "conflict" }); // 답을 다 받았으면 어긋날 까닭이 없다
     const lost = [...typed, ...server.accepted].filter((text) => !server.text.includes(text));
-    expect({ seed, lost }).toEqual({ seed, lost: [] });
+    expect({ seed, lost, kept: kept.size }).toEqual({ seed, lost: [], kept: 0 }); // 다 들어갔으면 남긴 것도 없다
   }
   view.destroy();
 }

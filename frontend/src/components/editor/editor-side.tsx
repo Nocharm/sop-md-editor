@@ -21,6 +21,7 @@ import type { FlushResult } from "@/lib/use-autosave";
 import { useCursorBlock } from "@/lib/use-cursor-block";
 import type { EditorReview } from "@/lib/use-editor-review";
 import type { MediaLoader } from "@/lib/use-media-blobs";
+import { useOnEarlierAnswer } from "@/lib/use-on-earlier-answer";
 import type { UsePreviewResult } from "@/lib/use-preview";
 import type { SideWork } from "@/lib/use-side-work";
 
@@ -74,6 +75,7 @@ export function EditorSide({
   const { draft, isBusy: isPosting, error: postError } = compose;
   const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const isThreads = tab === "threads";
+  useOnEarlierAnswer(`${revisionId}-${lang}`, side.isSending, review.reload);
   const cursorBlockId = useCursorBlock(isShown && isThreads ? view : null, preview);
   const actions = review.overview?.actions ?? [];
   const canComment = actions.includes("comment");

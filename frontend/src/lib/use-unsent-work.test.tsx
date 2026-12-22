@@ -2,13 +2,14 @@
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { changeValue, findTestId, hasTestId, installDomHarness, renderUi } from "@/test-utils/dom-harness";
+import { changeValue, findTestId, hasTestId, installDomHarness, isAskedOnClose, renderUi } from "@/test-utils/dom-harness";
 
 import type { DocLang } from "./api-documents";
 import type { AnchorInput } from "./api-review";
 import { LoginIdContext } from "./signed-in-user";
 import { forgetUnsentWork } from "./unsent-work";
 import { useForgetOthers } from "./use-forget-others";
+import { useTabTextWarning } from "./use-leave-warning";
 import { useUnsentWork, type UnsentWorkStore } from "./use-unsent-work";
 
 installDomHarness();
@@ -31,13 +32,14 @@ async function mountScreen() {
     store = current;
     return <textarea data-testid="body" value={current.compose.draft?.body ?? ""} onChange={(event) => current.compose.change({ body: event.target.value, suggestion: "" })} />;
   }
-  // 인증 층처럼 — 로그인하지 않은 동안은 화면이 없고, 로그인한 사람을 알면 다른 사람의 글을 지운다
+  // 인증 층처럼 — 로그인하지 않은 동안은 화면이 없고, 로그인한 사람을 알면 다른 사람의 글을 지우고 그 사람의 글이 있으면 창을 닫을 때 묻는다
   function App() {
     const [place, setPlace] = useState<Place | null>({ revisionId: 7, lang: "ko" });
     const [loginId, setLoginId] = useState<string | null>("qa.member");
     go = setPlace;
     signIn = setLoginId;
     useForgetOthers(loginId);
+    useTabTextWarning(loginId);
     return place === null || loginId === null ? null : (
       <LoginIdContext.Provider value={loginId}>
         <Screen {...place} />
@@ -83,17 +85,19 @@ function holdAnswer() {
 }
 
 describe("a new comment", () => {
-  it("is kept per language, and counts as unsent whichever language is shown", async () => {
+  it("is kept per language, and closing the window asks about it whichever language is shown", async () => {
     const { read, visit, write } = await mountScreen();
     await act(async () => read().compose.start("comment", ANCHOR));
-    expect(read().hasUnsent).toBe(false); // 고르기만 한 것은 잃을 글이 아니다
+    expect(isAskedOnClose()).toBe(false); // 고르기만 한 것은 잃을 글이 아니다
     await write("쓰던 글", ANCHOR);
     await visit("en");
-    expect(read()).toMatchObject({ compose: { draft: null }, hasUnsent: true });
+    expect(read().compose.draft).toBeNull();
+    expect(isAskedOnClose()).toBe(true);
     await visit("ko");
     expect(read().compose.draft?.body).toBe("쓰던 글");
     await act(async () => read().compose.cancel());
-    expect(read()).toMatchObject({ compose: { draft: null }, hasUnsent: false });
+    expect(read().compose.draft).toBeNull();
+    expect(isAskedOnClose()).toBe(false);
   });
 
   it("clears only the draft it sent, not one started while waiting", async () => {
@@ -133,6 +137,7 @@ describe("leaving the screen for another one", () => {
     await act(async () => read().cards.update(12, { reply: "쓰던 답글" }));
     await visit(null);
     expect(hasTestId("body")).toBe(false);
+    expect(isAskedOnClose()).toBe(true); // 그 글을 쓰던 화면이 아니어도
     await visit("ko");
     expect(read().compose).toMatchObject({ isBusy: true, draft: { body: "쓰던 의견" } });
     expect(read().cards.works[12].reply).toBe("쓰던 답글");
@@ -146,10 +151,12 @@ describe("leaving the screen for another one", () => {
     const held = holdAnswer();
     await act(async () => void read().compose.post(held.send));
     await visit(null);
+    expect(isAskedOnClose()).toBe(true); // 아직 갔는지 모른다
     await held.answer("답");
+    expect(isAskedOnClose()).toBe(false);
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
     await visit("ko");
-    expect(read()).toMatchObject({ compose: { draft: null }, hasUnsent: false });
+    expect(read().compose.draft).toBeNull();
   });
 
   it("does not bring back a refusal that was seen, unless it explains words that are still here", async () => {
@@ -177,14 +184,15 @@ describe("reloading the page", () => {
       12: { reply: "쓰던 답글", edit: null, isBusy: false, error: null },
       13: { reply: "", edit: { messageId: 130, body: "고치던 글", suggestion: "", isTouched: true }, isBusy: false, error: null },
     });
-    expect(read().hasUnsent).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
   });
 
-  it("counts words written in a language that has not been opened again yet", async () => {
+  it("asks about words written in a language that has not been opened again yet", async () => {
     const { read, reload, write } = await mountScreen();
     await write("쓰던 의견");
     await reload("en");
-    expect(read()).toMatchObject({ compose: { draft: null }, hasUnsent: true });
+    expect(read().compose.draft).toBeNull();
+    expect(isAskedOnClose()).toBe(true);
   });
 
   it("keeps every revision apart, and leaves nothing behind once the words are gone", async () => {
@@ -192,10 +200,12 @@ describe("reloading the page", () => {
     await write("쓰던 의견");
     expect(Object.keys(window.sessionStorage)).toEqual([KEY]);
     await visit("ko", 8);
-    expect(read()).toMatchObject({ compose: { draft: null }, hasUnsent: false });
+    expect(read().compose.draft).toBeNull();
+    expect(isAskedOnClose()).toBe(true); // 7번 판에 쓰던 것이 있다
     await visit("ko");
     await act(async () => read().compose.change({ body: "  ", suggestion: "" }));
     expect(Object.keys(window.sessionStorage)).toEqual([]);
+    expect(isAskedOnClose()).toBe(false);
   });
 
   it("starts empty instead of breaking when what the tab kept cannot be read", async () => {
@@ -219,7 +229,7 @@ describe.each([
     await signInAgain("qa.member", isReloaded);
     expect(read().compose.draft).toMatchObject({ body: "쓰던 의견", anchor: ANCHOR });
     expect(read().cards.works[12].reply).toBe("쓰던 답글");
-    expect(read().hasUnsent).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
   });
 
   it("shows nothing of it to someone else, and leaves nothing of it in the tab", async () => {
@@ -227,7 +237,8 @@ describe.each([
     await write("쓰던 의견", ANCHOR);
     await act(async () => read().cards.update(12, { reply: "쓰던 답글" }));
     await signInAgain("member", isReloaded); // 앞사람의 아이디 끝과 같은 아이디
-    expect(read()).toMatchObject({ compose: { draft: null }, cards: { works: {} }, hasUnsent: false });
+    expect(read()).toMatchObject({ compose: { draft: null }, cards: { works: {} } });
+    expect(isAskedOnClose()).toBe(false);
     expect(Object.keys(window.sessionStorage)).toEqual([]);
     await signInAgain("qa.member", isReloaded); // 그 뒤에 앞사람이 돌아와도 이미 없다
     expect(read().compose.draft).toBeNull();
@@ -240,13 +251,13 @@ describe("a tab that cannot keep anything", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");
     });
-    const { read, visit, write } = await mountScreen();
+    const { visit, write } = await mountScreen();
     await write("쓰던");
     await changeValue("body", "쓰던 의견");
     await visit(null);
     await visit("ko");
     expect(findTestId<HTMLTextAreaElement>("body").value).toBe("쓰던 의견");
-    expect(read().hasUnsent).toBe(true); // 창을 닫으면 사라지니 화면이 묻는다
+    expect(isAskedOnClose()).toBe(true); // 창을 닫으면 사라지니 묻는다
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("kept text"), { error: "QuotaExceededError" });
   });
 });

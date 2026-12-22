@@ -50,6 +50,7 @@ export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSour
               {latestUpdate ? <span className="text-xs text-ink-3">{formatDateTime(latestUpdate, uiLang)}</span> : null}
               <span className="flex-1" />
               <RevisionActions
+                key={`${revision.state}-${revision.actions.join()}`} // 답이 끊긴 뒤 다시 읽어 상태가 바뀌었으면 그때의 까닭 · 창은 지난 일이다
                 revision={revision}
                 onChanged={onChanged}
                 onOpenedNext={onOpenedNext}

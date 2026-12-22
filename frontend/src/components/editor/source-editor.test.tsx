@@ -3,13 +3,14 @@ import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installDialogPolyfill } from "@/test-utils/dom-harness";
+import { installDialogPolyfill, isAskedOnClose } from "@/test-utils/dom-harness";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import type { DocLang, RevisionAction, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
 import type { Issue, PreviewOut } from "@/lib/api-preview";
 import { I18nProvider } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
+import { forgetKeptTexts } from "@/lib/kept-text";
 
 import { SourceEditor } from "./source-editor";
 
@@ -216,6 +217,8 @@ function makeGrid(rows: string[][]) {
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true); // React가 act 밖 갱신을 경고하게
   window.localStorage.clear();
+  window.sessionStorage.clear(); // 저장 안 된 채 내려간 편집기가 남긴 글이 다음 시험에 보이지 않게
+  forgetKeptTexts();
   host = document.createElement("div");
   document.body.append(host);
   installDialogPolyfill(); // 모달을 닫으면 열었던 곳으로 포커스 — 브라우저처럼
@@ -715,6 +718,28 @@ describe("SourceEditor — read-only in the middle of a session", () => {
     expect(readTestId("editor-readonly-copy-result")).toBe(MESSAGES.en["editor.conflict.copied"]);
   });
 
+  it("asks before the window closes over that text, and not when there was nothing to lose", async () => {
+    stubApi({ [SAVE]: () => json(403, { detail: { code: "not_author" } }) });
+    const view = await mount();
+    expect(isAskedOnClose()).toBe(false);
+    await typeAndSave(view);
+    expect(view.state.readOnly).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
+  });
+
+  it("asks for the revision again when the save was refused for it is no longer a draft — not when only the writer was refused", async () => {
+    for (const [status, code, times] of [[409, "revision_not_draft", 1], [403, "not_author", 0]] as const) {
+      stubApi({ [SAVE]: () => json(status, { detail: { code } }) });
+      const onRevisionChanged = vi.fn();
+      const view = await mount(SOURCE, () => {}, { onRevisionChanged });
+      await typeAndSave(view);
+      await typeAndSave(view);
+      expect(view.state.readOnly).toBe(true);
+      expect(onRevisionChanged, code).toHaveBeenCalledTimes(times);
+      await act(async () => root?.unmount());
+    }
+  });
+
   it("says that a picture still uploading has nowhere to go", async () => {
     stubApi({ [SAVE]: () => json(403, { detail: { code: "not_author" } }), [ASSETS]: () => new Promise<Response>(() => {}) });
     const view = await mount();
@@ -850,6 +875,17 @@ describe("SourceEditor — language switch", () => {
     expect(onOpenSource).toHaveBeenCalledWith("en", 7, expect.any(Number));
   });
 
+  it("does not start to freeze while it is on its way to the other language", async () => {
+    let answer: (response: Response) => void = () => {};
+    stubApi({ [buildPairLineKey("ko", "en", 0)]: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, actions: ["freeze"] });
+    await clickTestId("lang-tab-en");
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(true);
+    await act(async () => answer(json(500, {})));
+    await settle();
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(false);
+  });
+
   it("stays when the flush fails", async () => {
     const fetchMock = stubApi({ [SAVE]: REFUSED });
     const onOpenSource = vi.fn();
@@ -939,7 +975,7 @@ describe("SourceEditor — language switch", () => {
     expect(findTestId<HTMLButtonElement>("lang-add-en").disabled).toBe(false);
   });
 
-  it("keeps the revision as it is when the server could not be reached", async () => {
+  it("reads the revision again when no answer came, for the language may be there already", async () => {
     stubApi({
       [ADD_SOURCE]: () => {
         throw new TypeError("Failed to fetch");
@@ -951,7 +987,7 @@ describe("SourceEditor — language switch", () => {
     await clickTestId("lang-add-en");
 
     expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["error.network"]}`);
-    expect(onRevisionChanged).not.toHaveBeenCalled(); // 판 읽기마저 실패하면 편집 화면이 오류 글로 바뀐다
+    expect(onRevisionChanged).toHaveBeenCalledTimes(1);
   });
 
   it("opens the side-by-side view after the typing is saved", async () => {

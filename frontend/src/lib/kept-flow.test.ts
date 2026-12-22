@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeBox, makeGraph } from "@/test-utils/flow-fixtures";
 
-import { buildKeptFlowKey, compareKept, dropFlow, findKeptFlow, findLooseFlow, forgetOthersFlows, keepFlow, readKeptFlows, type KeptFlow } from "./kept-flow";
+import { buildKeptFlowKey, compareKept, dropFlow, findKeptFlow, findLooseFlow, forgetOthersFlows, hasKeptFlow, keepFlow, readKeptFlows, type KeptFlow } from "./kept-flow";
 
 const KEY = buildKeptFlowKey("qa.member", 7, "ko");
 const NEW = { id: null, markdown: null };
@@ -45,6 +45,14 @@ describe("kept flowcharts", () => {
       throw new DOMException("full", "QuotaExceededError");
     });
     expect(keepFlow(KEY, make(NEW))).toBe(false);
+  });
+
+  it("count for the one who drew them, in whatever revision", () => {
+    const other = buildKeptFlowKey("qa.member", 8, "en");
+    keepFlow(other, make(NEW));
+    expect([hasKeptFlow("qa.member"), hasKeptFlow("member")]).toEqual([true, false]);
+    dropFlow(other, NEW);
+    expect(hasKeptFlow("qa.member")).toBe(false);
   });
 
   it("stay for the same person and go when someone else signs in", () => {

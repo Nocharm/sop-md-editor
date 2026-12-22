@@ -58,7 +58,6 @@
 - Task 14: minor (deferred): sqlite-only race — a save that read draft before freeze UPDATE can commit after freeze (freeze does not bump versions); docs claim it closed — bump versions in freeze or reword
 - Task 14: minor (deferred): no request-wide compare budget (many big blocks); compare cannot see ::: box label/open/close lines, --- rules, raw HTML lines (only BlockRef ranges) — tell T15 / spec
 - Task 14: minor (deferred): unused document param (plan signature); schemas imports heavy lifecycle/compare for Literal aliases; latest-seq query duplicated; BlockDiffOut field copy; mid-freeze test hangs on PG (skipif); ko particle "{rev}가"; new i18n keys out of alphabetical order; unknown state treated as frozen in actions
-- Task 15: minor (deferred): typing during an in-flight freeze is lost on remount (unmount save refused, console.warn only) — make editor read-only while a lifecycle action runs
 - Task 15: minor (deferred): revision-actions ordering test cannot prove order; duplicated test helpers vs dom-harness; src/test-utils lint exemption folder-wide (no-restricted-imports); ?line persists in URL; history list stale after autosaves, closes on remount; "Compare with now" ignores unsaved typing (flush first); empty blocker list opens empty dialog; naming labelOf/json; MAX_REASON_LENGTH comment; ko "얼림 풀음" → "얼림 풂"
 - Task 16: minor (deferred): displayPersonName duplicates displayPersonNameForLang(p,"ko"); admin-model reason strings English-only in ko UI; JSON error does not say which box; skeleton edited as escaped JSON strings (usability); merge button enabled during promote; templates-tab IIFE + sentinel 0; ko particle "{key}를"; no DOM test for rules_invalid / api-admin paths
 - Task 17: minor (deferred): login page hasStartFailed/try-catch dead code (react-oidc-context swallows signinRedirect errors)
@@ -81,7 +80,6 @@
 - T2: 상자(`:::`)의 첫 블록이 빠진 경우 고치기는 그 블록만 넣고 상자는 넣지 않는다 — 번역자가 상자를 손으로 둘러야 한다.
 - T4: `GET pairs` · `pair-line`은 부를 때마다 두 원문을 읽고 파싱한다(캐시 없음, 50만 자에 한쪽 약 0.3초) — 전체 시간은 재지 않았다.
 - T5: 두 세트 PDF의 쪽 머리 · 바닥 · DRAFT는 글 뽑기와 스모크 그림으로만 봤다. T5 전에 쓴 얼림 사건은 `pdf_sha256`이 사전 꼴로 남는다(프런트는 읽지 않음).
-- T6: 언어를 더한 뒤 짝 줄 · 판 다시 읽기가 망 문제로 실패하면 화면이 옛 판(`+ English`)에 남는다 — 다시 누르면 409 `lang_exists`가 판을 다시 읽는다(막다른 길은 아님).
 - T7: 짝 보기의 고정 칸 머리는 페이지가 굴러갈 때만 봤다 — 안쪽 굴림 상자가 생기면 다시 본다.
 - 최종 검토: sqlite에서 얼림이 조판하는 사이 둘째 언어를 더하면 판이 아직 draft이고 FOR UPDATE가 없어 더하기가 commit되고, 얼림도 검사한 원문의 version만 대조해 지나간다 — 판은 원문 [en, ko]로 얼지만 더한 원문은 `collect_checks` · `check_freeze_extras` · 짝 검사를 안 거쳤고 보관본 PDF에는 처음 언어 세트뿐(Postgres는 더하기가 판 잠금을 기다려 frozen을 본다). `_ensure_versions_unchanged`가 원문 집합이 바뀌었을 때(`set(current)`가 검사한 원문 id들과 다름)도 되돌리고 409 `version_conflict` (`backend/app/documents/lifecycle.py:247`).
 - 최종 검토: `set_front_matter_value`가 머리를 파서와 다르게 찾는다 — `----`로 여닫거나 들여쓴 `  ---` · `...`로 닫은 머리를 파서는 머리로 읽는데, 언어 더하기는 맨 위에 새 `---` / `lang: en` / `---`를 얹어 옛 머리가 표지 없는 본문이 되고 더한 원문에 doc_no · type · rev가 없어 번역자가 머리를 다시 짤 때까지 `pair_front_matter` · 템플릿 검사가 막는다. `lang:` 줄이 둘이면 첫 줄을 바꾸는데 YAML은 마지막 줄을 써 사본이 여전히 ko. 머리 줄 범위와 실제로 쓰이는 칸 줄(마지막 것)을 파서의 front matter 토큰 map에서 (`backend/app/dialect/front_matter.py:31`).
@@ -122,3 +120,5 @@
 - 받기를 받은 차례의 거꾸로가 아니라 아무 차례로나 취소하면 다른 의견 가운데 약 0.01%가 낡는다(무작위 33만 건). 낡은 의견은 글을 잃지 않는다.
 - 차수에서 뺀 검토자에게도 빼기 전에 쌓인 알림은 다음 묶음 메일로 나간다.
 - 받기의 답이 끊겨 원문을 다시 열면 편집기가 맨 위에서 시작한다.
+- 떠나며 보낸 마지막 저장의 답만 끊기면 이미 들어간 글도 "저장하지 못한 글"로 내놓을 수 있다 — 새 문단에 서버가 단 표지 때문에 두 글이 달라서다. 글을 잃지는 않는다(버리면 끝).
+- 다음 판 열기의 답만 끊기면 편집 화면은 판을 다시 읽어 단추만 사라진다 — 열린 새 판은 문서 화면의 판 목록에서 연다.

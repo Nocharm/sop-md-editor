@@ -2,7 +2,7 @@
 // 어느 언어가 있고 더할 수 있는지 · 짝 줄은 서버가 정한다(sources · addable_langs · pair-line) — 여기는 그 값을 놓는 차례와 자리만.
 import type { DocLang } from "./api-documents";
 
-const LANG_ORDER: readonly DocLang[] = ["en", "ko"]; // 탭 · 인쇄 · 짝 행 차례(U13) — backend PRINT_LANGS와 같은 차례
+export const LANG_ORDER: readonly DocLang[] = ["en", "ko"]; // 탭 · 인쇄 · 짝 행 차례(U13) — backend PRINT_LANGS와 같은 차례
 const MAX_TOP = 10000; // px — URL ?top의 위 한계(창 높이보다 넉넉히), 넘으면 버리고 가운데에 세운다
 
 /** 영어 먼저 — 서버가 보낸 원문 차례와 상관없이 */

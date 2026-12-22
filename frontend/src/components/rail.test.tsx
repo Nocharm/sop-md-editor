@@ -1,7 +1,8 @@
-// 왼쪽 막대 시험 — 관리 고리는 관리자만, "나" 메뉴(열기 · Escape로 닫고 연 단추로 포커스), dev 사용자 고르기는 dev 모드만, 화면 언어, 이름, 지금 화면 표시.
+// 왼쪽 막대 시험 — 관리 고리는 관리자만, "나" 메뉴(열기 · Escape로 닫고 연 단추로 포커스), dev 사용자 고르기는 dev 모드만(정말 떠날 때 바뀐다), 화면 언어, 이름, 지금 화면 표시.
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readDevUser } from "@/lib/dev-auth";
 import type { Me } from "@/lib/use-me";
 import { clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
 
@@ -96,6 +97,32 @@ describe("Rail", () => {
     await mountRail({ ...MEMBER, auth_mode: "keycloak" });
     await clickTestId("rail-me");
     expect(hasTestId("rail-dev-user")).toBe(false);
+  });
+
+  it("switches the dev user only when the page really goes — not when the person stays to finish what was typed", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    await mountRail(MEMBER);
+    await clickTestId("rail-me");
+    const choose = async (loginId: string) => {
+      const select = findTestId<HTMLSelectElement>("rail-dev-user");
+      await act(async () => {
+        select.value = loginId;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+    const before = readDevUser();
+    await choose("qa.lead");
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(readDevUser()).toBe(before); // 브라우저가 묻는 동안
+    expect(findTestId<HTMLSelectElement>("rail-dev-user").value).toBe(before);
+    window.dispatchEvent(new Event("pointerdown")); // 머물러 하던 일을 한다
+    window.dispatchEvent(new Event("pagehide"));
+    expect(readDevUser()).toBe(before);
+
+    await choose("qa.lead");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(readDevUser()).toBe("qa.lead");
   });
 
   it("switches the screen language and the html lang", async () => {

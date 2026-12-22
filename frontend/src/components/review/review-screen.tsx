@@ -30,8 +30,8 @@ import { sendThreadRequest } from "@/lib/thread-requests";
 import { useFlowTexts } from "@/lib/use-flow-texts";
 import { useKeptResource } from "@/lib/use-kept-resource";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
-import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { useMediaBlobs, useMediaLoader } from "@/lib/use-media-blobs";
+import { useOnEarlierAnswer } from "@/lib/use-on-earlier-answer";
 import { useOnVisible } from "@/lib/use-on-visible";
 import { useReveal } from "@/lib/use-reveal";
 import { useTextHighlights } from "@/lib/use-text-highlights";
@@ -99,7 +99,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   const [turned, setTurned] = useState<{ lang: DocLang; from: ReturnType<typeof readTopBlock> } | null>(null); // 언어를 바꿀 때 읽던 블록과 그 높이
   const [doneError, setDoneError] = useState<unknown>(null);
   const [isDoneBusy, setIsDoneBusy] = useState(false);
-  const { cards, compose, hasUnsent } = useUnsentWork(revisionId, lang);
+  const { cards, compose, isSending } = useUnsentWork(revisionId, lang);
 
   const threadList = threads.data?.threads ?? null;
   const html = doc.data?.html ?? "";
@@ -129,11 +129,14 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     setPicked(next ? { ...next, lang } : null);
     if (next) setFocusBlockId(next.anchor.block_id);
   });
-  useLeaveWarning(hasUnsent);
   useOnVisible(() => {
     overview.reload();
     threads.reload();
     onReloadRevision();
+  });
+  useOnEarlierAnswer(`${revisionId}-${lang}`, isSending, () => {
+    threads.reload();
+    overview.reload();
   });
   const otherLang = pickOtherLang(revision.sources.map((source) => source.lang), lang);
   useLangShortcut(otherLang ? () => openLang(otherLang) : null);

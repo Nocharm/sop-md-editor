@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 import { makeAnchor, makeMessage, makeThread } from "@/test-utils/review-fixtures";
 import {
   COMMENT,
@@ -91,7 +91,7 @@ function readField(id: string): string {
 describe("while a comment is being sent", () => {
   it("starts no other comment until the answer is here", async () => {
     const held = holdAnswer(() => json(201, makeThread(3, { anchor: makeAnchor(4, 4), quote: "0.5%" })));
-    stubPage({ [CREATE]: held.route });
+    const fetchMock = stubPage({ [CREATE]: held.route });
     await renderUi(<ReviewPage />);
     await selectText("0.5%");
     await clickTestId("review-toolbar-comment");
@@ -102,6 +102,7 @@ describe("while a comment is being sent", () => {
     expect(hasTestId("review-toolbar")).toBe(false);
     expect(findTestId<HTMLButtonElement>("review-general-add").disabled).toBe(true);
     await held.release();
+    expect(listCalls(fetchMock).filter((key) => key === THREADS)).toHaveLength(2); // 열 때 · 답을 얹은 뒤
     expect(hasTestId("review-compose")).toBe(false);
     expect(findTestId<HTMLButtonElement>("review-general-add").disabled).toBe(false);
     await clickTestId("review-toolbar-comment"); // 골라 둔 글은 그대로라 이제 쓸 수 있다
@@ -442,18 +443,18 @@ describe("picking the text again", () => {
   });
 });
 
-describe("going to another screen of the app", () => {
-  /** 문서 화면에 다녀오는 앱 — 그동안 검토 화면은 내려간다 */
-  function App() {
-    const [isAway, setIsAway] = useState(false);
-    return (
-      <>
-        <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
-        {isAway ? null : <ReviewPage />}
-      </>
-    );
-  }
+/** 문서 화면에 다녀오는 앱 — 그동안 검토 화면은 내려간다 */
+function App() {
+  const [isAway, setIsAway] = useState(false);
+  return (
+    <AuthLayer>
+      <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
+      {isAway ? null : <ReviewPage />}
+    </AuthLayer>
+  );
+}
 
+describe("going to another screen of the app", () => {
   it("keeps the words written so far, and forgets a comment that got through meanwhile", async () => {
     const held = holdAnswer(() => json(201, makeThread(3, { quote: "0.5%" })));
     stubPage({ [CREATE]: held.route });
@@ -475,12 +476,44 @@ describe("going to another screen of the app", () => {
     expect(hasTestId("review-compose")).toBe(false);
     expect(readField("review-reply-input-1")).toBe("쓰던 답글");
   });
+
+  it("shows a comment and a reply that were answered only after coming straight back", async () => {
+    let list = [COMMENT];
+    const created = holdAnswer(() => {
+      list = [makeThread(3, { quote: "0.5%" }), ...list];
+      return json(201, list[0]);
+    });
+    const replied = holdAnswer(() => {
+      list = list.map((thread) => (thread.id === COMMENT.id ? { ...COMMENT, messages: [...COMMENT.messages, makeMessage(11, "저울 천으로")] } : thread));
+      return json(201, list.at(-1));
+    });
+    stubPage({ [CREATE]: created.route, [REPLY]: replied.route, [THREADS]: () => json(200, makeThreads(list)) });
+    await renderUi(<App />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("review-compose-submit");
+    await clickTestId("go");
+    await clickTestId("go"); // 답이 오기 전 — 목록은 새 의견 없이 읽혔다
+    expect(findTestId("review-compose").getAttribute("aria-busy")).toBe("true");
+    await created.release();
+    expect(hasTestId("review-compose")).toBe(false);
+    expect(hasTestId("review-card-3")).toBe(true);
+
+    await clickTestId("review-card-1");
+    await changeValue("review-reply-input-1", "저울 천으로");
+    await clickTestId("review-reply-submit-1");
+    await clickTestId("go");
+    await clickTestId("go");
+    await replied.release();
+    expect(readTestId("review-message-11")).toContain("저울 천으로");
+  });
 });
 
 describe("closing the window", () => {
   it("asks only while there are words that were not sent", async () => {
     stubTwoLangs({ [THREADS]: () => json(200, makeThreads([MINE, COMMENT])) });
-    await renderUi(<ReviewPage />);
+    await renderUi(<App />);
     await selectText("0.5%");
     await clickTestId("review-toolbar-suggest");
     await clickTestId("review-message-edit-20");
@@ -503,5 +536,19 @@ describe("closing the window", () => {
 
     await changeValue("review-message-form-20-body", "까닭");
     expect(isAskedOnClose()).toBe(true);
+  });
+
+  it("asks on another screen of the app too, until they are sent or thrown away", async () => {
+    stubPage();
+    await renderUi(<App />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("go");
+    expect(isAskedOnClose()).toBe(true);
+    await clickTestId("go");
+    await clickTestId("review-compose-cancel");
+    await clickTestId("go");
+    expect(isAskedOnClose()).toBe(false);
   });
 });
