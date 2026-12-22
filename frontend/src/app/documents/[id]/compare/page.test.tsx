@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 installDomHarness();
 
 function makeBlock(status: BlockDiff["status"], id: string, extra: Partial<BlockDiff> = {}): BlockDiff {
-  return { status, block_id: id, old_source: `old ${id}`, new_source: `new ${id}`, old_html: `<p>old ${id}</p>`, new_html: `<p>new ${id}</p>`, words: null, ...extra };
+  return { status, block_id: id, old_source: `old ${id}`, new_source: `new ${id}`, old_html: `<p>old ${id}</p>`, new_html: `<p>new ${id}</p>`, words: null, layout_only: false, old_marks: null, new_marks: null, ...extra };
 }
 
 const BLOCKS: BlockDiff[] = [
@@ -34,6 +34,13 @@ const BLOCKS: BlockDiff[] = [
   }),
   makeBlock("added", "b-0006", { old_source: null, old_html: null }),
   makeBlock("removed", "b-0007", { new_source: null, new_html: null }),
+  makeBlock("changed", "b-0008", {
+    old_html: '<figure class="md-flow-figure"><svg class="md-flow" viewBox="0 0 10 10"><g class="md-flow-box md-flow-removed" data-box-id="n1"><rect x="1" y="1" width="8" height="8"/><text x="5" y="5">Old</text></g></svg></figure>',
+    new_html: '<figure class="md-flow-figure"><svg class="md-flow" viewBox="0 0 10 10"><g class="md-flow-box md-flow-added" data-box-id="n2"><rect x="1" y="1" width="8" height="8"/><text x="5" y="5">New</text></g></svg></figure>',
+    old_marks: [{ kind: "removed", part: "box", text: "Old" }],
+    new_marks: [{ kind: "added", part: "box", text: "New" }],
+  }),
+  makeBlock("changed", "b-0009", { layout_only: true }),
 ];
 
 async function mountCompare() {
@@ -77,6 +84,26 @@ describe("ComparePage", () => {
     expect(findTestId("compare-new-4").querySelector(".md-doc")?.textContent).toBe("Wear blue gloves");
     await clickTestId("compare-mode-source");
     expect(findTestId("compare-old-4").querySelector("del")?.textContent).toBe("red");
+  });
+
+  it("keeps the marked flowchart classes and says the marks in words and in a legend, in the preview view only", async () => {
+    await mountCompare();
+    expect(hasTestId("compare-flow-legend-7")).toBe(false);
+    await clickTestId("compare-mode-preview");
+    expect(findTestId("compare-old-7").querySelector("g.md-flow-removed")?.getAttribute("data-box-id")).toBe("n1");
+    expect(findTestId("compare-new-7").querySelector("g.md-flow-added")?.getAttribute("data-box-id")).toBe("n2");
+    expect(findTestId("compare-old-7").querySelector("ul.sr-only")?.textContent).toBe(MESSAGES.en["compare.flow.note.removed.box"].replace("{text}", "Old"));
+    expect(findTestId("compare-new-7").querySelector("ul.sr-only")?.textContent).toBe(MESSAGES.en["compare.flow.note.added.box"].replace("{text}", "New"));
+    const legend = findTestId("compare-flow-legend-7");
+    expect(legend.textContent).toContain(MESSAGES.en["compare.flow.legend"]);
+    expect(Array.from(legend.querySelectorAll("line"), (line) => line.getAttribute("data-kind"))).toEqual(["added", "removed", "changed"]);
+    expect(hasTestId("compare-flow-legend-4")).toBe(false);
+  });
+
+  it("says when only the layout of a flowchart changed", async () => {
+    await mountCompare();
+    expect(readTestId("compare-layout-only-8")).toBe(MESSAGES.en["compare.flow.layout"]);
+    expect(hasTestId("compare-layout-only-7")).toBe(false);
   });
 
   it("says why the comparison could not be made", async () => {

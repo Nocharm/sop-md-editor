@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./preview.css";
 import "./review.css";
+import "./compare.css";
 
 import { fontMono, fontUi } from "@/app/fonts";
 import { Providers } from "@/components/providers";

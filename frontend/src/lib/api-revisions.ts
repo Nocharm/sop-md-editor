@@ -14,6 +14,15 @@ export type BlockStatus = "same" | "changed" | "added" | "removed" | "moved";
 export type WordOp = "same" | "add" | "del";
 export type Word = [WordOp, string];
 
+export type FlowNoteKind = "added" | "removed" | "changed";
+
+/** backend FlowNoteOut — 비교 그림에 표시한 상자 · 화살표 하나를 말로(스크린 리더용). 화살표 글은 "나간 상자 → 들어간 상자: 글" */
+export interface FlowNote {
+  kind: FlowNoteKind;
+  part: "box" | "arrow";
+  text: string;
+}
+
 /** backend BlockDiffOut — words는 changed만, 이어 붙이면 양쪽 원문. 한도를 넘은 블록은 del 하나 + add 하나로 온다 */
 export interface BlockDiff {
   status: BlockStatus;
@@ -23,6 +32,11 @@ export interface BlockDiff {
   old_html: string | null;
   new_html: string | null;
   words: Word[] | null;
+  /** 흐름도 짝에서 상자 · 화살표 · 글은 같고 자리(칸) · 방향만 바뀜 */
+  layout_only: boolean;
+  /** 둘 다 그릴 수 있는 흐름도가 바뀐 짝만 — 각 그림(미리보기 HTML)에 표시한 것. 없으면 null */
+  old_marks: FlowNote[] | null;
+  new_marks: FlowNote[] | null;
 }
 
 export interface CompareResult {

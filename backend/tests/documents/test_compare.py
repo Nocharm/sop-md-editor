@@ -156,7 +156,7 @@ def test_compare_api_snapshot_vs_revision(client: TestClient) -> None:
     body = r.json()
     assert (body["old"], body["new"]) == ({"label": "Rev. — (#1) · v1"}, {"label": "Rev. — (#1)"})
     blocks = body["blocks"]
-    assert all(set(block) == {"status", "block_id", "old_source", "new_source", "old_html", "new_html", "words"} for block in blocks)
+    assert all(set(block) == {"status", "block_id", "old_source", "new_source", "old_html", "new_html", "words", "layout_only", "old_marks", "new_marks"} for block in blocks)
     assert [block["status"] for block in blocks] == ["same", "changed", "same", "same", "same", "added"]
     assert (blocks[1]["old_source"], blocks[1]["new_source"]) == ("# 1 목적", "# 1 목적과 원칙")
     assert ["add", "원칙"] in blocks[1]["words"] and blocks[1]["new_html"].startswith("<h1")
