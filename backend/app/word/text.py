@@ -73,6 +73,9 @@ class Part:
 
 # --- 기호 글꼴 ---
 
+SYMBOL_FONTS: Mapping[str, str] = {  # 글꼴 이름(소문자) → SYMBOL_TABLES의 열쇠
+    "symbol": "symbol", "wingdings": "wingdings", "wingdings 2": "wingdings2", "wingdings 3": "wingdings3", "webdings": "webdings",
+}
 # Adobe Symbol 인코딩 — 시작 코드마다 이어지는 글자. PDF 글꼴에 없는 ∗ ∼ ⋅는 같은 뜻의 * ~ ·로
 _SYMBOL_ROWS = (
     (0x22, "∀"), (0x24, "∃"), (0x27, "∋"), (0x2A, "*"), (0x2D, "−"), (0x40, "≅"), (0x41, "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ"), (0x5C, "∴"), (0x5E, "⊥"),
@@ -109,6 +112,7 @@ SWAPPED_CHARS: Mapping[str, str] = {
     "✕": "×", "☓": "×", "∗": "*", "∼": "~", "⋅": "·", "∙": "·", "➔": "→", "➜": "→", "➝": "→", "➞": "→", "➢": "▶", "➤": "▶", "▸": "▶", "◂": "◀",
 }
 _SWAPS = str.maketrans(dict(SWAPPED_CHARS))
+_CHECK_MARKS = frozenset("□☐☑☒⊠✓✔✅✗✘❌")  # 글머리표로 쓴 고르는 칸 · 표시 — ■ ○ ● ▪ ▶는 모양뿐인 글머리표로 더 흔해 넣지 않는다
 
 # --- 첨자 ---
 
@@ -248,10 +252,15 @@ def read_raw(paragraph: Paragraph) -> str:
     return "".join(out)
 
 
+def keeps_bullet(label: str) -> bool:
+    """글로 남길 글머리표인가 — "□ 확인"의 □는 사람이 표시하는 칸이라 "-"로 바꾸면 뜻이 사라진다. 글자("주")를 글머리표로 쓴 것도 남긴다."""
+    return any(char in _CHECK_MARKS or char.isalnum() for char in label)
+
+
 def read_number_label(paragraph: Paragraph) -> str:
-    """Word가 문단 앞에 찍던 자동 번호 — 글머리표는 번호가 아니라 ""."""
+    """Word가 문단 앞에 찍던 자동 번호 — 모양뿐인 글머리표는 번호가 아니라 ""."""
     number = paragraph.number
-    return number.label.strip() if number is not None and number.fmt != "bullet" else ""
+    return number.label.strip() if number is not None and (number.fmt != "bullet" or keeps_bullet(number.label)) else ""
 
 
 def iter_paragraphs(nodes: Sequence[Node]) -> Iterator[Paragraph]:
@@ -380,7 +389,7 @@ class InlineReader:
         image = self._images.get(ref.part or "")
         if image is None or image.kind not in READABLE_IMAGES or not image.data:
             return Piece("image"), [Finding("image_unusable", image.kind if image is not None else "linked")]
-        findings = [Finding("image_cropped")] if ref.is_cropped else []
+        findings = [*([Finding("image_cropped")] if ref.is_cropped else []), *([Finding("image_turned")] if ref.is_turned else [])]
         if not is_figure and ref.cx is not None and ref.cy is not None and ref.cx < ICON_MAX_EMU and ref.cy < ICON_MAX_EMU:
             return Piece("icon", key=self._icons.get(image.sha256) or self.icon_keys[image.sha256]), findings
         return Piece("image", key=self.asset_ids[image.sha256], width=ref.cx or 0), findings

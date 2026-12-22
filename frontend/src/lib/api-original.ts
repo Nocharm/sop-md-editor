@@ -5,9 +5,9 @@ import type { DocLang } from "./api-documents";
 
 const NO_STORE: RequestInit = { cache: "no-store" };
 
-/** 보기용 사본 docx — 부를 때마다 서버가 격리 자식에서 만든다(몇 초) */
-export async function fetchOriginalView(importId: number): Promise<Blob> {
-  return (await apiFetchBlob(`/api/imports/${importId}/view`, NO_STORE)).blob;
+/** 보기용 사본 docx — 부를 때마다 서버가 격리 자식에서 만든다(몇 초). isPlain은 그리다 멈춘 문서의 둘째 길(수식은 글로, 스타일 없이) */
+export async function fetchOriginalView(importId: number, { isPlain = false } = {}): Promise<Blob> {
+  return (await apiFetchBlob(`/api/imports/${importId}/view${isPlain ? "?plain=true" : ""}`, NO_STORE)).blob;
 }
 
 /** 블록 표지 → 보기용 사본의 문단 번호. 들여오지 않은 언어면 비어 있다 */

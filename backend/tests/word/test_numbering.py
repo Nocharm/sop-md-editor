@@ -1,5 +1,8 @@
 """자동 번호 — 물려받은 수준 · 다시 시작 · 형식 · 못 푼 번호 · 조항 꼴 판정."""
 
+import pytest
+
+from app.word.numbering import format_number
 from app.word.types import ListNumber
 from tests.word import docx_factory as f
 from tests.word.helpers import iter_paragraphs, read_body
@@ -70,7 +73,12 @@ def test_number_formats() -> None:
     lists = f.make_list(1, levels, [1])
     body = "".join(f.numbered("x", 1, level) for level in range(8))
 
-    assert labels(read_body(body, numbering=lists)) == ["a.", "A.", "i.", "I.", "01", "①", "가.", "1."]
+    assert labels(read_body(body, numbering=lists)) == ["a.", "A.", "i.", "I.", "01", "①", "가.", "일."]
+
+
+@pytest.mark.parametrize(("value", "label"), [(1, "일"), (9, "구"), (10, "십"), (11, "십일"), (20, "이십"), (35, "삼십오"), (100, "백"), (208, "이백팔"), (1110, "천백십"), (10_000, "10000")])
+def test_korean_counting_is_read_aloud_like_word_writes_it(value: int, label: str) -> None:
+    assert format_number(value, "koreanCounting") == label
 
 
 def test_letters_double_after_z_and_roman_stays_in_range() -> None:
@@ -91,7 +99,36 @@ def test_bullets_symbol_fonts_and_hidden_numbers() -> None:
     )
     body = f.numbered("a", 1) + f.numbered("b", 2) + f.numbered("c", 3) + f.numbered("d", 4)
 
-    assert labels(read_body(body, numbering=lists)) == ["•", "•", "-", ""]
+    assert labels(read_body(body, numbering=lists)) == ["•", "○", "-", ""]
+
+
+@pytest.mark.parametrize(
+    ("font", "code", "label"),
+    [
+        ("Wingdings", 0xF0A8, "□"), ("Wingdings", 0xF06F, "□"), ("Wingdings", 0xF0FC, "✓"), ("Wingdings", 0xF0FE, "☑"), ("Wingdings", 0xF0FD, "⊠"), ("Wingdings", 0xF06E, "■"),
+        ("Wingdings", 0xF0D8, "▶"), ("Wingdings", 0xFC, "✓"), ("Wingdings 2", 0xF0A3, "□"), ("Symbol", 0xF0B7, "•"), ("Wingdings", 0xF04A, "•"), ("Arial", 0x25A1, "□"), ("Arial", ord("주"), "주"),
+    ],
+)
+def test_a_bullet_of_a_symbol_font_keeps_its_shape(font: str, code: int, label: str) -> None:
+    """□와 ✓는 사람이 표시하는 칸이라 "•"로 바꾸면 뜻이 사라진다 — 모양을 모르는 것만 "•"다."""
+    level = f'<w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="{chr(code)}"/><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}"/></w:rPr></w:lvl>'
+
+    assert labels(read_body(f.numbered("가", 1), numbering=f.make_abstract(1, level, [1]))) == [label]
+
+
+def test_a_number_word_does_not_show_is_counted_but_not_written() -> None:
+    """번호 글자를 숨긴 목록, 통째로 숨긴 문단(장 번호만 넘기는 숨긴 제목) — 글만 숨긴 줄의 번호는 보인다."""
+    hidden_level = '<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:rPr><w:vanish/></w:rPr></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2"/></w:lvl>'
+    lists = f.make_abstract(1, hidden_level, [1]) + f.make_list(2, [("decimal", "%1)")], [2])
+    mark = "<w:rPr><w:vanish/></w:rPr>"
+
+    def item(text: str, hides_text: bool, hides_mark: bool) -> str:
+        number = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr>'
+        return f"<w:p><w:pPr>{number}{mark if hides_mark else ''}</w:pPr>{f.run(text, '<w:vanish/>' if hides_text else '')}</w:p>"
+
+    body = f.numbered("장", 1) + f.numbered("절", 1, 1) + item("보임", False, False) + item("글과 기호를 숨김", True, True) + item("글만 숨김", True, False) + item("기호만 숨김", False, True)
+
+    assert labels(read_body(body, numbering=lists)) == ["", "1.1", "1)", "", "3)", "4)"]
 
 
 def test_numbering_inherited_through_styles_picks_the_right_level() -> None:

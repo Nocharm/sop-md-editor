@@ -10,7 +10,7 @@ import { fetchOriginalMarks } from "@/lib/api-original";
 import type { BlockInfo } from "@/lib/api-preview";
 import { useT } from "@/lib/i18n";
 import { findBlock, findParagraph, type OriginalMarks } from "@/lib/original-model";
-import { FRAME_HTML, FRAME_SANDBOX, type DrawnOriginal, type OriginalTarget } from "@/lib/original-render";
+import { FRAME_HTML, FRAME_SANDBOX, type DrawnOriginal, type OriginalTarget, type PressedPlace } from "@/lib/original-render";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useOriginalFrame } from "@/lib/use-original-frame";
 import { useOriginalView } from "@/lib/use-original-view";
@@ -24,13 +24,13 @@ interface OriginalFrameProps {
   original: DrawnOriginal;
   isActive: boolean;
   target: OriginalTarget | null;
-  onPress: (paragraph: number) => void;
+  onPress: (place: PressedPlace) => void;
 }
 
 function OriginalFrame({ original, isActive, target, onPress }: OriginalFrameProps) {
   const t = useT();
   const [doc, setDoc] = useState<Document | null>(null);
-  useOriginalFrame({ doc, original, isActive, target, onPress, shapeLabel: t("original.shape"), pictureLabel: t("original.picture") });
+  useOriginalFrame({ doc, original, isActive, target, onPress, labels: { shape: t("original.shape"), picture: t("original.picture"), altered: t("original.altered") } });
   return (
     <iframe
       data-testid="original-frame"
@@ -54,7 +54,7 @@ interface OriginalPaneProps {
 
 export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBlocks, onSelectLine }: OriginalPaneProps) {
   const t = useT();
-  const { original, error } = useOriginalView(importId, isActive);
+  const { original, isPlain, error } = useOriginalView(importId, isActive);
   const marks = useApiResource(String(importId), () => loadMarks(importId));
 
   function findTarget(): OriginalTarget | null {
@@ -63,10 +63,10 @@ export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBloc
     return { paragraph, isTable: readBlocks().find(({ id }) => id === cursorBlockId)?.kind === "table" };
   }
 
-  function handlePress(paragraph: number) {
+  function handlePress({ paragraph, inner }: PressedPlace) {
     const blocks = readBlocks();
     const ids = blocks.flatMap(({ id }) => (id === null ? [] : [id]));
-    const blockId = marks.data && findBlock(marks.data, lang, ids, paragraph);
+    const blockId = marks.data && findBlock(marks.data, lang, ids, paragraph, inner);
     const block = blocks.find(({ id }) => id !== null && id === blockId);
     if (block) onSelectLine(block.line_start);
   }
@@ -83,6 +83,11 @@ export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBloc
       {marks.error ? (
         <p data-testid="original-marks-error" role="status" className="text-xs text-warn">
           {t("original.no-follow", { reason: describeApiError(marks.error, t) })}
+        </p>
+      ) : null}
+      {isPlain ? (
+        <p data-testid="original-plain" role="status" className="text-xs text-warn">
+          {t("original.plain")}
         </p>
       ) : null}
       {original ? (

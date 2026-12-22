@@ -280,6 +280,7 @@ def _list_document_findings(tree: WordTree, body: Body) -> Iterator[Finding]:
         ("header_footer_dropped", next(iter(margins), ""), len(margins)),
         ("comments_dropped", "", counts.comments),
         ("hidden_dropped", next(_iter_hidden(tree.body), ""), counts.hidden_chars),
+        ("hidden_object_dropped", "", counts.hidden_objects),
         ("format_dropped", " · ".join(f"{name} {number}" for name, number in formats.items() if number), sum(formats.values())),
         ("tracked_accepted", "", tree.revisions.get_total()),
         ("number_restyled", " · ".join(list(dict.fromkeys(body.restyled))[:MAX_SAMPLES]), len(body.restyled)),

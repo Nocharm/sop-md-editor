@@ -95,12 +95,14 @@ def _fraction(over: str, under: str) -> str:
         (f.p("☑ 적합 ☐ 부적합"), "■ 적합 □ 부적합", []),
         (para("뜻 모를 ", _symbol("F04A", "Wingdings")), "뜻 모를 \N{REPLACEMENT CHARACTER}", ["symbol_unknown"]),
         (para("보이는 글", f.run("숨긴 글", "<w:vanish/>")), "보이는 글", ["hidden_dropped"]),
+        (para("보이는 글", PHOTO.replace("<w:r>", "<w:r><w:rPr><w:vanish/></w:rPr>", 1)), "보이는 글", ["hidden_object_dropped"]),
+        (para("5", f.run("0", '<w:strike/><w:dstrike w:val="0"/>'), " mL"), "5~~0~~ mL", []),
         (f.tracked_paragraph(f.run("노즐을 ") + f.inserted("매일") + f.deleted("매주") + f.run(" 닦는다.")), "노즐을 매일 닦는다.", ["tracked_accepted"]),
         (para("성명: ", f.run("            ", '<w:u w:val="single"/>'), " (서명)"), "성명: \\_\\_\\_\\_ (서명)", ["format_dropped"]),
         (para("온도 ", _fraction("1", "2"), " 배, ", _fraction("a+b", "c")), "온도 1/2 배, 〔a+b/c〕", ["equation_plain"] * 2),
         (f.numbered("목적", CLAUSE) + f.numbered("준비", CLAUSE, 1) + f.numbered("장갑", PAREN), "# 1 목적\n\n## 1.1 준비\n\n1. 장갑", ["number_restyled"]),
     ],
-    ids=["scripts", "script without a unicode form", "symbols", "checkboxes", "checkbox chars", "unknown symbol", "hidden", "tracked", "blank to fill in", "fractions", "auto numbers"],
+    ids=["scripts", "script without a unicode form", "symbols", "checkboxes", "checkbox chars", "unknown symbol", "hidden", "hidden picture", "strike beside a double strike turned off", "tracked", "blank to fill in", "fractions", "auto numbers"],
 )
 def test_one_character_at_a_time(xml: str, expected: str, codes: list[str]) -> None:
     draft = convert_body(xml)

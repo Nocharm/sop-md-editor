@@ -86,7 +86,7 @@ def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> Im
     return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=tuple(sorted(results.items())))
 
 
-def view_too_big(data: bytes, limits: WordLimits) -> bytes:
+def view_too_big(data: bytes, limits: WordLimits, **_rest: object) -> bytes:
     """한도(파일 한도의 두 배)를 1바이트 넘는 사본."""
     return bytes(2 * limits.max_file_bytes + 1)
 

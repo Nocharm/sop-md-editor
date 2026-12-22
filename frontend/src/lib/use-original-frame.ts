@@ -4,10 +4,10 @@
 
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
-import { fitPages, markTarget, openOriginal, PICTURE_LABEL, readPressedParagraph, SHAPE_LABEL, type DrawnOriginal, type OriginalTarget } from "./original-render";
+import { fitPages, labelOriginal, markTarget, openOriginal, readPressed, type DrawnOriginal, type OriginalLabels, type OriginalTarget, type PressedPlace } from "./original-render";
 import { computeReveal } from "./reveal-model";
 
-const HAND_PAUSE_MS = 1000; // 사람이 이 칸을 굴린 뒤 이만큼은 커서를 따라가지 않는다 — 짧으면 굴리는 손을 끌고 가고, 길면 따라오지 않는 것처럼 보인다
+const HAND_PAUSE_MS = 1000; // 사람이 이 칸을 굴리거나 누른 뒤 이만큼은 커서를 따라가지 않는다 — 짧으면 굴리는 손을 끌고 가고, 길면 따라오지 않는 것처럼 보인다
 
 /** 링크는 이 화면이 새 탭으로 연다 — 틀에는 새 창을 열 권한을 주지 않았다 */
 function openInNewTab(href: string): void {
@@ -50,13 +50,12 @@ export interface OriginalFrameOptions {
   doc: Document | null; // 틀이 뜬 뒤의 문서
   original: DrawnOriginal;
   isActive: boolean; // 이 칸이 보인다
-  shapeLabel: string;
-  pictureLabel: string;
+  labels: OriginalLabels;
   target: OriginalTarget | null; // 커서가 선 블록이 온 자리 — 들여온 뒤에 쓴 글이면 null
-  onPress: (paragraph: number) => void;
+  onPress: (place: PressedPlace) => void;
 }
 
-export function useOriginalFrame({ doc, original, isActive, shapeLabel, pictureLabel, target, onPress }: OriginalFrameOptions): void {
+export function useOriginalFrame({ doc, original, isActive, labels, target, onPress }: OriginalFrameOptions): void {
   const press = useEffectEvent(onPress);
   const top = useRef(0); // 이 칸이 마지막으로 있던 자리 — 여기서 벗어난 굴림은 사람의 것이다
   const handAt = useRef(-Infinity);
@@ -65,10 +64,10 @@ export function useOriginalFrame({ doc, original, isActive, shapeLabel, pictureL
   // 틀이 화면에서 빠지기 전에 그린 것을 도로 가져온다 — effect의 뒷정리는 빠진 뒤라 늦다
   useLayoutEffect(() => (doc ? openOriginal(doc, original) : undefined), [doc, original]);
 
+  const { shape, picture, altered } = labels;
   useEffect(() => {
-    doc?.documentElement.style.setProperty(SHAPE_LABEL, JSON.stringify(shapeLabel));
-    doc?.documentElement.style.setProperty(PICTURE_LABEL, JSON.stringify(pictureLabel));
-  }, [doc, shapeLabel, pictureLabel]);
+    if (doc) labelOriginal(doc, { shape, picture, altered });
+  }, [doc, original, shape, picture, altered]);
 
   useEffect(() => {
     const view = doc?.defaultView;
@@ -78,6 +77,15 @@ export function useOriginalFrame({ doc, original, isActive, shapeLabel, pictureL
     view.addEventListener("resize", handleResize); // 숨었다 보일 때도 온다 — 틀의 크기가 0에서 바뀐다
     return () => view.removeEventListener("resize", handleResize);
   }, [doc, original]);
+
+  /** 사람이 굴렸으면 그 자리를 새로 적는다 — 굴림 사건은 다음 틀에야 와서, 따라가기 전에도 부른다 */
+  const noticeHand = useEffectEvent(() => {
+    if (!doc) return;
+    const { clientHeight, scrollTop } = findScroller(doc);
+    if (clientHeight === 0 || Math.abs(scrollTop - top.current) <= 1) return; // 숨은 동안의 되돌림 · 스스로 굴린 것의 메아리
+    top.current = scrollTop;
+    handAt.current = performance.now();
+  });
 
   useEffect(() => {
     const frame = doc?.defaultView?.frameElement;
@@ -92,16 +100,12 @@ export function useOriginalFrame({ doc, original, isActive, shapeLabel, pictureL
         return;
       }
       if (doc.getSelection()?.isCollapsed === false) return; // 글을 골라 복사하는 중
-      const paragraph = readPressedParagraph(element);
-      if (paragraph !== null) press(paragraph);
+      const place = readPressed(element);
+      if (!place) return;
+      handAt.current = performance.now(); // 누른 글이 손 밑에서 움직이지 않게 — 이어서 오는 커서에는 표시만 옮긴다
+      press(place);
     }
-    function handleScroll() {
-      if (!doc) return;
-      const { clientHeight, scrollTop } = findScroller(doc);
-      if (clientHeight === 0 || Math.abs(scrollTop - top.current) <= 1) return; // 숨은 동안의 되돌림 · 스스로 굴린 것의 메아리
-      top.current = scrollTop;
-      handAt.current = performance.now();
-    }
+    const handleScroll = () => noticeHand();
     const handleKeyDown = (event: KeyboardEvent) => forwardShortcut(event, frame);
     doc.addEventListener("click", handleClick);
     doc.addEventListener("scroll", handleScroll, { passive: true });
@@ -113,11 +117,15 @@ export function useOriginalFrame({ doc, original, isActive, shapeLabel, pictureL
     };
   }, [doc]);
 
+  useEffect(() => {
+    if (doc && isActive) top.current = scrollTo(doc, top.current); // 숨은 동안 브라우저가 처음으로 되돌렸을 수 있다
+  }, [doc, original, isActive]);
+
   const readTarget = useEffectEvent(() => target);
   const targetKey = target && `${target.paragraph}${target.isTable ? "-table" : ""}`;
   useEffect(() => {
     if (!doc || !isActive) return;
-    top.current = scrollTo(doc, top.current); // 숨은 동안 브라우저가 처음으로 되돌렸을 수 있다
+    noticeHand();
     const element = markTarget(doc, readTarget());
     if (!element || followed.current === targetKey) return; // 커서가 그대로면 사람이 굴려 둔 곳을 지킨다
     followed.current = targetKey;

@@ -53,9 +53,11 @@ from app.word.text import (
     Piece,
     detect_lang,
     drop_prefix,
+    clean_text,
     find_flattened,
     is_all_bold,
     iter_paragraphs,
+    keeps_bullet,
     make_pieces,
     read_node_text,
     read_number_label,
@@ -63,7 +65,7 @@ from app.word.text import (
     set_bold,
     tidy_pieces,
 )
-from app.word.types import ImageRef, ListNumber, Node, Paragraph, Shape, ShapeDrawing, Table, WordTree
+from app.word.types import ImageRef, ListNumber, Node, Paragraph, Shape, ShapeDrawing, Table, WordTree, is_turned
 
 WHY_ICON_KEY = "why"  # 아이콘 사전에서 Why 표시의 열쇠 — 번호 목록 항목 안에서 이 아이콘으로 시작하는 문단은 :::why 상자가 된다(D55)
 MOVED_TABLE = "(↓)"  # 표 안의 표가 있던 칸 — 그 표는 바깥 표 바로 아래에 따로 둔다(D57)
@@ -305,9 +307,10 @@ class _Collector:
         if mark is None:
             return
         is_item = mark.kind == "item" or mark.kind == "clause" and mark.source == "list"
-        if (is_item or mark.kind == "bullet") and entries and entries[0].kind == "figure":
+        is_plain_bullet = mark.kind == "bullet" and not keeps_bullet(mark.label)  # 글 없는 글머리표는 고르는 칸(□)일 때만 뜻이 있다
+        if (is_item or is_plain_bullet) and entries and entries[0].kind == "figure":
             entries[0].mark = replace(mark, kind="item" if is_item else "bullet")
-        elif mark.kind != "bullet":  # 글 없는 글머리표는 뜻이 없다
+        elif not is_plain_bullet:
             for entry in entries if is_item else ():
                 entry.role = entry.role or ("inside" if entry.mark is None else "")
             entries.insert(0, _Entry("line", make_pieces(EMPTY_TITLE) if is_item else [], lang, mark, 0 if is_item else level, line=next(self._lines)))
@@ -375,7 +378,7 @@ class _Collector:
         for drawing in drawings:
             for shape in sorted(drawing.shapes, key=lambda shape: (shape.y, shape.x)):
                 if shape.geom == "pic":
-                    piece, found = self.reader.read_object(ImageRef(shape.part, shape.w, shape.h), is_figure=True)
+                    piece, found = self.reader.read_object(ImageRef(shape.part, shape.w, shape.h, is_turned=is_turned(shape)), is_figure=True)
                     pictures.append(piece)
                     findings.extend(found)
                     continue
@@ -657,7 +660,7 @@ class _Collector:
                 lifted.append(node)
                 lines.append(make_pieces(MOVED_TABLE))
                 continue
-            label = node.number.label if node.number is not None else ""
+            label = clean_text(node.number.label) if node.number is not None else ""
             if node.number is not None and not node.number.is_resolved:
                 findings.append(Finding("number_unresolved", read_node_text(node)))
             for part in self.reader.read_parts(node):
@@ -769,9 +772,15 @@ def _drop_lone_bullet(entries: Sequence[_Entry]) -> bool:
     if second is not None and second.mark is not None and second.mark.key == first.mark.key:
         if len(entries) != 2 or detect_lang(read_plain(first.pieces)) == detect_lang(read_plain(second.pieces)):
             return False
-        second.pieces, second.mark = drop_prefix(second.pieces, second.mark.length), None
-    first.pieces, first.mark = drop_prefix(first.pieces, first.mark.length), None
+        second.pieces, second.mark = _cut_bullet(second.pieces, second.mark), None
+    first.pieces, first.mark = _cut_bullet(first.pieces, first.mark), None
     return True
+
+
+def _cut_bullet(pieces: Sequence[Piece], mark: NumberMark) -> list[Piece]:
+    """글머리표를 뗀 글 — 고르는 칸(□)처럼 뜻이 있는 것은 글로 앞에 남긴다."""
+    text = drop_prefix(pieces, mark.length)
+    return _add_label(text, mark.label) if keeps_bullet(mark.label) else text
 
 
 def _read_rest(entry: _Entry) -> str:
@@ -1027,7 +1036,7 @@ class _Assembler:
         self._append(Block("heading", entry.lang, pieces, parts, level), entry)
 
     def _add_item(self, entry: _Entry, mark: NumberMark) -> None:
-        block = Block("para", entry.lang, _cut_number(entry.pieces, mark.length, entry.findings if mark.kind != "bullet" else []))
+        block = Block("para", entry.lang, _cut_bullet(entry.pieces, mark) if mark.kind == "bullet" else _cut_number(entry.pieces, mark.length, entry.findings))
         self._place_item(block, entry, mark)
         if mark.kind != "bullet" and mark.source != "letter" and mark.label != f"{block.value}.":
             self.restyled.append(mark.label)
@@ -1082,7 +1091,7 @@ class _Assembler:
 
 
 def _add_label(pieces: Sequence[Piece], label: str) -> list[Piece]:
-    return tidy_pieces([Piece("text", f"{label} ", bold=is_all_bold(pieces)), *pieces])
+    return tidy_pieces([Piece("text", f"{clean_text(label)} ", bold=is_all_bold(pieces)), *pieces])
 
 
 def nest_between_items(blocks: Sequence[Block]) -> None:

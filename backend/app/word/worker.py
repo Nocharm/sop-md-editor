@@ -105,15 +105,17 @@ def run_view_worker_sync(
     data: bytes,
     limits: WordLimits | None = None,
     *,
+    is_plain: bool = False,
     timeout_s: float = WORKER_TIMEOUT_SECONDS,
     memory_mib: int = WORKER_MEMORY_MIB,
     _target: tuple[str, str] = VIEW_TARGET,
     _child_module: str = DEFAULT_CHILD_MODULE,
 ) -> WorkerOutcome[bytes]:
-    """보기용 사본(view_copy.build_view_copy)을 같은 격리 자식에서 만든다 — 한도 · 기한 · 환경이 바꾸기와 같다. 이미 받은 파일이라도 다시 푸는 일이다."""
+    """보기용 사본(view_copy.build_view_copy)을 같은 격리 자식에서 만든다 — 한도 · 기한 · 환경이 바꾸기와 같다. 이미 받은 파일이라도 다시 푸는 일이다.
+    is_plain은 화면이 그리다 멈췄을 때 받는 덜 꾸민 사본이다."""
     limits = limits or WordLimits()
     return _run_child(
-        data, limits, {"reply": wire.REPLY_VIEW, "target": list(_target)}, timeout_s=timeout_s, memory_mib=memory_mib, child_module=_child_module,
+        data, limits, {"reply": wire.REPLY_VIEW, "target": list(_target), "is_plain": is_plain}, timeout_s=timeout_s, memory_mib=memory_mib, child_module=_child_module,
         receive=lambda process, deadline: _receive_view(process, deadline, wire.get_max_view_bytes(limits)),
     )
 
@@ -154,9 +156,9 @@ async def run_word_worker(data: bytes, limits: WordLimits | None = None, **optio
     return await asyncio.to_thread(lambda: run_word_worker_sync(data, limits, **options))  # type: ignore[arg-type]
 
 
-async def run_view_worker(data: bytes, limits: WordLimits | None = None) -> WorkerOutcome[bytes]:
+async def run_view_worker(data: bytes, limits: WordLimits | None = None, *, is_plain: bool = False) -> WorkerOutcome[bytes]:
     """run_view_worker_sync를 스레드에서."""
-    return await asyncio.to_thread(run_view_worker_sync, data, limits)
+    return await asyncio.to_thread(lambda: run_view_worker_sync(data, limits, is_plain=is_plain))
 
 
 def _backend_root() -> str:

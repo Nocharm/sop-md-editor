@@ -106,7 +106,7 @@ interface RevisionImport {
 | `PUT /api/imports/{id}/images/{asset_id}` | PNG 바이트 | `ImportView` | `image_invalid` 422(지금의 그림 올리기와 같은 검사) · `import_used` 409 |
 | `PUT /api/imports/{id}/icons` | `{choices: {[sha256]: IconChoice}}` — 보낸 것만 바꾼다 | `ImportView` | `icon_not_found` 404 · `icon_key_invalid` · `icon_key_taken`(지금의 아이콘 등록과 같다) · `import_used` 409 |
 | `POST /api/imports/{id}/document` | `{kind, dept_code: string \| null, created_lang, head: Partial<Record<DocLang, {doc_no, title, rev, dept}>>}` | 201 `{document_id, revision_id}` — 문서 · 판 1 · 원문 · 그림 · 아이콘 · 사건 `import`가 한 번에(중간에 틀리면 아무것도 없다) | `import_used` 409 · `import_images_pending {count}` 409 · 지금의 문서 만들기 거절 |
-| `GET /api/imports/{id}/view` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store` | `import_file_gone` 404 |
+| `GET /api/imports/{id}/view?plain=` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store`. `plain=true`면 덜 꾸민 사본(아래) | `import_file_gone` 404 |
 | `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`). 들여온 때의 것이라 그 뒤 새로 생긴 블록은 없고, 들여오지 않은 언어면 비어 있다 | |
 | `GET /api/imports/{id}/file` | | 원래 Word, `no-store` | `import_file_gone` 404 |
 | `DELETE /api/imports/{id}/file` | | 204 — 해시 · 이름 · 보고는 남는다 | `not_allowed` 403 |
@@ -122,7 +122,12 @@ interface RevisionImport {
 - **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 줄 0). 확정은 원문을 바꾸지 않는다.
 - **보기용 사본**(D67 — `app/word/view_copy.py`가 부를 때마다 만들고 저장하지 않는다, 화면 `src/lib/original-render.ts`가 docx-preview로 그린다). 두 쪽이 함께 아는 것:
   - 본문의 문단마다 책갈피 `p<n>` 하나(표 칸 · 글상자 · 도형 안까지, 머리말 · 꼬리말 · 각주에는 없다). 자동 번호는 문단 앞의 글이다.
-  - 글상자는 표 스타일 `smde-box`의 한 칸 표, 그리지 못하는 도형 · 차트는 `smde-shape`의 한 칸 표(안의 글과 사진만 — "Word에서 보기"라는 말은 화면이 얹는다). 상자만 든 문단은 문단 스타일 `smde-host`로 그 상자 맨 앞에 있고 화면이 감춘다(책갈피는 남는다). 각주를 가리키는 표시는 글자 스타일 `smde-note` — 그리개가 쪽마다 1부터 다시 세므로 감춘다(맞는 번호는 바로 앞에 글로 있다).
+  - 표 스타일 `smde-box`는 글상자, `smde-shape`는 그리지 못하는 도형 · 차트(안의 글과 사진만 — "Word에서 보기"라는 말은 화면이 얹는다). 도형마다 한 줄이고 알 수 있는 바탕색은 칸의 음영이다.
+  - 문단 스타일 `smde-host`는 책갈피만 쓰고 화면이 감추는 문단 — 상자만 든 문단(그 상자 맨 앞에 있다)과 Word에 줄째 숨긴 문단.
+  - 글자 스타일 `smde-note`는 각주를 가리키는 표시 — 그리개가 쪽마다 1부터 다시 세므로 감춘다(맞는 번호는 바로 앞에 글로 있다). `smde-altered`는 Word에서 자르거나 돌린 그림(그 전 그림이 그대로 있고, 화면이 그 말을 적는다), `smde-dots`는 강조점이 찍힌 글(그리개가 모르는 서식이라 화면이 찍는다).
+  - 머리말 · 꼬리말의 쪽 번호는 "#"이다 — 파일에는 마지막에 저장한 쪽의 수 하나뿐이다. 전체 쪽 수는 그대로다.
+  - 흰 글이 흰 종이에 묻히거나 검은 글이 짙은 바탕에 묻히면(바탕을 모르는 도형 · 그리개가 칠하지 못한 것) 화면이 그 글의 색만 바꾼다.
+  - **`plain=true`** — 화면이 그리다 멈췄을 때 한 번 더 받는 사본. 글 · 번호 · 표 · 그림 · 책갈피는 같고, 수식은 글로 적고 스타일 · 테마를 뺐다. 문서 하나 때문에 칸 전체가 비지 않게.
   - 그림의 형식은 내용으로 정한다. `image/x-emf` · `image/x-wmf`는 바이트가 있으나 브라우저가 그리지 못하고, `application/octet-stream`은 쓸 수 없는 그림의 자리다 — 화면이 같은 크기의 상자로 바꾼다.
   - 스크립트 · 매크로 · 붙은 개체 · 바깥 그림 · 글꼴 파일은 없고 링크는 `http(s)` · `mailto`만. 받은 요소는 하나도 그대로 넣지 않는다 — 아는 요소 · 속성 · 값(색은 여섯 자리 수, 글꼴은 이름 글자만)만 새로 짓고, 문서의 스타일 id는 `s<n>`으로 바뀐다. 그래도 화면은 그리개가 만든 CSS와 요소를 한 번 더 거르고, 스크립트와 바깥 요청이 막힌 틀 안에만 그린다.
 - **짝은 억지로 짓지 않는다**(D59) — 짝을 못 찾은 블록이 있는 조항은 보고 `pair_check`로, 블록은 짝 검사 `pair_missing`으로 보인다.

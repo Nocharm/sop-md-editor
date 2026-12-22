@@ -362,9 +362,9 @@ def run_view_child(mode: str, **options):  # type: ignore[no-untyped-def]
 def test_the_view_entry_points_cannot_name_another_target() -> None:
     parameters = inspect.signature(worker.run_view_worker_sync).parameters
 
-    assert {name for name in parameters if not name.startswith("_")} == {"data", "limits", "timeout_s", "memory_mib"}
+    assert {name for name in parameters if not name.startswith("_")} == {"data", "limits", "is_plain", "timeout_s", "memory_mib"}
     assert parameters["_target"].default == ("app.word.view_copy", "build_view_copy")
-    assert set(inspect.signature(worker.run_view_worker).parameters) == {"data", "limits"}
+    assert set(inspect.signature(worker.run_view_worker).parameters) == {"data", "limits", "is_plain"}
 
 
 def test_the_view_copy_comes_back_equal_to_the_in_process_one() -> None:
@@ -373,6 +373,8 @@ def test_the_view_copy_comes_back_equal_to_the_in_process_one() -> None:
 
         assert (outcome.outcome, outcome.error_class) == ("ok", None), name
         assert outcome.value == build_view_copy(data), name
+    plain = asyncio.run(worker.run_view_worker(data, is_plain=True)).value
+    assert plain == build_view_copy(data, is_plain=True) != outcome.value
 
 
 def test_a_file_we_do_not_take_is_refused_the_same_way_for_the_view() -> None:

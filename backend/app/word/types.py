@@ -117,6 +117,7 @@ class ImageRef:
     is_anchor: bool = False  # 떠 있는 그림(wp:anchor)
     is_ole: bool = False  # 개체(w:object)의 미리보기 그림
     is_linked: bool = False  # 파일에 들어 있지 않고 바깥 주소로 연결된 그림 — 열지 않는다
+    is_turned: bool = False  # 돌리거나 뒤집어 놓은 그림 — 그림 파일은 그 전 그대로다
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,7 @@ Inline = Run | Break | NoteRef | ImageRef | DrawingRef | TextBox | UnknownGraphi
 class ListNumber:
     """문단에 걸린 자동 번호(Word가 보여 주는 글자로 푼 것)."""
 
-    label: str  # 번호 글자 — 글머리표면 그 기호(사설 영역 · "o"는 "•"), 번호가 안 보이는 수준이면 ""
+    label: str  # 번호 글자 — 글머리표면 그 모양의 유니코드(모르는 모양은 "•"), 번호가 안 보이는 수준 · 숨긴 문단이면 ""
     fmt: str  # numFmt(decimal · lowerLetter · upperRoman · bullet · koreanCounting …)
     level: int  # 수준(ilvl, 0부터)
     list_id: str  # 목록 정의(abstractNum) id — 같은 정의를 쓰는 목록은 번호가 이어진다
@@ -239,6 +240,11 @@ class Table:
 
 
 Node = Paragraph | Table
+
+
+def is_turned(shape: Shape) -> bool:
+    """도형 묶음 속 사진을 돌리거나 뒤집어 놓았는가 — 홀로 놓인 그림은 ImageRef.is_turned."""
+    return shape.rot % 360 != 0 or shape.flip_h or shape.flip_v
 
 
 def get_shape_text(shape: Shape) -> str:
@@ -298,6 +304,7 @@ class TreeCounts:
     """나무에 다 싣지 않은 것의 수 — 보고(알림 단계)의 재료."""
 
     hidden_chars: int = 0  # 숨긴 글(run은 hidden 표시로 남아 있다)의 글자 수
+    hidden_objects: int = 0  # 숨긴 글에 든 그림 · 도형 · 각주 — Word에 보이지 않아 나무에 없다
     comments: int = 0  # 메모 참조
     underline_runs: int = 0
     color_runs: int = 0

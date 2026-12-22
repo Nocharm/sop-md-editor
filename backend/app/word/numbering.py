@@ -12,6 +12,7 @@ from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
 from app.word.package import Relationship, find_targets, parse_xml, read_entry
+from app.word.text import SYMBOL_FONTS, map_symbols
 from app.word.types import MAX_STYLE_NAME_CHARS, ListNumber, WordLimits
 
 MAX_NUMBER_LEVELS = 9  # Word 목록 수준 수(ilvl 0~8)
@@ -26,6 +27,10 @@ _ROMAN_PARTS = (
 )
 _GANADA = "가나다라마바사아자차카타파하"
 _CHOSUNG = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"
+_KOREAN_DIGITS = "일이삼사오육칠팔구"
+_KOREAN_UNITS = ((1000, "천"), (100, "백"), (10, "십"))
+_CHECKED_BOXES = {("wingdings", 0xFE), ("wingdings2", 0x52)}  # ☑ — 글에서는 인쇄할 수 있는 ■로 쓰지만, 글머리표의 ■는 뜻 없는 네모와 가를 수 없다
+MAX_STYLE_LAYERS = 10  # 글자 스타일이 이어받는 단 수 — 조작한 긴 사슬이 run마다 되풀이되지 않게
 _HEADING_STYLE_RE = re.compile(r"(?:heading|제목)\s*([1-9])")
 _LEVEL_REF_RE = re.compile(r"%([1-9])")  # lvlText 안의 수준 자리("%1.%2")
 _CLAUSE_TEXT_RE = re.compile(r"%\d(?:\.%\d)*\.?")
@@ -148,8 +153,10 @@ class Numbering:
             restart = instance.levels[deeper].restart_after if deeper in instance.levels else None
             if restart is None or (restart > 0 and level + 1 <= restart):
                 del counters[deeper]
+        if spec.rpr is not None and x.is_on(spec.rpr.find(x.W_VANISH)):
+            return ""  # 번호 글자를 숨긴 목록 — 세기만 한다
         if spec.fmt == "bullet":
-            label = _pick_bullet(spec.text)
+            label = _read_bullet(spec)
         else:
             label = _LEVEL_REF_RE.sub(
                 lambda ref: _format_level(instance, counters, int(ref.group(1)) - 1, as_decimal=spec.is_legal), spec.text
@@ -181,7 +188,7 @@ def _format_level(instance: NumInstance, counters: dict[int, int], level: int, *
 
 
 def format_number(value: int, fmt: str) -> str:
-    """numFmt대로 쓴 번호 — 모르는 형식(koreanCounting 등)은 숫자로 쓴다."""
+    """numFmt대로 쓴 번호 — 모르는 형식(koreanLegal 등)은 숫자로 쓴다."""
     if fmt in ("none", "bullet"):
         return ""
     if value >= 1:
@@ -196,6 +203,8 @@ def format_number(value: int, fmt: str) -> str:
             return _GANADA[(value - 1) % len(_GANADA)]
         if fmt == "chosung":
             return _CHOSUNG[(value - 1) % len(_CHOSUNG)]
+        if fmt == "koreanCounting" and value < 10_000:
+            return _format_korean(value)
         if fmt == "decimalEnclosedCircle" and value <= 20:
             return chr(ord("①") + value - 1)
     if fmt == "decimalZero":
@@ -211,10 +220,24 @@ def _format_roman(value: int) -> str:
     return "".join(pieces)
 
 
-def _pick_bullet(text: str) -> str:
-    """글머리표 글자 — 기호 글꼴의 사설 영역 글자(Symbol · Wingdings)나 글자 모양 표("o")는 뜻이 남지 않아 "•"로 쓴다."""
-    is_plain_symbol = has_visible_char(text) and not any(ch.isalnum() or "\ue000" <= ch <= "\uf8ff" for ch in text)
-    return text if is_plain_symbol else PLAIN_BULLET
+def _format_korean(value: int) -> str:
+    """일 · 십 · 십일 · 이십 · 백삼."""
+    pieces = []
+    for unit, name in _KOREAN_UNITS:
+        count, value = divmod(value, unit)
+        pieces.append(f"{_KOREAN_DIGITS[count - 1] if count > 1 else ''}{name}" if count else "")
+    return "".join([*pieces, _KOREAN_DIGITS[value - 1] if value else ""])
+
+
+def _read_bullet(level: NumLevel) -> str:
+    """글머리표 글자 — 기호 글꼴의 글자는 같은 모양의 유니코드로(Wingdings의 네모와 체크는 뜻이 있다). 모양을 모르거나 그림 글머리표면 "•"."""
+    text, font = level.text.strip(), read_symbol_font(level.rpr) or ""
+    if len(text) == 1 and (font, ord(text) & 0xFF) in _CHECKED_BOXES:
+        return "☑"
+    shown, unknown = map_symbols(text, font)
+    if unknown or not has_visible_char(shown):
+        return PLAIN_BULLET
+    return "○" if shown == "o" else shown  # Courier New의 o는 글자가 아니라 동그라미로 쓴 것이다
 
 
 # --- 스타일 · 목록 정의 읽기 ---
@@ -353,6 +376,20 @@ def iter_style_chain(style_id: str | None, styles: dict[str, Style]) -> Iterator
         style = styles[style_id]
         yield style
         style_id = style.based_on
+
+
+def list_format_layers(rpr: Element | None, styles: dict[str, Style]) -> list[Element]:
+    """run의 글자 서식이 쌓이는 차례 — 글자 스타일의 조상부터 자기 스타일, 맨 위에 직접 준 것. 읽기와 보기용 사본이 같은 것을 본다."""
+    style = rpr.find(x.W_RSTYLE) if rpr is not None else None
+    chain = [item.rpr for item in iter_style_chain(style.get(x.W_VAL) if style is not None else None, styles) if item.kind == "character"]
+    return [layer for layer in (*reversed(chain[:MAX_STYLE_LAYERS]), rpr) if layer is not None]
+
+
+def read_symbol_font(rpr: Element | None) -> str | None:
+    """글자 서식이 고른 기호 글꼴의 열쇠 — 보통 글꼴이면 "", 글꼴을 적지 않았으면 None(스타일 · 상위 값이 남는다)."""
+    fonts = rpr.find(x.W_RFONTS) if rpr is not None else None
+    name = (fonts.get(x.w("ascii")) or fonts.get(x.w("hAnsi")) or "").lower() if fonts is not None else ""
+    return SYMBOL_FONTS.get(name, "") if name else None
 
 
 def _read_style_chain(p_pr: Element | None, styles: dict[str, Style]) -> tuple[str | None, list[Style]]:

@@ -18,11 +18,14 @@ installDomHarness();
 beforeEach(forgetOriginal);
 
 const VIEW = "GET /api/imports/5/view";
+const PLAIN = "GET /api/imports/5/view?plain=true";
 const KO = "GET /api/imports/5/marks?lang=ko";
 const EN = "GET /api/imports/5/marks?lang=en";
 const samples = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../backend/tests/word/view_samples.json"), "utf8")) as { name: string; docx: string; paragraphs: { mark: number; text: string }[] }[];
-const sample = samples.find(({ name }) => name === "SHAPE_6_page_frame") as (typeof samples)[number];
-const docx = Uint8Array.from(atob(sample.docx), (char) => char.charCodeAt(0));
+const findSample = (wanted: string) => samples.find(({ name }) => name === wanted) as (typeof samples)[number];
+const sample = findSample("SHAPE_6_page_frame");
+const unpack = ({ docx: packed }: { docx: string }) => Uint8Array.from(atob(packed), (char) => char.charCodeAt(0));
+const docx = unpack(sample);
 
 function findMark(text: string): number {
   const found = sample.paragraphs.find((paragraph) => paragraph.text === text);
@@ -153,10 +156,10 @@ describe("OriginalPane — drawing", () => {
   });
 
   it("writes the words on boxes in the language of the screen", async () => {
-    await mountPane();
+    await mountPane({ [VIEW]: () => new Response(unpack(findSample("look"))) });
     const { style } = getFrameDoc().documentElement;
-    expect(style.getPropertyValue("--original-shape")).toBe(JSON.stringify(MESSAGES.en["original.shape"]));
-    expect(style.getPropertyValue("--original-picture")).toBe(JSON.stringify(MESSAGES.en["original.picture"]));
+    for (const name of ["shape", "picture", "altered"] as const) expect(style.getPropertyValue(`--original-${name}`)).toBe(JSON.stringify(MESSAGES.en[`original.${name}`]));
+    expect(getFrameDoc().querySelector<HTMLElement>(".ov_smde-altered")?.title).toBe(MESSAGES.en["original.altered"]);
   });
 });
 
@@ -174,10 +177,27 @@ describe("OriginalPane — what cannot be shown", () => {
     expect(listCalls(fetchMock).filter((call) => call === VIEW)).toHaveLength(2);
   });
 
-  it("says so when the document cannot be drawn, without its text", async () => {
-    await mountPane({ [VIEW]: () => new Response("not a zip") });
+  it("draws a plainer copy when the painter stops, and says so", async () => {
+    const { fetchMock, update } = await mountPane({ [VIEW]: () => new Response("not a zip"), [PLAIN]: () => new Response(docx) });
+    expect(readTestId("original-plain")).toBe(MESSAGES.en["original.plain"]);
+    expect(getFrameDoc().body.textContent).toContain("이 절차는 합성 틀 표를 시험한다.");
+    await update({ isMounted: false });
+    await update({ isMounted: true, lang: "en" });
+    expect(readTestId("original-plain")).toBe(MESSAGES.en["original.plain"]);
+    expect(listCalls(fetchMock).filter((call) => call.includes("/view"))).toEqual([VIEW, PLAIN]);
+  });
+
+  it("says so when even that cannot be drawn, without the text of the document", async () => {
+    await mountPane({ [VIEW]: () => new Response("not a zip"), [PLAIN]: () => new Response("not a zip either") });
     expect(readTestId("original-error")).toBe(MESSAGES.en["original.draw-failed"]);
     expect(hasTestId("original-frame")).toBe(false);
+    expect(hasTestId("original-plain")).toBe(false);
+  });
+
+  it("does not ask for the plainer copy when the file did not come at all", async () => {
+    const { fetchMock } = await mountPane({ [VIEW]: () => json(404, { detail: { code: "import_file_gone" } }) });
+    expect(readTestId("original-error")).toContain(MESSAGES.en["rule.import_file_gone"]);
+    expect(listCalls(fetchMock)).not.toContain(PLAIN);
   });
 
   it("still shows the document when the places did not come, and says it does not follow", async () => {
@@ -245,6 +265,49 @@ describe("OriginalPane — following the cursor", () => {
   });
 });
 
+describe("OriginalPane — the hand on the page", () => {
+  function countFrom(start: number): (more: number) => void {
+    let now = start;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    return (more) => {
+      now += more;
+    };
+  }
+
+  it("keeps still under a press — only the mark moves, even when the block came from far away", async () => {
+    installLayout();
+    const wait = countFrom(10_000);
+    let update: (next: Partial<PaneState>) => Promise<void> = async () => {};
+    const mounted = await mountPane({}, { cursorBlockId: "b-goal" });
+    update = mounted.update;
+    giveHeight();
+    const doc = getFrameDoc();
+    doc.documentElement.scrollTop = 5_000; // 여기서 누른다 — 그 블록이 온 문단은 멀리 있다
+    await dispatchInFrame(doc, new Event("scroll"));
+    wait(60_000);
+    await press("2.2실행");
+    expect(mounted.onSelectLine).toHaveBeenLastCalledWith(12);
+    await update({ cursorBlockId: "b-step" });
+    expect(readPicked()).toEqual(["p:2.2 실행"]);
+    expect(doc.documentElement.scrollTop).toBe(5_000);
+    wait(1_001);
+    await update({ cursorBlockId: "b-goal" }); // 그 뒤 원문에서 옮긴 커서는 다시 따라간다
+    expect(doc.documentElement.scrollTop).toBe(PURPOSE * ROW_HEIGHT + 10 - 150);
+  });
+
+  it("does not throw a scroll away when the cursor moves before the browser has told of it", async () => {
+    installLayout();
+    countFrom(10_000);
+    const { update } = await mountPane({}, { cursorBlockId: "b-goal" });
+    giveHeight();
+    const doc = getFrameDoc();
+    doc.documentElement.scrollTop = 900; // 굴림 사건은 다음 틀에야 온다
+    await update({ cursorBlockId: "b-step" });
+    expect(readPicked()).toEqual(["p:2.2 실행"]);
+    expect(doc.documentElement.scrollTop).toBe(900);
+  });
+});
+
 describe("OriginalPane — pressing the page", () => {
   it("goes to the block of the pressed paragraph, or of the one before it", async () => {
     const { onSelectLine } = await mountPane();
@@ -252,6 +315,17 @@ describe("OriginalPane — pressing the page", () => {
     await press("압력"); // 표 안 — 표 블록
     await press("이절차는합성틀표를시험한다."); // 블록의 표에 없는 문단
     expect(onSelectLine.mock.calls).toEqual([[12], [6], [3]]);
+  });
+
+  it("goes to the outer table from a cell below a table inside it", async () => {
+    const look = findSample("look");
+    const find = (text: string) => look.paragraphs.find((paragraph) => paragraph.text === text)?.mark ?? 0;
+    const marks = { "b-goal": find("내용"), "b-table": find("탱크"), "b-step": find("표뒤의글") }; // 안쪽 표는 들여오면 바깥 표 뒤의 딴 블록이다
+    const { onSelectLine } = await mountPane({ [VIEW]: () => new Response(unpack(look)), [KO]: () => json(200, { marks }) });
+    for (const text of ["없음", "300L", "표뒤의글"]) {
+      await dispatchInFrame(getFrameDoc().getElementById(`p${find(text)}`)?.parentElement as Element, new MouseEvent("click", { bubbles: true, cancelable: true }));
+    }
+    expect(onSelectLine.mock.calls).toEqual([[3], [6], [12]]);
   });
 
   it("leaves the cursor alone while text is being selected", async () => {

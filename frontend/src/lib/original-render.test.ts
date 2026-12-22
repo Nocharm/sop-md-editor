@@ -5,12 +5,12 @@ import { resolve } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { cleanRendered, drawOriginal, filterStyles, fitPages, FRAME_HTML, FRAME_SANDBOX, markTarget, openOriginal, readPressedParagraph, type DrawnOriginal } from "./original-render";
+import { cleanRendered, drawOriginal, filterStyles, fitPages, FRAME_HTML, FRAME_SANDBOX, labelOriginal, markTarget, openOriginal, readPressed, type DrawnOriginal } from "./original-render";
 
 interface Sample {
   name: string;
   docx: string; // base64
-  paragraphs: { mark: number; text: string; pictures: number }[]; // 빈칸을 뺀 글
+  paragraphs: { mark: number; text: string; pictures: number }[]; // 빈칸을 뺀 글 — readMarked의 꼴
   around: string[]; // 머리말 · 꼬리말 · 각주
 }
 
@@ -32,6 +32,61 @@ function readShown(element: Element): string {
   return (copy.textContent ?? "").replaceAll(EM_SPACE, "").replace(/\s+/g, "");
 }
 
+/** 그려진 수식의 꼴 — 서버 시험이 손으로 적은 것(view_samples.py EQUATIONS)과 같은 꼴 */
+function readEquation(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? "";
+  const parts = Array.from(node.childNodes, readEquation);
+  const [first = "", second = "", third = ""] = parts;
+  switch ((node as Element).localName) {
+    case "msup":
+    case "mover":
+      return `${first}^{${second}}`;
+    case "msub":
+    case "munder":
+      return `${first}_{${second}}`;
+    case "munderover":
+    case "msubsup":
+      return `${first}_{${second}}^{${third}}`;
+    case "mfrac":
+      return `${first}/${second}`;
+    case "msqrt":
+      return `√{${parts.join("")}}`;
+    case "mroot":
+      return `[${second}]√{${first}}`;
+    case "mtable":
+      return `[${parts.join(";")}]`;
+    case "mtr":
+      return parts.join(",");
+    default:
+      return parts.join("");
+  }
+}
+
+/** 화면에 보이는 글 — 첨자와 취소선까지(10^{6} · ~{지운 글}). 글자만 견주면 10⁶이 106으로, 지운 글이 산 글로 보여도 모른다 */
+function readMarked(root: Element): string {
+  const chars: { char: string; look: string }[] = [];
+  const add = (text: string, look: string) => {
+    for (const char of text.replaceAll(EM_SPACE, "").replace(/\s+/g, "")) chars.push({ char, look });
+  };
+  function walk(node: Node, vert: string, struck: string): void {
+    if (node.nodeType === Node.TEXT_NODE) return add(node.nodeValue ?? "", struck + vert);
+    const element = node as HTMLElement;
+    if (element.classList.contains("ov_smde-note")) return; // 그리개가 새로 센 각주 번호 — 감춘다
+    if (element.localName === "math") return add(readEquation(element), "");
+    const own = { sup: "^", sub: "_" }[element.localName] ?? vert;
+    const isStruck = element.style.getPropertyValue("text-decoration").includes("line-through");
+    element.childNodes.forEach((child) => walk(child, own, isStruck ? "~" : struck));
+  }
+  walk(root, "", "");
+  let out = "";
+  chars.forEach(({ char, look }, index) => {
+    if (look !== chars[index - 1]?.look) out += look && `${look}{`;
+    out += char;
+    if (look !== chars[index + 1]?.look) out += look && "}";
+  });
+  return out;
+}
+
 // jsdom에는 MathMLElement가 없어 수식 요소에 style이 없다 — 그리개가 거기에 쓰다 멈춘다. 브라우저에는 있다
 beforeAll(() => {
   const holder = document.createElement("span");
@@ -51,14 +106,14 @@ describe("drawing the server's view copies with the real painter", () => {
     expect(copies.length).toBeGreaterThan(5);
   });
 
-  it.each(copies)("draws every paragraph once, with its number, text and pictures — $name", async ({ name, paragraphs, around }) => {
+  it.each(copies)("draws every paragraph once, with its number, text, scripts, strikes and pictures — $name", async ({ name, paragraphs, around }) => {
     const { body } = await drawOriginal(readSample(name));
     const marks = new Map(Array.from(body.querySelectorAll('span[id^="p"]'), (mark) => [mark.id, mark]));
     expect(marks.size).toBe(paragraphs.length);
     const drawn = paragraphs.map(({ mark }) => {
       const paragraph = marks.get(`p${mark}`)?.closest("p");
       if (!paragraph) throw new Error(`p${mark} is not drawn`);
-      return { mark, text: readShown(paragraph), pictures: paragraph.querySelectorAll("img, .original-missing").length };
+      return { mark, text: readMarked(paragraph), pictures: paragraph.querySelectorAll("img, .original-missing").length };
     });
     expect(drawn).toEqual(paragraphs);
     const all = readShown(body);
@@ -82,6 +137,29 @@ describe("drawing the server's view copies with the real painter", () => {
     expect(readShown(pages[1])).toContain("새쪽의글");
     expect(readShown(pages[2])).toBe("머리말의글2.마지막장꼬리말의글");
     expect(body.querySelectorAll("td[data-merged]")).toHaveLength(1);
+  });
+
+  it("draws the header of each page once and shares its picture", async () => {
+    const read = vi.spyOn(FileReader.prototype, "readAsDataURL");
+    const { body } = await drawOriginal(readSample("pages"));
+    expect(Array.from(body.querySelectorAll("header"), readShown)).toEqual(["홀수#/3", "짝수#", "홀수#/3"]);
+    expect(Array.from(body.querySelectorAll("section"), (page) => Array.from(page.querySelectorAll("li"), readMarked))).toEqual([["^{1}하나", "^{2}둘10^(-3)M"], ["^{1}셋"], []]);
+    const logos = Array.from(body.querySelectorAll("img"), (image) => image.src);
+    expect(logos).toHaveLength(3);
+    expect(new Set(logos).size).toBe(1);
+    expect(read).toHaveBeenCalledTimes(1); // 200쪽이면 200번 읽어 그만큼의 글자를 들었다
+  });
+
+  it("shows a cropped or turned picture whole, with a word about it where there is room", async () => {
+    const { doc } = await openSample("look");
+    labelOriginal(doc, { shape: "s", picture: "p", altered: "바뀐 그림" });
+    const holders = Array.from(doc.querySelectorAll<HTMLElement>(".ov_smde-altered"));
+    expect(holders.map((holder) => [readShown(holder.closest("p") as Element), holder.classList.contains("original-noted"), holder.title])).toEqual([
+      ["자른그림", true, "바뀐 그림"],
+      ["돌린그림", true, "바뀐 그림"],
+    ]);
+    expect(doc.documentElement.style.getPropertyValue("--original-altered")).toBe('"바뀐 그림"');
+    expect(doc.body.innerHTML).not.toMatch(/transform|clip-path/); // 모양만 바꾸면 위아래 글을 덮는다
   });
 
   it("keeps web and mail links only", async () => {
@@ -154,20 +232,20 @@ describe("cleanRendered", () => {
   });
 });
 
+async function openSample(name: string): Promise<{ doc: Document; original: DrawnOriginal; close: () => void }> {
+  const original = await drawOriginal(readSample(name));
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const doc = frame.contentDocument as Document;
+  return { doc, original, close: openOriginal(doc, original) };
+}
+
 describe("the frame", () => {
   it("runs no script and calls nowhere", () => {
     expect(FRAME_SANDBOX).toBe("allow-same-origin");
     const csp = /Content-Security-Policy" content="([^"]*)"/.exec(FRAME_HTML)?.[1];
     expect(csp).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:");
   });
-
-  async function openSample(name: string): Promise<{ doc: Document; original: DrawnOriginal; close: () => void }> {
-    const original = await drawOriginal(readSample(name));
-    const frame = document.createElement("iframe");
-    document.body.append(frame);
-    const doc = frame.contentDocument as Document;
-    return { doc, original, close: openOriginal(doc, original) };
-  }
 
   it("hides what the painter counted or doubled on its own, and nothing else", async () => {
     const { doc } = await openSample("everything");
@@ -176,6 +254,41 @@ describe("the frame", () => {
     expect(new Set(hidden.map((element) => element.className || element.localName))).toEqual(new Set(["ov_smde-note", "ov_smde-host", "td"]));
     expect(hidden.filter(({ localName }) => localName === "td").map(readShown)).toEqual([""]);
     expect(hidden.filter(({ className }) => className === "ov_smde-host").map(readShown)).toEqual(["", ""]);
+  });
+
+  it("lets every text be seen on what is behind it, and leaves the colours of the document otherwise", async () => {
+    const { doc } = await openSample("look");
+    const view = doc.defaultView as Window;
+    const { paragraphs } = samples.find(({ name }) => name === "look") as Sample;
+    function readInk(text: string): string {
+      const mark = paragraphs.find((paragraph) => paragraph.text === text)?.mark;
+      const holder = Array.from(doc.getElementById(`p${mark}`)?.parentElement?.querySelectorAll("span") ?? []).findLast((span) => span.textContent);
+      let ground = "";
+      for (let node: Element | null = holder ?? null; node && !ground; node = node.parentElement) {
+        const { backgroundColor } = view.getComputedStyle(node);
+        if (backgroundColor && backgroundColor !== "rgba(0, 0, 0, 0)") ground = backgroundColor;
+      }
+      return `${holder && view.getComputedStyle(holder).color} on ${ground || "paper"}`;
+    }
+    const [white, black, navy] = ["rgb(255, 255, 255)", "rgb(0, 0, 0)", "rgb(31, 73, 125)"];
+    expect(readInk("색으로칠한칸의흰글")).toBe(`${white} on ${navy}`); // 무늬 solid — 그리개는 fill만 칠한다
+    expect(readInk("짙은칸의자동색글")).toBe(`${white} on ${navy}`); // Word도 희게 그린다
+    expect(readInk("4분의1회색")).toBe(`${black} on rgb(191, 191, 191)`);
+    expect(readInk("바탕없는흰글")).toMatch(new RegExp(`^${black.replace(/[()]/g, "\\$&")} on `));
+    expect(readInk("표스타일의머리")).toBe(`${white} on rgb(0, 0, 128)`);
+    expect(readInk("짙은상자의흰글")).toBe(`${white} on ${navy}`);
+    expect(readInk("바탕을모르는흰글")).toMatch(/^rgb\(0, 0, 0\) on /);
+    expect(readInk("짙은도형")).toBe(`${white} on ${navy}`);
+    expect(readInk("그냥도형")).toMatch(/^rgb\(0, 0, 0\) on /);
+    expect(readInk("검은문단스타일에서빨강굵게")).toMatch(/^rgb\(255, 0, 0\) on /); // 글자 스타일이 문단 스타일에 지지 않는다
+  });
+
+  it("hides a paragraph Word does not show and dots what Word dotted", async () => {
+    const { doc } = await openSample("look");
+    const hidden = doc.querySelector("p.ov_smde-host") as HTMLElement;
+    expect([readShown(hidden), doc.defaultView?.getComputedStyle(hidden).display]).toEqual(["", "none"]);
+    expect(Array.from(doc.querySelectorAll(".ov_smde-dots"), readShown)).toEqual(["강조점"]);
+    expect(doc.head.textContent).toContain(".ov_smde-dots { text-emphasis: filled dot;");
   });
 
   it("gives the drawing back when it closes, so the next frame does not draw again", async () => {
@@ -216,11 +329,22 @@ describe("the frame", () => {
     const { paragraphs } = samples.find(({ name }) => name === "everything") as Sample;
     const mark = paragraphs.find(({ text }) => text === "오른쪽1")?.mark;
     const cell = doc.getElementById(`p${mark}`)?.closest("td") as Element;
-    expect(readPressedParagraph(cell)).toBe(mark);
-    expect(readPressedParagraph(cell.querySelector("p > span:last-child") as Element)).toBe(mark);
-    expect(readPressedParagraph(doc.querySelector("header p") as Element)).toBeNull();
-    expect(readPressedParagraph(doc.querySelector("li p") as Element)).toBeNull();
+    expect(readPressed(cell)?.paragraph).toBe(mark);
+    expect(readPressed(cell.querySelector("p > span:last-child") as Element)?.paragraph).toBe(mark);
+    expect(readPressed(doc.querySelector("header p") as Element)).toBeNull();
+    expect(readPressed(doc.querySelector("li p") as Element)).toBeNull();
     const lone = paragraphs.find(({ text }) => text === "홀로선글상자")?.mark;
-    expect(readPressedParagraph(doc.getElementById(`p${lone}`)?.closest("td") as Element)).toBe(lone); // 감춘 문단이 아니라 보이는 글
+    expect(readPressed(doc.getElementById(`p${lone}`)?.closest("td") as Element)?.paragraph).toBe(lone); // 감춘 문단이 아니라 보이는 글
+  });
+
+  it("tells the paragraphs of a table inside the pressed one — they come before, but are another block", async () => {
+    const { doc } = await openSample("look");
+    const { paragraphs } = samples.find(({ name }) => name === "look") as Sample;
+    const find = (text: string) => paragraphs.find((paragraph) => paragraph.text === text)?.mark ?? 0;
+    const press = (text: string) => readPressed(doc.getElementById(`p${find(text)}`) as Element);
+    const nested = ["탱크", "용량", "A", "300L"].map(find);
+    expect(press("없음")).toEqual({ paragraph: find("없음"), inner: new Set(nested) });
+    expect(press("탱크")).toEqual({ paragraph: find("탱크"), inner: new Set() }); // 안쪽 표를 누르면 그 표다
+    expect(press("표뒤의글")).toEqual({ paragraph: find("표뒤의글"), inner: new Set() });
   });
 });

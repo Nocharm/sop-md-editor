@@ -18,13 +18,33 @@ from app.word.package import parse_xml
 from app.word.reader import read_word
 from app.word.text import iter_paragraphs
 from app.word.types import WordLimits, WordRejected
-from app.word.view_copy import BOX_STYLE, HOST_STYLE, IMAGE_TYPES, NO_IMAGE, NOTE_STYLE, SHAPE_STYLE, build_view_copy
+from app.word.view_copy import ALTERED_STYLE, BOX_STYLE, HOST_STYLE, IMAGE_TYPES, NO_IMAGE, NOTE_STYLE, SHAPE_STYLE, build_view_copy
 from tests.word import docx_factory as f
 from tests.word.converting import convert
 from tests.word.helpers import rewrite_zip
 from tests.word.random_docs import build_random_doc
-from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, STYLES, build_shapes, cell, flow_shapes, lists, order_nums, para, row, shape, table
-from tests.word.view_samples import REGENERATE, SAMPLES_PATH, build_everything, build_samples, count_pictures, list_expected, unpack_sample
+from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, STYLES, build_shapes, cell, flow_shapes, lists, order_nums, para, row, shape, sup, table
+from tests.word.view_samples import (
+    EQUATIONS,
+    LOOK_STYLES,
+    REGENERATE,
+    SAMPLES_PATH,
+    build_equations,
+    build_everything,
+    build_look,
+    build_pages,
+    build_samples,
+    count_pictures,
+    list_expected,
+    make_canvas_text,
+    make_picture,
+    paint,
+    power,
+    tag,
+    term,
+    unpack_sample,
+    write_marked,
+)
 
 HYPERLINK = f"{f.REL}/hyperlink"
 RUN_TAGS = {x.W_RPR, x.W_T, x.W_TAB, x.W_BR, x.W_SYM, x.W_DRAWING}
@@ -52,22 +72,58 @@ def is_covered(run: Element) -> bool:
     return True
 
 
-def read_drawn(paragraph: Element) -> str:
-    """그리개가 이 문단에 그릴 글 — 그리개가 그리지 않는 요소가 있으면 시험이 멈춘다."""
-    out: list[str] = []
+def read_script(run: Element) -> tuple[str, bool]:
+    """그리개가 이 run에 줄 (첨자, 취소선) — 직접 적힌 것만 본다: 그리개는 스타일의 첨자를 모르고, 밑줄과 취소선은 뒤에 적힌 것이 이긴다."""
+    vert, is_struck = "", False
+    for item in run.findall(f"{x.W_RPR}/*"):
+        if item.tag == x.W_VERT_ALIGN:
+            vert = {"superscript": "sup", "subscript": "sub"}[item.get(x.W_VAL, "")]
+        elif item.tag in (x.W_U, x.W_STRIKE):
+            is_struck = item.tag == x.W_STRIKE and x.is_on(item)
+    return vert, is_struck
+
+
+def read_equation(element: Element) -> str:
+    """그리개가 그릴 수식의 꼴(view_samples.EQUATIONS의 꼴) — 그리개가 모르는 요소가 있으면 시험이 멈춘다."""
+    name = element.tag.removeprefix(f"{{{x.M_NS}}}")
+    if name == "r":
+        text = "".join(part.text or "" for part in element.iter(x.M_T))
+        return write_marked([(text, "", read_script(element)[1])])
+    settings = {item.tag.rpartition("}")[2]: item.get(f"{{{x.M_NS}}}val", "") for child in element if child.tag.endswith("Pr") for item in child}
+    parts = [read_equation(child) for child in element if not child.tag.endswith("Pr")]
+    inner = "".join(parts)
+    if name in ("oMath", "oMathPara", "e", "num", "den", "deg", "sup", "sub", "lim", "fName", "box", "func", "mr", "m", "eqArr"):
+        return f"[{';'.join(parts)}]" if name in ("m", "eqArr") else ",".join(parts) if name == "mr" else inner
+    if name == "rad":
+        degree, base = parts
+        return f"{'' if 'degHide' in settings else f'[{degree}]'}√{{{base}}}"
+    if name == "nary":
+        return "{}_{{{}}}^{{{}}}{}".format(settings["chr"], *parts)
+    if name == "groupChr":
+        return f"{inner}{'^' if settings['vertJc'] == 'bot' else '_'}{{{settings['chr']}}}"
+    shapes = {"f": "{}/{}", "sSup": "{}^{{{}}}", "sSub": "{}_{{{}}}", "limLow": "{}_{{{}}}", "sPre": "_{{{}}}^{{{}}}{}"}
+    return f"{settings['begChr']}{inner}{settings['endChr']}" if name == "d" else shapes[name].format(*parts)
+
+
+def iter_drawn(paragraph: Element) -> Iterator[tuple[str, str, bool]]:
+    """그리개가 이 문단에 그릴 조각 — (글, 첨자, 지운 글인가). 그리개가 그리지 않는 요소가 있으면 시험이 멈춘다."""
     for child in paragraph:
         if child.tag in (x.M_OMATH, x.M_OMATH_PARA):
-            out.extend(text.text or "" for text in child.iter(x.M_T))
+            yield read_equation(child), "", False
         elif child.tag in (x.W_R, x.W_HYPERLINK):
             runs = [run for run in ([child] if child.tag == x.W_R else child) if not is_covered(run)]
             assert {run.tag for run in runs} <= {x.W_R}
-            for item in (item for run in runs for item in run):
+            for script, item in ((read_script(run), item) for run in runs for item in run):
                 assert item.tag in RUN_TAGS, item.tag
                 is_break = item.tag == x.W_BR and item.get(x.W_TYPE) != "page"
-                out.append(chr(int(item.get(x.W_CHAR, ""), 16)) if item.tag == x.W_SYM else "\n" if is_break else "\t" if item.tag == x.W_TAB else item.text or "")
+                text = chr(int(item.get(x.W_CHAR, ""), 16)) if item.tag == x.W_SYM else "\n" if is_break else "\t" if item.tag == x.W_TAB else item.text or ""
+                yield text, *script
         else:
             assert child.tag in (x.W_PPR, x.W_BOOKMARK_START, x.W_BOOKMARK_END), child.tag
-    return "".join(out)
+
+
+def read_drawn(paragraph: Element) -> str:
+    return "".join(text for text, _, _ in iter_drawn(paragraph))
 
 
 def list_marked(view: bytes) -> list[tuple[int, Element]]:
@@ -90,7 +146,7 @@ def find_differences(data: bytes) -> list[str]:
     out = []
     for paragraph, expected in wanted:
         element = drawn[paragraph.index]
-        shown, pictures = "".join(read_drawn(element).split()), count_pictures(paragraph)
+        shown, pictures = write_marked(iter_drawn(element)), count_pictures(paragraph)
         if expected != shown or pictures != len(list(element.iter(x.W_DRAWING))):
             out.append(f"p{paragraph.index}: {expected!r} -> {shown!r} ({pictures} pictures)")
     return out
@@ -105,8 +161,8 @@ def test_every_paragraph_is_drawn_once_with_its_mark_number_and_text(group: int)
         assert find_differences(build_random_doc(seed).data) == [], seed
 
 
-def test_the_seven_shapes_and_one_of_everything_are_drawn_without_a_missing_paragraph() -> None:
-    for name, data in {**build_shapes(), "everything": build_everything()}.items():
+def test_the_seven_shapes_and_the_samples_are_drawn_without_a_missing_paragraph() -> None:
+    for name, data in {**build_shapes(), "everything": build_everything(), "look": build_look()}.items():
         assert find_differences(data) == [], name
 
 
@@ -116,12 +172,13 @@ def test_the_samples_the_screen_draws_are_what_the_server_makes_now() -> None:
     assert [unpack_sample(sample) for sample in kept] == [unpack_sample(sample) for sample in build_samples()], REGENERATE
 
 
-def test_the_check_above_sees_a_lost_letter_a_lost_mark_and_a_changed_number(monkeypatch: pytest.MonkeyPatch) -> None:
-    data = build(f.p("하나") + f.p("둘") + f.numbered("셋", CLAUSE))
+def test_the_check_above_sees_what_was_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = build(f.p("하나") + f.p("둘") + f.numbered("셋", CLAUSE) + para("10", sup("6"), " ", f.run("지움", '<w:strike/><w:u w:val="single"/>')))
     view = build_view_copy(data)
     document = read_parts(view)["word/document.xml"].decode()
+    script, strike = (re.search(rf"<w:{name}\b[^>]*/>", document).group() for name in ("vertAlign", "strike"))  # type: ignore[union-attr]
 
-    for old, new in ((">둘<", "><"), ('w:name="p2"', 'w:name="p3"'), (">1. <", ">2. <")):
+    for old, new in ((">둘<", "><"), ('w:name="p2"', 'w:name="p3"'), (">1. <", ">2. <"), (script, ""), (strike, "")):
         assert document.count(old) == 1
         broken = rewrite_zip(view, {"word/document.xml": document.replace(old, new).encode()})
         monkeypatch.setattr("tests.word.test_view_copy.build_view_copy", lambda _data, broken=broken: broken)
@@ -393,13 +450,55 @@ def test_a_linked_or_missing_picture_leaves_a_place_and_no_address() -> None:
     assert not any(b"tracker.example" in content for content in read_parts(view).values())
 
 
-def test_cropping_and_turning_a_picture_are_kept() -> None:
-    run = f.make_drawing_run("photo1.png").replace("<a:stretch>", '<a:srcRect l="10000" b="25000"/><a:stretch>').replace("<a:xfrm>", '<a:xfrm rot="5400000">')
-    root = read_root(build_view_copy(build(para(run))))
+@pytest.mark.parametrize(
+    ("crop", "turn", "size"),
+    [
+        ("", "", None), ('l="0" b="0"', 'rot="0"', None), ("", 'rot="21600000"', None),
+        ('b="40000"', "", (3_600_000, 3_600_000)), ('l="50000"', "", (3_600_000, 1_080_000)), ('l="10000" t="10000" r="10000" b="10000"', "", (3_600_000, 2_160_000)),
+        ('t="90000"', "", (720_000, 4_320_000)),  # 한 토막만 쓴 긴 그림 — 놓인 높이의 두 배까지만
+        ("", 'rot="5400000"', (3_600_000, 2_160_000)), ("", 'flipH="1"', (3_600_000, 2_160_000)), ('l="70000" r="40000"', "", (3_600_000, 2_160_000)),
+    ],
+)
+def test_a_cropped_or_turned_picture_is_shown_whole_and_says_so(crop: str, turn: str, size: tuple[int, int] | None) -> None:
+    """그리개는 자르기와 돌리기를 모양으로만 흉내 내고 자리는 그대로 둔다 — 위아래 글을 덮는다."""
+    root = read_root(build_view_copy(build(para("앞 ", make_picture(crop=crop, turn=turn), " 뒤"))))
 
-    crop, turn = root.find(f".//{x.A_SRC_RECT}"), root.find(f".//{{{x.A_NS}}}xfrm")
-    assert crop is not None and turn is not None
-    assert (dict(crop.attrib), turn.get("rot")) == ({"l": "10000", "b": "25000"}, "5400000")
+    [run] = [run for run in root.iter(x.W_R) if run.find(x.W_DRAWING) is not None]
+    mark, extent = run.find(f"{x.W_RPR}/{x.W_RSTYLE}"), run.find(f".//{x.WP_EXTENT}")
+    assert (mark.get(x.W_VAL) if mark is not None else None) == (None if size is None else ALTERED_STYLE)
+    assert extent is not None and (int(extent.get("cx", "")), int(extent.get("cy", ""))) == (size or (3_600_000, 2_160_000))
+    assert not list(root.iter(x.A_SRC_RECT)) and "rot" not in "".join(key for element in root.iter() for key in element.attrib)
+
+
+def list_fills(body: str, **options: Any) -> list[tuple[str, str]]:
+    """상자의 칸마다 (글, 바탕색)."""
+    root = read_root(build_view_copy(build(body, **options)))
+    return [("".join(read_drawn(paragraph) for paragraph in item.iter(x.W_P)), shade.get(x.w("fill"), "") if (shade := item.find(f"{x.W_TC_PR}/{x.w('shd')}")) is not None else "") for item in root.iter(x.W_TC)]
+
+
+def test_a_box_keeps_the_colour_it_was_filled_with() -> None:
+    """흰 글을 짙은 도형에 쓴 문서 — 바탕을 잃으면 흰 종이에 흰 글이다. 칠한 색을 모르면(테마 · 그림) 비워 두고, 글이 보이는지는 화면이 본다."""
+    shapes = paint(shape(1, "rect", (0, 0, 100, 100), "짙은 도형"), "1F497D") + shape(2, "rect", (0, 900_000, 100, 100), "그냥 도형")
+    theme = f.make_textbox_run(f.p("테마 색")).replace("<a:avLst/></a:prstGeom>", '<a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill>')
+    clear = paint(f.make_textbox_run(f.p("비친 색")), "1F497D").replace('<a:srgbClr val="1F497D"/>', '<a:srgbClr val="1F497D"><a:alpha val="5000"/></a:srgbClr>')
+
+    def vml(attributes: str) -> str:
+        return f'<w:r><w:pict><v:rect {attributes}><v:textbox><w:txbxContent>{f.p("옛 상자")}</w:txbxContent></v:textbox></v:rect></w:pict></w:r>'
+
+    assert list_fills(para("흐름", f.make_canvas_run(shapes))) == [("짙은 도형", "1F497D"), ("그냥 도형", "")]
+    assert list_fills(para("글", paint(f.make_textbox_run(f.p("상자")), "1F497D"))) == [("상자", "1F497D")]
+    assert list_fills(para("글", theme)) == [("테마 색", "")]
+    assert list_fills(para("글", clear)) == [("비친 색", "")]
+    colors = {'fillcolor="#1f497d [3215]"': "1f497d", 'fillcolor="#1f497d" filled="f"': "", 'fillcolor="red;background:url(x)"': "", "": ""}
+    assert {attributes: list_fills(para("글", vml(attributes)))[0][1] for attributes in colors} == colors
+
+
+def test_text_of_a_locked_canvas_keeps_its_scripts_strikes_and_lines() -> None:
+    canvas = make_canvas_text('<a:r><a:t>10</a:t></a:r><a:r><a:rPr baseline="30000" b="1"/><a:t>6</a:t></a:r><a:br/><a:r><a:rPr strike="dblStrike"/><a:t>5</a:t></a:r>')
+    paragraphs = dict(list_marked(build_view_copy(build(para("글", f.make_textbox_run(para("상자 ", canvas)))))))
+
+    assert {number: write_marked(iter_drawn(paragraph)) for number, paragraph in paragraphs.items()} == {1: "글", 2: "상자", 3: "10^{6}~{5}"}  # 상자 안의 캔버스도 한 번만
+    assert read_drawn(paragraphs[3]) == "106\n5" and len(list(paragraphs[3].iter(x.W_B))) == 1
 
 
 # --- 쪽 ---
@@ -497,32 +596,100 @@ def test_a_section_without_its_own_header_keeps_the_one_before() -> None:
     assert sum(name.startswith("word/header") for name in read_parts(view)) == 2
 
 
-# --- 수식 ---
+HEAD = "<w:headerReference w:type=\"{}\" r:id=\"rIdHeader{}\"/>"
 
 
-def term(text: str) -> str:
-    return f"<m:r><m:t>{text}</m:t></m:r>"
+def field(code: str, result: str) -> str:
+    begin, middle, end = (f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>' for kind in ("begin", "separate", "end"))
+    return f"{begin}<w:r><w:instrText> {code} </w:instrText></w:r>{middle}{result}{end}"
 
 
-HALF = f"<m:f><m:num>{term('1')}</m:num><m:den>{term('2')}</m:den></m:f>"
+def test_the_page_number_of_a_header_is_a_mark_and_of_the_body_a_number() -> None:
+    """파일에는 마지막에 저장한 쪽의 수 하나뿐이다 — 그대로 두면 모든 쪽이 1쪽이다. 전체 쪽 수는 쪽마다 같고, 본문의 것은 원문에 들어간 글이다."""
+    parts = "Page ", field("PAGE", f.run("1") + f.run("2")), " of ", field("NUMPAGES", f.run("3")), " / ", '<w:fldSimple w:instr=" PAGE \\* MERGEFORMAT ">' + f.run("1") + "</w:fldSimple>", " ", field("PAGE", "")
+    view = build_view_copy(build(para(*parts), headers=[para(*parts)], footers=[para("- ", field("SECTIONPAGES", f.run("4")), " -")]))
+
+    assert (read_texts(view, "header1"), read_texts(view, "footer2")) == (["Page # of 3 / # #"], ["- # -"])
+    assert [read_drawn(paragraph) for _, paragraph in list_marked(view)] == ["Page 12 of 3 / 1 〔page〕"]
+
+
+def test_headers_of_even_pages_are_told_apart_only_when_the_document_does() -> None:
+    view = build_view_copy(build_pages())
+    kinds = [item.get(x.W_TYPE) for item in read_root(view).iter(x.W_HEADER_REF)]
+    assert (kinds, [element.tag for element in read_root(view, "word/settings.xml")]) == (["default", "even"], [x.w("evenAndOddHeaders")])
+
+    off = rewrite_zip(build_pages(), {"word/settings.xml": f'<w:settings {f.NAMESPACES}><w:evenAndOddHeaders w:val="0"/></w:settings>'.encode()})
+    for data in (off, rewrite_zip(build_pages(), {"word/settings.xml": b"<broken"}), build(f.p("글"))):
+        assert "word/settings.xml" not in read_parts(build_view_copy(data))
 
 
 @pytest.mark.parametrize(
-    ("inside", "is_kept", "text"),
+    ("rule", "expected"),
     [
-        (HALF, True, "값 12"),
-        (f"<m:sSup><m:e>{term('10')}</m:e><m:sup>{term('6')}</m:sup></m:sSup>", True, "값 106"),
-        (f"<m:sSubSup><m:e>{term('x')}</m:e><m:sub>{term('1')}</m:sub><m:sup>{term('2')}</m:sup></m:sSubSup>", False, "값 x_(1)^(2)"),
-        (f"<m:acc><m:e>{HALF}</m:e></m:acc>", False, "값 (1)/(2)"),
-        (f"<m:rad><m:e>{term('2')}</m:e></m:rad>", False, "값 √(2)"),  # 그리개는 차수(m:deg)가 없으면 멈춘다
-        (f"<m:d><m:e>{term('a')}</m:e></m:d>", False, "값 (a)"),
+        ("", ["1", "2", "3", "4"]), ('<w:numRestart w:val="continuous"/>', ["1", "2", "3", "4"]), ('<w:numStart w:val="5"/>', ["5", "6", "7", "8"]),
+        ('<w:numRestart w:val="eachPage"/>', ["1", "2", "1", "1"]), ('<w:numRestart w:val="eachSect"/>', ["1", "2", "3", "1"]), ('<w:numFmt w:val="lowerLetter"/>', ["a", "b", "c", "d"]),
     ],
 )
-def test_math_is_kept_when_the_painter_can_draw_it_and_written_out_when_not(inside: str, is_kept: bool, text: str) -> None:
-    [(_, paragraph)] = list_marked(build_view_copy(build(para("값 ", f"<m:oMath>{inside}</m:oMath>"))))
+def test_notes_are_counted_the_way_the_document_asks(rule: str, expected: list[str]) -> None:
+    body = para("가", note(1), note(2)) + para(PAGE, "나", note(3)) + make_section() + para("다", note(4))
+    data = build(body, footnotes=[f.p(f"각주 {number}") for number in range(1, 5)])
+    settings = add_relationships(data, [("rIdSet", f"{f.REL}/settings", "settings.xml", False)], {"word/settings.xml": f"<w:settings {f.NAMESPACES}><w:footnotePr>{rule}</w:footnotePr></w:settings>".encode()})
+    document = read_parts(data)["word/document.xml"].decode()
+    sections = rewrite_zip(data, {"word/document.xml": document.replace("<w:sectPr>", f"<w:sectPr><w:footnotePr>{rule}</w:footnotePr>").encode()})
 
-    assert (paragraph.find(x.M_OMATH) is not None) == is_kept
-    assert read_drawn(paragraph) == text
+    for made in (settings, sections):
+        assert [text.split()[0] for text in read_texts(build_view_copy(made), "footnotes")] == expected
+
+
+def test_a_paragraph_word_does_not_show_leaves_only_its_mark() -> None:
+    hidden = f'<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{PAREN}"/></w:numPr><w:rPr><w:vanish/></w:rPr></w:pPr>{f.run("숨긴 글", "<w:vanish/>")}</w:p>'
+    marked = list_marked(build_view_copy(build(f.numbered("하나", PAREN) + hidden + f.numbered("셋", PAREN))))
+
+    assert [read_drawn(paragraph) for _, paragraph in marked] == ["1) 하나", "", "3) 셋"]
+    styles = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}") for _, paragraph in marked]
+    assert [style.get(x.W_VAL) if style is not None else None for style in styles] == [None, HOST_STYLE, None]
+
+
+# --- 수식 ---
+
+
+def test_equations_are_drawn_with_the_same_meaning() -> None:
+    """꼴은 손으로 적었다 — (1,5)가 (15)로, x̄가 x로 보이면 수가 바뀐 것이다."""
+    marked = dict(list_marked(build_view_copy(build_equations())))
+
+    assert {number: write_marked(iter_drawn(paragraph)) for number, paragraph in marked.items()} == {number: shown for number, (_, shown) in enumerate(EQUATIONS, start=1)}
+
+
+def test_an_equation_is_written_out_where_the_painter_would_stop() -> None:
+    """그리개는 각주 안의 수식을 그리다 멈춘다 — 머리말까지 함께 글로."""
+    view = build_view_copy(build(para("본문 ", power("10", "-3"), note(1)), footnotes=[para("각주 ", power("10", "-3"))], headers=[para("머리말 ", power("10", "-3"))]))
+
+    assert (read_texts(view, "footnotes"), read_texts(view, "header1")) == (["1 각주 10^(-3)"], ["머리말 10^(-3)"])
+    assert [write_marked(iter_drawn(paragraph)) for _, paragraph in list_marked(view)] == ["본문10^{-3}^{1}"]
+
+
+def test_a_crossed_out_equation_stays_crossed_out() -> None:
+    struck = "<w:strike/>"
+    kept = para("<m:oMath>" + term("5", struck) + term("+1") + "</m:oMath>") + f.p("", "StrikeP").replace("</w:p>", f"{power('2', '3')}</w:p>")
+    written = para("<m:oMath>" + tag("limUpp", tag("e", term("5", struck)), tag("lim", term("2", struck))) + "</m:oMath>")
+    shown = [write_marked(iter_drawn(paragraph)) for _, paragraph in list_marked(build_view_copy(build(kept + written, styles=LOOK_STYLES)))]
+
+    assert shown == ["~{5}+1", "~{2}^{~{3}}", "~{5^(2)}"]
+
+
+# --- 둘째 길 ---
+
+
+def test_a_plain_copy_has_the_same_text_with_less_that_could_go_wrong() -> None:
+    """화면이 그리다 멈추면 이것으로 한 번 더 그린다 — 글 · 번호 · 그림 · 첨자는 그대로고, 수식은 글로, 스타일과 테마는 없다."""
+    for name, data in {"look": build_look(), "everything": build_everything(), "pages": build_pages()}.items():
+        view, plain = build_view_copy(data), build_view_copy(data, is_plain=True)
+        parts = read_parts(plain)
+        assert "word/styles.xml" not in parts and "word/theme.xml" not in parts and "word/styles.xml" in read_parts(view), name
+        assert not [element for element in read_root(plain).iter() if element.tag.startswith(f"{{{x.M_NS}}}")], name
+        full, bare = ({number: write_marked(iter_drawn(paragraph)) for number, paragraph in list_marked(copy)} for copy in (view, plain))
+        assert {number: text for number, text in full.items() if text != bare[number]} == ({6: full[6]} if name == "everything" else {}), name  # 분수가 있는 문단
+        assert bare.keys() == full.keys() and len(list_pictures(plain)) == len(list_pictures(view)), name
 
 
 # --- 넣지 않는 것 ---

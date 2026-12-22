@@ -51,7 +51,7 @@ def _run(config: dict[str, object], limits: WordLimits, data: bytes, reply: "_Re
     module_name, function_name = config["target"]  # type: ignore[misc]
     target = getattr(importlib.import_module(module_name), function_name)
     if config["reply"] == wire.REPLY_VIEW:
-        view = target(data, limits)
+        view = target(data, limits, is_plain=config["is_plain"] is True)
         max_view = wire.get_max_view_bytes(limits)
         if len(view) > max_view:
             reply.refuse(wire.STATUS_FAILED, _RESULT_TOO_LARGE, "view", max_view)

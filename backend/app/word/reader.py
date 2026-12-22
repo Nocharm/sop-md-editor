@@ -12,22 +12,25 @@ import posixpath
 import re
 import struct
 import zipfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from types import MappingProxyType
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
-from app.word.drawing import read_lone_shape, read_shape_drawing
+from app.word.drawing import A_XFRM, read_lone_shape, read_shape_drawing
 from app.word.numbering import (
     Numbering,
     Style,
-    iter_style_chain,
+    list_format_layers,
     load_numbering,
     load_styles,
     read_para_style,
+    read_symbol_font,
 )
 from app.word.package import Part, find_main_part, find_targets, load_part, open_package, parse_xml, read_entry
 from app.word.revisions import accept_revisions
+from app.word.text import SYMBOL_FONTS
 from app.word.types import (
     ALT_CHUNK,
     INVALID_FORMAT,
@@ -63,7 +66,6 @@ from app.word.types import (
     WordTree,
 )
 
-SYMBOL_FONTS = {"symbol": "symbol", "wingdings": "wingdings", "wingdings 2": "wingdings2", "wingdings 3": "wingdings3", "webdings": "webdings"}
 TOC_STYLE, TOC_FIELD, TOC_SDT, TOC_LEADER = "style", "field", "sdt", "leader"
 TOC_GALLERY = "table of contents"  # 목차 구성 요소(w:sdt)의 docPartGallery 값
 _TOC_FIELD_RE = re.compile(r"\s*TOC\b", re.IGNORECASE)  # 필드 코드 머리
@@ -83,23 +85,32 @@ _LEAF_TAGS = frozenset({
     x.W_T, x.M_T, x.M_OMATH, x.M_OMATH_PARA, x.W_TAB, x.W_PTAB, x.W_CR, x.W_NO_BREAK_HYPHEN, x.W_SOFT_HYPHEN, x.W_BR, x.W_SYM, x.SYMEX,
     x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE, x.W_DRAWING, x.W_PICT, x.W_OBJECT, x.W_TXBX_CONTENT,
 })
+# 숨긴 run에 들었으면 그 글과 함께 숨는 것 — 글(w:t …)은 표시를 달아 나무에 남기고, 이것은 빼고 센다
+_HIDDEN_OBJECT_TAGS = frozenset({x.W_DRAWING, x.W_PICT, x.W_OBJECT, x.W_TXBX_CONTENT, x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE})
+PAGE_FIELDS = frozenset({"page", "section", "sectionpages"})  # 쪽마다 값이 다른 필드 — 파일에는 마지막에 저장한 쪽의 것 하나뿐이다
 _SYMBOL_CODE_RE = re.compile(r"symbol\s+(0x[0-9a-fA-F]+|\d+)", re.IGNORECASE)
 _SYMBOL_FONT_RE = re.compile(r'\\f\s+(?:"([^"]+)"|(\S+))')
 _HYPERLINK_TARGET_RE = re.compile(r'hyperlink\s+(?:\\[a-z]\s+)*(?:"([^"]*)"|([^\s\\]+))', re.IGNORECASE)
 
 
 @dataclass(frozen=True)
-class _Fmt:
-    """지금 읽는 run의 글자 서식."""
+class RunFormat:
+    """run의 글자 서식 — 스타일까지 쌓은 결과(read_format)."""
 
     bold: bool = False
     italic: bool = False
     strike: bool = False
+    double_strike: bool = False
     vert: str = ""
     font: str = ""
     hidden: bool = False
     underline: bool = False
     colored: bool = False
+
+    @property
+    def is_struck(self) -> bool:
+        """지운 글인가 — 한 줄과 두 줄은 서로 끄지 않는 딴 서식이다(두 줄만 끈 run에도 한 줄이 남아 있다)."""
+        return self.strike or self.double_strike
 
 
 @dataclass(frozen=True)
@@ -117,8 +128,8 @@ class Leaf:
     element: Element  # w:t · w:tab · w:drawing …, 결과 없이 닫힌 필드의 값이면 닫는 w:fldChar
     run: Element | None  # 그것이 든 w:r — 서식(w:rPr)이 여기 있다
     href: str | None  # 바깥 링크 주소
-    is_hidden: bool  # 숨긴 글(w:vanish) — 스타일까지 본 판정
-    font: str  # 걸린 기호 글꼴(SYMBOL_FONTS의 값) — 보통 글꼴이면 ""
+    fmt: RunFormat  # 그 run의 서식 — 숨김 · 취소선 · 첨자 · 기호 글꼴의 판정이 나무의 Run과 같다
+    page_field: str  # 쪽마다 값이 다른 필드(PAGE_FIELDS)의 결과면 그 이름, 아니면 ""
     items: tuple[Inline, ...]  # 나무에 넣은 조각 — 앞 글에 이어 붙었거나 버린 꾸밈 도형이면 없다
 
 
@@ -128,6 +139,7 @@ class ParagraphTrace:
 
     element: Element  # w:p, 잠긴 캔버스의 글이면 a:p
     leaves: list[Leaf] = field(default_factory=list)
+    is_hidden: bool = False  # 문단 기호까지 숨겨 Word에 줄째 보이지 않는다
     paragraph: Paragraph | None = None  # 다 읽은 뒤에 찬다
 
 
@@ -152,6 +164,7 @@ class _ParaState:
     bookmarks: list[str] = field(default_factory=list)
     boxes: int = 0  # 이 문단에서 읽은 글상자 수 — 글상자 안 문단 경로를 유일하게 한다
     run: Element | None = None  # 지금 읽는 w:r
+    simple_field: str = ""  # 지금 읽는 w:fldSimple의 이름
     leaves: list[Leaf] | None = None  # 자취를 남기는 읽기에서만
 
 
@@ -163,7 +176,9 @@ class _Field:
     code: str = ""
     ff: Element | None = None  # 옛 양식 필드의 값(w:ffData)
     has_result: bool = False  # 결과 구간에 글 · 그림이 하나라도 나왔다
-    href: str | None = None  # HYPERLINK 필드의 바깥 주소 — separate에서 코드를 한 번만 읽어 둔다(결과 run마다 다시 읽지 않는다)
+    # 아래 둘은 separate에서 코드를 한 번만 읽어 둔다(결과 run마다 다시 읽지 않는다)
+    name: str = ""
+    href: str | None = None  # HYPERLINK 필드의 바깥 주소
 
 
 class _FieldStack:
@@ -181,6 +196,7 @@ class _FieldStack:
     def separate(self) -> None:
         if self.items and self.items[-1].phase == "code":
             self.items[-1].phase = "result"
+            self.items[-1].name = _field_name(self.items[-1].code)
             self.items[-1].href = _read_hyperlink_target(self.items[-1].code)
 
     def end(self) -> _Field | None:
@@ -202,6 +218,10 @@ class _FieldStack:
                 return item.href
         return None
 
+    def get_result_name(self) -> str:
+        """지금 결과를 읽고 있는 가장 안쪽 필드의 이름."""
+        return self.items[-1].name if self.items and self.items[-1].phase == "result" else ""
+
     def drop_unclosed(self) -> int:
         """문단이 끝났는데 코드 구간에 머문 필드를 버린다 — 코드는 문단을 넘지 않으므로 닫는 표지를 잃은 필드다. 버린 수."""
         dropped = 0
@@ -214,6 +234,7 @@ class _FieldStack:
 @dataclass
 class _Counts:
     hidden_chars: int = 0
+    hidden_objects: int = 0
     comments: int = 0
     underline_runs: int = 0
     color_runs: int = 0
@@ -487,6 +508,44 @@ def read_field_fallback(item: _Field) -> Inline | None:
     return Placeholder("field", name)
 
 
+def _read_rpr(rpr: Element) -> dict[str, object]:
+    """w:rPr 하나에서 적힌 것만 — 안 적힌 것은 키가 없다(스타일 · 상위 값이 남는다)."""
+    props: dict[str, object] = {}
+    for tag, key in ((x.W_B, "bold"), (x.W_I, "italic"), (x.W_STRIKE, "strike"), (x.W_DSTRIKE, "double_strike"), (x.W_VANISH, "hidden")):
+        node = rpr.find(tag)
+        if node is not None:
+            props[key] = x.is_on(node)
+    vert, position = rpr.find(x.W_VERT_ALIGN), rpr.find(x.W_POSITION)
+    if vert is not None or position is not None:
+        # 글자를 올리거나 내려(반 포인트, 1.5pt 이상) 첨자를 흉내 낸 것 — vertAlign이 없거나 제자리여도 10⁶이 106이 되지 않게
+        raised = x.parse_int(position.get(x.W_VAL)) if position is not None else 0
+        script = {"superscript": "sup", "subscript": "sub"}.get(vert.get(x.W_VAL, ""), "") if vert is not None else ""
+        props["vert"] = script or ("sup" if raised >= 3 else "sub" if raised <= -3 else "")
+    under = rpr.find(x.W_U)
+    if under is not None:
+        props["underline"] = under.get(x.W_VAL, "single") != "none"
+    color, light = rpr.find(x.W_COLOR), rpr.find(x.W_HIGHLIGHT)
+    if color is not None or light is not None:
+        props["colored"] = (color is not None and color.get(x.W_VAL, "auto").lower() not in ("auto", "000000")) or light is not None
+    font = read_symbol_font(rpr)
+    if font is not None:
+        props["font"] = font  # 일반 글꼴을 직접 주면 스타일에서 물려받은 Symbol을 이긴다
+    return props
+
+
+def read_base(run_props: Iterable[Element]) -> dict[str, object]:
+    """문단 스타일 사슬(부모 → 자기)의 글자 서식 — 문단 안 모든 run의 바탕."""
+    base: dict[str, object] = {}
+    for rpr in run_props:
+        base.update(_read_rpr(rpr))
+    return base
+
+
+def read_format(layers: Iterable[Element], base: Mapping[str, object] = MappingProxyType({})) -> RunFormat:
+    """서식 층(w:rPr — numbering.list_format_layers)을 바탕 위에 차례로 얹은 것 — 뒤의 것이 이긴다."""
+    return RunFormat(**{**base, **read_base(layers)})  # type: ignore[arg-type] -- 키 이름이 RunFormat 칸과 같다
+
+
 class _Reader:
     def __init__(self, archive: zipfile.ZipFile, limits: WordLimits, styles: dict[str, Style], numbering: Numbering, *, keeps_trace: bool) -> None:
         self.archive = archive
@@ -516,55 +575,6 @@ class _Reader:
             self.traces.append(trace)
         return self.paragraph_count, trace
 
-    # --- 글자 서식 ---
-
-    def _read_rpr(self, rpr: Element | None) -> dict[str, object]:
-        """w:rPr 하나에서 적힌 것만 — 안 적힌 것은 키가 없다(스타일 · 상위 값이 남는다)."""
-        props: dict[str, object] = {}
-        if rpr is None:
-            return props
-        for tag, key in ((x.W_B, "bold"), (x.W_I, "italic"), (x.W_STRIKE, "strike"), (x.W_DSTRIKE, "strike"), (x.W_VANISH, "hidden")):
-            node = rpr.find(tag)
-            if node is not None:
-                props[key] = x.is_on(node)
-        vert = rpr.find(x.W_VERT_ALIGN)
-        position = rpr.find(x.W_POSITION)
-        if vert is not None:
-            props["vert"] = {"superscript": "sup", "subscript": "sub"}.get(vert.get(x.W_VAL, ""), "")
-        elif position is not None:
-            # 글자를 올리거나 내려(반 포인트, 1.5pt 이상) 첨자를 흉내 낸 것 — vertAlign이 없어도 10⁶이 106이 되지 않게
-            raised = x.parse_int(position.get(x.W_VAL))
-            props["vert"] = "sup" if raised >= 3 else "sub" if raised <= -3 else ""
-        under = rpr.find(x.W_U)
-        if under is not None:
-            props["underline"] = under.get(x.W_VAL, "single") != "none"
-        color, light = rpr.find(x.W_COLOR), rpr.find(x.W_HIGHLIGHT)
-        if color is not None or light is not None:
-            props["colored"] = (color is not None and color.get(x.W_VAL, "auto").lower() not in ("auto", "000000")) or light is not None
-        fonts = rpr.find(x.W_RFONTS)
-        if fonts is not None:
-            name = (fonts.get(x.w("ascii")) or fonts.get(x.w("hAnsi")) or "").lower()
-            if name:
-                props["font"] = SYMBOL_FONTS.get(name, "")  # 일반 글꼴을 직접 주면 스타일에서 물려받은 Symbol을 이긴다
-        return props
-
-    def _read_base(self, run_props: tuple[Element, ...]) -> dict[str, object]:
-        """문단 스타일 사슬(부모 → 자기)의 글자 서식 — 문단 안 모든 run의 바탕."""
-        base: dict[str, object] = {}
-        for rpr in run_props:
-            base.update(self._read_rpr(rpr))
-        return base
-
-    def _read_fmt(self, rpr: Element | None, base: dict[str, object]) -> _Fmt:
-        """문단 스타일 위에 글자 스타일(basedOn 사슬)을, 그 위에 run에 직접 준 서식을 얹는다."""
-        props = dict(base)
-        style = rpr.find(x.W_RSTYLE) if rpr is not None else None
-        chain = [item for item in iter_style_chain(style.get(x.W_VAL) if style is not None else None, self.styles) if item.kind == "character"]
-        for item in reversed(chain[:10]):
-            props.update(self._read_rpr(item.rpr))
-        props.update(self._read_rpr(rpr))
-        return _Fmt(**props)  # type: ignore[arg-type] -- 키 이름이 _Fmt 칸과 같다
-
     # --- 글 안 ---
 
     def _text_reader(self, state: _ParaState, ctx: _Ctx) -> Callable[[Element], tuple[Node, ...]]:
@@ -582,23 +592,26 @@ class _Reader:
         state.runs.append(item)
         self.fields.mark_result()
 
-    def _walk(self, parent: Element, fmt: _Fmt, href: str | None, state: _ParaState, ctx: _Ctx) -> None:
+    def _walk(self, parent: Element, fmt: RunFormat, href: str | None, state: _ParaState, ctx: _Ctx) -> None:
         for child in parent:
             tag = child.tag
             if tag == x.W_INSTR_TEXT:
                 self.fields.add_code(child.text or "")
                 continue
             if tag == x.W_FLD_CHAR:
-                self._read_field_char(child, state)
+                self._read_field_char(child, state, fmt)
                 continue
             if tag in x.INLINE_SKIP_TAGS:
                 continue
             if tag in _LEAF_TAGS and self.fields.in_code():
                 self.fields.mark_result()  # 안쪽 필드의 결과가 바깥 필드의 코드 구간에 있어도 그 안쪽 필드는 결과가 있는 것이다
                 continue  # 필드 코드 구간 — 화면에 안 보이는 글(안쪽 필드의 결과도)
+            if fmt.hidden and (tag in _HIDDEN_OBJECT_TAGS or tag == x.W_BR):
+                self.counts.hidden_objects += tag != x.W_BR
+                continue
             start = len(state.runs)
             if tag == x.W_R:
-                own = self._read_fmt(child.find(x.W_RPR), state.base)
+                own = read_format(list_format_layers(child.find(x.W_RPR), self.styles), state.base)
                 if own.hidden:
                     self.counts.hidden_chars += sum(len(t.text or "") for t in child.iter(x.W_T))
                 self.counts.underline_runs += own.underline
@@ -610,7 +623,9 @@ class _Reader:
                 self._walk(child, fmt, ctx.externals.get(child.get(x.R_ID, "")) or href, state, ctx)
             elif tag == x.W_FLD_SIMPLE:
                 instr = child.get(x.w("instr"), "")
+                outer_field, state.simple_field = state.simple_field, _field_name(instr)
                 self._walk(child, fmt, _read_hyperlink_target(instr) or href, state, ctx)
+                state.simple_field = outer_field
             elif tag == x.MC_ALTERNATE_CONTENT:
                 picked = x.pick_alternative(child)
                 if picked is not None:
@@ -651,9 +666,11 @@ class _Reader:
             else:
                 self._walk(child, fmt, href, state, ctx)
             if state.leaves is not None and (tag in _LEAF_TAGS or tag == x.W_LAST_PAGE_BREAK):
-                state.leaves.append(Leaf(child, state.run, href or self.fields.get_href(), fmt.hidden, fmt.font, tuple(state.runs[start:])))
+                field_name = state.simple_field or self.fields.get_result_name()
+                page_field = field_name if field_name in PAGE_FIELDS else ""
+                state.leaves.append(Leaf(child, state.run, href or self.fields.get_href(), fmt, page_field, tuple(state.runs[start:])))
 
-    def _read_field_char(self, element: Element, state: _ParaState) -> None:
+    def _read_field_char(self, element: Element, state: _ParaState, fmt: RunFormat) -> None:
         kind = element.get(x.W_FLD_CHAR_TYPE)
         if kind == "begin":
             self.counts.fields += 1
@@ -664,20 +681,24 @@ class _Reader:
             finished = self.fields.end()
             if finished is not None and not finished.has_result and not self.fields.in_code():  # 바깥 필드의 코드 구간 안이면 보이지 않는다
                 fallback = read_field_fallback(finished)
-                if isinstance(fallback, Placeholder):
-                    self.counts.unknown_fields += 1
-                if fallback is not None:
-                    self._append(state, fallback)
-                    if state.leaves is not None:
-                        state.leaves.append(Leaf(element, state.run, None, False, "", (fallback,)))
+                if fallback is None:
+                    return
+                if fmt.hidden:
+                    self.counts.hidden_objects += 1
+                    return
+                self.counts.unknown_fields += isinstance(fallback, Placeholder)
+                self._append(state, fallback)
+                if state.leaves is not None:
+                    name = _field_name(finished.code)
+                    state.leaves.append(Leaf(element, state.run, None, fmt, name if name in PAGE_FIELDS else "", (fallback,)))
 
-    def _add_text(self, state: _ParaState, text: str, fmt: _Fmt, href: str | None, *, is_symbol: bool = False) -> None:
+    def _add_text(self, state: _ParaState, text: str, fmt: RunFormat, href: str | None, *, is_symbol: bool = False) -> None:
         if not text:
             return
         self.fields.mark_result()
         out = state.runs
         run = Run(
-            text=text, bold=fmt.bold, italic=fmt.italic, strike=fmt.strike, vert=fmt.vert, font=fmt.font, is_symbol=is_symbol,
+            text=text, bold=fmt.bold, italic=fmt.italic, strike=fmt.is_struck, vert=fmt.vert, font=fmt.font, is_symbol=is_symbol,
             href=href or self.fields.get_href(), hidden=fmt.hidden, underline=fmt.underline, colored=fmt.colored,
         )
         last = out[-1] if out else None
@@ -687,11 +708,11 @@ class _Reader:
             self._bump()
             out.append(run)
 
-    def _add_symbol(self, state: _ParaState, element: Element, fmt: _Fmt, href: str | None) -> None:
+    def _add_symbol(self, state: _ParaState, element: Element, fmt: RunFormat, href: str | None) -> None:
         font = SYMBOL_FONTS.get(element.get(x.W_FONT, "").lower(), fmt.font)
         self._add_text(state, read_sym(element), replace(fmt, font=font), href, is_symbol=True)
 
-    def _add_symex(self, state: _ParaState, element: Element, fmt: _Fmt, href: str | None) -> None:
+    def _add_symex(self, state: _ParaState, element: Element, fmt: RunFormat, href: str | None) -> None:
         char = read_symex(element)
         if char is None:
             self.counts.unknown_graphics += 1
@@ -701,13 +722,15 @@ class _Reader:
 
     # --- 수식 ---
 
-    def _read_math(self, node: Element, vert: str, fmt: _Fmt, href: str | None, state: _ParaState) -> None:
+    def _read_math(self, node: Element, vert: str, fmt: RunFormat, href: str | None, state: _ParaState) -> None:
         """수식 → 글. 위 · 아래 첨자(sSup · sSub · sSubSup)는 첨자 run으로, 분수 같은 못 옮기는 것은 Placeholder로 남긴다."""
         for child in node:
             tag = child.tag
             if tag == x.M_R_TAG:
                 text = "".join(t.text or "" for t in child.iter(x.M_T))
-                self._add_text(state, text, replace(fmt, vert=vert or fmt.vert), href)
+                own = read_format(list_format_layers(child.find(x.W_RPR), self.styles), state.base)  # 기울임은 수식의 꾸밈이라 옮기지 않는다 — 지운 것과 숨긴 것만
+                self.counts.hidden_chars += len(text) if own.hidden else 0
+                self._add_text(state, text, replace(fmt, vert=vert or fmt.vert, strike=own.is_struck, double_strike=False, hidden=own.hidden), href)
             elif tag in (x.M_OMATH, x.M_OMATH_PARA, x.M_E, x.M_SUP, x.M_SUB):
                 self._read_math(child, vert, fmt, href, state)
             elif tag in (x.M_S_SUP, x.M_S_SUB, x.M_S_SUB_SUP):
@@ -747,13 +770,14 @@ class _Reader:
 
     def _emit_picture(
         self, state: _ParaState, ctx: _Ctx, rid_embed: str, rid_link: str, *, size: tuple[int | None, int | None],
-        is_cropped: bool = False, is_anchor: bool = False, is_ole: bool = False,
+        is_cropped: bool = False, is_turned: bool = False, is_anchor: bool = False, is_ole: bool = False,
     ) -> None:
         part = ctx.targets.get(rid_embed)
+        ref = ImageRef(part=part, cx=size[0], cy=size[1], is_cropped=is_cropped, is_anchor=is_anchor, is_ole=is_ole, is_turned=is_turned)
         if self._register_image(part):
-            self._append(state, ImageRef(part=part, cx=size[0], cy=size[1], is_cropped=is_cropped, is_anchor=is_anchor, is_ole=is_ole))
+            self._append(state, ref)
         elif part is None and (rid_embed in ctx.externals or rid_link in ctx.externals):
-            self._append(state, ImageRef(part=None, cx=size[0], cy=size[1], is_cropped=is_cropped, is_anchor=is_anchor, is_ole=is_ole, is_linked=True))
+            self._append(state, replace(ref, is_linked=True))
         else:
             # 관계가 없거나 가리키는 파일이 꾸러미에 없다 — 그림이 있었다는 표시를 남긴다
             self.counts.unknown_graphics += 1
@@ -772,10 +796,11 @@ class _Reader:
         blips = x.find_outside_textboxes(child, x.A_BLIP)
         size = _read_figure_size(child) if len(blips) == 1 else (None, None)
         is_anchor = any(n.tag == x.WP_ANCHOR for n in child)
+        is_turned = len(blips) == 1 and _is_turned(child)
         for blip, blip_parent in blips:
             crop = blip_parent.find(x.A_SRC_RECT) if blip_parent is not None else None
             is_cropped = crop is not None and any(x.parse_int(crop.get(key)) != 0 for key in "ltrb")
-            self._emit_picture(state, ctx, blip.get(x.R_EMBED, ""), blip.get(x.R_LINK, ""), size=size, is_cropped=is_cropped, is_anchor=is_anchor)
+            self._emit_picture(state, ctx, blip.get(x.R_EMBED, ""), blip.get(x.R_LINK, ""), size=size, is_cropped=is_cropped, is_turned=is_turned, is_anchor=is_anchor)
         emitted = bool(blips)
         if uri.endswith("wordprocessingShape"):
             wsp = next((n for n in child.iter() if n.tag == x.WPS_WSP_TAG), None)
@@ -818,7 +843,8 @@ class _Reader:
                     rpr = node.find(x.A_RPR)
                     baseline = x.parse_int(rpr.get("baseline")) if rpr is not None else 0
                     if text:
-                        runs.append(Run(text, bold=rpr is not None and rpr.get("b") in ("1", "true"), vert="sup" if baseline > 0 else "sub" if baseline < 0 else ""))
+                        is_bold, is_struck = (rpr is not None and rpr.get(name) in values for name, values in (("b", ("1", "true")), ("strike", ("sngStrike", "dblStrike"))))
+                        runs.append(Run(text, bold=is_bold, strike=is_struck, vert="sup" if baseline > 0 else "sub" if baseline < 0 else ""))
                 elif node.tag == x.A_BR:
                     runs.append(Break("line"))
             self._bump()
@@ -869,10 +895,13 @@ class _Reader:
         style = read_para_style(element, self.styles)
         # 번호는 글 안 상자(같은 목록의 문단이 들어 있을 수 있다)를 읽기 전에 센다 — 문서 순서가 Word의 번호 순서다
         number = self.numbering.describe(style.number) if style.number is not None else None
-        base = self._read_base(style.run_props)
+        base = read_base(style.run_props)
         state = _ParaState(_fit_path(path), base, leaves=trace.leaves if trace is not None else None)
-        self._walk(element, _Fmt(**base), None, state, ctx)  # type: ignore[arg-type] -- 키 이름이 _Fmt 칸과 같다
+        self._walk(element, read_format((), base), None, state, ctx)
         self.counts.unclosed_fields += self.fields.drop_unclosed()
+        is_hidden = all(isinstance(run, Run) and run.hidden for run in state.runs) and self._is_mark_hidden(element, base)
+        if number is not None and is_hidden:
+            number = replace(number, label="")  # Word는 번호를 세지만 줄은 보이지 않는다(장 번호만 넘기는 숨긴 제목)
         text = "".join(run.text for run in state.runs if isinstance(run, Run))
         reasons = set(self.toc_ids.get(id(element), ()))
         if style.is_toc:
@@ -886,8 +915,13 @@ class _Reader:
             number=number, bookmarks=tuple(state.bookmarks),
         )
         if trace is not None:
-            trace.paragraph = paragraph
+            trace.paragraph, trace.is_hidden = paragraph, is_hidden
         return paragraph
+
+    def _is_mark_hidden(self, paragraph: Element, base: Mapping[str, object]) -> bool:
+        """문단 기호까지 숨겼는가 — 글만 숨긴 문단은 빈 줄과 번호가 보인다."""
+        p_pr = paragraph.find(x.W_PPR)
+        return read_format(list_format_layers(p_pr.find(x.W_RPR) if p_pr is not None else None, self.styles), base).hidden
 
     def read_table(self, table: Element, path: str, ctx: _Ctx) -> Table | None:
         grid = table.find(x.W_TBL_GRID)
@@ -946,7 +980,7 @@ class _Reader:
                 elif tag in x.INLINE_SKIP_TAGS:
                     continue
                 elif tag in (x.W_P, x.A_P):
-                    para_base = self._read_base(read_para_style(child, self.styles).run_props) if tag == x.W_P else base
+                    para_base = read_base(read_para_style(child, self.styles).run_props) if tag == x.W_P else base
                     text = visit_paragraph(child, para_base)
                     if text.strip():
                         out.append(text)
@@ -958,7 +992,7 @@ class _Reader:
                     picked = x.pick_alternative(child)
                     if picked is not None:
                         visit(picked, bucket, base)
-                elif tag == x.W_R and self._read_fmt(child.find(x.W_RPR), base).hidden:
+                elif tag in (x.W_R, x.M_R_TAG) and read_format(list_format_layers(child.find(x.W_RPR), self.styles), base).hidden:
                     continue
                 elif self.fields.in_code() and tag in _LEAF_TAGS:
                     self.fields.mark_result()
@@ -1005,6 +1039,12 @@ def _flatten_math(element: Element) -> str:
         num, den = element.find(x.M_NUM), element.find(x.M_DEN)
         return f"{''.join(t.text or '' for t in num.iter(x.M_T)) if num is not None else ''}/{''.join(t.text or '' for t in den.iter(x.M_T)) if den is not None else ''}"
     return "".join(t.text or "" for t in element.iter(x.M_T))
+
+
+def _is_turned(figure: Element) -> bool:
+    """그림 하나를 담은 요소에서 — 돌리거나 뒤집어 놓았는가."""
+    frame = next(figure.iter(A_XFRM), None)
+    return frame is not None and (x.parse_int(frame.get("rot")) % 21_600_000 != 0 or any(frame.get(flip) in ("1", "true") for flip in ("flipH", "flipV")))  # 1/60000도
 
 
 def _read_figure_size(figure: Element) -> tuple[int | None, int | None]:

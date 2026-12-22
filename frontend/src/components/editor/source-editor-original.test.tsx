@@ -158,6 +158,7 @@ describe("SourceEditor — the original Word document", () => {
     let isRefused = true;
     await mountEditor(IMPORTED, {
       [VIEW]: () => new Response("not a zip"),
+      [`${VIEW}?plain=true`]: () => new Response("not a zip"),
       [FILE]: () => (isRefused ? json(404, { detail: { code: "import_file_gone" } }) : new Response(docx, { headers: { "Content-Disposition": "attachment; filename*=UTF-8''%ED%8B%80.docx" } })),
     });
     await openOriginal();
