@@ -44,7 +44,7 @@ _SPACE_RE = re.compile(r"[^\S\n]+")
 
 @dataclass(frozen=True)
 class FlowDraft:
-    """도형 그림 하나에서 읽은 흐름도 초안 — 센 것과 짐작한 것은 보고(flow_draft)로 간다."""
+    """도형 그림 하나에서 읽은 흐름도 초안 — 센 것과 짐작한 것은 보고(flow_draft · flow_guessed · flow_loose)로 간다."""
 
     chart: Flowchart
     rest: tuple[str, ...]  # 흐름도에 넣지 못한 도형 글(자리를 못 정한 글상자 · 바탕판 이름) — 부르는 쪽이 원문에 글로 둔다
@@ -57,9 +57,14 @@ class FlowDraft:
     def guessed(self) -> int:
         return len(self.guesses)
 
-    def get_report_text(self) -> str:
-        """보고 글 — 짐작한 선이 어느 것인지(길면 audit가 줄인다)."""
-        return " / ".join(self.guesses)
+    def list_findings(self) -> list[Finding]:
+        """흐름도 블록에 달 까닭 — 도형 글의 것, 초안이라는 것, 짐작한 선 · 글의 이름(길면 audit가 줄인다), 못 이은 선의 수."""
+        found = [*self.findings, Finding("flow_draft")]
+        if self.guesses:
+            found.append(Finding("flow_guessed", " / ".join(self.guesses), len(self.guesses)))
+        if self.loose:
+            found.append(Finding("flow_loose", "", self.loose))
+        return found
 
     def get_stats(self) -> tuple[int, int, int, int]:
         """(상자, 화살표, 짐작, 못 이음) — 글 없는 수라 counts로 간다."""
@@ -174,7 +179,7 @@ def _read_shapes(shapes: Sequence[Shape], width: int, height: int, texts: _Texts
         owner = _find_holder(label, nodes, node_texts) if is_placed else None
         if owner is not None:
             node_texts[owner] = texts.get(label).text
-            guesses.append(f"{texts.get(label).text} (box)")
+            guesses.append(texts.get(label).text)
             labels.remove(label)
     if any(len(text) > MAX_LABEL_CHARS for text in node_texts):
         return None

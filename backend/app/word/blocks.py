@@ -335,7 +335,7 @@ class _Collector:
                 out.extend(self._read_plain_drawings(item, lang))
                 continue
             texts = [label.text for label in list_labels(item.chart)]
-            flow = _Entry("place", lang=lang, texts=texts, flow=item.chart, flow_stats=item.get_stats(), findings=[*item.findings, Finding("flow_draft", item.get_report_text())], line=next(self._lines))
+            flow = _Entry("place", lang=lang, texts=texts, flow=item.chart, flow_stats=item.get_stats(), findings=item.list_findings(), line=next(self._lines))
             out.append(flow)
             if item.rest:  # 흐름도에 자리를 못 찾은 글 — 사라지지 않게 글로 둔다
                 out.append(_Entry("place", lang=lang, texts=list(item.rest), findings=[Finding("graphic_lost", " / ".join(item.rest), len(item.rest))], line=next(self._lines)))

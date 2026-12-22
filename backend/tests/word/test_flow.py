@@ -310,7 +310,7 @@ def test_a_symbol_the_reader_cannot_name_is_reported_on_the_flowchart_block() ->
 
     draft = convert_body(f"<w:p>{f.make_canvas_run(three_boxes_xml(content))}</w:p>")
 
-    assert [(item.code, item.block_id) for item in draft.report] == [("symbol_unknown", "b-0001"), ("flow_draft", "b-0001")]  # 까닭이 흐름도 블록에 달린다
+    assert [(item.code, item.block_id) for item in draft.report] [:2] == [("symbol_unknown", "b-0001"), ("flow_draft", "b-0001")]  # 까닭이 흐름도 블록에 달린다
 
 
 def test_a_picture_inside_a_box_text_is_pulled_out_as_a_picture() -> None:
@@ -389,7 +389,7 @@ def test_a_flowchart_symbol_for_the_decision_with_a_text_box_on_top_takes_its_te
 
     draft = read(*items)
 
-    assert draft.chart.boxes[1].text == "적합?" and "적합? (box)" in draft.guesses and draft.rest == ()
+    assert draft.chart.boxes[1].text == "적합?" and "적합?" in draft.guesses and draft.rest == ()
 
 
 def test_a_line_that_touches_nothing_and_has_no_head_is_not_an_arrow() -> None:
@@ -480,10 +480,10 @@ def test_a_lonely_box_stays_a_box() -> None:
 def test_the_report_names_each_guessed_arrow_and_the_counts_carry_the_numbers() -> None:
     draft = convert_body(f"<w:p>{f.make_canvas_run(shapes.flow_shapes(True, glued=False))}</w:p>")
 
-    report = [i for i in draft.report if i.code == "flow_draft"]
+    report = [i for i in draft.report if i.code == "flow_guessed"]
     counts = dict(draft.counts)
 
-    assert report and "장비 상태 확인 → 이상 있음?" in report[0].text
+    assert [i.count for i in report] == [8] and "장비 상태 확인 → 이상 있음?" in report[0].text
     assert (counts["flow.box"], counts["flow.arrow"], counts["flow.guessed"], counts["flow.loose"]) == (6, 6, 8, 0)
 
 

@@ -32,9 +32,9 @@ REPORTS = {
     "SHAPE_2_auto_number_interleaved": [("number_restyled", "", "1) · 2) · 3)", 3)],
     "SHAPE_3_ko_en_two_columns": [("lang_columns_opened", "b-0001", "국문 | English", 1), ("head_line_dropped", "", "SOP-QA-7003 저울 사용 / Balance use", 1)],
     "SHAPE_4_flowcharts": [
-        ("flow_draft", "b-0002", "아니오: 이상 있음? → 작업 시작 / 예: 이상 있음? → 담당 부서에 알림", 1),
-        ("flow_draft", "b-0005", "시작 → 장비 상태 확인 / 장비 상태 확인 → 이상 있음? / 이상 있음? → 담당 부서에 알림 / 이상…", 1),
-        ("flow_draft", "b-0008", "공정 시작 → 7.1.1 장비 상태 확인 / 7.1.1 장비 상태 확인 → 이상 있음? / 이상 있음? →…", 1),
+        ("flow_draft", "b-0002", "", 1), ("flow_guessed", "b-0002", "아니오: 이상 있음? → 작업 시작 / 예: 이상 있음? → 담당 부서에 알림", 2),
+        ("flow_draft", "b-0005", "", 1), ("flow_guessed", "b-0005", "시작 → 장비 상태 확인 / 장비 상태 확인 → 이상 있음? / 이상 있음? → 담당 부서에 알림 / 이상…", 8),
+        ("flow_draft", "b-0008", "", 1), ("flow_guessed", "b-0008", "공정 시작 → 7.1.1 장비 상태 확인 / 7.1.1 장비 상태 확인 → 이상 있음? / 이상 있음? →…", 4),
         ("marks_on_picture_lost", "b-0010", "밸브 A", 2), ("textbox_placed", "b-0013", "떠 있는 글상자의 글", 1),
     ],
     "SHAPE_5_format_traps": [
