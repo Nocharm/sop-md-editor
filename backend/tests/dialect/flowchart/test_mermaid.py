@@ -190,10 +190,11 @@ def test_reserved_word_ids_are_refused(box_id: str) -> None:
 
 
 def test_grid_line_and_comments() -> None:
-    chart = read_clean(
+    chart, issues = read_flowchart(
         'flowchart TD\n    %% 번역하지 마세요\n    %% grid A:1,1 B:2,1 C:2,2 GONE:3,3\n    A["가"] --> B["나"]\n    B --> C["다"]\n    %%\n    %% 마지막'
     )
-    assert dict(chart.cells) == {"A": (1, 1), "B": (2, 1), "C": (2, 2)}  # 없는 상자의 칸은 버린다
+    assert chart is not None and [(i.code, i.line) for i in issues] == [("flowchart_syntax", 2)]  # 없는 상자의 칸은 버리되 그 줄을 알린다
+    assert dict(chart.cells) == {"A": (1, 1), "B": (2, 1), "C": (2, 2)}
     assert chart.comments == ("%% 번역하지 마세요", "%% 마지막")  # 글 없는 %%는 주석이 아니다
     written = format_flowchart(chart)
     assert written.split("\n")[:3] == ["flowchart TD", "    %% 번역하지 마세요", "    %% 마지막"]  # %% 줄은 머리 아래로 모은다
@@ -202,7 +203,8 @@ def test_grid_line_and_comments() -> None:
 
 
 def test_same_cell_is_kept_by_the_first_box() -> None:
-    chart = read_clean("flowchart TD\n    %% grid A:1,1 B:1,1 C:2,1\n    A --> B --> C")
+    chart, issues = read_flowchart("flowchart TD\n    %% grid A:1,1 B:1,1 C:2,1\n    A --> B --> C")
+    assert chart is not None and [(i.code, i.line) for i in issues] == [("flowchart_syntax", 1)]  # 버린 항목을 알린다
     assert dict(chart.cells) == {"A": (1, 1), "C": (2, 1)}  # B는 자리 없는 상자
 
 
@@ -307,7 +309,7 @@ PATHOLOGICAL = {
     "many lines": "flowchart TD\n" + "\n".join("??? " * 10 for _ in range(400)),
     "many dashes": "flowchart TD\nA " + "-" * 19_000 + "> B",
     "inline label then letter": "flowchart TD\nA -- x" + " " * 19_000 + "y",
-    "many comments": "flowchart TD\n" + "%% 주석\n" * 2_000 + "A --> B",
+    "many comments": "flowchart TD\n" + "%% 주석\n" * 1_000 + "A --> B",  # 쓸 때 줄마다 들여쓰기가 붙어 글이 늘어난다 — 한도 가까이 못 쓰는 꼴은 아래 시험
 }
 
 

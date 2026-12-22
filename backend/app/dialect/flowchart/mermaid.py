@@ -32,8 +32,12 @@ _RESERVED_RE = re.compile(
 )
 _ID_RE = re.compile(ID)
 _HEADER_RE = re.compile(r"(?:flowchart|graph)(?:[ \t]+(TD|TB|LR|RL|BT))?[ \t]*(?:;|$)")
-_GRID_RE = re.compile(rf"%%[ \t]*grid((?:[ \t]+{ID}:\d{{1,3}},\d{{1,3}})+)[ \t]*")
-_GRID_ITEM_RE = re.compile(rf"({ID}):(\d+),(\d+)")
+_GRID_LINE_RE = re.compile(r"%%[ \t]*grid(?:[ \t]+(?P<items>.*))?")
+_GRID_ITEM_RE = re.compile(rf"({ID}):(\d{{1,2}}),(\d{{1,2}})")  # 칸은 1~99(API 계약 bad_cell과 같다)
+MAX_CELL = 99
+_DIRECTIVE_RE = re.compile(r"%%\{")
+_DIRECTION_WORD_RE = re.compile(r"\bdirection(?=[ \t]+(?:TB|TD|BT|RL|LR)\b)", re.IGNORECASE)  # 진짜 Mermaid는 글 속에서도 방향 지시로 읽는다
+_RAW_LABEL_LIMIT = MAX_LABEL_CHARS * 10  # 글자 참조 하나(#1114111; 10자)가 글자 하나가 되니 날 글이 이보다 길면 풀기 전에 줄을 막는다
 # 따옴표 글, 아니면 양 끝이 빈칸이 아닌 글 — 끝을 빈칸 아닌 글자로 못 박아 닫는 글 앞 빈칸 되돌림이 이차로 늘지 않게(2만 자 한 줄)
 _TEXT = r'(?:"(?P<quoted>[^"]*)"|(?P<bare>[^"\[\](){}|\s](?:[^"\[\](){}|]*[^"\[\](){}|\s])?))'
 _LINK_RE = re.compile(r"[ \t]*(?P<arrow>--+>)[ \t]*")
@@ -74,6 +78,7 @@ _REFERENCE_RE = re.compile(rf"#(?P<hash>\w+);|{_AMP_REFERENCE}")
 _AMP_REFERENCE_RE = re.compile(_AMP_REFERENCE)
 MAX_REFERENCE_DIGITS = 7  # 숫자 참조의 자릿수 — 유니코드 끝(1114111)이 7자리. 넘으면 글자 그대로 둔다
 _HEX_NAME_RE = re.compile(r"[xX][0-9a-fA-F]+")
+_BOX_OPENER_RE = re.compile(r'[\[({>]"')
 _TAG_RE = re.compile(r"</?[A-Za-z!]")
 SNIPPET_CHARS = 40  # flowchart_syntax 문구에 싣는 줄의 길이 — 넘으면 줄임표
 
@@ -83,7 +88,7 @@ def read_flowchart(source: str) -> tuple[Flowchart | None, list[Issue]]:
 
     읽지 못한 줄은 줄마다 flowchart_syntax 하나 — 조용히 버리지 않는다."""
     if len(source) > MAX_FLOWCHART_CHARS:  # 정규식을 돌리기 전에 — 큰 글을 읽느라 시간을 쓰지 않는다
-        return None, [Issue("flowchart_too_big", "block", 0, {"boxes": 0, "arrows": 0})]
+        return None, [Issue("flowchart_too_big", "block", 0, {"boxes": len(_BOX_OPENER_RE.findall(source)), "arrows": source.count("-->")})]  # 읽지 않았으니 세어 볼 만큼만 — 상자는 여는 글 · 화살표는 -->
     return _Reader(source).read()
 
 
@@ -104,6 +109,8 @@ class _Reader:
         self.cells: dict[str, Cell] = {}
         self.comments: list[str] = []
         self.issues: list[Issue] = []
+        self.reported: set[int] = set()  # flowchart_syntax를 낸 줄 — 줄마다 하나, 이슈가 많아도 줄 수에 비례하게
+        self.grid_lines: dict[str, int] = {}  # 상자 id → %% grid를 적은 줄 — 없는 상자 id를 알릴 때
         self.number = 0
 
     def read(self) -> tuple[Flowchart | None, list[Issue]]:
@@ -122,7 +129,9 @@ class _Reader:
             at += len(raw) + 1
             if not line:
                 continue
-            if line.startswith("%%") and not line.startswith("%%{"):
+            if _DIRECTIVE_RE.match(line):  # %%{init: …}%% — 진짜 Mermaid는 설정으로 읽지만 우리는 쓰지 않는다. 알리고 건너뛴다(머리 앞에 있어도 나머지를 읽는다)
+                self._report(line)
+            elif line.startswith("%%"):
                 self._read_comment(line)
             elif self.direction is None:
                 end = self._read_header(line)
@@ -136,21 +145,33 @@ class _Reader:
         if self.direction is None or not self.boxes:
             self.issues.append(Issue("flowchart_empty", "block", 0))
             return None, self.issues
-        cells = {box_id: cell for box_id, cell in self.cells.items() if box_id in self.boxes}
+        cells = {}
+        for box_id, cell in self.cells.items():
+            if box_id in self.boxes:
+                cells[box_id] = cell
+            else:
+                self._report_at(self.grid_lines[box_id], f"%% grid {box_id}:{cell[0]},{cell[1]}")  # 없는 상자의 칸 — 버리되 알린다
         return Flowchart(self.direction, tuple(self.boxes.values()), tuple(self.arrows), cells, tuple(self.comments)), self.issues
 
     def _read_comment(self, line: str) -> None:
-        found = _GRID_RE.fullmatch(line)
-        if found is None:
+        grid = _GRID_LINE_RE.fullmatch(line)
+        if grid is None:
             if line.strip("% \t"):  # 글 없는 "%%"는 Mermaid가 주석으로 읽지 않는다 — 다시 쓰지 않는다
                 self.comments.append(line)
             return
         taken = set(self.cells.values())
-        for box_id, row, column in _GRID_ITEM_RE.findall(found.group(1)):
-            cell = (int(row), int(column))
-            if cell not in taken:  # 같은 칸을 둘이 쓰면 먼저 적힌 상자가 지킨다 — 나머지는 자리 없는 상자
-                taken.add(cell)
-                self.cells[box_id] = cell
+        items = (grid.group("items") or "").split()
+        if not items:
+            self._report(line)  # 항목 없는 자리 줄
+        for item in items:
+            found = _GRID_ITEM_RE.fullmatch(item)
+            cell = (int(found.group(2)), int(found.group(3))) if found else None
+            if found is None or not (1 <= cell[0] <= MAX_CELL and 1 <= cell[1] <= MAX_CELL) or found.group(1) in self.cells or cell in taken:
+                self._report(line)  # 틀린 항목 · 1~99 밖 · 이미 놓은 상자 · 같은 칸을 둘이 씀(먼저 적힌 상자가 지킨다) — 버리되 알린다
+                continue
+            taken.add(cell)
+            self.cells[found.group(1)] = cell
+            self.grid_lines[found.group(1)] = self.number
 
     def _read_header(self, line: str) -> int | None:
         found = _HEADER_RE.match(line)
@@ -236,7 +257,7 @@ class _Reader:
             for closer in closers:
                 found = _SHAPE_PATTERNS[(opener, closer)].match(line, pos + len(opener))
                 if found is not None:
-                    if not is_known:
+                    if not is_known or (opener == "[" and (found.group("bare") or "").startswith(("/", "\\"))):  # "[/a]"는 진짜 Mermaid가 사다리꼴 여는 글로 읽는다
                         self._report(line)
                     return kind, *self._read_label(found, line), found.end()
         return None
@@ -244,11 +265,13 @@ class _Reader:
     def _read_link(self, line: str, pos: int) -> tuple[str, Span | None, int] | None:
         found = _LINK_RE.match(line, pos)
         if found is None:
-            inline = _INLINE_LABEL_RE.match(line, pos)
-            if inline is not None:
-                return *self._read_label(inline, line), inline.end()
             found = _OTHER_LINK_RE.match(line, pos)
             if found is None:
+                inline = _INLINE_LABEL_RE.match(line, pos)
+                if inline is not None:
+                    if not line[pos].isspace() and (line[pos - 1].isalnum() or line[pos - 1] in "_-"):
+                        self._report(line)  # "A--글-->B"는 진짜 Mermaid가 id의 일부로 읽을 수 있다 — 읽되 알린다
+                    return *self._read_label(inline, line), inline.end()
                 return None
             self._report(line)  # 점선 · 굵은 선 · 화살촉 다른 선은 보통 화살표로 읽는다
         pos = found.end()
@@ -260,17 +283,28 @@ class _Reader:
         name = "quoted" if found.group("quoted") is not None else "bare"
         raw = found.group(name)
         span = (self.base + found.start(name), self.base + found.end(name))
-        if len(raw) > MAX_LABEL_CHARS:  # 풀기 전에 — 글자 참조 풀이가 긴 글에서 일하지 않게. 글은 풀지 않은 앞부분만 남기고 줄을 막음으로 알린다
+        if len(raw) > _RAW_LABEL_LIMIT:  # 풀기 전에 — 글자 참조 풀이가 긴 글에서 일하지 않게. 글은 풀지 않은 앞부분만 남기고 줄을 막음으로 알린다
             self._report(line)
-            return raw[:MAX_LABEL_CHARS].strip(), span
+            raw = raw[:_RAW_LABEL_LIMIT]
         if raw.startswith("`") or _TAG_RE.search(_BREAK_RE.sub(" ", raw)):  # 마크다운 글("`…`") · HTML 태그는 부분 집합 밖
             self._report(line)
-        return unescape_label(raw), span
+        if found.group("quoted") == "" or _DIRECTIVE_RE.search(raw) or _DIRECTION_WORD_RE.search(raw):  # 빈 따옴표 · 글 속 %%{ · direction TB는 진짜 Mermaid가 다르게 읽는다
+            self._report(line)
+        text = unescape_label(raw)
+        if len(text) > MAX_LABEL_CHARS:  # 푼 글로 잰다 — 앞부분만 남기고 줄을 막음으로 알린다
+            self._report(line)
+            text = text[:MAX_LABEL_CHARS].strip()
+        return text, span
 
     def _report(self, line: str) -> None:
+        self._report_at(self.number, line)
+
+    def _report_at(self, number: int, line: str) -> None:
+        if number in self.reported:  # 줄마다 하나
+            return
+        self.reported.add(number)
         text = line if len(line) <= SNIPPET_CHARS else line[: SNIPPET_CHARS - 1] + "…"
-        if not any(issue.line == self.number and issue.code == "flowchart_syntax" for issue in self.issues):  # 줄마다 하나
-            self.issues.append(Issue("flowchart_syntax", "block", self.number, {"text": text}))
+        self.issues.append(Issue("flowchart_syntax", "block", number, {"text": text}))
 
 
 def decode_numeric_reference(digits: str, base: int) -> str | None:
@@ -375,15 +409,19 @@ def escape_label(text: str) -> str:
     text = text.replace('"', "#quot;")
     text = re.sub(r"<(?=[A-Za-z/!?])", "#lt;", text)  # 태그로 읽힐 때만 — "pH < 7"은 그대로
     text = re.sub(r"\\(?=[nN])", "#92;", text)
-    if text.startswith("`"):
-        text = "#96;" + text[1:]
+    text = text.replace("%%{", "#37;%{")  # 진짜 Mermaid는 글 속 %%{…}%%도 설정 지시로 떼어 낸다
+    text = _DIRECTION_WORD_RE.sub(lambda found: f"#{ord(found.group()[0])};{found.group()[1:]}", text)  # "direction TB"도 방향 지시로 읽힌다
     if _AMP_REFERENCE_RE.sub(_decode_reference, text) != text:  # "&lt;" · "&copy" · "&#13;"처럼 글자 참조로 읽힐 때만 — 위 치환이 만든 "#92;"가 앞 &와 붙는 것까지 본 뒤에
         text = text.replace("&", "#amp;")
-    return "<br>".join(line.strip() for line in text.split("\n")) or " "  # Mermaid는 빈 따옴표("")를 읽지 못한다
+    joined = "<br>".join(line.strip() for line in text.split("\n")) or " "  # Mermaid는 빈 따옴표("")를 읽지 못한다
+    return "#96;" + joined[1:] if joined.startswith("`") else joined  # 빈칸을 뗀 뒤 맨 앞이 백틱이면 마크다운 글로 읽힌다 — 뗀 뒤에 본다
 
 
 def format_flowchart(chart: Flowchart) -> str:
-    """울타리 안 글(끝 줄바꿈 없이). 다시 읽으면 같은 그래프다."""
+    """울타리 안 글(끝 줄바꿈 없이). 다시 읽으면 같은 그래프다. 다시 읽을 수 없는 그래프(한 줄이 아니거나 %%로 시작하지 않는 주석, 총 길이 MAX_FLOWCHART_CHARS 초과)는 ValueError."""
+    for comment in chart.comments:
+        if not comment.startswith("%%") or comment.startswith("%%{") or "\n" in comment or "\r" in comment:  # 쓴 글이 다시 주석으로 읽히려면
+            raise ValueError("flowchart comment must be one line starting with %%")
     lines = [f"flowchart {chart.direction}", *(f"    {comment}" for comment in chart.comments)]
     if chart.cells:
         lines.append("    %% grid " + " ".join(f"{b.id}:{chart.cells[b.id][0]},{chart.cells[b.id][1]}" for b in chart.boxes if b.id in chart.cells))
@@ -393,4 +431,7 @@ def format_flowchart(chart: Flowchart) -> str:
     for arrow in chart.arrows:
         label = f'|"{escape_label(arrow.text)}"|' if arrow.text else ""
         lines.append(f"    {arrow.source} -->{label} {arrow.target}")
-    return "\n".join(lines)
+    written = "\n".join(lines)
+    if len(written) > MAX_FLOWCHART_CHARS:  # 쓴 글이 읽기 한도를 넘으면 다음에 열 때 읽히지 않는다
+        raise ValueError("flowchart text is over the character limit")
+    return written

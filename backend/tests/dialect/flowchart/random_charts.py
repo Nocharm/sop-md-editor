@@ -19,6 +19,7 @@ def make_structured(rng: random.Random, count: int) -> Flowchart:
     """본줄 + 판단 갈래 + 합류 + 되돌아감 — SOP 흐름도의 짜임."""
     boxes, arrows = [Box("n0", "terminal", "시작")], []
     main = ["n0"]
+    loose: list[str] = []  # 답이 셋 이상인 판단의 곁가지 — 다음 본줄 상자에서 합류한다
     while len(boxes) < count:
         box_id = f"n{len(boxes)}"
         kind = "decision" if rng.random() < 0.3 and len(main) > 1 else "process"
@@ -26,6 +27,8 @@ def make_structured(rng: random.Random, count: int) -> Flowchart:
         prev = main[-1]
         prev_kind = next(b.kind for b in boxes if b.id == prev)
         arrows.append(Arrow(prev, box_id, "예" if prev_kind == "decision" else ""))
+        arrows.extend(Arrow(branch, box_id) for branch in loose)
+        loose = []
         main.append(box_id)
         if kind == "decision" and len(boxes) < count:
             side = [f"n{len(boxes)}"]
@@ -36,6 +39,14 @@ def make_structured(rng: random.Random, count: int) -> Flowchart:
                 boxes.append(Box(more, "process", make_text(rng, 1, 7)))
                 arrows.append(Arrow(side[-1], more))
                 side.append(more)
+            if rng.random() < 0.35:  # 답 셋 · 넷 · 다섯 — 한 변을 둘이 나눠 쓰는 갈림도 나온다
+                for answer in rng.choice(("다", "다 라", "다 라 마")).split():
+                    if len(boxes) >= count:
+                        break
+                    extra = f"n{len(boxes)}"
+                    boxes.append(Box(extra, "process", make_text(rng, 1, 7)))
+                    arrows.append(Arrow(box_id, extra, f"{answer}형"))
+                    loose.append(extra)
             roll = rng.random()
             if roll < 0.4:
                 arrows.append(Arrow(side[-1], rng.choice(main[:-1])))
@@ -45,6 +56,7 @@ def make_structured(rng: random.Random, count: int) -> Flowchart:
                 arrows.append(Arrow(box_id, join, "예"))
                 arrows.append(Arrow(side[-1], join))
                 main.append(join)
+    arrows.extend(Arrow(branch, main[-1]) for branch in loose if branch != main[-1])
     return Flowchart(rng.choice(("TD", "TD", "LR")), tuple(boxes), tuple(arrows))
 
 

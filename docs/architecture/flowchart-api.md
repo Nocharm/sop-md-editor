@@ -28,7 +28,7 @@ interface FlowGraph {
   comments: string[];            // 자리 줄이 아닌 %% 줄 — 그대로 돌려보낸다
 }
 
-interface FlowLine { v: string; x: number; y: number }   // y = 글자 밑줄(baseline), x = 가운데
+interface FlowLine { v: string; x: number; y: number }   // y = 글자 밑줄(baseline), x = 상자 글은 가운데 · 화살표 글은 왼쪽 끝
 interface FlowDrawnBox {
   id: string; kind: FlowKind;
   row: number; col: number;      // 실제로 놓인 칸(자동 배치 포함)

@@ -84,6 +84,7 @@ def check_drawing(d: FlowDrawing, arrows: tuple[Arrow, ...]) -> Counter[str]:
             elif w > b.w - 6:
                 bad["text over box"] += 1
         bad["boxes overlap"] += sum(1 for other in d.boxes if other.id > b.id and hits_rect(boxes[b.id], boxes[other.id]))
+    bad["fork label on the wrong side"] += _count_wrong_fork_labels(arrows, d)
     labels = [(n, a.label) for n, a in enumerate(d.arrows) if a.label]
     for n, label in labels:
         r = (label.x, label.y, label.w, label.h)
@@ -101,6 +102,37 @@ def check_drawing(d: FlowDrawing, arrows: tuple[Arrow, ...]) -> Counter[str]:
     return bad
 
 
+def _get_sign(value: float) -> int:
+    return (value > 0) - (value < 0)
+
+
+def _find_turn(points: tuple[tuple[float, float], ...], axis: int) -> int:
+    """꺾은선이 처음으로 axis 방향으로 가는 쪽(-1 · 1), 곧게 가면 0."""
+    return next((_get_sign(q[axis] - p[axis]) for p, q in zip(points, points[1:], strict=False) if abs(q[axis] - p[axis]) > 1), 0)
+
+
+def _count_wrong_fork_labels(arrows: tuple[Arrow, ...], d: FlowDrawing) -> int:
+    """같은 자리에서 나와 다른 상자로 가는 글 있는 선 둘(셋 이상이 나눠 쓰면 갈라진 뒤 토막 곁이라 여기서 안 본다) — 꺾이는 선의 글은 꺾이는 쪽, 곧은 선의 글은 반대쪽에 있어야 어느 선의 글인지 읽힌다."""
+    count = 0
+    for n, a in enumerate(d.arrows):
+        mates = [m for m, b in enumerate(d.arrows) if m != n and arrows[m].source == arrows[n].source and arrows[m].target != arrows[n].target and b.points[0] == a.points[0]]
+        if len(mates) != 1 or a.label is None or d.arrows[mates[0]].label is None or n > mates[0]:
+            continue
+        m = mates[0]
+        first, second = a.points[:2], d.arrows[m].points[:2]
+        if len(first) < 2 or len(second) < 2 or _get_sign(first[1][0] - first[0][0]) != _get_sign(second[1][0] - second[0][0]) or _get_sign(first[1][1] - first[0][1]) != _get_sign(second[1][1] - second[0][1]):
+            continue  # 같은 쪽으로 나가지 않으면 한 선을 나눠 쓰지 않는다
+        axis = 0 if abs(first[1][0] - first[0][0]) < 0.05 else 1  # 줄 위의 가로 · 세로 — 세로 선이면 x 쪽으로 꺾인다
+        turns = [_find_turn(a.points, axis), _find_turn(d.arrows[m].points, axis)]
+        if turns[0] == turns[1] or (turns[0] == 0 and turns[1] == 0):
+            continue
+        line = a.points[0][axis]
+        sides = [_get_sign((lab.x + lab.w / 2 if axis == 0 else lab.y + lab.h / 2) - line) for lab in (a.label, d.arrows[m].label)]
+        wanted = turns if all(turns) else [turns[0] or -turns[1], turns[1] or -turns[0]]
+        count += sum(1 for side, want in zip(sides, wanted, strict=True) if side != want)
+    return count
+
+
 def _count_segment_pair(bad: Counter[str], arrows: tuple[Arrow, ...], d: FlowDrawing, first: tuple, second: tuple) -> None:
     (n, p, q), (m, s, t) = first, second
     for axis in (0, 1):
@@ -111,7 +143,7 @@ def _count_segment_pair(bad: Counter[str], arrows: tuple[Arrow, ...], d: FlowDra
             if high - low > 1.0:
                 same_target = arrows[n].target == arrows[m].target
                 fork = arrows[n].source == arrows[m].source and d.arrows[n].points[0] == d.arrows[m].points[0]
-                bad["(merge)" if same_target else "(fork)" if fork else "overlap other arrow"] += 1
+                bad["(merge)" if same_target else "(fork)" if fork else "overlap other arrow"] += 1  # 한 변을 나눠 쓰는 갈림은 흠이 아니다 — 글이 어느 선인지 읽히는지는 아래에서
     if abs(p[0] - q[0]) < 0.05 and abs(s[1] - t[1]) < 0.05 and min(s[0], t[0]) + 0.5 < p[0] < max(s[0], t[0]) - 0.5 and min(p[1], q[1]) + 0.5 < s[1] < max(p[1], q[1]) - 0.5:
         bad["(crossing)"] += 1
     if abs(p[1] - q[1]) < 0.05 and abs(s[0] - t[0]) < 0.05 and min(p[0], q[0]) + 0.5 < s[0] < max(p[0], q[0]) - 0.5 and min(s[1], t[1]) + 0.5 < p[1] < max(s[1], t[1]) - 0.5:

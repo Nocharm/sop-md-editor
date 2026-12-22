@@ -5,7 +5,7 @@ import unicodedata
 
 import time
 
-from app.dialect.flowchart.text import _TOKEN_RE, ASCII_WIDTHS, FONT_SIZE, HANGUL_WIDTH, OTHER_WIDTH, count_broken_words, measure_text, wrap_text
+from app.dialect.flowchart.text import _TOKEN_RE, ASCII_WIDTHS, FONT_SIZE, HANGUL_WIDTH, LETTERLIKE_WIDTH, OTHER_WIDTH, UNIT_WIDTH, count_broken_words, measure_text, wrap_text
 from tests.dialect.flowchart.geometry import load_fonts
 from tests.dialect.flowchart.random_charts import EN_WORDS, KO_WORDS
 
@@ -48,6 +48,15 @@ def test_other_characters_are_not_narrower_than_the_fonts() -> None:
             if real is not None and real <= OTHER_WIDTH and measure_text(char) * 1000 / FONT_SIZE < real - 1:
                 narrower.append((hex(code), real))
     assert narrower == [], narrower[:10]
+
+
+def test_square_units_and_letterlike_symbols_are_covered() -> None:
+    """㎜ · ㎫ · ㎯ · ℃ · Ⅷ · ㈜처럼 1 em보다 넓은 네모 글자도 어림이 글꼴 폭 이상이다."""
+    for code in (*range(0x3300, 0x3400), *range(0x2100, 0x2190), *range(0x3200, 0x3300)):
+        real = find_real_width(chr(code))
+        if real is not None:
+            assert measure_text(chr(code)) * 1000 / FONT_SIZE >= real - 1, hex(code)
+    assert UNIT_WIDTH >= 2700 and LETTERLIKE_WIDTH >= 1380
 
 
 def test_wrap_keeps_the_text_when_the_lines_are_joined() -> None:
