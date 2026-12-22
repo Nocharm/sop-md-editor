@@ -104,6 +104,7 @@ interface RevisionImport {
 | `GET /api/imports/{id}/preview?lang=` | | 미리보기 답과 같은 꼴(`html` · `issues` …) — 그림 · 아이콘 주소는 들여오기의 것 | |
 | `GET /api/imports/{id}/images/{asset_id}` | | 그림 바이트(바꾼 PNG가 있으면 그것) | |
 | `PUT /api/imports/{id}/images/{asset_id}` | PNG 바이트 | `ImportView` | `image_invalid` 422(지금의 그림 올리기와 같은 검사) · `import_used` 409 |
+| `DELETE /api/imports/{id}/images/{asset_id}` | | `ImportView` — 브라우저가 이 그림을 PNG로 바꾸지 못했다고 알린다(W6). 그 자리를 "그림을 넣으세요" 문단으로 두고 꼭 볼 것 `image_unusable`을 더하며, 그 그림은 `needs_png`에서 빠진다 | `import_used` 409 |
 | `PUT /api/imports/{id}/icons` | `{choices: {[sha256]: IconChoice}}` — 보낸 것만 바꾼다 | `ImportView` | `icon_not_found` 404 · `icon_key_invalid` · `icon_key_taken`(지금의 아이콘 등록과 같다) · `import_used` 409 |
 | `POST /api/imports/{id}/document` | `{kind, dept_code: string \| null, created_lang, head: Partial<Record<DocLang, {doc_no, title, rev, dept}>>}` | 201 `{document_id, revision_id}` — 문서 · 판 1 · 원문 · 그림 · 아이콘 · 사건 `import`가 한 번에(중간에 틀리면 아무것도 없다) | `import_used` 409 · `import_images_pending {count}` 409 · 지금의 문서 만들기 거절 |
 | `GET /api/imports/{id}/view` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store` | `import_file_gone` 404 |
@@ -116,6 +117,8 @@ interface RevisionImport {
 
 ## 규칙
 
+- **미리보기 HTML의 그림**은 `<img data-asset-id="…">`로 오고, 화면이 `GET /api/imports/{id}/images/{asset_id}`로 받아 채운다(만든 뒤의 `/api/assets/…`가 아니다). 아직 PNG로 바꾸지 않은 emf · wmf · gif · bmp는 그 길이 원래 바이트를 주므로 깨진 그림으로 보인다 — 화면은 바꾼 뒤에 미리보기를 다시 읽는다.
+- **브라우저가 바꾸지 못한 그림**(`needs_png`)은 `DELETE …/images/{asset_id}`로 포기한다 — 만들기(`document`)는 `images_pending`이 0이어야 하므로, 포기하지 않으면 계속할 길이 없다.
 - **읽기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 `import_busy`. 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.
 - **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**는 그 문서가 처음 발행될 때 지운다.
