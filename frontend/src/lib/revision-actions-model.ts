@@ -22,7 +22,8 @@ export function isStateRefusal(error: unknown): boolean {
   return error instanceof ApiError && error.code !== null && STATE_REFUSALS.has(error.code);
 }
 
-/** 얼림 확인 창에 알릴 AI 번역 확인의 수 — 알리기만 하고 얼림을 막지 않는다(D80). 0인 것은 보이지 않고, AI가 꺼진 서버는 이미 있는 의심만(안 본 짝은 물을 수 없으니 알릴 일이 아니다). 알릴 것이 없으면 null */
+/** 얼림 확인 창에 알릴 AI 번역 확인의 수 — 알리기만 하고 얼림을 막지 않는다(D80). 0인 것은 보이지 않고, AI가 꺼진 서버는 이미 있는 의심만(안 본 짝은 물을 수 없으니 알릴 일이 아니다).
+ *  번역 확인을 한 번도 쓰지 않은 판에는 안 본 짝도 알리지 않는다 — 누를 때만 도는 도움인데, 쓰지 않는 사람의 얼림마다 창이 하나 더 뜬다. 알릴 것이 없으면 null */
 export interface FreezeAiNotice {
   suspects: number;
   unseen: number;
@@ -31,6 +32,6 @@ export interface FreezeAiNotice {
 export function buildFreezeAiNotice(state: AiState | null): FreezeAiNotice | null {
   if (state === null) return null;
   const suspects = state.check.suspects;
-  const unseen = state.is_on ? state.check.unseen : 0;
+  const unseen = state.is_on && state.check.seen > 0 ? state.check.unseen : 0;
   return suspects > 0 || unseen > 0 ? { suspects, unseen } : null;
 }

@@ -33,6 +33,7 @@ describe("buildFreezeAiNotice", () => {
     expect(buildFreezeAiNotice(makeAiState([], { check }))).toEqual({ suspects: 2, unseen: 3 });
     expect(buildFreezeAiNotice(makeAiState([], { is_on: false, check }))).toEqual({ suspects: 2, unseen: 0 });
     expect(buildFreezeAiNotice(makeAiState([], { check: { ...check, suspects: 0, unseen: 0 } }))).toBeNull();
+    expect(buildFreezeAiNotice(makeAiState([], { check: { ...check, seen: 0, suspects: 0, unseen: 40 } }))).toBeNull(); // 번역 확인을 쓰지 않은 판
     expect(buildFreezeAiNotice(makeAiState([], { is_on: false, check: { ...check, suspects: 0 } }))).toBeNull();
     expect(buildFreezeAiNotice(null)).toBeNull();
   });
