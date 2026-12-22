@@ -1,6 +1,7 @@
-// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11) and the Backups tab (step 12) on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12) and the Directory sync tab (step 13) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
 // Step 12 also needs the backend started with APP_BACKUP_DIR=./smoke-backups (relative to backend/).
+// Step 13 also needs the fake HR server (backend/scripts/fake_hr_server.py, port 9787) and the backend started with N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token (HR_SYNC_ENABLED stays off).
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1)
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -636,6 +637,43 @@ async function step12AdminBackups() {
   assert(listed.pending?.stage === "waiting", "the server does not list the request as waiting: " + JSON.stringify(listed.pending));
 }
 
+// ---------- the Directory sync tab (pilot prep P4) ----------
+
+async function step13AdminDirectorySync() {
+  const context = await openUser("dev.admin");
+  const page = await context.newPage();
+  state.page = page;
+  await page.goto(BASE_URL + "/admin");
+  await byId(page, "admin-tab-directory").click();
+  await waitAttribute(page, "directory-configured", "data-configured", "true"); // the backend got N8N_HR_URL and N8N_HR_TOKEN
+  assert((await byId(page, "directory-enabled").getAttribute("data-enabled")) === "false", "HR_SYNC_ENABLED must stay off for the smoke");
+
+  await byId(page, "directory-preview-run").click();
+  await byId(page, "directory-preview-created").waitFor();
+  const previewPeople = (await byId(page, "directory-preview-created").innerText()).trim();
+  const previewDepartments = (await byId(page, "directory-preview-departments_created").innerText()).trim();
+  assert(previewPeople === "8", "the preview shows " + previewPeople + " new people, expected 8 (fake HR normal scenario)");
+  assert(previewDepartments === "4", "the preview shows " + previewDepartments + " new departments, expected 4");
+
+  await byId(page, "directory-sync-run").click();
+  await page.waitForSelector('[data-testid="directory-result"], [data-testid="directory-confirm-run"]'); // a confirm only when the preview showed deactivations or department deletions
+  if (await byId(page, "directory-confirm-run").isVisible()) await byId(page, "directory-confirm-run").click();
+  await byId(page, "directory-result").waitFor();
+  assert((await byId(page, "directory-result").getAttribute("data-aborted")) === "false", "the sync stopped: " + (await byId(page, "directory-result").innerText()));
+  const created = (await byId(page, "directory-result-created").innerText()).trim();
+  assert(created === "8", "the sync created " + created + " people, expected 8");
+
+  const topRun = byId(page, "directory-run-0");
+  await topRun.waitFor();
+  assert((await topRun.getAttribute("data-trigger")) === "manual" && (await topRun.getAttribute("data-outcome")) === "success", "the top run row is not a manual success: " + (await topRun.innerText()));
+
+  const found = await context.request.get(BASE_URL + "/api/directory/employees?q=hr.alpha", { headers: { "X-Dev-User": "dev.admin" } });
+  assert(found.ok(), "GET /api/directory/employees answered " + found.status());
+  assert(JSON.stringify(await found.json()).includes("hr.alpha"), "hr.alpha is not in the directory after the sync");
+
+  await byId(page, "directory-orphans-empty").waitFor(); // every document's department still exists
+}
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -649,6 +687,7 @@ const STEPS = [
   [10, "pair-view", step10PairView],
   [11, "two-set-pdf", step11TwoSetPdf],
   [12, "admin-backups", step12AdminBackups],
+  [13, "admin-directory-sync", step13AdminDirectorySync],
 ];
 
 async function main() {

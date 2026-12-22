@@ -1,5 +1,5 @@
-// 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
-import type { BatchRun, RuleSetEntry } from "./api-admin";
+// 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자.
+import type { BatchRun, HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
 import type { Lang } from "./i18n-messages";
 import type { IconEntry, IconStatus } from "./api-media";
 
@@ -90,4 +90,59 @@ export function formatAge(seconds: number, lang: Lang): string {
 /** batch-runs에서 한 작업의 한 결과(success · failure) 시각 — 없으면 null */
 export function findBatchRunAt(runs: BatchRun[], job: string, outcome: string): string | null {
   return runs.find((run) => run.job === job && run.outcome === outcome)?.ran_at ?? null;
+}
+
+/** 서버가 까닭을 적는 코드(backend HR 동기화 — 지키는 문 여섯 + 회차 실패 둘). 문구는 admin.directory.reason.<code> */
+export const HR_REASON_CODES = [
+  "employees_count_mismatch",
+  "departments_count_mismatch",
+  "employees_empty",
+  "departments_empty",
+  "employees_deactivate_cap",
+  "departments_delete_cap",
+  "source_failed",
+  "internal_error",
+] as const;
+
+export interface HrReason {
+  /** HR_REASON_CODES에 있으면 그 코드, 아니면 "unknown" */
+  code: string;
+  /** 코드 뒤의 글(수 · 예외 이름 · HTTP 상태만 든다) — 모르는 코드면 받은 글 전체 */
+  detail: string | null;
+}
+
+/** "<code>[: <detail>]" 읽기 — 비었으면 null */
+export function parseHrReason(text: string | null): HrReason | null {
+  const trimmed = text?.trim();
+  if (!trimmed) return null;
+  const split = trimmed.indexOf(":");
+  const code = (split === -1 ? trimmed : trimmed.slice(0, split)).trim();
+  const detail = split === -1 ? "" : trimmed.slice(split + 1).trim();
+  if ((HR_REASON_CODES as readonly string[]).includes(code)) return { code, detail: detail || null };
+  return { code: "unknown", detail: trimmed };
+}
+
+/** 지금 맞추기 앞에 확인을 받아야 하나 — 미리 보기가 없었거나, 비활성 · 부서 지움이 있을 때. 서버가 같은 것을 막지는 않는다(사람의 확인일 뿐) */
+export function needsSyncConfirm(preview: HrSyncPreview | null): boolean {
+  if (preview === null) return true;
+  return preview.deactivated > 0 || preview.departments_deleted > 0;
+}
+
+/** 기록 줄의 짧은 수 문구 인자 — admin.directory.run-counts */
+export function buildRunCountArgs(counts: HrSyncCounts): Record<string, number> {
+  return {
+    created: counts.created,
+    updated: counts.updated,
+    deactivated: counts.deactivated,
+    reactivated: counts.reactivated,
+    depts_created: counts.departments_created,
+    depts_updated: counts.departments_updated,
+    depts_deleted: counts.departments_deleted,
+  };
+}
+
+/** 표본 목록이 서버 상한(50)에 닿았나 — 닿았으면 "처음 50개"라고 말한다 */
+export const HR_SAMPLE_CAP = 50; // backend 미리 보기 목록 상한
+export function isSampleCapped(list: readonly string[]): boolean {
+  return list.length >= HR_SAMPLE_CAP;
 }
