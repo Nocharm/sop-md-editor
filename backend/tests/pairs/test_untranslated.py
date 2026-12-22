@@ -56,6 +56,28 @@ def test_the_hash_is_of_the_words_with_the_cells_kept_apart() -> None:
     assert read(chart % "가") != read(chart % "나")
 
 
+CHART = '{#b-p001}\n```mermaid\nflowchart TD\n    n1["가"]\n    n2%s\n    %s\n```\n'
+TABLE = "{#b-p001}\n| 가 | 나 | 다 |\n|---|---|---|\n%s\n"
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("가 :icon[goggles] 나 {#b-p001}\n", "가 나 {#b-p001}\n"),
+        (TABLE % "| :icon[goggles] 1 | 2 | 3 |", TABLE % "| 1 :icon[gloves] | 2 | 3 |"),
+        (TABLE % "| 1 | 2 ||", TABLE % "| 1 || 2 |"),  # which cells are one cell
+        (CHART % ('["나"]', "n1 --> n2"), CHART % ('{"나"}', "n2 --> n1")),  # where an arrow goes, and the kind of a box
+        ("[가](https://a.b) {#b-p001}\n", "**가** {#b-p001}\n"),
+        ("## 가 {#b-p001}\n", "### 가 {#b-p001}\n"),
+        ("![가](asset:a-abcd1234) {#b-p001}\n", "![가](asset:a-zzzz1234) {#b-p001}\n"),
+    ],
+    ids=["icon", "icon-in-a-cell", "merge", "arrow-and-box", "link", "level", "picture"],
+)
+def test_the_hash_is_blind_to_what_is_not_words(one: str, other: str) -> None:
+    """The contract says so (ai-api.md) — the pair checks look at these, and a confirm or a result of the translation check does not notice them."""
+    assert make_side("ko", one).blocks["b-p001"].text_hash == make_side("ko", other).blocks["b-p001"].text_hash
+
+
 def test_the_outline_sees_what_changed_and_not_where_it_stands() -> None:
     before = make_side("ko", "가 {#b-p001}\n\n- 나 {#b-p002}\n")
 

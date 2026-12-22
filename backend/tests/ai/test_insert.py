@@ -84,6 +84,30 @@ def test_a_table_keeps_its_grid_and_merges() -> None:
     assert [[(cell.text, cell.colspan, cell.rowspan) for cell in row if not cell.covered] for row in grid.rows][2] == [("20 minutes", 2, 1), ("word word\nword", 1, 1)]
 
 
+@pytest.mark.parametrize("ending", ["\\", "\\\\"])
+def test_a_text_that_ends_with_a_backslash_does_not_glue_two_cells_together(ending: str) -> None:
+    ko = "{#b-t001}\n|저장 폴더|비고|\n|---|---|\n|폴더|끝|\n"
+    mine, other = make_side("en", ko), make_side("ko", ko)
+    [target] = find_targets(mine, other).values()
+
+    plan = plan_insert(mine, other, [Draft(target, {0: "Folder", 1: "Note", 2: "C:\\data" + ending, 3: "End"})])
+
+    assert plan.inserted == ("b-t001",) and plan.side.blocks["b-t001"].table == other.blocks["b-t001"].table
+    assert plan.side.blocks["b-t001"].plain.split("\t")[-1] == "End"
+
+
+def test_a_link_by_name_goes_in_only_where_the_name_is_defined() -> None:
+    ko = "[기준서][std]를 본다. {#b-p001}\n\n저울을 켠다. {#b-p002}\n"
+    other = make_side("ko", ko + "\n[std]: https://a.b/ko\n")
+
+    without = plan_insert(make_side("en", ""), other, [translate(target) for target in find_targets(make_side("en", ""), other).values()])
+    own = make_side("en", ko + "\n[std]: https://a.b/en\n")  # the English edition of the same standard
+    within = plan_insert(own, other, [translate(target) for target in find_targets(own, other).values()])
+
+    assert (without.inserted, without.refused) == (("b-p002",), ("b-p001",))  # it would stand there as plain letters
+    assert within.inserted == ("b-p001", "b-p002") and within.side.blocks["b-p001"].links == ("https://a.b/en",)
+
+
 FILLER = "".join(f"| %s {n} | %s | %s |\n" for n in range(1, 6))
 
 

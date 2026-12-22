@@ -4,8 +4,8 @@ r"""블록의 글 조각 — 모델과는 이것만 오간다(D76). 표는 칸 �
 
 import html
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from app.dialect.flowchart.change import get_written_text
@@ -33,6 +33,7 @@ class Segment:
     name: str = ""  # 한 블록 안에서 짝을 짓는 이름 — 칸은 보이는 칸의 차례, 흐름도 글은 상자 id나 그 글을 쓰는 화살표 모두
     lead: str = ""  # 흐름도 글 — 같은 줄에서 앞에 적힌 상자 id(이스케이프가 이것에 달린다)
     number: str = ""  # 떼어 둔 조항 번호 — 모델이 되붙인 것을 알아본다
+    references: Mapping[str, str] = field(default_factory=dict, compare=False, repr=False)  # 그 문서의 참조식 링크 정의(ParsedDocument.references) — 답이 [std]를 지켰는지 본다
     is_line_start: bool = False  # 원문의 줄 머리(목록 · 인용 머리 바로 뒤)에 놓이는 글 — "- " · "1. " · ">"로 시작하면 문단이 아니게 된다
 
 
@@ -47,9 +48,13 @@ def read_segments(side: PairSide, block_id: str) -> tuple[Segment, ...] | None:
     if block.kind == "flowchart":
         return _read_labels(side.parsed.source, block, traced)
     if block.kind == "table":
-        return tuple(_read_cell(side.parsed.source, number, cell) for number, cell in enumerate(traced))
-    line = _read_line(side, index, block, traced[0])
-    return None if line is None else (line,)
+        segments = [_read_cell(side.parsed.source, number, cell) for number, cell in enumerate(traced)]
+    else:
+        line = _read_line(side, index, block, traced[0])
+        if line is None:
+            return None
+        segments = [line]
+    return tuple(replace(segment, references=side.parsed.references) for segment in segments)
 
 
 def needs_translation(text: str, to_lang: str) -> bool:

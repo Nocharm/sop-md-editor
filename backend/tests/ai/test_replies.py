@@ -7,7 +7,8 @@ from typing import get_args
 import pytest
 
 from app.ai.replies import SOFT_PROBLEMS, UNANSWERED, DraftFailure, Problem, check_reply, clean_reply, describe_problem, encode_text, fit_cell, read_items
-from app.ai.segments import Segment, SegmentKind
+from app.ai.segments import Segment, SegmentKind, read_segments
+from tests.pairs import make_side
 
 KO = "30분 동안 칭량한다."
 
@@ -90,6 +91,31 @@ def test_each_answer_gets_the_first_reason_that_stops_it(sent: Segment, reply: s
 @pytest.mark.parametrize(
     ("sent", "reply", "problem"),
     [
+        (seg("저울을 켠다."), "打開天平電源。", "language"),  # the company model knows Chinese best
+        (seg("저울을 켠다."), "Turn on the 天平.", "language"),
+        (seg("저울을 켠다."), "はかりをつける", "language"),
+        (seg("저울을 켠다."), "Включить весы.", "language"),
+        (seg("저울을 켠다.", "label"), "開始", "language"),
+        (seg("원료(原料)를 칭량한다."), "Weigh the raw material (原料).", None),  # the original gives the characters itself
+        (seg("원료(原料)를 칭량한다."), "Weigh the raw material (物料).", "language"),
+        (seg("온도", "cell"), "-", "marks"),  # it could start a list
+        (seg("온도", "cell"), "…", "language"),  # not a letter of the language in it
+        (seg("5회", "cell"), "5", "language"),
+        (seg("5회", "cell"), "5 times", None),
+        (seg("온도", "cell"), "&nbsp;", "empty"),
+        (seg("온도", "cell"), " &#160;<br>", "empty"),
+        (seg("2 μL를 넣는다."), "Add 2 μL.", None),  # Greek is how units and variables are written
+    ],
+)
+def test_an_answer_in_a_third_language_or_without_a_word_is_not_a_translation(sent: Segment, reply: str, problem: Problem | None) -> None:
+    assert check(sent, reply) == problem
+
+
+@pytest.mark.parametrize(
+    ("sent", "reply", "problem"),
+    [
+        (seg("Weigh the material slowly."), "慢慢稱量原料。", "language"),
+        (seg("Weigh the material slowly."), "Weigh slowly.", "language"),
         (seg("Weigh the material slowly."), "원료를 천천히 칭량한다.", None),
         (seg("Weigh the material slowly."), "Weigh the material slowly.", "same"),
         (seg("Weigh the material slowly."), "Weigh all of the material very slowly.", "language"),
@@ -102,6 +128,32 @@ def test_each_answer_gets_the_first_reason_that_stops_it(sent: Segment, reply: s
 )
 def test_the_same_reasons_for_korean(sent: Segment, reply: str, problem: Problem | None) -> None:
     assert check(sent, reply, "ko") == problem
+
+
+# --- 참조식 링크 -----------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "reply", "problem"),
+    [
+        ("[기준서][std]를 본다.", "See [the standard][std].", None),
+        ("[기준서][std]를 본다.", "See [the standard][STD].", None),
+        ("[기준서][std]를 본다.", "See [the standard](https://a.b/1).", None),  # the same address, written out
+        ("[기준서][std]를 본다.", "See the standard.", "links"),
+        ("[기준서][std]를 본다.", "See [the standard][other].", "links"),
+        ("[기준서][std]를 본다.", "See [the standard][nope].", "links"),
+        ("[std]를 본다.", "See [std].", None),
+        ("[std]를 본다.", "See the standard.", "links"),
+        ("기준서를 본다.", "See the [other] standard.", "links"),
+        ("[가]를 본다.", "See [A].", None),  # brackets that are no link
+    ],
+)
+@pytest.mark.parametrize("is_cell", [False, True], ids=["text", "cell"])
+def test_a_link_by_name_is_followed_to_its_address(text: str, reply: str, problem: Problem | None, is_cell: bool) -> None:
+    body = f"{{#b-p001}}\n| {text} |\n|---|\n" if is_cell else f"{text} {{#b-p001}}\n"
+    [sent] = read_segments(make_side("ko", body + "\n[std]: https://a.b/1\n[other]: https://c.d/2 'title'\n"), "b-p001") or ()
+
+    assert check(sent, reply) == problem
 
 
 # --- 글자 참조 --------------------------------------------------------------------------------------------------------------------
@@ -220,6 +272,7 @@ def test_cells_keep_their_bars_and_boxes_their_quotes() -> None:
     assert encode_text("a|b \\| c\nd", cell) == r"a\|b \| c<br>d"
     assert encode_text('Say "go" <now>', seg("가", "label", lead="n1")) == "Say #quot;go#quot; #lt;now>"
     assert encode_text("one<br>two\nthree", seg("가", "label", lead="n1")) == "one<br>two<br>three"
+    assert encode_text("C:\\data\\", cell) == "C:\\data\\ " and encode_text("C:\\\\", cell) == "C:\\\\ "  # right before a bar the backslash would make it a letter
     empty = Segment("cell", "", "   ", 5, 8)
     assert (fit_cell("text", empty), fit_cell("", empty), fit_cell("", cell)) == (" text ", "   ", " ")  # "||" would join two cells
 

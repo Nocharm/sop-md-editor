@@ -9,6 +9,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from markdown_it.common.utils import normalizeReference
 from markdown_it.token import Token
 
 from app.ai.segments import Segment, read_shown, strip_opaque
@@ -19,7 +20,7 @@ from app.dialect.inline_icons import ICON_RE
 from app.dialect.tables import BR_RE, MERGE_UP
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
 from app.pairs.units import find_unit_mismatches, format_unit_values
-from app.pairs.wrong_lang import is_wrong_lang_text
+from app.pairs.wrong_lang import has_letters, is_wrong_lang_text
 from app.text_input import has_unstorable_char
 
 DraftFailure = Literal["no_reply", "empty", "same", "language", "long", "marks", "icons", "links", "shape", "too_long", "changed"]  # 계약의 까닭 코드
@@ -43,6 +44,8 @@ _TAG_RE = re.compile(r"<[A-Za-z/!?]")
 _UNIT_LEFT_RE = re.compile(r"\d\s?[가-힣]")  # 수에 붙은 채 남은 한글 단위("30분") — 한 글자라 "한글 낱말"로는 못 본다
 _LATIN_RUN_RE = re.compile(r"(?<![A-Za-z'-])(?:[A-Za-z][A-Za-z'-]*[ ,]+){3,}[A-Za-z][A-Za-z'-]*")  # 이어진 영어 낱말 넷
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})  # 제어 글자 · 폭 없는 빈칸 · 글 방향을 뒤집는 글자 · 줄과 문단 가름
+_FOREIGN_SCRIPTS = ("CJK", "KANGXI", "IDEOGRAPHIC", "HIRAGANA", "KATAKANA", "HALFWIDTH KATAKANA", "BOPOMOFO", "CYRILLIC")  # 유니코드 이름의 앞 낱말 — 사내 모델은 중국어가 섞일 수 있다
+_LABEL_RE = re.compile(r"\[([^\[\]]+)\]")  # 참조식 링크의 이름일 수 있는 대괄호 글
 _BLANK_LETTERS = frozenset(map(chr, (0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0)))  # 글자로 분류되지만 보이지 않는 것(한글 채움 글자) — 글꼴에 있어 못 찍는 글자 검사도 지나간다
 
 
@@ -84,16 +87,16 @@ def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None
     """다듬은 답(clean_reply) 하나 — 걸린 첫 까닭, 없으면 None. 넣지 못하는 것을 먼저 보고 숫자 · 단위(SOFT_PROBLEMS)는 맨 뒤다."""
     if text is None:
         return "no_reply"
-    if not text:
+    shown, original = _read_shown(text, sent), _read_shown(sent.text, sent)
+    if not BR_RE.sub(" ", shown).strip():  # "&nbsp;" · "<br>"뿐인 답도 화면에서는 빈 글이다
         return "empty"
     if is_unchanged(sent, text) and (to_lang == "en" or is_wrong_lang_text(strip_opaque(sent.text), to_lang)):
         return "same"  # 한국어로 옮길 때 영어 낱말 한둘이 그대로인 것은 제품 · 화면 이름일 수 있다 — 블록 전체가 그대로인지는 부르는 쪽이 본다
     if len(text) > len(sent.text) * MAX_GROWTH + GROWTH_SLACK or (sent.kind == "label" and len(BR_RE.sub("\n", text)) > MAX_LABEL_CHARS):
         return "long"
-    shown, original = _read_shown(text, sent), _read_shown(sent.text, sent)
     if has_unstorable_char(text) or _list_hidden(text, shown) - set(original) or _has_new_mark(sent, shown, original):
         return "marks"
-    if _is_left_untranslated(sent, text, to_lang):
+    if _list_foreign(shown) - set(original) or _is_left_untranslated(sent, text, to_lang):
         return "language"
     ours, theirs = _read_marks(text, sent), _read_marks(sent.text, sent)
     if ours.codes != theirs.codes or (ours.has_html and not theirs.has_html) or (ours.has_loose and not theirs.has_loose):
@@ -102,9 +105,10 @@ def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None
         return "icons"
     if ours.links != theirs.links:
         return "links"
-    if any(find_unmatched_numbers(extract_numbers(original), extract_numbers(shown), tolerance=0)):
+    words, original_words = _read_words(text, sent), _read_words(sent.text, sent)
+    if any(find_unmatched_numbers(extract_numbers(original_words), extract_numbers(words), tolerance=0)):
         return "numbers"
-    return "units" if any(find_unit_mismatches(original, shown)) else None
+    return "units" if any(find_unit_mismatches(original_words, words)) else None
 
 
 def is_unchanged(sent: Segment, text: str) -> bool:
@@ -126,20 +130,23 @@ def encode_text(text: str, spot: Segment) -> str:
 
 
 def fit_cell(text: str, spot: Segment) -> str:
-    """칸 글을 그 칸에 — 빈 글을 빈칸 하나로 두지 않으면 "||"가 되어 옆 칸과 합쳐지고, 빈 칸에 넣을 때는 앞뒤 빈칸도 함께 덮으니 돌려준다."""
+    """칸 글을 그 칸에 — 빈 글을 빈칸 하나로 두지 않으면 "||"가 되어 옆 칸과 합쳐지고, 빈 칸에 넣을 때는 앞뒤 빈칸도 함께 덮으니 돌려준다. 역슬래시로 끝나는 글("C:\\data\\") 뒤에 "|"가
+    바로 오면 그 줄이 글자가 되어 옆 칸과 붙으니 사이를 띄운다."""
     if not text.strip():
         return " " if spot.text else spot.raw
-    return text if spot.text else f" {text.strip()} "
+    if not spot.text:
+        return f" {text.strip()} "
+    return text + " " if text.endswith("\\") else text
 
 
 def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang: str) -> str:
     """다시 물을 때 모델에 보내는 까닭 한 문장(프롬프트의 problems)."""
-    shown, original = _read_shown(text or "", sent), _read_shown(sent.text, sent)
+    words, original_words = _read_words(text or "", sent), _read_words(sent.text, sent)
     if problem == "numbers":
-        left, right = find_unmatched_numbers(extract_numbers(original), extract_numbers(shown), tolerance=0)
+        left, right = find_unmatched_numbers(extract_numbers(original_words), extract_numbers(words), tolerance=0)
         return f"The numbers differ from the original. Only in the original: {_list_numbers(left)}. Only in the earlier answer: {_list_numbers(right)}."
     if problem == "units":
-        ours, theirs = find_unit_mismatches(original, shown)
+        ours, theirs = find_unit_mismatches(original_words, words)
         return f"A unit differs from the original: {format_unit_values(ours)} became {format_unit_values(theirs)}."
     return {
         "no_reply": "The earlier answer left this item out.",
@@ -157,6 +164,11 @@ def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang:
 def _read_shown(text: str, sent: Segment) -> str:
     """그 자리에 쓰면 보일 글자들 — 문서의 파서가 푸는 참조를 푼다. 상자 글은 Mermaid의 참조(#8238; · &#x202E;)까지."""
     return decode_references(BR_RE.sub("\n", text)) if sent.kind == "label" else read_shown(text)
+
+
+def _read_words(text: str, sent: Segment) -> str:
+    """수와 단위를 볼 글 — 아이콘 · 코드 · 주소는 저마다 따로 견주니 뺀다(주소에 든 숫자는 글의 수가 아니다)."""
+    return _read_shown(text, sent) if sent.kind == "label" else strip_opaque(text)
 
 
 def _list_hidden(text: str, shown: str) -> set[str]:
@@ -181,10 +193,15 @@ def _read_start_mark(text: str) -> str | None:
     return "number" if found.group("number") else (found.group("word") or found.group("open"))[0]
 
 
+def _list_foreign(text: str) -> set[str]:
+    """한국어도 영어도 아닌 글자들(한자 · 가나 · 키릴) — 원문에 병기한 한자는 부르는 쪽이 뺀다."""
+    return {char for char in set(text) if unicodedata.category(char).startswith("L") and unicodedata.name(char, "").startswith(_FOREIGN_SCRIPTS)}
+
+
 def _is_left_untranslated(sent: Segment, text: str, to_lang: str) -> bool:
-    """옮긴 글이 그 언어가 아니다 — 영어에 한글 낱말이나 한글 단위가 남음, 한국어에 한글이 없거나 원문의 영어 낱말 넷이 이어 남음."""
+    """옮긴 글이 그 언어가 아니다 — 그 언어의 글자가 하나도 없음(그대로 둔 이름은 부르는 쪽이 본다), 영어에 한글 낱말이나 한글 단위가 남음, 한국어에 원문의 영어 낱말 넷이 이어 남음."""
     shown = strip_opaque(text)
-    if is_wrong_lang_text(shown, to_lang):
+    if is_wrong_lang_text(shown, to_lang) or not (has_letters(shown, to_lang) or is_unchanged(sent, text)):
         return True
     if to_lang == "en":
         return _UNIT_LEFT_RE.search(shown) is not None
@@ -200,6 +217,7 @@ def _read_marks(text: str, sent: Segment) -> _Marks:
         source = "| x " + _escape_pipes(_join_lines(text, "<br>")) + " |\n|---|\n"
     else:
         source = "x " + _join_lines(text, " ") + "\n"
+    source += _define_links(text, sent.references)
     icons: list[str] = []
     links: list[tuple[str, bool]] = []
     codes: list[str] = []
@@ -216,6 +234,12 @@ def _read_marks(text: str, sent: Segment) -> _Marks:
         elif token.type == "text":
             has_loose = has_loose or any(mark in token.content for mark in _LOOSE_MARKS)
     return _Marks(tuple(icons), tuple(sorted(links)), tuple(sorted(codes)), has_html, has_loose)
+
+
+def _define_links(text: str, references: Mapping[str, str]) -> str:
+    """text가 쓰는 참조식 링크([기준서][std])의 정의 줄들 — 조각만 떼어 읽으면 정의가 없어 글자로 보이고, 링크를 빠뜨리거나 다른 것으로 바꾼 답을 못 본다."""
+    labels = {normalizeReference(label) for label in _LABEL_RE.findall(text)} & references.keys()
+    return "".join(f"\n[{label}]: <{references[label]}>\n" for label in sorted(labels))
 
 
 def _join_lines(text: str, joint: str) -> str:

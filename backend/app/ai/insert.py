@@ -82,7 +82,7 @@ def plan_insert(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> Ins
         group = waiting.pop(0)
         trying = sorted([*accepted, *group], key=lambda draft: order[draft.block_id])  # 같은 자리에 넣는 블록들이 다른 언어의 차례로 놓이게
         tried = _apply(mine, [edit for draft in trying for edit in edits[draft.block_id] or ()])
-        broken = _find_broken(mine, tried, other, {draft.block_id: draft.is_ai for draft in trying}, known)
+        broken = _find_broken(mine, tried, other, {draft.block_id: draft for draft in trying}, known)
         if not broken:
             accepted, side = trying, tried
         elif len(group) == 1:
@@ -215,20 +215,24 @@ def _build_copy_edits(mine: PairSide, other: PairSide, block_id: str) -> list[Te
     return [TextEdit(start, end, remove_draft_marks(read_block_text(other.parsed, other.blocks[block_id].ref)))]
 
 
-def _find_broken(before: PairSide, after: PairSide, other: PairSide, drafted: Mapping[str, bool], known: _Known) -> set[str]:
+def _find_broken(before: PairSide, after: PairSide, other: PairSide, drafted: Mapping[str, Draft], known: _Known) -> set[str]:
     """얹은 원문에서 어긋난 초안 블록 — 어느 것 탓인지 모르면 모두(부르는 쪽이 나눠 본다)."""
     broken = _find_suspects(before, after, drafted.keys())
-    broken |= {
-        block_id
-        for block_id, is_ai in drafted.items()
-        if block_id not in after.blocks or after.blocks[block_id].kind != other.blocks[block_id].kind or (is_ai and not after.blocks[block_id].ref.is_draft)
-    }
+    broken |= {block_id for block_id, draft in drafted.items() if not _is_like_its_pair(after.blocks.get(block_id), other.blocks[block_id], draft)}
     broken |= {
         issue.block_id
         for issue in check_pairs(after, other)
         if issue.severity == "block" and issue.block_id in drafted and issue.code != "pair_missing" and (issue.code, issue.block_id) not in known.pair_issues
     }
     return broken | _find_newly_blocked(after, drafted.keys(), known) | _find_unprintable(after, other, drafted.keys(), known)
+
+
+def _is_like_its_pair(ours: PairBlock | None, theirs: PairBlock, draft: Draft) -> bool:
+    """넣은 블록이 짝과 같은 종류이고, AI가 쓴 글이면 표시가 있고, 링크의 수가 같은가 — 참조식 링크는 정의([std]: 주소)가 이쪽 원문에 없으면 글자로 남는다. 주소는 견주지 않는다(영어판
+    지침서로 잇는 정의일 수 있다). 사람이 쓴 칸이 섞인 표는 링크도 그 사람의 것이라 세지 않는다."""
+    if ours is None or ours.kind != theirs.kind or (draft.is_ai and not ours.ref.is_draft):
+        return False
+    return bool(draft.target.kept) or len(ours.links) == len(theirs.links)
 
 
 def _find_suspects(before: PairSide, after: PairSide, changed: AbstractSet[str]) -> set[str]:

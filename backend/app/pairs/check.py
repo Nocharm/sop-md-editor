@@ -31,6 +31,7 @@ TEXT_HASH_CHARS = 16  # 블록 글 해시의 길이(16진수 = 64비트) — 한
 _LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart"})  # 표지 블록(BlockRef)이 되는 나무 노드 — compare.py와 같다
 _FALLBACK_KINDS = {"heading": "heading", "paragraph": "para", "table": "table", "fence": "code"}  # 나무 노드를 못 찾은 블록의 종류
 _SPACES_RE = re.compile(r"[^\S\t\n]+")  # 표의 블록 글에서 칸 사이 탭 · 줄 사이 줄바꿈만 남기고 모을 공백
+_CELL_EDGE_RE = re.compile(r" ?([\t\n]) ?")  # 모은 뒤 칸 가장자리의 빈칸 — 글자로 안 남는 아이콘이 칸 앞에 있으면 생긴다
 _WORD_RE = re.compile(r"[^\W\d_]{2,}|[가-힣]")  # 글자 둘 이상 이어진 낱말, 한글은 한 글자도("예" · "끝") — "N/A" · 숫자 · 기호만인 글은 두 언어가 같아도 된다
 _QUOTE_HEAD_RE = re.compile(r"(?:[ \t]*>)*")  # 넣는 블록 첫 줄의 인용 머리 — 앞뒤 빈 줄도 그 인용 안의 빈 줄(">")이어야 인용이 끊기지 않는다
 _LAYER_TOKENS = frozenset({"bullet_list", "ordered_list", "list_item", "blockquote"})  # 블록을 둘러싸는 겹의 토큰(_open · _close 앞) — 상자 container_*와 함께
@@ -78,6 +79,7 @@ class PairBlock:
     clause: tuple[int, ...] | None = None  # 제목 · 문단 맨 앞 조항 번호(마디)
     texts: Mapping[str, _Text] = field(default_factory=dict)  # 짝 열쇠 → 글 — 열쇠는 흐름도만 상자 · 화살표 이름(list_labels), 그 밖은 빈 글 하나. 코드 · 읽지 못한 흐름도는 견줄 글이 없다
     icons: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()  # 링크로 읽힌 주소의 차례 — 정의가 없는 참조식 링크는 글자라 여기 없다
     table: _TableShape | None = None
     chart: Flowchart | None = None  # 읽은 흐름도 — 모양을 견준다
     plain: str = ""  # 화면에 보이는 글에서 조항 번호를 뺀 것 — 표는 칸 사이 탭 · 줄 사이 줄바꿈, 흐름도는 글마다 한 줄, 코드와 못 그린 흐름도는 원문 글
@@ -128,7 +130,7 @@ class PairSide:
         """표지 → 그 블록에서 보이는 것과 둘러싼 겹의 종류 — 원문 한 곳을 고친 뒤 다른 블록이 그대로인지 견준다. 줄 번호는 넣지 않는다(위에서 글이 늘면 밀린다)."""
         return {
             block_id: (
-                block.kind, block.level, block.clause, block.plain, block.icons, block.table, block.ref.is_draft,
+                block.kind, block.level, block.clause, block.plain, block.icons, block.table, block.ref.is_draft, block.links,
                 tuple(layer.kind for layer in self._layers.get(block.ref.line_start, ())),
             )
             for block_id, block in self.blocks.items()
@@ -584,19 +586,20 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
         return _read_flowchart(ref, node)
     texts: list[str] = []
     icons: list[str] = []
+    links: list[str] = []
     table = None
     rows: list[str] = []
     if kind == "table":
         for row in node["rows"]:
             first = len(texts)
             for cell in row["cells"]:
-                _read_inlines(cell["c"], texts, icons)
+                _read_inlines(cell["c"], texts, icons, links)
                 texts.append(" ")
             rows.append("".join(texts[first:]))
         spans = tuple(tuple((cell["cs"], cell["rs"]) for cell in row["cells"]) for row in node["rows"])
         table = _TableShape((len(node["rows"]), len(node["aligns"]), node["header_rows"]), spans)
     else:
-        _read_inlines(node["c"], texts, icons)
+        _read_inlines(node["c"], texts, icons, links)
     text = "".join(texts).strip()
     clause = read_clause_number(text) if kind in ("heading", "para") else None
     counted = text
@@ -609,8 +612,9 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
         clause=clause[0] if clause is not None else None,
         texts={"": _Text(" ".join(text.split()), counted, ref.line_start, tuple(rows))},
         icons=tuple(icons),
+        links=tuple(links),
         table=table,
-        plain=_SPACES_RE.sub(" ", read_visible_text(node)) if kind == "table" else " ".join(counted.split()),
+        plain=_CELL_EDGE_RE.sub(r"\1", _SPACES_RE.sub(" ", read_visible_text(node))).strip(" ") if kind == "table" else " ".join(counted.split()),
     )
 
 
@@ -629,8 +633,8 @@ def _read_flowchart(ref: BlockRef, node: Node) -> PairBlock:
     return PairBlock(ref, node["t"], texts=texts, chart=chart, plain=plain)
 
 
-def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str]) -> None:
-    """인라인 글(text · code · raw의 v, soft · br은 공백)과 아이콘 키를 차례대로 — 그림 alt · 링크 주소는 글이 아니다."""
+def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str], links: list[str]) -> None:
+    """인라인 글(text · code · raw의 v, soft · br은 공백)과 아이콘 키 · 링크 주소를 차례대로 — 그림 alt · 링크 주소는 글이 아니다."""
     for node in nodes:
         kind = node["t"]
         if kind in ("text", "code", "raw"):
@@ -639,5 +643,7 @@ def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str]) -> 
             texts.append(" ")
         elif kind == "icon":
             icons.append(node["key"])
+        elif kind == "link":
+            links.append(node["href"])
         if "c" in node:
-            _read_inlines(node["c"], texts, icons)
+            _read_inlines(node["c"], texts, icons, links)
