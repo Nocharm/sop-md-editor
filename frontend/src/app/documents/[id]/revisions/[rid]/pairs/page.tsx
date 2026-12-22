@@ -1,5 +1,6 @@
 // 짝 보기 화면 — /documents/[id]/revisions/[rid]/pairs?block=<표지>. 두 언어의 같은 블록을 한 행에 나란히(서버가 짝지은 행 그대로), 살펴볼 행(어긋남 · 확인하지 않은 AI 초안)은 이전 · 다음으로 오간다. ?block이 있으면 그 행으로 가서 고른다.
 // 번역 안 한 블록의 AI 초안을 만들고(둘씩, 화면을 떠나면 끊는다) 원문과 나란히 읽어 행마다 · 장마다 확인하거나 버린다(D74 · D75) — 자료와 요청은 use-pair-work, 여기는 고른 행 · 묻는 일 · 옮겨 가기만.
+// 머리의 AI 줄에 번역 확인(안 본 짝을 묻고 의심만 행에 단다)과 그 끝의 수, 의심 행은 "문제없음"으로 닫는다(D80 · D81). 의심이 없는 짝에는 아무 표시도 없다.
 // 칸을 두 번 누르면 그 언어 편집 화면의 그 줄로, 언어 탭은 고른 행의 그 언어 줄(없으면 0)로 간다. 돌아오면(뒤로) 그 행에서 이어 본다.
 "use client";
 
@@ -53,7 +54,7 @@ export default function PairsPage() {
   const router = useRouter();
   const revisionId = Number(params.rid);
   const { data: revision } = useApiResource(`revision-${revisionId}`, () => getRevision(revisionId));
-  const { pairs, ai, run, settling, settleFailure, startRun, stopRun, settle, clearNotice } = usePairWork(revisionId);
+  const { pairs, ai, run, settling, settleFailure, closing, dismissFailure, startRun, stopRun, settle, clearNotice, dismiss } = usePairWork(revisionId);
   const [selected, setSelected] = useState<string | null>(null); // 고른 행의 블록 표지
   const [ask, setAsk] = useState<PairAsk | null>(null);
   const [followed, setFollowed] = useState<string | null>(null); // 이미 고른 ?block — 주소가 바뀔 때만 따라간다
@@ -67,7 +68,7 @@ export default function PairsPage() {
   const notices = pairs.data?.notices ?? NO_NOTICES;
   const state = ai.data;
   const mismatchCount = useMemo(() => listMismatchRows(rows).length, [rows]);
-  const view = useMemo(() => buildPairView(rows, { state, run, settling, notices, ask }), [rows, state, run, settling, notices, ask]);
+  const view = useMemo(() => buildPairView(rows, { state, run, settling, notices, ask, closing }), [rows, state, run, settling, notices, ask, closing]);
   const selectedIndex = rows.findIndex((row) => row.block_id === selected);
   const current = selectedIndex === -1 ? null : selectedIndex; // 고른 행이 다시 읽은 목록에 없으면 고르지 않은 것과 같다
   const mediaLoader = useMediaLoader();
@@ -211,6 +212,10 @@ export default function PairsPage() {
       case "answer":
         answerAsk(request.isYes);
         break;
+      case "dismiss":
+        stayOn(request.blockId); // 누른 단추가 바뀌어도 글쇠가 그 행에서 이어진다
+        dismiss(request.checkId, request.isDismissed);
+        break;
     }
   });
 
@@ -271,6 +276,7 @@ export default function PairsPage() {
                 run={run}
                 view={view}
                 settleFailure={settleFailure}
+                dismissFailure={dismissFailure}
                 onStart={startRun}
                 onStop={stopRun}
                 onGoTo={(blockId) => goTo(blockId, "center")}

@@ -1,4 +1,4 @@
-// 검사 판 — 검사 알약(check-pill)이 여는 판의 내용. 서버 검사를 막음 먼저 · 경고 다음으로 늘어놓고, 줄을 누르면 원문 그 줄로, 서버 고침이 있으면 고치기 단추
+// 검사 판 — 검사 알약(check-pill)이 여는 판의 내용. 서버 검사를 막음 먼저 · 경고 · AI 의심(점선 꼬리표, 짝 보기로 가는 단추) 차례로 늘어놓고, 줄을 누르면 원문 그 줄로, 서버 고침이 있으면 고치기 단추
 // (글을 지우는 고침은 지울 글을 보이고 한 번 묻는다).
 "use client";
 
@@ -14,6 +14,7 @@ import { DraftsInPairs } from "./drafts-in-pairs";
 const SEVERITY_CLASS: Record<Issue["severity"], string> = {
   block: "border-danger text-danger",
   warn: "border-warn text-warn",
+  suspect: "border-dashed border-ink-2 text-ink-2", // 점선 — 막음 · 경고와 색이 아니라 모양으로 가른다
 };
 
 interface CheckPanelProps {
@@ -27,8 +28,8 @@ interface CheckPanelProps {
 
 export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }: CheckPanelProps) {
   const t = useT();
-  const { block, warn } = groupChecks(checks);
-  const ordered = [...block, ...warn];
+  const { block, warn, suspect } = groupChecks(checks);
+  const ordered = [...block, ...warn, ...suspect];
   const [asked, setAsked] = useState<Issue | null>(null); // 묻고 있는 검사 — 새 미리보기가 오면 검사가 새 객체라 물음이 저절로 걷힌다(낡은 고침을 얹지 않게)
   const askId = useId();
 
@@ -56,10 +57,18 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }:
                 onClick={() => onSelect(issue)}
                 className="flex min-w-0 flex-1 items-baseline gap-2 rounded-sm px-1 py-0.5 text-left text-sm hover:bg-hover"
               >
-                <span className={`shrink-0 rounded-sm border px-1 text-xs ${SEVERITY_CLASS[issue.severity]}`}>{t(`check-panel.severity.${issue.severity}`)}</span>
+                <span className={`shrink-0 rounded-sm border px-1 text-xs ${SEVERITY_CLASS[issue.severity]}`}>
+                  {issue.severity === "suspect" ? <span aria-hidden="true">? </span> : null}
+                  {t(`check-panel.severity.${issue.severity}`)}
+                </span>
                 <span className="shrink-0 font-mono text-xs text-ink-3">{t("check-panel.line", { line: issue.line + 1 })}</span>
                 <span className="min-w-0 break-words">{describeCheck(issue, t)}</span>
               </button>
+              {issue.severity === "suspect" && onOpenPairs && issue.block_id !== null ? (
+                <Button size="sm" data-testid={`check-open-pairs-${index}`} onClick={() => onOpenPairs(issue.block_id ?? "")} className="shrink-0">
+                  {t("check-panel.open-pairs-one")}
+                </Button>
+              ) : null}
               {canFix && issue.fix.length > 0 && asked !== issue ? (
                 <Button data-testid={`check-fix-${index}`} onClick={() => (readLostText(issue) ? setAsked(issue) : onFix(issue))} className="shrink-0">
                   {t(issue.code === "ai_draft" ? "check-panel.confirm" : "check-panel.fix")}

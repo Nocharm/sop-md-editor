@@ -7,15 +7,16 @@ import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
-import { describeApiError } from "@/lib/api";
+import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang, RevisionAction, RevisionDetail } from "@/lib/api-documents";
+import { getAiState } from "@/lib/api-ai";
 import { listThreads, type ThreadView } from "@/lib/api-review";
 import { freezeRevision, openNextRevision, readFreezeBlockers, type FreezeBlocker } from "@/lib/api-revisions";
 import { useT } from "@/lib/i18n";
 import { listKeptLangs } from "@/lib/kept-text";
 import { waitForLastSaves } from "@/lib/last-saves";
 import { isAnswerLost } from "@/lib/review-errors";
-import { isStateRefusal, pickPrimaryAction } from "@/lib/revision-actions-model";
+import { buildFreezeAiNotice, isStateRefusal, pickPrimaryAction, type FreezeAiNotice } from "@/lib/revision-actions-model";
 import { useLoginId } from "@/lib/signed-in-user";
 import type { FlushResult } from "@/lib/use-autosave";
 
@@ -27,7 +28,7 @@ import { UnfreezeDialog } from "./unfreeze-dialog";
 type ActionNote = { type: "save-failed"; failure: unknown } | { type: "failed"; error: unknown };
 type ActionDialog =
   | { type: "blocked"; blockers: FreezeBlocker[] }
-  | { type: "open-threads"; threads: ThreadView[]; error: unknown; keptLangs: DocLang[] }
+  | { type: "open-threads"; threads: ThreadView[]; error: unknown; keptLangs: DocLang[]; ai: FreezeAiNotice | null }
   | { type: "unfreeze" }
   | { type: "publish" };
 
@@ -92,7 +93,8 @@ export function RevisionActions({
     await waitForLastSaves(revision.id); // 방금 떠난 다른 언어의 편집기가 보낸 저장 — 들어가면 남긴 글이 지워진다
     const keptLangs = listKeptLangs(loginId, revision.id); // 얼리면 이 판에 넣을 수 없는데, 그 언어를 열어야 보인다
     const open = await readOpenThreads();
-    if (open.error !== null || open.threads.length > 0 || keptLangs.length > 0) setDialog({ type: "open-threads", ...open, keptLangs });
+    const ai = await readAiNotice();
+    if (open.error !== null || open.threads.length > 0 || keptLangs.length > 0 || ai !== null) setDialog({ type: "open-threads", ...open, keptLangs, ai });
     else await freeze();
   }
 
@@ -110,6 +112,16 @@ export function RevisionActions({
       return { threads: threads.filter((thread) => thread.state === "open"), error: null };
     } catch (error) {
       return { threads: [], error };
+    }
+  }
+
+  // AI 번역 확인의 수 — 알리기만 하니 못 읽으면(한 언어뿐인 판 · AI 길이 안 닿음) 아무것도 알리지 않고 얼리기를 막지도 않는다
+  async function readAiNotice(): Promise<FreezeAiNotice | null> {
+    try {
+      return buildFreezeAiNotice(await getAiState(revision.id));
+    } catch (error) {
+      console.warn("freeze: the AI check counts could not be read", { status: error instanceof ApiError ? error.status : null });
+      return null;
     }
   }
 
@@ -259,6 +271,7 @@ export function RevisionActions({
           threads={dialog.threads}
           error={dialog.error}
           keptLangs={dialog.keptLangs}
+          ai={dialog.ai}
           onView={onViewThreads ? () => handleViewThreads(dialog.threads) : undefined}
           onConfirm={handleFreezeAnyway}
           onClose={() => setDialog(null)}

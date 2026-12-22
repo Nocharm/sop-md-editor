@@ -8,6 +8,7 @@ import type { DocLang } from "@/lib/api-documents";
 import type { ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT, type Lang, type Translate } from "@/lib/i18n";
+import type { FreezeAiNotice } from "@/lib/revision-actions-model";
 import { getTaskKey, toSingleLine } from "@/lib/review-model";
 
 const LISTED_THREADS = 5; // 개 — 나머지는 수만 적는다. 모두는 의견 칸에서 본다
@@ -16,6 +17,7 @@ interface FreezeThreadsDialogProps {
   threads: readonly ThreadView[]; // 안 닫힌 의견, 두 언어 모두 — 읽지 못했으면 빈 목록
   error: unknown; // 읽지 못한 까닭, 읽었으면 null
   keptLangs: readonly DocLang[]; // 저장하지 못해 남긴 글이 있는 언어
+  ai: FreezeAiNotice | null; // AI 번역 확인의 의심 · 안 본 짝 — 알리기만 한다(0인 것은 안 보임)
   onView?: () => void; // 의견 보기 — 갈 곳을 모르는 화면이면 없다
   onConfirm: () => void;
   onClose: () => void;
@@ -29,14 +31,15 @@ function describeThread(thread: ThreadView, lang: Lang, t: Translate): string {
   return `${who} — ${t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")}`;
 }
 
-export function FreezeThreadsDialog({ threads, error, keptLangs, onView, onConfirm, onClose }: FreezeThreadsDialogProps) {
+export function FreezeThreadsDialog({ threads, error, keptLangs, ai, onView, onConfirm, onClose }: FreezeThreadsDialogProps) {
   const t = useT();
   const [lang] = useLang();
   const count = threads.length;
   const isUnknown = error !== null;
-  let title = t("review.freeze.kept-title");
+  let title = t("review.freeze.ai-title");
   if (isUnknown) title = t("review.freeze.unknown-title");
   else if (count > 0) title = t(count === 1 ? "review.freeze.title-1" : "review.freeze.title", { n: count });
+  else if (keptLangs.length > 0) title = t("review.freeze.kept-title");
   return (
     <Modal
       title={title}
@@ -60,6 +63,21 @@ export function FreezeThreadsDialog({ threads, error, keptLangs, onView, onConfi
     >
       <div className="flex flex-col gap-3 text-sm">
         {keptLangs.length > 0 ? <p data-testid="freeze-kept-text" className="text-warn">{t("review.freeze.kept", { langs: keptLangs.map((keptLang) => t(`lang.${keptLang}`)).join(", ") })}</p> : null}
+        {ai ? (
+          <div data-testid="freeze-ai" className="flex flex-col gap-0.5">
+            {ai.suspects > 0 ? (
+              <p data-testid="freeze-ai-suspects" className="font-medium">
+                {t("review.freeze.ai-suspects", { n: ai.suspects })}
+              </p>
+            ) : null}
+            {ai.unseen > 0 ? (
+              <p data-testid="freeze-ai-unseen" className="font-medium">
+                {t("review.freeze.ai-unseen", { n: ai.unseen })}
+              </p>
+            ) : null}
+            <p className="text-xs text-ink-3">{t("review.freeze.ai-body")}</p>
+          </div>
+        ) : null}
         {isUnknown ? <p data-testid="freeze-open-threads-unknown">{t("review.freeze.unknown", { reason: describeApiError(error, t) })}</p> : null}
         {count > 0 ? (
           <>

@@ -8,12 +8,14 @@ import { MESSAGES } from "@/lib/i18n-messages";
 import { buildKeptTextKey, forgetText, keepText } from "@/lib/kept-text";
 import { trackLastSave } from "@/lib/last-saves";
 import { changeValue, clickTestId, findTestId, hasTestId, json, listCalls, readTestId, renderUi, settle, stubApi, installDomHarness } from "@/test-utils/dom-harness";
+import { makeAiState } from "@/test-utils/pair-fixtures";
 import { GENERAL_ANCHOR, makeOrigin, makeThread } from "@/test-utils/review-fixtures";
 
 import { RevisionActions } from "./revision-actions";
 
 const FREEZE = "POST /api/revisions/7/freeze";
 const THREADS = "GET /api/revisions/7/review/threads"; // 두 언어 모두 — lang 없이
+const AI_STATE = "GET /api/ai/revisions/7"; // 얼리기 앞에서 AI 번역 확인의 수도 읽는다 — 알리기만 한다
 const UNFREEZE = "POST /api/revisions/7/unfreeze";
 const PUBLISH = "POST /api/revisions/7/publish";
 const OPEN_NEXT = "POST /api/documents/3/revisions";
@@ -247,10 +249,10 @@ describe("RevisionActions — comments still open when freezing", () => {
       `${MESSAGES.en["lang.ko"]}${MESSAGES.en["review.follow-up"]} — “wipe”`,
       `${MESSAGES.en["lang.ko"]}${MESSAGES.en["review.undo-task"]} — “rinse”`,
     ]);
-    expect(listCalls(fetchMock)).toEqual([THREADS]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE]);
 
     await clickTestId("freeze-open-threads-confirm");
-    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE, FREEZE]);
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
     expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
   });
@@ -268,7 +270,7 @@ describe("RevisionActions — comments still open when freezing", () => {
 
     threads = [];
     await clickTestId("revision-action-freeze");
-    expect(listCalls(fetchMock)).toEqual([THREADS, THREADS, FREEZE]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE, THREADS, AI_STATE, FREEZE]);
   });
 
   it("says when the comments could not be read, and still lets the writer freeze", async () => {
@@ -280,7 +282,7 @@ describe("RevisionActions — comments still open when freezing", () => {
     expect(hasTestId("freeze-open-threads-count")).toBe(false);
     expect(hasTestId("freeze-open-threads-view")).toBe(false);
     await clickTestId("freeze-open-threads-confirm");
-    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE, FREEZE]);
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
   });
 
@@ -325,10 +327,10 @@ describe("RevisionActions — text that was never saved when freezing", () => {
     expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.kept-title"]);
     expect(readTestId("freeze-kept-text")).toContain("English, 한국어");
     expect(["freeze-open-threads-count", "freeze-open-threads-view", "freeze-open-threads-unknown"].filter(hasTestId)).toEqual([]);
-    expect(listCalls(fetchMock)).toEqual([THREADS]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE]);
 
     await clickTestId("freeze-open-threads-confirm");
-    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE, FREEZE]);
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
   });
 
@@ -354,7 +356,7 @@ describe("RevisionActions — text that was never saved when freezing", () => {
     const { view } = mountActions(["freeze"]);
     await view;
     await clickTestId("revision-action-freeze");
-    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE, FREEZE]);
   });
 
   it("waits for the save that was sent on leaving the other language, and asks nothing when that got in", async () => {
@@ -371,7 +373,7 @@ describe("RevisionActions — text that was never saved when freezing", () => {
     forgetText(KOREAN, "친 글\n");
     await act(async () => endLeaving());
     await settle();
-    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(listCalls(fetchMock)).toEqual([THREADS, AI_STATE, FREEZE]);
   });
 });
 
@@ -534,5 +536,50 @@ describe("RevisionActions — split (editor header)", () => {
     await clickTestId("revision-more");
     await clickTestId("revision-action-unfreeze");
     expect(hasTestId("unfreeze-dialog")).toBe(true);
+  });
+});
+
+describe("RevisionActions — what the AI translation check found when freezing", () => {
+  const CHECK = { seen: 8, suspects: 2, unseen: 3, skipped: {}, batches: [] };
+
+  async function askToFreeze(state: ReturnType<typeof makeAiState> | null) {
+    const fetchMock = stubApi({
+      [THREADS]: giveThreads([]),
+      [AI_STATE]: () => (state ? json(200, state) : json(503, {})),
+      [FREEZE]: () => json(200, makeRevision([])),
+    });
+    const { handlers, view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    return { fetchMock, handlers };
+  }
+
+  it("lets the person know about suspicions and pairs not seen, without stopping the freeze", async () => {
+    const { fetchMock, handlers } = await askToFreeze(makeAiState([], { check: CHECK }));
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.ai-title"]);
+    expect(readTestId("freeze-ai-suspects")).toBe("Suspect pairs: 2");
+    expect(readTestId("freeze-ai-unseen")).toBe("Pairs AI has not looked at: 3");
+    expect(listCalls(fetchMock)).not.toContain(FREEZE);
+    await clickTestId("freeze-open-threads-confirm");
+    expect(listCalls(fetchMock)).toContain(FREEZE);
+    expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves out a line whose number is zero, and tells only the suspicions when AI is off", async () => {
+    await askToFreeze(makeAiState([], { is_on: false, check: CHECK }));
+    expect(readTestId("freeze-ai-suspects")).toBe("Suspect pairs: 2");
+    expect(hasTestId("freeze-ai-unseen")).toBe(false);
+  });
+
+  it("does not ask at all when there is nothing to tell, or when the numbers could not be read", async () => {
+    const { fetchMock } = await askToFreeze(makeAiState([], { check: { ...CHECK, suspects: 0, unseen: 0 } }));
+    expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
+    expect(listCalls(fetchMock)).toContain(FREEZE);
+  });
+
+  it("freezes without a word about AI when its numbers cannot be read", async () => {
+    const { fetchMock } = await askToFreeze(null);
+    expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
+    expect(listCalls(fetchMock)).toContain(FREEZE);
   });
 });

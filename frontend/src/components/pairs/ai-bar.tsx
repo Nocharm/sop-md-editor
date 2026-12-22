@@ -5,13 +5,14 @@
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
-import { buildDraftPlan, countDone, describeAiError, isWaitingForRoom, type AiRun, type AiRunPlan } from "@/lib/ai-run-model";
+import { buildCheckPlan, buildDraftPlan, countDone, describeAiError, isWaitingForRoom, type AiRun, type AiRunPlan } from "@/lib/ai-run-model";
 import { describeApiError } from "@/lib/api";
 import type { AiState } from "@/lib/api-ai";
 import { readBlockText } from "@/lib/block-text";
 import { useT, type Translate } from "@/lib/i18n";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
-import type { FailedRow, PairView } from "@/lib/pairs-model";
+import { listSkipped, type FailedRow, type PairView } from "@/lib/pairs-model";
 import { toSingleLine } from "@/lib/review-model";
 import type { SettleFailure } from "@/lib/use-pair-work";
 
@@ -21,6 +22,7 @@ interface AiBarProps {
   run: AiRun | null;
   view: PairView;
   settleFailure: SettleFailure | null;
+  dismissFailure: unknown; // "문제없음"을 닫지 못한 까닭, 없으면 null
   onStart: (plan: AiRunPlan) => void;
   onStop: () => void;
   onGoTo: (blockId: string) => void;
@@ -32,7 +34,8 @@ function describeRun(run: AiRun, t: Translate): string | null {
   if (run.status === "failed") return null; // 까닭이 아래에 있다
   if (run.status === "stopped") return t("pairs.ai.stopped");
   const progress = t(`pairs.ai.progress.${run.target.kind}`, { done: countDone(run), total: run.total });
-  if (run.status === "done") return `${progress} · ${t("pairs.ai.done")}`;
+  const unasked = run.target.kind === "check" ? run.failed.length : 0; // 답에 없어 안 본 채 남은 짝 — 다 본 것처럼 끝나지 않게
+  if (run.status === "done") return [progress, t("pairs.ai.done"), ...(unasked > 0 ? [t("pairs.ai.check-left", { n: unasked })] : [])].join(" · ");
   return isWaitingForRoom(run) ? `${progress} · ${t("rule.ai_busy")}` : progress;
 }
 
@@ -43,14 +46,25 @@ function readFailedText({ row, lang }: FailedRow): string {
   return toSingleLine(readBlockText(new DOMParser().parseFromString(html, "text/html").body)) || row.block_id;
 }
 
-export function AiBar({ state, stateError, run, view, settleFailure, onStart, onStop, onGoTo, onNextDraft }: AiBarProps) {
+/** 번역 확인의 수 — 의심이 없는 짝에는 표시를 달지 않으니 본 수는 여기 머리에만 있다. AI가 꺼진 서버는 이미 있는 의심만 */
+function describeCheckSummary(state: AiState, t: Translate): string {
+  const { suspects, seen, unseen } = state.check;
+  if (!state.is_on) return t("pairs.ai.check-summary-off", { suspects });
+  return t("pairs.ai.check-summary", { suspects, seen, unseen });
+}
+
+export function AiBar({ state, stateError, run, view, settleFailure, dismissFailure, onStart, onStop, onGoTo, onNextDraft }: AiBarProps) {
   const t = useT();
   const { writable, draftCount, failures, changedIds } = view;
   const isRunning = run?.status === "running";
   const plans = state?.is_on ? writable.map((lang) => ({ lang, plan: buildDraftPlan(state, lang) })) : [];
-  const hasPlan = plans.some(({ plan }) => plan !== null);
+  const checkPlan = state?.is_on && state.can_check ? buildCheckPlan(state) : null;
+  const hasPlan = checkPlan !== null || plans.some(({ plan }) => plan !== null);
+  const hasCheckRun = run?.target.kind === "check";
+  const hasSummary = state !== null && !isRunning && (state.check.seen > 0 || state.check.suspects > 0 || (state.is_on && hasCheckRun));
+  const skipped = state?.is_on && hasSummary ? listSkipped(state) : [];
   const isStateUnread = state === null && Boolean(stateError);
-  const isEmpty = !hasPlan && draftCount === 0 && run === null && changedIds.length === 0 && settleFailure === null && !isStateUnread;
+  const isEmpty = !hasPlan && draftCount === 0 && run === null && changedIds.length === 0 && settleFailure === null && dismissFailure === null && !isStateUnread && !hasSummary;
 
   return (
     <div data-testid="pairs-ai" role="group" aria-label={t("pairs.ai.label")} className={isEmpty ? "" : "flex flex-col gap-1 border-b border-line py-1.5 pr-3 pl-4 text-sm"}>
@@ -63,6 +77,11 @@ export function AiBar({ state, stateError, run, view, settleFailure, onStart, on
             </Button>
           ) : null,
         )}
+        {checkPlan ? (
+          <Button size="sm" data-testid="pairs-ai-check" title={t("pairs.ai.check-hint")} disabled={isRunning} onClick={() => onStart(checkPlan)}>
+            {t("pairs.ai.check", { n: checkPlan.total })}
+          </Button>
+        ) : null}
         <span role="status" className="ml-auto">
           {draftCount > 0 ? (
             <Button size="sm" variant="ghost" data-testid="pairs-ai-next" title={t("pairs.ai.next-hint")} onClick={onNextDraft}>
@@ -82,6 +101,35 @@ export function AiBar({ state, stateError, run, view, settleFailure, onStart, on
           <Button size="sm" variant="ghost" data-testid="pairs-ai-changed-show" className="order-last" onClick={() => onGoTo(changedIds[0])}>
             {t("pairs.ai.show")}
           </Button>
+        ) : null}
+        {hasSummary && state ? (
+          <p data-testid="pairs-ai-check-summary" data-suspects={state.check.suspects}>
+            {describeCheckSummary(state, t)}
+          </p>
+        ) : null}
+        {skipped.length > 0 ? (
+          <Menu
+            testId="pairs-ai-skipped-list"
+            label={t("pairs.ai.skipped-title")}
+            panelClassName="w-[min(26rem,70vw)] p-2"
+            trigger={(props) => (
+              <Button size="sm" variant="ghost" data-testid="pairs-ai-skipped" className="gap-1" {...props}>
+                {t("pairs.ai.skipped", { n: skipped.reduce((sum, { count }) => sum + count, 0) })}
+                <Icon name="chevron-down" />
+              </Button>
+            )}
+          >
+            {() => (
+              <ul className="flex flex-col gap-1 text-sm">
+                {skipped.map(({ reason, count }) => (
+                  <li key={reason} data-testid={`pairs-ai-skipped-${reason}`} className="flex justify-between gap-3">
+                    <span>{`pairs.ai.skipped.${reason}` in MESSAGES.en ? t(`pairs.ai.skipped.${reason}`) : reason}</span>
+                    <span className="font-mono">{count}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Menu>
         ) : null}
         {isRunning ? (
           <span aria-hidden="true" className="h-1.5 w-40 overflow-hidden rounded-full bg-line">
@@ -133,6 +181,11 @@ export function AiBar({ state, stateError, run, view, settleFailure, onStart, on
       {settleFailure ? (
         <p role="alert" data-testid="pairs-ai-settle-error" className="text-danger">
           {describeAiError(settleFailure.error, t, `pairs.ai.${settleFailure.action}-failed`)}
+        </p>
+      ) : null}
+      {dismissFailure !== null ? (
+        <p role="alert" data-testid="pairs-ai-dismiss-error" className="text-danger">
+          {describeAiError(dismissFailure, t, "pairs.ai.dismiss-failed")}
         </p>
       ) : null}
       {isStateUnread ? (

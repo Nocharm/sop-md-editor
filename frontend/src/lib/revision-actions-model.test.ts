@@ -1,7 +1,9 @@
 // 판 단추 자리 시험 — 서버 actions 가운데 주 단추 하나(freeze → publish → open_next 차례)와 나머지(받은 차례).
 import { describe, expect, it } from "vitest";
 
-import { pickPrimaryAction } from "./revision-actions-model";
+import { makeAiState } from "@/test-utils/pair-fixtures";
+
+import { buildFreezeAiNotice, pickPrimaryAction } from "./revision-actions-model";
 
 describe("pickPrimaryAction", () => {
   it("makes publish the primary button and keeps unfreeze for the menu", () => {
@@ -22,5 +24,16 @@ describe("pickPrimaryAction", () => {
 
   it("puts only unfreeze in the menu when the server offers nothing else", () => {
     expect(pickPrimaryAction(["unfreeze"])).toEqual({ primary: null, rest: ["unfreeze"] });
+  });
+});
+
+describe("buildFreezeAiNotice", () => {
+  it("tells suspicions and pairs not seen, nothing at zero, and only suspicions when AI is off", () => {
+    const check = { seen: 5, suspects: 2, unseen: 3, skipped: {}, batches: [] };
+    expect(buildFreezeAiNotice(makeAiState([], { check }))).toEqual({ suspects: 2, unseen: 3 });
+    expect(buildFreezeAiNotice(makeAiState([], { is_on: false, check }))).toEqual({ suspects: 2, unseen: 0 });
+    expect(buildFreezeAiNotice(makeAiState([], { check: { ...check, suspects: 0, unseen: 0 } }))).toBeNull();
+    expect(buildFreezeAiNotice(makeAiState([], { is_on: false, check: { ...check, suspects: 0 } }))).toBeNull();
+    expect(buildFreezeAiNotice(null)).toBeNull();
   });
 });

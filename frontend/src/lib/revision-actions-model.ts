@@ -1,5 +1,6 @@
 // 판 단추 자리 — 서버 actions 가운데 지금 상태의 다음 걸음을 주 단추 하나로, 나머지는 ⋯ 메뉴로(설계 개편 6.6). 무엇이 있는지는 서버가 정하고, 여기서는 놓는 자리만 고른다. 거절이 "화면의 판이 낡았다"는 뜻인지도 여기서 읽는다.
 import { ApiError } from "./api";
+import type { AiState } from "./api-ai";
 import type { RevisionAction } from "./api-documents";
 
 const PRIMARY_ORDER: readonly RevisionAction[] = ["freeze", "publish", "open_next"]; // draft → Freeze, frozen → Publish, published → 다음 판
@@ -19,4 +20,17 @@ export function pickPrimaryAction(actions: readonly RevisionAction[]): PlacedAct
 /** 서버의 판이 화면이 아는 상태가 아니라고 거절했다(남이 얼리거나 풀었다 · 답이 끊긴 얼리기가 그 뒤에 됐다) — 판을 다시 읽어 화면을 맞춘다 */
 export function isStateRefusal(error: unknown): boolean {
   return error instanceof ApiError && error.code !== null && STATE_REFUSALS.has(error.code);
+}
+
+/** 얼림 확인 창에 알릴 AI 번역 확인의 수 — 알리기만 하고 얼림을 막지 않는다(D80). 0인 것은 보이지 않고, AI가 꺼진 서버는 이미 있는 의심만(안 본 짝은 물을 수 없으니 알릴 일이 아니다). 알릴 것이 없으면 null */
+export interface FreezeAiNotice {
+  suspects: number;
+  unseen: number;
+}
+
+export function buildFreezeAiNotice(state: AiState | null): FreezeAiNotice | null {
+  if (state === null) return null;
+  const suspects = state.check.suspects;
+  const unseen = state.is_on ? state.check.unseen : 0;
+  return suspects > 0 || unseen > 0 ? { suspects, unseen } : null;
 }

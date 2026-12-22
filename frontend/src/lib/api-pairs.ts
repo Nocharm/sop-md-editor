@@ -24,7 +24,7 @@ export interface PairSide {
 export interface PairIssue {
   lang: DocLang;
   code: string;
-  severity: IssueSeverity;
+  severity: Exclude<IssueSeverity, "suspect">; // 의심은 짝 검사가 아니라 행의 suspect 칸
   line: number;
   args: Record<string, string | number>;
 }
@@ -37,7 +37,8 @@ export interface PairSuspect {
   ko: string;
   note_en: string; // 까닭 한 문장 — 글로만 그린다(HTML 아님)
   note_ko: string;
-  dismissed_by: ReviewPerson | null; // "문제없음"을 누른 사람
+  dismissed_by: ReviewPerson | null; // "문제없음"을 누른 사람 — 닫은 의심도 행에 남아 되돌릴 수 있다
+  dismissed_at: string | null; // 닫은 때(ISO, KST)
 }
 
 /** 짝 보기 한 행 — 첫 행은 문서 머리(block_id "front-matter"), 그다음 영어 차례. 짝이 없는 쪽은 null */
