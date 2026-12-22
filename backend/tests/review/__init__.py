@@ -1,4 +1,4 @@
-"""검토 API 시험 도우미 — 차수를 열고, 검토 응답을 읽고, 표에 직접 손대는 일."""
+"""검토 시험 도우미 — 블록에서 글을 골라 만든 닻(순수), 그리고 API로 차수를 열고 의견을 달고 응답을 읽는 일."""
 
 from datetime import timedelta
 from typing import Any
@@ -7,11 +7,22 @@ import httpx2
 from fastapi.testclient import TestClient
 
 from app.clock import now
+from app.review import Anchor, ReviewSource, build_anchor
 from tests.documents import as_user
 
 AUTHOR = "qa.member"  # 시험 판의 작성자
 REVIEWER = "prod.member"
 OTHER = "qa.lead"  # 그 판과 상관없는 사람
+
+
+def pick(review: ReviewSource, quote: str, block_id: str = "b-p001", *, nth: int = 0) -> Anchor:
+    """블록 글에서 nth번째로 나오는 quote를 고른 닻 — 화면에서 고른 것과 같다."""
+    block = review.get_block(block_id)
+    assert block is not None, f"no block {block_id}"
+    start = -1
+    for _ in range(nth + 1):
+        start = block.text.index(quote, start + 1)
+    return build_anchor(block, start, start + len(quote))
 
 
 def days_from_today(days: int) -> str:
