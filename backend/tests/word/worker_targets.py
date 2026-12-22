@@ -68,6 +68,12 @@ def dump_environment(data: bytes, limits: WordLimits, **_rest: object) -> Import
     return ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "\n".join(lines), ()),), meta=(), report=(), images=(), icons=(), counts=())
 
 
+def read_oom_score(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
+    """커널이 메모리가 모자랄 때 이 자식을 고를 정도(-1000 ~ 1000) — 리눅스만."""
+    with open("/proc/self/oom_score_adj", encoding="ascii") as handle:
+        return tiny_draft("x" * int(handle.read()))
+
+
 def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
     """리눅스에서 요청을 읽은 뒤의 자식이 새 프로세스를 만들거나 파일에 쓸 수 있는지 — 결과를 counts에 적는다(1 = 막힘)."""
     results = {}

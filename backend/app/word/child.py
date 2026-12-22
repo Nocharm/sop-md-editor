@@ -2,7 +2,7 @@
 
 요청: 고정 머리 + 설정 JSON + 파일 바이트. 답: 고정 머리 + 머리 JSON(초안의 글 · 보고 · 수, 보기용 사본의 크기, 또는 거절 · 실패의 까닭 코드) + 덩이들(그림 · 사본). 피클을 쓰지 않는다(wire.py).
 부르는 함수는 둘이다 — `convert_word`(초안)와 `build_view_copy`(보기용 사본). 부모가 다른 대상을 주는 길은 worker의 시험용 인자뿐이다. 자식은 환경 변수가 이미 비워져 뜨고, 출력은 파일 기술자째 막는다
-(읽는 도중 나온 경고 · 트레이스백에 문서 조각이 앱 로그로 새지 않게 — 답은 따로 복제해 둔 기술자로만 나간다).
+(읽는 도중 나온 경고 · 트레이스백에 문서 조각이 앱 로그로 새지 않게 — 답은 따로 복제해 둔 기술자로만 나간다). 컨테이너 메모리가 모자라면 앱보다 먼저 끝난다.
 """
 
 import importlib
@@ -28,6 +28,7 @@ def main() -> None:
     """요청을 읽어 바꾸고 답을 쓴 뒤 끝낸다 — 어떤 실패든 까닭 코드로 답한다(예외 글은 싣지 않는다)."""
     out_fd = os.dup(1)  # 답은 이 기술자로만 — 아래에서 1 · 2를 막는다
     _silence()
+    _volunteer_for_oom_kill()
     reply = _Reply(out_fd)
     try:
         config, data = _read_request(0)
@@ -126,6 +127,17 @@ def _silence() -> None:
     sys.stdout = sys.stderr = open(os.devnull, "w")  # noqa: SIM115 -- 자식이 끝날 때까지 쓴다
     logging.disable(logging.CRITICAL)
     warnings.simplefilter("ignore")
+
+
+def _volunteer_for_oom_kill() -> None:
+    """컨테이너 메모리가 모자라면 커널이 앱이 아니라 이 자식을 고르게 한다(리눅스)."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        with open("/proc/self/oom_score_adj", "w", encoding="ascii") as score:
+            score.write("1000")
+    except OSError:  # /proc을 막은 컨테이너 — 읽기는 그대로 할 수 있다
+        return
 
 
 def _limit_memory(memory_mib: object) -> None:

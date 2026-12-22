@@ -314,6 +314,14 @@ def test_a_picture_the_child_cuts_short_is_crashed() -> None:
     assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc/self/oom_score_adj는 리눅스에만 있다")
+def test_the_kernel_takes_the_child_before_the_app_when_memory_runs_out() -> None:
+    outcome = run("read_oom_score")
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    assert dict(outcome.value.counts) == {"n": 1000}  # type: ignore[union-attr]
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_NPROC · RLIMIT_FSIZE는 리눅스에서만 건다")
 def test_after_reading_the_request_the_child_can_neither_fork_nor_write_files() -> None:
     outcome = run("try_forbidden_things")
