@@ -14,6 +14,7 @@ describe("DocumentList", () => {
     stubApi({
       "GET /api/documents": () => json(200, []),
       "GET /api/doc-kinds": () => json(500, { detail: "boom" }),
+      "GET /api/review/assigned": () => json(200, []),
     });
     await renderUi(<DocumentList />);
     expect(hasTestId("docs-empty")).toBe(true);
@@ -24,6 +25,7 @@ describe("DocumentList", () => {
     stubApi({
       "GET /api/documents": () => json(200, []),
       "GET /api/doc-kinds": () => json(200, [{ kind: "SOP", version: 1 }]),
+      "GET /api/review/assigned": () => json(200, []),
     });
     await renderUi(<DocumentList />);
     expect(hasTestId("docs-empty")).toBe(true);

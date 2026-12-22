@@ -35,6 +35,7 @@ const REVISION: RevisionDetail = {
   ],
   actions: [],
   addable_langs: [],
+  review: { round: null, open_counts: {} },
 };
 
 const ROWS: PairRow[] = [
