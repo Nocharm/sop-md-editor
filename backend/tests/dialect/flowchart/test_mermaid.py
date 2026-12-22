@@ -5,8 +5,17 @@ import time
 
 import pytest
 
-from app.dialect.flowchart.mermaid import escape_label, format_flowchart, read_flowchart, trace_label, unescape_label
-from app.dialect.flowchart.types import Arrow, Box, Flowchart
+from app.dialect import parse_document
+from app.dialect.flowchart.fence import format_flowchart_block
+from app.dialect.flowchart.mermaid import (
+    clean_label_text,
+    escape_label,
+    format_flowchart,
+    read_flowchart,
+    trace_label,
+    unescape_label,
+)
+from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_FLOWCHART_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
 from tests.dialect.flowchart.mermaid_samples import CASES, make_hard_text, make_structured_flowchart
 
 
@@ -281,23 +290,24 @@ def test_hard_labels_round_trip_and_trace_back() -> None:
 # --- 병적인 입력 — 멈추지 않는다 -----------------------------------------------------------------
 
 PATHOLOGICAL = {
-    "20k one line": "flowchart TD\n" + "A" * 20_000,
-    "20k spaces in bracket": "flowchart TD\nA[" + " " * 20_000 + "x",
-    "20k spaces then text": "flowchart TD\nA[x" + " " * 20_000 + "y",
+    "20k one line": "flowchart TD\n" + "A" * 19_000,
+    "20k spaces in bracket": "flowchart TD\nA[" + " " * 19_000 + "x",
+    "20k spaces then text": "flowchart TD\nA[x" + " " * 19_000 + "y",
     "nested brackets": "flowchart TD\nA" + "[" * 5_000 + "x" + "]" * 5_000,
-    "open parens": "flowchart TD\nA" + "(" * 20_000,
-    "shape openers": "flowchart TD\n" + "A[[[[[[[[[[[[[[[[[[[[" * 1_000,
-    "unterminated quote": 'flowchart TD\nA["' + "x" * 20_000,
-    "quote storm": 'flowchart TD\nA[' + '"a' * 10_000,
-    "inline label spaces": "flowchart TD\nA -- " + " " * 20_000 + " x",
-    "inline label dashes": "flowchart TD\nA -- " + "a- " * 7_000,
-    "pipe label spaces": "flowchart TD\nA -->|" + " " * 20_000 + "x",
-    "pipes": "flowchart TD\nA -->|" + "x |" * 7_000,
+    "open parens": "flowchart TD\nA" + "(" * 19_000,
+    "shape openers": "flowchart TD\n" + "A[[[[[[[[[[[[[[[[[[[[" * 900,
+    "unterminated quote": 'flowchart TD\nA["' + "x" * 19_000,
+    "quote storm": 'flowchart TD\nA[' + '"a' * 9_000,
+    "inline label spaces": "flowchart TD\nA -- " + " " * 19_000 + " x",
+    "inline label dashes": "flowchart TD\nA -- " + "a- " * 6_000,
+    "pipe label spaces": "flowchart TD\nA -->|" + " " * 19_000 + "x",
+    "pipes": "flowchart TD\nA -->|" + "x |" * 6_000,
     "long chain": "flowchart TD\n" + " --> ".join(f"n{k}" for k in range(3_000)),
-    "long ampersands": "flowchart TD\n" + " & ".join(f"n{k}" for k in range(3_000)) + " --> z",
-    "many lines": "flowchart TD\n" + "\n".join("??? " * 10 for _ in range(3_000)),
-    "many dashes": "flowchart TD\nA " + "-" * 20_000 + "> B",
-    "many comments": "flowchart TD\n" + "%% 주석\n" * 5_000 + "A --> B",
+    "long ampersands": "flowchart TD\n" + " & ".join(f"n{k}" for k in range(1_500)) + " --> z",
+    "many lines": "flowchart TD\n" + "\n".join("??? " * 10 for _ in range(400)),
+    "many dashes": "flowchart TD\nA " + "-" * 19_000 + "> B",
+    "inline label then letter": "flowchart TD\nA -- x" + " " * 19_000 + "y",
+    "many comments": "flowchart TD\n" + "%% 주석\n" * 2_000 + "A --> B",
 }
 
 
@@ -309,3 +319,121 @@ def test_pathological_input_finishes(name: str) -> None:
     assert chart is not None or issues  # 읽었거나 까닭을 낸다
     if chart is not None:
         format_flowchart(chart)
+
+
+# --- 한도를 읽는 동안 건다 ----------------------------------------------------------------------
+
+
+def test_text_over_the_char_limit_ends_before_reading() -> None:
+    chart, issues = read_flowchart("flowchart TD\nA" + " " * 20_000)
+    assert chart is None
+    assert [(i.code, i.severity) for i in issues] == [("flowchart_too_big", "block")]
+    exact = "flowchart TD\nA" + " " * (MAX_FLOWCHART_CHARS - len("flowchart TD\nA"))
+    assert len(exact) == MAX_FLOWCHART_CHARS
+    assert read_flowchart(exact)[0] is not None  # 한도 그대로는 읽는다
+
+
+def test_arrow_product_is_counted_before_it_grows() -> None:
+    sources = " & ".join(f"s{k}" for k in range(11))
+    targets = " & ".join(f"t{k}" for k in range(11))
+    chart, issues = read_flowchart(f"flowchart TD\n{sources} --> {targets}")
+    assert chart is None
+    assert [(i.code, i.args["arrows"]) for i in issues] == [("flowchart_too_big", 121)]
+    ok = read_flowchart(f"flowchart TD\n{' & '.join(f's{k}' for k in range(10))} --> {' & '.join(f't{k}' for k in range(12))}")[0]
+    assert ok is not None
+    assert len(ok.arrows) == MAX_ARROWS
+
+
+def test_boxes_over_the_limit_stop_the_reading() -> None:
+    lines = "\n".join(f"n{k}" for k in range(MAX_BOXES + 1))
+    chart, issues = read_flowchart("flowchart TD\n" + lines)
+    assert chart is None
+    assert [(i.code, i.args["boxes"]) for i in issues] == [("flowchart_too_big", MAX_BOXES + 1)]
+    assert read_flowchart("flowchart TD\n" + "\n".join(f"n{k}" for k in range(MAX_BOXES)))[0] is not None
+
+
+def test_label_over_the_limit_is_reported_before_unescaping() -> None:
+    chart, issues = read_flowchart('flowchart TD\n    A["' + "x" * (MAX_LABEL_CHARS + 1) + '"] --> B')
+    assert [(i.code, i.line) for i in issues] == [("flowchart_syntax", 1)]
+    assert chart is not None
+    assert len(chart.boxes[0].text) == MAX_LABEL_CHARS
+    assert read_flowchart('flowchart TD\n    A["' + "x" * MAX_LABEL_CHARS + '"] --> B')[1] == []
+
+
+# --- 글자 참조 ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "text"),
+    [
+        ("&#65;", "A"),
+        ("#65;", "A"),
+        ("&#x41;", "A"),
+        ("#x41;", "A"),
+        ("&#0000065;", "A"),  # 7자리까지
+        ("&#00000065;", "&#00000065;"),  # 8자리부터 그대로
+        ("&#99999999;", "&#99999999;"),
+        ("#99999999;", "#99999999;"),
+        ("&#1114112;", "&#1114112;"),  # 유니코드 밖
+        ("&#xD800;", "&#xD800;"),  # 서로게이트
+        ("&#0;", "&#0;"),
+        ("&#3;", "&#3;"),  # 제어 글자
+        ("#127;", "#127;"),
+        ("&#xFFFF;", "&#xFFFF;"),  # 비문자
+        ("&#13;", "\n"),  # 줄바꿈은 풀려 \n 하나로
+        ("a#13;b", "a\nb"),
+        ("a&#x0d;b", "a\nb"),
+        ("a#x0d;b", "a\nb"),
+        ("a&#13;&#10;b", "a\nb"),
+        ("a&#10;&#13;b", "a\n\nb"),
+        ("a&#9731;b", "a☃b"),
+    ],
+)
+def test_numeric_references_have_a_limit(raw: str, text: str) -> None:
+    assert unescape_label(raw) == text
+    assert "".join(piece[0] for piece in trace_label(raw, 0)) == text
+
+
+def test_huge_digit_run_does_not_raise() -> None:
+    raw = "&#" + "9" * 5_000 + ";"
+    assert unescape_label(raw) == raw
+    assert "".join(piece[0] for piece in trace_label(raw, 0)) == raw
+
+
+def test_trace_matches_unescape_for_blank_and_cr_pieces() -> None:
+    for raw in ("a&#32;", "&#32;a", "&#13;", "x&#13;&#10;y<br>&#13;z", "&#13;<br>&#10;", "a\tb", "a&#1;b&#9;c"):
+        assert "".join(piece[0] for piece in trace_label(raw, 0)) == unescape_label(raw), raw
+
+
+# --- 줄바꿈 · 제어 글자 ----------------------------------------------------------------------
+
+
+def test_cr_and_controls_are_cleaned() -> None:
+    assert clean_label_text("a\r\nb\rc\nd") == "a\nb\nc\nd"
+    assert clean_label_text("a\x00b\x07c\x7fd\x85e") == "abcde"
+    assert clean_label_text("a\tb") == "a b"  # 탭은 낱말을 붙이지 않게 빈칸으로
+
+
+def test_raw_cr_never_reaches_the_source_and_the_fence_stays_whole() -> None:
+    texts = ["첫째\r둘째\r\n셋째", "끝\r", "a\x00b", "&#13;x", "#13;x", "#x0d;x", "&#x0d;x"]
+    for text in texts:
+        chart = Flowchart("TD", (Box("a", "process", text), Box("b", "process", "x")), (Arrow("a", "b", text),))
+        written = format_flowchart(chart)
+        assert "\r" not in written
+        assert "\x00" not in written
+        back = read_clean(written)
+        assert back.boxes[0].text == "\n".join(line.strip() for line in clean_label_text(text).split("\n")) or "\n".join(line.strip() for line in clean_label_text(text).split("\n")) == ""
+        document = format_flowchart_block(back)
+        parsed = parse_document(document)
+        assert [block.kind for block in parsed.blocks] == ["fence"], text
+        assert len(document.split("\n")) == len(written.split("\n")) + 2
+
+
+def test_references_that_decode_to_cr_survive_a_rewrite_as_one_fence() -> None:
+    for raw in ("a&#13;b", "a#13;b", "a#x0d;b", "a&#x0d;b", "a&#13;&#10;b"):
+        chart = read_clean(f'flowchart TD\n    A["{raw}"] --> B')
+        assert chart.boxes[0].text == "a\nb"
+        written = format_flowchart(chart)
+        assert "\r" not in written
+        assert read_clean(written).boxes[0].text == "a\nb"
+        assert [block.kind for block in parse_document(format_flowchart_block(chart)).blocks] == ["fence"]

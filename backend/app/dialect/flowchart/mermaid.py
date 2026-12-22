@@ -7,8 +7,21 @@
 
 import html
 import re
+import unicodedata
 
-from app.dialect.flowchart.types import Arrow, Box, BoxKind, Cell, Direction, Flowchart, Span
+from app.dialect.flowchart.types import (
+    MAX_ARROWS,
+    MAX_BOXES,
+    MAX_FLOWCHART_CHARS,
+    MAX_LABEL_CHARS,
+    Arrow,
+    Box,
+    BoxKind,
+    Cell,
+    Direction,
+    Flowchart,
+    Span,
+)
 from app.dialect.types import Issue
 
 ID = r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*"
@@ -24,7 +37,10 @@ _GRID_ITEM_RE = re.compile(rf"({ID}):(\d+),(\d+)")
 _TEXT = r'(?:"(?P<quoted>[^"]*)"|(?P<bare>[^"\[\](){}|\s](?:[^"\[\](){}|]*[^"\[\](){}|\s])?))'
 _LINK_RE = re.compile(r"[ \t]*(?P<arrow>--+>)[ \t]*")
 _PIPE_RE = re.compile(rf"\|[ \t]*{_TEXT}[ \t]*\|[ \t]*")
-_INLINE_LABEL_RE = re.compile(r'[ \t]*--[ \t]*(?:"(?P<quoted>[^"]*)"|(?P<bare>[^\s>"-](?:[^"-]|-(?!-))*?))[ \t]*--+>[ \t]*')
+# 따옴표 없는 글은 끝이 빈칸이 아닌 글자 — 느긋한 되돌이가 빈칸 덩이마다 닫는 화살표를 다시 찾지 않게(2만 자 한 줄)
+_INLINE_LABEL_RE = re.compile(
+    r'[ \t]*--[ \t]*(?:"(?P<quoted>[^"]*)"|(?P<bare>[^\s>"-](?:(?:[^"-]|-(?!-))*(?:[^\s"-]|-(?!-)))?))[ \t]*--+>[ \t]*'
+)
 _OTHER_LINK_RE = re.compile(r"[ \t]*(?:[xo<]?--+[-xo>]|[xo<]?==+[=xo>]|[xo<]?-?\.+-[xo>]?|~~~+)[ \t]*")
 _CLASS_RE = re.compile(rf":::{ID}")
 _JOIN_RE = re.compile(r"[ \t]+&[ \t]+")
@@ -51,6 +67,12 @@ _WRAPS: dict[BoxKind, tuple[str, str]] = {"process": ("[", "]"), "decision": ("{
 _BREAK_RE = re.compile(r"<br\s*/?>|\\n", re.IGNORECASE)  # v13은 글자로 적은 \n도 줄바꿈으로 읽는다
 _HASH_CODE_RE = re.compile(r"#(\w+);")
 _CODE_RE = re.compile(r"#\w+;|&#?\w+;?")  # 글자 코드 하나
+# 글자 참조 하나 — #이름; · #숫자; · &이름 · &#숫자; · &#x16진수; . 숫자는 우리 도우미가 풀고(html.unescape는 자릿수 상한이 없다), 이름만 html이 푼다
+_AMP_REFERENCE = r"&(?:#[xX](?P<hex>[0-9a-fA-F]+);?|#(?P<dec>[0-9]+);?|(?P<named>[^\t\n\f <&#;]{1,32};?))"
+_REFERENCE_RE = re.compile(rf"#(?P<hash>\w+);|{_AMP_REFERENCE}")
+_AMP_REFERENCE_RE = re.compile(_AMP_REFERENCE)
+MAX_REFERENCE_DIGITS = 7  # 숫자 참조의 자릿수 — 유니코드 끝(1114111)이 7자리. 넘으면 글자 그대로 둔다
+_HEX_NAME_RE = re.compile(r"[xX][0-9a-fA-F]+")
 _TAG_RE = re.compile(r"</?[A-Za-z!]")
 SNIPPET_CHARS = 40  # flowchart_syntax 문구에 싣는 줄의 길이 — 넘으면 줄임표
 
@@ -59,7 +81,16 @@ def read_flowchart(source: str) -> tuple[Flowchart | None, list[Issue]]:
     """울타리 안 글 → 그래프와 이슈. 머리가 없거나 상자가 하나도 없으면 None(그림 대신 원문을 보인다).
 
     읽지 못한 줄은 줄마다 flowchart_syntax 하나 — 조용히 버리지 않는다."""
+    if len(source) > MAX_FLOWCHART_CHARS:  # 정규식을 돌리기 전에 — 큰 글을 읽느라 시간을 쓰지 않는다
+        return None, [Issue("flowchart_too_big", "block", 0, {"boxes": 0, "arrows": 0})]
     return _Reader(source).read()
+
+
+class _LimitExceeded(Exception):
+    def __init__(self, boxes: int, arrows: int) -> None:
+        super().__init__("flowchart limit exceeded")
+        self.boxes = boxes
+        self.arrows = arrows
 
 
 class _Reader:
@@ -75,6 +106,13 @@ class _Reader:
         self.number = 0
 
     def read(self) -> tuple[Flowchart | None, list[Issue]]:
+        try:
+            return self._read_lines()
+        except _LimitExceeded as over:  # 한도를 넘으면 더 읽지 않는다 — 그리지 않고 원문을 보인다
+            self.issues.append(Issue("flowchart_too_big", "block", 0, {"boxes": over.boxes, "arrows": over.arrows}))
+            return None, self.issues
+
+    def _read_lines(self) -> tuple[Flowchart | None, list[Issue]]:
         at = 0
         for number, raw in enumerate(self.lines):
             self.number = number
@@ -149,6 +187,8 @@ class _Reader:
             if found is None:
                 return None
             targets, pos = found
+            if len(self.arrows) + len(sources) * len(targets) > MAX_ARROWS:  # "A & B --> C & D"는 곱만큼 늘어난다 — 늘리기 전에 센다
+                raise _LimitExceeded(len(self.boxes), len(self.arrows) + len(sources) * len(targets))
             self.arrows.extend(Arrow(a, b, text, self.number, span) for a in sources for b in targets)
             sources = targets
         return pos
@@ -171,6 +211,8 @@ class _Reader:
         if found is None or _RESERVED_RE.match(found.group()):
             return None
         box_id, pos = found.group(), found.end()
+        if box_id not in self.boxes and len(self.boxes) >= MAX_BOXES:
+            raise _LimitExceeded(len(self.boxes) + 1, len(self.arrows))
         shape = self._read_shape(line, pos)
         if shape is not None:
             kind, text, span, pos = shape
@@ -216,9 +258,13 @@ class _Reader:
         """푼 글과 날 글의 자리(따옴표 안)."""
         name = "quoted" if found.group("quoted") is not None else "bare"
         raw = found.group(name)
+        span = (self.base + found.start(name), self.base + found.end(name))
+        if len(raw) > MAX_LABEL_CHARS:  # 풀기 전에 — 글자 참조 풀이가 긴 글에서 일하지 않게. 글은 풀지 않은 앞부분만 남기고 줄을 막음으로 알린다
+            self._report(line)
+            return raw[:MAX_LABEL_CHARS].strip(), span
         if raw.startswith("`") or _TAG_RE.search(_BREAK_RE.sub(" ", raw)):  # 마크다운 글("`…`") · HTML 태그는 부분 집합 밖
             self._report(line)
-        return unescape_label(raw), (self.base + found.start(name), self.base + found.end(name))
+        return unescape_label(raw), span
 
     def _report(self, line: str) -> None:
         text = line if len(line) <= SNIPPET_CHARS else line[: SNIPPET_CHARS - 1] + "…"
@@ -226,10 +272,76 @@ class _Reader:
             self.issues.append(Issue("flowchart_syntax", "block", self.number, {"text": text}))
 
 
+def decode_numeric_reference(digits: str, base: int) -> str | None:
+    """숫자 참조 하나를 글자로 — 자릿수가 MAX_REFERENCE_DIGITS를 넘거나 유니코드 밖 · 서로게이트 · 비문자 · 줄바꿈 아닌 제어 글자면 None(글자 그대로 둔다).
+
+    풀기 · 되짚기 · 쓰기가 함께 쓰는 한 곳이다. 줄바꿈(10 · 13)은 풀리고, 다듬기(clean_label_text)가 \n 하나로 모은다."""
+    if len(digits) > MAX_REFERENCE_DIGITS:
+        return None
+    code = int(digits, base)
+    if code > 0x10FFFF or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
+        return None
+    char = chr(code)
+    category = unicodedata.category(char)
+    if category == "Cs" or (category == "Cc" and code not in (10, 13)):
+        return None
+    return char
+
+
+def _decode_reference(found: re.Match[str]) -> str:
+    whole = found.group()
+    name = found.groupdict().get("hash")  # _AMP_REFERENCE_RE에는 hash 갈래가 없다
+    if name is not None:
+        if name.isascii() and name.isdigit():
+            return decode_numeric_reference(name, 10) or whole
+        if _HEX_NAME_RE.fullmatch(name):
+            return decode_numeric_reference(name[1:], 16) or whole
+        decoded = html.unescape(f"&{name};")
+        return whole if decoded == f"&{name};" else decoded  # 모르는 이름은 글자 그대로
+    if found.group("dec") is not None:
+        return decode_numeric_reference(found.group("dec"), 10) or whole
+    if found.group("hex") is not None:
+        return decode_numeric_reference(found.group("hex"), 16) or whole
+    return html.unescape(whole)
+
+
+def decode_references(text: str) -> str:
+    """#이름; · #숫자; · &이름; · &#숫자; · &#x16진수;를 한 번만 푼다(풀어 나온 글은 다시 풀지 않는다)."""
+    return _REFERENCE_RE.sub(_decode_reference, text)
+
+
+def _clean_pieces(texts: list[str]) -> list[str]:
+    """줄바꿈 · 제어 글자 다듬기를 조각 여럿에 걸쳐 — 이어 붙이면 clean_label_text(이어 붙인 글)와 같다."""
+    cleaned: list[str] = []
+    after_cr = False
+    for text in texts:
+        kept: list[str] = []
+        for char in text:
+            if char == "\r":
+                kept.append("\n")
+                after_cr = True
+                continue
+            if char == "\n" and after_cr:  # "\r\n"은 줄바꿈 하나
+                after_cr = False
+                continue
+            if char == "\t":
+                char = " "  # 글자 사이 탭을 버리면 낱말이 붙는다
+            elif unicodedata.category(char) == "Cc" and char != "\n":
+                continue
+            after_cr = False
+            kept.append(char)
+        cleaned.append("".join(kept))
+    return cleaned
+
+
+def clean_label_text(text: str) -> str:
+    """풀어 나온 글의 줄바꿈 · 제어 글자 — "\r\n" · "\r"은 "\n", 그 밖의 제어 글자는 버린다(탭은 빈칸). 날 CR이 원문 줄을 갈라 울타리를 벗어나지 않게 쓸 때도 쓴다."""
+    return _clean_pieces([text])[0]
+
+
 def unescape_label(raw: str) -> str:
-    """<br> → 줄바꿈, #quot; · #35; → 글자. Mermaid처럼 한 번만 푼다."""
-    parts = [html.unescape(_HASH_CODE_RE.sub(_to_reference, part)) for part in _BREAK_RE.split(raw)]
-    return "\n".join(part.strip() for part in parts)
+    """<br> → 줄바꿈, #quot; · #35; → 글자. Mermaid처럼 한 번만 푼다. 앞뒤 빈칸은 풀기 전 글에서 뗀다(풀어 나온 빈칸은 남는다)."""
+    return "\n".join(clean_label_text(decode_references(part.strip())) for part in _BREAK_RE.split(raw))
 
 
 def trace_label(raw: str, start: int) -> list[tuple[str, int, int, bool]]:
@@ -241,33 +353,31 @@ def trace_label(raw: str, start: int) -> list[tuple[str, int, int, bool]]:
         part = raw[at:low]
         left = at + len(part) - len(part.lstrip())
         right = at + len(part.rstrip())
+        spans: list[tuple[int, int]] = []
         while left < right:
             found = _CODE_RE.match(raw, left, right)
             end = found.end() if found is not None else next((m.start() for m in _CODE_RE.finditer(raw, left + 1, right)), right)
-            text = html.unescape(_HASH_CODE_RE.sub(_to_reference, raw[left:end]))
-            pieces.append((text, start + left, start + end, text == raw[left:end]))
+            spans.append((left, end))
             left = end
+        texts = _clean_pieces([decode_references(raw[low_:high_]) for low_, high_ in spans])
+        pieces.extend((text, start + low_, start + high_, text == raw[low_:high_]) for text, (low_, high_) in zip(texts, spans, strict=True))
         if high > low:
             pieces.append(("\n", start + low, start + high, False))
         at = high
     return pieces
 
 
-def _to_reference(found: re.Match[str]) -> str:
-    name = found.group(1)
-    return f"&#{name};" if name.isascii() and name.isdigit() else f"&{name};"
-
-
 def escape_label(text: str) -> str:
     """따옴표로 감쌀 글 — Mermaid가 다르게 읽는 자리만 #코드;로. 괄호 · | · ; · 한글은 따옴표 안에서 그대로다."""
+    text = clean_label_text(text)  # 날 CR · 제어 글자가 원문에 나가면 줄이 갈리거나 울타리가 깨진다
     text = _HASH_CODE_RE.sub(r"#35;\1;", text)  # "#3;"이 글자 코드로 읽히지 않게
-    if html.unescape(text) != text:  # "&lt;" · "&copy"처럼 글자 참조로 읽힐 때만
-        text = text.replace("&", "#amp;")
     text = text.replace('"', "#quot;")
     text = re.sub(r"<(?=[A-Za-z/!?])", "#lt;", text)  # 태그로 읽힐 때만 — "pH < 7"은 그대로
     text = re.sub(r"\\(?=[nN])", "#92;", text)
     if text.startswith("`"):
         text = "#96;" + text[1:]
+    if _AMP_REFERENCE_RE.sub(_decode_reference, text) != text:  # "&lt;" · "&copy" · "&#13;"처럼 글자 참조로 읽힐 때만 — 위 치환이 만든 "#92;"가 앞 &와 붙는 것까지 본 뒤에
+        text = text.replace("&", "#amp;")
     return "<br>".join(line.strip() for line in text.split("\n")) or " "  # Mermaid는 빈 따옴표("")를 읽지 못한다
 
 
