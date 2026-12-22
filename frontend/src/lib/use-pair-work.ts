@@ -1,0 +1,151 @@
+// 짝 보기의 자료와 AI 초안 일 — 짝 행과 AI가 남긴 일(AiState)을 읽고, 초안 만들기 · 확인 · 버리기의 답에서 바뀐 행만 바꿔 끼운다. 고른 행 · 묻는 일 · 옮겨 가기는 화면의 몫.
+// 모두 다시 읽는 때는 넷뿐이다: 줄이 밀렸다(돌리기가 끝남 · 초안을 버림 — 끊은 묶음이 들어갔을 수도 있다) · 답이 끊기거나 거절됐다 · 손대려던 블록이 그사이 지워졌다 · 탭으로 돌아왔다. 그때도 그대로인 행은 다시 그려지지 않고, 글이 바뀐 초안에는 알림이 달린다(placeReread).
+// 여기서 보낸 쓰기는 편집기의 마지막 저장처럼 적어 둔다(last-saves) — 확인하자마자 편집 화면을 열어도 그 쓰기가 끝난 원문을 열어, 첫 저장이 제가 시킨 쓰기와 부딪치지 않는다.
+"use client";
+
+import { useRef, useState } from "react";
+
+import { isAiAnswerLost, type AiRun, type AiRunPlan } from "./ai-run-model";
+import { checkBatch, draftBatch, getAiState, SETTLE_LIMIT, settleDrafts, type AiState, type DraftAction } from "./api-ai";
+import type { DocLang } from "./api-documents";
+import { getPairs } from "./api-pairs";
+import { LAST_SAVE_WAIT_MS } from "./autosave-model";
+import { LANG_ORDER } from "./lang-switch-model";
+import { trackLastSave, waitForLastSaves } from "./last-saves";
+import { dropOldNotices, NO_NOTICES, placeReread, placeSettled, replaceRows, type DraftTarget, type ShownPairs } from "./pairs-model";
+import { useAiRun } from "./use-ai-run";
+import { endWithin, sleep } from "./use-deadline";
+import { useKeptResource, useRereadUntilReached, type KeptResource } from "./use-kept-resource";
+import { useOnVisible } from "./use-on-visible";
+
+/** 답을 모르게 된 쓰기가 끝날 때까지 — 서버는 끊긴 것을 1초 안에 알지만(계약) 이미 넣던 묶음은 마저 넣는다. 줄이면 그 초안이 안 보이거나, 연 편집기가 그 쓰기와 부딪친다 */
+export const CUT_WRITE_MS = 1500;
+
+/** 확인하거나 버리지 못한 까닭 */
+export interface SettleFailure {
+  action: DraftAction;
+  error: unknown;
+}
+
+export interface PairWork {
+  pairs: KeptResource<ShownPairs>;
+  ai: KeptResource<AiState>;
+  run: AiRun | null;
+  settling: ReadonlySet<string>; // 확인 · 버리기의 답을 기다리는 블록
+  settleFailure: SettleFailure | null;
+  startRun: (plan: AiRunPlan) => void;
+  stopRun: () => void;
+  settle: (action: DraftAction, targets: readonly DraftTarget[]) => void;
+  clearNotice: (blockId: string, at: number) => void; // 사람이 본 알림을 거둔다 — at은 누른 때
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** 지금 — 누른 사건의 timeStamp와 견줄 수 있게 사건의 시계로(performance.now()와 같지만, 시험의 jsdom은 시작점이 다르다) */
+function readEventClock(): number {
+  return new Event("clock").timeStamp;
+}
+
+async function readPairs(revisionId: number): Promise<ShownPairs> {
+  await waitForLastSaves(revisionId); // 편집 화면에서 고치고 곧바로 돌아온 화면이 그 앞의 글을 보이지 않게, 이 판에 쓰고 있는 것을 먼저 기다린다
+  const { rows } = await getPairs(revisionId);
+  return { rows, notices: NO_NOTICES, readAt: readEventClock() };
+}
+
+function addAll(current: ReadonlySet<string>, blockIds: readonly string[]): ReadonlySet<string> {
+  return blockIds.length > 0 ? new Set([...current, ...blockIds]) : current;
+}
+
+/** 한 요청의 한도에 맞게 — 장 하나의 초안이 그보다 많을 일은 드물지만, 넘으면 하나도 확인되지 않는다 */
+function cutByLimit(targets: readonly DraftTarget[]): DraftTarget[][] {
+  return Array.from({ length: Math.ceil(targets.length / SETTLE_LIMIT) }, (_, index) => targets.slice(index * SETTLE_LIMIT, (index + 1) * SETTLE_LIMIT));
+}
+
+function removeAll(current: ReadonlySet<string>, blockIds: readonly string[]): ReadonlySet<string> {
+  const removed = new Set(blockIds);
+  return blockIds.some((blockId) => current.has(blockId)) ? new Set([...current].filter((blockId) => !removed.has(blockId))) : current;
+}
+
+export function usePairWork(revisionId: number): PairWork {
+  const pairs = useKeptResource(`pairs-${revisionId}`, () => readPairs(revisionId), { reuse: placeReread });
+  const ai = useKeptResource(`ai-${revisionId}`, () => waitForLastSaves(revisionId).then(() => getAiState(revisionId)));
+  const [settling, setSettling] = useState(NONE);
+  const [settleFailure, setSettleFailure] = useState<SettleFailure | null>(null);
+  const settleQueue = useRef<Promise<void>>(Promise.resolve()); // 하나씩 보낸다 — 답의 남은 수가 보낸 차례로 놓이게
+  useRereadUntilReached(pairs);
+  useRereadUntilReached(ai, { withFirst: true }); // AI 줄이 없는 것만 보고 화면을 다시 열 사람은 없다
+  useOnVisible(reread);
+
+  function reread(): void {
+    pairs.reload();
+    ai.reload();
+  }
+
+  function expectCutWrite(langs: readonly DocLang[]): void {
+    for (const lang of langs) trackLastSave(revisionId, lang, sleep(CUT_WRITE_MS));
+  }
+
+  const { run, start, stop } = useAiRun({
+    send: (target, blockIds, runId, signal) =>
+      target.kind === "draft" ? draftBatch(revisionId, { lang: target.lang, block_ids: blockIds, run: runId }, signal) : checkBatch(revisionId, blockIds, signal),
+    onAnswer({ rows, state }) {
+      pairs.patch((shown) => ({ ...shown, rows: replaceRows(shown.rows, rows) }));
+      ai.patch(() => state);
+    },
+    onCut: (target) => expectCutWrite(target.kind === "draft" ? [target.lang] : LANG_ORDER),
+    onEnd: reread,
+  });
+
+  async function sendTargets(action: DraftAction, lang: DocLang, targets: readonly DraftTarget[]): Promise<void> {
+    try {
+      const blocks = targets.map(({ block_id, hash, partner_hash }) => ({ block_id, hash, partner_hash }));
+      const answer = await settleDrafts(revisionId, lang, action, blocks);
+      const at = readEventClock();
+      pairs.patch((shown) => placeSettled(shown, targets, answer, at));
+      ai.patch(() => answer.state);
+      const answered = new Set(answer.rows.map((row) => row.block_id));
+      const hasGone = targets.some(({ block_id: blockId }) => !answered.has(blockId)); // 그사이 지워진 블록 — 그 행을 걷는다
+      if (action === "discard" || hasGone) pairs.reload(); // 사람이 줄을 더해 둔 초안을 버리면 그 아래 행들의 줄이 밀린다
+    } catch (error) {
+      setSettleFailure({ action, error });
+      if (isAiAnswerLost(error)) expectCutWrite([lang]);
+      reread(); // 답이 끊겼으면 이미 됐을 수 있고, 거절이면 판이나 작성자가 바뀌었다
+    }
+  }
+
+  async function sendSettle(action: DraftAction, targets: readonly DraftTarget[]): Promise<void> {
+    for (const lang of LANG_ORDER) {
+      for (const part of cutByLimit(targets.filter((target) => target.lang === lang))) await sendTargets(action, lang, part);
+    }
+    setSettling((current) => removeAll(current, targets.map(({ block_id: blockId }) => blockId)));
+  }
+
+  /** 새 일을 시작한다 — 끝난 일의 알림과 까닭을 걷는다 */
+  function startAnew(): void {
+    if (pairs.data && pairs.data.notices.size > 0) pairs.patch(dropOldNotices); // 없으면 얹지 않는다 — 얹으면 나가 있던 다시 읽기를 버리고 또 읽는다
+    setSettleFailure(null);
+  }
+
+  return {
+    pairs,
+    ai,
+    run,
+    settling,
+    settleFailure,
+    startRun(plan) {
+      startAnew();
+      start(plan);
+    },
+    stopRun: stop,
+    settle(action, targets) {
+      setSettling((current) => addAll(current, targets.map(({ block_id: blockId }) => blockId)));
+      startAnew();
+      settleQueue.current = settleQueue.current.then(() => sendSettle(action, targets));
+      const ended = endWithin(settleQueue.current, LAST_SAVE_WAIT_MS);
+      for (const lang of new Set(targets.map((target) => target.lang))) trackLastSave(revisionId, lang, ended);
+    },
+    clearNotice(blockId, at) {
+      pairs.patch((shown) => ({ ...shown, notices: new Map(shown.notices).set(blockId, { reason: null, at }) }));
+    },
+  };
+}

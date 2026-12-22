@@ -155,6 +155,8 @@ SHAPES: list[tuple[str, dict[str, str], str | None]] = [
     ("korean path", {"ai_base_url": GW + "/한글", "ai_model": "m"}, "bad_url"),
     ("models of objects", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "models": [{"id": "m1"}]}])}, "bad_endpoints"),
     ("model as list", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "model": ["m1"]}])}, "bad_endpoints"),
+    ("same name and model twice", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "model": "m1"}, {"name": "a", "base_url": GW + "/x", "model": "m1"}])}, "bad_endpoints"),
+    ("same name, other models", {"ai_endpoints": json.dumps([{"name": "a", "base_url": GW, "model": "m1"}, {"name": "a", "base_url": GW + "/x", "model": "m2"}])}, None),
     ("name not text", {"ai_endpoints": json.dumps([{"name": 5, "base_url": GW, "model": "m1"}])}, "bad_endpoints"),
     ("korean token", {"ai_base_url": GW, "ai_model": "m", "ai_api_token": "<토큰 — " + SECRET + ">"}, "bad_token"),
     ("token with newline", {"ai_base_url": GW, "ai_model": "m", "ai_api_token": SECRET + "\nBBB"}, "bad_token"),

@@ -24,9 +24,10 @@ interface CheckPillProps {
   canFix: boolean;
   onSelect: (issue: Issue) => void;
   onFix: (issue: Issue) => void;
+  onOpenPairs: ((blockId: string) => void) | null;
 }
 
-export function CheckPill({ checks, canFix, onSelect, onFix }: CheckPillProps) {
+export function CheckPill({ checks, canFix, onSelect, onFix, onOpenPairs }: CheckPillProps) {
   const t = useT();
   const [isOpen, setIsOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -63,7 +64,7 @@ export function CheckPill({ checks, canFix, onSelect, onFix }: CheckPillProps) {
         <span data-testid="check-count-warn">{t("check-panel.count-warn", { count: warn.length })}</span>
         <Icon name={isOpen ? "chevron-down" : "chevron-up"} />
       </button>
-      {isOpen ? <CheckPanel id={panelId} checks={checks} canFix={canFix} onSelect={onSelect} onFix={onFix} /> : null}
+      {isOpen ? <CheckPanel id={panelId} checks={checks} canFix={canFix} onSelect={onSelect} onFix={onFix} onOpenPairs={onOpenPairs} /> : null}
     </div>
   );
 }

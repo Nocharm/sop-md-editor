@@ -73,7 +73,7 @@ def read_endpoints(raw: str, *, base_url: str, model: str, token: str) -> list[A
     """AI_ENDPOINTS(sop-archivist와 같은 JSON 배열)가 있으면 그것, 없으면 AI_BASE_URL · AI_MODEL 한 벌.
 
     서버마다 model(기본)과 models를 차례로 펴서 앞이 먼저 부를 모델이 된다. 칸의 형이 틀리면(글이 아닌 값 · models가 목록이 아님) ValueError("bad_endpoints") —
-    글에 값을 싣지 않는다. token이 null이면 토큰 없음.
+    글에 값을 싣지 않는다. 같은 name · model이 둘이어도 bad_endpoints. token이 null이면 토큰 없음.
     """
     if not raw.strip():
         return [AiEndpoint("default", base_url.strip(), model.strip(), token)] if base_url.strip() or model.strip() else []
@@ -94,6 +94,8 @@ def read_endpoints(raw: str, *, base_url: str, model: str, token: str) -> list[A
         for entry in dict.fromkeys([_read_text_field(item, "model"), *models]):
             if entry:
                 found.append(AiEndpoint(name, url.strip(), entry, _read_text_field(item, "token")))
+    if len({(endpoint.name, endpoint.model) for endpoint in found}) != len(found):
+        raise ValueError("bad_endpoints")  # 같은 이름 · 모델이 둘이면 모델 표시 이름 · 쉬는 모델 기억 · 마지막 실패가 서로 섞인다
     return found
 
 
