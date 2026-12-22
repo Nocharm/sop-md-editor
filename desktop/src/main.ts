@@ -1,17 +1,20 @@
-// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages, the window state, the sign-in store behind the bridge (W5) and sign-out (W13). Verdicts live in the pure modules; this file only wires them.
+// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages, the window state, the sign-in store behind the bridge (W5), sign-out (W13) and the signed self-update (W10). Verdicts live in the pure modules; this file only wires them.
 import { mkdirSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell, type MenuItemConstructorOptions, type MessageBoxOptions, type WebContents } from "electron";
 
 import { createSafeStorageEncryptor, openAuthStore, type AuthStore } from "./auth-store";
-import { APP_ID, readAppConfig, readUserSettings, resolveServerOrigin, shouldTreatAsSecure, writeUserSettings } from "./config";
+import { APP_ID, readAppConfig, type AppConfig, readUserSettings, resolveServerOrigin, shouldTreatAsSecure, writeUserSettings } from "./config";
 import { readErrorName } from "./error-name";
 import { isServerFrame, registerAuthStoreIpc, type BridgeStore } from "./ipc";
 import { registerLocalPageIpc } from "./local-ipc";
 import { formatMessage, MESSAGES, pickLang, type AppLang, type MessageKey } from "./messages";
 import { decideNavigation, isLocalPageUrl, isPermissionAllowed, readAuthOrigin, type AllowedOrigins } from "./navigation";
 import { findStoredOidcUser, revokeRefreshToken, type RevokeResult } from "./sign-out";
+import { startUpdater, type CheckOutcome, type UpdaterHandle } from "./updater";
+import { createElectronUpdaterPort } from "./updater-port";
 import { fitWindowState, MIN_WINDOW_SIZE, readWindowState, writeWindowState } from "./window-state";
 
 const AUTH_MODE_TIMEOUT_MS = 5000; // ms — a server that has not answered /api/auth/mode by then is shown as unreachable
@@ -33,9 +36,13 @@ interface AppState {
   authStore: AuthStore | null;
   /** From the sign-out click until the server page is open again: writes from the old page are dropped */
   isSigningOut: boolean;
+  /** null when this build does not update itself (no key, not packaged, not Windows) */
+  updater: UpdaterHandle | null;
+  isUpdateReady: boolean;
+  config: AppConfig;
 }
 
-const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0, authStore: null, isSigningOut: false };
+const state: AppState = { serverOrigin: null, authOrigin: null, lang: "en", window: null, shown: "setup", loadId: 0, authStore: null, isSigningOut: false, updater: null, isUpdateReady: false, config: { serverUrl: null, updatePublicKey: null, updateUrl: null } };
 
 function t(key: MessageKey, vars?: Record<string, string>): string {
   return formatMessage(state.lang, key, vars);
@@ -209,9 +216,48 @@ function buildMenu(): Menu {
     },
     {
       label: t("menu.help"),
-      submenu: [{ id: "about", label: t("menu.about"), click: () => void showAbout() }],
+      submenu: [
+        // Without a key (or outside a packaged Windows app) there is no updater, so there is nothing to check or restart for
+        { id: "check-updates", label: t("menu.check-updates"), visible: state.updater !== null, click: () => void checkForUpdates() },
+        { id: "restart-to-update", label: t("menu.restart-to-update"), visible: state.isUpdateReady, click: () => state.updater?.quitAndInstall() },
+        { type: "separator" },
+        { id: "about", label: t("menu.about"), click: () => void showAbout() },
+      ],
     },
   ]);
+}
+
+const UPDATE_OUTCOME_MESSAGES: Record<CheckOutcome, MessageKey> = {
+  "up-to-date": "update.up-to-date",
+  available: "update.available",
+  ready: "update.ready",
+  failed: "update.failed",
+};
+
+async function checkForUpdates(): Promise<void> {
+  if (state.updater === null) return;
+  const outcome = await state.updater.checkNow();
+  const options: MessageBoxOptions = { type: outcome === "failed" ? "warning" : "info", title: t("menu.check-updates"), message: t(UPDATE_OUTCOME_MESSAGES[outcome]), buttons: [t("about.ok")] };
+  const win = state.window;
+  await (win === null ? dialog.showMessageBox(options) : dialog.showMessageBox(win, options));
+}
+
+function startSelfUpdate(config: AppConfig): void {
+  state.updater = startUpdater({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    settings: { updatePublicKey: config.updatePublicKey, updateUrl: config.updateUrl },
+    createPort: createElectronUpdaterPort,
+    // The signature is a few bytes next to the installer — no cache, no redirect, and the app's own network stack
+    fetchFn: (url, init) => net.fetch(url, init),
+    readFile: (file) => readFile(file),
+    removeFile: (file) => rm(file, { force: true }),
+    onReadyChange: (isReady) => {
+      state.isUpdateReady = isReady;
+      Menu.setApplicationMenu(buildMenu()); // the restart item shows only while an update is ready
+    },
+    log: { info: (message, fields) => console.info(message, fields ?? {}), warn: (message, fields) => console.warn(message, fields ?? {}) },
+  });
 }
 
 /** W13: revoke the offline token, forget the stored sign-in and the Keycloak cookies, then open the server again (its login card) */
@@ -328,6 +374,7 @@ async function handleReady(): Promise<void> {
     retry: () => void openServer(),
     openSetup: () => void showLocalPage("setup"),
   });
+  startSelfUpdate(state.config);
   Menu.setApplicationMenu(buildMenu());
   createWindow();
   await openServer();
@@ -341,6 +388,7 @@ function main(): void {
   }
   app.enableSandbox();
   const config = readAppConfig(getAppConfigPath());
+  state.config = config;
   state.serverOrigin = resolveServerOrigin({ settings: readUserSettings(getSettingsPath()), config, env: process.env.SMDE_SERVER_URL, isPackaged: app.isPackaged });
   // Read once at start, before ready — so a changed address is saved and the app relaunched
   if (state.serverOrigin !== null && shouldTreatAsSecure(state.serverOrigin)) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", state.serverOrigin);

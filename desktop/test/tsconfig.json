@@ -4,7 +4,8 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "noEmit": true,
-    "rootDir": ".."
+    "rootDir": "..",
+    "allowJs": true
   },
-  "include": ["**/*.ts", "../src/**/*.ts", "../vitest.config.mts"]
+  "include": ["**/*.ts", "../src/**/*.ts", "../scripts/**/*.mjs", "../vitest.config.mts"]
 }
