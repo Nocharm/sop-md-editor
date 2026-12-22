@@ -29,9 +29,21 @@ import { buildAnchorFromRange, findBlock, findMarkRange, isPointInRange, MAX_QUO
 import { useT } from "@/lib/i18n";
 import { pickOtherLang } from "@/lib/lang-switch-model";
 import { clipToViewport, placeToolbar, type Placement } from "@/lib/reveal-model";
-import { buildDraft, pickActiveRound, pickNextThread, placeThread, toSelectedMark, toTextMark, type ComposeDraft, type ThreadRequest } from "@/lib/review-model";
+import {
+  buildDraft,
+  hasTypedDraft,
+  pickActiveRound,
+  pickNextThread,
+  placeThread,
+  toSelectedMark,
+  toTextMark,
+  type ComposeDraft,
+  type ThreadRequest,
+} from "@/lib/review-model";
+import { useCardWork } from "@/lib/use-card-work";
 import { useKeptResource } from "@/lib/use-kept-resource";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { useMediaBlobs, useMediaLoader } from "@/lib/use-media-blobs";
 import { useOnVisible } from "@/lib/use-on-visible";
 import { useReveal } from "@/lib/use-reveal";
@@ -75,12 +87,14 @@ function readPickedText(pane: HTMLElement, range: Range, lang: DocLang): PickedT
   return { lang, anchor, place: { center: center - box.left - pane.clientLeft + pane.scrollLeft, top: top - box.top - pane.clientTop + pane.scrollTop } };
 }
 
-/** 의견 보내기 — 실패해도 쓰던 글은 초안에 남고 까닭만 여기에 */
-interface PostState {
-  lang: DocLang;
+/** 새 의견 쓰기 — 언어마다 따로 든다. 다른 언어를 보고 와도 쓰던 글과 보내는 중인 것이 그대로다(다시 눌러 두 번 보내지 않게) */
+interface ComposeState {
+  draft: ComposeDraft | null;
   isBusy: boolean;
-  error: unknown;
+  error: unknown; // 실패해도 쓰던 글은 초안에 남는다
 }
+
+const NO_COMPOSE: ComposeState = { draft: null, isBusy: false, error: null };
 
 function isRuleError(error: unknown): error is ApiError {
   return error instanceof ApiError && error.code !== null;
@@ -94,7 +108,7 @@ interface ReviewScreenProps {
   onOpenLang: (lang: DocLang) => void;
 }
 
-/** 언어를 바꿔도 새로 마운트하지 않는다 — 언어마다 쓰던 의견이 남게(자료는 key로 갈린다) */
+/** 언어를 바꿔도 새로 마운트하지 않는다 — 언어마다 쓰던 의견 · 답글이 남게(자료는 key로 갈린다) */
 export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevision, onOpenLang }: ReviewScreenProps) {
   const t = useT();
   const { id: revisionId } = revision;
@@ -106,16 +120,17 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   const [pickedText, setPicked] = useState<PickedText | null>(null);
   const [focusBlockId, setFocusBlockId] = useState<string | null>(null);
   const [selection, setSelection] = useState({ id: requestedThreadId, count: 0 }); // count — 같은 카드를 다시 골라도 그 글로 굴리게
-  const [drafts, setDrafts] = useState<Partial<Record<DocLang, ComposeDraft>>>({});
-  const [postState, setPostState] = useState<PostState | null>(null);
+  const [composes, setComposes] = useState<Partial<Record<DocLang, ComposeState>>>({});
+  const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const [lost, setLost] = useState<{ lang: DocLang; version: number } | null>(null); // 이 version의 미리보기에서 고른 글을 서버가 못 찾았다
   const [turned, setTurned] = useState<{ lang: DocLang; from: ReturnType<typeof readTopBlock> } | null>(null); // 언어를 바꿀 때 읽던 블록과 그 높이
   const [doneError, setDoneError] = useState<unknown>(null);
   const [isDoneBusy, setIsDoneBusy] = useState(false);
+  const work = useCardWork(lang);
 
   const threadList = threads.data?.threads ?? null;
   const html = doc.data?.html ?? "";
-  const draft = drafts[lang] ?? null;
+  const { draft, isBusy: isPosting, error: postError } = composes[lang] ?? NO_COMPOSE;
   const round = pickActiveRound(overview.data?.rounds ?? []);
   const canComment = overview.data?.actions.includes("comment") ?? false;
   const canSuggest = overview.data?.actions.includes("suggest") ?? false;
@@ -124,8 +139,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   const savedVersion = threads.data?.versions[lang];
   const isLost = lost !== null && lost.lang === lang && lost.version === doc.data?.version;
   const isChanged = isLost || (doc.data !== null && savedVersion !== undefined && savedVersion !== doc.data.version);
-  const post = postState?.lang === lang ? postState : null;
-  const picked = canPick && pickedText?.lang === lang ? pickedText : null;
+  const picked = canPick && !isPosting && pickedText?.lang === lang ? pickedText : null; // 보내는 사이 새로 쓰기 시작하면 앞 의견의 답이 그것을 덮는다
   const revealKey = selectedThread ? `${selectedThread.id}-${selection.count}` : null;
 
   const mediaLoader = useMediaLoader();
@@ -141,6 +155,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     setPicked(next);
     if (next) setFocusBlockId(next.anchor.block_id);
   });
+  useLeaveWarning(work.hasUnsent || Object.values(composes).some((compose) => compose.draft !== null && hasTypedDraft(compose.draft)));
   useOnVisible(() => {
     overview.reload();
     threads.reload();
@@ -149,9 +164,9 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   const otherLang = pickOtherLang(revision.sources.map((source) => source.lang), lang);
   useLangShortcut(otherLang ? () => openLang(otherLang) : null);
 
-  // 두 언어의 짝 블록은 표지가 같다 — 읽던 문단을 같은 높이에서 이어 본다(U16)
+  // 두 언어의 짝 블록은 표지가 같다 — 읽던 문단을 같은 높이에서 이어 본다(U16). 아직 다 읽지 못한 언어에서 되돌아오면 떠난 자리로
   function openLang(next: DocLang) {
-    setTurned({ lang: next, from: pane ? readTopBlock(pane) : null });
+    setTurned({ lang: next, from: (pane ? readTopBlock(pane) : null) ?? turned?.from ?? null });
     onOpenLang(next);
   }
 
@@ -164,8 +179,13 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     if (thread.anchor.block_id !== null) setFocusBlockId(thread.anchor.block_id);
   }
 
+  function clearLost() {
+    setLost((current) => (current?.lang === lang ? null : current));
+  }
+
   function handleRefresh() {
     setPicked(null);
+    clearLost();
     doc.reload();
     threads.reload();
     overview.reload();
@@ -188,15 +208,14 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     if (next) selectThread(next.id);
   }
 
-  function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null) {
-    setDrafts((current) => ({ ...current, [lang]: buildDraft(current[lang] ?? null, kind, anchor) }));
-    setPostState(null);
-    setPicked(null);
-    selectThread(null);
+  function updateCompose(change: (current: ComposeState) => ComposeState) {
+    setComposes((all) => ({ ...all, [lang]: change(all[lang] ?? NO_COMPOSE) }));
   }
 
-  function writeDraft(next: ComposeDraft | undefined) {
-    setDrafts((current) => ({ ...current, [lang]: next }));
+  function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null) {
+    updateCompose((current) => ({ ...current, draft: buildDraft(current.draft, kind, anchor), error: null }));
+    setPicked(null);
+    selectThread(null);
   }
 
   function placeAnswer(thread: ThreadView) {
@@ -204,23 +223,24 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     overview.reload(); // 열린 수 · 다른 언어의 따라 고칠 것
   }
 
-  async function handlePost() {
-    if (!draft) return;
-    setPostState({ lang, isBusy: true, error: null });
+  async function handlePost(sent: ComposeDraft) {
+    updateCompose((current) => ({ ...current, isBusy: true, error: null }));
     try {
       const created = await createThread(revisionId, {
         lang,
-        kind: draft.kind,
-        anchor: draft.anchor,
-        suggestion_text: draft.kind === "suggestion" ? draft.suggestion.trim() : null,
-        body: draft.body.trim(),
+        kind: sent.kind,
+        anchor: sent.anchor,
+        suggestion_text: sent.kind === "suggestion" ? sent.suggestion.trim() : null,
+        body: sent.body.trim(),
       });
-      writeDraft(undefined);
-      setPostState(null);
+      // 보낸 초안일 때만 비운다 — 답을 기다리는 사이 새로 시작한 것이면 그 글은 아직 아무 데도 없다
+      updateCompose((current) => ({ draft: current.draft === sent ? null : current.draft, isBusy: false, error: null }));
+      clearLost();
       placeAnswer(created);
-      selectThread(created.id);
+      setSelection((current) => (current.id === null ? { id: created.id, count: current.count + 1 } : current)); // 기다리는 사이 다른 카드를 골랐으면 그대로 둔다
+      setPostedId(created.id);
     } catch (error) {
-      setPostState({ lang, isBusy: false, error });
+      updateCompose((current) => ({ ...current, isBusy: false, error }));
       if (isRuleError(error)) {
         if (error.code === "review_anchor_not_found" && doc.data) setLost({ lang, version: doc.data.version });
         threads.reload();
@@ -279,9 +299,12 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     }
   }
 
+  const readonlyReason = t(round?.state === "open" ? "review.readonly.not-participant" : "review.readonly.no-round");
   let guide: string | null = null;
   if (canPick) guide = t(canSuggest ? "review.guide" : "review.guide-comment");
-  else if (overview.data) guide = t(round?.state === "open" ? "review.readonly.not-participant" : "review.readonly.no-round");
+  else if (overview.data) guide = readonlyReason;
+  // 쓰는 사이 차수가 닫혔거나 검토자에서 빠졌다 — 보낼 수 없는 글은 읽기 전용으로 남긴다. 새 차수가 열리면 다시 보낼 수 있다
+  const isDraftLocked = draft !== null && overview.data !== null && !(draft.kind === "suggestion" ? canSuggest : canComment);
   const editorHref = `/documents/${documentId}/revisions/${revisionId}?lang=${lang}`;
 
   return (
@@ -292,6 +315,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
         lang={lang}
         round={round}
         canComment={canComment}
+        isPosting={isPosting}
         editorHref={doc.data?.canWrite ? editorHref : null}
         isDoneBusy={isDoneBusy}
         doneError={doneError}
@@ -358,28 +382,28 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           error={threads.error}
           selectedId={selection.id}
           revealKey={revealKey}
+          focusKey={postedId === null ? null : String(postedId)}
           focusBlockId={focusBlockId}
           canWrite={canPick}
+          work={work}
           hiddenActions={EDITOR_ACTIONS}
           buildOpenHref={(thread) => `${editorHref}&thread=${thread.id}`}
           composer={
             draft ? (
               <ThreadComposer
-                key={`${draft.kind}-${draft.anchor?.block_id}-${draft.anchor?.start}`} // 다시 고르면 새 칸에 포커스를 — 글은 초안이 들고 있다
+                key={`${lang}-${draft.turn}`} // 다시 고르면(같은 자리라도) 새 칸에 포커스를 — 글은 초안이 들고 있다
                 kind={draft.kind}
                 title={t(draft.kind === "suggestion" ? "review.suggest" : draft.anchor ? "review.comment" : "review.general")}
                 quote={draft.anchor?.quote ?? ""}
                 body={draft.body}
                 suggestion={draft.suggestion}
                 submitLabel={t("review.compose.submit")}
-                isBusy={post?.isBusy ?? false}
-                error={post?.error ? describeApiError(post.error, t) : null}
-                onChange={(value) => writeDraft({ ...draft, ...value })}
-                onSubmit={() => void handlePost()}
-                onCancel={() => {
-                  writeDraft(undefined);
-                  setPostState(null);
-                }}
+                isBusy={isPosting}
+                error={postError ? describeApiError(postError, t) : null}
+                lockedReason={isDraftLocked ? readonlyReason : null}
+                onChange={(value) => updateCompose((current) => (current.draft ? { ...current, draft: { ...current.draft, ...value } } : current))}
+                onSubmit={() => void handlePost(draft)}
+                onCancel={() => updateCompose(() => NO_COMPOSE)}
               />
             ) : null
           }
