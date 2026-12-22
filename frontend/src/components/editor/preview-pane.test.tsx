@@ -1,10 +1,10 @@
-// 미리보기 칸 시험 — 화면이 다시 그려져도 채운 그림이 남는다(저장 상태가 바뀔 때마다 편집 화면은 다시 그린다), 흐름도의 상자는 누르면 골라져 의견을 달고(긁어서 일부만도 된다) 두 번 누르면 그리기 창이 열린다.
-import { act, useState } from "react";
+// 미리보기 칸 시험 — 화면이 다시 그려져도 채운 그림이 남는다(저장 상태가 바뀔 때마다 편집 화면은 다시 그린다), 흐름도는 누르면 상자의 글이나 흐름도 전체가 골라져 의견을 달고(긁어서 일부만도 된다) 두 번 누르면 그리기 창이 열린다.
+import { act, StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useMediaLoader } from "@/lib/use-media-blobs";
 import { clickTestId, findTestId, hasTestId, installDomHarness, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
-import { installRangeBoxes, pressOn } from "@/test-utils/review-page";
+import { installRangeBoxes, pressKey, pressOn } from "@/test-utils/review-page";
 
 import { PreviewPane } from "./preview-pane";
 
@@ -75,7 +75,7 @@ describe("PreviewPane — a flowchart", () => {
           isLoaded
           error={null}
           view={null}
-          pick={onPick ? { canComment: true, canSuggest: false, isPaused: false, onPick } : null}
+          pick={onPick ? { canComment: true, canSuggest: true, isPaused: false, onPick } : null}
           mediaLoader={mediaLoader}
           onSelectLine={onSelectLine}
           onOpenFlowchart={onOpen}
@@ -127,8 +127,40 @@ describe("PreviewPane — a flowchart", () => {
     await clickTestId("review-toolbar-comment");
     expect(onPick).toHaveBeenCalledWith("comment", expect.objectContaining({ block_id: "b-flow", quote: "시작한다", start: 0 }));
     expect(onSelectLine).not.toHaveBeenCalled();
-    await pressOn(findTestId("preview-pane").querySelector("svg") as Element); // 상자 밖의 그림은 여느 블록처럼
+    await pressOn(findTestId("preview-pane").querySelector("figure") as Element); // 그림 옆의 빈 곳은 여느 블록처럼
     expect(onSelectLine.mock.calls).toEqual([[4]]);
+  });
+
+  it("picks the whole flowchart from an empty spot of the drawing — a comment only, there is no text to change", async () => {
+    const onPick = vi.fn();
+    const onSelectLine = vi.fn();
+    await renderUi(<FlowHost onOpen={vi.fn()} onPick={onPick} onSelectLine={onSelectLine} />);
+    const drawing = findTestId("preview-pane").querySelector("svg") as Element;
+    await pressOn(drawing);
+    expect(findTestId("review-toolbar").className).toContain("review-toolbar-late");
+    expect([hasTestId("review-toolbar-comment"), hasTestId("review-toolbar-suggest")]).toEqual([true, false]);
+    expect(drawing.hasAttribute("data-review-picked")).toBe(true);
+    await clickTestId("review-toolbar-comment");
+    expect(onPick).toHaveBeenCalledWith("comment", { block_id: "b-flow", quote: "", prefix: "", suffix: "", start: 0 });
+    expect(onSelectLine).not.toHaveBeenCalled();
+
+    await pressOn(drawing);
+    await pressOn(findText()); // 전체를 고른 채로 상자를 누르면 그 상자로
+    expect(hasTestId("review-toolbar-suggest")).toBe(true);
+    expect(drawing.hasAttribute("data-review-picked")).toBe(false);
+  });
+
+  it("opens the drawing window with a double click on an empty spot too, without the tools", async () => {
+    const onOpen = vi.fn();
+    await renderUi(<FlowHost onOpen={onOpen} onPick={vi.fn()} />);
+    const drawing = findTestId("preview-pane").querySelector("svg") as Element;
+    await pressOn(drawing);
+    expect(hasTestId("review-toolbar")).toBe(true);
+    await pressOn(drawing, 2);
+    await act(async () => press(drawing, "dblclick", 2));
+    await settle();
+    expect(onOpen.mock.calls).toEqual([[4]]);
+    expect(hasTestId("review-toolbar")).toBe(false);
   });
 
   it("goes to the source line as before while there is nothing to comment on", async () => {
@@ -160,10 +192,37 @@ describe("PreviewPane — a flowchart", () => {
     expect(findText().closest("g")?.hasAttribute("data-review-picked")).toBe(false);
   });
 
-  it("shows the tools at once where a double click opens nothing", async () => {
+  it("shows the tools at once where a double click opens nothing, and lets it pick a word", async () => {
     await renderUi(<FlowHost onOpen={null} onPick={vi.fn()} />);
     await pressOn(findText());
     expect(findTestId("review-toolbar").className).not.toContain("review-toolbar-late");
+    await act(async () => press(findText(), "mousedown", 2));
+    expect(document.getSelection()?.isCollapsed).toBe(true); // 골라진 채면 브라우저가 낱말을 새로 고르지 않는다
+  });
+
+  it("goes to the tools when Enter is pressed on the box the mouse has picked", async () => {
+    await renderUi(<FlowHost onOpen={vi.fn()} onPick={vi.fn()} />);
+    const box = findText().closest("g") as SVGElement;
+    await act(async () => box.focus()); // 누르면 브라우저가 포커스도 옮긴다
+    await pressOn(findText());
+    expect(document.activeElement).toBe(box);
+    await pressKey(box, "Enter");
+    expect(document.activeElement).toBe(findTestId("review-toolbar-comment"));
+    expect(findTestId("review-toolbar").className).not.toContain("review-toolbar-late");
+  });
+
+  it("comes back to the box with Escape, even when React runs every effect twice", async () => {
+    await renderUi(
+      <StrictMode>
+        <FlowHost onOpen={vi.fn()} onPick={vi.fn()} />
+      </StrictMode>,
+    );
+    const box = findText().closest("g") as SVGElement;
+    await act(async () => box.focus());
+    await pressKey(box, "Enter");
+    expect(document.activeElement).toBe(findTestId("review-toolbar-comment"));
+    await pressKey(findTestId("review-toolbar-comment"), "Escape");
+    expect(document.activeElement).toBe(box);
   });
 
   it("opens on a double click without picking the word under it", async () => {

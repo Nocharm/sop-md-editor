@@ -34,6 +34,12 @@
   stroke-width: 2.6;
 }
 
+/* 흐름도 전체를 고르는 중 — 쓰기 시작하면 다른 블록처럼 위의 테두리(data-review-current)가 이어받는다 */
+.md-doc .md-flow[data-review-picked] {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
 /* 글쇠로 옮겨 온 상자 — <g>의 outline은 브라우저마다 그리는 자리가 달라 초점도 테두리로 보인다 */
 .md-doc :is(.md-flow-box, .md-flow-label):focus-visible {
   outline: none;
@@ -45,11 +51,11 @@
 }
 
 /* 누르면 골라진다(lib/use-flow-texts.ts가 고를 수 있을 때만 단다) */
-.md-doc .md-flow [role="button"] {
+.md-doc .md-flow[role="group"] {
   cursor: pointer;
 }
 
-/* 두 번 누르면 그리기 창이 열리는 상자를 눌러 뜨는 도구 — 둘째 누름이 올 동안(0.3초) 숨어 있는다. 숨은 동안은 눌리지도 않는다 */
+/* 두 번 누르면 그리기 창이 열리는 흐름도를 눌러 뜨는 도구 — 둘째 누름이 올 동안(0.3초) 숨어 있는다. 숨은 동안은 눌리지도 않는다 */
 .review-toolbar-late {
   animation: review-toolbar-wait 0.3s step-end;
 }

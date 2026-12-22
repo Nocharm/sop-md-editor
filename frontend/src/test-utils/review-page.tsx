@@ -117,15 +117,19 @@ export async function selectText(from: string, to: string = from): Promise<void>
   await settle();
 }
 
-/** 누름 하나 — 브라우저의 차례 그대로(포인터 · 마우스 · 클릭), 빈 곳을 누르면 고르기가 풀리는 것까지. detail은 몇 번째 누름인지 */
+/** 누름 하나 — 브라우저의 차례 그대로(포인터 · 마우스 · 클릭), 다른 곳을 누르면 고르기가 풀리는 것까지. detail은 몇 번째 누름인지 */
 export async function pressOn(target: Element, detail = 1): Promise<void> {
+  const init = { bubbles: true, cancelable: true, detail };
   await act(async () => {
-    target.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    const isAllowed = target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail }));
-    if (isAllowed) document.getSelection()?.removeAllRanges(); // 막지 않은 누름은 앞의 고르기를 푼다
-    target.dispatchEvent(new Event("pointerup", { bubbles: true }));
-    target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, detail }));
-    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
+    target.dispatchEvent(new MouseEvent("pointerdown", init));
+    const isAllowed = target.dispatchEvent(new MouseEvent("mousedown", init));
+    const selection = document.getSelection();
+    const picked = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+    const isOnPicked = Array.from(target.childNodes).some((node) => node instanceof Text && picked?.intersectsNode(node));
+    if (isAllowed && !isOnPicked) selection?.removeAllRanges(); // 골라 둔 글자 위를 누르면 풀리지 않는다 — 두 번 눌러도 낱말로 바뀌지 않는다(크롬)
+    target.dispatchEvent(new MouseEvent("pointerup", init));
+    target.dispatchEvent(new MouseEvent("mouseup", init));
+    target.dispatchEvent(new MouseEvent("click", init));
   });
   await settle();
 }
