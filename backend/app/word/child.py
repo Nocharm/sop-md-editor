@@ -31,6 +31,7 @@ def main() -> None:
     try:
         config, data = _read_request(0)
         _limit_memory(config["memory_mib"])
+        _limit_process()
         limits = _read_limits(config["limits"])
         if len(data) > limits.max_file_bytes:
             reply.refuse(wire.STATUS_REJECTED, "too_large", "file", limits.max_file_bytes)
@@ -132,3 +133,17 @@ def _limit_memory(memory_mib: object) -> None:
     if hard != resource.RLIM_INFINITY:
         limit = min(limit, hard)  # 이미 더 낮은 상한이 있으면 올릴 수 없다(ValueError)
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+
+def _limit_process() -> None:
+    """요청을 다 읽은 뒤 새 프로세스 · 파일 쓰기를 막는다(리눅스) — 자식이 부모와 같은 사용자라 뚫리면 `/proc/<pid>/environ`을 읽거나 파일을 쓸 수 있다.
+    RLIMIT_NPROC 0은 fork · 스레드를 막고, RLIMIT_FSIZE 0은 일반 파일 쓰기를 막는다(파이프 쓰기는 그대로 — 답은 파이프로 나간다).
+    SIGXFSZ는 무시해 쓰기 시도가 조용한 종료가 아니라 OSError로 보이게 한다. 한도는 하향만 한다(hard도 0)."""
+    if not sys.platform.startswith("linux"):
+        return
+    import resource  # noqa: PLC0415 -- 리눅스에만 있는 모듈
+    import signal  # noqa: PLC0415
+
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))

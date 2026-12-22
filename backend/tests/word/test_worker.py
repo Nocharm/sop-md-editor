@@ -160,12 +160,11 @@ def test_the_child_starts_with_a_clean_environment(tmp_path: Path, monkeypatch: 
     for name, value in SECRETS.items():
         monkeypatch.setenv(name, value)
     monkeypatch.chdir(tmp_path)
-    report = tmp_path / "env.txt"
 
-    outcome = run("dump_environment", str(report).encode())
+    outcome = run("dump_environment")
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
-    seen = report.read_text(encoding="utf-8")
+    seen = outcome.value.sources[0].text
     assert not any(secret in seen for secret in SECRETS.values()) and not any(name in seen for name in SECRETS)
     names = set(re.search(r"os.environ=(.*)", seen).group(1).split(","))  # type: ignore[union-attr]
     assert names <= set(worker.CHILD_ENV_KEEP) | set(worker.CHILD_ENV_FIXED) | {"__CF_USER_TEXT_ENCODING"}  # 마지막은 맥 런타임이 스스로 더한다
@@ -177,12 +176,11 @@ def test_the_child_starts_with_a_clean_environment(tmp_path: Path, monkeypatch: 
 def test_the_first_environment_of_the_child_has_no_secret_either(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for name, value in SECRETS.items():
         monkeypatch.setenv(name, value)
-    report = tmp_path / "env.txt"
 
-    run("dump_environment", str(report).encode())
+    seen = run("dump_environment").value.sources[0].text
 
-    assert "proc=" in report.read_text(encoding="utf-8")  # 위 시험이 `proc=` 줄에 시크릿이 없음을 이미 봤다 — 여기서는 그 줄이 실제로 읽혔음을 못 박는다
-    assert not any(secret in report.read_text(encoding="utf-8") for secret in SECRETS.values())
+    assert "proc=" in seen  # 처음 환경(/proc/self/environ)이 실제로 읽혔다
+    assert not any(secret in seen for secret in SECRETS.values())
 
 
 # --- 기한과 프로세스 정리 ---
@@ -256,15 +254,6 @@ def test_a_hung_child_with_a_grandchild_is_killed_as_a_group_at_the_deadline(tmp
     assert is_gone(grandchild_pid) and is_gone(child_pid)
 
 
-def test_a_target_that_spawns_a_process_leaves_nothing_behind(tmp_path: Path) -> None:
-    pids = tmp_path / "pids.txt"
-
-    outcome = run("write_pid_and_spawn_grandchild", str(pids).encode(), timeout_s=2)
-
-    assert (outcome.outcome, outcome.code) == ("failed", worker.TIMEOUT)
-    assert all(is_gone(int(pid)) for pid in pids.read_text(encoding="utf-8").split())
-
-
 # --- 답을 믿지 않는다 ---
 
 
@@ -308,3 +297,90 @@ def test_a_picture_the_child_cuts_short_is_crashed() -> None:
     outcome = run_child("blob_shorter_than_declared", timeout_s=20)
 
     assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_NPROC · RLIMIT_FSIZE는 리눅스에서만 건다")
+def test_after_reading_the_request_the_child_can_neither_fork_nor_write_files() -> None:
+    outcome = run("try_forbidden_things")
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    assert dict(outcome.value.counts) == {"fork_blocked": 1, "write_blocked": 1}  # type: ignore[union-attr]
+    # 파이프 쓰기는 된다 — 위에서 답이 돌아왔다
+
+
+def test_a_long_title_passes_the_wire() -> None:
+    outcome = run("long_title")
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", None)
+    assert len(outcome.value.meta[0].value) == len("긴 제목 " * 5000)  # type: ignore[union-attr]
+
+
+def test_the_shape_of_the_json_is_checked_before_any_picture_is_waited_for() -> None:
+    started = time.monotonic()
+    outcome = run_child("bad_shape_with_big_blob_promise", timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
+    assert time.monotonic() - started < 10  # 1.5억 바이트를 약속했지만 그림을 받으러 가지 않았다
+
+
+def test_the_parent_measures_the_picture_hash_itself() -> None:
+    outcome = run_child("sha_lies", timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
+
+
+def test_control_characters_in_a_refusal_code_are_a_parse_error() -> None:
+    outcome = run_child("control_char_refusal", timeout_s=20)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.PARSE_ERROR)
+    assert "FORGED" not in repr(outcome)
+
+
+def test_reading_one_byte_at_a_time_does_not_cost_an_object_per_byte() -> None:
+    import threading
+    import tracemalloc
+
+    size = 300_000
+    reader, writer = os.pipe()
+    os.set_blocking(reader, False)
+
+    class Process:  # _read_exact가 보는 것만
+        stdout = os.fdopen(reader, "rb", buffering=0)
+
+        def poll(self) -> None:
+            return None
+
+    def drip() -> None:
+        for _ in range(size):
+            os.write(writer, b"x")
+        os.close(writer)
+
+    thread = threading.Thread(target=drip)
+    tracemalloc.start()
+    thread.start()
+    data = worker._read_exact(Process(), size, time.monotonic() + 60)  # type: ignore[arg-type]
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    thread.join()
+
+    assert data == b"x" * size
+    assert peak < size * 8  # 목록에 모으면 조각마다 개체(약 34바이트)가 들어 30배쯤이다
+
+
+def test_waiting_works_for_descriptors_above_1024() -> None:
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < 1500:
+        pytest.skip("기술자 한도가 낮다")
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 2048), hard))
+    reader, writer = os.pipe()
+    high = os.dup2(reader, 1500)
+    try:
+        assert worker._wait_for(high, worker.select.POLLIN, 0.01) is False
+        os.write(writer, b"x")
+        assert worker._wait_for(high, worker.select.POLLIN, 1) is True
+    finally:
+        for fd in (high, reader, writer):
+            os.close(fd)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))

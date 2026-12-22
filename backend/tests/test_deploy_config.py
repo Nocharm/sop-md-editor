@@ -97,8 +97,9 @@ def test_word_import_result_caps_leave_room_in_the_backend_memory_limit() -> Non
     from app.word.worker import META_MEMORY_FACTOR, MAX_META_BYTES
 
     limit = read_memory_bytes(load_compose()["services"]["backend"]["deploy"]["resources"]["limits"]["memory"])
-    needed = MAX_META_BYTES * META_MEMORY_FACTOR + MAX_IMAGE_BYTES
-    assert needed <= limit // 2, "lower MAX_META_BYTES (app/word/worker.py) or MAX_IMAGE_BYTES (app/word/types.py), or raise the backend memory limit"
+    # 꼴을 보고 JSON 사전을 버린 뒤에야 그림을 받으므로 둘은 겹치지 않는다 — 따로 센다
+    assert MAX_META_BYTES * META_MEMORY_FACTOR <= limit // 2, "lower MAX_META_BYTES (app/word/worker.py) or raise the backend memory limit"
+    assert MAX_IMAGE_BYTES <= limit // 2, "lower MAX_IMAGE_BYTES (app/word/types.py) or raise the backend memory limit"
 
 
 def test_nginx_gives_the_hr_sync_routes_time_for_both_feeds() -> None:

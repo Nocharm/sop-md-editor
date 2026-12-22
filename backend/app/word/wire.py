@@ -29,9 +29,12 @@ MAX_BLOCK_IDS = 20_000  # 그림 하나가 쓰인 블록 수
 MAX_SOURCE_CHARS = 1_000_000  # 언어 하나의 원문 — 업무 한도(50만 자)의 두 배로 넉넉히, 그 위는 꼴이 틀린 것
 MAX_SHORT_CHARS = 64
 MAX_TEXT_CHARS = 2_000
+MAX_META_VALUE_CHARS = 100_000  # 문서 머리 한 칸(제목 등) — 긴 제목 하나로 문서 전체가 거절되지 않게 넉넉히(전체 JSON은 worker.MAX_META_BYTES로 이미 묶인다)
 MAX_INT = 2**31 - 1
 _HEX64_RE = re.compile(r"[0-9a-f]{64}")
 _WORD_RE = re.compile(r"[a-z][a-z0-9_]*")
+_ASSET_ID_RE = re.compile(r"a-[0-9a-z]{1,62}")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # 줄바꿈 · 제어 글자 — 까닭 코드 · 이름이 로그 줄을 가르거나 속이지 않게
 
 
 class WireError(ValueError):
@@ -58,6 +61,14 @@ def _check_str(value: object, max_chars: int, where: str) -> str:
     except UnicodeEncodeError as error:
         raise WireError(f"{where}: bad string") from error
     return value
+
+
+def _check_label(value: object, max_chars: int, where: str) -> str:
+    """이름 · 코드 · 표지 같은 짧은 글 — 제어 글자가 없다."""
+    text = _check_str(value, max_chars, where)
+    if _CONTROL_RE.search(text) is not None:
+        raise WireError(f"{where}: control character")
+    return text
 
 
 def _check_int(value: object, low: int, high: int, where: str) -> int:
@@ -126,22 +137,25 @@ def build_refusal(document: dict[str, object]) -> RefusalNote:
     limit = entry["limit"]
     error_class = entry["error_class"]
     return RefusalNote(
-        code=_check_str(entry["code"], MAX_SHORT_CHARS, "refusal.code"),
-        what=_check_str(entry["what"], MAX_SHORT_CHARS, "refusal.what"),
+        code=_check_label(entry["code"], MAX_SHORT_CHARS, "refusal.code"),
+        what=_check_label(entry["what"], MAX_SHORT_CHARS, "refusal.what"),
         limit=None if limit is None else _check_int(limit, 0, 2**62, "refusal.limit"),
-        error_class=None if error_class is None else _check_str(error_class, MAX_SHORT_CHARS, "refusal.error_class"),
+        error_class=None if error_class is None else _check_label(error_class, MAX_SHORT_CHARS, "refusal.error_class"),
     )
 
 
-def build_draft(document: dict[str, object], blobs: list[bytes]) -> ImportDraft:
-    """머리 JSON + 그림 덩이 → ImportDraft — 칸마다 꼴을 보고 어긋나면 WireError."""
+def build_draft(document: dict[str, object], blobs: list[bytes] | None) -> ImportDraft:
+    """머리 JSON + 그림 덩이 → ImportDraft — 칸마다 꼴을 보고 어긋나면 WireError.
+
+    blobs가 None이면 그림 바이트 없이 꼴만 본다(부모가 그림을 받기 전에 JSON 전체를 먼저 검사하고 사전을 버리려고) — 그림 data는 b""이고 받은 뒤 dataclasses.replace로 채운다.
+    """
     entry = _check_object(document, ("layout", "sources", "meta", "report", "images", "icons", "counts"), "draft")
     sources = tuple(
         DraftSource(lang=_check_word(item["lang"], "sources.lang"), text=_check_str(item["text"], MAX_SOURCE_CHARS, "sources.text"))
         for item in (_check_object(raw, ("lang", "text"), "sources") for raw in _check_list(entry["sources"], MAX_SOURCES, "sources"))
     )
     meta = tuple(
-        DraftField(name=_check_str(item["name"], MAX_SHORT_CHARS, "meta.name"), value=_check_str(item["value"], MAX_TEXT_CHARS, "meta.value"), origin=_check_str(item["origin"], MAX_SHORT_CHARS, "meta.origin"))
+        DraftField(name=_check_label(item["name"], MAX_SHORT_CHARS, "meta.name"), value=_check_str(item["value"], MAX_META_VALUE_CHARS, "meta.value"), origin=_check_label(item["origin"], MAX_SHORT_CHARS, "meta.origin"))
         for item in (_check_object(raw, ("name", "value", "origin"), "meta") for raw in _check_list(entry["meta"], MAX_META_FIELDS, "meta"))
     )
     report = []
@@ -152,29 +166,31 @@ def build_draft(document: dict[str, object], blobs: list[bytes]) -> ImportDraft:
             raise WireError("report.level: bad value")
         report.append(
             ReportItem(
-                code=_check_word(item["code"], "report.code"), level=level, block_id=_check_str(item["block_id"], MAX_SHORT_CHARS, "report.block_id"),
+                code=_check_word(item["code"], "report.code"), level=level, block_id=_check_label(item["block_id"], MAX_SHORT_CHARS, "report.block_id"),
                 text=_check_str(item["text"], MAX_TEXT_CHARS, "report.text"), count=_check_int(item["count"], 0, MAX_INT, "report.count"),
             )
         )
     images_raw = _check_list(entry["images"], MAX_BLOBS, "images")
-    if len(images_raw) != len(blobs):
+    if blobs is not None and len(images_raw) != len(blobs):
         raise WireError("images: blob count differs")
     images = []
-    for raw, blob in zip(images_raw, blobs, strict=True):
+    for index, raw in enumerate(images_raw):
+        blob = blobs[index] if blobs is not None else None
         item = _check_object(raw, ("asset_id", "sha256", "kind", "width_mm", "block_ids", "size"), "images")
         width = item["width_mm"]
-        if isinstance(width, bool) or not isinstance(width, int | float) or not math.isfinite(width) or not 0 <= width <= 100_000:
-            raise WireError("images.width_mm: bad number")
-        if _check_int(item["size"], 0, MAX_INT, "images.size") != len(blob):
+        if isinstance(width, bool) or not isinstance(width, int | float) or (isinstance(width, float) and not math.isfinite(width)) or not 0 <= width <= 100_000:
+            raise WireError("images.width_mm: bad number")  # 큰 정수는 float로 바꾸지 않고 범위만 견준다(OverflowError 방지)
+        if _check_int(item["size"], 0, MAX_INT, "images.size") != (len(blob) if blob is not None else item["size"]):
             raise WireError("images.size: differs from the blob")
         sha256 = _check_str(item["sha256"], 64, "images.sha256")
-        if _HEX64_RE.fullmatch(sha256) is None:
-            raise WireError("images.sha256: bad value")
+        asset_id = _check_str(item["asset_id"], MAX_SHORT_CHARS, "images.asset_id")
+        if _HEX64_RE.fullmatch(sha256) is None or _ASSET_ID_RE.fullmatch(asset_id) is None:
+            raise WireError("images.sha256 / asset_id: bad value")
         images.append(
             DraftImage(
-                asset_id=_check_str(item["asset_id"], MAX_SHORT_CHARS, "images.asset_id"), sha256=sha256, kind=_check_str(item["kind"], 16, "images.kind"),
-                width_mm=float(width), block_ids=tuple(_check_str(b, MAX_SHORT_CHARS, "images.block_ids") for b in _check_list(item["block_ids"], MAX_BLOCK_IDS, "images.block_ids")),
-                data=blob,
+                asset_id=asset_id, sha256=sha256, kind=_check_label(item["kind"], 16, "images.kind"), width_mm=float(width),
+                block_ids=tuple(_check_label(b, MAX_SHORT_CHARS, "images.block_ids") for b in _check_list(item["block_ids"], MAX_BLOCK_IDS, "images.block_ids")),
+                data=blob if blob is not None else b"",
             )
         )
     icons = []
@@ -183,13 +199,13 @@ def build_draft(document: dict[str, object], blobs: list[bytes]) -> ImportDraft:
         sha256 = _check_str(item["sha256"], 64, "icons.sha256")
         if _HEX64_RE.fullmatch(sha256) is None:
             raise WireError("icons.sha256: bad value")
-        icons.append(DraftIcon(sha256=sha256, key=_check_str(item["key"], MAX_SHORT_CHARS, "icons.key"), count=_check_int(item["count"], 0, MAX_INT, "icons.count")))
+        icons.append(DraftIcon(sha256=sha256, key=_check_label(item["key"], MAX_SHORT_CHARS, "icons.key"), count=_check_int(item["count"], 0, MAX_INT, "icons.count")))
     counts = []
     for raw in _check_list(entry["counts"], MAX_COUNTS, "counts"):
         pair = _check_list(raw, 2, "counts")
         if len(pair) != 2:
             raise WireError("counts: bad pair")
-        counts.append((_check_str(pair[0], MAX_SHORT_CHARS, "counts.name"), _check_int(pair[1], 0, 2**62, "counts.value")))
+        counts.append((_check_label(pair[0], MAX_SHORT_CHARS, "counts.name"), _check_int(pair[1], 0, 2**62, "counts.value")))
     return ImportDraft(
         layout=_check_word(entry["layout"], "layout"), sources=sources, meta=meta, report=tuple(report), images=tuple(images), icons=tuple(icons), counts=tuple(counts),
     )

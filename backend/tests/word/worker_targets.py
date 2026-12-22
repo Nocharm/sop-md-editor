@@ -6,7 +6,7 @@ import sys
 import time
 from typing import NoReturn
 
-from app.word.draft import ImportDraft
+from app.word.draft import DraftField, DraftSource, ImportDraft
 from app.word.types import WordLimits, WordRejected
 
 SECRET = "Synthetic secret sentence from the document"
@@ -58,22 +58,34 @@ def allocate_a_lot(data: bytes, limits: WordLimits, **_rest: object) -> NoReturn
 
 
 def dump_environment(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
-    """data가 가리키는 파일에 자식이 본 환경을 적는다 — 리눅스에서는 처음 환경(/proc/self/environ)까지."""
+    """자식이 본 환경을 원문 글로 돌려준다(리눅스에서는 처음 환경 /proc/self/environ까지) — 자식은 파일을 쓸 수 없다."""
     names = sorted(os.environ)
     lines = ["os.environ=" + ",".join(names)]
     if sys.platform.startswith("linux"):
         with open("/proc/self/environ", "rb") as handle:
             lines.append("proc=" + handle.read().replace(b"\0", b"\n").decode("utf-8", "replace"))
     lines.append(f"cwd={os.getcwd()} path0={sys.path[0]} flags={sys.flags.isolated}")
-    with open(data.decode(), "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines))
-    return tiny_draft()
+    return ImportDraft(layout="ko_only", sources=(DraftSource("ko", "\n".join(lines)),), meta=(), report=(), images=(), icons=(), counts=())
 
 
-def write_pid_and_spawn_grandchild(data: bytes, limits: WordLimits, **_rest: object) -> NoReturn:
-    """자식과 손자(오래 사는 sleep)의 pid를 data가 가리키는 파일에 적고 멈춘다."""
-    grandchild = subprocess.Popen(["sleep", "300"])  # noqa: S603, S607 -- 시험용
-    with open(data.decode(), "w", encoding="utf-8") as handle:
-        handle.write(f"{os.getpid()} {grandchild.pid}")
-    while True:
-        time.sleep(60)
+def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
+    """리눅스에서 요청을 읽은 뒤의 자식이 새 프로세스를 만들거나 파일에 쓸 수 있는지 — 결과를 counts에 적는다(1 = 막힘)."""
+    results = {}
+    try:
+        subprocess.Popen(["true"]).wait()  # noqa: S603, S607 -- 시험용
+        results["fork_blocked"] = 0
+    except OSError:
+        results["fork_blocked"] = 1
+    try:
+        with open("/tmp/smde-word-fsize-test", "wb") as handle:  # noqa: S108 -- 시험용
+            handle.write(b"x")
+            handle.flush()
+        results["write_blocked"] = 0
+    except OSError:
+        results["write_blocked"] = 1
+    return ImportDraft(layout="ko_only", sources=(), meta=(), report=(), images=(), icons=(), counts=tuple(sorted(results.items())))
+
+
+def long_title(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
+    """제목이 2,000자를 훨씬 넘는 문서 — 문서 전체가 parse_error가 되면 안 된다."""
+    return ImportDraft(layout="ko_only", sources=(), meta=(DraftField("title", "긴 제목 " * 5000, "line"),), report=(), images=(), icons=(), counts=())

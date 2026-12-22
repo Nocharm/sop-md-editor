@@ -7,10 +7,14 @@
 - 기한: 시작부터 끝까지 한 단조 시계가 덮는다. 부모의 읽기 · 쓰기는 막히지 않는 파이프 + select라 자식이 죽는 것에 기대지 않는다 — 자식이 안 읽어도 · 답을 보내다
   멈춰도 · 손자 프로세스가 파이프를 쥐고 있어도 기한에 돌아온다. 끝낼 때는 어떤 길이든 프로세스 묶음째(`os.killpg`) 죽인다(POSIX — 서버 리눅스와 맥).
 - 자식 stderr는 버리고(자식 안에서 stdout도 막는다), 로그에는 까닭 코드와 예외 클래스 이름만 남는다.
+W5 주의: 기다리던 코루틴이 취소돼도 스레드와 자식은 기한까지 돈다 — "동시 1"은 `asyncio.Semaphore`가 아니라 이 호출을 감싼 스레드 안의 잠금으로 건다.
 출처: sop-archivist backend/app/sop/extract/worker.py의 기한 · 정리 구조 (2026-12-22 복사 후 수정).
 """
 
 import asyncio
+import dataclasses
+import hashlib
+import io
 import json
 import os
 import select
@@ -30,7 +34,7 @@ from app.word.types import TOO_LARGE, WordLimits
 WORKER_TIMEOUT_SECONDS = 60  # 시작부터 끝까지 — 넘으면 자식을 묶음째 죽이고 timeout
 WORKER_MEMORY_MIB = 1024  # 리눅스 RLIMIT_AS(가상 메모리) — 넘는 할당은 MemoryError가 된다(맥은 걸지 않는다)
 MAX_META_BYTES = 8 * 1024 * 1024  # 답의 머리 JSON 크기 — 두 언어 원문(언어마다 50만 자) + 보고 + 수가 들고 글이 한글이어도 이 안이다
-META_MEMORY_FACTOR = 8  # JSON을 풀면 바이트의 몇 배가 메모리를 쓰는가(블록 표지 수십만 개의 최악이 실측 4.3배, 여유를 두고 8) — tests/test_deploy_config.py가 backend 메모리 절반과 대조한다
+META_MEMORY_FACTOR = 40  # 못된 JSON(작은 값이 빽빽한 것)을 풀면 바이트의 몇 배가 메모리를 쓰는가 — 정상 문서는 4.3배, 자식이 일부러 짠 최악은 약 40배(검토 재현). 그림과는 따로 센다: 꼴을 보고 사전을 버린 뒤에야 그림을 받는다 — tests/test_deploy_config.py가 backend 메모리 절반과 대조한다
 EXIT_GRACE_SECONDS = 5  # 묶음을 죽인 뒤 자식을 거두는 데 기다리는 시간
 POLL_SECONDS = 0.2  # select가 깨어 자식이 살아 있는지 보는 간격
 CHILD_ENV_KEEP = ("PATH", "LANG", "LC_ALL", "LC_CTYPE")  # 부모 환경에서 자식에게 넘기는 것 — 시크릿(DB · SMTP · 토큰)은 자식에게 필요 없다
@@ -136,6 +140,13 @@ def _build_environment() -> dict[str, str]:
     return environment
 
 
+def _wait_for(fd: int, event: int, seconds: float) -> bool:
+    """기술자가 준비됐는가 — poll이라 기술자 번호가 1024를 넘어도 된다(select는 넘으면 ValueError)."""
+    poller = select.poll()
+    poller.register(fd, event)
+    return bool(poller.poll(max(0, int(seconds * 1000))))
+
+
 def _send_request(process: subprocess.Popen[bytes], parts: tuple[bytes, ...], deadline: float) -> None:
     """요청을 막히지 않는 쓰기로 보낸다 — 자식이 안 읽으면 기한에 timeout. 자식이 먼저 닫으면(큰 파일을 거절하고 끝남) 쓰기만 멈추고 답을 읽는다."""
     assert process.stdin is not None  # noqa: S101
@@ -146,8 +157,7 @@ def _send_request(process: subprocess.Popen[bytes], parts: tuple[bytes, ...], de
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise _Failed(TIMEOUT)
-            _, writable, _ = select.select([], [fd], [], min(remaining, POLL_SECONDS))
-            if writable:
+            if _wait_for(fd, select.POLLOUT, min(remaining, POLL_SECONDS)):
                 try:
                     view = view[os.write(fd, view[:_CHUNK]) :]
                 except BlockingIOError:
@@ -159,27 +169,27 @@ def _send_request(process: subprocess.Popen[bytes], parts: tuple[bytes, ...], de
 
 
 def _read_exact(process: subprocess.Popen[bytes], size: int, deadline: float) -> bytes:
-    """막히지 않는 읽기 + 단조 시계 — 자식이 안 보내도 · 손자가 파이프를 쥐어 EOF가 안 와도 기한에 돌아온다."""
+    """막히지 않는 읽기 + 단조 시계 — 자식이 안 보내도 · 손자가 파이프를 쥐어 EOF가 안 와도 기한에 돌아온다.
+    받은 조각은 BytesIO에 쓴다 — 목록에 모았다가 잇는 방식은 1바이트씩 흘리는 자식에게 조각마다 개체 하나(수십 배)가 든다."""
     assert process.stdout is not None  # noqa: S101
     fd = process.stdout.fileno()
-    chunks: list[bytes] = []
+    out = io.BytesIO()
     while size > 0:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise _Failed(TIMEOUT)
-        readable, _, _ = select.select([fd], [], [], min(remaining, POLL_SECONDS))
-        if readable:
+        if _wait_for(fd, select.POLLIN, min(remaining, POLL_SECONDS)):
             try:
                 chunk = os.read(fd, min(size, 1 << 20))
             except BlockingIOError:
                 continue
-            if not chunk:  # EOF — 자식이 닫았는데 덜 보냈다
+            if not chunk:  # EOF — 자식이 닫았는데 덜 보냈다(POLLHUP도 여기로 온다)
                 raise _Failed(CRASHED)
-            chunks.append(chunk)
+            out.write(chunk)
             size -= len(chunk)
-        elif process.poll() is not None and not select.select([fd], [], [], 0)[0]:
+        elif process.poll() is not None and not _wait_for(fd, select.POLLIN, 0):
             raise _Failed(CRASHED)  # 자식은 갔고 읽을 것이 없다(손자가 파이프를 쥐고 있어도 기다리지 않는다)
-    return b"".join(chunks)
+    return out.getvalue()
 
 
 def _receive_outcome(process: subprocess.Popen[bytes], deadline: float, limits: WordLimits, max_meta_bytes: int) -> WorkerOutcome:
@@ -191,25 +201,29 @@ def _receive_outcome(process: subprocess.Popen[bytes], deadline: float, limits: 
     meta = _read_exact(process, meta_size, deadline)
     try:
         document = wire.parse_meta(meta)
+        del meta
         if status != wire.STATUS_OK:
             note = wire.build_refusal(document)
             return WorkerOutcome("rejected" if status == wire.STATUS_REJECTED else "failed", note.code, note.what, note.limit, None, note.error_class)
         sizes = wire.list_blob_sizes(document)
         if len(sizes) != blob_count:
             raise wire.WireError("images: count differs from the head")
-    except (wire.WireError, ValueError) as error:
+        draft = wire.build_draft(document, None)  # 그림을 받기 전에 JSON 전체의 꼴을 보고, 원래 사전은 버린다 — 그림 메모리와 겹치지 않게
+        del document
+    except (wire.WireError, ValueError, ArithmeticError, TypeError, RecursionError) as error:
         return WorkerOutcome("failed", PARSE_ERROR, error_class=type(error).__name__)
-    remaining_bytes = limits.max_image_bytes  # 남은 한도를 하나씩 빼며 받는다 — 머리가 거짓말한 큰 크기를 믿고 기다리지 않는다
-    blobs = []
+    remaining_bytes = limits.max_image_bytes  # 남은 한도를 하나씩 빼며 본다 — 머리가 거짓말한 큰 크기를 믿고 기다리지 않는다(받기 전에 모두 센다)
     for size in sizes:
         if size > remaining_bytes:
             return WorkerOutcome("failed", RESULT_TOO_LARGE, "images", limits.max_image_bytes)
         remaining_bytes -= size
-        blobs.append(_read_exact(process, size, deadline))
-    try:
-        return WorkerOutcome("ok", value=wire.build_draft(document, blobs))
-    except (wire.WireError, ValueError, TypeError, RecursionError) as error:
-        return WorkerOutcome("failed", PARSE_ERROR, error_class=type(error).__name__)
+    images = []
+    for image, size in zip(draft.images, sizes, strict=True):
+        data = _read_exact(process, size, deadline)
+        if hashlib.sha256(data).hexdigest() != image.sha256:  # 자식이 적은 해시를 믿지 않고 다시 잰다
+            return WorkerOutcome("failed", PARSE_ERROR, error_class="WireError")
+        images.append(dataclasses.replace(image, data=data))
+    return WorkerOutcome("ok", value=dataclasses.replace(draft, images=tuple(images)))
 
 
 def _stop_group(process: subprocess.Popen[bytes]) -> None:

@@ -74,6 +74,10 @@ def bad_documents() -> dict[str, dict[str, object]]:
     mutate("counts_pair", lambda d: d.update(counts=[["a", 1, 2]]))
     mutate("counts_value_text", lambda d: d.update(counts=[["a", "1"]]))
     mutate("icons_key_int", lambda d: d["icons"][0].update(key=1))  # type: ignore[index]
+    mutate("control_char_in_block_id", lambda d: d["report"][0].update(block_id="b-1\nforged"))  # type: ignore[index]
+    mutate("control_char_in_kind", lambda d: d["images"][0].update(kind="png\x1b[2J"))  # type: ignore[index]
+    mutate("asset_id_not_a_mark", lambda d: d["images"][0].update(asset_id="../../x"))  # type: ignore[index]
+    mutate("huge_int_width", lambda d: d["images"][0].update(width_mm=10**400))  # type: ignore[index]
     mutate("layout_not_a_name", lambda d: d.update(layout="../x"))
     return cases
 
@@ -115,3 +119,27 @@ def test_a_refusal_note_is_checked_like_everything_else() -> None:
     for bad in ('{"code":5,"what":"","limit":null,"error_class":null}', '{"code":"a","what":"","limit":-1,"error_class":null}', '{"code":"a"}'):
         with pytest.raises(wire.WireError):
             wire.build_refusal(json.loads(bad))
+
+
+def test_a_long_title_and_other_long_header_fields_pass() -> None:
+    draft = make_draft()
+    long_meta = (DraftField("title", "긴 제목 " * 5000, "line"),)
+
+    assert roundtrip(ImportDraft(draft.layout, draft.sources, long_meta, draft.report, draft.images, draft.icons, draft.counts)).meta == long_meta
+    with pytest.raises(wire.WireError):
+        wire.build_draft(wire.parse_meta(wire.encode_draft(ImportDraft("ko_only", (), (DraftField("title", "x" * (wire.MAX_META_VALUE_CHARS + 1), ""),), (), (), (), ()))[0]), [])
+
+
+def test_the_shape_can_be_checked_without_the_pictures() -> None:
+    meta, blobs = wire.encode_draft(make_draft())
+
+    shape_only = wire.build_draft(wire.parse_meta(meta), None)
+
+    assert [i.data for i in shape_only.images] == [b"", b""]
+    assert [i.sha256 for i in shape_only.images] == [i.sha256 for i in make_draft().images]
+    assert blobs  # 그림 바이트는 따로 간다
+
+
+def test_a_refusal_note_with_a_control_character_is_refused() -> None:
+    with pytest.raises(wire.WireError):
+        wire.build_refusal({"code": "a\nb", "what": "", "limit": None, "error_class": None})

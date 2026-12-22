@@ -69,6 +69,9 @@ def main() -> None:
         "surrogate_text": lambda: send(out, wire.STATUS_OK, draft_meta([]).replace(b'"sources": []', b'"sources": [{"lang": "ko", "text": "\\ud800"}]'), 0),
         "refusal_with_garbage": lambda: send(out, wire.STATUS_REJECTED, b'{"code":5,"what":"","limit":null,"error_class":null}', 0),
         "two_blobs_over_limit": lambda: send(out, wire.STATUS_OK, draft_meta([image(600), image(600)]), 2, [b"a" * 600, b"b" * 600]),
+        "sha_lies": lambda: send(out, wire.STATUS_OK, draft_meta([image(3)]), 1, [b"abc"]),
+        "bad_shape_with_big_blob_promise": lambda: (send(out, wire.STATUS_OK, draft_meta([image(150_000_000)]).replace(b'"sources": []', b'"sources": "nope"'), 1), hang()),
+        "control_char_refusal": lambda: send(out, wire.STATUS_FAILED, b'{"code":"a\\nFORGED LOG LINE","what":"","limit":null,"error_class":null}', 0),
         "blob_shorter_than_declared": lambda: (send(out, wire.STATUS_OK, draft_meta([image(5)]), 1, [b"abc"]), os._exit(0)),
     }
     behaviours[mode]()
