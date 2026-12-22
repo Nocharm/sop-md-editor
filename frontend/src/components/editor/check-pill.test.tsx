@@ -173,3 +173,36 @@ describe("CheckPill", () => {
     expect(hasTestId("check-item-119")).toBe(true);
   });
 });
+
+describe("CheckPill — AI suspicions", () => {
+  const SUSPECT: Issue = { code: "ai_suspect", severity: "suspect", line: 6, args: { mine: "Do not", other: "한다" }, block_id: "b-1", fix: [] };
+
+  it("counts suspicions on their own, not as warnings, and does not change the pill's weight", async () => {
+    await mountPill([makeIssue("why_outside_list", "warn", 0), SUSPECT, { ...SUSPECT, line: 8 }]);
+    expect(readTestId("check-count-block")).toBe("Blocking 0");
+    expect(readTestId("check-count-warn")).toBe("Warnings 1");
+    expect(readTestId("check-count-suspect")).toBe("? Suspect 2");
+    expect(findTestId("check-pill").getAttribute("data-severity")).toBe("warn");
+  });
+
+  it("has no suspicion count at zero", async () => {
+    await mountPill();
+    expect(hasTestId("check-count-suspect")).toBe(false);
+  });
+
+  it("is not a warning when the only thing is a suspicion", async () => {
+    await mountPill([SUSPECT]);
+    expect(findTestId("check-pill").getAttribute("data-severity")).toBe("none");
+  });
+
+  it("lists suspicions last, with their own mark, and a button to the side-by-side view", async () => {
+    const handlers = await mountPill([SUSPECT, makeIssue("code_fence", "block", 2)]);
+    await clickTestId("check-pill");
+    expect(readTestId("check-item-0")).toContain("Blocking");
+    expect(readTestId("check-item-1")).toContain("Suspect");
+    expect(readTestId("check-item-1")).toContain("Do not / 한다");
+    expect(hasTestId("check-fix-1")).toBe(false); // 고칠 글이 없다 — 닫는 것은 짝 보기에서
+    await clickTestId("check-open-pairs-1");
+    expect(handlers.onOpenPairs).toHaveBeenCalledWith("b-1");
+  });
+});

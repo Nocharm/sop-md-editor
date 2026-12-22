@@ -1,4 +1,4 @@
-// 검사 알약 — 화면 오른쪽 아래에 막음 · 경고 수, 누르면 위로 검사 판(설계 개편 V1 · 6.6). 항목을 눌러 줄로 가도 판은 열린 채, Escape · 바깥 누름으로 닫는다.
+// 검사 알약 — 화면 오른쪽 아래에 막음 · 경고 수(AI 의심은 따로, 0이면 안 보임), 누르면 위로 검사 판(설계 개편 V1 · 6.6). 항목을 눌러 줄로 가도 판은 열린 채, Escape · 바깥 누름으로 닫는다.
 "use client";
 
 import { useId, useRef, useState } from "react";
@@ -33,7 +33,7 @@ export function CheckPill({ checks, canFix, onSelect, onFix, onOpenPairs }: Chec
   const boxRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
-  const { block, warn } = groupChecks(checks);
+  const { block, warn, suspect } = groupChecks(checks);
   const severity: PillSeverity = block.length > 0 ? "block" : warn.length > 0 ? "warn" : "none";
 
   useDismiss(boxRef, isOpen, (reason) => {
@@ -62,6 +62,16 @@ export function CheckPill({ checks, canFix, onSelect, onFix, onOpenPairs }: Chec
         <span data-testid="check-count-block">{t("check-panel.count-block", { count: block.length })}</span>
         <span aria-hidden="true">·</span>
         <span data-testid="check-count-warn">{t("check-panel.count-warn", { count: warn.length })}</span>
+        {/* AI 의심은 막음 · 경고와 따로 — 0이면 아예 없고, 있으면 점선 밑줄과 "?"로 가른다(색만으로 가르지 않는다) */}
+        {suspect.length > 0 ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span data-testid="check-count-suspect" className="border-b border-dashed border-ink-2">
+              <span aria-hidden="true">? </span>
+              {t("check-panel.count-suspect", { count: suspect.length })}
+            </span>
+          </>
+        ) : null}
         <Icon name={isOpen ? "chevron-down" : "chevron-up"} />
       </button>
       {isOpen ? <CheckPanel id={panelId} checks={checks} canFix={canFix} onSelect={onSelect} onFix={onFix} onOpenPairs={onOpenPairs} /> : null}

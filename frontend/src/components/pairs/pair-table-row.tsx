@@ -1,5 +1,5 @@
 // 짝 보기 표의 한 행 — 두 언어 칸(칸 두 번 누름은 그 자리를 편집 화면으로)과 AI 일(pair-row-ai), 고른 행에는 검사. 검사 · 초안은 서버가 보낸 값을 그린다.
-// 왼쪽 막대는 막음 danger · 경고 warn(막대 쪽 모서리 직각), 확인하지 않은 AI 초안이면 점선. memo — 묶음 하나가 와도 바뀐 행만 다시 그려지게, props는 글 · 수 · 참거짓이거나 그대로인 객체여야 한다.
+// 왼쪽 막대는 막음 danger · 경고 warn(막대 쪽 모서리 직각), 확인하지 않은 AI 초안이면 긴 점선, 닫지 않은 AI 의심이면 짧은 점(dotted)이고 행 아래 의심 한 줄(pair-suspect-note)이 붙는다. memo — 묶음 하나가 와도 바뀐 행만 다시 그려지게, props는 글 · 수 · 참거짓이거나 그대로인 객체여야 한다.
 "use client";
 
 import { memo } from "react";
@@ -10,11 +10,12 @@ import type { PairRow } from "@/lib/api-pairs";
 import { describeCheck } from "@/lib/check-model";
 import { useT } from "@/lib/i18n";
 import { LANG_ORDER } from "@/lib/lang-switch-model";
-import { hasDraft, listRowDrafts, type PairRequest, type RowWork } from "@/lib/pairs-model";
+import { hasDraft, hasOpenSuspect, listRowDrafts, type PairRequest, type RowWork } from "@/lib/pairs-model";
 import { revealRow } from "@/lib/row-view";
 import { isFocusFree } from "@/lib/use-focus-move";
 
 import { PairRowAi } from "./pair-row-ai";
+import { PairSuspectNote } from "./pair-suspect-note";
 
 /** 표의 격자 — 머리와 행이 같은 것을 쓴다. 단추 칸은 폭이 정해져 있어 행마다 글 칸의 폭이 같다(11rem — 영어의 "Confirm chapter (120)"이 한 줄에 드는 폭) */
 export const PAIR_GRID = {
@@ -39,7 +40,9 @@ function pickBand(row: PairRow): string {
   const isDraft = hasDraft(row);
   const style = isDraft ? "[border-left-style:dashed]" : "";
   if (row.issues.some((issue) => issue.severity === "block")) return `border-l-danger ${style}`;
-  return row.issues.length > 0 || isDraft ? `border-l-warn ${style}` : "border-l-transparent";
+  if (row.issues.length > 0 || isDraft) return `border-l-warn ${style}`;
+  // AI 의심은 경고도 막음도 아니다 — 색이 아니라 점(dotted)과 행 아래 "의심" 꼬리표로 가른다(초안은 dashed)
+  return hasOpenSuspect(row) ? "border-l-ink-2 [border-left-style:dotted]" : "border-l-transparent";
 }
 
 /** ?block으로 온 행이 그려질 때 한 번(함수가 모듈에 하나라 다시 그릴 때는 불리지 않는다) — 그사이 사람이 다른 곳을 쓰고 있으면 포커스를 빼앗지 않는다 */
@@ -62,6 +65,7 @@ export const PairTableRow = memo(function PairTableRow({ row, index, isSelected,
       data-row-id={blockId}
       data-selected={isSelected ? "true" : "false"}
       data-has-issues={issues.length > 0 ? "true" : "false"}
+      data-suspect={row.suspect === null ? "none" : row.suspect.dismissed_by === null ? "open" : "dismissed"}
       onClick={() => onRequest({ type: "select", blockId })}
       className={`scroll-mt-44 scroll-mb-4 border-b border-l-4 border-b-line last:border-b-0 focus-visible:-outline-offset-2! ${pickBand(row)} ${isSelected ? "bg-accent-soft" : ""}`}
     >
@@ -92,6 +96,7 @@ export const PairTableRow = memo(function PairTableRow({ row, index, isSelected,
           <PairRowAi blockId={blockId} index={index} drafts={listRowDrafts(row, writable)} work={work} canTab={isTabStop} onRequest={onRequest} />
         ) : null}
       </div>
+      {row.suspect ? <PairSuspectNote blockId={blockId} index={index} suspect={row.suspect} canDismiss={work.canDismiss} isClosing={work.isClosing} canTab={isTabStop} onRequest={onRequest} /> : null}
       {isSelected && issues.length > 0 ? (
         <ul data-testid={`pairs-issues-${index}`} className="flex flex-col gap-1 border-t border-line px-3 py-2 text-sm">
           {issues.map((issue, position) => (

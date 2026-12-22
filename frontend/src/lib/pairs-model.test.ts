@@ -14,6 +14,7 @@ import {
   judgeConfirm,
   listMismatchRows,
   listRowDrafts,
+  listSkipped,
   placeReread,
   replaceRows,
   stepMismatch,
@@ -259,5 +260,34 @@ describe("putting answers in the list", () => {
     const shown = show([makeDraftRow("b-1")], [["b-1", { reason: before, at: 10 }]]);
     const read = show([makeDraftRow("b-1", { ko: makeSide("new") })], [], 70);
     expect(placeReread(shown, read).notices.get("b-1")).toEqual({ reason: after, at: 70 });
+  });
+});
+
+describe("AI suspicions in the list of rows to look at", () => {
+  const person = { login_id: "kim.qa", name: "Kim", korean_name: "김", department: "", korean_dept: "" };
+  const suspect = { id: 1, verdict: "meaning" as const, en: "", ko: "", note_en: "", note_ko: "", dismissed_by: null, dismissed_at: null };
+
+  it("takes an open suspicion in, and lets a closed one go", () => {
+    const rows = [makePairRow("a"), makePairRow("b", { suspect }), makePairRow("c", { suspect: { ...suspect, dismissed_by: person, dismissed_at: "2026-12-22T10:00:00+09:00" } })];
+    expect(listMismatchRows(rows)).toEqual([1]);
+    expect(stepMismatch(rows, 0, 1)).toBe(1);
+    expect(stepMismatch(rows, 1, 1)).toBeNull();
+  });
+
+  it("lets only those who may check close them, and tells which one is being closed", () => {
+    const rows = [makePairRow("a", { suspect })];
+    const view = buildPairView(rows, { state: makeAiState([], { can_check: false }), run: null, settling: new Set(), notices: new Map(), ask: null, closing: new Set([1]) });
+    expect(view.works[0]).toMatchObject({ canDismiss: false, isClosing: true });
+    expect(buildPairView(rows, { state: makeAiState(), run: null, settling: new Set(), notices: new Map(), ask: null }).works[0]).toMatchObject({ canDismiss: true, isClosing: false });
+  });
+
+  it("lists the pairs left out by their reason, the known ones first and none at zero", () => {
+    const state = makeAiState([], { check: { seen: 1, suspects: 0, unseen: 0, skipped: { too_long: 2, same_text: 1, odd: 4, draft: 0 }, batches: [] } });
+    expect(listSkipped(state)).toEqual([
+      { reason: "same_text", count: 1 },
+      { reason: "too_long", count: 2 },
+      { reason: "odd", count: 4 },
+    ]);
+    expect(listSkipped(null)).toEqual([]);
   });
 });

@@ -58,7 +58,7 @@ export function buildDraftPlan(state: AiState, lang: DocLang, blockId: string | 
 export function buildCheckPlan(state: AiState): AiRunPlan | null {
   const { batches } = state.check;
   const count = batches.flat().length;
-  return count > 0 ? { target: { kind: "check" }, batches, total: count, left: count } : null;
+  return count > 0 ? { target: { kind: "check" }, batches, total: count, left: Math.max(count, state.check.unseen) } : null; // 남은 수의 끝은 서버가 센 안 본 짝이다
 }
 
 function readLang(target: AiRunTarget): DocLang | null {
@@ -96,8 +96,7 @@ interface LeftWork {
 
 function readLeftWork(state: AiState, target: AiRunTarget): LeftWork | null {
   if (target.kind === "check") {
-    const blockIds = new Set(state.check.batches.flat());
-    return { count: blockIds.size, blockIds };
+    return { count: state.check.unseen, blockIds: new Set(state.check.batches.flat()) }; // 권한이 없어 batches가 비면 수보다 적게 온 목록이라 dropDone이 거르지 않는다
   }
   const work = state.drafts.find((entry) => entry.lang === target.lang);
   return work ? { count: work.blocks, blockIds: new Set(work.batches.flat()) } : null; // 없으면 이제 쓸 수 없는 언어다

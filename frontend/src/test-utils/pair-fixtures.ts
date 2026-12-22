@@ -35,7 +35,7 @@ export function makeDraftRow(blockId: string, extra: Partial<PairRow> = {}): Pai
 
 /** 영어만 쓸 수 있는 작성자 — batches는 영어의 번역 안 한 블록 */
 export function makeAiState(batches: string[][] = [], extra: Partial<AiState> = {}): AiState {
-  return { is_on: true, can_check: true, drafts: [{ lang: "en", blocks: batches.flat().length, batches }], check: { seen: 0, suspects: 0, batches: [] }, ...extra };
+  return { is_on: true, can_check: true, drafts: [{ lang: "en", blocks: batches.flat().length, batches }], check: { seen: 0, suspects: 0, unseen: 0, skipped: {}, batches: [] }, ...extra };
 }
 
 /** 답을 기다리는 만들기 요청 하나 */

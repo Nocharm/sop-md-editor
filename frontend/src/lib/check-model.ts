@@ -2,9 +2,13 @@
 import type { Issue } from "./api-preview";
 import { MESSAGES, type Translate } from "./i18n-messages";
 
-/** 서버 차례(줄 · 막음 먼저 · 코드)를 두 무리 안에서 그대로 지킨다 */
-export function groupChecks(checks: readonly Issue[]): { block: Issue[]; warn: Issue[] } {
-  return { block: checks.filter((issue) => issue.severity === "block"), warn: checks.filter((issue) => issue.severity !== "block") };
+/** 서버 차례(줄 · 막음 먼저 · 코드)를 세 무리 안에서 그대로 지킨다 — 의심은 경고에 세지 않는다(모르는 무게는 경고로) */
+export function groupChecks(checks: readonly Issue[]): { block: Issue[]; warn: Issue[]; suspect: Issue[] } {
+  return {
+    block: checks.filter((issue) => issue.severity === "block"),
+    warn: checks.filter((issue) => issue.severity !== "block" && issue.severity !== "suspect"),
+    suspect: checks.filter((issue) => issue.severity === "suspect"),
+  };
 }
 
 /** 고침이 지우는 이쪽 글(서버 args.lost — 흐름도를 다른 언어의 모양으로 맞출 때 물려줄 곳이 없는 상자 · 답), 지우지 않으면 빈 글. 글이 있으면 물은 뒤에 얹는다 */

@@ -4,9 +4,9 @@ import { apiFetch, apiFetchBlob } from "./api";
 import type { DocLang, TextEdit } from "./api-documents";
 import type { TableGrid } from "./table-grid-model";
 
-export type IssueSeverity = "block" | "warn";
+export type IssueSeverity = "block" | "warn" | "suspect";
 
-/** 검사 하나 — 막음(block)은 판을 얼리지 못하게 하고 경고(warn)는 알리기만 한다. fix는 그대로 얹으면 고쳐지는 서버 고침 */
+/** 검사 하나 — 막음(block)은 판을 얼리지 못하게 하고 경고(warn)는 알리기만 한다. 의심(suspect, AI 번역 확인)은 얼림도 경고 수도 건드리지 않는 셋째 무게다. fix는 그대로 얹으면 고쳐지는 서버 고침 */
 export interface Issue {
   code: string;
   severity: IssueSeverity;
