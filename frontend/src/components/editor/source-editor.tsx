@@ -1,5 +1,5 @@
 // 원문 편집 화면 — 화면 머리(메타 줄에 차수 칩 · 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 오른쪽 칸 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게 · 의견을 단 글 칠하기) · 오른쪽 칸(editor-side — 서버 미리보기 | 의견), 오른쪽 아래 검사 알약.
-// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
+// 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 다시 로그인 전 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
 "use client";
@@ -28,16 +28,17 @@ import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { describeCheck } from "@/lib/check-model";
-import { formatMessage, useT } from "@/lib/i18n";
+import { formatMessage, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
+import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
-import { findBlockRange } from "@/lib/table-grid-model";
 import { useAutosave } from "@/lib/use-autosave";
+import { useBlockOpening, type BlockTarget, type FlowTarget, type OpenNote } from "@/lib/use-block-opening";
 import { useCodeMirror } from "@/lib/use-codemirror";
 import { useEditorReview } from "@/lib/use-editor-review";
-import { useFlowOpening, type FlowOpenNote, type FlowTarget } from "@/lib/use-flow-opening";
+import { useKeptFlows } from "@/lib/use-kept-flows";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
@@ -58,11 +59,12 @@ import { IconPicker } from "./icon-picker";
 import { IconRegisterDialog } from "./icon-register-dialog";
 import { ImageDialog } from "./image-dialog";
 import { InsertToolbar } from "./insert-toolbar";
+import { KeptFlowBanner } from "./kept-flow-banner";
 import { KeptTextBanner } from "./kept-text-banner";
 import { LangTabs, type LangTabTarget } from "./lang-tabs";
 import { PdfButton } from "./pdf-button";
 import { SaveStatus } from "./save-status";
-import { TableGridDialog, type TableTarget } from "./table-grid-dialog";
+import { TableGridDialog } from "./table-grid-dialog";
 
 const EDITOR_THEME = EditorView.theme({
   "&": { height: "100%", fontSize: "14px" },
@@ -130,21 +132,36 @@ function readCursorSpot(view: EditorView): CursorSpot {
 }
 
 type InsertDialog =
-  | { kind: "table"; target: TableTarget | null }
-  | { kind: "flowchart"; target: FlowTarget | null }
+  | { kind: "table"; target: BlockTarget | null }
+  | { kind: "flowchart"; target: FlowTarget | null; kept: KeptFlow | null }
   | { kind: "image" }
   | { kind: "icon" }
   | { kind: "icon-register" };
 
-/** 흐름도를 여는 중이거나 열지 못한 까닭 — 창이 뜨지 않으니 넣기 막대 곁에 적는다 */
-function FlowOpenLine({ note }: { note: FlowOpenNote }) {
+function describeOpenNote(note: OpenNote, t: Translate): string {
+  switch (note.kind) {
+    case "waiting":
+      return t("insert.waiting");
+    case "no-preview":
+      return t("insert.no-preview", { reason: describeApiError(note.error, t) });
+    case "opening":
+      return t("flow.opening");
+    case "changed":
+      return t("flow.open-changed");
+    case "too-big":
+      return t("flow.open-failed", { reason: describeCheck(note.issue, t) });
+    case "failed":
+      return t("flow.open-failed", { reason: describeApiError(note.error, t) });
+  }
+}
+
+/** 표 · 흐름도를 여는 중이거나 열지 못한 까닭 — 창이 뜨지 않으니 넣기 막대 곁에 적는다 */
+function OpenNoteLine({ note }: { note: OpenNote }) {
   const t = useT();
-  let text = t(note.kind === "opening" ? "flow.opening" : "flow.open-changed");
-  if (note.kind === "too-big") text = t("flow.open-failed", { reason: describeCheck(note.issue, t) });
-  if (note.kind === "failed") text = t("flow.open-failed", { reason: describeApiError(note.error, t) });
+  const isWaiting = note.kind === "waiting" || note.kind === "opening";
   return (
-    <span data-testid="flow-open-note" data-kind={note.kind} role="status" className={`text-xs ${note.kind === "opening" ? "text-ink-3" : "text-danger"}`}>
-      {text}
+    <span data-testid={`${note.tool}-open-note`} data-kind={note.kind} role="status" className={`text-xs ${isWaiting ? "text-ink-3" : "text-danger"}`}>
+      {describeOpenNote(note, t)}
     </span>
   );
 }
@@ -219,6 +236,7 @@ export function SourceEditor({
   const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
+  const keptFlows = useKeptFlows(revisionId, source.lang);
   const autosave = useAutosave({
     revisionId,
     lang: source.lang,
@@ -231,7 +249,11 @@ export function SourceEditor({
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
-  const flowOpening = useFlowOpening({ preview, onOpen: (target) => setDialog({ kind: "flowchart", target }) });
+  const opening = useBlockOpening({
+    preview,
+    onOpenTable: (target) => setDialog({ kind: "table", target }),
+    onOpenFlowchart: (target, openedView) => setDialog({ kind: "flowchart", target, kept: findKept(target, openedView) }),
+  });
   // 확장은 마운트 때 한 번 짜인다 — 안에서 부르는 것은 늘 최신을 읽는 것만(setState · preview의 ref 함수 · 이 마운트 동안 바뀌지 않는 작성자 여부 · 문서 id)
   const [insertExtensions] = useState(() => [
     slashMenuExtension({
@@ -254,6 +276,7 @@ export function SourceEditor({
   const isReadOnly = autosave.state === "readonly";
   const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
   const { overview } = review;
+  const keptFlow = keptFlows.offered;
   const round = overview ? review.round : revision.review.round; // 읽기 전에는 판이 준 요약으로
   const openCount = review.threads ? countOpen(review.threads) : (revision.review.open_counts[source.lang] ?? 0);
 
@@ -272,6 +295,13 @@ export function SourceEditor({
 
   function readEditorText(): string {
     return view?.state.doc.toString() ?? "";
+  }
+
+  // 지금 여는 흐름도에 그리던 것 — 새 흐름도를 넣을 때는 원문에 없는 것을 내놓는다(고치던 흐름도가 사라졌으면 다시 열 길이 없다)
+  function findKept(target: FlowTarget | null, openedView: EditorView): KeptFlow | null {
+    const flows = keptFlows.read();
+    if (target) return findKeptFlow(flows, target);
+    return findLooseFlow(flows, { ids: preview.readBlocks().map(({ id }) => id), text: openedView.state.doc.toString() });
   }
 
   function showThreads() {
@@ -393,17 +423,6 @@ export function SourceEditor({
     return true;
   }
 
-  // 표 안이면 보인 미리보기의 표 자리(서버 판정)로 그 줄들을, 밖이면 새 표
-  function openTableDialog(targetView: EditorView) {
-    const range = findBlockRange(preview.readBlocks(), "table", targetView.state.selection.main.head, preview.findLinePos, targetView.state.doc);
-    const tracker = range ? preview.trackEdits() : null;
-    if (!range || !tracker) {
-      setDialog({ kind: "table", target: null });
-      return;
-    }
-    setDialog({ kind: "table", target: { ...range, markdown: targetView.state.sliceDoc(range.from, range.to), tracker } });
-  }
-
   // 넣기 막대와 / 메뉴가 함께 쓴다 — slash는 / 메뉴에서 지울 "/…"
   function runInsert(targetView: EditorView, item: InsertItem, slash?: { from: number; to: number }) {
     if (targetView.state.readOnly) {
@@ -411,15 +430,15 @@ export function SourceEditor({
       return;
     }
     setInsertNote(null);
-    flowOpening.cancel(); // 여는 중이던 흐름도가 이제 넣는 것 위에 뜨지 않게
+    opening.cancel(); // 여는 중이던 표 · 흐름도가 이제 넣는 것 위에 뜨지 않게
     if (!DIALOG_KINDS.has(item.kind)) {
       dispatchInsertion(targetView, item.kind, { level: item.level, remove: slash });
       targetView.focus();
       return;
     }
     if (slash) targetView.dispatch({ changes: slash, userEvent: "delete" });
-    if (item.kind === "table") openTableDialog(targetView);
-    else if (item.kind === "flowchart") flowOpening.open(targetView);
+    if (item.kind === "table") opening.openTable(targetView);
+    else if (item.kind === "flowchart") opening.openFlowchart(targetView);
     else setDialog({ kind: item.kind === "image" ? "image" : "icon" });
   }
 
@@ -562,7 +581,7 @@ export function SourceEditor({
             if (view) runInsert(view, item);
           }}
         />
-        {flowOpening.note ? <FlowOpenLine note={flowOpening.note} /> : null}
+        {opening.note ? <OpenNoteLine note={opening.note} /> : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {renumberNote ? (
             <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
@@ -581,6 +600,7 @@ export function SourceEditor({
         </div>
       </div>
       {keptText.text !== null ? <KeptTextBanner text={keptText.text} onDiscard={keptText.discard} /> : null}
+      {keptFlow ? <KeptFlowBanner flow={keptFlow} isReadOnly={isReadOnly} onDiscard={() => keptFlows.drop(keptFlow.origin)} /> : null}
       {autosave.state === "auth" ? <AuthBanner readText={readEditorText} onSignIn={signInAgain ? handleSignInAgain : null} /> : null}
       {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={onReload} readText={readEditorText} /> : null}
       {readOnlyReason ? (
@@ -632,7 +652,7 @@ export function SourceEditor({
           lang={source.lang}
           flush={autosave.flush}
           onSelectLine={moveCursorToLine}
-          onOpenFlowchart={isLocked || !view ? null : (line) => flowOpening.openLine(view, line)}
+          onOpenFlowchart={isLocked || !view ? null : (line) => opening.openFlowchartAt(view, line)}
           onEditRound={() => setRoundDialog({ round: review.round })}
         />
       </div>
@@ -651,7 +671,17 @@ export function SourceEditor({
         />
       ) : null}
       {dialog?.kind === "table" ? <TableGridDialog target={dialog.target} onClose={closeDialog} onApply={handleTableApply} /> : null}
-      {dialog?.kind === "flowchart" ? <FlowDialog lang={source.lang} source={dialog.target} onClose={closeDialog} onApply={handleFlowApply} /> : null}
+      {dialog?.kind === "flowchart" ? (
+        <FlowDialog
+          lang={source.lang}
+          source={dialog.target}
+          kept={dialog.kept}
+          keeper={keptFlows}
+          onSignIn={signInAgain ? handleSignInAgain : null}
+          onClose={closeDialog}
+          onApply={handleFlowApply}
+        />
+      ) : null}
       {dialog?.kind === "image" ? <ImageDialog documentId={documentId} onInsert={handleImageInsert} onClose={closeDialog} /> : null}
       {dialog?.kind === "icon" ? (
         <IconPicker loader={mediaLoader} onPick={handleIconPick} onRegister={() => setDialog({ kind: "icon-register" })} onClose={closeDialog} />

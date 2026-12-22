@@ -1,11 +1,16 @@
-// 편집 화면의 흐름도 이음 시험 — 여는 길 넷(넣기 메뉴 · 커서가 흐름도 안 · /flowchart · 미리보기 두 번 누름), 그 줄만 바꾸는 적용, 목록 안, 열지 못하는 때(너무 큼 · 흐름도 아님 · 읽기 전용 · 그사이 바뀜), 검토 중에 상자를 눌러 의견을 달기와 두 번 눌러 열기를 fetch 스텁으로 본다. 그림 칸은 대역이다.
+// 편집 화면의 흐름도 이음 시험 — 여는 길 넷(넣기 메뉴 · 커서가 흐름도 안 · /flowchart · 미리보기 두 번 누름), 그 줄만 바꾸는 적용, 목록 안, 열지 못하는 때(너무 큼 · 흐름도 아님 · 읽기 전용 · 그사이 바뀜), 첫 미리보기 전에 연 흐름도 · 표, 검토 중에 상자를 눌러 의견을 달기와 두 번 눌러 열기, 그리다 로그인이 끝난 뒤 돌아와 이어서 그리기를 fetch 스텁으로 본다. 그림 칸은 대역이다.
 import { EditorView } from "@codemirror/view";
-import { act } from "react";
+import { act, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SourceView } from "@/lib/api-documents";
 import type { BlockInfo } from "@/lib/api-preview";
 import { MESSAGES } from "@/lib/i18n-messages";
+import { buildKeptFlowKey, keepFlow } from "@/lib/kept-flow";
+import { SignInAgainContext } from "@/lib/sign-in-again";
+import { LoginIdContext } from "@/lib/signed-in-user";
+import { useForgetOthers } from "@/lib/use-forget-others";
+import { PREVIEW_DELAY_MS } from "@/lib/use-preview";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { readFlowCanvas } from "@/test-utils/flow-canvas-stub";
 import { drawGraph, makeSampleGraph } from "@/test-utils/flow-fixtures";
@@ -32,17 +37,19 @@ const TEXT = ["앞 문단 {#b-aaaa}", "", "{#b-flow}", ...FENCE, "", "뒤 문단
 const BLOCK: BlockInfo = { id: "b-flow", kind: "fence", line_start: 3, line_end: 7 };
 const FIGURE = '<p data-line="0" data-block-id="b-aaaa">앞 문단</p><figure class="md-flow-figure" data-line="3" data-block-id="b-flow"><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">시작</text></g></svg></figure>';
 
+type Routes = Parameters<typeof stubApi>[0];
+
 interface MountOptions {
   text?: string;
   blocks?: BlockInfo[];
   html?: string;
   source?: Partial<SourceView>;
-  routes?: Parameters<typeof stubApi>[0];
+  routes?: Routes;
 }
 
-async function mountEditor({ text = TEXT, blocks = [BLOCK], html = FIGURE, source, routes }: MountOptions = {}) {
+function stubEditorApi({ blocks = [BLOCK], html = FIGURE, routes }: Omit<MountOptions, "text" | "source">) {
   const graph = makeSampleGraph();
-  const fetchMock = stubApi({
+  return stubApi({
     ...makeQuietReview(7),
     [PREVIEW]: () => json(200, { html, checks: [], blocks }),
     [SAVE]: () => json(200, { version: 2, id_edits: [], saved_at: "2026-12-22T13:05:00+09:00" }),
@@ -51,7 +58,10 @@ async function mountEditor({ text = TEXT, blocks = [BLOCK], html = FIGURE, sourc
     [FORMAT]: () => json(200, { markdown: WRITTEN }),
     ...routes,
   });
-  await renderUi(
+}
+
+function makeEditor(text: string, source?: Partial<SourceView>) {
+  return (
     <SourceEditor
       revision={{
         id: 7,
@@ -78,12 +88,21 @@ async function mountEditor({ text = TEXT, blocks = [BLOCK], html = FIGURE, sourc
       onOpenPairs={() => {}}
       onOpenThread={() => {}}
       onLanguageAdded={async () => {}}
-    />,
+    />
   );
+}
+
+function findEditor(): EditorView {
   const content = document.querySelector<HTMLElement>(".cm-content");
   const view = content ? EditorView.findFromDOM(content) : null;
   if (!view) throw new Error("the editor was not mounted");
-  return { view, fetchMock };
+  return view;
+}
+
+async function mountEditor({ text = TEXT, source, ...api }: MountOptions = {}) {
+  const fetchMock = stubEditorApi(api);
+  await renderUi(makeEditor(text, source));
+  return { view: findEditor(), fetchMock };
 }
 
 async function putCursor(view: EditorView, pos: number) {
@@ -93,6 +112,22 @@ async function putCursor(view: EditorView, pos: number) {
 async function insertFromMenu() {
   await clickTestId("insert-more");
   await clickTestId("insert-flowchart");
+}
+
+/** 맨 끝 빈 줄에서 "/flow"를 치고 Enter */
+async function insertFromSlash(view: EditorView) {
+  await putCursor(view, view.state.doc.length);
+  for (const char of "/flow") {
+    const at = view.state.doc.length;
+    await act(async () => view.dispatch({ changes: { from: at, insert: char }, selection: { anchor: at + 1 }, userEvent: "input.type" }));
+  }
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 250)); // 자동 완성이 목록을 띄우고 Enter를 받기까지
+  });
+  await act(async () => {
+    view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
+  });
+  await settle();
 }
 
 /** 브라우저의 두 번 누름 차례 그대로 — 누름마다 detail이 1 · 2다. 돌려주는 것은 둘째 누름이 막혔는지(낱말 고르기) */
@@ -161,18 +196,7 @@ describe("SourceEditor — a new flowchart", () => {
 
   it("opens from /flowchart typed at the head of a line, taking the typed text away", async () => {
     const { view } = await mountEditor({ text: "앞 문단\n\n", blocks: [] });
-    await putCursor(view, view.state.doc.length);
-    for (const char of "/flow") {
-      const at = view.state.doc.length;
-      await act(async () => view.dispatch({ changes: { from: at, insert: char }, selection: { anchor: at + 1 }, userEvent: "input.type" }));
-    }
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 250)); // 자동 완성이 목록을 띄우고 Enter를 받기까지
-    });
-    await act(async () => {
-      view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
-    });
-    await settle();
+    await insertFromSlash(view);
     expect(hasTestId("flow-dialog")).toBe(true);
     expect(view.state.doc.toString()).toBe("앞 문단\n\n");
     await clickTestId("flow-apply");
@@ -255,6 +279,83 @@ describe("SourceEditor — a flowchart that is there", () => {
   });
 });
 
+describe("SourceEditor — opened before the first preview", () => {
+  const TABLE = ["| 항목 | 값 |", "| --- | --- |", "| 무게 | 5 |"].join("\n");
+  const PARSE_TABLE = "POST /api/dialect/tables/parse";
+
+  it("waits until it knows whether the cursor is in a flowchart — never one flowchart inside another", async () => {
+    const first = defer();
+    const { view, fetchMock } = await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
+    await putCursor(view, TEXT.indexOf("n1"));
+    await insertFromMenu();
+    expect(hasTestId("flow-dialog")).toBe(false);
+    expect(readTestId("flow-open-note")).toBe(MESSAGES.en["insert.waiting"]);
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-edit"]);
+    expect(readBody(fetchMock, PARSE)).toEqual({ markdown: FENCE.join("\n") });
+    expect(hasTestId("flow-open-note")).toBe(false);
+    await clickTestId("flow-apply");
+    expect(view.state.doc.toString()).toBe(TEXT.replace(FENCE.join("\n"), WRITTEN));
+  });
+
+  it("opens a new flowchart after it when the cursor is in none", async () => {
+    const first = defer();
+    await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
+    await insertFromMenu();
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-new"]);
+  });
+
+  it("waits the same way for a table", async () => {
+    const first = defer();
+    const { view, fetchMock } = await mountEditor({ text: `${TABLE}\n`, routes: { [PREVIEW]: () => first.promise, [PARSE_TABLE]: () => json(422, { detail: { code: "not_a_table" } }) } });
+    await putCursor(view, TABLE.indexOf("무게"));
+    await clickTestId("insert-table");
+    expect(hasTestId("table-grid")).toBe(false);
+    expect(readTestId("table-open-note")).toBe(MESSAGES.en["insert.waiting"]);
+    await first.answer(json(200, { html: "", checks: [], blocks: [{ id: null, kind: "table", line_start: 0, line_end: 3 }] }));
+    expect(findTestId("table-grid").querySelector("h2")?.textContent).toBe(MESSAGES.en["table-grid.title-edit"]);
+    expect(readBody(fetchMock, PARSE_TABLE)).toEqual({ markdown: TABLE });
+  });
+
+  it("says why when that preview does not come, and asks for it again the next time", async () => {
+    let isUp = false;
+    await mountEditor({ routes: { [PREVIEW]: () => (isUp ? json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }) : json(503, {})) } });
+    await insertFromMenu();
+    expect(hasTestId("flow-dialog")).toBe(false);
+    expect(readTestId("flow-open-note")).toBe(`Could not open it, because the preview did not come — ${MESSAGES.en["status.503"]}`);
+    isUp = true;
+    await insertFromMenu();
+    expect(hasTestId("flow-open-note")).toBe(false);
+    expect(hasTestId("flow-dialog")).toBe(true);
+  });
+
+  it("opens nothing when the source was locked while it waited", async () => {
+    const first = defer();
+    const { view } = await mountEditor({ routes: { [PREVIEW]: () => first.promise, [SAVE]: () => json(403, { detail: { code: "not_author" } }) } });
+    await insertFromMenu();
+    await act(async () => view.dispatch({ changes: { from: 0, insert: "새 글" } }));
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true }));
+    });
+    await settle();
+    expect(view.state.readOnly).toBe(true); // 저장을 거절당했다
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(hasTestId("flow-dialog")).toBe(false);
+    expect(hasTestId("flow-open-note")).toBe(false);
+  });
+
+  it("opens nothing when something else is inserted while it waits", async () => {
+    const first = defer();
+    await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
+    await insertFromMenu();
+    await clickTestId("insert-numbered");
+    expect(hasTestId("flow-open-note")).toBe(false);
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(hasTestId("flow-dialog")).toBe(false);
+  });
+});
+
 describe("SourceEditor — a flowchart under review", () => {
   const NEW_THREAD = "POST /api/revisions/7/review/threads";
   const routes = {
@@ -282,6 +383,28 @@ describe("SourceEditor — a flowchart under review", () => {
     expect(hasTestId("review-toolbar")).toBe(false);
     await clickTestId("flow-cancel");
     expect(hasTestId("flow-dialog")).toBe(false);
+    expect(hasTestId("review-toolbar")).toBe(false);
+  });
+
+  it("opens the flowchart whose box was picked when a new preview came between the two presses", async () => {
+    const moved = { html: FIGURE.replace('data-line="3"', 'data-line="5"'), checks: [], blocks: [{ ...BLOCK, line_start: 5, line_end: 9 }] };
+    const { view, fetchMock } = await mountEditor({
+      routes: { ...routes, [PREVIEW]: (init) => json(200, String(init?.body).includes("새 줄") ? moved : { html: FIGURE, checks: [], blocks: [BLOCK] }) },
+    });
+    await act(async () => view.dispatch({ changes: { from: 0, insert: "새 줄\n\n" } }));
+    await pressOn(findFigure()); // 아직 앞의 미리보기다
+    expect(hasTestId("review-toolbar")).toBe(true);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 50));
+    });
+    expect(findFigure().closest("figure")?.dataset.line).toBe("5");
+    await pressOn(findFigure(), 2);
+    await act(async () => {
+      findFigure().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, detail: 2 }));
+    });
+    await settle();
+    expect(readBody(fetchMock, PARSE)).toEqual({ markdown: FENCE.join("\n") });
+    expect(readFlowCanvas().graph).toEqual(makeSampleGraph());
     expect(hasTestId("review-toolbar")).toBe(false);
   });
 });
@@ -333,5 +456,146 @@ describe("SourceEditor — a flowchart that cannot be opened", () => {
     expect(await doubleClick(findFigure())).toBe(false); // 낱말 고르기도 그대로
     expect(hasTestId("flow-dialog")).toBe(false);
     expect(listCalls(fetchMock)).not.toContain(PARSE);
+  });
+});
+
+describe("SourceEditor — signed out while drawing", () => {
+  const KEPT_KEY = buildKeptFlowKey("writer.one", 7, "ko");
+
+  /** 원문마다 그 흐름도의 자리로 — 서버처럼 보낸 글을 읽는다 */
+  function answerPreview(init: RequestInit | undefined): Response {
+    const lines = String(JSON.parse(String(init?.body)).source).split("\n");
+    const start = lines.indexOf(FENCE[0]);
+    if (start === -1) return json(200, { html: "", checks: [], blocks: [] });
+    const block = { ...BLOCK, line_start: start, line_end: lines.indexOf("```", start) + 1 };
+    return json(200, { html: FIGURE.replace('data-line="3"', `data-line="${start}"`), checks: [], blocks: [block] });
+  }
+
+  /** 인증 층처럼 — 로그인하지 않은 동안은 화면이 없고, 로그인한 사람을 알면 다른 사람의 것을 지운다 */
+  function App({ textOnReturn }: { textOnReturn: string }) {
+    const [loginId, setLoginId] = useState<string | null>("writer.one");
+    const [text, setText] = useState(TEXT);
+    useForgetOthers(loginId);
+    function signIn(id: string) {
+      setText(textOnReturn);
+      setLoginId(id);
+    }
+    if (loginId === null) return ["writer.one", "one"].map((id) => <button key={id} type="button" data-testid={`sign-in-${id}`} onClick={() => signIn(id)} />);
+    return (
+      <SignInAgainContext.Provider value={async () => setLoginId(null)}>
+        <LoginIdContext.Provider value={loginId}>{makeEditor(text)}</LoginIdContext.Provider>
+      </SignInAgainContext.Provider>
+    );
+  }
+
+  /** open으로 연 흐름도의 상자 하나를 고치다 로그인이 끝나, 창 안의 단추로 로그인하러 갔다가 돌아온다 */
+  async function drawAndComeBack(open: () => Promise<unknown>, as = "writer.one", textOnReturn = TEXT) {
+    let isSignedIn = true;
+    const refuse = () => json(401, { detail: "missing bearer token" });
+    stubEditorApi({ routes: { [PREVIEW]: answerPreview, [FORMAT]: () => (isSignedIn ? json(200, { markdown: WRITTEN }) : refuse()) } });
+    await renderUi(<App textOnReturn={textOnReturn} />);
+    await open();
+    await clickTestId("flow-box-n1");
+    await changeValue("flow-box-text", "오래 그린 것");
+    isSignedIn = false;
+    await clickTestId("flow-apply");
+    await clickTestId("flow-signin");
+    expect(document.querySelector(".cm-content")).toBeNull();
+    isSignedIn = true;
+    await clickTestId(`sign-in-${as}`);
+  }
+
+  const openFigure = () => doubleClick(findFigure());
+  const readDrawnText = () => readFlowCanvas().graph.boxes[0].text;
+
+  it("lets the same person go on with it, and forgets it once it is applied", async () => {
+    await drawAndComeBack(openFigure);
+    expect(readTestId("editor-kept-flow")).toContain(MESSAGES.en["flow.kept.banner-edit"]);
+    await openFigure();
+    expect(findTestId("flow-kept").dataset.kind).toBe("same");
+    await clickTestId("flow-kept-resume");
+    expect(readDrawnText()).toBe("오래 그린 것");
+    await clickTestId("flow-apply");
+    expect(findEditor().state.doc.toString()).toBe(TEXT.replace(FENCE.join("\n"), WRITTEN));
+    expect(hasTestId("editor-kept-flow")).toBe(false);
+    expect(window.sessionStorage.getItem(KEPT_KEY)).toBeNull();
+  });
+
+  it("keeps a flowchart that was not in the source yet", async () => {
+    await drawAndComeBack(insertFromMenu);
+    expect(readTestId("editor-kept-flow")).toContain(MESSAGES.en["flow.kept.banner-new"]);
+    await openFigure();
+    expect(hasTestId("flow-kept")).toBe(false); // 이 흐름도의 것이 아니다
+    await clickTestId("flow-cancel");
+
+    await putCursor(findEditor(), TEXT.indexOf("뒤 문단"));
+    await insertFromMenu();
+    await clickTestId("flow-kept-resume");
+    expect(readDrawnText()).toBe("오래 그린 것");
+    await clickTestId("flow-apply");
+    expect(findEditor().state.doc.toString()).toBe(TEXT.replace("뒤 문단 {#b-bbbb}\n", `뒤 문단 {#b-bbbb}\n\n${WRITTEN}\n`));
+  });
+
+  it("shows nothing of it to someone else, and leaves nothing of it in the tab", async () => {
+    await drawAndComeBack(openFigure, "one"); // 앞사람의 아이디 끝과 같은 아이디
+    expect(hasTestId("editor-kept-flow")).toBe(false);
+    expect(Object.keys(window.sessionStorage)).toEqual([]);
+    await openFigure();
+    expect(hasTestId("flow-kept")).toBe(false);
+  });
+
+  it("tells when the flowchart was changed in the source meanwhile, and asks before replacing it", async () => {
+    const changed = TEXT.replace("시작", "다른 곳에서 고침");
+    await drawAndComeBack(openFigure, "writer.one", changed);
+    await openFigure();
+    expect(findTestId("flow-kept").dataset.kind).toBe("changed");
+    await clickTestId("flow-kept-resume");
+    await clickTestId("flow-apply");
+    expect(findEditor().state.doc.toString()).toBe(changed);
+    await clickTestId("flow-overwrite-apply");
+    expect(findEditor().state.doc.toString()).toBe(TEXT.replace(FENCE.join("\n"), WRITTEN));
+  });
+
+  it("offers it as a new flowchart when it is gone from the source", async () => {
+    const without = "앞 문단 {#b-aaaa}\n";
+    await drawAndComeBack(openFigure, "writer.one", without);
+    await insertFromMenu();
+    expect(findTestId("flow-kept").dataset.kind).toBe("gone");
+    await clickTestId("flow-kept-resume");
+    await clickTestId("flow-apply");
+    expect(findEditor().state.doc.toString()).toBe(`${without}\n${WRITTEN}\n`);
+  });
+
+  it("can be copied as text or thrown away from the bar", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: () => {
+        copied.push(document.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.value ?? "");
+        return true;
+      },
+    });
+    await drawAndComeBack(openFigure);
+    await clickTestId("editor-kept-flow-copy");
+    expect(copied[0].split("\n")[0]).toBe("1. Start/end: 오래 그린 것");
+    await clickTestId("editor-kept-flow-discard");
+    expect(hasTestId("editor-kept-flow")).toBe(false);
+    expect(window.sessionStorage.getItem(KEPT_KEY)).toBeNull();
+    await openFigure();
+    expect(hasTestId("flow-kept")).toBe(false);
+  });
+
+  it("does not say to open it when the source is read only now", async () => {
+    keepFlow(buildKeptFlowKey("dev.admin", 7, "ko"), { origin: { id: "b-flow", markdown: FENCE.join("\n") }, graph: makeSampleGraph() });
+    await mountEditor({ source: { can_write: false } });
+    expect(readTestId("editor-kept-flow")).toContain(MESSAGES.en["flow.kept.banner-readonly"]);
+    expect(hasTestId("editor-kept-flow-copy")).toBe(true);
+  });
+
+  it("is offered from /flowchart too", async () => {
+    keepFlow(buildKeptFlowKey("dev.admin", 7, "ko"), { origin: { id: null, markdown: null }, graph: makeSampleGraph() });
+    const { view } = await mountEditor({ text: "앞 문단\n\n", blocks: [] });
+    await insertFromSlash(view);
+    expect(hasTestId("flow-kept")).toBe(true);
   });
 });

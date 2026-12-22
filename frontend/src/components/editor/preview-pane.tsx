@@ -78,8 +78,17 @@ export function PreviewPane({
     pressedFlowchart.current = event.target instanceof Element ? event.target.closest<HTMLElement>(FLOWCHART_SELECTOR) : null;
   }
 
+  // 두 번 누르는 사이 새 미리보기가 왔으면 첫 누름이 닿은 그림은 문서에서 빠졌고 그 줄도 낡았다(그 사이 위에 친 줄만큼 밀린다) — 같은 블록의 새 그림을 본다
+  function findPressedFlowchart(): HTMLElement | null {
+    const pressed = pressedFlowchart.current;
+    if (!pressed || pressed.isConnected) return pressed;
+    const { blockId } = pressed.dataset;
+    const figures = blockId && root ? [...root.querySelectorAll<HTMLElement>(FLOWCHART_SELECTOR)] : [];
+    return figures.find((figure) => figure.dataset.blockId === blockId) ?? null;
+  }
+
   function handleDoubleClick() {
-    const line = Number(pressedFlowchart.current?.dataset.line);
+    const line = Number(findPressedFlowchart()?.dataset.line);
     if (!onOpenFlowchart || !Number.isInteger(line)) return;
     document.getSelection()?.removeAllRanges(); // 첫 누름이 고른 상자 — 두면 창을 닫은 뒤에도 의견 도구가 남는다
     setPicked(null);

@@ -25,20 +25,12 @@ import {
   type TableGrid,
 } from "@/lib/table-grid-model";
 import { useApiResource } from "@/lib/use-api-resource";
-import type { EditTracker } from "@/lib/use-preview";
+import type { BlockTarget } from "@/lib/use-block-opening";
 
 const DEFAULT_SIZE = "3"; // 새 표의 줄 · 열 기본값
 
-/** 고칠 표 — 범위는 창을 연 때의 글 기준, tracker가 그 뒤 고침을 따라가 지금 글로 옮긴다 */
-export interface TableTarget {
-  from: number;
-  to: number;
-  markdown: string;
-  tracker: EditTracker;
-}
-
 interface TableGridDialogProps {
-  target: TableTarget | null; // null = 새 표
+  target: BlockTarget | null; // null = 새 표
   onClose: () => void;
   onApply: (markdown: string) => boolean; // false = 창이 열린 동안 표가 바뀌었거나 읽기 전용이 되어 얹지 못했다
 }

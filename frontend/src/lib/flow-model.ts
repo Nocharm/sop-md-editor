@@ -297,9 +297,9 @@ export function redoEdit(history: FlowHistory): FlowHistory {
   return { past: [...history.past, history.present], present: next, future, mergeKey: null };
 }
 
-/** 새 상자 id — n1, n2 …에서 가장 큰 번호 + 1. 이 창에서 지운 상자의 번호도 다시 쓰지 않는다 — 다른 언어에 남은 옛 상자의 글과 짝이 되지 않게 */
-export function createBoxId(history: FlowHistory): string {
-  const ids = new Set([...history.past, history.present, ...history.future].flatMap(({ boxes }) => boxes.map(({ id }) => id)));
+/** 새 상자 id — n1, n2 …에서 가장 큰 번호 + 1. 이 창에서 지운 상자 · 원문의 흐름도(opened)에 있던 상자의 번호도 다시 쓰지 않는다 — 다른 언어에 남은 옛 상자의 글과 짝이 되지 않게 */
+export function createBoxId(history: FlowHistory, opened: FlowGraph): string {
+  const ids = new Set([opened, ...history.past, history.present, ...history.future].flatMap(({ boxes }) => boxes.map(({ id }) => id)));
   let number = Math.max(0, ...[...ids].map((id) => Number(/^n(\d{1,9})$/.exec(id)?.[1] ?? 0))) + 1;
   while (ids.has(`n${number}`)) number += 1;
   return `n${number}`;

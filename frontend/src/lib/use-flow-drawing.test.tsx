@@ -1,4 +1,4 @@
-// 흐름도 그림 받기 시험 — 이어 고치면 마지막 것만 청하고, 늦게 온 앞 답은 버리고, 실패하면 앞 그림을 둔 채 까닭을 내고, 그린 그래프로 되돌아오면 다시 청하지 않는다.
+// 흐름도 그림 받기 시험 — 이어 고치면 마지막 것만 청하고, 늦게 온 앞 답은 버리고, 실패하면 앞 그림을 둔 채 까닭을 내고 부르면 다시 청하며, 그린 그래프로 되돌아오면 다시 청하지 않는다.
 import { act, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,5 +121,36 @@ describe("useFlowDrawing", () => {
     await edit(START); // 되돌리면 이미 그린 그래프다
     await pass(DRAW_DELAY_MS);
     expect([sent.length, state.error, state.isPending]).toEqual([1, null, false]);
+  });
+
+  it("asks again for a drawing that did not come, only when told to", async () => {
+    await mount(null);
+    await pass(0);
+    await answer(0, json(503, {}));
+    await pass(DRAW_DELAY_MS * 4);
+    expect([sent.length, state.isPending, state.drawn]).toEqual([1, false, null]);
+    expect(state.error).toBeInstanceOf(ApiError);
+
+    await act(async () => state.retry());
+    expect([state.isPending, state.error]).toEqual([true, null]);
+    await pass(0);
+    await answer(1, drawnAnswer(START));
+    expect([state.isPending, readText()]).toEqual([false, "시작"]);
+  });
+
+  it("asks again for a chart that failed before, once another one was drawn", async () => {
+    const failing = typeText("끊김");
+    await mount(drawGraph(START));
+    await edit(failing);
+    await pass(DRAW_DELAY_MS);
+    await answer(0, json(503, {}));
+    await edit(typeText("됨"));
+    await pass(DRAW_DELAY_MS);
+    await answer(1, drawnAnswer(typeText("됨")));
+
+    await edit(failing); // 되돌리기로 돌아왔다
+    expect(state.error).toBeNull();
+    await pass(DRAW_DELAY_MS);
+    expect(sent.map(({ text }) => text)).toEqual(["끊김", "됨", "끊김"]);
   });
 });

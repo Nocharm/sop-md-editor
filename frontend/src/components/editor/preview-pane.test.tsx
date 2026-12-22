@@ -51,29 +51,36 @@ describe("PreviewPane — drawing again", () => {
 });
 
 describe("PreviewPane — a flowchart", () => {
-  const HTML = '<figure class="md-flow-figure" data-line="4" data-block-id="b-flow"><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">시작한다</text></g></svg></figure>';
+  const makeFigure = (line: number, text: string, attributes: string) =>
+    `<figure class="md-flow-figure" data-line="${line}"${attributes}><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">${text}</text></g></svg></figure>`;
+  const HTML = makeFigure(4, "시작한다", ' data-block-id="b-flow"');
 
   interface FlowHostProps {
     onOpen: ((line: number) => void) | null;
     onPick: (() => void) | null; // null = 의견을 남길 수 없는 때
     onSelectLine?: (line: number) => void;
-    html?: string;
+    first?: string;
+    next?: string; // "new-preview" 단추를 누르면 오는 새 미리보기
   }
 
-  function FlowHost({ onOpen, onPick, onSelectLine = () => undefined, html = HTML }: FlowHostProps) {
+  function FlowHost({ onOpen, onPick, onSelectLine = () => undefined, first = HTML, next = HTML }: FlowHostProps) {
     const mediaLoader = useMediaLoader();
+    const [html, setHtml] = useState(first);
     return (
-      <PreviewPane
-        html={html}
-        pending={false}
-        isLoaded
-        error={null}
-        view={null}
-        pick={onPick ? { canComment: true, canSuggest: false, isPaused: false, onPick } : null}
-        mediaLoader={mediaLoader}
-        onSelectLine={onSelectLine}
-        onOpenFlowchart={onOpen}
-      />
+      <>
+        <button type="button" data-testid="new-preview" onClick={() => setHtml(next)} />
+        <PreviewPane
+          html={html}
+          pending={false}
+          isLoaded
+          error={null}
+          view={null}
+          pick={onPick ? { canComment: true, canSuggest: false, isPaused: false, onPick } : null}
+          mediaLoader={mediaLoader}
+          onSelectLine={onSelectLine}
+          onOpenFlowchart={onOpen}
+        />
+      </>
     );
   }
 
@@ -134,7 +141,7 @@ describe("PreviewPane — a flowchart", () => {
 
   it("goes to the source line of a flowchart the save has not marked yet, which cannot take a comment", async () => {
     const onSelectLine = vi.fn();
-    await renderUi(<FlowHost onOpen={vi.fn()} onPick={vi.fn()} onSelectLine={onSelectLine} html={HTML.replace(' data-block-id="b-flow"', "")} />);
+    await renderUi(<FlowHost onOpen={vi.fn()} onPick={vi.fn()} onSelectLine={onSelectLine} first={HTML.replace(' data-block-id="b-flow"', "")} />);
     await pressOn(findText());
     expect(onSelectLine.mock.calls).toEqual([[4]]);
   });
@@ -172,6 +179,30 @@ describe("PreviewPane — a flowchart", () => {
     });
     expect(onOpen.mock.calls).toEqual([[4]]);
     expect(hasTestId("review-toolbar")).toBe(false);
+  });
+
+  /** 첫 누름이 상자를 고른 뒤 새 미리보기가 왔다 — 둘째 누름은 그 자리에 새로 온 그림에 닿는다 */
+  async function doubleClickAcross(next: string) {
+    const onOpen = vi.fn();
+    await renderUi(<FlowHost onOpen={onOpen} onPick={vi.fn()} next={next} />);
+    await pressOn(findText());
+    expect(hasTestId("review-toolbar")).toBe(true);
+    await clickTestId("new-preview");
+    await pressOn(findText(), 2);
+    await act(async () => press(findText(), "dblclick", 2));
+    await settle();
+    expect(hasTestId("review-toolbar")).toBe(false); // 새 그림에도 도구는 따라오지 않는다
+    expect(findTestId("preview-pane").querySelector("[data-review-picked]")).toBeNull();
+    return onOpen.mock.calls;
+  }
+
+  it("opens the flowchart that was pressed when a new preview came in between, at its new line", async () => {
+    const above = makeFigure(4, "다른 흐름도", ' data-block-id="b-other"');
+    expect(await doubleClickAcross(above + makeFigure(9, "시작한다", ' data-block-id="b-flow"'))).toEqual([[9]]);
+  });
+
+  it("opens nothing when the flowchart that was pressed is not in the new preview", async () => {
+    expect(await doubleClickAcross(makeFigure(4, "다른 흐름도", ' data-block-id="b-other"') + makeFigure(9, "표지 없음", ""))).toEqual([]);
   });
 
   it("leaves the double click to the browser when it cannot be edited", async () => {

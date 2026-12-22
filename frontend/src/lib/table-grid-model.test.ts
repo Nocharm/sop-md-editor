@@ -147,7 +147,7 @@ describe("findBlockRange", () => {
     const doc = Text.of(["a", "", "{#b-tabl}", "| x |", "| --- |", "b"]);
     const findLinePos = (line: number) => doc.line(line + 1).from;
     const from = doc.line(4).from;
-    expect(findBlockRange(blocks, "table", from + 2, findLinePos, doc)).toEqual({ from, to: doc.line(5).to });
+    expect(findBlockRange(blocks, "table", from + 2, findLinePos, doc)).toEqual({ id: "b-tabl", from, to: doc.line(5).to });
     expect(findBlockRange(blocks, "table", 0, findLinePos, doc)).toBeNull();
   });
 
@@ -159,7 +159,7 @@ describe("findBlockRange", () => {
     ];
     const findLinePos = (line: number) => doc.line(line + 1).from;
     const inFence = doc.line(4).to;
-    expect(findBlockRange(both, "fence", inFence, findLinePos, doc)).toEqual({ from: doc.line(3).from, to: doc.line(5).to });
+    expect(findBlockRange(both, "fence", inFence, findLinePos, doc)).toEqual({ id: null, from: doc.line(3).from, to: doc.line(5).to });
     expect(findBlockRange(both, "table", inFence, findLinePos, doc)).toBeNull();
     expect(findBlockRange(both, "fence", doc.line(6).from, findLinePos, doc)).toBeNull();
   });
@@ -167,6 +167,6 @@ describe("findBlockRange", () => {
   it("follows text typed since the preview through findLinePos", () => {
     const doc = Text.of(["typed", "a", "", "{#b-tabl}", "| x |", "| --- |"]);
     const findLinePos = (line: number) => doc.line(line + 2).from; // 미리보기 뒤 맨 위에 한 줄을 쳤다
-    expect(findBlockRange(blocks, "table", doc.line(6).to, findLinePos, doc)).toEqual({ from: doc.line(5).from, to: doc.line(6).to });
+    expect(findBlockRange(blocks, "table", doc.line(6).to, findLinePos, doc)).toEqual({ id: "b-tabl", from: doc.line(5).from, to: doc.line(6).to });
   });
 });
