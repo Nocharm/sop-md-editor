@@ -1,5 +1,6 @@
-// End-to-end smoke — the one-language loop (phase 1, steps 1-8) and the two languages (phase 2, steps 9-11) on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11) and the Backups tab (step 12) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
+// Step 12 also needs the backend started with APP_BACKUP_DIR=./smoke-backups (relative to backend/).
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1)
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -594,6 +595,43 @@ async function step11TwoSetPdf() {
   if (SHOTS) writeFileSync(join(SHOT_DIR, "shots", "11-two-set.pdf"), body);
 }
 
+// ---------- the Backups tab (pilot prep P2) ----------
+
+const SMOKE_DUMP_NAME = "sop-md-editor_20261222-060000.dump";
+const SMOKE_DUMP_BYTES = Buffer.concat([Buffer.from("smoke dump bytes "), Buffer.from([0, 1, 255, 254]), Buffer.from(" 0123456789")]); // not valid UTF-8, so a text round trip would break it
+
+async function step12AdminBackups() {
+  // the backend reads backend/smoke-backups (APP_BACKUP_DIR=./smoke-backups); a fresh .alive makes the sidecar look alive for the next 120 s
+  const folder = join(REPO_ROOT, "backend", "smoke-backups");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, ".alive"), "");
+  writeFileSync(join(folder, SMOKE_DUMP_NAME), SMOKE_DUMP_BYTES);
+
+  const context = await openUser("dev.admin");
+  const page = await context.newPage();
+  state.page = page;
+  await page.goto(BASE_URL + "/admin");
+  await byId(page, "admin-tab-backups").click();
+  await waitAttribute(page, "backups-state", "data-state", "ready");
+  const row = byId(page, "backups-row-" + SMOKE_DUMP_NAME);
+  await row.waitFor();
+  assert(/2026/.test(await row.innerText()), "the dump row shows no time: " + (await row.innerText()));
+
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: TIMEOUT_MS }), byId(page, "backups-download-" + SMOKE_DUMP_NAME).click()]);
+  assert(download.suggestedFilename() === SMOKE_DUMP_NAME, "the downloaded file is named " + download.suggestedFilename());
+  const received = readFileSync(await download.path());
+  assert(received.equals(SMOKE_DUMP_BYTES), "the downloaded bytes differ from the dump (" + received.length + " vs " + SMOKE_DUMP_BYTES.length + ")");
+
+  await byId(page, "backups-run").click();
+  const pending = byId(page, "backups-pending");
+  await pending.waitFor();
+  assert((await pending.getAttribute("data-stage")) === "waiting", "no sidecar picks the request up, so it must be waiting");
+  assert(await byId(page, "backups-run").isDisabled(), "Back up now stays enabled while a request is pending");
+  const response = await context.request.get(BASE_URL + "/api/admin/backups", { headers: { "X-Dev-User": "dev.admin" } });
+  const listed = await response.json();
+  assert(listed.pending?.stage === "waiting", "the server does not list the request as waiting: " + JSON.stringify(listed.pending));
+}
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -606,6 +644,7 @@ const STEPS = [
   [9, "add-language", step9AddLanguage],
   [10, "pair-view", step10PairView],
   [11, "two-set-pdf", step11TwoSetPdf],
+  [12, "admin-backups", step12AdminBackups],
 ];
 
 async function main() {

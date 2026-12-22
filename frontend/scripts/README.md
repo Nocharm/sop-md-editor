@@ -1,8 +1,8 @@
 # frontend/scripts
 
-## pw-smoke.mjs — 한 언어 한 바퀴 + 두 언어 스모크
+## pw-smoke.mjs — 한 언어 한 바퀴 + 두 언어 + 백업 탭 스모크
 
-브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11)를 열한 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
+브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11), 관리 백업 탭(12)을 열두 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
 
 1. new-document — qa.member로 새 SOP 문서(ko) 만들기 → 편집 화면
 2. insert-blocks — 장 `# 5` · 조항 `## 5.1` · Why 상자(안에 글과 아이콘 `:icon[goggles]`, 임시 등록) · 병합 표 · 그림 넣기 → Saved · 미리보기에 `colspan` · 아이콘 · 그림, 표와 그림은 상자 밖
@@ -15,6 +15,7 @@
 9. add-language — 7단계가 연 판 2(ko)에 `+ English` → `lang=en` · 영어 원문의 블록 표지 차례가 한국어와 같음 → 첫 장 제목에서 `Alt+L` → 한국어 편집기가 짝 줄(API `pair-line`과 같음)로, 글자는 들어가지 않음
 10. pair-view — 영어 문단에만 수 하나(` 30 min`) → 짝 보기 → 살펴볼 행 수 ≥ 1 → `Next`로 숫자 다름 행까지 → 그 행 영어 칸 두 번 누름 → 영어 편집기가 그 줄로
 11. two-set-pdf — 영어 장 이름 번역 · 두 언어 Rev. 2 · 영어에만 문단 하나 → 얼림이 한국어 `pair_missing` 하나로 막힘 → 그 줄 누름 → 한국어 검사 알약의 고치기 → 얼림 → PDF 이름 `_en-ko.pdf` · API로 받은 PDF가 `%PDF`
+12. admin-backups — 스크립트가 `backend/smoke-backups/`에 새 `.alive`와 알려진 바이트의 `sop-md-editor_20261222-060000.dump`를 만든다 → dev.admin 관리 → Backups → 상태 돎 · 그 파일 줄 → 받기 바이트가 같음 → 지금 백업 → 기다리는 줄(사이드카가 없어 집히지 않음) · API `pending`이 waiting
 
 ### 돌리기 (처음 한 번 + 매번)
 
@@ -24,7 +25,8 @@
 # 터미널 1 — backend :8787, 새 sqlite 파일
 cd backend
 rm -f smoke.db
-DATABASE_URL=sqlite+aiosqlite:///./smoke.db AUTH_MODE=dev APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --port 8787
+rm -rf smoke-backups   # 12단계가 폴더를 새로 만든다 — 지난 요청 줄은 DB와 함께 사라진다
+DATABASE_URL=sqlite+aiosqlite:///./smoke.db AUTH_MODE=dev APP_SYSADMINS=dev.admin APP_BACKUP_DIR=./smoke-backups .venv/bin/uvicorn app.main:app --port 8787
 
 # 터미널 2 — frontend :3787
 cd frontend
@@ -41,7 +43,8 @@ node frontend/scripts/pw-smoke.mjs
 # 터미널 1 — backend :8787, 새 sqlite 파일
 cd backend
 Remove-Item -ErrorAction SilentlyContinue smoke.db
-$env:DATABASE_URL = "sqlite+aiosqlite:///./smoke.db"; $env:AUTH_MODE = "dev"; $env:APP_SYSADMINS = "dev.admin"
+Remove-Item -Recurse -ErrorAction SilentlyContinue smoke-backups   # 12단계가 폴더를 새로 만든다
+$env:DATABASE_URL = "sqlite+aiosqlite:///./smoke.db"; $env:AUTH_MODE = "dev"; $env:APP_SYSADMINS = "dev.admin"; $env:APP_BACKUP_DIR = "./smoke-backups"
 .venv\Scripts\uvicorn app.main:app --port 8787
 
 # 터미널 2 — frontend :3787
@@ -75,6 +78,6 @@ $env:HEADED = "1"; $env:BASE_URL = "http://localhost:3787"; node frontend/script
 
 - 시스템에 Chrome이 있어야 한다(`channel: "chrome"`). 3 · 4단계는 자동 저장 3초를 기다려 한 번 도는 데 1~2분 걸린다.
 - 6 · 7 · 11단계는 서버가 Typst로 PDF를 조판한다 — backend 의존성이 깔려 있어야 한다.
-- 9~11단계는 7단계가 연 판 2에서 이어 간다 — 한 단계만 따로 돌릴 수 없다.
+- 9~11단계는 7단계가 연 판 2에서 이어 간다 — 한 단계만 따로 돌릴 수 없다. 12단계는 다른 단계와 독립이지만 backend에 `APP_BACKUP_DIR=./smoke-backups`가 있어야 한다(없으면 상태가 `off`로 실패).
 - 스크립트는 로그인 대신 dev 모드(`smde.devUser` · `X-Dev-User`)를 쓴다 — `AUTH_MODE=dev`가 아닌 서버에는 돌리지 않는다. 운영 · 개발 서버 DB에 돌리지 않는다(문서 · 아이콘이 남는다).
 - 화면 문구는 영어(`smde.lang=en`)로 맞춰 읽는다.

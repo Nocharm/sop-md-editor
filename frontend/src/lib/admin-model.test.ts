@@ -1,7 +1,7 @@
 // 관리 화면 모델 단위 시험 — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
 import { describe, expect, it } from "vitest";
 
-import { filterIcons, getNextVersion, groupRuleSetsByKind, listMergeTargets, parseRulesJson } from "./admin-model";
+import { filterIcons, findBatchRunAt, formatAge, formatBytes, getNextVersion, groupRuleSetsByKind, listMergeTargets, parseRulesJson } from "./admin-model";
 import type { RuleSetEntry } from "./api-admin";
 import type { IconEntry } from "./api-media";
 
@@ -80,5 +80,33 @@ describe("getNextVersion", () => {
   it("is the newest version plus one, whichever version is on screen", () => {
     const sets = [1, 3, 2].map((version) => ({ id: version, kind: "SOP", version, rules: {}, skeleton: {}, created_by: "dev.admin", created_at: "2026-12-21T09:00:00+09:00" }));
     expect(getNextVersion(sets)).toBe(4);
+  });
+});
+
+describe("formatBytes", () => {
+  it("shows bytes below 1 KB and one decimal above", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(1023)).toBe("1023 B");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
+    expect(formatBytes(3 * 1024 ** 3)).toBe("3.0 GB");
+  });
+});
+
+describe("formatAge", () => {
+  it("shortens seconds, minutes and hours", () => {
+    expect(formatAge(12)).toBe("12 s");
+    expect(formatAge(185)).toBe("3 min");
+    expect(formatAge(7200)).toBe("2 h");
+    expect(formatAge(7500)).toBe("2 h 5 min");
+    expect(formatAge(-4)).toBe("0 s");
+  });
+});
+
+describe("findBatchRunAt", () => {
+  it("returns the time of the job's outcome or null", () => {
+    const runs = [{ job: "db_backup", outcome: "success", ran_at: "2026-12-22T06:00:00+09:00", detail: null }];
+    expect(findBatchRunAt(runs, "db_backup", "success")).toBe("2026-12-22T06:00:00+09:00");
+    expect(findBatchRunAt(runs, "db_backup", "failure")).toBeNull();
   });
 });

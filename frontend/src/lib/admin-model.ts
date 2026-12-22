@@ -1,5 +1,5 @@
 // 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
-import type { RuleSetEntry } from "./api-admin";
+import type { BatchRun, RuleSetEntry } from "./api-admin";
 import type { IconEntry, IconStatus } from "./api-media";
 
 export type IconStatusFilter = IconStatus | "all";
@@ -53,4 +53,32 @@ export function groupRuleSetsByKind(sets: RuleSetEntry[]): RuleSetGroup[] {
   const groups = new Map<string, RuleSetEntry[]>();
   for (const set of sets) groups.set(set.kind, [...(groups.get(set.kind) ?? []), set]);
   return [...groups].map(([kind, versions]) => ({ kind, versions: versions.sort((a, b) => b.version - a.version) }));
+}
+
+/** 파일 크기를 1024 단위로 — 1.5 MB. 1 KB 아래는 바이트 그대로 */
+export function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = size / 1024;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${value.toFixed(1)} ${units[index]}`;
+}
+
+/** 몇 초 전을 짧게 — 12 s · 3 min · 2 h 5 min (음수는 0) */
+export function formatAge(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  if (total < 60) return `${total} s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+}
+
+/** batch-runs에서 한 작업의 한 결과(success · failure) 시각 — 없으면 null */
+export function findBatchRunAt(runs: BatchRun[], job: string, outcome: string): string | null {
+  return runs.find((run) => run.job === job && run.outcome === outcome)?.ran_at ?? null;
 }
