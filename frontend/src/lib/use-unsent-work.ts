@@ -6,7 +6,10 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { DocLang } from "./api-documents";
 import type { AnchorInput } from "./api-review";
 import { buildDraft, NO_WORK, type CardWork, type ComposeDraft } from "./review-model";
+import { useLoginId } from "./signed-in-user";
 import {
+  buildUnsentKey,
+  forgetOthersWork,
   forgetSeenRefusals,
   hasUnsentWork,
   NO_COMPOSE,
@@ -38,21 +41,23 @@ export interface UnsentWorkStore {
   hasUnsent: boolean; // 다른 언어의 것까지 — 창을 닫을 때 묻는다
 }
 
-/** lang이 null이면(판을 아직 못 읽음) 하던 일이 없는 셈이다 */
+/** 지금 로그인한 사람의 것만. lang이 null이면(판을 아직 못 읽음) 하던 일이 없는 셈이다 */
 export function useUnsentWork(revisionId: number, lang: DocLang | null): UnsentWorkStore {
+  const loginId = useLoginId();
+  const key = lang === null ? null : buildUnsentKey(loginId, revisionId, lang);
   const work = useSyncExternalStore(
     subscribeUnsentWork,
-    () => (lang === null ? NO_UNSENT_WORK : readUnsentWork(revisionId, lang)),
+    () => (key === null ? NO_UNSENT_WORK : readUnsentWork(key)),
     () => NO_UNSENT_WORK,
   );
   const hasUnsent = useSyncExternalStore(
     subscribeUnsentWork,
-    () => hasUnsentWork(revisionId),
+    () => hasUnsentWork(loginId, revisionId),
     () => false,
   );
 
   function update(change: (current: UnsentWork) => UnsentWork) {
-    if (lang !== null) updateUnsentWork(revisionId, lang, change);
+    if (key !== null) updateUnsentWork(key, change);
   }
 
   function updateCompose(change: (compose: ComposeState) => ComposeState) {
@@ -60,8 +65,8 @@ export function useUnsentWork(revisionId: number, lang: DocLang | null): UnsentW
   }
 
   useEffect(() => {
-    if (lang !== null) forgetSeenRefusals(revisionId, lang);
-  }, [revisionId, lang]);
+    if (key !== null) forgetSeenRefusals(key);
+  }, [key]);
 
   return {
     work,
@@ -92,4 +97,11 @@ export function useUnsentWork(revisionId: number, lang: DocLang | null): UnsentW
       },
     },
   };
+}
+
+/** 인증 층이 부른다 — 로그인한 사람을 알 때마다(부팅 · 다시 로그인) 다른 사람이 이 탭에 남긴 글을 지운다. null이면 아직 모른다 */
+export function useForgetOthersWork(loginId: string | null): void {
+  useEffect(() => {
+    if (loginId !== null) forgetOthersWork(loginId);
+  }, [loginId]);
 }

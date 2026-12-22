@@ -1,4 +1,4 @@
-// 보내지 않은 검토 글 시험 — 언어마다 따로, 되면 보낸 초안만 비우고 안 되면 글과 까닭이 남는다. 화면이 내려간 사이에도(답이 와도), 새로 고쳐도, 저장소가 막혀도 어떻게 되는지.
+// 보내지 않은 검토 글 시험 — 언어마다 따로, 되면 보낸 초안만 비우고 안 되면 글과 까닭이 남는다. 화면이 내려간 사이에도(답이 와도), 새로 고쳐도, 저장소가 막혀도, 같은 탭에 다시 로그인해도(같은 사람 · 다른 사람) 어떻게 되는지.
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,32 +6,42 @@ import { changeValue, findTestId, hasTestId, installDomHarness, renderUi } from 
 
 import type { DocLang } from "./api-documents";
 import type { AnchorInput } from "./api-review";
+import { LoginIdContext } from "./signed-in-user";
 import { forgetUnsentWork } from "./unsent-work";
-import { useUnsentWork, type UnsentWorkStore } from "./use-unsent-work";
+import { useForgetOthersWork, useUnsentWork, type UnsentWorkStore } from "./use-unsent-work";
 
 installDomHarness();
 
 const ANCHOR: AnchorInput = { block_id: "b-aaaa", quote: "0.5%", prefix: "", suffix: "", start: 0 };
-const KEY = "smde.unsentReview.1.7.ko";
+const KEY = "smde.unsentReview.1.qa.member.7.ko";
 
 interface Place {
   revisionId: number;
   lang: DocLang;
 }
 
-/** 7번 판 한국어로 연 화면 — visit(null)이면 앱 안의 다른 화면으로 간 것(이 화면은 내려간다) */
+/** 7번 판 한국어로 연 화면, qa.member로 로그인해서 — visit(null)이면 앱 안의 다른 화면으로 간 것(이 화면은 내려간다) */
 async function mountScreen() {
   let store: UnsentWorkStore | null = null;
   let go: (place: Place | null) => void = () => undefined;
+  let signIn: (loginId: string | null) => void = () => undefined;
   function Screen({ revisionId, lang }: Place) {
     const current = useUnsentWork(revisionId, lang);
     store = current;
     return <textarea data-testid="body" value={current.compose.draft?.body ?? ""} onChange={(event) => current.compose.change({ body: event.target.value, suggestion: "" })} />;
   }
+  // 인증 층처럼 — 로그인하지 않은 동안은 화면이 없고, 로그인한 사람을 알면 다른 사람의 글을 지운다
   function App() {
     const [place, setPlace] = useState<Place | null>({ revisionId: 7, lang: "ko" });
+    const [loginId, setLoginId] = useState<string | null>("qa.member");
     go = setPlace;
-    return place === null ? null : <Screen {...place} />;
+    signIn = setLoginId;
+    useForgetOthersWork(loginId);
+    return place === null || loginId === null ? null : (
+      <LoginIdContext.Provider value={loginId}>
+        <Screen {...place} />
+      </LoginIdContext.Provider>
+    );
   }
   await renderUi(<App />);
   const read = (): UnsentWorkStore => {
@@ -47,6 +57,12 @@ async function mountScreen() {
       await visit(null);
       forgetUnsentWork();
       await visit(lang);
+    },
+    /** 세션이 끝나 로그인 화면에 다녀온다 — isReloaded면 그 사이 페이지를 새로 읽었다(Keycloak으로 가는 길) */
+    signInAgain: async (loginId: string, isReloaded: boolean) => {
+      await act(async () => signIn(null));
+      if (isReloaded) forgetUnsentWork();
+      await act(async () => signIn(loginId));
     },
     write: async (body: string, anchor: AnchorInput | null = null) => {
       await act(async () => read().compose.start("comment", anchor));
@@ -188,6 +204,33 @@ describe("reloading the page", () => {
     expect(read().compose.draft).toBeNull();
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("unsent work"), { error: "SyntaxError" });
+  });
+});
+
+describe.each([
+  ["with the page loaded again on the way", true],
+  ["without leaving the page", false],
+])("signing in again in the same tab, %s", (_, isReloaded) => {
+  it("brings the words back to the same person", async () => {
+    const { read, signInAgain, write } = await mountScreen();
+    await write("쓰던 의견", ANCHOR);
+    await act(async () => read().cards.update(12, { reply: "쓰던 답글" }));
+    await signInAgain("qa.member", isReloaded);
+    expect(read().compose.draft).toMatchObject({ body: "쓰던 의견", anchor: ANCHOR });
+    expect(read().cards.works[12].reply).toBe("쓰던 답글");
+    expect(read().hasUnsent).toBe(true);
+  });
+
+  it("shows nothing of it to someone else, and leaves nothing of it in the tab", async () => {
+    window.sessionStorage.setItem("smde.keptText.7.ko", "다른 일의 글");
+    const { read, signInAgain, write } = await mountScreen();
+    await write("쓰던 의견", ANCHOR);
+    await act(async () => read().cards.update(12, { reply: "쓰던 답글" }));
+    await signInAgain("member", isReloaded); // 앞사람의 아이디 끝과 같은 아이디
+    expect(read()).toMatchObject({ compose: { draft: null }, cards: { works: {} }, hasUnsent: false });
+    expect(Object.keys(window.sessionStorage)).toEqual(["smde.keptText.7.ko"]);
+    await signInAgain("qa.member", isReloaded); // 그 뒤에 앞사람이 돌아와도 이미 없다
+    expect(read().compose.draft).toBeNull();
   });
 });
 

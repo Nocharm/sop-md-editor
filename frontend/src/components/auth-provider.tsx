@@ -1,4 +1,4 @@
-// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트(만료된 저장 로그인은 조용한 갱신을 먼저) + 토큰 공급(setTokenSource · setTokenRenewer) + 다시 로그인(SignInAgainContext)을 씌운다.
+// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트(만료된 저장 로그인은 조용한 갱신을 먼저) + 토큰 공급(setTokenSource · setTokenRenewer) + 다시 로그인(SignInAgainContext) + 지금 사람(LoginIdContext)을 씌운다. 이 탭에 로그인한 사람이 바뀌면 앞사람이 쓰다 만 검토 글을 지운다.
 // 출처: sop-archivist frontend/src/components/providers.tsx (2026-12-21 복사 후 줄임 — 세션 · 앱 셸 · 로그아웃 · 자동 prompt=none 로그인을 뺐다)
 "use client";
 
@@ -9,12 +9,15 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 
 import { setTokenRenewer, setTokenSource } from "@/lib/api";
 import type { AuthModeInfo } from "@/lib/auth-mode";
+import { readDevUser } from "@/lib/dev-auth";
 import { useT } from "@/lib/i18n";
 import { getUserManager, sanitizeReturnPath } from "@/lib/keycloak-login";
 import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
+import { LoginIdContext, readLoginId } from "@/lib/signed-in-user";
 import { useAuthModeLoader } from "@/lib/use-auth-mode";
 import { useRedirect } from "@/lib/use-redirect";
 import { useStoredSessionRenew } from "@/lib/use-stored-session-renew";
+import { useForgetOthersWork } from "@/lib/use-unsent-work";
 
 const LOGIN_PATH = "/login";
 
@@ -58,6 +61,8 @@ function AuthGate({ children }: { children: ReactNode }) {
   const isSettled = !auth.isLoading && !auth.activeNavigator && !isRenewing;
   // 조용한 갱신은 /login을 숨은 iframe으로 불러온다 — 그 안에서 홈으로 이동하면 부모가 받을 응답이 사라진다
   const isInFrame = window.self !== window.top;
+  const loginId = auth.isAuthenticated && auth.user ? readLoginId(auth.user) : null;
+  useForgetOthersWork(loginId);
 
   let redirectTo: string | null = null;
   if (isSettled && !auth.isAuthenticated && !isLoginPage) {
@@ -71,7 +76,7 @@ function AuthGate({ children }: { children: ReactNode }) {
     // 콜백을 처리하는 중이거나 이미 로그인됐으면(이동 대기) 로그인 카드가 끼어들지 않게 한다
     return auth.isLoading || auth.isAuthenticated || isRenewing ? <AuthLoading /> : <>{children}</>;
   }
-  return auth.isAuthenticated ? <>{children}</> : <AuthLoading />;
+  return auth.isAuthenticated ? <LoginIdContext.Provider value={loginId}>{children}</LoginIdContext.Provider> : <AuthLoading />;
 }
 
 function KeycloakAuth({ modeInfo, children }: { modeInfo: AuthModeInfo; children: ReactNode }) {
@@ -96,6 +101,7 @@ function KeycloakAuth({ modeInfo, children }: { modeInfo: AuthModeInfo; children
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const modeInfo = useAuthModeLoader();
+  useForgetOthersWork(modeInfo?.mode === "dev" ? readDevUser() : null); // dev에서 사용자를 바꾸면 페이지를 새로 읽는다(rail)
   if (modeInfo === null) return <AuthLoading />; // 모드가 정해지기 전에 자식을 그리면 인증 없이 API를 부르는 창이 생긴다
   if (modeInfo.mode === "dev") {
     setTokenSource(null);

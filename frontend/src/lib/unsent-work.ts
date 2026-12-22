@@ -1,11 +1,13 @@
-// 보내지 않은 검토 글 — 새 의견 초안과 카드마다 하던 일(쓰던 답글 · 고치던 글 · 보내는 중 · 안 된 까닭)을 판 · 언어마다 한 벌. 검토 화면과 편집 화면이 같은 것을 본다.
+// 보내지 않은 검토 글 — 새 의견 초안과 카드마다 하던 일(쓰던 답글 · 고치던 글 · 보내는 중 · 안 된 까닭)을 사람 · 판 · 언어마다 한 벌. 검토 화면과 편집 화면이 같은 것을 본다.
 // 화면이 아니라 이 모듈이 든다 — 앱 안의 다른 화면(짝 보기 · 문서 목록)에 다녀와도 남고, 보내는 사이 떠나도 답이 오면 비워진다(돌아와 또 보내지 않게).
-// 쓴 글은 이 탭의 sessionStorage에도 둬 새로 고침 · 다시 로그인 뒤에 되살린다. 보냈거나 버렸으면 지운다.
+// 쓴 글은 이 탭의 sessionStorage에도 둬 새로 고침 · 다시 로그인 뒤에 되살린다. 보냈거나 버렸으면 지우고, 같은 탭에 다른 사람이 로그인하면 앞사람의 것을 지운다(forgetOthersWork).
 import type { DocLang } from "./api-documents";
-import { keepInTab, readInTab, removeInTab } from "./kept-text";
+import { keepInTab, listTabKeys, readInTab, removeInTab } from "./kept-text";
 import { hasTypedDraft, hasUnsentText, NO_WORK, type CardWork, type ComposeDraft } from "./review-model";
 
-const KEY_PREFIX = "smde.unsentReview.1"; // 남기는 꼴(KeptWork)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
+const KEY_ROOT = "smde.unsentReview.";
+const KEY_PREFIX = `${KEY_ROOT}1.`; // 남기는 꼴(KeptWork)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
+const OWNER_RE = /^(.+)\.\d+\.(?:en|ko)$/; // 머리를 뗀 열쇠에서 로그인 아이디(점이 들 수 있다)
 const LANGS: readonly DocLang[] = ["en", "ko"];
 
 /** 새 의견 쓰기 */
@@ -32,8 +34,13 @@ export const NO_UNSENT_WORK: UnsentWork = { compose: NO_COMPOSE, cards: {} };
 const works = new Map<string, UnsentWork>(); // sessionStorage와 같은 열쇠
 const listeners = new Set<() => void>();
 
-function buildKey(revisionId: number, lang: DocLang): string {
-  return `${KEY_PREFIX}.${revisionId}.${lang}`;
+/** 한 벌의 열쇠 — 로그인 아이디까지 넣는다. 같은 탭에서 다른 사람이 로그인해도 앞사람이 쓰다 만 글을 보지 않게 */
+export function buildUnsentKey(loginId: string, revisionId: number, lang: DocLang): string {
+  return `${KEY_PREFIX}${loginId}.${revisionId}.${lang}`;
+}
+
+function readOwner(key: string): string | null {
+  return key.startsWith(KEY_PREFIX) ? (OWNER_RE.exec(key.slice(KEY_PREFIX.length))?.[1] ?? null) : null;
 }
 
 function pickTyped({ compose: { draft }, cards }: UnsentWork): KeptWork | null {
@@ -60,8 +67,7 @@ function restoreWork(key: string): UnsentWork {
 }
 
 /** 바뀌지 않았으면 같은 객체 — useSyncExternalStore가 이것으로 다시 그릴지 정한다 */
-export function readUnsentWork(revisionId: number, lang: DocLang): UnsentWork {
-  const key = buildKey(revisionId, lang);
+export function readUnsentWork(key: string): UnsentWork {
   const known = works.get(key);
   if (known) return known;
   const restored = restoreWork(key);
@@ -69,9 +75,8 @@ export function readUnsentWork(revisionId: number, lang: DocLang): UnsentWork {
   return restored;
 }
 
-export function updateUnsentWork(revisionId: number, lang: DocLang, change: (work: UnsentWork) => UnsentWork): void {
-  const key = buildKey(revisionId, lang);
-  const next = change(readUnsentWork(revisionId, lang));
+export function updateUnsentWork(key: string, change: (work: UnsentWork) => UnsentWork): void {
+  const next = change(readUnsentWork(key));
   works.set(key, next);
   const typed = pickTyped(next);
   if (typed) keepInTab(key, JSON.stringify(typed)); // 못 남겨도 이 모듈이 들고 있어 앱 안에서는 남는다 — 창을 닫을 때는 화면이 묻는다
@@ -90,18 +95,25 @@ export function hasTypedWork(work: UnsentWork): boolean {
 }
 
 /** 그 판의 어느 언어에든 — 보고 있지 않은 언어에 쓰던 글도 창을 닫으면 사라진다 */
-export function hasUnsentWork(revisionId: number): boolean {
-  return LANGS.some((lang) => hasTypedWork(readUnsentWork(revisionId, lang)));
+export function hasUnsentWork(loginId: string, revisionId: number): boolean {
+  return LANGS.some((lang) => hasTypedWork(readUnsentWork(buildUnsentKey(loginId, revisionId, lang))));
 }
 
 /** 다시 연 화면에 지난번에 본 거절을 남기지 않는다. 보내지 못한 글이 있는 카드의 까닭은 둔다 — 그 글이 왜 아직 여기 있는지 말해 준다 */
-export function forgetSeenRefusals(revisionId: number, lang: DocLang): void {
+export function forgetSeenRefusals(key: string): void {
   const isSeen = (card: CardWork) => card.error !== null && !hasUnsentText(card);
-  if (!Object.values(readUnsentWork(revisionId, lang).cards).some(isSeen)) return;
-  updateUnsentWork(revisionId, lang, ({ compose, cards }) => ({
+  if (!Object.values(readUnsentWork(key).cards).some(isSeen)) return;
+  updateUnsentWork(key, ({ compose, cards }) => ({
     compose,
     cards: Object.fromEntries(Object.entries(cards).map(([id, card]) => [id, isSeen(card) ? { ...card, error: null } : card])),
   }));
+}
+
+/** loginId가 이 탭에 로그인했다 — 다른 사람이 쓰다 만 글을 지운다. 같은 사람이 다시 로그인한 것이면(세션이 끝난 뒤) 그대로 남는다 */
+export function forgetOthersWork(loginId: string): void {
+  const isOthers = (key: string) => key.startsWith(KEY_ROOT) && readOwner(key) !== loginId;
+  listTabKeys().filter(isOthers).forEach(removeInTab);
+  [...works.keys()].filter(isOthers).forEach((key) => works.delete(key));
 }
 
 /** 새로 고친 것처럼 — 이 모듈이 든 것만 잊는다(탭에 남긴 글은 그대로). 시험에서만 부른다 */

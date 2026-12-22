@@ -37,6 +37,15 @@ export function readInTab(key: string): string | null {
   }
 }
 
+export function listTabKeys(): string[] {
+  try {
+    return Object.keys(getStorage());
+  } catch (error) {
+    console.warn("kept text: could not read this tab's storage", { error: readErrorName(error) });
+    return [];
+  }
+}
+
 export function removeInTab(key: string): void {
   try {
     getStorage().removeItem(key);
