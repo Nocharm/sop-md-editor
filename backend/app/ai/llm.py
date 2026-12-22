@@ -10,7 +10,9 @@ import json
 import logging
 import re
 import secrets
+import urllib.parse
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
@@ -19,13 +21,15 @@ from pathlib import Path
 from typing import Any
 
 from app import clock
-from app.ai.client import AiCallError, AiEndpoint, call_chat, is_usable_url, read_endpoints
+from app.ai.client import AiCallError, AiEndpoint, call_chat, is_public_address, is_usable_token, is_usable_url, read_endpoints
 from app.ai.usage import CallRecord, record_call
 from app.settings import settings
 
 logger = logging.getLogger(__name__)
 
-REQUEST_LIMIT_SECONDS = 240.0  # 요청 하나의 전체 상한(모델 차례 · 다시 하기 · 기다림까지) — nginx /api/ai/는 270초
+REQUEST_LIMIT_SECONDS = 240.0  # 요청 하나의 전체 상한(자리 기다림 · 모델 차례 · 다시 하기까지) — nginx /api/ai/ · /api/admin/ai/는 270초
+BUSY_WAIT_SECONDS = 30.0  # 자리가 없을 때 차례를 지켜 기다리는 시간 — 넘으면 ai_busy(모두 바빠도 둘째 사람이 굶지 않게, 기다리는 동안에도 끊김을 본다)
+MAX_ANSWER_CHARS = 262_144  # 답 글 상한 — 한 번의 답은 평균 1,000 토큰이라 한참 위. 넘으면 읽지 않고 bad_reply
 RETRY_PAUSE_SECONDS = 1.0  # 접속 실패 · 5xx 뒤 같은 모델에 한 번 더 하기 전의 쉼
 REST_SECONDS = 300.0  # 답하지 않은 모델을 맨 뒤로 미루는 시간 — 메모리에만(재시작하면 처음 차례로)
 DISCONNECT_POLL_SECONDS = 0.25  # 부른 화면이 끊겼는지 보는 간격 — 끊기 · 모델 연결 닫기가 1초 안에 끝난다
@@ -77,18 +81,21 @@ class LlmReply:
 @dataclass
 class _ModelState:
     rest_until: float = 0.0
+    is_public_blocked: bool = False  # 마지막 접속이 공인 주소라 멈췄다 — 성공하면 풀린다
     last_failed_at: float | None = None
     last_code: str | None = None
 
 
 _states: dict[tuple[str, str], _ModelState] = {}
 _in_flight = 0
+_waiters: deque[asyncio.Future[None]] = deque()  # 자리를 기다리는 요청 — 들어온 차례대로 자리를 받는다
 
 
 def reset_state() -> None:
     """모델 쉼 · 진행 수를 비운다 — 시험이 쓴다."""
     global _in_flight
     _states.clear()
+    _waiters.clear()
     _in_flight = 0
 
 
@@ -97,7 +104,10 @@ def _tick() -> float:
 
 
 def read_ai_config() -> AiConfig:
-    """AI_* 설정을 읽는다 — 꺼져 있으면 문제도 없다. 틀리면 앱은 뜨고 AI만 꺼진다(문제 이름만 관리 화면에)."""
+    """AI_* 설정을 읽는다 — 꺼져 있으면 문제도 없다. 틀리면 앱은 뜨고 AI만 꺼진다(문제 이름만 관리 화면에, 값은 싣지 않는다).
+
+    bad_endpoints(AI_ENDPOINTS 꼴) · bad_url(http · https 주소가 아님) · bad_token(토큰에 한글 · 빈칸 · 줄바꿈) · no_model · public_address(주소가 공인 IP 글자).
+    """
     if not settings.ai_enabled:
         return AiConfig((), ())
     try:
@@ -107,8 +117,12 @@ def read_ai_config() -> AiConfig:
     problems = []
     if any(not is_usable_url(endpoint.base_url) for endpoint in endpoints):
         problems.append("bad_url")
+    if any(not is_usable_token(endpoint.token) for endpoint in endpoints):
+        problems.append("bad_token")
     if not endpoints or any(not endpoint.model for endpoint in endpoints):
         problems.append("no_model")
+    if not settings.ai_allow_public_address and any(is_usable_url(e.base_url) and is_public_address(urllib.parse.urlsplit(e.base_url.strip()).hostname or "") for e in endpoints):
+        problems.append("public_address")
     return AiConfig(tuple(endpoints), tuple(problems))
 
 
@@ -120,6 +134,16 @@ def is_ai_on() -> bool:
 def list_configured_models() -> list[AiEndpoint]:
     """설정에 적힌 차례 그대로 — 관리 화면의 모델 줄."""
     return list(read_ai_config().endpoints)
+
+
+def get_model_label(endpoint: AiEndpoint, endpoints: Sequence[AiEndpoint]) -> str:
+    """기록 · 로그 · 관리 화면이 쓰는 모델 이름 — 같은 모델이 서버 둘에 있으면 "서버/모델", 아니면 모델 이름 그대로."""
+    return f"{endpoint.name}/{endpoint.model}" if sum(1 for other in endpoints if other.model == endpoint.model) > 1 else endpoint.model
+
+
+def list_runtime_problems() -> list[str]:
+    """설정만 봐서는 모르고 부르다 안 문제 — public_address(이름으로 적은 주소가 공인 IP로 풀렸다). 그 모델이 한 번 답하면 사라진다."""
+    return ["public_address"] if any(state.is_public_blocked for state in _states.values()) else []
 
 
 def read_model_failure(endpoint: AiEndpoint) -> tuple[datetime | None, str | None]:
@@ -141,37 +165,45 @@ def wrap_data(payload: Mapping[str, Any]) -> str:
     return f"{DATA_NOTICE}\n<<<DATA {nonce}>>>\n{json.dumps(payload, ensure_ascii=False)}\n<<<END DATA {nonce}>>>"
 
 
-def read_json_object(content: str, fields: Sequence[str]) -> dict[str, Any] | None:
-    """답 글에서 fields 가운데 하나라도 든 JSON 객체 — 생각 글(</think>까지) · 코드 울타리 · 앞뒤 말은 버리고, 여럿이면 마지막 것(보기를 먼저 적는 답).
+def _find_last_value(text: str, field: str) -> tuple[Any, int] | None:
+    """text에서 마지막 "field": 뒤의 JSON 값 — (값, 끝 자리). 마지막 것이 못 읽히면 None(앞의 것으로 물러나지 않는다 — 입력을 되풀이한 답의 앞 items가 아니다).
 
-    돌려주는 것은 정해진 칸만이다. 못 읽으면 None.
+    글을 한 번만 훑는다(정규식은 "field"가 나온 자리에서만 시작하고 raw_decode는 한 번) — { 만 이어진 망가진 답이 이벤트 루프를 붙들지 못한다.
     """
-    text = content.rsplit(THINK_END, 1)[-1]
-    decoder = json.JSONDecoder()
-    found = None
-    at = text.find("{")
-    while at >= 0:
-        try:
-            value, end = decoder.raw_decode(text, at)
-        except (ValueError, RecursionError):
-            end = at + 1
-        else:
-            if isinstance(value, dict) and any(field in value for field in fields):
-                found = value
-        at = text.find("{", end)
-    return {field: found[field] for field in fields if field in found} if found is not None else None
+    matches = list(re.finditer(rf'"{re.escape(field)}"\s*:\s*', text))
+    if not matches:
+        return None
+    try:
+        return json.JSONDecoder().raw_decode(text, matches[-1].end())
+    except (ValueError, RecursionError):
+        return None
+
+
+def _scan_fields(text: str, fields: Sequence[str]) -> dict[str, Any] | None:
+    """마지막 "items": [부터 읽은 정해진 칸 — items는 목록일 때만 받는다. 하나도 못 읽으면 None."""
+    found: dict[str, Any] = {}
+    for field in fields:
+        read = _find_last_value(text, field)
+        if read is not None and (field != "items" or isinstance(read[0], list)):
+            found[field] = read[0]
+    return found or None
+
+
+def read_json_object(content: str, fields: Sequence[str]) -> dict[str, Any] | None:
+    """답 글에서 정해진 칸만 — 생각 글(</think>까지) · 코드 울타리 · 앞뒤 말은 버리고, 여럿이면 마지막 것(입력이나 보기를 먼저 되풀이하는 답). 못 읽으면 None."""
+    return _scan_fields(content.rsplit(THINK_END, 1)[-1], fields)
 
 
 _ITEMS_KEY_RE = re.compile(r'"items"\s*:\s*\[')
 
 
 def read_complete_items(content: str) -> list[Any]:
-    """잘린 답에서 끝까지 쓰인 항목만 — {"items": [{…}, {…}, {"n": 3, "te 에서 앞 둘."""
+    """잘린 답에서 끝까지 쓰인 항목만 — 마지막 "items": [ 뒤의 {…}, {…}, {"n": 3, "te 에서 앞 둘."""
     text = content.rsplit(THINK_END, 1)[-1]
-    start = _ITEMS_KEY_RE.search(text)
-    if start is None:
+    matches = list(_ITEMS_KEY_RE.finditer(text))
+    if not matches:
         return []
-    decoder, at, items = json.JSONDecoder(), start.end(), []
+    decoder, at, items = json.JSONDecoder(), matches[-1].end(), []
     while True:
         while at < len(text) and text[at] in " \t\r\n,":
             at += 1
@@ -185,14 +217,23 @@ def read_complete_items(content: str) -> list[Any]:
 
 
 def read_fields(reply_content: str, is_cut: bool, fields: Sequence[str]) -> dict[str, Any]:
-    """모델의 답 글 → 정해진 칸. 잘린 답은 끝까지 쓰인 항목만(다 못 읽으면 남은 조각은 부르는 쪽이 다시 묻는다), 못 읽으면 bad_reply."""
-    data = read_json_object(reply_content, fields)
-    if data is None and is_cut and "items" in fields:
-        items = read_complete_items(reply_content)
-        data = {"items": items} if items else None
-    if data is None:
+    """모델의 답 글 → 정해진 칸. 못 읽으면 bad_reply.
+
+    닫히지 않은 <think>로 시작하는 답은 생각이 잘린 것이라 안의 초안을 답으로 읽지 않는다. 답의 글 안에 </think>가 있어 뒤쪽이 답이 아니면 전체에서 한 번 더 읽는다.
+    잘린 답은 끝까지 쓰인 항목만(나머지 조각은 부르는 쪽이 다시 묻는다).
+    """
+    if len(reply_content) > MAX_ANSWER_CHARS or (reply_content.lstrip().startswith("<think>") and THINK_END not in reply_content):
         raise AiCallError("bad_reply")
-    return data
+    tail = reply_content.rsplit(THINK_END, 1)[-1]
+    texts = [tail] if tail == reply_content else [tail, reply_content]
+    for text in texts:
+        if (data := _scan_fields(text, fields)) is not None:
+            return data
+    if is_cut and "items" in fields:
+        for text in texts:
+            if items := read_complete_items(text):
+                return {"items": items}
+    raise AiCallError("bad_reply")
 
 
 def _order_endpoints(endpoints: Sequence[AiEndpoint]) -> list[AiEndpoint]:
@@ -205,6 +246,7 @@ def _order_endpoints(endpoints: Sequence[AiEndpoint]) -> list[AiEndpoint]:
 def _note_failure(endpoint: AiEndpoint, code: str) -> None:
     state = _states.setdefault((endpoint.name, endpoint.model), _ModelState())
     state.last_failed_at, state.last_code = _tick(), code
+    state.is_public_blocked = code == "public_address"
 
 
 def _rest_model(endpoint: AiEndpoint) -> None:
@@ -215,6 +257,12 @@ def _forgive_model(endpoint: AiEndpoint) -> None:
     state = _states.get((endpoint.name, endpoint.model))
     if state is not None:
         state.rest_until = 0.0
+        state.is_public_blocked = False
+
+
+def _get_model_timeout() -> float:
+    """모델 하나에 한 번의 기한 — 요청 전체 상한의 절반까지만(상한 이상이면 첫 모델이 시간을 다 써 다음 모델 · 쉬게 하기에 닿지 못한다)."""
+    return float(min(max(1, settings.ai_timeout_seconds), REQUEST_LIMIT_SECONDS / 2))
 
 
 @dataclass
@@ -225,29 +273,30 @@ class _Outcome:
 
 
 async def _try_models(
-    endpoints: Sequence[AiEndpoint], messages: Sequence[Mapping[str, str]], fields: Sequence[str], *, try_once: bool, outcome: _Outcome
+    endpoints: Sequence[AiEndpoint], messages: Sequence[Mapping[str, str]], fields: Sequence[str], *, try_once: bool, outcome: _Outcome, all_endpoints: Sequence[AiEndpoint]
 ) -> None:
     """모델을 차례로 — 성공하면 outcome.reply, 모두 안 되면 마지막 코드를 outcome.code에 두고 끝(올리지 않는다)."""
     for endpoint in _order_endpoints(endpoints):
-        outcome.model = endpoint.model
+        label = get_model_label(endpoint, all_endpoints)  # 이름은 설정 전체에서 겹치는지로 정한다(고른 것만 보면 시험 때 이름이 달라진다)
+        outcome.model = label
         attempts = 1 if try_once else 2
         for attempt in range(attempts):
             if attempt:
                 await asyncio.sleep(RETRY_PAUSE_SECONDS)
             try:
-                reply = await call_chat(endpoint, messages, max_tokens=max(1, settings.ai_max_tokens), timeout=float(max(1, settings.ai_timeout_seconds)))
+                reply = await call_chat(endpoint, messages, max_tokens=max(1, settings.ai_max_tokens), timeout=_get_model_timeout())
                 data = read_fields(reply.content, reply.is_cut, fields)
             except AiCallError as exc:
                 outcome.code = exc.code
                 _note_failure(endpoint, exc.code)
-                logger.warning("AI model failed", extra={"model": endpoint.model, "code": exc.code, "attempt": attempt + 1})
+                logger.warning("AI model %s failed: %s (attempt %d)", label, exc.code, attempt + 1, extra={"model": label, "code": exc.code, "attempt": attempt + 1})
                 if exc.code in RETRY_CODES and attempt + 1 < attempts:
                     continue
                 if exc.code in RESTING_CODES:
                     _rest_model(endpoint)
                 break  # 다음 모델로
             _forgive_model(endpoint)
-            outcome.reply = LlmReply(data, endpoint.model, reply.is_cut, reply.prompt_tokens, reply.completion_tokens, None)
+            outcome.reply = LlmReply(data, label, reply.is_cut, reply.prompt_tokens, reply.completion_tokens, None)
             outcome.code = "ok"
             return
 
@@ -263,6 +312,50 @@ async def _watch_disconnect(task: asyncio.Task[None], is_disconnected: Callable[
             with suppress(asyncio.CancelledError):
                 await task
             return True
+
+
+def _get_slot_limit() -> int:
+    return max(1, settings.ai_max_concurrency)
+
+
+def _release_slot() -> None:
+    """자리를 돌려주고, 기다리던 요청에게 들어온 차례대로 자리를 넘긴다(넘길 때 이미 센다 — 새치기가 없다)."""
+    global _in_flight
+    _in_flight -= 1
+    while _waiters and _in_flight < _get_slot_limit():
+        waiter = _waiters.popleft()
+        if not waiter.done():
+            _in_flight += 1
+            waiter.set_result(None)
+
+
+async def _acquire_slot(is_disconnected: Callable[[], Awaitable[bool]] | None) -> None:
+    """자리를 받는다 — 없으면 차례를 지켜 BUSY_WAIT_SECONDS까지 기다리고(그동안에도 끊김을 본다) 넘으면 AiBusy, 끊었으면 AiDisconnected."""
+    global _in_flight
+    if _in_flight < _get_slot_limit() and not _waiters:
+        _in_flight += 1
+        return
+    waiter: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    _waiters.append(waiter)
+    give_up_at = time.monotonic() + BUSY_WAIT_SECONDS
+    try:
+        while True:
+            remaining = give_up_at - time.monotonic()
+            done, _pending = await asyncio.wait({waiter}, timeout=max(0.0, min(DISCONNECT_POLL_SECONDS, remaining)))
+            if done:
+                return  # 넘겨받았다 — 이미 센 자리
+            if is_disconnected is not None and await is_disconnected():
+                raise AiDisconnected
+            if remaining <= 0:
+                raise AiBusy
+    except BaseException:
+        if waiter.done() and not waiter.cancelled():
+            _release_slot()  # 넘겨받은 자리를 안 쓰고 떠난다 — 다음 사람에게
+        else:
+            waiter.cancel()
+            with suppress(ValueError):
+                _waiters.remove(waiter)
+        raise
 
 
 async def ask_model(
@@ -281,29 +374,31 @@ async def ask_model(
     """모델에 한 번 묻는다(위의 차례 · 다시 하기 · 끊기). 시스템 글은 부르는 쪽(prompts/), 데이터는 구분 줄 사이의 JSON 한 줄.
 
     AiOff · AiBusy · AiDisconnected · AiUnavailable(reason)을 올린다. 기록(ai_calls)은 어느 쪽이든 한 줄. only_model · try_once는 관리자 시험용
-    (그 모델 하나에 다시 하기 없이 한 번). pieces는 물은 조각 수.
+    (그 모델 하나에 다시 하기 없이 한 번 — only_model은 모델 이름이나 get_model_label의 이름). pieces는 물은 조각 수.
     """
-    global _in_flight
     config = read_ai_config()
     if not is_ai_on():
         raise AiOff
-    endpoints = [e for e in config.endpoints if only_model is None or e.model == only_model]
-    started = time.monotonic()
-    if _in_flight >= max(1, settings.ai_max_concurrency):
-        await record_call(CallRecord(login_id, feature, "", "busy", 0, pieces=pieces))
-        raise AiBusy
-    _in_flight += 1
-    outcome = _Outcome()
+    endpoints = list(config.endpoints)
+    chosen = [e for e in endpoints if only_model is None or only_model in (e.model, get_model_label(e, endpoints))]
     messages = [{"role": "system", "content": system}, {"role": "user", "content": wrap_data({"task": task, **{key: value for key, value in payload.items() if key != "task"}})}]
+    started = time.monotonic()
+    try:
+        await _acquire_slot(is_disconnected)
+    except (AiBusy, AiDisconnected) as exc:
+        code = "busy" if isinstance(exc, AiBusy) else "disconnected"
+        await asyncio.shield(record_call(CallRecord(login_id, feature, "", code, round((time.monotonic() - started) * 1000))))  # 모델에 묻지 않았다 — 조각 0
+        raise
+    outcome = _Outcome()
     disconnected = False
     try:
-        if not endpoints:
+        if not chosen:
             outcome.code = "config"
         else:
             async def run() -> None:
                 try:
-                    async with asyncio.timeout(REQUEST_LIMIT_SECONDS):
-                        await _try_models(endpoints, messages, fields, try_once=try_once, outcome=outcome)
+                    async with asyncio.timeout(max(0.05, REQUEST_LIMIT_SECONDS - (time.monotonic() - started))):  # 자리 기다림까지 한 상한
+                        await _try_models(chosen, messages, fields, try_once=try_once, outcome=outcome, all_endpoints=endpoints)
                 except TimeoutError:
                     outcome.code = "timeout"
 
@@ -319,7 +414,7 @@ async def ask_model(
                 outcome.code = "disconnected"
                 raise
     finally:
-        _in_flight -= 1
+        _release_slot()
         ms = round((time.monotonic() - started) * 1000)
         reply = outcome.reply
         code = "disconnected" if disconnected else outcome.code
@@ -327,7 +422,7 @@ async def ask_model(
             login_id, feature, outcome.model, code, ms,
             reply.prompt_tokens if reply else None, reply.completion_tokens if reply else None, pieces,
         )))
-        logger.info("AI call", extra={"feature": feature, "model": outcome.model, "code": code, "ms": ms, "pieces": pieces})
+        logger.info("AI call %s model=%s code=%s ms=%d pieces=%d", feature, outcome.model, code, ms, pieces, extra={"feature": feature, "model": outcome.model, "code": code, "ms": ms, "pieces": pieces})
     if disconnected:
         raise AiDisconnected
     if outcome.reply is None:

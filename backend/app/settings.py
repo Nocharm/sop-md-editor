@@ -85,7 +85,9 @@ class Settings(BaseSettings):
     ai_endpoints: str = ""  # JSON 배열 — 있으면 앞의 base_url · token · model 대신(부를 차례는 적힌 순서)
     ai_timeout_seconds: int = 120  # 모델 하나에 한 번 부르는 기한(초). 요청 하나의 전체 상한은 240초 고정
     ai_max_tokens: int = 8000  # 답의 상한(생각 토큰 포함 — 작으면 빈 답)
-    ai_max_concurrency: int = 2  # 한꺼번에 모델에 물을 수 — 넘으면 ai_busy. 저쪽(sop-archivist) 4와 같은 GPU를 나눈다
+    ai_max_concurrency: int = 2  # 한꺼번에 모델에 물을 수 — 넘으면 차례를 지켜 30초까지 기다린 뒤 ai_busy. 저쪽(sop-archivist) 4와 같은 GPU를 나눈다
+    # 접속한 상대가 공인 주소(ipaddress is_global)면 글을 보내기 전에 멈춘다(원문이 사내 모델 밖으로 나가지 않게). 사내가 공인 대역을 쓰는 곳만 true
+    ai_allow_public_address: bool = False
 
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""

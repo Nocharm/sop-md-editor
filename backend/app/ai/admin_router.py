@@ -57,24 +57,24 @@ class AiTestOut(BaseModel):
     latency_ms: int
 
 
-async def _read_model_row(endpoint: AiEndpoint) -> AiModelOut:
-    ok_at, failed = await usage.read_model_last_results(endpoint.model)
+async def _read_model_row(endpoint: AiEndpoint, label: str) -> AiModelOut:
+    ok_at, failed = await usage.read_model_last_results(label)
     failed_at, code = (as_kst(failed[0]), failed[1]) if failed else (None, None)
     seen_at, seen_code = llm.read_model_failure(endpoint)
     if seen_at is not None and (failed_at is None or seen_at > failed_at):
         failed_at, code = seen_at, seen_code
-    return AiModelOut(name=endpoint.model, last_ok_at=None if ok_at is None else as_kst(ok_at), last_failed_at=failed_at, last_code=code)
+    return AiModelOut(name=label, last_ok_at=None if ok_at is None else as_kst(ok_at), last_failed_at=failed_at, last_code=code)
 
 
 @router.get("", response_model=AiAdminOut)
 async def get_ai_admin(_login_id: str = Depends(require_sysadmin)) -> AiAdminOut:
     config = llm.read_ai_config()
-    models = [await _read_model_row(endpoint) for endpoint in config.endpoints]
+    models = [await _read_model_row(endpoint, llm.get_model_label(endpoint, config.endpoints)) for endpoint in config.endpoints]
     uses = [
         AiUseOut(feature=use.feature, calls=use.calls, items=use.items, failed=dict(use.failed), median_ms=use.median_ms, tokens=use.tokens)
         for use in await usage.read_feature_uses()
     ]
-    return AiAdminOut(is_on=llm.is_ai_on(), problems=list(config.problems), models=models, days=KEEP_DAYS, uses=uses)
+    return AiAdminOut(is_on=llm.is_ai_on(), problems=[*config.problems, *llm.list_runtime_problems()], models=models, days=KEEP_DAYS, uses=uses)
 
 
 @router.post("/test", response_model=AiTestOut)
@@ -85,8 +85,9 @@ async def test_ai(body: AiTestIn, request: Request, login_id: str = Depends(requ
     config = llm.read_ai_config()
     if config.problems or not config.endpoints:
         return AiTestOut(ok=False, code="bad_config", model="", latency_ms=0)
-    wanted = body.model if body.model is not None else config.endpoints[0].model
-    if all(endpoint.model != wanted for endpoint in config.endpoints):
+    labels = {llm.get_model_label(endpoint, config.endpoints): endpoint for endpoint in config.endpoints}
+    wanted = body.model if body.model is not None else next(iter(labels))
+    if wanted not in labels and all(endpoint.model != wanted for endpoint in config.endpoints):
         return AiTestOut(ok=False, code="unknown_model", model=wanted, latency_ms=0)
     started = time.monotonic()
     try:
@@ -97,7 +98,7 @@ async def test_ai(body: AiTestIn, request: Request, login_id: str = Depends(requ
     except llm.AiBusy:
         code = "busy"
     except llm.AiUnavailable as exc:
-        code = exc.reason
+        code = exc.code if exc.code == "public_address" else exc.reason  # 설정 문제는 이름 그대로 — 관리자가 무엇을 고칠지 안다
     except (llm.AiOff, llm.AiDisconnected):
         code = "off"
     else:

@@ -83,6 +83,7 @@ services:
       AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-120}
       AI_MAX_TOKENS: ${AI_MAX_TOKENS:-8000}
       AI_MAX_CONCURRENCY: ${AI_MAX_CONCURRENCY:-2}
+      AI_ALLOW_PUBLIC_ADDRESS: ${AI_ALLOW_PUBLIC_ADDRESS:-false}
     volumes:
       # db-backup 사이드카와 같은 호스트 폴더 — 관리 화면의 백업 목록 · 받기. 읽기 전용: backend는 덤프를 지우거나 고치지 않는다
       # ("Back up now" 요청은 DB 줄로 보낸다). 개발 스택에는 사이드카가 없어 빈 폴더가 붙고, 화면은 "사이드카 없음"을 보인다(.alive가 없다)

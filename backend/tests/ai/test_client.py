@@ -1,12 +1,14 @@
 """app/ai/client.py — 진짜 소켓에서: 200 · 401 · 503 · 깨진 본문 · null · 잘림 · 상한 · 기한 · 취소하면 받는 쪽이 끊김을 봄 · 예외에 주소 · 토큰이 없음."""
 
 import asyncio
+import http.client
 import time
 
 import pytest
 
 from app.ai import client
-from app.ai.client import AiCallError, AiEndpoint, call_chat, read_endpoints
+from app.ai.client import AiCallError, AiEndpoint, call_chat, is_public_address, is_usable_token, is_usable_url, read_endpoints
+from app.settings import settings
 from tests.ai import RawServer, completion, hold_until_peer_closes, reply_json, serve_raw
 
 TOKEN = "tok-synthetic-123"
@@ -162,3 +164,118 @@ def test_endpoints_come_from_one_server_or_a_json_list_in_the_written_order() ->
 def test_a_wrong_endpoint_list_is_bad_endpoints_without_echoing_the_value(raw: str) -> None:
     with pytest.raises(ValueError, match="^bad_endpoints$"):
         read_endpoints(raw, base_url="", model="", token="")
+
+
+# --- 틀린 설정 · 접속 · 짧은 답 · 공인 주소 ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["http://[gw-host.example]/v1", "http://[gw-host/v1", "http://127.0.0.1:port/v1", "http://127.0.0.1:99999/v1", "http://gw..example/v1", "http://gw.example/한글", "http://gw.example/a b", " ", "http://u:pw@gw.example/v1", "http://" + "a" * 70 + ".example/v1"],
+)
+def test_a_wrongly_shaped_address_is_not_usable_and_never_raises(base_url: str) -> None:
+    assert is_usable_url(base_url) is False
+    with pytest.raises(AiCallError) as caught:
+        call(AiEndpoint("d", base_url, "m", TOKEN))
+    assert caught.value.code == "config" and caught.value.__context__ is None and (not base_url.strip() or base_url.strip() not in str(caught.value))
+
+
+def test_good_addresses_are_usable() -> None:
+    assert all(is_usable_url(url) for url in ("http://gw.example/v1", "https://10.0.0.5:8443/v1/", "http://[::1]:9/v1", "http://localhost"))
+
+
+@pytest.mark.parametrize("token", ["<토큰 — 게이트웨이가 요구할 때만>", "abc\ndef", "tok\r\nX-Evil: 1", "토큰"])
+def test_a_token_that_cannot_be_a_header_value_is_not_usable_and_the_call_fails_as_config_not_a_crash(token: str) -> None:
+    holder: list[RawServer] = []
+    with serve_raw(reply_json(200, completion("{}"))) as server:
+        holder.append(server)
+        with pytest.raises(AiCallError) as caught:
+            call(endpoint_for(server, token=token))
+
+    assert is_usable_token(token) is False
+    assert caught.value.code == "config" and str(caught.value) == "config" and caught.value.__suppress_context__  # 트레이스백에 헤더 값이 든 ValueError가 안 따라온다
+    assert server.requests == []  # 보내기 전에 멈췄다
+
+
+def test_a_usable_token_includes_empty() -> None:
+    assert not is_usable_token("abc def")  # 헤더로는 가지만 빈칸이 든 토큰은 붙여 넣다 틀린 것이라 설정에서 거른다
+    assert is_usable_token("") and is_usable_token("  ") and is_usable_token("tok-123_abc.DEF~")
+
+
+def test_a_connect_timeout_is_a_connection_error_not_a_slow_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(self: http.client.HTTPConnection) -> None:
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", refuse)
+
+    with pytest.raises(AiCallError) as caught:
+        call(AiEndpoint("d", "http://gw.example/v1", "m", TOKEN))
+
+    assert caught.value.code == "connection"
+
+
+def test_a_reply_cut_short_of_its_content_length_is_a_connection_error() -> None:
+    def cut(conn, _request) -> None:  # noqa: ANN001 -- 시험용 가짜 서버의 손잡이
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5000\r\nConnection: close\r\n\r\n" + b'{"choices": [')
+
+    with serve_raw(cut) as server, pytest.raises(AiCallError) as caught:
+        call(endpoint_for(server))
+
+    assert caught.value.code == "connection"
+
+
+def test_a_chunked_reply_cut_off_is_a_connection_error() -> None:
+    def cut(conn, _request) -> None:  # noqa: ANN001
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nd\r\n" + b'{"choices": [\r\n')
+
+    with serve_raw(cut) as server, pytest.raises(AiCallError) as caught:
+        call(endpoint_for(server))
+
+    assert caught.value.code == "connection"
+
+
+@pytest.mark.parametrize("close_header", [True, False])
+def test_the_socket_is_closed_when_the_reply_trips_the_cap_midway(monkeypatch: pytest.MonkeyPatch, close_header: bool) -> None:
+    monkeypatch.setattr(client, "MAX_REPLY_BYTES", 1000)
+    closed = []
+
+    def drip(conn, _request) -> None:  # noqa: ANN001
+        extra = b"Connection: close\r\n" if close_header else b""
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000000\r\n" + extra + b"\r\n" + b"x" * 5000)
+        conn.settimeout(5)
+        try:
+            while conn.recv(1024):
+                pass
+        except OSError:
+            pass
+        closed.append(True)
+
+    with serve_raw(drip) as server, pytest.raises(AiCallError) as caught:
+        call(endpoint_for(server))
+        deadline = time.monotonic() + 2
+        while not closed and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+    assert caught.value.code == "bad_reply" and closed == [True]
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [("8.8.8.8", True), ("1.1.1.1", True), ("2001:4860:4860::8888", True), ("::ffff:8.8.8.8", True), ("10.1.2.3", False), ("172.16.0.1", False), ("192.168.1.1", False), ("127.0.0.1", False), ("169.254.1.1", False),
+     ("100.64.0.1", False), ("::1", False), ("fd00::1", False), ("fe80::1%en0", False), ("::ffff:10.0.0.1", False), ("gw.example", False), ("", False)],
+)
+def test_public_addresses_are_told_from_internal_ones(address: str, expected: bool) -> None:
+    assert is_public_address(address) is expected
+
+
+def test_a_public_peer_stops_the_call_before_any_text_is_sent_unless_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "is_public_address", lambda _address: True)  # 127.0.0.1을 공인 주소로 본 것으로
+    with serve_raw(reply_json(200, completion('{"items": []}'))) as server:
+        with pytest.raises(AiCallError) as caught:
+            call(endpoint_for(server))
+        stopped_requests = list(server.requests)
+        monkeypatch.setattr(settings, "ai_allow_public_address", True)
+        allowed = call(endpoint_for(server))
+
+    assert caught.value.code == "public_address" and stopped_requests == []
+    assert allowed.content == '{"items": []}'

@@ -69,7 +69,8 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `AI_ENABLED` | 사내 AI(번역 초안 · 번역 확인)를 켠다. 처음에는 비움(false) — A9의 시험이 통과한 뒤 `true` |
 | `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` | sop-archivist 서버 `.env`의 같은 이름 줄을 그대로(OpenAI 호환 주소 `http://<ai-gateway>/v1`). 토큰이 비면 `Authorization` 헤더를 보내지 않는다. 시크릿은 서버 `.env`에만 |
 | `AI_ENDPOINTS` | 모델이나 서버가 둘 이상이면 JSON 배열 — 있으면 위 셋 대신(저쪽이 쓰면 그대로). 부를 차례는 적힌 순서 |
-| `AI_TIMEOUT_SECONDS` · `AI_MAX_TOKENS` · `AI_MAX_CONCURRENCY` | 모델 하나에 한 번 부르는 기한(비우면 120초) · 답의 상한(비우면 8000 — 생각 토큰이 들어 작으면 빈 답) · 한꺼번에 묻는 수(비우면 2) |
+| `AI_TIMEOUT_SECONDS` · `AI_MAX_TOKENS` · `AI_MAX_CONCURRENCY` | 모델 하나에 한 번 부르는 기한(비우면 120초) · 답의 상한(비우면 8000 — 생각 토큰이 들어 작으면 빈 답) · 한꺼번에 묻는 수(비우면 2 — 자리가 없으면 차례를 지켜 30초까지 기다리고 그래도 없으면 화면이 10초 뒤 다시 한다) |
+| `AI_ALLOW_PUBLIC_ADDRESS` | 비움(false) — 접속한 상대가 **공인 IP**면 글을 보내기 전에 멈춘다(원문이 사내 모델 밖으로 나가지 않게, 관리 화면 문제 이름 `public_address`). 사내 모델이 공인 대역 주소에 있는 곳만 `true`(A9) |
 
 - backend에는 `env_file`이 없다. 새 env는 `settings.py` · `.env.example` · `docker-compose.yml` backend `environment:` 세 곳이 함께 움직인다(`backend/tests/test_deploy_config.py`가 본다).
 - 값에 `$`가 들어가면 compose가 변수로 읽으니 `$$`로 쓴다.
@@ -208,15 +209,16 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    AI_MAX_CONCURRENCY=2
    ```
    모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
-3. **배포** — 파이프라인. 요청 하나는 모델 차례와 다시 하기를 다 써도 240초까지(앱 nginx는 `/api/ai/`만 270초 기다린다 — 앞단 프록시를 두면 그 기한도).
+3. **배포** — 파이프라인. 요청 하나는 모델 차례와 다시 하기를 다 써도 240초까지(앱 nginx는 `/api/ai/` · `/api/admin/ai/`만 270초 기다린다 — 앞단 프록시를 두면 그 기한도).
 4. **시험** — 시스템 관리자 계정으로 관리 화면 AI 탭의 **시험**(`POST /api/admin/ai/test`, 화면은 8단계) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
 
    | code | 뜻 |
    |---|---|
    | `off` | `AI_ENABLED`가 false |
-   | `bad_config` | 설정이 틀림 — `GET /api/admin/ai`의 `problems`: `bad_endpoints`(`AI_ENDPOINTS`가 JSON 배열이 아니거나 `name` · `base_url`이 빔) · `bad_url`(http · https 주소가 아님) · `no_model`(모델 이름이 없음). **앱은 그대로 뜨고 AI만 꺼진다** — 값은 안 보이고 이름만 보인다 |
+   | `bad_config` | 설정이 틀림 — `GET /api/admin/ai`의 `problems`: `bad_endpoints`(`AI_ENDPOINTS`가 JSON 배열이 아니거나 `name` · `base_url`이 비었거나 칸이 글이 아님) · `bad_url`(http · https 주소가 아님 — 빈칸 · 한글 · 닫히지 않은 `[` · 글자 포트 · 점 둘) · `bad_token`(토큰에 한글 · 빈칸 · 줄바꿈 — 안내 글을 그대로 둔 것 같은 때) · `no_model`(모델 이름이 없음) · `public_address`(주소가 공인 IP이거나, 이름이 공인 IP로 풀렸다 — 사내 모델이 맞으면 `AI_ALLOW_PUBLIC_ADDRESS=true`). **앱은 그대로 뜨고 AI만 꺼진다** — 값은 안 보이고 이름만 보인다 |
    | `unknown_model` | 고른 모델이 설정에 없음 |
-   | `busy` | 동시 수 자리가 모두 찼음 |
+   | `busy` | 동시 수 자리가 30초를 기다려도 비지 않음 |
+   | `public_address` | 접속한 상대가 공인 IP — 글은 보내지 않았다 |
    | `timeout` | `AI_TIMEOUT_SECONDS` 안에 답이 없음(모델이 느리거나 `AI_MAX_TOKENS`가 너무 큼) |
    | `refused` | 접속 실패 · 4xx(`401`이면 토큰) · 5xx — 게이트웨이 주소 · 토큰 · 모델 이름부터 |
    | `bad_reply` | 답은 왔으나 JSON으로 읽을 수 없음(생각만 하고 끝남 · 잘림 — `AI_MAX_TOKENS`를 올린다) |
