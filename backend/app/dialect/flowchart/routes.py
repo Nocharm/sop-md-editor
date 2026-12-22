@@ -29,6 +29,7 @@ CONFLICT_COST = 30  # 차선으로도 못 가른 겹침이 난 칸 — 다시 �
 REROUTES = 4  # 겹침을 풀려고 다시 찾는 횟수 — 가장 적게 겹친 것을 쓴다
 MANY_ARROWS = 60  # 이보다 많으면 한 번만 찾는다 — 미리보기가 타자마다 도므로(상자 60 · 화살표 120 무작위 ≈ 1.2초 → 0.4초)
 ROUTE_WORK_LIMIT = 110_000  # estimate_route_work가 이보다 크면 그리지 않는다 — 칸을 흩어 놓은 큰 그림이 7~10초 걸렸다. 한 번 찾기에 이 맥에서 1초쯤(4배 올리면 4초), 손으로 그린 계단 60상자(≈10만)는 그려진다
+ROUTE_POP_BUDGET = 600_000  # 한 그림 전체(다시 찾기 포함)에서 힙을 꺼내는 횟수 — 어림이 놓친 입력의 실제 일을 끊는다. 이 맥에서 30만/초쯤이라 가장 나쁜 입력도 2초 안에 멈추고, 손으로 그린 계단 60상자(39만)는 여유 있게 든다. 올리면 느린 그림이 미리보기를 오래 잡는다
 WORK_MARGIN = 5  # 작업량 어림 — 두 칸 사이를 훑는 통로 줄 수에 더하는 여유(상자 둘레를 도는 길)
 WORK_SPREAD = 4  # 같은 어림에서 길이 비용 차이(옆으로 7 · 아래로 3 · 꺾임 · 가로지름)로 훑는 범위가 넓어지는 배수
 OUT_COSTS = {"TD": {S: 0, E: 1, W: 2, N: 30}, "LR": {E: 0, S: 1, N: 2, W: 30}}  # 나가는 변
@@ -112,6 +113,7 @@ class _Router:
         self.outs: dict[tuple[str, int], int] = defaultdict(int)
         self.ins: dict[tuple[str, int], int] = defaultdict(int)
         self.avoided: dict[tuple[int, bool, int, int], int] = defaultdict(int)
+        self.pops = 0  # 한 그림 전체(다시 찾기 포함)에서 힙에서 꺼낸 횟수 — 어림(estimate_route_work)이 놓친 되풀이 · 자기 화살표의 실제 일을 센다
 
     def avoid(self, conflicts: Sequence[tuple[int, bool, int, int, int]]) -> None:
         """겹친 화살표마다 그 칸을 비싸게 하고 처음부터 다시 찾게 비운다."""
@@ -153,6 +155,9 @@ class _Router:
             count += 1
         while heap:
             cost, _, point, way = heapq.heappop(heap)
+            self.pops += 1
+            if self.pops > ROUTE_POP_BUDGET:
+                raise ValueError("route search is over the work budget")
             if cost > best[(point, way)]:
                 continue
             if way >= ARRIVED:

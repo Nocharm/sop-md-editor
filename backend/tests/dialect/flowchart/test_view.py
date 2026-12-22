@@ -5,7 +5,8 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_FLOWCHART_CHARS
-from app.dialect.flowchart.view import VIEW_CACHE_SIZE, read_flowchart_block
+import app.dialect.flowchart.view as view_module
+from app.dialect.flowchart.view import VIEW_CACHE_SIZE, read_flowchart_block, read_flowchart_text
 from tests.dialect.flowchart.mermaid_samples import CASES
 
 
@@ -50,13 +51,13 @@ def test_at_the_limit_it_still_draws() -> None:
 
 
 def test_same_text_gives_the_same_cached_value_and_it_cannot_be_changed() -> None:
-    read_flowchart_block.cache_clear()
+    view_module.clear_flowchart_caches()
     first = read_flowchart_block(CASES["1-line6"])
     assert read_flowchart_block(CASES["1-line6"]) is first
-    assert read_flowchart_block.cache_info().hits >= 1
+    assert read_flowchart_text(CASES["1-line6"]) is read_flowchart_text(CASES["1-line6"])
     with pytest.raises(FrozenInstanceError):
         first.svg = "x"  # type: ignore[misc]
-    assert isinstance(first.issues, tuple) and read_flowchart_block.cache_info().maxsize == VIEW_CACHE_SIZE == 128
+    assert isinstance(first.issues, tuple) and read_flowchart_text.cache_info().maxsize == VIEW_CACHE_SIZE == 128
 
 
 def test_other_text_gives_a_new_value() -> None:

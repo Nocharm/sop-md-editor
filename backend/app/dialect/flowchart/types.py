@@ -13,7 +13,8 @@ Cell = tuple[int, int]  # (행, 열) 1부터 — 그림에서 본 자리(LR이�
 MAX_BOXES = 60  # 넘으면 그리지 않는다(flowchart_too_big) — 한 쪽에 읽히게 찍을 수 있는 크기의 두 배쯤
 MAX_ARROWS = 120
 MAX_FLOWCHART_CHARS = 20_000  # 울타리 하나의 원문 글자 수
-MAX_LABEL_CHARS = 500  # 상자 · 화살표 글 하나
+MAX_COMMENTS = 50  # 자리 줄이 아닌 %% 줄의 수 — 읽을 때 넘는 줄은 버리고 알린다(API가 보낸 그래프에도 같은 한도)
+MAX_LABEL_CHARS = 500  # 상자 · 화살표 글 하나 · 주석 한 줄
 MAX_ID_CHARS = 64  # 상자 id 하나 — id만 적은 상자는 id가 글이라 글 한도를 안 타므로 따로 막는다
 
 

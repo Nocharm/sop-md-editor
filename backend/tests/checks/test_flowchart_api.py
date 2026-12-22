@@ -18,6 +18,8 @@ from app.checks.flowcharts import (
     FlowLabelModel,
     FlowLineModel,
 )
+import app.dialect.flowchart.view as view_module
+from app.checks.flowcharts import _build_draw_out, _build_format_out, _build_parse_out
 from app.settings import settings
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS
 from tests.checks import post_json
@@ -272,7 +274,7 @@ def test_draw_rejects_what_is_over_the_limits(client: TestClient) -> None:
 
 @pytest.mark.parametrize(
     "comment",
-    ["본문", "%%{init: {}}", "%% a\nb", "%% a\rb", "%% a" + chr(0x2028) + "b", "%%", "%% %% ", "%% grid a:1,1", "%%grid a:1,1"],
+    ["본문", "%%{init: {}}", "%% a\nb", "%% a\rb", "%%", "%% %% ", "%% grid a:1,1", "%%grid a:1,1"],
 )
 def test_draw_rejects_a_bad_comment(client: TestClient, comment: str) -> None:
     assert reason_of(draw(client, graph_of([box("a")], comments=[comment]))) == "bad_comment"
@@ -466,3 +468,178 @@ def test_the_contract_lists_every_flowchart_invalid_reason() -> None:
     doc = (ROOT / "docs" / "architecture" / "flowchart-api.md").read_text(encoding="utf-8")
     for reason in ("bad_id", "duplicate_id", "unknown_box", "bad_cell", "too_big", "bad_comment"):
         assert f"`{reason}`" in doc
+
+
+# --- 들여쓴 울타리(네 칸 이상) --------------------------------------------------------------------
+
+BODY = 'flowchart TD\n    a["가"]\n    subgraph x\n    b["나"]\n    a --> b'
+
+
+@pytest.mark.parametrize(
+    "pad",
+    ["", "  ", "    ", "     ", " " * 9, "\t", "\t\t", "    > ", "> ", "      > > "],
+    ids=["0", "2", "4", "5", "9", "tab", "two-tabs", "quote-in-4", "quote", "nested-quote"],
+)
+@pytest.mark.parametrize("lead_lines", [(), ("{#b-abcd}",), ("표지",)], ids=["bare", "marker", "text"])
+def test_indented_fences_are_read_and_written_back_with_their_indent(client: TestClient, pad: str, lead_lines: tuple[str, ...]) -> None:
+    rows = [*lead_lines, "```mermaid", *BODY.split("\n"), "```"]
+    markdown = "\n".join(pad + row for row in rows)
+
+    parsed = parse(client, markdown)
+
+    assert parsed.status_code == 200, (pad, parsed.text)
+    graph = parsed.json()["graph"]
+    assert [b["id"] for b in graph["boxes"]] == ["a", "b"]
+    syntax = [i["line"] for i in parsed.json()["issues"] if i["code"] == "flowchart_syntax"]
+    assert syntax == [len(lead_lines) + 3]  # the subgraph line of the markdown that was sent
+    graph["boxes"][1]["text"] = "다"
+    written = format_graph(client, graph, markdown)
+    assert written.status_code == 200, (pad, written.text)
+    out_rows = written.json()["markdown"].split("\n")
+    assert all(row.startswith(pad) for row in out_rows if row), (pad, out_rows)
+    assert out_rows[: len(lead_lines)] == [pad + row for row in lead_lines]  # head lines are untouched
+    assert out_rows[len(lead_lines)] == pad + "```mermaid" and out_rows[-1] == pad + "```"
+    again = parse(client, written.json()["markdown"]).json()["graph"]
+    assert [b["text"] for b in again["boxes"]] == ["가", "다"]
+
+
+def test_an_indented_block_that_is_not_a_flowchart_is_still_refused(client: TestClient) -> None:
+    for markdown in ("    plain indented code", "    ```python\n    x\n    ```", "    " + FENCE.replace("\n", "\n    ") + "\n\n" + FENCE):
+        assert parse(client, markdown).json()["detail"]["code"] == "not_a_flowchart"
+
+
+# --- parse가 돌려준 그래프는 늘 draw · format을 지난다 ------------------------------------------------
+
+
+def _call(function: Any, *args: Any) -> Any:  # noqa: ANN401
+    from fastapi import HTTPException
+
+    try:
+        return function(*args)
+    except HTTPException as error:
+        return error
+
+
+WILD_LINES = [
+    "%% grid a:1,1, b:2,1",
+    "%% grid a:1,1 b: 2,1",
+    "%% grid 배치는 나중에",
+    "%% grid a:1000,1 b:2,1",
+    "%% grid a:0,0 b:1,0",
+    "%% grid a:1,1 b:100,1",
+    "%% grid a:1,1 a:2,1",
+    "%% grid a:1,1 b:1,1",
+    "%%{init: {}}%%",
+    "%%{ not closed",
+    "%% " + "가" * 600,
+    "%% 메모" + chr(0x2028) + "둘",
+    "%% grid-x",
+    "%%gridx",
+    "%%",
+    "   %% 들여쓴 메모",
+    'a["가"]',
+    'b{"나 #3; < <b>"}',
+    'c(["다"])',
+    "a --> b",
+    'b -->|"예"| c',
+    "b --> b",
+    "c --> a --> b",
+    "a & b --> c & d",
+    "d -- 글 --> a",
+    "x[[겹]] --> y",
+    "subgraph s",
+    "end",
+    "end-1[x]",
+    "a-->b-->c-->a",
+    'a["' + "큰따옴표 " * 80 + '"]',
+    'z["#quot;#quot;#quot;' + "#quot;" * 90 + '"]',
+]
+
+
+def test_whatever_parse_reads_goes_through_draw_and_format_and_back() -> None:
+    import random
+
+    rng = random.Random(7)
+    checked = 0
+    for round_number in range(250):
+        lines = [rng.choice(["flowchart TD", "flowchart LR", "graph TB", "flowchart RL"])]
+        lines += [rng.choice(WILD_LINES) for _ in range(rng.randint(1, 14))]
+        if round_number % 25 == 0:  # comments over the count limit
+            lines += [f"%% 메모 {k}" for k in range(rng.randint(45, 70))]
+        markdown = "```mermaid\n" + "\n".join(lines) + "\n```"
+        parsed = _call(_build_parse_out, markdown)
+        assert not isinstance(parsed, Exception), (markdown, parsed)
+        if any(issue.code == "flowchart_too_big" for issue in parsed.issues):
+            continue  # the window must not apply this graph (contract) — nothing else is promised
+        graph = parsed.graph.model_dump()
+        checked += 1
+        drawn = _call(_build_draw_out, FlowGraphModel.model_validate(graph))
+        written = _call(_build_format_out, FlowGraphModel.model_validate(graph), markdown)
+        assert not isinstance(drawn, Exception), (markdown, getattr(drawn, "detail", drawn))
+        assert not isinstance(written, Exception), (markdown, getattr(written, "detail", written))
+        again = _build_parse_out(written.markdown)
+        assert again.graph == parsed.graph, markdown
+    assert checked > 150
+
+
+def test_a_read_graph_that_would_be_written_over_the_limit_is_too_big_when_read() -> None:
+    boxes = "\n".join(f'n{k}["' + '#quot;' * 40 + '"]' for k in range(60))  # 20,000 characters is the read limit — written once with indentation it is more
+    markdown = "```mermaid\nflowchart TD\n" + boxes + "\n```"
+
+    out = _build_parse_out(markdown)
+
+    assert "flowchart_too_big" in [issue.code for issue in out.issues] or _call(_build_format_out, FlowGraphModel.model_validate(out.graph.model_dump()), markdown).markdown
+
+
+def test_a_graph_over_the_comment_limits_is_dropped_with_an_issue_when_read() -> None:
+    lines = [f"%% 메모 {k}" for k in range(501)]
+    out = _build_parse_out("```mermaid\nflowchart TD\n" + "\n".join(lines) + '\na["가"]\n```')
+
+    assert len(out.graph.comments) == 50
+    assert [i.code for i in out.issues].count("flowchart_syntax") == 451
+
+
+# --- 그리기를 미룬다 · 예산 --------------------------------------------------------------------------
+
+
+def _forbid_drawing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(chart: object) -> None:
+        raise AssertionError("drawing must wait until the tree is built")
+
+    monkeypatch.setattr(view_module, "draw_flowchart", refuse)
+    view_module.clear_flowchart_caches()
+
+
+def test_saving_does_not_wait_for_drawing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.dialect import parse_document
+    from app.documents.service import _mark_blocks
+
+    _forbid_drawing(monkeypatch)
+    source = "# 제목\n\n" + FENCE + "\n"
+
+    parse_document(source)
+    parsed, _, final = _mark_blocks(source)
+
+    assert any(block.kind == "fence" for block in parsed.blocks) and "{#b-" in final
+
+
+def test_parse_counts_fences_before_drawing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _forbid_drawing(monkeypatch)
+
+    refused = _call(_build_parse_out, FENCE + "\n\n" + FENCE)
+
+    assert getattr(refused, "detail", {}).get("code") == "not_a_flowchart"
+
+
+def test_a_route_search_over_its_budget_is_a_422_and_an_issue(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:
+    import app.dialect.flowchart.routes as routes
+
+    monkeypatch.setattr(routes, "ROUTE_POP_BUDGET", 5)
+    view_module.clear_flowchart_caches()
+    graph = graph_of([box("a", row=1, col=1), box("b", row=5, col=5)], [arrow("a", "b")])
+
+    assert reason_of(draw(client, graph)) == "too_big"
+    body = parse(client, FENCE).json()
+    assert body["drawing"] is None
+    assert [(i["code"], i["severity"], i["line"]) for i in body["issues"] if i["code"] == "flowchart_too_big"] == [("flowchart_too_big", "block", 0)]
+    view_module.clear_flowchart_caches()

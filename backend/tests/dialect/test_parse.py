@@ -53,7 +53,7 @@ def test_parse_keeps_line_marker_text_out_of_the_tree() -> None:
 
     assert "{#b-" not in str(tree)
     assert tree["blocks"][1]["items"][0]["blocks"][1] == {  # 상자가 없어 못 그린 흐름도 — 원문(v)만 있고 그림 칸은 비어 있다
-        "t": "flowchart", "line": 8, "id": "b-fen1", "v": "flowchart TD", "svg": None, "w": None, "h": None, "boxes": [], "arrows": []}
+        "t": "flowchart", "line": 8, "id": "b-fen1", "v": "flowchart TD", "svg": None, "w": None, "h": None, "over_budget": False, "boxes": [], "arrows": []}
 
 
 def test_parse_reads_setext_heading_and_atx_closing_sequence() -> None:
@@ -111,7 +111,7 @@ def test_normalize_source_and_line_starts() -> None:
 
 def test_dialect_is_pure() -> None:
     allowed = {"markdown_it", "mdit_py_plugins", "yaml", "app"}
-    stdlib_ok = {"__future__", "bisect", "collections", "dataclasses", "functools", "heapq", "html", "math", "re", "secrets", "typing", "unicodedata"}
+    stdlib_ok = {"__future__", "bisect", "collections", "dataclasses", "functools", "heapq", "html", "math", "re", "secrets", "threading", "types", "typing", "unicodedata"}
     root = pathlib.Path(__file__).resolve().parents[2] / "app" / "dialect"
     for path in root.rglob("*.py"):  # 흐름도 하위 폴더까지 — 거기는 test_pure가 더 좁게도 본다
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

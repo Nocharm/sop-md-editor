@@ -8,7 +8,7 @@ from markdown_it.token import Token
 from mdit_py_plugins.container import container_plugin
 from mdit_py_plugins.front_matter import front_matter_plugin
 
-from app.dialect.flowchart.view import read_flowchart_block
+from app.dialect.flowchart.view import read_flowchart_text
 from app.dialect.front_matter import read_front_matter
 from app.dialect.inline_icons import split_icon_tokens
 from app.dialect.labels import CONTAINER_LABELS
@@ -97,13 +97,13 @@ def _read_table_grids(tokens: Sequence[Token]) -> list[Issue]:
 
 
 def _read_flowcharts(tokens: Sequence[Token]) -> list[Issue]:
-    """mermaid 울타리마다 흐름도를 fence.meta["flowchart"]에 — 나무 · 그림 · PDF가 이 한 번의 읽기를 쓴다. 이슈 줄은 원문 줄로.
+    """mermaid 울타리마다 흐름도의 그래프 · 이슈를 fence.meta["flowchart"]에 — 그리지는 않는다(길 찾기가 느려 저장이 기다리지 않게. 그림은 나무를 만들 때). 이슈 줄은 원문 줄로.
     목록 · 인용 · 상자 안 울타리의 token.content는 이미 머리를 뗀 글이라 줄 번호만 맞춘다(안쪽 첫 줄 = 여는 울타리 다음 줄)."""
     issues: list[Issue] = []
     for token in tokens:
         if not is_flowchart_fence(token) or not token.map:
             continue
-        view = read_flowchart_block(read_fence_text(token))
+        view = read_flowchart_text(read_fence_text(token))
         token.meta["flowchart"] = view
         start = token.map[0]
         for issue in view.issues:

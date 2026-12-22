@@ -6,6 +6,7 @@ from typing import Any
 
 from markdown_it.token import Token
 
+from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.labels import get_container_label
 from app.dialect.tables import BR_RE
 from app.dialect.types import DocTree, ParsedDocument, TableGrid
@@ -133,10 +134,10 @@ class _TreeReader:
 
 def _read_flowchart(token: Token, line: int, block_id: object) -> Node:
     """흐름도 노드 — v는 원문 그대로(그릴 수 없을 때 보이는 글), svg · w · h는 그린 것(못 그리면 null), boxes · arrows는 글과 원문 줄(검토 · 글꼴 검사가 쓴다)."""
-    view = token.meta["flowchart"]
+    view = read_flowchart_block(read_fence_text(token))  # 여기서 그린다 — 파서는 읽기만 하고, 그림은 같은 글이면 캐시
     chart, drawing = view.chart, view.drawing
     first = line + 1  # 안쪽 첫 줄의 원문 줄
-    node: Node = {"t": "flowchart", "line": line, "id": block_id, "v": read_fence_text(token), "svg": view.svg, "w": None, "h": None, "boxes": [], "arrows": []}
+    node: Node = {"t": "flowchart", "line": line, "id": block_id, "v": read_fence_text(token), "svg": view.svg, "w": None, "h": None, "over_budget": view.is_over_budget, "boxes": [], "arrows": []}
     if drawing is not None:
         node["w"], node["h"] = drawing.w, drawing.h
     if chart is not None:

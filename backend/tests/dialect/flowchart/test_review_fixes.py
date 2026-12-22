@@ -12,7 +12,7 @@ from app.dialect.flowchart.fence import join_fence_block, split_fence_block
 from app.dialect.flowchart.mermaid import escape_label, format_flowchart, read_flowchart
 from app.dialect.flowchart.routes import ROUTE_WORK_LIMIT, estimate_route_work
 from app.dialect.flowchart.cells import place_boxes
-from app.dialect.flowchart.types import MAX_FLOWCHART_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
+from app.dialect.flowchart.types import MAX_ARROWS, MAX_FLOWCHART_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
 from app.dialect.flowchart.view import read_flowchart_block
 
 
@@ -174,7 +174,7 @@ def test_the_same_text_called_from_threads_is_calculated_once(monkeypatch: pytes
         return real(chart)
 
     monkeypatch.setattr(view_module, "draw_flowchart", slow)
-    read_flowchart_block.cache_clear()  # type: ignore[attr-defined]
+    view_module.clear_flowchart_caches()
     content = "flowchart TD\nA --> B --> C --> thread"
     results: list[object] = []
     threads = [threading.Thread(target=lambda: results.append(read_flowchart_block(content))) for _ in range(6)]
@@ -183,3 +183,99 @@ def test_the_same_text_called_from_threads_is_calculated_once(monkeypatch: pytes
     for thread in threads:
         thread.join()
     assert len(calls) == 1 and len(results) == 6 and all(result is results[0] for result in results)
+
+
+# --- 길 찾기 예산 · 글마다 잠금 -------------------------------------------------------------------------
+
+
+def count_pops(chart: Flowchart) -> int:
+    import app.dialect.flowchart.routes as routes
+
+    made: list[routes._Router] = []
+
+    class Counting(routes._Router):
+        def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    original = routes._Router
+    routes._Router = Counting  # type: ignore[misc]
+    try:
+        draw_flowchart(chart)
+    finally:
+        routes._Router = original  # type: ignore[misc]
+    return made[-1].pops
+
+
+def test_the_hand_drawn_staircase_fits_the_pop_budget_with_room() -> None:
+    from app.dialect.flowchart.routes import ROUTE_POP_BUDGET
+
+    assert count_pops(make_staircase(60, 11)) < ROUTE_POP_BUDGET * 0.8
+
+
+def test_repeated_and_self_arrows_stay_cheap_and_scattered_cells_stay_inside_the_budget() -> None:
+    import random
+
+    boxes2 = (Box("a", "process", "가"), Box("b", "process", "나"))
+    boxes60 = tuple(Box(f"n{k}", "process", "가") for k in range(60))
+    cases = {
+        "120 arrows between the same two boxes": Flowchart("TD", boxes2, tuple(Arrow("a", "b") for _ in range(MAX_ARROWS)), {"a": (1, 1), "b": (6, 6)}),
+        "120 alternating": Flowchart("TD", boxes2, tuple(Arrow("a", "b") if k % 2 else Arrow("b", "a") for k in range(MAX_ARROWS)), {"a": (1, 1), "b": (6, 6)}),
+        "60 self arrows": Flowchart("TD", boxes60, tuple(Arrow(f"n{k}", f"n{k}") for k in range(60)), {f"n{k}": (k + 1, k + 1) for k in range(60)}),
+    }
+    rng = random.Random(1)
+    spots = sorted({(rng.randint(1, 12), rng.randint(1, 12)) for _ in range(400)})[:60]
+    cases["scattered 12x12"] = Flowchart("TD", boxes60, tuple(Arrow(f"n{rng.randrange(60)}", f"n{rng.randrange(60)}") for _ in range(MAX_ARROWS)), dict(zip((f"n{k}" for k in range(60)), spots, strict=True)))
+    for name, chart in cases.items():
+        started = time.perf_counter()
+        try:
+            draw_flowchart(chart)
+        except ValueError:
+            pass  # refused is fine — taking long is not
+        assert time.perf_counter() - started < 2.5, name
+
+
+def test_a_search_over_the_pop_budget_stops_with_value_error_and_the_view_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.dialect.flowchart.routes as routes
+
+    monkeypatch.setattr(routes, "ROUTE_POP_BUDGET", 3)
+    chart = make_staircase(10, 2)
+    with pytest.raises(ValueError, match="work budget"):
+        draw_flowchart(chart)
+    view_module.clear_flowchart_caches()
+    content = format_flowchart(chart)
+    view = read_flowchart_block(content)
+    assert view.drawing is None and view.svg is None and view.is_over_budget
+    assert "flowchart_too_big" not in [issue.code for issue in view_module.read_flowchart_text(content).issues]
+    view_module.clear_flowchart_caches()
+
+
+def test_a_slow_drawing_does_not_block_other_texts_or_cached_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+    started = threading.Event()
+    real = view_module.draw_flowchart
+
+    def gated(chart: Flowchart):
+        if chart.boxes[0].id == "slow":
+            started.set()
+            assert release.wait(5)
+        return real(chart)
+
+    monkeypatch.setattr(view_module, "draw_flowchart", gated)
+    view_module.clear_flowchart_caches()
+    cached = read_flowchart_block("flowchart TD\nA --> B")
+    slow = "flowchart TD\nslow --> B"
+    holder: list[object] = []
+    worker = threading.Thread(target=lambda: holder.append(read_flowchart_block(slow)))
+    worker.start()
+    try:
+        assert started.wait(5)
+        began = time.perf_counter()
+        assert read_flowchart_block("flowchart TD\nA --> B") is cached  # a cached text needs no lock
+        other = read_flowchart_block("flowchart TD\nC --> D")  # another text is drawn while the slow one runs
+        assert other.drawing is not None and time.perf_counter() - began < 1.0
+    finally:
+        release.set()
+        worker.join()
+    assert holder and read_flowchart_block(slow) is holder[0]
+    view_module.clear_flowchart_caches()

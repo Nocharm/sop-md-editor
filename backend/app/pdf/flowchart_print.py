@@ -22,9 +22,11 @@ def calc_print_scale(width: float, height: float) -> float:
 
 
 def check_flowchart_print(tree: DocTree) -> list[Issue]:
-    """그려진 흐름도마다, 인쇄 글자가 MIN_PRINT_SIZE보다 작아지면 경고 하나."""
+    """그려진 흐름도마다, 인쇄 글자가 MIN_PRINT_SIZE보다 작아지면 경고 하나. 그리는 중에야 알게 된 크기 초과(길 찾기 예산)는 읽기 이슈에 없어 여기서 막음으로 알린다."""
     issues: list[Issue] = []
     for node in iter_flowchart_nodes(tree):
+        if node["over_budget"]:
+            issues.append(Issue("flowchart_too_big", "block", node["line"], {"boxes": len(node["boxes"]), "arrows": len(node["arrows"])}, node["id"]))
         if node["svg"] is None:
             continue
         size = FONT_SIZE * calc_print_scale(node["w"], node["h"])

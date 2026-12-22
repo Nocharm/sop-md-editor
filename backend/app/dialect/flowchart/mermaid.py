@@ -12,6 +12,7 @@ import unicodedata
 from app.dialect.flowchart.types import (
     MAX_ARROWS,
     MAX_BOXES,
+    MAX_COMMENTS,
     MAX_FLOWCHART_CHARS,
     MAX_ID_CHARS,
     MAX_LABEL_CHARS,
@@ -151,13 +152,23 @@ class _Reader:
                 cells[box_id] = cell
             else:
                 self._report_at(self.grid_lines[box_id], f"%% grid {box_id}:{cell[0]},{cell[1]}")  # 없는 상자의 칸 — 버리되 알린다
-        return Flowchart(self.direction, tuple(self.boxes.values()), tuple(self.arrows), cells, tuple(self.comments)), self.issues
+        chart = Flowchart(self.direction, tuple(self.boxes.values()), tuple(self.arrows), cells, tuple(self.comments))
+        try:
+            format_flowchart(chart)
+        except ValueError:  # 쓰는 꼴이 읽기 한도를 넘으면(이스케이프 · 들여쓰기가 늘림) 열어도 다시 쓸 수 없다 — 읽힌 그래프는 늘 쓸 수 있게
+            self.issues.append(Issue("flowchart_too_big", "block", 0, {"boxes": len(self.boxes), "arrows": len(self.arrows)}))
+            return None, self.issues
+        return chart, self.issues
 
     def _read_comment(self, line: str) -> None:
         grid = _GRID_LINE_RE.fullmatch(line)
         if grid is None:
-            if line.strip("% \t"):  # 글 없는 "%%"는 Mermaid가 주석으로 읽지 않는다 — 다시 쓰지 않는다
-                self.comments.append(line)
+            if not line.strip("% \t"):  # 글 없는 "%%"는 Mermaid가 주석으로 읽지 않는다 — 다시 쓰지 않는다
+                return
+            if len(line) > MAX_LABEL_CHARS or len(self.comments) >= MAX_COMMENTS:  # 너무 긴 · 너무 많은 주석은 버리고 알린다 — 읽힌 그래프가 API 한도 안이게
+                self._report(line)
+                return
+            self.comments.append(line)
             return
         taken = set(self.cells.values())
         items = (grid.group("items") or "").split()
