@@ -26,14 +26,15 @@ const BLOCKS: BlockInfo[] = [{ id: "b-aaaa", kind: "paragraph", line_start: 9, l
 
 interface MountOptions {
   imported?: RevisionImport;
+  currentId?: string;
   routes?: Parameters<typeof stubApi>[0];
   prepared?: { ok: true; versions: Record<string, number> } | { ok: false; failure: unknown };
 }
 
-async function mountBar({ imported = IMPORTED, routes = {}, prepared = { ok: true, versions: { ko: 3, en: 2 } } }: MountOptions = {}) {
+async function mountBar({ imported = IMPORTED, currentId, routes = {}, prepared = { ok: true, versions: { ko: 3, en: 2 } } }: MountOptions = {}) {
   const fetchMock = stubApi({ [READ]: () => json(200, makeImportView({ id: 41, state: "created", report: REPORT })), [CONFIRM]: () => json(200, {}), ...routes });
   const handlers = { onToggle: vi.fn<(isOpen: boolean) => void>(), onGo: vi.fn(), onOpenChanged: vi.fn(), prepareConfirm: vi.fn(async () => prepared), onChanged: vi.fn() };
-  await renderUi(<ImportCheckBar imported={imported} lang="ko" blocks={BLOCKS} isOpen {...handlers} />);
+  await renderUi(<ImportCheckBar imported={imported} lang="ko" blocks={BLOCKS} isOpen currentId={currentId ?? null} {...handlers} />);
   return { fetchMock, handlers };
 }
 
@@ -54,7 +55,10 @@ describe("ImportCheckBar — the list", () => {
     const { handlers } = await mountBar();
     await clickTestId("import-check-go-0");
     await clickTestId("import-check-go-1");
-    expect(handlers.onGo.mock.calls).toEqual([[{ lang: "ko", line: 9 }], [{ lang: "en", line: 6 }]]);
+    expect(handlers.onGo.mock.calls).toEqual([
+      [{ lang: "ko", line: 9 }, "must.0.text_lost.ko.b-aaaa"],
+      [{ lang: "en", line: 6 }, "must.1.symbol_unknown.en.b-bbbb"],
+    ]);
   });
 
   it("keeps the marks in this browser, without any text of the document", async () => {
@@ -67,11 +71,21 @@ describe("ImportCheckBar — the list", () => {
     expect(JSON.stringify(stored)).not.toContain("synthetic lost sentence");
   });
 
-  it("is one line until it is opened", async () => {
-    stubApi({ [READ]: () => json(200, makeImportView({ id: 41, state: "created", report: REPORT })) });
+  it("stands at the item pressed last — the list is new after going to the other language", async () => {
+    const show = (Element.prototype.scrollIntoView = vi.fn());
+    await mountBar({ currentId: "must.1.symbol_unknown.en.b-bbbb" });
+    expect([0, 1, 2, 3].map((index) => findTestId(`import-check-item-${index}`).getAttribute("aria-current"))).toEqual([null, "true", null, null]);
+    expect(show.mock.contexts).toEqual([findTestId("import-check-item-1")]);
+  });
+
+  it("is one line until it is opened, and asks the server for nothing — the count came with the revision", async () => {
+    const fetchMock = stubApi({});
+    window.localStorage.setItem("smde.importChecks.1.dev.admin.41", '["must.0.text_lost.ko.b-aaaa","note.3.toc_dropped.-.-"]');
     const onToggle = vi.fn();
-    await renderUi(<ImportCheckBar imported={IMPORTED} lang="ko" blocks={null} isOpen={false} onToggle={onToggle} onGo={vi.fn()} onOpenChanged={vi.fn()} prepareConfirm={vi.fn()} onChanged={vi.fn()} />);
+    await renderUi(<ImportCheckBar imported={IMPORTED} lang="ko" blocks={null} isOpen={false} currentId={null} onToggle={onToggle} onGo={vi.fn()} onOpenChanged={vi.fn()} prepareConfirm={vi.fn()} onChanged={vi.fn()} />);
     expect(hasTestId("import-check-list")).toBe(false);
+    expect(readTestId("import-check-progress")).toContain("1 of 3 seen");
+    expect(listCalls(fetchMock)).toEqual([]);
     expect(findTestId("import-check-toggle").getAttribute("aria-expanded")).toBe("false");
     await clickTestId("import-check-toggle");
     expect(onToggle).toHaveBeenCalledWith(true);
@@ -141,6 +155,12 @@ describe("ImportCheckBar — finishing", () => {
     await returnToTab();
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
     expect(listCalls(fetchMock).filter((call) => call === READ)).toHaveLength(2);
+  });
+
+  it("does not let anyone finish a list that could not be read", async () => {
+    await mountBar({ routes: { [READ]: () => json(500, {}) } });
+    expect(readTestId("import-check-error")).toContain(MESSAGES.en["status.500"]);
+    expect(findTestId<HTMLButtonElement>("import-check-finish").disabled).toBe(true);
   });
 
   it("shows the list but no way to finish to someone who may not", async () => {

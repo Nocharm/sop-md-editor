@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ReportItem } from "./api-imports";
 import type { BlockInfo } from "./api-preview";
-import { countChecks, listCheckItems } from "./import-check-model";
+import { listCheckItems } from "./import-check-model";
 
 const REPORT: ReportItem[] = [
   { code: "toc_dropped", level: "note", lang: null, block_id: null, line: null, text: "", count: 1, block_state: null },
@@ -17,7 +17,7 @@ describe("listCheckItems", () => {
   it("puts what must be checked first and keeps the marker of each item no matter where it stands", () => {
     const items = listCheckItems(REPORT, "ko", BLOCKS);
     expect(items.map(({ item }) => item.code)).toEqual(["text_lost", "symbol_unknown", "image_redrawn", "toc_dropped"]);
-    expect(items.map(({ id }) => id)).toEqual(["1.text_lost.ko.b-aaaa", "2.symbol_unknown.en.b-bbbb", "3.image_redrawn.en.b-cccc", "0.toc_dropped.-.-"]);
+    expect(items.map(({ id }) => id)).toEqual(["must.1.text_lost.ko.b-aaaa", "must.2.symbol_unknown.en.b-bbbb", "must.3.image_redrawn.en.b-cccc", "note.0.toc_dropped.-.-"]);
   });
 
   it("takes the line and the fate of this language from the text on the screen, and of the other one from the server", () => {
@@ -36,12 +36,5 @@ describe("listCheckItems", () => {
   it("uses the server's line until the preview has come", () => {
     const [here] = listCheckItems(REPORT, "ko", null);
     expect(here).toMatchObject({ place: { lang: "ko", line: 4 }, state: "same" });
-  });
-});
-
-describe("countChecks", () => {
-  it("counts what must be checked, and how many of them were seen", () => {
-    const items = listCheckItems(REPORT, "ko", BLOCKS);
-    expect(countChecks(items, new Set(["1.text_lost.ko.b-aaaa", "0.toc_dropped.-.-"]))).toEqual({ mustTotal: 3, mustSeen: 1, noteCount: 1 });
   });
 });

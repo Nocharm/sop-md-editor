@@ -981,6 +981,26 @@ describe("RevisionEditorPage — a draft from Word (D66)", () => {
     ]);
   });
 
+  it("goes on from the item pressed when it leads to the other language", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const report = [
+      { code: "text_lost", level: "must" as const, lang: "ko" as const, block_id: "b-aaaa", line: 0, text: "", count: 1, block_state: "same" },
+      { code: "symbol_unknown", level: "must" as const, lang: "en" as const, block_id: "b-bbbb", line: 2, text: "", count: 1, block_state: "same" },
+    ];
+    stubPage({
+      [REVISION]: () => json(200, { ...makeRevision(["ko", "en"], []), imported: { ...IMPORTED, must_count: 2 } }),
+      [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [{ id: "b-aaaa", kind: "paragraph", line_start: 0, line_end: 1 }, { id: "b-bbbb", kind: "paragraph", line_start: 2, line_end: 3 }] }),
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
+      "GET /api/imports/41": () => json(200, { report }),
+    });
+    await renderUi(<RoutedPage />);
+    await clickTestId("import-check-toggle");
+    await clickTestId("import-check-go-1");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(findTestId("import-check-item-1").getAttribute("aria-current")).toBe("true");
+    expect(findTestId("import-check-item-0").getAttribute("aria-current")).toBeNull();
+  });
+
   it("finishes with the texts looked at here in both languages, and keeps the list open across them", async () => {
     let version = 1;
     let confirmed: unknown = null;

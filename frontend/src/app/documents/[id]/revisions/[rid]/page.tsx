@@ -121,7 +121,14 @@ export default function RevisionEditorPage() {
   const sideWork = useSideWork(revisionId, lang ?? null, requestedThreadId !== null);
   const [isImportCheckOpen, setIsImportCheckOpen] = useState(searchParams.get("import") === "check"); // 판 목록의 얼리기가 막힌 자리에서 왔다
   const seenVersions = useRef<Partial<Record<DocLang, number>>>({}); // 언어마다 이 화면에서 마지막으로 본 원문(안 열었으면 처음 안 것) — 대조는 본 글로만 끝난다
-  const importCheck: ImportCheckState = { isOpen: isImportCheckOpen, setOpen: setIsImportCheckOpen, readSeenVersions: () => seenVersions.current };
+  const [importCheckId, setImportCheckId] = useState<string | null>(null);
+  const importCheck: ImportCheckState = {
+    isOpen: isImportCheckOpen,
+    setOpen: setIsImportCheckOpen,
+    currentId: importCheckId,
+    setCurrentId: setImportCheckId,
+    readSeenVersions: () => seenVersions.current,
+  };
 
   function openSource(nextLang: DocLang, line: number, top?: number) {
     router.push(buildSourceHref(params.id, revisionId, nextLang, line, top));

@@ -1,7 +1,7 @@
 // "봄" 표시 시험 — 이 브라우저에 며칠이고 남고, 사람과 들여오기마다 따로이며, 문서 글을 담지 않는다. 저장소가 막혔거나 깨진 글이어도 화면은 돈다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildChecksKey, buildCheckId, forgetImportChecks, forgetKeptImportChecks, readImportChecks, setImportCheck } from "./import-checks";
+import { buildChecksKey, buildCheckId, countSeenMust, forgetImportChecks, forgetKeptImportChecks, readImportChecks, setImportCheck } from "./import-checks";
 
 const KEY = buildChecksKey("qa.member", 7);
 
@@ -14,13 +14,13 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("import checks", () => {
   it("keeps what was seen for each person and each import, and only numbers, codes and markers", () => {
-    const id = buildCheckId({ code: "text_lost", lang: "ko", block_id: "b-aaaa" }, 2);
+    const id = buildCheckId({ level: "must", code: "text_lost", lang: "ko", block_id: "b-aaaa" }, 2);
     setImportCheck(KEY, id, true);
     forgetKeptImportChecks(); // 내일 다시 연 화면
-    expect([...readImportChecks(KEY)]).toEqual(["2.text_lost.ko.b-aaaa"]);
+    expect([...readImportChecks(KEY)]).toEqual(["must.2.text_lost.ko.b-aaaa"]);
     expect(readImportChecks(buildChecksKey("prod.member", 7)).size).toBe(0);
     expect(readImportChecks(buildChecksKey("qa.member", 8)).size).toBe(0);
-    expect(window.localStorage.getItem(KEY)).toBe('["2.text_lost.ko.b-aaaa"]');
+    expect(window.localStorage.getItem(KEY)).toBe('["must.2.text_lost.ko.b-aaaa"]');
     setImportCheck(KEY, id, false);
     expect(readImportChecks(KEY).size).toBe(0);
   });
@@ -42,6 +42,12 @@ describe("import checks", () => {
     setImportCheck(KEY, "1.a.-.-", true);
     expect(readImportChecks(KEY).has("1.a.-.-")).toBe(true);
     expect(warn).toHaveBeenCalledWith("import checks: could not be kept in this browser", { error: "QuotaExceededError" });
+  });
+
+  it("counts what must be checked among what was seen, without the report", () => {
+    setImportCheck(KEY, buildCheckId({ level: "must", code: "text_lost", lang: "ko", block_id: "b-aaaa" }, 1), true);
+    setImportCheck(KEY, buildCheckId({ level: "note", code: "toc_dropped", lang: null, block_id: null }, 0), true);
+    expect(countSeenMust(readImportChecks(KEY))).toBe(1);
   });
 
   it("forgets the import once it is finished", () => {

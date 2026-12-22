@@ -27,14 +27,3 @@ export function listCheckItems(report: readonly ReportItem[], lang: DocLang, blo
   });
   return [...items.filter(({ item }) => item.level === "must"), ...items.filter(({ item }) => item.level !== "must")];
 }
-
-export interface CheckProgress {
-  mustTotal: number;
-  mustSeen: number;
-  noteCount: number;
-}
-
-export function countChecks(items: readonly CheckItem[], seen: ReadonlySet<string>): CheckProgress {
-  const must = items.filter(({ item }) => item.level === "must");
-  return { mustTotal: must.length, mustSeen: must.filter(({ id }) => seen.has(id)).length, noteCount: items.length - must.length };
-}

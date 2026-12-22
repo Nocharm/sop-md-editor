@@ -185,10 +185,12 @@ function findLineStart(text: string, line: number): number {
   return pos;
 }
 
-/** 들여온 초안의 확인 목록(D66) — 판 화면이 든다: 언어를 바꿔 편집기가 새로 떠도 펼친 채고, 이 화면에서 본 다른 언어 원문의 version을 안다 */
+/** 들여온 초안의 확인 목록(D66) — 판 화면이 든다: 언어를 바꿔 편집기가 새로 떠도 펼친 채 누른 줄에서 이어 가고, 이 화면에서 본 다른 언어 원문의 version을 안다 */
 export interface ImportCheckState {
   isOpen: boolean;
   setOpen: (isOpen: boolean) => void;
+  currentId: string | null; // 마지막으로 누른 줄
+  setCurrentId: (id: string) => void;
   readSeenVersions: () => Partial<Record<DocLang, number>>;
 }
 
@@ -258,7 +260,8 @@ export function SourceEditor({
   const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다
   const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
   const [ownCheckOpen, setOwnCheckOpen] = useState(false);
-  const check: ImportCheckState = importCheck ?? { isOpen: ownCheckOpen, setOpen: setOwnCheckOpen, readSeenVersions: () => ({}) };
+  const [ownCheckId, setOwnCheckId] = useState<string | null>(null);
+  const check: ImportCheckState = importCheck ?? { isOpen: ownCheckOpen, setOpen: setOwnCheckOpen, currentId: ownCheckId, setCurrentId: setOwnCheckId, readSeenVersions: () => ({}) };
   const checkBarRef = useRef<HTMLElement>(null);
   const [reimportMode, setReimportMode] = useState<ReimportMode | null>(null); // 다시 들여오기 창을 열었다
   const [reimportFailure, setReimportFailure] = useState<SwitchFailure | null>(null);
@@ -442,7 +445,8 @@ export function SourceEditor({
   }
 
   // 확인 목록의 줄 — 이 언어면 그 블록으로(미리보기가 아직 없으면 서버가 준 줄로), 다른 언어면 친 글을 저장하고 그 원문을 그 줄에서 연다. 원래 Word 칸은 커서를 따라온다
-  function handleGoToCheck(place: { lang: DocLang; line: number }) {
+  function handleGoToCheck(place: { lang: DocLang; line: number }, id: string) {
+    check.setCurrentId(id);
     if (place.lang !== source.lang) {
       void runSwitch(async () => onOpenSource(place.lang, place.line));
       return;
@@ -674,6 +678,7 @@ export function SourceEditor({
           blocks={preview.isLoaded ? preview.blocks : null}
           isOpen={check.isOpen}
           onToggle={check.setOpen}
+          currentId={check.currentId}
           onGo={handleGoToCheck}
           onOpenChanged={handleOpenChanged}
           prepareConfirm={prepareImportConfirm}

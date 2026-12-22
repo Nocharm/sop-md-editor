@@ -1,5 +1,5 @@
 // 확인 목록의 "봄" 표시 — 이 브라우저에만(localStorage) 둔다. 며칠에 걸쳐 대조하니 탭에 두면 다음 날 사라지고, 서버에 두면 남이 본 것과 섞인다.
-// 열쇠는 들여오기와 로그인한 사람마다 하나. 문서 글은 담지 않는다 — 보고의 순번 · 코드 · 표지만(보고는 만들 때의 것이라 순번이 바뀌지 않는다).
+// 열쇠는 들여오기와 로그인한 사람마다 하나. 문서 글은 담지 않는다 — 보고의 단계 · 순번 · 코드 · 표지만(보고는 만들 때의 것이라 순번이 바뀌지 않는다).
 import type { ReportItem } from "./api-imports";
 
 const KEY_PREFIX = "smde.importChecks.1."; // 담는 꼴을 바꾸면 번호를 올린다
@@ -12,8 +12,13 @@ export function buildChecksKey(loginId: string, importId: number): string {
   return `${KEY_PREFIX}${loginId}.${importId}`;
 }
 
-export function buildCheckId(item: Pick<ReportItem, "code" | "lang" | "block_id">, index: number): string {
-  return [index, item.code, item.lang ?? "-", item.block_id ?? "-"].join(".");
+export function buildCheckId(item: Pick<ReportItem, "level" | "code" | "lang" | "block_id">, index: number): string {
+  return [item.level, index, item.code, item.lang ?? "-", item.block_id ?? "-"].join(".");
+}
+
+/** 본 "꼭 볼 것"의 수 — 보고를 읽지 않고도 센다(접어 둔 띠) */
+export function countSeenMust(seen: ReadonlySet<string>): number {
+  return [...seen].filter((id) => id.startsWith("must.")).length;
 }
 
 function parseSeen(text: string | null): ReadonlySet<string> {

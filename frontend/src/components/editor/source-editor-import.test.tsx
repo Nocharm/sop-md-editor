@@ -7,10 +7,11 @@ import type { RevisionDetail, RevisionImport } from "@/lib/api-documents";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeImportView } from "@/test-utils/import-fixtures";
+import { makeAiState } from "@/test-utils/pair-fixtures";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 import { installRangeBoxes } from "@/test-utils/review-page";
 
-import { SourceEditor } from "./source-editor";
+import { SourceEditor, type ImportCheckState } from "./source-editor";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -34,6 +35,11 @@ const REPORT = [
 
 function makeImported(extra: Partial<RevisionImport> = {}): RevisionImport {
   return { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 2, has_file: true, actions: ["confirm", "reimport", "delete_file"], ...extra };
+}
+
+/** 판 화면이 드는 목록의 상태 — 펼친 채, 이 화면에서 본 다른 언어의 version과 함께 */
+function makeOpenCheck(seen: ReturnType<ImportCheckState["readSeenVersions"]> = {}): ImportCheckState {
+  return { isOpen: true, setOpen: () => {}, currentId: null, setCurrentId: () => {}, readSeenVersions: () => seen };
 }
 
 function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
@@ -101,9 +107,10 @@ async function type(view: EditorView, insert: string) {
 
 describe("SourceEditor — a draft that came from Word", () => {
   it("shows what to check under the header only while the draft waits for it", async () => {
-    await mountEditor();
+    const { fetchMock } = await mountEditor();
     expect(readTestId("import-check-progress")).toContain("0 of 2 seen");
     expect(hasTestId("import-check-list")).toBe(false); // 접힌 채 한 줄
+    expect(listCalls(fetchMock)).not.toContain(READ); // 보고는 펼칠 때 읽는다
   });
 
   it.each([
@@ -119,6 +126,7 @@ describe("SourceEditor — a draft that came from Word", () => {
     await mountEditor({
       routes: {
         "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1, en: 4 }, threads: [] }),
+        "GET /api/ai/revisions/7": () => json(200, makeAiState()), // 얼리기 앞에 읽는 번역 확인의 수 — 알릴 것이 없다
         [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang: "en", code: "import_not_confirmed", line: 0, args: {} }] } }),
       },
     });
@@ -133,7 +141,7 @@ describe("SourceEditor — a draft that came from Word", () => {
   });
 
   it("goes to the paragraph in this language, and to the other language after saving the typing", async () => {
-    const { view, fetchMock, handlers } = await mountEditor({ props: { importCheck: { isOpen: true, setOpen: () => {}, readSeenVersions: () => ({}) } } });
+    const { view, fetchMock, handlers } = await mountEditor({ props: { importCheck: makeOpenCheck() } });
     await clickTestId("import-check-go-0");
     expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(3);
     await type(view, "고침 ");
@@ -146,7 +154,7 @@ describe("SourceEditor — a draft that came from Word", () => {
     const seen: [string, number][] = [];
     const { view, fetchMock, handlers } = await mountEditor({
       routes: { [CONFIRM]: () => json(200, makeRevision()) },
-      props: { importCheck: { isOpen: true, setOpen: () => {}, readSeenVersions: () => ({ en: 6 }) }, onVersionSeen: (lang, version) => seen.push([lang, version]) },
+      props: { importCheck: makeOpenCheck({ en: 6 }), onVersionSeen: (lang, version) => seen.push([lang, version]) },
     });
     await type(view, "고침 ");
     await clickTestId("import-check-finish");
@@ -165,7 +173,7 @@ describe("SourceEditor — a draft that came from Word", () => {
         [CONFIRM]: () => json(409, { detail: { code: "version_conflict", current_version: 9, lang } }),
         "GET /api/revisions/7/pair-line?from=ko&to=en&line=0": () => json(200, { line: 3, found: true }),
       },
-      props: { importCheck: { isOpen: true, setOpen: () => {}, readSeenVersions: () => ({}) } },
+      props: { importCheck: makeOpenCheck() },
     });
     await clickTestId("import-check-finish");
     await clickTestId("import-check-confirm");
@@ -175,7 +183,7 @@ describe("SourceEditor — a draft that came from Word", () => {
   });
 
   it("does not finish when the typing could not be saved", async () => {
-    const { view, fetchMock } = await mountEditor({ routes: { [SAVE]: () => json(403, { detail: { code: "not_author" } }) }, props: { importCheck: { isOpen: true, setOpen: () => {}, readSeenVersions: () => ({}) } } });
+    const { view, fetchMock } = await mountEditor({ routes: { [SAVE]: () => json(403, { detail: { code: "not_author" } }) }, props: { importCheck: makeOpenCheck() } });
     await type(view, "고침 ");
     await clickTestId("import-check-finish");
     await clickTestId("import-check-confirm");

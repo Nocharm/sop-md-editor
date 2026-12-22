@@ -1,22 +1,24 @@
 // 들여온 초안의 확인(D66) — 머리 아래 한 줄(꼭 볼 것 몇 개를 봤나)과 펼치는 목록: 꼭 볼 것 → 알림, 누르면 그 블록으로(언어도 바꿔서), 목록 끝의 "대조 끝"이 얼림의 막음을 푼다.
 // 검사 알약처럼 떠 있는 판이 아니라 두 칸 위의 띠다 — 목록을 하나씩 짚으며 원문 · 미리보기 · 원래 Word(오른쪽 칸)를 함께 견주는 일이라, 떠 있는 판은 견줄 글을 가린다. 접으면 한 줄만 쓴다.
 // 본 것 표시는 이 브라우저에만 둔다. 다 보지 않아도 끝낼 수 있되 몇 개가 남았는지 한 번 묻는다 — 정하는 것은 사람이다.
+// 접은 띠는 아무것도 읽지 않는다 — 수는 판이 준 것(must_count)과 이 브라우저의 표시로 안다. 보고는 서버가 두 원문을 읽어 자리를 찾는 일이라 편집기를 열 때마다 시키지 않는다.
 "use client";
 
-import { useId, useState, type Ref } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang, RevisionImport } from "@/lib/api-documents";
-import { confirmImport, getImport } from "@/lib/api-imports";
+import { confirmImport, getImport, type ImportView } from "@/lib/api-imports";
 import type { BlockInfo } from "@/lib/api-preview";
 import { useT } from "@/lib/i18n";
-import { countChecks, listCheckItems, type CheckItem } from "@/lib/import-check-model";
+import { listCheckItems, type CheckItem } from "@/lib/import-check-model";
+import { countSeenMust } from "@/lib/import-checks";
 import { describeReportItem, shouldShowCountBadge } from "@/lib/import-model";
 import { isAnswerLost } from "@/lib/review-errors";
 import { useImportChecks } from "@/lib/use-import-checks";
-import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
+import { useKeptResource, useRereadUntilReached, type KeptResource } from "@/lib/use-kept-resource";
 import { useOnVisible } from "@/lib/use-on-visible";
 
 /** 끝내기 앞의 준비 — 친 글을 먼저 저장하고, 화면이 본 원문들의 version을 낸다 */
@@ -37,42 +39,36 @@ interface ImportCheckBarProps {
   blocks: readonly BlockInfo[] | null; // 보인 미리보기의 블록 — 아직 없으면 null
   isOpen: boolean; // 판 화면이 든다 — 언어를 바꿔 편집기가 새로 떠도 펼친 채다
   onToggle: (isOpen: boolean) => void;
-  onGo: (place: NonNullable<CheckItem["place"]>) => void;
+  currentId: string | null; // 마지막으로 누른 줄 — 다른 언어로 옮기면 목록이 새로 서므로 판 화면이 든다
+  onGo: (place: NonNullable<CheckItem["place"]>, id: string) => void;
   onOpenChanged: (lang: DocLang) => void; // 보는 사이 바뀐 그 언어의 글을 연다
   prepareConfirm: () => Promise<ConfirmPreparation>;
   onChanged: () => void; // 끝냈거나, 남이 끝냈거나 다시 들여왔을 수 있다 — 판을 다시 읽는다
   ref?: Ref<HTMLElement>; // 얼리기가 막힌 자리에서 이리로 올 때 포커스를 받는다
 }
 
-export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, onGo, onOpenChanged, prepareConfirm, onChanged, ref }: ImportCheckBarProps) {
+export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, currentId, onGo, onOpenChanged, prepareConfirm, onChanged, ref }: ImportCheckBarProps) {
   const t = useT();
   const listId = useId();
   const importId = imported.import_id;
   const canConfirm = imported.actions.includes("confirm");
   const checks = useImportChecks(importId);
-  const kept = useKeptResource(`import-check-${importId}`, () => getImport(importId));
-  useRereadUntilReached(kept, { withFirst: true });
-  // 다른 탭에 있던 사이 남이 대조를 끝냈거나(그러면 이 띠가 사라진다) 다른 언어를 고쳤을 수 있다 — 판을 다시 읽고, 펼쳐 두고 견주는 중이면 자리도
-  useOnVisible(() => {
-    onChanged();
-    if (isOpen) kept.reload();
-  });
+  useOnVisible(onChanged); // 다른 탭에 있던 사이 남이 대조를 끝냈을 수 있다 — 판을 다시 읽으면 이 띠가 사라진다
   const [isAsking, setIsAsking] = useState(false);
   const [hasAsked, setHasAsked] = useState(false); // 물음을 거두면 "대조 끝"으로 포커스를 돌린다 — 물은 단추가 사라지며 포커스가 화면 밖으로 간다
   const [isBusy, setIsBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  const items = kept.data ? listCheckItems(kept.data.report, lang, blocks) : [];
-  const { mustTotal, mustSeen, noteCount } = countChecks(items, checks.seen);
+  const mustTotal = imported.must_count;
+  const mustSeen = countSeenMust(checks.seen);
   const unseen = mustTotal - mustSeen;
 
   function handleToggle() {
-    if (!isOpen && kept.data) kept.reload(); // 접어 둔 동안 다른 언어의 줄이 바뀌었을 수 있다
     setIsAsking(false);
     onToggle(!isOpen);
   }
 
-  async function handleConfirm() {
+  async function handleConfirm(rereadReport: () => void) {
     setIsAsking(false);
     setIsBusy(true);
     setFailure(null);
@@ -91,13 +87,95 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, onGo,
       setIsBusy(false);
       // 서버가 하지 않았다고 말했으면 화면이 낡은 것이고(남이 고침 · 다시 들여옴 · 얼림), 답이 끊겼으면 이미 됐을 수 있다 — 어느 쪽이든 다시 읽는다
       if (isAnswerLost(error) || (error instanceof ApiError && error.code !== null)) {
-        kept.reload();
+        rereadReport();
         onChanged();
       }
     }
   }
 
   const changedLang = failure ? readChangedLang(failure) : null;
+
+  function renderList({ data, error }: KeptResource<ImportView>): ReactNode {
+    if (data === null) {
+      return error ? (
+        <p data-testid="import-check-error" role="alert" className="px-3 py-2 text-xs text-danger">
+          {t("imports.check.not-loaded", { reason: describeApiError(error, t) })}
+        </p>
+      ) : (
+        <p data-testid="import-check-loading" className="px-3 py-2 text-xs text-ink-3">
+          {t("common.loading")}
+        </p>
+      );
+    }
+    if (data.report.length === 0) {
+      return (
+        <p data-testid="import-check-empty" className="px-3 py-2 text-xs text-ink-3">
+          {t("imports.check.empty")}
+        </p>
+      );
+    }
+    return (
+      // 창 높이의 삼분의 일까지 — 두 칸이 견줄 만큼 남는다. 넘으면 목록 안에서 굴린다
+      <ul data-testid="import-check-list" className="max-h-[30vh] divide-y divide-line overflow-auto">
+        {listCheckItems(data.report, lang, blocks).map((entry, index) => (
+          <CheckRow key={entry.id} entry={entry} index={index} isSeen={checks.seen.has(entry.id)} isCurrent={entry.id === currentId} onSeen={(isSeen) => checks.set(entry.id, isSeen)} onGo={onGo} />
+        ))}
+      </ul>
+    );
+  }
+
+  function renderFinish({ data, reload }: KeptResource<ImportView>): ReactNode {
+    return (
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-xs">
+        {!canConfirm ? <p className="text-ink-3">{t("imports.check.readonly")}</p> : null}
+        {canConfirm && isAsking ? (
+          <p data-testid="import-check-ask" className="flex flex-wrap items-center gap-2">
+            <span className="text-warn">{t("imports.check.ask", { count: unseen })}</span>
+            <Button size="sm" data-testid="import-check-confirm" onClick={() => void handleConfirm(reload)}>
+              {t("imports.check.finish-anyway")}
+            </Button>
+            <Button size="sm" variant="ghost" autoFocus data-testid="import-check-cancel" onClick={() => setIsAsking(false)}>
+              {t("imports.check.keep-looking")}
+            </Button>
+          </p>
+        ) : null}
+        {canConfirm && !isAsking ? (
+          <>
+            <Button
+              size="sm"
+              variant="primary"
+              autoFocus={hasAsked && !isBusy}
+              data-testid="import-check-finish"
+              disabled={isBusy || data === null}
+              aria-busy={isBusy}
+              onClick={() => {
+                if (unseen === 0) void handleConfirm(reload);
+                else {
+                  setHasAsked(true);
+                  setIsAsking(true);
+                }
+              }}
+            >
+              {t(isBusy ? "imports.check.finishing" : "imports.check.finish")}
+            </Button>
+            <span className="text-ink-3">{t("imports.check.finish-help")}</span>
+          </>
+        ) : null}
+        {failure ? (
+          <div className="flex basis-full flex-wrap items-center gap-2">
+            <p data-testid="import-check-failure" role="alert" className="text-danger">
+              {describeFailure(failure)}
+            </p>
+            {changedLang ? (
+              <Button size="sm" data-testid="import-check-open-changed" onClick={() => onOpenChanged(changedLang)}>
+                {t("imports.check.open-changed", { lang: t(`lang.${changedLang}`) })}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   function describeFailure({ kind, error }: Failure): string {
     if (kind === "save") return t("revision.action.save-failed", { reason: describeApiError(error, t) });
@@ -108,99 +186,51 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, onGo,
     <section ref={ref} tabIndex={-1} data-testid="import-check" aria-label={t("imports.check.title")} className="flex flex-col rounded-md border border-warn bg-surface text-sm focus:outline-none">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
         <span className="font-medium text-warn">{t("imports.check.title")}</span>
-        {kept.data ? (
-          <span data-testid="import-check-progress" className="text-xs text-ink-2">
-            {t(mustTotal > 0 ? "imports.check.progress" : "imports.check.no-must", { seen: mustSeen, total: mustTotal })}
-            {noteCount > 0 ? ` · ${t("imports.report.note", { count: noteCount })}` : null}
-          </span>
-        ) : null}
-        {kept.error && !kept.data ? (
-          <span data-testid="import-check-error" role="alert" className="text-xs text-danger">
-            {t("imports.check.not-loaded", { reason: describeApiError(kept.error, t) })}
-          </span>
-        ) : null}
+        <span data-testid="import-check-progress" className="text-xs text-ink-2">
+          {t(mustTotal > 0 ? "imports.check.progress" : "imports.check.no-must", { seen: mustSeen, total: mustTotal })}
+        </span>
         <Button size="sm" className="ml-auto gap-1" data-testid="import-check-toggle" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} onClick={handleToggle}>
           {t(isOpen ? "imports.check.close" : "imports.check.open")}
           <Icon name={isOpen ? "chevron-up" : "chevron-down"} />
         </Button>
       </div>
       {isOpen ? (
-        <div id={listId} className="flex flex-col border-t border-line">
-          {kept.data === null ? null : items.length === 0 ? (
-            <p data-testid="import-check-empty" className="px-3 py-2 text-xs text-ink-3">
-              {t("imports.check.empty")}
-            </p>
-          ) : (
-            // 창 높이의 삼분의 일까지 — 두 칸이 견줄 만큼 남는다. 넘으면 목록 안에서 굴린다
-            <ul data-testid="import-check-list" className="max-h-[30vh] divide-y divide-line overflow-auto">
-              {items.map((entry, index) => (
-                <CheckRow key={entry.id} entry={entry} index={index} isSeen={checks.seen.has(entry.id)} onSeen={(isSeen) => checks.set(entry.id, isSeen)} onGo={onGo} />
-              ))}
-            </ul>
+        <CheckReport importId={importId}>
+          {(kept) => (
+            <div id={listId} className="flex flex-col border-t border-line">
+              {renderList(kept)}
+              {renderFinish(kept)}
+            </div>
           )}
-          <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-xs">
-            {!canConfirm ? <p className="text-ink-3">{t("imports.check.readonly")}</p> : null}
-            {canConfirm && isAsking ? (
-              <p data-testid="import-check-ask" className="flex flex-wrap items-center gap-2">
-                <span className="text-warn">{t("imports.check.ask", { count: unseen })}</span>
-                <Button size="sm" data-testid="import-check-confirm" onClick={() => void handleConfirm()}>
-                  {t("imports.check.finish-anyway")}
-                </Button>
-                <Button size="sm" variant="ghost" autoFocus data-testid="import-check-cancel" onClick={() => setIsAsking(false)}>
-                  {t("imports.check.keep-looking")}
-                </Button>
-              </p>
-            ) : null}
-            {canConfirm && !isAsking ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  autoFocus={hasAsked && !isBusy}
-                  data-testid="import-check-finish"
-                  disabled={isBusy || kept.data === null}
-                  aria-busy={isBusy}
-                  onClick={() => {
-                    if (unseen === 0) void handleConfirm();
-                    else {
-                      setHasAsked(true);
-                      setIsAsking(true);
-                    }
-                  }}
-                >
-                  {t(isBusy ? "imports.check.finishing" : "imports.check.finish")}
-                </Button>
-                <span className="text-ink-3">{t("imports.check.finish-help")}</span>
-              </>
-            ) : null}
-            {failure ? (
-              <div className="flex basis-full flex-wrap items-center gap-2">
-                <p data-testid="import-check-failure" role="alert" className="text-danger">
-                  {describeFailure(failure)}
-                </p>
-                {changedLang ? (
-                  <Button size="sm" data-testid="import-check-open-changed" onClick={() => onOpenChanged(changedLang)}>
-                    {t("imports.check.open-changed", { lang: t(`lang.${changedLang}`) })}
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
+        </CheckReport>
       ) : null}
     </section>
   );
+}
+
+/** 보고는 목록을 펼친 동안만 읽는다 — 다른 탭에 다녀온 사이 남이 다른 언어를 고쳤을 수 있어 돌아오면 자리를 다시 읽는다 */
+function CheckReport({ importId, children }: { importId: number; children: (kept: KeptResource<ImportView>) => ReactNode }) {
+  const kept = useKeptResource(`import-check-${importId}`, () => getImport(importId));
+  useRereadUntilReached(kept, { withFirst: true });
+  useOnVisible(kept.reload);
+  return children(kept);
 }
 
 interface CheckRowProps {
   entry: CheckItem;
   index: number;
   isSeen: boolean;
+  isCurrent: boolean;
   onSeen: (isSeen: boolean) => void;
-  onGo: (place: NonNullable<CheckItem["place"]>) => void;
+  onGo: (place: NonNullable<CheckItem["place"]>, id: string) => void;
 }
 
-function CheckRow({ entry: { item, place, state }, index, isSeen, onSeen, onGo }: CheckRowProps) {
+// 다른 언어의 줄을 누르면 편집기째 새로 떠 목록이 맨 위로 돌아간다 — 누른 줄에서 이어 가게
+function showRow(row: HTMLLIElement | null) {
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+function CheckRow({ entry: { id, item, place, state }, index, isSeen, isCurrent, onSeen, onGo }: CheckRowProps) {
   const t = useT();
   const label = describeReportItem(item, t);
   const text = (
@@ -210,7 +240,16 @@ function CheckRow({ entry: { item, place, state }, index, isSeen, onSeen, onGo }
     </>
   );
   return (
-    <li data-testid={`import-check-item-${index}`} data-code={item.code} data-level={item.level} data-state={state ?? "none"} data-seen={isSeen} className="flex items-start gap-2 px-3 py-1.5 text-xs hover:bg-hover">
+    <li
+      ref={isCurrent ? showRow : undefined}
+      aria-current={isCurrent || undefined}
+      data-testid={`import-check-item-${index}`}
+      data-code={item.code}
+      data-level={item.level}
+      data-state={state ?? "none"}
+      data-seen={isSeen}
+      className={`flex items-start gap-2 border-l-2 px-3 py-1.5 text-xs hover:bg-hover ${isCurrent ? "border-l-accent bg-hover" : "border-l-transparent"}`} // 바탕은 accent-soft가 아니라 hover — 포인트 색에 따라 흐린 글이 4.5:1 아래로 내려간다
+    >
       <input
         type="checkbox"
         data-testid={`import-check-mark-${index}`}
@@ -223,7 +262,7 @@ function CheckRow({ entry: { item, place, state }, index, isSeen, onSeen, onGo }
       <span className={`w-12 shrink-0 ${item.level === "must" ? "font-medium text-danger" : "text-ink-3"}`}>{t(item.level === "must" ? "imports.report.level.must" : "imports.check.level.note")}</span>
       <span className="w-6 shrink-0 text-ink-3">{item.lang?.toUpperCase() ?? ""}</span>
       {place ? (
-        <button type="button" data-testid={`import-check-go-${index}`} onClick={() => onGo(place)} className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:underline ${isSeen ? "text-ink-3" : ""}`}>
+        <button type="button" data-testid={`import-check-go-${index}`} onClick={() => onGo(place, id)} className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:underline ${isSeen ? "text-ink-3" : ""}`}>
           {text}
         </button>
       ) : (
