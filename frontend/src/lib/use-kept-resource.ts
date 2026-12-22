@@ -24,30 +24,47 @@ export interface KeptResource<T> {
   reload: () => void;
   /** 서버 답 한 조각을 얹고 다시 읽는다 — 그 전에 나간 읽기의 답은 얹은 것보다 낡아 버린다 */
   update: (change: (data: T) => T) => void;
+  /** 얹기만 한다 — 답이 이미 바뀐 것 모두라 다시 읽을 것이 없을 때(크고 잦은 자료). 먼저 나간 읽기가 있을 때만, 버린 그 답 대신 한 번 다시 읽는다 */
+  patch: (change: (data: T) => T) => void;
+}
+
+interface KeptOptions<T> {
+  reuse?: (previous: T, next: T) => T; // 다시 읽은 것에서 그대로인 조각을 앞의 객체로 — memo한 자식이 다시 그려지지 않게. 모듈에 하나인 함수를 준다(새 함수면 다시 읽는다)
 }
 
 /** key가 바뀌면 새로 읽는다. 다른 key의 자료는 보이지 않는다 */
-export function useKeptResource<T>(key: string, load: () => Promise<T>): KeptResource<T> {
+export function useKeptResource<T>(key: string, load: () => Promise<T>, { reuse }: KeptOptions<T> = {}): KeptResource<T> {
   const [state, setState] = useState<KeptState<T> | null>(null);
   const [round, setRound] = useState(0);
   const generation = useRef(0); // 얹은 횟수 — 얹기 전에 나간 읽기의 늦은 답을 가른다
+  const isReading = useRef(false); // 답을 기다리는 읽기가 있다 — 얹은 뒤 다시 읽어야 하는지
   const run = useEffectEvent(load); // load는 매 렌더 새 함수라 deps에 넣지 않는다 — key가 읽을 것을 정한다
 
   useEffect(() => {
     let isCurrent = true; // 떠났거나 다시 읽는 중이면 이 답은 버린다
     const started = generation.current;
+    isReading.current = true;
     run().then(
       (data) => {
-        if (isCurrent && started === generation.current) setState({ key, round, data, error: null });
+        if (!isCurrent || started !== generation.current) return;
+        isReading.current = false;
+        setState((previous) => ({ key, round, data: reuse && previous?.key === key && previous.data !== null ? reuse(previous.data, data) : data, error: null }));
       },
       (error: unknown) => {
-        if (isCurrent && started === generation.current) setState((previous) => ({ key, round, data: previous?.key === key ? previous.data : null, error }));
+        if (!isCurrent || started !== generation.current) return;
+        isReading.current = false;
+        setState((previous) => ({ key, round, data: previous?.key === key ? previous.data : null, error }));
       },
     );
     return () => {
       isCurrent = false;
     };
-  }, [key, round]);
+  }, [key, round, reuse]);
+
+  function place(change: (data: T) => T): void {
+    generation.current += 1;
+    setState((previous) => (previous?.key === key && previous.data !== null ? { ...previous, data: change(previous.data) } : previous));
+  }
 
   const current = state?.key === key ? state : null;
   return {
@@ -57,9 +74,12 @@ export function useKeptResource<T>(key: string, load: () => Promise<T>): KeptRes
     isFetching: current === null || current.round !== round,
     reload: () => setRound((count) => count + 1),
     update(change) {
-      generation.current += 1;
-      setState((previous) => (previous?.key === key && previous.data !== null ? { ...previous, data: change(previous.data) } : previous));
+      place(change);
       setRound((count) => count + 1);
+    },
+    patch(change) {
+      place(change);
+      if (isReading.current) setRound((count) => count + 1);
     },
   };
 }
