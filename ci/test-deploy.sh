@@ -107,6 +107,46 @@ expect_reject "dev with an unknown AUTH_MODE" "AUTH_MODE must be 'dev' or 'keycl
 new_deploy_dir dev-keycloak-no-client APP_PORT=5702 AUTH_MODE=keycloak
 expect_reject "dev keycloak without KEYCLOAK_CLIENT_ID" "KEYCLOAK_CLIENT_ID is empty" dev "$DIR"
 
+# --- .env 가드 3: BACKUP_DIR -------------------------------------------------------
+new_deploy_dir backup-inside APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend
+echo "BACKUP_DIR=$DIR/backups-copy" >> "$DIR/.env"
+expect_reject "BACKUP_DIR inside the deploy folder" "BACKUP_DIR points inside the deploy folder" prod "$DIR"
+
+new_deploy_dir backup-relative APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend BACKUP_DIR=./dumps
+expect_reject "BACKUP_DIR is another relative path" "relative path other than ./backups" prod "$DIR"
+
+new_deploy_dir backup-dev-abs APP_PORT=5702 AUTH_MODE=dev BACKUP_DIR=/srv/smde-backups
+expect_reject "dev stack with an absolute BACKUP_DIR" "BACKUP_DIR must stay ./backups on the dev stack" dev "$DIR"
+
+new_deploy_dir backup-prod-abs APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend BACKUP_DIR=/srv/smde-backups/
+run_deploy prod "$DIR"
+check "accept: prod with an absolute BACKUP_DIR outside the deploy folder" accepted_with "BACKUP_DIR: absolute path outside"
+
+new_deploy_dir backup-default APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend BACKUP_DIR=./backups
+run_deploy prod "$DIR"
+check "accept: BACKUP_DIR=./backups (default)" accepted_with "BACKUP_DIR: default (./backups)"
+
+new_deploy_dir backup-dev-default APP_PORT=5702 AUTH_MODE=dev
+run_deploy dev "$DIR"
+check "accept: dev stack with the default BACKUP_DIR" accepted_with "BACKUP_DIR: default (./backups)"
+
+# --- 배포 직전 덤프 · 개발 스택은 사이드카 없이 ---------------------------------------
+new_deploy_dir dump-bad-value APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend
+rc=0
+SMDE_PRE_DEPLOY_DUMP=yes DRY_RUN=0 sh "$DEPLOY_SCRIPT" prod "$DIR" > "$OUT" 2>&1 || rc=$?
+check "reject: SMDE_PRE_DEPLOY_DUMP other than skip" rejected_with "SMDE_PRE_DEPLOY_DUMP must be 'skip' or unset"
+check "reject: bad dump value leaves the folder without code" test ! -e "$DIR/docker-compose.yml"
+
+new_deploy_dir dev-no-sidecar APP_PORT=5702 AUTH_MODE=dev
+run_deploy dev "$DIR"
+check "accept: dev DRY_RUN brings up the four services" accepted_with "up -d --build proxy frontend backend db"
+check "accept: dev DRY_RUN never names db-backup" sh -c "! grep -qF db-backup '$OUT'"
+
+new_deploy_dir prod-sidecar APP_PORT=5701 AUTH_MODE=keycloak KEYCLOAK_CLIENT_ID=sop-md-editor-frontend
+run_deploy prod "$DIR"
+check "accept: prod DRY_RUN plans the pre-deploy dump and the sidecar recreate" sh -c "grep -qF 'pre-deploy dump in db-backup' '$OUT' && grep -qF 'force-recreate db-backup' '$OUT'"
+check "accept: prod DRY_RUN brings up every service" sh -c "grep -qE 'up -d --build$' '$OUT'"
+
 # --- 배포 폴더가 체크아웃과 겹침 ------------------------------------------------
 run_deploy prod "$ROOT"
 check "reject: deploy folder is the checkout" rejected_with "is the job checkout"

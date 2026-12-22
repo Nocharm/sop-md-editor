@@ -4,7 +4,7 @@
 |---|---|
 | `specs/` | 설계 — [`2026-12-21-sop-md-editor-design.md`](specs/2026-12-21-sop-md-editor-design.md) (승인 2026-12-21, U1~U16) |
 | `plans/` | 구현 계획 — 설계 §6.13의 단계마다 하나(지금: 시범 준비 1) |
-| `deploy/` | 서버 배포 — [`setup-once.md`](deploy/setup-once.md) |
+| `deploy/` | 서버 배포 — [`setup-once.md`](deploy/setup-once.md) · 백업 [`backup.md`](deploy/backup.md) |
 | `qa/` | 검증 · 미룬 것 |
 
 생길 폴더: `lessons/`(시행착오), `architecture/`(API 계약 · 모듈 설명).
@@ -23,4 +23,5 @@
 - [plans/2026-12-22-pilot-prep.md](plans/2026-12-22-pilot-prep.md) — 시범 준비 1 계획(P1~P4)
 - [specs/2026-12-21-visual-redesign-design.md](specs/2026-12-21-visual-redesign-design.md) — 화면 모양 개편 설계(배치 C · 모노 아연 · 사람마다 포인트 색 · 흑백 미리보기 · PDF 글꼴 Pretendard, V1~V10)
 - [qa/2026-12-21-phase1-deferred.md](qa/2026-12-21-phase1-deferred.md) — 1단계에서 미룬 작은 것(작업별 Minor · 최종 검토 판정)
+- [deploy/backup.md](deploy/backup.md) — 일간 DB 백업(06:00 KST · 14일 · 배포 직전 덤프 · `SMDE_PRE_DEPLOY_DUMP`) · 복구 런북 · 오프서버 사본은 운영자 몫
 - [deploy/setup-once.md](deploy/setup-once.md) — 서버 첫 배포 준비(`.env` 칸 · Keycloak 클라이언트 · GitLab 러너 · 첫 배포 확인)
