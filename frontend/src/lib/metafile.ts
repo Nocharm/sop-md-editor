@@ -6,7 +6,7 @@ import type { CoreResult } from "./metafile-core";
 
 export const MAX_CONVERT_PIXELS = 40_000_000; // gif · bmp — 이보다 큰 그림은 canvas가 메모리를 먹는다
 
-export type ConvertFailure = "unsupported" | "timeout" | "limit" | "failed" | "aborted";
+export type ConvertFailure = "unsupported" | "timeout" | "limit" | "blank" | "failed" | "aborted";
 export type ConvertResult = { png: Blob } | { failure: ConvertFailure };
 
 /** 시험이 바꿔 끼우는 바깥 부품 — 기본은 진짜 Worker와 canvas */
