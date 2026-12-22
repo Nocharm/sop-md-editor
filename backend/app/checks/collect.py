@@ -25,6 +25,8 @@ from app.documents import service as documents
 from app.documents.models import Revision
 from app.media.assets import load_asset_ids
 from app.media.icons import load_icon_views
+from app.pairs import PairSide, check_pairs
+from app.pairs.partner import load_partner_side
 from app.pdf.glyphs import check_glyphs
 from app.templates.rules import RuleSet, check_template, parse_rules
 from app.templates.service import get_rule_set
@@ -80,6 +82,7 @@ def collect_checks(
     rules: RuleSet,
     icons: Mapping[str, IconView],
     asset_ids: AbstractSet[str],
+    partner: PairSide | None = None,
 ) -> list[Issue]:
     issues = [
         *check_dialect(parsed),
@@ -88,6 +91,8 @@ def collect_checks(
         *check_assets(tree, asset_ids),
         *check_glyphs(tree),
     ]
+    if partner is not None:
+        issues.extend(check_pairs(PairSide(lang, parsed, tree), partner))
     return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
 
 
@@ -98,10 +103,11 @@ class SourceContext:
     rules: RuleSet
     icons: Mapping[str, IconView]
     asset_ids: AbstractSet[str]
+    partner: PairSide | None = None  # 다른 언어의 저장된 원문(D25) — 한 언어뿐이면 None
 
 
-async def load_source_context(session: AsyncSession, revision: Revision, lang: str) -> SourceContext:
-    """검사에 필요한 DB 쪽 값 — 규칙은 판이 쥔 묶음(옛 판은 옛 규칙)."""
+async def load_source_context(session: AsyncSession, revision: Revision, lang: str, *, with_partner: bool = True) -> SourceContext:
+    """검사에 필요한 DB 쪽 값 — 규칙은 판이 쥔 묶음(옛 판은 옛 규칙). 얼림은 with_partner=False로 부르고 짝 검사를 잠근 채 읽은 글로 따로 돌린다."""
     document = await documents.load_document(session, revision.document_id)
     rule_set = await get_rule_set(session, revision.rule_set_id)
     return SourceContext(
@@ -110,6 +116,7 @@ async def load_source_context(session: AsyncSession, revision: Revision, lang: s
         rules=parse_rules(rule_set.rules),
         icons=await load_icon_views(session, lang),
         asset_ids=await load_asset_ids(session, document.id),
+        partner=await load_partner_side(session, revision.id, lang) if with_partner else None,
     )
 
 
@@ -124,7 +131,7 @@ class PreviewResult:
 def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
     parsed = parse_document(source)
     tree = build_doc_tree(parsed)
-    issues = collect_checks(parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids)
+    issues = collect_checks(parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids, partner=ctx.partner)
     return PreviewResult(parsed.source, render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids), issues, parsed.blocks)
 
 
