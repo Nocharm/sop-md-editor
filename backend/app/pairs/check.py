@@ -143,13 +143,13 @@ def _check_front_matter(mine: ParsedDocument, other: ParsedDocument) -> list[Iss
 
 
 def _check_front_matter_lang(mine: PairSide, other: PairSide) -> list[Issue]:
-    """머리 title · dept에 다른 언어의 글이 남았는지 — 이쪽 칸만(두 칸이 다를 때만, 같으면 두 언어에서 같은 이름일 수 있다)."""
+    """머리 title · dept에 다른 언어의 글이 남았는지 — 이쪽 칸만. 두 칸이 같아도 낸다(사본 직후 영어 머리말에 한국어 제목이 찍힌다 — 블록과 달리 머리에는 pair_same_text가 없다)."""
     if not (_can_read_header(mine.parsed) and _can_read_header(other.parsed)):
         return []
     issues: list[Issue] = []
     for key in LANG_FRONT_MATTER:
         ours = mine.parsed.front_matter.get(key, "").strip()
-        if ours != other.parsed.front_matter.get(key, "").strip() and is_wrong_lang_text(ours, mine.lang):
+        if is_wrong_lang_text(ours, mine.lang):
             issues.append(Issue("pair_wrong_lang", "warn", 0, {"field": key}))
     return issues
 

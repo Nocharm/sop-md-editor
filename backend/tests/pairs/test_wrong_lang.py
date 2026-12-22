@@ -84,12 +84,24 @@ def test_header_title_and_dept_are_checked_with_the_field() -> None:
     assert from_ko == [("pair_wrong_lang", "warn", {"field": "title"})]  # dept "품질보증"은 한국어 쪽에서는 맞는 언어
 
 
-def test_header_with_the_same_value_on_both_sides_is_quiet() -> None:
-    same = FRONT_EN.replace('title: "Weighing"', 'title: "칭량 Weighing 절차"')
-    other = FRONT_KO.replace('title: "원료 칭량"', 'title: "칭량 Weighing 절차"')
+def test_header_copied_untranslated_warns_even_with_the_same_value() -> None:
+    """사본 직후 — 영어 머리 title · dept가 한국어 그대로여도 낸다(머리에는 pair_same_text가 없다)."""
     from app.pairs import build_pair_side
 
-    assert check_pairs(build_pair_side("en", same + "x\n"), build_pair_side("ko", other + "x\n")) == []
+    en = build_pair_side("en", FRONT_KO.replace("lang: ko", "lang: en") + "# 1 Purpose {#b-h001}\n")
+    ko = build_pair_side("ko", FRONT_KO + "# 1 목적 {#b-h001}\n")
+
+    assert list_found(check_pairs(en, ko)) == [("pair_wrong_lang", "warn", {"field": "title"}), ("pair_wrong_lang", "warn", {"field": "dept"})]
+    assert list_found(check_pairs(ko, en)) == []
+
+
+def test_header_with_a_name_or_code_stays_quiet_even_when_the_same() -> None:
+    from app.pairs import build_pair_side
+
+    front_en = FRONT_EN.replace('title: "Weighing"', 'title: "SOP-QA-001 GMP"')
+    front_ko = FRONT_KO.replace('title: "원료 칭량"', 'title: "SOP-QA-001 GMP"')
+
+    assert check_pairs(build_pair_side("en", front_en + "x\n"), build_pair_side("ko", front_ko + "x\n")) == []
 
 
 def test_header_is_not_read_when_a_header_is_broken() -> None:
