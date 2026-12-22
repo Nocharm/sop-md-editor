@@ -1,10 +1,13 @@
-// 짝 보기 계산 시험 — 어긋난 행 색인과 이전 · 다음(끝에서 돌지 않음).
+// 짝 보기 계산 시험 — 살펴볼 행(어긋남 · 확인하지 않은 초안)과 이전 · 다음(끝에서 돌지 않음), AI 일의 사정(만들 수 있는 쪽 · 못 만든 까닭 · 장 묶음 · 다음 초안), 바뀐 행만 바꿔 끼우기.
 import { describe, expect, it } from "vitest";
 
-import { makePairRow } from "@/test-utils/pair-fixtures";
+import { makeAiState, makeCopiedRow, makeDraftRow, makeMissingRow, makePairRow, makeSide } from "@/test-utils/pair-fixtures";
 
+import { acceptAnswer, buildDraftPlan, createRun, takeBatches, type AiRun } from "./ai-run-model";
 import type { PairRow } from "./api-pairs";
-import { listMismatchRows, stepMismatch } from "./pairs-model";
+import { buildPairView, findNextDraft, listMismatchRows, replaceRows, reusePairRows, stepMismatch, type PairViewInput } from "./pairs-model";
+
+const NONE: ReadonlySet<string> = new Set();
 
 function makeRow(blockId: string, withIssue: boolean): PairRow {
   const issues = withIssue ? [{ lang: "ko" as const, code: "pair_order", severity: "block" as const, line: 1, args: {} }] : [];
@@ -13,10 +16,24 @@ function makeRow(blockId: string, withIssue: boolean): PairRow {
 
 const ROWS = [makeRow("front-matter", false), makeRow("b-a", true), makeRow("b-b", false), makeRow("b-c", true)];
 
+function view(rows: PairRow[], input: Partial<PairViewInput> = {}) {
+  return buildPairView(rows, { state: makeAiState([]), run: null, settling: NONE, changed: NONE, ask: null, ...input });
+}
+
+function runOne(blockId: string, batches: string[][]): AiRun {
+  const plan = buildDraftPlan(makeAiState(batches), "en", blockId);
+  if (!plan) throw new Error("no plan");
+  return takeBatches(createRun(plan)).run;
+}
+
 describe("listMismatchRows", () => {
   it("lists the rows that have issues", () => {
     expect(listMismatchRows(ROWS)).toEqual([1, 3]);
     expect(listMismatchRows([])).toEqual([]);
+  });
+
+  it("lists AI drafts nobody has confirmed too, in either language", () => {
+    expect(listMismatchRows([makePairRow("b-1"), makeDraftRow("b-2"), makePairRow("b-3", { ko: makeSide("x", { is_draft: true }) })])).toEqual([1, 2]);
   });
 });
 
@@ -33,5 +50,109 @@ describe("stepMismatch", () => {
     expect(stepMismatch(ROWS, 2, 1)).toBe(3);
     expect(stepMismatch(ROWS, 2, -1)).toBe(1);
     expect(stepMismatch(ROWS, null, -1)).toBe(3);
+  });
+});
+
+describe("buildPairView", () => {
+  it("offers a draft for a copied text and for an empty cell the server counted, not for a translated one", () => {
+    const rows = [makePairRow("b-1"), makeCopiedRow("b-2"), makeMissingRow("b-3"), makeMissingRow("b-4")];
+    const { works } = view(rows, { state: makeAiState([["b-2", "b-3"]]) });
+    expect(works.map((work) => work.makeLang)).toEqual([null, "en", "en", null]); // b-4는 서버가 대상에서 뺀 블록(굳은 줄바꿈 등)
+  });
+
+  it("offers nothing to make when AI is off, but the drafts can still be confirmed", () => {
+    const rows = [makeCopiedRow("b-1"), makeDraftRow("b-2")];
+    const off = view(rows, { state: makeAiState([["b-1"]], { is_on: false }) });
+    expect(off.works.map((work) => work.makeLang)).toEqual([null, null]);
+    expect(off).toMatchObject({ writable: ["en"], draftCount: 1 });
+  });
+
+  it("offers nothing at all for a language the person cannot write", () => {
+    const rows = [makeCopiedRow("b-1", { en: makeSide("b-1 한국어") }), makeDraftRow("b-2")];
+    const other = view(rows, { state: makeAiState([], { drafts: [] }) });
+    expect(other).toMatchObject({ writable: [], draftCount: 0, chapters: new Map() });
+    expect(view(rows, { state: null }).writable).toEqual([]);
+  });
+
+  it("shows which row is being made, and holds the others back", () => {
+    const rows = [makeCopiedRow("b-1"), makeCopiedRow("b-2"), makePairRow("b-3")];
+    const state = makeAiState([["b-1"], ["b-2"]]);
+    const { works } = view(rows, { state, run: runOne("b-1", [["b-1"], ["b-2"]]) });
+    expect(works.map((work) => work.makeState)).toEqual(["making", "blocked", "ready"]); // 만들 것이 없는 행은 돌리는 동안에도 그대로 — 다시 그려지지 않게
+  });
+
+  it("keeps the reason a draft was not made only while it can still be made", () => {
+    const state = makeAiState([["b-1"]]);
+    const failed = acceptAnswer(runOne("b-1", [["b-1"]]), 0, { failed: [{ block_id: "b-1", reason: "language" }], state });
+    const before = view([makeCopiedRow("b-1")], { state, run: failed });
+    expect(before.works[0].failure).toBe("language");
+    expect(before.failures).toEqual([{ row: makeCopiedRow("b-1"), lang: "en", reason: "language" }]);
+    expect(view([makePairRow("b-1")], { state: makeAiState([]), run: failed }).failures).toEqual([]);
+  });
+
+  it("groups the drafts of a chapter under its heading, whatever the heading itself says", () => {
+    const rows = [
+      makePairRow("b-h1", { chapter: null }),
+      makeDraftRow("b-1", { chapter: "b-h1" }),
+      makeDraftRow("b-2", { chapter: "b-h1" }),
+      makeDraftRow("b-h2", { chapter: "b-h1" }), // 제목의 chapter가 앞 장을 가리켜도
+      makePairRow("b-3", { chapter: "b-h2" }),
+      makeDraftRow("b-4", { chapter: "b-h2" }),
+    ];
+    const { chapters, works } = view(rows);
+    expect(chapters.get("b-h1")?.map((target) => target.block_id)).toEqual(["b-1", "b-2"]);
+    expect(chapters.get("b-h2")?.map((target) => target.block_id)).toEqual(["b-h2", "b-4"]);
+    expect(works.map((work) => work.chapterDrafts)).toEqual([2, 0, 0, 2, 0, 0]);
+    expect(view(rows, { settling: new Set(["b-1"]) }).works[0].chapterDrafts).toBe(1);
+  });
+
+  it("does not count drafts that are being sent, and drops a change notice with the draft", () => {
+    const rows = [makeDraftRow("b-1"), makeDraftRow("b-2"), makePairRow("b-3")];
+    expect(view(rows, { settling: new Set(["b-1"]) }).draftCount).toBe(1);
+    expect(view(rows, { changed: new Set(["b-2", "b-3"]) }).changedIds).toEqual(["b-2"]);
+  });
+
+  it("gives the same language list for the same meaning — a new list would redraw every row", () => {
+    expect(view(ROWS).writable).toBe(view(ROWS, { state: makeAiState([["b-9"]]) }).writable);
+  });
+});
+
+describe("findNextDraft", () => {
+  const rows = [makeDraftRow("b-1"), makePairRow("b-2"), makeDraftRow("b-3"), makeDraftRow("b-4")];
+
+  it("goes down from the row and does not wrap", () => {
+    expect(findNextDraft(rows, null, ["en"], NONE)).toBe("b-1");
+    expect(findNextDraft(rows, "b-1", ["en"], NONE)).toBe("b-3");
+    expect(findNextDraft(rows, "b-4", ["en"], NONE)).toBeNull();
+  });
+
+  it("skips drafts that are being sent and drafts of the other language", () => {
+    expect(findNextDraft(rows, "b-1", ["en"], new Set(["b-3"]))).toBe("b-4");
+    expect(findNextDraft(rows, null, ["ko"], NONE)).toBeNull();
+  });
+});
+
+describe("putting answers in the list", () => {
+  it("replaces the rows that came and keeps the very same objects for the rest", () => {
+    const rows = [makePairRow("b-1"), makeCopiedRow("b-2"), makePairRow("b-3")];
+    const next = replaceRows(rows, [makeDraftRow("b-2"), makePairRow("b-3"), makePairRow("b-unknown")]);
+    expect(next.map((row) => row.block_id)).toEqual(["b-1", "b-2", "b-3"]);
+    expect(next[1].en?.is_draft).toBe(true);
+    expect(next[0]).toBe(rows[0]);
+    expect(next[2]).toBe(rows[2]); // 답에 왔어도 그대로면 앞의 것
+  });
+
+  it("keeps the unchanged rows when everything was read again, also with a row added or gone", () => {
+    const previous = { rows: [makePairRow("b-1"), makePairRow("b-2"), makePairRow("b-3")] };
+    const next = reusePairRows(previous, { rows: [makePairRow("b-1"), makePairRow("b-new"), makePairRow("b-3", { ko: null })] });
+    expect(next.rows.map((row) => row.block_id)).toEqual(["b-1", "b-new", "b-3"]);
+    expect(next.rows[0]).toBe(previous.rows[0]);
+    expect(next.rows[2]).not.toBe(previous.rows[2]);
+  });
+
+  it("notices a line that moved", () => {
+    const previous = { rows: [makePairRow("b-1")] };
+    const moved = { rows: [makePairRow("b-1", { en: makeSide("b-1 in English", { line: 4 }) })] };
+    expect(reusePairRows(previous, moved).rows[0].en?.line).toBe(4);
   });
 });
