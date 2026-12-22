@@ -77,6 +77,15 @@ class Settings(BaseSettings):
     mail_domain: str = ""  # 받는 주소 = <로그인 id>@<이 도메인>(sop-archivist와 같은 꼴 — 앞의 @는 떼고 읽는다)
     app_public_url: str = ""  # 메일 속 링크의 앞 — http://<server-ip>:<APP_PORT>
     review_digest_minutes: int = 30  # 새 의견 · 답글을 한 통으로 묶는 간격(분, R3가 쓴다)
+    # 사내 AI 모델(6단계 D71 · D72) — sop-archivist와 같은 이름 여덟이라 서버 .env의 AI 줄을 그대로 옮긴다. 켬 + 모델 하나 이상 + 주소가 틀리지 않아야 켜진다
+    ai_enabled: bool = False
+    ai_base_url: str = ""  # OpenAI 호환 주소(…/v1) — 요청 경로는 app/ai/client.py가 붙인다. http · https만
+    ai_api_token: str = ""  # 비면 Authorization 헤더를 아예 빼는 게이트웨이용 — 서버 .env에만
+    ai_model: str = ""
+    ai_endpoints: str = ""  # JSON 배열 — 있으면 앞의 base_url · token · model 대신(부를 차례는 적힌 순서)
+    ai_timeout_seconds: int = 120  # 모델 하나에 한 번 부르는 기한(초). 요청 하나의 전체 상한은 240초 고정
+    ai_max_tokens: int = 8000  # 답의 상한(생각 토큰 포함 — 작으면 빈 답)
+    ai_max_concurrency: int = 2  # 한꺼번에 모델에 물을 수 — 넘으면 ai_busy. 저쪽(sop-archivist) 4와 같은 GPU를 나눈다
 
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""
