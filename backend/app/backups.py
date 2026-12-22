@@ -18,6 +18,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clock
+from app.batch_runs import read_job_status
+from app.clock import as_kst
 from app.models import BatchJobRun
 
 JOB_DB_BACKUP = "db_backup"
@@ -135,23 +137,9 @@ async def read_pending_request(session: AsyncSession) -> PendingRequest | None:
 
 
 async def read_last_failure(session: AsyncSession) -> BackupFailure | None:
-    """가장 최근 결과가 실패일 때만 — 성공이 그 뒤에 있으면 알리지 않는다."""
-    rows = {
-        row.outcome: row
-        for row in await session.scalars(
-            select(BatchJobRun).where(BatchJobRun.job == JOB_DB_BACKUP, BatchJobRun.outcome.in_(("success", "failure")))
-        )
-    }
-    failure = rows.get("failure")
-    success = rows.get("success")
-    if failure is None or (success is not None and as_kst(success.ran_at) >= as_kst(failure.ran_at)):
-        return None
-    return BackupFailure(as_kst(failure.ran_at), failure.detail)
-
-
-def as_kst(value: datetime) -> datetime:
-    """sqlite는 시간대 없이 KST 벽시계로, Postgres는 UTC로 돌려준다 — 응답은 늘 KST tz-aware."""
-    return value.replace(tzinfo=clock.KST) if value.tzinfo is None else value.astimezone(clock.KST)
+    """가장 최근 결과가 실패일 때만 — 성공이 그 뒤에 있으면 알리지 않는다(판정은 batch_runs.read_job_status 한 곳, HR 화면과 같다)."""
+    failure = (await read_job_status(session, JOB_DB_BACKUP)).last_failure
+    return None if failure is None else BackupFailure(failure.at, failure.detail)
 
 
 def read_age_seconds(since: datetime, now: datetime) -> int:

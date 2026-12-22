@@ -44,13 +44,13 @@ DEV_USERS: tuple[DevUser, ...] = (
 
 
 async def seed_dev_directory(session: AsyncSession) -> None:
-    """dev 부서 · 사용자를 없을 때만 넣는다(멱등). source="dev"라 HR 동기화가 건드리지 않는다."""
+    """dev 부서 · 사용자를 없을 때만 넣는다(멱등). 부서 · 사용자 모두 source="dev"라 HR 동기화가 건드리지 않는다."""
     departments_by_code = {d.dept_code: d for d in DEV_DEPARTMENTS}
     for dept in DEV_DEPARTMENTS:
         if await session.get(Department, dept.dept_code) is None:
             session.add(Department(
                 dept_code=dept.dept_code, parent_dept_code=dept.parent_dept_code,
-                name=dept.name, name_ko=dept.name_ko, level=dept.level,
+                name=dept.name, name_ko=dept.name_ko, level=dept.level, source="dev",
             ))
     for user in DEV_USERS:
         if await session.get(Employee, user.login_id) is None:
