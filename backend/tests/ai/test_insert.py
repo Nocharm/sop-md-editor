@@ -10,7 +10,7 @@ from app.ai import insert
 from app.ai.insert import Draft, InsertPlan, discard_drafts, plan_insert
 from app.ai.replies import SOFT_PROBLEMS, check_reply, clean_reply
 from app.ai.targets import DraftTarget, list_targets
-from app.dialect import build_doc_tree, check_dialect, parse_document
+from app.dialect import TextEdit, build_doc_tree, check_dialect, parse_document
 from app.dialect.flowchart.view import read_flowchart_text
 from app.pairs import PairSide, build_pair_side, check_pairs
 from tests.ai import pretend
@@ -247,7 +247,7 @@ def test_bad_answers_never_reach_outside_their_block_or_lose_the_mark(seed: int)
     rng = random.Random(seed)
     counts = {"in": 0, "out": 0}
     for _ in range(60):
-        ko = rng.choice((RICH_KO, build_flowchart_source(rng)))
+        ko = rng.choice((RICH_KO, build_flowchart_source(rng, shares_texts=True)))
         mine, other = make_side("en", rng.choice((ko, ""))), make_side("ko", ko)
         drafts = []
         for target in find_targets(mine, other).values():
@@ -273,9 +273,45 @@ def test_bad_answers_never_reach_outside_their_block_or_lose_the_mark(seed: int)
             if original.chart is not None and block.chart is not None:
                 assert [(box.id, box.kind) for box in block.chart.boxes] == [(box.id, box.kind) for box in original.chart.boxes]
                 assert [(arrow.source, arrow.target) for arrow in block.chart.arrows] == [(arrow.source, arrow.target) for arrow in original.chart.arrows]
+        marked = [draft.block_id for draft in drafts if draft.is_ai and draft.block_id in inserted]
+        back, kept = discard_drafts(plan.side, other, marked)
+        assert kept == [] and {block_id: back.blocks[block_id].plain for block_id in marked} == {block_id: other.blocks[block_id].plain for block_id in marked}
         counts["in"] += len(inserted)
         counts["out"] += len(plan.refused)
     assert counts["in"] > 200 and counts["out"] > 0
+
+
+@pytest.mark.parametrize("line", ['n1 & n2 -->|"예"| n3', 'n1 -->|"예"| n2 & n3', 'n1 & n2 -->|"예"| n3 & n1'])
+@pytest.mark.parametrize("starts_as_copy", [True, False], ids=["copy", "missing"])
+def test_a_text_that_several_arrows_share_is_written_once_and_goes_back(line: str, starts_as_copy: bool) -> None:
+    ko = '{#b-f001}\n```mermaid\nflowchart TD\n    n1["칭량"]\n    n2["확인"]\n    n3["기록"]\n    ' + line + "\n```\n"
+    mine, other = make_side("en", ko if starts_as_copy else ""), make_side("ko", ko)
+    [target] = find_targets(mine, other).values()
+
+    plan = plan_insert(mine, other, [Draft(target, {0: "Weigh", 1: "Check", 2: "Record", 3: "Yes"})])
+    back = discard_drafts(plan.side, other, ["b-f001"])
+
+    drafted = ko.replace("칭량", "Weigh").replace("확인", "Check").replace("기록", "Record").replace("예", "Yes").replace("b-f001}", "b-f001 .ai-draft}")
+    assert plan.inserted == ("b-f001",) and plan.side.parsed.source.rstrip() == (FRONT_EN + drafted).rstrip()  # put in where nothing was, it ends with a blank line
+    assert back[1] == [] and back[0].parsed.source.rstrip() == (FRONT_EN + ko).rstrip()
+
+
+def test_a_block_whose_edits_cannot_be_put_in_does_not_take_the_others_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    mine, other = make_side("en", ""), make_side("ko", RICH_KO)
+    drafts = [translate(target) for target in find_targets(mine, other).values()]
+    real = insert._place_draft
+
+    def place(mine: PairSide, other: PairSide, draft: Draft, anchors: dict[str, str | None]) -> list[TextEdit]:
+        edits = real(mine, other, draft, anchors)
+        if draft.block_id == "b-0002":
+            raise ValueError("a block text must end with its marker")
+        return [*edits, TextEdit(0, 5, ""), TextEdit(3, 8, "")] if draft.block_id == "b-0005" else edits
+
+    monkeypatch.setattr(insert, "_place_draft", place)
+
+    plan = plan_insert(mine, other, drafts)
+
+    assert plan.refused == ("b-0002", "b-0005") and set(plan.inserted) == {draft.block_id for draft in drafts} - {"b-0002", "b-0005"}
 
 
 # --- 버리기 ------------------------------------------------------------------------------------------------------------------------

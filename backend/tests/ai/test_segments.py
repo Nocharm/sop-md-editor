@@ -122,6 +122,25 @@ def test_empty_cells_and_text_less_boxes_keep_the_two_languages_in_step() -> Non
     assert [segment.name for segment in read_segments(make_side("ko", chart), "b-f001") or ()] == ["n1"]  # a box without a text of its own has only its id
 
 
+SHARED = '{#b-f001}\n```mermaid\nflowchart TD\n    n1["칭량"]\n    n2["확인"]\n    n3["n3"]\n    %s\n```\n'
+
+
+@pytest.mark.parametrize(
+    ("line", "name", "lead"),
+    [
+        ('n1 & n2 -->|"예"| n3', "n1>n3&n2>n3", "n1 & n2"),
+        ('n1 -->|"예"| n2 & n3', "n1>n2&n1>n3", "n1"),
+        ('n2 & n1 -->|"예"| n3 & n1', "n1>n1&n1>n3&n2>n1&n2>n3", "n2 & n1"),
+    ],
+)
+def test_arrows_that_share_one_text_give_one_piece(line: str, name: str, lead: str) -> None:
+    segments = read_segments(make_side("ko", SHARED % line), "b-f001") or ()
+
+    assert [(segment.name, segment.lead, segment.text) for segment in segments[3:]] == [(name, lead, "예")]
+    assert len({(segment.start, segment.end) for segment in segments}) == len(segments)  # one place, one piece — or the place would be written twice
+    assert segments[2].text == ""  # a box still showing its own id has no text yet
+
+
 def test_pieces_are_matched_by_name_whatever_the_order() -> None:
     chart = "{#b-f001}\n```mermaid\nflowchart TD\n%s```\n"
     ko = read_segments(make_side("ko", chart % "    n1[\"가\"]\n    n2[\"나\"]\n    n1 --> n2\n"), "b-f001") or ()

@@ -248,6 +248,15 @@ def test_two_batches_at_once_both_go_in_and_share_the_snapshot(client: TestClien
     assert list_reasons(client, ids).count("ai_draft") == 1
 
 
+@pytest.mark.parametrize("line", ['n1 & n2 -->|"예"| n3', 'n1 -->|"예"| n2 & n3'])
+def test_a_flowchart_with_a_shared_arrow_text_goes_in_with_the_rest_of_its_batch(client: TestClient, model: FakeModel, line: str) -> None:
+    chart = '{#b-f001}\n```mermaid\nflowchart TD\n    n1["칭량"]\n    n2["확인"]\n    n3["기록"]\n    ' + line + "\n```\n"
+    ids = make_revision(client, "저울을 켠다. {#b-p001}\n\n" + chart + "\n결과를 적는다. {#b-p002}\n")
+
+    assert list_failed(post_draft(client, ids, ["b-p001", "b-f001", "b-p002"])) == {}
+    assert model.asked == [["저울을 켠다.", "칭량", "확인", "기록", "예", "결과를 적는다."]] and line.replace("예", "word") in read_body(client, ids)
+
+
 # --- 못 만든 까닭 ------------------------------------------------------------------------------------------------------------------
 
 

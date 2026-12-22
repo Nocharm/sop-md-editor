@@ -48,6 +48,14 @@ def test_what_a_person_wrote_or_nobody_can_place_is_never_a_target(ko: str, en: 
     assert find_targets(ko, en) == {}
 
 
+def test_a_flowchart_whose_arrows_share_a_text_differently_in_the_two_languages_is_not_a_target() -> None:
+    chart = '{#b-f001}\n```mermaid\nflowchart TD\n    n1["칭량"]\n    n2["확인"]\n    n3["기록"]\n    %s\n```\n'
+    shared, apart = chart % 'n1 & n2 -->|"예"| n3', chart % 'n1 -->|"예"| n3\n    n2 -->|"예"| n3'
+
+    assert find_targets(shared, shared) == {"b-f001": (True, (0, 1, 2, 3))} == find_targets(shared, shared.replace("n1 & n2", "n2 & n1"))
+    assert find_targets(shared, apart) == {} == find_targets(apart, shared)  # one text on one side has no single place on the other
+
+
 def test_the_language_the_document_was_made_in_is_not_rewritten_from_its_own_copy() -> None:
     same = "저울을 확인한다. {#b-p001}\n"
     english = "Check the scale before use. {#b-p001}\n"

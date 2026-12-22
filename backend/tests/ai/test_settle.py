@@ -158,6 +158,20 @@ def test_a_save_in_between_is_kept_by_a_confirm(client: TestClient, monkeypatch:
     assert read_body(client, ids) == DRAFTED.replace("b-p001 .ai-draft", "b-p001").replace("Write the result.", "Write down the result.")
 
 
+def test_the_save_that_brings_lost_marks_back_does_not_undo_a_confirm_or_a_discard(client: TestClient) -> None:
+    """The save marks a draft's text again when it turns up without its mark (D73) — a marker left without one is a person's answer."""
+    twin = "Turn the scale on and wait until the display is steady before you weigh anything."
+    ko = "저울을 켜고 표시가 멈출 때까지 기다린 뒤에 잰다. {#b-p001}\n\n저울을 켜고 표시가 멈출 때까지 기다린 뒤에 잰다. {#b-p002}\n\n결과를 적는다. {#b-p003}\n"
+    ids = make_revision(client, ko, f"{twin} {{#b-p001 .ai-draft}}\n\n{twin} {{#b-p002 .ai-draft}}\n\n{twin} {{#b-p003 .ai-draft}}\n")
+    seen = read_hashes(client, ids, "b-p001", "b-p002")
+
+    assert read_answer(post_settle(client, ids, "confirm", {"b-p001": seen["b-p001"]}))["changed"] == []
+    assert read_answer(post_settle(client, ids, "discard", {"b-p002": seen["b-p002"]}))["changed"] == []
+    run_async(client, lambda: save_as(ids, "en", lambda source: source + "\nA new line. {#b-p004}\n"))  # and the next save looks again
+
+    assert read_body(client, ids) == f"{twin} {{#b-p001}}\n\n저울을 켜고 표시가 멈출 때까지 기다린 뒤에 잰다. {{#b-p002}}\n\n{twin} {{#b-p003 .ai-draft}}\n\nA new line. {{#b-p004}}\n"
+
+
 def test_confirming_leaves_no_ai_snapshot(client: TestClient) -> None:
     ids = make_revision(client, en=DRAFTED)
 

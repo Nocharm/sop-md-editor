@@ -7,12 +7,14 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import TypeVar
 
 from app.ai.replies import encode_text, fit_cell
 from app.ai.segments import Segment, read_segments
 from app.ai.targets import DraftTarget, read_spots
-from app.dialect import DRAFT_MARK, TextEdit, apply_edits, check_dialect, find_draft_mark, remove_draft_marks
+from app.dialect import TextEdit, apply_edits, build_draft_edit, check_dialect, find_draft_mark, remove_draft_marks
+from app.dialect.markers import find_draft_marks
 from app.pairs.check import (
     PairBlock,
     PairSide,
@@ -64,19 +66,22 @@ class InsertPlan:
 def plan_insert(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> InsertPlan:
     """한꺼번에 얹어 보고, 어긋나면 나눠서 탓인 블록만 뺀다 — 하나가 틀렸다고 나머지를 버리지 않는다."""
     order = {block_id: at for at, block_id in enumerate(other.blocks)}
+    anchors = list_insert_anchors(mine, other)
+    edits = {draft.block_id: _build_edits(mine, other, draft, anchors) for draft in drafts}
+    ready = [draft for draft in drafts if edits[draft.block_id] is not None]
     accepted: list[Draft] = []
-    refused: list[str] = []
+    refused = [draft.block_id for draft in drafts if edits[draft.block_id] is None]
     side = mine
-    if not drafts:
-        return InsertPlan(side, (), ())
+    if not ready:
+        return InsertPlan(side, (), tuple(refused))
     known = _Known({(issue.code, issue.block_id) for issue in check_pairs(mine, other)}, _count_blocking(mine), _list_unprintable(mine))
-    waiting = [sorted(drafts, key=lambda draft: order[draft.block_id])]
+    waiting = [sorted(ready, key=lambda draft: order[draft.block_id])]
     for _ in range(MAX_REPARSES):
         if not waiting:
             break
         group = waiting.pop(0)
         trying = sorted([*accepted, *group], key=lambda draft: order[draft.block_id])  # 같은 자리에 넣는 블록들이 다른 언어의 차례로 놓이게
-        tried = _apply_drafts(mine, other, trying)
+        tried = _apply(mine, [edit for draft in trying for edit in edits[draft.block_id] or ()])
         broken = _find_broken(mine, tried, other, {draft.block_id: draft.is_ai for draft in trying}, known)
         if not broken:
             accepted, side = trying, tried
@@ -96,7 +101,7 @@ def discard_drafts(mine: PairSide, other: PairSide, block_ids: Sequence[str]) ->
     for block_id in block_ids:
         if block_id in other.blocks:
             pieces = _build_discard_edits(mine, other, block_id)
-            edits[block_id] = pieces if pieces is not None else _build_copy_edits(mine, other, block_id)
+            edits[block_id] = pieces if pieces is not None else _build_copy_edits(mine, other, block_id)  # 통째로 바꾸는 고침은 하나라 겹치지 않는다
             if pieces is None:
                 whole.add(block_id)
     side = mine
@@ -108,7 +113,7 @@ def discard_drafts(mine: PairSide, other: PairSide, block_ids: Sequence[str]) ->
             break
         group = waiting.pop(0)
         trying = [*done, *group]
-        tried = build_pair_side(mine.lang, apply_edits(mine.parsed.source, [edit for block_id in trying for edit in edits[block_id]]))
+        tried = _apply(mine, [edit for block_id in trying for edit in edits[block_id]])
         broken = _find_suspects(mine, tried, set(trying)) | {block_id for block_id in trying if not _is_copy(tried, other, block_id)}
         guilty = {block_id for block_id in group if block_id in broken or len(group) == 1}
         if not broken:
@@ -145,28 +150,36 @@ def _read_look(block: PairBlock) -> tuple[object, ...]:
     return block.kind, block.level, block.plain, block.icons, block.table, drawn
 
 
-def _apply_drafts(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> PairSide:
-    anchors = list_insert_anchors(mine, other)
-    edits = [edit for draft in drafts for edit in _build_edits(mine, other, draft, anchors)]
+def _apply(mine: PairSide, edits: Sequence[TextEdit]) -> PairSide:
     return build_pair_side(mine.lang, apply_edits(mine.parsed.source, edits))
 
 
-def _build_edits(mine: PairSide, other: PairSide, draft: Draft, anchors: Mapping[str, str | None]) -> list[TextEdit]:
+def _build_edits(mine: PairSide, other: PairSide, draft: Draft, anchors: Mapping[str, str | None]) -> list[TextEdit] | None:
+    """초안 하나의 고침 — 서로 겹치거나 표지를 찾지 못하면 None이다. 블록 하나가 별나다고 함께 온 묶음이 모두 죽지 않게 여기서 거른다."""
+    try:
+        edits = _place_draft(mine, other, draft, anchors)
+    except ValueError:
+        return None
+    return edits if _are_apart(edits) else None
+
+
+def _are_apart(edits: Sequence[TextEdit]) -> bool:
+    return all(left.end <= right.start for left, right in pairwise(sorted(edits, key=lambda edit: (edit.start, edit.end))))
+
+
+def _place_draft(mine: PairSide, other: PairSide, draft: Draft, anchors: Mapping[str, str | None]) -> list[TextEdit]:
     """이쪽에 블록이 있으면 글 조각과 표지의 표시만, 없으면 그 블록의 사본(글만 바꾼)을 짝 자리에."""
     target, block_id = draft.target, draft.block_id
     texts = {0: target.section_name} if target.section_name is not None else draft.texts
     if target.spots is None:
         moved = [TextEdit(segment.start, segment.end, encode_text(texts[n], segment)) for n, segment in enumerate(target.segments) if n in texts]
         text = rewrite_block_text(other.parsed, other.blocks[block_id].ref, moved)
-        insert = build_missing_insert(mine, other, block_id, anchors[block_id], text=text)
-        marker = "{#" + block_id  # 표시는 여기서 단다 — 밑줄로 쓴 제목(=== · ---)과 닫는 #이 있는 제목은 표지가 블록 글의 끝이 아니다
-        marked = insert.text.replace(marker + "}", marker + DRAFT_MARK + "}") if draft.is_ai else insert.text
-        return [TextEdit(insert.pos, insert.pos, marked)]
+        insert = build_missing_insert(mine, other, block_id, anchors[block_id], text=text, is_draft=draft.is_ai)
+        return [TextEdit(insert.pos, insert.pos, insert.text)]
     edits = _build_text_edits(target.segments, target.spots, texts, target.kept)
     ref = mine.blocks[block_id].ref
-    if draft.is_ai and ref.marker is not None and find_draft_mark(mine.parsed, ref) is None:
-        at = mine.parsed.source.index("}", *ref.marker)
-        edits.append(TextEdit(at, at, DRAFT_MARK))
+    if draft.is_ai and find_draft_mark(mine.parsed, ref) is None:
+        edits.append(build_draft_edit(mine.parsed, ref))
     return edits
 
 
@@ -186,13 +199,14 @@ def _build_text_edits(
 
 
 def _build_discard_edits(mine: PairSide, other: PairSide, block_id: str) -> list[TextEdit] | None:
-    """글 조각과 표시만 — 조각이 하나씩 맞지 않으면 None."""
+    """글 조각과 표시만 — 조각이 하나씩 맞지 않거나 고침이 겹치면(칸에 다른 문단의 표지가 듦) None."""
     segments = read_segments(other, block_id)
     spots = read_spots(mine, other, block_id, segments) if segments is not None else None
     if segments is None or spots is None:
         return None
-    mark = find_draft_mark(mine.parsed, mine.blocks[block_id].ref)
-    return [*_build_text_edits(segments, spots, {}), *([TextEdit(*mark, "")] if mark is not None else [])]
+    marks = [TextEdit(*mark, "") for mark in find_draft_marks(mine.parsed, mine.blocks[block_id].ref)]
+    edits = [*_build_text_edits(segments, spots, {}), *marks]
+    return edits if _are_apart(edits) else None
 
 
 def _build_copy_edits(mine: PairSide, other: PairSide, block_id: str) -> list[TextEdit]:

@@ -8,7 +8,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from app.dialect.flowchart.labels import list_labels
+from app.dialect.flowchart.change import get_written_text
+from app.dialect.flowchart.labels import FlowLabel, list_labels
 from app.dialect.positions import TracedText, trace_block
 from app.pairs.check import PairBlock, PairSide
 from app.pairs.wrong_lang import has_translatable_text
@@ -30,7 +31,7 @@ class Segment:
     raw: str  # 원문에 적힌 글 — 옮기지 않는 조각은 이대로 베낀다(여러 줄 문단은 한 줄로 이은 것)
     start: int  # 그 원문에서 바꿔 쓸 자리 — 빈 칸이면 칸의 빈칸 전체
     end: int
-    name: str = ""  # 한 블록 안에서 짝을 짓는 이름 — 칸은 보이는 칸의 차례, 흐름도 글은 상자 id나 화살표
+    name: str = ""  # 한 블록 안에서 짝을 짓는 이름 — 칸은 보이는 칸의 차례, 흐름도 글은 상자 id나 그 글을 쓰는 화살표 모두
     lead: str = ""  # 흐름도 글 — 같은 줄에서 앞에 적힌 상자 id(이스케이프가 이것에 달린다)
     number: str = ""  # 떼어 둔 조항 번호 — 모델이 되붙인 것을 알아본다
     is_line_start: bool = False  # 원문의 줄 머리(목록 · 인용 머리 바로 뒤)에 놓이는 글 — "- " · "1. " · ">"로 시작하면 문단이 아니게 된다
@@ -123,12 +124,18 @@ def _read_cell(source: str, number: int, traced: TracedText) -> Segment:
 
 
 def _read_labels(source: str, block: PairBlock, traced: Sequence[TracedText]) -> tuple[Segment, ...]:
-    """상자 · 화살표 글 — 글을 적지 않아 id가 곧 글인 상자는 뺀다(바꿀 자리가 id뿐이다)."""
+    """상자 · 화살표 글 — 글을 적지 않아 id가 곧 글인 상자는 뺀다(바꿀 자리가 id뿐이다). 원문에 글이 하나인데 화살표 여럿이 나눠 쓰면(n1 & n2 -->|"예"| n3) 한 조각이다 — 저마다
+    한 조각으로 떼면 같은 자리를 두 번 고친다. 이름은 그 화살표를 모두 이은 것이라, 두 언어가 달리 묶었으면 짝이 맞지 않는다."""
     assert block.chart is not None  # 부르는 쪽이 본다 — 타입 좁히기
-    segments: list[Segment] = []
+    places: dict[tuple[int, int], list[FlowLabel]] = {}
     for label, place in zip(list_labels(block.chart), traced, strict=True):
         if label.is_written:
-            text = label.text.replace("\n", "<br>") if label.text.strip() else ""
-            lead = label.source if label.source is not None else label.name
-            segments.append(Segment("label", text, source[place.start : place.end], place.start, place.end, name=label.name, lead=lead))
+            places.setdefault((place.start, place.end), []).append(label)
+    blank = {box.id for box in block.chart.boxes if not get_written_text(box)}
+    segments: list[Segment] = []
+    for (start, end), labels in places.items():
+        text = "" if labels[0].name in blank else labels[0].text.replace("\n", "<br>")
+        lead = " & ".join(dict.fromkeys(label.source if label.source is not None else label.name for label in labels))
+        name = "&".join(sorted(label.name for label in labels))
+        segments.append(Segment("label", text if text.strip() else "", source[start:end], start, end, name=name, lead=lead))
     return tuple(segments)
