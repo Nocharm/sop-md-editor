@@ -1,4 +1,4 @@
-// Sign-in store behind window.smdeDesktop.authStore (W5): values in memory, and on disk only as one file sealed by safeStorage (DPAPI on Windows, the keychain on macOS). Never plaintext — without encryption it keeps memory only. Pure: no electron import (main hands in the encryptor).
+// Sign-in store behind window.smdeDesktop.authStore (W5): values in memory, and on disk only as one file sealed by safeStorage (DPAPI on Windows, the keychain on macOS), bound to the server origin it was made for. Never plaintext — without encryption it keeps memory only. Pure: no electron import (main hands in the encryptor).
 import { readFile, rm } from "node:fs/promises";
 
 import { writeFileAtomic } from "./atomic-file";
@@ -11,7 +11,10 @@ export const AUTH_STORE_LIMITS = {
   entries: 32, // keys at once — the web app writes one
 } as const;
 
-const FILE_VERSION = 1; // bump when the sealed JSON changes shape — a file of an unknown version starts empty
+const FILE_VERSION = 2; // bump when the sealed JSON changes shape — a file of an unknown version starts empty. 2 sealed the server origin in
+const VERSION_WITHOUT_ORIGIN = 1; // whose server a file of this format belongs to is unknown, so it is deleted rather than read
+const REMOVE_RETRIES = 4; // further tries of a delete that meets EBUSY · EPERM — Windows antivirus and indexers hold a file for a moment
+const REMOVE_RETRY_DELAY_MS = 100; // ms, longer by this much on each try (Node's linear backoff) — about 1 s in all
 
 export interface Encryptor {
   isAvailable(): Promise<boolean>;
@@ -41,7 +44,8 @@ export interface AuthStore {
   remove(key: string): Promise<string | null>;
   getAllKeys(): Promise<string[]>;
   entries(): Promise<Array<[string, string]>>;
-  clear(): Promise<void>;
+  /** false when the file may still hold the sign-in: it could be neither deleted nor sealed empty — sign-out then tells the person */
+  clear(): Promise<boolean>;
   /** false when this PC cannot encrypt: the sign-in then lasts until the app closes */
   readonly persistent: boolean;
 }
@@ -54,10 +58,23 @@ export function isStorableValue(value: unknown): value is string {
   return typeof value === "string" && Buffer.byteLength(value, "utf8") <= AUTH_STORE_LIMITS.valueBytes;
 }
 
-/** The entries of a decrypted file, or null when it is not one this build wrote (JSON errors throw) */
-function parseEntries(text: string): Array<[string, string]> | null {
+/** What a decrypted file holds: this server's entries, the sign-in of another server (or of a format without the origin), or nothing this build wrote */
+type SealedContent = { kind: "entries"; entries: Array<[string, string]> } | { kind: "foreign"; reason: "origin" | "version" } | { kind: "invalid" };
+
+/** JSON errors throw */
+function parseSealedContent(text: string, serverOrigin: string): SealedContent {
   const data: unknown = JSON.parse(text);
-  if (typeof data !== "object" || data === null || !("version" in data) || data.version !== FILE_VERSION) return null;
+  if (typeof data !== "object" || data === null || !("version" in data)) return { kind: "invalid" };
+  if (data.version === VERSION_WITHOUT_ORIGIN) return { kind: "foreign", reason: "version" };
+  if (data.version !== FILE_VERSION || !("origin" in data) || typeof data.origin !== "string") return { kind: "invalid" };
+  // After a server change the new server's page must not read the old server's tokens through the bridge
+  if (data.origin !== serverOrigin) return { kind: "foreign", reason: "origin" };
+  const entries = parseEntries(data);
+  return entries === null ? { kind: "invalid" } : { kind: "entries", entries };
+}
+
+/** The entries of a file of this format, or null when they are not of the stored shape */
+function parseEntries(data: object): Array<[string, string]> | null {
   if (!("entries" in data) || !Array.isArray(data.entries)) return null;
   const items: unknown[] = data.entries;
   if (items.length > AUTH_STORE_LIMITS.entries) return null;
@@ -81,60 +98,90 @@ async function checkEncryption(encryptor: Encryptor): Promise<boolean> {
   }
 }
 
+interface SealedFile {
+  entries: Array<[string, string]>;
+  /** The file holds another server's sign-in (or one of the format without the origin): it is deleted, not kept for later */
+  isForeign: boolean;
+}
+
 /** A file that cannot be read or decrypted is no sign-in: start empty, and the next write replaces it */
-async function readSealedEntries(file: string, encryptor: Encryptor): Promise<Array<[string, string]>> {
+async function readSealedFile(file: string, encryptor: Encryptor, serverOrigin: string): Promise<SealedFile> {
   let sealed: Buffer;
   try {
     sealed = await readFile(file);
   } catch (error) {
     // No file is the first start (or a signed-out app); any other failure is logged
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) console.warn("auth store: file unreadable", { error: readErrorName(error) });
-    return [];
+    return { entries: [], isForeign: false };
   }
   try {
-    const entries = parseEntries(await encryptor.decrypt(sealed));
-    if (entries !== null) return entries;
+    const content = parseSealedContent(await encryptor.decrypt(sealed), serverOrigin);
+    if (content.kind === "entries") return { entries: content.entries, isForeign: false };
+    if (content.kind === "foreign") {
+      console.warn("auth store: sign-in of another server dropped", { reason: content.reason }); // not the origins: addresses stay out of the log
+      return { entries: [], isForeign: true };
+    }
     console.warn("auth store: file unreadable", { error: "shape" });
   } catch (error) {
     console.warn("auth store: file unreadable", { error: readErrorName(error) });
   }
-  return [];
+  return { entries: [], isForeign: false };
 }
 
-export async function openAuthStore(file: string, encryptor: Encryptor): Promise<AuthStore> {
+/** serverOrigin: the origin whose pages use this store — what the file holds for any other origin is not read */
+export async function openAuthStore(file: string, encryptor: Encryptor, serverOrigin: string): Promise<AuthStore> {
   const persistent = await checkEncryption(encryptor);
-  const memory = new Map<string, string>(persistent ? await readSealedEntries(file, encryptor) : []);
-  let queue: Promise<void> = Promise.resolve();
+  const sealedFile: SealedFile = persistent ? await readSealedFile(file, encryptor, serverOrigin) : { entries: [], isForeign: false };
+  const memory = new Map<string, string>(sealedFile.entries);
+  let queue: Promise<unknown> = Promise.resolve();
 
-  /** File work runs one job after another, each reading the memory when its turn comes — a slow write cannot land after a newer one */
-  function enqueue(job: () => Promise<void>): Promise<void> {
+  /** File work runs one job after another, each reading the memory when its turn comes — a slow write cannot land after a newer one. Jobs never reject */
+  function enqueue<T>(job: () => Promise<T>): Promise<T> {
     const run = queue.then(job);
     queue = run;
     return run;
   }
 
+  function sealEntries(entries: Array<[string, string]>): Promise<Buffer> {
+    return encryptor.encrypt(JSON.stringify({ version: FILE_VERSION, origin: serverOrigin, entries }));
+  }
+
+  /** Leaves no sign-in on disk: delete the file, trying again while Windows holds it, else seal an empty store over it — never plaintext. false when the file may still hold one */
+  async function eraseFile(): Promise<boolean> {
+    try {
+      await rm(file, { force: true, maxRetries: REMOVE_RETRIES, retryDelay: REMOVE_RETRY_DELAY_MS });
+      return true;
+    } catch (error) {
+      console.warn("auth store: file not removed", { error: readErrorName(error) });
+    }
+    if (!persistent) {
+      console.error("auth store: file kept, encryption unavailable to seal it empty"); // an empty store is written sealed or not at all
+      return false;
+    }
+    try {
+      writeFileAtomic(file, await sealEntries([]));
+      return true;
+    } catch (error) {
+      console.error("auth store: file neither removed nor emptied", { error: readErrorName(error) });
+      return false;
+    }
+  }
+
   async function writeMemory(): Promise<void> {
     if (!persistent) return;
+    if (memory.size === 0) {
+      await eraseFile();
+      return;
+    }
     try {
-      if (memory.size === 0) {
-        await rm(file, { force: true });
-        return;
-      }
-      const sealed = await encryptor.encrypt(JSON.stringify({ version: FILE_VERSION, entries: [...memory] }));
-      writeFileAtomic(file, sealed);
+      writeFileAtomic(file, await sealEntries([...memory]));
     } catch (error) {
       // The sign-in goes on from memory and the next change tries the file again — a page must not see its login fail over a disk error
       console.warn("auth store: file not written", { error: readErrorName(error) });
     }
   }
 
-  async function removeFile(): Promise<void> {
-    try {
-      await rm(file, { force: true });
-    } catch (error) {
-      console.error("auth store: file not removed", { error: readErrorName(error) });
-    }
-  }
+  if (sealedFile.isForeign) await eraseFile(); // at once — another server's tokens must not wait on disk for a write that may never come
 
   return {
     persistent,
@@ -163,7 +210,7 @@ export async function openAuthStore(file: string, encryptor: Encryptor): Promise
     },
     async clear() {
       memory.clear();
-      await enqueue(removeFile); // without encryption too — a file from an earlier start must not outlive a sign-out
+      return enqueue(eraseFile); // without encryption too — a file from an earlier start must not outlive a sign-out
     },
   };
 }

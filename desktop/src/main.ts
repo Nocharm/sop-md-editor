@@ -1,4 +1,4 @@
-// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages, the window state, the sign-in store behind the bridge (W5), sign-out (W13) and the signed self-update (W10). Verdicts live in the pure modules; this file only wires them.
+// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages, the window state, the sign-in store behind the bridge (W5, bound to the server origin), sign-out (W13) and the signed self-update (W10). Verdicts live in the pure modules; this file only wires them.
 import { mkdirSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { isServerFrame, registerAuthStoreIpc, type BridgeStore } from "./ipc";
 import { registerLocalPageIpc } from "./local-ipc";
 import { formatMessage, MESSAGES, pickLang, type AppLang, type MessageKey } from "./messages";
 import { decideNavigation, isLocalPageUrl, isPermissionAllowed, readAuthOrigin, type AllowedOrigins } from "./navigation";
-import { findStoredOidcUser, revokeRefreshToken, type RevokeResult } from "./sign-out";
+import { forgetStoredSignIn, runSignOut, type FetchLike } from "./sign-out";
 import { startUpdater, type CheckOutcome, type UpdaterHandle } from "./updater";
 import { createElectronUpdaterPort } from "./updater-port";
 import { fitWindowState, MIN_WINDOW_SIZE, readWindowState, writeWindowState } from "./window-state";
@@ -34,7 +34,7 @@ interface AppState {
   /** Bumped by every load the app starts — a slow /api/auth/mode answer must not replace a page opened after it was asked */
   loadId: number;
   authStore: AuthStore | null;
-  /** From the sign-out click until the server page is open again: writes from the old page are dropped */
+  /** From the sign-out click until the server page is open again (from a saved new address until the relaunch): writes from the old page are dropped */
   isSigningOut: boolean;
   /** null when this build does not update itself (no key, not packaged, not Windows) */
   updater: UpdaterHandle | null;
@@ -172,6 +172,12 @@ function reloadWindow(): void {
   else win.webContents.reload();
 }
 
+/** Modal to the window when there is one */
+async function showMessageBox(options: MessageBoxOptions): Promise<void> {
+  const win = state.window;
+  await (win === null ? dialog.showMessageBox(options) : dialog.showMessageBox(win, options));
+}
+
 async function showAbout(): Promise<void> {
   const detail = t("about.detail", { version: app.getVersion(), server: state.serverOrigin ?? t("about.no-server") });
   const isMemoryOnly = state.authStore !== null && !state.authStore.persistent;
@@ -182,8 +188,7 @@ async function showAbout(): Promise<void> {
     detail: isMemoryOnly ? `${detail}\n\n${t("about.memory-only")}` : detail,
     buttons: [t("about.ok")],
   };
-  const win = state.window;
-  await (win === null ? dialog.showMessageBox(options) : dialog.showMessageBox(win, options));
+  await showMessageBox(options);
 }
 
 function buildMenu(): Menu {
@@ -237,9 +242,7 @@ const UPDATE_OUTCOME_MESSAGES: Record<CheckOutcome, MessageKey> = {
 async function checkForUpdates(): Promise<void> {
   if (state.updater === null) return;
   const outcome = await state.updater.checkNow();
-  const options: MessageBoxOptions = { type: outcome === "failed" ? "warning" : "info", title: t("menu.check-updates"), message: t(UPDATE_OUTCOME_MESSAGES[outcome]), buttons: [t("about.ok")] };
-  const win = state.window;
-  await (win === null ? dialog.showMessageBox(options) : dialog.showMessageBox(win, options));
+  await showMessageBox({ type: outcome === "failed" ? "warning" : "info", title: t("menu.check-updates"), message: t(UPDATE_OUTCOME_MESSAGES[outcome]), buttons: [t("about.ok")] });
 }
 
 function startSelfUpdate(config: AppConfig): void {
@@ -260,26 +263,42 @@ function startSelfUpdate(config: AppConfig): void {
   });
 }
 
-/** W13: revoke the offline token, forget the stored sign-in and the Keycloak cookies, then open the server again (its login card) */
+/** Keycloak is reached the way the window reaches it — the app's own network stack and its proxy settings */
+const fetchWithNet: FetchLike = (url, init) => net.fetch(url, init);
+
+/** W13: revoke the offline tokens, forget the stored sign-in and the Keycloak cookies, then open the server again (its login card) — and say so when this PC may still keep the sign-in */
 async function signOut(): Promise<void> {
   const store = state.authStore;
   if (store === null || state.isSigningOut) return;
   state.isSigningOut = true;
+  let isComplete = false;
   try {
-    const user = findStoredOidcUser(await store.entries());
-    // The PC side is cleared whatever Keycloak answers — a shared PC must not keep a 30-day token
-    const revocation: RevokeResult = user === null ? "skipped" : await revokeRefreshToken(user, (url, init) => net.fetch(url, init));
-    await store.clear();
-    if (state.authOrigin !== null) await session.defaultSession.clearStorageData({ origin: state.authOrigin, storages: ["cookies"] });
-    console.info("signed out", { revocation });
+    const result = await runSignOut({
+      store,
+      fetchFn: fetchWithNet,
+      authOrigin: state.authOrigin,
+      clearStorageData: (options) => session.defaultSession.clearStorageData(options),
+    });
+    isComplete = result.isComplete;
+    console.info("signed out", { revocation: result.revocation, isComplete });
   } catch (error) {
-    console.error("sign-out incomplete", { error: readErrorName(error) });
+    console.error("sign-out incomplete", { error: readErrorName(error) }); // runSignOut does not throw — this keeps the reopen and the warning below
   }
   try {
     await openServer();
   } finally {
     state.isSigningOut = false;
   }
+  if (!isComplete) await showMessageBox({ type: "warning", title: t("menu.sign-out"), message: t("sign-out.incomplete"), buttons: [t("about.ok")] });
+}
+
+/** A new server address: the stored sign-in is the old server's — revoked and cleared on sign-out's path before the relaunch */
+async function forgetOldServerSignIn(): Promise<void> {
+  const store = state.authStore;
+  if (store === null) return;
+  state.isSigningOut = true; // until the relaunch — a late write must not put the old user back
+  const result = await forgetStoredSignIn(store, fetchWithNet);
+  console.info("sign-in of the previous server forgotten", { revocation: result.revocation, isCleared: result.isCleared });
 }
 
 function saveWindowState(win: BrowserWindow): void {
@@ -343,7 +362,8 @@ function focusWindow(): void {
 
 /** Before the server page loads: its first read of the sign-in goes through these handlers */
 async function openSignInStore(): Promise<void> {
-  const store = await openAuthStore(getAuthStorePath(), createSafeStorageEncryptor(safeStorage));
+  // Bound to the server of this start: a file sealed for another address (the address changed) is not handed to this server's page
+  const store = await openAuthStore(getAuthStorePath(), createSafeStorageEncryptor(safeStorage), state.serverOrigin ?? NO_ORIGIN);
   state.authStore = store;
   if (!store.persistent) console.warn("auth store: encryption unavailable, the sign-in is kept in memory only");
   const bridgeStore: BridgeStore = {
@@ -370,6 +390,7 @@ async function handleReady(): Promise<void> {
     isLocalPage: (frameUrl) => isLocalPageUrl(frameUrl, getPagesDir()),
     readInit: () => ({ lang: state.lang, messages: MESSAGES[state.lang], server: state.serverOrigin }),
     saveServer: (origin) => writeUserSettings(getSettingsPath(), { ...readUserSettings(getSettingsPath()), serverUrl: origin }),
+    forgetSignIn: forgetOldServerSignIn,
     restart: restartApp,
     retry: () => void openServer(),
     openSetup: () => void showLocalPage("setup"),

@@ -1,4 +1,4 @@
-// IPC of the app's local pages (server address · cannot connect): only a frame showing one of those pages is answered, and a saved address is tidied first. Pure: no electron import.
+// IPC of the app's local pages (server address · cannot connect): only a frame showing one of those pages is answered, a saved address is tidied first, and a new address forgets the old server's sign-in before the restart. Pure: no electron import.
 import { normalizeServerUrl } from "./config";
 import { readErrorName } from "./error-name";
 import type { AppLang, MessageKey } from "./messages";
@@ -30,6 +30,8 @@ export interface LocalPageDeps {
   readInit(): LocalPageInit;
   /** Writes the user setting; throws when it cannot */
   saveServer(origin: string): void;
+  /** Revokes and clears the stored sign-in (best effort) — it belongs to the server it was made on */
+  forgetSignIn(): Promise<void>;
   /** The Chromium switches are read only at start, so a new address needs a new process */
   restart(): void;
   retry(): void;
@@ -48,7 +50,7 @@ export function registerLocalPageIpc(ipc: LocalPageIpc, deps: LocalPageDeps): vo
     event.returnValue = isTrusted(event) ? deps.readInit() : null;
   });
 
-  ipc.handle(LOCAL_PAGE_CHANNELS.saveServer, (event, value): SaveServerResult => {
+  ipc.handle(LOCAL_PAGE_CHANNELS.saveServer, async (event, value): Promise<SaveServerResult> => {
     if (!isTrusted(event)) throw new Error("untrusted sender");
     const origin = typeof value === "string" && value.length <= MAX_SERVER_URL_LENGTH ? normalizeServerUrl(value) : null;
     if (origin === null) return { ok: false, reason: "invalid" };
@@ -57,6 +59,15 @@ export function registerLocalPageIpc(ipc: LocalPageIpc, deps: LocalPageDeps): vo
     } catch (error) {
       console.warn("server address not saved", { error: readErrorName(error) });
       return { ok: false, reason: "write-failed" };
+    }
+    // Only once the address is saved: the next start serves the new server, whose page must not find the old server's tokens
+    if (origin !== deps.readInit().server) {
+      try {
+        await deps.forgetSignIn();
+      } catch (error) {
+        // The address is saved, so the app restarts anyway — the next start does not read a store sealed for another origin
+        console.warn("old sign-in not forgotten", { error: readErrorName(error) });
+      }
     }
     deps.restart();
     return { ok: true };
