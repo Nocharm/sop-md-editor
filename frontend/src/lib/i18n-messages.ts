@@ -338,6 +338,16 @@ const EN: Record<string, string> = {
   "check.freeze_rev": "A revision needs a revision number (rev) to be frozen.",
   "check.rev_not_changed": "The revision number {rev} is the same as the previous revision's. Raise it.",
   "check.doc_no_taken": "Another document already uses the number {doc_no}.",
+  "check.pair_missing": "Missing here — the {lang} source has this block. Fix inserts a copy to translate.",
+  "check.pair_kind": "The block kind differs: {mine} here, {other} in the other language. Make both the same kind.",
+  "check.pair_heading": "The heading level or clause number differs: {mine} here, {other} in the other language. Make them the same.",
+  "check.pair_table_size": "The table size (rows×columns) differs: {mine} here, {other} in the other language. Add or delete rows or columns to match.",
+  "check.pair_table_merge": "The merged cells differ from the other language. Merge or split cells to match.",
+  "check.pair_icons": "The icons differ: {mine} here, {other} in the other language. Use the same icons in the same order.",
+  "check.pair_order": "This block is in a different order in the other language. Put the blocks in the same order.",
+  "check.pair_front_matter": "The header {field} differs: {mine} here, {other} in the other language. Make them the same.",
+  "check.pair_numbers": "Some numbers do not match the other language: {mine} here, {other} there. Check the translation.",
+  "check.pair_same_text": "Same text as the other language. Translate it, or leave it if it really is the same.",
 };
 
 const KO: Record<string, string> = {
@@ -675,6 +685,16 @@ const KO: Record<string, string> = {
   "check.freeze_rev": "판을 얼리려면 판 번호(rev)가 있어야 합니다.",
   "check.rev_not_changed": "판 번호 {rev}가 앞 판과 같습니다. 올려 적으세요.",
   "check.doc_no_taken": "다른 문서가 이미 쓰는 번호입니다: {doc_no}",
+  "check.pair_missing": "이 언어에 없는 블록 — {lang} 원문에 있습니다. 고치기를 누르면 번역할 사본이 들어갑니다.",
+  "check.pair_kind": "블록 종류가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 두 쪽을 같은 종류로 맞추세요.",
+  "check.pair_heading": "제목 단계나 조항 번호가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 같게 맞추세요.",
+  "check.pair_table_size": "표 크기(행×열)가 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 행이나 열을 더하거나 지워 맞추세요.",
+  "check.pair_table_merge": "합친 칸이 다른 언어와 다릅니다. 칸을 합치거나 나눠 맞추세요.",
+  "check.pair_icons": "아이콘이 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 같은 아이콘을 같은 차례로 쓰세요.",
+  "check.pair_order": "블록 차례가 다른 언어와 다릅니다. 두 쪽 블록을 같은 차례로 두세요.",
+  "check.pair_front_matter": "문서 머리 칸 {field}의 값이 다릅니다: 이쪽 {mine}, 다른 언어 {other}. 같게 맞추세요.",
+  "check.pair_numbers": "다른 언어와 맞지 않는 숫자가 있습니다: 이쪽 {mine}, 다른 언어 {other}. 번역을 확인하세요.",
+  "check.pair_same_text": "다른 언어와 글이 같습니다. 번역하거나, 정말 같은 글이면 그대로 두세요.",
 };
 
 export const MESSAGES: Record<Lang, Record<string, string>> = { en: EN, ko: KO };
