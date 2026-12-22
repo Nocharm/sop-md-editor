@@ -15,7 +15,8 @@ tests/review/block_text_cases.json을 같이 본다.
 4. 받기 — apply_suggestion(review, 닻, 제안 글)이 SourceChange면 change.edits를 원문에 얹고 change.applied의 모든 칸을 의견에 남긴다. 글이면 못 넣은
    까닭이다. 받은 의견은 그 뒤로 applied.anchor로 푼다(지운 제안이면 블록 전체로 풀린다). 제안 글은 화면의 한 줄 칸에서 온 그대로 준다 — 칸 사이 ·
    줄바꿈이 빈칸이 되어 와도 된다.
-5. 받기 취소 — revert_suggestion(review, applied)가 SourceChange면 얹고, None이면 그 사이 바뀐 것이다."""
+5. 받기 취소 — revert_suggestion(review, applied)가 SourceChange면 얹고, None이면 그 사이 바뀐 것이다.
+6. 받기 · 받기 취소 뒤 — 같은 블록의 다른 닻(받은 의견이면 applied.anchor)은 carry_anchor(review, change, 닻)로 새 글에 옮겨 저장한다."""
 
 import re
 from collections.abc import Iterator, Sequence
@@ -83,6 +84,7 @@ class SourceChange:
     edits: tuple[TextEdit, ...]  # 고치기 전 원문 기준
     review: ReviewSource  # 고친 뒤 원문(review.parsed.source) — 다른 닻을 바로 풀 수 있다
     source_range: tuple[int, int]  # 고친 뒤 원문에서 바뀐 글(닿은 표시까지)의 범위
+    target: Target  # 고치기 전 블록 글의 어디가 무슨 글이 됐는지
     applied: AppliedSuggestion | None = None  # 받기일 때만
 
 
@@ -175,6 +177,32 @@ def revert_suggestion(review: ReviewSource, applied: AppliedSuggestion) -> Sourc
     at = spot[0] + skipped
     edits = [TextEdit(at, at + len(before), after)] if before or after else []
     return _check_edits(review, block, edits, (*found, applied.replaced))
+
+
+def carry_anchor(review: ReviewSource, change: SourceChange, anchor: Anchor) -> Anchor:
+    """받기 · 받기 취소로 글이 바뀐 블록에 달린 다른 닻을 바뀐 글에서 다시 만든다(review는 고치기 전 원문). 어디가 바뀌었는지는 이때만 안다 — 두면 문맥으로
+    다시 찾아야 하는데 짧은 글이나 똑같은 줄이 이어진 표에서는 근거가 모자라 낡아 버린다. 지금 못 찾거나 바뀐 글과 겹치면 그대로 둔다."""
+    if anchor.block_id is None:
+        return anchor
+    before, after = review.get_block(anchor.block_id), change.review.get_block(anchor.block_id)
+    if before is None or after is None:
+        return anchor
+    found = find_anchor(before.text, anchor) if anchor.quote else _find_junction(before.text, anchor)
+    if found is None:
+        return anchor
+    start, end, text = change.target
+    shift = 0
+    for low, high, new in _find_changes(before.text[start:end], text):  # 문장을 통째로 고른 제안도 바뀐 낱말 사이의 글은 그대로다
+        is_before, is_after = start + high <= found[0], start + low >= found[1]
+        if is_before == is_after:  # 둘 다 아니면 겹쳤고, 둘 다면 글을 지운 바로 그 자리에 새 글이 들어왔다
+            return anchor
+        shift += len(new) - (high - low) if is_before else 0
+    return build_anchor(after, found[0] + shift, found[1] + shift)
+
+
+def is_same_suggestion(quote: str, suggestion: str) -> bool:
+    """고른 글과 다름없는 제안인지 — 한 줄 칸에서 쓴 제안은 칸 사이 · 줄바꿈이 빈칸으로 온다."""
+    return suggestion in (quote, _BREAK_RE.sub(" ", quote))
 
 
 def _is_same_text(text: str, start: int, anchor: Anchor, matched: int) -> bool:
@@ -343,7 +371,7 @@ def _check_edits(review: ReviewSource, block: ReviewBlock, edits: Sequence[TextE
         return None
     after = changed.get_block(block.id)
     spot = after.find_enclosing_range(start, start + len(text)) if after is not None else None
-    return SourceChange(tuple(edits), changed, spot) if spot is not None else None
+    return SourceChange(tuple(edits), changed, spot, target) if spot is not None else None
 
 
 def _record_applied(review: ReviewSource, block: ReviewBlock, change: SourceChange, target: Target) -> AppliedSuggestion | None:

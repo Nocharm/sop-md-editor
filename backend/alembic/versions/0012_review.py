@@ -76,6 +76,7 @@ def upgrade() -> None:
     sa.Column("suffix", sa.Text(), nullable=False),
     sa.Column("start", sa.Integer(), nullable=False),
     sa.Column("twin_context", sa.Integer(), nullable=False),
+    sa.Column("block_length", sa.Integer(), nullable=False),
     sa.Column("suggestion_text", sa.Text(), nullable=True),
     sa.Column("is_applied", sa.Boolean(), nullable=False),
     sa.Column("origin_thread_id", sa.Integer(), nullable=True),

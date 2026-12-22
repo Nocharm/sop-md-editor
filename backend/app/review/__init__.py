@@ -12,7 +12,9 @@ from app.review.anchors import (
     build_anchor,
     build_suggestion_edits,
     capture_selection,
+    carry_anchor,
     find_anchor,
+    is_same_suggestion,
     resolve_anchor,
     revert_suggestion,
 )
@@ -33,7 +35,9 @@ __all__ = [
     "build_review_source",
     "build_suggestion_edits",
     "capture_selection",
+    "carry_anchor",
     "find_anchor",
+    "is_same_suggestion",
     "resolve_anchor",
     "revert_suggestion",
 ]

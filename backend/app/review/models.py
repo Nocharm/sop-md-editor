@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.clock import now
 from app.documents.models import Lang, build_in_check
 from app.models import Base
+from app.review.anchors import NO_TWIN
 
 # 값 목록은 Literal 하나에서 — CHECK 제약과 판정(access) · 응답 꼴이 어긋나지 않게(바꾸면 리비전으로 CHECK도 바꾼다)
 RoundState = Literal["draft", "open", "closed"]
@@ -17,7 +18,6 @@ ThreadKind = Literal["comment", "suggestion", "follow_up"]  # follow_up — 다�
 ThreadState = Literal["open", "accepted", "rejected", "resolved"]
 NoticeKind = Literal["new", "reply", "accepted", "rejected", "resolved", "reopened", "follow_up"]
 
-NO_TWIN = -1  # 닻을 만들 때 블록 안에 똑같은 글이 하나뿐이었다 — app/review/anchors.py NO_TWIN과 같은 값
 _IS_ACTIVE = text("state IN ('draft', 'open')")
 
 
@@ -65,7 +65,8 @@ class ReviewRoundReviewer(Base):
 class ReviewThread(Base):
     """의견 하나(D36) — 닻과 상태. 글은 review_messages에, 첫 글이 본문이다(따라 고칠 것에는 없다 — 화면이 원래 의견으로 글을 짓는다).
 
-    닻(D34)은 읽을 때마다 지금 원문에서 다시 찾는다. 위치 start는 블록 글 안의 Python 글자 자리다(API로 낼 때 UTF-16).
+    닻(D34)은 읽을 때마다 지금 원문에서 다시 찾는다 — block_id부터 block_length까지 일곱 칸이 app/review/anchors.py Anchor 그대로이고, 위치 start는
+    블록 글 안의 Python 글자 자리다(API로 낼 때 UTF-16).
     """
 
     __tablename__ = "review_threads"
@@ -88,10 +89,11 @@ class ReviewThread(Base):
     suffix: Mapped[str] = mapped_column(Text, default="")
     start: Mapped[int] = mapped_column(Integer, default=0)
     twin_context: Mapped[int] = mapped_column(Integer, default=NO_TWIN)
+    block_length: Mapped[int] = mapped_column(Integer, default=0)
     suggestion_text: Mapped[str | None] = mapped_column(Text, default=None)  # 고침 제안만 — 빈 글은 지우자는 제안
     is_applied: Mapped[bool] = mapped_column(Boolean, default=False)  # resolved 가운데 "반영함"으로 닫음
     origin_thread_id: Mapped[int | None] = mapped_column(ForeignKey("review_threads.id", ondelete="SET NULL"), index=True, default=None)  # 따라 고칠 것만 — 받은 의견
-    # 받은 제안만 — 넣은 글의 닻과 그 자리의 원문 조각 전 · 후(받기 취소용, app/review/anchors.py AppliedSuggestion)
+    # 받은 제안만 — 넣은 글의 닻과 그 자리의 원문 조각 전 · 후(app/review/anchors.py AppliedSuggestion). 받기를 취소하면 비운다
     applied: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

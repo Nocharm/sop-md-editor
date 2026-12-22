@@ -5,9 +5,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
+from app.documents.models import Lang
 from app.ids import PathId
-from app.review import rounds, views
-from app.review.schemas import AssignedOut, CreateRoundIn, OverviewOut, RoundDoneIn, RoundOut, UpdateRoundIn
+from app.review import rounds, thread_views, threads, views
+from app.review.schemas import (
+    AppliedOut,
+    AssignedOut,
+    CreateRoundIn,
+    CreateThreadIn,
+    DeletedMessageOut,
+    OverviewOut,
+    RejectIn,
+    ReplyIn,
+    ResolveIn,
+    RoundDoneIn,
+    RoundOut,
+    ThreadOut,
+    ThreadsOut,
+    UpdateMessageIn,
+    UpdateRoundIn,
+    WriteSourceIn,
+)
 
 router = APIRouter(prefix="/api", tags=["review"])
 
@@ -66,3 +84,90 @@ async def set_round_done(
 ) -> RoundOut:
     await rounds.set_round_done(session, round_id=round_id, actor=actor, done=body.done)
     return await views.load_round_out(session, round_id, actor)
+
+
+@router.get("/revisions/{revision_id}/review/threads", response_model=ThreadsOut)
+async def get_threads(
+    revision_id: PathId, lang: Lang | None = None, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> ThreadsOut:
+    """닻은 읽을 때마다 지금 저장된 원문에서 다시 찾는다 — 못 찾으면 낡음이다(D34)."""
+    return await thread_views.load_threads_out(session, revision_id, login_id, lang)
+
+
+@router.post("/revisions/{revision_id}/review/threads", response_model=ThreadOut, status_code=201)
+async def create_thread(
+    revision_id: PathId, body: CreateThreadIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> ThreadOut:
+    thread_id = await threads.create_thread(
+        session,
+        revision_id=revision_id,
+        actor=actor,
+        lang=body.lang,
+        kind=body.kind,
+        picked=threads.PickedText(**body.anchor.model_dump()) if body.anchor is not None else None,
+        suggestion_text=body.suggestion_text,
+        body=body.body,
+    )
+    return await thread_views.load_thread_out(session, thread_id, actor)
+
+
+@router.post("/review/threads/{thread_id}/messages", response_model=ThreadOut, status_code=201)
+async def add_reply(
+    thread_id: PathId, body: ReplyIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> ThreadOut:
+    await threads.add_reply(session, thread_id=thread_id, actor=actor, body=body.body)
+    return await thread_views.load_thread_out(session, thread_id, actor)
+
+
+@router.patch("/review/messages/{message_id}", response_model=ThreadOut)
+async def update_message(
+    message_id: PathId, body: UpdateMessageIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> ThreadOut:
+    thread_id = await threads.update_message(session, message_id=message_id, actor=actor, body=body.body, suggestion_text=body.suggestion_text)
+    return await thread_views.load_thread_out(session, thread_id, actor)
+
+
+@router.delete("/review/messages/{message_id}", response_model=DeletedMessageOut)
+async def delete_message(
+    message_id: PathId, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> DeletedMessageOut:
+    thread_id = await threads.delete_message(session, message_id=message_id, actor=actor)
+    return DeletedMessageOut(thread=await thread_views.load_thread_out(session, thread_id, actor) if thread_id is not None else None)
+
+
+@router.post("/review/threads/{thread_id}/accept", response_model=AppliedOut)
+async def accept_suggestion(
+    thread_id: PathId, body: WriteSourceIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> AppliedOut:
+    change = await threads.accept_suggestion(session, thread_id=thread_id, actor=actor, base_version=body.version)
+    return await thread_views.load_applied_out(session, thread_id, actor, change)
+
+
+@router.post("/review/threads/{thread_id}/unaccept", response_model=AppliedOut)
+async def unaccept_suggestion(
+    thread_id: PathId, body: WriteSourceIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> AppliedOut:
+    change = await threads.unaccept_suggestion(session, thread_id=thread_id, actor=actor, base_version=body.version)
+    return await thread_views.load_applied_out(session, thread_id, actor, change)
+
+
+@router.post("/review/threads/{thread_id}/reject", response_model=ThreadOut)
+async def reject_thread(
+    thread_id: PathId, body: RejectIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> ThreadOut:
+    await threads.reject_thread(session, thread_id=thread_id, actor=actor, body=body.body)
+    return await thread_views.load_thread_out(session, thread_id, actor)
+
+
+@router.post("/review/threads/{thread_id}/resolve", response_model=ThreadOut)
+async def resolve_thread(
+    thread_id: PathId, body: ResolveIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> ThreadOut:
+    await threads.resolve_thread(session, thread_id=thread_id, actor=actor, applied=body.applied, body=body.body)
+    return await thread_views.load_thread_out(session, thread_id, actor)
+
+
+@router.post("/review/threads/{thread_id}/reopen", response_model=ThreadOut)
+async def reopen_thread(thread_id: PathId, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> ThreadOut:
+    await threads.reopen_thread(session, thread_id=thread_id, actor=actor)
+    return await thread_views.load_thread_out(session, thread_id, actor)

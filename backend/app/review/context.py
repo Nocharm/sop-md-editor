@@ -1,4 +1,4 @@
-"""검토 읽기 — 판의 원문 작성자와 차수를 읽어 한 사람의 판정(access)을 만들고, 열린 의견을 세고, 판 목록에 붙일 요약을 낸다."""
+"""검토 읽기 — 판의 원문 작성자와 차수를 읽어 한 사람의 판정(access)을 만들고, 열린 의견을 세고, 의견의 글을 모으고, 판 목록에 붙일 요약을 낸다."""
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.documents.models import Revision, RevisionSource
 from app.documents.service import RevisionView
 from app.review.access import ReviewAccess, RoundMembers, build_access
-from app.review.models import ReviewRound, ReviewRoundReviewer, ReviewThread
+from app.review.models import ReviewMessage, ReviewRound, ReviewRoundReviewer, ReviewThread
 from app.sysadmin import is_sysadmin
 
 
@@ -54,6 +54,21 @@ async def count_open_threads(session: AsyncSession, revision_ids: Sequence[int])
     for revision_id, lang, count in (await session.execute(query)).tuples():
         counts[revision_id][lang] = count
     return counts
+
+
+async def load_messages(session: AsyncSession, thread_ids: Sequence[int]) -> dict[int, list[ReviewMessage]]:
+    """의견마다 글 모두 — 쓴 차례. 글이 없는 의견(따라 고칠 것)은 빠진다."""
+    query = select(ReviewMessage).where(ReviewMessage.thread_id.in_(thread_ids)).order_by(ReviewMessage.id)
+    messages: dict[int, list[ReviewMessage]] = defaultdict(list)
+    for message in await session.scalars(query.execution_options(populate_existing=True)):
+        messages[message.thread_id].append(message)
+    return messages
+
+
+async def find_followed_ids(session: AsyncSession, revision_id: int) -> set[int]:
+    """따라 고칠 것이 가리키는 의견들 — 본문을 지울 수 없다(access)."""
+    query = select(ReviewThread.origin_thread_id).where(ReviewThread.revision_id == revision_id, ReviewThread.origin_thread_id.is_not(None))
+    return {origin_id for origin_id in await session.scalars(query) if origin_id is not None}
 
 
 async def load_review_summaries(session: AsyncSession, views: Sequence[RevisionView], *, login_id: str) -> dict[int, ReviewSummary]:

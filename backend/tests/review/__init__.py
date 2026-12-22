@@ -7,12 +7,18 @@ import httpx2
 from fastapi.testclient import TestClient
 
 from app.clock import now
-from app.review import Anchor, ReviewSource, build_anchor
-from tests.documents import as_user
+from app.review import Anchor, ReviewSource, build_anchor, build_review_source
+from tests.documents import FRONT, DocIds, as_user, get_source, post_doc, save_and_read, utf16_len
 
 AUTHOR = "qa.member"  # 시험 판의 작성자
 REVIEWER = "prod.member"
-OTHER = "qa.lead"  # 그 판과 상관없는 사람
+OTHER = "qa.lead"  # 그 판과 상관없는 사람 — 두 언어 판에서는 영어 원문의 작성자
+REVIEW_SOURCE = FRONT + (
+    "# 1 목적 {#b-h001}\n\n"
+    "칭량은 **±0.5%** 이내로 하고 5분 동안 섞는다. {#b-p001}\n\n"
+    "😀 정제수로 3회 세척한 뒤 건조한다. {#b-p002}\n\n"
+    "{#b-t001}\n| 항목 | 기준 |\n|---|---|\n| 온도 | 2–8 ℃ |\n| 습도 | 60% 이하 |\n"
+)  # 문단 둘 · 표 하나 — 줄은 머리(0 ~ 8) 다음 9 · 11 · 13 · 16
 
 
 def pick(review: ReviewSource, quote: str, block_id: str = "b-p001", *, nth: int = 0) -> Anchor:
@@ -77,3 +83,82 @@ def list_event_payloads(client: TestClient, revision_id: int, kind: str) -> list
     response = client.get(f"/api/revisions/{revision_id}/events", headers=as_user(OTHER))
     assert response.status_code == 200, response.text
     return [event["payload"] for event in reversed(response.json()) if event["kind"] == kind]
+
+
+def make_review(client: TestClient, source: str = REVIEW_SOURCE, *, two_langs: bool = False, reviewers: tuple[str, ...] = (REVIEWER,)) -> DocIds:
+    """AUTHOR가 쓴 판에 차수를 연다. two_langs면 표지가 같은 영어 원문을 더해 OTHER에게 넘긴다."""
+    ids = post_doc(client, AUTHOR)
+    save_and_read(client, ids, source)
+    if two_langs:
+        url = f"/api/revisions/{ids.revision_id}/sources"
+        assert client.post(url, headers=as_user(AUTHOR), json={"lang": "en"}).status_code == 201
+        assert client.put(f"{url}/en/author", headers=as_user(AUTHOR), json={"login_id": OTHER}).status_code == 200
+    open_round(client, ids.revision_id, reviewers=list(reviewers))
+    return ids
+
+
+def select_text(client: TestClient, ids: DocIds, quote: str, block_id: str = "b-p001", *, lang: str = "ko", nth: int = 0) -> dict[str, Any]:
+    """화면이 보내는 닻 — 저장된 원문의 블록 글에서 nth번째 quote를 고른 것, 자리는 UTF-16."""
+    review = build_review_source(get_source(client, ids, AUTHOR, lang)["source"])
+    anchor, block = pick(review, quote, block_id, nth=nth), review.get_block(block_id)
+    assert block is not None
+    return {"block_id": block_id, "quote": quote, "prefix": anchor.prefix, "suffix": anchor.suffix, "start": utf16_len(block.text[: anchor.start])}
+
+
+def post_thread(
+    client: TestClient,
+    ids: DocIds,
+    anchor: dict[str, Any] | None,
+    login_id: str = REVIEWER,
+    *,
+    suggestion: str | None = None,
+    body: str = "",
+    lang: str = "ko",
+    kind: str | None = None,
+) -> httpx2.Response:
+    payload = {
+        "lang": lang, "kind": kind or ("comment" if suggestion is None else "suggestion"), "anchor": anchor, "suggestion_text": suggestion, "body": body
+    }
+    return client.post(f"/api/revisions/{ids.revision_id}/review/threads", headers=as_user(login_id), json=payload)
+
+
+def suggest(client: TestClient, ids: DocIds, quote: str, suggestion: str, block_id: str = "b-p001", *, lang: str = "ko", nth: int = 0) -> dict[str, Any]:
+    """검토자의 고침 제안 하나 — 그 사람이 보는 의견."""
+    response = post_thread(client, ids, select_text(client, ids, quote, block_id, lang=lang, nth=nth), suggestion=suggestion, lang=lang)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def comment(client: TestClient, ids: DocIds, body: str, login_id: str = REVIEWER, *, quote: str | None = None, lang: str = "ko") -> dict[str, Any]:
+    """의견 하나 — quote가 없으면 문서 전체."""
+    anchor = select_text(client, ids, quote, lang=lang) if quote is not None else None
+    response = post_thread(client, ids, anchor, login_id, body=body, lang=lang)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def call_thread(client: TestClient, thread_id: int, action: str, login_id: str = AUTHOR, **body: Any) -> httpx2.Response:
+    """messages · accept · unaccept · reject · resolve · reopen."""
+    return client.post(f"/api/review/threads/{thread_id}/{action}", headers=as_user(login_id), json=body)
+
+
+def write_source(client: TestClient, ids: DocIds, thread_id: int, action: str, login_id: str = AUTHOR, lang: str = "ko") -> dict[str, Any]:
+    """받기 · 받기 취소 — 지금 version으로."""
+    response = call_thread(client, thread_id, action, login_id, version=get_source(client, ids, login_id, lang)["version"])
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def list_threads(client: TestClient, ids: DocIds, login_id: str = AUTHOR, **params: str) -> dict[str, Any]:
+    response = client.get(f"/api/revisions/{ids.revision_id}/review/threads", headers=as_user(login_id), params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def get_thread(client: TestClient, ids: DocIds, thread_id: int, login_id: str = AUTHOR) -> dict[str, Any]:
+    return next(thread for thread in list_threads(client, ids, login_id)["threads"] if thread["id"] == thread_id)
+
+
+def cut_utf16(text: str, start: int, end: int) -> str:
+    """브라우저의 slice — UTF-16 자리로 자른다."""
+    return text.encode("utf-16-le")[start * 2 : end * 2].decode("utf-16-le")

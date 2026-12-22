@@ -4,7 +4,7 @@ import pytest
 
 from app.clock import now
 from app.documents.models import Revision
-from app.review.access import ReviewAccess, RoundMembers, build_access
+from app.review.access import ReviewAccess, RoundMembers, build_access, is_opening_message
 from app.review.models import ReviewMessage, ReviewRound, ReviewRoundReviewer, ReviewThread
 
 AUTHORS = {"ko": "ko.author", "en": "en.author"}
@@ -125,36 +125,47 @@ def test_nothing_can_be_done_once_the_revision_leaves_draft(state: str) -> None:
         assert access.list_review_actions() == []
         assert all(access.list_round_actions(members) == [] for members in ROUNDS["open"])
         assert access.list_thread_actions(make_thread()) == []
-        assert access.list_message_actions(make_thread(), ReviewMessage(author=who), is_opening=True, is_last=True, has_follow_up=False) == []
+        message = ReviewMessage(author=who)
+        assert access.list_message_actions(make_thread(), [message], message, has_follow_up=False) == []
 
 
 @pytest.mark.parametrize(
-    ("author", "thread_state", "is_opening", "is_last", "has_follow_up", "expected"),
+    ("writers", "state", "has_follow_up", "expected"),
     [
-        ("reviewer", "open", True, True, False, ["edit", "delete"]),
-        ("reviewer", "open", False, True, False, ["edit", "delete"]),
-        ("reviewer", "open", True, False, False, []),  # 답을 받은 글
-        ("former", "open", True, True, False, []),  # 남의 글
-        ("reviewer", "accepted", True, True, False, []),
-        ("reviewer", "rejected", False, True, False, []),
-        ("reviewer", "resolved", False, True, False, []),
-        ("reviewer", "open", True, True, True, ["edit"]),  # 따라 고칠 것이 가리키는 의견은 지우지 못한다
-        ("reviewer", "open", False, True, True, ["edit", "delete"]),  # 그 의견의 답글은 지울 수 있다
+        (["reviewer"], "open", False, ["edit", "delete"]),
+        (["former", "reviewer"], "open", False, ["edit", "delete"]),  # 남의 의견에 단 내 답글
+        (["reviewer", "former"], "open", False, []),  # 답을 받은 글
+        (["reviewer"], "accepted", False, []),
+        (["reviewer", "reviewer"], "rejected", False, []),
+        (["reviewer", "reviewer"], "resolved", False, []),
+        (["reviewer"], "open", True, ["edit"]),  # 따라 고칠 것이 가리키는 의견은 지우지 못한다
+        (["reviewer", "reviewer"], "open", True, ["edit", "delete"]),  # 그 의견의 답글은 지울 수 있다
     ],
 )
-def test_own_last_message_can_be_changed_while_the_comment_is_open(
-    author: str, thread_state: str, is_opening: bool, is_last: bool, has_follow_up: bool, expected: list[str]
-) -> None:
-    message = ReviewMessage(author=author)
+def test_own_last_message_can_be_changed_while_the_comment_is_open(writers: list[str], state: str, has_follow_up: bool, expected: list[str]) -> None:
+    messages = [ReviewMessage(author=writer) for writer in writers]
+    mine = next(message for message in reversed(messages) if message.author == "reviewer")
 
-    actions = access_of("reviewer").list_message_actions(
-        make_thread(state=thread_state), message, is_opening=is_opening, is_last=is_last, has_follow_up=has_follow_up
-    )
+    assert access_of("reviewer").list_message_actions(make_thread(state=state), messages, mine, has_follow_up=has_follow_up) == expected
 
-    assert actions == expected
+
+def test_only_the_last_of_my_messages_can_be_changed() -> None:
+    first, second = ReviewMessage(author="reviewer"), ReviewMessage(author="reviewer")
+    access = access_of("reviewer")
+
+    assert access.list_message_actions(make_thread(), [first, second], first, has_follow_up=False) == []
+    assert access.list_message_actions(make_thread(), [first, second], second, has_follow_up=False) == ["edit", "delete"]
+
+
+def test_a_follow_up_has_no_opening_message() -> None:
+    """따라 고칠 것의 첫 글은 답글이다 — 지워도 따라 고칠 것은 남는다."""
+    message = ReviewMessage(author="reviewer")
+
+    assert is_opening_message(make_thread("comment"), [message], message)
+    assert not is_opening_message(make_thread("follow_up"), [message], message)
 
 
 def test_admins_do_not_change_what_others_wrote() -> None:
     message = ReviewMessage(author="reviewer")
 
-    assert access_of("admin").list_message_actions(make_thread(), message, is_opening=True, is_last=True, has_follow_up=False) == []
+    assert access_of("admin").list_message_actions(make_thread(), [message], message, has_follow_up=False) == []

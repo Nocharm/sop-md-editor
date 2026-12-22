@@ -1,18 +1,24 @@
 """검토 API 입출력 꼴 — docs/architecture/review-api.md 그대로(tests/review/test_contract.py가 칸 이름을 대조한다). 글 위치는 UTF-16, 날짜는 KST."""
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
+from app.dialect import normalize_source
 from app.documents.models import Lang
-from app.documents.schemas import DocumentRefOut
-from app.review.access import ReviewAction, RoundAction
-from app.review.models import RoundCloseReason, RoundState
+from app.documents.schemas import DocumentRefOut, TextEditOut
+from app.review.access import MessageAction, ReviewAction, RoundAction, ThreadAction
+from app.review.anchors import AnchorState, ApplyFailure, StaleReason, is_same_suggestion
+from app.review.models import RoundCloseReason, RoundState, ThreadKind, ThreadState
 from app.text_input import StoredText
 
 MAX_REVIEWERS = 50  # 한 차수의 검토자 수
 MAX_MAIL_CHARS = 2_000  # 요청 메일에 넣는 글
+MAX_QUOTE_CHARS = 2_000  # 고른 글 — 넘으면 화면이 고르기 도구에서 알린다
+MAX_SUGGESTION_CHARS = 4_000
+MAX_MESSAGE_CHARS = 4_000  # 의견 · 답글 하나
+MAX_CONTEXT_CHARS = 200  # 화면이 보내는 앞뒤 문맥 — 쪽마다 32자(anchors.CONTEXT_CHARS)를 보내고 찾는 데만 쓴다
 
 
 def _dedupe_reviewers(login_ids: list[str]) -> list[str]:
@@ -25,6 +31,8 @@ def _dedupe_reviewers(login_ids: list[str]) -> list[str]:
 
 ReviewerIds = Annotated[list[Annotated[StoredText, Field(min_length=1, max_length=100)]], AfterValidator(_dedupe_reviewers)]
 MailText = Annotated[StoredText, Field(max_length=MAX_MAIL_CHARS)]
+MessageText = Annotated[StoredText, StringConstraints(strip_whitespace=True, max_length=MAX_MESSAGE_CHARS)]
+SuggestionText = Annotated[StoredText, Field(max_length=MAX_SUGGESTION_CHARS), AfterValidator(normalize_source)]  # 앞뒤 빈칸도 제안이라 떼지 않는다
 
 
 class CreateRoundIn(BaseModel):
@@ -101,3 +109,120 @@ class AssignedOut(BaseModel):
     round: AssignedRoundOut
     requested_by: PersonOut
     done_at: datetime | None
+
+
+class AnchorIn(BaseModel):
+    """미리보기에서 고른 글 — 자리는 화면이 본 블록 글 안의 UTF-16. 고른 글이 비면 블록 전체다."""
+
+    block_id: Annotated[StoredText, Field(min_length=1, max_length=20)]
+    quote: Annotated[StoredText, Field(max_length=MAX_QUOTE_CHARS)]
+    prefix: Annotated[StoredText, Field(max_length=MAX_CONTEXT_CHARS)]
+    suffix: Annotated[StoredText, Field(max_length=MAX_CONTEXT_CHARS)]
+    start: int = Field(ge=0)
+
+
+class CreateThreadIn(BaseModel):
+    lang: Lang
+    kind: Literal["comment", "suggestion"]
+    anchor: AnchorIn | None  # null이면 문서 전체 의견
+    suggestion_text: SuggestionText | None  # 고침 제안만 — 빈 글은 지우자는 제안
+    body: MessageText  # 고침 제안이면 비어도 된다(까닭은 선택)
+
+    @model_validator(mode="after")
+    def _check_kind(self) -> Self:
+        if self.kind == "comment":
+            if not self.body:
+                raise ValueError("a comment needs a body")
+            if self.suggestion_text is not None:
+                raise ValueError("a comment has no suggestion_text")
+        elif self.anchor is None or not self.anchor.quote:
+            raise ValueError("a suggestion needs selected text")
+        elif self.suggestion_text is None or is_same_suggestion(self.anchor.quote, self.suggestion_text):
+            raise ValueError("a suggestion needs a suggestion_text that differs from the selected text")
+        return self
+
+
+class ReplyIn(BaseModel):
+    body: Annotated[MessageText, Field(min_length=1)]
+
+
+class UpdateMessageIn(BaseModel):
+    body: MessageText
+    suggestion_text: SuggestionText | None = None  # 제안의 본문을 고칠 때만
+
+
+class RejectIn(BaseModel):
+    body: MessageText = ""  # 까닭 — 답글로 남는다
+
+
+class ResolveIn(BaseModel):
+    applied: bool  # 참이면 "반영함" — 다른 언어에 따라 고칠 것이 생긴다
+    body: MessageText = ""
+
+
+class WriteSourceIn(BaseModel):
+    version: int = Field(ge=1)  # 화면이 가진 저장된 원문의 version
+
+
+class ThreadAnchorOut(BaseModel):
+    state: AnchorState
+    reason: StaleReason | None
+    block_id: str | None
+    block_line: int | None
+    text_start: int | None
+    text_end: int | None
+    source_from: int | None
+    source_to: int | None
+
+
+class MessageOut(BaseModel):
+    id: int
+    author: PersonOut
+    body: str
+    created_at: datetime
+    edited_at: datetime | None
+    actions: list[MessageAction]
+
+
+class ThreadOriginOut(BaseModel):
+    thread_id: int
+    lang: Lang
+    quote: str
+    suggestion_text: str | None
+
+
+class ThreadOut(BaseModel):
+    id: int
+    revision_id: int
+    lang: Lang
+    kind: ThreadKind
+    state: ThreadState
+    round_no: int | None
+    anchor: ThreadAnchorOut
+    quote: str
+    suggestion_text: str | None
+    apply_blocked: ApplyFailure | None
+    is_applied: bool
+    origin: ThreadOriginOut | None
+    created_by: PersonOut
+    created_at: datetime
+    closed_by: PersonOut | None
+    closed_at: datetime | None
+    messages: list[MessageOut]
+    actions: list[ThreadAction]
+
+
+class ThreadsOut(BaseModel):
+    versions: dict[Lang, int]
+    threads: list[ThreadOut]
+
+
+class AppliedOut(BaseModel):
+    thread: ThreadOut
+    version: int
+    edits: list[TextEditOut]  # 보낸 version의 저장된 글 기준
+    saved_at: datetime
+
+
+class DeletedMessageOut(BaseModel):
+    thread: ThreadOut | None  # 본문을 지우면 의견째 — null

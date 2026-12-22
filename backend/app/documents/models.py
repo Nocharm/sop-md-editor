@@ -86,7 +86,7 @@ class RevisionSource(Base):
 
 
 class SourceSnapshot(Base):
-    """원문 저장 기록 — 자동 저장은 같은 사람의 기록을 창(처음 만든 때부터 10분) 안에서만 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 전에는 늘 새로(D11)."""
+    """원문 저장 기록 — 자동 저장은 같은 사람의 기록을 창(처음 만든 때부터 10분) 안에서만 덮고, 만들기 · 되돌리기 · 작성자 넘기기 · 얼림 · 고침 제안 받기(review) 전에는 늘 새로(D11 · D35)."""
 
     __tablename__ = "source_snapshots"
     __table_args__ = (

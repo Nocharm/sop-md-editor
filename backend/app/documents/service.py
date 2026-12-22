@@ -201,9 +201,9 @@ async def load_author_name(session: AsyncSession, login_id: str) -> str:
 async def save_source(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, source: str, base_version: int) -> SaveResult:
     """저장 차례(이 차례가 판정이다): 줄바꿈 → 잠금 → draft · 작성자 · version → 표지 → 조건부 UPDATE → 기록 → 사본 → commit."""
     text = normalize_source(source)
-    revision, row = await _lock_source(session, revision_id, lang)
-    _check_writable(revision, row, actor, base_version)
-    result = await _write_source(session, revision=revision, source=row, actor=actor, text=text, base_version=base_version, at=now())
+    revision, row = await lock_source(session, revision_id, lang)
+    check_writable(revision, row, actor, base_version)
+    result = await write_source(session, revision=revision, source=row, actor=actor, text=text, base_version=base_version, at=now())
     await session.commit()
     return result
 
@@ -212,14 +212,14 @@ async def restore_snapshot(
     session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, snapshot_id: int, base_version: int
 ) -> SaveResult:
     """저장과 같은 가드 → 지금 글을 restore 기록으로 남기고 → 그 기록의 글로 저장 차례 4부터."""
-    revision, row = await _lock_source(session, revision_id, lang)
-    _check_writable(revision, row, actor, base_version)
+    revision, row = await lock_source(session, revision_id, lang)
+    check_writable(revision, row, actor, base_version)
     snapshot = await load_snapshot(session, snapshot_id)
     if snapshot.source_id != row.id:  # 다른 원문(다른 문서 · 언어)의 기록은 이 원문 아래에 없다
         raise_rule(404, "snapshot_not_found")
     at = now()
     add_snapshot(session, row, reason="restore", actor=actor, at=at)
-    result = await _write_source(session, revision=revision, source=row, actor=actor, text=snapshot.source, base_version=base_version, at=at)
+    result = await write_source(session, revision=revision, source=row, actor=actor, text=snapshot.source, base_version=base_version, at=at)
     await record_event(session, revision.id, "restore", actor, {"snapshot_id": snapshot.id})
     await session.commit()
     return result
@@ -227,7 +227,7 @@ async def restore_snapshot(
 
 async def change_author(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, new_author: str) -> RevisionSource:
     """작성자 넘기기 — draft만, 지금 작성자나 관리자만(D10), 넘겨받는 사람은 재직자. 바꾸기 전 글을 author 기록으로."""
-    revision, row = await _lock_source(session, revision_id, lang)
+    revision, row = await lock_source(session, revision_id, lang)
     if revision.state != "draft":
         raise_rule(409, "revision_not_draft")
     if not can_write_source(revision, row, actor) and not is_sysadmin(actor):
@@ -312,7 +312,7 @@ async def lock_revision(session: AsyncSession, revision_id: int) -> Revision:
     return revision
 
 
-async def _lock_source(session: AsyncSession, revision_id: int, lang: Lang) -> tuple[Revision, RevisionSource]:
+async def lock_source(session: AsyncSession, revision_id: int, lang: Lang) -> tuple[Revision, RevisionSource]:
     """판 → 원문 차례로 잠근다. FOR UPDATE가 없는 sqlite에서는 저장의 조건부 UPDATE가 지킨다."""
     revision = await lock_revision(session, revision_id)
     query = (
@@ -327,7 +327,8 @@ async def _lock_source(session: AsyncSession, revision_id: int, lang: Lang) -> t
     return revision, source
 
 
-def _check_writable(revision: Revision, source: RevisionSource, actor: str, base_version: int) -> None:
+def check_writable(revision: Revision, source: RevisionSource, actor: str, base_version: int) -> None:
+    """잠근 뒤의 저장 가드 — draft · 작성자 · version. 되돌리기 · 제안 받기 · 받기 취소도 이것을 쓴다."""
     if revision.state != "draft":
         raise_rule(409, "revision_not_draft")
     if not can_write_source(revision, source, actor):
@@ -336,10 +337,10 @@ def _check_writable(revision: Revision, source: RevisionSource, actor: str, base
         raise_rule(409, "version_conflict", current_version=source.version)
 
 
-async def _write_source(
+async def write_source(
     session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime
 ) -> SaveResult:
-    """저장 차례 4~7 — 표지 달기 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본."""
+    """저장 차례 4~7 — 표지 달기 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에."""
     # 해석 · 표지 달기는 50만 자면 0.25초쯤 — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
     parsed, edits, final = await run_in_threadpool(_mark_blocks, text)
     version = base_version + 1
@@ -403,7 +404,7 @@ async def _copy_front_matter(session: AsyncSession, revision: Revision, front_ma
 
 
 def add_snapshot(session: AsyncSession, source: RevisionSource, *, reason: SnapshotReason, actor: str, at: datetime) -> None:
-    """원문의 지금 글을 기록 한 줄로(만들기 · 되돌리기 · 작성자 넘기기 · 얼림 전 — D11). commit은 부르는 쪽이 한다."""
+    """원문의 지금 글을 기록 한 줄로(만들기 · 되돌리기 · 작성자 넘기기 · 얼림 · 고침 제안 받기와 취소 전 — D11 · D35). commit은 부르는 쪽이 한다."""
     session.add(SourceSnapshot(source_id=source.id, version=source.version, source=source.source, reason=reason, saved_by=actor, saved_at=at))
 
 

@@ -100,13 +100,18 @@ class ReviewAccess:
         return actions
 
     def list_message_actions(
-        self, thread: ReviewThread, message: ReviewMessage, *, is_opening: bool, is_last: bool, has_follow_up: bool
+        self, thread: ReviewThread, messages: Sequence[ReviewMessage], message: ReviewMessage, *, has_follow_up: bool
     ) -> list[MessageAction]:
-        """자기 글이고 뒤에 글이 없을 때만 — 답을 받은 글이 뒤에서 바뀌지 않게. is_opening은 의견의 본문(지우면 의견째 사라진다)."""
-        if not self.is_draft or thread.state != "open" or message.author != self.login_id or not is_last:
+        """자기 글이고 뒤에 글이 없을 때만 — 답을 받은 글이 뒤에서 바뀌지 않게. messages는 그 의견의 글 모두(쓴 차례)."""
+        if not self.is_draft or thread.state != "open" or message.author != self.login_id or message is not messages[-1]:
             return []
         # 받았다가 취소했거나 다시 연 의견 — 다른 언어의 따라 고칠 것이 이 의견을 가리키는 동안은 남겨 둔다
-        return ["edit"] if is_opening and has_follow_up else ["edit", "delete"]
+        return ["edit"] if has_follow_up and is_opening_message(thread, messages, message) else ["edit", "delete"]
+
+
+def is_opening_message(thread: ReviewThread, messages: Sequence[ReviewMessage], message: ReviewMessage) -> bool:
+    """의견의 본문인지 — 지우면 의견째 사라지고, 제안이면 제안 글도 함께 고친다. 따라 고칠 것에는 본문이 없다(글은 모두 답글)."""
+    return thread.kind != "follow_up" and message is messages[0]
 
 
 def build_access(
