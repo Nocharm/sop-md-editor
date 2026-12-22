@@ -1,4 +1,4 @@
-// 편집 화면의 흐름도 이음 시험 — 여는 길 넷(넣기 메뉴 · 커서가 흐름도 안 · /flowchart · 미리보기 두 번 누름), 그 줄만 바꾸는 적용, 목록 안, 열지 못하는 때(너무 큼 · 흐름도 아님 · 읽기 전용 · 그사이 바뀜)를 fetch 스텁으로 본다. 그림 칸은 대역이다.
+// 편집 화면의 흐름도 이음 시험 — 여는 길 넷(넣기 메뉴 · 커서가 흐름도 안 · /flowchart · 미리보기 두 번 누름), 그 줄만 바꾸는 적용, 목록 안, 열지 못하는 때(너무 큼 · 흐름도 아님 · 읽기 전용 · 그사이 바뀜), 첫 미리보기 전에 연 흐름도 · 표를 fetch 스텁으로 본다. 그림 칸은 대역이다.
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -252,6 +252,83 @@ describe("SourceEditor — a flowchart that is there", () => {
     expect(readTestId("flow-error")).toBe(MESSAGES.en["flow.not-applied"]);
     expect(hasTestId("flow-copy")).toBe(true);
     expect(view.state.doc.toString()).toBe(changed);
+  });
+});
+
+describe("SourceEditor — opened before the first preview", () => {
+  const TABLE = ["| 항목 | 값 |", "| --- | --- |", "| 무게 | 5 |"].join("\n");
+  const PARSE_TABLE = "POST /api/dialect/tables/parse";
+
+  it("waits until it knows whether the cursor is in a flowchart — never one flowchart inside another", async () => {
+    const first = defer();
+    const { view, fetchMock } = await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
+    await putCursor(view, TEXT.indexOf("n1"));
+    await insertFromMenu();
+    expect(hasTestId("flow-dialog")).toBe(false);
+    expect(readTestId("flow-open-note")).toBe(MESSAGES.en["insert.waiting"]);
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-edit"]);
+    expect(readBody(fetchMock, PARSE)).toEqual({ markdown: FENCE.join("\n") });
+    expect(hasTestId("flow-open-note")).toBe(false);
+    await clickTestId("flow-apply");
+    expect(view.state.doc.toString()).toBe(TEXT.replace(FENCE.join("\n"), WRITTEN));
+  });
+
+  it("opens a new flowchart after it when the cursor is in none", async () => {
+    const first = defer();
+    await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
+    await insertFromMenu();
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-new"]);
+  });
+
+  it("waits the same way for a table", async () => {
+    const first = defer();
+    const { view, fetchMock } = await mountEditor({ text: `${TABLE}\n`, routes: { [PREVIEW]: () => first.promise, [PARSE_TABLE]: () => json(422, { detail: { code: "not_a_table" } }) } });
+    await putCursor(view, TABLE.indexOf("무게"));
+    await clickTestId("insert-table");
+    expect(hasTestId("table-grid")).toBe(false);
+    expect(readTestId("table-open-note")).toBe(MESSAGES.en["insert.waiting"]);
+    await first.answer(json(200, { html: "", checks: [], blocks: [{ id: null, kind: "table", line_start: 0, line_end: 3 }] }));
+    expect(findTestId("table-grid").querySelector("h2")?.textContent).toBe(MESSAGES.en["table-grid.title-edit"]);
+    expect(readBody(fetchMock, PARSE_TABLE)).toEqual({ markdown: TABLE });
+  });
+
+  it("says why when that preview does not come, and asks for it again the next time", async () => {
+    let isUp = false;
+    await mountEditor({ routes: { [PREVIEW]: () => (isUp ? json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }) : json(503, {})) } });
+    await insertFromMenu();
+    expect(hasTestId("flow-dialog")).toBe(false);
+    expect(readTestId("flow-open-note")).toBe(`Could not open it, because the preview did not come — ${MESSAGES.en["status.503"]}`);
+    isUp = true;
+    await insertFromMenu();
+    expect(hasTestId("flow-open-note")).toBe(false);
+    expect(hasTestId("flow-dialog")).toBe(true);
+  });
+
+  it("opens nothing when the source was locked while it waited", async () => {
+    const first = defer();
+    const { view } = await mountEditor({ routes: { [PREVIEW]: () => first.promise, [SAVE]: () => json(403, { detail: { code: "not_author" } }) } });
+    await insertFromMenu();
+    await act(async () => view.dispatch({ changes: { from: 0, insert: "새 글" } }));
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true }));
+    });
+    await settle();
+    expect(view.state.readOnly).toBe(true); // 저장을 거절당했다
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(hasTestId("flow-dialog")).toBe(false);
+    expect(hasTestId("flow-open-note")).toBe(false);
+  });
+
+  it("opens nothing when something else is inserted while it waits", async () => {
+    const first = defer();
+    await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
+    await insertFromMenu();
+    await clickTestId("insert-numbered");
+    expect(hasTestId("flow-open-note")).toBe(false);
+    await first.answer(json(200, { html: FIGURE, checks: [], blocks: [BLOCK] }));
+    expect(hasTestId("flow-dialog")).toBe(false);
   });
 });
 

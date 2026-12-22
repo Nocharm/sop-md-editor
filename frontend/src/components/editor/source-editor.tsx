@@ -28,16 +28,15 @@ import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { describeCheck } from "@/lib/check-model";
-import { formatMessage, useT } from "@/lib/i18n";
+import { formatMessage, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
-import { findBlockRange } from "@/lib/table-grid-model";
 import { useAutosave } from "@/lib/use-autosave";
+import { useBlockOpening, type BlockTarget, type FlowTarget, type OpenNote } from "@/lib/use-block-opening";
 import { useCodeMirror } from "@/lib/use-codemirror";
 import { useEditorReview } from "@/lib/use-editor-review";
-import { useFlowOpening, type FlowOpenNote, type FlowTarget } from "@/lib/use-flow-opening";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
@@ -62,7 +61,7 @@ import { KeptTextBanner } from "./kept-text-banner";
 import { LangTabs, type LangTabTarget } from "./lang-tabs";
 import { PdfButton } from "./pdf-button";
 import { SaveStatus } from "./save-status";
-import { TableGridDialog, type TableTarget } from "./table-grid-dialog";
+import { TableGridDialog } from "./table-grid-dialog";
 
 const EDITOR_THEME = EditorView.theme({
   "&": { height: "100%", fontSize: "14px" },
@@ -130,21 +129,36 @@ function readCursorSpot(view: EditorView): CursorSpot {
 }
 
 type InsertDialog =
-  | { kind: "table"; target: TableTarget | null }
+  | { kind: "table"; target: BlockTarget | null }
   | { kind: "flowchart"; target: FlowTarget | null }
   | { kind: "image" }
   | { kind: "icon" }
   | { kind: "icon-register" };
 
-/** 흐름도를 여는 중이거나 열지 못한 까닭 — 창이 뜨지 않으니 넣기 막대 곁에 적는다 */
-function FlowOpenLine({ note }: { note: FlowOpenNote }) {
+function describeOpenNote(note: OpenNote, t: Translate): string {
+  switch (note.kind) {
+    case "waiting":
+      return t("insert.waiting");
+    case "no-preview":
+      return t("insert.no-preview", { reason: describeApiError(note.error, t) });
+    case "opening":
+      return t("flow.opening");
+    case "changed":
+      return t("flow.open-changed");
+    case "too-big":
+      return t("flow.open-failed", { reason: describeCheck(note.issue, t) });
+    case "failed":
+      return t("flow.open-failed", { reason: describeApiError(note.error, t) });
+  }
+}
+
+/** 표 · 흐름도를 여는 중이거나 열지 못한 까닭 — 창이 뜨지 않으니 넣기 막대 곁에 적는다 */
+function OpenNoteLine({ note }: { note: OpenNote }) {
   const t = useT();
-  let text = t(note.kind === "opening" ? "flow.opening" : "flow.open-changed");
-  if (note.kind === "too-big") text = t("flow.open-failed", { reason: describeCheck(note.issue, t) });
-  if (note.kind === "failed") text = t("flow.open-failed", { reason: describeApiError(note.error, t) });
+  const isWaiting = note.kind === "waiting" || note.kind === "opening";
   return (
-    <span data-testid="flow-open-note" data-kind={note.kind} role="status" className={`text-xs ${note.kind === "opening" ? "text-ink-3" : "text-danger"}`}>
-      {text}
+    <span data-testid={`${note.tool}-open-note`} data-kind={note.kind} role="status" className={`text-xs ${isWaiting ? "text-ink-3" : "text-danger"}`}>
+      {describeOpenNote(note, t)}
     </span>
   );
 }
@@ -231,7 +245,11 @@ export function SourceEditor({
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
-  const flowOpening = useFlowOpening({ preview, onOpen: (target) => setDialog({ kind: "flowchart", target }) });
+  const opening = useBlockOpening({
+    preview,
+    onOpenTable: (target) => setDialog({ kind: "table", target }),
+    onOpenFlowchart: (target) => setDialog({ kind: "flowchart", target }),
+  });
   // 확장은 마운트 때 한 번 짜인다 — 안에서 부르는 것은 늘 최신을 읽는 것만(setState · preview의 ref 함수 · 이 마운트 동안 바뀌지 않는 작성자 여부 · 문서 id)
   const [insertExtensions] = useState(() => [
     slashMenuExtension({
@@ -393,17 +411,6 @@ export function SourceEditor({
     return true;
   }
 
-  // 표 안이면 보인 미리보기의 표 자리(서버 판정)로 그 줄들을, 밖이면 새 표
-  function openTableDialog(targetView: EditorView) {
-    const range = findBlockRange(preview.readBlocks(), "table", targetView.state.selection.main.head, preview.findLinePos, targetView.state.doc);
-    const tracker = range ? preview.trackEdits() : null;
-    if (!range || !tracker) {
-      setDialog({ kind: "table", target: null });
-      return;
-    }
-    setDialog({ kind: "table", target: { ...range, markdown: targetView.state.sliceDoc(range.from, range.to), tracker } });
-  }
-
   // 넣기 막대와 / 메뉴가 함께 쓴다 — slash는 / 메뉴에서 지울 "/…"
   function runInsert(targetView: EditorView, item: InsertItem, slash?: { from: number; to: number }) {
     if (targetView.state.readOnly) {
@@ -411,15 +418,15 @@ export function SourceEditor({
       return;
     }
     setInsertNote(null);
-    flowOpening.cancel(); // 여는 중이던 흐름도가 이제 넣는 것 위에 뜨지 않게
+    opening.cancel(); // 여는 중이던 표 · 흐름도가 이제 넣는 것 위에 뜨지 않게
     if (!DIALOG_KINDS.has(item.kind)) {
       dispatchInsertion(targetView, item.kind, { level: item.level, remove: slash });
       targetView.focus();
       return;
     }
     if (slash) targetView.dispatch({ changes: slash, userEvent: "delete" });
-    if (item.kind === "table") openTableDialog(targetView);
-    else if (item.kind === "flowchart") flowOpening.open(targetView);
+    if (item.kind === "table") opening.openTable(targetView);
+    else if (item.kind === "flowchart") opening.openFlowchart(targetView);
     else setDialog({ kind: item.kind === "image" ? "image" : "icon" });
   }
 
@@ -562,7 +569,7 @@ export function SourceEditor({
             if (view) runInsert(view, item);
           }}
         />
-        {flowOpening.note ? <FlowOpenLine note={flowOpening.note} /> : null}
+        {opening.note ? <OpenNoteLine note={opening.note} /> : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {renumberNote ? (
             <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
@@ -632,7 +639,7 @@ export function SourceEditor({
           lang={source.lang}
           flush={autosave.flush}
           onSelectLine={moveCursorToLine}
-          onOpenFlowchart={isLocked || !view ? null : (line) => flowOpening.openLine(view, line)}
+          onOpenFlowchart={isLocked || !view ? null : (line) => opening.openFlowchartAt(view, line)}
           onEditRound={() => setRoundDialog({ round: review.round })}
         />
       </div>

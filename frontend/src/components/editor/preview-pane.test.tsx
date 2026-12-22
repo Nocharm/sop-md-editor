@@ -51,22 +51,34 @@ describe("PreviewPane — drawing again", () => {
 });
 
 describe("PreviewPane — a flowchart", () => {
-  const HTML = '<figure class="md-flow-figure" data-line="4" data-block-id="b-flow"><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">시작한다</text></g></svg></figure>';
+  const makeFigure = (line: number, text: string, attributes: string) =>
+    `<figure class="md-flow-figure" data-line="${line}"${attributes}><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">${text}</text></g></svg></figure>`;
+  const HTML = makeFigure(4, "시작한다", ' data-block-id="b-flow"');
 
-  function FlowHost({ onOpen, onPick }: { onOpen: ((line: number) => void) | null; onPick: () => void }) {
+  interface FlowHostProps {
+    onOpen: ((line: number) => void) | null;
+    onPick: () => void;
+    next?: string; // "new-preview" 단추를 누르면 오는 새 미리보기
+  }
+
+  function FlowHost({ onOpen, onPick, next = HTML }: FlowHostProps) {
     const mediaLoader = useMediaLoader();
+    const [html, setHtml] = useState(HTML);
     return (
-      <PreviewPane
-        html={HTML}
-        pending={false}
-        isLoaded
-        error={null}
-        view={null}
-        pick={{ canComment: true, canSuggest: false, isPaused: false, onPick }}
-        mediaLoader={mediaLoader}
-        onSelectLine={() => undefined}
-        onOpenFlowchart={onOpen}
-      />
+      <>
+        <button type="button" data-testid="new-preview" onClick={() => setHtml(next)} />
+        <PreviewPane
+          html={html}
+          pending={false}
+          isLoaded
+          error={null}
+          view={null}
+          pick={{ canComment: true, canSuggest: false, isPaused: false, onPick }}
+          mediaLoader={mediaLoader}
+          onSelectLine={() => undefined}
+          onOpenFlowchart={onOpen}
+        />
+      </>
     );
   }
 
@@ -116,6 +128,30 @@ describe("PreviewPane — a flowchart", () => {
     });
     expect(onOpen.mock.calls).toEqual([[4]]);
     expect(hasTestId("review-toolbar")).toBe(false);
+  });
+
+  /** 두 누름 사이에 새 미리보기가 왔다 — 둘째 누름은 그 자리에 새로 온 그림에 닿는다 */
+  async function doubleClickAcross(next: string) {
+    const onOpen = vi.fn();
+    await renderUi(<FlowHost onOpen={onOpen} onPick={vi.fn()} next={next} />);
+    await act(async () => {
+      press(findText(), "mousedown", 1);
+      press(findText(), "click", 1);
+    });
+    await clickTestId("new-preview");
+    await act(async () => {
+      for (const type of ["mousedown", "click", "dblclick"]) press(findText(), type, 2);
+    });
+    return onOpen.mock.calls;
+  }
+
+  it("opens the flowchart that was pressed when a new preview came in between, at its new line", async () => {
+    const above = makeFigure(4, "다른 흐름도", ' data-block-id="b-other"');
+    expect(await doubleClickAcross(above + makeFigure(9, "시작한다", ' data-block-id="b-flow"'))).toEqual([[9]]);
+  });
+
+  it("opens nothing when the flowchart that was pressed is not in the new preview", async () => {
+    expect(await doubleClickAcross(makeFigure(4, "다른 흐름도", ' data-block-id="b-other"') + makeFigure(9, "표지 없음", ""))).toEqual([]);
   });
 
   it("leaves the double click to the browser when it cannot be edited", async () => {
