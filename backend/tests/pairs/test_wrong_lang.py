@@ -1,0 +1,107 @@
+"""Wrong-language text tests (D82 pair_wrong_lang) — the hole after a copy (D23) and the samples that must stay quiet."""
+
+import pytest
+
+from app.pairs import check_pairs
+from app.pairs.wrong_lang import is_wrong_lang_text
+from tests.pairs import FRONT_EN, FRONT_KO, check_bodies, list_found, make_side
+
+KO_BODY = "# 1 목적 {#b-h001}\n\n원료를 천천히 칭량한다. {#b-p001}\n\n저울을 확인한다. {#b-p002}\n"
+
+
+def test_the_hole_after_a_copy_edit_the_original_language_and_the_copy_warns() -> None:
+    """Copy (D23) → fix a Korean paragraph with no numbers → the English copy still holds the old Korean. Before this rule: 0 issues."""
+    ko_old = KO_BODY
+    en_copy = ko_old  # 사본은 한국어 글 그대로(머리의 lang만 바뀐다)
+    ko_new = ko_old.replace("원료를 천천히 칭량한다.", "원료를 빠르게 칭량한다.")
+
+    from_en = [i for i in check_pairs(make_side("en", en_copy), make_side("ko", ko_new)) if i.code == "pair_wrong_lang"]
+    from_ko = [i for i in check_pairs(make_side("ko", ko_new), make_side("en", en_copy)) if i.code == "pair_wrong_lang"]
+
+    assert [(i.block_id, dict(i.args)) for i in from_en] == [("b-p001", {"field": ""})]  # 번역 안 된 쪽에만 — 그 블록의 줄에, 안 고친 블록은 pair_same_text 몫
+    assert from_ko == []
+
+
+def test_before_the_edit_the_untranslated_copy_is_left_to_same_text() -> None:
+    assert check_bodies(KO_BODY, KO_BODY) == [("pair_same_text", "warn", {})] * 3
+
+
+def test_korean_side_without_hangul_and_three_english_words() -> None:
+    assert check_bodies("Weigh the material slowly. {#b-p001}\n", "Weigh the material carefully. {#b-p001}\n") == [
+        ("pair_wrong_lang", "warn", {"field": ""})
+    ]
+    assert check_bodies("Weigh slowly. {#b-p001}\n", "Weigh carefully. {#b-p001}\n") == []  # 둘뿐이면 안 낸다
+
+
+@pytest.mark.parametrize(
+    ("ko", "en"),
+    [
+        ("SOP-QA-001 Rev. A {#b-p001}\n", "SOP-QA-001 Rev. B {#b-p001}\n"),  # 문서 번호 · 약어
+        ("GMP QA FDA ISO {#b-p001}\n", "GMP QA FDA ISO GCP {#b-p001}\n"),  # 약어만
+        ("Waters Alliance 2695 {#b-p001}\n", "Waters Alliance 2695 System {#b-p001}\n"),  # 장비 이름은 셋 아래
+        ("N/A {#b-p001}\n", "N/A {#b-p001}\n"),
+        ("30 {#b-p001}\n", "30.0 {#b-p001}\n"),
+        ("용어 {#b-p001}\n", "Term {#b-p001}\n"),
+        ("원료를 칭량한다. {#b-p001}\n", "Weigh the material (시) {#b-p001}\n"),  # 한 글자는 낱말이 아니다
+    ],
+)
+def test_names_codes_and_abbreviations_stay_quiet(ko: str, en: str) -> None:
+    assert check_bodies(ko, en) == []
+
+
+def test_a_bilingual_table_stays_quiet_even_when_the_texts_differ() -> None:
+    ko = "{#b-t001}\n| 용어 | 뜻 |\n|---|---|\n| 영점 Zero | 표시가 0인 상태 The display shows 0 |\n"
+    en = "{#b-t001}\n| Term | Meaning |\n|---|---|\n| Zero 영점 | The display shows 0 표시가 0인 상태 |\n"
+
+    assert check_bodies(ko, en) == []
+    assert list_found(check_pairs(make_side("en", en), make_side("ko", ko))) == []
+
+
+def test_a_table_with_mostly_hangul_in_the_english_side_warns() -> None:
+    ko = "{#b-t001}\n| 용어 | 뜻 |\n|---|---|\n| 영점 | 표시가 0인 상태 |\n"
+    en = "{#b-t001}\n| 용어 | 뜻 |\n|---|---|\n| Zero | 표시가 0인 상태이다 |\n"
+
+    assert list_found(check_pairs(make_side("en", en), make_side("ko", ko))) == [("pair_wrong_lang", "warn", {"field": ""})]
+
+
+def test_a_mixed_paragraph_with_a_hangul_word_on_the_english_side_warns() -> None:
+    en = "Close the rotor cover. 설정 화면에서 속도를 입력한다. {#b-p001}\n"
+
+    assert list_found(check_pairs(make_side("en", en), make_side("ko", "로터 커버를 닫는다. 속도를 입력한다. {#b-p001}\n"))) == [
+        ("pair_wrong_lang", "warn", {"field": ""})
+    ]
+
+
+def test_header_title_and_dept_are_checked_with_the_field() -> None:
+    en = make_side("en", "").parsed.source.replace('title: "Weighing"', 'title: "원료 칭량 절차"').replace('dept: "QA"', 'dept: "품질 보증"') + "# 1 Purpose {#b-h001}\n"
+    ko = FRONT_KO.replace('title: "원료 칭량"', 'title: "Weigh the raw materials"') + "# 1 목적 {#b-h001}\n"
+    from app.pairs import build_pair_side
+
+    from_en = list_found(check_pairs(build_pair_side("en", en), build_pair_side("ko", ko)))
+    from_ko = list_found(check_pairs(build_pair_side("ko", ko), build_pair_side("en", en)))
+
+    assert from_en == [("pair_wrong_lang", "warn", {"field": "title"}), ("pair_wrong_lang", "warn", {"field": "dept"})]
+    assert from_ko == [("pair_wrong_lang", "warn", {"field": "title"})]  # dept "품질보증"은 한국어 쪽에서는 맞는 언어
+
+
+def test_header_with_the_same_value_on_both_sides_is_quiet() -> None:
+    same = FRONT_EN.replace('title: "Weighing"', 'title: "칭량 Weighing 절차"')
+    other = FRONT_KO.replace('title: "원료 칭량"', 'title: "칭량 Weighing 절차"')
+    from app.pairs import build_pair_side
+
+    assert check_pairs(build_pair_side("en", same + "x\n"), build_pair_side("ko", other + "x\n")) == []
+
+
+def test_header_is_not_read_when_a_header_is_broken() -> None:
+    from app.pairs import build_pair_side
+
+    broken = "---\ntitle: [\n---\n\n본문\n"
+    en = build_pair_side("en", FRONT_EN.replace('title: "Weighing"', 'title: "칭량 절차"') + "x\n")
+
+    assert [i.code for i in check_pairs(en, build_pair_side("ko", broken)) if i.code == "pair_wrong_lang"] == []
+
+
+def test_wrong_lang_text_predicate() -> None:
+    assert is_wrong_lang_text("열 개씩", "en") and not is_wrong_lang_text("ten items", "en")
+    assert is_wrong_lang_text("Weigh the sample now", "ko") and not is_wrong_lang_text("Weigh the sample 시료", "ko")
+    assert not is_wrong_lang_text("anything", "fr")
