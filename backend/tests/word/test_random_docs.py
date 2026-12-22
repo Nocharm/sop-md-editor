@@ -32,7 +32,8 @@ def list_table_heads(source: str) -> str:
 
 
 def find_wrong_tokens(doc: RandomDoc, draft: ImportDraft) -> list[str]:
-    """한 번씩 있지 않은 글 — 두 언어로 갈렸으면 한 원문에만 있거나, 두 원문의 같은 블록(함께 쓰는 표 · 그림)에 있어야 한다."""
+    """한 번씩 있지 않은 글 — 두 언어로 갈렸으면 한 원문에만 있거나, 두 원문의 같은 블록(함께 쓰는 표 · 그림)에 있어야 한다. 어느 세트의 것인지 몰라 두 세트에 둔
+    블록(pair.both_sets)의 글만 두 블록에 있다."""
     wrong: list[str] = []
     places: dict[str, set[str]] = {token: set() for token in doc.tokens}
     for source in draft.sources:
@@ -43,7 +44,9 @@ def find_wrong_tokens(doc: RandomDoc, draft: ImportDraft) -> list[str]:
             blocks.update(unit.block_id for unit in units if token in unit.text)
             if count > 1 and count != heads.count(token):
                 wrong.append(token)
-    return [*wrong, *(token for token, blocks in places.items() if len(blocks) != 1)]
+    twins = {tuple(sorted(blocks)) for blocks in places.values() if len(blocks) == 2}
+    allowed = twins if len(twins) <= dict(draft.counts).get("pair.both_sets", 0) else set()
+    return [*wrong, *(token for token, blocks in places.items() if len(blocks) != 1 and tuple(sorted(blocks)) not in allowed)]
 
 
 def list_table_rows(source: str) -> list[list[str]]:

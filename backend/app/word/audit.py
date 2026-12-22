@@ -53,7 +53,7 @@ REPORT_LEVELS: Mapping[str, str] = {
     "step_head_dropped": MUST,  # 단계 표를 풀며 버린 머리 행
     "lang_columns_opened": MUST,  # 국문 | 영문 두 열로 보고 푼 표
     "layout_guessed": MUST,  # 언어 배치의 근거가 모자란다(count = 적은 쪽 언어의 블록 수)
-    "pair_check": MUST,  # 번역 짝이 없거나 확실하지 않은 블록이 든 조항 — 그 조항의 다른 짝도 틀렸을 수 있다(count = 그런 블록 수)
+    "pair_check": MUST,  # 번역 짝이 없거나 확실하지 않은 블록이 든 조항 — 그 조항의 다른 짝도 틀렸을 수 있다. 번호가 밀렸을 수 있는 조항도(count = 그런 블록 수)
     "head_line_dropped": NOTE,  # 문서 머리(번호 · 제목)로 옮긴 본문 앞 줄
     "toc_dropped": NOTE,
     "header_footer_dropped": NOTE,
@@ -131,16 +131,9 @@ def count_shown_objects(tree: DocTree) -> Counter[str]:
     return counts
 
 
-def merge_units(sides: Mapping[str, Sequence[Unit]], order: Mapping[str, int], shared: AbstractSet[str]) -> list[Unit]:
-    """언어마다의 글을 Word 차례의 한 줄기로 — 표지는 "언어:표지"가 된다(order의 열쇠도). 한 문단 · 한 칸에 두 언어를 쓴 글이 다시 이웃해야 이어 볼 수 있다.
-
-    Word에 하나뿐인데 두 원문에 넣은 블록(shared)의 똑같은 글은 하나로 센다 — 사본이 다른 자리에서 잃어버린 같은 글을 가려 주지 않게.
-    """
-    own = {(unit.block_id, unit.cell, unit.text) for unit in sides.get("ko", ())}
-    units = [
-        (replace(unit, block_id=f"{lang}:{unit.block_id}"), lang) for lang, side in sides.items() for unit in side
-        if lang == "ko" or unit.block_id not in shared or (unit.block_id, unit.cell, unit.text) not in own
-    ]
+def merge_units(sides: Mapping[str, Sequence[Unit]], order: Mapping[str, int]) -> list[Unit]:
+    """언어마다의 글을 Word 차례의 한 줄기로 — 표지는 "언어:표지"가 된다(order의 열쇠도). 한 문단 · 한 칸에 두 언어를 쓴 글이 다시 이웃해야 이어 볼 수 있다."""
+    units = [(replace(unit, block_id=f"{lang}:{unit.block_id}"), lang) for lang, side in sides.items() for unit in side]
     units.sort(key=lambda item: (order.get(item[0].block_id, -1), item[0].cell, item[1] != "ko"))
     return [unit for unit, _ in units]
 

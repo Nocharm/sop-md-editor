@@ -29,7 +29,8 @@ from app.word.reader import read_word
 from app.word.text import OBJECT_MARK, Finding, InlineReader
 from app.word.types import WordLimits
 from tests.word import docx_factory as f
-from tests.word.converting import convert
+from tests.word.converting import convert, list_codes
+from tests.word.number_cases import CASES, build_case
 from tests.word.pair_docs import DOCS, build_doc
 from tests.word.random_docs import build_random_doc
 from tests.word.shapes import BULLET, CLAUSE, MEDIA, PAREN, STYLES, build_shapes, cell, icon, lists, order_nums, para, row, sup, table
@@ -142,21 +143,45 @@ def test_two_sources_are_read_back_in_word_order() -> None:
     """한 문단에 줄을 바꿔 쓴 두 언어는 두 원문으로 갈라진 뒤에도 이웃해야 이어 볼 수 있다."""
     sides = {"en": [Unit("Close the valve.", "b-0001"), Unit("Record it.", "b-0002")], "ko": [Unit("밸브를 닫는다.", "b-0001"), Unit("기록한다.", "b-0002")]}
 
-    units = merge_units(sides, {"ko:b-0001": 0, "en:b-0001": 1, "ko:b-0002": 2, "en:b-0002": 3}, set())
+    units = merge_units(sides, {"ko:b-0001": 0, "en:b-0001": 1, "ko:b-0002": 2, "en:b-0002": 3})
 
     assert [(unit.block_id, unit.text) for unit in units] == [("ko:b-0001", "밸브를 닫는다."), ("en:b-0001", "Close the valve."), ("ko:b-0002", "기록한다."), ("en:b-0002", "Record it.")]
     assert find_lost(["밸브를 닫는다. Close the valve.", "기록한다. Record it."], units) == []
     assert find_lost(["밸브를 닫는다. Close the valve. Twice."], units) == [("밸브를 닫는다. Close the valve. Twice.", "ko:b-0001")]
 
 
-def test_a_block_put_in_both_sources_counts_once() -> None:
-    """두 원문의 사본이 다른 자리에서 사라진 같은 글을 가려 주면 안 된다."""
-    cells = [Unit("온도", "b-0001", cell=0), Unit("25 °C", "b-0001", cell=1)]
+@pytest.mark.parametrize("lang", ["ko", "en"])
+@pytest.mark.parametrize(
+    ("name", "text", "block_ids"),
+    [
+        ("sets_en_ko", "New document", {"ko": "b-0002", "en": "b-0002"}),  # 두 언어가 함께 쓰는 표
+        ("ko_en_halves", "Synthetic filter change", {"ko": "b-0009", "en": "b-0001"}),  # 어느 세트의 것인지 몰라 두 세트에 둔 줄
+    ],
+)
+def test_a_text_put_in_both_sources_must_be_in_each_of_them(name: str, text: str, block_ids: dict[str, str], lang: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """두 원문을 합쳐 보면 한쪽에서 사라진 글을 다른 쪽의 사본이 가린다 — 사라진 원문의 그 블록을 가리켜 알린다."""
+    data = build_doc(name) if name in DOCS else build_case(CASES[name])
 
-    units = merge_units({"en": cells, "ko": cells}, {"ko:b-0001": 0, "en:b-0001": 0}, {"b-0001"})
+    def cut(sides: dict[str, list[Unit]], order: dict[str, int]) -> list[Unit]:
+        return merge_units({side: [unit for unit in units if side != lang or unit.text != text] for side, units in sides.items()}, order)
 
-    assert [unit.block_id for unit in units] == ["ko:b-0001"] * 2
-    assert find_lost(["온도", "25 °C", "온도"], units) == [("온도", "ko:b-0001")]
+    assert "text_lost" not in list_codes(convert(data))
+    monkeypatch.setattr(convert_module, "merge_units", cut)
+
+    assert [(item.lang, item.block_id, item.text) for item in convert(data).report if item.code == "text_lost"] == [(lang, block_ids[lang], text)]
+
+
+def test_a_copy_does_not_stand_in_for_the_same_text_lost_elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    """함께 쓰는 표의 "온도"가 두 원문에 하나씩 있어도, 본문의 "온도"가 사라진 것은 다른 일이다."""
+    body = "".join(f.p(text, "Heading1" if text[0].isdigit() else "") for text in ("1 기준", "1 Limits", "아래 표를 본다.", "See the table below.", "온도", "Temperature", "값을 적는다.", "Write the value."))
+    data = f.build_docx(body + table(2, row("온도", "25 °C")), styles=STYLES)
+
+    def cut(sides: dict[str, list[Unit]], order: dict[str, int]) -> list[Unit]:
+        return merge_units({side: [unit for unit in units if unit.block_id != "b-0003"] for side, units in sides.items()}, order)
+
+    monkeypatch.setattr(convert_module, "merge_units", cut)
+
+    assert sorted((item.text, item.count) for item in convert(data).report if item.code == "text_lost") == [("Temperature", 11), ("온도", 2)]
 
 
 @pytest.mark.parametrize(
@@ -215,7 +240,8 @@ def test_every_line_taken_out_or_altered_is_noticed(name: str, monkeypatch: pyte
             if unit.block_id in options["auto_numbered"] and len(damaged) == len(units) and unit.text.partition(" ")[2] == other.text.partition(" ")[2]:
                 continue  # 짝에게서 물려받은 번호 — Word의 그 줄에는 없다(번호가 어긋나면 짝 검사가 막는다)
             is_from_word = bool(words & {*unit.text.split(), unit.label, unit.label.rstrip("."), unit.label.replace(".", ")")})  # 우리가 넣은 줄표 · 자리 글은 Word에 없다
-            is_repeated = any(sum(part in other.text for other in units) > 1 for part in unit.text.split(" / ")) and unit.label == ""  # 가로로 합친 머리 글은 열마다 되풀이된다
+            mates = [other.text for other in units if other.block_id == unit.block_id]
+            is_repeated = any(sum(part in text for text in mates) > 1 for part in unit.text.split(" / ")) and unit.label == ""  # 가로로 합친 머리 글은 열마다 되풀이된다
             if is_from_word and not is_repeated and not find_lost(raw, damaged, **options):  # type: ignore[arg-type]
                 missed.append(what)
     assert missed == []

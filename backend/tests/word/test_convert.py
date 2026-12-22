@@ -31,7 +31,9 @@ REPORTS = {
         ("step_head_dropped", "en", "b-0033", "Activity | Description", 1), ("step_head_dropped", "ko", "b-0033", "단위 업무 | 세부 업무 내용", 1),
         ("copied_to_both", "", "", COVER_TEXT, 1), ("toc_dropped", "", "", "1. 목적 2", 6), ("header_footer_dropped", "", "", "Standard Operating Procedure SOP-QA-7001 Ver. 31.0", 2),
     ],
-    "SHAPE_2_auto_number_interleaved": [("copied_to_both", "", "", COVER_TEXT, 5), ("number_restyled", "", "", "1) · 2) · 3)", 3)],
+    "SHAPE_2_auto_number_interleaved": [
+        ("pair_check", "ko", "b-0020", "3.2 점검", 1), ("copied_to_both", "", "", COVER_TEXT, 5), ("number_restyled", "", "", "1) · 2) · 3)", 3),  # 칸마다 "로터 Rotor"인 표를 가른 것은 짐작이다
+    ],
     "SHAPE_3_ko_en_two_columns": [
         ("copied_to_both", "", "", "용어 Term 뜻 Definition 영점 Zero 표시가 0인 상태 The display shows 0", 1), ("head_line_dropped", "", "", "SOP-QA-7003 저울 사용 / Balance use", 1),
     ],
@@ -142,6 +144,9 @@ COVER = table(2, row("Document No.", "Ver."), row("SOP-QA-0002", "2.0"), row("�
         (COVER, [], "SOP-QA-0003 파일 제목 v3.0.docx", {"doc_no": ("SOP-QA-0002", "cover"), "rev": ("2.0", "cover"), "title": ("표지 제목", "cover")}),
         (f.p("본문"), [], "WI-QA-0003_파일_제목_v3.0.docx", {"doc_no": ("WI-QA-0003", "file_name"), "rev": ("3.0", "file_name"), "title": ("파일 제목", "file_name"), "type": ("WI", "file_name")}),
         (f.p("SOP-QA-0004 저울 사용", "Title"), [], "x.docx", {"doc_no": ("SOP-QA-0004", "line"), "title": ("저울 사용", "title")}),
+        (f.p("SOP-QA-0004 - 저울 사용", "Title"), [], "", {"title": ("저울 사용", "title")}),
+        (f.p("SOP-QA-0004 -20 °C 보관", "Title"), [], "", {"title": ("-20 °C 보관", "title")}),  # 숫자 앞의 줄표는 가름표가 아니라 영하다
+        (f.p("저울 사용 / Balance use", "Title") + f.p("Balance use", "Title"), [], "", {"title": ("저울 사용 / Balance use", "title")}),
         (f.p("본문"), [f.p("작업 지침서")], "", {"doc_no": ("", ""), "title": ("", ""), "rev": ("", ""), "dept": ("", ""), "type": ("WI", "header")}),
     ],
 )

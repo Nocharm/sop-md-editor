@@ -12,7 +12,21 @@ from dataclasses import dataclass, field, replace
 
 from app.word.bilingual import HANGUL_RE, LENGTH_RATE, SplitLine, count_words, split_line
 from app.word.blocks import Block
-from app.word.pairing import Row, Strand, group_neighbors, pair_neighbors, pair_sets, score_pair, share_block
+from app.word.pairing import (
+    WEAK_SCORE,
+    WINDOW,
+    Row,
+    Strand,
+    align,
+    group_neighbors,
+    is_same_table,
+    measure_likeness,
+    pair_neighbors,
+    pair_sets,
+    read_section,
+    score_pair,
+    share_block,
+)
 from app.word.text import DOC_NO_LINE_RE, Finding, detect_lang, make_pieces, read_plain
 
 KO_ONLY, EN_ONLY, SETS_KO_EN, SETS_EN_KO, INTERLEAVED, COLUMNS = "ko_only", "en_only", "sets_ko_en", "sets_en_ko", "interleaved", "columns"
@@ -26,6 +40,7 @@ HALVES_PURITY = 0.65  # 앞뒤의 조항 번호가 거의 같거나 언어 절�
 PLAIN_PURITY = 0.9  # 번호로 확인할 수 없는 자리의 순도 — 번호가 있어도 이만큼이면 확신한다
 OWN_SHARE = 0.4  # 세트 하나에서 제 언어의 비율 — 한 언어 문서에서 번호가 되풀이된 자리를 세트로 보지 않게
 SAME_NUMBERS = 0.8  # 두 세트의 조항 번호가 거의 같다고 볼 비율(많은 쪽에 견줌)
+MIN_LIKENESS = 0.95  # 짝들의 평균 글 점수 — 번역인 두 세트는 대개 1.5를 넘고(열 줄 남짓한 문서도 1.0), 장 번호만 같은 남남(국문 절차 + 영문 장비 설명서)은 0.3쯤이다
 HEADING_WEIGHT = 0.34  # 언어를 셀 때 제목 하나의 무게(문단 = 1) — 본문은 국문인데 제목만 영어인 세트가 흔하다
 # 연달아
 MIN_SHARE = 0.15  # 적은 쪽 언어의 줄이 이보다 적으면 한 언어 문서다
@@ -54,6 +69,11 @@ class Layout:
         """만들 원문의 언어 — PDF가 찍는 차례(영어 → 국문)."""
         return {KO_ONLY: ("ko",), EN_ONLY: ("en",)}.get(self.name, ("en", "ko"))
 
+    @property
+    def has_sets(self) -> bool:
+        """앞뒤로 두 세트인가 — 언어마다 번호를 따로 센다."""
+        return self.name in _SET_ORDERS
+
 
 def split_languages(blocks: Sequence[Block], *, pinned: str | None = None, has_halves: bool = False) -> tuple[Layout, list[Row]]:
     """블록 줄기 → (배치, 번역 짝의 행). pinned는 사람이 고른 배치, has_halves는 문서에 언어 절반을 가르는 스타일 · 책갈피가 있는지."""
@@ -63,8 +83,10 @@ def split_languages(blocks: Sequence[Block], *, pinned: str | None = None, has_h
         return Layout(pinned, counts=counts), _make_single_rows(strands, pinned)
     halves = _find_halves(strands, _SET_ORDERS.get(pinned or ""), has_halves=has_halves) if pinned in (None, *_SET_ORDERS) else None
     if halves is not None:
-        counts["layout.set_purity"] = round(halves.purity * 100)
-        return Layout(halves.name, pinned is not None or halves.is_sure, counts), _pair_halves(strands, halves)
+        rows = _pair_halves(strands, halves)
+        likeness = measure_likeness(rows)
+        counts.update({"layout.set_purity": round(halves.purity * 100), "layout.likeness": max(round(likeness * 100), 0)})
+        return Layout(halves.name, pinned is not None or halves.is_sure and likeness >= MIN_LIKENESS, counts), rows
     lines = _split_lines(strands, takes_all=False)
     columns, plain = ([strand for strand in lines if bool(strand.block.pair_row) is is_column] for is_column in (True, False))
     has_columns = len({strand.block.pair_row for strand in columns}) > sum(bool(strand.lang) for strand in plain)
@@ -103,7 +125,8 @@ def _read_block_lang(block: Block) -> str:
         return block.lang
     if block.table is None:
         return _read_text_lang(read_plain(block.pieces) or " ".join([*map(read_plain, block.captions), *block.texts]))
-    votes = Counter(_read_text_lang(" ".join(map(read_plain, cell.lines))) for row in block.table.rows for cell in row)
+    texts = [" ".join(map(read_plain, cell.lines)) for row in block.table.rows for cell in row]
+    votes = Counter(_read_text_lang(text) for text in texts if HANGUL_RE.search(text) or count_words(text))  # "20 °C" · "10 min"은 어느 언어도 아니다 — 세면 국문 규격 표가 영문이 된다
     return "en" if votes["en"] > votes["ko"] else "ko" if votes["ko"] else ""
 
 
@@ -130,7 +153,8 @@ def _read_text_lang(text: str) -> str:
 class _Halves:
     name: str
     start: int  # 첫 세트의 첫 블록 — 그 앞(표지 · 변경 요약)은 두 언어가 함께 쓴다
-    middle: int  # 둘째 세트의 첫 블록
+    end: int  # 첫 세트가 끝나는 자리
+    middle: int  # 둘째 세트의 첫 블록 — end보다 앞이면 그 사이의 줄은 어느 세트의 것인지 몰라 두 세트에 다 둔다
     purity: float
     is_sure: bool
 
@@ -149,9 +173,9 @@ def _find_halves(strands: Sequence[Strand], order: tuple[str, str] | None, *, ha
             continue
         if not order and cut.overlap < 0.5:
             return None  # 앞은 1 ~ 5장, 뒤는 6 ~ 9장 — 언어가 바뀌었을 뿐 번역이 아니다
-        start, middle = _find_starts(strands, cut.start, cut.at, cut.langs)
+        start, end, middle = _find_starts(strands, cut.start, cut.at, cut.langs)
         name = next(name for name, langs in _SET_ORDERS.items() if langs == cut.langs)
-        return _Halves(name, start, middle, cut.purity, has_halves or is_restart and cut.purity >= (RESTART_PURITY if has_same else PLAIN_PURITY))
+        return _Halves(name, start, end, middle, cut.purity, has_halves or is_restart and cut.purity >= (RESTART_PURITY if has_same else PLAIN_PURITY))
     return None
 
 
@@ -213,33 +237,78 @@ def _weigh(strand: Strand) -> float:
     return {"heading": HEADING_WEIGHT, "para": 1.0, "table": 1.0}.get(strand.block.kind, 0.0)
 
 
-def _find_starts(strands: Sequence[Strand], first: int, second: int, langs: tuple[str, str]) -> tuple[int, int]:
-    """두 세트가 정말 시작하는 자리 — 첫 조항 앞의 세트 표지("Process Flow" · 문서 이름)까지. first · second는 두 세트의 첫 조항이다.
+def _find_starts(strands: Sequence[Strand], first: int, second: int, langs: tuple[str, str]) -> tuple[int, int, int]:
+    """(첫 세트의 시작, 첫 세트의 끝, 둘째 세트의 시작) — first · second는 두 세트의 첫 조항이다.
 
-    둘째 세트에 제 표지가 있으면 첫 세트 앞의 같은 표지는 첫 세트의 것이고, 없으면 앞의 표지는 모두 두 언어가 함께 쓴다.
+    둘째 세트의 첫 조항 바로 앞에 있는 줄은 그 세트의 표지("Process Flow" · 문서 이름)일 수도, 앞 세트의 마지막 줄(영어 참고 목록)일 수도 있다. 앞의 표지와 둘째 세트의
+    마지막 조항에 맞춰 보고 짝이 더 생기는 쪽에 둔다. 그래도 모르는 줄은 두 세트에 다 둔다 — 한 언어에서 조용히 사라지는 것보다 사람이 하나를 지우는 것이 낫다.
     """
+    low = second
+    while low - 1 > first and _can_open_set(strands[low - 1], langs[1]):
+        low -= 1
+    region = strands[low:second]
+    covers = _match_covers(strands[:first], region, langs)
+    tails = _match_tails(strands, first, low, second, langs)
+    gains = [len(covers) + sum(strand.block.is_title and index not in covers for index, strand in enumerate(region))]  # 모두 둘째 세트의 표지로 볼 때 생기는 짝 — 제목 줄은 짝이 머리 칸에 있다
+    for index, strand in enumerate(region):
+        gains.append(gains[-1] + (index in tails) - (index in covers or strand.block.is_title))
+    best = [index for index, gain in enumerate(gains) if gain == max(gains)]
+    low_cut, high_cut = best[0], best[-1]
+    if low_cut == 0 and strands[low - 1].block.kind == "heading":
+        low_cut = high_cut  # 앞 세트 마지막 제목의 본문이다(약어 목록)
+    while low_cut < high_cut and region[low_cut].block.kind not in _TEXT_KINDS:
+        low_cut += 1  # 앞 세트 끝의 표 · 그림이다
+    return min((cover for index, cover in covers.items() if index >= low_cut), default=first), low + high_cut, low + low_cut
 
-    def is_twin_cover(offset: int) -> bool:
-        if first - offset < 0 or second - offset <= first:
-            return False
-        a, b = strands[first - offset], strands[second - offset]
+
+def _can_open_set(strand: Strand, lang: str) -> bool:
+    """lang 세트의 표지일 수 있는 블록인가 — 그 언어의 글이거나 표 · 그림이다. "20 ~ 25 °C" · "FRM-QA-0001"처럼 어느 언어도 아닌 줄은 앞 조항의 값이다."""
+    if strand.lang not in (lang, ""):
+        return False
+    return strand.block.kind not in _TEXT_KINDS or lang == "ko" or count_words(strand.traits.text) > 0
+
+
+def _score_sides(first: Strand, second: Strand, langs: tuple[str, str]) -> float | None:
+    """앞 세트의 블록과 둘째 세트의 블록이 짝일 점수 — 경계를 정하는 근거라, 차례로만 짝인 것(WEAK_SCORE 아래)은 짝으로 보지 않는다."""
+    value = score_pair(second, first) if langs[1] == "en" else score_pair(first, second)
+    return value if value is not None and value >= WEAK_SCORE else None
+
+
+def _match_covers(cover: Sequence[Strand], region: Sequence[Strand], langs: tuple[str, str]) -> dict[int, int]:
+    """region의 자리 → 짝인 앞 표지의 자리. 표지 표는 모양이 흔하니 글이 같거나 두 세트의 언어로 하나씩일 때만 짝이다."""
+
+    def score(row: int, col: int) -> float | None:
+        a, b = cover[row], region[col]
         is_translated = a.lang != b.lang and a.lang in (langs[0], "") and b.lang in (langs[1], "")
-        return a.block.kind == b.block.kind and (a.traits.text == b.traits.text or is_translated)
+        return _score_sides(a, b, langs) if is_translated or a.traits.text == b.traits.text else None
 
-    twins = next(offset for offset in itertools.count() if not is_twin_cover(offset + 1))
-    middle = second
-    while middle - 1 > first and strands[middle - 1].lang in (langs[1], ""):
-        middle -= 1
-    while middle < second and strands[middle].block.kind not in _TEXT_KINDS:
-        middle += 1  # 앞 세트 끝의 표 · 그림이다
-    if strands[middle - 1].block.kind == "heading":
-        middle = second  # 앞 세트 마지막 제목의 본문이 다른 언어다(약어 목록)
-    middle = min(middle, second - twins)
-    return first - min(twins, second - middle), middle
+    return {col: row for row, col, _ in align(len(cover), len(region), score)}
+
+
+def _match_tails(strands: Sequence[Strand], first: int, low: int, second: int, langs: tuple[str, str]) -> set[int]:
+    """strands[low:second] 가운데 앞 세트 마지막 조항의 줄로 보면 둘째 세트의 같은 조항에 짝이 있는 것(low부터 센 자리)."""
+    head = next((index for index in range(low - 1, first - 1, -1) if strands[index].block.kind == "heading"), None)
+    if head is None:
+        own, twin = strands[max(first, low - WINDOW // 2) : low], strands[max(second, len(strands) - WINDOW // 2) :]
+    else:
+        section = read_section(strands[head].block)
+        others = [index for index in range(second, len(strands)) if strands[index].block.kind == "heading"]
+        at = next((index for index in others if read_section(strands[index].block) == section), None) if section else next(reversed(others), None)
+        if at is None:
+            return set()
+        own, twin = strands[head + 1 : low], strands[at + 1 : next((index for index in others if index > at), len(strands))]
+    lines = [*own, *strands[low:second]]
+    return {row - len(own) for row, _, _ in align(len(lines), len(twin), lambda row, col: _score_sides(lines[row], twin[col], langs)) if row >= len(own)}
 
 
 def _pair_halves(strands: Sequence[Strand], halves: _Halves) -> list[Row]:
-    first, second = strands[halves.start : halves.middle], strands[halves.middle :]
+    first, second = list(strands[halves.start : halves.end]), list(strands[halves.middle :])
+    for index in range(halves.end - halves.middle):  # 두 세트에 다 두는 줄 — 까닭은 한 번만 알린다
+        second[index] = replace(second[index], block=replace(second[index].block, findings=[], inserted=[], is_copy=True))
+    if halves.name == SETS_KO_EN:
+        last = next((index for index in range(len(second), 0, -1) if second[index - 1].lang == "en"), 0)
+        stray = next((index for index in range(last, len(second)) if second[index].lang == "ko" and second[index].block.kind in _TEXT_KINDS), len(second))
+        first, second = [*first, *second[stray:]], second[:stray]  # 영문 세트 뒤에 붙은 국문 부록은 국문의 것이다
     en, ko = (second, first) if halves.name == SETS_KO_EN else (first, second)
     return [*(share_block(strand.block) for strand in strands[: halves.start]), *_share_tail(pair_sets(en, ko), _SET_ORDERS[halves.name][1])]
 
@@ -263,21 +332,27 @@ def _share_tail(rows: list[Row], lang: str) -> list[Row]:
 
 
 def _split_lines(strands: Sequence[Strand], *, takes_all: bool) -> list[Strand]:
-    """한 줄에 두 언어가 든 문단을 두 칸으로 가르고, 이웃한 짝을 묶는다 — 배치를 정하기 전에는 확실한 문단만, 정한 뒤(takes_all)에는 제목과 짧은 줄도."""
+    """한 줄에 두 언어가 든 문단을 두 칸으로 가르고, 이웃한 짝을 묶는다 — 배치를 정하기 전에는 확실한 문단만, 정한 뒤(takes_all)에는 제목과, 줄마다 두 언어를 쓴 문서면
+    짧은 줄도. 짐작으로 가른 것은 그렇게 적어 둔다(is_guess) — 이름을 번역으로 보면 값이 국문에서 빠진다."""
+    lead = _find_lead(strands)
     parts = [_split_strand(strand) for strand in strands]
     paragraphs = [part for strand, part in zip(strands, parts, strict=True) if strand.block.kind == "para" and strand.lang == "ko"]
-    is_inline = sum(part is not None for part in paragraphs) >= max(TWIN_SHARE * len(paragraphs), MIN_SET)  # 줄마다 두 언어를 쓴 문서 — 짧은 줄도 그렇게 읽는다
+    is_inline = sum(part is not None and not part.keeps_all for part in paragraphs) >= max(TWIN_SHARE * len(paragraphs), MIN_SET)
+    orders = Counter(part.is_ko_first for part in parts if part is not None and part.is_sure)
+    is_ko_led = orders[True] >= orders[False]
     ties = itertools.count(-1, -1)  # 두 열 표의 행 번호(양수)와 겹치지 않게
     out: list[Strand] = []
     for index, (strand, part) in enumerate(zip(strands, parts, strict=True)):
-        following = next((item for item in strands[index + 1 : index + 4] if item.lang and item.block.kind in _TEXT_KINDS), None)
-        has_own_line = following is not None and following.lang == "en" and _is_twin(following, strand)  # 번역이 다음 줄에 따로 있으면 이 줄의 영문은 이름이다
-        if part is not None and not has_own_line and (takes_all or strand.block.kind == "para" and (is_inline or part.is_sure)):
-            tie = next(ties)
-            out.extend(Strand(block, block.lang, tie, is_guess=not (is_inline or part.is_sure)) for block in _halve_block(strand.block, part))
-        else:
+        is_line = strand.block.kind == "para"
+        can_split = part is not None and (takes_all or is_line) and (part.is_sure or (is_inline or not is_line) and part.is_ko_first is is_ko_led)  # 국문이 앞서는 문서의 "Filter 교체"는 영어로 시작하는 국문이다
+        if part is None or not can_split or _has_own_line(strands, index, lead):
             out.append(replace(strand))
+            continue
+        tie = next(ties)
+        out.extend(Strand(block, block.lang, tie, is_guess=not part.is_sure) for block in _halve_block(strand.block, part))
     _tie_twins(out, ties)
+    if takes_all:
+        _tie_repeats(out, ties, lead or "ko")
     return out
 
 
@@ -285,6 +360,15 @@ def _split_strand(strand: Strand) -> SplitLine | None:
     block = strand.block
     is_line = block.kind in _TEXT_KINDS and strand.lang == "ko" and not strand.tie and not block.inserted
     return split_line(block.pieces) if is_line else None
+
+
+def _has_own_line(strands: Sequence[Strand], index: int, lead: str) -> bool:
+    """번역이 바로 곁의 줄에 따로 있나 — 있으면 이 줄의 영문은 이름이거나 되풀이다("1 Purpose" 다음의 "1 목적 (Purpose)"). 앞선 언어가 영어면 앞줄을 본다."""
+    sides = [strands[index + 1 : index + 4]] if lead != "en" else []
+    if lead != "ko":
+        sides.append(strands[max(index - 3, 0) : index][::-1])
+    nearest = (next((strand for strand in side if strand.lang and strand.block.kind in _TEXT_KINDS), None) for side in sides)
+    return any(strand is not None and strand.lang == "en" and _is_twin(strand, strands[index]) for strand in nearest)
 
 
 def _halve_block(block: Block, part: SplitLine) -> tuple[Block, Block]:
@@ -297,17 +381,68 @@ def _halve_block(block: Block, part: SplitLine) -> tuple[Block, Block]:
 
 
 def _tie_twins(lines: Sequence[Strand], ties: Iterator[int]) -> None:
-    """바로 이웃한 두 칸이 번역 짝임이 확실한 것 — 번호가 같은 두 언어의 제목, 문서 번호가 같은 참조 줄."""
-    texts = [strand for strand in lines if strand.block.kind in _TEXT_KINDS]
-    for a, b in itertools.pairwise(texts):
-        if a.tie or b.tie:
+    """바로 이웃한 두 칸이 번역 짝임이 확실한 것 — 번호가 같은 두 언어의 제목."""
+    for a, b in itertools.pairwise(lines):
+        if not a.tie and not b.tie and _is_same_clause(a, b):
+            a.tie = b.tie = next(ties)
+
+
+def _is_same_clause(a: Strand, b: Strand) -> bool:
+    """번호가 같은 두 언어의 제목인가."""
+    return bool(a.block.parts) and a.block.parts == b.block.parts and {a.lang, b.lang} == {"ko", "en"}
+
+
+def _tie_repeats(lines: Sequence[Strand], ties: Iterator[int], lead: str) -> None:
+    """언어마다 한 번씩 적은 같은 것 — 표 둘(국문 표의 이름이 거의 영어라도) · 값과 참조 줄 · 그림. 하나로 보고 두 원문에 다 넣으면 원문마다 두 벌이 된다."""
+    other = "ko" if lead == "en" else "en"
+    for a, b in itertools.pairwise(lines):
+        if a.tie or b.tie or a.block.kind != b.block.kind:
             continue
-        numbers = [found.group().strip() for strand in (a, b) if (found := DOC_NO_LINE_RE.match(strand.traits.text))]
-        if len(numbers) == 2 and numbers[0] == numbers[1] and {a.lang, b.lang} == {"ko", ""}:
-            a.lang, b.lang = a.lang or "en", b.lang or "en"
-        elif not a.block.parts or a.block.parts != b.block.parts or {a.lang, b.lang} != {"ko", "en"}:
+        if a.block.kind == "table" and a.traits.is_ko != b.traits.is_ko and is_same_table(a, b):
+            a.lang, b.lang = ("ko", "en") if a.traits.is_ko else ("en", "ko")
+        elif a.lang == b.lang and (not a.lang or a.block.kind != "para") and _is_same(a, b):
+            a.lang, b.lang = lead, other
+        else:
             continue
         a.tie = b.tie = next(ties)
+    for is_break, group in itertools.groupby(lines, key=lambda strand: strand.block.kind == "heading"):
+        if not is_break:
+            _tell_sides(list(group), lead, other)
+
+
+def _tell_sides(lines: Sequence[Strand], lead: str, other: str) -> None:
+    """한 조항 안에서 국문 줄들 뒤에 영문 줄들이 몰린 문서 — 참조 줄이 두 무리에 하나씩 있거나, 같은 차례로 두 번 이어지거나, 같은 문서 번호의 국문 줄이 있으면
+    두 언어가 함께 쓰는 것이 아니라 언어마다의 것이다."""
+    side = ""
+    spots: dict[str, list[Strand]] = {"ko": [], "en": []}
+    run: list[Strand] = []
+    for strand in [*lines, None]:
+        if strand is not None and not strand.lang and not strand.tie:
+            run.append(strand)
+            if side:
+                spots[side].append(strand)
+            continue
+        half = len(run) // 2
+        if half and len(run) == 2 * half and all(map(_is_same, run[:half], run[half:])):
+            for index, item in enumerate(run):
+                item.lang = lead if index < half else other
+        run = []
+        side = strand.lang if strand is not None and strand.lang else side
+    for a in spots["ko"]:
+        b = next((strand for strand in spots["en"] if not strand.lang and _is_same(a, strand)), None) if not a.lang else None
+        if b is not None:
+            a.lang, b.lang = "ko", "en"
+    numbers = {found.group().strip() for strand in lines if strand.lang == "ko" and not strand.tie and (found := DOC_NO_LINE_RE.match(strand.traits.text))}
+    for strand in lines:
+        if not strand.lang and not strand.tie and count_words(strand.traits.text) and (found := DOC_NO_LINE_RE.match(strand.traits.text)) and found.group().strip() in numbers:
+            strand.lang = "en"  # "SOP-QA-0004 기록 관리"의 영문 줄 — 이름만 옮긴 참조 줄은 어느 언어도 아닌 것으로 읽힌다
+
+
+def _is_same(a: Strand, b: Strand) -> bool:
+    """두 블록이 글 · 모양 · 그림까지 같은가."""
+    images = [strand.block.image.key if strand.block.image is not None else "" for strand in (a, b)]
+    is_alike = a.block.kind == b.block.kind and a.traits.text == b.traits.text and images[0] == images[1] and a.block.table == b.block.table
+    return is_alike and bool(a.traits.text or images[0])
 
 
 def _is_twin(a: Strand, b: Strand) -> bool:
@@ -323,7 +458,7 @@ def _find_lead(lines: Sequence[Strand]) -> str:
     texts = [strand for strand in lines if strand.lang and strand.block.kind in _TEXT_KINDS]
     votes: Counter[str] = Counter()
     for before, a, b in zip([None, *texts], texts, texts[1:], strict=False):
-        is_tied = a.tie != 0 and a.tie == b.tie
+        is_tied = _is_same_clause(a, b) or a.tie != 0 and a.tie == b.tie
         if not is_tied and not _is_twin(a, b):
             continue
         is_first = before is None or before.block.kind == "heading"

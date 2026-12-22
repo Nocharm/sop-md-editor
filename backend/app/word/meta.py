@@ -25,7 +25,7 @@ _FILE_REV_RE = re.compile(r"(?<![A-Za-z0-9])(?:v|ver|rev|r)\.?\s?(\d{1,3}(?:\.\d
 _REV_VALUE_RE = re.compile(r"\d{1,3}(?:\.\d{1,3})?|[A-Z]")
 _WI_WORDS_RE = re.compile(r"\bWI\b|Work\s*Instruction|작업\s*지[침시]서?", re.IGNORECASE)
 _SOP_WORDS_RE = re.compile(r"\bSOP\b|Standard\s*Operating\s*Procedure|표준\s*작업\s*절차서?", re.IGNORECASE)
-_TITLE_STYLES = ("title", "제목")
+TITLE_STYLES = ("title", "제목")
 _LABELS = {
     "doc_no": frozenset({"documentno", "docno", "documentnumber", "문서번호", "sopno", "sop번호", "wino", "절차서번호"}),
     "rev": frozenset({"ver", "version", "rev", "revision", "revno", "revisionno", "판", "판번호", "버전", "개정번호"}),
@@ -124,10 +124,16 @@ def _iter_paragraphs(nodes: Sequence[Node]) -> Iterator[Paragraph]:
                     yield from _iter_paragraphs(row.cells[0].nodes)
 
 
+def cut_doc_no(text: str) -> str:
+    """제목 줄에서 앞에 붙은 문서 번호와 그 뒤의 가름표를 뗀 글 — "SOP-QA-0101 -20 °C 보관"의 줄표는 영하라서 남긴다."""
+    found = _DOC_NO_RE.match(text)
+    return re.sub(r"^(?:[\s:·–—]|-(?!\s?\d))+", "", text[found.end() :]).rstrip(" -:·–—") if found is not None else text
+
+
 def _read_styled_title(cover: Sequence[Node]) -> str:
     """제목 스타일이 걸린 문단들 — 앞에 붙은 문서 번호는 그 칸으로 가므로 뗀다."""
-    texts = [_read_live(node) for node in _iter_paragraphs(cover) if node.style_name.casefold() in _TITLE_STYLES]
-    titles = [text[found.end() :].strip(" -:·–—") if (found := _DOC_NO_RE.match(text)) else text for text in texts]
+    texts = [_read_live(node) for node in _iter_paragraphs(cover) if node.style_name.casefold() in TITLE_STYLES]
+    titles = [title for text in texts for title in cut_doc_no(text).split(TITLE_JOINER)]  # "저울 사용 / Balance use" 다음 쪽의 "Balance use"를 또 잇지 않게
     return TITLE_JOINER.join(dict.fromkeys(filter(None, titles)))
 
 
@@ -142,7 +148,7 @@ def _read_title_line(cover: Sequence[Node]) -> tuple[str, str]:
             break
         found = _DOC_NO_RE.match(text)
         if found and number in ("", found.group()) and len(text) <= MAX_TITLE_LINE_CHARS and not is_sentence(text):
-            title = text[found.end() :].strip(" -:·–—")
+            title = cut_doc_no(text)
             if title and detect_lang(title) not in titles:
                 number = found.group()
                 titles[detect_lang(title)] = title
