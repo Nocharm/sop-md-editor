@@ -723,6 +723,8 @@ describe("SourceEditor — history", () => {
     await clickTestId("history-restore-12");
     await clickTestId("history-restore-confirm");
     expect(view.state.readOnly).toBe(true);
+    expect(findTestId<HTMLButtonElement>("renumber-run").disabled).toBe(true); // 고치는 단추도 같이 꺼진다 — 눌러도 아무 일이 없게 두지 않는다
+    expect(findTestId<HTMLButtonElement>("insert-heading").disabled).toBe(true);
   });
 
   it("gives no restore button when the source is not writable", async () => {

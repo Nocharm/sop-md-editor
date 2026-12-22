@@ -1,9 +1,12 @@
 """sniff_image — what counts as a PNG, JPEG or safe SVG (no script, no event attributes, no links outside the file)."""
 
+import base64
+import struct
+
 import pytest
 from fastapi import HTTPException
 
-from app.media.images import ASSET_TYPES, ICON_TYPES, sniff_image
+from app.media.images import ASSET_TYPES, ICON_TYPES, MAX_IMAGE_PIXELS, find_image_size_problem, sniff_image
 from tests.images import make_png
 
 
@@ -82,3 +85,53 @@ def test_sniff_image_keeps_a_plain_svg_with_same_document_and_image_data_referen
     )
 
     assert sniff_image(svg.encode()) == "image/svg+xml"
+
+
+def declare_png(width: int, height: int) -> bytes:
+    """IHDR에 크기만 적은 PNG — 풀면 width×height 화소지만 파일은 작다(압축 폭탄의 머리)."""
+    png = bytearray(make_png())
+    png[16:24] = struct.pack(">II", width, height)
+    return bytes(png)
+
+
+def declare_jpeg(width: int, height: int) -> bytes:
+    app0 = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof = b"\xff\xc0\x00\x11\x08" + struct.pack(">HH", height, width) + b"\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+    return b"\xff\xd8" + b"\xff" + app0 + sof + b"\xff\xd9"  # 채움 바이트(\xff) 하나를 끼워 둔다
+
+
+def svg_with(href: str) -> bytes:
+    return (SVG_OPEN + f"<image width='9' height='9' href='{href}'/></svg>").encode()
+
+
+def as_data(kind: str, data: bytes) -> str:
+    return f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+
+
+def test_image_size_limit_reads_the_size_from_the_png_and_jpeg_header() -> None:
+    side = int(MAX_IMAGE_PIXELS**0.5) + 1
+
+    assert find_image_size_problem("image/png", declare_png(side, side)) == "too_many_pixels"
+    assert find_image_size_problem("image/jpeg", declare_jpeg(side, side)) == "too_many_pixels"
+    assert find_image_size_problem("image/png", declare_png(6000, 4000)) is None  # 24 MP 사진
+    assert find_image_size_problem("image/jpeg", declare_jpeg(6000, 4000)) is None
+    assert find_image_size_problem("image/png", b"\x89PNG\r\n\x1a\n") is None  # 크기를 못 읽으면 Typst가 판정한다
+
+
+def test_image_size_limit_looks_inside_an_svg_even_through_char_references_and_nesting() -> None:
+    big = declare_png(20000, 20000)
+    nested = (SVG_OPEN + f"<image width='9' height='9' href='{as_data('png', big)}'/></svg>").encode()
+
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("png", big))) == "too_many_pixels"
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("jpeg", declare_jpeg(20000, 20000)))) == "too_many_pixels"
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("png", big).replace(":", "&#x3a;", 1))) == "too_many_pixels"
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("svg+xml", nested))) == "too_many_pixels"
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("png", make_png()))) is None
+    assert find_image_size_problem("image/svg+xml", svg_with("#p")) is None
+
+
+def test_image_size_limit_refuses_other_pictures_inside_an_svg() -> None:
+    gif = b"GIF89a" + struct.pack("<HH", 20000, 20000) + b"\x80\x00\x00"
+
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("gif", gif))) == "svg_inner_image"
+    assert find_image_size_problem("image/svg+xml", svg_with(as_data("webp", b"RIFF\x00\x00\x00\x00WEBP"))) == "svg_inner_image"

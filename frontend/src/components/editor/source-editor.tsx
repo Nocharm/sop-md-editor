@@ -165,6 +165,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
   ]);
   useIconPreviewRefresh(view, mediaLoader);
   const isReadOnly = autosave.state === "readonly";
+  const isLocked = isReadOnly || isRestoring; // 되돌린 뒤 다시 읽기를 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
 
   let readOnlyReason: string | null = null;
   if (isReadOnly) {
@@ -332,7 +333,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
       {revisionState === "published" ? <PublishedBanner /> : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2">
         <InsertToolbar
-          disabled={isReadOnly || !view}
+          disabled={isLocked || !view}
           canInsertImages={source.can_write}
           note={insertNote}
           onInsert={(item) => {
@@ -347,7 +348,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
                 : t(renumberNote.type === "stale" ? "editor.renumber.stale" : "editor.renumber.none")}
             </span>
           ) : null}
-          <Button data-testid="renumber-run" disabled={isReadOnly || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
+          <Button data-testid="renumber-run" disabled={isLocked || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
             {t("editor.renumber")}
           </Button>
           {/* 끄면 미리보기 칸만 숨긴다 — 미리보기 계산 · 검사 · 표 자리는 계속 돈다 */}
@@ -387,7 +388,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
         <CodeMirrorPane
           initial={source.source}
           initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
-          readOnly={isReadOnly || isRestoring} viewRef={setView} extraExtensions={insertExtensions} />
+          readOnly={isLocked} viewRef={setView} extraExtensions={insertExtensions} />
         <PreviewPane
           isHidden={!isPreviewShown}
           mediaLoader={mediaLoader}
@@ -399,7 +400,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
           onSelectLine={moveCursorToLine}
         />
       </div>
-      <CheckPill checks={preview.checks} canFix={!isReadOnly} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
+      <CheckPill checks={preview.checks} canFix={!isLocked} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
       {dialog?.kind === "table" ? <TableGridDialog target={dialog.target} onClose={closeDialog} onApply={handleTableApply} /> : null}
       {dialog?.kind === "image" ? <ImageDialog documentId={documentId} onInsert={handleImageInsert} onClose={closeDialog} /> : null}
       {dialog?.kind === "icon" ? (

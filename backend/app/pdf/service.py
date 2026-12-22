@@ -18,16 +18,13 @@ from app.documents.models import Lang, Revision
 from app.errors import raise_rule
 from app.media.assets import load_asset_ids, read_asset
 from app.media.icons import load_icon_views, read_icon_image
-from app.pdf.build import FILE_EXTENSIONS, build_pdf, has_print_form
+from app.pdf.build import FILE_EXTENSIONS, build_pdf, has_print_form, typst_slots
 from app.pdf.models import RevisionPdf
 
 logger = logging.getLogger(__name__)
 
-PDF_MAX_CONCURRENCY = 2  # 동시 조판 수 — 단일 워커 CPU, 넘으면 차례를 기다린다. 늘리면 긴 문서 여럿이 다른 요청을 늦춘다
 FILENAME_PART_MAX = 100  # 파일 이름 조각(문서 번호 · Rev.) 길이 — 머리 값은 길이 제한이 없다
 _FILENAME_UNSAFE_RE = re.compile(r'[\\/:*?"<>|\s\x00-\x1f\x7f]')  # 경로 · Windows가 막는 글자 · 공백 · 제어 글자
-
-_typesetting = asyncio.Semaphore(PDF_MAX_CONCURRENCY)
 
 
 @dataclass(frozen=True)
@@ -58,7 +55,7 @@ async def typeset_revision(session: AsyncSession, revision: Revision, tree: DocT
     if not has_print_form(document.kind):
         raise_rule(422, "pdf_failed", reason="no_print_form", kind=document.kind)
     files = await _load_files(session, tree, document_id=document.id, lang=lang)
-    async with _typesetting:
+    async with typst_slots:
         try:
             return await asyncio.to_thread(build_pdf, tree, kind=document.kind, draft=draft, files=files)
         except RuntimeError as exc:  # typst.TypstError도 RuntimeError
