@@ -1,10 +1,12 @@
-// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13), the review round (phase 3, steps 14-17) and the flowchart (phase 4, steps 18-22) on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13), the review round (phase 3, steps 14-17), the flowchart (phase 4, steps 18-22) and the AI (phase 6, steps 27-30; 23-26 are the Word steps of phase 5) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
 // Step 12 also needs the backend started with APP_BACKUP_DIR=./smoke-backups (relative to backend/).
 // Step 13 also needs the fake HR server (backend/scripts/fake_hr_server.py, port 9787) and the backend started with N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token (HR_SYNC_ENABLED stays off).
 // Steps 14-17 also need the fake SMTP server (backend/scripts/fake_smtp_server.py, port 9788, --out ./smoke-mail) and the backend started with SMTP_HOST=127.0.0.1 SMTP_PORT=9788 MAIL_FROM=sop@example.test MAIL_DOMAIN=example.test APP_PUBLIC_URL=http://localhost:3787 — step 14 reads the request mail from that folder (SMOKE_MAIL_DIR overrides the folder).
 // Steps 18-22 follow one new document (dev.admin writes, qa.member reviews) and need no extra setup: 18 draws, 19 moves boxes and prints, 20 pairs two languages, 21 reviews a box, 22 freezes, publishes and compares (the open round's follow-up makes 22 confirm the freeze warning).
+// Steps 27-30 follow one new document (dev.admin writes both languages) and need the fake company AI (backend/scripts/fake_ai_server.py, port 9789, FAKE_AI_URL overrides) and the backend started with AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake — without them step 27 fails and says so. 28 and 29 continue 27; 30 turns the fake AI to 503 and back. 28 reads PDF text through backend/.venv (pypdf; SMOKE_PYTHON overrides). The icon goggles of steps 2 and 8 is used.
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1, SHOTS=1 keeps one picture per step and the flowchart PDFs in .dev/smoke/shots)
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -1488,6 +1490,442 @@ async function step22FlowchartFreezeCompare() {
   await shoot(page, "22b-flow-compare-marks");
 }
 
+// ---------- the AI steps (phase 6, steps 27-30) — 23-26 stay free for the Word steps of phase 5 ----------
+// They follow one new document of dev.admin (the author of both languages) and need the fake company AI (backend/scripts/fake_ai_server.py, port 9789) and a backend
+// started with AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake. The icon goggles comes from steps 2 and 8 (an unknown icon would block the freeze).
+// The document is written with the words the fake AI knows (its word table), so every draft goes in: an unknown Korean word is kept and the draft is refused as "language".
+// backend/tests/ai/test_smoke_document.py runs this same document through the same API, so a change here goes there too.
+
+const AI_TITLE = "AI Smoke " + RUN_TAG;
+const AI_DOC_NO = "SOP-AIF-" + RUN_TAG;
+const FAKE_AI_URL = (process.env.FAKE_AI_URL ?? "http://127.0.0.1:9789").replace(/\/$/, ""); // only its /_mode is used from here: the backend asks the model itself
+const AI_RUN_TIMEOUT_MS = 60_000; // a run waits for the backend, which waits for the model (one retry of a refused call pauses 1 s)
+const CONFIRM_HOLD_WAIT_MS = 500; // the pair table ignores an Enter within 0.4 s of the focus arriving (frontend lib/pairs-model.ts CONFIRM_HOLD_MS) so that a held key cannot confirm unread drafts
+const AI_FIRST = "원료를 30분 동안 칭량한다.";
+const AI_EDITED = "원료를 20분 동안 칭량한다."; // the Korean paragraph that changes after + English: the English copy keeps the old Korean one
+const AI_EXTRA = ["전원을 확인한다.", "원료를 보관한다."]; // step 30: two paragraphs only Korean has
+const AI_DRAFT_COUNT = 6; // paragraph, two list items, table, paragraph, flowchart — the four chapter names are renamed without AI and carry no mark
+const AI_BODIES = {
+  "# 1 목적": AI_FIRST,
+  "# 2 적용 범위": "- :icon[goggles] 보안경을 착용한다.\n- 장갑을 착용한다.",
+  "# 3 책임": "| 목적 | 범위 | 책임 |\n|---|---|---|\n| 원료 || 장갑 |\n| 전원 | 설치 | 칭량 |",
+  "# 4 절차": '전원을 끈다.\n\n```mermaid\nflowchart TD\n    n1(["절차"])\n    n2["원료 칭량"]\n    n3(["기록한다"])\n    n1 --> n2\n    n2 --> n3\n```',
+};
+const ai = { admin: null, page: null, docId: 0, revId: 0 };
+
+async function setFakeAiMode(mode) {
+  let response;
+  try {
+    response = await fetch(FAKE_AI_URL + "/_mode", { method: "POST", body: JSON.stringify({ mode }) });
+  } catch (error) {
+    throw new Error("the fake AI server does not answer at " + FAKE_AI_URL + " (" + (error instanceof Error ? error.message : String(error)) + "): start it from backend/ with: .venv/bin/python -m scripts.fake_ai_server --port 9789 (scripts/README.md)");
+  }
+  assert(response.ok, "the fake AI server refused the scene " + mode + " with " + response.status);
+}
+
+function aiEditorUrl(lang) {
+  return BASE_URL + "/documents/" + ai.docId + "/revisions/" + ai.revId + "?lang=" + lang;
+}
+
+function aiPairsUrl() {
+  return BASE_URL + "/documents/" + ai.docId + "/revisions/" + ai.revId + "/pairs";
+}
+
+function readAiState() {
+  return readApi(ai.admin, "dev.admin", "/api/ai/revisions/" + ai.revId);
+}
+
+async function readAiRows() {
+  return (await readApi(ai.admin, "dev.admin", "/api/revisions/" + ai.revId + "/pairs")).rows;
+}
+
+function readAiSource(lang) {
+  return readServerSource(ai.admin, "dev.admin", ai.revId, lang);
+}
+
+function countAiDrafts(rows) {
+  return rows.filter((row) => row.en?.is_draft).length;
+}
+
+async function readAiDraftBlocks(lang = "en") {
+  return (await readAiState()).drafts.find((entry) => entry.lang === lang)?.blocks ?? 0;
+}
+
+async function openAiPairs(page) {
+  await page.goto(aiPairsUrl());
+  await byId(page, "pairs-table").waitFor();
+}
+
+async function goToPairs(page) {
+  await byId(page, "lang-tab-pairs").click();
+  await page.waitForURL((url) => url.pathname.endsWith("/revisions/" + ai.revId + "/pairs"));
+  await byId(page, "pairs-table").waitFor();
+}
+
+// a run ends with "Finished." / "Stopped." in the progress line, or with the reason in the error line — the error comes back as "error: <reason>"
+async function waitAiRunEnd(page) {
+  const handle = await page.waitForFunction(
+    () => {
+      const error = document.querySelector('[data-testid="pairs-ai-error"]')?.textContent;
+      if (error) return "error: " + error;
+      const progress = document.querySelector('[data-testid="pairs-ai-progress"]')?.textContent ?? "";
+      return /Finished\.|Stopped\./.test(progress) ? progress : false;
+    },
+    undefined,
+    { timeout: AI_RUN_TIMEOUT_MS },
+  );
+  const outcome = await handle.jsonValue();
+  assert(!outcome.startsWith("error: ") && /Finished\./.test(outcome), "the AI run did not finish: " + outcome);
+  const [, done, total] = /(\d+) \/ (\d+)/.exec(outcome) ?? [];
+  assert(done !== undefined && done === total, "the run says " + outcome + ", not all of it is done");
+  return { done: Number(done), total: Number(total) };
+}
+
+// the freeze asks about the AI notice first (suspects and unseen pairs, it never blocks), then may answer with the blocking checks
+async function freezeThroughNotices(page) {
+  await byId(page, "revision-action-freeze").click();
+  let notice = null;
+  for (;;) {
+    const handle = await page.waitForFunction(() => {
+      if (document.querySelector('[data-testid="freeze-open-threads-dialog"]')) return "notice";
+      if (document.querySelector('[data-testid="freeze-blocked"]')) return "blocked";
+      return document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false;
+    });
+    const outcome = await handle.jsonValue();
+    if (outcome !== "notice") return { outcome, notice };
+    notice = (await byId(page, "freeze-ai").count()) > 0 ? await byId(page, "freeze-ai").innerText() : null;
+    await byId(page, "freeze-open-threads-confirm").click();
+    await byId(page, "freeze-open-threads-dialog").waitFor({ state: "detached" });
+  }
+}
+
+// the text of a PDF through pypdf of the backend's own virtual environment (node has no PDF reader; the fonts of the PDF are subsets, so the bytes hold no readable text)
+function readPdfText(bytes) {
+  const python = process.env.SMOKE_PYTHON ?? [join(REPO_ROOT, "backend", ".venv", "bin", "python"), join(REPO_ROOT, "backend", ".venv", "Scripts", "python.exe")].find((path) => existsSync(path));
+  assert(python, "no Python to read the PDF text: set SMOKE_PYTHON to the python of backend/.venv (it has pypdf)");
+  const script = "import io, sys\nfrom pypdf import PdfReader\nreader = PdfReader(io.BytesIO(sys.stdin.buffer.read()))\nsys.stdout.buffer.write('\\n'.join(page.extract_text() for page in reader.pages).encode('utf-8'))";
+  const result = spawnSync(python, ["-I", "-c", script], { input: bytes, maxBuffer: 64 * 1024 * 1024 });
+  assert(result.status === 0, "reading the PDF text failed: " + String(result.stderr).slice(0, 300));
+  return result.stdout.toString("utf8");
+}
+
+async function readAiPdfText() {
+  const response = await ai.admin.request.get(BASE_URL + "/api/revisions/" + ai.revId + "/pdf", { headers: { "X-Dev-User": "dev.admin" } });
+  assert(response.ok(), "GET pdf answered " + response.status());
+  const body = await response.body();
+  assert(body.subarray(0, 5).toString("latin1") === "%PDF-", "the PDF does not start with %PDF");
+  return readPdfText(body);
+}
+
+// each table line as its cells: a text cell is T, the merge marks and the divider stay — the shape of the table without its words
+function readTableShapes(source) {
+  return source
+    .split("\n")
+    .filter((line) => line.startsWith("|"))
+    .map((line) => line.split("|").map((cell) => (cell.trim() === "" || cell.trim() === "^^" || /^:?-{3,}:?$/.test(cell.trim()) ? cell.trim() : "T")).join("|"));
+}
+
+function readIcons(source) {
+  return source.match(/:icon\[[a-z0-9-]+\]/g) ?? [];
+}
+
+async function readSelectedRow(page) {
+  return page.evaluate(() => {
+    const row = document.querySelector('[data-testid^="pairs-row-"][data-selected="true"]');
+    if (!row) return null;
+    return { index: Number(row.getAttribute("data-testid").replace("pairs-row-", "")), hasDraft: row.querySelector('[data-testid^="pairs-draft-"]') !== null, isFocused: document.activeElement === row };
+  });
+}
+
+async function readDraftsToConfirm(page) {
+  const buttons = byId(page, "pairs-ai-next");
+  return (await buttons.count()) === 0 ? 0 : Number(/\d+/.exec(await buttons.innerText())?.[0] ?? "0");
+}
+
+async function waitDraftsToConfirm(page, wanted) {
+  await page.waitForFunction(
+    (count) => {
+      const text = document.querySelector('[data-testid="pairs-ai-next"]')?.textContent ?? "";
+      return (text === "" ? 0 : Number(/\d+/.exec(text)?.[0] ?? "-1")) === count;
+    },
+    wanted,
+  );
+}
+
+// ai-draft: write a new document with every kind of block, add English, change one Korean paragraph, make the drafts, and look at what the AI put in and what it did not touch
+async function step27AiDraft() {
+  await setFakeAiMode("normal"); // the scene a run needs, and the first sign when the fake server is not there
+  const context = await openUser("dev.admin");
+  ai.admin = context;
+  const page = await context.newPage();
+  ai.page = page;
+  state.page = page;
+  await page.goto(BASE_URL + "/");
+  await byId(page, "new-doc-open").click();
+  await byId(page, "new-doc-modal").waitFor();
+  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
+  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
+  await byId(page, "new-doc-lang-ko").check();
+  await byId(page, "new-doc-title").fill(AI_TITLE);
+  await byId(page, "new-doc-submit").click();
+  await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
+  const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
+  assert(found, "no document / revision id in " + page.url());
+  ai.docId = Number(found[1]);
+  ai.revId = Number(found[2]);
+  await byId(page, "editor-source").waitFor();
+  await waitAttribute(page, "revision-state", "data-state", "draft");
+  assert((await readAiState()).is_on, "AI is off on this backend: start it with AI_ENABLED=true AI_BASE_URL=" + FAKE_AI_URL + "/v1 AI_MODEL=fake (scripts/README.md) — steps 27-30 need it");
+
+  // the Korean document: the header filled for the freeze, a body under each chapter of the template
+  const skeleton = await readAiSource("ko");
+  let filled = skeleton.replace(/^doc_no: ""/m, 'doc_no: "' + AI_DOC_NO + '"').replace(/^rev: ""/m, 'rev: "1"');
+  assert(filled.includes(AI_DOC_NO) && /^rev: "1"/m.test(filled), "the skeleton has no empty doc_no / rev line to fill");
+  for (const [heading, body] of Object.entries(AI_BODIES)) {
+    assert(filled.includes(heading + "\n"), "the skeleton has no chapter " + heading);
+    filled = filled.replace(heading + "\n", () => heading + "\n\n" + body + "\n");
+  }
+  await replaceEditorText(page, filled);
+  const korean = await readAiSource("ko");
+  for (const needle of [AI_FIRST, ":icon[goggles]", "| 원료 || 장갑 |", "mermaid"]) assert(korean.includes(needle), "the saved Korean text lacks: " + needle);
+  const markers = readBlockMarkers(korean);
+  assert(markers.length === AI_DRAFT_COUNT + 4, "the Korean text has " + markers.length + " block markers, expected " + (AI_DRAFT_COUNT + 4));
+
+  // + English: the copy of the Korean words, then one Korean paragraph changes — the English side keeps the old Korean words
+  await byId(page, "lang-add-en").click();
+  await page.waitForURL((url) => url.searchParams.get("lang") === "en");
+  await waitAttribute(page, "lang-tab-en", "aria-current", "page");
+  await byId(page, "editor-source").waitFor();
+  assert(JSON.stringify(readBlockMarkers(await readAiSource("en"))) === JSON.stringify(markers), "the English copy does not keep the Korean block markers in order");
+  await openLangTab(page, "ko");
+  await replaceEditorText(page, korean.replace(AI_FIRST, AI_EDITED));
+  assert((await readAiSource("ko")).includes(AI_EDITED), "the Korean edit did not reach the server");
+
+  // without any AI the check already says the English side holds Korean words that are not the Korean text any more
+  await openLangTab(page, "en");
+  await waitCheckTexts(page, (texts) => texts.some((text) => /does not look like it is written in/.test(text)), "the wrong-language warning");
+  const idle = await readAiState();
+  assert(idle.check.suspects === 0 && idle.check.seen === 0, "the AI has been asked something before anyone pressed a button: " + JSON.stringify(idle.check));
+
+  // the drafts: the button counts the blocks to make, the run counts them off
+  await goToPairs(page);
+  const make = byId(page, "pairs-ai-draft-en");
+  await make.waitFor();
+  const wanted = await readAiDraftBlocks("en");
+  assert(wanted === AI_DRAFT_COUNT + 4 && new RegExp("Make drafts " + wanted + " ").test(await make.innerText()), "the button says " + (await make.innerText()) + ", the server counts " + wanted + " blocks to make");
+  await make.click();
+  const { done, total } = await waitAiRunEnd(page);
+  assert(done === wanted && total === wanted, "the run counted " + done + " / " + total + ", expected " + wanted);
+  assert((await byId(page, "pairs-ai-failed").count()) === 0 && (await byId(page, "pairs-ai-draft-en").count()) === 0, "something was not made, or the button is still offered");
+  await waitDraftsToConfirm(page, AI_DRAFT_COUNT);
+  await shoot(page, "27a-ai-drafts");
+
+  // the English text: marks on the six blocks only, the chapter names renamed without a mark, and the shape of every block the same as its pair
+  const english = await readAiSource("en");
+  const koreanNow = await readAiSource("ko");
+  assert((english.match(/\.ai-draft\}/g) ?? []).length === AI_DRAFT_COUNT, "the English text carries " + (english.match(/\.ai-draft\}/g) ?? []).length + " draft marks, expected " + AI_DRAFT_COUNT);
+  const headings = english.split("\n").filter((line) => /^# \d+ /.test(line));
+  assert(headings.map((line) => line.replace(/^# \d+ /, "").replace(/ \{#.*$/, "")).join("|") === Object.values(EN_CHAPTERS).join("|"), "the chapter names are " + headings.join(" | "));
+  assert(headings.every((line) => !line.includes(".ai-draft")), "a chapter name carries a draft mark: " + headings.join(" | "));
+  assert(JSON.stringify(readBlockMarkers(english)) === JSON.stringify(readBlockMarkers(koreanNow)), "the block markers of the two languages differ");
+  assert(JSON.stringify(readTableShapes(english)) === JSON.stringify(readTableShapes(koreanNow)) && english.includes("| raw material || gloves |"), "the table changed its shape: " + JSON.stringify(readTableShapes(english)));
+  assert(JSON.stringify(readIcons(english)) === JSON.stringify(readIcons(koreanNow)) && readIcons(english).length === 1, "the icons are " + JSON.stringify(readIcons(english)));
+  const koreanGraph = await readFlowGraph(koreanNow);
+  const englishGraph = await readFlowGraph(english);
+  assert(summarizeShape(englishGraph) === summarizeShape(koreanGraph), "the flowchart changed its boxes or arrows: " + summarizeShape(englishGraph));
+  assert(englishGraph.boxes.every(({ text }) => !/[가-힣]/.test(text)) && englishGraph.boxes.some(({ text }) => text === "raw material weighing"), "the flowchart texts are " + JSON.stringify(englishGraph.boxes.map(({ text }) => text)));
+  const rows = await readAiRows();
+  assert(countAiDrafts(rows) === AI_DRAFT_COUNT && (await readAiDraftBlocks("en")) === 0, "the rows say " + countAiDrafts(rows) + " drafts, the server " + (await readAiDraftBlocks("en")) + " blocks left to make");
+
+  // the English editor: the checks that block are the six marks and nothing else, and the freeze stops at them
+  await openLangTab(page, "en");
+  const blockers = await waitCheckTexts(page, (texts) => texts.filter((text) => /^\s*Blocking/.test(text)).length === AI_DRAFT_COUNT, "the six draft marks as blocking checks");
+  const blocking = blockers.filter((text) => /^\s*Blocking/.test(text));
+  assert(blocking.every((text) => /AI wrote this text and nobody has confirmed it yet/.test(text)), "a check other than the draft mark blocks: " + blocking.join(" | "));
+  assert(/Blocking\s*6/.test(await byId(page, "check-count-block").innerText()), "the pill does not count six blocking checks");
+  const { outcome } = await freezeThroughNotices(page);
+  assert(outcome === "blocked", "the freeze did not stop at the draft marks: " + outcome);
+  const stops = await byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]').allInnerTexts();
+  assert(stops.length === AI_DRAFT_COUNT && stops.every((text) => /AI wrote this text/.test(text)), "the freeze stops at: " + stops.join(" | "));
+  await shoot(page, "27b-freeze-blocked-drafts");
+  await byId(page, "freeze-blocked-close").click();
+  await byId(page, "freeze-blocked").waitFor({ state: "detached" });
+}
+
+// ai-confirm: one Enter confirms one row and moves on, a chapter is confirmed in one question, and what is left is none; the mark is gone from the text and from the PDF
+async function step28AiConfirm() {
+  const page = ai.page;
+  state.page = page;
+  await openAiPairs(page);
+  const left = await readDraftsToConfirm(page);
+  assert(left === AI_DRAFT_COUNT, "the pairs page offers " + left + " drafts to confirm, expected " + AI_DRAFT_COUNT);
+
+  // "Drafts to confirm" goes to the first draft and focuses its row; a single Enter confirms that row and moves on to the next draft row (a held key would run on)
+  await byId(page, "pairs-ai-next").click();
+  await page.waitForFunction(() => {
+    const row = document.querySelector('[data-testid^="pairs-row-"][data-selected="true"]');
+    return row !== null && row.querySelector('[data-testid^="pairs-draft-"]') !== null && document.activeElement === row;
+  });
+  const first = await readSelectedRow(page);
+  await page.waitForTimeout(CONFIRM_HOLD_WAIT_MS);
+  await page.keyboard.press("Enter");
+  await waitDraftsToConfirm(page, left - 1);
+  await byId(page, "pairs-draft-" + first.index + "-en").waitFor({ state: "detached" });
+  const second = await readSelectedRow(page);
+  assert(second !== null && second.index > first.index && second.hasDraft && second.isFocused, "after the Enter the selected row is " + JSON.stringify(second) + ", the next draft row is after row " + first.index);
+  assert(countAiDrafts(await readAiRows()) === left - 1, "one Enter confirmed " + (left - countAiDrafts(await readAiRows())) + " rows");
+  await shoot(page, "28a-one-enter");
+
+  // the chapters: each chapter title row has "Confirm chapter (n)", the question names how many, one yes confirms those and no others
+  for (let round = 0; round < 8; round += 1) {
+    const buttons = page.locator('[data-testid^="pairs-chapter-"]');
+    if ((await buttons.count()) === 0) break;
+    const button = buttons.first();
+    const testId = await button.getAttribute("data-testid");
+    const index = testId.replace("pairs-chapter-", "");
+    const named = Number(/\((\d+)\)/.exec(await button.innerText())?.[1] ?? "0");
+    const before = countAiDrafts(await readAiRows());
+    await button.click();
+    await byId(page, "pairs-ask-" + index).waitFor();
+    await byId(page, "pairs-ask-yes-" + index).click();
+    await byId(page, testId).waitFor({ state: "detached" });
+    const after = countAiDrafts(await readAiRows());
+    assert(named > 0 && after === before - named, "the chapter question named " + named + " drafts, the rows went from " + before + " to " + after);
+  }
+  assert((await page.locator('[data-testid^="pairs-chapter-"]').count()) === 0, "a chapter still offers a confirmation after nine questions");
+  await byId(page, "pairs-ai-next").waitFor({ state: "detached" });
+  await shoot(page, "28b-nothing-left");
+
+  // the server's word: no draft left in the rows or in the text, one saved record of the run, and no mark on the PDF
+  const rows = await readAiRows();
+  const english = await readAiSource("en");
+  assert(countAiDrafts(rows) === 0 && !english.includes("ai-draft") && (await readAiDraftBlocks("en")) === 0, "drafts are left: " + countAiDrafts(rows) + " rows, " + (english.match(/ai-draft/g) ?? []).length + " marks");
+  const records = await readApi(ai.admin, "dev.admin", "/api/revisions/" + ai.revId + "/sources/en/snapshots");
+  const reasons = records.filter((record) => record.reason === "ai_draft").length;
+  assert(reasons === 1, "the saved records of the English text hold " + reasons + " records of the reason ai_draft, expected one for the one run");
+  const text = await readAiPdfText();
+  assert(!/ai-draft/i.test(text), "the PDF shows the draft mark");
+  assert(/weighing/.test(text), "the PDF has no English drafted word (does pypdf read this PDF?): " + text.slice(0, 200));
+}
+
+// ai-check: a unit that differs is a rule warning without any AI; "Check translations" marks the pair; the pill counts it apart; "No problem" closes it; a changed Korean text is a pair AI has not seen
+async function step29AiCheck() {
+  const page = ai.page;
+  state.page = page;
+  await setFakeAiMode("normal");
+  await page.goto(aiEditorUrl("en"));
+  await byId(page, "editor-source").waitFor();
+  const english = await readAiSource("en");
+  assert(english.includes("20 minutes"), "the English text has no 20 minutes: the draft of step 27 is missing");
+  await replaceEditorText(page, english.replace("20 minutes", "20 hours"));
+  await waitCheckTexts(page, (texts) => texts.some((text) => /carry different units/.test(text)), "the unit warning");
+  const before = await readAiState();
+  assert(before.check.suspects === 0 && before.check.seen === 0 && (await byId(page, "check-count-suspect").count()) === 0, "the AI marked something before it was asked: " + JSON.stringify(before.check));
+
+  await goToPairs(page);
+  const check = byId(page, "pairs-ai-check");
+  await check.waitFor();
+  assert(Number(/\d+/.exec(await check.innerText())?.[0]) === before.check.batches.flat().length, "the button counts " + (await check.innerText()) + ", the server has " + before.check.batches.flat().length + " pairs not seen");
+  await check.click();
+  await waitAiRunEnd(page);
+  const marked = page.locator('[data-testid^="pairs-row-"][data-suspect="open"]');
+  await marked.first().waitFor();
+  assert((await marked.count()) === 1, "AI marks " + (await marked.count()) + " pairs, expected the one with 20 hours / 20분");
+  const index = (await marked.first().getAttribute("data-testid")).replace("pairs-row-", "");
+  assert((await byId(page, "pairs-suspect-" + index).getAttribute("data-verdict")) === "meaning" && (await byId(page, "pairs-suspect-note-" + index).innerText()).length > 0, "the suspect line has no verdict or no reason");
+  assert((await byId(page, "pairs-ai-check-summary").getAttribute("data-suspects")) === "1" && (await byId(page, "pairs-ai-check-note").count()) === 1, "the summary does not count one suspect, or lacks the note that an unmarked pair is not confirmed");
+  await shoot(page, "29a-ai-suspect");
+  const seen = (await readAiState()).check;
+  assert(seen.suspects === 1 && seen.unseen === 0, "the server counts " + JSON.stringify(seen));
+
+  // the pill of the English editor counts the suspect on its own, next to blocking and warnings
+  await openLangTab(page, "en");
+  await byId(page, "check-count-suspect").waitFor();
+  assert(/Suspect\s*1/.test(await byId(page, "check-count-suspect").innerText()), "the pill says " + (await byId(page, "check-count-suspect").innerText()));
+  await shoot(page, "29b-pill-suspect");
+
+  // "No problem" on the pair closes the suspect: the line stays (to undo it), the pill and the server count none
+  await goToPairs(page);
+  await byId(page, "pairs-suspect-dismiss-" + index).click();
+  await page.waitForFunction((row) => document.querySelector('[data-testid="pairs-row-' + row + '"]')?.getAttribute("data-suspect") === "dismissed", index);
+  const closed = (await readAiState()).check;
+  assert(closed.suspects === 0 && closed.seen === seen.seen, "after No problem the server counts " + JSON.stringify(closed));
+  await openLangTab(page, "en");
+  await waitCheckTexts(page, (texts) => texts.some((text) => /carry different units/.test(text)), "the unit warning (the checks are read)");
+  assert((await byId(page, "check-count-suspect").count()) === 0, "the pill still counts a suspect after No problem");
+
+  // a change to the Korean text makes the pair one AI has not seen: the closed suspect does not hold for the new words
+  await openLangTab(page, "ko");
+  const korean = await readAiSource("ko");
+  assert(korean.includes("동안"), "the Korean text has no 동안 to change");
+  await replaceEditorText(page, korean.replace("동안", "안에"));
+  const changed = (await readAiState()).check;
+  assert(changed.unseen === closed.unseen + 1 && changed.seen === closed.seen - 1, "after the Korean edit the server counts " + JSON.stringify(changed) + ", before " + JSON.stringify(closed));
+  await goToPairs(page);
+  await byId(page, "pairs-ai-check-summary").waitFor();
+  const summary = await byId(page, "pairs-ai-check-summary").innerText();
+  assert(new RegExp("Not seen " + changed.unseen + "\\b").test(summary), "the summary says: " + summary);
+}
+
+// ai-down: with the model refusing, the reason shows and the run stops; saving, confirming a draft that is in, the PDF and the freeze work as before. The scene goes back to normal at the end
+async function step30AiDown() {
+  const page = ai.page;
+  state.page = page;
+  try {
+    await setFakeAiMode("normal");
+    await page.goto(aiEditorUrl("ko"));
+    await byId(page, "editor-source").waitFor();
+    const korean = await readAiSource("ko");
+    await replaceEditorText(page, korean.replace(/\s*$/, "\n\n" + AI_EXTRA[0] + "\n\n" + AI_EXTRA[1] + "\n"));
+    const rows = await readAiRows();
+    const lacking = rows.flatMap((row, index) => (row.en === null ? [index] : []));
+    assert(lacking.length === 2, "English lacks " + lacking.length + " paragraphs, expected the two just added");
+    const [made, refused] = lacking;
+    assert(rows[made].ko.html.includes("전원을 확인한다") && rows[refused].ko.html.includes("원료를 보관한다"), "the two new rows are not in the order they were written");
+
+    // one draft while the model answers: it stays, to be confirmed later
+    await openAiPairs(page);
+    await byId(page, "pairs-make-" + made).click();
+    const first = await waitAiRunEnd(page);
+    assert(first.done === 1 && first.total === 1, "the single draft counted " + first.done + " / " + first.total);
+    await byId(page, "pairs-draft-" + made + "-en").waitFor();
+
+    // the model refuses: the next draft says why and stops, nothing is put in, no run goes on
+    await setFakeAiMode("503");
+    await byId(page, "pairs-make-" + refused).click();
+    await byId(page, "pairs-ai-error").waitFor({ timeout: AI_RUN_TIMEOUT_MS });
+    const reason = await byId(page, "pairs-ai-error").innerText();
+    assert(/The company AI model/.test(reason), "the reason of the refused draft reads: " + reason);
+    assert((await byId(page, "pairs-ai-stop").count()) === 0, "a run still goes on after the model refused");
+    assert((await readAiRows())[refused].en === null, "a draft was put in although the model refused");
+    await shoot(page, "30a-ai-down");
+
+    // the model is still down: the draft that is in is read and confirmed, the English text is saved, the PDF is made
+    await byId(page, "pairs-confirm-" + made + "-en").click();
+    await byId(page, "pairs-draft-" + made + "-en").waitFor({ state: "detached" });
+    assert(countAiDrafts(await readAiRows()) === 0 && (await readAiDraftBlocks("en")) === 1, "after the confirmation " + countAiDrafts(await readAiRows()) + " drafts are in and " + (await readAiDraftBlocks("en")) + " blocks wait for a draft (expected 0 and 1)");
+    await openLangTab(page, "en");
+    const english = await readAiSource("en");
+    assert(english.includes("power을 Check."), "the confirmed draft is not in the English text");
+    await replaceEditorText(page, english.replace("power을 Check.", "Check the power."));
+    assert((await readAiSource("en")).includes("Check the power."), "the English edit was not saved while the model is down");
+    assert(!(await readAiPdfText()).includes("ai-draft"), "the PDF shows the draft mark");
+
+    // the second paragraph has no English yet: the missing-block fix puts in a copy to translate by hand, and the freeze goes through (the notice about pairs AI has not seen only tells)
+    const texts = await waitCheckTexts(page, (items) => items.some((text) => /Missing here/.test(text)), "the missing paragraph");
+    await byId(page, "check-fix-" + texts.findIndex((text) => /Missing here/.test(text))).click();
+    await waitSavedAfterEdit(page);
+    assert((await readAiSource("en")).includes(AI_EXTRA[1]), "the fix did not put the copy into the English text");
+    const { outcome, notice } = await freezeThroughNotices(page);
+    if (outcome === "blocked") throw new Error("the freeze is blocked although the model is down: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 400));
+    assert(notice === null || /Pairs AI has not looked at/.test(notice), "the notice before the freeze reads: " + notice);
+    await waitAttribute(page, "revision-state", "data-state", "frozen");
+    await shoot(page, "30b-frozen-while-down");
+  } finally {
+    await setFakeAiMode("normal").catch((error) => console.log("  could not put the fake AI back to normal: " + (error instanceof Error ? error.message : String(error))));
+  }
+}
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -1511,6 +1949,11 @@ const STEPS = [
   [20, "flowchart-pair", step20FlowchartPair],
   [21, "flowchart-review", step21FlowchartReview],
   [22, "flowchart-freeze-compare", step22FlowchartFreezeCompare],
+  // 23-26 are the Word steps of phase 5
+  [27, "ai-draft", step27AiDraft],
+  [28, "ai-confirm", step28AiConfirm],
+  [29, "ai-check", step29AiCheck],
+  [30, "ai-down", step30AiDown],
 ];
 
 async function main() {
