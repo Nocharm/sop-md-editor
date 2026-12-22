@@ -9,8 +9,11 @@ from html.parser import HTMLParser
 import pytest
 
 from app.dialect import TextEdit, apply_edits, build_doc_tree, positions, render_html, to_utf16_edits
+from app.dialect.flowchart.mermaid import read_flowchart
+from app.dialect.flowchart.types import Flowchart
 from app.review import (
     Anchor,
+    ReviewBlock,
     ReviewSource,
     SourceChange,
     apply_suggestion,
@@ -26,7 +29,7 @@ from app.review import (
 from tests.documents import apply_utf16_edits
 from tests.review import pick
 from tests.review.block_text_cases import REGENERATE, build_case, load_cases
-from tests.synthetic import build_long_source, build_random_source, mark_blocks
+from tests.synthetic import build_flowchart_source, build_long_source, build_random_source, mark_blocks
 
 NEXT = "\n\n다음 문단은 그대로다. {#b-p002}\n\n{#b-t002}\n| 다음 표 | 값 |\n|---|---|\n| 그대로 | 1 |\n"  # 제안이 건드리면 안 되는 뒤 블록들
 
@@ -62,6 +65,9 @@ class ScreenReader(HTMLParser):
         elif tag in ("td", "th"):
             self.add("\t" if self.cell else "")
             self.cell += 1
+        elif tag == "g":  # 흐름도의 상자 · 화살표 글 — 표의 줄처럼 사이에 줄바꿈
+            self.add("\n" if self.row else "")
+            self.row += 1
 
     def handle_endtag(self, tag: str) -> None:
         if len(self.path) == self.block_depth:
@@ -73,7 +79,7 @@ class ScreenReader(HTMLParser):
     def handle_data(self, data: str) -> None:
         is_literal = "pre" in self.path
         text = data.lstrip("\n") if is_literal and self.blocks and not self.blocks[-1][1] else data
-        self.add(text if is_literal else text.replace("\n", " "))
+        self.add(text if is_literal or "svg" in self.path else text.replace("\n", " "))  # SVG 글의 줄바꿈은 <br>이다 — 줄 나누기는 줄바꿈을 넣지 않는다
 
     def add(self, text: str) -> None:
         if self.block_depth and not self.skip_depth:
@@ -92,6 +98,7 @@ def test_block_text_cases_match_the_code() -> None:
 def test_block_text_is_what_the_screen_collects_from_the_html() -> None:
     rng = random.Random(5)
     sources = [case["source"] for case in load_cases()] + [source for _ in range(200) if (source := build_random_source(rng)) is not None]
+    sources += [build_flowchart_source(rng) for _ in range(100)]
 
     for source in sources:
         review, screen = build_review_source(source), ScreenReader()
@@ -477,22 +484,22 @@ def test_suggestions_in_table_cells(quote: str, suggestion: str, expected: str) 
         assert expected in change.review.parsed.source
 
 
-def check_suggestion(source: str, quote: str, suggestion: str, expected: str | None) -> SourceChange | None:
+def check_suggestion(source: str, quote: str, suggestion: str, expected: str | None, *, nth: int = 0) -> SourceChange | None:
     """받으면 expected 원문이 되고(또는 못 넣는 까닭이고), 취소하면 처음 원문으로 돌아온다."""
     source = f"앞 문단 {{#b-p000}}\n\n{source}{NEXT}"
     review = build_review_source(source)
-    anchor = pick(review, quote)
-    block = review.get_block("b-p001")
+    anchor = pick(review, quote, nth=nth)
+    block, resolved = review.get_block("b-p001"), resolve_anchor(review, anchor)
     change = apply_suggestion(review, anchor, suggestion)
     if isinstance(change, str):
         assert change == expected
         return None
     after = change.review.get_block("b-p001")
-    assert block is not None and after is not None and change.applied is not None
+    assert block is not None and after is not None and change.applied is not None and resolved.text_range is not None
     assert expected is None or change.review.parsed.source == f"앞 문단 {{#b-p000}}\n\n{expected}{NEXT}"
     assert apply_edits(source, change.edits) == change.review.parsed.source
-    assert after.text == block.text[: anchor.start] + suggestion + block.text[anchor.start + len(quote) :]
-    assert build_suggestion_edits(resolve_anchor(review, anchor), suggestion) is not None
+    assert after.text == block.text[: resolved.text_range[0]] + suggestion + block.text[resolved.text_range[1] :]
+    assert build_suggestion_edits(resolved, suggestion) is not None
     utf16 = [{"start": edit.start, "end": edit.end, "text": edit.text} for edit in to_utf16_edits(source, change.edits)]
     assert apply_utf16_edits(source, utf16) == change.review.parsed.source  # API가 내는 고침도 같은 글을 만든다
     accepted = build_review_source(change.review.parsed.source)
@@ -668,6 +675,243 @@ def test_revert_of_a_deletion_needs_the_context_on_both_sides() -> None:
     assert revert_suggestion(longer, repeated.applied) is None  # 앞뒤 문맥이 맞닿은 곳이 여럿이다
 
 
+# ── 흐름도의 상자 · 화살표 글
+
+FLOW = """{#b-p001}
+```mermaid
+flowchart TD
+    %% grid n1:1,1 n2:2,1 n3:3,1 n4:4,1 n5:4,2
+    %% 2026년 개정
+    n1(["시작"])
+    n2["온도 25℃ (±2℃)<br>확인"]
+    n3{"기준에 적합한가?"}
+    n4["확인"]
+    n5["확인"]
+    n1 --> n2
+    n2 --> n3
+    n3 -->|"예"| n4
+    n3 -->|"아니오"| n5
+```"""
+HAND = """{#b-p001}
+```mermaid
+graph TB
+    A[칭량 & 확인] --> B
+    C["a<1 &deg; #8451;"] -- 바로 적은 글 --> D{판단}
+    A & D -->|"나눠 쓴 글"| C
+    D -->|이어서| E["`md`"]
+```"""
+
+
+@pytest.mark.parametrize(
+    ("quote", "suggestion", "old", "new"),
+    [
+        pytest.param("시작", "준비", '(["시작"])', '(["준비"])', id="a whole box"),
+        pytest.param("기준에 적합한가?", "모든 기준에 적합한가?", '{"기준에', '{"모든 기준에', id="only the added word"),
+        pytest.param("25℃", "30℃", "25℃", "30℃", id="a word in a box"),
+        pytest.param("예", "예 (재확인)", '|"예"|', '|"예 (재확인)"|', id="an arrow text, brackets are fine in quotes"),
+        pytest.param("℃ (±2℃)\n확", "℃ (±3℃)\n재확", "(±2℃)<br>확인", "(±3℃)<br>재확인", id="across a line break"),
+        pytest.param("시작", "시작\n준비", '"시작"', '"시작<br>준비"', id="a new line in a box"),
+        pytest.param("시작", '"가" #3; <b> &lt; \\n A|B --> ; %%{', '"시작"', '"#quot;가#quot; #35;3; #lt;b> #amp;lt; #92;n A|B --> ; #37;%{"', id="signs Mermaid reads as something else"),
+        pytest.param("시작", "`시작", '"시작"', '"#96;시작"', id="a backquote at the head"),
+        pytest.param("시작", "시작 😀 👩‍🔬", '"시작"', '"시작 😀 👩‍🔬"', id="emoji"),
+        pytest.param("기준에 적합한가?", "", '{"기준에 적합한가?"}', '{" "}', id="an emptied box keeps a space"),
+        pytest.param("기준에 ", "", '"기준에 적합한가?"', '"적합한가?"', id="a deleted word"),
+    ],
+)
+def test_a_flowchart_suggestion_changes_only_that_text(quote: str, suggestion: str, old: str, new: str) -> None:
+    change = check_suggestion(FLOW, quote, suggestion, FLOW.replace(old, new, 1))
+    assert change is not None and read_shape(change.review) == read_shape(build_review_source(FLOW))
+
+
+def test_a_one_line_suggestion_keeps_the_line_break_of_a_box() -> None:
+    review = build_review_source(FLOW)  # 상자를 누르면 줄바꿈까지 골라지는데 제안 칸은 한 줄이다
+
+    change = apply_suggestion(review, pick(review, "온도 25℃ (±2℃)\n확인"), "온도 30℃ (±2℃) 확인")
+
+    assert isinstance(change, SourceChange) and change.review.parsed.source == FLOW.replace("25℃", "30℃")
+
+
+def read_chart(review: ReviewSource) -> Flowchart:
+    fence = next(token for token in review.parsed.tokens if token.type == "fence")
+    chart, issues = read_flowchart(fence.content)
+    assert chart is not None and issues == []
+    return chart
+
+
+def read_shape(review: ReviewSource) -> tuple[object, ...]:
+    """글 말고 흐름도에 든 것 모두."""
+    chart = read_chart(review)
+    boxes, arrows = [(box.id, box.kind) for box in chart.boxes], [(arrow.source, arrow.target) for arrow in chart.arrows]
+    return chart.direction, boxes, arrows, dict(chart.cells), chart.comments
+
+
+@pytest.mark.parametrize(("nth", "box"), [(0, "n2"), (1, "n4"), (2, "n5")])
+def test_a_suggestion_on_one_of_the_same_texts_goes_to_that_box(nth: int, box: str) -> None:
+    change = check_suggestion(FLOW, "확인", "점검", None, nth=nth)
+    assert change is not None
+    before, after = read_chart(build_review_source(FLOW)), read_chart(change.review)
+
+    assert [new.id for old, new in zip(before.boxes, after.boxes, strict=True) if old.text != new.text] == [box]
+
+
+@pytest.mark.parametrize(
+    ("quote", "suggestion", "expected"),
+    [
+        pytest.param("칭량", "계량", HAND.replace("칭량", "계량"), id="a word of a text without quotes"),
+        pytest.param("확인", "확인 (2회)", "markup", id="brackets would close a box without quotes"),
+        pytest.param("바로 적은 글", "바로 [적은] 글", "markup", id="and an arrow text"),
+        pytest.param("확인", "확인|점검", "markup", id="a pipe"),
+        pytest.param("확인", '"확인"', HAND.replace("& 확인]", "& #quot;확인#quot;]"), id="quotes have their own code"),
+        pytest.param("칭량 & 확인", "", "markup", id="a box without quotes cannot be emptied"),
+        pytest.param("바로 적은 글", "바로 적은--글", "markup", id="a dash pair ends an inline arrow text"),
+        pytest.param("B", "나", "markup", id="a box that has only its id"),
+        pytest.param("나눠 쓴 글", "다른 글", "markup", id="a text shared by two arrows"),
+        pytest.param("이어서", "", "markup", id="an emptied arrow text would leave the drawing"),
+        pytest.param("1", "b", "markup", id="the sign before the quote would open a tag"),
+        pytest.param("<1", "<b", HAND.replace("a<1", "a#lt;b"), id="and is written as a code when it is in the quote"),
+        pytest.param("a", "b", HAND.replace("a<1", "b<1"), id="hand-written codes beside the change stay"),
+        pytest.param("° ℃", "℃", HAND.replace("&deg; #8451;", "#8451;"), id="a code goes as a whole"),
+        pytest.param("`md`", "md", HAND.replace("`md`", "md"), id="a text Mermaid reads differently can be mended"),
+        pytest.param("md", "가" * 499, "markup", id="a text over the limit"),
+    ],
+)
+def test_suggestions_on_a_flowchart_written_by_hand(quote: str, suggestion: str, expected: str) -> None:
+    check_suggestion(HAND, quote, suggestion, expected)
+
+
+def test_a_suggestion_that_cannot_go_into_a_flowchart_is_known_before_it_is_taken() -> None:
+    review = build_review_source(HAND)
+
+    for quote, suggestion in (("확인", "확인 (2회)"), ("B", "나"), ("나눠 쓴 글", "다른 글"), ("이어서", ""), ("md", "가" * 499)):
+        assert build_suggestion_edits(resolve_anchor(review, pick(review, quote)), suggestion) is None, quote
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_random_flowcharts_take_and_return_suggestions(seed: int) -> None:
+    """아무 글이나 아무 제안으로, 여러 번 받았다 취소해도 처음 원문이다 — 받으면 그 글만 바뀌고 모양은 그대로다."""
+    rng = random.Random(seed)
+    words = ["확인", " ", "", "\n", "(", '"', "#3;", "<b>", "&lt;", "|", "-->", "😀", "℃", "\\n", "`", "direction TB", "%%{", "예", "\t", "\N{NO-BREAK SPACE}"]
+    accepted = refused = 0
+    for _ in range(50):
+        source = build_flowchart_source(rng)
+        review = build_review_source(source)
+        block = next(block for marked in review.parsed.blocks if (block := review.get_block(str(marked.id))) is not None and block.labels)
+        for part in rng.sample(block.parts, min(len(block.parts), 3)):
+            if part.start == part.end:
+                continue
+            start = rng.randrange(part.start, part.end)
+            end = rng.randint(start + 1, part.end)
+            suggestion = "".join(rng.choices(words, k=rng.randint(0, 4)))
+            for _ in range(2):
+                change = apply_suggestion(review, build_anchor(block, start, end), suggestion)
+                if isinstance(change, str):  # 다 지운 화살표 글, 고른 글 밖의 빈칸 · "&"가 새 줄바꿈 · 코드와 붙는 드문 것
+                    assert change == "markup"
+                    refused += 1
+                    break
+                accepted += 1
+                assert change.applied is not None and read_shape(change.review) == read_shape(review)
+                after = change.review.get_block(block.id)
+                assert after is not None and [label.text for label in after.labels if label.name != part.name] == [label.text for label in block.labels if label.name != part.name]
+                back = revert_suggestion(change.review, change.applied)
+                assert back is not None and back.review.parsed.source == source, source
+    assert accepted > 100 and refused * 10 < accepted
+
+
+def test_a_box_comment_follows_its_box_when_the_drawing_is_rearranged() -> None:
+    anchor = pick(build_review_source(FLOW), "확인", nth=2)
+    moved = FLOW.replace("n5:4,2", "n5:2,2").replace('    n4["확인"]\n    n5["확인"]\n', '    n5["확인"]\n    n6["확인"]\n    n4["확인"]\n').replace("TD", "LR")
+
+    assert find_box(moved, anchor) == "n5"
+    assert find_box(f"1. 단계 {{#b-p009}}\n\n   {FLOW.replace(chr(10), chr(10) + '   ')}\n", anchor) == "n5"  # 목록 안으로 옮겼다
+
+
+def find_box(source: str, anchor: Anchor) -> str | None:
+    """닻이 가리키는 상자 · 화살표의 이름 — 못 찾으면 까닭."""
+    resolved = resolve_anchor(build_review_source(source), anchor)
+    if resolved.block is None or resolved.text_range is None:
+        return resolved.reason
+    part = resolved.block.find_part(*resolved.text_range)
+    return part.name if part is not None else None
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param(FLOW.replace('n5["확인"]', 'n5["점검"]'), id="its text was changed"),
+        pytest.param(FLOW.replace('    n5["확인"]\n', "").replace('    n3 -->|"아니오"| n5\n', "").replace(" n5:4,2", ""), id="the box was deleted"),
+        pytest.param(FLOW.replace("n5", "n6"), id="the box got another id"),
+        pytest.param(FLOW.replace('n5["확인"]', 'n5["미확인"]'), id="its text grew into another word"),
+        pytest.param(FLOW.replace("flowchart TD", "flowchat TD"), id="the drawing became its source"),
+    ],
+)
+def test_a_box_comment_goes_stale_instead_of_moving_to_the_same_text(changed: str) -> None:
+    anchor = pick(build_review_source(FLOW), "확인", nth=2)
+
+    assert find_box(changed, anchor) == "text_changed"  # n2 · n4에도 "확인"이 있다
+    assert apply_suggestion(build_review_source(changed), anchor, "점검") == "stale"
+
+
+def test_a_comment_on_the_source_text_does_not_move_into_the_drawing() -> None:
+    literal = FLOW.replace("flowchart TD", "flowchat TD")
+    anchor = pick(build_review_source(literal), "시작")
+
+    assert find_again(anchor, literal) is not None and resolve_anchor(build_review_source(literal), anchor).state == "ok"
+    assert find_box(FLOW, anchor) == "text_changed"
+
+
+def test_a_comment_on_an_arrow_text_stays_on_that_arrow() -> None:
+    source = FLOW.removesuffix("```") + '    n4 -->|"예"| n1\n    n5 -->|"아니오"| n1\n    n3 -->|"아니오"| n4\n```'
+    anchor = pick(build_review_source(source), "아니오", nth=1)
+
+    assert find_box(source, anchor) == "n5>n1"
+    assert find_box(source.replace('    n3 -->|"아니오"| n5\n', ""), anchor) == "n5>n1"
+    assert find_box(source.replace('    n5 -->|"아니오"| n1\n', ""), anchor) == "text_changed"
+
+
+def test_a_selection_across_two_boxes_is_refused() -> None:
+    """화면은 첫 상자까지만 보낸다 — 걸친 글은 어느 상자의 의견도 아니다."""
+    block = build_review_source(FLOW).get_block("b-p001")
+    assert block is not None
+    start = block.text.index("확인\n확인")
+
+    assert capture_selection(block, sent_from(block, start, start + 5)) is None
+    assert capture_selection(block, sent_from(block, start, start + 2)) == build_anchor(block, start, start + 2)
+    assert capture_selection(block, sent_from(block, start + 3, start + 5)) == build_anchor(block, start + 3, start + 5)
+    with pytest.raises(ValueError):
+        build_anchor(block, start, start + 5)
+
+
+def test_a_box_picked_on_an_old_screen_is_not_guessed_among_the_same_ones() -> None:
+    """"확인 · 기록"이 문맥 32자보다 길게 되풀이된다 — 화면이 본 뒤 앞에 상자가 들어왔으면 자리가 밀려 가까운 것이 바로 그 상자라는 보장이 없다."""
+    rows = [f'    n{number}["{("확인", "기록")[number % 2]}"]' for number in range(40)]
+
+    def build(*lines: str) -> ReviewBlock:
+        block = build_review_source("\n".join(["{#b-p001}", "```mermaid", "flowchart TD", *lines, "```"])).get_block("b-p001")
+        assert block is not None
+        return block
+
+    shown = build(*rows)
+    part = shown.parts[20]
+    sent = sent_from(shown, part.start, part.end)
+
+    assert capture_selection(shown, sent) == build_anchor(shown, sent.start, sent.start + 2)
+    assert capture_selection(build('    n90["새 상자"]', *rows), sent) is None
+    assert capture_selection(build(*rows, '    n90["새 상자"]'), sent) == build_anchor(shown, sent.start, sent.start + 2)  # 뒤에 더한 것은 자리를 밀지 않는다
+
+
+def sent_from(block: ReviewBlock, start: int, end: int) -> Anchor:
+    """화면이 고른 자리에서 보내는 것 — 앞뒤 32자는 상자를 넘어 블록 글에서."""
+    text = block.text
+    return Anchor(block.id, text[start:end], text[max(0, start - 32) : start], text[end : end + 32], start)
+
+
+def test_a_comment_on_the_whole_flowchart_covers_all_its_texts() -> None:
+    review = build_review_source(HAND)
+    whole = resolve_anchor(review, Anchor("b-p001"))
+
+    assert whole.source_range is not None and review.parsed.source[slice(*whole.source_range)] == HAND[HAND.index("칭량") : HAND.index("`\"]") + 1]
+
+
 # ── 문서 전체
 
 
@@ -758,7 +1002,7 @@ def test_random_markup_never_takes_a_suggestion_wrongly(seed: int) -> None:
 
 def test_review_anchors_are_pure() -> None:
     stdlib_ok = {"bisect", "collections", "dataclasses", "difflib", "functools", "itertools", "re", "typing"}
-    app_ok = {"app.dialect", "app.review.anchors", "app.review.blocks"}
+    app_ok = {"app.dialect", "app.review.anchors", "app.review.blocks"}  # app.dialect.*도 된다
     root = pathlib.Path(__file__).resolve().parents[2] / "app" / "review"
     for path in (root / name for name in ("__init__.py", "blocks.py", "anchors.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

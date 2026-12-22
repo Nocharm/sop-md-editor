@@ -1,10 +1,11 @@
 // 블록 글(검토 계약) — 미리보기의 블록 요소([data-block-id])에서 서버(app/dialect/positions.py read_visible_text)와 같은 글을 모으고, 고른 글(DOM Range)과 블록 글 자리를 서로 옮긴다. 순수 DOM 함수.
-// 규칙: 글 노드 그대로(<pre> 밖의 \n은 빈칸 하나) · <br>은 \n · 표는 칸 사이 \t, 줄 사이 \n · 사전에 없는 아이콘 · 빠진 그림 · 방언 밖 글은 건너뜀. 자리는 UTF-16. 규칙을 바꾸면 서버와 docs/architecture/review-api.md를 같은 커밋에서.
+// 규칙: 글 노드 그대로(<pre> 밖의 \n은 빈칸 하나) · <br>은 \n · 표는 칸 사이 \t, 줄 사이 \n · 그린 흐름도는 상자 · 화살표 글(<g>) 사이 \n이고 그 안의 \n은 그대로 · 사전에 없는 아이콘 · 빠진 그림 · 방언 밖 글은 건너뜀. 자리는 UTF-16. 규칙을 바꾸면 서버와 docs/architecture/review-api.md를 같은 커밋에서.
 import type { AnchorInput } from "./api-review";
 import { toSingleLine, type SelectedMark } from "./review-model";
 
 const BLOCK_SELECTOR = "[data-block-id]";
 const SKIPPED_SELECTOR = ".md-icon-missing, .md-missing, .md-raw"; // 아이콘 등록 · 그림 올림에 따라 글이 달라지지 않게
+const FLOW_TEXT_SELECTOR = "g.md-flow-box, g.md-flow-label"; // 그린 흐름도의 상자 · 화살표 글 하나(backend app/dialect/flowchart/svg.py)
 const BLOCK_ID_RE = /^[\w-]+$/; // 서버 표지 꼴(b-xxxx) — 선택자에 그대로 넣어도 되는 글자만
 const CONTEXT_CHARS = 32; // 글자(이모지도 하나) — backend app/review/anchors.py CONTEXT_CHARS와 같게. 이보다 짧은 문맥을 서버는 블록의 처음 · 끝이었다고 읽는다
 export const MAX_QUOTE_LENGTH = 2000; // 글자 — 서버 한도(검토 계약)
@@ -15,22 +16,32 @@ interface TextPiece {
   start: number;
 }
 
+/** 닻 하나가 넘지 않는 글의 범위 — 그린 흐름도는 상자 · 화살표 글 하나, 다른 블록은 블록 글 전체 */
+interface TextPart {
+  start: number;
+  end: number;
+}
+
 interface BlockReading {
   text: string;
   pieces: TextPiece[];
+  parts: TextPart[];
 }
+
+type SpaceRule = "fold" | "pre" | "svg"; // 글 노드의 줄바꿈 — 빈칸 하나 · 그대로(맨 앞은 뺌) · 그대로(흐름도의 <br>. 서버가 나눈 줄 사이에는 줄바꿈이 없다)
 
 function readBlock(block: Element): BlockReading {
   const pieces: TextPiece[] = [];
+  const parts: TextPart[] = [];
   let text = "";
-  let hasRow = false; // 표 안의 표는 없다(방언) — 블록 하나에 표는 하나
+  let hasLine = false; // 표의 줄이나 흐름도의 글이 앞에 있었다 — 표 안의 표는 없다(방언), 블록 하나에 표나 흐름도는 하나
 
-  function walk(node: Node, isInPre: boolean): void {
+  function walk(node: Node, spaces: SpaceRule): void {
     if (node instanceof Text) {
       // 울타리 맨 앞의 빈 줄은 서버도 뺀다 — HTML은 읽을 때마다 <pre> 바로 뒤의 줄바꿈 하나를 버려(정화에서 한 번, 그릴 때 한 번) 남는 수가 일정하지 않다
-      const skipped = isInPre && text === "" ? node.data.search(/[^\n]|$/) : 0;
+      const skipped = spaces === "pre" && text === "" ? node.data.search(/[^\n]|$/) : 0;
       pieces.push({ node, start: text.length - skipped });
-      text += isInPre ? node.data.slice(skipped) : node.data.replace(/[\n\r]/g, " ");
+      text += spaces === "fold" ? node.data.replace(/[\n\r]/g, " ") : node.data.slice(skipped);
       return;
     }
     if (!(node instanceof Element) || node.matches(SKIPPED_SELECTOR)) return;
@@ -38,17 +49,21 @@ function readBlock(block: Element): BlockReading {
       text += "\n";
       return;
     }
-    if (node.tagName === "TR") {
-      if (hasRow) text += "\n";
-      hasRow = true;
+    const isFlowText = node.matches(FLOW_TEXT_SELECTOR);
+    if (node.tagName === "TR" || isFlowText) {
+      if (hasLine) text += "\n";
+      hasLine = true;
     } else if ((node.tagName === "TD" || node.tagName === "TH") && node.previousElementSibling !== null) {
       text += "\t";
     }
-    for (const child of node.childNodes) walk(child, isInPre || node.tagName === "PRE");
+    const start = text.length;
+    const inner = node.tagName === "PRE" ? "pre" : node.tagName === "svg" ? "svg" : spaces;
+    for (const child of node.childNodes) walk(child, inner);
+    if (isFlowText) parts.push({ start, end: text.length });
   }
 
-  walk(block, false);
-  return { text, pieces };
+  walk(block, "fold");
+  return { text, pieces, parts: parts.length > 0 ? parts : [{ start: 0, end: text.length }] };
 }
 
 /** 블록에서 보이는 글 — 서버의 블록 글과 같다(두 쪽 시험이 backend/tests/review/block_text_cases.json을 같이 본다) */
@@ -82,7 +97,7 @@ export function findBlock(root: Element, blockId: string): HTMLElement | null {
   return BLOCK_ID_RE.test(blockId) ? root.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`) : null;
 }
 
-/** 범위 가운데 이 블록에 든 글의 닻. 앞뒤 공백은 빼고, 남는 글이 없으면 null */
+/** 범위 가운데 이 블록에 든 글의 닻. 앞뒤 공백은 빼고, 남는 글이 없으면 null. 흐름도의 상자 여럿을 가로지르면 글이 있는 첫 상자의 끝까지 — 서버는 상자 하나에만 단다 */
 function buildBlockAnchor(root: Element, block: HTMLElement, range: Range): AnchorInput | null {
   const { startContainer, startOffset, endContainer, endOffset } = range;
   const { blockId } = block.dataset;
@@ -94,17 +109,24 @@ function buildBlockAnchor(root: Element, block: HTMLElement, range: Range): Anch
   let end = block.contains(endContainer) ? findTextOffset(reading, endContainer, endOffset) : text.length;
   if (isInsidePair(text, start)) start -= 1;
   if (isInsidePair(text, end)) end += 1;
+  for (const part of reading.parts) {
+    const picked = trimSpaces(text, Math.max(start, part.start), Math.min(end, part.end));
+    if (picked.start >= picked.end) continue;
+    return {
+      block_id: blockId,
+      quote: text.slice(picked.start, picked.end),
+      prefix: Array.from(text.slice(0, picked.start)).slice(-CONTEXT_CHARS).join(""),
+      suffix: Array.from(text.slice(picked.end)).slice(0, CONTEXT_CHARS).join(""),
+      start: picked.start,
+    };
+  }
+  return null;
+}
+
+function trimSpaces(text: string, start: number, end: number): TextPart {
   while (start < end && /\s/.test(text.charAt(start))) start += 1;
   while (end > start && /\s/.test(text.charAt(end - 1))) end -= 1;
-  if (start >= end) return null;
-
-  return {
-    block_id: blockId,
-    quote: text.slice(start, end),
-    prefix: Array.from(text.slice(0, start)).slice(-CONTEXT_CHARS).join(""),
-    suffix: Array.from(text.slice(end)).slice(0, CONTEXT_CHARS).join(""),
-    start,
-  };
+  return { start, end };
 }
 
 /** 고른 범위 → 닻. 고르기의 시작이 든 블록이 기준이고(블록 밖이면 null), 블록 둘을 가로지르면 첫 블록의 끝까지. 앞뒤 공백은 뺀다(윈도우는 낱말을 두 번 누르면 뒤 빈칸까지 골라진다).

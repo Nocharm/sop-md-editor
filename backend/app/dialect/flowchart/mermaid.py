@@ -40,7 +40,9 @@ _DIRECTIVE_RE = re.compile(r"%%\{")
 _DIRECTION_WORD_RE = re.compile(r"\bdirection(?=[ \t]+(?:TB|TD|BT|RL|LR)\b)", re.IGNORECASE)  # 진짜 Mermaid는 글 속에서도 방향 지시로 읽는다
 _RAW_LABEL_LIMIT = MAX_LABEL_CHARS * 10  # 글자 참조 하나(#1114111; 10자)가 글자 하나가 되니 날 글이 이보다 길면 풀기 전에 줄을 막는다
 # 따옴표 글, 아니면 양 끝이 빈칸이 아닌 글 — 끝을 빈칸 아닌 글자로 못 박아 닫는 글 앞 빈칸 되돌림이 이차로 늘지 않게(2만 자 한 줄)
-_TEXT = r'(?:"(?P<quoted>[^"]*)"|(?P<bare>[^"\[\](){}|\s](?:[^"\[\](){}|]*[^"\[\](){}|\s])?))'
+_BARE = r'[^"\[\](){}|\s](?:[^"\[\](){}|]*[^"\[\](){}|\s])?'
+_TEXT = rf'(?:"(?P<quoted>[^"]*)"|(?P<bare>{_BARE}))'
+BARE_LABEL_RE = re.compile(_BARE)  # 따옴표 없이 적을 수 있는 글(fullmatch) — 괄호 · 따옴표 · "|"가 들면 상자가 거기서 닫힌다
 _LINK_RE = re.compile(r"[ \t]*(?P<arrow>--+>)[ \t]*")
 _PIPE_RE = re.compile(rf"\|[ \t]*{_TEXT}[ \t]*\|[ \t]*")
 # 따옴표 없는 글은 끝이 빈칸이 아닌 글자 — 느긋한 되돌이가 빈칸 덩이마다 닫는 화살표를 다시 찾지 않게(2만 자 한 줄)
@@ -72,13 +74,13 @@ _SHAPE_PATTERNS = {
 _WRAPS: dict[BoxKind, tuple[str, str]] = {"process": ("[", "]"), "decision": ("{", "}"), "terminal": ("([", "])")}
 _BREAK_RE = re.compile(r"<br\s*/?>|\\n", re.IGNORECASE)  # v13은 글자로 적은 \n도 줄바꿈으로 읽는다
 _HASH_CODE_RE = re.compile(r"#(\w+);")
-_CODE_RE = re.compile(r"#\w+;|&#?\w+;?")  # 글자 코드 하나
 # 글자 참조 하나 — #이름; · #숫자; · &이름 · &#숫자; · &#x16진수; . 숫자는 우리 도우미가 풀고(html.unescape는 자릿수 상한이 없다), 이름만 html이 푼다
 _AMP_REFERENCE = r"&(?:#[xX](?P<hex>[0-9a-fA-F]+);?|#(?P<dec>[0-9]+);?|(?P<named>[^\t\n\f <&#;]{1,32};?))"
 _REFERENCE_RE = re.compile(rf"#(?P<hash>\w+);|{_AMP_REFERENCE}")
 _AMP_REFERENCE_RE = re.compile(_AMP_REFERENCE)
 MAX_REFERENCE_DIGITS = 7  # 숫자 참조의 자릿수 — 유니코드 끝(1114111)이 7자리. 넘으면 글자 그대로 둔다
 _HEX_NAME_RE = re.compile(r"[xX][0-9a-fA-F]+")
+_UNDRAWABLE = chr(0xFFFE) + chr(0xFFFF)  # XML에 못 담아 그림에서는 대체 글자가 되는 비문자(svg.py) — 글과 그림의 글이 달라지지 않게 제어 글자처럼 버린다
 _BOX_OPENER_RE = re.compile(r'[\[({>]"')
 _TAG_RE = re.compile(r"</?[A-Za-z!]")
 SNIPPET_CHARS = 40  # flowchart_syntax 문구에 싣는 줄의 길이 — 넘으면 줄임표
@@ -253,7 +255,8 @@ class _Reader:
         elif line[pos : pos + 1] in ("(", "[", "{", ">", "@"):
             return None  # 읽지 못한 모양 — id만 상자로 남기지 않는다
         elif box_id not in self.boxes:
-            self.boxes[box_id] = Box(box_id, "process", box_id, self.number)  # 모양 없이 적은 id는 id가 글인 상자
+            id_span = (self.base + found.start(), self.base + found.end())
+            self.boxes[box_id] = Box(box_id, "process", box_id, self.number, id_span=id_span)  # 모양 없이 적은 id는 id가 글인 상자
         classed = _CLASS_RE.match(line, pos)
         if classed is not None:
             self._report(line)
@@ -372,7 +375,7 @@ def _clean_pieces(texts: list[str]) -> list[str]:
                 continue
             if char == "\t":
                 char = " "  # 글자 사이 탭을 버리면 낱말이 붙는다
-            elif unicodedata.category(char) == "Cc" and char != "\n":
+            elif char in _UNDRAWABLE or (unicodedata.category(char) == "Cc" and char != "\n"):
                 continue
             after_cr = False
             kept.append(char)
@@ -401,8 +404,8 @@ def trace_label(raw: str, start: int) -> list[tuple[str, int, int, bool]]:
         right = at + len(part.rstrip())
         spans: list[tuple[int, int]] = []
         while left < right:
-            found = _CODE_RE.match(raw, left, right)
-            end = found.end() if found is not None else next((m.start() for m in _CODE_RE.finditer(raw, left + 1, right)), right)
+            found = _REFERENCE_RE.match(raw, left, right)
+            end = found.end() if found is not None else next((m.start() for m in _REFERENCE_RE.finditer(raw, left + 1, right)), right)
             spans.append((left, end))
             left = end
         texts = _clean_pieces([decode_references(raw[low_:high_]) for low_, high_ in spans])

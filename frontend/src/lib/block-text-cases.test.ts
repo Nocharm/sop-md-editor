@@ -11,7 +11,7 @@ import { sanitizePreviewHtml } from "./preview-html";
 interface BlockTextCase {
   name: string;
   html: string;
-  blocks: { id: string; text: string }[]; // 표지마다 하나 — 같은 표지가 둘이면 먼저 나온 것
+  blocks: { id: string; text: string; labels?: string[] }[]; // 표지마다 하나 — 같은 표지가 둘이면 먼저 나온 것. labels는 그린 흐름도의 상자 · 화살표 글
 }
 
 const CASES_PATH = resolve(import.meta.dirname, "../../../backend/tests/review/block_text_cases.json");
@@ -37,16 +37,33 @@ describe("the server's block texts", () => {
     const root = mount(html);
     const ids = new Set(Array.from(root.querySelectorAll<HTMLElement>("[data-block-id]"), (block) => block.dataset.blockId ?? ""));
     const read = Array.from(ids, (id) => ({ id, text: readBlockText(findBlock(root, id) as HTMLElement) }));
-    expect(read).toEqual(blocks);
+    expect(read).toEqual(blocks.map(({ id, text }) => ({ id, text })));
   });
 
   it.each(cases)("anchors any text the server knows at the same place — $name", ({ html, blocks }) => {
     const root = mount(html);
-    for (const { id, text } of blocks) {
-      if (text.trim() === "") continue; // 그림 · 아이콘뿐인 블록에는 고를 글이 없다
-      const range = findBlockRange(root, id, 0, text.length);
+    for (const { id, text, labels } of blocks) {
+      let at = 0;
+      for (const part of labels ?? [text]) {
+        const start = at + part.length - part.trimStart().length;
+        const range = findBlockRange(root, id, at, at + part.length);
+        const anchor = range && buildAnchorFromRange(root, range);
+        if (part.trim() !== "") expect(anchor).toMatchObject({ block_id: id, quote: part.trim(), start }); // 그림 · 아이콘뿐인 블록, 글 없는 상자에는 고를 글이 없다
+        at += part.length + 1; // 상자 글 사이의 줄바꿈
+      }
+    }
+  });
+
+  it("never anchors across two boxes of a flowchart — the server refuses that", () => {
+    const { html, blocks } = cases.find(({ name }) => name === "flowchart") as BlockTextCase;
+    const [{ id, text, labels = [] }] = blocks;
+    const root = mount(html);
+    const starts = labels.map((_, index) => labels.slice(0, index).join("\n").length + (index && 1));
+    for (let first = 0; first < labels.length; first += 1) {
+      const range = findBlockRange(root, id, starts[first] + 1, text.length); // 한 글자 뒤에서 흐름도 끝까지 끌었다
       const anchor = range && buildAnchorFromRange(root, range);
-      expect(anchor).toMatchObject({ block_id: id, quote: text.trim(), start: text.length - text.trimStart().length });
+      const rest = labels[first].slice(1);
+      expect(anchor).toMatchObject(rest ? { quote: rest, start: starts[first] + 1 } : { quote: labels[first + 1], start: starts[first + 1] });
     }
   });
 });

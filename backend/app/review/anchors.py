@@ -3,8 +3,11 @@
 제안이 엉뚱한 자리에 들어가는 것보다 낫다.
 
 블록 글 = 미리보기에서 그 블록에 보이는 글. 글 노드 그대로(줄바꿈은 빈칸 하나, <pre> 안만 그대로), <br>은 줄바꿈, 표는 칸 사이 탭 · 줄 사이 줄바꿈,
-그림 문단은 캡션, 아이콘 · 그림 · 원시 HTML은 빈 글이다(app/dialect/positions.py read_visible_text). 화면은 같은 규칙으로 DOM을 걷고, 두 쪽 시험이
-tests/review/block_text_cases.json을 같이 본다.
+그림 문단은 캡션, 아이콘 · 그림 · 원시 HTML은 빈 글이다(app/dialect/positions.py read_visible_text). 그린 흐름도는 상자 글 다음에 화살표 글을 한 줄씩이다
+(그리지 못한 흐름도는 원문이 그대로 보이니 코드와 같다). 화면은 같은 규칙으로 DOM을 걷고, 두 쪽 시험이 tests/review/block_text_cases.json을 같이 본다.
+
+흐름도의 닻은 블록이 아니라 상자(화살표) 하나에 단다 — "확인" · "예"처럼 똑같은 글이 여럿이고, 상자를 고치거나 지우면 문맥만으로는 다른 상자에 붙는다. 앞 문맥의
+맨 앞에 상자 id를 적어 두고(LABEL_NAME_END까지) 그 상자의 글에서만 찾으며, 문맥 · start · block_length도 그 글의 것이다. 상자 id가 바뀌거나 사라지면 낡음이다.
 
 쓰는 차례 — 위치는 모두 Python 글자 위치다. API로 낼 때 review.utf16(원문) · block.utf16(블록 글) · to_utf16_edits(고침)로 바꾼다. 해석이 드는
 1 · 4 · 5는 스레드에서 부른다.
@@ -29,6 +32,9 @@ from itertools import accumulate, product
 from typing import Literal
 
 from app.dialect import TextEdit, apply_edits
+from app.dialect.flowchart.labels import clean_label_part, write_label_part
+from app.dialect.flowchart.mermaid import BARE_LABEL_RE
+from app.dialect.flowchart.types import MAX_LABEL_CHARS
 from app.review.blocks import ReviewBlock, ReviewSource, build_review_source
 
 CONTEXT_CHARS = 32  # 고른 글 앞뒤로 남기는 글자 수(쪽마다, 적어도) — 화면이 보내는 문맥도 이만큼이다
@@ -36,6 +42,7 @@ LINE_CHARS = 1_000  # 줄(문장 · 표의 한 줄)의 처음 · 끝이 고른 �
 MIN_ANCHOR_EVIDENCE = 12  # 고른 글 + 맞은 문맥이 이 글자 수는 되어야 같은 글로 본다 — 내리면 "3회"가 뒤 문장의 "3회"에 붙고, 올리면 옆 글이 조금만 바뀌어도 낡음이 된다
 LINE_MARGIN = 4  # 줄의 앞뒤로 더 담는 글자 수 — 줄이 어디서 갈렸는지(줄바꿈 · 마침표와 따옴표)를 문맥만 보고 다시 읽게
 NO_TWIN = -1  # 닻을 만들 때 블록 안에 똑같은 글이 하나뿐이었다
+LABEL_NAME_END = "\x1f"  # 흐름도 닻의 앞 문맥에서 상자 id와 문맥 사이 — 글에는 나올 수 없는 글자라(상자 글을 읽을 때 제어 글자를 버린다) id가 있는 닻인지도 이것으로 안다
 HOME_GAP = 40  # 고친 글이 남긴 자리를 찾을 때 앞뒤 문맥 사이로 보는 글자 수(+ 고른 글의 두 배) — 늘리면 멀쩡한 의견이 낡고, 줄이면 긴 글로 고친 자리를 놓친다
 WORD_PAIR_LIMIT = 20_000  # 제안 비교에서 두 쪽에 다 있는 낱말의 짝 수 한도 — 넘으면 바뀐 곳을 한 덩이로 본다(그 안에 표시가 있으면 못 넣는다). 보통 글은 4,000자도 만을 넘지 않고, 낱말 두셋만 되풀이한 글이 한도에서 80ms다(2026-12-22 측정) — 의견 목록이 제안마다 비교한다
 _WORD_RE = re.compile(r"\w+\s*|[^\w\s]\s*|\s+")  # 먼저 이것으로 — 낱말과 그 뒤 빈칸을 함께 견준다
@@ -43,7 +50,6 @@ _TOKEN_RE = re.compile(r"\w+|\s+|[^\w\s]")  # 바뀐 덩이 안은 이것으로 
 _MARKUP_RE = re.compile(r"[\\`*_\[\]<&~|^]|(?<=\{)#")  # 줄 가운데서도 문법이 되는 글자 — "|" · "^"는 표 칸과 병합 표시(^^), "{#"는 블록 표지(역슬래시가 앞에만 있으면 표지로 읽힌다)
 _LEADING_MARKUP_RE = re.compile(r"\A(\s*\d*)([#>+\-=:.)])")  # 줄 앞에서만 문법이 되는 글자 — 제목 · 인용 · 목록(- · 1. · 1)) · 밑줄 제목 · 상자
 _BREAK_RE = re.compile(r"[\t\n]")  # 블록 글의 칸 사이 · 줄바꿈
-_LITERAL_KINDS = frozenset({"code", "flowchart"})  # 빈칸 · 줄바꿈까지 글인 블록
 _SENTENCE_END_RE = re.compile(r"""[.!?。…]["'”’)\]]*(?=\s)""")  # 소수점 · 조항 번호의 점은 뒤에 빈칸이 없다
 _JOINTS = frozenset(".,-−–/:_~^×")  # 뒤에 글자나 숫자가 오면 앞뒤를 한 수 · 한 이름으로 잇는다 — 2.5 · 10,000 · 2–8 · SOP-QA-001
 _SIGNS = frozenset("-−–+±~<>≤≥=≈")  # 수 바로 앞에 붙어 다른 값을 만든다
@@ -61,11 +67,11 @@ class Anchor:
 
     block_id: str | None = None
     quote: str = ""
-    prefix: str = ""  # 고른 글 바로 앞 글 — 그 줄 전체와 적어도 CONTEXT_CHARS자, 블록 처음이 더 가까우면 거기까지
+    prefix: str = ""  # 고른 글 바로 앞 글 — 그 줄 전체와 적어도 CONTEXT_CHARS자, 블록 처음이 더 가까우면 거기까지. 흐름도면 그 앞에 상자 id
     suffix: str = ""
-    start: int = 0  # 블록 글 안 처음 자리
+    start: int = 0  # 블록 글(흐름도면 그 상자의 글) 안 처음 자리
     twin_context: int = NO_TWIN  # 만들 때 블록 안의 똑같은 다른 글이 이 문맥과 가장 많이 맞던 글자 수 — 다시 찾은 글은 이보다 더 맞아야 한다
-    block_length: int = 0  # 만들 때 블록 글의 글자 수 — 문맥까지 똑같은 글이 이어진 곳(같은 줄이 열 개인 표)에서는 이것이 그대로일 때만 제자리로 본다
+    block_length: int = 0  # 만들 때 블록 글(흐름도면 그 상자의 글)의 글자 수 — 문맥까지 똑같은 글이 이어진 곳(같은 줄이 열 개인 표)에서는 이것이 그대로일 때만 제자리로 본다
 
     @property
     def has_block_head(self) -> bool:
@@ -123,24 +129,30 @@ class CarriedAnchor:
 
 def capture_selection(block: ReviewBlock, selected: Anchor) -> Anchor | None:
     """화면에서 고른 글(selected)을 저장할 닻으로 — 문맥 길이 · twin_context · block_length를 서버가 다시 센다. 화면이 보던 글은 지금 원문보다 낡았을 수 있고
-    거기 똑같은 다른 글이 있었는지는 알 수 없으므로, 보낸 문맥이 다 맞는 곳만 받는다(여럿이면 처음 자리에 가까운 곳). 못 찾으면 None — 다시 고르면 된다."""
-    text = block.text
-    starts = [at for at in _iter_occurrences(text, selected.quote) if _has_sent_context(text, at, selected)]
-    if not starts:
+    거기 똑같은 다른 글이 있었는지는 알 수 없으므로, 보낸 문맥이 다 맞는 곳만 받는다(여럿이면 처음 자리에 가까운 곳 — 흐름도는 "확인 · 기록"이 되풀이되니 바로 그
+    자리만). 상자 둘에 걸친 글은 받지 않는다. 못 찾으면 None — 다시 고르면 된다."""
+    text, length = block.text, len(selected.quote)
+    starts = [at for at in _iter_occurrences(text, selected.quote) if _has_sent_context(text, at, selected) and block.find_part(at, at + length) is not None]
+    if not starts or (block.labels and len(starts) > 1 and selected.start not in starts):
         return None
     start = min(starts, key=lambda at: abs(at - selected.start))
-    return build_anchor(block, start, start + len(selected.quote))
+    return build_anchor(block, start, start + length)
 
 
 def build_anchor(block: ReviewBlock, start: int, end: int) -> Anchor:
-    """블록 글 [start, end)의 닻 — 앞뒤 문맥(그 줄 전체와 적어도 CONTEXT_CHARS자)과, 똑같은 다른 글이 그 문맥과 얼마나 비슷한지를 지금 글에서 센다."""
-    text = block.text
+    """블록 글 [start, end)의 닻 — 앞뒤 문맥(그 줄 전체와 적어도 CONTEXT_CHARS자)과, 똑같은 다른 글이 그 문맥과 얼마나 비슷한지를 지금 글에서 센다. 흐름도면 그 상자의
+    글에서 — 상자 둘에 걸친 자리는 줄 수 없다."""
+    part = block.find_part(start, end)
+    if part is None:
+        raise ValueError(f"[{start}, {end}) of block {block.id} crosses flowchart labels")
+    text, start, end = block.text[part.start : part.end], start - part.start, end - part.start
     low, high = _find_line(text, start, end) or (start, end)
     prefix = text[max(0, min(start - CONTEXT_CHARS, low - LINE_MARGIN)) : start]
     suffix = text[end : max(end + CONTEXT_CHARS, high + LINE_MARGIN)]
     anchor = Anchor(block.id, text[start:end], prefix, suffix, start, block_length=len(text))
     twins = (sum(_match_context(text, at, anchor)) for at in _iter_occurrences(text, anchor.quote) if at != start)
-    return replace(anchor, twin_context=max(twins, default=NO_TWIN))
+    name = "" if part.name is None else part.name + LABEL_NAME_END
+    return replace(anchor, prefix=name + prefix, twin_context=max(twins, default=NO_TWIN))
 
 
 def find_anchor(text: str, anchor: Anchor) -> tuple[int, int] | None:
@@ -162,6 +174,14 @@ def find_anchor(text: str, anchor: Anchor) -> tuple[int, int] | None:
     return None if start is None else (start, start + length)
 
 
+def _find_in_block(block: ReviewBlock, anchor: Anchor) -> tuple[int, int] | None:
+    """블록 글에서 닻의 지금 자리 — 흐름도면 닻이 적어 둔 상자의 글에서만. 그림이 됐거나 글이 된 흐름도(그리지 못하게 고침)의 옛 닻은 없는 이름이라 낡음이다."""
+    name, mark, prefix = anchor.prefix.rpartition(LABEL_NAME_END)
+    part = block.find_named_part(name if mark else None)
+    found = find_anchor(block.text[part.start : part.end], replace(anchor, prefix=prefix)) if part is not None else None
+    return (part.start + found[0], part.start + found[1]) if part is not None and found is not None else None
+
+
 def resolve_anchor(review: ReviewSource, anchor: Anchor) -> ResolvedAnchor:
     if anchor.block_id is None:
         return ResolvedAnchor("general")
@@ -170,7 +190,7 @@ def resolve_anchor(review: ReviewSource, anchor: Anchor) -> ResolvedAnchor:
         return ResolvedAnchor("stale", "block_missing")
     if not anchor.quote:
         return ResolvedAnchor("ok", None, block, None, block.find_source_range(0, len(block.text)))
-    found = find_anchor(block.text, anchor)
+    found = _find_in_block(block, anchor)
     if found is None:
         return ResolvedAnchor("stale", "text_changed", block)
     return ResolvedAnchor("ok", None, block, found, block.find_source_range(*found))
@@ -203,7 +223,7 @@ def apply_suggestion(review: ReviewSource, anchor: Anchor, suggestion: str) -> S
             continue
         tried.append(edits)
         change = _check_edits(review, block, edits, target, changes)
-        applied = _record_applied(review, block, change) if change is not None and not _has_new_marks(block, change) else None
+        applied = _record_applied(review, block, change) if change is not None and not _has_side_effect(block, change) else None
         if change is not None and applied is not None:
             return replace(change, applied=applied)
     return "markup"
@@ -234,10 +254,10 @@ def carry_anchor(review: ReviewSource, change: SourceChange, anchor: Anchor, *, 
     다른 곳의 똑같은 글에 붙는다. 지금 못 찾는 닻은 그대로 둔다. deleted는 글을 지운 자리의 닻일 때 그 지운 글이다."""
     before = review.get_block(anchor.block_id) if anchor.block_id is not None else None
     after = change.review.get_block(before.id) if before is not None else None
-    found = find_anchor(before.text, anchor) if before is not None else None
+    found = _find_in_block(before, anchor) if before is not None else None
     if before is None or after is None or found is None:
         return CarriedAnchor(anchor)
-    moved = _move_range(before.text, change, *found)
+    moved = _move_range(before, change, *found)
     if moved is not None and _read_attached_at(after.text, *moved, deleted) == _read_attached_at(before.text, *found, deleted):
         return CarriedAnchor(build_anchor(after, *moved))
     fresh = build_anchor(before, *found)
@@ -249,7 +269,7 @@ def restore_anchor(change: SourceChange, anchor: Anchor, covered_at: int, *, del
     block = change.review.get_block(anchor.block_id) if anchor.block_id is not None else None
     start = change.target[0] + covered_at
     end = start + len(anchor.quote)
-    if block is None or start < 0 or block.text[start:end] != anchor.quote:
+    if block is None or start < 0 or block.text[start:end] != anchor.quote or block.find_part(start, end) is None:
         return anchor
     is_same = _read_attached_at(block.text, start, end, deleted) == _read_attached(anchor.quote or deleted, anchor.prefix, anchor.suffix)
     return build_anchor(block, start, end) if is_same else anchor
@@ -454,14 +474,14 @@ def _iter_occurrences(text: str, quote: str) -> Iterator[int]:
 def _find_applied(review: ReviewSource, applied: AppliedSuggestion) -> tuple[ReviewBlock, tuple[int, int], tuple[int, int]] | None:
     """받은 글의 (블록, 블록 글 범위, 원문 범위) — 원문이 받을 때와 글자까지 같을 때만."""
     block = review.get_block(applied.anchor.block_id) if applied.anchor.block_id is not None else None
-    found = find_anchor(block.text, applied.anchor) if block is not None else None
+    found = _find_in_block(block, applied.anchor) if block is not None else None
     spot = block.find_enclosing_range(*found) if block is not None and found is not None else None
     if block is None or found is None or spot is None or review.parsed.source[slice(*spot)] != applied.source_after:
         return None
     return block, found, spot
 
 
-def _move_range(text: str, change: SourceChange, start: int, end: int) -> tuple[int, int] | None:
+def _move_range(block: ReviewBlock, change: SourceChange, start: int, end: int) -> tuple[int, int] | None:
     """바뀐 블록 글에서의 자리 — 바뀐 낱말과 겹치면 None. 바뀐 글 안에 든 글은 그대로 남은 덩이가 고른 글 밖으로도 이어져야 같은 글이다: 문장을 통째로 고쳐
     쓴 제안의 비교는 뜻이 다른 "3회"끼리도 짝짓는다."""
     before = [item for item in change.changes if item[1] <= start]
@@ -471,9 +491,10 @@ def _move_range(text: str, change: SourceChange, start: int, end: int) -> tuple[
     if start == end and any(not new and start in (low, high) for low, high, new in change.changes):  # 지운 자리 둘이 맞닿았다 — 하나를 되돌릴 때 어느 쪽인지 모른다
         return None
     low, high, _ = change.target
-    if low <= start < end <= high or low < start == end < high:
-        kept = text[before[-1][1] if before else 0 : after[0][0] if after else len(text)]
-        has_evidence = len(kept) >= MIN_ANCHOR_EVIDENCE if before and after else kept.strip() != text[start:end].strip()
+    part = block.find_part(start, end)
+    if part is not None and (low <= start < end <= high or low < start == end < high):
+        kept = block.text[before[-1][1] if before else part.start : after[0][0] if after else part.end]
+        has_evidence = len(kept) >= MIN_ANCHOR_EVIDENCE if before and after else kept.strip() != block.text[start:end].strip()
         if not has_evidence:
             return None
     shift = sum(len(new) - (high - low) for low, high, new in before)
@@ -493,11 +514,14 @@ def _fit_to_edges(block: ReviewBlock, start: int, end: int, suggestion: str) -> 
     둘로 겹칠 빈칸도 함께 지운다. 그래야 넣은 뒤의 글이 바란 글과 글자까지 같다."""
     text = block.text
     suggestion = _restore_breaks(text[start:end], suggestion)
-    if block.kind in _LITERAL_KINDS:
+    if block.is_literal:
         return start, end, suggestion
+    spaces: str | None = " \t\n"
+    if block.labels:
+        suggestion, spaces = clean_label_part(suggestion), None  # 상자 글은 줄 끝의 어떤 빈칸(전각 · 줄바꿈 없는 빈칸)도 읽을 때 버린다
     is_first, is_last = block.is_line_start(start), block.is_line_end(end)
-    suggestion = suggestion.lstrip(" \t\n") if is_first else suggestion
-    suggestion = suggestion.rstrip(" \t\n") if is_last else suggestion
+    suggestion = suggestion.lstrip(spaces) if is_first else suggestion
+    suggestion = suggestion.rstrip(spaces) if is_last else suggestion
     if suggestion:
         return start, end, suggestion
 
@@ -532,6 +556,8 @@ def _build_edits(
     block: ReviewBlock, target: Target, changes: Sequence[Target], *, is_escaped: bool = False, is_outside: bool = False
 ) -> list[TextEdit] | None:
     """바뀐 곳마다 원문 고침 하나 — 원문에 옮길 수 없는 곳이 하나라도 있으면 None. is_outside면 끼워 넣는 글을 닿은 표시(굵게 · 링크)의 반대쪽에 둔다."""
+    if block.labels:
+        return _build_label_edits(block, target, [target] if is_escaped else changes)
     start, end, text = target
     if is_escaped and len(changes) > 1:
         low, high = changes[0][0], changes[-1][1]
@@ -545,6 +571,33 @@ def _build_edits(
             return None
         written = _escape_markdown(new) if is_escaped else new
         edits.append(TextEdit(*spot, written.replace("\n", "<br>")))
+    return edits
+
+
+def _build_label_edits(block: ReviewBlock, target: Target, changes: Sequence[Target]) -> list[TextEdit] | None:
+    """흐름도 글의 고침 — 바뀐 곳마다, 고친 상자 글 전체를 Mermaid가 읽을 꼴로 적어 본 것에서 그만큼만 가져온다. 글만 고칠 길이 없으면 None: 글을 적지 않은 상자(id가 곧
+    글이다) · 여러 화살표가 나눠 쓰는 글(A & B -->|글| C) · 다 지운 화살표 글(그림에서 줄이 사라진다) · 따옴표 없이 적은 글에 넣는 괄호."""
+    start, end, text = target
+    part = block.find_part(start, end)
+    spot = block.find_enclosing_range(part.start, part.end) if part is not None else None
+    if part is None or part.label is None or spot is None:
+        return None
+    label, changed = part.label, block.text[part.start : start] + text + block.text[end : part.end]
+    is_shared = sum(other.span == label.span for other in block.labels) > 1
+    if not label.is_written or is_shared or len(changed) > MAX_LABEL_CHARS or (label.is_arrow and not changed):
+        return None
+    edits: list[TextEdit] = []
+    shift = -part.start
+    for low, high, new in changes:
+        place, written = block.find_edit_range(low, high), write_label_part(changed, low + shift, low + shift + len(new))
+        if place is None or written is None:
+            return None
+        edits.append(TextEdit(*place, written))
+        shift += len(new) - (high - low)
+    if block.source[spot[0] - 1] != '"':
+        raw = apply_edits(block.source[slice(*spot)], [TextEdit(edit.start - spot[0], edit.end - spot[0], edit.text) for edit in edits])
+        if BARE_LABEL_RE.fullmatch(raw) is None:
+            return None
     return edits
 
 
@@ -617,11 +670,14 @@ def _check_edits(
     return SourceChange(tuple(edits), changed, spot, target, changes) if spot is not None else None
 
 
-def _has_new_marks(block: ReviewBlock, change: SourceChange) -> bool:
-    """넣은 글에 고른 글과 그 옆 글자에는 없던 서식이 생겼는지 — 이름표만 쓴 링크("[r]")는 글을 고치면 다른 주소로 간다."""
+def _has_side_effect(block: ReviewBlock, change: SourceChange) -> bool:
+    """넣은 글이 글 말고도 바꾼 것이 있는지 — 고른 글과 그 옆 글자에는 없던 서식이 생겼거나(이름표만 쓴 링크 "[r]"는 글을 고치면 다른 주소로 간다), 흐름도의 그 줄을 이제
+    Mermaid가 다르게 읽는다(고른 글 앞의 "<"가 뒤에 글자가 와 태그가 된다)."""
     start, end, text = change.target
     after = change.review.get_block(block.id)
-    return after is None or not {(), *block.marks[max(0, start - 1) : end + 1]}.issuperset(after.marks[start : start + len(text)])
+    if after is None or not after.unread_lines <= block.unread_lines:
+        return True
+    return not {(), *block.marks[max(0, start - 1) : end + 1]}.issuperset(after.marks[start : start + len(text)])
 
 
 def _record_applied(review: ReviewSource, block: ReviewBlock, change: SourceChange) -> AppliedSuggestion | None:
