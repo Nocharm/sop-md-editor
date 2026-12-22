@@ -623,3 +623,127 @@ describe("RevisionEditorPage — comments", () => {
     expect(isAskedOnClose()).toBe(false);
   });
 });
+
+describe("RevisionEditorPage — the header after a save", () => {
+  const BODY = "\n\n# 1 목적\n";
+  const makeText = (docNo: string, title = "칭량", rev = "") => `---\ndoc_no: ${docNo}\ntitle: ${title}\nrev: ${rev}\n---${BODY}`;
+
+  /** 서버처럼 — 문서 번호 · 제목 · Rev.를 저장된 글의 머리 칸에서 읽는다. reread가 있으면 판을 다시 읽는 답은 시험이 정한다 */
+  function stubSaving(options: { reread?: (answer: () => Response) => Response | Promise<Response>; routes?: Parameters<typeof stubApi>[0]; langs?: DocLang[] } = {}) {
+    const server = { source: makeText(""), version: 1, reads: 0, langs: options.langs ?? (["ko"] as DocLang[]) };
+    const readField = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(server.source)?.[1] ?? null;
+    const answer = () => {
+      const base = makeRevision(server.langs, server.langs.length === 1 ? ["en"] : []);
+      return json(200, { ...base, rev: readField("rev"), document: { ...base.document, doc_no: readField("doc_no"), title: readField("title") } });
+    };
+    stubPage({
+      [REVISION]: () => {
+        server.reads += 1;
+        return server.reads > 1 && options.reread ? options.reread(answer) : answer();
+      },
+      [SOURCE_KO]: () => json(200, { ...SOURCE, source: server.source, version: server.version }),
+      [SAVE_KO]: (init) => {
+        server.source = readSource(init);
+        server.version += 1;
+        return json(200, { version: server.version, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" });
+      },
+      ...options.routes,
+    });
+    return server;
+  }
+
+  /** 원문의 from을 to로 고쳐 저장한다 */
+  async function replaceAndSave(from: string, to: string) {
+    const at = findEditor().state.doc.toString().indexOf(from);
+    if (at === -1) throw new Error(`"${from}" is not in the source`);
+    await act(async () => findEditor().dispatch({ changes: { from: at, to: at + from.length, insert: to }, selection: { anchor: at }, userEvent: "input.type" }));
+    await pressSave();
+  }
+
+  const readHeader = () => findTestId("editor-header").textContent;
+
+  it("shows the number, the title and the Rev. that were saved — in the same editor, with its cursor and its undo", async () => {
+    const server = stubSaving();
+    await renderUi(<RevisionEditorPage />);
+    const before = findEditor();
+    expect(readHeader()).toContain(MESSAGES.en["docs.no-number"]);
+    await replaceAndSave("doc_no: \ntitle: 칭량\nrev: \n", "doc_no: SOP-QA-002\ntitle: 원료 칭량\nrev: 4\n");
+    expect(readHeader()).toContain("SOP-QA-002");
+    expect(readHeader()).toContain("원료 칭량");
+    expect(readHeader()).toContain("Rev. 4");
+    expect(readHeader()).not.toContain(MESSAGES.en["docs.no-number"]);
+
+    expect(findEditor()).toBe(before);
+    expect(before.state.selection.main.head).toBe(4);
+    await act(async () => {
+      before.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(before.state.doc.toString()).toBe(makeText(""));
+    await pressSave();
+    expect(readHeader()).toContain(MESSAGES.en["docs.no-number"]);
+    expect(server.reads).toBe(3);
+  });
+
+  it("does not read the revision for a save that left the front matter alone", async () => {
+    const server = stubSaving();
+    await renderUi(<RevisionEditorPage />);
+    await replaceAndSave("# 1 목적", "# 1 범위\n\n---\n\ndoc_no: 본문의 글");
+    expect(server.version).toBe(2);
+    expect(server.reads).toBe(1);
+  });
+
+  it("keeps the old header when it cannot be read, says nothing over the editor, and tries again with the next save", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let isDown = true;
+    const server = stubSaving({ reread: (answer) => (isDown ? json(503, {}) : answer()) });
+    await renderUi(<RevisionEditorPage />);
+    const before = findEditor();
+    await replaceAndSave("doc_no: ", "doc_no: SOP-QA-002");
+    expect(readHeader()).toContain(MESSAGES.en["docs.no-number"]);
+    expect(hasTestId("editor-error")).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("editor header"), { status: 503 });
+
+    isDown = false;
+    await replaceAndSave("# 1 목적", "# 1 범위");
+    expect(readHeader()).toContain("SOP-QA-002");
+    expect(findEditor()).toBe(before);
+    expect(server.reads).toBe(3);
+  });
+
+  it("follows the saved text that was opened again too — someone else changed the number", async () => {
+    const server = stubSaving({ routes: { [SAVE_KO]: () => json(409, { detail: { code: "version_conflict", current_version: 5 } }) } });
+    await renderUi(<RevisionEditorPage />);
+    await type("!");
+    await pressSave();
+    Object.assign(server, { source: makeText("SOP-QA-009"), version: 5 });
+    await clickTestId("editor-conflict-reload");
+    await clickTestId("editor-conflict-confirm-ok");
+    expect(readHeader()).toContain("SOP-QA-009");
+  });
+
+  it("does not go back to an answer that comes late — the language added meanwhile would be gone", async () => {
+    let answerFirst: () => void = () => {};
+    const server = stubSaving({
+      reread: (answer) => {
+        const early = answer(); // 언어를 더하기 전의 판
+        return server.reads === 2 ? new Promise<Response>((resolve) => (answerFirst = () => resolve(early))) : answer();
+      },
+      routes: {
+        [ADD_SOURCE]: () => {
+          server.langs = ["ko", "en"];
+          return json(201, makeMeta("en"));
+        },
+        "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en", source: makeText("SOP-QA-002") }),
+        "GET /api/revisions/7/pair-line?from=ko&to=en&line=1": () => json(200, { line: 0, found: true }),
+      },
+    });
+    await renderUi(<RoutedPage />);
+    await replaceAndSave("doc_no: ", "doc_no: SOP-QA-002");
+    await clickTestId("lang-add-en");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    await act(async () => answerFirst());
+    await settle();
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(readHeader()).toContain("SOP-QA-002");
+  });
+});

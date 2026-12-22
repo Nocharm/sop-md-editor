@@ -1,17 +1,18 @@
 // 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문) · ?line(0부터) · ?top(그 줄을 편집기 위에서 px, D26) · ?thread=<의견 id>(의견 칸을 열고 그 카드를 고른다). 머리의 경로 · 제목 · 메타는 여기서 짓고, 언어 탭 · 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
-// 언어를 더하면 판을 직접 다시 받아(getRevision) 그 판으로 그린 뒤 새 언어로 옮긴다 — 낡은 판에는 새 원문이 없어 첫 원문으로 떨어진다.
+// 언어를 더하면 판을 직접 다시 받아(getRevision) 그 판으로 그린 뒤 새 언어로 옮긴다 — 낡은 판에는 새 원문이 없어 첫 원문으로 떨어진다. 머리 칸(문서 번호 · 제목 · Rev.)이 바뀐 글이 저장되면 같은 길로 머리만 새로 그린다.
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { SourceEditor, type EditorHeader } from "@/components/editor/source-editor";
 import { PageHeader } from "@/components/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
 import { PublishedBanner } from "@/components/revisions/published-banner";
-import { describeApiError } from "@/lib/api";
+import { ApiError, describeApiError } from "@/lib/api";
 import { getRevision, getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { formatRevisionLabel } from "@/lib/documents-model";
+import { readFrontMatterText } from "@/lib/front-matter";
 import { useT } from "@/lib/i18n";
 import { buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
 import { waitForLastSaves } from "@/lib/last-saves";
@@ -27,6 +28,7 @@ interface RevisionSourceProps {
   initialTop?: number;
   requestedThreadId: number | null;
   sideWork: SideWork;
+  onServerText: (lang: DocLang, source: string) => void; // 서버가 가진 글 — 읽었거나 저장이 받아들여졌다
   onRevisionChanged: () => void;
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void;
@@ -35,18 +37,20 @@ interface RevisionSourceProps {
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>;
 }
 
-/** 언어를 더한 뒤 직접 받은 판 — 화면의 판(base)이 그대로인 동안만 쓴다. 판을 다시 읽으면(얼림 등) 새 판이 이긴다 */
-interface AddedRevision {
+/** 화면을 둔 채 직접 다시 받은 판 — 화면의 판(base)이 그대로인 동안만 쓴다. 판을 다시 읽으면(얼림 등) 새 판이 이긴다 */
+interface RereadRevision {
   base: RevisionDetail | null;
   fresh: RevisionDetail;
 }
 
-function RevisionSource({ revision, header, lang, ...editorProps }: RevisionSourceProps) {
+function RevisionSource({ revision, header, lang, onServerText, ...editorProps }: RevisionSourceProps) {
   const t = useT();
   // 상태가 바뀌면(얼림 · 풀기 · 발행) can_write도 바뀐다 — 상태를 key에 넣어 원문을 다시 읽는다
   const { data, error, reload } = useApiResource(`source-${revision.id}-${lang}-${revision.state}`, async () => {
     await waitForLastSaves(revision.id, [lang]);
-    return getSource(revision.id, lang);
+    const source = await getSource(revision.id, lang);
+    onServerText(lang, source.source);
+    return source;
   });
   if (!data) {
     return (
@@ -72,6 +76,7 @@ function RevisionSource({ revision, header, lang, ...editorProps }: RevisionSour
       header={header}
       source={data}
       onReload={reload}
+      onSaved={(source) => onServerText(lang, source)}
       {...editorProps}
     />
   );
@@ -90,8 +95,10 @@ export default function RevisionEditorPage() {
   });
   useRereadUntilReached(kept);
   const { data: loaded, error, isLoading, reload } = kept;
-  const [added, setAdded] = useState<AddedRevision | null>(null);
-  const revision = added && added.base === loaded ? added.fresh : loaded;
+  const [reread, setReread] = useState<RereadRevision | null>(null);
+  const revision = reread && reread.base === loaded ? reread.fresh : loaded;
+  const rereads = useRef({ asked: 0, shown: 0 }); // 몇 번째 요청까지 · 몇 번째 답을 그렸나
+  const shownHeads = useRef<Partial<Record<DocLang, string>>>({}); // 언어마다 지금 머리가 따르는 원문의 머리 칸
   const requested = searchParams.get("lang");
   const lang = revision ? (revision.sources.find((source) => source.lang === requested) ?? revision.sources[0])?.lang : undefined;
   const requestedLine = searchParams.get("line"); // 0부터 — 얼림 막힘 목록이 다른 언어 원문의 그 줄로 보낼 때
@@ -111,12 +118,33 @@ export default function RevisionEditorPage() {
     router.push(buildThreadHref(params.id, revisionId, nextLang, threadId));
   }
 
-  // useApiResource의 reload는 다 읽기를 기다릴 수 없다 — 판을 직접 받아 그 판으로 그린 뒤에 옮긴다
-  async function handleLanguageAdded(nextLang: DocLang, line: number, top?: number) {
+  // 화면을 둔 채 판을 다시 받아 그린다 — reload는 다 읽기를 기다릴 수 없다. 늦게 온 앞 요청의 답이 새 답을 덮으면(더한 언어가 없는 판이 그려지면) 편집기가 첫 원문으로 떨어지니 버린다
+  async function rereadRevision(): Promise<boolean> {
     const base = loaded;
+    const turn = (rereads.current.asked += 1);
     const fresh = await getRevision(revisionId);
-    setAdded({ base, fresh });
+    if (turn < rereads.current.shown) return false;
+    rereads.current.shown = turn;
+    setReread({ base, fresh });
+    return true;
+  }
+
+  async function handleLanguageAdded(nextLang: DocLang, line: number, top?: number) {
+    await rereadRevision();
     openSource(nextLang, line, top);
+  }
+
+  // 머리의 번호 · 제목 · Rev.는 서버가 저장된 글의 머리 칸에서 읽는다 — 서버의 글이 그 칸에서 달라졌을 때만 다시 받는다. 못 받으면 옛 머리를 두고 다음 저장 때 다시 한다
+  async function syncHeader(textLang: DocLang, source: string) {
+    const head = readFrontMatterText(source);
+    const shown = shownHeads.current[textLang];
+    if (shown === undefined) shownHeads.current[textLang] = head; // 처음 읽은 글 — 판도 방금 읽었다
+    if (shown === undefined || shown === head) return;
+    try {
+      if (await rereadRevision()) shownHeads.current[textLang] = head;
+    } catch (error) {
+      console.warn("editor header: the revision could not be read again after a save", { status: error instanceof ApiError ? error.status : null });
+    }
   }
 
   const header: EditorHeader | null = revision
@@ -157,6 +185,7 @@ export default function RevisionEditorPage() {
             initialTop={initialTop}
             requestedThreadId={requestedThreadId}
             sideWork={sideWork}
+            onServerText={syncHeader}
             onRevisionChanged={reload}
             onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}
             onOpenSource={openSource}

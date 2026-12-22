@@ -155,6 +155,7 @@ interface SourceEditorProps {
   requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
   sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
+  onSaved?: (source: string) => void; // 저장이 받아들여진 글 — 판 화면이 머리(문서 번호 · 제목 · Rev.)를 맞춘다
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
@@ -173,6 +174,7 @@ export function SourceEditor({
   requestedThreadId = null,
   sideWork,
   onReload,
+  onSaved,
   onRevisionChanged,
   onOpenedNext,
   onOpenSource,
@@ -206,7 +208,7 @@ export function SourceEditor({
     view,
     initialVersion: source.version,
     canWrite: source.can_write,
-    onSaved: keptText.handleSaved,
+    onSaved: handleSaved,
     onLeave: keptText.leave,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
@@ -250,6 +252,11 @@ export function SourceEditor({
   function reopenSource() {
     setIsRestoring(true);
     onReload();
+  }
+
+  function handleSaved(savedText: string) {
+    keptText.handleSaved(savedText);
+    onSaved?.(savedText);
   }
 
   // 충돌 막대에서 내 글을 버리겠다고 확인했다 — 새 편집기에 남긴 글로 다시 내놓지 않는다
