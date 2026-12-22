@@ -10,28 +10,31 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { describeApiError, ApiError } from "@/lib/api";
 import { listDepartments, listDocKinds, type DocLang } from "@/lib/api-documents";
-import { changeImportLayout, createImportDocument, deleteImport, getImport, putImportIcons, type ImportLayout, type ImportView, type ReportItem } from "@/lib/api-imports";
+import { changeImportLayout, createImportDocument, deleteImport, getImport, putImportIcons, type IconChoice, type ImportLayout, type ImportView, type ReportItem } from "@/lib/api-imports";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import {
   buildCountsText,
   buildCreateBody,
+  applyHeadEdit,
   buildIconChoice,
-  EMPTY_META_EDITS,
+  collectPendingIconChoices,
   formatFileSize,
   guessDeptCode,
   guessKind,
   IMPORT_LAYOUTS,
+  isHeadLinked,
   pickCreatedLang,
+  setHeadLinked,
   type CreateError,
   type HeadField,
   type IconDraft,
-  type MetaEdits,
 } from "@/lib/import-model";
 import { isAnswerLost } from "@/lib/review-errors";
 import { useApiResource } from "@/lib/use-api-resource";
 import type { ImportFocus } from "@/lib/use-import-focus";
+import { useImportDraft } from "@/lib/use-import-draft";
 import { useImportImages } from "@/lib/use-import-images";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 
@@ -61,7 +64,9 @@ export function ImportScreen({ importId }: { importId: number }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [isAnswerLostShown, setIsAnswerLostShown] = useState(false);
-  const [edits, setEdits] = useState<MetaEdits>(EMPTY_META_EDITS);
+  const store = useImportDraft(importId); // 친 것은 이 탭에 남는다 — 떠났다 돌아와도 · 새로 고쳐도 그대로, 창을 닫을 때는 브라우저가 묻는다
+  const edits = store.draft.edits;
+  const [iconErrors, setIconErrors] = useState<Record<string, unknown>>({});
   const [fieldError, setFieldError] = useState<CreateError | null>(null);
   const [isDiscardAsked, setIsDiscardAsked] = useState(false);
   const [copyState, setCopyState] = useState<{ text: string; ok: boolean } | null>(null);
@@ -77,7 +82,7 @@ export function ImportScreen({ importId }: { importId: number }) {
       return;
     }
     setActionError(error);
-    if (error instanceof ApiError && (error.code === "import_used" || error.code === "import_not_found")) kept.reload();
+    if (error instanceof ApiError && (error.code === "import_used" || error.code === "import_not_found" || error.code === "import_changed")) kept.reload(); // 다른 탭에서 바뀌었거나 이미 만들었다 — 다시 읽어 보인다
   }
 
   function startAction(next: Busy) {
@@ -91,6 +96,7 @@ export function ImportScreen({ importId }: { importId: number }) {
     startAction("layout");
     try {
       showView(await changeImportLayout(importId, layout));
+      setFocus(null); // 옛 배치에서 누른 줄의 표시는 새 미리보기에 맞지 않는다
     } catch (error) {
       handleActionError(error);
     } finally {
@@ -98,18 +104,36 @@ export function ImportScreen({ importId }: { importId: number }) {
     }
   }
 
-  async function handleApplyIcon(sha256: string, draft: IconDraft) {
-    const choice = buildIconChoice(draft);
+  function setIconDraft(sha256: string, draft: IconDraft) {
+    store.update((previous) => ({ ...previous, icons: { ...previous.icons, [sha256]: draft } }));
+  }
+
+  function dropIconDrafts(shas: readonly string[]) {
+    store.update((previous) => ({ ...previous, icons: Object.fromEntries(Object.entries(previous.icons).filter(([sha]) => !shas.includes(sha))) }));
+  }
+
+  // 고름을 서버에 보낸다 — 성공하면 그 고름은 서버의 것이 된다. 거절이면 던진다(만들기는 멈추고 카드 밑에 까닭을 보인다)
+  async function sendIconChoices(choices: Record<string, IconChoice>): Promise<ImportView> {
+    const updated = await putImportIcons(importId, choices);
+    showView(updated);
+    dropIconDrafts(Object.keys(choices));
+    setIconErrors({});
+    return updated;
+  }
+
+  async function handleApplyIcon(sha256: string) {
+    const draft = store.draft.icons[sha256];
+    const choice = draft === undefined ? null : buildIconChoice(draft);
     if (choice === null) return;
     try {
-      showView(await putImportIcons(importId, { [sha256]: choice }));
+      await sendIconChoices({ [sha256]: choice });
     } catch (error) {
       if (isAnswerLost(error)) {
         setIsAnswerLostShown(true);
         kept.reload();
         return;
       }
-      throw error; // 그 카드 밑에 까닭을 보인다
+      setIconErrors((previous) => ({ ...previous, [sha256]: error })); // 그 카드 밑에 까닭을 보인다
     }
   }
 
@@ -120,6 +144,7 @@ export function ImportScreen({ importId }: { importId: number }) {
     setFocus((previous) => ({ lang, line: item.line ?? 0, turn: (previous?.turn ?? 0) + 1 }));
   }
 
+  const listError = kinds.error ?? departments.error; // 못 읽으면 종류를 짐작도 못 하고 부서는 조용히 빠진다 — 까닭을 보이고 만들기를 막는다
   const kindNames = (kinds.data ?? []).map((item) => item.kind);
   const kind = view ? (edits.kind ?? guessKind(view, kindNames)) : "";
   const deptCode = view ? (edits.deptCode ?? guessDeptCode(view, departments.data ?? [])) : "";
@@ -135,7 +160,20 @@ export function ImportScreen({ importId }: { importId: number }) {
     setFieldError(null);
     startAction("create");
     try {
+      // 적용하지 않은 아이콘 고름을 먼저 보낸다 — 안 그러면 만든 문서에 고른 것이 빠진다. 거절이면 만들지 않고 까닭을 보인다
+      const pending = collectPendingIconChoices(view.icons, store.draft.icons);
+      if (Object.keys(pending).length > 0) {
+        try {
+          await sendIconChoices(pending);
+        } catch (error) {
+          if (!isAnswerLost(error)) setIconErrors(Object.fromEntries(Object.keys(pending).map((sha) => [sha, error])));
+          handleActionError(error);
+          setBusy(null);
+          return;
+        }
+      }
       const created = await createImportDocument(importId, built.body);
+      store.forget(); // 만들었다 — 친 것은 이제 문서 안에 있다
       router.push(`/documents/${created.document_id}/revisions/${created.revision_id}`); // 떠나는 화면 — 바쁜 채로 둬 두 번 누르지 못하게
     } catch (error) {
       if (isAnswerLost(error)) {
@@ -157,6 +195,7 @@ export function ImportScreen({ importId }: { importId: number }) {
     setIsDiscardAsked(false);
     try {
       await deleteImport(importId);
+      store.forget();
       router.push("/");
     } catch (error) {
       handleActionError(error);
@@ -171,8 +210,10 @@ export function ImportScreen({ importId }: { importId: number }) {
   }
 
   const pendingImages = view?.images.filter((image) => image.needs_png) ?? [];
+  // images_pending은 문서에 쓰이는 그림만 센다 — 이은 아이콘의 그림도 바뀌면 보여야 하니 키는 needs_png 목록으로
+  const needsPngCount = pendingImages.length;
   const previewKey = view
-    ? `import-preview-${importId}-${currentLang}-${view.layout}-${view.icons.map((icon) => JSON.stringify(icon.choice)).join("")}-${view.images_pending === 0 ? "ready" : "converting"}`
+    ? `import-preview-${importId}-${currentLang}-${view.layout}-${view.icons.map((icon) => JSON.stringify(icon.choice)).join("")}-${needsPngCount === 0 ? "ready" : "converting"}`
     : "";
   const crumbs = [{ label: t("imports.page.back"), href: "/", testId: "import-back" }];
 
@@ -279,8 +320,15 @@ export function ImportScreen({ importId }: { importId: number }) {
               <p className="text-xs text-ink-3">{t("imports.layout.help")}</p>
             </section>
             <ReportList items={view.report} onGo={handleGo} />
+            {images.redrawnCount > 0 || pendingImages.length > 0 ? (
+              <p data-testid="import-redrawn" hidden={images.redrawnCount === 0} className="text-xs text-ink-2">
+                {t("imports.images.redrawn", { count: images.redrawnCount })}
+              </p>
+            ) : null}
             {pendingImages.length > 0 ? <ImageList images={pendingImages} work={images} /> : null}
-            {view.icons.length > 0 ? <IconChoices key={view.images_pending === 0 ? "ready" : "converting"} icons={view.icons} onApply={handleApplyIcon} /> : null}
+            {view.icons.length > 0 ? (
+              <IconChoices key={needsPngCount === 0 ? "ready" : "converting"} icons={view.icons} drafts={store.draft.icons} errors={iconErrors} onDraft={setIconDraft} onApply={(sha) => void handleApplyIcon(sha)} />
+            ) : null}
             {view.same_file.length > 0 ? (
               <section data-testid="import-same" className="flex flex-col gap-1 rounded-md border border-line p-2 text-xs">
                 <h2 className="text-sm font-semibold">{t("imports.same.title")}</h2>
@@ -307,12 +355,13 @@ export function ImportScreen({ importId }: { importId: number }) {
               kinds={kindNames}
               departments={departments.data ?? []}
               error={fieldError}
-              onEditHead={(lang: DocLang, field: HeadField, value: string) =>
-                setEdits((previous) => ({ ...previous, head: { ...previous.head, [lang]: { ...previous.head[lang], [field]: value } } }))
-              }
-              onKind={(next) => setEdits((previous) => ({ ...previous, kind: next }))}
-              onDeptCode={(next) => setEdits((previous) => ({ ...previous, deptCode: next }))}
-              onCreatedLang={(next) => setEdits((previous) => ({ ...previous, createdLang: next }))}
+              isLinked={isHeadLinked(view, edits)}
+              listError={listError}
+              onLinked={(next) => store.update((previous) => ({ ...previous, edits: setHeadLinked(view, previous.edits, next) }))}
+              onEditHead={(lang: DocLang, field: HeadField, value: string) => store.update((previous) => ({ ...previous, edits: applyHeadEdit(view, previous.edits, lang, field, value) }))}
+              onKind={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, kind: next } }))}
+              onDeptCode={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, deptCode: next } }))}
+              onCreatedLang={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, createdLang: next } }))}
             />
             {view.images_pending > 0 ? (
               <p data-testid="import-create-waiting" className="text-xs text-warn">
@@ -320,13 +369,13 @@ export function ImportScreen({ importId }: { importId: number }) {
               </p>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="primary" data-testid="import-create" disabled={busy !== null || view.images_pending > 0} aria-busy={busy === "create"} onClick={() => void handleCreate()}>
+              <Button variant="primary" data-testid="import-create" disabled={busy !== null || view.images_pending > 0 || listError !== null} aria-busy={busy === "create"} onClick={() => void handleCreate()}>
                 {busy === "create" ? t("imports.create.busy") : t("imports.create")}
               </Button>
               {isDiscardAsked ? (
                 <span data-testid="import-discard-ask" className="flex flex-wrap items-center gap-2 text-xs">
                   {t("imports.discard.ask")}
-                  <Button size="sm" data-testid="import-discard-confirm" onClick={() => void handleDiscard()}>
+                  <Button size="sm" data-testid="import-discard-confirm" disabled={busy !== null} onClick={() => void handleDiscard()}>
                     {t("imports.discard.confirm")}
                   </Button>
                   <Button size="sm" variant="ghost" data-testid="import-discard-keep" onClick={() => setIsDiscardAsked(false)}>

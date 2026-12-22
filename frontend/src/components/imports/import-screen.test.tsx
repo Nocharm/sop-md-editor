@@ -1,9 +1,10 @@
 // 들여오기 미리보기 화면 시험 — 배치 바꾸기 · 보고 누르기 · 아이콘 네 갈래 · 바꿀 그림(그리개는 가짜) · 만들기 · 답이 끊긴 때 · 버리기 · 수만 복사. 서버는 가짜 API 표다.
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
 import type { ImportView } from "@/lib/api-imports";
-import { changeSelect, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { AuthLayer, changeSelect, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, isAskedOnClose, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeImportView, PREVIEW_HTML } from "@/test-utils/import-fixtures";
 
 import { ImportScreen } from "./import-screen";
@@ -51,7 +52,7 @@ function makeServer(initial: ImportView) {
   return { server, routes };
 }
 
-const ICON = (n: number) => ({ sha256: `sha-${n}`, count: n + 1, url: `/api/imports/1/images/icon-${n}`, choice: null });
+const ICON = (n: number) => ({ sha256: `sha-${n}`, count: n + 1, url: `/api/imports/1/images/icon-${n}`, choice: null, from_alias: false });
 
 describe("ImportScreen — reading", () => {
   it("shows the file, the layout, the checks, the report with must-check first, and the preview", async () => {
@@ -263,11 +264,12 @@ describe("ImportScreen — pictures the browser converts", () => {
   it("converts each picture in turn, uploads the PNG, and opens Create when none is left", async () => {
     const { server, routes } = makeServer(makeImportView({ images: [EMF, WMF], images_pending: 2 }));
     const fetchMock = stubApi({ ...routes, ...imageRoutes(server) });
-    convert.mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+    convert.mockResolvedValue({ png: new Blob(["png"], { type: "image/png" }) });
     await renderUi(<ImportScreen importId={1} />);
     await settle();
     await settle();
     expect(convert.mock.calls.map(([, kind]) => kind)).toEqual(["emf", "wmf"]);
+    expect(readTestId("import-redrawn")).toContain("2 picture(s) were redrawn"); // 다시 그린 그림은 원래와 견주라고 알린다
     const puts = listCalls(fetchMock).filter((call) => call.startsWith("PUT /api/imports/1/images"));
     expect(puts).toEqual(["PUT /api/imports/1/images/a-emf", "PUT /api/imports/1/images/a-wmf"]);
     expect(hasTestId("import-images")).toBe(false);
@@ -294,10 +296,10 @@ describe("ImportScreen — pictures the browser converts", () => {
         return json(200, server.view);
       },
     });
-    convert.mockResolvedValue(null);
+    convert.mockResolvedValue({ failure: "failed" });
     await renderUi(<ImportScreen importId={1} />);
     expect(findTestId("import-image-0").dataset.status).toBe("failed");
-    expect(readTestId("import-image-0-status")).toContain("Insert the picture here");
+    expect(readTestId("import-image-0")).toContain("Insert the picture here");
     expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(true);
     await clickTestId("import-image-0-skip");
     expect(hasTestId("import-images")).toBe(false);
@@ -307,7 +309,7 @@ describe("ImportScreen — pictures the browser converts", () => {
   it("tries a failed picture again when asked", async () => {
     const { server, routes } = makeServer(makeImportView({ images: [EMF], images_pending: 1 }));
     stubApi({ ...routes, ...imageRoutes(server) });
-    convert.mockResolvedValueOnce(null).mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+    convert.mockResolvedValueOnce({ failure: "failed" }).mockResolvedValue({ png: new Blob(["png"], { type: "image/png" }) });
     await renderUi(<ImportScreen importId={1} />);
     expect(findTestId("import-image-0").dataset.status).toBe("failed");
     await clickTestId("import-image-0-retry");
@@ -319,9 +321,9 @@ describe("ImportScreen — pictures the browser converts", () => {
   it("treats a refused upload as a failed picture too", async () => {
     const { server, routes } = makeServer(makeImportView({ images: [EMF], images_pending: 1 }));
     stubApi({ ...routes, ...imageRoutes(server), "PUT /api/imports/1/images/a-emf": () => json(422, { detail: { code: "image_invalid" } }) });
-    convert.mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+    convert.mockResolvedValue({ png: new Blob(["png"], { type: "image/png" }) });
     await renderUi(<ImportScreen importId={1} />);
-    expect(findTestId("import-image-0").dataset.status).toBe("failed");
+    expect(findTestId("import-image-0").dataset.status).toBe("upload_failed");
   });
 });
 
@@ -420,7 +422,7 @@ describe("ImportScreen — copy counts only", () => {
     expect(readTestId("import-copy-done")).toContain("Copied");
     const text = String(copy.mock.calls[0][0]);
     expect(text).toContain("layout: sets_ko_en");
-    expect(text).toContain("counts.tables.band: 2");
+    expect(text).toContain("counts.table.band: 2");
     expect(text).toContain("report.must.text_lost: items=1 count=1");
     for (const secret of ["SECRET-customer-name", ".docx", "synthetic lost sentence", "b-0001", "합성 절차서", "Synthetic procedure"]) {
       expect(text, secret).not.toContain(secret);
@@ -438,3 +440,200 @@ describe("ImportScreen — copy counts only", () => {
   });
 });
 
+
+describe("ImportScreen — icons chosen but not applied", () => {
+  function iconRoutes(server: { view: ImportView }, onPut: (body: unknown) => Response) {
+    return {
+      "GET /api/imports/1/images/icon-0": () => new Response(new Blob(["x"], { type: "image/png" })),
+      "PUT /api/imports/1/icons": (init: RequestInit | undefined) => onPut(JSON.parse(String(init?.body))),
+      "POST /api/imports/1/document": () => json(201, { document_id: 5, revision_id: 6 }),
+      "GET /api/icons": () => json(200, ICONS),
+    };
+  }
+
+  it("sends a chosen icon before it makes the document, so the choice is not lost", async () => {
+    const { server, routes } = makeServer(makeImportView({ icons: [ICON(0)] }));
+    const fetchMock = stubApi({ ...routes, ...iconRoutes(server, () => json(200, { ...server.view, icons: [{ ...ICON(0), choice: { action: "drop" } }] })) });
+    await renderUi(<ImportScreen importId={1} />);
+    await clickTestId("import-icon-0-drop"); // 적용을 누르지 않았다
+    await clickTestId("import-create");
+    const calls = listCalls(fetchMock);
+    expect(calls.indexOf("PUT /api/imports/1/icons")).toBeGreaterThan(-1);
+    expect(calls.indexOf("PUT /api/imports/1/icons")).toBeLessThan(calls.indexOf("POST /api/imports/1/document"));
+    expect(router.push).toHaveBeenCalledWith("/documents/5/revisions/6");
+  });
+
+  it("does not make the document when the choice is refused, and says why under that icon", async () => {
+    const { server, routes } = makeServer(makeImportView({ icons: [ICON(0)] }));
+    const fetchMock = stubApi({ ...routes, ...iconRoutes(server, () => json(409, { detail: { code: "icon_exists" } })) });
+    await renderUi(<ImportScreen importId={1} />);
+    await clickTestId("import-icon-0-new");
+    await changeValue("import-icon-0-key", "goggles");
+    await clickTestId("import-create");
+    expect(listCalls(fetchMock)).not.toContain("POST /api/imports/1/document");
+    expect(readTestId("import-icon-0-error")).toContain("already exists");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("keeps the choice when the person leaves and comes back", async () => {
+    const { routes } = makeServer(makeImportView({ icons: [ICON(0)] }));
+    stubApi({ ...routes, "GET /api/imports/1/images/icon-0": () => new Response(new Blob(["x"], { type: "image/png" })) });
+    function Host() {
+      const [isShown, setIsShown] = useState(true);
+      return (
+        <>
+          <button data-testid="away" onClick={() => setIsShown((shown) => !shown)} />
+          {isShown ? <ImportScreen importId={1} /> : null}
+        </>
+      );
+    }
+    await renderUi(<Host />);
+    await clickTestId("import-icon-0-image");
+    await clickTestId("away");
+    await clickTestId("away");
+    expect((findTestId("import-icon-0-image") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("shows an icon linked before below the unknown ones, with its pair of pictures, and does not block Create", async () => {
+    const linked = { ...ICON(1), choice: { action: "link" as const, key: "goggles" }, from_alias: true };
+    const { routes } = makeServer(makeImportView({ icons: [ICON(0), linked] }));
+    stubApi({
+      ...routes,
+      "GET /api/imports/1/images/icon-0": () => new Response(new Blob(["x"], { type: "image/png" })),
+      "GET /api/imports/1/images/icon-1": () => new Response(new Blob(["x"], { type: "image/png" })),
+      "GET /api/icons/goggles/image": () => new Response(new Blob(["x"], { type: "image/png" })),
+    });
+    await renderUi(<ImportScreen importId={1} />);
+    expect(readTestId("import-icons")).toContain("Unknown icons (1)");
+    expect(findTestId("import-icons-linked").textContent).toContain("Icons linked before (1)");
+    const order = findTestId("import-icons").compareDocumentPosition(findTestId("import-icons-linked"));
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(readTestId("import-icon-1-alias-note")).toContain("check that the picture is right");
+    expect(readTestId("import-icon-1-linked-key")).toBe("goggles");
+    expect((findTestId("import-icon-1-link") as HTMLInputElement).checked).toBe(true);
+    expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("ImportScreen — what the person typed", () => {
+  it("stays when the person leaves and comes back, and the browser asks before the window is closed", async () => {
+    const { routes } = makeServer(makeImportView());
+    stubApi(routes);
+    function Host() {
+      const [isShown, setIsShown] = useState(true);
+      return (
+        <AuthLayer>
+          <button data-testid="away" onClick={() => setIsShown((shown) => !shown)} />
+          {isShown ? <ImportScreen importId={1} /> : null}
+        </AuthLayer>
+      );
+    }
+    await renderUi(<Host />);
+    expect(isAskedOnClose()).toBe(false);
+    await changeValue("import-meta-ko-title", "친 제목");
+    expect(isAskedOnClose()).toBe(true);
+    await clickTestId("away");
+    await clickTestId("away");
+    expect((findTestId("import-meta-ko-title") as HTMLInputElement).value).toBe("친 제목");
+  });
+
+  it("is kept in this tab and removed again once the document is made", async () => {
+    const { routes } = makeServer(makeImportView());
+    stubApi({ ...routes, "POST /api/imports/1/document": () => json(201, { document_id: 5, revision_id: 6 }) });
+    await renderUi(<ImportScreen importId={1} />);
+    await changeValue("import-meta-ko-title", "친 제목");
+    expect(Object.keys(window.sessionStorage).some((key) => key.startsWith("smde.importDraft."))).toBe(true);
+    await clickTestId("import-create");
+    expect(Object.keys(window.sessionStorage).some((key) => key.startsWith("smde.importDraft."))).toBe(false);
+  });
+
+  it("changes the number and Rev. of both languages together, until the person unlinks them", async () => {
+    const { routes } = makeServer(makeImportView());
+    stubApi(routes);
+    await renderUi(<ImportScreen importId={1} />);
+    expect((findTestId("import-meta-linked") as HTMLInputElement).checked).toBe(true);
+    await changeValue("import-meta-ko-rev", "5");
+    expect((findTestId("import-meta-en-rev") as HTMLInputElement).value).toBe("5");
+    await changeValue("import-meta-en-doc_no", "SOP-QA-0002");
+    expect((findTestId("import-meta-ko-doc_no") as HTMLInputElement).value).toBe("SOP-QA-0002");
+    await changeValue("import-meta-ko-title", "다른 제목");
+    expect((findTestId("import-meta-en-title") as HTMLInputElement).value).toBe("Synthetic procedure"); // 제목은 언어마다
+    await clickTestId("import-meta-linked");
+    await changeValue("import-meta-ko-rev", "6");
+    expect((findTestId("import-meta-en-rev") as HTMLInputElement).value).toBe("5");
+  });
+});
+
+describe("ImportScreen — smaller things", () => {
+  it("shows why Create is off when the types or departments could not be read", async () => {
+    const { routes } = makeServer(makeImportView());
+    stubApi({ ...routes, "GET /api/doc-kinds": () => json(500, {}), "GET /api/directory/departments": () => json(500, {}) });
+    await renderUi(<ImportScreen importId={1} />);
+    expect(readTestId("import-meta-list-error")).toContain("could not be read");
+    expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("sends the layout the person saw, and reads again when another tab changed it", async () => {
+    const { server, routes } = makeServer(makeImportView());
+    const fetchMock = stubApi({ ...routes, "POST /api/imports/1/document": () => json(409, { detail: { code: "import_changed" } }) });
+    await renderUi(<ImportScreen importId={1} />);
+    server.view = makeImportView({ layout: "columns", is_layout_pinned: true });
+    await clickTestId("import-create");
+    const body = JSON.parse(String(fetchMock.mock.calls.find(([input]) => String(input).endsWith("/document"))?.[1]?.body));
+    expect(body.layout).toBe("sets_ko_en");
+    expect(readTestId("import-action-error")).toBeTruthy();
+    expect((findTestId("import-layout-select") as HTMLSelectElement).value).toBe("columns");
+  });
+
+  it("clears the mark of an old report line when the layout changes", async () => {
+    const { server, routes } = makeServer(makeImportView());
+    stubApi({ ...routes, "PUT /api/imports/1/layout": () => ((server.view = makeImportView({ layout: "columns", is_layout_pinned: true })), json(200, server.view)) });
+    await renderUi(<ImportScreen importId={1} />);
+    await clickTestId("import-report-go-0");
+    expect(document.querySelector("[data-import-focus]")).not.toBeNull();
+    await changeSelect("import-layout-select", "columns");
+    expect(document.querySelector("[data-import-focus]")).toBeNull();
+  });
+
+  it("reads again when the answer to Discard is lost", async () => {
+    const { routes } = makeServer(makeImportView());
+    const fetchMock = stubApi({ ...routes, "DELETE /api/imports/1": () => json(502, { detail: "bad gateway" }) });
+    await renderUi(<ImportScreen importId={1} />);
+    await clickTestId("import-discard");
+    await clickTestId("import-discard-confirm");
+    expect(readTestId("import-answer-lost")).toContain("No answer came");
+    expect(listCalls(fetchMock).filter((call) => call === "GET /api/imports/1").length).toBeGreaterThan(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("converts the picture of a linked icon too, even though Create is not blocked by it", async () => {
+    const EMF = { asset_id: "a-emf", kind: "emf" as const, needs_png: true, width_mm: 3, url: "/api/imports/1/images/a-emf" };
+    const { server, routes } = makeServer(makeImportView({ images: [EMF], images_pending: 0 }));
+    stubApi({
+      ...routes,
+      "GET /api/imports/1/images/a-emf": () => new Response(new Uint8Array([1])),
+      "PUT /api/imports/1/images/a-emf": () => ((server.view = makeImportView({ images: [] })), json(200, server.view)),
+    });
+    convert.mockResolvedValue({ png: new Blob(["png"], { type: "image/png" }) });
+    await renderUi(<ImportScreen importId={1} />);
+    await settle();
+    expect(convert).toHaveBeenCalledOnce();
+    expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("lets the person give a picture up while it waits for its turn", async () => {
+    const A = { asset_id: "a-1", kind: "emf" as const, needs_png: true, width_mm: 3, url: "/x" };
+    const B = { asset_id: "a-2", kind: "emf" as const, needs_png: true, width_mm: 3, url: "/y" };
+    const { server, routes } = makeServer(makeImportView({ images: [A, B], images_pending: 2 }));
+    const fetchMock = stubApi({
+      ...routes,
+      "GET /api/imports/1/images/a-1": () => new Response(new Uint8Array([1])),
+      "DELETE /api/imports/1/images/a-2": () => ((server.view = { ...server.view, images: [A], images_pending: 1 }), json(200, server.view)),
+    });
+    convert.mockReturnValue(new Promise(() => undefined));
+    await renderUi(<ImportScreen importId={1} />);
+    expect(findTestId("import-image-1").dataset.status).toBe("queued");
+    await clickTestId("import-image-1-skip");
+    expect(listCalls(fetchMock)).toContain("DELETE /api/imports/1/images/a-2");
+  });
+});

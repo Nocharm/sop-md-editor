@@ -32,6 +32,7 @@ export interface UnknownIcon {
   count: number;
   url: string;
   choice: IconChoice | null;
+  from_alias: boolean; // choice가 전에 누가 이어 둔 것이고 이 사람은 아직 고르지 않았다 — "전에 이은 아이콘, 그림이 맞는지 보세요"로 보인다(만들기를 막지 않는다)
 }
 
 export interface ImportImage {
@@ -74,6 +75,7 @@ export interface CreateImportDocumentInput {
   kind: string;
   dept_code: string | null;
   created_lang: DocLang;
+  layout: ImportLayout; // 화면이 본 배치 — 다르면 서버가 409 import_changed
   head: Partial<Record<DocLang, { doc_no: string; title: string; rev: string; dept: string }>>;
 }
 

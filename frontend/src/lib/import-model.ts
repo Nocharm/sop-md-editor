@@ -86,6 +86,17 @@ export interface IconDraft {
   key: string;
 }
 
+/** 사람이 고른 것 가운데 아직 서버에 없는 것 — 만들기가 먼저 보낸다. 고르지 않았거나(키가 빈 잇기) 서버의 고름과 같으면 뺀다 */
+export function collectPendingIconChoices(icons: readonly UnknownIcon[], drafts: Readonly<Record<string, IconDraft>>): Record<string, IconChoice> {
+  const pending: Record<string, IconChoice> = {};
+  for (const icon of icons) {
+    const draft = drafts[icon.sha256];
+    const choice = draft === undefined ? null : buildIconChoice(draft);
+    if (choice !== null && !isSameIconChoice(choice, icon.choice)) pending[icon.sha256] = choice;
+  }
+  return pending;
+}
+
 export function readIconDraft(icon: Pick<UnknownIcon, "choice">): IconDraft {
   const choice = icon.choice;
   if (choice === null) return { action: "link", key: "" };
@@ -111,10 +122,43 @@ export interface MetaEdits {
   kind: string | null; // null = 읽은 종류로 짐작한 것
   deptCode: string | null;
   createdLang: DocLang | null;
+  isLinked: boolean | null; // 번호 · Rev.를 두 언어가 함께 고치나 — null이면 읽은 값이 같을 때만
   head: Partial<Record<DocLang, Partial<Record<HeadField, string>>>>;
 }
 
-export const EMPTY_META_EDITS: MetaEdits = { kind: null, deptCode: null, createdLang: null, head: {} };
+export const EMPTY_META_EDITS: MetaEdits = { kind: null, deptCode: null, createdLang: null, isLinked: null, head: {} };
+
+const LINKED_FIELDS: readonly HeadField[] = ["doc_no", "rev"]; // 두 언어가 같은 값을 갖는 칸 — 다르면 짝 검사 막음(pair_front_matter)으로 시작한다
+
+function areLinkedValuesEqual(view: Pick<ImportView, "langs" | "head">, edits: MetaEdits): boolean {
+  const [first, ...others] = view.langs;
+  if (first === undefined) return true;
+  return LINKED_FIELDS.every((field) => others.every((lang) => readHeadValue(view, edits, lang, field) === readHeadValue(view, edits, first, field)));
+}
+
+/** 번호 · Rev.를 두 언어가 함께 고치는 중인가 — 고르지 않았으면 지금 두 값이 같을 때 */
+export function isHeadLinked(view: Pick<ImportView, "langs" | "head">, edits: MetaEdits): boolean {
+  return view.langs.length > 1 && (edits.isLinked ?? areLinkedValuesEqual(view, edits));
+}
+
+/** 머리 칸 하나를 고친다 — 번호 · Rev.는 묶여 있으면 모든 언어에 */
+export function applyHeadEdit(view: Pick<ImportView, "langs" | "head">, edits: MetaEdits, lang: DocLang, field: HeadField, value: string): MetaEdits {
+  const targets = LINKED_FIELDS.includes(field) && isHeadLinked(view, edits) ? view.langs : [lang];
+  const head = { ...edits.head };
+  for (const target of targets) head[target] = { ...head[target], [field]: value };
+  return { ...edits, head };
+}
+
+/** 묶기를 켜면 첫 언어의 값으로 맞춘다 — 끄면 그대로 두고 따로 고치게 */
+export function setHeadLinked(view: Pick<ImportView, "langs" | "head">, edits: MetaEdits, isLinked: boolean): MetaEdits {
+  if (!isLinked) return { ...edits, isLinked: false };
+  const [first, ...others] = view.langs;
+  const head = { ...edits.head };
+  for (const lang of others) {
+    for (const field of LINKED_FIELDS) head[lang] = { ...head[lang], [field]: first === undefined ? "" : readHeadValue(view, edits, first, field) };
+  }
+  return { ...edits, isLinked: true, head };
+}
 
 export function readHeadValue(view: Pick<ImportView, "head">, edits: MetaEdits, lang: DocLang, name: HeadName): string {
   const edited = name === "type" ? undefined : edits.head[lang]?.[name as HeadField];
@@ -152,7 +196,7 @@ export type CreateError = "kind" | "title";
 
 /** 입력칸을 만들기 본문으로 — 종류와 제목이 비었는지만 본다(나머지 판정은 서버) */
 export function buildCreateBody(
-  view: Pick<ImportView, "langs" | "head">,
+  view: Pick<ImportView, "langs" | "head" | "layout">,
   edits: MetaEdits,
   kind: string,
   deptCode: string,
@@ -169,16 +213,18 @@ export function buildCreateBody(
       dept: readHeadValue(view, edits, lang, "dept").trim(),
     };
   }
-  return { body: { kind, dept_code: deptCode === "" ? null : deptCode, created_lang: pickCreatedLang(view, edits.createdLang), head } };
+  // layout은 화면이 본 배치 — 다른 탭에서 바뀌었으면 서버가 409 import_changed로 거절한다
+  return { body: { kind, dept_code: deptCode === "" ? null : deptCode, created_lang: pickCreatedLang(view, edits.createdLang), layout: view.layout, head } };
 }
 
 // ---- 수만 복사 ----
 
-const NAME_PATTERN = /^[a-z][a-z0-9_.]{0,63}$/;
+// 서버가 보내는 고정 이름의 머리 — 그 밖의 이름(파일 이름이 새 낱말로 섞여 온 것까지)은 복사 글에 싣지 않는다
+const COUNT_NAME_PATTERN = /^(block|table|layout|flow|lang|report|read)\.[a-z][a-z0-9_]{0,40}$/;
+const CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
-/** 이름 · 코드 꼴만 통과 — 서버가 글이 든 이름을 보내도 복사 글에 실리지 않게 */
-function isSafeName(name: string): boolean {
-  return NAME_PATTERN.test(name);
+function isSafeCountName(name: string): boolean {
+  return COUNT_NAME_PATTERN.test(name);
 }
 
 /**
@@ -194,7 +240,7 @@ export function buildCountsText(view: ImportView, at: Date): string {
   }
   const byCode = new Map<string, { items: number; total: number }>();
   for (const item of view.report) {
-    if (!isSafeName(item.code)) continue;
+    if (!CODE_PATTERN.test(item.code)) continue;
     const key = `${item.level === "must" ? "must" : "note"}.${item.code}`;
     const found = byCode.get(key) ?? { items: 0, total: 0 };
     found.items += 1;
@@ -207,7 +253,7 @@ export function buildCountsText(view: ImportView, at: Date): string {
   }
   for (const name of Object.keys(view.counts).sort()) {
     const value = view.counts[name];
-    if (isSafeName(name) && Number.isFinite(value)) lines.push(`counts.${name}: ${value}`);
+    if (isSafeCountName(name) && Number.isFinite(value)) lines.push(`counts.${name}: ${value}`);
   }
   lines.push(`unknown_icons: ${view.icons.length}`, `images: ${view.images.length}`, `images_pending: ${view.images_pending}`);
   return `${lines.join("\n")}\n`;

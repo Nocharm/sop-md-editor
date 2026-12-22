@@ -1,28 +1,33 @@
-// 새 문서 창의 "Word에서" — 파일 끌어 놓기 · 고르기, 올리기 앞 검사(.doc · 25 MB), 읽는 동안(60초까지)의 안내와 멈춤. 읽기가 끝나면 미리보기 화면(/import/<id>)으로 간다.
+// 새 문서 창의 "Word에서" — 파일 끌어 놓기 · 고르기, 올리기 앞 검사(.doc · 25 MB), 읽는 동안(줄 서기까지 90초)의 안내와 멈춤. 읽기가 끝나면 미리보기 화면(/import/<id>)으로 간다.
+// 고르거나 놓는 순간 바이트 읽기를 시작한다(pickFile) — 회사 PC의 문서 보안(DRM)은 파일을 늦게 읽으면 거절한다(sop-archivist에서 겪음). 올리기는 그 바이트로 한다.
+// 부품이 사라지면(탭을 옮김 · 창을 닫음) 요청을 끊고, 끊긴 요청의 답은 화면을 옮기지 않는다.
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type DragEvent, type RefObject } from "react";
+import { useRef, useState, type DragEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import { uploadImport } from "@/lib/api-imports";
 import { useT } from "@/lib/i18n";
 import { checkImportFile, describeFileProblem, formatFileSize, MAX_IMPORT_MB } from "@/lib/import-model";
+import { buildUploadFile, pickFile, PickedFileReadError, type PickedFile } from "@/lib/picked-file";
 import { isAnswerLost } from "@/lib/review-errors";
+import { useAbortOnUnmount } from "@/lib/use-abort-on-unmount";
 import { useIntervalWhile } from "@/lib/use-interval";
 
 interface UploadStepProps {
-  initialFile?: File | null;
+  initialFile?: PickedFile | null;
   isFromEditor?: boolean; // 편집기에 놓은 파일 — 이 문서는 바뀌지 않는다고 알린다
-  abortRef: RefObject<AbortController | null>; // 창을 닫으면 부모가 끊는다 — 닫은 뒤 늦은 답이 화면을 옮기지 않게
 }
 
-export function UploadStep({ initialFile = null, isFromEditor = false, abortRef }: UploadStepProps) {
+export function UploadStep({ initialFile = null, isFromEditor = false }: UploadStepProps) {
   const t = useT();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(initialFile);
+  const controllerRef = useRef<AbortController | null>(null); // 읽는 중인 요청 하나 — 있으면 새로 시작하지 않는다
+  useAbortOnUnmount(controllerRef);
+  const [picked, setPicked] = useState<PickedFile | null>(initialFile);
   const [isOver, setIsOver] = useState(false);
   const [isReading, setIsReading] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -31,13 +36,13 @@ export function UploadStep({ initialFile = null, isFromEditor = false, abortRef 
   const [dropNote, setDropNote] = useState<"one-file" | null>(null);
   useIntervalWhile(isReading, 1000, () => setSeconds((count) => count + 1));
 
-  const problem = file ? checkImportFile(file) : null;
+  const problem = picked ? checkImportFile(picked) : null;
 
   function chooseFile(files: FileList | readonly File[] | null | undefined) {
     const list = Array.from(files ?? []);
     if (list.length === 0) return;
     setDropNote(list.length > 1 ? "one-file" : null);
-    setFile(list[0]);
+    setPicked(pickFile(list[0])); // 읽기는 여기서 시작한다
     setError(null);
     setIsStopped(false);
   }
@@ -49,21 +54,28 @@ export function UploadStep({ initialFile = null, isFromEditor = false, abortRef 
   }
 
   async function handleRead() {
-    if (!file || problem !== null) return;
+    if (!picked || problem !== null || controllerRef.current !== null) return;
     const controller = new AbortController();
-    abortRef.current = controller;
+    controllerRef.current = controller;
     setIsReading(true);
     setSeconds(0);
     setError(null);
     setIsStopped(false);
     try {
-      const view = await uploadImport(file, controller.signal);
+      const view = await uploadImport(await buildUploadFile(picked), controller.signal);
+      if (controller.signal.aborted) return; // 끊은 뒤에 온 답 — 떠난 사람의 화면을 옮기지 않는다
       router.push(`/import/${view.id}`);
     } catch (caught) {
+      controllerRef.current = null;
       setIsReading(false);
       if (controller.signal.aborted) setIsStopped(true);
       else setError(caught);
     }
+  }
+
+  function describeReadError(caught: unknown): string {
+    if (caught instanceof PickedFileReadError) return t("imports.upload.read-failed");
+    return isAnswerLost(caught) ? t("imports.upload.answer-lost") : describeApiError(caught, t);
   }
 
   return (
@@ -95,11 +107,11 @@ export function UploadStep({ initialFile = null, isFromEditor = false, abortRef 
           data-testid="import-file-input"
           onChange={(event) => {
             chooseFile(event.target.files);
-            event.target.value = ""; // 같은 파일을 다시 골라도 바뀜이 오게
+            event.target.value = ""; // 같은 파일을 다시 골라도 바뀜이 오게 — 이미 읽기를 시작한 뒤라 지워도 바이트는 남는다
           }}
         />
         <Button data-testid="import-choose" disabled={isReading} onClick={() => inputRef.current?.click()}>
-          {file ? t("imports.upload.choose-other") : t("imports.upload.choose")}
+          {picked ? t("imports.upload.choose-other") : t("imports.upload.choose")}
         </Button>
       </div>
       {dropNote ? (
@@ -107,9 +119,9 @@ export function UploadStep({ initialFile = null, isFromEditor = false, abortRef 
           {t("imports.upload.one-file")}
         </p>
       ) : null}
-      {file ? (
+      {picked ? (
         <p data-testid="import-file" className="[overflow-wrap:anywhere]">
-          {file.name} <span className="text-ink-3">({formatFileSize(file.size)})</span>
+          {picked.name} <span className="text-ink-3">({formatFileSize(picked.size)})</span>
         </p>
       ) : null}
       {problem ? (
@@ -119,7 +131,7 @@ export function UploadStep({ initialFile = null, isFromEditor = false, abortRef 
       ) : null}
       {error ? (
         <p data-testid="import-read-error" role="alert" className="text-danger">
-          {isAnswerLost(error) ? t("imports.upload.answer-lost") : describeApiError(error, t)}
+          {describeReadError(error)}
         </p>
       ) : null}
       {isStopped ? (
@@ -128,20 +140,24 @@ export function UploadStep({ initialFile = null, isFromEditor = false, abortRef 
         </p>
       ) : null}
       {isReading ? (
-        <p data-testid="import-reading" role="status" className="text-ink-2">
-          {t("imports.upload.reading", { seconds })}
-        </p>
-      ) : null}
-      <div className="flex gap-2">
-        {isReading ? (
-          <Button data-testid="import-read-stop" onClick={() => abortRef.current?.abort()}>
+        <div className="flex flex-wrap items-center gap-3">
+          {/* 말은 한 번만 알린다 — 1초마다 바뀌는 초는 알림 밖에 둔다 */}
+          <p data-testid="import-reading" role="status" className="text-ink-2">
+            {t("imports.upload.reading")}
+          </p>
+          <span data-testid="import-reading-seconds" aria-hidden="true" className="text-ink-3 tabular-nums">
+            {t("imports.upload.elapsed", { seconds })}
+          </span>
+          <Button size="sm" data-testid="import-read-stop" onClick={() => controllerRef.current?.abort()}>
             {t("imports.upload.stop")}
           </Button>
-        ) : (
-          <Button variant="primary" data-testid="import-read" disabled={!file || problem !== null} onClick={handleRead}>
-            {t("imports.upload.read")}
-          </Button>
-        )}
+        </div>
+      ) : null}
+      <div className="flex gap-2">
+        {/* 읽는 동안에도 자리를 지킨다(꺼진 채) — 두 번 눌러도 둘째가 멈추기에 걸리지 않는다 */}
+        <Button variant="primary" data-testid="import-read" disabled={!picked || problem !== null || isReading} onClick={handleRead}>
+          {t("imports.upload.read")}
+        </Button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 // 머리 칸 — 언어마다 번호 · 제목 · Rev. · 적힌 부서(읽은 자리를 작은 글로), 종류 · 부서 · 목록에 보일 언어. 고친 것만 edits에 두고 안 고친 칸은 서버가 읽은 값을 그린다.
 "use client";
 
+import { describeApiError } from "@/lib/api";
 import type { DocLang, Department } from "@/lib/api-documents";
 import type { HeadName, ImportView } from "@/lib/api-imports";
 import { useLang, useT } from "@/lib/i18n";
@@ -17,13 +18,16 @@ interface MetaFormProps {
   kinds: readonly string[];
   departments: readonly Department[];
   error: CreateError | null;
+  isLinked: boolean; // 번호 · Rev.를 두 언어가 함께 고친다
+  listError: unknown; // 종류 · 부서 목록을 못 읽은 까닭 — 있으면 만들 수 없다
+  onLinked: (isLinked: boolean) => void;
   onEditHead: (lang: DocLang, field: HeadField, value: string) => void;
   onKind: (kind: string) => void;
   onDeptCode: (deptCode: string) => void;
   onCreatedLang: (lang: DocLang) => void;
 }
 
-export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, departments, error, onEditHead, onKind, onDeptCode, onCreatedLang }: MetaFormProps) {
+export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, departments, error, isLinked, listError, onLinked, onEditHead, onKind, onDeptCode, onCreatedLang }: MetaFormProps) {
   const t = useT();
   const [uiLang] = useLang();
   return (
@@ -31,6 +35,17 @@ export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, depa
       <h2 id="import-meta-title" className="text-sm font-semibold">
         {t("imports.meta.title")}
       </h2>
+      {listError ? (
+        <p data-testid="import-meta-list-error" role="alert" className="text-xs text-danger">
+          {t("imports.meta.list-error", { reason: describeApiError(listError, t) })}
+        </p>
+      ) : null}
+      {view.langs.length > 1 ? (
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" data-testid="import-meta-linked" checked={isLinked} onChange={(event) => onLinked(event.target.checked)} />
+          {t("imports.meta.linked")}
+        </label>
+      ) : null}
       <label className="flex flex-col gap-1 text-xs">
         {t("imports.meta.kind")}
         <select data-testid="import-meta-kind" className={FIELD_CLASS} value={kind} onChange={(event) => onKind(event.target.value)}>

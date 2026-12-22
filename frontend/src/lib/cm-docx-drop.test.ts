@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { docxDropExtension } from "./cm-docx-drop";
+import type { PickedFile } from "./picked-file";
 
 let view: EditorView | null = null;
 
@@ -12,7 +13,7 @@ afterEach(() => {
   view = null;
 });
 
-function createView(onWordFile: (file: File) => void): EditorView {
+function createView(onWordFile: (file: PickedFile) => void): EditorView {
   view = new EditorView({ state: EditorState.create({ doc: "text", extensions: [docxDropExtension(onWordFile)] }), parent: document.body });
   return view;
 }
@@ -28,8 +29,11 @@ describe("docxDropExtension", () => {
   it("hands a dropped .docx to the caller and stops the browser from opening it", () => {
     const onWordFile = vi.fn();
     const file = new File(["x"], "old-sop.docx");
+    const arrayBuffer = vi.spyOn(file, "arrayBuffer");
     const event = drop(createView(onWordFile), [file]);
-    expect(onWordFile).toHaveBeenCalledWith(file);
+    expect(onWordFile).toHaveBeenCalledOnce();
+    expect(onWordFile.mock.calls[0][0].name).toBe("old-sop.docx");
+    expect(arrayBuffer).toHaveBeenCalledOnce(); // 놓는 순간 읽기를 시작했다 — 문서 보안은 늦게 읽으면 거절한다
     expect(event.defaultPrevented).toBe(true);
   });
 

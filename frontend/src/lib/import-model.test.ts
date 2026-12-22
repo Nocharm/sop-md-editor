@@ -12,7 +12,11 @@ import {
   findBlockForLine,
   guessDeptCode,
   guessKind,
+  applyHeadEdit,
+  collectPendingIconChoices,
+  isHeadLinked,
   isSameIconChoice,
+  setHeadLinked,
   isWordFile,
   MAX_IMPORT_BYTES,
   pickCreatedLang,
@@ -90,6 +94,7 @@ describe("create body", () => {
         kind: "SOP",
         dept_code: "QA",
         created_lang: "en",
+        layout: "sets_ko_en", // 화면이 본 배치 — 다르면 서버가 import_changed로 거절
         head: {
           ko: { doc_no: "SOP-QA-0001", title: "고친 제목", rev: "3", dept: "Quality Assurance" },
           en: { doc_no: "SOP-QA-0001", title: "Synthetic procedure", rev: "3", dept: "Quality Assurance" },
@@ -114,21 +119,23 @@ describe("buildCountsText", () => {
       { code: "Not A Code With Spaces: leaked text", level: "note", lang: null, block_id: null, line: null, text: "", count: 1 },
     ],
     head: { ko: { doc_no: { value: "DOC-9", origin: "cover" }, title: { value: "비밀 제목", origin: "title" }, type: { value: "SOP", origin: "" }, rev: { value: "1", origin: "" }, dept: { value: "QA", origin: "" } } },
-    counts: { "tables.band": 2, "leaked free text": 5 },
+    counts: { "table.band": 2, "leaked free text": 5, "acme_batch_record.docx": 1, "read.ms": 120, "layout.ko_blocks": 7 },
   });
   const text = buildCountsText(view, new Date("2026-12-23T01:02:03.000Z"));
 
   it("holds the layout, table kinds, counts per report code, checks and the time", () => {
     expect(text).toContain("at: 2026-12-23T01:02:03.000Z");
     expect(text).toContain("layout: sets_ko_en");
-    expect(text).toContain("counts.tables.band: 2");
+    expect(text).toContain("counts.table.band: 2");
+    expect(text).toContain("counts.read.ms: 120");
+    expect(text).toContain("counts.layout.ko_blocks: 7");
     expect(text).toContain("report.must.text_lost: items=2 count=3");
     expect(text).toContain("report.note.toc_dropped: items=1 count=1");
     expect(text).toContain("checks.ko: block=0 warn=2");
   });
 
   it("has no file name, no document text, no block id and no name that is not a plain code", () => {
-    for (const secret of ["CONFIDENTIAL", ".docx", "Secret sentence", "비밀", "b-secret", "DOC-9", "leaked", "Not A Code"]) {
+    for (const secret of ["CONFIDENTIAL", ".docx", "Secret sentence", "비밀", "b-secret", "DOC-9", "leaked", "Not A Code", "acme_batch_record"]) {
       expect(text, secret).not.toContain(secret);
     }
   });
@@ -144,5 +151,54 @@ describe("findBlockForLine", () => {
     expect(findBlockForLine(blocks, 3)).toBe(a);
     expect(findBlockForLine(blocks, 0)).toBe(a);
     expect(findBlockForLine([], 0)).toBeNull();
+  });
+});
+
+describe("number and Rev. in two languages", () => {
+  const view = makeImportView();
+
+  it("are edited together while they are the same, so the pair-front-matter check does not block the new document", () => {
+    expect(isHeadLinked(view, EMPTY_META_EDITS)).toBe(true);
+    const edits = applyHeadEdit(view, EMPTY_META_EDITS, "ko", "rev", "4");
+    expect(edits.head.ko?.rev).toBe("4");
+    expect(edits.head.en?.rev).toBe("4");
+    expect(applyHeadEdit(view, edits, "en", "doc_no", "SOP-X").head.ko?.doc_no).toBe("SOP-X");
+  });
+
+  it("leave the other language alone for the title, and when linking is switched off", () => {
+    expect(applyHeadEdit(view, EMPTY_META_EDITS, "ko", "title", "새 제목").head.en?.title).toBeUndefined();
+    const unlinked = setHeadLinked(view, EMPTY_META_EDITS, false);
+    const edits = applyHeadEdit(view, unlinked, "ko", "rev", "9");
+    expect(edits.head.en?.rev).toBeUndefined();
+    expect(isHeadLinked(view, edits)).toBe(false);
+  });
+
+  it("start unlinked when Word had different values, and linking again copies the first language's", () => {
+    const differing = makeImportView({ head: { ko: { ...view.head.ko!, rev: { value: "1", origin: "header" } }, en: view.head.en! } });
+    expect(isHeadLinked(differing, EMPTY_META_EDITS)).toBe(false);
+    const linked = setHeadLinked(differing, EMPTY_META_EDITS, true);
+    expect(linked.head.en?.rev).toBe("1");
+    expect(isHeadLinked({ ...differing, langs: ["ko"] }, EMPTY_META_EDITS)).toBe(false); // 한 언어면 묶을 것이 없다
+  });
+});
+
+describe("collectPendingIconChoices", () => {
+  const icons = [
+    { sha256: "a", count: 1, url: "/x", choice: null, from_alias: false },
+    { sha256: "b", count: 1, url: "/x", choice: { action: "link" as const, key: "goggles" }, from_alias: true },
+    { sha256: "c", count: 1, url: "/x", choice: { action: "image" as const }, from_alias: false },
+  ];
+
+  it("takes the choices that are not on the server yet — complete ones that differ", () => {
+    const pending = collectPendingIconChoices(icons, {
+      a: { action: "new", key: "lab-coat" },
+      b: { action: "link", key: "goggles" }, // 서버의 것과 같다
+      c: { action: "link", key: "" }, // 아직 아이콘을 안 골랐다
+    });
+    expect(pending).toEqual({ a: { action: "new", key: "lab-coat" } });
+  });
+
+  it("sends nothing when nothing was touched", () => {
+    expect(collectPendingIconChoices(icons, {})).toEqual({});
   });
 });

@@ -32,7 +32,7 @@ describe("import API", () => {
     });
     await changeImportLayout(1, "columns");
     await putImportIcons(1, { abc: { action: "link", key: "goggles" } });
-    expect(await createImportDocument(1, { kind: "SOP", dept_code: null, created_lang: "ko", head: {} })).toEqual({ document_id: 5, revision_id: 6 });
+    expect(await createImportDocument(1, { kind: "SOP", dept_code: null, created_lang: "ko", layout: "sets_ko_en", head: {} })).toEqual({ document_id: 5, revision_id: 6 });
     const png = new Blob(["png"], { type: "image/png" });
     await putImportImage(1, "a-1", png);
     await skipImportImage(1, "a-1");

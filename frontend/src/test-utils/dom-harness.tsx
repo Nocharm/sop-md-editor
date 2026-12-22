@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { I18nProvider } from "@/lib/i18n";
+import { forgetImportDrafts } from "@/lib/import-draft";
 import { forgetKeptTexts } from "@/lib/kept-text";
 import { forgetLastSaves } from "@/lib/last-saves";
 import { useLoginId } from "@/lib/signed-in-user";
@@ -146,6 +147,7 @@ export function installDomHarness(): void {
     window.sessionStorage.clear(); // 저장하지 못해 남긴 글(smde.keptText.*) · 보내지 않은 검토 글이 다음 시험으로 넘어가지 않게
     forgetKeptTexts();
     forgetUnsentWork();
+    forgetImportDrafts();
     forgetLastSaves();
     installDialogPolyfill();
   });

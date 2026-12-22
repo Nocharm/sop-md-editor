@@ -30,6 +30,7 @@ import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { describeCheck } from "@/lib/check-model";
+import type { PickedFile } from "@/lib/picked-file";
 import { formatMessage, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
@@ -230,7 +231,7 @@ export function SourceEditor({
   const [renumberNote, setRenumberNote] = useState<RenumberNote | null>(null);
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
-  const [droppedWord, setDroppedWord] = useState<File | null>(null); // 편집기에 놓은 Word 파일 — 새 문서 창(Word에서)을 권한다
+  const [droppedWord, setDroppedWord] = useState<PickedFile | null>(null); // 편집기에 놓은 Word 파일 — 새 문서 창(Word에서)을 권한다
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다

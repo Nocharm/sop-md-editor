@@ -23,6 +23,7 @@ describe("describeReviewError", () => {
     ["a rule", new ApiError(409, "review_thread_closed", {}, "x"), "rule.review_thread_closed"],
     ["a sign-in that ended", new ApiError(401, null, {}, "x"), "status.401"],
     ["a request that was not valid", new ApiError(422, null, {}, "x"), "status.422"],
+    ["a busy server that said why (503 with a code)", new ApiError(503, "import_busy", {}, "x"), "rule.import_busy"],
   ])("gives the server's own reason when it refused: %s", (_, error, key) => {
     expect(isAnswerLost(error)).toBe(false);
     expect(describeReviewError(error, t)).toBe(MESSAGES.en[key]);

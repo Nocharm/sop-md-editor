@@ -2,12 +2,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { UploadStep } from "@/components/imports/upload-step";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { describeApiError } from "@/lib/api";
+import type { PickedFile } from "@/lib/picked-file";
 import { createDocument, listDepartments, listDocKinds, type DocLang } from "@/lib/api-documents";
 import { buildCreateInput, MAX_TITLE_LENGTH, type CreateInputError } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
@@ -23,14 +24,13 @@ const MODE_CLASS =
 
 interface NewDocumentModalProps {
   onClose: () => void;
-  initialFile?: File | null; // 편집기에 놓은 Word 파일 — 있으면 Word에서로 열린다
+  initialFile?: PickedFile | null; // 편집기에 놓은 Word 파일 — 있으면 Word에서로 열린다(놓는 순간 바이트 읽기를 시작한 것)
 }
 
 export function NewDocumentModal({ onClose, initialFile = null }: NewDocumentModalProps) {
   const t = useT();
   const [uiLang] = useLang();
   const router = useRouter();
-  const abortRef = useRef<AbortController | null>(null);
   const [mode, setMode] = useState<NewDocumentMode>(initialFile ? "word" : "blank");
   const kinds = useApiResource("doc-kinds", listDocKinds);
   const departments = useApiResource("departments", listDepartments);
@@ -62,10 +62,7 @@ export function NewDocumentModal({ onClose, initialFile = null }: NewDocumentMod
 
   const loadError = kinds.error ?? departments.error;
 
-  function handleClose() {
-    abortRef.current?.abort(); // 읽는 중에 닫으면 기다리기를 끊는다 — 늦은 답이 화면을 옮기지 않게
-    onClose();
-  }
+  const handleClose = onClose; // 읽는 중에 닫으면 Word에서 부품이 사라지며 요청을 끊는다
 
   return (
     <Modal
@@ -98,7 +95,7 @@ export function NewDocumentModal({ onClose, initialFile = null }: NewDocumentMod
         ))}
       </div>
       {mode === "word" ? (
-        <UploadStep initialFile={initialFile} isFromEditor={initialFile !== null} abortRef={abortRef} />
+        <UploadStep initialFile={initialFile} isFromEditor={initialFile !== null} />
       ) : (
       <div className="flex flex-col gap-3 text-sm">
         <label className="flex flex-col gap-1">
