@@ -107,11 +107,14 @@ export function buildAnchorFromRange(root: Element, range: Range): AnchorInput |
   };
 }
 
-/** 칸 맨 위에 걸친 블록 — 언어를 바꿀 때 같은 표지(짝)의 블록에서 이어 읽게(U16) */
-export function findTopBlockId(pane: Element): string | null {
+/** 칸 맨 위에 걸친 블록과 그 높이(칸 위에서 px, 위로 지나갔으면 음수) — 언어를 바꾸면 같은 표지(짝)의 블록을 같은 높이에 세운다(U16) */
+export function readTopBlock(pane: Element): { block_id: string; top: number } | null {
   const { top } = pane.getBoundingClientRect();
-  const blocks = Array.from(pane.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
-  return blocks.find((block) => block.getBoundingClientRect().bottom > top)?.dataset.blockId ?? null;
+  for (const block of pane.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)) {
+    const box = block.getBoundingClientRect();
+    if (box.bottom > top && block.dataset.blockId) return { block_id: block.dataset.blockId, top: box.top - top };
+  }
+  return null;
 }
 
 function buildRange({ pieces }: BlockReading, start: number, end: number): Range | null {

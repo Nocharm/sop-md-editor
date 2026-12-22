@@ -1,7 +1,7 @@
 // 블록 글 시험 — 미리보기 HTML(서버 app/dialect/html.py 꼴)에서 블록 글을 모으고, 고른 범위 → 닻 → 범위가 맞물리는지. 서버와 같은 글인지는 block-text-cases.test.ts가 서버 견본으로 본다.
 import { afterEach, describe, expect, it } from "vitest";
 
-import { buildAnchorFromRange, findBlock, findBlockRange, findMarkRange, findTopBlockId, isPointInRange, readBlockText } from "./block-text";
+import { buildAnchorFromRange, findBlock, findBlockRange, findMarkRange, isPointInRange, readBlockText, readTopBlock } from "./block-text";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -172,15 +172,15 @@ describe("findBlockRange", () => {
   });
 });
 
-describe("findTopBlockId", () => {
-  it("is the block at the top edge of the pane, even when its start is scrolled away", () => {
+describe("readTopBlock", () => {
+  it("is the block at the top edge of the pane and how far its start is from there", () => {
     const root = mount('<p data-block-id="b-aaaa">가</p><p data-block-id="b-bbbb">나</p><p data-block-id="b-cccc">다</p>');
     root.getBoundingClientRect = () => new DOMRect(0, 100, 500, 300);
     Array.from(root.children).forEach((block, index) => {
       block.getBoundingClientRect = () => new DOMRect(0, 20 + index * 50, 500, 50); // 20–70 · 70–120 · 120–170
     });
-    expect(findTopBlockId(root)).toBe("b-bbbb");
-    expect(findTopBlockId(mount(""))).toBeNull();
+    expect(readTopBlock(root)).toEqual({ block_id: "b-bbbb", top: -30 });
+    expect(readTopBlock(mount(""))).toBeNull();
   });
 });
 

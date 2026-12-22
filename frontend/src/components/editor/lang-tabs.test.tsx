@@ -14,12 +14,13 @@ interface MountOptions {
   addable?: DocLang[];
   current: LangTabTarget;
   busy?: boolean;
+  hasPairs?: boolean;
 }
 
-async function mountTabs({ langs, addable = [], current, busy = false }: MountOptions) {
+async function mountTabs({ langs, addable = [], current, busy = false, hasPairs }: MountOptions) {
   const onSelect = vi.fn<(target: LangTabTarget) => void>();
   const onAdd = vi.fn<(lang: DocLang) => void>();
-  const host = await renderUi(<LangTabs langs={langs} addable={addable} current={current} busy={busy} onSelect={onSelect} onAdd={onAdd} />);
+  const host = await renderUi(<LangTabs langs={langs} addable={addable} current={current} busy={busy} hasPairs={hasPairs} onSelect={onSelect} onAdd={onAdd} />);
   return { host, onSelect, onAdd };
 }
 
@@ -35,6 +36,12 @@ describe("LangTabs", () => {
     expect(findTestId("lang-tab-en").hasAttribute("aria-current")).toBe(false);
     expect(findTestId("lang-tab-en").textContent).toBe(MESSAGES.en["lang.en"]);
     expect(findTestId("lang-tab-pairs").textContent).toBe(MESSAGES.en["lang-tabs.pairs"]);
+  });
+
+  it("leaves the side-by-side tab out on the review screen but still tells about Alt+L", async () => {
+    const { host } = await mountTabs({ langs: ["ko", "en"], current: "ko", hasPairs: false });
+    expect(listButtons(host).map((button) => button.dataset.testid)).toEqual(["lang-tab-en", "lang-tab-ko"]);
+    expect(findTestId("lang-tabs").getAttribute("aria-keyshortcuts")).toBe("Alt+L");
   });
 
   it("asks for another tab but not for the one already open", async () => {

@@ -8,23 +8,25 @@ export interface Box {
   height: number;
 }
 
-export type RevealAlign = "start" | "center" | "nearest";
+/** 숫자면 칸 위에서 그만큼(px) 아래에 머리를 — 언어를 바꿔도 읽던 블록이 같은 높이에 선다(U16) */
+export type RevealAlign = "center" | "nearest" | number;
 
 const REVEAL_GAP = 8; // px — 가장자리에 딱 붙지 않게
 
-/** 지금 굴림에 더할 px. start는 늘 머리를 칸 위로, 나머지는 이미 다 보이면 0(누른 것이 손 밑에서 움직이지 않게) · 칸보다 크면 머리부터 */
+/** 지금 굴림에 더할 px. 이미 다 보이면 0(누른 것이 손 밑에서 움직이지 않게), 칸보다 크면 머리부터 */
 export function computeReveal(pane: Box, target: Box, align: RevealAlign): number {
+  if (typeof align === "number") return target.top - pane.top - align;
   const above = target.top - pane.top - REVEAL_GAP; // 음수면 위로 가렸다
   const below = target.top + target.height - (pane.top + pane.height) + REVEAL_GAP; // 양수면 아래로 가렸다
-  if (align === "start") return above;
   if (above >= 0 && below <= 0) return 0;
   if (target.height + REVEAL_GAP * 2 >= pane.height) return above;
   if (align === "center") return target.top + target.height / 2 - (pane.top + pane.height / 2);
   return above < 0 ? above : below;
 }
 
+/** center — 도구 가운데의 가로 자리. 폭은 언어마다 달라 왼쪽 끝이 아니라 가운데로 세운다 */
 export interface Placement {
-  left: number;
+  center: number;
   top: number;
 }
 
@@ -34,17 +36,17 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(value, max)); // max < min(칸이 도구보다 좁다)이면 min
 }
 
-/** 도구 자리 — 고른 글 아래 가운데, 아래가 모자라면 위, 둘 다 모자라면 보이는 칸 안쪽 끝. visible은 칸에서 화면에 보이는 부분 */
+/** 도구 자리 — 고른 글 아래 가운데, 아래가 모자라면 위, 둘 다 모자라면 보이는 칸 안쪽 끝. visible은 칸에서 화면에 보이는 부분, toolbar는 가장 클 때의 크기 */
 export function placeToolbar(selection: Box, visible: Box, toolbar: { width: number; height: number }): Placement {
   const bottom = visible.top + visible.height;
   const under = selection.top + selection.height + TOOLBAR_GAP;
   const over = selection.top - TOOLBAR_GAP - toolbar.height;
   const highest = visible.top + TOOLBAR_GAP;
   const lowest = bottom - toolbar.height - TOOLBAR_GAP;
-  const left = selection.left + selection.width / 2 - toolbar.width / 2;
+  const margin = toolbar.width / 2 + TOOLBAR_GAP;
   return {
     top: clamp(under <= lowest || over < highest ? under : over, highest, lowest),
-    left: clamp(left, visible.left + TOOLBAR_GAP, visible.left + visible.width - toolbar.width - TOOLBAR_GAP),
+    center: clamp(selection.left + selection.width / 2, visible.left + margin, visible.left + visible.width - margin),
   };
 }
 

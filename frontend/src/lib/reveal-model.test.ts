@@ -26,15 +26,19 @@ describe("computeReveal", () => {
     expect(computeReveal(PANE, line(90), "nearest")).toBe(90 - 8 - 100); // 위로 걸친 카드
   });
 
-  it("shows the start of something taller than the pane, and puts a paragraph at the top when asked", () => {
+  it("shows the start of something taller than the pane", () => {
     expect(computeReveal(PANE, line(700, 900), "center")).toBe(700 - 8 - 100);
-    expect(computeReveal(PANE, line(300), "start")).toBe(300 - 8 - 100); // 보이고 있어도
+  });
+
+  it("puts a paragraph back at the height it had, even above the edge", () => {
+    expect(computeReveal(PANE, line(300), 17)).toBe(300 - 100 - 17);
+    expect(computeReveal(PANE, line(300), -40)).toBe(300 - 100 + 40);
   });
 });
 
 describe("placeToolbar", () => {
   it("stands under the middle of the selection", () => {
-    expect(placeToolbar({ top: 200, left: 300, width: 100, height: 20 }, PANE, TOOLBAR)).toEqual({ top: 226, left: 230 });
+    expect(placeToolbar({ top: 200, left: 300, width: 100, height: 20 }, PANE, TOOLBAR)).toEqual({ top: 226, center: 350 });
   });
 
   it("goes above when there is no room below, and stays inside when there is none at all", () => {
@@ -44,8 +48,8 @@ describe("placeToolbar", () => {
   });
 
   it("does not run out of the pane at the left or right edge", () => {
-    expect(placeToolbar({ top: 200, left: 52, width: 10, height: 20 }, PANE, TOOLBAR).left).toBe(56);
-    expect(placeToolbar({ top: 200, left: 640, width: 10, height: 20 }, PANE, TOOLBAR).left).toBe(650 - 240 - 6);
+    expect(placeToolbar({ top: 200, left: 52, width: 10, height: 20 }, PANE, TOOLBAR).center).toBe(50 + 6 + 120);
+    expect(placeToolbar({ top: 200, left: 640, width: 10, height: 20 }, PANE, TOOLBAR).center).toBe(650 - 6 - 120);
   });
 });
 

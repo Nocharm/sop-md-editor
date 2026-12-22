@@ -81,6 +81,16 @@ describe("tokens.css contrast (WCAG 4.5:1 for text)", () => {
     expect(measureContrast(root[`--status-${state}-ink`], root[`--status-${state}-bg`])).toBeGreaterThanOrEqual(4.5);
   });
 
+  // 의견을 단 글은 문서 글 색 그대로 노랑 위에 놓인다 — 본문 · 인용과 그림 설명
+  it.each(["--doc-ink", "--doc-ink-2"])("%s on the review highlights is at least 4.5:1", (name) => {
+    expect(measureContrast(root[name], root["--review-mark"])).toBeGreaterThanOrEqual(4.5);
+    expect(measureContrast(root[name], root["--review-mark-strong"])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the outline of a selected paragraph is at least 3:1 (WCAG non-text)", () => {
+    expect(measureContrast(root["--review-mark-line"], root["--surface"])).toBeGreaterThanOrEqual(3);
+  });
+
   it("primary button text is at least 4.5:1, also on hover", () => {
     expect(measureContrast(root["--on-primary"], root["--primary"])).toBeGreaterThanOrEqual(4.5);
     expect(measureContrast(root["--on-primary"], root["--primary-hover"])).toBeGreaterThanOrEqual(4.5);

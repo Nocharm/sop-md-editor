@@ -41,6 +41,11 @@
   --doc-rule: #999999; /* 상자 띠 2px — PDF lib.typ luma(60%) */
   --doc-sunken: #f5f5f5; /* 코드 · 표 머리 · 상자 바탕 */
 
+  /* 미리보기 글 위에 얹는 검토 표시(3단계 — app/review.css). 문서 글(--doc-ink · --doc-ink-2)이 그대로 읽히는 노랑 */
+  --review-mark: #fff0b8; /* 열린 의견을 단 글 */
+  --review-mark-strong: #ffe07a; /* 고른 의견 · 지금 쓰는 의견의 글 */
+  --review-mark-line: #b08400; /* 글 자리를 모를 때 고른 문단 테두리 */
+
   /* 상태 칩(설계 6.5) — 흐린 바탕 · 진한 글 · 1px 테두리. 포인트 색과 따로 */
   --status-draft-bg: #fdf4e3;
   --status-draft-ink: #92400e;
