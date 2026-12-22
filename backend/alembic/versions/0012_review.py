@@ -80,6 +80,7 @@ def upgrade() -> None:
     sa.Column("suggestion_text", sa.Text(), nullable=True),
     sa.Column("is_applied", sa.Boolean(), nullable=False),
     sa.Column("origin_thread_id", sa.Integer(), nullable=True),
+    sa.Column("is_undone", sa.Boolean(), nullable=False),
     sa.Column("applied", sa.JSON(none_as_null=True), nullable=True),
     sa.Column("created_by", sa.String(length=100), nullable=False),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),

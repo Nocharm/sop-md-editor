@@ -133,9 +133,9 @@ async def _lock_round(session: AsyncSession, round_id: int, actor: str) -> tuple
     if revision_id is not None:
         context = await load_context(session, await lock_revision(session, revision_id), actor)
         members = context.find_round(round_id)
-        if members is not None:
+        if members is not None and context.access.can_see_round(members.round):
             return context, members
-    raise_rule(404, "review_round_closed")  # 없는 차수(버린 초안) — 화면에는 닫힌 차수와 같은 말이면 된다
+    raise_rule(404, "review_round_closed")  # 없는 차수(버린 초안)와 볼 수 없는 초안 — 초안이 있다는 것도 알리지 않는다. 화면에는 닫힌 차수와 같은 말이면 된다
 
 
 def _ensure_action(context: ReviewContext, members: RoundMembers, action: RoundAction) -> None:

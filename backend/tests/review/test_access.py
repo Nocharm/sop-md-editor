@@ -104,6 +104,13 @@ def test_a_suggestion_that_cannot_go_in_has_no_accept() -> None:
     assert access_of("ko.author").list_thread_actions(make_thread(), is_applicable=False) == ["reject", "resolve", "reply"]
 
 
+def test_an_accept_whose_text_is_gone_can_be_reopened() -> None:
+    """취소할 글이 없다 — 받은 채로 갇히지 않게 거절한 것처럼 다시 연다."""
+    read = {who: access_of(who).list_thread_actions(make_thread(state="accepted"), is_revertable=False) for who in PEOPLE}
+
+    assert table(read) == {who: [*(["reopen"] if who in MANAGERS else []), "reply"] for who in REPLIERS}
+
+
 def test_reviewers_keep_replying_after_the_round_is_closed() -> None:
     assert access_of("former", rounds="none").list_thread_actions(make_thread()) == ["reply"]
     assert access_of("drafted", rounds="draft").list_thread_actions(make_thread()) == []

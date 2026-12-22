@@ -91,6 +91,16 @@ def test_hr_response_cap_leaves_room_in_the_backend_memory_limit() -> None:
     assert MAX_RESPONSE_BYTES * JSON_PARSE_FACTOR <= limit // 2, "lower MAX_RESPONSE_BYTES in app/hr/client.py or raise the backend memory limit"
 
 
+def test_word_import_result_caps_leave_room_in_the_backend_memory_limit() -> None:
+    # 격리 자식이 보낸 구조(풀면 바이트의 약 16배)와 그림 바이트가 부모(backend)에 함께 올라온다 — 상한 안의 문서 하나가 OOM으로 backend를 죽이지 않게 절반 안
+    from app.word.types import MAX_IMAGE_BYTES
+    from app.word.worker import MAX_STRUCTURE_BYTES, STRUCTURE_MEMORY_FACTOR
+
+    limit = read_memory_bytes(load_compose()["services"]["backend"]["deploy"]["resources"]["limits"]["memory"])
+    needed = MAX_STRUCTURE_BYTES * STRUCTURE_MEMORY_FACTOR + MAX_IMAGE_BYTES
+    assert needed <= limit // 2, "lower MAX_STRUCTURE_BYTES (app/word/worker.py) or MAX_IMAGE_BYTES (app/word/types.py), or raise the backend memory limit"
+
+
 def test_nginx_gives_the_hr_sync_routes_time_for_both_feeds() -> None:
     locations = read_nginx_locations()
     api, hr_sync = locations["/api/"], locations["/api/admin/hr-sync"]

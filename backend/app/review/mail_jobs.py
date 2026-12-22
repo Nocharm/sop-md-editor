@@ -209,9 +209,10 @@ async def _build_digest_docs(session: AsyncSession, login_id: str, notices: Sequ
                 thread_kind=target.kind if target.kind != "follow_up" else "comment",  # type: ignore[arg-type]
                 is_document_wide=target.block_id is None,
                 quote=target.quote,
-                suggestion_text=target.suggestion_text,
+                suggestion_text=thread.suggestion_text if thread.kind == "follow_up" and thread.is_undone else target.suggestion_text,  # 되돌릴 일은 취소한 글
                 body=bodies.get(notice.message_id) if notice.message_id is not None else None,
                 is_applied=thread.is_applied,
+                is_undone=thread.kind == "follow_up" and thread.is_undone,
             )
         )
         langs.setdefault(notice.revision_id, thread.lang)

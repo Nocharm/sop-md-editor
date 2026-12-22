@@ -156,6 +156,23 @@ def test_more_kinds_and_a_deleting_suggestion() -> None:
     assert mail.body.endswith("--\n1 new comment, 2 updates and 1 follow-up\n")  # 링크가 없으면 Open 줄도 없다
 
 
+def test_an_undo_task_is_counted_and_worded_apart_from_a_follow_up() -> None:
+    undo = DigestLine("follow_up", PersonNames("x", korean_name="정민서"), "suggestion", False, "±0.5%", "±0.3%", None, False, True)
+    only_undo = build_digest_mail([DigestDoc(DOC, None, [undo])])
+    mixed = build_digest_mail([DigestDoc(DOC, None, [undo, make_line("follow_up", "박지우", "suggestion", quote="가", suggestion="나"), make_line("new", "김하늘", wide=True, body="좋음")])])
+
+    assert only_undo.subject == "[SOP] 되돌릴 일 1 (1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
+    assert only_undo.body.splitlines()[0] == '정민서 — 되돌릴 일(이미 따라 고쳤으면 되돌리세요): "±0.5%" → "±0.3%"'
+    assert only_undo.body.endswith("--\n1 to undo\n")
+    assert mixed.subject == "[SOP] 새 의견 1 · 따라 고칠 것 1 · 되돌릴 일 1 (1 new, 1 follow-up, 1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
+    assert mixed.body.splitlines()[:3] == [
+        '정민서 — 되돌릴 일(이미 따라 고쳤으면 되돌리세요): "±0.5%" → "±0.3%"',
+        '박지우 — 따라 고칠 것: "가" → "나"',
+        "김하늘 — 문서 전체: 좋음",
+    ]
+    assert mixed.body.endswith("--\n1 new comment, 1 follow-up and 1 to undo\n")
+
+
 def test_long_text_is_cut_at_eighty_characters() -> None:
     long = "가" * 200
     line = make_line("new", "이서준", "suggestion", quote=long, suggestion=long, body=long)

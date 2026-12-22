@@ -28,6 +28,8 @@ from tests.review import (
     days_from_today,
     get_overview,
     make_review,
+    suggest,
+    write_source,
     open_round,
     patch_round,
     post_round,
@@ -596,3 +598,20 @@ def test_a_notice_for_the_new_author_from_their_own_hand_is_dropped_on_handover(
     assert client.put(f"/api/revisions/{ids.revision_id}/sources/ko/author", headers=as_user(AUTHOR), json={"login_id": SECOND}).status_code == 200
 
     assert [(notice.to_login, notice.actor) for notice in list_notices(client)] == []  # 자기가 한 일의 알림은 자기에게 가지 않는다
+
+
+def test_an_undo_task_is_mailed_apart_from_a_follow_up(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client, two_langs=True)
+    thread = suggest(client, ids, "±0.5%", "±0.3%")
+    write_source(client, ids, thread["id"], "accept")  # 영어 작성자에게 따라 고칠 것
+    [followed] = [item for item in client.get(f"/api/revisions/{ids.revision_id}/review/threads", headers=as_user(OTHER)).json()["threads"] if item["kind"] == "follow_up"]
+    call_thread(client, followed["id"], "resolve", OTHER, applied=True)  # 따라 고쳤다
+    write_source(client, ids, thread["id"], "unaccept")  # 받기를 취소 — 따라 고친 쪽은 되돌려야 한다
+    freeze_now(monkeypatch, clock.now() + timedelta(minutes=31))
+
+    run_job(client, mail_jobs.send_review_digests)
+
+    (mail,) = list_mails(client, ids, kind="review_digest", to=OTHER)
+    assert "따라 고칠 것 1 · 되돌릴 일 1 (1 follow-up, 1 to undo)" in mail.subject
+    assert "품질담당 — 따라 고칠 것:" in mail.body and '품질담당 — 되돌릴 일(이미 따라 고쳤으면 되돌리세요): "±0.5%" → "±0.3%"' in mail.body
+    assert "1 follow-up and 1 to undo" in mail.body

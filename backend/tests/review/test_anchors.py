@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from app.dialect import TextEdit, apply_edits, build_doc_tree, render_html, to_utf16_edits
+from app.dialect import TextEdit, apply_edits, build_doc_tree, positions, render_html, to_utf16_edits
 from app.review import (
     Anchor,
     ReviewSource,
@@ -17,6 +17,7 @@ from app.review import (
     build_anchor,
     build_review_source,
     build_suggestion_edits,
+    can_revert,
     capture_selection,
     find_anchor,
     resolve_anchor,
@@ -132,7 +133,7 @@ def test_a_selection_from_an_old_screen_is_found_or_refused() -> None:
     edited = [*rows[:6], rows[6].replace("3회", "5회"), rows[7]]
     assert capture(edited) is None  # 검토자가 고른 칸을 작성자가 이미 고쳤다 — 다른 줄의 "3회"에 달지 않는다
     block = build_review_source("\n".join(edited)).get_block("b-t001")
-    assert block is not None and find_anchor(block.text, sent) is not None  # 쌍둥이를 세지 않은 닻이면 거기 붙었다
+    assert block is not None and find_anchor(block.text, sent) is None  # 쌍둥이를 세지 않은 닻이어도 — 앞 문맥이 통째로 맞는 그 칸이 따로 보인다
 
 
 # ── 다시 찾기
@@ -206,15 +207,23 @@ def test_a_short_quote_needs_its_context() -> None:
     assert find_again(anchor, "매일3회 세척하고 주 2회 점검한다. {#b-p001}\n") == "text_changed"
 
 
-def test_a_whole_context_is_enough_only_at_the_block_edges() -> None:
-    anchor = pick(build_review_source("주 3회 {#b-p001}\n"), "3회")
+def test_a_lone_short_quote_needs_one_whole_side() -> None:
+    """근거가 12자가 안 되는 짧은 항목 — 하나뿐인 글이고 한쪽이 블록 끝까지 그대로면 낱말 하나를 고쳤다고 의견을 잃지 않는다. 처음에는 두 쪽이 다 맞아야 했다:
+    24자 아래 항목의 절반이 옆 낱말 하나에 낡았고, 잘못 붙는 것을 막는 데는 보탬이 없었다(똑같은 글이 더 있으면 어차피 이 규칙을 쓰지 않는다)."""
+    source = "주 3회 {#b-p001}\n"
+    anchor = pick(build_review_source(source), "3회")
 
-    assert find_again(anchor, "주 3회 {#b-p001}\n") == "주 [3회]"  # 짧은 블록 — 근거 4자지만 닻이 가진 것이 다 맞는다
-    assert find_again(anchor, "주 3회 이상 {#b-p001}\n") == "text_changed"  # 뒤 문맥이 없던 것은 블록 끝이었기 때문이다
-    assert find_again(anchor, "매주 3회 {#b-p001}\n") == "text_changed"
+    assert find_again(anchor, source) == "주 [3회]"
+    assert find_again(anchor, "주 3회 이상 {#b-p001}\n") == "주 [3회] 이상"
+    assert find_again(anchor, "매주 3회 {#b-p001}\n") == "매주 [3회]"
+    assert find_again(anchor, "매주 3회 이상 {#b-p001}\n") == "text_changed"  # 두 쪽 다 바뀌었다
+    assert find_again(anchor, "주 5회, 월 3회 {#b-p001}\n") == "월 [3회]".replace("월", "주 5회, 월")  # 고친 자리도 그 옆도 블록 끝이라 같은 곳으로 본다
+    assert find_again(anchor, "주 3회, 월 3회 이상 {#b-p001}\n") == "text_changed"  # 이제 둘이다
+    grown = pick(build_review_source("세척 5분 {#b-p001}\n"), "5분")
+    assert find_again(grown, "세척 15분, 건조 5분 {#b-p001}\n") == "text_changed"  # 처음 것은 자라 다른 값이 됐고, 새로 생긴 것이 블록 끝에 있다
 
 
-def test_repeated_text_goes_by_context_then_by_the_first_place() -> None:
+def test_repeated_text_goes_by_context_and_a_copy_makes_it_unclear() -> None:
     source = "정제수로 3회 세척하고 주사용수로 3회 헹군다. {#b-p001}\n"
     review = build_review_source(source)
 
@@ -223,10 +232,127 @@ def test_repeated_text_goes_by_context_then_by_the_first_place() -> None:
     assert (first.twin_context, second.twin_context) == (4, 4)  # 앞 "수로 " · 뒤 " "까지는 다른 "3회"도 맞는다
     assert find_again(first, source) == "정제수로 [3회] 세척하고 주사용수로 3회 헹군다."
     assert find_again(second, source) == "정제수로 3회 세척하고 주사용수로 [3회] 헹군다."
-    copied = "정제수로 충분히 세척하고 건조한다."
-    once = Anchor("b-p001", "세척하고", "정제수로 충분히 ", " 건조한다.", 9)
-    assert find_anchor(f"{copied} {copied}", once) == (9, 13)  # 나중에 문장을 베껴 붙였다 — 문맥이 똑같이 맞으면 처음 자리에 가까운 쪽
-    assert find_anchor(f"{copied} {copied}", Anchor("b-p001", "세척하고", "정제수로 충분히 ", " 건조한다.", 30)) == (29, 33)
+    # 나중에 문장을 베껴 붙였다 — 어느 쪽이 처음 것인지 알 수 없다. 전에는 처음 자리에 가까운 쪽이라 했는데, 고친 칸을 베낀 표에서도 그 규칙이 똑같은 다른 글을
+    # 골라 붙었다(애매하면 낡음)
+    once = "정제수로 충분히 세척하고 건조한다."
+    assert find_again(pick(build_review_source(f"{once} {{#b-p001}}\n"), "세척하고"), f"{once} {once} {{#b-p001}}\n") == "text_changed"
+    # 두 문장으로 나눠 고쳐 썼다 — 둘 다 처음 문장과 똑같이 닮았다
+    whole = pick(build_review_source("배관을 정제수로 충분히 세척하고 건조한 뒤 보관한다. {#b-p001}\n"), "세척하고")
+    assert find_again(whole, "탱크는 정제수로 충분히 세척하고 말린다. 호스는 정제수로 충분히 세척하고 닦는다. {#b-p001}\n") == "text_changed"
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "grown"),
+    [
+        pytest.param("교반기를 5분 동안 돌린 뒤 시료를 채취한다.", "5분", "25분", id="a digit in front"),
+        pytest.param("Rinse the tank 3 times with purified water.", "3", "30", id="a digit behind"),
+        pytest.param("허용 오차는 0.5% 이내로 하고 벗어나면 다시 잰다.", "0.5%", "10.5%", id="a digit before a decimal"),
+        pytest.param("보관 기간은 3년으로 하고 그 뒤 폐기한다.", "3년", "1.3년", id="a decimal point in front"),
+        pytest.param("Weigh at least 2.5 kg of the raw material.", "2.5", "2.55", id="one more decimal"),
+        pytest.param("Keep below 8 °C during storage and transport.", "8 °C", "-8 °C", id="a minus sign"),
+        pytest.param("시료를 5 mL씩 두 번 취해 바로 분석한다.", "5", "2–5", id="a range"),
+        pytest.param("SOP-QA-001 에 따라 세척하고 결과를 기록한다.", "SOP-QA-001", "SOP-QA-001-1", id="a longer document number"),
+        pytest.param("원료는 승인된 업체에서만 받고 성적서를 확인한다.", "승인", "미승인", id="a Korean prefix"),
+        pytest.param("Use only approved suppliers and keep their certificates.", "approved", "unapproved", id="an English prefix"),
+        pytest.param("Record the weight of each vessel in the batch record.", "vessel", "vessels", id="an English ending"),
+    ],
+)
+def test_text_that_grew_into_another_number_or_word_is_not_the_quote(text: str, quote: str, grown: str) -> None:
+    """글자는 그대로 있어도 다른 값 · 다른 말이다 — 옛 제안을 받으면 "5분"에 단 "10분"이 "210분"이 된다. 받은 글이 자란 뒤의 받기 취소도 같다."""
+    source = f"{text} {{#b-p001}}\n"
+    now = build_review_source(source.replace(quote, grown, 1))
+    anchor = pick(build_review_source(source), quote)
+
+    assert find_again(anchor, now.parsed.source) == "text_changed"
+    assert apply_suggestion(now, anchor, "바꾼 글") == "stale"
+    change = accept(source.replace(quote, "처음 글", 1), "처음 글", quote)
+    assert change.applied is not None and change.review.parsed.source == source
+    assert not can_revert(now, change.applied) and revert_suggestion(now, change.applied) is None
+
+
+def test_a_number_whose_unit_changed_is_not_the_quote() -> None:
+    source = "교반기를 30분 동안 돌린 뒤 시료를 채취한다. {#b-p001}\n"
+    assert find_again(pick(build_review_source(source), "30"), source.replace("30분", "30시간")) == "text_changed"
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "changed"),
+    [
+        pytest.param("정제수를 받아 탱크를 세척한다.", "정제수", "정제수로", id="another particle"),
+        pytest.param("탱크를 세척한 뒤 건조한다.", "세척", "세척하고", id="another ending"),
+        pytest.param("교반기를 5분 동안 돌린다.", "5분", "5분간", id="a suffix behind a unit"),
+        pytest.param("온도(25 °C)를 확인한다.", "25 °C", "25 °C 이하", id="a word behind a space"),
+    ],
+)
+def test_a_new_ending_does_not_make_it_another_word(text: str, quote: str, changed: str) -> None:
+    now = f"{text.replace(quote, changed, 1)} {{#b-p001}}\n"
+    assert str(find_again(pick(build_review_source(f"{text} {{#b-p001}}\n"), quote), now)).count(f"[{quote}]") == 1
+
+
+ROWS = ("외관 | 이상 없음", "pH | 6.8 ~ 7.2", "수분 | 5.0% 이하")
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        pytest.param(("외관 | 이상 없음", "냄새 | 이상 없음", "pH | 6.8 ~ 7.2", "수분 | 5.0% 이하"), "외관", id="a row with the same value right below"),
+        pytest.param(("냄새 | 이상 없음", "외관 | 이상 없음", "pH | 6.8 ~ 7.2", "수분 | 5.0% 이하"), "외관", id="and right above"),
+        pytest.param(("pH | 6.8 ~ 7.2", "수분 | 5.0% 이하", "외관 | 이상 없음"), "외관", id="the row moved to the end"),
+        pytest.param(("외관 | 무색 투명", "냄새 | 이상 없음", "pH | 6.8 ~ 7.2", "수분 | 5.0% 이하"), None, id="the cell was fixed and its row copied with the old value"),
+        pytest.param(("외관 | 무색 투명", "pH | 6.8 ~ 7.2", "수분 | 이상 없음"), None, id="another cell took the old value"),
+        pytest.param(("외관 | 무색 투명", "외관 | 이상 없음", "pH | 6.8 ~ 7.2", "수분 | 5.0% 이하"), None, id="a second row with the same name"),
+    ],
+)
+def test_a_cell_comment_stays_with_its_row_or_goes_stale(rows: tuple[str, ...], expected: str | None) -> None:
+    """표에서 가장 흔한 고침 — 줄을 베껴 더하고 칸을 고친다. 값이 같은 다른 줄에 붙으면 그 줄이 고쳐진다."""
+
+    def build(lines: tuple[str, ...]) -> ReviewSource:
+        return build_review_source("\n".join(["{#b-t001}", "| 항목 | 기준 |", "|---|---|", *(f"| {line} |" for line in lines)]) + "\n")
+
+    anchor = pick(build(ROWS), "이상 없음", "b-t001")
+    found = resolve_anchor(build(rows), anchor)
+
+    assert found.block is not None
+    assert (None if found.text_range is None else found.block.text[: found.text_range[0]].split("\n")[-1].strip()) == expected
+
+
+def test_long_rows_are_told_apart_by_their_first_cell() -> None:
+    """32자보다 긴 설명이 사이에 낀 줄 — 어느 줄인지는 줄 처음의 이름이 말해 주고, 똑같은 긴 줄은 이름만 고쳐도 가릴 수 없다."""
+    long = "정제수로 안쪽 면을 위에서 아래로 충분히 헹군 뒤 물기를 닦고 뚜껑을 덮는다"
+
+    def build(*names: str) -> str:
+        return "\n".join(["{#b-t001}", "| 단계 | 방법 | 담당 |", "|---|---|---|", *(f"| {name} | {long} | 작업자 |" for name in names)]) + "\n"
+
+    anchor = pick(build_review_source(build("탱크 세척", "교반기 세척")), "작업자", "b-t001")
+    assert str(find_again(anchor, build("탱크 세척", "호스 세척", "교반기 세척"))).split("\n")[1] == f"탱크 세척\t{long}\t[작업자]"
+
+    first = pick(build_review_source(build("세척", "세척", "보관")), "작업자", "b-t001")
+    assert find_again(first, build("탱크 세척", "세척", "보관")) == "text_changed"
+
+
+def test_a_sentence_comment_does_not_move_to_a_copied_sentence() -> None:
+    first = "탱크를 정제수로 헹군 뒤 작업자가 서명한다."
+    copied = "호스를 정제수로 헹군 뒤 작업자가 서명한다."
+    anchor = pick(build_review_source(f"{first} 필터를 갈아 끼운다. {{#b-p001}}\n"), "작업자가")
+
+    assert find_again(anchor, f"{first} {copied} 필터를 갈아 끼운다. {{#b-p001}}\n") == f"{first} {copied} 필터를 갈아 끼운다.".replace("작업자가", "[작업자가]", 1)
+    fixed = first.replace("작업자가", "QA가")
+    assert find_again(anchor, f"{fixed} {copied} 필터를 갈아 끼운다. {{#b-p001}}\n") == "text_changed"  # 고친 문장을 베껴 옛 글로 한 문장 더했다
+
+
+def test_an_undo_does_not_touch_a_row_that_took_the_accepted_value() -> None:
+    def build(*rows: str) -> str:
+        return "\n".join(["{#b-t001}", "| 단계 | 횟수 | 담당 |", "|---|---|---|", *(f"| {row} |" for row in rows)]) + "\n"
+
+    review = build_review_source(build("세척 | 3회 | 작업자", "헹굼 | 2회 | 작업자"))
+    change = apply_suggestion(review, pick(review, "3회", "b-t001"), "5회")
+    assert isinstance(change, SourceChange) and change.applied is not None
+
+    later = build_review_source(build("세척 | 6회 | 작업자", "헹굼 | 5회 | 작업자"))  # 작성자가 받은 칸을 또 고치고 아래 칸에 같은 값을 적었다
+    assert revert_suggestion(later, change.applied) is None
+    added = build_review_source(build("세척 | 5회 | 작업자", "소독 | 5회 | 작업자", "헹굼 | 2회 | 작업자"))
+    back = revert_suggestion(added, change.applied)
+    assert back is not None and back.review.parsed.source == build("세척 | 3회 | 작업자", "소독 | 5회 | 작업자", "헹굼 | 2회 | 작업자")
 
 
 def test_an_edited_twin_is_never_mistaken_for_the_original() -> None:
@@ -249,7 +375,9 @@ def test_repeated_table_cells_stay_with_their_row() -> None:
     assert resolve_anchor(build_review_source("\n".join(lines)), anchor).text_range == (anchor.start, anchor.start + 2)
     assert find_again(anchor, edit_row(4, "3회", "4회")) == "text_changed"  # 그 줄의 칸을 고쳤다 — 똑같은 다른 줄로 옮겨 붙지 않는다
     assert str(find_again(anchor, edit_row(3, "30분", "20분"))).startswith("단계\t횟수\t시간\n세척\t3회\t20분 이상\n세척\t[3회]\t30분 이상\n")
-    assert str(find_again(anchor, edit_row(6, "3회", "5회"))).startswith("단계\t횟수\t시간\n세척\t3회\t30분 이상\n세척\t[3회]\t30분 이상\n")
+    # 맨 아래 줄을 고쳤다 — 전에는 앞 문맥이 많이 맞는 둘째 줄로 보았는데, 뒤 문맥은 이제 첫 줄이 통째로 맞는다: 첫 줄이 처음 자리이고 둘째 줄이 나중에 베낀
+    # 줄일 수도 있다(애매하면 낡음). 받기로 바뀐 것이면 carry_anchor가 자리를 안다
+    assert find_again(anchor, edit_row(6, "3회", "5회")) == "text_changed"
 
 
 def test_identical_rows_are_told_apart_only_while_nothing_moved() -> None:
@@ -294,6 +422,15 @@ SUGGESTIONS = [
     pytest.param("앞 :icon[x] 뒤 {#b-p001}", "앞  뒤", "앞뒤", "markup", id="a change across an icon"),
     pytest.param("**주의** 확인 {#b-p001}", "확인", "꼭 확인", "**주의** 꼭 확인 {#b-p001}", id="insert before the quote stays outside bold"),
     pytest.param("**주의** 확인 {#b-p001}", "주의", "주의사항", "**주의사항** 확인 {#b-p001}", id="insert at the end of bold"),
+    pytest.param("**30분**에 확인 {#b-p001}", "30분", "30분(이내)", "**30분**(이내)에 확인 {#b-p001}", id="bold cannot end with the bracket so it goes outside"),
+    pytest.param("3회**세척** 확인 {#b-p001}", "세척", "(꼭)세척", "3회(꼭)**세척** 확인 {#b-p001}", id="bold cannot start with the bracket so it goes outside"),
+    pytest.param("**정제수**로 확인 {#b-p001}", "정제수로", "정제수 로", "**정제수** 로 확인 {#b-p001}", id="a space at the end of bold"),
+    pytest.param("**기준(상한)** 은 (**±0.5%**) 이다. {#b-p001}", "기준(상한) 은", "기준(상한)은", "markup", id="bold that would pair with the next bold"),
+    pytest.param("*A* 와 *B* 를 {#b-p001}", "A 와", "A와", "*A*와 *B* 를 {#b-p001}", id="italics that still close"),
+    pytest.param("3 * 4 는 12다 {#b-p001}", "4", "4*", "3 * 4* 는 12다 {#b-p001}", id="a star with no partner"),
+    pytest.param("<https://ex.com/1> 참고 {#b-p001}", "ex.com/1", "ex.com/2", "<https://ex.com/2> 참고 {#b-p001}", id="a bare address changes with its text"),
+    pytest.param("<https://ex.com/1> 참고 {#b-p001}", "p", "", "markup", id="a bare address that would stop working"),
+    pytest.param("[r] 참고 {#b-p001}\n\n[r]: https://ex.com/r\n\n[s]: https://ex.com/s", "r", "s", "markup", id="a label that points to another address"),
     pytest.param("[a](b)b {#b-p001}", "a", "가", "[가](b)b {#b-p001}", id="link label"),
     pytest.param("[a](b)b {#b-p001}", "ab", "ac", "[a](b)c {#b-p001}", id="text after a link"),
     pytest.param("1. **1** kg {#b-p001}", "1 kg", "2 kg", "1. **2** kg {#b-p001}", id="list item"),
@@ -358,8 +495,9 @@ def check_suggestion(source: str, quote: str, suggestion: str, expected: str | N
     assert build_suggestion_edits(resolve_anchor(review, anchor), suggestion) is not None
     utf16 = [{"start": edit.start, "end": edit.end, "text": edit.text} for edit in to_utf16_edits(source, change.edits)]
     assert apply_utf16_edits(source, utf16) == change.review.parsed.source  # API가 내는 고침도 같은 글을 만든다
-    back = revert_suggestion(build_review_source(change.review.parsed.source), change.applied)
-    assert back is not None and back.review.parsed.source == source
+    accepted = build_review_source(change.review.parsed.source)
+    back = revert_suggestion(accepted, change.applied)
+    assert can_revert(accepted, change.applied) and back is not None and back.review.parsed.source == source
     return change
 
 
@@ -449,6 +587,29 @@ def test_a_one_line_suggestion_keeps_cell_borders_and_line_breaks(source: str, q
     assert (change if isinstance(change, str) else change.review.parsed.source) == (expected if expected == "markup" else expected + NEXT)
 
 
+def test_a_suggestion_never_spreads_the_formatting_around_it() -> None:
+    """넣은 별표가 멀리 있던 별표와 짝을 지으면 글은 맞아도 사이가 기울임이 된다 — 이스케이프해 넣는다."""
+    source = "앞 문단 {#b-p000}\n\n가*나 다라 마 {#b-p001}\n"
+    review = build_review_source(source)
+
+    change = apply_suggestion(review, pick(review, "다라"), "다*라")
+
+    assert isinstance(change, SourceChange) and change.review.parsed.source == source.replace("다라", "다\\*라")
+    before, after = review.get_block("b-p001"), change.review.get_block("b-p001")
+    assert before is not None and after is not None and set(before.marks) == set(after.marks) == {()}
+
+
+def test_far_apart_changes_of_a_long_text_keep_the_bold_between_them() -> None:
+    words = [f"낱말{number}" for number in range(400)]
+    text = " ".join(words)
+    source = text.replace("낱말200", "**낱말200**")
+    review = build_review_source(f"{source} {{#b-p001}}\n")
+
+    change = apply_suggestion(review, pick(review, text), text.replace("낱말3 ", "바꾼3 ").replace("낱말397", "바꾼397") + " " + "덧붙인 글 " * 500 + "끝")
+
+    assert isinstance(change, SourceChange) and "**낱말200**" in change.review.parsed.source  # 낱말 수의 곱(56만)이 아니라 같은 낱말의 짝(4백)만 견준다
+
+
 def test_a_stale_suggestion_is_not_applied() -> None:
     source = "하루 3회 세척하고 주 3회 점검한다. {#b-p001}\n"
     anchor = pick(build_review_source(source), "3회")
@@ -476,7 +637,9 @@ def test_revert_waits_for_the_same_source() -> None:
     assert applied is not None and (applied.replaced, applied.source_before, applied.source_after) == ("3회 세척하고", "**3회** 세척하고", "**5회** 세척하고")
 
     def revert(text: str) -> str | None:
-        back = revert_suggestion(build_review_source(text), applied)
+        review = build_review_source(text)
+        back = revert_suggestion(review, applied)
+        assert can_revert(review, applied) is (back is not None)
         return None if back is None else back.review.parsed.source
 
     assert revert(accepted) == source
@@ -487,7 +650,7 @@ def test_revert_waits_for_the_same_source() -> None:
     assert revert(accepted.replace("b-p001", "b-new1")) is None
 
 
-def test_revert_of_a_deletion_needs_the_whole_context() -> None:
+def test_revert_of_a_deletion_needs_the_context_on_both_sides() -> None:
     source = "정제수로 충분히 세척하고 건조한다. {#b-p001}\n"
     change = accept(source, "충분히", "")
     accepted = change.review.parsed.source
@@ -499,8 +662,10 @@ def test_revert_of_a_deletion_needs_the_whole_context() -> None:
     assert back is not None and back.review.parsed.source == source
     assert revert_suggestion(build_review_source(accepted.replace("건조", "보관")), change.applied) is None  # 32자 안의 문맥이 바뀌었다
     twice = "세척하고 정제수로 세척하고 정제수로 " * 4
-    repeated = accept(f"{twice}꼭 {twice}{{#b-p001}}\n", "꼭 ", "")
-    assert repeated.applied is not None and revert_suggestion(repeated.review, repeated.applied) is None  # 앞뒤 문맥이 맞닿은 곳이 여럿이다
+    repeated = accept(f"첫 {twice}꼭 {twice}{{#b-p001}}\n", "꼭 ", "")
+    assert repeated.applied is not None and revert_suggestion(repeated.review, repeated.applied) is not None  # 블록이 그대로면 처음 자리다
+    longer = build_review_source(repeated.review.parsed.source.replace("첫", "첫째"))
+    assert revert_suggestion(longer, repeated.applied) is None  # 앞뒤 문맥이 맞닿은 곳이 여럿이다
 
 
 # ── 문서 전체
@@ -515,6 +680,24 @@ def test_every_block_of_a_long_document_resolves_to_the_picked_words() -> None:
         assert resolved.state == "ok" and resolved.block is not None and resolved.source_range is not None
         assert resolved.text_range == (anchor.start, anchor.start + len(anchor.quote))
         assert review.parsed.source[slice(*resolved.source_range)] == anchor.quote
+
+
+def test_reading_a_long_paragraph_stays_linear(monkeypatch: pytest.MonkeyPatch) -> None:
+    """표시가 많은 긴 문단 — 글 조각마다 문단 끝까지 이스케이프를 찾으면 45만 자에 53초가 든다. 찾은 범위의 합을 본다."""
+    source = "**세척** 3회 `코드` 정제수로 " * 2_000 + "헹군다. {#b-p001}\n"
+    block = build_review_source(source).get_block("b-p001")
+    assert block is not None
+    scanned: list[int] = []
+
+    class CountingPattern:
+        def search(self, text: str, start: int, end: int) -> re.Match[str] | None:
+            scanned.append(end - start)
+            return re.compile(r"[\\&]").search(text, start, end)
+
+    monkeypatch.setattr(positions, "_SPECIAL_RE", CountingPattern())
+
+    assert block.find_source_range(0, 2) == (2, 4)
+    assert len(scanned) > 2_000 and sum(scanned) <= 2 * len(source)
 
 
 def test_every_block_of_a_long_document_takes_and_returns_a_suggestion() -> None:

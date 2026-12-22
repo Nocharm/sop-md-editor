@@ -193,6 +193,7 @@ class ThreadOriginOut(BaseModel):
     lang: Lang
     quote: str
     suggestion_text: str | None
+    is_undone: bool
 
 
 class ThreadOut(BaseModel):

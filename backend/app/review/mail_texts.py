@@ -24,6 +24,7 @@ _MONTHS_EN = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oc
 
 # 묶음 제목의 종류별 이름 — 받음 · 거절 · 닫음 · 다시 엶은 "처리" 하나로 센다
 _STATUS_KINDS: frozenset[NoticeKind] = frozenset({"accepted", "rejected", "resolved", "reopened"})
+UNDO_KEY = "undo"  # 되돌릴 일 — 따라 고칠 것과 따로 센다
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class DigestLine:
     suggestion_text: str | None
     body: str | None  # 그 알림의 글(새 의견 · 답글의 글, 거절 · 닫음의 까닭) — 없으면 None
     is_applied: bool = False
+    is_undone: bool = False  # 따라 고칠 것 가운데 "이미 따라 고쳤으면 되돌리세요"(원래 의견의 받기가 취소됨)
 
 
 @dataclass(frozen=True)
@@ -140,7 +142,7 @@ def build_due_mail(*, doc: DocInfo, due_on: date, is_due_today: bool, link: str 
 
 def build_digest_mail(docs: Sequence[DigestDoc]) -> MailText:
     """새 의견 · 답글 · 처리 결과를 문서마다 묶은 한 통. 줄은 모두 합해 DIGEST_MAX_LINES까지, 넘는 것은 그 문서 끝에 '외 n개'."""
-    counts = Counter(_pick_count_key(line.notice_kind) for found in docs for line in found.lines)
+    counts = Counter(_pick_count_key(line) for found in docs for line in found.lines)
     is_single = len(docs) == 1
     indent = "" if is_single else "  "
     budget = DIGEST_MAX_LINES
@@ -184,6 +186,8 @@ def describe_digest_line(line: DigestLine) -> str:
         return f"{who} — {label}: {body or target}"
     if kind == "reopened":
         return f"{who} — 다시 엶: {target}"
+    if line.is_undone:
+        return f"{who} — 되돌릴 일(이미 따라 고쳤으면 되돌리세요): {target}"
     return f"{who} — 따라 고칠 것: {target}"
 
 
@@ -198,12 +202,14 @@ def _describe_target(line: DigestLine) -> str:
     return f'"{quote}"' if quote else "문단 전체"
 
 
-def _pick_count_key(kind: NoticeKind) -> str:
-    return "status" if kind in _STATUS_KINDS else kind
+def _pick_count_key(line: DigestLine) -> str:
+    if line.notice_kind == "follow_up" and line.is_undone:
+        return UNDO_KEY
+    return "status" if line.notice_kind in _STATUS_KINDS else line.notice_kind
 
 
 def _build_digest_subject(docs: Sequence[DigestDoc], counts: Counter[str]) -> str:
-    labels = (("new", "새 의견"), ("reply", "답글"), ("status", "처리"), ("follow_up", "따라 고칠 것"))
+    labels = (("new", "새 의견"), ("reply", "답글"), ("status", "처리"), ("follow_up", "따라 고칠 것"), (UNDO_KEY, "되돌릴 일"))
     summary = " · ".join(f"{label} {counts[key]}" for key, label in labels if counts[key])
     short_en = ", ".join(
         phrase
@@ -212,6 +218,7 @@ def _build_digest_subject(docs: Sequence[DigestDoc], counts: Counter[str]) -> st
             _count_en(counts["reply"], "reply", "replies"),
             _count_en(counts["status"], "update", "updates"),
             _count_en(counts["follow_up"], "follow-up", "follow-ups"),
+            f"{counts[UNDO_KEY]} to undo" if counts[UNDO_KEY] else "",
         )
         if phrase
     )
@@ -226,6 +233,7 @@ def _build_digest_summary_en(counts: Counter[str]) -> str:
         _count_en(counts["reply"], "reply", "replies"),
         _count_en(counts["status"], "update", "updates"),
         _count_en(counts["follow_up"], "follow-up", "follow-ups"),
+        f"{counts[UNDO_KEY]} to undo" if counts[UNDO_KEY] else "",
     ]
     found = [phrase for phrase in phrases if phrase]
     if len(found) <= 1:
