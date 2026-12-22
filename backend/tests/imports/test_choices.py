@@ -462,7 +462,7 @@ def test_a_picture_the_browser_must_convert_blocks_until_its_png_arrives(client:
     # 올린 Word에서 나온 바이트가 이 앱의 주소에서 문서로 열리지 않게
     assert (raw.headers["content-type"], raw.headers["content-disposition"], raw.headers["x-content-type-options"]) == ("application/octet-stream", "attachment", "nosniff")
     assert "sandbox" in raw.headers["content-security-policy"] and raw.headers["cache-control"] == "no-store"
-    assert (converted.status_code, converted.json()["images"], converted.json()["images_pending"]) == (200, [], 0)
+    assert (converted.status_code, converted.json()["images"], converted.json()["images_pending"]) == (200, [{**image, "needs_png": False}], 0)
     shown = call(client, "GET", path)
     assert (shown.content, shown.headers["content-type"], shown.headers["x-content-type-options"]) == (png, "image/png", "nosniff")
     [asset] = list_assets(client, create_document(client, view).document_id)
@@ -577,6 +577,41 @@ def test_a_choice_for_the_original_leaves_the_icon_once_made_from_it_alone(clien
     choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "drop"}})
 
     assert read_source(client, create_document(client, view)) == f"# 1 목적\n\n원래 그림\n\n:icon[{key}] 바꾼 그림"
+
+
+def list_redrawn(view: dict) -> list[tuple[str, str, int]]:  # type: ignore[type-arg]
+    return [(item["level"], item["lang"], item["count"]) for item in view["report"] if item["code"] == "image_redrawn"]
+
+
+def test_a_picture_the_browser_redrew_stays_in_the_report_to_be_compared(client: TestClient) -> None:
+    """다르게 그려졌는지는 사람만 안다 — 그림과 새 아이콘은 놓인 블록과 함께 남고, 사전의 그림이 찍히는 이은 아이콘 · 원래 PNG는 아니다."""
+    assert post_icon(client, "imp-drawn", data=make_picture()).status_code == 201
+    media = {"diagram.emf": make_emf(), "photo.png": make_picture(), "mark.emf": make_emf(), "linked.emf": make_emf()}
+    lines = (picture_line("diagram.emf"), f.p("그림 1. 도면"), picture_line("photo.png"), icon_line("linked.emf", "이은 것"), icon_line("mark.emf", "새 것"), icon_line("mark.emf", "또 하나"))
+    view = read_import(client, build_korean_docx(*lines, media=media))
+    linked = next(item["sha256"] for item in view["icons"] if item["count"] == 1)
+    before = choose_icons(client, view["id"], {linked: {"action": "link", "key": "imp-drawn"}})
+
+    for image in before["images"]:
+        after = call(client, "PUT", f"/{view['id']}/images/{image['asset_id']}", content=make_picture()).json()
+    ids = create_document(client, view)
+
+    assert list_redrawn(before) == [] and list_redrawn(after) == [("must", "ko", 1), ("must", "ko", 2)]
+    assert [(image["kind"], image["needs_png"]) for image in after["images"]] == [("emf", False)] * 2
+    made = call(client, "GET", f"/{view['id']}").json()
+    source = get_source(client, ids, "qa.member")["source"].split("\n")
+    spots = [source[item["line"]] for item in made["report"] if item["code"] == "image_redrawn"]
+    assert spots[0].startswith("![그림 1. 도면](asset:a-") and spots[1].startswith(":icon[w-") and " 새 것 {#b-" in spots[1]
+    imported = client.get(f"/api/revisions/{ids.revision_id}", headers=as_user("qa.member")).json()["imported"]
+    assert imported["must_count"] == sum(item["level"] == "must" for item in made["report"]) >= 2
+
+
+def test_a_redrawn_picture_both_languages_share_is_compared_once(client: TestClient) -> None:
+    view = read_import(client, build_two_language_docx(picture_line("diagram.emf"), picture_line("diagram.emf"), {"diagram.emf": make_emf()}))
+
+    after = call(client, "PUT", f"/{view['id']}/images/{view['images'][0]['asset_id']}", content=make_picture()).json()
+
+    assert after["langs"] == ["en", "ko"] and list_redrawn(after) == [("must", "ko", 1)]
 
 
 def test_the_picture_of_a_linked_or_dropped_icon_is_converted_only_to_be_seen(client: TestClient) -> None:

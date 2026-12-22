@@ -64,7 +64,7 @@ async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
     composed = await compose_draft(session, draft)
     made = await run_in_threadpool(_check_sources, composed, await _load_context(session, row, draft, composed, "en"))
     report = locate_report(composed.report, {lang: side.parsed for lang, side in made.sides.items()})
-    flagged = _find_flagged(draft, report, made.sides)
+    flagged = _find_flagged(draft, report, made.sides) | composed.redrawn
     return ImportOut(
         **base,
         state="read",

@@ -21,9 +21,11 @@ ReportLine = dict[str, Any]  # {code, level, lang, block_id, text, count} — �
 # 고름이 만드는 보고 코드 → 무게(읽기가 내는 것은 app.word.audit.REPORT_LEVELS). 화면 문구는 import.<code>
 CHOICE_REPORT_LEVELS: Mapping[str, str] = {
     "image_unusable": MUST,  # 브라우저가 바꾸지 못했거나 PDF가 그리지 못하는 그림 — 자리만 두었다
+    "image_redrawn": MUST,  # 브라우저가 PNG로 다시 그린 그림 — 원래와 다르게 그려졌을 수 있고, 그것은 사람만 안다(count = 쓰인 수)
     "icon_dropped": NOTE,  # 빼기로 고른 아이콘(count = 쓰인 수)
 }
 ASSET_REF_RE = re.compile(r"\(asset:(a-[a-z0-9]{8})\)")
+REDRAWN_KINDS = frozenset({"emf", "wmf", "gif", "bmp"})  # 브라우저가 PNG로 바꿔 올리는 그림(D61)
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,7 @@ class Composed:
     sources: dict[str, str]
     report: list[ReportLine]
     icons: tuple[IconPlan, ...]
+    redrawn: frozenset[str]  # 문서에 쓰인, 브라우저가 다시 그린 그림 — 보고 image_redrawn의 그림들
     pending: frozenset[str]  # 문서에 쓰이는데 아직 PNG로 바꾸지 않은 그림 — 남아 있으면 만들 수 없다
     unconverted: frozenset[str]  # 화면이 PNG로 바꿔 올릴 그림 — pending과, 쓰이지 않아도(잇기 · 빼기) 사람이 보고 견줄 목록의 아이콘
 
@@ -88,14 +91,17 @@ def compose_import(
     plans.update((f"asset:{asset_id}", _plan_picture(picture, asset_names)) for asset_id, picture in draft.pictures.items())
     swaps = {token: swap for token, swap in plans.items() if swap is not None}
     swapped = {lang: swap_media(source, lang, swaps) for lang, source in draft.sources.items()}
-    added = list(_list_swap_lines(swapped, swaps))
+    ranks = rank_blocks(list(draft.sources.values()))
+    redrawn = _find_redrawn(draft, icons, swapped, ranks)
+    added = [*_list_swap_lines(swapped, swaps), *(_make_line("image_redrawn", *place) for place in redrawn.values())]
     if dropped := sum(plan.count for plan in icons if plan.swap.kind == "drop"):
         added.append(_make_line("icon_dropped", "", "", dropped))
     pending = _find_pending(draft, icons)
     return Composed(
         sources={lang: item.source for lang, item in swapped.items()},
-        report=sort_report([*draft.report, *added], rank_blocks(list(draft.sources.values()))),
+        report=sort_report([*draft.report, *added], ranks),
         icons=icons,
+        redrawn=frozenset(redrawn),
         pending=pending,
         unconverted=pending | {plan.picture.asset_id for plan in icons if _is_raw(plan.picture)},
     )
@@ -135,10 +141,28 @@ def _pick_key(key: str, sha256: str, taken: Container[str]) -> str:
 
 
 def _plan_picture(picture: Picture, asset_names: Mapping[str, str]) -> Swap | None:
-    """글 사이나 제 줄의 그림 하나를 어떻게 할지 — 할 것이 없으면 None."""
+    """글 사이나 제 줄의 그림 하나를 어떻게 할지 — 할 것이 없으면 None. 다시 그린 그림은 바뀔 것이 없어도 어디에 쓰였는지 알려고 넣는다."""
     if picture.is_given_up:
         return Swap("missing")
-    return Swap("image", asset_names[picture.asset_id]) if picture.asset_id in asset_names else None
+    is_named = picture.asset_id in asset_names or _is_redrawn(picture)
+    return Swap("image", asset_names.get(picture.asset_id, picture.asset_id)) if is_named else None
+
+
+def _find_redrawn(
+    draft: Draft, icons: Sequence[IconPlan], swapped: Mapping[str, Swapped], ranks: Mapping[str, tuple[int, int]]
+) -> dict[str, tuple[str, str, int]]:
+    """문서에 쓰인, 브라우저가 다시 그린 그림 → (언어, 처음 놓인 블록, 그 언어에 쓰인 수). 두 언어가 함께 쓰는 그림도 한 번만 견주면 되니 국문에서 먼저 찾는다."""
+    tokens = {asset_id: [f"asset:{asset_id}"] for asset_id, picture in draft.pictures.items() if _is_redrawn(picture)}
+    for icon, plan in zip(draft.icons, icons, strict=True):
+        if plan.picture.asset_id in tokens and (plan.new_key is not None or plan.swap.kind == "image"):  # 이은 아이콘은 사전의 그림이 찍힌다
+            tokens[plan.picture.asset_id].append(f"icon:{icon['key']}")
+    found: dict[str, tuple[str, str, int]] = {}
+    for asset_id, names in tokens.items():
+        for lang in sorted(swapped, reverse=True):
+            places = sum((Counter(swapped[lang].uses.get(name, {})) for name in names), Counter())
+            if places and asset_id not in found:
+                found[asset_id] = (lang, min(places, key=lambda block_id: ranks[block_id]), places.total())
+    return found
 
 
 def _list_swap_lines(swapped: Mapping[str, Swapped], swaps: Mapping[str, Swap]) -> Iterator[ReportLine]:
@@ -163,6 +187,10 @@ def _find_pending(draft: Draft, icons: Sequence[IconPlan]) -> frozenset[str]:
 
 def _is_raw(picture: Picture) -> bool:
     return picture.media_type is None and not picture.is_given_up
+
+
+def _is_redrawn(picture: Picture) -> bool:
+    return picture.kind in REDRAWN_KINDS and picture.media_type is not None
 
 
 def sort_report(report: Sequence[ReportLine], ranks: Mapping[str, tuple[int, int]]) -> list[ReportLine]:
