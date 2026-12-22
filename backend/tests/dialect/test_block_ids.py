@@ -1,5 +1,6 @@
 """Block marker tests — ensure_block_ids adds, renews and removes markers once."""
 
+import random
 from collections.abc import Callable
 
 import pytest
@@ -118,3 +119,21 @@ def test_apply_edits_rejects_overlap() -> None:
         apply_edits("abcdef", [TextEdit(0, 3, ""), TextEdit(2, 4, "")])
     with pytest.raises(ValueError):
         apply_edits("abc", [TextEdit(2, 9, "")])
+
+
+@pytest.mark.parametrize("src", ["문단\n     >\n", "문단\n\t>\n", "- 항목\n        >\n", "문단\n     >\n     >\n"])
+def test_ensure_keeps_the_marker_of_a_paragraph_that_ends_with_an_indented_quote_sign(src: str) -> None:
+    """네 칸 넘게 들여쓴 ">"는 인용이 아니라 앞 문단에 이어진 글이다 — 그 뒤에 단 표지를 표지만 있는 줄로 읽으면 다음 저장이 같은 표지를 두 번 지우려다 깨졌다."""
+    once = ensure(src, ids("b-0001"))
+
+    assert [b.id for b in parse_document(once).blocks] == ["b-0001"]
+    assert ensure_block_ids(parse_document(once)) == []
+
+
+def test_ensure_never_builds_overlapping_edits() -> None:
+    lines = [">", "     >", "문단", "", "- 항목", "  이어짐", "{#b-aaaa}", "> {#b-bbbb}", "     > {#b-cccc}", "글 {#b-dddd}", "| a |", "|---|", "```", ":::note", ":::", "1. x", "# h", "===", "\t>", "- >"]
+    rng = random.Random(7)  # 고정 씨앗 — 줄을 아무렇게나 이어 붙여도 저장이 두 번 다 된다
+
+    for _ in range(3_000):
+        src = "\n".join(rng.choice(lines) for _ in range(rng.randint(1, 7))) + "\n"
+        ensure(ensure(src))
