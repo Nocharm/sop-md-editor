@@ -60,7 +60,7 @@ interface FlowDrawing {
 | `POST /api/dialect/flowcharts/draw` | `{graph}` | `{drawing: FlowDrawing \| null, issues}`(상자가 없거나 한도를 넘으면 null) | 422 `flowchart_invalid {reason}` |
 | `POST /api/dialect/flowcharts/format` | `{graph, markdown: string \| null}` — 고치던 블록 줄, 새것이면 null | `{markdown}` — 여닫는 울타리 줄 · 표지 줄은 그대로, 안쪽 줄만 새로(줄 머리도 그대로). 새것이면 울타리째 | 위 둘 |
 
-`flowchart_invalid`의 `reason`: `bad_id` · `duplicate_id` · `unknown_box`(없는 상자로 가는 화살표) · `bad_cell`(1~99 밖 · 한쪽만 null) · `too_big`(한도 — 상자 60 · 화살표 120 · 글 500자). 같은 칸을 둘이 쓰면 거절하지 않고 먼저 적힌 것이 지킨다(나머지는 자리 없는 상자로).
+`flowchart_invalid`의 `reason`: `bad_id` · `duplicate_id` · `unknown_box`(없는 상자로 가는 화살표) · `bad_cell`(1~99 밖 · 한쪽만 null) · `too_big`(한도 — 상자 60 · 화살표 120 · 글 500자 · 주석 50줄) · `bad_comment`(주석이 `%%`로 시작하는 한 줄이 아님 — 줄바꿈 · `%%{` · 자리 줄 꼴 · 글 없는 `%%`). 같은 칸을 둘이 쓰면 거절하지 않고 먼저 적힌 것이 지킨다(나머지는 자리 없는 상자로).
 
 ## 규칙
 

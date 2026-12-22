@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.checks import flowcharts as flowcharts_router
 from app.checks import router as checks_router
 from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
@@ -64,6 +65,7 @@ app.include_router(templates_router.router)
 app.include_router(documents_router.router)
 app.include_router(media_router.router)
 app.include_router(checks_router.router)
+app.include_router(flowcharts_router.router)
 app.include_router(pairs_router.router)
 app.include_router(pdf_router.router)
 
