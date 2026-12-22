@@ -1,9 +1,12 @@
-// 검사 판 — 검사 알약(check-pill)이 여는 판의 내용. 서버 검사를 막음 먼저 · 경고 다음으로 늘어놓고, 줄을 누르면 원문 그 줄로, 서버 고침이 있으면 고치기 단추.
+// 검사 판 — 검사 알약(check-pill)이 여는 판의 내용. 서버 검사를 막음 먼저 · 경고 다음으로 늘어놓고, 줄을 누르면 원문 그 줄로, 서버 고침이 있으면 고치기 단추
+// (글을 지우는 고침은 지울 글을 보이고 한 번 묻는다).
 "use client";
+
+import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { Issue } from "@/lib/api-preview";
-import { describeCheck, groupChecks } from "@/lib/check-model";
+import { describeCheck, groupChecks, readLostText } from "@/lib/check-model";
 import { useT } from "@/lib/i18n";
 
 const SEVERITY_CLASS: Record<Issue["severity"], string> = {
@@ -23,6 +26,8 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix }: CheckPanelPr
   const t = useT();
   const { block, warn } = groupChecks(checks);
   const ordered = [...block, ...warn];
+  const [asked, setAsked] = useState<Issue | null>(null); // 묻고 있는 검사 — 새 미리보기가 오면 검사가 새 객체라 물음이 저절로 걷힌다(낡은 고침을 얹지 않게)
+  const askId = useId();
 
   return (
     // 검사가 수백 개여도 판은 창 높이의 60%까지 — 넘치면 판 안에서 굴린다(설계 개편 Review Focus 5)
@@ -40,7 +45,7 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix }: CheckPanelPr
       ) : (
         <ul data-testid="check-list">
           {ordered.map((issue, index) => (
-            <li key={`${index}-${issue.code}-${issue.line}`} className="flex items-center gap-2 border-b border-line px-3 py-1 last:border-b-0">
+            <li key={`${index}-${issue.code}-${issue.line}`} className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1 last:border-b-0">
               <button
                 type="button"
                 data-testid={`check-item-${index}`}
@@ -51,10 +56,32 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix }: CheckPanelPr
                 <span className="shrink-0 font-mono text-xs text-ink-3">{t("check-panel.line", { line: issue.line + 1 })}</span>
                 <span className="min-w-0 break-words">{describeCheck(issue, t)}</span>
               </button>
-              {canFix && issue.fix.length > 0 ? (
-                <Button data-testid={`check-fix-${index}`} onClick={() => onFix(issue)} className="shrink-0">
+              {canFix && issue.fix.length > 0 && asked !== issue ? (
+                <Button data-testid={`check-fix-${index}`} onClick={() => (readLostText(issue) ? setAsked(issue) : onFix(issue))} className="shrink-0">
                   {t("check-panel.fix")}
                 </Button>
+              ) : null}
+              {canFix && asked === issue ? (
+                <p data-testid={`check-fix-ask-${index}`} className="flex basis-full flex-wrap items-center gap-1.5 px-1 pb-1 text-sm">
+                  <span id={askId} className="min-w-0 break-words">
+                    {t("check-panel.fix-deletes", { texts: readLostText(issue) })}
+                  </span>
+                  <Button
+                    size="sm"
+                    autoFocus
+                    data-testid={`check-fix-confirm-${index}`}
+                    aria-describedby={askId}
+                    onClick={() => {
+                      setAsked(null);
+                      onFix(issue);
+                    }}
+                  >
+                    {t("check-panel.fix")}
+                  </Button>
+                  <Button size="sm" variant="ghost" data-testid={`check-fix-cancel-${index}`} onClick={() => setAsked(null)}>
+                    {t("common.cancel")}
+                  </Button>
+                </p>
               ) : null}
             </li>
           ))}

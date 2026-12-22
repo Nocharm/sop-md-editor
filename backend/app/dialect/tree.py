@@ -6,6 +6,7 @@ from typing import Any
 
 from markdown_it.token import Token
 
+from app.dialect.flowchart.fence import FenceLines
 from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.labels import get_container_label
 from app.dialect.tables import BR_RE, is_headless
@@ -37,6 +38,13 @@ def is_flowchart_fence(token: Token) -> bool:
 def read_fence_text(token: Token) -> str:
     """울타리 안 글 — 끝 줄바꿈 하나만 뗀다(목록 · 인용 안이면 markdown-it이 이미 머리를 뗀 글)."""
     return _drop_final_newline(token.content)
+
+
+def read_fence_lines(token: Token) -> FenceLines:
+    """파서가 본 울타리의 줄 — 안쪽 줄만 바꿔 쓸 때 어디까지가 안쪽인지."""
+    start, end = token.map or (0, 0)  # 울타리 토큰은 늘 줄을 갖는다
+    has_open_end = bool(token.content) and not token.content.endswith("\n")  # 글 끝에서 닫지 않고 끝난 마지막 줄
+    return FenceLines(start, token.content.count("\n") + has_open_end, end)
 
 
 def read_block_node(parsed: ParsedDocument, index: int) -> Node | None:

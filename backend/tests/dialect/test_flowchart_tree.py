@@ -1,5 +1,5 @@
 """Flowcharts in the document tree and preview — the parsed drawing on the node, issue lines in source lines (also inside lists, quotes and boxes), the figure in HTML,
-and the places that read the tree (pairs, compare) keeping today's behaviour."""
+and the places that read the tree (pairs, compare)."""
 
 from app.dialect import build_doc_tree, check_dialect, parse_document, render_html
 from app.documents.compare import compare_documents, render_block_html
@@ -58,11 +58,15 @@ def test_drawn_flowchart_is_a_figure_in_the_preview_and_an_unreadable_one_stays_
     assert '<pre class="md-flowchart" data-line="8">' in html  # 못 읽은 것은 원문 글 그대로
 
 
-def test_pair_check_still_ignores_flowchart_numbers_and_text() -> None:
+def test_pair_check_reads_the_flowchart_of_the_node() -> None:
+    """F3까지는 짝 검사가 흐름도를 건너뛰었다 — F6(D49)부터 모양과 글을 견준다. 규칙은 tests/pairs/test_flowchart_pairs.py."""
     ko = '{#b-fc01}\n```mermaid\nflowchart TD\n    n1["30분 대기"]\n```\n'
     en = '{#b-fc01}\n```mermaid\nflowchart TD\n    n1["30분 대기"]\n    n2["45"]\n```\n'
 
-    assert check_bodies(ko, en) == []  # 짝 · 비교 · 닻을 바꾸는 것은 F6 · F7 · F8
+    assert check_bodies(ko, en) == [
+        ("pair_flowchart_boxes", "block", {"mine": "—", "other": "[45]", "lost": ""}),
+        ("pair_flowchart_text", "warn", {"boxes": "[30분 대기]"}),
+    ]
 
 
 def test_compare_shows_the_drawn_figure_and_words_of_the_source() -> None:

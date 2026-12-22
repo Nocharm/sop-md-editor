@@ -17,11 +17,11 @@ from app.checks.router import IssueOut, build_issue_outs
 from app.dialect import ParsedDocument, normalize_source, parse_document
 from app.dialect.flowchart.check import check_flowchart
 from app.dialect.flowchart.draw import FlowDrawing, draw_flowchart
-from app.dialect.flowchart.fence import FenceBlock, format_flowchart_block, split_fence_block
+from app.dialect.flowchart.fence import format_flowchart_block, measure_indent, split_fence_block
 from app.dialect.flowchart.mermaid import format_flowchart, read_flowchart
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_COMMENTS, MAX_FLOWCHART_CHARS, MAX_ID_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
 from app.dialect.flowchart.view import read_flowchart_block
-from app.dialect.tree import is_flowchart_fence, read_fence_text
+from app.dialect.tree import is_flowchart_fence, read_fence_lines, read_fence_text
 from app.dialect.types import Issue
 from app.errors import raise_rule
 from app.text_input import StoredText
@@ -167,10 +167,10 @@ async def format_flowchart_graph(body: FormatFlowchartIn, _: str = Depends(get_c
 
 @dataclass(frozen=True)
 class _Block:
-    text: str  # 읽은 글 — 들여쓴 울타리는 들여쓰기를 뗀 것
-    parsed: ParsedDocument
+    lines: list[str]  # 보낸 글의 줄 — 안쪽 줄 말고는 그대로 돌려준다
+    lead: str  # 줄마다 뗀 들여쓰기(여는 줄의 것, 뗀 게 없으면 빈 글) — 새로 쓰는 안쪽 줄에 되돌린다
+    parsed: ParsedDocument  # 들여쓰기를 뗀 글을 읽은 것 — 줄 번호는 보낸 글과 같다
     fence: Token  # 파서가 본 mermaid 울타리 하나
-    prefixes: tuple[str, ...]  # 줄마다 뗀 들여쓰기(뗀 게 없으면 빈 글) — 쓸 때 되돌린다
 
 
 def _build_parse_out(markdown: str) -> ParseFlowchartOut:
@@ -203,23 +203,26 @@ def _build_format_out(graph: FlowGraphModel, markdown: str | None) -> FormatFlow
         if markdown is None:
             return FormatFlowchartOut(markdown=format_flowchart_block(chart))
         block = _read_block(normalize_source(markdown))
-        fence_block = split_fence_block(block.text)
-        if fence_block is None or block.fence.map is None or len(fence_block.before) != block.fence.map[0]:  # 가르개가 파서와 다른 줄을 울타리로 잡는 글은 거절
+        fence_block = split_fence_block(block.parsed.source, read_fence_lines(block.fence))  # 파서가 본 줄 그대로 — 닫지 않은 울타리의 끝을 짐작하지 않는다
+        if fence_block is None:
             raise_rule(422, "not_a_flowchart")
-        written = format_flowchart_block(chart, fence_block)
+        rows = format_flowchart_block(chart, fence_block).split("\n")
     except ValueError:  # 쓴 글이 읽기 한도(2만 자)를 넘음 — 다시 열 수 없는 글은 내지 않는다
         raise_rule(422, "flowchart_invalid", reason="too_big")
-    return FormatFlowchartOut(markdown=_restore_indent(written, block, fence_block))
+    above, below = len(fence_block.before) + 1, len(fence_block.after) + (fence_block.closing is not None)
+    inner = [block.lead + row if row else row for row in rows[above : len(rows) - below]]
+    return FormatFlowchartOut(markdown="\n".join([*block.lines[:above], *inner, *block.lines[len(block.lines) - below :]]))
 
 
 def _read_block(markdown: str) -> _Block:
     """고치던 블록 줄 → 파서가 보는 mermaid 울타리 하나. 아니면 422 not_a_flowchart.
-    네 칸 이상 들여쓴 울타리(`10.` 단계 아래 · 두 겹 목록)는 도입 줄이 없으면 파서가 코드 블록으로 읽는다 — 여는 줄 앞 빈칸만큼 모든 줄에서 떼고 다시 읽는다."""
+    들여쓴 울타리는 여는 줄 앞 빈칸만큼 모든 줄에서 떼고 읽는다 — 품은 목록이 이 글에 없어서, 그대로 두면 네 칸 이상 들여쓴 울타리(`10.` 단계 아래 · 두 겹 목록)는
+    코드 블록이 되고 여는 줄보다 깊은 닫는 줄은 안쪽 글이 된다."""
     lines = markdown.split("\n")
-    for prefixes in (("",) * len(lines), _cut_indent(markdown, lines)):
-        if prefixes is None:
-            continue
-        text = "\n".join(line[len(prefix) :] for line, prefix in zip(lines, prefixes, strict=True))
+    first = split_fence_block(markdown)
+    indent = "" if first is None else first.opening[: len(first.opening) - len(first.opening.lstrip(" \t"))]
+    for lead in dict.fromkeys((indent, "")):
+        text = "\n".join(_drop_indent(line, measure_indent(lead)) for line in lines) if lead else markdown
         parsed = parse_document(text)
         fences = [token for token in parsed.tokens if token.type == "fence"]
         opening = split_fence_block(text)
@@ -231,37 +234,13 @@ def _read_block(markdown: str) -> _Block:
             and fences[0].map is not None
             and len(opening.before) == fences[0].map[0]
         ):
-            return _Block(text, parsed, fences[0], prefixes)
+            return _Block(lines, lead, parsed, fences[0])
     raise_rule(422, "not_a_flowchart")
 
 
-def _cut_indent(markdown: str, lines: list[str]) -> tuple[str, ...] | None:
-    """여는 줄 앞 빈칸(공백 · 탭)을 모든 줄에서 뗀 만큼 — 덜 들여쓴 줄(빈 줄)은 있는 만큼만. 들여쓰기가 없으면 None."""
-    opening = split_fence_block(markdown)
-    lead = "" if opening is None else opening.opening[: len(opening.opening) - len(opening.opening.lstrip(" \t"))]
-    if not lead:
-        return None
-    return tuple(line[: min(len(lead), len(line) - len(line.lstrip(" \t")))] for line in lines)
-
-
-def _restore_indent(written: str, block: _Block, fence_block: FenceBlock) -> str:
-    """뗀 들여쓰기를 되돌린다 — 앞 · 여는 줄 · 닫는 줄 · 뒤는 줄마다 뗀 그대로, 새로 쓴 안쪽 줄은 여는 줄의 들여쓰기."""
-    if not any(block.prefixes):
-        return written
-    before = len(fence_block.before)
-    old_inner = len(block.prefixes) - before - 1 - (0 if fence_block.closing is None else 1) - len(fence_block.after)
-    lead = block.prefixes[before]
-    out = written.split("\n")
-    new_inner = len(out) - before - 1 - (0 if fence_block.closing is None else 1) - len(fence_block.after)
-    restored: list[str] = []
-    for index, line in enumerate(out):
-        if index <= before:
-            restored.append(block.prefixes[index] + line)
-        elif index < before + 1 + new_inner:
-            restored.append(lead + line if line else line)
-        else:
-            restored.append(block.prefixes[index - new_inner + old_inner] + line)
-    return "\n".join(restored)
+def _drop_indent(line: str, width: int) -> str:
+    """줄 앞 빈칸을 그 폭만큼 뗀 줄(덜 들여쓴 줄은 있는 만큼) — 글자 수로 떼면 탭과 빈칸이 섞인 글에서 닫는 줄의 깊이가 달라진다."""
+    return " " * max(0, measure_indent(line) - width) + line.lstrip(" \t")
 
 
 def _read_graph_in(graph: FlowGraphModel) -> Flowchart:

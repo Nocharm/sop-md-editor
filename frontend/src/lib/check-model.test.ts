@@ -40,6 +40,11 @@ describe("describeCheck", () => {
     );
   });
 
+  it("keeps a box text that looks like a {variable}", () => {
+    const text = describeCheck(makeIssue("pair_flowchart_boxes", "block", 0, { mine: "{other}", other: "{mine}", lost: "" }), t);
+    expect(text).toContain("{other} here, {mine} in the other language");
+  });
+
   it("names the code of a check this screen has no message for", () => {
     expect(describeCheck(makeIssue("brand_new_check", "block", 0), t)).toBe(t("check-panel.unknown", { code: "brand_new_check" }));
     expect(t("check-panel.unknown", { code: "x" })).not.toBe("check-panel.unknown");
