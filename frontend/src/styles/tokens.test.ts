@@ -87,6 +87,14 @@ describe("tokens.css contrast (WCAG 4.5:1 for text)", () => {
     expect(measureContrast(root[name], root["--review-mark-strong"])).toBeGreaterThanOrEqual(4.5);
   });
 
+  // 고침 제안 카드의 지움 · 더함 낱말은 옅은 바탕 위에 danger · published 글 색으로 놓인다
+  it.each([
+    ["--danger-ink", "--diff-del-bg"],
+    ["--status-published-ink", "--diff-ins-bg"],
+  ])("%s on %s is at least 4.5:1", (ink, background) => {
+    expect(measureContrast(root[ink], root[background])).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("the outline of a selected paragraph is at least 3:1 (WCAG non-text)", () => {
     expect(measureContrast(root["--review-mark-line"], root["--surface"])).toBeGreaterThanOrEqual(3);
   });
