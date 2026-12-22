@@ -3,11 +3,12 @@
 import copy
 import random
 from collections import Counter
+from collections.abc import Sequence
 
 from app.word.blocks import Block, build_blocks
 from app.word.languages import split_languages
 from app.word.meta import list_head_texts, read_head
-from app.word.pairing import list_open_clauses
+from app.word.pairing import list_open_clauses, opens_section
 from app.word.reader import read_word
 from app.word.text import InlineReader
 from tests.word.converting import convert
@@ -224,10 +225,11 @@ def read_blocks(data: bytes) -> list[Block]:
     return build_blocks(tree, InlineReader(tree, {}), is_wi=is_wi, head_texts=list_head_texts(head)).blocks
 
 
-def measure_pairs(data: bytes, rate: float, *, seeds: int, by_clause: bool = False) -> Counter[str]:
+def measure_pairs(data: bytes, rate: float, *, seeds: int, by_clause: bool = False, renumbers: bool = False) -> Counter[str]:
     """다 옮긴 문서에서 문단(by_clause면 조항째)을 언어마다 따로 빼고 다시 맞춘다 — right · wrong · silent(알림 없는 틀린 짝) · total(남은 참 짝).
 
-    참 짝은 맞춤이 아니라 차례에서 온다 — 다 옮긴 문서는 두 언어의 블록 수가 같고 k번째가 k번째의 번역이다.
+    참 짝은 맞춤이 아니라 차례에서 온다 — 다 옮긴 문서는 두 언어의 블록 수가 같고 k번째가 k번째의 번역이다. renumbers면 Word의 자동 번호처럼 빠진 조항 뒤의 번호를
+    당긴다 — 두 언어에서 같은 번호가 다른 조항이 된다.
     """
     blocks = read_blocks(data)
     layout, rows = split_languages(copy.deepcopy(blocks))
@@ -237,20 +239,24 @@ def measure_pairs(data: bytes, rate: float, *, seeds: int, by_clause: bool = Fal
     counts: Counter[str] = Counter()
     for seed in range(seeds):
         rng = random.Random(seed)
-        gone = {True: False, False: False}  # 언어(영문인가)마다 지금 조항이 빠졌나
+        gone: dict[bool, tuple[int, ...]] = {True: (), False: ()}  # 언어(영문인가)마다 지금 빠져 있는 조항 — 그 아래 조항도 함께 빠진다
         kept: list[Block] = []
         for block in copy.deepcopy(blocks):
             is_en = block.order in truth
-            if block.parts:
-                gone[is_en] = by_clause and len(block.parts) > 1 and rng.random() < rate
+            inside = bool(gone[is_en]) and block.parts[: len(gone[is_en])] == gone[is_en]
+            if block.parts and not inside:
+                gone[is_en] = block.parts if by_clause and len(block.parts) > 1 and rng.random() < rate else ()
             is_text = is_en or block.order in truth.values()
             if not (is_text and (gone[is_en] or not by_clause and block.kind == "para" and rng.random() < rate)):
                 kept.append(block)
+        if renumbers:
+            for is_en in (True, False):
+                _renumber([block for block in kept if block.parts and (block.order in truth) is is_en])
         _, rows = split_languages(kept, pinned=layout.name)
         orders = {block.order for block in kept}
         counts["total"] += sum(en in orders and ko in orders for en, ko in truth.items())
-        starts = [index for index, row in enumerate(rows) if any(block is not None and block.parts for block in (row.en, row.ko))]
-        watched = {start for start, _ in list_open_clauses(rows)}
+        starts = [index for index, row in enumerate(rows) if any(block is not None and opens_section(block) for block in (row.en, row.ko))]
+        watched = {start for start, _ in list_open_clauses(rows, may_shift=layout.has_sets)}
         for index, row in enumerate(rows):
             if row.en is None or row.ko is None or row.is_shared:
                 continue
@@ -259,3 +265,13 @@ def measure_pairs(data: bytes, rate: float, *, seeds: int, by_clause: bool = Fal
             counts["right" if is_right else "wrong"] += 1
             counts["silent"] += not is_right and clause not in watched
     return counts
+
+
+def _renumber(blocks: Sequence[Block]) -> None:
+    """번호를 1부터 다시 센다 — 빠진 조항의 자리를 뒤의 조항이 채운다."""
+    counts: list[int] = []
+    for block in blocks:
+        depth = len(block.parts)
+        counts = [*counts[:depth], *[1] * (depth - len(counts) - 1), *[0] * (depth > len(counts))]
+        counts[-1] += 1
+        block.parts = tuple(counts)

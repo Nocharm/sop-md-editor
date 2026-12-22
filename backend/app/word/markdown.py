@@ -15,6 +15,8 @@ from typing import Any
 from urllib.parse import unquote
 
 from app.dialect import DocTree, GridCell, TableGrid, build_doc_tree, check_dialect, format_table, parse_document, validate_grid
+from app.dialect.flowchart.labels import list_labels
+from app.dialect.flowchart.mermaid import format_flowchart
 from app.dialect.positions import iter_visible_runs, read_visible_text
 from app.dialect.tables import is_headless
 from app.word.blocks import Block, CellText, TableText
@@ -45,7 +47,7 @@ class Written:
 class _Reading:
     """블록 하나가 화면에 보이는 꼴 — 쓰려던 것과 되읽은 것을 견준다."""
 
-    kind: str  # heading1 ~ heading6 | para | figure | table
+    kind: str  # heading1 ~ heading6 | para | figure | table | flowchart
     text: str
     marker: str = ""  # 목록 항목의 첫 블록이면 "-" 또는 "3."
     depth: int = 0  # 둘러싼 목록 수
@@ -299,7 +301,7 @@ class _SourceWriter:
         if opens_why:
             self._lines.extend([f"{lead}:::why"])
         rest = lead if not is_item else " " * self._stack[-1].indent
-        if kind == "table":
+        if kind in ("table", "flowchart"):
             self._lines.append(f"{lead}{{#{block_id}}}")
             self._lines.extend(lead + line for line in lines)
         else:
@@ -352,6 +354,11 @@ class _SourceWriter:
             has_bracket = any(char in "[]" for char in read_plain(caption))  # 이름표를 일찍 닫는 글자 — 캡션에서는 드물어 통째로 이스케이프한다
             alt = self._write_line(caption, max(stage, PLAIN) if has_bracket else stage, is_title=True)
             return "figure", [f"![{alt}](asset:{block.image.key})"], self._read_shown(caption), ()
+        if block.kind == "place" and block.flow is not None:
+            # 읽은 글은 그림에 쓰이는 차례(상자 → 화살표)다 — 되읽은 흐름도(read_visible_text)와 같은 규칙
+            shown = "\n".join(label.text for label in list_labels(block.flow))
+            self._runs.append((shown, False, ""))  # 되읽은 쪽의 서식 견줌(_iter_marked)도 상자 · 화살표 글을 한 덩이로 준다
+            return "flowchart", ["```mermaid", *format_flowchart(block.flow).split("\n"), "```"], shown, ()
         if block.kind == "place":
             word, missing = PLACE_WORDS[self.lang]
             text = f"〔{word}: {HEAD_JOINER.join(block.texts)}〕" if block.texts else f"〔{missing}〕"

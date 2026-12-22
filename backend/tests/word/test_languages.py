@@ -1,5 +1,8 @@
 """언어 배치 — 국문 · 영문이 어떻게 놓였는지, 두 언어가 함께 쓰는 표지와 꼬리, 사람이 못 박은 배치(D58). 문서는 pair_docs.py · number_cases.py · shapes.py."""
 
+import random
+import re
+
 import pytest
 
 from app.word.draft import ImportDraft
@@ -7,7 +10,8 @@ from tests.word import docx_factory as f
 from tests.word.converting import convert, convert_body, get_source, list_codes, list_issues, list_shown, read_outline, read_pairs
 from tests.word.number_cases import CASES, build_case
 from tests.word.pair_docs import DOCS, build_doc, convert_doc
-from tests.word.shapes import MEDIA, para, row, table
+from tests.word.sentence_pairs import draw_clauses, write_sets
+from tests.word.shapes import MEDIA, icon, para, row, table
 
 # 번호 정답 사례의 배치 — 사람이 문서를 보고 정했다
 CASE_LAYOUTS = {
@@ -108,6 +112,13 @@ def test_a_change_of_language_without_the_same_clauses_is_not_a_translation() ->
     assert "layout_guessed" in list_codes(draft)
 
 
+def test_a_list_of_names_in_brackets_does_not_make_two_languages() -> None:
+    """재료마다 영어 이름을 덧붙인 국문 문서 — 줄마다 두 언어로 쓴 것처럼 보이지만 괄호 속은 번역이 아니다."""
+    draft = convert_lines("1 목적", "세척 재료를 정한다.", "2 재료", "세척제 (Ethanol)", "완충액 (Phosphate)", "용기 (Stainless)", "이음쇠 (Swagelok)", "마개 (Silicone)")
+
+    assert (draft.layout, list_codes(draft)) == ("ko_only", [])
+
+
 def test_two_lines_in_both_languages_do_not_make_the_whole_document_two_languages() -> None:
     """겉장 두 줄만 두 언어로 쓴 국문 문서 — 뒤의 영어 목록에는 번역이 없다."""
     cover = ("표준 작업 절차서", "Standard operating procedure", "저울 사용", "Balance use")
@@ -200,11 +211,83 @@ def test_the_end_of_the_first_set_stays_in_that_set() -> None:
     en = heads["1 Purpose"] + f.p("This procedure describes how to use the balance.") + heads["2 Limits"] + f.p("The limits are in the table below.") + grid
 
     with_table = convert_body(ko + en)
-    with_list = convert_body(ko + heads["3 약어"] + f.p("QA: Quality Assurance") + f.p("WFI: Water for Injection") + en + heads["3 Abbreviations"] + f.p("See the Korean text."))
+    abbreviations = ("QA: Quality Assurance", "HEPA: High Efficiency Particulate Air")
+    cover = f.p("합성 표준 절차서") + table(2, row("승인", "홍보팀"))  # 국문 표지뿐이다 — 차례로만 짝이 되는 줄을 영문의 표지로 보지 않게
+    with_lists = [convert_body(front + ko + heads["3 약어"] + "".join(map(f.p, abbreviations)) + en + heads["3 Abbreviations"] + f.p("See the list above.")) for front in ("", cover)]
 
     assert read_pairs(with_table)[-1] == ("Item | Limit | Temperature | 20 to 25 °C",) * 2
     assert "pair_check" not in list_codes(with_table)
-    assert [text for text in ("QA: Quality Assurance", "WFI: Water for Injection") if text not in list_shown(get_source(with_list, "ko"))] == []
+    for draft in with_lists:
+        assert [[text for text in abbreviations if text in list_shown(get_source(draft, lang))] for lang in ("ko", "en")] == [list(abbreviations), []]
+
+
+@pytest.mark.parametrize("lead", ["ko", "en"])
+@pytest.mark.parametrize("title", ["저울 사용", ""], ids=["titled", "untitled"])
+def test_values_and_references_at_the_end_of_the_first_set_stay_in_that_set(title: str, lead: str) -> None:
+    """첫 세트의 마지막 줄이 "20 ~ 25 °C" · "FRM-QA-0001"처럼 어느 언어도 아니면 둘째 세트의 표지처럼 보인다 — 넘어가면 한 언어에서 값이 사라지고, 제목이 되기도 한다."""
+    tails = ("SOP-QA-0004 Preventive Maintenance", "FRM-QA-0001", "20 ~ 25 °C", "pH 7.0 ~ 7.4", "USP 41 Balances", "Balance user manual", "0.5 bar", "SOP-QA-0010")
+    for seed in range(40):
+        rng = random.Random(seed)
+        clauses, tail = draw_clauses(rng, rng.randint(3, 6), (2, 2)), rng.sample(tails, rng.randint(1, 3))
+        ko, en = ([(f"{number} {names[side]}", [pair[side] for pair in lines]) for number, (names, lines) in enumerate(clauses, start=1)] for side in (0, 1))
+        for side in (ko, en):
+            side[-1][1].extend(tail)
+
+        draft = convert_body((f.p(title, "Title") if title else "") + write_sets(ko, en, order=lead))
+
+        assert draft.layout == {"ko": "sets_ko_en", "en": "sets_en_ko"}[lead], seed
+        assert [[line for line in tail if line not in list_shown(get_source(draft, lang))] for lang in ("ko", "en")] == [[], []], seed
+        assert {field.value for field in draft.meta if field.name == "title"} == {title}, seed
+
+
+def test_a_value_only_the_first_set_has_is_not_moved_away() -> None:
+    """국문 끝의 "-20 °C"가 영문에는 없다 — 영문의 표지나 문서 제목으로 보면 값이 국문에서 사라지고 부호까지 떨어진다."""
+    ko = ("1 목적", "이 절차는 시료를 보관하는 방법을 정한다.", "2 준비", "라벨을 확인한다.", "3 보관", "시료를 받은 날에 바로 냉동고에 넣는다.", "-20 °C")
+    en = ("1 Purpose", "This procedure describes how to store the sample.", "2 Preparation", "Check the label.", "3 Storage", "Put the sample in the freezer on the day it arrives.")
+
+    draft = convert_body(f.p("시료 보관", "Title") + "".join(f.p(line, "Heading1" if line[0].isdigit() else "") for line in (*ko, *en)))
+
+    assert read_pairs(draft)[-1] == ("-20 °C", "")
+    assert [field.value for field in draft.meta if field.name == "title"] == ["시료 보관", "시료 보관"]
+    assert [(item.code, item.text) for item in draft.report] == [("pair_check", "3 보관"), ("head_line_dropped", "시료 보관")]
+
+
+def test_a_line_that_could_belong_to_either_set_is_kept_in_both() -> None:
+    """앞 세트의 끝에 있는 영어 한 줄 — 국문의 마지막 줄인지 영문의 첫 줄인지 글만으로 모른다. 한쪽에서 조용히 사라지는 것보다 사람이 하나를 지우는 것이 낫다."""
+    ko = ("1 목적", "저울 사용 방법을 정한다.", "2 준비", "전원을 켜고 30분 동안 예열한다.")
+    en = ("1 Purpose", "Describes how to use the balance.", "2 Preparation", "Switch on the power and warm it up for 30 minutes.")
+    before, after = ("".join(f.p(line, "Heading1" if line[0].isdigit() else "") for line in lines) for lines in (ko, en))
+
+    draft = convert_body(before + para("Synthetic weighing guide ", icon("icon_safety.png")) + after)
+
+    pairs = read_pairs(draft)
+    first, last = pairs[0], pairs[-1]
+    assert (first[0], last[1]) == ("", "")
+    assert all("Synthetic weighing guide" in text for text in (first[1], last[0]))
+    assert [item.block_id for item in draft.report if item.code == "pair_check"] == ["b-0001", "b-0004"]
+    assert dict(draft.counts)["pair.both_sets"] == 1
+    assert [found.count for found in draft.icons] == [1]  # Word에 놓인 수
+    assert "image_lost" not in list_codes(draft)
+
+
+def test_a_korean_appendix_behind_the_english_set_belongs_to_the_korean_source() -> None:
+    body = ("1 목적", "저울 사용 방법을 정한다.", "2 준비", "전원을 켠다.", "1 Purpose", "Describes how to use the balance.", "2 Preparation", "Switch on the power.")
+
+    draft = convert_body("".join(f.p(line, "Heading1" if line[0].isdigit() else "") for line in body) + f.p("부록 1. 개정 이력", "Heading1") + f.p("처음 만든 문서이다."))
+
+    assert draft.layout == "sets_ko_en"
+    assert read_pairs(draft)[-2:] == [("부록 1. 개정 이력", ""), ("처음 만든 문서이다.", "")]
+
+
+def test_two_sets_that_do_not_translate_each_other_are_a_guess() -> None:
+    """국문 절차 뒤에 붙은 영문 장비 설명서 — 장 번호는 다 같지만 글이 닮지 않았다. 흔한 장 이름("목적" · "Purpose")만 같은 두 문서도 마찬가지다."""
+    ko = ("1 목적", "이 절차는 원심분리기의 사용 방법을 정한다.", "2 범위", "시험실의 모든 원심분리기에 적용한다.", "3 책임", "담당자는 기록을 매월 확인하고 서명한다.", "4 기록", "값을 적는다.")
+    manual = ("1 Introduction", "Thank you for choosing this unit.", "2 Installation", "Place it on a level bench away from any heater.", "3 Operation", "Close the lid.", "4 Warranty", "It is covered for two years.")
+    other = ("1 Purpose", "Clean the tank.", "2 Scope", "Every tank in buildings 3 and 4.", "3 Responsibilities", "Operators.", "4 Records", "Keep every record of the cleaning in the archive for five years.")
+
+    drafts = [convert_lines(*ko, *en) for en in (manual, other)]
+
+    assert [(draft.layout, list_codes(draft)[0]) for draft in drafts] == [("sets_ko_en", "layout_guessed")] * 2
 
 
 def test_a_last_table_that_was_translated_in_another_shape_is_not_shared() -> None:
@@ -220,12 +303,16 @@ def test_a_last_table_that_was_translated_in_another_shape_is_not_shared() -> No
 
 def test_a_single_picture_is_shared_and_each_language_keeps_its_caption() -> None:
     picture = para(f.make_drawing_run("photo1.png"))
-    lines = (f.p("1 목적", "Heading1"), f.p("1 Purpose", "Heading1"), f.p("덮개를 닫는다."), f.p("Close the cover."), picture, f.p("그림 1. 덮개"), f.p("Figure 1. Cover"), picture, f.p("그림 2. 밸브 (Figure 2. Valve)"))
+    captions = (f.p("그림 1. 덮개") + f.p("Figure 1. Cover"), f.p("그림 2. 밸브 (Figure 2. Valve)"), f.p("그림 3. 노즐 Figure 3. Nozzle"), f.p("로터 (Fixed angle)", "Caption"))
+    lines = (f.p("1 목적", "Heading1"), f.p("1 Purpose", "Heading1"), f.p("덮개를 닫는다."), f.p("Close the cover."), *(picture + caption for caption in captions))
 
     draft = convert_body("".join(lines), media=MEDIA)
 
-    assert read_pairs(draft)[2:] == [("그림 1. 덮개", "Figure 1. Cover"), ("그림 2. 밸브", "Figure 2. Valve")]
-    assert [image.block_ids for image in draft.images] == [("b-0003", "b-0004")]
+    assert read_pairs(draft)[2:] == [
+        ("그림 1. 덮개", "Figure 1. Cover"), ("그림 2. 밸브", "Figure 2. Valve"), ("그림 3. 노즐", "Figure 3. Nozzle"),
+        ("로터 (Fixed angle)",) * 2,  # 괄호 속이 이름일 수 있다 — 떼지 않고 두 쪽에
+    ]
+    assert [image.block_ids for image in draft.images] == [("b-0003", "b-0004", "b-0005", "b-0006")]
 
 
 # --- 머리 칸 ---
@@ -265,21 +352,26 @@ def test_the_title_line_of_the_second_set_is_the_title_of_that_language() -> Non
 @pytest.mark.parametrize(
     ("first", "second", "titles", "is_moved"),
     [
-        (f.p("저울 사용", "Title"), "Balance use", ("Balance use", "저울 사용"), True),
-        (f.p("저울 사용 / Balance use", "Title"), "Balance use", ("Balance use", "저울 사용"), True),
-        (f.p("Balance use", "Title"), "Balance use", ("Balance use", "Balance use"), True),  # 제목을 영어로만 쓰는 문서
-        (f.p("Balance use", "Title"), "Approved version", ("Balance use", "Balance use"), False),
-        (f.p("저울 사용", "Title"), "This is a controlled copy.", ("저울 사용", "저울 사용"), False),  # 문장은 제목이 아니다
+        ("저울 사용", f.p("Balance use", "Title"), ("Balance use", "저울 사용"), True),
+        ("저울 사용 / Balance use", f.p("Balance use", "Title"), ("Balance use", "저울 사용"), True),
+        ("Balance use", f.p("Balance use", "Title"), ("Balance use", "Balance use"), True),  # 제목을 영어로만 쓰는 문서
+        ("SOP-QA-0101 저울 사용", f.p("SOP-QA-0101 Balance use"), ("Balance use", "저울 사용"), True),  # 이 문서의 번호로 시작하면 스타일이 없어도 제목이다
+        ("Balance use", f.p("Approved version", "Title"), ("Balance use", "Balance use"), False),
+        ("저울 사용", f.p("Balance use"), ("저울 사용", "저울 사용"), False),  # 제목의 꼴이 없는 줄은 앞 세트의 마지막 줄일 수도 있다
+        ("저울 사용", f.p("This is a controlled copy."), ("저울 사용", "저울 사용"), False),
     ],
 )
 def test_the_first_line_of_the_second_set_is_a_title_only_when_it_reads_like_one(first: str, second: str, titles: tuple[str, str], is_moved: bool) -> None:
-    ko, en = (("1 목적", "저울 사용 방법을 정한다.", "2 범위", "모든 저울에 적용한다."), ("1 Purpose", "Describes how to use the balance.", "2 Scope", "Applies to all balances."))
-    lines = [f.p(text, "Heading1" if text[0].isdigit() else "") for text in (*ko, second, *en)]
+    """제목으로 옮긴 줄은 본문에서 빠지므로 늘 알린다. 둘째 제목이 표지로 보는 앞 스무 줄보다 뒤에 있는 문서다."""
+    clauses = draw_clauses(random.Random(0), 10, (1, 1))
+    ko, en = ([(f"{number} {names[side]}", [pair[side] for pair in lines]) for number, (names, lines) in enumerate(clauses, start=1)] for side in (0, 1))
 
-    draft = convert_body(first + "".join(lines))
+    draft = convert_body(f.p(first, "Title") + write_sets(ko, []) + second + write_sets([], en))
 
+    text = re.sub(r"<[^>]+>", "", second)
     assert tuple(field.value for field in draft.meta if field.name == "title") == titles
-    assert (second not in list_shown(get_source(draft, "en"))) is is_moved
+    assert (text not in list_shown(get_source(draft, "en"))) is is_moved
+    assert [item.count for item in draft.report if item.code == "head_line_dropped"] == [1 + is_moved]
     assert "text_lost" not in list_codes(draft)
 
 

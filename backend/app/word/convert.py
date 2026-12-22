@@ -4,6 +4,7 @@
 같은 입력이면 같은 초안이다 — 블록 표지를 뽑는 함수만 밖에서 넣는다. 번역 짝은 두 원문에서 같은 표지를 쓰므로, 안에서 자리를 말할 때는 "언어:표지"로 적는다.
 """
 
+import itertools
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -11,12 +12,12 @@ from dataclasses import dataclass, replace
 from app.dialect import new_block_id
 from app.word.audit import build_report, count_shown_objects, find_lost, list_units, list_word_texts, merge_units, rewrite_split_lines
 from app.word.bilingual import split_line
-from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, nest_between_items
+from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is_bare_text, nest_between_items
 from app.word.clauses import format_parts, is_sentence
 from app.word.draft import DraftField, DraftIcon, DraftImage, DraftSource, ImportDraft
-from app.word.languages import COLUMNS, INTERLEAVED, SETS_EN_KO, SETS_KO_EN, Layout, split_languages
+from app.word.languages import COLUMNS, INTERLEAVED, SETS_KO_EN, Layout, split_languages
 from app.word.markdown import Written, write_source
-from app.word.meta import MAX_TITLE_LINE_CHARS, TITLE_JOINER, list_head_texts, read_head
+from app.word.meta import MAX_TITLE_LINE_CHARS, TITLE_JOINER, cut_doc_no, list_head_texts, read_head
 from app.word.pairing import Row, iter_lines, list_open_clauses, read_block_plain
 from app.word.reader import read_word
 from app.word.text import Finding, InlineReader, Piece, detect_lang, make_pieces, read_node_text, read_plain, squash_text
@@ -53,6 +54,7 @@ class _Output:
     rows: list[Row]
     blocks: dict[str, Block]  # 자리 → 그 원문에 쓴 블록
     written: dict[str, Written]  # 언어 → 원문
+    places: dict[int, list[str]]  # Word의 블록(차례) → 그것을 넣은 자리들
 
     def iter_rows(self) -> Iterator[tuple[str, Row]]:
         return zip(self.ids, self.rows, strict=True)
@@ -84,32 +86,45 @@ def build_draft(
 
 def _read_rows(tree: WordTree, reader: InlineReader, head: Sequence[DraftField], layout: str | None) -> tuple[Body, Layout, list[Row]]:
     """본문을 읽어 배치를 정하고 번역 짝의 행으로 — 국문 | 영문 표가 본문이 아니라 표 하나(용어집)인 문서면 그 표를 풀지 않고 다시 읽는다."""
-    is_wi = any(field.name == "type" and field.value == "WI" for field in head)
-    head_texts = list_head_texts(head)
-    body = build_blocks(tree, reader, is_wi=is_wi, head_texts=head_texts, opens_columns=True if layout == COLUMNS else None)
-    found, rows = split_languages(body.blocks, pinned=layout, has_halves=tree.has_language_halves)
+    values = {field.name: field.value for field in head}
+
+    def read(opens_columns: bool | None) -> tuple[Body, Layout, list[Row]]:
+        body = build_blocks(tree, reader, is_wi=values["type"] == "WI", head_texts=list_head_texts(head), opens_columns=opens_columns)
+        _mark_titles(body.blocks, values["doc_no"])
+        return body, *split_languages(body.blocks, pinned=layout, has_halves=tree.has_language_halves)
+
+    body, found, rows = read(True if layout == COLUMNS else None)
     if body.table_kinds["columns"] and found.name not in (INTERLEAVED, COLUMNS):
-        body = build_blocks(tree, reader, is_wi=is_wi, head_texts=head_texts, opens_columns=False)
-        found, rows = split_languages(body.blocks, pinned=layout, has_halves=tree.has_language_halves)
+        body, found, rows = read(False)
     return body, found, rows
 
 
+def _mark_titles(blocks: Sequence[Block], doc_no: str) -> None:
+    """제목 스타일이 없어도 이 문서의 번호로 시작하는 줄("SOP-QA-0101 Balance use")은 제목이다."""
+    for block in blocks if doc_no else ():
+        text = read_block_plain(block)
+        is_line = block.kind in _TITLE_KINDS and not (block.parts or block.marker) and len(text) <= MAX_TITLE_LINE_CHARS and is_bare_text(block.pieces, block.inserted)
+        if is_line and text.startswith(doc_no) and cut_doc_no(text) != text and not is_sentence(text):
+            block.is_title = True
+
+
 def _take_second_title(head: tuple[DraftField, ...], body: Body, found: Layout, rows: list[Row]) -> tuple[tuple[DraftField, ...], list[Row]]:
-    """앞뒤로 두 세트인 문서에서 둘째 세트 앞의 제목 줄 — 첫 세트의 제목 줄은 이미 머리 칸으로 갔으니, 짝 없이 남은 이 줄도 제 언어의 제목으로 옮긴다."""
-    if found.name not in (SETS_KO_EN, SETS_EN_KO):
+    """앞뒤로 두 세트인 문서에서 둘째 세트 앞의 제목 줄 — 첫 세트의 제목 줄은 이미 머리 칸으로 갔으니, 짝 없이 남은 이 줄도 제 언어의 제목으로 옮긴다.
+
+    제목의 꼴이 확실한 줄만 옮긴다. 다른 줄을 제목으로 잘못 보면 본문의 값("-20 °C")이 두 원문에서 사라진다.
+    """
+    if not found.has_sets:
         return head, rows
     lang = "en" if found.name == SETS_KO_EN else "ko"
     index = next((index for index, row in enumerate(rows) if not row.is_shared and row.get(lang) is not None), 0)  # 둘째 세트의 첫 블록
     block = rows[index].get(lang) if rows else None
-    if block is None or not rows[index].is_open or block.kind not in _TITLE_KINDS or block.parts or block.marker:
+    if block is None or not block.is_title or not rows[index].is_open:
         return head, rows
-    fields = {field.name: field for field in head}
-    title, doc_no, text = fields["title"], fields["doc_no"].value, read_block_plain(block)
-    second = text.removeprefix(doc_no).strip(" -:·–—")
+    title = next(field for field in head if field.name == "title")
+    text = read_block_plain(block)
+    second = cut_doc_no(text)
     if second not in (title.value, *title.value.split(TITLE_JOINER)):
-        has_title_line = title.origin in ("title", "line") or bool(doc_no) and text.startswith(doc_no)  # 표지 표 · 파일 이름에서 읽은 제목이면 이 줄이 제목인지 모른다
-        is_title = detect_lang(second) == lang and len(text) <= MAX_TITLE_LINE_CHARS and not is_sentence(text)
-        if not (has_title_line and is_title and detect_lang(title.value) not in (lang, "") and split_line(make_pieces(title.value)) is None):
+        if detect_lang(second) != lang or detect_lang(title.value) in (lang, "") or split_line(make_pieces(title.value)) is not None:
             return head, rows
         head = tuple(replace(field, value=f"{field.value}{TITLE_JOINER}{second}") if field is title else field for field in head)
     body.dropped.append(Dropped("head_line_dropped", text))
@@ -144,7 +159,10 @@ def _write_sources(rows: list[Row], ids: list[str], meta: Sequence[DraftField], 
         if len(written[lang].source) > limits.max_source_chars:
             raise WordRejected(TOO_LARGE, "source", limits.max_source_chars)
         blocks.update((f"{lang}:{block_id}", block) for block_id, block in items)
-    return _Output(ids, rows, blocks, written)
+    places: dict[int, list[str]] = defaultdict(list)
+    for place, block in blocks.items():
+        places[block.order].append(place)
+    return _Output(ids, rows, blocks, written, places)
 
 
 # --- 보고 ---
@@ -164,28 +182,43 @@ def _list_block_findings(output: _Output, found: Layout) -> Iterator[tuple[str, 
 
 
 def _find_lost_texts(tree: WordTree, reader: InlineReader, body: Body, output: _Output, notes: Sequence[str]) -> Iterator[tuple[str, Finding]]:
-    """누락 대조 — 두 원문을 합친 글에 Word의 글이 모두 있는지. notes는 본문의 각주 글."""
-    shared = {block_id for block_id, row in output.iter_rows() if row.is_shared}
-    units = merge_units({lang: list_units(item.tree) for lang, item in output.written.items()}, {place: block.order for place, block in output.blocks.items()}, shared)
-    texts = [*list_word_texts(tree, reader), *(item.number for item in body.dropped if item.number)]
+    """누락 대조 — 두 원문을 합친 글에 Word의 글이 모두 있는지. 한 번 더 넣은 사본의 글은 한 벌을 더 찾는다 — 한 원문에서만 사라져도 알게. notes는 본문의 각주 글."""
+    units = merge_units({lang: list_units(item.tree) for lang, item in output.written.items()}, {place: block.order for place, block in output.blocks.items()})
+    copies = dict(_iter_copied_lines(output))
+    texts = [*list_word_texts(tree, reader), *(item.number for item in body.dropped if item.number), *itertools.chain.from_iterable(copies.values())]
     rewrites = rewrite_split_lines(texts, dict(_iter_split_lines(body, output.rows))) if len(output.written) > 1 else {}
     lost = find_lost(
         texts, units, dropped=(rewrites.get(squash_text(item.text), item.text) for item in body.dropped), inserted=notes, rewrites=rewrites,
-        auto_numbered={place for place, block in output.blocks.items() if block.is_auto_numbered},
+        auto_numbered={place for place, block in output.blocks.items() if block.is_auto_numbered or block.is_copy},
     )
+    twins = {squash_text(line): _list_twin_places(output, copy) for copy, lines in copies.items() for line in lines} if lost else {}
     for text, place in lost:
-        own = f"{detect_lang(text)}:{place.rpartition(':')[2]}"  # 앞줄이 다른 언어일 수 있다 — 같은 짝의 제 언어 쪽을 가리킨다
-        yield own if own in output.blocks else place, Finding("text_lost", text, len(squash_text(text)))
+        key = squash_text(text)
+        counts = {spot: sum(key in squash_text(unit.text) for unit in units if unit.block_id == spot) for spot in twins.get(key, ())}
+        own = min(counts, key=lambda spot: counts[spot]) if counts else f"{detect_lang(text)}:{place.rpartition(':')[2]}"  # 앞줄이 다른 언어일 수 있다 — 같은 짝의 제 언어 쪽을 가리킨다
+        yield own if own in output.blocks else place, Finding("text_lost", text, len(key))
+
+
+def _iter_copied_lines(output: _Output) -> Iterator[tuple[str, list[str]]]:
+    """사본(is_copy)의 자리 → 원래 블록과 똑같은 글줄들. 한 칸에 든 두 언어를 갈라 넣은 줄은 원문마다 다르므로 여기 없다."""
+    for place, block in output.blocks.items():
+        if block.is_copy:
+            twin = next(output.blocks[spot] for spot in _list_twin_places(output, place) if spot != place)
+            lines, others = (Counter(filter(str.strip, [*map(read_plain, iter_lines(item)), *item.texts])) for item in (block, twin))
+            yield place, list((lines & others).elements())
+
+
+def _list_twin_places(output: _Output, place: str) -> list[str]:
+    """Word의 같은 블록을 넣은 자리들."""
+    return output.places[output.blocks[place].order]
 
 
 def _find_lost_objects(objects: Counter[str], body: Body, output: _Output) -> Iterator[tuple[str, Finding]]:
     """그림 · 아이콘이 원문에 모두 있는지 — objects는 Word에 놓인 수. 두 원문에 함께 넣거나 짝에서 물려받은 것은 늘린 만큼 더 있어야 한다."""
-    made: dict[int, Counter[str]] = defaultdict(Counter)  # Word의 블록(차례) → 두 원문에 적으려던 수
-    for block in output.blocks.values():
-        made[block.order].update(_count_objects(block))
     copies: Counter[str] = Counter()
-    for order, counts in made.items():
-        copies.update(counts - _count_objects(body.blocks[order]))  # 블록마다 본다 — 한 블록에서 잃은 것을 다른 블록의 사본이 가리지 않게
+    for order, places in output.places.items():
+        made = sum((_count_objects(output.blocks[place]) for place in places), Counter())
+        copies.update(made - _count_objects(body.blocks[order]))  # 블록마다 본다 — 한 블록에서 잃은 것을 다른 블록의 사본이 가리지 않게
     shown = sum((count_shown_objects(item.tree) for item in output.written.values()), Counter())
     lost = (objects + copies - shown).total()
     if lost:
@@ -196,7 +229,7 @@ def _count_objects(block: Block) -> Counter[str]:
     """블록이 원문에 적는 그림 · 아이콘(count_shown_objects와 같은 셈)."""
     counts = Counter(piece.key for piece in _iter_pieces(block) if piece.kind in ("icon", "image"))
     counts[WHY_ICON_KEY] += block.is_why
-    counts[""] += block.kind == "place" and not block.texts
+    counts[""] += block.kind == "place" and block.flow is None and not block.texts
     return counts
 
 
@@ -221,7 +254,7 @@ def _list_pair_findings(output: _Output, found: Layout) -> Iterator[tuple[str, F
         yield "", Finding("layout_guessed", "", max(found.counts["layout.others"], min(found.counts["layout.ko_blocks"], found.counts["layout.en_blocks"])))
     if len(found.langs) == 1:
         return
-    for index, count in list_open_clauses(output.rows):
+    for index, count in list_open_clauses(output.rows, may_shift=found.has_sets):
         place, block = next((place, output.blocks[place]) for lang in ("ko", "en") if (place := f"{lang}:{output.ids[index]}") in output.blocks)
         yield place, Finding("pair_check", f"{format_parts(block.parts)} {read_block_plain(block)}".strip(), count)
     copied = [row.ko for row in output.rows if row.is_shared and row.ko is not None]
@@ -285,7 +318,7 @@ def _collect_media(tree: WordTree, reader: InlineReader, items: Sequence[tuple[s
             if piece.key and piece.kind in ("image", "icon"):
                 places.setdefault(piece.key, {}).setdefault(block_id)
                 widths[piece.key] = max(widths.get(piece.key, 0), piece.width)
-                uses[piece.key] += piece.kind == "icon"
+                uses[piece.key] += piece.kind == "icon" and not block.is_copy
     images: list[DraftImage] = []
     icons: list[DraftIcon] = []
     for sha256, asset_id in reader.asset_ids.items():
@@ -309,9 +342,13 @@ def _build_counts(
         for row in output.rows:
             counts["pair.shared" if row.is_shared else "pair.only_ko" if row.en is None else "pair.only_en" if row.ko is None else "pair.matched"] += 1
             counts["pair.weak"] += row.is_weak
+            counts["pair.both_sets"] += any(block is not None and block.is_copy for block in (row.en, row.ko)) and not row.is_shared
     for block in body.blocks:
         counts[f"block.{'item' if block.marker else block.kind}"] += 1
         counts[f"lang.{block.lang or 'none'}"] += 1
+        if block.flow is not None:  # 도형 흐름도 초안 — 짐작 · 못 이음 수는 글 없이 규칙을 맞출 재료다
+            for name, number in zip(("box", "arrow", "guessed", "loose"), block.flow_stats, strict=True):
+                counts[f"flow.{name}"] += number
     for kind, number in body.table_kinds.items():
         counts[f"table.{kind}"] += number
     for _, finding in findings:
