@@ -1,5 +1,6 @@
 """HR 전부 맞추기 · 미리 보기 · 한 사람 맞추기 — 진짜 DB 길, 웹훅만 가짜."""
 
+import asyncio
 import email.message
 import threading
 import time
@@ -15,6 +16,7 @@ from app.db import SessionLocal
 from app.hr import history, service
 from app.hr.client import HrSourceError
 from app.hr.service import HrSyncPreview, HrSyncRunning, HrSyncSummary, HrSyncTooSoon
+from app.models import Employee
 from app.settings import settings
 from tests.documents import run_async
 from tests.hr import (
@@ -60,6 +62,14 @@ def run_sync_one(client: TestClient, login_id: str) -> bool:
 def fill_feed(hr: FakeHr, people: list[str] = FIVE_PEOPLE, departments: list[str] = FIVE_DEPARTMENTS) -> None:
     hr.employees = [employee_row(login_id) for login_id in people]
     hr.departments = [department_row(code) for code in departments]
+
+
+def wait_until(condition: Any, seconds: float = 5.0) -> None:
+    """앱 루프에서 도는 일이 거기까지 갈 때까지 — 시험 스레드에서 기다린다."""
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert condition()
 
 
 def drop_key(row: dict[str, Any], key: str) -> dict[str, Any]:
@@ -370,6 +380,67 @@ def test_a_second_sync_while_one_runs_is_refused(client: TestClient, hr: FakeHr)
         hr.gate.set()
 
     assert first.result(timeout=10).aborted_reason is None
+
+
+def test_a_full_sync_waits_for_a_login_lookup_already_asking(client: TestClient, hr: FakeHr, monkeypatch: pytest.MonkeyPatch) -> None:
+    fill_feed(hr)
+    hr.employees.append(employee_row("hr.race"))
+    hr.single_gate = threading.Event()
+    load_employees = service._load_employees
+
+    async def load_then_let_the_login_finish(session: Any) -> dict[str, Employee]:
+        employees = await load_employees(session)
+        deadline = time.monotonic() + 5  # 기다리지 않는 맞추기에서는 여기서 한 사람이 같은 사람을 넣고 커밋한다
+        while service._state.single_in_flight and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        return employees
+
+    monkeypatch.setattr(service, "_load_employees", load_then_let_the_login_finish)
+
+    async def login() -> bool:
+        async with SessionLocal() as session:
+            return await service.sync_one(session, "hr.race")
+
+    async def full_sync() -> HrSyncSummary:
+        async with SessionLocal() as session:
+            return await service.run_full_sync(session, "schedule")
+
+    single = client.portal.start_task_soon(login)  # type: ignore[union-attr]
+    wait_until(lambda: len(hr.requests) == 1)  # 한 사람 맞추기가 HR에 묻는 중(잠금보다 먼저 시작했다)
+    whole = client.portal.start_task_soon(full_sync)  # type: ignore[union-attr]
+    wait_until(lambda: {"kind": "employees", "status": "all"} in hr.bodies)
+    hr.single_gate.set()
+
+    assert single.result(timeout=10) is True
+    summary = whole.result(timeout=20)  # 기다리지 않으면 같은 PK INSERT로 IntegrityError — 회차 전체가 internal_error
+    assert (summary.aborted_reason, summary.counts.created) == (None, 5)  # hr.race는 한 사람 맞추기가 넣었다
+
+
+def test_after_todays_full_sync_people_with_an_hr_row_are_not_asked_at_login(client: TestClient, hr: FakeHr) -> None:
+    fill_feed(hr)
+    run_sync(client)
+    asked = len(hr.requests)
+    hr.employees.append(employee_row("hr.newcomer"))  # 밤 맞추기 뒤에 온 사람
+
+    assert run_sync_one(client, "hr.t1") is False
+    assert run_sync_one(client, "hr.newcomer") is True
+
+    # 오늘 전부 맞추기가 본 사람은 같은 n8n을 다시 부르지 않는다(설계 S8 "오늘 아직 안 맞췄으면"), HR 행이 없는 사람은 묻는다
+    assert hr.bodies[asked:] == [{"kind": "employees", "loginId": "hr.newcomer"}]
+    service._state.full_synced_on = date(2026, 1, 1)  # 전부 맞추기가 어제였다면
+    hr.employees[1] = employee_row("hr.t2", name="Renamed")
+    assert run_sync_one(client, "hr.t2") is True
+
+
+def test_a_stopped_full_sync_does_not_spare_the_login_lookup(client: TestClient, hr: FakeHr) -> None:
+    fill_feed(hr)
+    run_sync(client)
+    service.reset_sync_state()  # 다음 날 · 새 프로세스처럼 — 오늘 맞춘 표시가 없다
+    hr.departments = []
+    assert run_sync(client).aborted_reason == "departments_empty"
+    hr.employees[0] = employee_row("hr.t1", name="Renamed")
+
+    assert run_sync_one(client, "hr.t1") is True  # 멈춘 회차는 오늘 맞춘 것이 아니다
 
 
 def test_manual_sync_waits_five_minutes_after_the_last_start(client: TestClient, hr: FakeHr) -> None:

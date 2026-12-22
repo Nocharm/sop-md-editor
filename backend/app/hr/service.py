@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import clock
 from app.batch_runs import JOB_HR_SYNC, record_batch_run
 from app.hr.client import (
+    HR_SINGLE_TIMEOUT_SECONDS,
+    WAIT_MARGIN_SECONDS,
     HrDepartmentRow,
     HrEmployeeRow,
     HrFeed,
@@ -58,6 +60,8 @@ MANUAL_MIN_INTERVAL_SECONDS = 300  # 관리자 지금 맞추기는 마지막 시
 SINGLE_BACKOFF_SECONDS = 600  # 한 사람 맞추기가 HR 실패를 보면 10분 쉰다 — n8n이 죽었을 때 로그인마다 10초씩 늦지 않게
 SINGLE_DAY_ENTRIES_MAX = 10_000  # 하루 한 번 기록의 상한(사람 수) — 넘으면 어제 것부터 비운다(전 직원 약 6,000명)
 PREVIEW_SAMPLE_MAX = 50  # 미리 보기에 싣는 loginId · 부서 코드 표본 — 수는 따로 온다
+SINGLE_DRAIN_SECONDS = HR_SINGLE_TIMEOUT_SECONDS + WAIT_MARGIN_SECONDS + 1.0  # 전부 맞추기가 도는 한 사람 맞추기를 기다리는 상한 — 묻기 기한 + 틈 + 쓰기 1초
+SINGLE_DRAIN_POLL_SECONDS = 0.05
 
 
 class HrSyncRunning(Exception):
@@ -119,6 +123,7 @@ class _SyncState:
     single_synced_on: dict[str, date] = field(default_factory=dict)  # loginId → 마지막으로 HR에 물은 KST 날짜
     single_in_flight: set[str] = field(default_factory=set)
     single_backoff_until: float = 0.0  # time.monotonic()
+    full_synced_on: date | None = None  # 마지막으로 성공한 전부 맞추기의 KST 날짜 — 그날은 HR 행이 있는 사람을 로그인 때 다시 묻지 않는다
 
 
 _state = _SyncState()
@@ -258,6 +263,19 @@ async def _sync_feeds(
     return summary
 
 
+async def _wait_for_single_syncs(state: _SyncState) -> None:
+    """잠금을 쥔 전부 맞추기가 행을 불러오기 전에 — 이미 HR에 묻고 있는 한 사람 맞추기가 끝나길 기다린다(상한 SINGLE_DRAIN_SECONDS).
+
+    새 한 사람 맞추기는 잠금을 보고 시작하지 않으니(sync_one의 잠금 검사와 in-flight 표시 사이에 await가 없다) 기다림은 줄기만 한다.
+    기다리지 않으면 새 사람의 INSERT가 우리 불러오기와 flush 사이에 커밋되어 같은 사람을 또 넣다 IntegrityError로 회차 전체가
+    실패한다(반대 차례는 sync_one이 받는다). INSERT를 충돌에 안전하게 하는 길은 sqlite · Postgres 방언이 갈려 기다리기가 더 단순하다.
+    상한을 넘기면 그대로 간다 — 그래도 겹치면 internal_error 회차로 남고 다음 회차가 맞춘다.
+    """
+    deadline = time.monotonic() + SINGLE_DRAIN_SECONDS
+    while state.single_in_flight and time.monotonic() < deadline:
+        await asyncio.sleep(SINGLE_DRAIN_POLL_SECONDS)
+
+
 async def run_full_sync(session: AsyncSession, trigger: str) -> HrSyncSummary:
     """전부 맞추기 한 번 — 멈춤(지키는 문)은 aborted_reason이 있는 요약으로 돌려준다(바뀐 것 없음, 회차는 남는다).
 
@@ -280,11 +298,15 @@ async def run_full_sync(session: AsyncSession, trigger: str) -> HrSyncSummary:
         except HrSourceError as exc:
             await _record_failure(session, trigger, ran_at, f"source_failed: {exc.reason}")
             raise
+        await _wait_for_single_syncs(state)
         try:
-            return await _sync_feeds(session, trigger, ran_at, employee_feed, department_feed)
+            summary = await _sync_feeds(session, trigger, ran_at, employee_feed, department_feed)
         except Exception as exc:
             await _record_failure(session, trigger, ran_at, f"internal_error: {type(exc).__name__}")
             raise
+        if summary.aborted_reason is None:
+            state.full_synced_on = ran_at.date()  # 그날 로그인 맞추기가 HR 행이 있는 사람을 다시 묻지 않게(설계 S8 "오늘 아직 안 맞췄으면")
+        return summary
 
 
 async def build_sync_preview(session: AsyncSession) -> HrSyncPreview:
@@ -317,11 +339,13 @@ def _mark_synced_today(state: _SyncState, login_id: str, today: date) -> None:
 
 
 async def sync_one(session: AsyncSession, login_id: str) -> bool:
-    """로그인 때 그 사람만 HR에 묻는다 — KST 하루 한 번, 바꿨으면 True(설계 S7).
+    """로그인 때 그 사람만 HR에 묻는다 — KST 하루 한 번, 바꿨으면 True(설계 S8).
 
-    묻지 않는 때: HR 미설정 · 오늘 이미 물음 · 같은 사람을 묻는 중 · 전부 맞추기 중 · HR 실패 뒤 10분.
+    묻지 않는 때: HR 미설정 · 오늘 이미 물음 · 같은 사람을 묻는 중 · 전부 맞추기 중 · HR 실패 뒤 10분 · 오늘 전부 맞추기가 성공했고
+    HR 행이 있음(그 사람은 그 회차가 맞췄다 — 같이 쓰는 n8n을 사람마다 또 부르지 않게, HR 행이 없는 사람은 묻는다).
     HR에 없으면 그대로 둔다(떠난 사람 처리는 전부 맞추기가). dev 행 · 담을 수 없는 칸은 건드리지 않는다.
     HrSourceError는 올린다(부르는 쪽이 까닭만 남기고 응답은 그대로) — 그 날은 표시하지 않아 쉬는 시간 뒤 다시 묻는다.
+    세션은 부르는 쪽 것이다 — 오늘 맞춘 행을 읽고 나서 묻게 되면 롤백해 HR을 기다리는 동안 DB 연결을 놓는다.
     """
     state = _state
     today = clock.now().date()
@@ -335,6 +359,12 @@ async def sync_one(session: AsyncSession, login_id: str) -> bool:
         return False
     state.single_in_flight.add(login_id)
     try:
+        if state.full_synced_on == today:
+            stored = await session.get(Employee, login_id)
+            if stored is not None and stored.source == SOURCE_HR:
+                _mark_synced_today(state, login_id, today)
+                return False
+            await session.rollback()
         try:
             rows = await fetch_employee_rows(login_id)
         except HrSourceError:

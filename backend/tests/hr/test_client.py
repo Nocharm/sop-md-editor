@@ -151,7 +151,7 @@ def test_malformed_answer_is_bad_payload(monkeypatch: pytest.MonkeyPatch, fake: 
     assert read_reason(fetch_all_employees()).reason == "bad_payload"
 
 
-@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://hr.test/x", "http://", "hr.test/webhook"])
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://hr.test/x", "http://", "hr.test/webhook", "http://[bad/webhook"])
 def test_only_http_urls_are_called(monkeypatch: pytest.MonkeyPatch, fake: FakeHr, url: str) -> None:
     monkeypatch.setattr(settings, "n8n_hr_url", url)
 
@@ -205,3 +205,45 @@ def test_redirects_are_not_followed(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert error.reason == "HTTP 302"
     assert _RedirectHandler.hits == ["/webhook/hr"]  # 키를 들고 다른 곳으로 가지 않았다
+
+
+TRICKLE_BYTES = 40
+TRICKLE_GAP_SECONDS = 0.1  # 바이트 사이 — 소켓 기한(recv 한 번마다)보다 짧아 소켓은 끊지 않는다
+
+
+class _TrickleHandler(BaseHTTPRequestHandler):
+    """머리는 바로, 몸은 조금씩 — Content-Length를 다 채우는 데 4초 걸리는 상대."""
+
+    def do_POST(self) -> None:  # 이름은 http.server가 부르는 꼴
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(TRICKLE_BYTES))
+        self.end_headers()
+        try:
+            for _ in range(TRICKLE_BYTES):
+                self.wfile.write(b" ")
+                time.sleep(TRICKLE_GAP_SECONDS)
+        except OSError:
+            pass  # 클라이언트가 기한에 끊었다
+
+    def log_message(self, *_args: Any) -> None:
+        pass
+
+
+def test_a_trickling_answer_stops_at_the_overall_deadline() -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _TrickleHandler)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}/webhook/hr"
+    started = time.monotonic()
+    try:
+        with pytest.raises(HrSourceError) as caught:
+            hr_client._post_blocking(url, HR_TOKEN, {"kind": "departments"}, 0.3)
+        elapsed = time.monotonic() - started
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert caught.value.reason == "TimeoutError"
+    # 덩이 하나(Content-Length까지)가 찰 때까지 recv를 거듭하면 4초 — 작업 스레드가 기한 뒤에도 남아 기본 executor를 잡는다
+    assert elapsed < 2.0
