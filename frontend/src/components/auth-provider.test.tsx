@@ -1,11 +1,13 @@
-// auth-provider 시험 — 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 친 원문과 쓰던 의견은 쓴 사람에게만 돌아오고, 그 글이 있는 동안은 어느 화면에서 창을 닫아도 묻는다.
+// auth-provider 시험 — 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 친 원문과 쓰던 의견은 쓴 사람에게만 돌아오고, 그 글(그리던 흐름도도)이 있는 동안은 어느 화면에서 창을 닫아도 묻는다.
 import { act, useState, useSyncExternalStore, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { buildKeptFlowKey, dropFlow, keepFlow } from "@/lib/kept-flow";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useUnsentWork } from "@/lib/use-unsent-work";
 import { createAuthDriver, makeStoredUser, type AuthDriver } from "@/test-utils/auth-driver";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { makeBox, makeGraph } from "@/test-utils/flow-fixtures";
 
 import { AuthProvider } from "./auth-provider";
 
@@ -164,6 +166,18 @@ describe("AuthProvider — what was written in this tab", () => {
     expect(isAskedOnClose()).toBe(true);
     await act(async () => driver.update({ user: null, isAuthenticated: false }));
     await signInAs(driver, "prod.member");
+    expect(isAskedOnClose()).toBe(false);
+  });
+
+  it("is asked about for a flowchart that was being drawn too, until it is applied or thrown away", async () => {
+    await renderDraft(createAuthDriver(makeStoredUser({ isExpired: false, loginId: "qa.member" })));
+    const key = buildKeptFlowKey("qa.member", 8, "en"); // 지금 열지 않은 판의 것
+    const origin = { id: null, markdown: null };
+    await act(async () => {
+      keepFlow(key, { origin, graph: makeGraph([makeBox("n1")]) });
+    });
+    expect(isAskedOnClose()).toBe(true);
+    await act(async () => dropFlow(key, origin));
     expect(isAskedOnClose()).toBe(false);
   });
 
