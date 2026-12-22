@@ -13,6 +13,7 @@ MAX_BOXES = 60  # 넘으면 그리지 않는다(flowchart_too_big) — 한 쪽�
 MAX_ARROWS = 120
 MAX_FLOWCHART_CHARS = 20_000  # 울타리 하나의 원문 글자 수
 MAX_LABEL_CHARS = 500  # 상자 · 화살표 글 하나
+MAX_ID_CHARS = 64  # 상자 id 하나 — id만 적은 상자는 id가 글이라 글 한도를 안 타므로 따로 막는다
 
 
 @dataclass(frozen=True)

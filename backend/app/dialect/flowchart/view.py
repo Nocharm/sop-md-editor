@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.dialect.flowchart.check import check_flowchart
-from app.dialect.flowchart.draw import FlowDrawing, draw_flowchart
+from app.dialect.flowchart.draw import FlowDrawing, draw_flowchart, is_drawable
 from app.dialect.flowchart.mermaid import read_flowchart
 from app.dialect.flowchart.svg import render_svg
 from app.dialect.flowchart.types import Flowchart
@@ -28,7 +28,9 @@ def read_flowchart_block(content: str) -> FlowchartView:
     if chart is None:
         return FlowchartView(None, tuple(issues), None, None)
     issues = [*issues, *check_flowchart(chart, len(content))]
-    if any(issue.code == "flowchart_too_big" for issue in issues):
+    if not is_drawable(chart):  # 읽기가 이미 한도를 걸지만 그리개 입구가 같은 상한을 다시 본다
+        if not any(issue.code == "flowchart_too_big" for issue in issues):
+            issues.append(Issue("flowchart_too_big", "block", 0, {"boxes": len(chart.boxes), "arrows": len(chart.arrows)}))
         return FlowchartView(chart, tuple(issues), None, None)
     drawing = draw_flowchart(chart)
     return FlowchartView(chart, tuple(issues), drawing, render_svg(drawing))

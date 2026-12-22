@@ -3,7 +3,9 @@
 import random
 import unicodedata
 
-from app.dialect.flowchart.text import ASCII_WIDTHS, FONT_SIZE, HANGUL_WIDTH, OTHER_WIDTH, count_broken_words, measure_text, wrap_text
+import time
+
+from app.dialect.flowchart.text import _TOKEN_RE, ASCII_WIDTHS, FONT_SIZE, HANGUL_WIDTH, OTHER_WIDTH, count_broken_words, measure_text, wrap_text
 from tests.dialect.flowchart.geometry import load_fonts
 from tests.dialect.flowchart.random_charts import EN_WORDS, KO_WORDS
 
@@ -95,3 +97,37 @@ def test_measure_text_uses_the_table() -> None:
     assert measure_text("A") == ASCII_WIDTHS[ord("A") - 0x20] * FONT_SIZE / 1000
     assert measure_text(chr(0x301)) == 0  # 결합 글자는 폭이 없다
     assert measure_text("㎎") > measure_text("가")  # 네모 단위 글자는 넉넉하게
+
+
+def wrap_slowly(text: str, width: float) -> list[str]:
+    """줄 전체를 글자마다 다시 재는 옛 구현 — 선형 구현과 같은 줄을 내는지 대조하는 기준."""
+    lines = [""]
+    for token in _TOKEN_RE.findall(text):
+        if measure_text((lines[-1] + token).rstrip()) <= width:
+            lines[-1] += token
+            continue
+        if lines[-1]:
+            lines.append("")
+        for char in token:
+            if lines[-1] and measure_text((lines[-1] + char).rstrip()) > width:
+                lines.append("")
+            lines[-1] += char
+    return lines
+
+
+def test_linear_wrap_gives_the_same_lines_as_remeasuring_every_line() -> None:
+    from app.dialect.flowchart.text import _wrap
+
+    rng = random.Random(8)
+    pieces = [*KO_WORDS, *EN_WORDS, " ", "  ", "\t", "가", "A" * 30, "한" * 25]
+    for _ in range(300):
+        text = "".join(rng.choice(pieces) + rng.choice(("", " ", " ")) for _ in range(rng.randint(0, 25)))
+        width = rng.choice((20.0, 33.3, 55.0, 72.0, 140.0))
+        assert _wrap(text, width) == wrap_slowly(text, width), (text, width)
+
+
+def test_wrapping_a_very_long_text_is_fast() -> None:
+    started = time.perf_counter()
+    for text in ("가" * 20_000, "A" * 20_000, "가 " * 10_000):
+        wrap_text(text, 60.0)
+    assert time.perf_counter() - started < 3.0  # 글자 제곱이면 수십 초

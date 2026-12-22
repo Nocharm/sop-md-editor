@@ -13,6 +13,7 @@ from app.dialect.flowchart.types import (
     MAX_ARROWS,
     MAX_BOXES,
     MAX_FLOWCHART_CHARS,
+    MAX_ID_CHARS,
     MAX_LABEL_CHARS,
     Arrow,
     Box,
@@ -208,8 +209,8 @@ class _Reader:
 
     def _read_node(self, line: str, pos: int) -> tuple[str, int] | None:
         found = _ID_RE.match(line, pos)
-        if found is None or _RESERVED_RE.match(found.group()):
-            return None
+        if found is None or _RESERVED_RE.match(found.group()) or len(found.group()) > MAX_ID_CHARS:
+            return None  # 너무 긴 id는 읽지 못한 줄(id가 글이 되는 상자의 글 길이를 막는다)
         box_id, pos = found.group(), found.end()
         if box_id not in self.boxes and len(self.boxes) >= MAX_BOXES:
             raise _LimitExceeded(len(self.boxes) + 1, len(self.arrows))

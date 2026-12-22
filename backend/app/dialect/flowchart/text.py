@@ -76,15 +76,26 @@ def count_broken_words(lines: list[str]) -> int:
 
 
 def _wrap(text: str, width: float) -> list[str]:
+    """글자 수에 비례하는 시간 — 줄의 폭을 이어 세고(줄 끝 빈칸을 뗀 폭은 따로) 줄 전체를 다시 재지 않는다."""
     lines = [""]
+    full = trimmed = 0.0  # 지금 줄의 폭 · 줄 끝 빈칸을 뗀 폭
     for token in _TOKEN_RE.findall(text):
-        if measure_text((lines[-1] + token).rstrip()) <= width:
+        token_full, token_trimmed = measure_text(token), measure_text(token.rstrip())
+        if (full + token_trimmed if token_trimmed else trimmed) <= width:
             lines[-1] += token
+            trimmed = full + token_trimmed if token_trimmed else trimmed
+            full += token_full
             continue
         if lines[-1]:
             lines.append("")
+            full = trimmed = 0.0
         for char in token:
-            if lines[-1] and measure_text((lines[-1] + char).rstrip()) > width:
+            char_width = measure_text(char)
+            if lines[-1] and (full + char_width if not char.isspace() else trimmed) > width:
                 lines.append("")
+                full = trimmed = 0.0
             lines[-1] += char
+            if not char.isspace():
+                trimmed = full + char_width
+            full += char_width
     return lines

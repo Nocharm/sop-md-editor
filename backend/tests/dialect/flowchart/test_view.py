@@ -62,3 +62,13 @@ def test_same_text_gives_the_same_cached_value_and_it_cannot_be_changed() -> Non
 def test_other_text_gives_a_new_value() -> None:
     assert read_flowchart_block(CASES["1-line6"]) is not read_flowchart_block(CASES["3-loop-back"])
     assert read_flowchart_block(CASES["1-line6"]).svg != read_flowchart_block(CASES["3-loop-back"]).svg
+
+
+def test_an_id_only_box_with_a_very_long_id_is_a_syntax_issue() -> None:
+    from app.dialect.flowchart.types import MAX_ID_CHARS
+
+    view = read_flowchart_block(f'flowchart TD\n    A["가"] --> B["나"]\n    {"x" * (MAX_ID_CHARS + 1)}')
+    assert "flowchart_syntax" in codes(view) and view.drawing is not None
+    assert all(box.id != "x" * (MAX_ID_CHARS + 1) for box in view.chart.boxes)
+    ok = read_flowchart_block(f'flowchart TD\n    {"x" * MAX_ID_CHARS} --> B["나"]')
+    assert ok.issues == () and ok.drawing is not None

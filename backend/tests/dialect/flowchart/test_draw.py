@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 
 from app.dialect.flowchart.cells import place_boxes
-from app.dialect.flowchart.draw import DrawnArrow, DrawnBox, DrawnLabel, FlowDrawing, FlowLine, draw_flowchart
+from app.dialect.flowchart.draw import DrawnArrow, DrawnBox, DrawnLabel, FlowDrawing, FlowLine, draw_flowchart, is_drawable
 from app.dialect.flowchart.mermaid import read_flowchart
 from app.dialect.flowchart.routes import find_routes
-from app.dialect.flowchart.types import Arrow, Box, Flowchart
+from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
 from tests.dialect.flowchart.geometry import SHAPE_FAULTS, check_drawing, list_faults
 from tests.dialect.flowchart.mermaid_samples import CASES
 from tests.dialect.flowchart.random_charts import fix_cells, make_random, make_structured, make_text, scatter_cells
@@ -200,3 +200,29 @@ def test_field_names_match_the_api_contract() -> None:
     assert names(FlowLine) == read_names("FlowLine")
     label = re.search(r"label: \{ (.*?) \} \| null", doc)
     assert label is not None and names(DrawnLabel) == set(re.findall(r"(\w+):", label.group(1)))
+
+
+def test_sixty_boxes_of_the_longest_text_draw_within_seconds() -> None:
+    rng = random.Random(13)
+    boxes = tuple(Box(f"n{k}", rng.choice(("process", "decision", "terminal")), ("긴 글 " * 200)[:MAX_LABEL_CHARS]) for k in range(MAX_BOXES))
+    arrows = tuple(Arrow(f"n{k}", f"n{k + 1}", "가" * MAX_LABEL_CHARS) for k in range(MAX_BOXES - 1))
+    started = time.perf_counter()
+    drawing = draw_flowchart(Flowchart("TD", boxes, arrows))
+    assert time.perf_counter() - started < 5.0
+    assert len(drawing.boxes) == MAX_BOXES
+
+
+def test_drawing_refuses_a_graph_over_the_limits() -> None:
+    ok = Box("A", "process", "가")
+    assert is_drawable(Flowchart("TD", (ok,), ()))
+    for chart in (
+        Flowchart("TD", (), ()),
+        Flowchart("TD", (Box("A" * (MAX_ID_CHARS + 1), "process", "가"),), ()),
+        Flowchart("TD", (Box("A", "process", "가" * (MAX_LABEL_CHARS + 1)),), ()),
+        Flowchart("TD", (ok, Box("B", "process", "나")), (Arrow("A", "B", "가" * (MAX_LABEL_CHARS + 1)),)),
+        Flowchart("TD", tuple(Box(f"n{k}", "process", "가") for k in range(MAX_BOXES + 1)), ()),
+        Flowchart("TD", (ok, Box("B", "process", "나")), tuple(Arrow("A", "B") for _ in range(MAX_ARROWS + 1))),
+    ):
+        assert not is_drawable(chart)
+        with pytest.raises(ValueError, match="over the drawing limits"):
+            draw_flowchart(chart)

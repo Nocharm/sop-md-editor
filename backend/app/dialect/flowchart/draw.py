@@ -6,7 +6,7 @@ from typing import Any
 from app.dialect.flowchart.cells import place_boxes
 from app.dialect.flowchart.routes import E, N, S, W, Routes, Segment, find_routes
 from app.dialect.flowchart.text import BASELINE_SHIFT, FONT_SIZE, LINE_HEIGHT, count_broken_words, measure_text, wrap_text
-from app.dialect.flowchart.types import Box, BoxKind, Flowchart
+from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS, Box, BoxKind, Flowchart
 
 PRINT_WIDTH = 480.0  # A4 본문 폭(210 − 20 × 2 mm)보다 조금 좁게 — 열이 많으면 상자를 이 폭에 맞춰 좁힌다
 MIN_BOX_WIDTH, WANTED_BOX_WIDTH, MAX_BOX_WIDTH = 64.0, 88.0, 156.0  # 자리가 있으면 WANTED부터 — 짧은 글뿐이어도 너무 좁지 않게
@@ -79,8 +79,20 @@ class FlowDrawing:
     cols: tuple[tuple[float, float], ...]  # 열마다 (처음, 끝) x
 
 
+def is_drawable(chart: Flowchart) -> bool:
+    """한도 안인가 — 상자 · 화살표 수, 상자 id · 글, 화살표 글의 길이. API로 직접 들어온 그래프도 읽기와 같은 상한을 받는다."""
+    return (
+        0 < len(chart.boxes) <= MAX_BOXES
+        and len(chart.arrows) <= MAX_ARROWS
+        and all(len(box.id) <= MAX_ID_CHARS and len(box.text) <= MAX_LABEL_CHARS for box in chart.boxes)
+        and all(len(arrow.text) <= MAX_LABEL_CHARS for arrow in chart.arrows)
+    )
+
+
 def draw_flowchart(chart: Flowchart) -> FlowDrawing:
-    """그래프 → 그림 값. 칸 · 길은 짜임만 보고 정해 글이 달라도 같다."""
+    """그래프 → 그림 값. 칸 · 길은 짜임만 보고 정해 글이 달라도 같다. 한도를 넘으면 ValueError(부르는 쪽 경계가 먼저 거른다)."""
+    if not is_drawable(chart):
+        raise ValueError("flowchart is over the drawing limits")
     cells = place_boxes(chart)
     routes = find_routes(cells, chart.arrows, chart.direction)
     return _freeze_drawing(_Drawer(chart, cells, routes).draw())
