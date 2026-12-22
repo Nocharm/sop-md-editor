@@ -135,6 +135,22 @@ describe("startAiRun", () => {
     expect([onCut.mock.calls.length, onEnd.mock.calls.length]).toEqual([1, 1]);
   });
 
+  it("throws away an answer that comes after it was stopped — the page reads it again instead", async () => {
+    const resolves: ((result: AiRunResult) => void)[] = [];
+    const runs: AiRun[] = [];
+    const onAnswer = vi.fn();
+    const onEnd = vi.fn();
+    const send = vi.fn(() => new Promise<AiRunResult>((resolve) => resolves.push(resolve))); // 끊어도 답이 오는 길 — 이미 다 받은 답
+    const controller = startAiRun(plan(), [], { send, onAnswer, onCut: vi.fn(), onEnd, onChange: (run) => runs.push(run) });
+    controller.stop();
+    resolves.forEach((resolve) => resolve(result([])));
+    await flush();
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(runs[runs.length - 1].status).toBe("stopped");
+  });
+
   it("cuts nothing and forgets the resting batch when it is stopped while waiting for room", async () => {
     const { controller, sent, onCut, onEnd } = start([["b-1"]]);
     sent[0].reject(BUSY);

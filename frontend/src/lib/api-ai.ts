@@ -41,14 +41,16 @@ export interface DraftBatchInput {
 
 export type DraftAction = "confirm" | "discard";
 
-/** 화면에서 본 블록 — 그사이 글이 바뀌었으면(해시가 다르면) 서버가 건너뛴다 */
+export const SETTLE_LIMIT = 2000; // 블록 — 한 요청에 확인하거나 버릴 수 있는 수(계약). 넘으면 422라 나눠 보낸다
+
+/** 화면에서 본 블록 — 그사이 글이 바뀌었으면(해시가 다르거나, 버리려는데 이미 확인됐으면) 서버가 건너뛴다 */
 export interface SeenBlock {
   block_id: string;
   hash: string;
 }
 
 export interface SettleDraftsResult {
-  rows: PairRow[];
+  rows: PairRow[]; // 보낸 블록 모두의 지금 행 — 건너뛴 것도, 지워진 블록은 빠진다
   changed: string[]; // 그사이 글이 바뀌어 건너뛴 블록
   state: AiState;
 }

@@ -1,11 +1,10 @@
 // 짝 보기 한 행의 AI 일 — 단추 칸(초안이면 확인 · 버리기, 번역 안 한 블록이면 AI 초안, 장 제목이면 이 장 확인)과 그 아래 줄(물음 · 못 만든 까닭 · 그사이 바뀜). 행의 격자 안에 놓인다.
-// 무엇을 할 수 있는지는 서버 값에서 온 work만 보고, 누르면 onRequest로 부탁한다. 단추 칸은 두 글 칸과 따로라 확인해 단추가 사라져도 글이 다시 흐르지 않고, 두 번 눌러도 편집 화면으로 가지 않는다.
+// 무엇을 할 수 있는지는 서버 값에서 온 work만 보고, 누르면 onRequest로 부탁한다(글쇠 Enter는 pair-table이 듣는다). 단추 칸은 두 글 칸과 따로라 확인해 단추가 사라져도 글이 다시 흐르지 않고, 두 번 눌러도 편집 화면으로 가지 않는다.
 "use client";
 
-import { useId, type KeyboardEvent } from "react";
+import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
-import type { DocLang } from "@/lib/api-documents";
 import { useT } from "@/lib/i18n";
 import type { DraftTarget, PairRequest, RowWork } from "@/lib/pairs-model";
 
@@ -26,13 +25,6 @@ export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: P
   const { makeLang, makeState, failure, isSettling, isChanged, chapterDrafts, ask } = work;
   const tabIndex = canTab ? 0 : -1;
 
-  // 단추에서 친 Enter도 행에서 친 것처럼 다음 초안으로 간다 — 스페이스와 마우스는 이 행에 머문다
-  function handleConfirmKey(event: KeyboardEvent, lang: DocLang) {
-    if (event.key !== "Enter" || event.repeat) return;
-    event.preventDefault();
-    onRequest({ type: "confirm", blockId, lang, isMovingOn: true });
-  }
-
   return (
     <>
       <div role="gridcell" className="border-l border-line px-2 py-1.5">
@@ -44,16 +36,16 @@ export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: P
               <Button
                 size="sm"
                 data-testid={`pairs-confirm-${index}-${lang}`}
+                data-confirm={lang} // 여기서 친 Enter는 행에서 친 것처럼 다음 초안으로 간다 — 스페이스와 마우스는 이 행에 머문다
                 title={t("pairs.ai.confirm-hint")}
                 aria-keyshortcuts={canTab ? "Enter" : undefined}
                 tabIndex={tabIndex}
                 disabled={isSettling}
-                onKeyDown={(event) => handleConfirmKey(event, lang)}
                 onClick={() => onRequest({ type: "confirm", blockId, lang, isMovingOn: false })}
               >
                 {t("pairs.ai.confirm")}
-                {/* Enter가 듣는 행에만 — 자리는 늘 있어 고를 때 옆 단추가 밀리지 않는다 */}
-                <span aria-hidden="true" className={canTab ? "ml-1" : "invisible ml-1"}>
+                {/* 지금 친 Enter가 이것을 확인할 때만(포커스가 행이나 이 단추에) — 자리는 늘 있어 옆 단추가 밀리지 않는다 */}
+                <span aria-hidden="true" className="invisible ml-1 in-focus:visible">
                   ↵
                 </span>
               </Button>
@@ -61,8 +53,10 @@ export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: P
                 size="sm"
                 variant="ghost"
                 data-testid={`pairs-discard-${index}-${lang}`}
+                data-asks={`discard-${lang}`} // 묻는 동안에도 꺼지지 않는다 — 취소하면 포커스가 여기로 돌아온다
+                aria-expanded={ask?.trigger === `discard-${lang}`}
                 tabIndex={tabIndex}
-                disabled={isSettling || ask !== null}
+                disabled={isSettling}
                 onClick={() => onRequest({ type: "ask-discard", blockId, lang })}
               >
                 {t("pairs.ai.discard")}
@@ -90,9 +84,10 @@ export function PairRowAi({ blockId, index, drafts, work, canTab, onRequest }: P
             <Button
               size="sm"
               data-testid={`pairs-chapter-${index}`}
+              data-asks="chapter"
+              aria-expanded={ask?.trigger === "chapter"}
               className="whitespace-nowrap"
               tabIndex={tabIndex}
-              disabled={ask !== null}
               onClick={() => onRequest({ type: "ask-chapter", blockId })}
             >
               {t("pairs.ai.chapter", { n: chapterDrafts })}

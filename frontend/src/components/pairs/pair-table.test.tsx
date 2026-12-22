@@ -135,6 +135,13 @@ describe("PairTable keys", () => {
     expect(onRequest).not.toHaveBeenCalled();
   });
 
+  it("shows ↵ only where Enter would confirm — with the focus on the row or on that button, not on a row that is merely picked", async () => {
+    await mountTable({ rows, state, selected: "b-2" });
+    const hint = findTestId("pairs-confirm-1-en").querySelector("[aria-hidden]");
+    expect(hint?.textContent).toBe("↵");
+    expect(hint?.className.split(" ")).toEqual(expect.arrayContaining(["invisible", "in-focus:visible"]));
+  });
+
   it("does not confirm row after row while Enter is held down", async () => {
     const { onRequest } = await mountTable({ rows, state });
     for (const id of ["pairs-row-1", "pairs-confirm-1-en", "pairs-discard-1-en"]) {

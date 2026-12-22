@@ -1,18 +1,18 @@
 // 짝 보기의 자료와 AI 초안 일 — 짝 행과 AI가 남긴 일(AiState)을 읽고, 초안 만들기 · 확인 · 버리기의 답에서 바뀐 행만 바꿔 끼운다. 고른 행 · 묻는 일 · 옮겨 가기는 화면의 몫.
-// 모두 다시 읽는 때는 넷뿐이다: 돌리기가 끝났다(넣은 블록 뒤의 줄 번호가 밀렸고, 끊은 묶음이 들어갔을 수 있다) · 답이 끊기거나 거절됐다 · 그사이 글이 바뀐 블록이 있다 · 탭으로 돌아왔다. 그때도 그대로인 행은 다시 그려지지 않는다.
+// 모두 다시 읽는 때는 넷뿐이다: 줄이 밀렸다(돌리기가 끝남 · 초안을 버림 — 끊은 묶음이 들어갔을 수도 있다) · 답이 끊기거나 거절됐다 · 손대려던 블록이 그사이 지워졌다 · 탭으로 돌아왔다. 그때도 그대로인 행은 다시 그려지지 않는다.
 // 여기서 보낸 쓰기는 편집기의 마지막 저장처럼 적어 둔다(last-saves) — 확인하자마자 편집 화면을 열어도 그 쓰기가 끝난 원문을 열어, 첫 저장이 제가 시킨 쓰기와 부딪치지 않는다.
 "use client";
 
 import { useRef, useState } from "react";
 
 import { isAiAnswerLost, type AiRun, type AiRunPlan } from "./ai-run-model";
-import { checkBatch, draftBatch, getAiState, settleDrafts, type AiState, type DraftAction } from "./api-ai";
+import { checkBatch, draftBatch, getAiState, SETTLE_LIMIT, settleDrafts, type AiState, type DraftAction, type SeenBlock } from "./api-ai";
 import type { DocLang } from "./api-documents";
 import { getPairs, type PairRow, type PairsResult } from "./api-pairs";
 import { LAST_SAVE_WAIT_MS } from "./autosave-model";
 import { LANG_ORDER } from "./lang-switch-model";
 import { trackLastSave, waitForLastSaves } from "./last-saves";
-import { replaceRows, reusePairRows, type DraftTarget } from "./pairs-model";
+import { hasDraft, replaceRows, reusePairRows, type DraftTarget } from "./pairs-model";
 import { useAiRun } from "./use-ai-run";
 import { endWithin, sleep } from "./use-deadline";
 import { useKeptResource, useRereadUntilReached, type KeptResource } from "./use-kept-resource";
@@ -32,7 +32,7 @@ export interface PairWork {
   ai: KeptResource<AiState>;
   run: AiRun | null;
   settling: ReadonlySet<string>; // 확인 · 버리기의 답을 기다리는 블록
-  changed: ReadonlySet<string>; // 그사이 글이 바뀌어 서버가 건너뛴 블록 — 그 행에 다시 손댈 때까지
+  changed: ReadonlySet<string>; // 그사이 글이 바뀌어 서버가 건너뛴 블록 — 아직 초안이면 그 행에 다시 손댈 때까지, 아니면 다음 일을 할 때까지
   settleFailure: SettleFailure | null;
   startRun: (plan: AiRunPlan) => void;
   stopRun: () => void;
@@ -43,6 +43,11 @@ const NONE: ReadonlySet<string> = new Set();
 
 function addAll(current: ReadonlySet<string>, blockIds: readonly string[]): ReadonlySet<string> {
   return blockIds.length > 0 ? new Set([...current, ...blockIds]) : current;
+}
+
+/** 한 요청의 한도에 맞게 — 장 하나의 초안이 그보다 많을 일은 드물지만, 넘으면 하나도 확인되지 않는다 */
+function cutByLimit(blocks: SeenBlock[]): SeenBlock[][] {
+  return Array.from({ length: Math.ceil(blocks.length / SETTLE_LIMIT) }, (_, index) => blocks.slice(index * SETTLE_LIMIT, (index + 1) * SETTLE_LIMIT));
 }
 
 function removeAll(current: ReadonlySet<string>, blockIds: readonly string[]): ReadonlySet<string> {
@@ -84,23 +89,33 @@ export function usePairWork(revisionId: number): PairWork {
     onEnd: reread,
   });
 
+  async function sendBlocks(action: DraftAction, lang: DocLang, blocks: SeenBlock[]): Promise<void> {
+    try {
+      const answer = await settleDrafts(revisionId, lang, action, blocks);
+      placeAnswer(answer);
+      setChanged((current) => addAll(current, answer.changed));
+      const answered = new Set(answer.rows.map((row) => row.block_id));
+      const hasGone = blocks.some(({ block_id: blockId }) => !answered.has(blockId)); // 그사이 지워진 블록 — 그 행을 걷는다
+      if (action === "discard" || hasGone) pairs.reload(); // 사람이 줄을 더해 둔 초안을 버리면 그 아래 행들의 줄이 밀린다
+    } catch (error) {
+      setSettleFailure({ action, error });
+      if (isAiAnswerLost(error)) expectCutWrite([lang]);
+      reread(); // 답이 끊겼으면 이미 됐을 수 있고, 거절이면 판이나 작성자가 바뀌었다
+    }
+  }
+
   async function sendSettle(action: DraftAction, targets: readonly DraftTarget[]): Promise<void> {
     for (const lang of LANG_ORDER) {
-      const seen = targets.filter((target) => target.lang === lang).map(({ block_id, hash }) => ({ block_id, hash }));
-      if (seen.length === 0) continue;
-      try {
-        const answer = await settleDrafts(revisionId, lang, action, seen);
-        placeAnswer(answer);
-        setChanged((current) => addAll(current, answer.changed));
-        const answered = new Set(answer.rows.map((row) => row.block_id));
-        if (seen.some(({ block_id: blockId }) => !answered.has(blockId))) pairs.reload(); // 건너뛴 블록의 지금 글은 답에 없을 수 있다
-      } catch (error) {
-        setSettleFailure({ action, error });
-        if (isAiAnswerLost(error)) expectCutWrite([lang]);
-        reread(); // 답이 끊겼으면 이미 됐을 수 있고, 거절이면 판이나 작성자가 바뀌었다
-      }
+      const blocks = targets.filter((target) => target.lang === lang).map(({ block_id, hash }) => ({ block_id, hash }));
+      for (const part of cutByLimit(blocks)) await sendBlocks(action, lang, part);
     }
     setSettling((current) => removeAll(current, targets.map(({ block_id: blockId }) => blockId)));
+  }
+
+  /** 새 일을 시작할 때 — 손대는 블록의 알림과, 이제 초안이 아니라 다시 누를 것이 없는 블록의 알림을 걷는다 */
+  function clearChanged(blockIds: readonly string[]): void {
+    const drafts = new Set((pairs.data?.rows ?? []).filter(hasDraft).map((row) => row.block_id));
+    setChanged((current) => removeAll(current, [...blockIds, ...[...current].filter((blockId) => !drafts.has(blockId))]));
   }
 
   return {
@@ -112,14 +127,14 @@ export function usePairWork(revisionId: number): PairWork {
     settleFailure,
     startRun(plan) {
       setSettleFailure(null);
-      setChanged((current) => removeAll(current, plan.batches.flat()));
+      clearChanged(plan.batches.flat());
       start(plan);
     },
     stopRun: stop,
     settle(action, targets) {
       const blockIds = targets.map(({ block_id: blockId }) => blockId);
       setSettling((current) => addAll(current, blockIds));
-      setChanged((current) => removeAll(current, blockIds));
+      clearChanged(blockIds);
       setSettleFailure(null);
       settleQueue.current = settleQueue.current.then(() => sendSettle(action, targets));
       const ended = endWithin(settleQueue.current, LAST_SAVE_WAIT_MS);

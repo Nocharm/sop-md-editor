@@ -37,7 +37,7 @@ export interface AiRun {
   target: AiRunTarget;
   total: number;
   leftAtStart: number;
-  left: number; // 마지막 답에서 서버가 센 남은 수 — 못 만든 것도 남은 것이다
+  left: number; // 답에서 서버가 센 남은 수 가운데 가장 작은 것 — 못 만든 것도 남은 것이다
   waiting: RunBatch[];
   sent: RunBatch[]; // 답을 기다리는 묶음
   resting: RunBatch[]; // 서버에 자리가 없어 쉬는 묶음
@@ -129,7 +129,7 @@ export function acceptAnswer(run: AiRun, batchId: number, { failed, state }: Pic
   const lang = readLang(run.target);
   return closeIfIdle({
     ...run,
-    left: work?.count ?? run.left,
+    left: Math.min(run.left, work?.count ?? run.left), // 줄기만 — 함께 보낸 두 답은 차례가 바뀌어 올 수 있고, 뒤에 온 낡은 수를 따르면 끝나고도 하나가 모자라 보인다
     waiting: dropDone(run.waiting, work),
     sent: removeBatch(run.sent, batchId),
     resting: dropDone(run.resting, work),
@@ -160,9 +160,9 @@ export function stopRun(run: AiRun): AiRun {
   return run.status === "running" ? { ...run, status: "stopped", waiting: [], sent: [], resting: [] } : run;
 }
 
-/** 끝낸 블록 수 — 남은 수가 준 만큼. 그사이 번역할 블록이 늘거나 다른 탭이 더 끝냈어도 0과 total 사이 */
+/** 끝낸 블록 수 — 남은 수가 준 만큼. 다른 탭이 더 끝냈어도 total까지 */
 export function countDone(run: AiRun): number {
-  return Math.min(Math.max(run.leftAtStart - run.left, 0), run.total);
+  return Math.min(run.leftAtStart - run.left, run.total);
 }
 
 /** 보낸 묶음이 모두 자리를 기다린다 — 움직이지 않는 까닭을 알릴 때 */

@@ -16,9 +16,14 @@ export type PairRequest =
   | { type: "ask-chapter"; blockId: string }
   | { type: "answer"; isYes: boolean };
 
+/** 아직 아무도 확인하지 않은 AI 초안이 있는 행 — 누가 쓸 수 있는지와 상관없이 */
+export function hasDraft(row: PairRow): boolean {
+  return LANG_ORDER.some((lang) => row[lang]?.is_draft);
+}
+
 /** 살펴볼 행인가 — 검사가 붙었거나, 아직 아무도 확인하지 않은 AI 초안 */
 function needsLook(row: PairRow): boolean {
-  return row.issues.length > 0 || LANG_ORDER.some((lang) => row[lang]?.is_draft);
+  return row.issues.length > 0 || hasDraft(row);
 }
 
 /** 살펴볼 행의 색인(위에서 아래) */
@@ -45,9 +50,12 @@ export interface DraftTarget extends SeenBlock {
   lang: DocLang;
 }
 
-/** 묻고 있는 일 — targets는 물을 때 화면에 있던 것 그대로다. 묻는 사이 들어온 초안을 읽지 않은 채 함께 확인하지 않게 */
+export type AskTrigger = "chapter" | `discard-${DocLang}`;
+
+/** 묻고 있는 일 — targets는 물을 때 화면에 있던 것 그대로다(해시까지). 묻는 사이 들어온 초안이나 바뀐 글을 읽지 않은 채 함께 확인하지 않게 */
 export interface PairAsk {
   blockId: string; // 물음을 보이는 행
+  trigger: AskTrigger; // 물은 단추(data-asks) — 취소하면 포커스를 그리로 돌린다
   action: DraftAction;
   targets: DraftTarget[];
 }
@@ -74,7 +82,7 @@ export interface RowWork {
   makeState: MakeState;
   failure: DraftFailure | null; // 만들지 못한 까닭 — 아직 만들 수 있는 동안만
   isSettling: boolean; // 확인 · 버리기의 답을 기다린다
-  isChanged: boolean; // 그사이 글이 바뀌어 서버가 건너뛴 초안이다
+  isChanged: boolean; // 그사이 글이 바뀌어 서버가 건너뛰었다 — 다른 탭에서 확인해 이제 초안이 아닌 것도
   chapterDrafts: number; // 이 행이 장 제목이면 그 장에서 내가 확인할 초안 수
   ask: PairAsk | null;
 }
@@ -92,7 +100,7 @@ export interface PairView {
   chapters: ReadonlyMap<string, DraftTarget[]>; // 장 제목의 표지 → 그 장에서 내가 확인할 초안
   draftCount: number; // 내가 확인할 초안 — 보내는 중인 것은 뺀다
   failures: FailedRow[];
-  changedIds: string[]; // 그사이 글이 바뀌어 건너뛴 초안 — 위에서 아래
+  changedIds: string[]; // 그사이 글이 바뀌어 건너뛴 블록 — 위에서 아래
 }
 
 export interface PairViewInput {
@@ -146,7 +154,6 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
 
   function buildWork(row: PairRow): RowWork {
     const { block_id: blockId } = row;
-    const draftCount = listRowDrafts(row, writable).length;
     const makeLang = writable.find((lang) => canMake(row, lang)) ?? null;
     const isMaking = makeLang !== null && making.has(blockId);
     const isBlocked = makeLang !== null && run?.status === "running";
@@ -155,7 +162,7 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
       makeState: isMaking ? "making" : isBlocked ? "blocked" : "ready",
       failure: makeLang === null || isMaking ? null : (reasons.get(buildFailureKey(makeLang, blockId)) ?? null),
       isSettling: settling.has(blockId),
-      isChanged: draftCount > 0 && changed.has(blockId),
+      isChanged: changed.has(blockId),
       chapterDrafts: chapters.get(blockId)?.length ?? 0,
       ask: ask?.blockId === blockId ? ask : null,
     };

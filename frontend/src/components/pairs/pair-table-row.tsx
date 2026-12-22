@@ -10,7 +10,8 @@ import type { PairRow } from "@/lib/api-pairs";
 import { describeCheck } from "@/lib/check-model";
 import { useT } from "@/lib/i18n";
 import { LANG_ORDER } from "@/lib/lang-switch-model";
-import { listRowDrafts, type PairRequest, type RowWork } from "@/lib/pairs-model";
+import { hasDraft, listRowDrafts, type PairRequest, type RowWork } from "@/lib/pairs-model";
+import { revealRow } from "@/lib/row-view";
 import { isFocusFree } from "@/lib/use-focus-move";
 
 import { PairRowAi } from "./pair-row-ai";
@@ -24,8 +25,6 @@ export const PAIR_GRID = {
 // 초안 표시는 칸의 꼬리표와 왼쪽 점선이 맡는다 — 미리보기가 블록에 스스로 그리는 같은 표시(preview.css [data-ai-draft])는 겹치지 않게 거둔다. preview.css는 층 밖이라 !가 있어야 이긴다
 const CELL_CLASS = "flex min-w-0 items-start gap-2 px-3 py-2 [&>.md-doc]:min-w-0 [&>.md-doc]:flex-1 [&_[data-ai-draft]]:outline-none! [&_[data-ai-draft]]:after:content-none!";
 
-const HEAD_ROOM = 176; // px — 위에 붙은 머리(AI 줄 셋 + 언어 이름)가 가리는 높이보다 넉넉히, 아래 scroll-mt-44와 같게. 줄이면 위로 옮겨 간 행이 머리 밑에 숨는다
-
 interface PairTableRowProps extends RowWork {
   row: PairRow;
   index: number;
@@ -36,18 +35,17 @@ interface PairTableRowProps extends RowWork {
   onRequest: (request: PairRequest) => void;
 }
 
-function pickBand({ issues, en, ko }: PairRow): string {
-  const isDraft = en?.is_draft || ko?.is_draft;
+function pickBand(row: PairRow): string {
+  const isDraft = hasDraft(row);
   const style = isDraft ? "[border-left-style:dashed]" : "";
-  if (issues.some((issue) => issue.severity === "block")) return `border-l-danger ${style}`;
-  return issues.length > 0 || isDraft ? `border-l-warn ${style}` : "border-l-transparent";
+  if (row.issues.some((issue) => issue.severity === "block")) return `border-l-danger ${style}`;
+  return row.issues.length > 0 || isDraft ? `border-l-warn ${style}` : "border-l-transparent";
 }
 
-/** ?block으로 온 행이 그려질 때 한 번(함수가 모듈에 하나라 다시 그릴 때는 불리지 않는다) — 이미 보이면 굴리지 않고, 그사이 사람이 다른 곳을 쓰고 있으면 포커스를 빼앗지 않는다 */
-function revealRow(element: HTMLDivElement | null): void {
+/** ?block으로 온 행이 그려질 때 한 번(함수가 모듈에 하나라 다시 그릴 때는 불리지 않는다) — 그사이 사람이 다른 곳을 쓰고 있으면 포커스를 빼앗지 않는다 */
+function arriveAtRow(element: HTMLDivElement | null): void {
   if (!element) return;
-  const { top, bottom } = element.getBoundingClientRect();
-  if (top < HEAD_ROOM || bottom > window.innerHeight) element.scrollIntoView({ block: "center" });
+  revealRow(element);
   if (isFocusFree()) element.focus({ preventScroll: true });
 }
 
@@ -56,7 +54,7 @@ export const PairTableRow = memo(function PairTableRow({ row, index, isSelected,
   const { block_id: blockId, issues } = row;
   return (
     <div
-      ref={isArrival ? revealRow : undefined}
+      ref={isArrival ? arriveAtRow : undefined}
       role="row"
       aria-selected={isSelected}
       tabIndex={isTabStop ? 0 : -1}

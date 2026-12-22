@@ -64,6 +64,14 @@ describe("a run", () => {
     expect(next.failed).toEqual([{ block_id: "b-2", reason: "language", lang: "en" }]);
   });
 
+  it("ends full when the last two answers come in the wrong order", () => {
+    const { run } = start(planAll([["b-1"], ["b-2"]]));
+    const newer = answer(run, 1, []).run; // 나중에 센 답이 먼저 왔다
+    const { run: last } = answer(newer, 0, [["b-2"]]);
+    expect(last.status).toBe("done");
+    expect(countDone(last)).toBe(2);
+  });
+
   it("does not send a failed block again although the server still counts it", () => {
     const { run } = start(planAll([["b-1"], ["b-2"], ["b-3"]]));
     const { sent, run: next } = answer(run, 0, [["b-1", "b-2"], ["b-3"]], [{ block_id: "b-1", reason: "empty" }]);

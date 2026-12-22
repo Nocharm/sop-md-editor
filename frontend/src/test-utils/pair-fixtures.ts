@@ -73,22 +73,18 @@ export function createPairServer(rows: PairRow[], { batchSize = 1 }: { batchSize
     return Array.from({ length: Math.ceil(blockIds.length / batchSize) }, (_, index) => blockIds.slice(index * batchSize, (index + 1) * batchSize));
   }
 
-  function findRow(blockId: string): PairRow {
-    const row = server.rows.find((each) => each.block_id === blockId);
-    if (!row) throw new Error(`${blockId} is not in the revision`);
-    return row;
+  function listRows(blockIds: string[]): PairRow[] {
+    return server.rows.filter((row) => blockIds.includes(row.block_id));
   }
 
-  function changeSide(blockId: string, lang: DocLang, side: PairSide): PairRow {
-    const row: PairRow = { ...findRow(blockId), [lang]: side, issues: [] };
-    server.setRow(row);
-    return row;
+  function changeSide(blockId: string, lang: DocLang, side: PairSide): void {
+    server.rows = server.rows.map((row) => (row.block_id === blockId ? { ...row, [lang]: side, issues: [] } : row));
   }
 
   function putDrafts(lang: DocLang, blockIds: string[], failed: Record<string, DraftFailure>): AiRunResult {
-    const made = blockIds.filter((blockId) => !(blockId in failed));
+    for (const blockId of blockIds) if (!(blockId in failed)) changeSide(blockId, lang, makeSide(`${blockId} by AI`, { is_draft: true }));
     return {
-      rows: made.map((blockId) => changeSide(blockId, lang, makeSide(`${blockId} by AI`, { is_draft: true }))),
+      rows: listRows(blockIds.filter((blockId) => (failed[blockId] ?? "changed") === "changed")), // 넣은 것과, 그사이 바뀌어 못 넣은 것의 지금 글
       failed: Object.entries(failed).map(([block_id, reason]) => ({ block_id, reason })),
       state: server.buildState(),
     };
@@ -120,14 +116,16 @@ export function createPairServer(rows: PairRow[], { batchSize = 1 }: { batchSize
   function handleSettle(lang: DocLang, init: RequestInit | undefined): Response {
     const { action, blocks } = JSON.parse(String(init?.body)) as { action: DraftAction; blocks: SeenBlock[] };
     server.settled.push({ lang, action, blocks });
-    const same = blocks.filter(({ block_id: blockId, hash }) => findRow(blockId)[lang]?.hash === hash);
-    const done = same.map(({ block_id: blockId }) => {
-      const row = findRow(blockId);
-      const other = lang === "en" ? row.ko : row.en;
-      const kept: PairSide = { ...(row[lang] ?? makeSide("")), is_draft: false };
-      return changeSide(blockId, lang, action === "confirm" ? kept : { ...(other ?? kept), can_draft: true });
+    const blockIds = blocks.map((block) => block.block_id);
+    const changed = blocks.filter(({ block_id: blockId, hash }) => {
+      const row = server.rows.find((each) => each.block_id === blockId);
+      const side = row?.[lang];
+      const other = lang === "en" ? row?.ko : row?.en;
+      if (!side || side.hash !== hash || (action === "discard" && !(side.is_draft && other))) return true; // 이미 확인된 글은 버리지 않는다
+      changeSide(blockId, lang, action === "discard" && other ? { ...other, can_draft: true } : { ...side, is_draft: false });
+      return false;
     });
-    return json(200, { rows: done, changed: blocks.filter((block) => !same.includes(block)).map(({ block_id }) => block_id), state: server.buildState() });
+    return json(200, { rows: listRows(blockIds), changed: changed.map((block) => block.block_id), state: server.buildState() }); // 건너뛴 것도 지금 행으로, 지워진 블록은 빠진다
   }
 
   const server: PairServer = {

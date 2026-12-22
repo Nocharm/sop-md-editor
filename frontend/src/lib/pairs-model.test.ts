@@ -106,10 +106,10 @@ describe("buildPairView", () => {
     expect(view(rows, { settling: new Set(["b-1"]) }).works[0].chapterDrafts).toBe(1);
   });
 
-  it("does not count drafts that are being sent, and drops a change notice with the draft", () => {
+  it("does not count drafts that are being sent, and names what was skipped — also when it is no draft any more", () => {
     const rows = [makeDraftRow("b-1"), makeDraftRow("b-2"), makePairRow("b-3")];
     expect(view(rows, { settling: new Set(["b-1"]) }).draftCount).toBe(1);
-    expect(view(rows, { changed: new Set(["b-2", "b-3"]) }).changedIds).toEqual(["b-2"]);
+    expect(view(rows, { changed: new Set(["b-3", "b-2", "b-gone"]) }).changedIds).toEqual(["b-2", "b-3"]);
   });
 
   it("gives the same language list for the same meaning — a new list would redraw every row", () => {

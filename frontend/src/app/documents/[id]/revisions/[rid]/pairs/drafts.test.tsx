@@ -57,6 +57,29 @@ async function answer(run: () => void): Promise<void> {
   await settle();
 }
 
+/** 포커스가 온 뒤 after ms에 친 Enter — 넉넉하면 읽고 친 것, 짧으면 잇달아 친 것 */
+async function pressEnter(target: Element | null = document.activeElement, after = 1000): Promise<void> {
+  const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  Object.defineProperty(event, "timeStamp", { value: event.timeStamp + after });
+  await act(async () => {
+    target?.dispatchEvent(event);
+  });
+  await settle();
+}
+
+/** 마우스로 한 번 — element.click()은 글쇠로 누른 것과 같다(detail 0) */
+async function clickByMouse(id: string): Promise<void> {
+  await act(async () => {
+    findTestId(id).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  await settle();
+}
+
+/** jsdom은 자리를 모두 0으로 잰다 — 이 행만 화면의 그 높이에 있는 것으로 */
+function placeRow(id: string, top: number, height = 40): void {
+  findTestId(id).getBoundingClientRect = () => new DOMRect(0, top, 800, height);
+}
+
 const listSent = (server: PairServer) => server.pending.map(({ blockIds }) => blockIds.join("+"));
 const copies = (count: number): PairRow[] => Array.from({ length: count }, (_, index) => makeCopiedRow(`b-${index + 1}`));
 const isDraft = (index: number) => hasTestId(`pairs-draft-${index}-en`);
@@ -248,15 +271,15 @@ describe("confirming and discarding", () => {
     await clickTestId("pairs-ai-next");
     expect(document.activeElement).toBe(findTestId("pairs-row-0"));
 
-    await pressKey(findTestId("pairs-row-0"), "Enter");
+    await pressEnter();
     expect(server.settled).toEqual([{ lang: "en", action: "confirm", blocks: [{ block_id: "b-1", hash: "hash of b-1 by AI" }] }]);
     expect(isDraft(0)).toBe(false);
     expect(document.activeElement).toBe(findTestId("pairs-row-2"));
     expect(findTestId("pairs-row-2").dataset.selected).toBe("true");
     expect(readTestId("pairs-ai-next")).toBe("Drafts to confirm 2");
 
-    await pressKey(findTestId("pairs-row-2"), "Enter");
-    await pressKey(findTestId("pairs-row-3"), "Enter");
+    await pressEnter();
+    await pressEnter();
     expect(server.settled).toHaveLength(3);
     expect(document.activeElement).toBe(findTestId("pairs-row-3")); // 아래에 더 없으면 머문다
     expect(hasTestId("pairs-ai-next")).toBe(false);
@@ -282,13 +305,14 @@ describe("confirming and discarding", () => {
 
   it("asks before a draft is thrown away, and starts on Cancel", async () => {
     const server = threeDrafts();
-    await openPage(server);
+    const { countReads } = await openPage(server);
     await clickTestId("pairs-discard-0-en");
     expect(readTestId("pairs-ask-0")).toContain("Discard this draft?");
     expect(document.activeElement).toBe(findTestId("pairs-ask-no-0"));
     await pressKey(findTestId("pairs-ask-no-0"), "Escape");
     expect(hasTestId("pairs-ask-0")).toBe(false);
-    expect(document.activeElement).toBe(findTestId("pairs-row-0"));
+    expect(document.activeElement).toBe(findTestId("pairs-discard-0-en")); // 물은 단추로 — 이어 친 Enter가 이 초안을 확인하지 않게
+    await pressEnter();
     expect(server.settled).toEqual([]);
 
     await clickTestId("pairs-discard-0-en");
@@ -298,6 +322,7 @@ describe("confirming and discarding", () => {
     expect(findTestId("pairs-cell-0-en").textContent).toBe("b-1 한국어"); // 다른 언어의 사본으로 — 다시 만들 수 있다
     expect(hasTestId("pairs-make-0")).toBe(true);
     expect(readTestId("pairs-ai-draft-en")).toBe("Make drafts 1 → English");
+    expect(countReads()).toBe(2); // 줄을 더해 둔 초안이었으면 그 아래 행들의 줄이 밀렸다
   });
 
   it("puts the pictures into the row it swaps in", async () => {
@@ -331,10 +356,34 @@ describe("confirming and discarding", () => {
 
     await answer(() => server.pending[0].answer()); // 묻는 사이 하나가 더 들어온다
     expect(readTestId("pairs-chapter-0")).toBe("Confirm chapter (3)");
+    await clickTestId("pairs-ask-no-0");
+    expect(document.activeElement).toBe(findTestId("pairs-chapter-0"));
+    await pressEnter();
+    expect(server.settled).toEqual([]);
+    await clickTestId("pairs-chapter-0");
+    expect(readTestId("pairs-ask-0")).toContain("Have you read all 3 drafts"); // 다시 물으면 지금 있는 것으로
     await clickTestId("pairs-ask-yes-0");
-    expect(server.settled.map(({ blocks }) => blocks.map((block) => block.block_id))).toEqual([["b-1", "b-2"]]);
-    expect([1, 2, 3, 5].map(isDraft)).toEqual([false, false, true, true]);
+    expect(server.settled.map(({ blocks }) => blocks.map((block) => block.block_id))).toEqual([["b-1", "b-2", "b-3"]]);
+    expect([1, 2, 3, 5].map(isDraft)).toEqual([false, false, false, true]);
     expect(document.activeElement).toBe(findTestId("pairs-row-0"));
+  });
+
+  it("confirms only the texts that were there when it asked — not a draft that came in, nor a text that changed since", async () => {
+    const inChapter = { chapter: "b-h1" };
+    const server = createPairServer([makePairRow("b-h1", inChapter), makeDraftRow("b-1", inChapter), makeDraftRow("b-2", inChapter), makeCopiedRow("b-3", inChapter)]);
+    await openPage(server);
+    await clickTestId("pairs-make-3");
+    await clickTestId("pairs-chapter-0");
+    await answer(() => server.pending[0].answer());
+    server.setRow(makeDraftRow("b-2", { ...inChapter, en: makeSide("fixed in another tab", { is_draft: true }) }));
+    await returnToTab(); // 화면은 이미 새 글을 보인다 — 그래도 물을 때 본 글로만 확인한다
+    expect(findTestId("pairs-cell-2-en").textContent).toContain("fixed in another tab");
+    await clickTestId("pairs-ask-yes-0");
+    expect(server.settled).toEqual([
+      { lang: "en", action: "confirm", blocks: [{ block_id: "b-1", hash: "hash of b-1 by AI" }, { block_id: "b-2", hash: "hash of b-2 by AI" }] },
+    ]);
+    expect([1, 2, 3].map(isDraft)).toEqual([false, true, true]);
+    expect(hasTestId("pairs-changed-2")).toBe(true);
   });
 
   it("confirms both languages of a chapter when the person writes both", async () => {
@@ -351,6 +400,16 @@ describe("confirming and discarding", () => {
     expect(hasTestId("pairs-ai-next")).toBe(false);
   });
 
+  it("throws away only the language that was asked about", async () => {
+    const server = createPairServer([makeDraftRow("b-1", { ko: makeSide("AI가 쓴 한국어", { is_draft: true }) })]);
+    server.writable = ["en", "ko"];
+    await openPage(server);
+    await clickTestId("pairs-discard-0-ko");
+    await clickTestId("pairs-ask-yes-0");
+    expect(server.settled).toEqual([{ lang: "ko", action: "discard", blocks: [{ block_id: "b-1", hash: "hash of AI가 쓴 한국어" }] }]);
+    expect(isDraft(0)).toBe(true);
+  });
+
   it("drops the question when the person goes to another row", async () => {
     await openPage(threeDrafts());
     await clickTestId("pairs-discard-0-en");
@@ -364,8 +423,8 @@ describe("confirming and discarding", () => {
     const other = findTestId("pairs-cell-2-en").firstChild?.firstChild;
     server.setRow(makeDraftRow("b-1", { en: makeSide("fixed in another tab", { is_draft: true }) }));
 
-    await pressKey(findTestId("pairs-row-0"), "Enter");
-    expect(countReads()).toBe(2);
+    await pressEnter(findTestId("pairs-row-0"));
+    expect(countReads()).toBe(1); // 그 행의 지금 글은 답에 있다
     expect(findTestId("pairs-cell-0-en").textContent).toContain("fixed in another tab");
     expect(isDraft(0)).toBe(true);
     expect(readTestId("pairs-changed-0")).toContain("changed in the meantime");
@@ -379,6 +438,27 @@ describe("confirming and discarding", () => {
     expect(isDraft(0)).toBe(false);
     expect(hasTestId("pairs-changed-0")).toBe(false);
     expect(readTestId("pairs-ai-changed")).toBe("");
+  });
+
+  it("does not throw away a draft that was confirmed in another tab, and says so until the next thing is done", async () => {
+    const server = threeDrafts();
+    await openPage(server);
+    server.setRow(makePairRow("b-1", { en: makeSide("b-1 by AI") })); // 글은 그대로, 표시만 지워졌다
+    await clickTestId("pairs-discard-0-en");
+    await clickTestId("pairs-ask-yes-0");
+    expect(findTestId("pairs-cell-0-en").textContent).toBe("b-1 by AI");
+    expect(readTestId("pairs-changed-0")).toContain("changed in the meantime");
+    await clickTestId("pairs-confirm-2-en");
+    expect(hasTestId("pairs-changed-0")).toBe(false);
+  });
+
+  it("takes a row away when its block was deleted in the meantime", async () => {
+    const server = threeDrafts();
+    const { countReads } = await openPage(server);
+    server.rows = server.rows.filter((row) => row.block_id !== "b-1");
+    await clickTestId("pairs-confirm-0-en");
+    expect(countReads()).toBe(2);
+    expect(findTestId("pairs-row-0").textContent).toContain("b-2");
   });
 
   it("says why a confirmation was refused, and shows the revision as it is now", async () => {
@@ -426,9 +506,70 @@ describe("confirming and discarding", () => {
     const server = threeDrafts();
     await openPage(server);
     await clickTestId("pairs-discard-3-en");
-    await pressKey(findTestId("pairs-row-3"), "Enter");
+    await pressEnter(findTestId("pairs-row-3"));
     expect(hasTestId("pairs-ask-3")).toBe(false);
     expect(server.settled.map(({ action }) => action)).toEqual(["confirm"]);
+  });
+});
+
+describe("Enter only confirms what was read", () => {
+  const drafts = (count: number) => createPairServer(Array.from({ length: count }, (_, index) => makeDraftRow(`b-${index + 1}`)));
+
+  it("takes a second Enter right after the first for the same one, wherever the page moved the focus", async () => {
+    const server = drafts(3);
+    await openPage(server);
+    await clickTestId("pairs-ai-next");
+    await pressEnter(document.activeElement, 100);
+    expect(server.settled).toEqual([]); // 단추에서 두 번 친 Enter
+    await pressEnter();
+    await pressEnter(document.activeElement, 300);
+    expect(server.settled).toHaveLength(1);
+    expect(document.activeElement).toBe(findTestId("pairs-row-1"));
+    await pressEnter(document.activeElement, 500);
+    expect(server.settled).toHaveLength(2);
+  });
+
+  it("does not confirm the block the page has just gone to", async () => {
+    navigation.search = "block=b-2";
+    const server = drafts(2);
+    await openPage(server);
+    expect(document.activeElement).toBe(findTestId("pairs-row-1"));
+    await pressEnter(document.activeElement, 50);
+    expect(server.settled).toEqual([]);
+  });
+
+  it("does not hold back someone who goes from row to row with the arrows", async () => {
+    const server = drafts(2);
+    await openPage(server);
+    await pressKey(findTestId("pairs-row-0"), "ArrowDown");
+    await pressEnter(document.activeElement, 50);
+    expect(server.settled.map(({ blocks }) => blocks[0].block_id)).toEqual(["b-2"]);
+  });
+
+  it("only shows a row that was scrolled out of sight, and confirms with the Enter after that", async () => {
+    const server = drafts(2);
+    await openPage(server);
+    findTestId("pairs-row-0").focus();
+    placeRow("pairs-row-0", -300);
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    await pressEnter();
+    expect(server.settled).toEqual([]);
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.instances).toEqual([findTestId("pairs-row-0")]);
+    placeRow("pairs-row-0", 200);
+    await pressEnter(document.activeElement, 1100);
+    expect(server.settled).toEqual([]);
+    await pressEnter(document.activeElement, 2000);
+    expect(server.settled).toHaveLength(1);
+  });
+
+  it("puts the focus on the row a mouse stepped to, and leaves it on the button for someone stepping with the keyboard", async () => {
+    await openPage(drafts(3));
+    await clickByMouse("pairs-next");
+    expect(document.activeElement).toBe(findTestId("pairs-row-0"));
+    findTestId("pairs-next").focus();
+    await clickTestId("pairs-next");
+    expect(findTestId("pairs-row-1").dataset.selected).toBe("true");
+    expect(document.activeElement).toBe(findTestId("pairs-next"));
   });
 });
 
@@ -450,7 +591,7 @@ describe("who can do what", () => {
     await openPage(server);
     expect(isDraft(1)).toBe(true);
     expect(findTestId("pairs-table").querySelectorAll("button")).toHaveLength(0);
-    await pressKey(findTestId("pairs-row-1"), "Enter");
+    await pressEnter(findTestId("pairs-row-1"));
     expect(server.settled).toEqual([]);
   });
 
@@ -544,5 +685,38 @@ describe("going to a row", () => {
     await settle();
     expect(navigation.push).toHaveBeenLastCalledWith("/documents/9/revisions/5?lang=en&line=9");
     expect(listCalls(fetchMock).filter((call) => call.includes("pair-line"))).toHaveLength(1);
+  });
+
+  it.each([
+    ["the page was left", "leave"],
+    ["a link was pressed", "link"],
+    ["something else was opened", "other"],
+  ])("does not pull the person to the editor when the line comes after %s", async (_, how) => {
+    let finish: (response: Response) => void = () => undefined;
+    const server = createPairServer([makeMissingRow("b-1"), makePairRow("b-2", { en: makeSide("x", { line: 5 }), ko: makeSide("엑스", { line: 7 }) })]);
+    stubApi({
+      "GET /api/revisions/5": () => json(200, makeRevision(["en", "ko"])),
+      ...server.routes,
+      "GET /api/revisions/5/pair-line?from=ko&to=en&line=7": () => new Promise<Response>((resolve) => (finish = resolve)),
+    });
+    let leave = () => undefined as void;
+    function Shell() {
+      const [isOpen, setIsOpen] = useState(true);
+      leave = () => setIsOpen(false);
+      return isOpen ? <PairsPage /> : null;
+    }
+    await renderUi(<Shell />);
+    await clickTestId("pairs-ai-draft-en");
+    const open = (cell: string) => act(async () => void findTestId(cell).dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await open("pairs-cell-1-en");
+    expect(navigation.push).not.toHaveBeenCalled();
+    if (how === "leave") await act(async () => leave());
+    if (how === "link") {
+      findTestId("pairs-back").addEventListener("click", (event) => event.preventDefault()); // jsdom은 주소로 옮겨 가지 못한다
+      await clickTestId("pairs-back");
+    }
+    if (how === "other") await open("pairs-cell-1-ko");
+    await answer(() => finish(json(200, { line: 9, found: true })));
+    expect(navigation.push.mock.calls).toEqual(how === "other" ? [["/documents/9/revisions/5?lang=ko&line=7"]] : []);
   });
 });

@@ -19,7 +19,9 @@ import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
 import { buildPairView, findNextDraft, listMismatchRows, listRowDrafts, stepMismatch, type PairAsk, type PairRequest } from "@/lib/pairs-model";
+import { scrollToRow } from "@/lib/row-view";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useLatestTurn } from "@/lib/use-latest-turn";
 import { useMediaBlobs, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePairWork } from "@/lib/use-pair-work";
 import { useStableHandler } from "@/lib/use-stable-handler";
@@ -58,6 +60,7 @@ export default function PairsPage() {
   const current = selectedIndex === -1 ? null : selectedIndex; // 고른 행이 다시 읽은 목록에 없으면 고르지 않은 것과 같다
   const mediaLoader = useMediaLoader();
   useMediaBlobs(mediaLoader, root, rows);
+  const takeTurn = useLatestTurn();
 
   function findRow(blockId: string): PairRow | undefined {
     return rows.find((row) => row.block_id === blockId);
@@ -78,16 +81,24 @@ export default function PairsPage() {
     findRowElement(blockId)?.focus({ preventScroll: true });
   }
 
-  function goTo(blockId: string, block: ScrollLogicalPosition) {
-    stayOn(blockId);
-    findRowElement(blockId)?.scrollIntoView({ block });
+  function showRow(blockId: string, align: ScrollLogicalPosition) {
+    const element = findRowElement(blockId);
+    if (element) scrollToRow(element, align);
   }
 
-  function handleStep(direction: 1 | -1) {
+  function goTo(blockId: string, align: ScrollLogicalPosition) {
+    stayOn(blockId);
+    showRow(blockId, align);
+  }
+
+  // 마우스로 눌렀으면 포커스도 그 행으로 — 이어 친 Enter가 그 초안을 확인한다. 글쇠로 눌렀으면(detail 0) 단추에 둔다: 거듭 쳐서 훑는 사람의 둘째 Enter가 지나가는 초안을 확인하지 않게
+  function handleStep(direction: 1 | -1, isByMouse: boolean) {
     const next = stepMismatch(rows, current, direction);
     if (next === null) return;
-    select(rows[next].block_id);
-    findRowElement(rows[next].block_id)?.scrollIntoView({ block: "center" });
+    const { block_id: blockId } = rows[next];
+    if (isByMouse) stayOn(blockId);
+    else select(blockId);
+    showRow(blockId, "center");
   }
 
   function handleNextDraft() {
@@ -116,11 +127,14 @@ export default function PairsPage() {
     else goTo(next, "nearest");
   }
 
+  // 취소하면 물은 단추로 — 행으로 돌리면 이어 친 Enter가 버리려던 초안을 확인한다. 그사이 그 단추가 없어졌으면(다른 탭이 확인함) 행으로
   function answerAsk(isYes: boolean) {
     if (!ask) return;
-    if (isYes) settle(ask.action, ask.targets);
     setAsk(null);
-    stayOn(ask.blockId);
+    if (isYes) settle(ask.action, ask.targets);
+    const trigger = isYes ? null : findRowElement(ask.blockId)?.querySelector<HTMLButtonElement>(`[data-asks="${ask.trigger}"]:enabled`);
+    if (trigger) trigger.focus({ preventScroll: true });
+    else stayOn(ask.blockId);
   }
 
   // 이 언어에 초안을 넣는 동안에는(다 돌고 다시 읽을 때까지) 아는 줄이 넣은 만큼 밀려 있다 — 다른 언어의 줄은 그대로라, 그 짝의 지금 줄을 서버에 묻는다
@@ -139,8 +153,9 @@ export default function PairsPage() {
   }
 
   async function openSource(row: PairRow | undefined, lang: DocLang, fallbackLine: number | null) {
+    const isMyTurn = takeTurn();
     const line = (row ? await findLine(row, lang) : null) ?? fallbackLine;
-    if (line === null) return;
+    if (line === null || !isMyTurn()) return; // 줄을 묻는 사이 다른 곳으로 갔다
     if (row) window.history.replaceState(null, "", `?block=${row.block_id}`); // 뒤로 오면 1,700행의 맨 위가 아니라 이 행에서 이어지게
     router.push(buildSourceHref(params.id, revisionId, lang, line));
   }
@@ -170,12 +185,12 @@ export default function PairsPage() {
       case "ask-discard": {
         const row = findRow(request.blockId);
         const targets = row ? listRowDrafts(row, view.writable).filter(({ lang }) => lang === request.lang) : [];
-        if (targets.length > 0) setAsk({ blockId: request.blockId, action: "discard", targets });
+        if (targets.length > 0) setAsk({ blockId: request.blockId, trigger: `discard-${request.lang}`, action: "discard", targets });
         break;
       }
       case "ask-chapter": {
         const targets = view.chapters.get(request.blockId);
-        if (targets) setAsk({ blockId: request.blockId, action: "confirm", targets });
+        if (targets) setAsk({ blockId: request.blockId, trigger: "chapter", action: "confirm", targets });
         break;
       }
       case "answer":
@@ -203,10 +218,10 @@ export default function PairsPage() {
         actions={
           <span className="flex items-center gap-2 text-sm text-ink-3">
             <span data-testid="pairs-count">{t("pairs.count", { n: mismatchCount })}</span>
-            <Button data-testid="pairs-prev" disabled={stepMismatch(rows, current, -1) === null} onClick={() => handleStep(-1)}>
+            <Button data-testid="pairs-prev" disabled={stepMismatch(rows, current, -1) === null} onClick={(event) => handleStep(-1, event.detail > 0)}>
               {t("pairs.prev")}
             </Button>
-            <Button data-testid="pairs-next" disabled={stepMismatch(rows, current, 1) === null} onClick={() => handleStep(1)}>
+            <Button data-testid="pairs-next" disabled={stepMismatch(rows, current, 1) === null} onClick={(event) => handleStep(1, event.detail > 0)}>
               {t("pairs.next")}
             </Button>
           </span>
