@@ -1,12 +1,13 @@
-// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu, the local pages, the window state, the sign-in store behind the bridge (W5, bound to the server origin), sign-out (W13) and the signed self-update (W10). Verdicts live in the pure modules; this file only wires them.
+// Main process: one window that opens the company server — single instance, the plain-HTTP secure-context switch, navigation and permission guards (W8), menu and right-click edit menu, the local pages, the window state, the sign-in store behind the bridge (W5, bound to the server origin), sign-out (W13) and the signed self-update (W10). Verdicts live in the pure modules; this file only wires them.
 import { mkdirSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell, type MenuItemConstructorOptions, type MessageBoxOptions, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session, shell, type ContextMenuParams, type MenuItemConstructorOptions, type MessageBoxOptions, type WebContents } from "electron";
 
 import { createSafeStorageEncryptor, openAuthStore, type AuthStore } from "./auth-store";
 import { APP_ID, readAppConfig, type AppConfig, readUserSettings, resolveServerOrigin, shouldTreatAsSecure, writeUserSettings } from "./config";
+import { buildContextMenuTemplate } from "./context-menu";
 import { readErrorName } from "./error-name";
 import { isServerFrame, registerAuthStoreIpc, type BridgeStore } from "./ipc";
 import { registerLocalPageIpc } from "./local-ipc";
@@ -349,8 +350,17 @@ function createWindow(): BrowserWindow {
     // Only a server or Keycloak page that did not load — a local page failing must not loop back to a local page
     if (isMainFrame && errorCode !== ERR_ABORTED && decideNavigation(validatedURL, getAllowedOrigins()) === "allow") void showLocalPage("offline");
   });
+  // Electron shows no menu of its own on a right-click, so without this the editor has no mouse copy and paste
+  win.webContents.on("context-menu", (_event, params) => showContextMenu(win, params));
   state.window = win;
   return win;
+}
+
+function showContextMenu(win: BrowserWindow, params: ContextMenuParams): void {
+  const template = buildContextMenuTemplate(params, state.lang);
+  if (template.length === 0) return;
+  // The event's own frame and source type, as Electron asks — the OS places a keyboard- or touch-opened menu by them
+  Menu.buildFromTemplate(template).popup({ window: win, frame: params.frame ?? undefined, sourceType: params.menuSourceType });
 }
 
 function focusWindow(): void {
