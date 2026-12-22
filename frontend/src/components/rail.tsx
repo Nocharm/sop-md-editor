@@ -66,7 +66,9 @@ export function Rail() {
   const pathname = usePathname();
 
   function handleDevUserChange(loginId: string) {
-    writeDevUser(loginId);
+    const switchUser = () => writeDevUser(loginId);
+    window.addEventListener("pagehide", switchUser, { once: true }); // 정말 떠날 때 바꾼다 — 쓰던 글이 있어 브라우저가 묻고 사람이 머물면, 이 화면은 앞사람의 것 그대로다
+    window.addEventListener("pointerdown", () => window.removeEventListener("pagehide", switchUser), { once: true }); // 머물렀다 — 나중에 새로 고칠 때 바뀌지 않게
     window.location.reload(); // 사용자가 바뀌면 화면이 읽은 것 전부가 낡는다 — 다시 불러오는 것이 가장 단순하고 확실하다
   }
 
