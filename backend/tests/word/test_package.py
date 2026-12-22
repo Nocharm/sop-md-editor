@@ -22,6 +22,7 @@ from app.word.types import (
     TOO_LARGE,
     UNSAFE_ZIP,
     ImageRef,
+    UnknownGraphic,
     WordLimits,
     WordRejected,
 )
@@ -227,6 +228,10 @@ def test_relationships_to_outside_addresses_are_never_opened() -> None:
 
     tree = read_word(data)
 
-    refs = [run for p in iter_paragraphs(tree.body) for run in p.runs if isinstance(run, ImageRef)]
-    assert [(r.part, r.is_linked) for r in refs] == [(None, True), (None, False), (None, True)]  # 안쪽 경로가 꾸러미 밖이면 연결도 아니다; 주소 꼴(file:)은 바깥이다
+    runs = [run for p in iter_paragraphs(tree.body) for run in p.runs]
+    assert runs == [
+        ImageRef(None, cx=914400, cy=914400, is_linked=True),
+        UnknownGraphic("image_missing"),  # 꾸러미 밖으로 나가는 안쪽 경로 — 열지 않고, 그림이 있었다는 표시만
+        ImageRef(None, cx=914400, cy=914400, is_linked=True),  # 주소 꼴(file:)은 바깥이다
+    ]
     assert tree.images == ()

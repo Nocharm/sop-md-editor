@@ -4,11 +4,13 @@
 추가: 도형 id · 연결선이 붙은 도형(stCxn · endCxn) · 묶음 속 사진(geom "pic"). 좌표는 그림 왼쪽 위 기준 EMU.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
-from app.word.types import Shape, ShapeDrawing
+from app.word.types import Node, Shape, ShapeDrawing, get_shape_text
+
+ReadText = Callable[[Element], tuple[Node, ...]]  # w:txbxContent → 문단 · 표 나무(reader가 주는 읽기 — 도형 글도 글상자와 같은 규칙으로 읽는다)
 
 A = x.A_NS
 WPC = "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
@@ -32,7 +34,6 @@ PIC_PIC, PIC_SP_PR = f"{{{PIC}}}pic", f"{{{PIC}}}spPr"
 W_SZ = x.w("sz")
 
 MAX_ITEMS = 500  # 그림 하나에 남기는 도형 수 — 조작한 캔버스가 나무와 그리기 시간을 끝없이 늘리지 못하게(실사례 최대 27)
-MAX_TEXT_CHARS = 300  # 도형 하나의 글 길이 상한 — 흐름도 상자 글은 짧다
 MAX_GROUP_DEPTH = 8  # 묶음 안 묶음 깊이 상한
 MAX_ID_CHARS = 20
 ROT_UNIT = 60000  # a:xfrm rot 단위(1도 = 60000)
@@ -41,7 +42,7 @@ Transform = tuple[float, float, float, float]  # 바깥 좌표 = 안 좌표 × (
 _IDENTITY: Transform = (1.0, 1.0, 0.0, 0.0)
 
 
-def read_shape_drawing(drawing: Element, rel_targets: dict[str, str]) -> ShapeDrawing | None:
+def read_shape_drawing(drawing: Element, rel_targets: dict[str, str], read_text: ReadText) -> ShapeDrawing | None:
     """w:drawing 하나 → 도형 그림. 캔버스 · 묶음이 아니거나 도형이 하나도 없으면 None(보통 그림 · 글상자로 읽는다)."""
     frame = next((child for child in drawing if child.tag in (x.WP_INLINE, x.WP_ANCHOR)), None)
     if frame is None:
@@ -58,22 +59,50 @@ def read_shape_drawing(drawing: Element, rel_targets: dict[str, str]) -> ShapeDr
     if root.tag == WPG_WGP:
         # 맨 바깥 묶음은 제 틀이 그림 틀이다 — 자식 좌표(chOff · chExt)를 그림 크기(extent)에 맞춘다
         transform = _fit_group(root.find(f"{WPG_GRP_SP_PR}/{A_XFRM}"), (0, 0, width, height), _IDENTITY)
-    _read_children(root, transform, shapes, 0, rel_targets)
+    _read_children(root, transform, shapes, 0, rel_targets, read_text)
     return ShapeDrawing(width, height, tuple(shapes)) if shapes else None
 
 
-def _read_children(parent: Element, transform: Transform, shapes: list[Shape], depth: int, rel_targets: dict[str, str]) -> None:
+def read_lone_shape(drawing: Element, read_text: ReadText) -> tuple[ShapeDrawing | None, bool]:
+    """캔버스 · 묶음 밖에 홀로 떠 있는 도형(w:drawing 안 wps:wsp 하나) — (도형 그림 하나, 꾸밈이라 버렸는가).
+
+    글도 연결선도 없는 도형은 꾸밈(선 · 네모 표시)이라 버리고 센다. 연결선과 글이 있는 도형은 크기만 가진 그림 하나로 남긴다
+    (자리는 문서 쪽 위치라 읽지 않는다 — 연결선의 붙은 도형 id는 그대로 남아 이웃 낱개 도형과 id로 잇는다).
+    """
+    frame = next((child for child in drawing if child.tag in (x.WP_INLINE, x.WP_ANCHOR)), None)
+    extent = frame.find(x.WP_EXTENT) if frame is not None else None
+    wsp = next((n for n in drawing.iter() if n.tag == WPS_WSP), None)
+    if frame is None or extent is None or wsp is None:
+        return None, False
+    width, height = max(_read_int(extent, "cx"), 0), max(_read_int(extent, "cy"), 0)
+    shape = _read_shape(wsp, _IDENTITY, read_text, fallback_box=(0, 0, width, height))
+    if shape is None:
+        return None, False
+    if not shape.is_connector and not get_shape_text(shape):
+        return None, True
+    return ShapeDrawing(width, height, (shape,)), False
+
+
+def _read_children(
+    parent: Element, transform: Transform, shapes: list[Shape], depth: int, rel_targets: dict[str, str], read_text: ReadText
+) -> None:
     for child in parent:
         if len(shapes) >= MAX_ITEMS:
             return
         if child.tag == x.MC_ALTERNATE_CONTENT:
             picked = x.pick_alternative(child)
             if picked is not None:
-                _read_children(picked, transform, shapes, depth, rel_targets)
+                _read_children(picked, transform, shapes, depth, rel_targets, read_text)
         elif child.tag == WPS_WSP:
-            shape = _read_shape(child, transform)
+            shape = _read_shape(child, transform, read_text)
             if shape is not None:
                 shapes.append(shape)
+        elif child.tag.endswith("}graphicFrame"):
+            # 도형 틀 안의 차트 · 스마트아트 — 그리지 못하지만 그 자리에 있었다는 표시를 남긴다
+            uri = next((n.get("uri", "") for n in child.iter(x.A_GRAPHIC_DATA)), "")
+            box = _read_box(child.find(f"{{{A}}}xfrm") if child.find(f"{{{A}}}xfrm") is not None else child.find(f"{{{WPG}}}xfrm"), transform)
+            bx, by, bw, bh = box or (0, 0, 0, 0)
+            shapes.append(Shape("", "unknown:" + (uri.rsplit("/", 1)[-1][:30] or "graphic"), bx, by, bw, bh))
         elif child.tag == PIC_PIC:
             box = _read_box(child.find(f"{PIC_SP_PR}/{A_XFRM}"), transform)
             blip = next((n for n in child.iter() if n.tag == x.A_BLIP), None)
@@ -84,15 +113,17 @@ def _read_children(parent: Element, transform: Transform, shapes: list[Shape], d
             group_xfrm = child.find(f"{WPG_GRP_SP_PR}/{A_XFRM}")
             box = _read_raw_box(group_xfrm)
             if box is not None:
-                _read_children(child, _fit_group(group_xfrm, box, transform), shapes, depth + 1, rel_targets)
+                _read_children(child, _fit_group(group_xfrm, box, transform), shapes, depth + 1, rel_targets, read_text)
 
 
-def _read_shape(shape: Element, transform: Transform) -> Shape | None:
+def _read_shape(
+    shape: Element, transform: Transform, read_text: ReadText, fallback_box: tuple[int, int, int, int] | None = None
+) -> Shape | None:
     sp_pr = shape.find(WPS_SP_PR)
     if sp_pr is None:
         return None
     xfrm = sp_pr.find(A_XFRM)
-    box = _read_box(xfrm, transform)
+    box = _read_box(xfrm, transform) or fallback_box
     if box is None:
         return None
     geom_element = sp_pr.find(A_PRST_GEOM)
@@ -108,46 +139,24 @@ def _read_shape(shape: Element, transform: Transform) -> Shape | None:
     start = cnv.find(A_ST_CXN) if cnv is not None else None
     end = cnv.find(A_END_CXN) if cnv is not None else None
     content = shape.find(f"{WPS_TXBX}/{x.W_TXBX_CONTENT}")
-    text, size = _read_box_text(content) if content is not None else ("", 0)
+    nodes = read_text(content) if content is not None else ()
+    size = _read_font_size(content) if content is not None else 0
     return Shape(
         shape_id=ident.get("id", "")[:MAX_ID_CHARS] if ident is not None else "",
         geom=geom[:40], x=box[0], y=box[1], w=box[2], h=box[3],
         rot=round(_read_int(xfrm, "rot") / ROT_UNIT, 2) if xfrm is not None else 0.0,
         flip_h=_is_true(xfrm, "flipH"), flip_v=_is_true(xfrm, "flipV"),
         has_line=has_line, line_width=line_width, head_end=head, tail_end=tail,
-        is_connector=cnv is not None, text=text, font_size=size,
+        is_connector=cnv is not None, nodes=nodes, font_size=size,
         start_id=start.get("id", "")[:MAX_ID_CHARS] if start is not None else None,
         end_id=end.get("id", "")[:MAX_ID_CHARS] if end is not None else None,
     )
 
 
-def _read_box_text(content: Element) -> tuple[str, int]:
-    """글상자 글(문단은 줄 하나)과 처음 만난 글자 크기(반 포인트, 없으면 0)."""
-    lines: list[str] = []
-    size = 0
-    for paragraph in content.iter(x.W_P):
-        pieces: list[str] = []
-        for node in _iter_own(paragraph):
-            if node.tag == x.W_T:
-                pieces.append(node.text or "")
-            elif node.tag == x.W_TAB:
-                pieces.append(" ")
-            elif node.tag == x.W_BR:
-                pieces.append("\n")
-            elif node.tag == W_SZ and not size:
-                size = _read_int(node, x.W_VAL)
-        lines.append("".join(pieces))
-    text = "\n".join(lines).strip()
-    return text[:MAX_TEXT_CHARS], size
-
-
-def _iter_own(paragraph: Element) -> Iterator[Element]:
-    """문단 안 요소 — 안쪽 문단(글상자 속 글상자)은 제 차례에 따로 읽으므로 내려가지 않는다."""
-    for child in paragraph:
-        if child.tag == x.W_P:
-            continue
-        yield child
-        yield from _iter_own(child)
+def _read_font_size(content: Element) -> int:
+    """글상자에서 처음 만난 글자 크기(반 포인트) — 없으면 0."""
+    node = next((n for n in content.iter(W_SZ)), None)
+    return _read_int(node, x.W_VAL) if node is not None else 0
 
 
 def _fit_group(xfrm: Element | None, box: tuple[int, int, int, int], transform: Transform) -> Transform:

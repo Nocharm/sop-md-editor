@@ -258,10 +258,11 @@ def test_images_carry_size_hash_pixels_and_flags() -> None:
 def test_image_in_a_table_cell_and_a_missing_image_file() -> None:
     cell_pic = f"<w:tr><w:tc>{para(f.make_drawing_run('a.png'))}</w:tc></w:tr>"
     tree = read_body(f.make_grid_table(1, cell_pic) + para(f.make_drawing_run("gone.png")), media={"a.png": f.TINY_PNG})
-    # gone.png는 관계만 만들어 주지 않은 상태 — 문서에 관계 id가 없다
-    refs = [r for p in iter_paragraphs(tree.body) for r in p.runs if isinstance(r, ImageRef)]
+    # gone.png는 관계만 만들어 주지 않은 상태 — 문서에 관계 id가 없다. 버리지 않고 "그림이 있었다"는 표시를 남긴다
+    runs = [r for p in iter_paragraphs(tree.body) for r in p.runs]
 
-    assert [r.part for r in refs] == ["word/media/a.png", None]
+    assert [getattr(r, "part", r) for r in runs] == ["word/media/a.png", UnknownGraphic("image_missing")]
+    assert tree.counts.unknown_graphics == 1
     assert [i.part for i in tree.images] == ["word/media/a.png"]
 
 

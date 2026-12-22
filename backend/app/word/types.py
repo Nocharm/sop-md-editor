@@ -18,7 +18,8 @@ MAX_DOCUMENT_XML_BYTES = 24 * _MIB  # word/document.xml 풀린 크기
 MAX_XML_PART_BYTES = 8 * _MIB  # 그 밖 XML 부분(스타일 · 번호 · 머리말 · 각주 · 관계)의 풀린 크기
 MAX_XML_DEPTH = 200  # XML 요소 겹침 깊이 — 파이썬 재귀(약 1000틀) 안에서 읽기 · 변경 수락이 끝나게(표 하나 ≈ 3겹)
 MAX_XML_ELEMENTS = 1_500_000  # XML 부분 하나의 요소 수 — 나무가 메모리 한도(1 GiB) 안에서 지어지게(칸 10만 개 문서 ≈ 80만)
-MAX_IMAGE_BYTES = 32 * _MIB  # 읽어 나무에 싣는 그림 바이트의 합 — 결과를 부모로 보내는 피클이 한도 안에 들게
+MAX_IMAGE_BYTES = MAX_UNZIPPED_BYTES  # 읽어 나무에 싣는 그림 바이트의 합 — 풀린 합 한도 안이면 25 MiB 파일이 이것으로 거절되지 않는다(부모 메모리는 worker의 STRUCTURE 상한과 합쳐 맞춘다)
+MAX_TREE_NODES = 250_000  # 나무의 문단 + 칸 + 글 안 조각 수 — 구조 피클(약 60바이트/노드, worker.MAX_STRUCTURE_BYTES 16 MiB)이 한도 안에 들게 자식이 먼저 거절한다
 MAX_PATH_CHARS = 500  # 문단 · 표의 xml 경로 길이 — 깊이 겹친 문서에서 문단마다 긴 글이 곱으로 불지 않게
 MAX_STYLE_NAME_CHARS = 100
 MAX_HREF_CHARS = 2048
@@ -65,6 +66,7 @@ class WordLimits:
     max_xml_depth: int = MAX_XML_DEPTH
     max_xml_elements: int = MAX_XML_ELEMENTS
     max_image_bytes: int = MAX_IMAGE_BYTES
+    max_tree_nodes: int = MAX_TREE_NODES
 
 
 # --- 글 안(인라인) 조각 ---
@@ -117,7 +119,8 @@ class ImageRef:
 
 @dataclass(frozen=True)
 class Shape:
-    """도형 하나 — 좌표 · 크기는 그림 왼쪽 위 기준 EMU. geom "pic"은 도형 묶음 속 사진(part가 그림 파일)."""
+    """도형 하나 — 좌표 · 크기는 그림 왼쪽 위 기준 EMU. geom "pic"은 도형 묶음 속 사진(part가 그림 파일),
+    "unknown:<종류>"는 읽지 못한 그래픽 틀(차트 · 스마트아트 …)이 그 자리에 있다는 표시다."""
 
     shape_id: str  # wps:cNvPr id — 연결선의 start_id · end_id가 가리킨다(없으면 "")
     geom: str  # prstGeom 이름(rect · flowChartDecision · straightConnector1 …), 40자까지
@@ -133,7 +136,7 @@ class Shape:
     head_end: str = ""  # 선 시작 · 끝 모양(없으면 ""), 20자까지
     tail_end: str = ""
     is_connector: bool = False
-    text: str = ""  # 도형 안 글(문단은 "\n"), 300자까지
+    nodes: tuple["Node", ...] = ()  # 도형 안 글 — 글상자(TextBox)와 같은 문단 · 표 나무라 첨자 · 기호 · 자동 번호 · 줄 안 바꿈 하이픈이 그대로 산다(자르지 않는다)
     font_size: int = 0  # 처음 만난 글자 크기(반 포인트), 모르면 0
     start_id: str | None = None  # 연결선이 붙은 도형 id(stCxn) — 붙지 않았으면 None
     end_id: str | None = None  # endCxn
@@ -147,6 +150,16 @@ class ShapeDrawing:
     width: int
     height: int
     shapes: tuple[Shape, ...]
+
+
+@dataclass(frozen=True)
+class Placeholder:
+    """못 옮긴 조각의 자리 표시 — 글과 종류만 남긴다. source는 math(분수 · 근호 · 합 기호 … 수식) | field(결과 없이 닫힌 모르는 필드 · EQ),
+    kind는 수식 요소 이름(f · rad · nary …)이나 필드 이름(소문자), text는 안에서 읽은 글(없으면 "")."""
+
+    source: str
+    kind: str
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -169,7 +182,7 @@ class UnknownGraphic:
     kind: str
 
 
-Inline = Run | Break | NoteRef | ImageRef | DrawingRef | TextBox | UnknownGraphic
+Inline = Run | Break | NoteRef | ImageRef | DrawingRef | TextBox | UnknownGraphic | Placeholder
 
 
 # --- 블록 ---
@@ -225,6 +238,23 @@ class Table:
 Node = Paragraph | Table
 
 
+def get_shape_text(shape: Shape) -> str:
+    """도형 안 글을 줄글로 — 문단마다 한 줄, 기호 · 첨자는 글자 그대로(서식은 shape.nodes에서 본다)."""
+    lines: list[str] = []
+
+    def collect(nodes: tuple[Node, ...]) -> None:
+        for node in nodes:
+            if isinstance(node, Paragraph):
+                lines.append("".join(run.text for run in node.runs if isinstance(run, Run)))
+            else:
+                for row in node.rows:
+                    for cell in row.cells:
+                        collect(cell.nodes)
+
+    collect(shape.nodes)
+    return "\n".join(lines).strip()
+
+
 # --- 문서 ---
 
 
@@ -269,10 +299,15 @@ class TreeCounts:
     underline_runs: int = 0
     color_runs: int = 0
     equations: int = 0  # 수식(m:t) 글자 조각
-    unknown_graphics: int = 0
-    textboxes: int = 0
-    fields: int = 0  # 필드 코드(w:instrText) 수 — 결과 글은 보통 글로 있다
+    unknown_graphics: int = 0  # UnknownGraphic · "unknown:" 도형 · 파일이 없는 그림
+    textboxes: int = 0  # 글상자 · 도형 안 글 덩이
+    fields: int = 0  # 필드(begin) 수 — 결과 글은 보통 글로 있다
     page_breaks: int = 0
+    math_parts: int = 0  # 수식에서 글로 옮기지 못해 Placeholder로 남긴 조각
+    unknown_fields: int = 0  # 결과 없이 닫혀 Placeholder로 남긴 모르는 필드
+    unclosed_fields: int = 0  # 닫히지 않은 채 문단이 끝난 필드(코드 구간의 글은 버렸다)
+    decorative_shapes: int = 0  # 글도 연결선도 사진도 없어 버린 도형(꾸밈)
+    empty_tables: int = 0  # 행이 모두 지워져 노드를 내지 않은 표
 
 
 @dataclass(frozen=True)

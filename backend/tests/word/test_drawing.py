@@ -1,7 +1,7 @@
 """도형 읽기 — 캔버스 · 묶음 · 연결선 양 끝(stCxn · endCxn) · 묶음 속 사진 · 한도."""
 
 from app.word import drawing as dw
-from app.word.types import DrawingRef
+from app.word.types import DrawingRef, get_shape_text
 from tests.word import docx_factory as f
 from tests.word import shapes
 from tests.word.helpers import iter_paragraphs, read_body
@@ -21,7 +21,7 @@ def test_canvas_shapes_keep_geometry_text_and_connectors() -> None:
     assert (drawing.width, drawing.height) == f.FLOW_SIZE
     boxes = [s for s in drawing.shapes if not s.is_connector]
     lines = [s for s in drawing.shapes if s.is_connector]
-    assert [(s.geom, s.text) for s in boxes][:3] == [("roundRect", "공정 시작"), ("flowChartProcess", "7.1.1 장비 상태 확인"), ("flowChartDecision", "이상 있음?")]
+    assert [(s.geom, get_shape_text(s)) for s in boxes][:3] == [("roundRect", "공정 시작"), ("flowChartProcess", "7.1.1 장비 상태 확인"), ("flowChartDecision", "이상 있음?")]
     assert (boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h) == (1143000, 0, 1828800, 457200)
     assert len(lines) == 4 and all(s.tail_end == "triangle" and s.head_end == "" for s in lines)
 
@@ -75,7 +75,7 @@ def test_line_without_arrow_head_and_borderless_label() -> None:
     (drawing,) = drawings(read_body(canvas_paragraph(xml)))
 
     line = [s for s in drawing.shapes if s.is_connector][0]
-    label = [s for s in drawing.shapes if s.text == "예"][0]
+    label = [s for s in drawing.shapes if get_shape_text(s) == "예"][0]
     assert (line.head_end, line.tail_end) == ("", "")
     assert label.has_line is False
 
@@ -88,7 +88,7 @@ def test_picture_inside_a_group_is_kept_and_listed_among_the_images() -> None:
     (drawing,) = drawings(tree)
     pics = [s for s in drawing.shapes if s.geom == "pic"]
     assert [(s.part, s.w, s.h) for s in pics] == [("word/media/photo1.png", 3600000, 2400000)]
-    assert [s.text for s in drawing.shapes if s.geom != "pic"] == ["밸브 A", ""]
+    assert [get_shape_text(s) for s in drawing.shapes if s.geom != "pic"] == ["밸브 A", ""]
     assert [i.part for i in tree.images] == ["word/media/photo1.png"]
 
 
@@ -105,13 +105,13 @@ def shapes_group_with_photo() -> str:
     )
 
 
-def test_shape_count_and_text_length_are_capped() -> None:
+def test_shape_count_is_capped_and_text_is_not() -> None:
     many = "".join(shapes.shape(n, "rect", (n * 10, 0, 5, 5), "x" * 1000) for n in range(dw.MAX_ITEMS + 50))
 
     (drawing,) = drawings(read_body(canvas_paragraph(many)))
 
     assert len(drawing.shapes) == dw.MAX_ITEMS
-    assert len(drawing.shapes[0].text) == dw.MAX_TEXT_CHARS
+    assert len(get_shape_text(drawing.shapes[0])) == 1000  # 글은 자르지 않는다 — 잘리면 글이 조용히 사라진다
 
 
 def test_groups_nested_beyond_the_depth_limit_are_ignored() -> None:
@@ -124,7 +124,7 @@ def test_groups_nested_beyond_the_depth_limit_are_ignored() -> None:
 
     (drawing,) = drawings(read_body(canvas_paragraph(top + xml)))
 
-    assert [s.text for s in drawing.shapes] == ["바깥 상자"]
+    assert [get_shape_text(s) for s in drawing.shapes] == ["바깥 상자"]
 
 
 def test_hostile_numbers_in_a_shape_do_not_raise() -> None:
@@ -135,4 +135,4 @@ def test_hostile_numbers_in_a_shape_do_not_raise() -> None:
 
     (drawing,) = drawings(read_body(canvas_paragraph(xml + shapes.shape(2, "rect", (0, 0, 5, 5), "정상"))))
 
-    assert [s.text for s in drawing.shapes if s.text] == ["정상"]
+    assert [get_shape_text(s) for s in drawing.shapes if get_shape_text(s)] == ["정상"]

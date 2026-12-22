@@ -53,12 +53,15 @@ class _RevisionAcceptor:
         self.counts = _Counts()
         self.move_names: set[str] = set()
         self.move_to_count = 0
+        self.muted = 0  # > 0이면 세지 않는다 — mc:AlternateContent의 Fallback은 Choice와 같은 글이라 한 번만 센다
 
     def accept(self, parent: Element) -> None:
         holds_marks = parent.tag in _REVISION_MARK_HOLDERS
+        children = list(parent)
         kept: list[Element] = []
+        carry: list[Element] = []  # 문단 기호만 지운 문단의 내용 — 다음 문단 앞에 합친다
         changed = False
-        for child in parent:
+        for index, child in enumerate(children):
             tag = child.tag
             if holds_marks and tag in _TRACKED_CHANGE_TAGS:
                 changed = True  # 문단 기호 · 행의 표지 — 문단 · 행을 어떻게 할지는 그 위에서 정했다
@@ -68,20 +71,55 @@ class _RevisionAcceptor:
                 continue
             is_mark_deleted = tag == x.W_P and _is_paragraph_mark_deleted(child)
             self._count_marks(child, tag)
-            self.accept(child)
+            self._accept_inside(child, tag)
             if tag in _UNWRAPPED_REVISION_TAGS:
                 if tag == x.W_INS:
-                    self.counts.insertions += 1
+                    self._count("insertions")
                 else:
-                    self.move_to_count += 1
+                    self.move_to_count += 0 if self.muted else 1
                 kept.extend(child)
                 changed = True
-            elif is_mark_deleted and not _has_visible_content(child):
-                changed = True
+            elif is_mark_deleted:
+                # Word는 지운 문단 기호 앞 글을 다음 문단 앞에 붙인다(다음 문단의 모양을 따른다) — 번호도 다음 문단의 것 하나만 남는다.
+                # 다음이 문단이 아니면(표 · 끝) 글이 있는 문단은 그대로 두고, 글이 없는 문단은 지우되 필드 표지 run은 다음 문단으로 넘긴다
+                following = children[index + 1] if index + 1 < len(children) else None
+                content = [el for el in child if el.tag != x.W_PPR]
+                if following is not None and following.tag == x.W_P:
+                    carry.extend(content)
+                    changed = True
+                elif _has_visible_content(child):
+                    kept.append(child)
+                else:
+                    carry.extend(el for el in content if _has_field_char(el))
+                    changed = True
             else:
+                if tag == x.W_P and carry:
+                    child[_content_start(child) : _content_start(child)] = carry
+                    carry = []
+                    changed = True
                 kept.append(child)
+        if carry:
+            # 뒤따를 문단이 없다 — 필드 표지가 사라져 번호 · 목차 판정이 어긋나지 않게 빈 문단으로 남긴다
+            tail = Element(x.W_P)
+            tail.extend(carry)
+            kept.append(tail)
+            changed = True
         if changed:
             parent[:] = kept
+
+    def _accept_inside(self, child: Element, tag: object) -> None:
+        if tag != x.MC_ALTERNATE_CONTENT:
+            self.accept(child)
+            return
+        for alternative in child:
+            is_fallback = alternative.tag == x.MC_FALLBACK and child.find(x.MC_CHOICE) is not None
+            self.muted += is_fallback
+            self.accept(alternative)
+            self.muted -= is_fallback
+
+    def _count(self, name: str, amount: int = 1) -> None:
+        if not self.muted:
+            setattr(self.counts, name, getattr(self.counts, name) + amount)
 
     def _count_marks(self, child: Element, tag: object) -> None:
         """문단 기호 · 행 표지의 변경을 센다 — 글 쪽에 같은 변경이 없을 때만(빈 줄을 지운 것처럼 표지가 그 변경의 전부일 때).
@@ -89,32 +127,32 @@ class _RevisionAcceptor:
         if tag == x.W_P:
             marks = _read_paragraph_marks(child)
             if x.W_DEL in marks and not _has_tracked_content(child, _DROPPED_REVISION_TAGS):
-                self.counts.deletions += 1
+                self._count("deletions")
             if x.W_INS in marks and not _has_tracked_content(child, _UNWRAPPED_REVISION_TAGS):
-                self.counts.insertions += 1
+                self._count("insertions")
         elif tag == x.W_TR and _has_mark(child, x.W_TR_PR, x.W_INS) and not _has_tracked_content(
             child, _UNWRAPPED_REVISION_TAGS | {x.W_CELL_INS}
         ):
-            self.counts.insertions += 1
+            self._count("insertions")
 
     def _drops(self, child: Element, tag: object) -> bool:
         """child를 내용째 지우는가 — 센 값도 여기서 더한다."""
         if tag in _DROPPED_REVISION_TAGS:
-            self.counts.deletions += tag == x.W_DEL  # 이동 전 자리(moveFrom)는 이동으로 센다
+            self._count("deletions", int(tag == x.W_DEL))  # 이동 전 자리(moveFrom)는 이동으로 센다
             return True
         if tag in _RANGE_MARK_TAGS:
             name = child.get(x.W_NAME)
-            if name and tag in (x.W_MOVE_FROM_RANGE_START, x.W_MOVE_TO_RANGE_START):
+            if name and tag in (x.W_MOVE_FROM_RANGE_START, x.W_MOVE_TO_RANGE_START) and not self.muted:
                 self.move_names.add(name)
             return True
         if tag in _FORMAT_CHANGE_TAGS:
-            self.counts.format_changes += 1
+            self._count("format_changes")
             return True
         if tag == x.W_CELL_INS:
-            self.counts.insertions += 1  # 칸은 남기고 표지만 지운다
+            self._count("insertions")  # 칸은 남기고 표지만 지운다
             return True
         if (tag == x.W_TR and _has_mark(child, x.W_TR_PR, x.W_DEL)) or (tag == x.W_TC and _has_mark(child, x.W_TC_PR, x.W_CELL_DEL)):
-            self.counts.deletions += 1
+            self._count("deletions")
             return True
         return False
 
@@ -141,6 +179,16 @@ def _is_paragraph_mark_deleted(paragraph: Element) -> bool:
     p_pr = paragraph.find(x.W_PPR)
     r_pr = p_pr.find(x.W_RPR) if p_pr is not None else None
     return r_pr is not None and any(mark.tag in _DROPPED_REVISION_TAGS for mark in r_pr)
+
+
+def _has_field_char(element: Element) -> bool:
+    """필드 표지(begin · separate · end)가 든 run인가."""
+    return any(node.tag == x.W_FLD_CHAR for node in element.iter())
+
+
+def _content_start(paragraph: Element) -> int:
+    """문단 안에서 속성(w:pPr) 뒤 첫 자리."""
+    return 1 if len(paragraph) and paragraph[0].tag == x.W_PPR else 0
 
 
 def _has_visible_content(paragraph: Element) -> bool:

@@ -12,6 +12,7 @@ import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from io import BytesIO
+from urllib.parse import unquote
 from xml.etree.ElementTree import Element, ParseError, fromstring
 from xml.parsers import expat
 
@@ -39,6 +40,8 @@ DRM_MARK = b"DRM"
 DRM_HEAD_BYTES = 64  # DRM 글자를 찾는 앞머리 길이 — 본문 어딘가의 우연한 "DRM"을 집지 않게 짧게 둔다
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _ENCRYPTED_FLAG = 0x1  # zip 일반 목적 비트 0 — 항목 암호화
+# STORED · DEFLATED만 받는다 — bz2 · LZMA는 풀 때 쓰는 메모리 · 시간이 선언 크기와 따로 놀아(압축 폭탄) 한도로 막기 어렵고 Word는 쓰지 않는다
+_ALLOWED_COMPRESSION = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,8 @@ def open_package(data: bytes, limits: WordLimits) -> zipfile.ZipFile:
         raise WordRejected(PDF)
     try:
         archive = zipfile.ZipFile(BytesIO(data))
+    except NotImplementedError as error:
+        raise WordRejected(INVALID_FORMAT, "zip_version") from error  # 이 zipfile이 모르는 zip 버전
     except (zipfile.BadZipFile, ValueError, EOFError, OverflowError) as error:
         # 보호를 푼 사본을 올리라고 알릴 수 있게 손상과 DRM을 가른다
         raise WordRejected(DRM_MARKED if DRM_MARK in data[:DRM_HEAD_BYTES] else NOT_ZIP) from error
@@ -98,6 +103,8 @@ def _check_entries(archive: zipfile.ZipFile, limits: WordLimits) -> None:
     for entry in entries:
         if entry.flag_bits & _ENCRYPTED_FLAG:
             raise WordRejected(ENCRYPTED)
+        if entry.compress_type not in _ALLOWED_COMPRESSION:
+            raise WordRejected(UNSAFE_ZIP, "compression")
         if _is_unsafe_entry(entry, limits):
             raise WordRejected(UNSAFE_ZIP, "entry")
         # 같은(대소문자만 다른) 이름이 둘이면 어느 쪽을 읽느냐에 따라 보이는 글이 갈린다 — 가려 읽는 속임수라 받지 않는다
@@ -149,6 +156,9 @@ def parse_xml(content: bytes, limits: WordLimits) -> Element:
         return fromstring(content)  # 앞 훑기가 DTD를 거절한 뒤라 엔티티가 닿지 않는다
     except ParseError as error:
         raise WordRejected(INVALID_XML) from error
+    except (LookupError, ValueError, UnicodeError) as error:
+        # 선언한 인코딩을 모르거나(euc-kr · utf-7 선언) 그 인코딩으로 풀 수 없다 — 날 예외 대신 까닭 코드로
+        raise WordRejected(INVALID_XML, "encoding") from error
 
 
 def _scan_xml(content: bytes, limits: WordLimits) -> None:
@@ -181,11 +191,27 @@ def _scan_xml(content: bytes, limits: WordLimits) -> None:
         parser.Parse(content, True)
     except expat.ExpatError as error:
         raise WordRejected(INVALID_XML) from error
+    except (LookupError, ValueError, UnicodeError) as error:
+        raise WordRejected(INVALID_XML, "encoding") from error
 
 
-def load_part(archive: zipfile.ZipFile, name: str, limits: WordLimits) -> Part:
+def find_main_part(archive: zipfile.ZipFile, limits: WordLimits) -> str:
+    """본문 부품 이름 — _rels/.rels의 officeDocument 관계를 따른다(Word for the web · SharePoint는 document2.xml로 저장한다).
+    관계가 없거나 그 파일이 없으면 word/document.xml."""
+    content = read_entry(archive, ooxml.ROOT_RELS_PART, limits.max_xml_part_bytes)
+    if content is not None:
+        for element in parse_xml(content, limits).findall(ooxml.PKG_RELATIONSHIP):
+            kind = element.get("Type", "").rsplit("/", 1)[-1]
+            if kind == "officeDocument" and element.get("TargetMode") != "External":
+                target = resolve_target("", element.get("Target", ""))
+                if target is not None and target in archive.NameToInfo:
+                    return target
+    return ooxml.DOCUMENT_PART
+
+
+def load_part(archive: zipfile.ZipFile, name: str, limits: WordLimits, *, max_bytes: int | None = None) -> Part:
     """관계로 이어진 부분 — 없거나 못 읽으면 글이 조용히 빠지지 않도록 거절한다."""
-    max_bytes = limits.max_document_xml_bytes if name == ooxml.DOCUMENT_PART else limits.max_xml_part_bytes
+    max_bytes = limits.max_xml_part_bytes if max_bytes is None else max_bytes
     content = read_entry(archive, name, max_bytes)
     if content is None:
         raise WordRejected(INVALID_FORMAT, "part_missing")
@@ -216,7 +242,7 @@ def load_relationships(archive: zipfile.ZipFile, part_name: str, limits: WordLim
 
 def resolve_target(part_name: str, target: str) -> str | None:
     """관계 대상 → zip 안 경로. "/"로 시작하면 패키지 루트 기준, 아니면 원본 부분의 폴더 기준 — 꾸러미 밖으로 나가는 경로는 None."""
-    path = target.split("#", 1)[0]
+    path = unquote(target.split("#", 1)[0])  # 한글 파일 이름은 관계에 %EA%B7%B8…로 적히고 zip 항목 이름은 풀린 글이다
     if path.startswith("/"):
         resolved = posixpath.normpath(path.lstrip("/"))
     else:

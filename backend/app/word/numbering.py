@@ -70,6 +70,7 @@ class ParaNumber:
 
 @dataclass(frozen=True)
 class ParaStyle:
+    run_props: tuple[Element, ...]  # 문단 스타일 사슬의 글자 서식(w:rPr) — 먼저 부모, 마지막이 자기 스타일. 이 문단의 모든 run의 바탕이다
     heading_level: int | None
     number: ParaNumber | None
     is_caption: bool
@@ -84,6 +85,8 @@ class NumLevel:
     text: str  # lvlText — "%1.%2"처럼 수준 자리를 담는다
     suffix: str  # 번호와 글 사이에 넣을 글자(탭 · 공백은 공백 하나, nothing이면 없음)
     style_id: str | None  # 이 수준에 묶인 문단 스타일(제목 스타일 번호)
+    restart_after: int | None = None  # w:lvlRestart — 이 번호(1부터 센 수준)의 문단이 올 때만 다시 센다, 0이면 다시 세지 않는다. None이면 위 수준 어느 것이든
+    is_legal: bool = False  # w:isLgl — 윗수준 번호도 모두 숫자(1 · 2 · 3)로 보인다
 
 
 @dataclass(frozen=True)
@@ -113,7 +116,7 @@ class Numbering:
         label = self._take_label(instance, spec, level, number.num_id)
         refs = [int(n) - 1 for n in _LEVEL_REF_RE.findall(spec.text)]
         is_clause_text = _CLAUSE_TEXT_RE.fullmatch(spec.text) is not None and all(
-            instance.levels[r].fmt in ("decimal", "decimalZero") for r in refs if r in instance.levels
+            spec.is_legal or instance.levels[r].fmt in ("decimal", "decimalZero") for r in refs if r in instance.levels
         )
         has_clause_below = any(
             key > level and _CLAUSE_DEEP_RE.fullmatch(other.text) is not None for key, other in instance.levels.items()
@@ -133,11 +136,16 @@ class Numbering:
         else:
             counters[level] = counters[level] + 1 if level in counters else spec.start
         for deeper in [key for key in counters if key > level]:
-            del counters[deeper]  # 위 수준이 나아가면 아래 수준은 처음부터 다시 센다
+            # 위 수준이 나아가면 아래 수준은 처음부터 다시 센다 — lvlRestart가 있으면 그 수준(1부터) 이하가 올 때만, 0이면 다시 세지 않는다
+            restart = instance.levels[deeper].restart_after if deeper in instance.levels else None
+            if restart is None or (restart > 0 and level + 1 <= restart):
+                del counters[deeper]
         if spec.fmt == "bullet":
             label = _pick_bullet(spec.text)
         else:
-            label = _LEVEL_REF_RE.sub(lambda ref: _format_level(instance, counters, int(ref.group(1)) - 1), spec.text)
+            label = _LEVEL_REF_RE.sub(
+                lambda ref: _format_level(instance, counters, int(ref.group(1)) - 1, as_decimal=spec.is_legal), spec.text
+            )
         return label + spec.suffix if has_visible_char(label) else ""
 
 
@@ -155,13 +163,13 @@ def _pick_style_level(instance: NumInstance, number: ParaNumber) -> int:
     return next((linked[style_id] for style_id in ancestors if style_id in linked), 0)
 
 
-def _format_level(instance: NumInstance, counters: dict[int, int], level: int) -> str:
+def _format_level(instance: NumInstance, counters: dict[int, int], level: int, *, as_decimal: bool = False) -> str:
     spec = instance.levels.get(level)
     if spec is None:
         return ""
     # 아직 쓰이지 않은 위 수준은 Word처럼 시작 값으로 보이고, 보인 값은 센 것으로 남긴다 — 남기지 않으면 뒤에 오는
     # 위 수준 문단(장을 넘기는 숨긴 빈 문단)이 시작 값을 다시 받아 다음 장의 단계가 앞 장 번호로 나온다
-    return _format_number(counters.setdefault(level, spec.start), spec.fmt)
+    return _format_number(counters.setdefault(level, spec.start), "decimal" if as_decimal and spec.fmt != "bullet" else spec.fmt)
 
 
 def _format_number(value: int, fmt: str) -> str:
@@ -218,7 +226,7 @@ def load_styles(archive: zipfile.ZipFile, relationships: Iterable[Relationship],
             name_element, based_on, p_pr = element.find(x.W_NAME), element.find(x.W_BASED_ON), element.find(x.W_PPR)
             styles[style_id] = Style(
                 style_id=style_id,
-                kind=element.get(x.W_TYPE, ""),
+                kind=element.get(x.W_TYPE, "paragraph"),  # w:type을 안 적으면 문단 스타일
                 name=name_element.get(x.W_VAL, "") if name_element is not None else "",
                 based_on=based_on.get(x.W_VAL) if based_on is not None else None,
                 outline_level=read_outline_level(p_pr),
@@ -266,8 +274,7 @@ def load_numbering(
                     continue
                 redefined = override.find(x.W_LVL)
                 if redefined is not None:
-                    levels[level] = _read_level(redefined)
-                    restarts[level] = levels[level].start
+                    levels[level] = _read_level(redefined)  # 모양만 바꾼다 — 다시 시작은 startOverride가 있을 때만
                 start = override.find(x.W_START_OVERRIDE)
                 if start is not None:
                     restarts[level] = _read_number_start(start)
@@ -282,13 +289,15 @@ def _read_abstract_id(num: Element) -> str:
 
 def _read_level_index(element: Element) -> int | None:
     value = element.get(x.W_ILVL, "")
-    return int(value) if value.isdigit() and len(value) <= 3 and int(value) < MAX_NUMBER_LEVELS else None
+    return int(value) if x.is_digits(value, 3) and int(value) < MAX_NUMBER_LEVELS else None
 
 
 def _read_level(level: Element) -> NumLevel:
     fmt, text, suffix, style = (
         level.find(x.W_NUM_FMT), level.find(x.W_LVL_TEXT), level.find(x.W_SUFF), level.find(x.W_PSTYLE),
     )
+    restart = level.find(x.W_LVL_RESTART)
+    restart_value = restart.get(x.W_VAL, "") if restart is not None else ""
     return NumLevel(
         start=_read_number_start(level.find(x.W_START)),
         # numFmt가 없으면(새 형식을 mc:AlternateContent로 감싼 경우 포함) 숫자다
@@ -296,6 +305,8 @@ def _read_level(level: Element) -> NumLevel:
         text=text.get(x.W_VAL, "")[:MAX_LEVEL_TEXT_CHARS] if text is not None else "",
         suffix="" if suffix is not None and suffix.get(x.W_VAL) == "nothing" else " ",
         style_id=style.get(x.W_VAL) if style is not None else None,
+        restart_after=int(restart_value) if x.is_digits(restart_value, 3) else None,
+        is_legal=x.is_on(level.find(x.W_IS_LGL)),
     )
 
 
@@ -306,7 +317,7 @@ def _read_number_start(element: Element | None) -> int:
 def read_outline_level(p_pr: Element | None) -> int | None:
     element = p_pr.find(x.W_OUTLINE_LVL) if p_pr is not None else None
     value = element.get(x.W_VAL, "") if element is not None else ""
-    return int(value) if value.isdigit() and len(value) <= 3 else None
+    return int(value) if x.is_digits(value, 3) else None
 
 
 def read_num_ref(p_pr: Element | None) -> NumRef | None:
@@ -318,7 +329,7 @@ def read_num_ref(p_pr: Element | None) -> NumRef | None:
     level_value = level.get(x.W_VAL, "") if level is not None else ""
     return NumRef(
         num_id=num_id.get(x.W_VAL) if num_id is not None else None,
-        level=int(level_value) if level_value.isdigit() and len(level_value) <= 3 else None,
+        level=int(level_value) if x.is_digits(level_value, 3) else None,
     )
 
 
@@ -352,6 +363,7 @@ def read_para_style(paragraph: Element, styles: dict[str, Style]) -> ParaStyle:
         heading_level = outline + 1 if outline is not None and outline < 9 else None
     number = _read_para_number(read_num_ref(p_pr), style_id, chain)
     return ParaStyle(
+        run_props=tuple(style.rpr for style in reversed(chain) if style.rpr is not None and style.kind == "paragraph"),
         heading_level=heading_level, number=number, is_caption=name == "caption",
         is_toc=_TOC_STYLE_RE.fullmatch(name) is not None, name=raw_name[:MAX_STYLE_NAME_CHARS],
     )
