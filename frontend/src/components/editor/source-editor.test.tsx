@@ -862,6 +862,17 @@ describe("SourceEditor — language switch", () => {
     expect(onOpenSource).toHaveBeenCalledWith("en", 7, expect.any(Number));
   });
 
+  it("does not start to freeze while it is on its way to the other language", async () => {
+    let answer: (response: Response) => void = () => {};
+    stubApi({ [buildPairLineKey("ko", "en", 0)]: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, actions: ["freeze"] });
+    await clickTestId("lang-tab-en");
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(true);
+    await act(async () => answer(json(500, {})));
+    await settle();
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(false);
+  });
+
   it("stays when the flush fails", async () => {
     const fetchMock = stubApi({ [SAVE]: REFUSED });
     const onOpenSource = vi.fn();

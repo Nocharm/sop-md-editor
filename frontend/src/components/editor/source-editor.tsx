@@ -190,6 +190,7 @@ export function SourceEditor({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
+  const [isRevisionBusy, setIsRevisionBusy] = useState(false); // 판 단추를 누른 때부터 답까지
   const [isSideShown, setIsSideShown] = useState(true);
   const ownSideWork = useSideWork(revisionId, source.lang, requestedThreadId !== null);
   const side = sideWork ?? ownSideWork;
@@ -231,6 +232,7 @@ export function SourceEditor({
   const otherLang = pickOtherLang(langs, source.lang);
   useLangShortcut(otherLang ? () => handleSelectTab(otherLang) : null); // 두 언어일 때만 Alt+L을 잡는다
   const isReadOnly = autosave.state === "readonly";
+  const isMoveBlocked = isSwitching || isRevisionBusy || isFreezing; // 다른 언어로 옮기지 않는다 — 얼리는 잠금은 이 편집기의 것이라 거기까지 가지 못한다. 얼린 뒤에도 이 편집기가 내려갈 때까지(isFreezing)
   const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
   const { overview } = review;
   const round = overview ? review.round : revision.review.round; // 읽기 전에는 판이 준 요약으로
@@ -298,7 +300,7 @@ export function SourceEditor({
 
   // 친 글을 먼저 서버에 — 짝 줄은 저장된 글로 찾고(D25), 떠나는 편집기의 글을 잃지 않게. 못 보내면 까닭과 함께 머문다. 옮긴 뒤에는 바쁜 채로 둔다(이 편집기가 내려간다)
   async function runSwitch(move: () => Promise<void>) {
-    if (isSwitching) return;
+    if (isMoveBlocked) return;
     setIsSwitching(true);
     setSwitchFailure(null);
     const saved = await autosave.flush();
@@ -487,7 +489,7 @@ export function SourceEditor({
               langs={langs}
               addable={revision.addable_langs}
               current={source.lang}
-              busy={isSwitching}
+              busy={isMoveBlocked}
               onSelect={handleSelectTab}
               onAdd={handleAddLang}
             />
@@ -513,6 +515,8 @@ export function SourceEditor({
               onOpenedNext={onOpenedNext}
               onSelectBlocker={handleSelectBlocker}
               onFreezing={setIsFreezing}
+              onBusy={setIsRevisionBusy}
+              isBlocked={isSwitching}
               onViewThreads={handleViewThreads}
               menuItems={menuItems}
             />

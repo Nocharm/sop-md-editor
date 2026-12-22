@@ -199,6 +199,63 @@ describe("RevisionEditorPage — freezing", () => {
     expect(findEditor()).not.toBe(before);
     expect(findEditor().state.doc.toString()).toBe(server.source);
   });
+
+  /** 두 언어 판의 얼리기 — 의견 읽기 · 얼리기 · 얼린 판 읽기의 답을 시험이 쥔다 */
+  function holdFreeze() {
+    const held: Record<"threads" | "freeze" | "frozen", (response: Response) => void> = { threads: () => {}, freeze: () => {}, frozen: () => {} };
+    const hold = (name: keyof typeof held) => new Promise<Response>((resolve) => (held[name] = resolve));
+    const makeState = (state: RevisionDetail["state"]): RevisionDetail => ({ ...makeRevision(["ko", "en"], []), state, actions: state === "draft" ? ["freeze"] : ["unfreeze"] });
+    let reads = 0;
+    stubPage({
+      [REVISION]: () => ((reads += 1) === 1 ? json(200, makeState("draft")) : hold("frozen")),
+      "GET /api/revisions/7/review/threads": () => hold("threads"),
+      "POST /api/revisions/7/freeze": () => hold("freeze"),
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
+      "GET /api/revisions/7/pair-line?from=ko&to=en&line=0": () => json(200, { line: 0, found: true }),
+    });
+    const answer = async (name: keyof typeof held, response: Response) => {
+      await act(async () => held[name](response));
+      await settle();
+    };
+    return { answer, makeState };
+  }
+
+  /** 다른 언어로 갈 길이 모두 막혔는가 — Alt+L은 받되 아무 일도 하지 않고, 글자(¬)도 넣지 않는다 */
+  async function isHeldHere(): Promise<boolean> {
+    const event = new KeyboardEvent("keydown", { key: "¬", code: "KeyL", altKey: true, bubbles: true, cancelable: true });
+    await act(async () => findEditor().contentDOM.dispatchEvent(event));
+    await settle();
+    const isDisabled = ["lang-tab-en", "lang-tab-pairs"].every((id) => findTestId<HTMLButtonElement>(id).disabled);
+    return isDisabled && event.defaultPrevented && navigation.push.mock.calls.length === 0;
+  }
+
+  it("stays in this language from the press until the frozen revision is drawn — what is typed in the other one could not be saved", async () => {
+    const { answer, makeState } = holdFreeze();
+    await renderUi(<RoutedPage />);
+    await clickTestId("revision-action-freeze");
+    expect(await isHeldHere()).toBe(true); // 의견을 읽는 사이 — 아직 잠그지 않았지만 곧 얼린다
+    await answer("threads", json(200, { versions: { ko: 1, en: 1 }, threads: [] }));
+    expect(await isHeldHere()).toBe(true);
+    await answer("freeze", json(200, makeState("frozen")));
+    expect(await isHeldHere()).toBe(true); // 얼었지만 화면은 아직 초안이다
+    await answer("frozen", json(200, makeState("frozen")));
+    await clickTestId("lang-tab-en");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(findEditor().state.doc.toString()).toBe(SOURCE.source);
+  });
+
+  it("goes to the other language again once it asked about open comments, or was refused", async () => {
+    const { answer } = holdFreeze();
+    await renderUi(<RoutedPage />);
+    await clickTestId("revision-action-freeze");
+    await answer("threads", json(200, { versions: { ko: 1, en: 1 }, threads: [makeThread(21)] }));
+    expect(findTestId<HTMLButtonElement>("lang-tab-en").disabled).toBe(false);
+    await clickTestId("freeze-open-threads-confirm");
+    expect(await isHeldHere()).toBe(true);
+    await answer("freeze", json(409, { detail: { code: "checks_blocking", issues: [{ lang: "en", code: "freeze_rev", line: 0, args: {} }] } }));
+    await clickTestId("freeze-blocked-item-0");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+  });
 });
 
 describe("RevisionEditorPage — leaving with text that is not saved yet", () => {

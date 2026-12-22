@@ -1,4 +1,4 @@
-// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기). 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이 있으면 묻고(D38), 원문을 잠근 채 한 번 더 저장한 뒤 얼리고, 막는 검사는 막힘 창으로 보인다.
+// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기). 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이 있으면 묻고(D38), 원문을 잠근 채 한 번 더 저장한 뒤 얼리고, 막는 검사는 막힘 창으로 보인다. 누른 때부터 답까지는 부르는 쪽에 알려 언어를 옮기지 못하게 한다.
 "use client";
 
 import { useState } from "react";
@@ -41,6 +41,8 @@ interface RevisionActionsProps {
   onOpenedNext: (revisionId: number) => void;
   onSelectBlocker: (blocker: FreezeBlocker) => void;
   onFreezing?: (isFreezing: boolean) => void; // 얼리는 동안 원문을 잠그라고 — 얼린 뒤에는 풀라고 하지 않는다(판이 다시 읽혀 편집기가 새로 뜰 때까지)
+  onBusy?: (isBusy: boolean) => void; // 누른 때부터 답까지 — 그 사이 다른 언어로 옮기면 잠금은 떠난 편집기에만 있어, 거기 친 글이 얼린 판에 막힌다
+  isBlocked?: boolean; // 부르는 쪽이 다른 언어로 옮기는 중 — 시작하지 않는다
   onViewThreads?: (open: readonly ThreadView[]) => void; // 얼리기 앞의 "의견 보기" — 안 닫힌 의견(두 언어)으로 간다
   menuItems?: readonly RevisionMenuItem[]; // split에서만
   testIdSuffix?: string; // 한 화면에 판이 여럿일 때 단추 이름을 가른다
@@ -56,6 +58,8 @@ export function RevisionActions({
   onOpenedNext,
   onSelectBlocker,
   onFreezing,
+  onBusy,
+  isBlocked = false,
   onViewThreads,
   menuItems = NO_ITEMS,
   testIdSuffix,
@@ -65,18 +69,24 @@ export function RevisionActions({
   const [dialog, setDialog] = useState<ActionDialog | null>(null);
   const [note, setNote] = useState<ActionNote | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const isDisabled = isBusy || isBlocked;
 
-  async function handleFreeze() {
+  async function runBusy(run: () => Promise<void>) {
     setIsBusy(true);
-    setNote(null);
+    onBusy?.(true);
     try {
-      if (!(await saveTyping())) return;
-      const open = await readOpenThreads();
-      if (open.error !== null || open.threads.length > 0) setDialog({ type: "open-threads", ...open });
-      else await freeze();
+      await run();
     } finally {
       setIsBusy(false);
+      onBusy?.(false);
     }
+  }
+
+  async function handleFreeze() {
+    if (!(await saveTyping())) return;
+    const open = await readOpenThreads();
+    if (open.error !== null || open.threads.length > 0) setDialog({ type: "open-threads", ...open });
+    else await freeze();
   }
 
   // 저장하지 못하면 까닭을 보이고 false — flush가 없는 화면(판 목록)에는 친 글이 없다
@@ -114,30 +124,24 @@ export function RevisionActions({
     }
   }
 
-  async function handleFreezeAnyway() {
+  function handleFreezeAnyway() {
     setDialog(null);
-    setIsBusy(true);
-    await freeze();
-    setIsBusy(false);
+    void runBusy(freeze);
   }
 
   async function handleOpenNext() {
-    setIsBusy(true);
-    setNote(null);
     try {
       const opened = await openNextRevision(revision.document.id);
       onOpenedNext(opened.id);
     } catch (error) {
       setNote({ type: "failed", error });
-    } finally {
-      setIsBusy(false);
     }
   }
 
   function handleClick(action: RevisionAction) {
     setNote(null);
-    if (action === "freeze") void handleFreeze();
-    else if (action === "open_next") void handleOpenNext();
+    if (action === "freeze") void runBusy(handleFreeze);
+    else if (action === "open_next") void runBusy(handleOpenNext);
     else setDialog({ type: action });
   }
 
@@ -176,7 +180,7 @@ export function RevisionActions({
               key={action}
               variant={action === "publish" || action === "open_next" ? "primary" : "secondary"}
               data-testid={`revision-action-${action}${suffix}`}
-              disabled={isBusy}
+              disabled={isDisabled}
               aria-busy={isBusy}
               onClick={() => handleClick(action)}
             >
@@ -188,7 +192,7 @@ export function RevisionActions({
         <Button
           variant="primary"
           data-testid={`revision-action-${placed.primary}${suffix}`}
-          disabled={isBusy}
+          disabled={isDisabled}
           aria-busy={isBusy}
           onClick={() => {
             if (placed.primary) handleClick(placed.primary);
@@ -203,7 +207,7 @@ export function RevisionActions({
           label={t("revision.more")}
           align="end"
           trigger={(props) => (
-            <Button {...props} data-testid={`revision-more${suffix}`} aria-label={t("revision.more")} disabled={isBusy} className="w-8 px-0">
+            <Button {...props} data-testid={`revision-more${suffix}`} aria-label={t("revision.more")} disabled={isDisabled} className="w-8 px-0">
               <Icon name="more" />
             </Button>
           )}
@@ -214,7 +218,7 @@ export function RevisionActions({
                 key={testId}
                 type="button"
                 data-testid={testId}
-                disabled={isBusy}
+                disabled={isDisabled}
                 onClick={() => {
                   close();
                   onSelect();
@@ -238,7 +242,7 @@ export function RevisionActions({
           threads={dialog.threads}
           error={dialog.error}
           onView={onViewThreads ? () => handleViewThreads(dialog.threads) : undefined}
-          onConfirm={() => void handleFreezeAnyway()}
+          onConfirm={handleFreezeAnyway}
           onClose={() => setDialog(null)}
         />
       ) : null}

@@ -123,17 +123,27 @@ describe("RevisionActions — freeze", () => {
     expect(seen).toEqual([false, true]);
   });
 
-  it("cannot be pressed twice while it freezes, and can be again after a refusal", async () => {
+  it("cannot be pressed twice while it freezes, and can be again after a refusal — and says so to the screen", async () => {
     let refuse: (response: Response) => void = () => {};
     stubApi({ [THREADS]: giveThreads([makeThread(1)]), [FREEZE]: () => new Promise<Response>((resolve) => (refuse = resolve)) });
-    const { view } = mountActions(["freeze"]);
+    const onBusy = vi.fn<(isBusy: boolean) => void>();
+    const { view } = mountActions(["freeze"], { onBusy });
     await view;
     await clickTestId("revision-action-freeze");
+    expect(onBusy.mock.calls).toEqual([[true], [false]]); // 묻는 동안은 창이 화면을 막는다
     await clickTestId("freeze-open-threads-confirm");
+    expect(onBusy).toHaveBeenLastCalledWith(true);
     expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(true);
     await act(async () => refuse(json(409, { detail: { code: "revision_not_draft" } })));
     await settle();
+    expect(onBusy).toHaveBeenLastCalledWith(false);
     expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(false);
+  });
+
+  it("does not start while the screen is moving to the other language", async () => {
+    const { view } = mountActions(["unfreeze", "publish"], { variant: "split", isBlocked: true });
+    await view;
+    expect(["revision-action-publish", "revision-more"].map((id) => findTestId<HTMLButtonElement>(id).disabled)).toEqual([true, true]);
   });
 
   it("saves what was typed while it asked about the open comments", async () => {
