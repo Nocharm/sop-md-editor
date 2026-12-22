@@ -20,6 +20,15 @@
   line-height: 1.35;
 }
 
+.md-doc h1.md-sentence,
+.md-doc h2.md-sentence,
+.md-doc h3.md-sentence,
+.md-doc h4.md-sentence,
+.md-doc h5.md-sentence,
+.md-doc h6.md-sentence {
+  font-weight: 400; /* 문장으로 된 조항(D54) — 서버가 단다 */
+}
+
 .md-doc h1 {
   font-size: 1.45em;
 }
@@ -177,7 +186,22 @@
   text-transform: uppercase;
 }
 
-/* 흐름도(4단계 전까지)와 막는 코드 블록은 글 그대로 */
+/* 흐름도 — 서버가 그린 SVG(D42, PDF와 같은 그림). svg의 width · height 속성이 원래 크기라 그보다 키우지 않고, 칸보다 크면 비율을 지켜 줄인다.
+   글꼴은 문서 글꼴을 따르고(속성의 PDF 글꼴 이름은 덮는다 — 글자 폭 표가 두 글꼴에서 같다), 색은 currentColor라 문서 잉크를 따른다 */
+.md-doc .md-flow-figure {
+  margin: 0.8em 0;
+  text-align: center;
+}
+
+.md-doc .md-flow {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  vertical-align: top;
+  font-family: inherit;
+}
+
+/* 읽지 못한 흐름도와 막는 코드 블록은 글 그대로 */
 .md-doc .md-flowchart,
 .md-doc .md-code {
   margin: 0.6em 0;

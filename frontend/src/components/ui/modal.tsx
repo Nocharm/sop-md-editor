@@ -7,12 +7,15 @@ import { useT } from "@/lib/i18n";
 
 import { Button } from "./button";
 
-type ModalSize = "md" | "wide";
+type ModalSize = "md" | "wide" | "full";
 
 const SIZE_CLASS: Record<ModalSize, string> = {
   md: "max-w-md",
   wide: "max-w-5xl", // 표 격자 — 칸이 많아도 창 안에서 가로로 굴린다
+  // 흐름도 그리기 — 화면을 거의 채우고, 내용이 남은 높이를 다 쓴다. flex는 열렸을 때만(닫힌 dialog의 display: none을 덮지 않게), 높이 한도는 브라우저 기본값을 푼다
+  full: "h-[calc(100dvh-2rem)] max-h-none max-w-[min(100rem,calc(100vw-2rem))] flex-col open:flex",
 };
+const BODY_CLASS: Record<ModalSize, string> = { md: "px-4 py-4", wide: "px-4 py-4", full: "min-h-0 flex-1 px-4 py-3" };
 
 interface ModalProps {
   title: string;
@@ -50,7 +53,7 @@ export function Modal({ title, onClose, testId, children, footer, size = "md" }:
           {t("common.close")}
         </Button>
       </header>
-      <div className="px-4 py-4">{children}</div>
+      <div className={BODY_CLASS[size]}>{children}</div>
       {footer ? <footer className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</footer> : null}
     </dialog>
   );

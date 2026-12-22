@@ -205,23 +205,31 @@ export function setCellText(grid: TableGrid, at: Cell, text: string): TableGrid 
   };
 }
 
+/** 블록 하나의 줄(지금 글) — 줄째라 양 끝은 줄 머리 · 줄 끝이다 */
+export interface BlockRange {
+  id: string | null; // 표지 — 아직 저장되지 않은 블록은 null
+  from: number;
+  to: number;
+}
+
 /**
- * 커서 자리의 표 줄 범위(지금 글) — 표 자리는 보인 미리보기의 blocks(서버 판정)이고, findLinePos가 그 뒤 친 글만큼 줄을 옮긴다.
- * 표 위 표지 줄은 범위 밖이라 그대로 남는다.
+ * 그 자리를 품은 표 · 울타리(흐름도)의 줄 범위(지금 글) — 블록 자리는 보인 미리보기의 blocks(서버 판정)이고, findLinePos가 그 뒤 친 글만큼 줄을 옮긴다.
+ * 줄째라 목록 · 인용 머리가 함께 들고, 블록 위 표지 줄은 범위 밖이라 그대로 남는다.
  */
-export function findTableRange(
+export function findBlockRange(
   blocks: readonly BlockInfo[],
+  kind: BlockInfo["kind"],
   pos: number,
   findLinePos: (line: number) => number | null,
   doc: Text,
-): { from: number; to: number } | null {
+): BlockRange | null {
   for (const block of blocks) {
-    if (block.kind !== "table" || block.line_end <= block.line_start) continue;
+    if (block.kind !== kind || block.line_end <= block.line_start) continue;
     const from = findLinePos(block.line_start);
     const lastLine = findLinePos(block.line_end - 1);
     if (from === null || lastLine === null) continue;
     const to = doc.lineAt(lastLine).to;
-    if (from <= pos && pos <= to) return { from, to };
+    if (from <= pos && pos <= to) return { id: block.id, from, to };
   }
   return null;
 }

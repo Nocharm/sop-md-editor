@@ -1,9 +1,11 @@
-"""Synthetic SOP source — a long clean document for size and speed tests, and random markup soup for property tests."""
+"""Synthetic SOP source — a long clean document for size and speed tests, random markup soup and random flowcharts for property tests."""
 
 import random
 import re
 
 from app.dialect import apply_edits, ensure_block_ids, parse_document
+from app.dialect.flowchart.fence import format_flowchart_block
+from app.dialect.flowchart.types import Arrow, Box, Flowchart
 
 CLAUSES_PER_CHAPTER = 6
 MARKUP_PIECES = (
@@ -36,6 +38,26 @@ def mark_blocks(source: str) -> str:
     taken = set(re.findall(r"b-\d{4}", source))
     numbers = (name for number in range(10_000) if (name := f"b-{number:04d}") not in taken)
     return apply_edits(parsed.source, ensure_block_ids(parsed, make_id=lambda: next(numbers)))
+
+
+FLOW_TEXTS = ("확인", "확인", "기록", "승인", "예", "온도 25℃ (±2℃) 확인", "SOP-QA-001에 따라<br>세척", 'pH < 7 & "적합"', "#3; <b>", "😀 점검 👩‍🔬", "칭량실의 온도가 20~25℃이고 상대습도가 60% 이하인지 확인한다")
+FLOW_WRAPS = (("", ""), ("1. 단계\n\n", "   "), ("", "> "), ("- 항목\n\n  > 인용\n  >\n", "  > "))  # (앞의 글, 줄 머리) — 울타리가 든 곳
+
+
+def build_flowchart(rng: random.Random) -> Flowchart:
+    """A small flowchart whose texts often repeat, with texts on some arrows and, now and then, places on the grid."""
+    boxes = tuple(Box(f"n{number}", rng.choice(("process", "decision", "terminal")), rng.choice(FLOW_TEXTS).replace("<br>", "\n")) for number in range(1, rng.randint(2, 7)))
+    ends = [(rng.choice(boxes).id, rng.choice(boxes).id) for _ in range(rng.randint(0, 8))]
+    arrows = tuple(Arrow(source, target, rng.choice(("", "", "예", "아니오", "다시 <확인>"))) for source, target in ends)
+    cells = {box.id: (row, 1) for row, box in enumerate(boxes, start=1)} if rng.random() < 0.3 else {}
+    return Flowchart(rng.choice(("TD", "LR")), boxes, arrows, cells)
+
+
+def build_flowchart_source(rng: random.Random, chart: Flowchart | None = None) -> str:
+    """One flowchart as the drawing dialog writes it — at the top level, in a list item, in a quote or in both — with a marker on every block."""
+    lead, head = rng.choice(FLOW_WRAPS)
+    block = format_flowchart_block(chart if chart is not None else build_flowchart(rng))
+    return mark_blocks(lead + "\n".join(head + line for line in block.split("\n")) + "\n")
 
 
 def build_long_source(chars: int = 200_000) -> str:

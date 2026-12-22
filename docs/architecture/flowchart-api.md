@@ -28,7 +28,7 @@ interface FlowGraph {
   comments: string[];            // 자리 줄이 아닌 %% 줄 — 그대로 돌려보낸다
 }
 
-interface FlowLine { v: string; x: number; y: number }   // y = 글자 밑줄(baseline), x = 가운데
+interface FlowLine { v: string; x: number; y: number }   // y = 글자 밑줄(baseline), x = 상자 글은 가운데 · 화살표 글은 왼쪽 끝
 interface FlowDrawnBox {
   id: string; kind: FlowKind;
   row: number; col: number;      // 실제로 놓인 칸(자동 배치 포함)
@@ -60,9 +60,11 @@ interface FlowDrawing {
 | `POST /api/dialect/flowcharts/draw` | `{graph}` | `{drawing: FlowDrawing \| null, issues}`(상자가 없거나 한도를 넘으면 null) | 422 `flowchart_invalid {reason}` |
 | `POST /api/dialect/flowcharts/format` | `{graph, markdown: string \| null}` — 고치던 블록 줄, 새것이면 null | `{markdown}` — 여닫는 울타리 줄 · 표지 줄은 그대로, 안쪽 줄만 새로(줄 머리도 그대로). 새것이면 울타리째 | 위 둘 |
 
-`flowchart_invalid`의 `reason`: `bad_id` · `duplicate_id` · `unknown_box`(없는 상자로 가는 화살표) · `bad_cell`(1~99 밖 · 한쪽만 null) · `too_big`(한도 — 상자 60 · 화살표 120 · 글 500자). 같은 칸을 둘이 쓰면 거절하지 않고 먼저 적힌 것이 지킨다(나머지는 자리 없는 상자로).
+`flowchart_invalid`의 `reason`: `bad_id` · `duplicate_id` · `unknown_box`(없는 상자로 가는 화살표) · `bad_cell`(1~99 밖 · 한쪽만 null) · `too_big`(한도 — 상자 60 · 화살표 120 · 글 500자 · 주석 50줄) · `bad_comment`(주석이 `%%`로 시작하는 한 줄이 아님 — 줄바꿈 · `%%{` · 자리 줄 꼴 · 글 없는 `%%`). 같은 칸을 둘이 쓰면 거절하지 않고 먼저 적힌 것이 지킨다(나머지는 자리 없는 상자로).
 
 ## 규칙
 
 - 한 상자라도 칸이 있으면 쓸 때 `%% grid` 줄에 칸이 있는 상자를 적는다. 그리기 창은 하나를 옮기면 그려진 그림의 칸을 모든 상자에 적어 보낸다. 모두 null이면 자리 줄 없이(자동 배치).
+- 읽힌 그래프는 늘 `draw` · `format`을 지난다(읽을 때 주석은 500자 · 50줄 안으로, 자리 줄은 1~99 · 겹치지 않게 맞추고 버린 것은 `flowchart_syntax`로 알린다). **parse가 `flowchart_too_big` 이슈를 주면 그 그래프(빈 그래프일 수 있다)를 창에 적용하지 말고 원문을 그대로 둔다** — 상자 · 화살표 수 · 글자 수 · 쓴 글이 2만 자 · 그림이 너무 커서 그리지 못하는 경우(길 찾기 예산)가 모두 이 이슈다. `draw`가 같은 까닭으로 못 그리면 422 `flowchart_invalid {reason: too_big}`.
+- 네 칸 이상 들여쓴 흐름도(`10.` 단계 아래 · 두 겹 목록)는 도입 줄 없이 보내도 된다 — 여는 줄 앞 빈칸만큼 모든 줄에서 떼고 읽고, `format`은 그만큼 되돌려 쓴다.
 - `format(parse(x).graph, x)`는 같은 그래프다. 부분 집합 밖의 줄(`flowchart_syntax`)은 그래프에 없으니 적용하면 사라진다 — 창이 먼저 알린다.

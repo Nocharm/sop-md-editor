@@ -36,7 +36,14 @@ export interface PreviewController {
   findLinePos: (line: number) => number | null; // 보인 미리보기 글의 줄 → 지금 글의 그 줄 머리, 보인 것이 없으면 null
   readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — 렌더 밖(편집기 확장 · 창)에서 최신을 읽는다
   trackEdits: () => EditTracker;
+  /** 보인 것이 있으면 참 — 첫 미리보기 전이면 그것이 올 때까지. 받지 못하면 까닭을 던지고(다시 부르면 다시 청한다), 편집기가 내려가면 거짓 */
+  waitForShown: () => Promise<boolean>;
   stop: () => void;
+}
+
+interface Waiter {
+  resolve: (isShown: boolean) => void;
+  reject: (error: unknown) => void;
 }
 
 interface TrackedText {
@@ -77,6 +84,7 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
   let shown: TrackedText | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let isStopped = false;
+  let waiters: Waiter[] = []; // 첫 미리보기를 기다리는 호출
   const tracked = new Set<TrackedText>(); // 친 글을 이어 붙일 글들 — 받는 중인 요청 · 보인 미리보기 · 다른 요청
   const listener = new Compartment();
 
@@ -99,6 +107,12 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
     timer = null;
   }
 
+  function settleWaiters(settle: (waiter: Waiter) => void): void {
+    const settled = waiters;
+    waiters = [];
+    settled.forEach(settle);
+  }
+
   function send(): void {
     clearTimer();
     if (inFlight !== null) {
@@ -117,12 +131,14 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
         if (shown !== null) tracked.delete(shown);
         shown = flight.tracked;
         report({ result, pending: timer !== null, error: null });
+        settleWaiters(({ resolve }) => resolve(true));
       },
       (error: unknown) => {
         if (sent !== seq || isStopped) return;
         inFlight = null;
         tracked.delete(flight.tracked);
         report({ pending: timer !== null, error });
+        if (timer === null) settleWaiters(({ reject }) => reject(error)); // 그 뒤 친 글의 요청이 남았으면 그 답까지 기다린다
       },
     );
   }
@@ -152,9 +168,17 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
         stop: () => tracked.delete(text),
       };
     },
+    waitForShown() {
+      if (isStopped) return Promise.resolve(false);
+      if (shown !== null) return Promise.resolve(true);
+      const waiting = new Promise<boolean>((resolve, reject) => waiters.push({ resolve, reject }));
+      if (inFlight === null && timer === null) send(); // 앞의 요청이 실패한 채다
+      return waiting;
+    },
     stop() {
       if (isStopped) return;
       isStopped = true;
+      settleWaiters(({ resolve }) => resolve(false));
       clearTimer();
       inFlight?.abort.abort();
       tracked.clear();
@@ -180,6 +204,7 @@ export interface UsePreviewResult {
   findLinePos: (line: number) => number | null;
   readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — blocks와 같되 낡은 렌더의 함수에서도 최신
   trackEdits: () => EditTracker | null; // 편집기가 없으면 null
+  waitForShown: PreviewController["waitForShown"]; // 편집기가 없으면 거짓
 }
 
 export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePreviewResult {
@@ -211,5 +236,6 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
     findLinePos: (line) => controllerRef.current?.findLinePos(line) ?? null,
     readBlocks: () => controllerRef.current?.readBlocks() ?? [],
     trackEdits: () => controllerRef.current?.trackEdits() ?? null,
+    waitForShown: () => controllerRef.current?.waitForShown() ?? Promise.resolve(false),
   };
 }

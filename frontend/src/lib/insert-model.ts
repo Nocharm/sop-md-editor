@@ -5,7 +5,7 @@ import type { IconEntry } from "./api-media";
 import { interpolateMessage } from "./i18n";
 import { MESSAGES, type Lang, type Translate } from "./i18n-messages";
 
-export type InsertKind = "heading" | "numbered" | "bullet" | "why" | "note" | "warning" | "table" | "image" | "icon" | "hr";
+export type InsertKind = "heading" | "numbered" | "bullet" | "why" | "note" | "warning" | "table" | "flowchart" | "image" | "icon" | "hr";
 
 export interface InsertContext {
   lineText: string; // 고른 범위의 앞 끝이 있는 줄
@@ -14,7 +14,7 @@ export interface InsertContext {
   prevLineText?: string; // 그 줄 위 줄 — 없으면 문서 첫 줄
   nextLineText?: string; // 그 줄 아래 줄 — 없으면 문서 끝 줄
   level?: number; // heading 1–6
-  payload?: string; // table · image · icon — 넣을 글 그대로(서버가 쓴 표 · formatImageMarkdown · formatIconMarkdown)
+  payload?: string; // table · flowchart · image · icon — 넣을 글 그대로(서버가 쓴 표 · 흐름도, formatImageMarkdown · formatIconMarkdown)
 }
 
 export interface Insertion {
@@ -36,8 +36,8 @@ export interface IconChoice {
 }
 
 const BOX_KINDS: ReadonlySet<InsertKind> = new Set(["why", "note", "warning"]); // 방언 상자(:::) — backend CONTAINER_LABELS(app/dialect/labels.py)
-const IN_ITEM_KINDS: ReadonlySet<InsertKind> = new Set(["why", "note", "warning", "image"]); // 목록 항목 안이면 그 단계에 딸리게 들여 쓴다
-const PAYLOAD_KINDS: ReadonlySet<InsertKind> = new Set(["table", "image", "icon"]);
+const IN_ITEM_KINDS: ReadonlySet<InsertKind> = new Set(["why", "note", "warning", "flowchart", "image"]); // 목록 항목 안이면 그 단계에 딸리게 들여 쓴다
+const PAYLOAD_KINDS: ReadonlySet<InsertKind> = new Set(["table", "flowchart", "image", "icon"]);
 const LIST_ITEM_RE = /^( *)(\d{1,9}[.)]|[-+*])( +|$)/; // CommonMark 목록 표시 — 표시 뒤에 띄움이나 줄 끝
 const MAX_MARKER_GAP = 4; // 표시 뒤 띄움이 이보다 길면 내용은 표시 + 1칸에서 시작한다(CommonMark — 넘는 띄움은 들여쓴 코드)
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
@@ -51,6 +51,7 @@ export const INSERT_ITEMS: readonly InsertItem[] = [
   { id: "note", kind: "note", labelKey: "insert.note" },
   { id: "warning", kind: "warning", labelKey: "insert.warning" },
   { id: "table", kind: "table", labelKey: "insert.table" },
+  { id: "flowchart", kind: "flowchart", labelKey: "insert.flowchart" },
   { id: "image", kind: "image", labelKey: "insert.image" },
   { id: "icon", kind: "icon", labelKey: "insert.icon" },
   { id: "hr", kind: "hr", labelKey: "insert.hr" },
@@ -119,7 +120,7 @@ export function readInsertContext(doc: Text, selection: { from: number; to: numb
 
 /**
  * 블록은 빈 줄이면 그 자리에, 아니면 빈 줄 하나 띄고 다음 줄에. 위아래 글과는 늘 빈 줄로 가른다 — 붙으면 아래 문단이 표의 행이 되거나 그림 · 목록에 이어지고
- * 위 문단은 가로줄과 setext 제목이 되거나 그림을 품어 표지(언어 짝 열쇠)가 칸 · 문단 가운데로 간다. why · note · warning · 그림은 목록 항목 안이면
+ * 위 문단은 가로줄과 setext 제목이 되거나 그림을 품어 표지(언어 짝 열쇠)가 칸 · 문단 가운데로 간다. why · note · warning · 흐름도 · 그림은 목록 항목 안이면
  * 내용 들여쓰기만큼 들여 그 단계에 딸린다. 상자는 커서를 가운데 줄에, 고른 글이 있으면 감싼다. 아이콘은 커서 자리(고른 글 대신)에.
  */
 export function buildInsertion(kind: InsertKind, ctx: InsertContext): Insertion {
