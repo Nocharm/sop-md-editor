@@ -12,6 +12,7 @@ from app.templates.numbering import check_numbering, read_clause_number
 LANGS = ("en", "ko")
 _SKELETON_FIELD_RE = re.compile(r"\{(title|dept|kind|lang)\}")
 _HANGUL_RE = re.compile("[가-힣ㄱ-ㅎㅏ-ㅣ]")
+_NAME_JOINER_RE = re.compile(r"[()\[\]（）/|·,]+")  # 두 언어의 장 이름을 함께 쓸 때 사이에 끼는 부호 — "목적 (Purpose)" · "Purpose / 목적"
 
 
 class RuleError(ValueError):
@@ -158,12 +159,30 @@ def _list_english_names(parsed: ParsedDocument, rules: RuleSet) -> dict[str, int
     return {_fold_name(rule.names["en"]): index for index, rule in enumerate(rules.sections) if "en" in rule.names}
 
 
+def _fold_two_names(text: str) -> str:
+    return _fold_name(_NAME_JOINER_RE.sub(" ", text))
+
+
+def _list_two_names(rules: RuleSet) -> dict[str, int]:
+    """두 언어의 장 이름을 함께 쓴 꼴 → 그 장의 자리 — 옛 Word 문서에 흔하다("목적 (Purpose)")."""
+    pairs = [(rule.names["en"], rule.names["ko"], index) for index, rule in enumerate(rules.sections) if "en" in rule.names and "ko" in rule.names]
+    return {_fold_two_names(text): index for en, ko, index in pairs for text in (f"{ko} {en}", f"{en} {ko}")}
+
+
+def _has_korean_body(parsed: ParsedDocument) -> bool:
+    """제목 말고 한글이 있는가 — 제목에만 있으면 두 이름을 쓴 영문을 베낀 직후의 사본일 수 있다(_list_english_names와 같은 까닭)."""
+    tokens = parsed.tokens
+    return any(token.type == "inline" and _HANGUL_RE.search(token.content) for before, token in zip(tokens, tokens[1:], strict=False) if before.type != "heading_open")
+
+
 def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
     order = {_fold_name(rule.names.get(lang, "")): index for index, rule in enumerate(rules.sections)}
     english = _list_english_names(parsed, rules) if lang == "ko" else {}
     foreign = {  # 다른 언어의 장 이름 → 그 장 — 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
         _fold_name(rule.names[other]): rule for rule in rules.sections for other in LANGS if other != lang and other in rule.names
     }
+    two_names = _list_two_names(rules)  # 국문은 같은 장으로 받고, 영문은 영어 이름만 남기는 고침을 단다 — 받으면 국문을 베낀 영문이 막음 없이 얼린다
+    takes_two_names = lang == "ko" and _has_korean_body(parsed)
     issues: list[Issue] = []
     found: set[int] = set()
     furthest = -1
@@ -177,8 +196,11 @@ def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[I
         position = order.get(_fold_name(name))
         if position is None and english.get(_fold_name(name), -1) not in found:  # 국문 이름의 장이 이미 있으면 영어 이름은 남은 사본이다
             position = english.get(_fold_name(name))
+        both = two_names.get(_fold_two_names(name))
+        if position is None and takes_two_names:
+            position = both
         if position is None:
-            renamed = foreign.get(_fold_name(name)) if lang in LANGS else None
+            renamed = (foreign.get(_fold_name(name)) or (None if both is None else rules.sections[both])) if lang in LANGS else None
             fix = _build_rename_fix(parsed, token.map[0], tokens[index + 1].content, number, renamed.names[lang]) if renamed else ()
             issues.append(Issue("section_extra", "warn", token.map[0], {"name": name}, None, fix))
             continue
