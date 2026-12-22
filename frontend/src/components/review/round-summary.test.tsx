@@ -23,9 +23,9 @@ function makeActive(extra: Partial<RoundView> & { state?: "draft" | "open" } = {
   return { ...makeRound(extra), state: extra.state ?? "open" };
 }
 
-async function mountSummary(round: (RoundView & ActiveRound) | null, actions: ReviewAction[] = [], error: unknown = null) {
+async function mountSummary(round: (RoundView & ActiveRound) | null, actions: ReviewAction[] = [], isMailOn = true) {
   const handlers = { onEdit: vi.fn(), onChanged: vi.fn<(round: RoundView) => void>(), onReload: vi.fn() };
-  await renderUi(<RoundSummary round={round} actions={actions} error={error} {...handlers} />);
+  await renderUi(<RoundSummary round={round} actions={actions} error={null} isMailOn={isMailOn} {...handlers} />);
   return handlers;
 }
 
@@ -68,6 +68,14 @@ describe("RoundSummary", () => {
     await clickTestId("round-send");
     expect(handlers.onChanged).toHaveBeenCalledWith(makeRound());
     expect(hasTestId("round-summary-error")).toBe(false);
+  });
+
+  it("opens the round window instead when email is off — no one would hear of a round sent from here", async () => {
+    const fetchMock = stubApi({});
+    const handlers = await mountSummary(makeActive({ state: "draft", actions: ["edit", "send", "discard"] }), [], false);
+    await clickTestId("round-send");
+    expect(listCalls(fetchMock)).toEqual([]);
+    expect(handlers.onEdit).toHaveBeenCalledTimes(1);
   });
 
   it("asks before it closes a round, since it cannot be opened again", async () => {

@@ -7,14 +7,15 @@ import Link from "next/link";
 import { useMemo, useRef, type FormEvent, type MouseEvent, type RefObject } from "react";
 
 import { Button, buttonClass } from "@/components/ui/button";
-import { describeApiError } from "@/lib/api";
 import type { ThreadAction, ThreadMessage, ThreadOrigin, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT, type Translate } from "@/lib/i18n";
+import { describeReviewError } from "@/lib/review-errors";
 import {
   diffWords,
   displayDepartmentForLang,
   formatThreadTime,
+  getTaskKey,
   MAX_MESSAGE_LENGTH,
   NO_WORK,
   readUnsentText,
@@ -30,8 +31,9 @@ import { MessageItem } from "./message-item";
 import { UnsentNote } from "./unsent-note";
 
 const DIFF_CLASS: Record<Exclude<DiffOp, "same">, string> = {
-  del: "bg-sunken text-danger line-through",
-  ins: "bg-sunken text-status-published-ink underline", // 비교 화면과 같은 더함 색 — 포인트 색은 사람마다 바뀌어 지움과 헷갈린다
+  // 옅은 바탕 + 낱말 사이 간격 — 바탕이 없으면 "방법을절차를"처럼 지움과 더함이 한 낱말로 붙어 읽힌다
+  del: "mx-0.5 rounded-sm bg-diff-del-bg px-0.5 text-danger line-through",
+  ins: "mx-0.5 rounded-sm bg-diff-ins-bg px-0.5 text-status-published-ink underline", // 비교 화면과 같은 더함 색 — 포인트 색은 사람마다 바뀌어 지움과 헷갈린다
 };
 const TAG_CLASS = "inline-flex h-5 items-center rounded-md border border-line-2 bg-surface px-1.5 text-xs whitespace-nowrap text-ink-2";
 const NONE: readonly ThreadAction[] = [];
@@ -66,14 +68,12 @@ function listButtons(thread: ThreadView, actions: readonly ThreadAction[], note:
   return buttons;
 }
 
-function describeOrigin(origin: ThreadOrigin, t: Translate): string {
-  const lang = t(`lang.${origin.lang}`);
-  // null은 "반영함"으로 닫은 의견이거나 받았다가 취소한 제안 — 무엇으로 고쳤는지 모르니 어디서 왔는지만
-  if (origin.suggestion_text === null) {
-    return origin.quote ? t("review.follow-up.from-comment", { lang, quote: origin.quote }) : t("review.follow-up.from-comment-whole", { lang });
-  }
-  if (origin.suggestion_text === "") return t("review.follow-up.deleted", { lang, from: origin.quote });
-  return t("review.follow-up.accepted", { lang, from: origin.quote, to: origin.suggestion_text });
+function describeOrigin({ lang: originLang, quote: from, suggestion_text: to, is_undone: isUndone }: ThreadOrigin, t: Translate): string {
+  const lang = t(`lang.${originLang}`);
+  // null은 "반영함"으로 닫은 의견 — 무엇으로 고쳤는지 모르니 어디서 왔는지만
+  if (to === null) return from ? t("review.follow-up.from-comment", { lang, quote: from }) : t("review.follow-up.from-comment-whole", { lang });
+  if (to === "") return t(isUndone ? "review.undo-task.deleted" : "review.follow-up.deleted", { lang, from });
+  return t(isUndone ? "review.undo-task.replaced" : "review.follow-up.accepted", { lang, from, to });
 }
 
 function describeClosing(thread: ThreadView): string {
@@ -112,7 +112,10 @@ export function ThreadCard({
   const canOpenElsewhere = openHref !== null && thread.actions.some((action) => hiddenActions.includes(action));
   const canReply = actions.includes("reply");
   const isReplyShown = canReply ? isSelected || reply !== "" : note !== "";
-  const isFollowUp = kind === "follow_up";
+  const taskKey = getTaskKey(thread);
+  const isFollowUp = taskKey !== null;
+  // 받은 글이 원문에서 사라졌으면(저장 기록으로 되돌림 · 나중 제안이 덮음) 취소할 것이 없어, 서버가 받기 취소 대신 다시 열기를 준다
+  const isAcceptLost = thread.state === "accepted" && thread.actions.includes("reopen");
   const [first, ...rest] = thread.messages;
   const replies = isFollowUp ? thread.messages : rest; // 따라 고칠 것에는 첫 글이 없다 — 글은 모두 사람이 단 답글
   const department = displayDepartmentForLang(thread.created_by, lang);
@@ -190,7 +193,7 @@ export function ThreadCard({
     >
       <header className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-xs text-ink-3">
         <span className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">
-          {isFollowUp ? t("review.follow-up") : displayPersonNameForLang(thread.created_by, lang)}
+          {taskKey !== null ? t(taskKey) : displayPersonNameForLang(thread.created_by, lang)}
         </span>
         {isFollowUp || !department ? null : <span className="[overflow-wrap:anywhere]">{department}</span>}
         <time dateTime={thread.created_at} title={formatDateTime(thread.created_at, lang)}>
@@ -213,14 +216,18 @@ export function ThreadCard({
           <span className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${isSelected ? "" : "line-clamp-4"}`}>{place}</span>
         </button>
       ) : null}
-      {thread.anchor.state === "stale" ? (
+      {isAcceptLost ? (
+        <p data-testid={`review-card-accept-lost-${id}`} className="text-xs text-warn">
+          {t("review.accept-lost")}
+        </p>
+      ) : thread.anchor.state === "stale" ? (
         <p data-testid={`review-card-stale-${id}`} className="text-xs text-ink-3">
           <span className="font-medium text-warn">{t("review.outdated")}</span> · {t(`review.stale.${thread.anchor.reason ?? "text_changed"}`)}
         </p>
       ) : null}
-      {thread.apply_blocked === "markup" && actions.includes("resolve") ? (
+      {(thread.apply_blocked === "markup" || thread.apply_blocked === "too_long") && actions.includes("resolve") ? ( // 낡은 것은 위 줄이 말한다
         <p data-testid={`review-card-blocked-${id}`} className="text-xs text-ink-3">
-          {t("rule.review_cannot_apply.markup")}
+          {t(`rule.review_cannot_apply.${thread.apply_blocked}`)}
         </p>
       ) : null}
       {!isFollowUp && first && (hasContent(first) || edit?.messageId === first.id) ? renderMessage(first, true) : null}
@@ -289,7 +296,7 @@ export function ThreadCard({
       ) : null}
       {error ? (
         <p data-testid={`review-card-error-${id}`} role="alert" className="text-xs text-danger">
-          {describeApiError(error, t)}
+          {describeReviewError(error, t)}
         </p>
       ) : null}
     </article>

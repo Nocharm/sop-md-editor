@@ -10,11 +10,12 @@ import { RoundSummary } from "@/components/review/round-summary";
 import { ThreadComposer } from "@/components/review/thread-composer";
 import { ThreadPanel } from "@/components/review/thread-panel";
 import { Button } from "@/components/ui/button";
-import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
 import type { BlockInfo } from "@/lib/api-preview";
 import { createThread, type AnchorInput, type ThreadView } from "@/lib/api-review";
+import { UnsavedTypingError } from "@/lib/autosave-model";
 import { useT, type Translate } from "@/lib/i18n";
+import { describeReviewError } from "@/lib/review-errors";
 import { buildThreadInput, type ComposeDraft } from "@/lib/review-model";
 import type { FlushResult } from "@/lib/use-autosave";
 import { useCursorBlock } from "@/lib/use-cursor-block";
@@ -27,19 +28,6 @@ import { PreviewPane } from "./preview-pane";
 
 const TAB_CLASS =
   "inline-flex h-7 items-center gap-1 px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:text-accent-soft-ink";
-
-/** 친 글을 먼저 저장하지 못해 의견을 보내지 않았다 — failure는 저장이 안 된 까닭 */
-class UnsavedTypingError extends Error {
-  constructor(readonly failure: unknown) {
-    super("the typing could not be saved before posting the comment");
-    this.name = "UnsavedTypingError";
-  }
-}
-
-function describePostError(error: unknown, t: Translate): string {
-  if (error instanceof UnsavedTypingError) return t("revision.action.save-failed", { reason: describeApiError(error.failure, t) });
-  return describeApiError(error, t);
-}
 
 /** 쓰기 칸의 이름 — 문단 전체 의견은 고른 글이 없으니 보인 미리보기에서 그 문단의 줄(1부터)을 적는다 */
 function describeDraft({ kind, anchor }: ComposeDraft, blocks: readonly BlockInfo[], t: Translate): string {
@@ -93,7 +81,7 @@ export function EditorSide({ isShown, side, review, openCount, preview, view, me
         return createThread(revisionId, buildThreadInput(lang, sent));
       });
     } catch (error) {
-      if (error instanceof ApiError && error.code !== null) review.reload(); // 그 사이 차수가 닫혔거나 판이 얼었다 — 단추를 서버와 맞춘다. 까닭은 쓰기 칸이 보인다
+      if (!(error instanceof UnsavedTypingError)) review.reload(); // 거절이면 단추를 서버와 맞추고, 답이 끊겼으면 이미 달렸는지 목록에서 보인다. 까닭은 쓰기 칸이 보인다
       return;
     }
     review.placeCreated(created);
@@ -110,7 +98,7 @@ export function EditorSide({ isShown, side, review, openCount, preview, view, me
       suggestion={draft.suggestion}
       submitLabel={t("review.compose.submit")}
       isBusy={isPosting}
-      error={postError ? describePostError(postError, t) : null}
+      error={postError ? describeReviewError(postError, t) : null}
       lockedReason={isDraftLocked ? t(review.round?.state === "open" ? "review.readonly.not-participant" : "review.readonly.no-round") : null}
       onChange={compose.change}
       onSubmit={() => void handlePost()}
@@ -178,6 +166,7 @@ export function EditorSide({ isShown, side, review, openCount, preview, view, me
                 round={review.round}
                 actions={actions}
                 error={review.overviewError}
+                isMailOn={review.overview?.is_mail_on ?? true}
                 onEdit={onEditRound}
                 onChanged={review.placeRound}
                 onReload={review.reload}

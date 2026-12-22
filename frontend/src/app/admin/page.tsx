@@ -1,4 +1,4 @@
-// 관리 화면 — 템플릿 · 아이콘 · Backups · Directory sync 탭. 관리자가 아니면 한 줄만(거절은 서버가 한다).
+// 관리 화면 — 템플릿 · 아이콘 · Backups · Directory sync · Mail 탭. 관리자가 아니면 한 줄만(거절은 서버가 한다).
 "use client";
 
 import { Activity, useState } from "react";
@@ -6,19 +6,21 @@ import { Activity, useState } from "react";
 import { BackupsTab } from "@/components/admin/backups-tab";
 import { DirectoryTab } from "@/components/admin/directory-tab";
 import { IconsTab } from "@/components/admin/icons-tab";
+import { MailTab } from "@/components/admin/mail-tab";
 import { TemplatesTab } from "@/components/admin/templates-tab";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
 import { useMe } from "@/lib/use-me";
 
-type AdminTab = "templates" | "icons" | "backups" | "directory";
+type AdminTab = "templates" | "icons" | "backups" | "directory" | "mail";
 
 const TAB_PANELS = [
   ["templates", TemplatesTab],
   ["icons", IconsTab],
   ["backups", BackupsTab],
   ["directory", DirectoryTab],
+  ["mail", MailTab],
 ] as const;
 
 export default function AdminPage() {
@@ -34,7 +36,7 @@ export default function AdminPage() {
     <section className="mx-auto flex max-w-5xl flex-col gap-4">
       <PageHeader testId="admin-header" title={t("admin.title")} />
       <div role="tablist" className="flex gap-2">
-        {(["templates", "icons", "backups", "directory"] as const).map((value) => (
+        {(["templates", "icons", "backups", "directory", "mail"] as const).map((value) => (
           <Button
             key={value}
             role="tab"

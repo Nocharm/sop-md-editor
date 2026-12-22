@@ -95,7 +95,8 @@ export interface ThreadOrigin {
   thread_id: number;
   lang: DocLang;
   quote: string;
-  suggestion_text: string | null; // 지금 받은 제안일 때만 — null은 의견을 "반영함"으로 닫았거나 그 뒤에 받기를 취소한 것
+  suggestion_text: string | null; // 받은 제안 글(is_undone이면 받았다가 취소한 글), null = 의견을 "반영함"으로 닫음
+  is_undone: boolean; // 그 받기가 취소됐다 — "따라 고치세요"가 아니라 "이미 따라 고쳤으면 되돌리세요"
 }
 
 export interface ThreadView {
@@ -108,7 +109,7 @@ export interface ThreadView {
   anchor: ThreadAnchor;
   quote: string; // "" = 블록 전체 또는 문서 전체
   suggestion_text: string | null; // suggestion만, "" = 지우기
-  apply_blocked: "stale" | "markup" | null; // 열린 제안을 서버가 못 넣는 까닭 — 이때 actions에 accept가 없다
+  apply_blocked: "stale" | "markup" | "too_long" | null; // 열린 제안을 서버가 못 넣는 까닭 — 이때 actions에 accept가 없다. too_long = 원문이 글자 수 한도를 넘게 된다
   is_applied: boolean; // resolved 가운데 "반영함"으로 닫음
   origin: ThreadOrigin | null;
   created_by: ReviewPerson;

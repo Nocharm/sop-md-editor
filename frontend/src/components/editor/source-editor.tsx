@@ -7,7 +7,6 @@
 import { markdown } from "@codemirror/lang-markdown";
 import type { ChangeSpec, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { basicSetup } from "codemirror";
 import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
@@ -22,6 +21,7 @@ import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
+import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
@@ -29,7 +29,6 @@ import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { formatMessage, useT } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
-import { keepText } from "@/lib/kept-text";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
@@ -74,7 +73,7 @@ const RENUMBER_EVENT = "check.renumber";
 const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "image", "icon"]); // 고르기 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
-  return [basicSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
+  return [editorSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -189,9 +188,10 @@ export function SourceEditor({
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
+  const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
+  const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
   const [isSideShown, setIsSideShown] = useState(true);
-  const ownSideWork = useSideWork(source.lang, requestedThreadId === null ? "preview" : "threads");
+  const ownSideWork = useSideWork(revisionId, source.lang, requestedThreadId !== null);
   const side = sideWork ?? ownSideWork;
   const [roundDialog, setRoundDialog] = useState<{ round: RoundView | null } | null>(null); // 연 때의 차수(null이면 새로) — 뒤에서 다시 읽어도 쓰던 창이 바뀌지 않게
   const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다
@@ -207,7 +207,7 @@ export function SourceEditor({
     onSaved: keptText.handleSaved,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
-  const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown });
+  const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
   // 확장은 마운트 때 한 번 짜인다 — 안에서 부르는 것은 늘 최신을 읽는 것만(setState · preview의 ref 함수 · 이 마운트 동안 바뀌지 않는 작성자 여부 · 문서 id)
@@ -230,7 +230,7 @@ export function SourceEditor({
   const otherLang = pickOtherLang(langs, source.lang);
   useLangShortcut(otherLang ? () => handleSelectTab(otherLang) : null); // 두 언어일 때만 Alt+L을 잡는다
   const isReadOnly = autosave.state === "readonly";
-  const isLocked = isReadOnly || isRestoring || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
+  const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
   const { overview } = review;
   const round = overview ? review.round : revision.review.round; // 읽기 전에는 판이 준 요약으로
   const openCount = review.threads ? countOpen(review.threads) : (revision.review.open_counts[source.lang] ?? 0);
@@ -240,6 +240,12 @@ export function SourceEditor({
     if (autosave.failure !== null) readOnlyReason = describeApiError(autosave.failure, t);
     else if (revisionState !== "draft") readOnlyReason = t("editor.readonly.not-draft", { state: t(`revision.state.${revisionState}`) });
     else readOnlyReason = t("editor.readonly.not-author", { name: source.author_name || source.author_login });
+  }
+
+  // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) isRestoring은 처음 값으로 돌아간다
+  function reopenSource() {
+    setIsRestoring(true);
+    onReload();
   }
 
   function readEditorText(): string {
@@ -266,12 +272,13 @@ export function SourceEditor({
       return;
     }
     showThreads();
+    review.reload(); // 얼리기가 새로 읽은 의견이다 — 이 칸의 목록은 그보다 낡았을 수 있다
     if (here) review.selectThread(here.id);
   }
 
   // 로그인이 끝나 저장이 401 — 지금 글을 이 탭에 남긴 뒤 로그인으로(돌아오면 남긴 글 막대가 보인다). 남기지 못하면 떠나지 않는다
   function handleSignInAgain(): boolean {
-    if (!signInAgain || !keepText(revisionId, source.lang, readEditorText())) return false;
+    if (!signInAgain || !keptText.keep(readEditorText())) return false;
     void signInAgain();
     return true;
   }
@@ -498,6 +505,7 @@ export function SourceEditor({
               onChanged={onRevisionChanged}
               onOpenedNext={onOpenedNext}
               onSelectBlocker={handleSelectBlocker}
+              onFreezing={setIsFreezing}
               onViewThreads={handleViewThreads}
               menuItems={menuItems}
             />
@@ -509,7 +517,7 @@ export function SourceEditor({
         <InsertToolbar
           disabled={isLocked || !view}
           canInsertImages={source.can_write}
-          note={insertNote}
+          note={isReadOnly && insertNote?.kind === "uploading" ? { kind: "readonly" } : insertNote} // 잠깐 잠긴 것이 아니면 다 올라가도 넣을 곳이 없다
           onInsert={(item) => {
             if (view) runInsert(view, item);
           }}
@@ -549,10 +557,7 @@ export function SourceEditor({
           lang={source.lang}
           canRestore={source.can_write}
           prepareRestore={prepareRestore}
-          onRestored={() => {
-            setIsRestoring(true); // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) 처음 값으로 돌아간다
-            onReload();
-          }}
+          onRestored={reopenSource}
           refreshKey={`${revisionState}-${source.version}`}
         />
       ) : null}

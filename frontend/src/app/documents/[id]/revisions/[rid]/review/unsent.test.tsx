@@ -1,10 +1,10 @@
 // 검토 화면에서 쓰던 글을 잃거나 두 번 보내지 않는지 — 보내는 사이, 서버가 거절한 뒤(차수가 닫혔다 · 판이 얼었다 · 남이 먼저 처리했다 · 의견이 지워졌다), 다른 언어를 보고 온 뒤, 창을 닫을 때.
-import { act } from "react";
+import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 import { makeAnchor, makeMessage, makeThread } from "@/test-utils/review-fixtures";
 import {
   COMMENT,
@@ -167,6 +167,44 @@ describe("while a comment is being sent", () => {
     await held.release();
     expect(readField("review-reply-input-1")).toBe("");
     expect(listCalls(fetchMock).filter((key) => key === REPLY)).toHaveLength(1);
+  });
+});
+
+describe("when only the answer is lost", () => {
+  it("shows the comment that got through, so that it is not left twice", async () => {
+    let list = [COMMENT];
+    stubPage({
+      [THREADS]: () => json(200, makeThreads(list)),
+      [CREATE]: () => {
+        list = [makeThread(3, { quote: "0.5%" }), COMMENT];
+        throw new TypeError("network down");
+      },
+    });
+    await renderUi(<ReviewPage />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "의견");
+    await clickTestId("review-compose-submit");
+    expect(hasTestId("review-card-3")).toBe(true);
+    expect(readTestId("review-compose-error")).toBe(MESSAGES.en["review.answer-lost"]);
+    expect(readField("review-compose-body")).toBe("의견"); // 정말 안 갔을 수도 있다 — 버릴지는 사람이
+  });
+
+  it("shows the reply that got through too", async () => {
+    let list = [COMMENT];
+    stubPage({
+      [THREADS]: () => json(200, makeThreads(list)),
+      [REPLY]: () => {
+        list = [{ ...COMMENT, messages: [...COMMENT.messages, makeMessage(11, "저울 천으로")] }];
+        throw new TypeError("network down");
+      },
+    });
+    await renderUi(<ReviewPage />);
+    await clickTestId("review-card-1");
+    await changeValue("review-reply-input-1", "저울 천으로");
+    await clickTestId("review-reply-submit-1");
+    expect(readTestId("review-message-11")).toContain("저울 천으로");
+    expect(readTestId("review-card-error-1")).toBe(MESSAGES.en["review.answer-lost"]);
   });
 });
 
@@ -404,37 +442,66 @@ describe("picking the text again", () => {
   });
 });
 
-describe("closing the window", () => {
-  function isStopped(): boolean {
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
+describe("going to another screen of the app", () => {
+  /** 문서 화면에 다녀오는 앱 — 그동안 검토 화면은 내려간다 */
+  function App() {
+    const [isAway, setIsAway] = useState(false);
+    return (
+      <>
+        <button type="button" data-testid="go" onClick={() => setIsAway((away) => !away)} />
+        {isAway ? null : <ReviewPage />}
+      </>
+    );
   }
 
+  it("keeps the words written so far, and forgets a comment that got through meanwhile", async () => {
+    const held = holdAnswer(() => json(201, makeThread(3, { quote: "0.5%" })));
+    stubPage({ [CREATE]: held.route });
+    await renderUi(<App />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("review-card-1");
+    await changeValue("review-reply-input-1", "쓰던 답글");
+    await clickTestId("go");
+    await clickTestId("go");
+    expect(readTestId("review-compose-quote")).toBe("0.5%");
+    expect([readField("review-compose-body"), readField("review-reply-input-1")]).toEqual(["쓰던 의견", "쓰던 답글"]);
+
+    await clickTestId("review-compose-submit");
+    await clickTestId("go");
+    await held.release();
+    await clickTestId("go");
+    expect(hasTestId("review-compose")).toBe(false);
+    expect(readField("review-reply-input-1")).toBe("쓰던 답글");
+  });
+});
+
+describe("closing the window", () => {
   it("asks only while there are words that were not sent", async () => {
     stubTwoLangs({ [THREADS]: () => json(200, makeThreads([MINE, COMMENT])) });
     await renderUi(<ReviewPage />);
     await selectText("0.5%");
     await clickTestId("review-toolbar-suggest");
     await clickTestId("review-message-edit-20");
-    expect(isStopped()).toBe(false); // 고르고 열기만 했다
+    expect(isAskedOnClose()).toBe(false); // 고르고 열기만 했다
 
     await changeValue("review-compose-suggestion", "0.3%");
-    expect(isStopped()).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
     await clickTestId("review-compose-cancel");
-    expect(isStopped()).toBe(false);
+    expect(isAskedOnClose()).toBe(false);
 
     await clickTestId("review-card-1");
     await changeValue("review-reply-input-1", "답글");
     await clickTestId("lang-tab-en"); // 다른 언어를 보는 동안에도
     await returnToTab();
-    expect(isStopped()).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
     await clickTestId("lang-tab-ko");
     await returnToTab();
     await changeValue("review-reply-input-1", "");
-    expect(isStopped()).toBe(false);
+    expect(isAskedOnClose()).toBe(false);
 
     await changeValue("review-message-form-20-body", "까닭");
-    expect(isStopped()).toBe(true);
+    expect(isAskedOnClose()).toBe(true);
   });
 });

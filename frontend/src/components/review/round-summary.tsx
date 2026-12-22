@@ -18,30 +18,38 @@ interface RoundSummaryProps {
   round: (RoundView & ActiveRound) | null;
   actions: readonly ReviewAction[];
   error: unknown; // 차수를 읽지 못했다
+  isMailOn: boolean; // 꺼졌으면 보내도 아무에게도 알려지지 않는다 — "보내기"가 직접 알릴 링크가 있는 차수 창을 연다
   onEdit: () => void; // 차수 창 — 차수가 없으면 새로, 있으면 그것을
   onChanged: (round: RoundView) => void;
   onReload: () => void; // 초안을 버렸거나, 남이 먼저 바꿔 거절됐다 — 차수를 다시 읽는다
 }
 
-export function RoundSummary({ round, actions, error, onEdit, onChanged, onReload }: RoundSummaryProps) {
+/** 거절된 까닭과 그때의 차수 — 그 뒤 차수가 바뀌었으면(차수 창에서 고쳐 보냄 등) 낡은 말이다 */
+interface Refusal {
+  error: unknown;
+  roundText: string;
+}
+
+export function RoundSummary({ round, actions, error, isMailOn, onEdit, onChanged, onReload }: RoundSummaryProps) {
   const t = useT();
   const [lang] = useLang();
   const [isExpanded, setIsExpanded] = useState(false);
   const [confirming, setConfirming] = useState<"close" | "discard" | null>(null); // 되돌릴 수 없는 둘은 한 번 묻는다
   const [isBusy, setIsBusy] = useState(false);
-  const [actionError, setActionError] = useState<unknown>(null);
-  const shownError = actionError ?? error;
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const roundText = JSON.stringify(round);
+  const shownError = (refusal?.roundText === roundText ? refusal.error : null) ?? error;
   if (!round && !actions.includes("open_round") && !shownError) return null; // 검토를 연 적도, 열 수도 없는 사람
 
   async function run(request: () => Promise<RoundView | null>) {
     setIsBusy(true);
-    setActionError(null);
+    setRefusal(null);
     try {
       const changed = await request();
       if (changed) onChanged(changed);
       else onReload();
     } catch (caught) {
-      setActionError(caught);
+      setRefusal({ error: caught, roundText });
       onReload();
     } finally {
       setIsBusy(false);
@@ -97,7 +105,7 @@ export function RoundSummary({ round, actions, error, onEdit, onChanged, onReloa
       {round && !confirming && round.actions.some((action) => ["edit", "send", "close", "discard"].includes(action)) ? (
         <div className="flex flex-wrap gap-1.5">
           {round.actions.includes("send") ? (
-            <Button size="sm" variant="primary" data-testid="round-send" disabled={isBusy} aria-busy={isBusy} onClick={() => void run(() => sendRound(round.id))}>
+            <Button size="sm" variant="primary" data-testid="round-send" disabled={isBusy} aria-busy={isBusy} onClick={() => (isMailOn ? void run(() => sendRound(round.id)) : onEdit())}>
               {t("review.round-send")}
             </Button>
           ) : null}
