@@ -74,6 +74,12 @@ describe("ThreadCard — what it shows", () => {
     expect(hasTestId("review-message-10")).toBe(false); // 까닭을 적지 않은 제안에는 빈 글 자리가 없다
   });
 
+  it("does not show the cell and line breaks a one-line suggestion lost as a change", async () => {
+    await mountCard(makeThread(1, { kind: "suggestion", quote: "온도\t20 ℃\n시간", suggestion_text: "온도 25 ℃ 시간", messages: [] }));
+    const change = findTestId("review-card-suggestion-1");
+    expect([...change.querySelectorAll("del, ins")].map((piece) => piece.textContent)).toEqual(["20", "25"]);
+  });
+
   it("says why an outdated comment lost its place", async () => {
     await mountCard(makeThread(1, { anchor: STALE_ANCHOR }));
     expect(findTestId("review-card-1").dataset.anchor).toBe("stale");

@@ -10,7 +10,7 @@ import { describeApiError } from "@/lib/api";
 import type { ThreadAction, ThreadMessage, ThreadOrigin, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT, type Translate } from "@/lib/i18n";
-import { diffWords, displayDepartmentForLang, formatThreadTime, MAX_MESSAGE_LENGTH, type DiffOp, type ThreadRequest } from "@/lib/review-model";
+import { diffWords, displayDepartmentForLang, formatThreadTime, MAX_MESSAGE_LENGTH, toSingleLine, type DiffOp, type ThreadRequest } from "@/lib/review-model";
 import { useKstToday } from "@/lib/use-kst-today";
 
 import { MessageItem } from "./message-item";
@@ -86,7 +86,8 @@ export function ThreadCard({
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const { id, kind, quote, suggestion_text: suggestionText } = thread;
-  const pieces = useMemo(() => (suggestionText === null ? [] : diffWords(quote, suggestionText)), [quote, suggestionText]);
+  // 제안 칸은 한 줄이라 칸 경계 · 줄바꿈이 빈칸으로 온다(넣을 때 서버가 되살린다) — 그 차이는 바뀜으로 보이지 않게 두 글을 한 줄로 놓고 견준다
+  const pieces = useMemo(() => (suggestionText === null ? [] : diffWords(toSingleLine(quote), toSingleLine(suggestionText))), [quote, suggestionText]);
 
   const actions = thread.actions.filter((action) => !hiddenActions.includes(action));
   const note = replyDraft.trim();

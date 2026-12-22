@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { ThreadMessage, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
-import { formatThreadTime, type ThreadRequest } from "@/lib/review-model";
+import { formatThreadTime, toSingleLine, type ThreadRequest } from "@/lib/review-model";
 import { useKstToday } from "@/lib/use-kst-today";
 
 import { ThreadComposer } from "./thread-composer";
@@ -100,7 +100,7 @@ export function MessageItem({ thread, message, isFirst, isFolded, isBusy, onRequ
                   type="button"
                   data-testid={`review-message-edit-${message.id}`}
                   disabled={isBusy}
-                  onClick={() => setEdit({ body: message.body, suggestion: thread.suggestion_text ?? "" })}
+                  onClick={() => setEdit({ body: message.body, suggestion: toSingleLine(thread.suggestion_text ?? "") })}
                   className={LINK_CLASS}
                 >
                   {t("review.edit")}
