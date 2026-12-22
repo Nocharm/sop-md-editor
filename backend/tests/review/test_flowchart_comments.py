@@ -85,10 +85,47 @@ def test_a_comment_follows_its_box_and_waits_when_the_box_is_gone(client: TestCl
     assert (gone["anchor"]["state"], gone["anchor"]["reason"], gone["apply_blocked"]) == ("stale", "text_changed", "stale")  # n2 · n5에 아직 "확인"이 있다
 
 
+def test_a_suggestion_that_makes_the_drawing_appear_points_at_the_whole_flowchart(client: TestClient) -> None:
+    """그리지 못한 흐름도는 원문이 보인다 — 오타를 고쳐 그림이 되면 넣은 글은 그림의 글이 아니다. 그래도 받은 채로 있고 취소도 된다."""
+    ids = make_review(client, SOURCE.replace("flowchart TD", "flowchat TD"))
+    before = get_source(client, ids, AUTHOR)["source"]
+    typo, beside = suggest(client, ids, "flowchat", "flowchart", "b-f001"), suggest(client, ids, "아니오", "부적합", "b-f001")
+    assert (typo["apply_blocked"], beside["apply_blocked"]) == (None, None)
+
+    accepted = write_source(client, ids, typo["id"], "accept")["thread"]
+    taken = get_source(client, ids, AUTHOR)["source"]
+    whole = accepted["anchor"]
+    assert taken == before.replace("flowchat", "flowchart")
+    assert (whole["state"], whole["text_start"], "unaccept" in accepted["actions"]) == ("ok", None, True)
+    assert cut_utf16(taken, whole["source_from"], whole["source_to"]).startswith("😀 시작")
+    assert get_thread(client, ids, beside["id"])["apply_blocked"] == "stale"  # 원문에서 고른 글이라 그림에서는 어느 상자인지 모른다
+
+    undone = write_source(client, ids, typo["id"], "unaccept")["thread"]
+    assert get_source(client, ids, AUTHOR)["source"] == before
+    assert (undone["anchor"], undone["state"]) == (typo["anchor"], "open")
+    assert get_thread(client, ids, beside["id"])["anchor"] == beside["anchor"]
+
+
+def test_an_undrawn_flowchart_mended_by_hand_still_lets_go_of_what_was_accepted(client: TestClient) -> None:
+    """글로 보일 때 받은 제안 — 그 뒤 작성자가 머리를 고쳐 그림이 됐어도 취소할 수 있다."""
+    ids = make_review(client, SOURCE.replace("flowchart TD", "flowchat TD"))
+    thread = suggest(client, ids, "아니오", "부적합", "b-f001")
+    write_source(client, ids, thread["id"], "accept")
+
+    save_and_read(client, ids, get_source(client, ids, AUTHOR)["source"].replace("flowchat", "flowchart"))
+    drawn = get_thread(client, ids, thread["id"])
+    undone = write_source(client, ids, thread["id"], "unaccept")["thread"]
+
+    assert (drawn["anchor"]["state"], drawn["anchor"]["text_start"]) == ("ok", None)
+    assert get_source(client, ids, AUTHOR)["source"] == save_and_read(client, ids, SOURCE)
+    assert (undone["state"], undone["anchor"]["state"], undone["apply_blocked"]) == ("open", "stale", "stale")
+
+
 @pytest.mark.parametrize(
     ("quote", "suggestion", "nth"),
     [
         pytest.param("확인", "확인 (2회)", 2, id="brackets in a text written without quotes"),
+        pytest.param("확인", "/확인", 2, id="a slash at the head of one"),
         pytest.param("아니오", "", 0, id="an arrow text taken away"),
     ],
 )

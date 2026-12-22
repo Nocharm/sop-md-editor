@@ -36,7 +36,8 @@ def test_other_link_before_inline_label_keeps_the_box_between() -> None:
 def test_inline_label_glued_to_an_id_is_reported() -> None:
     assert read("flowchart TD\nA--No-->B")[1] == [("flowchart_syntax", 1)]  # 진짜 Mermaid는 id의 일부로 읽을 수 있다
     assert read("flowchart TD\nA -- No --> B")[1] == []
-    assert read('flowchart TD\nA["가"]--No-->B')[1] == []
+    assert read('flowchart TD\nA["가"]--Yes-->B')[1] == []
+    assert read('flowchart TD\nA["가"]--No-->B')[1] == [("flowchart_syntax", 1)]  # 끝의 o가 선의 머리(o-->)로 간다
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,5 @@
 // 고른 글 도구 — 고른 글 옆에 떠 있는 "의견" · "고침 제안". 할 수 있는 것만(서버 actions), 바깥 누름 · Escape로 닫는다(고르기가 풀릴 때는 부르는 쪽이 거둔다). 자리는 lib/reveal-model의 placeToolbar가 정한다.
-// 글쇠로 고른 흐름도의 글이면 포커스를 받아 이어 쓰게 하고, Escape로 닫으면 그 글로 돌려준다.
+// 글쇠로 고른 흐름도의 것이면 포커스를 받아 이어 쓰게 하고, Escape로 닫으면 그리로 돌려준다.
 "use client";
 
 import { useRef, type ReactNode } from "react";
@@ -36,10 +36,10 @@ function ToolButton({ testId, onClick, children }: { testId: string; onClick: ()
 export function SelectionToolbar({ place, canComment, canSuggest, isTooLong, takesFocus = false, isLate = false, onComment, onSuggest, onClose }: SelectionToolbarProps) {
   const t = useT();
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const openerRef = useRef<Element | null>(null); // 글쇠로 고른 글(SVG의 <g>)
+  const openerRef = useRef<Element | null>(null); // 글쇠로 고른 것(SVG의 <g>나 그림)
   useMountFocus(() => {
     if (!takesFocus) return;
-    openerRef.current = document.activeElement;
+    if (!isFocusInside(boxRef.current)) openerRef.current = document.activeElement; // 개발 모드(StrictMode)는 두 번 부른다 — 둘째에는 포커스가 이미 이 단추다
     boxRef.current?.querySelector("button")?.focus();
   });
   useDismiss(boxRef, true, (reason) => {

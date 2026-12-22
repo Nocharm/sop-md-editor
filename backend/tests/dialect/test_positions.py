@@ -108,6 +108,16 @@ def test_a_flowchart_that_cannot_be_drawn_is_traced_as_its_source() -> None:
     assert traced is not None and join(traced) == read_visible_text(read_block_node(parsed, find_leaves(parsed)[0])) == "flowchat TD\n  A[가] --> B"
 
 
+def test_a_drawn_flowchart_can_be_traced_as_its_source_too() -> None:
+    source = "> ```mermaid\n> flowchart TD\n>   A[가] --> B\n> ```\n"
+    parsed = parse_document(source)
+
+    traced = trace_block(parsed, find_leaves(parsed)[0], as_source=True)
+
+    assert traced is not None and join(traced) == "flowchart TD\n  A[가] --> B"
+    assert [source[span.start : span.end] for text in traced for span in text.spans] == ["flowchart TD", "\n> ", "  A[가] --> B"]
+
+
 def test_a_text_cut_at_the_limit_is_placed_as_a_whole() -> None:
     source = f'```mermaid\nflowchart TD\n  A["{"가" * 600}"] --> B["나"]\n```\n'
     parsed = parse_document(source)

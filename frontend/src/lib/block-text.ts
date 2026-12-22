@@ -6,6 +6,7 @@ import { toSingleLine, type SelectedMark } from "./review-model";
 const BLOCK_SELECTOR = "[data-block-id]";
 const SKIPPED_SELECTOR = ".md-icon-missing, .md-missing, .md-raw"; // 아이콘 등록 · 그림 올림에 따라 글이 달라지지 않게
 const FLOW_TEXT_SELECTOR = "g.md-flow-box, g.md-flow-label"; // 그린 흐름도의 상자 · 화살표 글 하나(backend app/dialect/flowchart/svg.py)
+const FLOW_DRAWING_SELECTOR = ".md-flow-figure[data-block-id] > svg.md-flow"; // 표지가 달린 흐름도의 그림 — 저장 전이라 표지가 없으면 의견을 달 수 없다
 const BLOCK_ID_RE = /^[\w-]+$/; // 서버 표지 꼴(b-xxxx) — 선택자에 그대로 넣어도 되는 글자만
 const CONTEXT_CHARS = 32; // 글자(이모지도 하나) — backend app/review/anchors.py CONTEXT_CHARS와 같게. 이보다 짧은 문맥을 서버는 블록의 처음 · 끝이었다고 읽는다
 export const MAX_QUOTE_LENGTH = 2000; // 글자 — 서버 한도(검토 계약)
@@ -103,16 +104,38 @@ export function listFlowTexts(root: Element): SVGElement[] {
   return Array.from(root.querySelectorAll<SVGElement>(FLOW_TEXT_SELECTOR)).filter((item) => (item.textContent ?? "").trim() !== "");
 }
 
+/** 이 요소가 든 흐름도의 그림(<svg>) — 의견을 달 수 있는 흐름도가 아니면 null */
+export function findFlowDrawing(element: Element): SVGElement | null {
+  return element.closest<SVGElement>(FLOW_DRAWING_SELECTOR);
+}
+
+export function listFlowDrawings(root: Element): SVGElement[] {
+  return Array.from(root.querySelectorAll<SVGElement>(FLOW_DRAWING_SELECTOR));
+}
+
+/** 고른 것이 흐름도의 것이면 그 상자 · 화살표 글(<g>), 흐름도 전체면 그림(<svg>), 흐름도가 아니면 null */
+export function findFlowPart(root: Element, { block_id: blockId, start, quote }: Pick<AnchorInput, "block_id" | "start" | "quote">): SVGElement | null {
+  if (quote === "") return findBlock(root, blockId)?.querySelector<SVGElement>(FLOW_DRAWING_SELECTOR) ?? null;
+  const range = findBlockRange(root, blockId, start, start + quote.length);
+  return range && findFlowText(range.startContainer);
+}
+
+/** 흐름도 전체를 고른 범위인가 — 글이 아니라 그림째다(picked-text.ts selectFlowPart). 글을 끌어 고르면 양 끝이 글 노드다 */
+function isWholeDrawing({ startContainer, endContainer }: Range, block: Element): boolean {
+  return startContainer === block && endContainer === block && listFlowDrawings(block).length > 0;
+}
+
 /** 표지로 블록 찾기 — 같은 표지가 둘이면 먼저 나온 것(서버와 같게) */
 export function findBlock(root: Element, blockId: string): HTMLElement | null {
   return BLOCK_ID_RE.test(blockId) ? root.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`) : null;
 }
 
-/** 범위 가운데 이 블록에 든 글의 닻. 앞뒤 공백은 빼고, 남는 글이 없으면 null. 흐름도의 상자 여럿을 가로지르면 글이 있는 첫 상자의 끝까지 — 서버는 상자 하나에만 단다 */
+/** 범위 가운데 이 블록에 든 글의 닻. 앞뒤 공백은 빼고, 남는 글이 없으면 null. 흐름도의 상자 여럿을 가로지르면 글이 있는 첫 상자의 끝까지 — 서버는 상자 하나에만 단다. 그림째 골랐으면 글이 없는 닻(흐름도 전체) */
 function buildBlockAnchor(root: Element, block: HTMLElement, range: Range): AnchorInput | null {
   const { startContainer, startOffset, endContainer, endOffset } = range;
   const { blockId } = block.dataset;
   if (!blockId || findBlock(root, blockId) !== block) return null; // 같은 표지의 둘째 블록(저장이 새 표지로 바꾸기 전)은 서버가 첫 블록에서 찾으니 닻이 되지 못한다
+  if (isWholeDrawing(range, block)) return { block_id: blockId, quote: "", prefix: "", suffix: "", start: 0 };
 
   const reading = readBlock(block);
   const { text } = reading;

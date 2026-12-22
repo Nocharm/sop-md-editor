@@ -14,7 +14,7 @@ import { createThread, getReviewOverview, listThreads, setRoundDone, type Anchor
 import { findBlock, findFlowText, findMarkRange, findMarkTarget, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
 import { useT } from "@/lib/i18n";
 import { pickOtherLang } from "@/lib/lang-switch-model";
-import { readPickedText, releaseFlowText, selectFlowText, type PickedText } from "@/lib/picked-text";
+import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type PickedText } from "@/lib/picked-text";
 import { describeReviewError } from "@/lib/review-errors";
 import {
   buildThreadInput,
@@ -61,6 +61,13 @@ async function loadReviewDoc(revisionId: number, lang: DocLang): Promise<ReviewD
 /** 고른 글 — 언어를 바꾸면 앞 언어에서 고른 것은 없는 셈이다 */
 interface PickedInLang extends PickedText {
   lang: DocLang;
+}
+
+/** 쓰기 칸의 이름 — 이 화면에서 고른 글이 없는 의견은 흐름도 전체와 문서 전체뿐이다 */
+function getDraftTitleKey({ kind, anchor }: ComposeDraft): string {
+  if (kind === "suggestion") return "review.suggest";
+  if (anchor === null) return "review.general";
+  return anchor.quote ? "review.comment" : "review.whole-flowchart";
 }
 
 function isRuleError(error: unknown): error is ApiError {
@@ -117,8 +124,8 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
   useFlowTexts(pane, html, { canPick, label: t("review.flow-texts"), picked: picked?.anchor ?? null });
   useReveal(pane, html ? revealKey : null, (area) => (threadMark ? findMarkTarget(area, threadMark) : null), "center");
   useReveal(pane, html && turned?.lang === lang ? lang : null, (area) => (turned?.from ? findBlock(area, turned.from.block_id) : null), turned?.from?.top ?? 0);
-  useTextSelection(pane, (range) => {
-    const next = range && pane && canPick ? readPickedText(pane, range, TOOLBAR_SIZE) : null;
+  useTextSelection(pane, (range, pressed) => {
+    const next = range && pane && canPick ? readPickedText(pane, range, TOOLBAR_SIZE, pressed) : null;
     setPicked(next ? { ...next, lang } : null);
     if (next) setFocusBlockId(next.anchor.block_id);
   });
@@ -159,7 +166,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     onReloadRevision();
   }
 
-  // 칠한 글을 누르면 그 카드로. 겹쳐 있으면 짧은 것부터, 다시 누르면 다음 것. 흐름도의 상자 · 화살표 글은 의견을 남길 수 있으면 그 글도 골라진다
+  // 칠한 글을 누르면 그 카드로. 겹쳐 있으면 짧은 것부터, 다시 누르면 다음 것. 흐름도에서는 의견을 남길 수 있으면 누른 글(빈 곳이면 흐름도 전체)도 골라진다
   function handleDocClick(event: MouseEvent<HTMLDivElement>) {
     const { target, clientX, clientY } = event;
     if (!pane || !(target instanceof Element) || target.closest("a, [data-selection-tool]")) return;
@@ -175,7 +182,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     });
     const next = pickNextThread(hits, selection.id);
     if (next) selectThread(next.id);
-    if (flowText && canPick) selectFlowText(flowText); // 도구는 끌어 고른 것과 같은 길로 뜬다(useTextSelection)
+    if (canPick) selectFlowPart(target); // 도구는 끌어 고른 것과 같은 길로 뜬다(useTextSelection)
   }
 
   function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null) {
@@ -284,7 +291,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           aria-label={t("review.document")}
           aria-busy={doc.isFetching}
           data-testid="review-doc"
-          onMouseDown={canPick ? releaseFlowText : undefined}
+          onMouseDown={canPick ? releaseFlowPart : undefined}
           onClick={handleDocClick}
           className="relative h-full min-h-0 min-w-0 overflow-auto rounded-md border border-line bg-surface px-5 py-4"
         >
@@ -301,11 +308,11 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           {doc.data ? <PreviewHtml html={html} /> : null}
           {picked ? (
             <SelectionToolbar
-              key={`${picked.anchor.block_id}-${picked.anchor.start}`}
+              key={getPickKey(picked)}
               place={picked.place}
               takesFocus={picked.how === "flow-keys"}
               canComment={canComment}
-              canSuggest={canSuggest}
+              canSuggest={canSuggest && picked.anchor.quote !== ""}
               isTooLong={Array.from(picked.anchor.quote).length > MAX_QUOTE_LENGTH}
               onComment={() => startDraft("comment", picked.anchor)}
               onSuggest={() => startDraft("suggestion", picked.anchor)}
@@ -329,7 +336,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
               <ThreadComposer
                 key={`${lang}-${draft.turn}`} // 다시 고르면(같은 자리라도) 새 칸에 포커스를 — 글은 초안이 들고 있다
                 kind={draft.kind}
-                title={t(draft.kind === "suggestion" ? "review.suggest" : draft.anchor ? "review.comment" : "review.general")}
+                title={t(getDraftTitleKey(draft))}
                 quote={draft.anchor?.quote ?? ""}
                 body={draft.body}
                 suggestion={draft.suggestion}
