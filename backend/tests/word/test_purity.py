@@ -24,6 +24,7 @@ ALLOWED_CALLS = {
     ("package.py", "parse_xml"): {"fromstring"},
     ("package.py", "_scan_xml"): {"ParserCreate"},
     ("package.py", "open_package"): {"ZipFile"},
+    ("package.py", "write_package"): {"ZipFile"},  # 우리가 짠 보기용 사본을 묶는다 — 남의 zip을 여는 길이 아니다
     ("child.py", "_run"): {"import_module"},
 }
 ALLOWED_IMPORTS = {  # (파일, 모듈) — 동적 import는 자식이 부를 함수를 찾는 한 곳뿐이다. 피클은 어디서도 쓰지 않는다(경계는 JSON · 그림 덩이)

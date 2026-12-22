@@ -7,7 +7,8 @@ import pytest
 
 from tests.word import docx_factory as f
 from tests.word.converting import convert_body, list_codes, list_issues, read_body, read_pairs
-from tests.word.shapes import ALPHA, BULLET, CLAUSE, MEDIA, PAREN, bl, cell, cl, icon, para, row, table
+from tests.word.shapes import ALPHA, BULLET, CLAUSE, MEDIA, PAREN, bl, cell, cl, icon, lists, order_nums, para, row, table
+from tests.word.view_samples import make_bullet
 
 IMAGE = f.make_drawing_run("photo1.png")
 PHOTO = f"asset:a-{hashlib.sha256(MEDIA['photo1.png']).hexdigest()[:8]}"
@@ -32,6 +33,45 @@ def test_a_step_table_becomes_clauses_with_their_text_below() -> None:
         "# 7 절차\n\n## 7.1 필터\n\n### 7.1.1 준비\n\n아래 순서로 한다.\n\n- 필터를 준비한다.\n\n### 7.1.2 설치\n\n필터를 끼운다."
     )
     assert [(item.code, item.text) for item in draft.report] == [("step_head_dropped", "단위 업무 | 세부 업무 내용")]
+
+
+CHECKS = order_nums(lists() + make_bullet(91, "Wingdings", 0xF0A8) + make_bullet(92, "Wingdings", 0xF0FE) + make_bullet(93, "Wingdings", 0xF0D8) + f.make_list(94, [("koreanCounting", "%1.")], [94]))
+
+
+def test_a_bullet_people_tick_is_kept_as_text() -> None:
+    """□ · ☑를 글머리표로 쓴 목록 — "-"로 바꾸면 사람이 표시하는 칸이 말없이 사라진다. 모양뿐인 것(▶)은 "-"다."""
+    steps = table(2, row("7.1.1", cell(f.numbered("노즐을 씻는다.", 91))), row("7.1.2", cell(f.numbered("말린다.", 93))))
+    form = table(2, row("항목", "확인"), row(cell(f.numbered("장갑", 91)), cell(f.numbered("", 91))), row("마스크", cell(f.numbered("", 93))))
+
+    assert body_of(f.numbered("수평 확인", 91) + f.numbered("전원 확인", 91), numbering=CHECKS) == "- □ 수평 확인\n- □ 전원 확인"
+    assert [body_of(f.numbered("전원", number), numbering=CHECKS) for number in (92, 93)] == ["- ■ 전원", "- 전원"]  # ☑는 인쇄할 수 있는 ■로
+    assert body_of(f.p("준비") + form, numbering=CHECKS) == "준비\n\n| 항목   | 확인 |\n| ------ | ---- |\n| □ 장갑 | □    |\n| 마스크 |      |"
+    assert body_of(CHAPTER + f.p("7.1 세척", "Heading2") + steps, numbering=CHECKS).split("\n\n")[2:] == ["### 7.1.1 □ 노즐을 씻는다.", "### 7.1.2 말린다."]
+    assert body_of(f.p("앞") + f.numbered("", 91) + f.numbered("", 93) + f.p("뒤"), numbering=CHECKS) == "앞\n\n□\n\n뒤"
+    picture = para(IMAGE, ppr='<w:numPr><w:ilvl w:val="0"/><w:numId w:val="91"/></w:numPr>')
+    assert body_of(f.p("앞") + picture, numbering=CHECKS) == f"앞\n\n□\n\n![]({PHOTO})"
+
+
+def test_a_korean_counting_number_stays_what_word_shows() -> None:
+    draft = convert_body(f.numbered("하나", 94) + f.numbered("둘", 94), numbering=CHECKS)
+
+    assert read_body(draft) == "일. 하나\n\n이. 둘"
+    assert [(item.code, item.count) for item in draft.report] == [("letter_list_plain", 2)]
+
+
+def test_a_paragraph_word_does_not_show_leaves_no_line_and_no_number() -> None:
+    """장 번호만 넘기는 숨긴 제목 — "2 —"를 만들면 Word에 없는 조항이 생긴다. 다음 번호는 그것까지 센 것이다."""
+    hidden = '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{}"/></w:numPr><w:rPr><w:vanish/></w:rPr></w:pPr>{}</w:p>'.format(CLAUSE, f.run("숨긴 장", "<w:vanish/>"))
+    draft = convert_body(f.numbered("목적", CLAUSE) + f.numbered("첫 절", CLAUSE, 1) + hidden + f.numbered("둘째 장의 절", CLAUSE, 1))
+
+    assert read_body(draft) == "# 1 목적\n\n## 1.1 첫 절\n\n## 2.1 둘째 장의 절"
+    assert list_codes(draft) == ["hidden_dropped"]
+
+
+def test_a_turned_picture_is_reported() -> None:
+    turned = IMAGE.replace("<a:xfrm>", '<a:xfrm rot="5400000">')
+
+    assert [(item.code, item.block_id) for item in convert_body(para("글") + para(turned)).report] == [("image_turned", "b-0002")]
 
 
 def test_a_cell_with_only_a_number_takes_its_title_from_the_next_cell() -> None:

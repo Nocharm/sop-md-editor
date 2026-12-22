@@ -37,7 +37,7 @@ def accept_revisions(root: Element) -> RevisionSummary:
     """변경 추적을 모두 수락한 나무로 고친다(읽기 전에, 제자리에서) — 고친 뒤 자동 번호를 세므로 지워진 문단은 번호를 먹지 않는다.
 
     지움(w:del · w:moveFrom)과 범위 표시는 내용째 지우고, 삽입(w:ins · w:moveTo)은 껍데기만 벗기며, 서식 바꿈 기록은 지운다.
-    칸 지움(cellDel)은 칸을, 행 지움(trPr/del)은 행을 지운다. 문단 기호 지움은 문단을 합치지 않고 표지만 지운다 —
+    칸 지움(cellDel)은 칸을, 행 지움(trPr/del)은 행의 내용을 지운다(칸 자리는 숨긴 행으로 남는다 — _blank_row). 문단 기호 지움은 문단을 합치지 않고 표지만 지운다 —
     다만 수락하면 글이 하나도 남지 않는 문단(통째로 지운 문단)은 문단째 지운다(Word도 빈 문단을 남기지 않는다).
     """
     acceptor = _RevisionAcceptor()
@@ -67,6 +67,11 @@ class _RevisionAcceptor:
                 changed = True  # 문단 기호 · 행의 표지 — 문단 · 행을 어떻게 할지는 그 위에서 정했다
                 continue
             if self._drops(child, tag):
+                changed = True
+                continue
+            if tag == x.W_TR and _has_mark(child, x.W_TR_PR, x.W_DEL):
+                self._count("deletions")
+                kept.append(_blank_row(child))
                 changed = True
                 continue
             is_mark_deleted = tag == x.W_P and _is_paragraph_mark_deleted(child)
@@ -151,10 +156,22 @@ class _RevisionAcceptor:
         if tag == x.W_CELL_INS:
             self._count("insertions")  # 칸은 남기고 표지만 지운다
             return True
-        if (tag == x.W_TR and _has_mark(child, x.W_TR_PR, x.W_DEL)) or (tag == x.W_TC and _has_mark(child, x.W_TC_PR, x.W_CELL_DEL)):
+        if tag == x.W_TC and _has_mark(child, x.W_TC_PR, x.W_CELL_DEL):
             self._count("deletions")
             return True
         return False
+
+
+def _blank_row(row: Element) -> Element:
+    """지운 행의 칸 자리만 숨긴 행으로 — 표를 읽을 때(reader.read_table) 빠지되, 이 행에서 시작한 세로 병합의 나머지가 위의 딴 칸에 붙지 않게."""
+    blank, props = Element(x.W_TR), Element(x.W_TR_PR)
+    props.extend([*row.findall(f"{x.W_TR_PR}/{x.W_GRID_BEFORE}"), Element(x.W_HIDDEN)])
+    blank.append(props)
+    for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS):
+        place = Element(x.W_TC)
+        place.extend(cell.findall(x.W_TC_PR))
+        blank.append(place)
+    return blank
 
 
 def _has_tracked_content(element: Element, tags: frozenset[str]) -> bool:

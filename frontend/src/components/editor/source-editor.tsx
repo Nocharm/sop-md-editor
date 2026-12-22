@@ -669,6 +669,7 @@ export function SourceEditor({
           side={side}
           review={review}
           openCount={openCount}
+          imported={revision.imported}
           preview={preview}
           view={view}
           mediaLoader={mediaLoader}

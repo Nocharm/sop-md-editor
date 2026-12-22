@@ -27,6 +27,14 @@ describe("decideNavigation", () => {
     }
   });
 
+  it("lets a page write a frame of its own, and nothing else in a frame", () => {
+    // Chromium commits srcdoc frames without asking (will-frame-navigate comes only before a network request) — if that ever changes, the original Word pane must not go blank
+    expect(decideNavigation("about:srcdoc", allowed, false)).toBe("allow");
+    expect(decideNavigation("about:srcdoc", allowed)).toBe("deny");
+    for (const url of ["about:blank", "about:srcdoc#x", "data:text/html,x", "blob:http://10.0.0.5:8080/1", "javascript:alert(1)"]) expect(decideNavigation(url, allowed, false), url).toBe("deny");
+    expect(decideNavigation("https://example.com/", allowed, false)).toBe("external"); // main stops it without opening a browser
+  });
+
   it("opens nothing in the window when there is no Keycloak origin", () => {
     expect(decideNavigation("http://10.0.0.6:8080/realms/ai-portal", { serverOrigin: "http://10.0.0.5:8080", authOrigin: null })).toBe("external");
   });

@@ -65,7 +65,13 @@ def dump_environment(data: bytes, limits: WordLimits, **_rest: object) -> Import
         with open("/proc/self/environ", "rb") as handle:
             lines.append("proc=" + handle.read().replace(b"\0", b"\n").decode("utf-8", "replace"))
     lines.append(f"cwd={os.getcwd()} path0={sys.path[0]} flags={sys.flags.isolated}")
-    return ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "\n".join(lines)),), meta=(), report=(), images=(), icons=(), counts=())
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "\n".join(lines), ()),), meta=(), report=(), images=(), icons=(), counts=())
+
+
+def read_oom_score(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
+    """커널이 메모리가 모자랄 때 이 자식을 고를 정도(-1000 ~ 1000) — 리눅스만."""
+    with open("/proc/self/oom_score_adj", encoding="ascii") as handle:
+        return tiny_draft("x" * int(handle.read()))
 
 
 def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
@@ -84,6 +90,11 @@ def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> Im
     except OSError:
         results["write_blocked"] = 1
     return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=tuple(sorted(results.items())))
+
+
+def view_too_big(data: bytes, limits: WordLimits, **_rest: object) -> bytes:
+    """한도(파일 한도의 두 배)를 1바이트 넘는 사본."""
+    return bytes(2 * limits.max_file_bytes + 1)
 
 
 def long_title(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:

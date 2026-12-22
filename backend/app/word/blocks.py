@@ -53,9 +53,11 @@ from app.word.text import (
     Piece,
     detect_lang,
     drop_prefix,
+    clean_text,
     find_flattened,
     is_all_bold,
     iter_paragraphs,
+    keeps_bullet,
     make_pieces,
     read_node_text,
     read_number_label,
@@ -63,7 +65,7 @@ from app.word.text import (
     set_bold,
     tidy_pieces,
 )
-from app.word.types import ImageRef, ListNumber, Node, Paragraph, Shape, ShapeDrawing, Table, WordTree
+from app.word.types import ImageRef, ListNumber, Node, Paragraph, Shape, ShapeDrawing, Table, WordTree, is_turned
 
 WHY_ICON_KEY = "why"  # 아이콘 사전에서 Why 표시의 열쇠 — 이 아이콘으로 시작하는 문단이 상자가 되는 때는 is_why_paragraph
 MOVED_TABLE = "(↓)"  # 표 안의 표가 있던 칸 — 그 표는 바깥 표 바로 아래에 따로 둔다(D57)
@@ -127,6 +129,7 @@ class Block:
     scope: int = 0  # 같은 칸 · 글상자 안인가 — 목록은 그 안에서만 이어진다
     pair_row: int = 0  # 국문 | 영문 두 열 표의 행(문서 안 번호, 0이면 그런 표 밖) — 같은 행의 두 언어는 서로의 번역이다
     order: int = 0  # Word 안의 차례 — 언어로 갈라 줄이 뒤섞인 뒤에도 누락 대조가 원래 차례로 본다
+    paragraph: int = 0  # 이 블록이 온 Word 문단(Paragraph.index) — 원래 Word를 옆에 볼 때 그리로 간다. 0이면 문단이 하나도 없는 표다
     is_title: bool = False  # 문서 제목의 꼴(제목 스타일) — 세트가 둘인 문서의 둘째 제목은 본문 가운데 있다
     is_copy: bool = False  # Word에는 하나뿐인데 한 번 더 넣은 사본이다(W3이 적는다) — 다른 자리에서 사라진 같은 글을 가려 주지 않게
     findings: list[Finding] = field(default_factory=list)
@@ -180,6 +183,7 @@ class _Entry:
     is_title: bool = False  # 제목 스타일이 걸린, 글뿐인 한 줄
     pair_row: int = 0
     line: int = 0
+    paragraph: int = 0  # 온 문단(Paragraph.index) — 여러 문단을 합쳤으면 글이 있는 첫 문단
 
 
 def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_texts: Sequence[str], opens_columns: bool | None = None) -> Body:
@@ -264,7 +268,7 @@ class _Collector:
         if node.toc_reasons and text and _is_toc_line(node, text) and all(part.kind == "line" and is_bare_text(part.pieces, part.inserted) for part in parts):
             role = "maybe" if set(node.toc_reasons) == {"leader"} else ""
             pieces = tidy_pieces([Piece("text", f"{read_number_label(node)} "), *(piece for part in parts for piece in [*part.pieces, Piece("text", " ")])])
-            return [_Entry("toc", pieces, role=role, scope=scope, lang=lang, texts=[self.reader.read_shown(node)], line=next(self._lines))]
+            return [_Entry("toc", pieces, role=role, scope=scope, lang=lang, texts=[self.reader.read_shown(node)], line=next(self._lines), paragraph=node.index)]
         level = _read_style_level(node)
         is_chapter_styled = 0 < level <= 2
         entries: list[_Entry] = []
@@ -294,7 +298,7 @@ class _Collector:
         if node.number is not None and not node.number.is_resolved and entries:
             entries[0].findings.append(Finding("number_unresolved", text))
         for entry in entries:
-            entry.scope = entry.scope or scope
+            entry.scope, entry.paragraph = entry.scope or scope, entry.paragraph or node.index
         return _join_captions(entries)
 
     def _place_bare_number(self, number: ListNumber, entries: list[_Entry], level: int, lang: str) -> None:
@@ -303,9 +307,10 @@ class _Collector:
         if mark is None:
             return
         is_item = mark.kind == "item" or mark.kind == "clause" and mark.source == "list"
-        if (is_item or mark.kind == "bullet") and entries and entries[0].kind == "figure":
+        is_plain_bullet = mark.kind == "bullet" and not keeps_bullet(mark.label)  # 글 없는 글머리표는 고르는 칸(□)일 때만 뜻이 있다
+        if (is_item or is_plain_bullet) and entries and entries[0].kind == "figure":
             entries[0].mark = replace(mark, kind="item" if is_item else "bullet")
-        elif mark.kind != "bullet":  # 글 없는 글머리표는 뜻이 없다
+        elif not is_plain_bullet:
             for entry in entries if is_item else ():
                 entry.role = entry.role or ("inside" if entry.mark is None else "")
             entries.insert(0, _Entry("line", make_pieces(EMPTY_TITLE) if is_item else [], lang, mark, 0 if is_item else level, line=next(self._lines)))
@@ -330,7 +335,11 @@ class _Collector:
             return entries
         if part.kind == "lost":
             return [_Entry("place", lang=lang, findings=part.findings, line=next(self._lines))]
-        return self._read_drawings(part.drawings, lang)
+        entries = self._read_drawings(part.drawings, lang)
+        paragraph = _find_paragraph(node for drawing in part.drawings for shape in drawing.shapes for node in shape.nodes)
+        for entry in entries:
+            entry.paragraph = paragraph  # 도형 안의 글이 먼저다 — 도형을 품은 문단에는 딴 글이 있을 수 있다
+        return entries
 
     def _make_object(self, piece: Piece, lang: str, findings: Sequence[Finding] = ()) -> _Entry:
         kind = "line" if piece.kind == "icon" else "figure" if piece.key else "place"
@@ -369,7 +378,7 @@ class _Collector:
         for drawing in drawings:
             for shape in sorted(drawing.shapes, key=lambda shape: (shape.y, shape.x)):
                 if shape.geom == "pic":
-                    piece, found = self.reader.read_object(ImageRef(shape.part, shape.w, shape.h), is_figure=True)
+                    piece, found = self.reader.read_object(ImageRef(shape.part, shape.w, shape.h, is_turned=is_turned(shape)), is_figure=True)
                     pictures.append(piece)
                     findings.extend(found)
                     continue
@@ -446,7 +455,8 @@ class _Collector:
             flat = self._read_flat(cell, findings, inserted)
             is_number = cell is not title and read_plain(flat).startswith(mark.label)
             pieces = _join_pieces(pieces, _cut_number(flat, len(mark.label), findings) if is_number else flat)
-        entry = _Entry("line", pieces, lang, mark, scope=scope, findings=findings, inserted=inserted, line=next(self._lines))
+        paragraph = _find_paragraph([*title.nodes, *(node for cell in grid.rows[0] for node in cell.nodes)])
+        entry = _Entry("line", pieces, lang, mark, scope=scope, findings=findings, inserted=inserted, line=next(self._lines), paragraph=paragraph)
         return _Entry("group", children=[entry], grid=grid, keys=[entry] if mark.kind == "clause" else [], lang=lang, scope=scope)
 
     def _read_flat(self, cell: Cell, findings: list[Finding], inserted: list[str]) -> list[Piece]:
@@ -464,8 +474,8 @@ class _Collector:
             lang = "ko" if name in KO_HEADS else "en" if name in EN_HEADS else lang
             if number.isdecimal() and len(number) <= MAX_CHAPTER_DIGITS:
                 self.chapter_titles[(lang, int(number))] = texts.get(2, "")
-        shown = [self.reader.read_shown(paragraph) for cell in grid.cells for paragraph in iter_paragraphs(cell.nodes)]
-        return [_Entry("toc", make_pieces(text), texts=[text], line=next(self._lines)) for text in shown if text]
+        shown = [(paragraph.index, self.reader.read_shown(paragraph)) for cell in grid.cells for paragraph in iter_paragraphs(cell.nodes)]
+        return [_Entry("toc", make_pieces(text), texts=[text], line=next(self._lines), paragraph=index) for index, text in shown if text]
 
     def _read_frame(self, grid: Grid, lang: str) -> list[_Entry]:
         """본문을 감싼 틀은 벗기고, 한 칸짜리 짧은 표는 번호 없는 부분 제목으로 둔다."""
@@ -581,7 +591,7 @@ class _Collector:
     def _join_number(self, mark: NumberMark, lead: _Entry, others: list[_Entry], body: list[_Entry], scope: int, lang: str) -> list[_Entry]:
         """번호 칸을 옆 칸의 첫 글에 — 번호 옆에 있던 아이콘 · 각주는 그 글 앞에, 번호 칸의 나머지 덩이는 그 글 바로 뒤에 둔다."""
         if not body or not _is_plain_line(body[0]):
-            body.insert(0, _Entry("line", lang=lang, scope=scope, line=lead.line))
+            body.insert(0, _Entry("line", lang=lang, scope=scope, line=lead.line, paragraph=lead.paragraph))
         title = body[0]
         title.pieces = _join_pieces(lead.pieces, title.pieces) or make_pieces(EMPTY_TITLE)
         title.findings[:0], title.inserted[:0] = lead.findings, lead.inserted
@@ -634,7 +644,8 @@ class _Collector:
         if lifted:
             findings.append(Finding("nested_table_moved", sample, len(lifted)))
         text = TableText(tuple(map(tuple, matrix)), grid.header_rows, grid.is_headerless)
-        out = [_Entry("table", lang=lang or _pick_table_lang(grid), scope=scope, table=text, findings=findings, inserted=inserted, line=next(self._lines))]
+        paragraph = _find_paragraph(node for cell in grid.cells for node in cell.nodes)
+        out = [_Entry("table", lang=lang or _pick_table_lang(grid), scope=scope, table=text, findings=findings, inserted=inserted, line=next(self._lines), paragraph=paragraph)]
         for table in lifted:
             out.extend(self.read_table(table, lang, scope))
         return out
@@ -649,7 +660,7 @@ class _Collector:
                 lifted.append(node)
                 lines.append(make_pieces(MOVED_TABLE))
                 continue
-            label = node.number.label if node.number is not None else ""
+            label = clean_text(node.number.label) if node.number is not None else ""
             if node.number is not None and not node.number.is_resolved:
                 findings.append(Finding("number_unresolved", read_node_text(node)))
             for part in self.reader.read_parts(node):
@@ -674,6 +685,12 @@ class _Collector:
             if label and read_number_label(node):  # 글 없이 번호만 있는 칸 — "No." 열을 Word가 센다
                 lines.append(make_pieces(label))
         return lines, inserted, lifted
+
+
+def _find_paragraph(nodes: Iterable[Node]) -> int:
+    """여러 문단에서 온 덩이가 가리킬 문단 — 글이 있는 첫 문단, 없으면 첫 문단, 문단이 없으면 0. 안에 든 표는 따로 블록이 되므로 보지 않는다."""
+    paragraphs = [node for node in nodes if isinstance(node, Paragraph)]
+    return next((node.index for node in paragraphs if read_node_text(node) or read_number_label(node)), paragraphs[0].index if paragraphs else 0)
 
 
 def _read_style_level(node: Paragraph) -> int:
@@ -755,9 +772,15 @@ def _drop_lone_bullet(entries: Sequence[_Entry]) -> bool:
     if second is not None and second.mark is not None and second.mark.key == first.mark.key:
         if len(entries) != 2 or detect_lang(read_plain(first.pieces)) == detect_lang(read_plain(second.pieces)):
             return False
-        second.pieces, second.mark = drop_prefix(second.pieces, second.mark.length), None
-    first.pieces, first.mark = drop_prefix(first.pieces, first.mark.length), None
+        second.pieces, second.mark = _cut_bullet(second.pieces, second.mark), None
+    first.pieces, first.mark = _cut_bullet(first.pieces, first.mark), None
     return True
+
+
+def _cut_bullet(pieces: Sequence[Piece], mark: NumberMark) -> list[Piece]:
+    """글머리표를 뗀 글 — 고르는 칸(□)처럼 뜻이 있는 것은 글로 앞에 남긴다."""
+    text = drop_prefix(pieces, mark.length)
+    return _add_label(text, mark.label) if keeps_bullet(mark.label) else text
 
 
 def _read_rest(entry: _Entry) -> str:
@@ -1013,7 +1036,7 @@ class _Assembler:
         self._append(Block("heading", entry.lang, pieces, parts, level), entry)
 
     def _add_item(self, entry: _Entry, mark: NumberMark) -> None:
-        block = Block("para", entry.lang, _cut_number(entry.pieces, mark.length, entry.findings if mark.kind != "bullet" else []))
+        block = Block("para", entry.lang, _cut_bullet(entry.pieces, mark) if mark.kind == "bullet" else _cut_number(entry.pieces, mark.length, entry.findings))
         self._place_item(block, entry, mark)
         if mark.kind != "bullet" and mark.source != "letter" and mark.label != f"{block.value}.":
             self.restyled.append(mark.label)
@@ -1063,12 +1086,12 @@ class _Assembler:
             return
         block.lang = block.lang or detect_lang(read_plain(block.pieces) or " ".join([*block.texts, *map(read_plain, block.captions)]))
         block.scope, block.findings, block.inserted, self.pending = entry.scope, findings, entry.inserted, []
-        block.pair_row, block.order, block.is_title = entry.pair_row, len(self.blocks), entry.is_title
+        block.pair_row, block.order, block.is_title, block.paragraph = entry.pair_row, len(self.blocks), entry.is_title, entry.paragraph
         self.blocks.append(block)
 
 
 def _add_label(pieces: Sequence[Piece], label: str) -> list[Piece]:
-    return tidy_pieces([Piece("text", f"{label} ", bold=is_all_bold(pieces)), *pieces])
+    return tidy_pieces([Piece("text", f"{clean_text(label)} ", bold=is_all_bold(pieces)), *pieces])
 
 
 def is_why_paragraph(icon_key: str, *, has_rest: bool, in_numbered_item: bool) -> bool:

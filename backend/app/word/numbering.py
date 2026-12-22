@@ -12,6 +12,7 @@ from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
 from app.word.package import Relationship, find_targets, parse_xml, read_entry
+from app.word.text import SYMBOL_FONTS, map_symbols
 from app.word.types import MAX_STYLE_NAME_CHARS, ListNumber, WordLimits
 
 MAX_NUMBER_LEVELS = 9  # Word 목록 수준 수(ilvl 0~8)
@@ -26,6 +27,10 @@ _ROMAN_PARTS = (
 )
 _GANADA = "가나다라마바사아자차카타파하"
 _CHOSUNG = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"
+_KOREAN_DIGITS = "일이삼사오육칠팔구"
+_KOREAN_UNITS = ((1000, "천"), (100, "백"), (10, "십"))
+_CHECKED_BOXES = {("wingdings", 0xFE), ("wingdings2", 0x52)}  # ☑ — 글에서는 인쇄할 수 있는 ■로 쓰지만, 글머리표의 ■는 뜻 없는 네모와 가를 수 없다
+MAX_STYLE_LAYERS = 10  # 글자 스타일이 이어받는 단 수 — 조작한 긴 사슬이 run마다 되풀이되지 않게
 _HEADING_STYLE_RE = re.compile(r"(?:heading|제목)\s*([1-9])")
 _LEVEL_REF_RE = re.compile(r"%([1-9])")  # lvlText 안의 수준 자리("%1.%2")
 _CLAUSE_TEXT_RE = re.compile(r"%\d(?:\.%\d)*\.?")
@@ -56,6 +61,8 @@ class Style:
     outline_level: int | None
     num_ref: NumRef | None
     rpr: Element | None  # 글자 스타일의 글자 서식(w:rPr) — reader가 풀어 쓴다
+    indent: Element | None  # 문단 들여쓰기(w:ind) — read_list_layout이 목록 수준의 것과 견준다
+    page_break: Element | None  # 앞에서 쪽을 넘긴다(w:pageBreakBefore) — starts_new_page가 본다
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,8 @@ class NumLevel:
     style_id: str | None  # 이 수준에 묶인 문단 스타일(제목 스타일 번호)
     restart_after: int | None = None  # w:lvlRestart — 이 번호(1부터 센 수준)의 문단이 올 때만 다시 센다, 0이면 다시 세지 않는다. None이면 위 수준 어느 것이든
     is_legal: bool = False  # w:isLgl — 윗수준 번호도 모두 숫자(1 · 2 · 3)로 보인다
+    indent: Element | None = None  # 이 수준의 문단 들여쓰기(w:pPr/w:ind)
+    rpr: Element | None = None  # 번호 글자의 서식(w:rPr)
 
 
 @dataclass(frozen=True)
@@ -106,11 +115,15 @@ class Numbering:
         self._counters: dict[str, dict[int, int]] = {}
         self._restarted: set[tuple[str, int]] = set()
 
-    def describe(self, number: ParaNumber) -> ListNumber:
-        """번호 문단마다 한 번만 부른다(부를 때마다 카운터가 나아간다)."""
+    def find_level(self, number: ParaNumber) -> tuple[NumInstance | None, int, NumLevel | None]:
+        """번호가 걸린 목록 · 수준과 그 정의(못 찾으면 None) — 세지 않는다."""
         instance = self._instances.get(number.num_id)
         level = number.level if number.level is not None else (_pick_style_level(instance, number) if instance else 0)
-        spec = instance.levels.get(level) if instance is not None else None
+        return instance, level, instance.levels.get(level) if instance is not None else None
+
+    def describe(self, number: ParaNumber) -> ListNumber:
+        """번호 문단마다 한 번만 부른다(부를 때마다 카운터가 나아간다)."""
+        instance, level, spec = self.find_level(number)
         if instance is None or spec is None:
             return ListNumber("", "", level, "", False, False, False, is_resolved=False)
         label = self._take_label(instance, spec, level, number.num_id)
@@ -140,8 +153,10 @@ class Numbering:
             restart = instance.levels[deeper].restart_after if deeper in instance.levels else None
             if restart is None or (restart > 0 and level + 1 <= restart):
                 del counters[deeper]
+        if spec.rpr is not None and x.is_on(spec.rpr.find(x.W_VANISH)):
+            return ""  # 번호 글자를 숨긴 목록 — 세기만 한다
         if spec.fmt == "bullet":
-            label = _pick_bullet(spec.text)
+            label = _read_bullet(spec)
         else:
             label = _LEVEL_REF_RE.sub(
                 lambda ref: _format_level(instance, counters, int(ref.group(1)) - 1, as_decimal=spec.is_legal), spec.text
@@ -169,11 +184,11 @@ def _format_level(instance: NumInstance, counters: dict[int, int], level: int, *
         return ""
     # 아직 쓰이지 않은 위 수준은 Word처럼 시작 값으로 보이고, 보인 값은 센 것으로 남긴다 — 남기지 않으면 뒤에 오는
     # 위 수준 문단(장을 넘기는 숨긴 빈 문단)이 시작 값을 다시 받아 다음 장의 단계가 앞 장 번호로 나온다
-    return _format_number(counters.setdefault(level, spec.start), "decimal" if as_decimal and spec.fmt != "bullet" else spec.fmt)
+    return format_number(counters.setdefault(level, spec.start), "decimal" if as_decimal and spec.fmt != "bullet" else spec.fmt)
 
 
-def _format_number(value: int, fmt: str) -> str:
-    """numFmt대로 쓴 번호 — 모르는 형식(koreanCounting 등)은 숫자로 쓴다."""
+def format_number(value: int, fmt: str) -> str:
+    """numFmt대로 쓴 번호 — 모르는 형식(koreanLegal 등)은 숫자로 쓴다."""
     if fmt in ("none", "bullet"):
         return ""
     if value >= 1:
@@ -188,6 +203,8 @@ def _format_number(value: int, fmt: str) -> str:
             return _GANADA[(value - 1) % len(_GANADA)]
         if fmt == "chosung":
             return _CHOSUNG[(value - 1) % len(_CHOSUNG)]
+        if fmt == "koreanCounting" and value < 10_000:
+            return _format_korean(value)
         if fmt == "decimalEnclosedCircle" and value <= 20:
             return chr(ord("①") + value - 1)
     if fmt == "decimalZero":
@@ -203,10 +220,24 @@ def _format_roman(value: int) -> str:
     return "".join(pieces)
 
 
-def _pick_bullet(text: str) -> str:
-    """글머리표 글자 — 기호 글꼴의 사설 영역 글자(Symbol · Wingdings)나 글자 모양 표("o")는 뜻이 남지 않아 "•"로 쓴다."""
-    is_plain_symbol = has_visible_char(text) and not any(ch.isalnum() or "\ue000" <= ch <= "\uf8ff" for ch in text)
-    return text if is_plain_symbol else PLAIN_BULLET
+def _format_korean(value: int) -> str:
+    """일 · 십 · 십일 · 이십 · 백삼."""
+    pieces = []
+    for unit, name in _KOREAN_UNITS:
+        count, value = divmod(value, unit)
+        pieces.append(f"{_KOREAN_DIGITS[count - 1] if count > 1 else ''}{name}" if count else "")
+    return "".join([*pieces, _KOREAN_DIGITS[value - 1] if value else ""])
+
+
+def _read_bullet(level: NumLevel) -> str:
+    """글머리표 글자 — 기호 글꼴의 글자는 같은 모양의 유니코드로(Wingdings의 네모와 체크는 뜻이 있다). 모양을 모르거나 그림 글머리표면 "•"."""
+    text, font = level.text.strip(), read_symbol_font(level.rpr) or ""
+    if len(text) == 1 and (font, ord(text) & 0xFF) in _CHECKED_BOXES:
+        return "☑"
+    shown, unknown = map_symbols(text, font)
+    if unknown or not has_visible_char(shown):
+        return PLAIN_BULLET
+    return "○" if shown == "o" else shown  # Courier New의 o는 글자가 아니라 동그라미로 쓴 것이다
 
 
 # --- 스타일 · 목록 정의 읽기 ---
@@ -232,6 +263,8 @@ def load_styles(archive: zipfile.ZipFile, relationships: Iterable[Relationship],
                 outline_level=read_outline_level(p_pr),
                 num_ref=read_num_ref(p_pr),
                 rpr=element.find(x.W_RPR),
+                indent=p_pr.find(x.W_IND) if p_pr is not None else None,
+                page_break=p_pr.find(x.W_PAGE_BREAK_BEFORE) if p_pr is not None else None,
             )
     return styles
 
@@ -296,7 +329,7 @@ def _read_level(level: Element) -> NumLevel:
     fmt, text, suffix, style = (
         level.find(x.W_NUM_FMT), level.find(x.W_LVL_TEXT), level.find(x.W_SUFF), level.find(x.W_PSTYLE),
     )
-    restart = level.find(x.W_LVL_RESTART)
+    restart, p_pr = level.find(x.W_LVL_RESTART), level.find(x.W_PPR)
     restart_value = restart.get(x.W_VAL, "") if restart is not None else ""
     return NumLevel(
         start=_read_number_start(level.find(x.W_START)),
@@ -307,6 +340,8 @@ def _read_level(level: Element) -> NumLevel:
         style_id=style.get(x.W_VAL) if style is not None else None,
         restart_after=int(restart_value) if x.is_digits(restart_value, 3) else None,
         is_legal=x.is_on(level.find(x.W_IS_LGL)),
+        indent=p_pr.find(x.W_IND) if p_pr is not None else None,
+        rpr=level.find(x.W_RPR),
     )
 
 
@@ -343,12 +378,31 @@ def iter_style_chain(style_id: str | None, styles: dict[str, Style]) -> Iterator
         style_id = style.based_on
 
 
+def list_format_layers(rpr: Element | None, styles: dict[str, Style]) -> list[Element]:
+    """run의 글자 서식이 쌓이는 차례 — 글자 스타일의 조상부터 자기 스타일, 맨 위에 직접 준 것. 읽기와 보기용 사본이 같은 것을 본다."""
+    style = rpr.find(x.W_RSTYLE) if rpr is not None else None
+    chain = [item.rpr for item in iter_style_chain(style.get(x.W_VAL) if style is not None else None, styles) if item.kind == "character"]
+    return [layer for layer in (*reversed(chain[:MAX_STYLE_LAYERS]), rpr) if layer is not None]
+
+
+def read_symbol_font(rpr: Element | None) -> str | None:
+    """글자 서식이 고른 기호 글꼴의 열쇠 — 보통 글꼴이면 "", 글꼴을 적지 않았으면 None(스타일 · 상위 값이 남는다)."""
+    fonts = rpr.find(x.W_RFONTS) if rpr is not None else None
+    name = (fonts.get(x.w("ascii")) or fonts.get(x.w("hAnsi")) or "").lower() if fonts is not None else ""
+    return SYMBOL_FONTS.get(name, "") if name else None
+
+
+def _read_style_chain(p_pr: Element | None, styles: dict[str, Style]) -> tuple[str | None, list[Style]]:
+    """문단 스타일의 id(styles.xml에 없어도)와 그 스타일 · 조상들."""
+    style_element = p_pr.find(x.W_PSTYLE) if p_pr is not None else None
+    style_id = style_element.get(x.W_VAL) if style_element is not None else None
+    return style_id, list(iter_style_chain(style_id, styles))
+
+
 def read_para_style(paragraph: Element, styles: dict[str, Style]) -> ParaStyle:
     """제목 수준 · 자동 번호 · 캡션 여부 — 문단에 직접 준 값이 먼저, 없으면 스타일과 그 조상을 본다."""
     p_pr = paragraph.find(x.W_PPR)
-    style_element = p_pr.find(x.W_PSTYLE) if p_pr is not None else None
-    style_id = style_element.get(x.W_VAL) if style_element is not None else None
-    chain = list(iter_style_chain(style_id, styles))
+    style_id, chain = _read_style_chain(p_pr, styles)
     # styles.xml에 없는 스타일은 styleId를 이름 삼는다(Heading1 · 제목1처럼 이름이 id에 남는 경우가 많다)
     raw_name = (chain[0].name if chain and chain[0].name else style_id or "").strip()
     name = raw_name.lower()
@@ -388,3 +442,43 @@ def _read_para_number(direct: NumRef | None, style_id: str | None, chain: list[S
     style_ids = dict.fromkeys([style_id, *(style.style_id for style in chain)])
     style_level = next((ref.level for ref in style_refs if ref.level is not None), None)
     return ParaNumber(num_id, level, tuple(item for item in style_ids if item), style_level)
+
+
+_INDENT_GROUPS = tuple(  # w:ind에서 서로를 대신하는 속성들 — 위층이 하나라도 적었으면 아래층의 그 무리는 쓰이지 않는다
+    tuple(map(x.w, names))
+    for names in (
+        ("left", "start", "leftChars", "startChars"), ("right", "end", "rightChars", "endChars"), ("hanging", "firstLine", "hangingChars", "firstLineChars"),
+    )
+)
+
+
+def read_list_layout(paragraph: Element, styles: dict[str, Style], numbering: Numbering) -> tuple[dict[str, str], Element | None]:
+    """목록이 문단에 주던 모양 — (들여쓰기 w:ind의 속성, 번호 글자의 서식 w:rPr). 번호를 글로 적으면 목록과 함께 사라지므로 보기용 사본이 문단에 옮겨 적는다.
+
+    들여쓰기의 차례는 Word와 같다: 문단에 직접 적은 것 → 번호를 스타일이 걸었으면 그 스타일까지의 것 → 목록 수준의 것. 목록이 주는 것이 없으면 빈 사전이다.
+    """
+    p_pr = paragraph.find(x.W_PPR)
+    direct = read_num_ref(p_pr)
+    style_id, chain = _read_style_chain(p_pr, styles)
+    number = _read_para_number(direct, style_id, chain)
+    level = numbering.find_level(number)[2] if number is not None else None
+    if level is None:
+        return {}, None
+    layers = [p_pr.find(x.W_IND) if p_pr is not None else None]
+    if direct is None or direct.num_id is None:
+        owner = next(index for index, style in enumerate(chain) if style.num_ref is not None and style.num_ref.num_id is not None)
+        layers.extend(style.indent for style in chain[: owner + 1])
+    merged: dict[str, str] = {}
+    for layer in (*layers, level.indent) if level.indent is not None else ():
+        for names in _INDENT_GROUPS:
+            if layer is not None and not any(name in merged for name in names):
+                merged.update({name: value for name in names if (value := layer.get(name)) is not None})
+    return merged, level.rpr
+
+
+def starts_new_page(paragraph: Element, styles: dict[str, Style]) -> bool:
+    """문단 앞에서 쪽을 넘기는가 — 문단에 직접 적은 것이 먼저, 없으면 스타일과 그 조상(제목 1을 늘 새 쪽에서 시작하는 양식)."""
+    p_pr = paragraph.find(x.W_PPR)
+    own = p_pr.find(x.W_PAGE_BREAK_BEFORE) if p_pr is not None else None
+    settings = (own, *(style.page_break for style in _read_style_chain(p_pr, styles)[1]))
+    return x.is_on(next((found for found in settings if found is not None), None))

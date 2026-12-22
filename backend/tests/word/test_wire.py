@@ -16,7 +16,7 @@ def make_draft() -> ImportDraft:
     return ImportDraft(
         layout="sets_ko_en",
         layout_origin="pinned",
-        sources=(DraftSource("en", "# Purpose {#b-1}\n"), DraftSource("ko", "# 목적\n한글 글 ✓ \U0001f600 {#b-1}\n")),
+        sources=(DraftSource("en", "# Purpose {#b-1}\n", (("b-1", 7),)), DraftSource("ko", "# 목적\n한글 글 ✓ \U0001f600 {#b-1}\n", (("b-1", 3), ("b-2", 5)))),
         meta=(DraftField("doc_no", "SOP-QA-0001", "header", "en"), DraftField("rev", "", "", "ko")),
         report=(ReportItem("text_lost", "must", "ko", "b-1", "잃은 글", 2), ReportItem("toc_dropped", "note", "", "", "", 1)),
         images=(DraftImage("a-1", SHA, "png", 12.5, ("b-1", "b-2"), b"\x89PNG data"), DraftImage("a-2", "cd" * 32, "emf", 0.0, (), b"")),
@@ -61,6 +61,13 @@ def bad_documents() -> dict[str, dict[str, object]]:
     mutate("source_text_nul", lambda d: d["sources"][0].update(text="a\x00b"))  # type: ignore[index]
     mutate("source_text_surrogate", lambda d: d["sources"][0].update(text=chr(0xD800)))  # type: ignore[index]
     mutate("source_too_long", lambda d: d["sources"][0].update(text="x" * (wire.MAX_SOURCE_CHARS + 1)))  # type: ignore[index]
+    mutate("source_marks_missing", lambda d: d["sources"][0].pop("marks"))  # type: ignore[index]
+    mutate("source_marks_a_map", lambda d: d["sources"][0].update(marks={"b-1": 7}))  # type: ignore[index]
+    mutate("source_mark_triple", lambda d: d["sources"][0].update(marks=[["b-1", 7, 8]]))  # type: ignore[index]
+    mutate("source_mark_zero", lambda d: d["sources"][0].update(marks=[["b-1", 0]]))  # type: ignore[index]
+    mutate("source_mark_text", lambda d: d["sources"][0].update(marks=[["b-1", "7"]]))  # type: ignore[index]
+    mutate("source_mark_control_char", lambda d: d["sources"][0].update(marks=[["b-1\nforged", 7]]))  # type: ignore[index]
+    mutate("too_many_marks", lambda d: d["sources"][0].update(marks=[["b-1", 7]] * (wire.MAX_MARKS + 1)))  # type: ignore[index]
     mutate("too_many_sources", lambda d: d.update(sources=[d["sources"][0]] * (wire.MAX_SOURCES + 1)))  # type: ignore[index]
     mutate("report_level", lambda d: d["report"][0].update(level="loud"))  # type: ignore[index]
     mutate("report_lang_missing", lambda d: d["report"][0].pop("lang"))  # type: ignore[index]

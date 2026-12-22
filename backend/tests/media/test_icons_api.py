@@ -8,14 +8,14 @@ from tests.media import SVG, admin_post, as_user, load_views, post_icon
 
 
 def test_register_icon_is_provisional(client: TestClient) -> None:
-    response = post_icon(client, "goggles")
+    response = post_icon(client, "clear-goggles")  # 다른 시험이 쓰지 않는 열쇠 — DB는 작업자마다 하나를 이어 쓴다
 
     assert response.status_code == 201
     assert response.json() == {
-        "key": "goggles", "name_ko": "보안경", "name_en": "Goggles", "status": "provisional", "merged_into": None, "created_by": "qa.member",
+        "key": "clear-goggles", "name_ko": "보안경", "name_en": "Goggles", "status": "provisional", "merged_into": None, "created_by": "qa.member",
     }
     listed = client.get("/api/icons", headers=as_user("prod.member")).json()
-    assert "goggles" in [icon["key"] for icon in listed]
+    assert "clear-goggles" in [icon["key"] for icon in listed]
 
 
 def test_icon_key_rules(client: TestClient) -> None:

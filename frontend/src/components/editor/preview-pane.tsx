@@ -35,7 +35,7 @@ interface PreviewPaneProps {
   error: unknown;
   view: EditorView | null;
   isHidden?: boolean; // 미리보기 끄기 — 칸만 숨기고 붙어 있는 굴림 맞춤 · 그림 채우기는 그대로 둔다
-  isCovered?: boolean; // 의견 칸이 앞에 있다 — 보이지만 않게 하고 자리는 지킨다. 굴림 맞춤이 잴 것이 있어 돌아오면 원문과 같은 곳이다
+  isCovered?: boolean; // 의견 · 원래 Word 칸이 앞에 있다 — 보이지만 않게 하고 자리는 지킨다. 굴림 맞춤이 잴 것이 있어 돌아오면 원문과 같은 곳이다
   pick?: PreviewPick | null; // null이면 고른 글에 도구가 뜨지 않는다(복사는 늘 된다)
   mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)

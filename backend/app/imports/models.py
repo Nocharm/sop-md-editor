@@ -40,7 +40,8 @@ class WordImport(Base):
     choices: Mapped[dict[str, dict[str, str]]] = mapped_column(JSON, default=dict)  # 아이콘 파일 sha256 → 사람이 고른 것(IconChoice)
     counts: Mapped[dict[str, int]] = mapped_column(JSON)  # 이름 → 수(글 없음)
     must_count: Mapped[int] = mapped_column(Integer, default=0)  # 만들 때의 "꼭 볼 것" 수 — 판 목록이 보고를 통째로 읽지 않게
-    marks: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)  # 블록 표지 → 보기용 사본의 문단 번호(W7이 채운다)
+    # 언어 → 블록 표지 → 보기용 사본의 문단 번호(D67) — 만든 뒤에도 남는다. 원문의 표지를 바꿔 넣는 길은 이 열쇠도 함께 바꾼다
+    marks: Mapped[dict[str, dict[str, int]] | None] = mapped_column(JSON(none_as_null=True), default=None)
     revision_id: Mapped[int | None] = mapped_column(ForeignKey(Revision.id, ondelete="CASCADE"), index=True, default=None)
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

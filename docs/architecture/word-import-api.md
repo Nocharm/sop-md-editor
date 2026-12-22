@@ -109,8 +109,8 @@ interface RevisionImport {
 | `DELETE /api/imports/{id}/images/{asset_id}` | | `ImportView` — 브라우저가 이 그림을 PNG로 바꾸지 못했다고 알린다(W6). 그 자리를 "그림을 넣으세요" 문단으로 두고 꼭 볼 것 `image_unusable`을 더하며, 그 그림은 `needs_png`에서 빠진다. **이미 PNG가 있거나 바꿀 필요가 없는 그림이면 아무것도 바꾸지 않고** 지금의 `ImportView`를 준다 | `asset_not_found` 404 · `import_used` 409 |
 | `PUT /api/imports/{id}/icons` | `{choices: {[sha256]: IconChoice}}` — 보낸 것만 바꾼다 | `ImportView` | `icon_not_found` 404 · `icon_key_invalid` 422 · `icon_exists` 409(사전이나 이 들여오기의 다른 아이콘이 쓰는 열쇠) · `file_too_large` 413 — 지금의 아이콘 등록과 같은 코드 · `import_used` 409 |
 | `POST /api/imports/{id}/document` | `{kind, dept_code: string \| null, created_lang, layout: ImportLayout, head: Partial<Record<DocLang, {doc_no, title, rev, dept}>>}` — layout은 화면이 본 배치, head에 없는 언어는 읽은 값 그대로 | 201 `{document_id, revision_id}` — 문서 · 판 1 · 원문 · 그림 · 아이콘 · 사건 `import`가 한 번에(중간에 틀리면 아무것도 없다) | `import_used` 409 · `import_changed` 409(다른 탭에서 배치를 바꿨다) · `import_images_pending {count}` 409 · `icon_exists` 409(고른 열쇠를 그 사이 다른 사람이 썼다) · `source_not_found` 404(created_lang의 원문이 없음) · `import_too_large` 422(`source`) · 지금의 문서 만들기 거절 |
-| `GET /api/imports/{id}/view` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store` | `import_file_gone` 404 |
-| `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`) | |
+| `GET /api/imports/{id}/view?plain=` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store`. `plain=true`면 덜 꾸민 사본(아래) | `import_file_gone` 404 + 읽기의 422 · 503(같은 줄에 선다) |
+| `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`). 들여온 때의 것이라 그 뒤 새로 생긴 블록은 없고(화면이 바로 앞 블록의 문단을 보인다), 들여오지 않은 언어면 비어 있다. 배치를 바꾸면 새로 읽은 것이고, 만든 뒤 · 파일을 지운 뒤에도 남는다 | |
 | `GET /api/imports/{id}/file` | | 원래 Word, `no-store` | `import_file_gone` 404 |
 | `DELETE /api/imports/{id}/file` | | 204 — 해시 · 이름 · 보고는 남는다 | `not_allowed` 403 |
 | `POST /api/imports/{id}/confirm` | `{version: Partial<Record<DocLang, number>>}` — 작성자가 본 원문들의 version | `RevisionOut` | `revision_not_draft` 409 · `version_conflict` 409 · `not_allowed` 403 |
@@ -126,9 +126,19 @@ interface RevisionImport {
 - **아이콘을 아는 길은 둘이다.** 사전의 그림과 바이트가 같으면 바로 그 아이콘이고 `icons`에 오지 않는다. 사람이 전에 이어 둔 그림(별칭)은 사전의 그림과 다른 그림이라 틀렸을 수 있으니, **말없이 쓰지 않고** `icons`에 미리 골라진 채로 온다(`from_alias`). 별칭은 문서를 만들 때 남고 **마지막에 고른 것**이 앞의 것을 갈음한다(누가 · 언제를 행에). `image` · `drop`은 그 문서에만이고 별칭은 그대로다. 별칭이 가리키는 아이콘이 합쳐졌으면 모르는 아이콘으로 온다. 별칭은 파일을 읽은 때의 것이다 — 화면을 연 뒤에 남이 이은 것은 다음 들여오기(와 다시 읽기)부터 온다.
 - **`why`에 이은 그림**은 표시가 아니라 상자가 된다 — 번호 목록 항목 안이나 바로 뒤에서 그 그림으로 시작하는 문단이 `:::why` 상자로 온다(처음부터 아는 아이콘이었을 때와 같다). 미리 골라진 것(`from_alias`)과 열쇠를 `why`로 새로 만드는 것도 같다. 상자는 미리보기 HTML의 `<div class="md-box md-box-why">`이고, 번호 항목 밖의 그림은 아이콘 그대로다.
 - **뺀 아이콘**은 알림 `icon_dropped`(count = 쓰인 수)로 남는다. 아이콘뿐이던 문단은 통째로 빠지고, 빼면 번호가 밀리거나 조항이 사라지는 자리(목록 항목 · 제목)에는 "—"가 남는다.
-- **읽기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 503 `import_busy`(`detail.code`가 있다 — 답이 끊긴 것과 가른다). 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
+- **읽기와 보기용 사본 만들기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 503 `import_busy`(`detail.code`가 있다 — 답이 끊긴 것과 가른다). 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.
 - **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**는 그 문서가 처음 발행될 때 지운다.
 - **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 줄 0). 확정은 원문을 바꾸지 않는다.
+- **보기용 사본**(D67 — `app/word/view_copy.py`가 부를 때마다 만들고 저장하지 않는다, 화면 `src/lib/original-render.ts`가 docx-preview로 그린다). 두 쪽이 함께 아는 것:
+  - 본문의 문단마다 책갈피 `p<n>` 하나(표 칸 · 글상자 · 도형 안까지, 머리말 · 꼬리말 · 각주에는 없다). 자동 번호는 문단 앞의 글이다.
+  - 표 스타일 `smde-box`는 글상자, `smde-shape`는 그리지 못하는 도형 · 차트(안의 글과 사진만 — "Word에서 보기"라는 말은 화면이 얹는다). 도형마다 한 줄이고 알 수 있는 바탕색은 칸의 음영이다.
+  - 문단 스타일 `smde-host`는 책갈피만 쓰고 화면이 감추는 문단 — 상자만 든 문단(그 상자 맨 앞에 있다)과 Word에 줄째 숨긴 문단. 통째로 숨긴 표 행은 사본에도 원문에도 없다.
+  - 글자 스타일 `smde-note`는 각주를 가리키는 표시 — 그리개가 쪽마다 1부터 다시 세므로 감춘다(맞는 번호는 바로 앞에 글로 있다). `smde-altered`는 Word에서 자르거나 돌린 그림(그 전 그림이 그대로 있고, 화면이 그 말을 적는다), `smde-dots`는 강조점이 찍힌 글(그리개가 모르는 서식이라 화면이 찍는다).
+  - 머리말 · 꼬리말의 쪽 번호는 "#"이다 — 파일에는 마지막에 저장한 쪽의 수 하나뿐이다. 전체 쪽 수는 그대로다.
+  - 흰 글이 흰 종이에 묻히거나 검은 글이 짙은 바탕에 묻히면(바탕을 모르는 도형 · 그리개가 칠하지 못한 것) 화면이 그 글의 색만 바꾼다.
+  - **`plain=true`** — 화면이 그리다 멈췄을 때 한 번 더 받는 사본. 글 · 번호 · 표 · 그림 · 책갈피는 같고, 수식은 글로 적고 스타일 · 테마를 뺐다. 문서 하나 때문에 칸 전체가 비지 않게.
+  - 그림의 형식은 내용으로 정한다. `image/x-emf` · `image/x-wmf`는 바이트가 있으나 브라우저가 그리지 못하고, `application/octet-stream`은 쓸 수 없는 그림의 자리다 — 화면이 같은 크기의 상자로 바꾸고, 앞의 둘은 들여오기와 같은 그리개로 그려 그 상자에 넣는다(다르게 그려졌을 수 있어 "다시 그린 그림 — Word에서 견주기"를 붙인다). 서버는 들여올 때 올라온 PNG를 사본에 넣지 않는다 — 만든 뒤에는 어느 그림의 것인지 모른다.
+  - 스크립트 · 매크로 · 붙은 개체 · 바깥 그림 · 글꼴 파일은 없고 링크는 `http(s)` · `mailto`만. 받은 요소는 하나도 그대로 넣지 않는다 — 아는 요소 · 속성 · 값(색은 여섯 자리 수, 글꼴은 이름 글자만)만 새로 짓고, 문서의 스타일 id는 `s<n>`으로 바뀐다. 그래도 화면은 그리개가 만든 CSS와 요소를 한 번 더 거르고, 스크립트와 바깥 요청이 막힌 틀 안에만 그린다.
 - **짝은 억지로 짓지 않는다**(D59) — 짝을 못 찾은 블록이 있는 조항은 보고 `pair_check`로, 블록은 짝 검사 `pair_missing`으로 보인다.
 - 한도: 파일 25 MB · 풀린 합 200 MiB · 원문 50만 자(언어마다). nginx `location /api/imports`만 `client_max_body_size 26m` · 기한 150초(줄 서기 30 + 읽기 60 + 그림 검사 20 + 여유).

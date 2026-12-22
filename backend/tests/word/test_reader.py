@@ -123,6 +123,57 @@ def test_hidden_text_is_kept_with_a_mark_and_counted() -> None:
     assert tree.raw_texts == ("보이는  글",)  # 누락 대조 글에는 숨긴 글이 없다
 
 
+@pytest.mark.parametrize(
+    ("rpr", "vert", "strike"),
+    [
+        ("<w:strike/>", "", True), ('<w:strike/><w:dstrike w:val="0"/>', "", True), ('<w:strike w:val="0"/><w:dstrike/>', "", True), ('<w:strike w:val="0"/><w:dstrike w:val="0"/>', "", False),
+        ('<w:rStyle w:val="Struck"/><w:dstrike w:val="0"/>', "", True), ('<w:rStyle w:val="Struck"/><w:strike w:val="0"/>', "", False),
+        ('<w:vertAlign w:val="superscript"/>', "sup", False), ('<w:position w:val="6"/>', "sup", False), ('<w:position w:val="-6"/>', "sub", False), ('<w:position w:val="2"/>', "", False),
+        ('<w:position w:val="6"/><w:vertAlign w:val="baseline"/>', "sup", False), ('<w:position w:val="-6"/><w:vertAlign w:val="superscript"/>', "sup", False),
+        ('<w:rStyle w:val="Raised"/>', "sup", False), ('<w:rStyle w:val="Raised"/><w:vertAlign w:val="baseline"/>', "", False),
+    ],
+)
+def test_a_script_and_a_strike_are_seen_however_they_are_written(rpr: str, vert: str, strike: bool) -> None:
+    """한 줄과 두 줄 취소선은 서로 끄지 않고, 올려 쓴 글자(position)도 첨자다 — 놓치면 지운 글이 산 글이 되고 10⁶이 106이 된다."""
+    styles = "".join(
+        f'<w:style w:type="character" w:styleId="{name}"><w:name w:val="{name}"/><w:rPr>{inside}</w:rPr></w:style>'
+        for name, inside in (("Struck", "<w:strike/>"), ("Raised", '<w:vertAlign w:val="superscript"/>'))
+    )
+
+    assert first(read_body(para(f.run("글", rpr)), styles=styles).body).runs == (Run("글", vert=vert, strike=strike),)
+
+
+def test_things_in_hidden_text_are_left_out_and_counted() -> None:
+    """숨긴 글에 든 그림 · 도형 · 각주는 Word에 보이지 않는다 — 보이는 것으로 들여오면 원래 없던 그림이 생긴다."""
+    hide = "<w:r><w:rPr><w:vanish/></w:rPr>"
+    things = [f.make_drawing_run("photo1.png"), f.make_textbox_run(f.p("숨긴 상자")), '<w:r><w:footnoteReference w:id="1"/></w:r>', "<w:r><w:br/></w:r>", '<w:r><w:br w:type="page"/></w:r>']
+    hidden = "".join(thing.replace("<w:r>", hide, 1) for thing in things)
+    field = f'{hide}<w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>FORMTEXT</w:instrText></w:r>{hide}<w:fldChar w:fldCharType="end"/></w:r>'
+
+    tree = read_body(para(f.run("앞"), hidden, field, f.run(" 뒤")), media={"photo1.png": f.TINY_PNG}, footnotes=[f.p("각주")])
+
+    assert (first(tree.body).runs, tree.images) == ((Run("앞 뒤"),), ())
+    assert (tree.counts.hidden_objects, tree.counts.page_breaks) == (4, 0)
+    assert tree.raw_texts == ("앞 뒤",)
+
+
+def test_a_struck_or_hidden_part_of_an_equation_is_seen() -> None:
+    def term(text: str, rpr: str = "") -> str:
+        return f"<m:r><w:rPr>{rpr}<w:i/></w:rPr><m:t>{text}</m:t></m:r>"
+
+    tree = read_body(para("<m:oMath>" + term("5", "<w:strike/>") + term("+1") + term("숨김", "<w:vanish/>") + "</m:oMath>"))
+
+    assert first(tree.body).runs == (Run("5", strike=True), Run("+1"), Run("숨김", hidden=True))
+    assert (tree.counts.hidden_chars, tree.raw_texts) == (2, ("5+1",))
+
+
+@pytest.mark.parametrize(("turn", "is_turned"), [("", False), ('rot="0"', False), ('rot="21600000"', False), ('rot="5400000"', True), ('rot="-60000"', True), ('flipH="1"', True), ('flipV="true"', True), ('flipH="0"', False)])
+def test_a_turned_picture_is_told_apart(turn: str, is_turned: bool) -> None:
+    [picture] = first(read_body(para(f.make_drawing_run("photo1.png").replace("<a:xfrm>", f"<a:xfrm {turn}>")), media={"photo1.png": f.TINY_PNG}).body).runs
+
+    assert isinstance(picture, ImageRef) and picture.is_turned == is_turned
+
+
 def test_underline_and_color_are_marked_and_counted() -> None:
     body = para(f.run("밑줄", '<w:u w:val="single"/>'), f.run("없음", '<w:u w:val="none"/>'), f.run("빨강", '<w:color w:val="FF0000"/>'), f.run("검정", '<w:color w:val="000000"/>'), f.run("형광", '<w:highlight w:val="yellow"/>'))
 

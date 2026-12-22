@@ -20,7 +20,7 @@ from tests.word import docx_factory as f
 from tests.word.helpers import make_zip, patch_zip_headers, rewrite_zip
 
 OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 500
-DRAFT = ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "글\n"),), meta=(), report=(), images=(), icons=(), counts=(("chars.word", 1),))
+DRAFT = ImportDraft(layout="ko_only", layout_origin="read", sources=(DraftSource("ko", "글\n", ()),), meta=(), report=(), images=(), icons=(), counts=(("chars.word", 1),))
 
 
 def count_imports(client: TestClient) -> int:
@@ -89,7 +89,7 @@ OUTCOMES = {
     "too deep": (WorkerOutcome("rejected", "too_deep", "depth", 200), "import_unreadable", {}),
     # 자식은 올린 파일을 읽은 프로세스다 — 꼴은 맞아도 이 앱이 모르는 값이면 받지 않는다
     "unknown layout": (WorkerOutcome("ok", value=replace(DRAFT, layout="upside_down")), "import_unreadable", {}),
-    "unknown language": (WorkerOutcome("ok", value=replace(DRAFT, sources=(DraftSource("fr", "x"),))), "import_unreadable", {}),
+    "unknown language": (WorkerOutcome("ok", value=replace(DRAFT, sources=(DraftSource("fr", "x", ()),))), "import_unreadable", {}),
     "no source": (WorkerOutcome("ok", value=replace(DRAFT, sources=())), "import_unreadable", {}),
     "one language twice": (WorkerOutcome("ok", value=replace(DRAFT, sources=DRAFT.sources * 2)), "import_unreadable", {}),
     "an icon without a picture": (WorkerOutcome("ok", value=replace(DRAFT, icons=(DraftIcon("0" * 64, "w-0", 1),))), "import_unreadable", {}),

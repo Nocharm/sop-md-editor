@@ -16,6 +16,7 @@
     "@codemirror/view": "6.44.3",
     "@xyflow/react": "13.0.3",
     "codemirror": "6.0.2",
+    "docx-preview": "0.4.1",
     "dompurify": "3.5.2",
     "emf-converter": "4.28.1",
     "next": "16.4.5",

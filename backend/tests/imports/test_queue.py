@@ -16,7 +16,7 @@ from app.word.worker import WorkerOutcome, run_word_worker_sync
 from tests.imports import build_korean_docx, refuse_code, upload
 
 OUTCOME = WorkerOutcome(
-    "ok", value=ImportDraft("ko_only", "read", sources=(DraftSource("ko", "글\n"),), meta=(), report=(), images=(), icons=(), counts=(("chars.word", 1),))
+    "ok", value=ImportDraft("ko_only", "read", sources=(DraftSource("ko", "글\n", ()),), meta=(), report=(), images=(), icons=(), counts=(("chars.word", 1),))
 )
 
 
