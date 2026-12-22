@@ -1,7 +1,7 @@
 """공식 문법 대조 — 우리가 쓴 글을 Mermaid 공식 문법 파일(flowchart.ebnf)의 렉서 규칙으로 따로 읽어 같은 상자 · 모양 · 글 · 화살표인지 본다.
 
 문법 파일: tests/dialect/flowchart/flowchart.ebnf — mermaid-js/mermaid packages/diagram-flowchart/grammar/flowchart.ebnf(13.0.0)의 사본.
-라이선스 MIT(Copyright (c) 2014 - 2022 Knut Sveidqvist) — 사용 · 복사 · 수정 · 배포 허락, 사용 허락 문구와 저작권 표시를 사본에 둔다(그 파일 머리에 적었다).
+라이선스 MIT(Copyright (c) 2014 - 2026 Knut Sveidqvist) — 저작권 표시와 허락문 원문을 사본 머리에 그대로 두었다.
 우리 읽개와 따로 짠 확인이다: 렉서 규칙 107개를 파일에서 그대로 읽어 토큰으로 나누고 문법의 Chain · Link · node 규칙으로 문장을 읽는다.
 """
 

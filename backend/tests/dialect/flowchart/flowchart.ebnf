@@ -1,8 +1,28 @@
-(* 이 파일은 Mermaid 공식 문법 파일의 사본이다 — sop-md-editor가 쓴 흐름도 글을 공식 렉서 규칙으로 읽어 보는 시험(test_official_grammar.py)의 기준.
-   출처: https://github.com/mermaid-js/mermaid  packages/diagram-flowchart/grammar/flowchart.ebnf (Mermaid 13.0.0, 2026-12-16).
-   라이선스: MIT License, Copyright (c) 2014 - 2022 Knut Sveidqvist (Mermaid 저장소 LICENSE). 소프트웨어와 문서 파일("Software")의 사본을 얻는 누구나
-   제한 없이 쓰고 · 복사 · 고치고 · 합치고 · 내고 · 나누고 · 팔 수 있다(이 사용 허락 문구와 저작권 표시를 사본에 넣는 조건). 소프트웨어는 "있는 그대로"
-   주어지며 어떤 보증도 없다. 아래는 고치지 않은 원문이다. *)
+(* This file is a copy of the official Mermaid flowchart grammar, used by test_official_grammar.py to read the text sop-md-editor writes
+   with the grammar's own lexer rules. Source: https://github.com/mermaid-js/mermaid ,
+   packages/diagram-flowchart/grammar/flowchart.ebnf (Mermaid 13.0.0, 2026-12-16). Everything below this notice is the unmodified original.
+
+   MIT License
+
+   Copyright (c) 2014 - 2026 Knut Sveidqvist
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE. *)
 
 (** Flowchart syntax (R-PARSE-9, D54): the normative grammar of `flowchart` / `graph` diagrams.
 
