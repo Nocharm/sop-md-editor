@@ -61,7 +61,8 @@ _DASH_TABLE = {ord(char): "-" for char in "‐‑‒–−"}  # 하이픈 · en 
 _SUPERSCRIPT_RUN_RE = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+")
 _SUPERSCRIPT_TABLE = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
 # 범위 "2-8 ℃" · "4 to 8 °C", 택일 "5 or 10 mL", 늘어놓기 "1, 2 and 5 mL", 허용 오차 "37 ± 2 °C"의 앞 수는 뒤 수의 단위를 함께 쓴다
-_RANGE_GAP_RE = re.compile(r"\s*(?:[-~∼〜±]|,?\s*(?i:to|and|or)|,|내지|또는|혹은|및)\s*", re.ASCII)
+MAX_RANGE_GAP = 32  # 두 수 사이가 이보다 멀면 범위로 보지 않는다 — 긴 공백에서 정규식이 되돌지 않게
+_RANGE_GAP_RE = re.compile(r"\s*(?:[-~∼〜±]|,(?:\s*(?i:to|and|or))?|(?i:to|and|or)|내지|또는|혹은|및)\s*", re.ASCII)
 
 
 def _is_caseless(spelling: str) -> bool:
@@ -153,9 +154,9 @@ def _scan_units(text: str) -> tuple[list[str], list[str | None]]:
     for index in range(len(tokens) - 2, -1, -1):  # 뒤에서부터 — "2 - 5 - 8 ℃"처럼 이어진 범위도 단위가 앞으로 퍼진다
         if labels[index] is None and labels[index + 1] is not None:
             start, end, following = spans[index][0], spans[index][1], spans[index + 1][0]
-            if "," in folded[end:following] and folded[start - 1 : start] == "-":  # "2025-03-10, 2-8 ℃" — 날짜의 끝 마디는 늘어놓기의 앞 수가 아니다
+            if folded[start - 1 : start] == "-" and "," in folded[end : min(following, end + MAX_RANGE_GAP)]:  # "2025-03-10, 2-8 ℃" — 날짜의 끝 마디는 늘어놓기의 앞 수가 아니다
                 continue
-            if _RANGE_GAP_RE.fullmatch(folded, end, following):
+            if following - end <= MAX_RANGE_GAP and _RANGE_GAP_RE.fullmatch(folded, end, following):
                 labels[index] = labels[index + 1]
     return tokens, labels
 
