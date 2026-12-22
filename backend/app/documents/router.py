@@ -14,6 +14,7 @@ from app.dialect import IconView, normalize_source, parse_document, to_utf16_edi
 from app.documents import compare, lifecycle, service
 from app.documents.models import Document, Revision, SourceSnapshot
 from app.documents.schemas import (
+    AddSourceIn,
     AuthorOut,
     BlockDiffOut,
     ChangeAuthorIn,
@@ -186,6 +187,15 @@ async def get_source(
     )
 
 
+@router.post("/revisions/{revision_id}/sources", response_model=SourceMetaOut, status_code=201)
+async def add_source(
+    revision_id: PathId, body: AddSourceIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> SourceMetaOut:
+    """둘째 언어 더하기 — 지금 원문을 표지째 복사한다(D23). draft 판에서 그 판 원문의 작성자 중 하나나 관리자만."""
+    row = await service.add_source(session, revision_id=revision_id, lang=body.lang, actor=actor)
+    return _convert_source_meta(await service.load_source_meta(session, row))
+
+
 @router.put("/revisions/{revision_id}/sources/{lang}", response_model=SaveSourceOut)
 async def save_source(
     revision_id: PathId,
@@ -276,6 +286,7 @@ def _build_revision_outs(views: Sequence[service.RevisionView], *, login_id: str
             actions=lifecycle.list_revision_actions(
                 view.revision, view.sources, login_id=login_id, sysadmin=sysadmin, is_latest=view.revision.seq == latest_seq
             ),
+            addable_langs=lifecycle.list_addable_langs(view.revision, view.sources, login_id=login_id, sysadmin=sysadmin),
         )
         for view in views
     ]

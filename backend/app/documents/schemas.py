@@ -91,6 +91,7 @@ class RevisionOut(BaseModel):
     effective_on: date | None
     sources: list[SourceMetaOut]
     actions: list[RevisionAction]  # 서버 판정(list_revision_actions) — 화면은 이것만 보고 판 단추를 그린다
+    addable_langs: list[Lang]  # 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다
 
 
 class DocumentOut(BaseModel):
@@ -112,6 +113,10 @@ class SourceOut(BaseModel):
     author_name: str
     updated_at: datetime
     can_write: bool  # 서버 판정(can_write_source) — 화면은 이 값으로 읽기 전용을 정한다
+
+
+class AddSourceIn(BaseModel):
+    lang: Lang
 
 
 class SaveSourceIn(BaseModel):

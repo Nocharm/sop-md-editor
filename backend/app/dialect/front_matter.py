@@ -1,5 +1,7 @@
 """문서 머리(YAML front matter) 읽기 — 값은 모두 글자로(D3)."""
 
+import re
+
 import yaml
 
 from app.dialect.types import Issue
@@ -17,3 +19,26 @@ def read_front_matter(text: str) -> tuple[dict[str, str], Issue | None]:
     if isinstance(data, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
         return dict(data), None
     return {}, Issue("front_matter_invalid", "block", 0)
+
+
+FENCE_LINE = "---"
+
+
+def set_front_matter_value(source: str, key: str, value: str) -> str:
+    """머리의 한 칸을 바꾼다 — 있으면 그 줄만, 없으면 닫는 `---` 앞에 한 줄, 머리가 없으면 맨 위에 새 머리.
+    못 읽는 머리는 손대지 않는다(템플릿 검사가 알린다). 값은 영문 소문자 같은 짧은 글이라 따옴표 없이 쓴다."""
+    lines = source.split("\n")
+    if lines[0].rstrip() != FENCE_LINE:
+        return f"{FENCE_LINE}\n{key}: {value}\n{FENCE_LINE}\n\n{source}"
+    close = next((index for index in range(1, len(lines)) if lines[index].rstrip() == FENCE_LINE), None)
+    if close is None:  # 닫히지 않은 `---`는 머리가 아니라 구분선이다
+        return f"{FENCE_LINE}\n{key}: {value}\n{FENCE_LINE}\n\n{source}"
+    if read_front_matter("\n".join(lines[1:close]))[1] is not None:
+        return source
+    key_line = re.compile(rf"^{re.escape(key)}\s*:")
+    found = next((index for index in range(1, close) if key_line.match(lines[index])), None)
+    if found is None:
+        lines.insert(close, f"{key}: {value}")
+    else:
+        lines[found] = f"{key}: {value}"
+    return "\n".join(lines)

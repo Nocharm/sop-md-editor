@@ -14,7 +14,7 @@ from app.templates.models import TemplateRuleSet
 Lang = Literal["ko", "en"]
 RevisionState = Literal["draft", "frozen", "published"]
 SnapshotReason = Literal["created", "autosave", "restore", "author", "freeze"]
-EventKind = Literal["created", "author", "restore", "freeze", "unfreeze", "publish"]
+EventKind = Literal["created", "author", "restore", "freeze", "unfreeze", "publish", "language"]
 
 
 def _build_in_check(column: str, values: object) -> str:
@@ -25,6 +25,7 @@ class Document(Base):
     """문서 하나 — doc_no · title은 마지막 판 원문의 머리(front matter)를 저장 때 다시 읽은 목록용 사본(D3)."""
 
     __tablename__ = "documents"
+    __table_args__ = (CheckConstraint(_build_in_check("created_lang", Lang), name="created_lang"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(20))
@@ -32,6 +33,8 @@ class Document(Base):
     dept_code: Mapped[str | None] = mapped_column(String(100), default=None)
     doc_no: Mapped[str | None] = mapped_column(String(100), default=None)
     title: Mapped[str] = mapped_column(String(300))
+    # 목록 사본(D3)을 따라가는 언어(D29) — 둘째 언어를 저장할 때 목록 제목이 오가지 않게
+    created_lang: Mapped[str] = mapped_column(String(2))
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
