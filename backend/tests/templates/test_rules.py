@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from app.dialect import parse_document
+from app.dialect import apply_edits, parse_document
 from app.templates.rules import RuleError, build_skeleton, check_template, parse_rules, parse_skeleton
 from app.templates.service import DEFAULTS_DIR
 
@@ -75,6 +75,39 @@ def test_check_template_matches_names_by_language_ignoring_case_and_spacing() ->
     src = FRONT.replace("lang: ko", "lang: en") + "# 1 purpose\n\n# 2  SCOPE\n\n# 3 Responsibilities\n\n# 4 Procedures\n"
 
     assert check(src, lang="en") == []
+
+
+def test_section_extra_in_the_other_language_name_fixes_to_this_languages_name() -> None:
+    """D23 사본 직후 — 영어 세트에 한국어 장 이름이 남았을 때 고침이 그 언어 이름으로(번호 · 표지는 그대로), 얹으면 section_missing도 사라진다."""
+    src = FRONT.replace("lang: ko", "lang: en") + "# 1 목적 {#b-h001}\n\n## 1.1 세부\n\n# 2 적용 범위\n\n#   3   책임  #\n\n# 4 Procedures\n"
+    issues = check(src, lang="en")
+
+    extras = [i for i in issues if i.code == "section_extra"]
+    assert [(dict(i.args)["name"], len(i.fix)) for i in extras] == [("목적", 1), ("적용 범위", 1), ("책임", 1)]
+    fixed = src
+    for issue in sorted(extras, key=lambda i: -i.fix[0].start):
+        fixed = apply_edits(fixed, issue.fix)
+
+    assert "# 1 Purpose {#b-h001}\n" in fixed and "# 2 Scope\n" in fixed and "#   3   Responsibilities  #\n" in fixed
+    assert "## 1.1 세부" in fixed  # 장(h1)만 — 템플릿에 없는 하위 제목은 그대로
+    assert [i.code for i in check(fixed, lang="en")] == []
+    assert any(i.code == "section_missing" for i in check(src.replace("# 1 목적 {#b-h001}\n", ""), lang="en"))
+
+
+def test_section_extra_without_a_known_name_has_no_fix_and_korean_side_works_too() -> None:
+    [unknown] = [i for i in check(FRONT + "# 1 Whatever\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n") if i.code == "section_extra"]
+    [english] = [i for i in check(KO_NO_PROCEDURES + "\n# 4 Procedures\n") if i.code == "section_extra"]
+
+    assert unknown.fix == () and dict(unknown.args) == {"name": "Whatever"}
+    assert [(e.text, e.end - e.start) for e in english.fix] == [("절차", len("Procedures"))]
+
+
+def test_section_extra_fix_works_on_a_setext_heading() -> None:
+    src = FRONT + "Purpose\n=======\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n"
+
+    [issue] = [i for i in check(src) if i.code == "section_extra"]
+
+    assert apply_edits(src, issue.fix).startswith(FRONT + "목적\n=======\n")
 
 
 def test_check_template_front_matter() -> None:

@@ -11,9 +11,12 @@ from typing import Any
 
 from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, build_doc_tree, parse_document
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
+from app.pairs.units import UnitGroups, compare_unit_groups, format_unit_values, read_unit_groups
+from app.pairs.wrong_lang import has_untranslated_row, is_wrong_lang_text
 from app.templates.numbering import PARAGRAPH_CLAUSE_MIN_DEPTH, read_clause_number
 
 PAIRED_FRONT_MATTER = ("doc_no", "type", "rev")  # 두 언어가 같아야 하는 머리 칸 — title · dept · lang은 언어마다 다르다
+LANG_FRONT_MATTER = ("title", "dept")  # 그 언어로 써야 하는 머리 칸 — pair_wrong_lang이 본다
 PRIMARY_LANG = "en"  # 차례 판정의 기준 — 두 쪽 검사가 같은 블록에 pair_order를 달게 늘 영어 차례로 본다
 SHOWN_NUMBERS = 5  # pair_numbers 문구에 쪽마다 보이는 수 — 넘으면 "…"를 붙인다
 EMPTY_VALUE = "—"  # 끼울 값이 없을 때(빈 머리 칸 · 아이콘 없음 · 번호 없음) — 문구가 "이쪽 , 다른 언어 4"처럼 비지 않게
@@ -42,8 +45,15 @@ class _Block:
     clause: tuple[int, ...] | None  # 제목 · 문단 맨 앞 조항 번호(마디)
     text: str  # 공백을 모은 블록 글(인라인 글 · 표는 모든 칸) — 코드 · 흐름도는 빈 글
     numbers: tuple[float, ...]  # 블록 글의 수 — 제목 · 7마디 번호 문단의 조항 번호는 pair_heading이 보므로 뺀다
+    counted: str  # numbers를 읽은 글(조항 번호를 뺌, 공백은 그대로) — 단위도 여기서 읽는다(pair_units)
     icons: tuple[str, ...]
     table: _TableShape | None
+    rows: tuple[str, ...] = ()  # 표의 줄마다 글 — 번역 안 된 줄이 있는지(pair_wrong_lang)
+
+    @cached_property
+    def units(self) -> UnitGroups:
+        """수마다 붙은 단위 — 처음 물을 때 한 번. 캐시에 둔 다른 언어 쪽(D30)은 미리보기마다 다시 읽지 않는다."""
+        return read_unit_groups(self.counted)
 
 
 @dataclass(frozen=True)
@@ -96,12 +106,13 @@ def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
     함께 받는다. 표지가 없는 블록(저장 전 새 블록)은 짝을 짓지 않는다. 차례는 collect_checks와 같다(줄 → 막음 먼저 → 코드)."""
     ours, theirs = mine._blocks, other._blocks
     issues = _check_front_matter(mine.parsed, other.parsed)
+    issues.extend(_check_front_matter_lang(mine, other))
     issues.extend(_check_missing(mine, other))
     out_of_order = _find_out_of_order(mine, other)
     for block_id, block in ours.items():
         partner = theirs.get(block_id)
         if partner is not None:
-            issues.extend(_check_pair(block, partner, is_in_order=block_id not in out_of_order))
+            issues.extend(_check_pair(block, partner, lang=mine.lang, is_in_order=block_id not in out_of_order))
     return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
 
 
@@ -134,6 +145,18 @@ def _check_front_matter(mine: ParsedDocument, other: ParsedDocument) -> list[Iss
         theirs = other.front_matter.get(key, "").strip()
         if ours != theirs:
             issues.append(Issue("pair_front_matter", "block", 0, {"field": key, "mine": ours or EMPTY_VALUE, "other": theirs or EMPTY_VALUE}))
+    return issues
+
+
+def _check_front_matter_lang(mine: PairSide, other: PairSide) -> list[Issue]:
+    """머리 title · dept에 다른 언어의 글이 남았는지 — 이쪽 칸만. 두 칸이 같아도 낸다(사본 직후 영어 머리말에 한국어 제목이 찍힌다 — 블록과 달리 머리에는 pair_same_text가 없다)."""
+    if not (_can_read_header(mine.parsed) and _can_read_header(other.parsed)):
+        return []
+    issues: list[Issue] = []
+    for key in LANG_FRONT_MATTER:
+        ours = mine.parsed.front_matter.get(key, "").strip()
+        if is_wrong_lang_text(ours, mine.lang):
+            issues.append(Issue("pair_header_lang", "warn", 0, {"field": key}))
     return issues
 
 
@@ -301,7 +324,7 @@ def _find_in_order(values: Sequence[int]) -> set[int]:
     return kept
 
 
-def _check_pair(block: _Block, partner: _Block, *, is_in_order: bool) -> list[Issue]:
+def _check_pair(block: _Block, partner: _Block, *, lang: str, is_in_order: bool) -> list[Issue]:
     """같은 표지의 두 블록 — 종류가 다르면 제목 · 표 모양은 견주지 않는다(종류가 먼저 맞아야 한다)."""
     line, block_id = block.ref.line_start, block.ref.id
     issues: list[Issue] = []
@@ -324,9 +347,22 @@ def _check_pair(block: _Block, partner: _Block, *, is_in_order: bool) -> list[Is
     mine_left, other_left = find_unmatched_numbers(block.numbers, partner.numbers)
     if mine_left or other_left:
         issues.append(Issue("pair_numbers", "warn", line, {"mine": _format_numbers(mine_left), "other": _format_numbers(other_left)}, block_id))
-    if block.text == partner.text and _WORD_RE.search(block.text):
-        issues.append(Issue("pair_same_text", "warn", line, block_id=block_id))
+    if block.numbers and partner.numbers:  # 안 맞는 수가 따로 있어도 본다 — "1일 1회 30분" ↔ "once a day for 30 hours"
+        mine_units, other_units = compare_unit_groups(block.units, partner.units)
+        if mine_units:
+            issues.append(Issue("pair_units", "warn", line, {"mine": format_unit_values(mine_units), "other": format_unit_values(other_units)}, block_id))
+    if block.text == partner.text:
+        if _WORD_RE.search(block.text):
+            issues.append(Issue("pair_same_text", "warn", line, block_id=block_id))
+    elif _is_left_untranslated(block, lang):  # 글이 같으면 위가 맡는다 — 이쪽 블록만(남은 글이 있는 쪽)
+        issues.append(Issue("pair_wrong_lang", "warn", line, block_id=block_id))
     return issues
+
+
+def _is_left_untranslated(block: _Block, lang: str) -> bool:
+    if lang == "en" and block.table is not None:  # 두 언어를 함께 적은 표가 있어 표는 줄마다 본다
+        return has_untranslated_row(block.rows)
+    return is_wrong_lang_text(block.text, lang)
 
 
 def _is_heading_different(block: _Block, partner: _Block) -> bool:
@@ -389,16 +425,19 @@ def _collect_leaf_nodes(tree: DocTree) -> dict[int, Node]:
 def _read_block(ref: BlockRef, node: Node | None) -> _Block:
     """견줄 값을 한 번에 — 종류 · 제목 단계와 번호 · 글 · 수 · 아이콘 · 표 모양."""
     if node is None:  # 나무가 표지 블록마다 노드를 두므로 오지 않는다 — 와도 짝은 짓고 견줄 글이 없을 뿐
-        return _Block(ref, _FALLBACK_KINDS[ref.kind], None, None, "", (), (), None)
+        return _Block(ref, _FALLBACK_KINDS[ref.kind], None, None, "", (), "", (), None)
     kind = node["t"]
     texts: list[str] = []
     icons: list[str] = []
     table = None
+    rows: list[str] = []
     if kind == "table":
         for row in node["rows"]:
+            first = len(texts)
             for cell in row["cells"]:
                 _read_inlines(cell["c"], texts, icons)
                 texts.append(" ")
+            rows.append("".join(texts[first:]))
         spans = tuple(tuple((cell["cs"], cell["rs"]) for cell in row["cells"]) for row in node["rows"])
         table = _TableShape((len(node["rows"]), len(node["aligns"]), node["header_rows"]), spans)
     elif kind not in _UNREAD_KINDS:
@@ -415,8 +454,10 @@ def _read_block(ref: BlockRef, node: Node | None) -> _Block:
         clause=clause[0] if clause is not None else None,
         text=" ".join(text.split()),
         numbers=tuple(extract_numbers(counted)),
+        counted=counted,
         icons=tuple(icons),
         table=table,
+        rows=tuple(rows),
     )
 
 
