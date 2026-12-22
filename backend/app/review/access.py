@@ -78,8 +78,9 @@ class ReviewAccess:
             actions.append("done" if mine.done_at is None else "undo_done")
         return actions
 
-    def list_thread_actions(self, thread: ReviewThread, *, is_applicable: bool = True) -> list[ThreadAction]:
-        """is_applicable — 서버가 그 제안을 지금 원문에 넣을 수 있는지. 못 넣으면 받기를 빼 작성자가 직접 고치고 닫게 한다."""
+    def list_thread_actions(self, thread: ReviewThread, *, is_applicable: bool = True, is_revertable: bool = True) -> list[ThreadAction]:
+        """is_applicable — 서버가 그 제안을 지금 원문에 넣을 수 있는지. 못 넣으면 받기를 빼 작성자가 직접 고치고 닫게 한다. is_revertable — 받은 글이 원문에
+        그대로 있는지. 사라졌으면(저장 기록으로 되돌렸거나 손으로 고쳤다) 취소할 것이 없으니 그냥 다시 연다 — 받은 채로 갇히지 않게."""
         if not self.is_draft:
             return []
         actions: list[ThreadAction] = []
@@ -90,7 +91,7 @@ class ReviewAccess:
             if self.is_manager:
                 # 거절은 제안에만 — 의견 · 따라 고칠 것은 "반영함"이거나 그냥 닫기다
                 actions += ["reject", "resolve"] if thread.kind == "suggestion" else ["resolve"]
-        elif thread.state == "accepted":
+        elif thread.state == "accepted" and is_revertable:
             if is_writer:
                 actions.append("unaccept")
         elif self.is_manager:

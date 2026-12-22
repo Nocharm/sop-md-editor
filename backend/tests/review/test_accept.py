@@ -172,6 +172,30 @@ def test_an_edit_on_the_accepted_text_stops_the_undo(client: TestClient) -> None
     assert (get_thread(client, ids, thread["id"])["state"], get_thread(client, ids, thread["id"])["anchor"]["state"]) == ("accepted", "stale")
 
 
+def test_an_accept_lost_with_a_restored_text_is_reopened_and_taken_again(client: TestClient) -> None:
+    """저장 기록으로 되돌리면 받은 글이 사라진다 — 취소할 것이 없으니 다시 열고, 제자리를 찾아 또 받을 수 있어야 한다."""
+    ids = make_review(client, two_langs=True)
+    thread = suggest(client, ids, "5", "15", nth=1)
+    original = read_text(client, ids)
+    accepted = write_source(client, ids, thread["id"], "accept")
+    too_early = call_thread(client, thread["id"], "reopen")
+    record = next(snapshot for snapshot in list_snapshots(client, ids) if snapshot["reason"] == "review")
+    restored = client.post(source_url(ids) + "/restore", headers=as_user(AUTHOR), json={"snapshot_id": record["id"], "base_version": accepted["version"]})
+
+    stuck = get_thread(client, ids, thread["id"])
+    refused = [call_thread(client, thread["id"], "unaccept", version=restored.json()["version"]), call_thread(client, thread["id"], "reopen", REVIEWER)]
+    reopened = call_thread(client, thread["id"], "reopen", OTHER)  # 다시 열기는 이 판의 작성자 누구나
+
+    assert read_refusal(too_early) == (409, {"code": "review_thread_closed"})  # 받은 글이 그대로면 받기 취소로 연다
+    assert restored.status_code == 200 and read_text(client, ids) == original
+    assert (stuck["state"], stuck["anchor"]["state"], stuck["actions"]) == ("accepted", "stale", ["reopen", "reply"])
+    assert [read_refusal(response) for response in refused] == [(409, {"code": "review_unaccept_changed"}), (403, {"code": "not_allowed"})]
+    assert reopened.status_code == 200 and reopened.json()["anchor"] == thread["anchor"]
+    assert get_thread(client, ids, thread["id"])["actions"] == ["accept", "reject", "resolve", "reply"]
+    write_source(client, ids, thread["id"], "accept")
+    assert read_text(client, ids) == original.replace("5분", "15분")
+
+
 def test_two_suggestions_on_one_number_do_not_add_up(client: TestClient) -> None:
     """"5"에 "50"과 "45"를 제안했다 — 하나를 받은 뒤 나머지까지 받아 "450분"이 되면 안 된다. 취소하면 나머지도 다시 받을 수 있다 — 그 사이 같은 문단의
     다른 제안을 받았어도."""
@@ -218,6 +242,25 @@ def test_undoing_in_any_order_never_mixes_two_numbers(client: TestClient) -> Non
 
     assert read_refusal(refused) == (409, {"code": "review_unaccept_changed"})  # "150"의 "15"만 빼면 "50분"이 된다
     assert read_text(client, ids) == original
+
+
+def test_an_accept_never_makes_a_text_too_long_to_save(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """한도를 넘긴 원문은 그 뒤로 저장되지 않는다 — 넣기 전에 막고, 줄이는 제안은 받는다."""
+    ids = make_review(client)
+    longer, shorter = suggest(client, ids, "±0.5%", "±0.5% 또는 그보다 엄격하게"), suggest(client, ids, "5분 동안", "")
+    before = get_source(client, ids, AUTHOR)
+    monkeypatch.setattr(threads, "MAX_SOURCE_CHARS", len(before["source"]) + 3)
+
+    shown = get_thread(client, ids, longer["id"])
+    refused = post_accept(client, longer, before["version"])
+    untouched = get_source(client, ids, AUTHOR)
+    monkeypatch.setattr(threads, "MAX_SOURCE_CHARS", len(before["source"]) - 100)  # 이미 넘은 글이어도 줄이는 것은 된다
+    write_source(client, ids, shorter["id"], "accept")
+    undo = call_thread(client, shorter["id"], "unaccept", version=before["version"] + 1)
+
+    assert (shown["apply_blocked"], shown["actions"], shown["anchor"]["state"]) == ("too_long", ["reject", "resolve", "reply"], "ok")
+    assert read_refusal(refused) == (409, {"code": "review_cannot_apply", "reason": "too_long"}) == read_refusal(undo)
+    assert untouched == before and [snapshot["reason"] for snapshot in list_snapshots(client, ids)].count("review") == 1
 
 
 def test_a_save_that_lands_first_wins(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

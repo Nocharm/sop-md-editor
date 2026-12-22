@@ -10,7 +10,7 @@ from typing import Literal, NoReturn
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from sqlalchemy import delete, exists, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
@@ -28,6 +28,7 @@ from app.review.anchors import (
     SourceChange,
     apply_suggestion,
     build_anchor,
+    can_revert,
     capture_selection,
     carry_anchor,
     is_same_suggestion,
@@ -38,6 +39,7 @@ from app.review.blocks import ReviewSource, build_review_source
 from app.review.context import ReviewContext, find_followed_ids, load_context, load_messages
 from app.review.models import NoticeKind, ReviewMessage, ReviewThread, ThreadState
 from app.review.notices import record_notice
+from app.text_input import MAX_SOURCE_CHARS
 
 ANCHOR_FIELDS = tuple(field.name for field in fields(Anchor))  # 닻의 모든 칸 — review_threads에 같은 이름의 칸이 있다
 APPLIED_FIELDS = tuple(field.name for field in fields(AppliedSuggestion))  # review_threads.applied의 칸 — 그 옆에 "covered"(그 제안에 덮인 다른 의견)가 있다
@@ -97,7 +99,7 @@ async def create_thread(
     session.add(thread)
     await session.flush()
     message = await _add_message(session, thread, actor, body)
-    await record_notice(session, thread, actor=actor, kinds=_list_new_comment_receivers(context, lang), message=message)
+    await _notify(session, context, thread, actor=actor, kinds=_list_new_comment_receivers(context, lang), message=message)
     await session.commit()
     return thread.id
 
@@ -107,9 +109,9 @@ async def add_reply(session: AsyncSession, *, thread_id: int, actor: str, body: 
     context, thread = await _lock_thread(session, thread_id, actor)
     _ensure_action(context, thread, "reply")
     if thread.state in ("rejected", "resolved"):
-        await _reopen(session, thread)
+        _mark_open(thread)
     message = await _add_message(session, thread, actor, body)
-    await record_notice(session, thread, actor=actor, kinds=await _list_followers(session, context, thread), message=message)
+    await _notify(session, context, thread, actor=actor, kinds=await _list_followers(session, context, thread), message=message)
     await session.commit()
 
 
@@ -160,10 +162,17 @@ async def resolve_thread(session: AsyncSession, *, thread_id: int, actor: str, a
 
 
 async def reopen_thread(session: AsyncSession, *, thread_id: int, actor: str) -> None:
+    """다시 열기 — 받은 의견은 받은 글이 원문에서 사라졌을 때만(저장 기록으로 되돌렸거나 손으로 고쳤다). 그대로 있으면 받기 취소로 연다."""
     context, thread = await _lock_thread(session, thread_id, actor)
-    _ensure_action(context, thread, "reopen")
-    await _reopen(session, thread)
-    await record_notice(session, thread, actor=actor, kinds={thread.created_by: "reopened"})
+    applied, is_revertable = read_applied(thread), False
+    if applied is not None:
+        source = await load_source(session, thread.revision_id, thread.lang)
+        is_revertable = await run_in_threadpool(_can_revert, source.source, applied)
+    _ensure_action(context, thread, "reopen", is_revertable=is_revertable)
+    _mark_open(thread)
+    if applied is not None:
+        await _undo_follow_ups(session, context, thread, actor)
+    await _notify(session, context, thread, actor=actor, kinds={thread.created_by: "reopened"})
     await session.commit()
 
 
@@ -185,7 +194,7 @@ async def accept_suggestion(session: AsyncSession, *, thread_id: int, actor: str
     thread.applied = {**asdict(change.applied), "covered": covered}
     await _open_follow_up(session, context, thread, actor)
     await record_event(session, revision.id, "review_accept", actor, {"thread_id": thread.id, "lang": thread.lang, "version": result.version})
-    await record_notice(session, thread, actor=actor, kinds={thread.created_by: "accepted"})
+    await _notify(session, context, thread, actor=actor, kinds={thread.created_by: "accepted"})
     await session.commit()
     return result
 
@@ -202,14 +211,15 @@ async def unaccept_suggestion(session: AsyncSession, *, thread_id: int, actor: s
         raise_rule(409, "review_unaccept_changed")
     result = await _write_change(session, revision, source, actor, before, change)
     await _carry_anchors(session, thread, before, change, covered=thread.applied["covered"])
-    await _reopen(session, thread)
+    _mark_open(thread)
     # 되돌린 글에서 닻을 새로 만든다 — 받아 둔 사이 옆 글이 바뀌었으면 처음 닻의 문맥으로는 못 찾을 수 있다
     block = change.review.get_block(thread.block_id) if thread.block_id is not None else None
     start = change.target[0] + applied.replaced.index(thread.quote)  # 지운 제안이면 고른 글 옆의 빈칸도 함께 지웠다
     if block is not None:
         _write_anchor(thread, build_anchor(block, start, start + len(thread.quote)))
+    await _undo_follow_ups(session, context, thread, actor, can_drop=True)
     await record_event(session, revision.id, "review_unaccept", actor, {"thread_id": thread.id, "lang": thread.lang, "version": result.version})
-    await record_notice(session, thread, actor=actor, kinds={thread.created_by: "reopened"})
+    await _notify(session, context, thread, actor=actor, kinds={thread.created_by: "reopened"})
     await session.commit()
     return result
 
@@ -231,6 +241,11 @@ def read_anchor(thread: ReviewThread) -> Anchor:
 def read_applied(thread: ReviewThread) -> AppliedSuggestion | None:
     stored = thread.applied
     return AppliedSuggestion(**{**{name: stored[name] for name in APPLIED_FIELDS}, "anchor": Anchor(**stored["anchor"])}) if stored is not None else None
+
+
+def is_too_long(before: int, after: int) -> bool:
+    """고친 원문이 글자 수 한도를 넘는지 — 저장과 같은 한도라 넘겨 넣으면 그 뒤로는 작성자가 저장하지 못한다. 줄이는 고침은 언제나 된다."""
+    return after > MAX_SOURCE_CHARS and after > before
 
 
 def _write_anchor(thread: ReviewThread, anchor: Anchor) -> None:
@@ -276,34 +291,72 @@ async def _close_thread(
         message = await _add_message(session, thread, actor, body)
         kinds = await _list_followers(session, context, thread)
     _mark_closed(thread, state, actor)
-    await record_notice(session, thread, actor=actor, kinds={**kinds, thread.created_by: state}, message=message)
+    await _notify(session, context, thread, actor=actor, kinds={**kinds, thread.created_by: state}, message=message)
 
 
 def _mark_closed(thread: ReviewThread, state: ThreadState, actor: str) -> None:
     thread.state, thread.closed_by, thread.closed_at = state, actor, now()
 
 
-async def _reopen(session: AsyncSession, thread: ReviewThread) -> None:
-    """다시 열린 의견 — 받기 · 반영함이 만든 따라 고칠 것은 까닭이 사라졌으니, 아직 열려 있고 아무도 글을 달지 않았으면 지운다."""
+def _mark_open(thread: ReviewThread) -> None:
     thread.state, thread.closed_by, thread.closed_at = "open", None, None
     thread.is_applied, thread.applied = False, None
-    has_message = exists().where(ReviewMessage.thread_id == ReviewThread.id)
-    untouched = delete(ReviewThread).where(ReviewThread.origin_thread_id == thread.id, ReviewThread.state == "open", ~has_message)
-    await session.execute(untouched.execution_options(synchronize_session=False))
 
 
 async def _open_follow_up(session: AsyncSession, context: ReviewContext, thread: ReviewThread, actor: str) -> None:
-    """다른 언어에 따라 고칠 것(D37) — 같은 표지의 블록 전체에, 그 블록이 없으면 문서 전체에. 글은 화면이 원래 의견으로 짓는다. 따라 고칠 것이 또 따라
-    고칠 것을 만들지는 않는다."""
+    """다른 언어에 따라 고칠 것(D37) — 받았거나 "반영함"으로 닫았을 때. 닫았다 다시 연 의견이면 전에 연 것이 남아 있을 수 있다: 그것이 이 고침의 할 일이고
+    새로 만들지 않는다(되돌릴 일이었으면 따라 고칠 일로 바꾼다). 따라 고칠 것이 또 따라 고칠 것을 만들지는 않는다."""
+    if thread.kind == "follow_up":
+        return
+    waiting = [pair for pair in await _load_follow_ups(session, thread) if pair.state == "open"]
+    for pair in waiting:
+        if pair.is_undone:
+            await _turn_follow_up(session, context, pair, actor, undone_text=None)
+    if not waiting:
+        await _add_follow_up(session, context, thread, actor, is_undone=False)
+
+
+async def _undo_follow_ups(session: AsyncSession, context: ReviewContext, thread: ReviewThread, actor: str, *, can_drop: bool = False) -> None:
+    """받은 고침이 없던 일이 됐다 — 열린 짝은 되돌릴 일로 바꾸고, 그쪽이 이미 따라 고쳤으면 되돌릴 일을 새로 연다. can_drop(받기 취소)이면 아무도 글을 달지
+    않은 짝은 지운다."""
+    pairs = await _load_follow_ups(session, thread)
+    messages = await load_messages(session, [pair.id for pair in pairs])
+    waiting = [pair for pair in pairs if pair.state == "open"]
+    dropped = [pair for pair in waiting if can_drop and pair.id not in messages]
+    for pair in waiting:
+        if pair in dropped:
+            await session.delete(pair)
+        else:
+            await _turn_follow_up(session, context, pair, actor, undone_text=thread.suggestion_text)
+    followed = next((pair for pair in reversed(pairs) if pair.is_applied), None)  # 그쪽 원문이 마지막으로 따라온 것 — 고침이거나, 되돌림이거나
+    if len(dropped) == len(waiting) and followed is not None and not followed.is_undone:
+        await _add_follow_up(session, context, thread, actor, is_undone=True)
+
+
+async def _turn_follow_up(session: AsyncSession, context: ReviewContext, pair: ReviewThread, actor: str, *, undone_text: str | None) -> None:
+    """열린 짝의 뜻을 바꾼다 — undone_text(받았다가 취소한 제안 글)가 있으면 되돌릴 일, 없으면 다시 따라 고칠 일. 그쪽 작성자에게 새 할 일처럼 알린다."""
+    pair.is_undone, pair.suggestion_text = undone_text is not None, undone_text
+    await _notify(session, context, pair, actor=actor, kinds={context.authors[pair.lang]: "follow_up"})
+
+
+async def _load_follow_ups(session: AsyncSession, thread: ReviewThread) -> Sequence[ReviewThread]:
+    query = select(ReviewThread).where(ReviewThread.origin_thread_id == thread.id).order_by(ReviewThread.id)
+    return (await session.scalars(query.execution_options(populate_existing=True))).all()
+
+
+async def _add_follow_up(session: AsyncSession, context: ReviewContext, thread: ReviewThread, actor: str, *, is_undone: bool) -> None:
+    """같은 표지의 블록 전체에, 그 블록이 없으면 문서 전체에. 글은 화면이 원래 의견으로 짓는다 — 되돌릴 일이면 취소한 제안 글을 함께 남긴다(다시 열린 제안은
+    검토자가 고칠 수 있다)."""
     partner = await load_partner_side(session, context.revision.id, thread.lang)  # 미리보기의 짝 검사가 이미 해석해 둔 것을 쓴다
-    if partner is None or thread.kind == "follow_up":
+    if partner is None:
         return
     has_block = thread.block_id is not None and any(block.id == thread.block_id for block in partner.parsed.blocks)
     follow_up = _build_thread(context, lang=partner.lang, kind="follow_up", anchor=Anchor(thread.block_id if has_block else None), actor=actor)
-    follow_up.origin_thread_id = thread.id
+    follow_up.origin_thread_id, follow_up.is_undone = thread.id, is_undone
+    follow_up.suggestion_text = thread.suggestion_text if is_undone else None
     session.add(follow_up)
     await session.flush()
-    await record_notice(session, follow_up, actor=actor, kinds={context.authors[partner.lang]: "follow_up"})
+    await _notify(session, context, follow_up, actor=actor, kinds={context.authors[partner.lang]: "follow_up"})
 
 
 async def _carry_anchors(
@@ -340,8 +393,10 @@ async def _write_change(
 ) -> AppliedChange:
     """바꾸기 전 글을 review 기록으로 남기고 저장 차례를 지난다. 화면은 보낸 version의 글에 edits를 얹어 새 저장 글을 얻는다."""
     at = now()
-    add_snapshot(session, source, reason="review", actor=actor, at=at)
     old, new = before.parsed.source, change.review.parsed.source
+    if is_too_long(len(old), len(new)):
+        raise_rule(409, "review_cannot_apply", reason="too_long")
+    add_snapshot(session, source, reason="review", actor=actor, at=at)
     result = await write_source(session, revision=revision, source=source, actor=actor, text=new, base_version=source.version, at=at)
     if result.source == new:
         return AppliedChange(old, change.edits, result.version, at, change.review)
@@ -373,6 +428,24 @@ def _try_accept(source: str, anchor: Anchor, suggestion: str) -> tuple[ReviewSou
 def _try_revert(source: str, applied: AppliedSuggestion) -> tuple[ReviewSource, SourceChange | None]:
     review = build_review_source(source)
     return review, revert_suggestion(review, applied)
+
+
+def _can_revert(source: str, applied: AppliedSuggestion) -> bool:
+    return can_revert(build_review_source(source), applied)
+
+
+async def _notify(
+    session: AsyncSession,
+    context: ReviewContext,
+    thread: ReviewThread,
+    *,
+    actor: str,
+    kinds: Mapping[str, NoticeKind],
+    message: ReviewMessage | None = None,
+) -> None:
+    """알림은 지금 참여자에게만 — 의견을 남긴 뒤 차수에서 빠진 사람은 그 의견의 뒷일을 더 듣지 않는다."""
+    present = {login_id: kind for login_id, kind in kinds.items() if context.is_participant(login_id)}
+    await record_notice(session, thread, actor=actor, kinds=present, message=message)
 
 
 def _list_new_comment_receivers(context: ReviewContext, lang: str) -> dict[str, NoticeKind]:
@@ -444,10 +517,10 @@ def _ensure_can_comment(context: ReviewContext, action: ReviewAction) -> None:
     raise_rule(403, "review_not_participant")
 
 
-def _ensure_action(context: ReviewContext, thread: ReviewThread, action: ThreadAction) -> None:
+def _ensure_action(context: ReviewContext, thread: ReviewThread, action: ThreadAction, *, is_revertable: bool = True) -> None:
     """목록에 없으면 그 까닭을 코드로 — 판 → 사람 → 의견의 종류 · 상태 차례."""
     access = context.access
-    if action in access.list_thread_actions(thread):
+    if action in access.list_thread_actions(thread, is_revertable=is_revertable):
         return
     if not access.is_draft:
         raise_rule(409, "revision_not_draft")

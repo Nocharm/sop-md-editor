@@ -50,7 +50,8 @@ _SIGNS = frozenset("-−–+±~<>≤≥=≈")  # 수 바로 앞에 붙어 다른
 
 AnchorState = Literal["ok", "stale", "general"]
 StaleReason = Literal["block_missing", "text_changed"]
-ApplyFailure = Literal["stale", "markup"]  # markup — 바꿀 글 사이에 표시(** · 링크 · 아이콘)나 칸 경계가 있거나, 넣으면 그 글 말고도 달라진다
+# markup — 바꿀 글 사이에 표시(** · 링크 · 아이콘)나 칸 경계가 있거나, 넣으면 그 글 말고도 달라진다. too_long — 원문의 글자 수 한도를 넘는다(부르는 쪽이 본다)
+ApplyFailure = Literal["stale", "markup", "too_long"]
 Target = tuple[int, int, str]  # 블록 글 [시작, 끝)을 이 글로
 
 
@@ -209,7 +210,8 @@ def apply_suggestion(review: ReviewSource, anchor: Anchor, suggestion: str) -> S
 
 
 def can_revert(review: ReviewSource, applied: AppliedSuggestion) -> bool:
-    """받은 글이 그 자리에 그대로 있는지 — 다시 해석하지 않아 목록이 받은 의견마다 부른다."""
+    """받은 글이 그 자리에 그대로 있는지 — 다시 해석하지 않아 목록이 받은 의견마다 부른다. 옆 글이 지워져 되돌린 글의 끝 빈칸이 사라지는 것 같은 드문 때는
+    revert_suggestion이 거절한다."""
     return _find_applied(review, applied) is not None
 
 

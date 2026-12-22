@@ -26,6 +26,10 @@ class ReviewContext:
     def find_round(self, round_id: int) -> RoundMembers | None:
         return next((members for members in self.rounds if members.round.id == round_id), None)
 
+    def is_participant(self, login_id: str) -> bool:
+        """이 요청을 보낸 사람이 아닌 다른 사람의 판정 — 알림을 받을 사람인지."""
+        return build_access(self.revision, self.authors, self.rounds, login_id=login_id, sysadmin=is_sysadmin(login_id)).is_participant
+
 
 @dataclass(frozen=True)
 class ReviewSummary:
