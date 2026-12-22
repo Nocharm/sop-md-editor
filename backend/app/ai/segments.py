@@ -2,6 +2,7 @@ r"""블록의 글 조각 — 모델과는 이것만 오간다(D76). 표는 칸 �
 상자(:::) · 병합 표시 · 표지 · 상자 id는 조각에 들지 않으니 모델이 무엇을 답해도 그대로다. 조각마다 원문 자리가 있어 그 글만 바꿔 쓴다(insert.py).
 순수 — stdlib · app.dialect · 순수한 app.pairs · app.templates.numbering만(tests/ai/test_structure.py가 import를 본다)."""
 
+import html
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ _LINE_KINDS: dict[str, SegmentKind] = {"heading": "heading", "para": "text", "fi
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
 # 옮기지 않는 조각 — 아이콘 · 코드 글 · 링크 주소 · <br>과 <주소> · 맨 주소. 여는 글자에서 멈추게 해 길이에 비례한다
 _OPAQUE_RE = re.compile(r":icon\[[^\[\]]*\]|`[^`]*`|\]\([^()\[\]]*\)|<[^<>\s]+>|https?://\S+")
+# 마크다운이 글자로 푸는 참조 — 파서의 entity 규칙과 같은 꼴(세미콜론이 있고 자릿수가 정해져 있다 — 끝없는 숫자를 int로 읽지 않는다)
+_REFERENCE_RE = re.compile(r"&(?:#(?:[xX][0-9A-Fa-f]{1,6}|[0-9]{1,7})|[A-Za-z][A-Za-z0-9]{1,31});")
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,12 @@ def is_translated(text: str, lang: str) -> bool:
 
 def strip_opaque(text: str) -> str:
     """두 언어가 똑같아야 하는 부분(아이콘 · 코드 · 주소)을 뺀 글 — 그 안의 글자로 언어를 가리지 않게."""
-    return _OPAQUE_RE.sub(" ", text)
+    return read_shown(_OPAQUE_RE.sub(" ", text))
+
+
+def read_shown(text: str) -> str:
+    """글자 참조(&deg; · &#x202E;)를 푼 글 — 원문에 적힌 글자가 아니라 화면에 보일 글자로 가리게."""
+    return _REFERENCE_RE.sub(lambda found: html.unescape(found.group()), text)
 
 
 def is_same_shape(ours: Sequence[Segment], theirs: Sequence[Segment]) -> bool:

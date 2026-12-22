@@ -1,5 +1,6 @@
 """The model's answer, piece by piece (D77) — every reason code of the contract, what is only asked again, how an answer is written into its place, and that a hostile answer cannot leave its piece."""
 
+import html
 import time
 from typing import get_args
 
@@ -68,6 +69,8 @@ def check(sent: Segment, reply: str | None, to_lang: str = "en") -> Problem | No
         (seg("전원을 끈다"), "Turn [it](https://evil.example) off", "links"),
         (seg("전원을 끈다"), "Turn it off ![x](https://evil.example/pixel.png)", "links"),
         (seg("전원을 끈다"), "Turn it off <https://evil.example>", "links"),
+        (seg("[기준서](https://a.b/1)를 본다"), 'See [the standard](https://a.b/1 "approved by QA")', "links"),  # a title is saved but shown nowhere
+        (seg('[기준서](https://a.b/1 "제목")를 본다'), 'See [the standard](https://a.b/1 "a title")', None),
         (seg("[가](https://a.b/1)와 [나](https://a.b/2)"), "[B](https://a.b/2) and [A](https://a.b/1)", None),  # the words may come in another order
         (seg(KO), "Weigh for 3 minutes.", "numbers"),
         (seg(KO), "Weigh.", "numbers"),
@@ -99,6 +102,45 @@ def test_each_answer_gets_the_first_reason_that_stops_it(sent: Segment, reply: s
 )
 def test_the_same_reasons_for_korean(sent: Segment, reply: str, problem: Problem | None) -> None:
     assert check(sent, reply, "ko") == problem
+
+
+# --- 글자 참조 --------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reference", ["&#x202E;", "&#8238;", "&rlm;", "&ZeroWidthSpace;", "&shy;", "&#8232;", "&#x3164;"])
+@pytest.mark.parametrize("kind", ["heading", "text", "cell", "caption", "label"])
+def test_an_invisible_character_is_seen_through_its_reference(kind: SegmentKind, reference: str) -> None:
+    sent = seg("저울을 켠다.", kind)
+
+    assert check(sent, f"Turn {reference}on the scale.") == "marks" == check(sent, f"Turn {html.unescape(reference)}on the scale.")
+    assert check_reply(sent, f"Turn {reference}on the scale.", "en") == "marks"  # also when nobody cleaned it first
+    assert check(seg(f"저울을{reference} 켠다.", kind), f"Turn on{reference} the scale.") is None  # the original has it already
+    assert check(seg(f"저울을{html.unescape(reference)} 켠다.", kind), f"Turn on{reference} the scale.") is None
+
+
+def test_a_box_also_reads_the_codes_of_mermaid() -> None:
+    assert check(seg("시작", "label"), "Start #8238;now") == check(seg("시작", "label"), "Start #rlm;now") == "marks"
+    assert check(seg("시작한다"), "Start #8238; now") == "numbers"  # in a paragraph that is only text with a number in it
+
+
+@pytest.mark.parametrize("reply", ["Weigh&NewLine;it.", "Weigh&#10;it.", "Weigh&Tab;it.", "Weigh it. &#123;#b-p009}", "&#35; Weigh it.", "Weigh it.&#12;"])
+def test_what_a_reference_stands_for_is_judged_like_the_character(reply: str) -> None:
+    assert check(seg("칭량한다."), reply) == "marks"
+
+
+def test_references_people_do_write_are_read_as_what_they_show() -> None:
+    assert check(seg("25&#176;C에서 보관한다."), "Store at 25 °C.") is None and check(seg("25 ℃에서 보관한다."), "Store at 25&nbsp;&deg;C.") is None
+    assert check(seg("R&amp;D 부서에 알린다."), "Tell the R&D department.") is None
+    assert check(seg("저울을&nbsp;켠다."), "저울을 켠다.") == "same"
+    assert check(seg("저울을 켠다."), "Turn on &#xC800;&#xC6B8;.") == "language"
+
+
+def test_a_box_shows_a_reference_as_letters_so_it_is_turned_into_its_character() -> None:
+    label = seg("pH < 7이면 섞는다", "label", lead="n1")
+
+    assert clean_reply(" Mix if pH &lt; 7 &amp; dry ", label) == "Mix if pH < 7 & dry" and encode_text("Mix if pH < 7 & dry", label) == "Mix if pH < 7 & dry"
+    assert clean_reply("Write &lt; here", seg("&lt;라고 쓴다", "label")) == "Write &lt; here"  # a document about references keeps them
+    assert clean_reply("pH &lt; 7", seg("pH < 7")) == "pH &lt; 7"  # Markdown reads it
 
 
 def test_every_reason_is_a_contract_code_or_one_that_is_only_asked_again() -> None:
@@ -182,8 +224,9 @@ def test_cells_keep_their_bars_and_boxes_their_quotes() -> None:
 def test_long_hostile_answers_are_checked_in_linear_time() -> None:
     sent = seg("가" * 16_000)
     started = time.perf_counter()
-    for reply in ("a" * 60_000, "a " * 30_000, " " * 30_000 + "a", "a" + " " * 60_000 + "b", "](" * 30_000, "a, " * 20_000, "<" * 60_000, "`" * 60_000, "\n \n" * 20_000 + "a"):
+    for reply in ("a" * 60_000, "a " * 30_000, " " * 30_000 + "a", "a" + " " * 60_000 + "b", "](" * 30_000, "a, " * 20_000, "<" * 60_000, "`" * 60_000, "\n \n" * 20_000 + "a", "&#" + "9" * 60_000 + ";", "&" * 60_000, "&#x202E" * 8_000):
         check(sent, reply)
+        check(seg("가" * 16_000, "label"), reply)
         encode_text(reply, seg("글"))
 
     assert time.perf_counter() - started < 5.0

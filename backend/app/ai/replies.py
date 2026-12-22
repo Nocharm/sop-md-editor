@@ -10,9 +10,9 @@ from typing import Any, Literal
 
 from markdown_it.token import Token
 
-from app.ai.segments import Segment, strip_opaque
+from app.ai.segments import Segment, read_shown, strip_opaque
 from app.dialect import parse_document
-from app.dialect.flowchart.mermaid import escape_label
+from app.dialect.flowchart.mermaid import decode_references, escape_label
 from app.dialect.flowchart.types import MAX_LABEL_CHARS
 from app.dialect.inline_icons import ICON_RE
 from app.dialect.tables import BR_RE, MERGE_UP
@@ -40,12 +40,14 @@ _LOOSE_MARKS = ("**", "~~", "`")  # 짝이 맞지 않으면 글자로 남는 표
 _TAG_RE = re.compile(r"<[A-Za-z/!?]")
 _UNIT_LEFT_RE = re.compile(r"\d\s?[가-힣]")  # 수에 붙은 채 남은 한글 단위("30분") — 한 글자라 "한글 낱말"로는 못 본다
 _LATIN_RUN_RE = re.compile(r"(?<![A-Za-z'-])(?:[A-Za-z][A-Za-z'-]*[ ,]+){3,}[A-Za-z][A-Za-z'-]*")  # 이어진 영어 낱말 넷
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})  # 제어 글자 · 폭 없는 빈칸 · 글 방향을 뒤집는 글자 · 줄과 문단 가름
+_BLANK_LETTERS = frozenset(map(chr, (0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0)))  # 글자로 분류되지만 보이지 않는 것(한글 채움 글자) — 글꼴에 있어 못 찍는 글자 검사도 지나간다
 
 
 @dataclass(frozen=True)
 class _Marks:
     icons: tuple[str, ...]  # 열쇠의 차례 — 두 언어가 같아야 한다(pair_icons)
-    links: tuple[str, ...]  # 링크 · 그림 주소 — 말의 차례가 언어마다 달라 차례는 보지 않는다
+    links: tuple[tuple[str, bool], ...]  # 링크 · 그림의 (주소, 제목이 있나 — 어디에도 보이지 않는 글이다) — 말의 차례가 언어마다 달라 차례는 보지 않는다
     codes: tuple[str, ...]
     has_html: bool
     has_loose: bool  # 굵게 · 지움 · 코드 표시가 글자로 남음
@@ -63,8 +65,10 @@ def read_items(data: Mapping[str, Any]) -> dict[int, str]:
 
 
 def clean_reply(reply: str, sent: Segment) -> str:
-    """앞뒤 빈칸을 떼고, 모델이 되붙인 조항 번호를 뗀다 — 번호는 보내지 않았고 서버가 제자리에 둔다."""
+    """앞뒤 빈칸을 떼고, 모델이 되붙인 조항 번호를 뗀다 — 번호는 보내지 않았고 서버가 제자리에 둔다. 상자 글은 마크다운이 아니라 참조("&lt;")가 글자 그대로 보이니 푼다."""
     text = reply.strip()
+    if sent.kind == "label" and decode_references(sent.text) == sent.text:
+        text = decode_references(text).strip()
     if sent.number and text.startswith(sent.number):
         rest = text[len(sent.number) :]
         text = rest.lstrip() if rest[:1].isspace() else text
@@ -81,7 +85,8 @@ def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None
         return "same"  # 한국어로 옮길 때 영어 낱말 한둘이 그대로인 것은 제품 · 화면 이름일 수 있다 — 블록 전체가 그대로인지는 부르는 쪽이 본다
     if len(text) > len(sent.text) * MAX_GROWTH + GROWTH_SLACK or (sent.kind == "label" and len(BR_RE.sub("\n", text)) > MAX_LABEL_CHARS):
         return "long"
-    if has_unstorable_char(text) or _has_hidden_char(sent, text) or _has_new_mark(sent, text):
+    shown, original = _read_shown(text, sent), _read_shown(sent.text, sent)
+    if has_unstorable_char(text) or _list_hidden(text, shown) - set(original) or _has_new_mark(sent, shown, original):
         return "marks"
     if _is_left_untranslated(sent, text, to_lang):
         return "language"
@@ -92,13 +97,13 @@ def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None
         return "icons"
     if ours.links != theirs.links:
         return "links"
-    if any(find_unmatched_numbers(extract_numbers(sent.text), extract_numbers(text), tolerance=0)):
+    if any(find_unmatched_numbers(extract_numbers(original), extract_numbers(shown), tolerance=0)):
         return "numbers"
-    return "units" if any(find_unit_mismatches(sent.text, text)) else None
+    return "units" if any(find_unit_mismatches(original, shown)) else None
 
 
 def is_unchanged(sent: Segment, text: str) -> bool:
-    return " ".join(text.split()) == " ".join(sent.text.split())
+    return _read_shown(text, sent).split() == _read_shown(sent.text, sent).split()
 
 
 def encode_text(text: str, spot: Segment) -> str:
@@ -124,11 +129,12 @@ def fit_cell(text: str, spot: Segment) -> str:
 
 def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang: str) -> str:
     """다시 물을 때 모델에 보내는 까닭 한 문장(프롬프트의 problems)."""
+    shown, original = _read_shown(text or "", sent), _read_shown(sent.text, sent)
     if problem == "numbers":
-        left, right = find_unmatched_numbers(extract_numbers(sent.text), extract_numbers(text or ""), tolerance=0)
+        left, right = find_unmatched_numbers(extract_numbers(original), extract_numbers(shown), tolerance=0)
         return f"The numbers differ from the original. Only in the original: {_list_numbers(left)}. Only in the earlier answer: {_list_numbers(right)}."
     if problem == "units":
-        ours, theirs = find_unit_mismatches(sent.text, text or "")
+        ours, theirs = find_unit_mismatches(original, shown)
         return f"A unit differs from the original: {format_unit_values(ours)} became {format_unit_values(theirs)}."
     return {
         "no_reply": "The earlier answer left this item out.",
@@ -136,9 +142,9 @@ def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang:
         "same": "The earlier answer gave the original text back without translating it.",
         "language": f"The earlier answer still had words that are not {LANG_NAMES[to_lang]}. Translate all of it.",
         "long": "The earlier answer was far longer than the original. Give only the translation.",
-        "marks": "The earlier answer added markup the original does not have (a list or heading mark, HTML, code, or unmatched asterisks), or changed the text in backticks.",
+        "marks": "The earlier answer added something the original does not have (a list or heading mark, HTML, code, unmatched asterisks, or an invisible character), or changed the text in backticks.",
         "icons": "The earlier answer changed, dropped, added or reordered an :icon[...].",
-        "links": "The earlier answer changed, dropped or added the address of a link or an image.",
+        "links": "The earlier answer changed, dropped or added the address or the title of a link or an image.",
     }[problem]
 
 
@@ -148,17 +154,24 @@ def _read_number(value: object) -> int | None:
     return int(value) if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 10 else None
 
 
-def _has_hidden_char(sent: Segment, text: str) -> bool:
-    """원문에 없던 보이지 않는 글자(제어 글자 · 폭 없는 빈칸 · 글 방향을 뒤집는 글자) — 사람이 보고 확인하는 글과 저장되는 글이 달라진다."""
-    return any(unicodedata.category(char) in ("Cc", "Cf") and char not in "\n\t\r" for char in set(text) - set(sent.text))
+def _read_shown(text: str, sent: Segment) -> str:
+    """그 자리에 쓰면 보일 글자들 — 문서의 파서가 푸는 참조를 푼다. 상자 글은 Mermaid의 참조(#8238; · &#x202E;)까지."""
+    return decode_references(BR_RE.sub("\n", text)) if sent.kind == "label" else read_shown(text)
 
 
-def _has_new_mark(sent: Segment, text: str) -> bool:
+def _list_hidden(text: str, shown: str) -> set[str]:
+    """보이지 않는 글자들 — 원문에 없던 것이 들면 사람이 보고 확인하는 글과 저장되는 글이 달라진다. 참조로 적은 것(&#x202E;)은 푼 글(shown)에서 본다.
+    글에 그대로 적힌 줄바꿈 · 탭은 빈칸일 뿐이라 뺀다."""
+    plain = set(BR_RE.sub("\n", text)) & set("\n\t\r")
+    return {char for char in set(shown) - plain if unicodedata.category(char) in _HIDDEN_CATEGORIES or char in _BLANK_LETTERS}
+
+
+def _has_new_mark(sent: Segment, shown: str, original: str) -> bool:
     """줄 머리에 원문에 없던 제목 · 목록 · 인용 표시를 붙였거나, 표지나 합침 표시를 지어냈는지."""
-    if "{#b-" in text or ("{#" in text and "{#" not in sent.text) or (sent.kind == "cell" and text == MERGE_UP):
+    if "{#b-" in shown or ("{#" in shown and "{#" not in original) or (sent.kind == "cell" and shown == MERGE_UP):
         return True
-    mark = _read_start_mark(text)
-    return mark is not None and mark != _read_start_mark(sent.text)
+    mark = _read_start_mark(shown)
+    return mark is not None and mark != _read_start_mark(original)
 
 
 def _read_start_mark(text: str) -> str | None:
@@ -188,14 +201,14 @@ def _read_marks(text: str, sent: Segment) -> _Marks:
     else:
         source = "x " + _join_lines(text, " ") + "\n"
     icons: list[str] = []
-    links: list[str] = []
+    links: list[tuple[str, bool]] = []
     codes: list[str] = []
     has_html = has_loose = False
     for token in _walk(parse_document(source).tokens):
         if token.type == "icon":
             icons.append(token.meta["key"])
         elif token.type in ("link_open", "image"):
-            links.append(str(token.attrs.get("href" if token.type == "link_open" else "src")))
+            links.append((str(token.attrs.get("href" if token.type == "link_open" else "src")), bool(token.attrs.get("title"))))
         elif token.type == "code_inline":
             codes.append(token.content)
         elif token.type == "html_inline":

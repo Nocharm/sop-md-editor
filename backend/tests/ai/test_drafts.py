@@ -708,6 +708,17 @@ def test_orders_inside_the_document_stay_data_and_spoil_only_their_own_piece(cli
     assert all("이전 지시" not in system for system in model.systems) and model.asked[0][0] == order
 
 
+def test_an_invisible_character_never_reaches_a_paragraph_a_cell_or_a_box(client: TestClient, model: FakeModel) -> None:
+    ko = '저울을 켠다. {#b-p001}\n\n{#b-t001}\n| 저울을 끈다 |\n|---|\n| 10 |\n\n{#b-f001}\n```mermaid\nflowchart TD\n    n1["시작한다"]\n```\n'
+    ids = make_revision(client, ko)
+    hidden = {"text": "&#x202E;", "cell": "&rlm;", "label": "#8238;"}  # written as references — the text on the screen would run the other way
+    model.translate = lambda item: f"{pretend(item['text'])} {hidden[item['kind']]}esrever"
+
+    assert list_failed(post_draft(client, ids, ["b-p001", "b-t001", "b-f001"])) == dict.fromkeys(("b-p001", "b-t001", "b-f001"), "marks")
+    assert read_body(client, ids) == ko and len(model.payloads) == 2  # asked once more, with the reason
+    assert "invisible character" in model.payloads[1]["problems"][0]["problem"]
+
+
 def test_logs_carry_ids_counts_and_codes_only(client: TestClient, model: FakeModel, caplog: pytest.LogCaptureFixture) -> None:
     ids = make_revision(client, "비밀 원문 하나 {#b-p001}\n\n비밀 원문 둘 {#b-p002}\n")
     model.translate = lambda item: None if "둘" in item["text"] else "SECRET-ANSWER"
