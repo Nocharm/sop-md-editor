@@ -1,7 +1,7 @@
 // Word 들여오기 API 호출과 응답 꼴 — docs/architecture/word-import-api.md 그대로(backend app/imports/router.py).
 // 판정(배치 · 보고 · 검사 수 · 만들 수 있는지)은 모두 서버가 보낸 칸이고 화면은 그리기만 한다. 올리기는 multipart라 Content-Type을 브라우저가 정한다.
 import { apiFetch, apiFetchBlob } from "./api";
-import type { DocLang } from "./api-documents";
+import type { DocLang, RevisionDetail } from "./api-documents";
 import type { PreviewOut } from "./api-preview";
 
 export type ImportLayout = "ko_only" | "en_only" | "sets_ko_en" | "sets_en_ko" | "interleaved" | "columns";
@@ -15,14 +15,18 @@ export interface HeadValue {
   origin: HeadOrigin;
 }
 
+/** 만든 뒤에만 — 그 블록이 지금 저장된 원문에 그대로 · 고쳐짐 · 지워짐 */
+export type BlockState = "same" | "edited" | "gone";
+
 export interface ReportItem {
   code: string; // 문구는 import.<code> — 모르는 코드는 코드 글자 그대로
   level: "must" | "note";
   lang: DocLang | null;
   block_id: string | null;
-  line: number | null;
+  line: number | null; // 만든 뒤에는 지금 저장된 원문의 줄 — 지워졌으면 null
   text: string;
   count: number;
+  block_state?: BlockState | null; // 자리가 없던 보고 · 만들기 전에는 null
 }
 
 export type IconChoice = { action: "link"; key: string } | { action: "new"; key: string } | { action: "image" } | { action: "drop" };
@@ -134,6 +138,11 @@ export function skipImportImage(id: number, assetId: string): Promise<ImportView
 /** 보낸 것만 바꾼다 */
 export function putImportIcons(id: number, choices: Record<string, IconChoice>): Promise<ImportView> {
   return apiFetch<ImportView>(importPath(id, "/icons"), jsonInit("PUT", { choices }));
+}
+
+/** 원래 Word와 대조를 끝냈다 — versions는 화면이 본 원문들의 version(판의 모든 언어). 원문은 바뀌지 않는다 */
+export function confirmImport(id: number, versions: Partial<Record<DocLang, number>>): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(importPath(id, "/confirm"), jsonInit("POST", { versions }));
 }
 
 export function createImportDocument(id: number, input: CreateImportDocumentInput): Promise<{ document_id: number; revision_id: number }> {

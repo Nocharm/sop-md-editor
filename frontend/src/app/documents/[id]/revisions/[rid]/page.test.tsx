@@ -10,6 +10,7 @@ import { forgetUnsentWork } from "@/lib/unsent-work";
 import { REREAD_RETRY_MS } from "@/lib/use-kept-resource";
 import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
+import { returnToTab } from "@/test-utils/review-page";
 
 import RevisionEditorPage from "./page";
 
@@ -911,5 +912,97 @@ describe("RevisionEditorPage — the header after a save", () => {
     expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
     expect(findEditor()).toBe(english); // 잠깐이라도 첫 원문으로 떨어지면 편집기가 새로 뜬다
     expect(readHeader()).toContain("SOP-QA-002");
+  });
+});
+
+describe("RevisionEditorPage — a draft from Word (D66)", () => {
+  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, actions: ["confirm" as const] };
+  const REPORT = [{ code: "toc_dropped", level: "note" as const, lang: null, block_id: null, line: null, text: "", count: 1, block_state: null }];
+
+  it("says so in the header, and opens what to check when the address asks for it", async () => {
+    navigation.query = "import=check";
+    stubPage({ [REVISION]: () => json(200, { ...makeRevision(["ko"], []), imported: IMPORTED }), "GET /api/imports/41": () => json(200, { report: REPORT }) });
+    await renderUi(<RevisionEditorPage />);
+    expect(findTestId("editor-header").querySelector('[data-testid="imported-chip"]')).not.toBeNull();
+    expect(hasTestId("import-check-list")).toBe(true);
+  });
+
+  it("says nothing in the header once the check is finished", async () => {
+    stubPage({ [REVISION]: () => json(200, { ...makeRevision(["ko"], []), imported: { ...IMPORTED, is_confirmed: true, actions: [] } }) });
+    await renderUi(<RevisionEditorPage />);
+    expect(hasTestId("imported-chip")).toBe(false);
+    expect(hasTestId("import-check")).toBe(false);
+  });
+
+  it("takes the mark away on coming back to the tab when someone else finished the check meanwhile", async () => {
+    let isConfirmed = false;
+    stubPage({
+      [REVISION]: () => json(200, { ...makeRevision(["ko"], []), imported: { ...IMPORTED, is_confirmed: isConfirmed } }),
+      "GET /api/imports/41": () => json(200, { report: REPORT }),
+    });
+    await renderUi(<RevisionEditorPage />);
+    const editor = findEditor();
+    isConfirmed = true;
+    await returnToTab();
+    expect(hasTestId("import-check")).toBe(false);
+    expect(hasTestId("imported-chip")).toBe(false);
+    expect(findEditor()).toBe(editor); // 치던 편집기는 그대로다
+  });
+
+  it("does not finish over a text somebody changed after this page was opened until it was looked at — not even on the second try", async () => {
+    const server = { en: 1 };
+    const sent: unknown[] = [];
+    stubPage({
+      [REVISION]: () => {
+        const revision = makeRevision(["ko", "en"], []);
+        return json(200, { ...revision, sources: revision.sources.map((source) => (source.lang === "en" ? { ...source, version: server.en } : source)), imported: IMPORTED });
+      },
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en", version: server.en }),
+      "GET /api/revisions/7/pair-line?from=ko&to=en&line=0": () => json(200, { line: 0, found: true }),
+      "GET /api/imports/41": () => json(200, { report: REPORT }),
+      "POST /api/imports/41/confirm": (init) => {
+        const { versions } = JSON.parse(String(init?.body)) as { versions: Record<string, number> };
+        sent.push(versions);
+        return versions.en === server.en ? json(200, {}) : json(409, { detail: { code: "version_conflict", current_version: server.en, lang: "en" } });
+      },
+    });
+    await renderUi(<RoutedPage />);
+    await clickTestId("import-check-toggle");
+    server.en = 5; // 영어 작성자가 고쳤다
+    await clickTestId("import-check-finish");
+    await clickTestId("import-check-finish"); // 판을 다시 읽었어도 그 글은 아직 보지 않았다
+    await clickTestId("import-check-open-changed");
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    await clickTestId("import-check-finish");
+    expect(sent).toEqual([
+      { ko: 1, en: 1 },
+      { ko: 1, en: 1 },
+      { ko: 1, en: 5 },
+    ]);
+  });
+
+  it("finishes with the texts looked at here in both languages, and keeps the list open across them", async () => {
+    let version = 1;
+    let confirmed: unknown = null;
+    const fetchMock = stubPage({
+      [REVISION]: () => json(200, { ...makeRevision(["ko", "en"], []), imported: IMPORTED }),
+      [SAVE_KO]: () => json(200, { version: (version += 1), id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" }),
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en", version: 4 }), // 판을 읽은 뒤 영어가 고쳐졌고, 지금 그 글을 본다
+      "GET /api/revisions/7/pair-line?from=ko&to=en&line=0": () => json(200, { line: 0, found: true }),
+      "GET /api/imports/41": () => json(200, { report: REPORT }),
+      "POST /api/imports/41/confirm": (init) => {
+        confirmed = JSON.parse(String(init?.body));
+        return json(200, { ...makeRevision(["ko", "en"], []), imported: { ...IMPORTED, is_confirmed: true } });
+      },
+    });
+    await renderUi(<RoutedPage />);
+    await clickTestId("import-check-toggle");
+    await act(async () => findEditor().dispatch({ changes: { from: 0, insert: "가" }, userEvent: "input.type" }));
+    await clickTestId("lang-tab-en"); // 친 글을 저장하고 옮긴다
+    expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(hasTestId("import-check-list")).toBe(true);
+    await clickTestId("import-check-finish");
+    expect(confirmed).toEqual({ versions: { ko: 2, en: 4 } });
+    expect(listCalls(fetchMock)).toContain("POST /api/imports/41/confirm");
   });
 });

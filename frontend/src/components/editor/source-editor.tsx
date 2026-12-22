@@ -2,12 +2,13 @@
 // 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
+// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 선다 — D66.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
 import type { ChangeSpec, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
 import { NewDocumentModal } from "@/components/documents/new-document-modal";
@@ -49,6 +50,7 @@ import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/li
 import { usePreview } from "@/lib/use-preview";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
+import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { RevisionActions, type RevisionMenuItem } from "@/components/revisions/revision-actions";
@@ -181,6 +183,13 @@ function findLineStart(text: string, line: number): number {
   return pos;
 }
 
+/** 들여온 초안의 확인 목록(D66) — 판 화면이 든다: 언어를 바꿔 편집기가 새로 떠도 펼친 채고, 이 화면에서 본 다른 언어 원문의 version을 안다 */
+export interface ImportCheckState {
+  isOpen: boolean;
+  setOpen: (isOpen: boolean) => void;
+  readSeenVersions: () => Partial<Record<DocLang, number>>;
+}
+
 export interface EditorHeader {
   crumbs: PageHeaderProps["crumbs"];
   title: ReactNode;
@@ -195,6 +204,8 @@ interface SourceEditorProps {
   initialTop?: number; // px — 열 때 그 줄을 편집기 위에서 이만큼 아래에(언어를 바꿔 같은 높이로 올 때), 없으면 가운데
   requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
   sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
+  importCheck?: ImportCheckState; // 들여온 초안의 확인 목록 — 없으면 스스로 든다
+  onVersionSeen?: (lang: DocLang, version: number) => void; // 이 언어의 원문을 이 version까지 보았다 — 다른 언어로 옮기기 앞에
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
   onSaved?: (source: string) => void; // 저장이 받아들여진 글 — 판 화면이 머리(문서 번호 · 제목 · Rev.)를 맞춘다
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
@@ -214,6 +225,8 @@ export function SourceEditor({
   initialTop,
   requestedThreadId = null,
   sideWork,
+  importCheck,
+  onVersionSeen,
   onReload,
   onSaved,
   onRevisionChanged,
@@ -242,6 +255,9 @@ export function SourceEditor({
   const [roundDialog, setRoundDialog] = useState<{ round: RoundView | null } | null>(null); // 연 때의 차수(null이면 새로) — 뒤에서 다시 읽어도 쓰던 창이 바뀌지 않게
   const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다
   const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
+  const [ownCheckOpen, setOwnCheckOpen] = useState(false);
+  const check: ImportCheckState = importCheck ?? { isOpen: ownCheckOpen, setOpen: setOwnCheckOpen, readSeenVersions: () => ({}) };
+  const checkBarRef = useRef<HTMLElement>(null);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
   const keptFlows = useKeptFlows(revisionId, source.lang);
@@ -287,6 +303,8 @@ export function SourceEditor({
   const isReadOnly = autosave.state === "readonly";
   const isMoveBlocked = isSwitching || isRevisionBusy || isFreezing; // 다른 언어로 옮기지 않는다 — 얼리는 잠금은 이 편집기의 것이라 거기까지 가지 못한다. 얼린 뒤에도 이 편집기가 내려갈 때까지(isFreezing)
   const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
+  const { imported } = revision;
+  const isAwaitingCheck = imported != null && !imported.is_confirmed && revisionState === "draft"; // 대조를 끝내야 얼린다(D66)
   const { overview } = review;
   const keptFlow = keptFlows.offered;
   const round = overview ? review.round : revision.review.round; // 읽기 전에는 판이 준 요약으로
@@ -374,6 +392,7 @@ export function SourceEditor({
       stopSwitch(saved.failure);
       return;
     }
+    onVersionSeen?.(source.lang, autosave.readVersion() ?? source.version); // 여기까지 본 글이다 — 떠난 뒤에는 이 편집기에 물을 수 없다
     try {
       await move();
     } catch (error) {
@@ -418,8 +437,41 @@ export function SourceEditor({
     });
   }
 
+  // 확인 목록의 줄 — 이 언어면 그 블록으로(미리보기가 아직 없으면 서버가 준 줄로), 다른 언어면 친 글을 저장하고 그 원문을 그 줄에서 연다. 원래 Word 칸은 커서를 따라온다
+  function handleGoToCheck(place: { lang: DocLang; line: number }) {
+    if (place.lang !== source.lang) {
+      void runSwitch(async () => onOpenSource(place.lang, place.line));
+      return;
+    }
+    if (!view) return;
+    const pos = preview.findLinePos(place.line) ?? view.state.doc.line(Math.min(place.line + 1, view.state.doc.lines)).from;
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    view.focus();
+  }
+
+  // 대조하는 사이 바뀐 글 — 다른 언어면 탭처럼 옮겨 가고, 이 언어면(다른 창에서 고쳤다) 저장된 글로 다시 연다
+  function handleOpenChanged(lang: DocLang) {
+    if (lang === source.lang) onReload();
+    else handleSelectTab(lang);
+  }
+
+  // 대조는 이 화면이 본 글로만 끝난다 — 다른 언어는 이 화면에서 마지막으로 본 version(안 열었으면 화면을 연 때의 것)이라, 그 사이 남이 고쳤으면 서버가 거절한다
+  async function prepareImportConfirm(): Promise<ConfirmPreparation> {
+    const saved = await autosave.flush();
+    if (!saved.ok) return saved;
+    const seen = check.readSeenVersions();
+    const versions = Object.fromEntries(revision.sources.map(({ lang, version }) => [lang, seen[lang] ?? version]));
+    return { ok: true, versions: { ...versions, [source.lang]: autosave.readVersion() ?? source.version } };
+  }
+
   // 막힘 목록의 줄 — 이 언어면 지금 원문의 그 줄로, 다른 언어면 그 원문을 그 줄에서 열도록 부른 쪽에 맡긴다
   function handleSelectBlocker(blocker: FreezeBlocker) {
+    if (blocker.code === "import_not_confirmed") {
+      if (!isAwaitingCheck) onRevisionChanged(); // 화면이 아는 판이 낡았다
+      flushSync(() => check.setOpen(true));
+      checkBarRef.current?.focus();
+      return;
+    }
     if (blocker.lang !== source.lang) {
       onOpenSource(blocker.lang, blocker.line);
       return;
@@ -596,6 +648,20 @@ export function SourceEditor({
         }
       />
       {revisionState === "published" ? <PublishedBanner /> : null}
+      {imported && isAwaitingCheck ? (
+        <ImportCheckBar
+          ref={checkBarRef}
+          imported={imported}
+          lang={source.lang}
+          blocks={preview.isLoaded ? preview.blocks : null}
+          isOpen={check.isOpen}
+          onToggle={check.setOpen}
+          onGo={handleGoToCheck}
+          onOpenChanged={handleOpenChanged}
+          prepareConfirm={prepareImportConfirm}
+          onChanged={onRevisionChanged}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2">
         <InsertToolbar
           disabled={isLocked || !view}

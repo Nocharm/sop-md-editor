@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { describeApiError } from "@/lib/api";
 import { getDocument } from "@/lib/api-documents";
 import { useT } from "@/lib/i18n";
-import { buildThreadHref } from "@/lib/lang-switch-model";
+import { buildImportCheckHref, buildThreadHref } from "@/lib/lang-switch-model";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 import { useMe } from "@/lib/use-me";
 
@@ -45,7 +45,13 @@ export default function DocumentPage() {
             me={me}
             onChanged={reload}
             onOpenedNext={(revisionId) => router.push(`/documents/${documentId}/revisions/${revisionId}`)}
-            onOpenSource={(revisionId, blocker) => router.push(`/documents/${documentId}/revisions/${revisionId}?lang=${blocker.lang}&line=${blocker.line}`)}
+            onOpenSource={(revisionId, blocker) =>
+              router.push(
+                blocker.code === "import_not_confirmed"
+                  ? buildImportCheckHref(documentId, revisionId)
+                  : `/documents/${documentId}/revisions/${revisionId}?lang=${blocker.lang}&line=${blocker.line}`,
+              )
+            }
             onOpenThread={(revisionId, thread) => router.push(buildThreadHref(documentId, revisionId, thread.lang, thread.id))}
           />
         </>

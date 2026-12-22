@@ -1,11 +1,12 @@
-// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문) · ?line(0부터) · ?top(그 줄을 편집기 위에서 px, D26) · ?thread=<의견 id>(의견 칸을 열고 그 카드를 고른다). 머리의 경로 · 제목 · 메타는 여기서 짓고, 언어 탭 · 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
+// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문) · ?line(0부터) · ?top(그 줄을 편집기 위에서 px, D26) · ?thread=<의견 id>(의견 칸을 열고 그 카드를 고른다) · ?import=check(들여온 초안의 확인 목록을 펼친 채). 머리의 경로 · 제목 · 메타는 여기서 짓고, 언어 탭 · 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
 // 언어를 더하면 판을 직접 다시 받아(getRevision) 그 판으로 그린 뒤 새 언어로 옮긴다 — 낡은 판에는 새 원문이 없어 첫 원문으로 떨어진다. 머리 칸(문서 번호 · 제목 · Rev.)이 바뀐 글이 저장되면 같은 길로 머리만 새로 그린다.
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { SourceEditor, type EditorHeader } from "@/components/editor/source-editor";
+import { SourceEditor, type EditorHeader, type ImportCheckState } from "@/components/editor/source-editor";
+import { ImportedChip } from "@/components/imports/imported-chip";
 import { PageHeader } from "@/components/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
 import { PublishedBanner } from "@/components/revisions/published-banner";
@@ -27,6 +28,8 @@ interface RevisionSourceProps {
   initialTop?: number;
   requestedThreadId: number | null;
   sideWork: SideWork;
+  importCheck: ImportCheckState;
+  onVersionSeen: (lang: DocLang, version: number) => void;
   onServerText: (lang: DocLang, source: string) => void; // 서버가 가진 글 — 읽었거나 저장이 받아들여졌다
   onRevisionChanged: () => void;
   onOpenedNext: (revisionId: number) => void;
@@ -49,6 +52,7 @@ function RevisionSource({ revision, header, lang, onServerText, ...editorProps }
     await waitForLastSaves(revision.id, [lang]);
     const source = await getSource(revision.id, lang);
     onServerText(lang, source.source);
+    editorProps.onVersionSeen(lang, source.version);
     return source;
   });
   useRereadUntilReached(kept, { withFirst: true });
@@ -115,6 +119,9 @@ export default function RevisionEditorPage() {
   const requestedThreadId = requestedThread !== null && /^\d+$/.test(requestedThread) ? Number(requestedThread) : null;
   // 언어를 바꾸거나 얼리거나 저장된 글로 다시 열면 편집기가 새로 뜬다(key) — 보던 칸은 여기서 들어 남긴다. 쓰던 의견 · 답글은 다른 화면에 다녀와도 남는다(unsent-work)
   const sideWork = useSideWork(revisionId, lang ?? null, requestedThreadId !== null);
+  const [isImportCheckOpen, setIsImportCheckOpen] = useState(searchParams.get("import") === "check"); // 판 목록의 얼리기가 막힌 자리에서 왔다
+  const seenVersions = useRef<Partial<Record<DocLang, number>>>({}); // 언어마다 이 화면에서 마지막으로 본 원문(안 열었으면 처음 안 것) — 대조는 본 글로만 끝난다
+  const importCheck: ImportCheckState = { isOpen: isImportCheckOpen, setOpen: setIsImportCheckOpen, readSeenVersions: () => seenVersions.current };
 
   function openSource(nextLang: DocLang, line: number, top?: number) {
     router.push(buildSourceHref(params.id, revisionId, nextLang, line, top));
@@ -127,7 +134,9 @@ export default function RevisionEditorPage() {
 
   async function readRevision(): Promise<ReadRevision> {
     const turn = (reads.current += 1);
-    return { turn, revision: await getRevision(revisionId) };
+    const read = await getRevision(revisionId);
+    for (const { lang: each, version } of read.sources) seenVersions.current[each] ??= version; // 다시 읽어도 앞당기지 않는다 — 그 사이 남이 고친 글은 열어 보아야 본 것이 된다
+    return { turn, revision: read };
   }
 
   // 화면을 둔 채 판을 다시 받아 그린다 — reload는 다 읽기를 기다릴 수 없다. update가 그 앞에 나간 읽기의 늦은 답을 버리고 한 번 더 읽는다
@@ -174,6 +183,7 @@ export default function RevisionEditorPage() {
               </>
             ) : null}
             <StatusChip state={revision.state} testId="revision-state" />
+            {revision.imported && !revision.imported.is_confirmed && revision.state === "draft" ? <ImportedChip /> : null}
           </>
         ),
       }
@@ -193,6 +203,10 @@ export default function RevisionEditorPage() {
             initialTop={initialTop}
             requestedThreadId={requestedThreadId}
             sideWork={sideWork}
+            importCheck={importCheck}
+            onVersionSeen={(seenLang, version) => {
+              seenVersions.current[seenLang] = version;
+            }}
             onServerText={syncHeader}
             onRevisionChanged={reload}
             onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}

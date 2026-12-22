@@ -7,6 +7,7 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { ReviewRequests } from "@/components/review/review-requests";
 import { Button } from "@/components/ui/button";
+import { ImportedChip } from "@/components/imports/imported-chip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { listDocKinds, listDocuments } from "@/lib/api-documents";
 import { describeApiError } from "@/lib/api";
@@ -100,7 +101,10 @@ export function DocumentList() {
                   <td className={`${CELL} text-xs text-ink-2 uppercase`}>{row.kind}</td>
                   <td className={`${CELL} whitespace-nowrap text-ink-2`}>{row.revision.rev ?? "—"}</td>
                   <td className={CELL}>
-                    <StatusChip state={row.revision.state} testId={`docs-state-${row.id}`} />
+                    <span className="flex flex-wrap gap-1">
+                      <StatusChip state={row.revision.state} testId={`docs-state-${row.id}`} />
+                      {row.revision.is_imported_draft ? <ImportedChip testId={`docs-imported-${row.id}`} /> : null}
+                    </span>
                   </td>
                   <td className={`${CELL} text-xs text-ink-2`}>
                     {row.revision.authors.map((author) => (

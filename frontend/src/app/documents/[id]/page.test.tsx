@@ -8,7 +8,8 @@ import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, jso
 
 import DocumentPage from "./page";
 
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "3" }), useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "3" }), useRouter: () => ({ push }) }));
 
 installDomHarness();
 
@@ -92,5 +93,20 @@ describe("DocumentPage — when the list is behind the server", () => {
     expect(hasTestId("document-error")).toBe(false);
     expect(findTestId("revision-state-7").dataset.state).toBe("draft");
     expect(hasTestId("unfreeze-dialog")).toBe(false); // 이미 풀렸다
+  });
+});
+
+describe("DocumentPage — a draft from Word", () => {
+  it("opens the revision with what must be checked when freezing is refused for it", async () => {
+    stubApi({
+      "GET /api/me": () => json(200, ME),
+      [DOCUMENT]: () => json(200, makeDocument("draft")),
+      "GET /api/revisions/7/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
+      "POST /api/revisions/7/freeze": () => json(409, { detail: { code: "checks_blocking", issues: [{ lang: "en", code: "import_not_confirmed", line: 0, args: {} }] } }),
+    });
+    await renderUi(<DocumentPage />);
+    await clickTestId("revision-action-freeze-7");
+    await clickTestId("freeze-blocked-item-0");
+    expect(push).toHaveBeenCalledWith("/documents/3/revisions/7?import=check");
   });
 });

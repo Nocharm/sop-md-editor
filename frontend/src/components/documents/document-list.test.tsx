@@ -21,6 +21,16 @@ describe("DocumentList", () => {
     expect(readTestId("docs-kinds-error")).toContain("All kinds");
   });
 
+  it("marks a draft from Word that nobody has compared with the original yet", async () => {
+    const row = (id: number, isImported: boolean) => ({
+      id, doc_no: null, title: `Document ${id}`, kind: "SOP", dept_code: null,
+      revision: { id, seq: 1, state: "draft", rev: null, authors: [], updated_at: "2026-12-22T12:00:00+09:00", is_imported_draft: isImported },
+    });
+    stubApi({ "GET /api/documents": () => json(200, [row(1, true), row(2, false)]), "GET /api/doc-kinds": () => json(200, []), "GET /api/review/assigned": () => json(200, []) });
+    await renderUi(<DocumentList />);
+    expect([1, 2].map((id) => hasTestId(`docs-imported-${id}`))).toEqual([true, false]);
+  });
+
   it("shows no kinds note when the kinds load", async () => {
     stubApi({
       "GET /api/documents": () => json(200, []),

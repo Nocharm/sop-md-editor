@@ -46,6 +46,11 @@ export function buildThreadHref(documentId: number | string, revisionId: number,
   return `/documents/${documentId}/revisions/${revisionId}?${new URLSearchParams({ lang, thread: String(threadId) }).toString()}`;
 }
 
+/** 판 편집 화면을 들여온 초안의 확인 목록을 펼친 채로 — 얼리기가 대조 전이라 막힌 자리에서 간다(D66) */
+export function buildImportCheckHref(documentId: number | string, revisionId: number): string {
+  return `/documents/${documentId}/revisions/${revisionId}?import=check`;
+}
+
 /** 판 편집 화면의 그 언어 · 그 줄 — top이 있으면 그 줄을 편집기 위에서 그만큼 아래에 세운다 */
 export function buildSourceHref(documentId: string, revisionId: number, lang: DocLang, line: number, top?: number): string {
   const query = new URLSearchParams({ lang, line: String(line) });

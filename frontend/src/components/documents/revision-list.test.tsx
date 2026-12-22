@@ -63,6 +63,27 @@ describe("RevisionList — revision buttons", () => {
   });
 });
 
+describe("RevisionList — imported from Word", () => {
+  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 1, has_file: true, actions: ["confirm" as const] };
+
+  it("marks only a draft that still has to be compared with the original", async () => {
+    await mountList([{ ...makeRevision(3, "draft"), imported: IMPORTED }, { ...makeRevision(2, "frozen"), imported: IMPORTED }, { ...makeRevision(1, "draft"), imported: { ...IMPORTED, is_confirmed: true } }], AUTHOR);
+    expect([3, 2, 1].map((id) => hasTestId(`revision-imported-${id}`))).toEqual([true, false, false]);
+  });
+
+  it("goes to what must be checked when freezing is refused for it", async () => {
+    stubApi({
+      "GET /api/revisions/1/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
+      "POST /api/revisions/1/freeze": () => json(409, { detail: { code: "checks_blocking", issues: [{ lang: "en", code: "import_not_confirmed", line: 0, args: {} }] } }),
+    });
+    const onOpenSource = vi.fn();
+    await renderUi(<RevisionList document={makeDocument([{ ...makeRevision(1, "draft", ["freeze"]), imported: IMPORTED }])} me={AUTHOR} onChanged={vi.fn()} onOpenedNext={vi.fn()} onOpenSource={onOpenSource} />);
+    await clickTestId("revision-action-freeze-1");
+    await clickTestId("freeze-blocked-item-0");
+    expect(onOpenSource).toHaveBeenCalledWith(1, { lang: "en", code: "import_not_confirmed", line: 0, args: {} });
+  });
+});
+
 describe("RevisionList — review", () => {
   it("shows the round of a revision beside its status", async () => {
     const inReview = { ...makeRevision(2, "draft"), review: { round: { no: 3, state: "open" as const, due_on: null }, open_counts: { en: 1 } } };
