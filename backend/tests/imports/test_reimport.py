@@ -255,14 +255,31 @@ def test_what_changed_while_looking_is_not_overwritten(client: TestClient) -> No
     assert "60분" not in get_source(client, ids, "qa.member")["source"] and call(client, "GET", f"/{readings[0]['id']}").json()["state"] == "read"
 
 
+def test_a_draft_published_while_looking_does_not_turn_into_a_new_revision_by_itself(client: TestClient) -> None:
+    """"이 초안의 글을 바꾼다"고 본 사람이 눌렀을 때 새 판이 생기지 않는다 — 화면이 새 갈래를 보인 뒤에 다시 누른다."""
+    view, ids = make_imported(client)
+    reading = read_reimport(client, ids, build_next_docx())
+    publish(client, view, ids)
+
+    pressed = apply(client, reading)
+    seen = call(client, "GET", f"/{reading['id']}").json()
+    again = apply(client, seen)
+
+    assert (reading["target"]["mode"], refuse_code(pressed)) == ("replace", (409, {"code": "import_changed"}))
+    assert seen["target"]["mode"] == "next" and again.status_code == 200, again.text
+    assert again.json()["revision_id"] != ids.revision_id and get_revision(client, ids)["state"] == "published"
+
+
 def test_the_two_kinds_of_reading_do_not_mix(client: TestClient) -> None:
     view, ids = make_imported(client)
     for_document, for_revision = read_import(client, build_next_docx()), read_reimport(client, ids, build_next_docx())
 
     assert refuse_code(apply(client, {**for_document, "target": for_revision["target"]})) == (409, {"code": "import_not_allowed_now"})
     assert refuse_code(post_document(client, for_revision)) == (409, {"code": "import_not_allowed_now"})
-    assert for_document["target"] is None and for_revision["same_file"] == []  # 제 문서의 파일을 다시 올린 것은 "전에 들여온 파일"이 아니다
+    assert for_document["target"] is None
     assert apply(client, for_revision).status_code == 200
+    again = read_reimport(client, ids, build_next_docx())
+    assert ids.document_id not in {item["document_id"] for item in again["same_file"]}  # 제 문서의 파일을 다시 올린 것은 "전에 들여온 파일"이 아니다
     assert refuse_code(apply(client, for_revision)) == (409, {"code": "import_used"})
     other = read_reimport(client, ids, build_next_docx())
     assert refuse_code(call(client, "GET", f"/{other['id']}", "prod.member")) == refuse_code(apply(client, other, "prod.member")) == (404, {"code": "import_not_found"})

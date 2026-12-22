@@ -187,8 +187,11 @@ async def load_target(session: AsyncSession, row: WordImport) -> Target:
 # --- 적용 ---
 
 
-async def apply_import(session: AsyncSession, *, import_id: int, actor: str, versions: Mapping[str, int], layout: str) -> tuple[int, int]:
-    """읽기를 그 판에 넣고 (문서 id, 판 id) — 한 트랜잭션이라 어디서 틀리든 아무것도 바뀌지 않는다. versions는 화면이 본 지금 원문들의 version, layout은 화면이 본 배치.
+async def apply_import(
+    session: AsyncSession, *, import_id: int, actor: str, versions: Mapping[str, int], layout: str, seen_mode: ReimportMode
+) -> tuple[int, int]:
+    """읽기를 그 판에 넣고 (문서 id, 판 id) — 한 트랜잭션이라 어디서 틀리든 아무것도 바뀌지 않는다. versions는 화면이 본 지금 원문들의 version, layout · seen_mode는 화면이
+    본 배치와 갈래(그 사이 발행됐으면 "이 초안의 글을 바꾼다"고 본 사람에게 새 판이 생기지 않게).
     두 언어의 원문을 함께 바꾸므로 원문마다의 작성자가 아니라 이 판의 판정(access)을 본다 — 작성자는 바꾸지 않는다."""
     row = await load_import(session, import_id, actor)
     if row.revision_id is None:  # 새 문서를 만들 읽기다 — 만들기(document)만 한다
@@ -198,6 +201,8 @@ async def apply_import(session: AsyncSession, *, import_id: int, actor: str, ver
     if row.layout != layout:
         raise_rule(409, "import_changed")
     mode = await check_allowed(session, revision, actor)
+    if mode != seen_mode:
+        raise_rule(409, "import_changed")
     await check_seen_versions(session, revision.id, versions)
     claimed = await session.execute(update(WordImport).where(WordImport.id == import_id, WordImport.state == "read").values(state="created"))
     if claimed.rowcount == 0:  # type: ignore[attr-defined]  # FOR UPDATE가 없는 sqlite에서 둘이 함께 누른 것

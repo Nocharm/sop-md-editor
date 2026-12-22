@@ -138,7 +138,7 @@ interface RevisionImport {
 | `DELETE /api/imports/{id}/file` | | 204 — 해시 · 이름 · 보고는 남는다 | `not_allowed` 403 |
 | `POST /api/imports/{id}/confirm` | `{versions: Partial<Record<DocLang, number>>}` — 화면이 본 원문들의 version, 판의 모든 언어 | `RevisionOut` — 원문은 바뀌지 않는다. 남이 먼저 끝냈으면 그대로 | `revision_not_draft` 409 · `import_changed` 409(그 사이 다시 들여왔다) · `version_conflict {current_version}` 409(그 사이 고쳤거나 언어를 더했다) · `not_allowed` 403(작성자 · 관리자만, 적용하지 않은 읽기) |
 | `POST /api/imports/for-revision/{id}` | multipart `file` | 201 `ImportView` — 그 판에 이어진 읽기(`target`). 만들기 대신 아래 apply | `not_allowed` 403 · `import_not_allowed_now` 409(파일을 읽기 전에) · `revision_not_found` 404 + 읽기의 거절 |
-| `POST /api/imports/{id}/apply` | `{versions: Partial<Record<DocLang, number>>, layout: ImportLayout}` — 화면이 본 지금 원문들의 version(`target.sources`)과 본 배치 | `{document_id, revision_id}` — `replace`면 그 판, `next`면 새로 연 판 초안 | `import_not_allowed_now` 409(때가 지났거나, 새 문서를 만들 읽기) · `not_allowed` 403 · `import_changed` 409(배치를 바꿨다) · `version_conflict {current_version}` 409(그 사이 고쳤다) · `import_used` · `import_images_pending` 409 · `import_too_large` 422(`source`) |
+| `POST /api/imports/{id}/apply` | `{versions: Partial<Record<DocLang, number>>, layout: ImportLayout, mode: "replace" \| "next"}` — 화면이 본 지금 원문들의 version(`target.sources`) · 배치 · 갈래(`target.mode`) | `{document_id, revision_id}` — `replace`면 그 판, `next`면 새로 연 판 초안 | `import_not_allowed_now` 409(때가 지났거나, 새 문서를 만들 읽기) · `not_allowed` 403 · `import_changed` 409(배치를 바꿨거나, 그 사이 발행돼 갈래가 달라졌다) · `version_conflict {current_version}` 409(그 사이 고쳤다) · `import_used` · `import_images_pending` 409 · `import_too_large` 422(`source`) |
 
 ## 규칙
 

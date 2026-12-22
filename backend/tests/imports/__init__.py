@@ -152,8 +152,9 @@ def read_reimport(client: TestClient, ids: DocIds, data: bytes, login_id: str = 
 
 
 def apply(client: TestClient, view: Mapping[str, Any], login_id: str = "qa.member", **changes: Any) -> httpx2.Response:
-    """화면이 보내는 적용 — 본 지금 원문들의 version과 본 배치."""
-    body = {"versions": {source["lang"]: source["version"] for source in view["target"]["sources"]}, "layout": view["layout"], **changes}
+    """화면이 보내는 적용 — 본 지금 원문들의 version · 본 배치 · 본 갈래(바꾸기 · 새 판)."""
+    target = view["target"]
+    body = {"versions": {source["lang"]: source["version"] for source in target["sources"]}, "layout": view["layout"], "mode": target["mode"], **changes}
     return call(client, "POST", f"/{view['id']}/apply", login_id, json=body)
 
 

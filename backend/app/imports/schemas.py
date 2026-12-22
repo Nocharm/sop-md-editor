@@ -168,6 +168,7 @@ class SeenVersionsIn(BaseModel):
 
 class ApplyImportIn(SeenVersionsIn):
     layout: ImportLayout  # 화면이 본 배치 — 만들기와 같은 까닭
+    mode: ReimportMode  # 화면이 본 것 — 그 사이 발행됐으면 원문을 바꾸는 대신 새 판이 생긴다
 
 
 class CreateFromImportIn(BaseModel):
