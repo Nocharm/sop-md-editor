@@ -52,9 +52,9 @@ def test_a_sent_round_and_its_digest_arrive_as_readable_mails(client: TestClient
     mails = {mail["To"]: mail for mail in fake_smtp.read_mails()}
     request_text, digest_text = (mails[f"{login}@mail.test"].get_content().replace("\r\n", "\n") for login in (REVIEWER, AUTHOR))  # 전송 중에는 CRLF
     request, digest = mails[f"{REVIEWER}@mail.test"], mails[f"{AUTHOR}@mail.test"]
-    assert request["Subject"].startswith("[SOP] 검토 부탁: 원료 칭량 · ") and request["Subject"].endswith("까지")
-    review_link = f"http://app.test:4000/documents/{ids.document_id}/revisions/{ids.revision_id}/review?lang=ko"
+    assert request["Subject"].startswith("[SOP] 검토 부탁 · Review request: 원료 칭량 · ")
+    review_link = f"http://app.test:4000/documents/{ids.document_id}/revisions/{ids.revision_id}/review"
     assert f"열기: {review_link}" in request_text and "\n--\nQA Member asked you to review this document." in request_text
-    assert digest["Subject"] == "[SOP] 새 의견 1: 원료 칭량"
+    assert digest["Subject"] == "[SOP] 새 의견 1 (1 new): 원료 칭량"
     assert '생산담당 — "섞는다": 닦는 방법을 적어 주세요' in digest_text
     assert f"열기: http://app.test:4000/documents/{ids.document_id}/revisions/{ids.revision_id}?lang=ko" in digest_text

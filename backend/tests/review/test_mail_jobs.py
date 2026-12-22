@@ -31,7 +31,7 @@ from tests.review import (
     open_round,
     patch_round,
     post_round,
-    suggest,
+    post_thread,
 )
 
 SECOND = "dev.admin"
@@ -134,9 +134,9 @@ def test_a_request_goes_to_each_reviewer_and_marks_requested_at(client: TestClie
     first = mails[0]
     assert (first.state, first.to_address) == ("queued", f"{first.to_login}@mail.test")
     assert first.dedupe_key is None
-    assert first.subject.startswith("[SOP] 검토 부탁: 원료 칭량") and first.subject.endswith("까지")
+    assert first.subject.startswith("[SOP] 검토 부탁 · Review request: 원료 칭량")
     assert "품질담당 님이 검토를 부탁했습니다." in first.body and "6.2절 위주로 봐 주세요." in first.body
-    assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}/review?lang=ko" in first.body
+    assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}/review\n" in first.body  # lang 없이
     assert "QA Member asked you to review this document." in first.body
     assert all(requested is not None for requested in read_requested(client, opened["id"]).values())
 
@@ -214,25 +214,31 @@ def test_the_digest_waits_for_the_window_and_goes_once(client: TestClient, mail_
     assert (early, late, again) == (0, 1, 0)
     (mail,) = list_mails(client, ids, kind="review_digest")
     assert mail.to_login == AUTHOR
-    assert mail.subject.startswith("[SOP] 새 의견 1: 원료 칭량")
+    assert mail.subject.startswith("[SOP] 새 의견 1 (1 new): 원료 칭량")
     assert '생산담당 — "섞는다": 닦는 방법을 적어 주세요' in mail.body
     assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}?lang=ko" in mail.body  # 작성자는 편집 화면
     assert "1 new comment" in mail.body
     assert all(notice.sent_at is not None for notice in list_notices(client))
 
 
-def test_the_digest_takes_everything_waiting_even_what_is_newer_than_the_window(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_digest_takes_everything_waiting_even_what_is_newer_than_the_window(client: TestClient, mail_on: None) -> None:
     ids = make_review(client)
     comment(client, ids, "첫 의견")
-    base = clock.now()
-    monkeypatch.setattr(clock, "now", lambda: base + timedelta(minutes=40))
-    suggest(client, ids, "±0.5%", "±0.3%")  # 방금 단 의견도 한 통에 들어간다(알림 시각은 진짜 지금이라 창 밖은 아니다 — 시각만 확인)
+    comment(client, ids, "방금 단 의견")
 
-    sent = run_job(client, mail_jobs.send_review_digests)
+    async def age_the_first() -> None:
+        async with SessionLocal() as session:
+            first = (await session.scalars(select(ReviewNotice).order_by(ReviewNotice.id))).first()
+            assert first is not None
+            first.created_at = clock.now() - timedelta(minutes=31)  # 첫 줄만 창을 넘겼고 둘째는 방금이다
+            await session.commit()
+
+    run_async(client, age_the_first)
+
+    run_job(client, mail_jobs.send_review_digests)
 
     (mail,) = list_mails(client, ids, kind="review_digest")
-    assert sent == 1 and "새 의견 2" in mail.subject
-    assert "문서 전체: 첫 의견" in mail.body and '고침 제안: "±0.5%" → "±0.3%"' in mail.body
+    assert "새 의견 2" in mail.subject and "문서 전체: 첫 의견" in mail.body and "문서 전체: 방금 단 의견" in mail.body
 
 
 def test_several_documents_make_one_mail_with_a_link_for_each(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -244,7 +250,7 @@ def test_several_documents_make_one_mail_with_a_link_for_each(client: TestClient
     run_job(client, mail_jobs.send_review_digests)
 
     (mail,) = list_mails(client, kind="review_digest", to=AUTHOR)[-1:]
-    assert mail.subject == "[SOP] 새 의견 2 (문서 2개)"
+    assert mail.subject == "[SOP] 새 의견 2 (2 new): 문서 2개 · 2 documents"
     for ids in (first, second):
         assert f"/documents/{ids.document_id}/revisions/{ids.revision_id}?lang=ko" in mail.body
 
@@ -258,7 +264,7 @@ def test_a_reviewer_is_linked_to_the_review_screen(client: TestClient, mail_on: 
     run_job(client, mail_jobs.send_review_digests)
 
     (mail,) = list_mails(client, ids, kind="review_digest", to=REVIEWER)
-    assert mail.subject.startswith("[SOP] 답글 1: ")
+    assert mail.subject.startswith("[SOP] 답글 1 (1 reply): ")
     assert "품질담당 — 답글: 적겠습니다" in mail.body
     assert f"/documents/{ids.document_id}/revisions/{ids.revision_id}/review?lang=ko" in mail.body
 
@@ -317,22 +323,22 @@ def test_one_persons_failure_does_not_lose_their_lines_or_stop_the_others(client
     freeze_now(monkeypatch, clock.now() + timedelta(minutes=31))
     queue_mail = mail_jobs.queue_mail
 
-    async def fail_for_the_author(session: Any, **fields: Any) -> Any:
-        if fields["to_login"] == AUTHOR:
+    async def fail_for_the_first(session: Any, **fields: Any) -> Any:
+        if fields["to_login"] == REVIEWER:  # 로그인 id 차례로 먼저 도는 사람이 실패해도 뒤 사람은 간다
             raise RuntimeError("secret body text 본문")
         return await queue_mail(session, **fields)
 
-    monkeypatch.setattr(mail_jobs, "queue_mail", fail_for_the_author)
+    monkeypatch.setattr(mail_jobs, "queue_mail", fail_for_the_first)
     with caplog.at_level(logging.INFO):
         sent = run_job(client, mail_jobs.send_review_digests)
 
-    assert sent == 1 and len(list_mails(client, ids, kind="review_digest", to=REVIEWER)) == 1
-    assert [notice.sent_at is None for notice in list_notices(client) if notice.to_login == AUTHOR] == [True]  # 줄이 안 사라졌다
+    assert sent == 1 and len(list_mails(client, ids, kind="review_digest", to=AUTHOR)) == 1
+    assert [notice.sent_at is None for notice in list_notices(client) if notice.to_login == REVIEWER] == [True]  # 줄이 안 사라졌다
     assert "RuntimeError" in caplog.text and "secret" not in caplog.text and "본문" not in caplog.text
 
     monkeypatch.setattr(mail_jobs, "queue_mail", queue_mail)
     assert run_job(client, mail_jobs.send_review_digests) == 1  # 다음 바퀴에 간다
-    assert len(list_mails(client, ids, kind="review_digest", to=AUTHOR)) == 1
+    assert len(list_mails(client, ids, kind="review_digest", to=REVIEWER)) == 1
 
 
 def test_the_logs_hold_no_words_or_addresses(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
@@ -364,9 +370,9 @@ def test_the_day_before_reminder_comes_at_nine_and_only_once(client: TestClient,
 
     assert (early, first, second) == (0, 1, 1)  # 다시 돌려도 한 통 — 다른 시험의 열린 차수가 같은 표에 있어 글 수 대신 이 판의 줄만 센다
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 내일까지 검토: 원료 칭량")
+    assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 내일까지 검토 · Review due tomorrow: 원료 칭량")
     assert mail.dedupe_key is not None and mail.dedupe_key.startswith("review_due:") and mail.dedupe_key.endswith(f":{days_from_today(1)}")
-    assert "The review is due tomorrow." in mail.body and f"/revisions/{ids.revision_id}/review?lang=ko" in mail.body
+    assert "The review is due tomorrow." in mail.body and f"/revisions/{ids.revision_id}/review\n" in mail.body
     end_of_due_day = datetime.combine(clock.now().date() + timedelta(days=2), time(0), tzinfo=clock.KST)
     assert abs((clock.as_kst(mail.expires_at) - end_of_due_day).total_seconds()) < 1  # 마감일이 끝나면 쓸모없다
 
@@ -379,9 +385,16 @@ def test_the_reminder_skips_who_finished_and_closed_rounds(client: TestClient, m
     run_job(client, mail_jobs.send_review_due_mails)
 
     assert [mail.to_login for mail in list_mails(client, ids, kind="review_due")] == [SECOND]
+
+
+def test_a_round_closed_before_nine_sends_nothing(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids, round_id, _before, after = build_due_scene(client)
     call_round(client, round_id, "close")
+    freeze_now(monkeypatch, after)
+
     run_job(client, mail_jobs.send_review_due_mails)
-    assert len(list_mails(client, ids, kind="review_due")) == 1  # 닫힌 차수는 더 보내지 않는다
+
+    assert list_mails(client, ids, kind="review_due") == []
 
 
 def test_someone_asked_after_nine_is_left_out(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -410,7 +423,7 @@ def test_a_server_that_was_down_at_nine_catches_up_until_the_end_of_the_due_day(
     run_job(client, mail_jobs.send_review_due_mails)
 
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.subject.startswith("[SOP] 오늘까지 검토: ") and "due today." in mail.body  # 내일이라고 쓰면 틀린다
+    assert mail.subject.startswith("[SOP] 오늘까지 검토 · Review due today: ") and "due today." in mail.body  # 내일이라고 쓰면 틀린다
 
     ids_late, _round_late, _b, _a = build_due_scene(client)
     freeze_now(monkeypatch, datetime.combine(due_day + timedelta(days=1), time(0, 1), tzinfo=clock.KST))  # 마감일이 끝난 뒤
@@ -506,3 +519,80 @@ def test_a_notice_is_not_queued_for_the_person_who_acted(client: TestClient, mai
     comment(client, ids, "작성자 자신의 의견", AUTHOR)
 
     assert [notice.to_login for notice in list_notices(client)] == [REVIEWER]  # 자기 알림은 없다
+
+
+# ---- 고침 뒤 보강 ----
+
+
+def test_an_author_without_a_directory_row_still_gets_the_digest(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    who = "contract.writer"  # 직원 표에 행이 없는 작성자 — 떠난 사람이 아니다
+    ids = post_doc(client, who)
+    save_and_read(client, ids, REVIEW_SOURCE, who)
+    open_round(client, ids.revision_id, who)
+    assert post_thread(client, ids, None, REVIEWER, body="의견").status_code == 201
+    freeze_now(monkeypatch, clock.now() + timedelta(minutes=31))
+
+    run_job(client, mail_jobs.send_review_digests)
+
+    assert [mail.to_login for mail in list_mails(client, ids, kind="review_digest")] == [who]
+
+
+def test_a_due_date_pulled_in_after_its_time_is_told_at_once_and_only_once(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client, reviewers=(REVIEWER, SECOND))
+    round_id = get_overview(client, ids.revision_id)["rounds"][0]["id"]
+    ten = datetime.combine(clock.now().date(), time(10), tzinfo=clock.KST)
+    freeze_now(monkeypatch, ten)
+    call_round(client, round_id, "done", SECOND)  # 끝낸 사람에게는 가지 않는다
+
+    assert patch_round(client, round_id, due_on=days_from_today(1)).status_code == 200  # 내일 마감 — 알림 때(오늘 09:00)가 이미 지났다
+    for hours in range(30):
+        freeze_now(monkeypatch, ten + timedelta(hours=hours, minutes=10))
+        run_job(client, mail_jobs.send_review_due_mails)
+
+    (mail,) = list_mails(client, ids, kind="review_due")
+    assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 마감 변경, ") and "마감이 바뀌었습니다" in mail.body
+
+
+def test_a_due_date_changed_before_its_time_waits_for_the_loop(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client)
+    round_id = get_overview(client, ids.revision_id)["rounds"][0]["id"]
+    freeze_now(monkeypatch, clock.now())
+
+    assert patch_round(client, round_id, due_on=days_from_today(5)).status_code == 200  # 알림 때는 4일 뒤
+
+    assert list_mails(client, ids, kind="review_due") == []
+
+
+def test_notices_older_than_three_days_are_closed_without_a_mail(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client)
+    comment(client, ids, "오래된 의견")
+    freeze_now(monkeypatch, clock.now() + timedelta(days=4))  # 메일을 껐다 켠 것처럼
+
+    run_job(client, mail_jobs.send_review_digests)
+
+    assert list_mails(client, ids, kind="review_digest") == []
+    assert all(notice.sent_at is not None for notice in list_notices(client))
+
+
+def test_handing_over_the_author_moves_the_waiting_notices(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client)
+    comment(client, ids, "넘기기 전의 의견")
+    thread = comment(client, ids, "답이 올 의견", REVIEWER)
+    call_thread(client, thread["id"], "messages", AUTHOR, body="답")  # 검토자에게 가는 답글 알림은 작성자와 상관없다
+
+    handed = client.put(f"/api/revisions/{ids.revision_id}/sources/ko/author", headers=as_user(AUTHOR), json={"login_id": SECOND})
+    assert handed.status_code == 200, handed.text
+
+    assert sorted((notice.to_login, notice.kind) for notice in list_notices(client)) == sorted([(REVIEWER, "reply"), (SECOND, "new"), (SECOND, "new")])
+    freeze_now(monkeypatch, clock.now() + timedelta(minutes=31))
+    run_job(client, mail_jobs.send_review_digests)
+    assert len(list_mails(client, ids, kind="review_digest", to=SECOND)) == 1 and list_mails(client, ids, kind="review_digest", to=AUTHOR) == []
+
+
+def test_a_notice_for_the_new_author_from_their_own_hand_is_dropped_on_handover(client: TestClient, mail_on: None) -> None:
+    ids = make_review(client, reviewers=(REVIEWER, SECOND))
+    comment(client, ids, "둘째 검토자의 의견", SECOND)
+
+    assert client.put(f"/api/revisions/{ids.revision_id}/sources/ko/author", headers=as_user(AUTHOR), json={"login_id": SECOND}).status_code == 200
+
+    assert [(notice.to_login, notice.actor) for notice in list_notices(client)] == []  # 자기가 한 일의 알림은 자기에게 가지 않는다

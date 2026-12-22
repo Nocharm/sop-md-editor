@@ -105,7 +105,7 @@ def build_doc_label(doc: DocInfo) -> str:
 
 def build_request_mail(*, doc: DocInfo, asker: PersonNames, due_on: date, message: str, link: str | None) -> MailText:
     """검토 부탁 — 작성자가 쓴 글은 있을 때만, 그대로 한 번."""
-    subject = f"[SOP] 검토 부탁: {build_doc_label(doc)} · {due_on:%m-%d}까지"
+    subject = f"[SOP] 검토 부탁 · Review request: {build_doc_label(doc)} · {due_on:%m-%d}"
     note = _MESSAGE_CONTROL_RE.sub(" ", message.replace("\r\n", "\n").replace("\r", "\n")).strip()
     korean = [f"{asker.get_ko()} 님이 검토를 부탁했습니다.", ""]
     if note:
@@ -118,12 +118,20 @@ def build_request_mail(*, doc: DocInfo, asker: PersonNames, due_on: date, messag
     return MailText(subject, _join_languages(korean, english))
 
 
-def build_due_mail(*, doc: DocInfo, due_on: date, is_due_today: bool, link: str | None) -> MailText:
-    """마감 전날 알림 — 서버가 꺼져 있다 마감일에 따라잡으면 '오늘'로 쓴다(내일이라고 하면 틀린다)."""
+def build_due_mail(*, doc: DocInfo, due_on: date, is_due_today: bool, link: str | None, is_changed: bool = False) -> MailText:
+    """마감 전날 알림 — 서버가 꺼져 있다 마감일에 따라잡으면 '오늘'로 쓴다(내일이라고 하면 틀린다). is_changed는 마감을 당겨 알림 때가 이미 지난 차수."""
     when_ko, when_en = ("오늘", "today") if is_due_today else ("내일", "tomorrow")
-    subject = f"[SOP] {when_ko}까지 검토: {build_doc_label(doc)}"
-    korean = [f"검토 마감이 {when_ko}입니다. 아직 '검토 끝'을 누르지 않았습니다.", "", f"마감: {format_date_ko(due_on)}"]
-    english = [f"The review is due {when_en}. You have not marked it as done yet.", f"Due: {format_date_en(due_on)}"]
+    label = build_doc_label(doc)
+    if is_changed:
+        subject = f"[SOP] 마감 변경, {when_ko}까지 검토 · Due date changed, review due {when_en}: {label}"
+        first_ko = f"검토 마감이 바뀌었습니다. 새 마감은 {when_ko}이고 아직 '검토 끝'을 누르지 않았습니다."
+        first_en = f"The review due date has changed. It is now due {when_en}, and you have not marked it as done yet."
+    else:
+        subject = f"[SOP] {when_ko}까지 검토 · Review due {when_en}: {label}"
+        first_ko = f"검토 마감이 {when_ko}입니다. 아직 '검토 끝'을 누르지 않았습니다."
+        first_en = f"The review is due {when_en}. You have not marked it as done yet."
+    korean = [first_ko, "", f"마감: {format_date_ko(due_on)}"]
+    english = [first_en, f"Due: {format_date_en(due_on)}"]
     if link:
         korean.append(f"열기: {link}")
         english.append(f"Open: {link}")
@@ -197,9 +205,19 @@ def _pick_count_key(kind: NoticeKind) -> str:
 def _build_digest_subject(docs: Sequence[DigestDoc], counts: Counter[str]) -> str:
     labels = (("new", "새 의견"), ("reply", "답글"), ("status", "처리"), ("follow_up", "따라 고칠 것"))
     summary = " · ".join(f"{label} {counts[key]}" for key, label in labels if counts[key])
+    short_en = ", ".join(
+        phrase
+        for phrase in (
+            f"{counts['new']} new" if counts["new"] else "",
+            _count_en(counts["reply"], "reply", "replies"),
+            _count_en(counts["status"], "update", "updates"),
+            _count_en(counts["follow_up"], "follow-up", "follow-ups"),
+        )
+        if phrase
+    )
     if len(docs) == 1:
-        return f"[SOP] {summary}: {build_doc_label(docs[0].doc)}"
-    return f"[SOP] {summary} (문서 {len(docs)}개)"
+        return f"[SOP] {summary} ({short_en}): {build_doc_label(docs[0].doc)}"
+    return f"[SOP] {summary} ({short_en}): 문서 {len(docs)}개 · {len(docs)} documents"
 
 
 def _build_digest_summary_en(counts: Counter[str]) -> str:

@@ -18,7 +18,7 @@ from app.db import SessionLocal
 from app.directory import load_employees
 from app.documents.models import Document, Revision, RevisionSource
 from app.mail.addresses import build_app_link
-from app.mail.models import MailOutbox
+from app.mail.models import DEFAULT_EXPIRY, MailOutbox
 from app.mail.outbox import queue_mail
 from app.models import Employee
 from app.review.mail_texts import DigestDoc, DigestLine, DocInfo, PersonNames, build_digest_mail, build_due_mail, build_request_mail
@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 LOOP_INTERVAL_SECONDS = 60.0
 DUE_HOUR_KST = 9  # 마감 전날 알림 시각
+STALE_NOTICE = DEFAULT_EXPIRY  # 이보다 묵은 알림은 보내지 않고 닫는다 — 메일이 한참 꺼졌다 켜질 때 지난 일이 한꺼번에 나가지 않게(메일 줄과 같은 3일)
 NOTICE_KEEP = timedelta(days=30)  # 보낸 알림 줄을 남겨 두는 기간 — 지난 일을 볼 일이 없다
 
 
@@ -40,12 +41,11 @@ class RevisionMeta:
     document_id: int
     info: DocInfo
     authors: frozenset[str]
-    main_lang: str  # 링크가 열 언어 — 처음 만든 언어, 없으면 가장 앞 언어
 
     def build_link(self, *, as_author: bool, lang: str | None = None) -> str | None:
-        """작성자는 편집 화면, 검토자는 검토 화면."""
+        """작성자는 편집 화면, 검토자는 검토 화면. lang이 없으면 쿼리 없이 — 화면이 쓰는 사람의 화면 언어로 연다(묶음만 의견이 달린 언어를 준다)."""
         base = f"/documents/{self.document_id}/revisions/{self.revision_id}"
-        return build_app_link(f"{base}{'' if as_author else '/review'}?lang={lang or self.main_lang}")
+        return build_app_link(f"{base}{'' if as_author else '/review'}" + (f"?lang={lang}" if lang else ""))
 
 
 async def queue_review_requests(session: AsyncSession, review_round: ReviewRound, reviewers: Sequence[ReviewRoundReviewer], *, asker_login: str) -> None:
@@ -98,6 +98,24 @@ async def send_review_due_mails(session: AsyncSession) -> int:
     return sent
 
 
+async def queue_changed_due_mails(session: AsyncSession, review_round: ReviewRound, *, skip: Collection[str]) -> int:
+    """열린 차수의 마감이 바뀌었고 새 마감의 알림 때(전날 09:00)가 이미 지났으면, 안 끝낸 검토자에게 같은 dedupe_key로 그 자리에서 쌓는다 —
+    아니면 아무도 새 마감을 메일로 듣지 못한다. 때가 아직이면 고리가 때에 보낸다. 방금 부탁받은 사람(skip)은 요청 메일이 새 마감을 말했다. commit은 부르는 쪽."""
+    if review_round.due_on is None or not settings.is_mail_configured():
+        return 0
+    moment = clock.now()
+    trigger, end = build_due_window(review_round.due_on)
+    if not trigger <= moment < end:
+        return 0
+    query = select(ReviewRoundReviewer.login_id).where(ReviewRoundReviewer.round_id == review_round.id, ReviewRoundReviewer.done_at.is_(None))
+    sent = 0
+    for login_id in await session.scalars(query.order_by(ReviewRoundReviewer.id)):
+        if login_id not in skip:
+            target = DueTarget(review_round.id, review_round.revision_id, review_round.due_on, login_id)
+            sent += await _queue_due_mail(session, target, moment, moment.date(), is_changed=True)
+    return sent
+
+
 async def purge_sent_notices(session: AsyncSession) -> int:
     """보낸 지 NOTICE_KEEP이 지난 알림 줄을 지운다."""
     result = await session.execute(delete(ReviewNotice).where(ReviewNotice.sent_at.is_not(None), ReviewNotice.sent_at < clock.now() - NOTICE_KEEP))
@@ -131,7 +149,7 @@ async def load_names(session: AsyncSession, login_ids: Collection[str]) -> dict[
 async def load_revision_metas(session: AsyncSession, revision_ids: Collection[int]) -> dict[int, RevisionMeta]:
     rows = (
         await session.execute(
-            select(Revision.id, Revision.rev_label, Document.id, Document.title, Document.doc_no, Document.created_lang)
+            select(Revision.id, Revision.rev_label, Document.id, Document.title, Document.doc_no)
             .join(Document, Document.id == Revision.document_id)
             .where(Revision.id.in_(revision_ids))
         )
@@ -141,10 +159,8 @@ async def load_revision_metas(session: AsyncSession, revision_ids: Collection[in
     for revision_id, lang, author in (await session.execute(query.order_by(RevisionSource.lang))).tuples():
         sources[revision_id][lang] = author
     metas = {}
-    for revision_id, rev_label, document_id, title, doc_no, created_lang in rows:
-        authors = sources[revision_id]
-        main_lang = created_lang if created_lang in authors else next(iter(authors), created_lang)
-        metas[revision_id] = RevisionMeta(revision_id, document_id, DocInfo(title, doc_no, rev_label), frozenset(authors.values()), main_lang)
+    for revision_id, rev_label, document_id, title, doc_no in rows:
+        metas[revision_id] = RevisionMeta(revision_id, document_id, DocInfo(title, doc_no, rev_label), frozenset(sources[revision_id].values()))
     return metas
 
 
@@ -159,9 +175,11 @@ async def _send_digest_to(session: AsyncSession, login_id: str, moment: datetime
     for notice in notices:
         notice.sent_at = moment
     employee = (await load_employees(session, [login_id])).get(login_id)
-    if employee is None or not employee.active:  # 떠난 사람에게는 보내지 않고 줄만 닫는다
+    if employee is not None and not employee.active:  # 떠난 사람에게는 보내지 않고 줄만 닫는다 — 행이 없는 사람은 떠난 것이 아니다(계약직 등 HR 밖)
         return 0
-    docs = await _build_digest_docs(session, login_id, notices)
+    stale_before = moment - STALE_NOTICE
+    fresh = [notice for notice in notices if clock.as_kst(notice.created_at) >= stale_before]  # 메일을 껐다 켠 뒤 묵은 알림은 닫기만
+    docs = await _build_digest_docs(session, login_id, fresh)
     if not docs:
         return 0
     mail = build_digest_mail(docs)
@@ -247,12 +265,12 @@ async def _list_due_targets(session: AsyncSession, moment: datetime, today: date
     return [target for target in targets if target.build_key() not in existing]
 
 
-async def _queue_due_mail(session: AsyncSession, target: DueTarget, moment: datetime, today: date) -> int:
+async def _queue_due_mail(session: AsyncSession, target: DueTarget, moment: datetime, today: date, *, is_changed: bool = False) -> int:
     employee = (await load_employees(session, [target.login_id])).get(target.login_id)
-    if employee is None or not employee.active:
+    if employee is not None and not employee.active:
         return 0
     meta = (await load_revision_metas(session, [target.revision_id]))[target.revision_id]
-    mail = build_due_mail(doc=meta.info, due_on=target.due_on, is_due_today=target.due_on == today, link=meta.build_link(as_author=False))
+    mail = build_due_mail(doc=meta.info, due_on=target.due_on, is_due_today=target.due_on == today, link=meta.build_link(as_author=False), is_changed=is_changed)
     _, end = build_due_window(target.due_on)
     queued = await queue_mail(
         session, kind="review_due", to_login=target.login_id, subject=mail.subject, body=mail.body, dedupe_key=target.build_key(), expires_in=end - moment
