@@ -65,7 +65,13 @@ describe("review marks — what is painted", () => {
 
   it("does not bring the editor down for a place outside the text", () => {
     const view = mount([makePlaced(1, DOC.length - 2, "길게 넘치는 글")]);
+    view.dispatch({ changes: { from: 0, insert: "앞 " } }); // 넘친 자리를 그대로 두면 다음 타자가 던져 아무것도 칠 수 없다
     expect(listMarks(view)).toHaveLength(1);
+  });
+
+  it("takes the comments in any order — outdated ones come last whatever their place", () => {
+    const view = mount([makePlaced(2, WIPE, "닦는다"), makePlaced(1, WEIGH, "0.5%")]);
+    expect(listMarks(view)).toEqual(["1:open:0.5%", "2:open:닦는다"]);
   });
 });
 
@@ -87,6 +93,19 @@ describe("review marks — following the text", () => {
     expect(listMarks(view)).toEqual(["1:selected:0.3 퍼센트"]);
   });
 
+  it("does not turn over when text wider than the marked words is replaced", () => {
+    const view = mount([makePlaced(1, WEIGH, "0.5%")], 1);
+    view.dispatch({ changes: { from: WEIGH - 1, to: WEIGH + 5, insert: "새 글" } });
+    expect(listMarks(view)).toEqual([]);
+    expect(listMarkedLines(view)).toEqual(["칭량은새 글이내로 한다."]);
+  });
+
+  it("stays with its paragraph when a new one is put in front of it", () => {
+    const view = mount([makeThread(1, { anchor: { ...STALE_ANCHOR, block_line: 2 } })], 1);
+    view.dispatch({ changes: { from: DOC.indexOf("칭량은"), insert: "새 문단\n\n" } });
+    expect(listMarkedLines(view)).toEqual(["칭량은 0.5% 이내로 한다."]);
+  });
+
   it("follows the paragraph line, and falls back to its line when the words are deleted", () => {
     const view = mount([makeThread(1, { anchor: { ...STALE_ANCHOR, block_line: 2 } }), makePlaced(2, WIPE, "닦는다")], 1);
     view.dispatch({ changes: { from: 0, insert: "앞 글\n" } });
@@ -104,7 +123,7 @@ describe("review marks — finding them", () => {
   it("reads every comment on the pressed text, the inner one first", () => {
     const view = mount([makePlaced(1, WEIGH - 4, "칭량은 0.5% 이내로"), makePlaced(2, WEIGH, "0.5%")]);
     const inner = [...view.contentDOM.querySelectorAll("[data-review-thread]")].find((mark) => mark.textContent === "0.5%");
-    expect(inner && [...readMarkedThreads(inner)].sort()).toEqual([1, 2]);
+    expect(inner && readMarkedThreads(inner)).toEqual([2, 1]);
     expect(readMarkedThreads(view.contentDOM)).toEqual([]);
   });
 
@@ -119,9 +138,12 @@ describe("review marks — finding them", () => {
     };
     revealReviewThread(view, makePlaced(1, WEIGH, "0.5%"));
     expect(readRange()).toEqual([WEIGH, WEIGH + 4, WEIGH]);
+    expect(scrollIntoView.mock.lastCall?.[1]).toMatchObject({ y: "nearest" }); // 이미 보이면 움직이지 않는다
     revealReviewThread(view, makePlaced(9, WIPE, "닦는다"));
     expect(readRange()).toEqual([DOC.indexOf("칭량은"), DOC.indexOf("칭량은"), DOC.indexOf("칭량은")]);
     revealReviewThread(view, makeThread(10, { anchor: GENERAL_ANCHOR }));
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    revealReviewThread(view, makeThread(11, { anchor: { ...STALE_ANCHOR, block_line: 99 } })); // 그 사이 줄을 많이 지웠다
+    expect(readRange()).toEqual([DOC.length, DOC.length, DOC.length]);
   });
 });
