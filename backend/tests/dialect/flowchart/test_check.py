@@ -80,7 +80,7 @@ def test_too_big_by_boxes_arrows_and_chars() -> None:
 
 def test_box_names_are_short() -> None:
     assert name_box(Box("n1", "process", "")) == "n1"
-    assert name_box(Box("n1", "process", "첫 줄\n둘째 줄")) == "첫 줄"
+    assert name_box(Box("n1", "process", "첫 줄\n둘째 줄")) == "첫 줄 둘째 줄"  # 첫 줄만 보이면 뺀 것이 있는지 모른다 — 고침이 지울 글도 이 이름으로 보인다
     long = name_box(Box("n1", "process", "가" * 100))
     assert len(long) <= 30
     assert long.endswith("…")

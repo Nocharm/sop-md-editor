@@ -10,6 +10,7 @@ from functools import cached_property
 from typing import Any, TypeVar
 
 from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, build_doc_tree, parse_document
+from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.check import shorten_label, sketch_box
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.types import Flowchart
@@ -52,7 +53,7 @@ class _Text:
     rows: tuple[str, ...] = ()  # 표의 줄마다 글 — 번역 안 된 줄이 있는지(pair_wrong_lang)
     name: str = ""  # 흐름도 글의 이름 — 문구에 보인다([격리] · "아니오")
     is_arrow: bool = False
-    is_written: bool = True  # 거짓이면 글을 적지 않아 id가 보이는 흐름도 상자 — 적은 쪽과는 견줄 글이 없다(모양 검사가 빠진 글로 알린다)
+    is_written: bool = True  # 거짓이면 글이 빈 흐름도 상자(get_written_text — 자리 표시 id만 보이는 것도) — 적은 쪽과는 견줄 글이 없다(모양 검사가 빠진 글로 알린다)
 
     @cached_property
     def numbers(self) -> tuple[float, ...]:
@@ -529,7 +530,8 @@ def _read_flowchart(ref: BlockRef, node: Node) -> _Block:
     for label in list_labels(chart):
         name = f'"{shorten_label(label.text)}"' if label.is_arrow else sketch_box(boxes[label.name])
         text, line = " ".join(label.text.split()), ref.line_start + 1 + label.line
-        texts[label.name] = _Text(text, label.text, line, name=name, is_arrow=label.is_arrow, is_written=label.is_written)
+        is_written = bool(text) if label.is_arrow else bool(get_written_text(boxes[label.name]))
+        texts[label.name] = _Text(text, label.text, line, name=name, is_arrow=label.is_arrow, is_written=is_written)
     return _Block(ref, node["t"], texts=texts, chart=chart)
 
 

@@ -33,7 +33,8 @@ def read_pair_chart(node: Node) -> Flowchart | None:
 
 def check_flowchart_shape(parsed: ParsedDocument, ref: BlockRef, mine: Flowchart, other: Flowchart) -> Issue | None:
     """모양이 다르면 이슈 하나 — 상자, 상자가 같으면 화살표, 둘 다 같으면 배치. 고침은 셋이 같아(다른 쪽 모양 + 이쪽 글) 한 번 얹으면 다 맞는다.
-    고침이 이쪽 글을 지우면(이쪽에만 있던 상자 · 화살표) lost에 그 글을 적는다 — 화면이 보이고 물은 뒤에만 얹는다. 지우지 않으면 빈 글."""
+    고침이 이쪽 글을 지우면(이쪽에만 있던 상자 · 갈 곳이 정해지지 않은 답 · 같은 상자로 볼 수 없는 상자) lost에 그 글을 적는다 — 화면이 보이고 물은 뒤에만
+    얹는다. 지우지 않으면 빈 글."""
     boxes = _find_different({box.id: box for box in mine.boxes}, {box.id: box for box in other.boxes})
     arrows = _find_different(index_arrows(mine), index_arrows(other))
     if not any(boxes) and not any(arrows) and _read_layout(mine) == _read_layout(other):
@@ -42,10 +43,10 @@ def check_flowchart_shape(parsed: ParsedDocument, ref: BlockRef, mine: Flowchart
     lost = _join_names(_name_parts(mine, list_lost_texts(mine, other)), SHOWN_LOST) if fix else ""
     line, block_id = ref.line_start, ref.id
     if any(boxes):
-        shown = _name_sides((mine, boxes[0]), (other, boxes[1]))
+        shown = _name_sides((mine, boxes[0]), (other, boxes[1]), with_id=_has_unpaired(boxes[0], other) and _has_unpaired(boxes[1], mine))
         return Issue("pair_flowchart_boxes", "block", line, {"mine": shown[0], "other": shown[1], "lost": lost}, block_id, fix)
     if any(arrows):
-        shown = _name_sides((mine, arrows[0]), (other, arrows[1]))
+        shown = _name_sides((mine, arrows[0]), (other, arrows[1]), with_id=False)
         return Issue("pair_flowchart_arrows", "block", line, {"mine": shown[0], "other": shown[1], "lost": lost}, block_id, fix)
     return Issue("pair_flowchart_layout", "warn", line, block_id=block_id, fix=fix)
 
@@ -92,9 +93,14 @@ def _build_fix(parsed: ParsedDocument, ref: BlockRef, aligned: Flowchart) -> tup
     return (TextEdit(start, end, "\n".join(written[1 : len(written) - below])),)
 
 
-def _name_sides(mine: tuple[Flowchart, Sequence[Part]], other: tuple[Flowchart, Sequence[Part]]) -> tuple[str, str]:
-    """두 쪽의 다른 것 — 같은 이름이 두 쪽에 다 나오면(id만 바뀐 상자 · 글이 같은 상자) 무엇이 다른지 읽히게 id까지 적는다."""
-    names = [_name_parts(*side) for side in (mine, other)]
+def _has_unpaired(boxes: Sequence[Box], against: Flowchart) -> bool:
+    return bool({box.id for box in boxes} - {box.id for box in against.boxes})
+
+
+def _name_sides(mine: tuple[Flowchart, Sequence[Part]], other: tuple[Flowchart, Sequence[Part]], *, with_id: bool) -> tuple[str, str]:
+    """두 쪽의 다른 것. with_id는 id까지 — 저마다 짝 없는 상자가 있으면 다른 것은 id인데, 글만 보이면 "[Quarantine] ↔ [격리]"가 맞는 번역으로 읽힌다. 두 쪽에
+    똑같은 이름이 나와도 id를 적는다."""
+    names = [_name_parts(*side, with_id=with_id) for side in (mine, other)]
     if set(names[0]) & set(names[1]):
         names = [_name_parts(*side, with_id=True) for side in (mine, other)]
     return format_flowchart_names(names[0]), format_flowchart_names(names[1])
@@ -109,7 +115,8 @@ def _name_parts(chart: Flowchart, parts: Sequence[Box | Arrow], *, with_id: bool
             names.append(sketch_box(part, with_id=with_id))
             continue
         ends = (sketch_box(boxes[end], with_id=True) if with_id else name_box(boxes[end]) for end in (part.source, part.target))
-        names.append(" → ".join(ends) + (f" ({shorten_label(part.text)})" if part.text else ""))
+        text = shorten_label(part.text)
+        names.append(" → ".join(ends) + (f" ({text})" if text else ""))
     return names
 
 

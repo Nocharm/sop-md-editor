@@ -45,19 +45,19 @@ def _check_branches(chart: Flowchart) -> list[Issue]:
 
 
 def name_box(box: Box) -> str:
-    """문구에 쓸 상자 이름 — 글의 첫 줄(길면 줄임표), 글이 없으면 id."""
+    """문구에 쓸 상자 이름 — 글(길면 줄임표), 글이 없으면 id."""
     return shorten_label(box.text) or box.id
 
 
 def sketch_box(box: Box, *, with_id: bool = False) -> str:
-    """종류까지 보이는 상자 이름 — 원문과 같은 괄호로 [처리] · {판단} · ([시작/끝]). 글이 없는 상자와 with_id는 id도 — n4[격리]."""
+    """종류까지 보이는 상자 이름 — 원문과 같은 괄호로 [처리] · {판단} · ([시작/끝]). 글이 없는 상자와 with_id는 id도 — n4 [격리]."""
     opener, closer = BOX_WRAPS[box.kind]
     text = shorten_label(box.text)
-    return f"{box.id if with_id or not text else ''}{opener}{text or ' '}{closer}"
+    return f"{box.id + ' ' if with_id or not text else ''}{opener}{text or ' '}{closer}"
 
 
 def shorten_label(text: str) -> str:
-    """문구에 싣는 글 — 첫 줄, 길면 줄임표. 글이 없으면 빈 글."""
-    first = next((line.strip() for line in text.split("\n") if line.strip()), "")
-    return first if len(first) <= NAME_CHARS else first[: NAME_CHARS - 1] + "…"
+    """문구에 싣는 글 — 줄은 빈칸으로 잇고, 길면 줄임표(고침이 지울 글도 이것으로 보이니 뺀 것이 있으면 티가 나야 한다). 글이 없으면 빈 글."""
+    joined = " ".join(text.split())
+    return joined if len(joined) <= NAME_CHARS else joined[: NAME_CHARS - 1].rstrip() + "…"
 

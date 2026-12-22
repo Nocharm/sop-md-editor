@@ -2,6 +2,7 @@
 the text checks box by box (numbers, units, same text, wrong language)."""
 
 import random
+from collections import Counter
 from dataclasses import replace
 from typing import Any
 
@@ -109,10 +110,76 @@ def test_a_box_more_blocks_on_both_sides() -> None:
 
 
 def test_the_kind_of_a_box_is_part_of_the_shape() -> None:
-    from_ko, from_en = check_both(KO, EN.replace('{"Pass?"}', '["Pass?"]').replace('["Quarantine"]', '(["Quarantine"])'))
+    """종류만 바꾼 상자는 이웃이 그대로라 같은 상자다 — 글을 지키고 묻지 않는다."""
+    from_ko, from_en = check_both(KO, EN.replace('["Quarantine"]', '(["Quarantine"])'))
 
-    assert from_en == [("pair_flowchart_boxes", "block", {"mine": "[Pass?], ([Quarantine])", "other": "{적합한가?}, [격리]", "lost": ""})]
-    assert from_ko == [("pair_flowchart_boxes", "block", {"mine": "{적합한가?}, [격리]", "other": "[Pass?], ([Quarantine])", "lost": ""})]
+    assert from_en == [("pair_flowchart_boxes", "block", {"mine": "([Quarantine])", "other": "[격리]", "lost": ""})]
+    assert from_ko == [("pair_flowchart_boxes", "block", {"mine": "[격리]", "other": "([Quarantine])", "lost": ""})]
+
+
+def test_steps_added_on_both_sides_in_another_order_are_asked_about() -> None:
+    """저마다 두 상자를 더해 번호가 엇갈렸다 — id로만 맞추면 "Mix → Sign → Date"가 "Mix → Date → Sign"이 되고 아무 검사도 모른다."""
+    ko = 'flowchart TD\n    n1(["시작"]) --> n2["혼합"] --> n3["서명"] --> n4["날짜"]'
+    en = 'flowchart TD\n    n1(["Start"]) --> n2["Mix"] --> n4["Sign"] --> n3["Date"]'
+    ours, theirs = make_sides(ko, en)
+
+    [issue] = check_pairs(theirs, ours)
+    fixed = fix_shape(theirs, ours)
+
+    assert (issue.code, issue.args["lost"]) == ("pair_flowchart_arrows", "[Sign], [Date]")
+    assert [box.text for box in read_chart(fixed).boxes] == ["Start", "Mix", "서명", "날짜"]
+    assert list_found(check_pairs(fixed, ours)) == [("pair_flowchart_text", "warn", {"boxes": "[서명], [날짜]"})]
+
+
+def test_an_answer_never_moves_to_the_other_arrow() -> None:
+    """한국어에서 격리를 지워 "아니오"가 끝으로 가고 "예"에는 서명을 끼웠다 — 영어의 "Yes → End"는 이제 "아니오"의 화살표와 양 끝이 같다."""
+    ko = """flowchart TD
+    n1(["시작"])
+    n2["원료를 30분 섞는다"]
+    n3{"적합한가?"}
+    n5(["끝"])
+    n6["서명"]
+    n1 --> n2
+    n2 --> n3
+    n3 -->|"예"| n6
+    n6 --> n5
+    n3 -->|"아니오"| n5"""
+    ours, theirs = make_sides(ko, EN)
+
+    [issue] = check_pairs(theirs, ours)
+    fixed = fix_shape(theirs, ours)
+
+    assert issue.args["lost"] == "[Quarantine], Pass? → End (Yes), Pass? → Quarantine (No)"
+    assert [(arrow.target, arrow.text) for arrow in read_chart(fixed).arrows if arrow.source == "n3"] == [("n6", "예"), ("n5", "아니오")]
+    assert list_found(check_pairs(fixed, ours)) == [("pair_flowchart_text", "warn", {"boxes": '[서명], "예", "아니오"'})]
+
+
+def test_an_id_used_as_the_text_is_a_text() -> None:
+    """ "Weigh --> Dry"처럼 id를 글로 쓴 흐름도 — 그림에 id가 찍히니 맞는 번역이다. 자리 표시(n4 · A)만 빈 글이고 따옴표로 적은 것도 같다."""
+    words = "flowchart TD\n    Weigh --> Dry\n    Dry --> Pack"
+    ko = 'flowchart TD\n    Weigh["칭량"] --> Dry["건조"]\n    Dry --> Pack["포장"]'
+    assert check_both(ko, words) == ([], [])
+    ours, theirs = make_sides(ko.replace("Pack", "QA"), words)
+    [issue] = check_pairs(theirs, ours)
+    assert dict(issue.args) == {"mine": "Pack [Pack]", "other": "QA [포장]", "lost": "[Pack]"}
+
+    for blank in ("A --> B", 'A["A"] --> B["B"]', 'A[" "] --> B["&nbsp;"]'):
+        from_ko, from_en = check_both('flowchart TD\n    A["가"] --> B["나"]', f"flowchart TD\n    {blank}")
+        assert from_ko == [] and [(code, args["other"], args["lost"]) for code, _, args in from_en] == [("pair_flowchart_boxes", "[가], [나]", "")]
+
+
+def test_an_arrow_with_a_blank_text_is_named_by_its_ends() -> None:
+    boxes = 'flowchart TD\n    n1["가"]\n    n2["나"]\n    n3["다"]\n    '
+    for blank in ('|" "|', '|"&nbsp;"|'):
+        assert check_both(f"{boxes}n1 -->{blank} n2", f"{boxes}n1 --> n3")[0][0][2]["mine"] == "가 → 나"  # 빈 괄호가 붙지 않는다
+
+
+def test_the_question_shows_every_line_of_a_text_and_where_it_was_cut() -> None:
+    long = "Weigh the material<br>and write the weight down<br>before the next step"
+    ko = 'flowchart TD\n    n1["칭량"]'
+    [issue] = [found for found in check_pairs(*reversed(make_sides(ko, f'{ko}\n    n2["Sign<br>and date"]\n    n3["{long}"]'))) if found.code in SHAPE_CODES]
+
+    assert issue.args["lost"] == "[Sign and date], [Weigh the material and write…]"
 
 
 def test_only_three_names_are_shown_and_the_rest_is_counted() -> None:
@@ -127,10 +194,10 @@ def test_an_arrow_to_another_box_blocks_and_is_named_by_both_ends() -> None:
     from_ko, from_en = check_both(KO.replace("n3 -->|\"아니오\"| n4", "n3 -->|\"아니오\"| n2"), EN)
 
     assert from_en == [
-        ("pair_flowchart_arrows", "block", {"mine": "Pass? → Quarantine (No)", "other": "적합한가? → 원료를 30분 섞는다 (아니오)", "lost": "Pass? → Quarantine (No)"})
-    ]
+        ("pair_flowchart_arrows", "block", {"mine": "Pass? → Quarantine (No)", "other": "적합한가? → 원료를 30분 섞는다 (아니오)", "lost": "Pass? → End (Yes), Pass? → Quarantine (No)"})
+    ]  # 갈 곳을 잃은 답이 하나라도 있으면 그 판단의 답은 모두 다시 번역한다
     assert from_ko == [
-        ("pair_flowchart_arrows", "block", {"mine": "적합한가? → 원료를 30분 섞는다 (아니오)", "other": "Pass? → Quarantine (No)", "lost": "적합한가? → 원료를 30분 섞는다 (아니오)"})
+        ("pair_flowchart_arrows", "block", {"mine": "적합한가? → 원료를 30분 섞는다 (아니오)", "other": "Pass? → Quarantine (No)", "lost": "적합한가? → 끝 (예), 적합한가? → 원료를 30분 섞는다 (아니오)"})
     ]
 
 
@@ -164,7 +231,7 @@ def test_a_text_missing_here_blocks_only_here() -> None:
 
     from_ko, from_en = check_both(KO, EN.replace('"Quarantine"', '" "'))
     assert from_ko == []
-    assert from_en == [("pair_flowchart_boxes", "block", {"mine": "n4[ ]", "other": "[격리]", "lost": ""})]
+    assert from_en == [("pair_flowchart_boxes", "block", {"mine": "n4 [ ]", "other": "[격리]", "lost": ""})]
 
 
 def test_a_box_whose_line_was_deleted_is_a_missing_text() -> None:
@@ -198,15 +265,18 @@ def test_places_are_compared_as_drawn() -> None:
 
 
 def test_an_id_changed_by_hand_is_shown_with_the_ids() -> None:
-    """글이 같으면 "[격리] ↔ [격리]"로는 무엇이 다른지 알 수 없다."""
-    from_ko, _ = check_both(KO, KO.replace("n4", "q4"))
-
-    assert from_ko[0] == ("pair_flowchart_boxes", "block", {"mine": "n4[격리]", "other": "q4[격리]", "lost": "[격리], 적합한가? → 격리 (아니오)"})
-
+    """다른 것이 id뿐이면 "[Quarantine] ↔ [격리]"는 맞는 번역으로 읽힌다 — 무엇이 다른지 id로 보인다."""
     ours, theirs = make_sides(KO, EN.replace("n4", "q4"))
     [issue] = check_pairs(theirs, ours)
-    assert dict(issue.args) == {"mine": "[Quarantine]", "other": "[격리]", "lost": "[Quarantine], Pass? → Quarantine (No)"}  # 이쪽 글이 사라진다고 알린다
+    assert dict(issue.args) == {"mine": "q4 [Quarantine]", "other": "n4 [격리]", "lost": "[Quarantine], Pass? → End (Yes), Pass? → Quarantine (No)"}
     assert [found.code for found in check_pairs(fix_shape(theirs, ours), ours)] == ["pair_flowchart_text"]
+
+    from_ko, _ = check_both(KO, KO.replace("n4", "q4"))  # 번역하기 전의 사본 — 같은 글이 다시 들어오니 지워지는 글이 없다
+    assert from_ko[0] == ("pair_flowchart_boxes", "block", {"mine": "n4 [격리]", "other": "q4 [격리]", "lost": ""})
+
+    # 같은 글의 상자 사이라 이름이 같은 화살표도
+    twins = 'flowchart TD\n    n1["확인"]\n    n2["확인"]\n    n3["확인"]\n    '
+    assert check_both(twins + "n1 --> n2", twins + "n1 --> n3")[0][0][2]["mine"] == "n1 [확인] → n2 [확인]"
 
 
 def test_an_unreadable_side_rests_the_pair_checks() -> None:
@@ -276,9 +346,9 @@ def test_the_fix_tells_every_text_it_deletes() -> None:
     [issue] = check_pairs(theirs, ours)
     fixed = fix_shape(theirs, ours)
 
-    assert dict(issue.args) == {"mine": "[Quarantine]", "other": "—", "lost": "[Quarantine], Pass? → Quarantine (No)"}
-    assert "Quarantine" not in fixed.parsed.source and "No" not in fixed.parsed.source
-    assert check_pairs(fixed, ours) == []
+    assert dict(issue.args) == {"mine": "[Quarantine]", "other": "—", "lost": "[Quarantine], Pass? → End (Yes), Pass? → Quarantine (No)"}
+    assert not [text for text in ("Quarantine", "Yes", "No") if text in fixed.parsed.source]
+    assert list_found(check_pairs(fixed, ours)) == [("pair_flowchart_text", "warn", {"boxes": '"예"'})]
 
 
 def test_there_is_no_fix_when_the_result_would_be_too_long_to_open_again() -> None:
@@ -406,11 +476,11 @@ def test_what_the_drawing_dialog_does_on_one_side_is_followed_without_losing_tex
 
 
 def edit_like_the_dialog(rng: random.Random, chart: Flowchart) -> Flowchart:
-    """그리기 창의 고침 몇 번 — flow-model.ts의 insertBoxOnArrow(답은 앞 화살표에 남는다) · addNextBox · 종류 · 방향."""
+    """그리기 창의 고침 몇 번 — flow-model.ts의 insertBoxOnArrow(답은 앞 화살표에 남는다) · addNextBox · 방향, 종류는 한 상자만(이어진 두 상자의 종류가 함께
+    바뀌면 번호가 엇갈린 것과 가릴 수 없어 묻는다)."""
     boxes, arrows, direction = list(chart.boxes), list(chart.arrows), chart.direction
-    for _ in range(rng.randint(1, 4)):
+    for action in rng.sample(("insert", "insert", "insert", "next", "next", "kind", "direction"), rng.randint(1, 4)):
         new = Box(f"x{len(boxes)}", rng.choice(("process", "decision", "terminal")), "새 상자")
-        action = rng.choice(("insert", "insert", "next", "kind", "direction"))
         if action == "insert":
             at = rng.randrange(len(arrows))
             arrow = arrows[at]
@@ -420,11 +490,60 @@ def edit_like_the_dialog(rng: random.Random, chart: Flowchart) -> Flowchart:
             boxes.append(new)
             arrows.append(Arrow(rng.choice(boxes[:-1]).id, new.id, rng.choice(("", "새 답"))))
         elif action == "kind":
-            at = rng.randrange(len(boxes))
+            at = rng.randrange(len(chart.boxes))
             boxes[at] = replace(boxes[at], kind=new.kind)
         else:
             direction = "LR" if direction == "TD" else "TD"
     return Flowchart(direction, tuple(boxes), tuple(arrows))
+
+
+HAND_IDS = ["Weigh", "Dry", "QA", "step_1", "Mix-2", "n1", "n2", "A", "b3"]  # 앞 다섯은 낱말, 뒤 넷은 자리 표시
+HAND_TEXTS = {"en": ["Weigh it", "Dry", "Sign", "Pass?", "Weigh", "OK"], "ko": ["칭량한다", "건조", "서명", "맞나?", "Weigh", "OK"]}
+
+
+def write_by_hand(rng: random.Random, lang: str) -> str:
+    """손으로 쓴 흐름도 — 맨 id · id를 그대로 적은 글 · 따옴표 없는 글 · 공백뿐인 글 · 상자를 화살표 줄에서 적은 것이 섞인다."""
+
+    def write_box(box_id: str) -> str:
+        text = rng.choice(HAND_TEXTS[lang])
+        form = rng.choice(("{id}", "{id}", "{id}", '{id}["{id}"]', '{id}["{text}"]', "{id}[{text}]", '{id}{{"{text}"}}', '{id}[" "]', '{id}["&nbsp;"]'))
+        return form.format(id=box_id, text=text)
+
+    ids = rng.sample(HAND_IDS, rng.randint(1, 6))
+    lines = [f"    {write_box(box_id)}" for box_id in ids if rng.random() < 0.7]
+    for _ in range(rng.randint(1, 6)):
+        label = rng.choice(("", "", '|"{}"|', "|{}|", '|" "|', '|"&nbsp;"|')).format(rng.choice(HAND_TEXTS[lang]))
+        lines.append(f"    {rng.choice(ids)} -->{label} {rng.choice(ids)}")
+    rng.shuffle(lines)
+    return "\n".join([f"flowchart {rng.choice(('TD', 'LR'))}", *lines])
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_flowcharts_written_by_hand_agree_after_the_fix(seed: int) -> None:
+    """쓰개가 쓴 글에는 없는 꼴 — id가 곧 글인 상자를 빈 글로 보면 고침이 묻지도 않고 지웠다."""
+    rng = random.Random(seed)
+    fixed_count = 0
+    for _ in range(150):
+        ours, theirs = make_sides(write_by_hand(rng, "ko"), write_by_hand(rng, "en"))
+        found = [issue for issue in check_pairs(theirs, ours) if issue.code in SHAPE_CODES]
+        if not found:
+            continue
+        [issue] = found
+
+        fixed = fix_shape(theirs, ours)
+
+        assert not [left for left in check_pairs(fixed, ours) if left.code in SHAPE_CODES], theirs.parsed.source
+        before, after = list_shown_texts(read_chart(theirs)), list_shown_texts(read_chart(fixed))
+        gone = Counter(before) - Counter(after)
+        assert count_names(str(issue.args.get("lost", ""))) == gone.total(), (theirs.parsed.source, issue.args)
+        fixed_count += 1
+    assert fixed_count > 100
+
+
+def list_shown_texts(chart: Flowchart) -> list[tuple[str, str]]:
+    """그림에 찍히는 글 가운데 사람의 글 — (화살표면 나가는 상자, 글). 공백뿐인 글과 자리 표시 id는 뺀다."""
+    boxes = [("", box.text) for box in chart.boxes if box.text != box.id or box.id in HAND_IDS[:5]]
+    return [(place, text) for place, text in (*boxes, *((arrow.source, arrow.text) for arrow in chart.arrows)) if text.strip()]
 
 
 # --- 글 ---------------------------------------------------------------------------------------------------
