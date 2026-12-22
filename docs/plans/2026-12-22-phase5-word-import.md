@@ -125,12 +125,13 @@
 
 ## 5. 스텝
 
-W0 ∥ W1 → W2 → W3 ∥ W4 ∥ W5 → W6 ∥ W7 → W8 → W9. W4는 4단계(흐름도 쓰기 함수)가 main에 있어야 한다. W2가 도는 동안 메인 세션이 API 계약 `docs/architecture/word-import-api.md`와 문구(`rule.import_*` · `import.*` en · ko)를 먼저 굳혀 커밋한다 — W5 · W6 · W7이 같은 문구 파일을 함께 고치지 않게. 스모크 · 화면 확인은 메인 세션이 W6 · W7 · W8 뒤와 끝에.
+W0 ∥ W1 → W2 → W1b ∥ W3 ∥ W4 → W5 → W6 ∥ W7 → W8 → W9. W4는 4단계(흐름도 쓰기 함수)가 main에 있어야 한다. W2가 도는 동안 메인 세션이 API 계약 `docs/architecture/word-import-api.md`와 문구(`rule.import_*` · `import.*` en · ko)를 먼저 굳혀 커밋한다 — W5 · W6 · W7이 같은 문구 파일을 함께 고치지 않게. 스모크 · 화면 확인은 메인 세션이 W6 · W7 · W8 뒤와 끝에.
 
 | 스텝 | 브랜치 | 맡김 | 한 문장 |
 |---|---|---|---|
 | W0 | `fix/import-dialect-gaps` | sonnet | 들여온 문서가 걸리는 방언 · 규칙의 틈을 메운다 |
 | W1 | `feat/word-reader` | sonnet | docx를 구조 나무로 안전하게 읽는다 |
+| W1b | `fix/word-worker-data-only` | sonnet | 자식과 부모가 JSON만 주고받고, 기한이 어떤 자식에게도 통한다 |
 | W2 | `feat/word-blocks` | opus | 나무를 한 언어 방언 원문으로 바꾸고 잃은 것을 보고한다 |
 | W3 | `feat/word-pairs` | opus | 두 언어 Word를 짝 표지가 같은 두 원문으로 가른다 |
 | W4 | `feat/word-flow` | sonnet | 도형 흐름도를 Mermaid 초안으로 옮긴다 |
@@ -148,6 +149,14 @@ W0 ∥ W1 → W2 → W3 ∥ W4 ∥ W5 → W6 ∥ W7 → W8 → W9. W4는 4단계
 - `package` · `numbering` · `revisions` · `drawing` · `reader` · `worker`. 시제품 `wordtree.py`를 이 꼴로 나눠 옮긴다. 시험 도우미 `tests/word/docx_factory.py`(sop-archivist에서 복사, 표준 라이브러리만) · 실사례 꼴 일곱 `tests/word/shapes.py`(시제품 `gen_shapes.py`).
 - 시험: sop-archivist의 `test_sop_docx_reader` · `_revisions` · `_signals` · `_figure_size` · `_drawing` · `test_sop_worker`에서 아랫단에 걸리는 것 — 안전 zip(항목 수 · 비율 · 경로 · 크기 속임) · 번호(물려받은 수준 · 다시 시작 · 형식) · 변경 추적 · 첨자 · 숨긴 글 · 링크 · 각주 · 연결선 id · 묶음 속 사진 · DTD 세 꼴 거절 · 시간 초과 · 자식이 죽음 · 로그에 글 없음 · 표준 파서를 부르는 자리는 `parse_xml`뿐.
 - 끝: pytest · ruff.
+
+### W1b `fix/word-worker-data-only` (sonnet) — W2 뒤, W5 앞
+W1을 합칠 때 자동 보안 검토가 든 넷이다. 지금은 부르는 라우트가 없어 드러난 길이 아니지만, W5가 남이 올린 파일에 쓰기 전에 끝낸다.
+- **피클을 없앤다**: 경계를 넘는 것은 W2의 `ImportDraft`(글 · 보고 · 그림 바이트)뿐이라 크기를 재며 읽는 머리 JSON + 그림 덩이로 바꾼다. 되살릴 때 칸마다 꼴을 본다. 그림 크기 목록은 개수 상한 · 0 이상의 정수만 · 남은 한도를 하나씩 빼며 받는다.
+- **깨끗한 환경으로 띄운다**: `subprocess.Popen([sys.executable, "-I", …], env=허용 목록, start_new_session=True)` — 띄운 뒤 지우는 지금 방식은 `/proc/<pid>/environ`에 처음 값이 남는다.
+- **기한은 자식이 죽는 것에 기대지 않는다**: 파이프를 막히지 않는 읽기 + 단조 시계로 읽고, 끝낼 때는 묶음째(`os.killpg`) 죽인다. 손자 프로세스가 파이프를 쥐고 있어도 부모는 기한에 돌아온다.
+- `reader.py` `_FieldStack.add_code`는 더한 뒤 자른다(`(code + text)[:MAX_FIELD_CODE_CHARS]`), 링크 주소는 `separate`에서 한 번만 읽어 둔다.
+- 시험: 음수 · 100만 개 크기 목록 · 손자가 파이프를 쥔 자식 · 자식의 `/proc/self/environ`(리눅스에서만) · 긴 필드 코드. 끝: pytest · ruff.
 
 ### W2 `feat/word-blocks` (opus)
 - `text` · `clauses` · `tables` · `blocks` · `markdown` · `audit` · `convert`(한 언어). D54~D57 · D60 · D64 · D68, 머리 칸 읽기(머리말 → 표지 표 → 파일 이름).
