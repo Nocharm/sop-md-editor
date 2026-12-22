@@ -10,7 +10,7 @@ import pytest
 from app.word import types
 
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "app" / "word"
-# 방언 원문을 쓰고 되읽는 층(W2)은 방언 핵심까지만 들인다 — 그것도 순수하다. W4가 흐름도 모듈을 쓰게 되면 여기에 더한다
+# 방언 원문을 쓰고 되읽는 층(W2)과 도형 흐름도(W4 flow.py, app.dialect.flowchart)는 방언까지만 들인다 — 그것도 순수하다
 ALLOWED_APP_PREFIXES = ("app.word", "app.dialect")
 BANNED_MODULES = ("xml.dom", "xml.sax", "xml.etree.cElementTree", "lxml", "defusedxml", "xmlrpc", "marshal", "shelve")
 # 이름을 바꿔 들이는 길(from … import parse as p, ZipFile as Z)까지 import 자리에서 막는다 — 호출 이름만 보면 별명에 속는다

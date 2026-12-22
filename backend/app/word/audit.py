@@ -35,7 +35,8 @@ REPORT_LEVELS: Mapping[str, str] = {
     "image_unusable": MUST,  # 쓸 수 없는 그림(TIFF · 바깥에 연결된 그림) — 자리만 두었다
     "image_cropped": MUST,  # Word에서 자른 그림 — 자르기 전 그림이 들어간다
     "marks_on_picture_lost": MUST,  # 사진 위에 얹은 도형 — 글만 남았다(count = 도형 수)
-    "graphic_lost": MUST,  # 도형 · 차트 — 자리와 글만 남았다
+    "graphic_lost": MUST,  # 도형 · 차트 — 자리와 글만 남았다(흐름도로 읽히면 flow_draft, 그 밖에 자리를 못 찾은 글도 이것)
+    "flow_draft": MUST,  # 도형 흐름도를 Mermaid 초안으로 바꿨다 — 상자 · 화살표 · 짐작한 선 · 못 이은 선 수가 글이다(D63)
     "textbox_placed": MUST,  # 글상자의 글을 그 문단 뒤에 두었다
     "clause_out_of_order": MUST,  # 차례가 맞지 않아 조항으로 받지 않은 번호
     "value_not_clause": MUST,  # 단위가 붙어 조항으로 받지 않은 번호

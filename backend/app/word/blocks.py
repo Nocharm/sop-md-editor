@@ -12,6 +12,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 
+from app.dialect.flowchart.labels import list_labels
+from app.dialect.flowchart.types import Flowchart
 from app.word.clauses import (
     APPENDIX_RE,
     LINE_LETTER_RE,
@@ -40,6 +42,7 @@ from app.word.tables import (
     read_band,
     read_node_text,
 )
+from app.word.flow import FlowDraft, find_flows
 from app.word.text import (
     EMPTY_TITLE,
     Finding,
@@ -108,7 +111,8 @@ class Block:
     image: Piece | None = None  # figure
     captions: list[list[Piece]] = field(default_factory=list)  # figure — 언어마다 하나
     texts: list[str] = field(default_factory=list)  # place — 도형 안 글
-    drawings: list[ShapeDrawing] = field(default_factory=list)  # place — 흐름도로 옮길 재료(W4)
+    drawings: list[ShapeDrawing] = field(default_factory=list)  # place — 흐름도로 옮기지 못한 도형 그림
+    flow: Flowchart | None = None  # place — 도형 흐름도를 옮긴 초안(W4). 있으면 texts는 그 상자 · 화살표 글
     is_auto_numbered: bool = False  # 글에 보이는 번호가 Word 글에는 없다(자동 번호)
     list_key: tuple[str, ...] = ()  # 번호를 이어 세는 목록
     scope: int = 0  # 같은 칸 · 글상자 안인가 — 목록은 그 안에서만 이어진다
@@ -151,6 +155,7 @@ class _Entry:
     captions: list[list[Piece]] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)
     drawings: list[ShapeDrawing] = field(default_factory=list)
+    flow: Flowchart | None = None
     children: list["_Entry"] = field(default_factory=list)  # group
     grid: Grid | None = None  # group — 닫을 때의 표
     keys: list["_Entry"] = field(default_factory=list)  # group — 이 가운데 조항이 있어야 연다(비면 늘 연다)
@@ -268,8 +273,23 @@ class _Collector:
             return [_Entry("place", lang=lang, findings=part.findings)]
         return self._read_drawings(part.drawings, lang)
 
-    def _read_drawings(self, drawings: list[ShapeDrawing], lang: str) -> list[_Entry]:
-        """도형 그림 — 흐름도로 옮기는 것은 W4다. 여기서는 자리와 도형 안 글을 남기고, 도형 묶음 속 사진은 그림으로 꺼낸다."""
+    def _read_drawings(self, drawings: list[ShapeDrawing], lang: str, *, as_flow: bool = True) -> list[_Entry]:
+        """도형 그림 — 흐름도로 읽히면 초안으로(flow.py), 아니면 자리와 도형 안 글을 남기고 도형 묶음 속 사진은 그림으로 꺼낸다. 표 칸 안은 줄이라 흐름도로 두지 않는다."""
+        found = find_flows(drawings) if as_flow else [drawings]
+        if not any(isinstance(item, FlowDraft) for item in found):
+            return self._read_plain_drawings(drawings, lang)
+        out: list[_Entry] = []
+        for item in found:
+            if not isinstance(item, FlowDraft):
+                out.extend(self._read_plain_drawings(item, lang))
+                continue
+            texts = [label.text for label in list_labels(item.chart)]
+            out.append(_Entry("place", lang=lang, texts=texts, flow=item.chart, findings=[Finding("flow_draft", item.get_report_text())]))
+            if item.rest:  # 흐름도에 자리를 못 찾은 글 — 사라지지 않게 글로 둔다
+                out.append(_Entry("place", lang=lang, texts=list(item.rest), findings=[Finding("graphic_lost", " / ".join(item.rest), len(item.rest))]))
+        return out
+
+    def _read_plain_drawings(self, drawings: list[ShapeDrawing], lang: str) -> list[_Entry]:
         findings: list[Finding] = []
         texts: list[str] = []
         images: list[Piece] = []
@@ -530,7 +550,7 @@ class _Collector:
                 elif part.kind == "lost":
                     lines.append([Piece("image")])
                 else:
-                    for entry in self._read_drawings(part.drawings, ""):
+                    for entry in self._read_drawings(part.drawings, "", as_flow=False):
                         findings.extend(entry.findings)
                         lines.append([entry.image or Piece("image")] if not entry.texts else make_pieces(f"〔{' / '.join(entry.texts)}〕"))
         return lines, inserted, lifted
@@ -722,7 +742,7 @@ class _Assembler:
 
     def _add_object(self, entry: _Entry) -> None:
         block = Block(
-            entry.kind, entry.lang, table=entry.table, image=entry.image, captions=entry.captions, texts=entry.texts, drawings=entry.drawings,
+            entry.kind, entry.lang, table=entry.table, image=entry.image, captions=entry.captions, texts=entry.texts, drawings=entry.drawings, flow=entry.flow,
         )
         tracker = self._get_tracker(entry.scope)
         if entry.mark is not None and entry.kind == "figure":
