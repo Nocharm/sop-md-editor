@@ -1,9 +1,10 @@
-// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12) and the Directory sync tab (step 13) on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13) and the review round (phase 3, steps 14-17) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
 // Step 12 also needs the backend started with APP_BACKUP_DIR=./smoke-backups (relative to backend/).
 // Step 13 also needs the fake HR server (backend/scripts/fake_hr_server.py, port 9787) and the backend started with N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token (HR_SYNC_ENABLED stays off).
+// Steps 14-17 also need the fake SMTP server (backend/scripts/fake_smtp_server.py, port 9788, --out ./smoke-mail) and the backend started with SMTP_HOST=127.0.0.1 SMTP_PORT=9788 MAIL_FROM=sop@example.test MAIL_DOMAIN=example.test APP_PUBLIC_URL=http://localhost:3787 — step 14 reads the request mail from that folder (SMOKE_MAIL_DIR overrides the folder).
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1)
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -680,6 +681,302 @@ async function step13AdminDirectorySync() {
   await byId(page, "directory-orphans-empty").waitFor();
 }
 
+// ---------- phase 3: review (steps 14-17) — one new document that dev.admin owns and qa.member reviews ----------
+
+const MAIL_DIR = process.env.SMOKE_MAIL_DIR ? resolve(process.env.SMOKE_MAIL_DIR) : join(REPO_ROOT, "backend", "smoke-mail"); // the fake SMTP server's --out folder (backend/scripts/fake_smtp_server.py)
+const MAIL_WAIT_MS = 40_000; // the backend sends from a 15 s loop
+const REVIEW_TITLE = "Review SOP " + RUN_TAG;
+const REVIEW_DOC_NO = "SOP-RVW-" + RUN_TAG;
+const REVIEW_SENTENCE = "Wash hands with **warm** water before gowning."; // a bold run inside the sentence the suggestion picks one word from
+const REVIEW_SECOND = "Record the result in the logbook.";
+const REVIEW_REPLACEMENT = "dressing";
+const review = { docId: 0, revId: 0, dueOn: "", admin: null, adminPage: null, qa: null, suggestionId: 0, commentId: 0, generalId: 0 };
+
+function formatKstDate(daysFromNow) {
+  return new Date(Date.now() + daysFromNow * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" }); // en-CA prints YYYY-MM-DD
+}
+
+function reviewEditorUrl() {
+  return BASE_URL + "/documents/" + review.docId + "/revisions/" + review.revId;
+}
+
+async function readApi(context, loginId, path) {
+  const response = await context.request.get(BASE_URL + path, { headers: { "X-Dev-User": loginId } });
+  assert(response.ok(), "GET " + path + " answered " + response.status());
+  return response.json();
+}
+
+function readReviewThreads(context, loginId) {
+  return readApi(context, loginId, "/api/revisions/" + review.revId + "/review/threads").then((view) => view.threads);
+}
+
+// the mail files hold bytes as the server sent them: headers with RFC 2047 words, a quoted-printable (or base64) UTF-8 body
+function decodeQuoted(text) {
+  return Buffer.from(text.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString("utf8");
+}
+
+function decodeHeader(text) {
+  return text
+    .replace(/(=\?utf-8\?[bq]\?[^?]*\?=)\s+(?==\?utf-8\?)/gi, "$1") // words that were folded apart join back
+    .replace(/=\?utf-8\?([bq])\?([^?]*)\?=/gi, (_, kind, data) => (kind.toLowerCase() === "b" ? Buffer.from(data, "base64").toString("utf8") : decodeQuoted(data.replace(/_/g, " "))));
+}
+
+function parseMail(raw) {
+  const text = raw.toString("latin1");
+  const split = /\r?\n\r?\n/.exec(text);
+  const head = split ? text.slice(0, split.index) : text;
+  const body = split ? text.slice(split.index + split[0].length) : "";
+  const headers = new Map();
+  for (const line of head.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) {
+    const colon = line.indexOf(":");
+    if (colon > 0) headers.set(line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim());
+  }
+  const encoding = (headers.get("content-transfer-encoding") ?? "").toLowerCase();
+  const decoded = encoding === "quoted-printable" ? decodeQuoted(body) : encoding === "base64" ? Buffer.from(body, "base64").toString("utf8") : Buffer.from(body, "latin1").toString("utf8");
+  return { to: headers.get("x-envelope-to") ?? headers.get("to") ?? "", subject: decodeHeader(headers.get("subject") ?? ""), body: decoded };
+}
+
+function readMails() {
+  if (!existsSync(MAIL_DIR)) return [];
+  return readdirSync(MAIL_DIR)
+    .filter((name) => name.endsWith(".eml"))
+    .sort()
+    .map((name) => ({ name, ...parseMail(readFileSync(join(MAIL_DIR, name))) }));
+}
+
+async function waitForMail(isWanted) {
+  const deadline = Date.now() + MAIL_WAIT_MS;
+  for (;;) {
+    const found = readMails().filter(isWanted);
+    if (found.length > 0) return found;
+    if (Date.now() > deadline) {
+      const hint = existsSync(MAIL_DIR) ? "the folder " + MAIL_DIR + " holds " + readMails().length + " other mail(s)" : "there is no folder " + MAIL_DIR + " — is the fake SMTP server running with --out ./smoke-mail (see scripts/README.md)?";
+      throw new Error("no review request mail for " + REVIEW_TITLE + " within " + MAIL_WAIT_MS / 1000 + " s: " + hint);
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+  }
+}
+
+// a real mouse drag over one word of the review document (a double click would not test the anchor the way a reviewer's hand does)
+async function dragSelectWord(page, word) {
+  const box = await page.evaluate((needle) => {
+    const root = document.querySelector('[data-testid="review-doc"]');
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.data.indexOf(needle);
+      if (at < 0) continue;
+      node.parentElement.scrollIntoView({ block: "center" });
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + needle.length);
+      const rect = range.getBoundingClientRect(); // measured after the scroll
+      return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2 };
+    }
+    return null;
+  }, word);
+  assert(box !== null, "the review document has no text " + JSON.stringify(word));
+  await page.mouse.move(box.left + 0.5, box.y);
+  await page.mouse.down();
+  await page.mouse.move((box.left + box.right) / 2, box.y, { steps: 5 });
+  await page.mouse.move(box.right - 0.5, box.y, { steps: 5 });
+  await page.mouse.up();
+  const picked = await page.evaluate(() => window.getSelection()?.toString() ?? "");
+  assert(picked === word, "the drag picked " + JSON.stringify(picked) + ", expected " + JSON.stringify(word));
+}
+
+async function waitThreadCards(page, count) {
+  await page.waitForFunction((wanted) => document.querySelectorAll("article[data-thread-id]").length === wanted, count);
+}
+
+async function step14ReviewRound() {
+  const context = await openUser("dev.admin");
+  review.admin = context;
+  const page = await context.newPage();
+  review.adminPage = page;
+  state.page = page;
+  await page.goto(BASE_URL + "/");
+  await byId(page, "new-doc-open").click();
+  await byId(page, "new-doc-modal").waitFor();
+  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
+  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
+  await byId(page, "new-doc-lang-ko").check();
+  await byId(page, "new-doc-title").fill(REVIEW_TITLE);
+  await byId(page, "new-doc-submit").click();
+  await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
+  const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
+  assert(found, "no document / revision id in " + page.url());
+  review.docId = Number(found[1]);
+  review.revId = Number(found[2]);
+  await byId(page, "editor-source").waitFor();
+  await waitAttribute(page, "revision-state", "data-state", "draft");
+
+  // header filled (step 17 freezes this document) and two paragraphs: one with a bold run inside the sentence, one plain
+  const source = await readServerSource(context, "dev.admin", review.revId);
+  const filled = source.replace(/^doc_no: ""/m, 'doc_no: "' + REVIEW_DOC_NO + '"').replace(/^rev: ""/m, 'rev: "1"');
+  assert(filled.includes(REVIEW_DOC_NO) && /^rev: "1"/m.test(filled), "the skeleton has no empty doc_no / rev line to fill");
+  await replaceEditorText(page, filled.replace(/\s*$/, "") + "\n\n## 4.1 Gowning\n\n" + REVIEW_SENTENCE + "\n\n" + REVIEW_SECOND + "\n");
+  const saved = await readServerSource(context, "dev.admin", review.revId);
+  assert(saved.includes("**warm** water before gowning.") && saved.includes(REVIEW_SECOND), "the review paragraphs were not saved");
+
+  // round dialog: find qa.member by name, due date, message left as the default text -> save as a draft
+  review.dueOn = formatKstDate(3);
+  await byId(page, "revision-more").click();
+  await byId(page, "round-open-menu").click();
+  await byId(page, "round-dialog").waitFor();
+  await byId(page, "round-reviewer-search").fill("qa.member");
+  await byId(page, "round-reviewer-option-qa.member").click();
+  await byId(page, "round-reviewer-qa.member").waitFor();
+  await byId(page, "round-due").fill(review.dueOn);
+  await byId(page, "round-save-draft").click();
+  await byId(page, "round-dialog").waitFor({ state: "detached" });
+  await waitAttribute(page, "review-round-chip", "data-state", "draft");
+  await shoot(page, "14a-round-draft");
+
+  // send it from the round summary of the comments column
+  await byId(page, "editor-round-chip").click();
+  await byId(page, "round-send").click();
+  await waitAttribute(page, "review-round-chip", "data-state", "open");
+  const chip = await byId(page, "editor-round-chip").innerText();
+  assert(/R1/.test(chip), "the round chip does not say R1: " + chip);
+  const overview = await readApi(context, "dev.admin", "/api/revisions/" + review.revId + "/review");
+  assert(overview.rounds[0]?.no === 1 && overview.rounds[0].state === "open" && overview.rounds[0].due_on === review.dueOn, "the server round is " + JSON.stringify(overview.rounds[0]));
+  assert(overview.rounds[0].reviewers.map((entry) => entry.person.login_id).join() === "qa.member", "the reviewer is not qa.member");
+
+  // one request mail for qa.member: this review's title in the subject, the review page link and the due date in the body
+  const mails = await waitForMail((mail) => mail.subject.includes(REVIEW_TITLE) && /^qa\.member@/.test(mail.to));
+  assert(mails.length === 1, "expected one request mail for qa.member, found " + mails.length);
+  const link = "/documents/" + review.docId + "/revisions/" + review.revId + "/review";
+  assert(mails[0].body.includes(link), "the mail body has no link to " + link + ": " + mails[0].body.slice(0, 300));
+  assert(mails[0].body.includes(review.dueOn), "the mail body does not say the due date " + review.dueOn);
+}
+
+async function step15ReviewComment() {
+  const context = await openUser("qa.member");
+  review.qa = context;
+  const page = await context.newPage();
+  state.page = page;
+  await page.goto(BASE_URL + "/");
+  await byId(page, "review-request-" + review.revId).click(); // the home "Review requests" row
+  await page.waitForURL((url) => url.pathname === "/documents/" + review.docId + "/revisions/" + review.revId + "/review");
+  await byId(page, "review-doc").getByText("Wash hands with").first().waitFor();
+  await byId(page, "review-guide").waitFor();
+
+  // a suggestion on one word of the sentence that holds the bold run
+  await dragSelectWord(page, "gowning");
+  await byId(page, "review-toolbar").waitFor();
+  await byId(page, "review-toolbar-suggest").click();
+  assert((await byId(page, "review-compose-quote").innerText()).trim() === "gowning", "the suggestion form does not quote the picked word");
+  await byId(page, "review-compose-suggestion").fill(REVIEW_REPLACEMENT);
+  await byId(page, "review-compose-submit").click();
+  await byId(page, "review-compose").waitFor({ state: "detached" });
+  await waitThreadCards(page, 1);
+
+  // a comment on a word of the other paragraph
+  await dragSelectWord(page, "logbook");
+  await byId(page, "review-toolbar").waitFor();
+  await byId(page, "review-toolbar-comment").click();
+  await byId(page, "review-compose-body").fill("Name the logbook in full.");
+  await byId(page, "review-compose-submit").click();
+  await byId(page, "review-compose").waitFor({ state: "detached" });
+  await waitThreadCards(page, 2);
+
+  // a comment on the whole document
+  await byId(page, "review-general-add").click();
+  await byId(page, "review-compose-body").fill("Add the revision history.");
+  await byId(page, "review-compose-submit").click();
+  await byId(page, "review-compose").waitFor({ state: "detached" });
+  await waitThreadCards(page, 3);
+  await shoot(page, "15a-three-cards");
+
+  const threads = await readReviewThreads(context, "qa.member");
+  const suggestion = threads.find((thread) => thread.kind === "suggestion");
+  const comment = threads.find((thread) => thread.kind === "comment" && thread.quote === "logbook");
+  const general = threads.find((thread) => thread.kind === "comment" && thread.anchor.state === "general");
+  assert(threads.length === 3 && suggestion && comment && general, "the server threads are " + JSON.stringify(threads.map((thread) => [thread.kind, thread.quote, thread.anchor.state])));
+  assert(suggestion.quote === "gowning" && suggestion.suggestion_text === REVIEW_REPLACEMENT && suggestion.anchor.state === "ok", "the suggestion is " + JSON.stringify([suggestion.quote, suggestion.suggestion_text, suggestion.anchor.state]));
+  assert(comment.anchor.state === "ok", "the comment anchor is " + comment.anchor.state);
+  review.suggestionId = suggestion.id;
+  review.commentId = comment.id;
+  review.generalId = general.id;
+  for (const id of [suggestion.id, comment.id, general.id]) await byId(page, "review-card-" + id).waitFor();
+}
+
+async function step16ReviewAccept() {
+  const page = review.adminPage;
+  state.page = page;
+  const context = review.admin;
+  await page.goto(reviewEditorUrl());
+  await byId(page, "editor-source").waitFor();
+  await byId(page, "revision-state").waitFor();
+  await byId(page, "editor-side-threads").click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="editor-thread-count"]')?.textContent?.trim() === "3");
+  const card = (id) => "review-card-" + id;
+  const sourceNow = () => readServerSource(context, "dev.admin", review.revId);
+
+  // type one character at the end and accept at once: the accept saves what was typed first, so both must be in the text and on the server
+  await focusEditorEnd(page);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Z");
+  await byId(page, "review-action-accept-" + review.suggestionId).click();
+  await waitAttribute(page, card(review.suggestionId), "data-state", "accepted");
+  await waitSaveState(page, ["idle"]);
+  let editor = byId(page, "editor-source").locator(".cm-content");
+  await editor.getByText(REVIEW_REPLACEMENT).first().waitFor();
+  let text = await readEditorText(page);
+  assert(text.includes(REVIEW_REPLACEMENT) && text.includes("Z") && !text.includes("gowning"), "the editor text lacks the accepted suggestion or the typed letter");
+  let server = await sourceNow();
+  assert(server.includes("**warm** water before " + REVIEW_REPLACEMENT + ".") && /\nZ/.test(server) && !server.includes("gowning"), "the server source lacks the accepted suggestion or the typed letter");
+  await shoot(page, "16a-accepted");
+
+  // take it back: the original word is in the text and on the server again, the card is open, the typed letter stayed
+  await byId(page, "review-action-unaccept-" + review.suggestionId).click();
+  await waitAttribute(page, card(review.suggestionId), "data-state", "open");
+  await waitSaveState(page, ["idle"]);
+  await editor.getByText("gowning").first().waitFor();
+  text = await readEditorText(page);
+  assert(text.includes("gowning") && !text.includes(REVIEW_REPLACEMENT) && text.includes("Z"), "the editor text did not go back to the original word");
+  server = await sourceNow();
+  assert(server.includes("before gowning.") && !server.includes(REVIEW_REPLACEMENT) && /\nZ/.test(server), "the server source did not go back to the original word");
+
+  // accept again, then close one comment
+  await byId(page, "review-action-accept-" + review.suggestionId).click();
+  await waitAttribute(page, card(review.suggestionId), "data-state", "accepted");
+  await waitSaveState(page, ["idle"]);
+  assert((await sourceNow()).includes("before " + REVIEW_REPLACEMENT + "."), "the second accept did not reach the server");
+  await byId(page, "review-action-resolve-" + review.commentId).click();
+  await waitAttribute(page, card(review.commentId), "data-state", "resolved");
+  const threads = await readReviewThreads(context, "dev.admin");
+  const states = Object.fromEntries(threads.map((thread) => [thread.id, thread.state]));
+  assert(states[review.suggestionId] === "accepted" && states[review.commentId] === "resolved" && states[review.generalId] === "open", "the thread states are " + JSON.stringify(states));
+}
+
+async function step17ReviewFreezeWarning() {
+  const page = review.adminPage;
+  state.page = page;
+  await byId(page, "revision-action-freeze").click();
+  const handle = await page.waitForFunction(() => {
+    if (document.querySelector('[data-testid="freeze-open-threads-dialog"]')) return "warning";
+    if (document.querySelector('[data-testid="freeze-blocked"]')) return "blocked";
+    return document.querySelector('[data-testid="revision-state"]')?.getAttribute("data-state") === "frozen" ? "frozen" : false;
+  });
+  const outcome = await handle.jsonValue();
+  if (outcome === "blocked") throw new Error("the freeze is blocked by the checks: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 300));
+  assert(outcome === "warning", "the freeze went through without asking about the open comment");
+  await page.waitForFunction(() => document.querySelector('[data-testid="freeze-open-threads-count"]')?.textContent?.trim() === "1");
+  await shoot(page, "17a-freeze-open-comments");
+  await byId(page, "freeze-open-threads-confirm").click();
+  await waitAttribute(page, "revision-state", "data-state", "frozen");
+
+  // the freeze event keeps the ids of the comments left open, and the open round closed because of it
+  const events = await readApi(review.admin, "dev.admin", "/api/revisions/" + review.revId + "/events");
+  const freeze = events.find((event) => event.kind === "freeze");
+  assert(freeze, "no freeze event: " + JSON.stringify(events.map((event) => event.kind)));
+  assert(JSON.stringify(freeze.payload.open_thread_ids) === JSON.stringify([review.generalId]), "the freeze event lists " + JSON.stringify(freeze.payload.open_thread_ids) + ", expected [" + review.generalId + "]");
+  const overview = await readApi(review.admin, "dev.admin", "/api/revisions/" + review.revId + "/review");
+  assert(overview.rounds[0]?.state === "closed" && overview.rounds[0].closed_reason === "frozen", "the round is " + JSON.stringify([overview.rounds[0]?.state, overview.rounds[0]?.closed_reason]));
+}
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -694,6 +991,10 @@ const STEPS = [
   [11, "two-set-pdf", step11TwoSetPdf],
   [12, "admin-backups", step12AdminBackups],
   [13, "admin-directory-sync", step13AdminDirectorySync],
+  [14, "review-round", step14ReviewRound],
+  [15, "review-comment", step15ReviewComment],
+  [16, "review-accept", step16ReviewAccept],
+  [17, "review-freeze-warning", step17ReviewFreezeWarning],
 ];
 
 async function main() {
