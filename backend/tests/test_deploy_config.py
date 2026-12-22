@@ -102,3 +102,19 @@ def test_nginx_gives_the_hr_sync_routes_time_for_both_feeds() -> None:
         assert value.endswith("s") and int(value[:-1]) > needed, f"{name} {value} must exceed {needed}s (nginx/default.conf)"
     # 나머지는 /api/와 같아야 한다 — nginx는 이웃 location의 proxy_set_header · add_header를 물려받지 않는다
     assert [item for item in hr_sync if item[0] not in TIMEOUT_DIRECTIVES] == [item for item in api if item[0] not in TIMEOUT_DIRECTIVES]
+
+
+def test_backend_mounts_the_deploy_folders_certs_read_only_and_git_ignores_it() -> None:
+    # SMTP_CA_FILE=/certs/<파일> — 사설 CA는 서버 배포 폴더에 손으로 두고(저장소 · 배포가 건드리지 않는다) 컨테이너는 읽기만 한다
+    assert "./certs:/certs:ro" in load_compose()["services"]["backend"]["volumes"]
+    assert "certs/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    copied = re.search(r"for item in ([a-z\- .]+); do", (ROOT / "ci" / "deploy.sh").read_text(encoding="utf-8"))
+    assert copied is not None and "certs" not in copied.group(1).split(), "ci/deploy.sh must not delete certs/ when it copies the code"
+
+
+def test_compose_gives_the_mail_ints_and_bools_the_settings_default_as_a_blank_fallback() -> None:
+    environment = load_compose()["services"]["backend"]["environment"]
+    assert environment["SMTP_PORT"] == "${SMTP_PORT:-25}"
+    assert environment["SMTP_SECURITY"] == "${SMTP_SECURITY:-none}"
+    assert environment["SMTP_ALLOW_PLAINTEXT_AUTH"] == "${SMTP_ALLOW_PLAINTEXT_AUTH:-false}"
+    assert environment["REVIEW_DIGEST_MINUTES"] == "${REVIEW_DIGEST_MINUTES:-30}"
