@@ -9,6 +9,8 @@ import type { Issue } from "@/lib/api-preview";
 import { describeCheck, groupChecks, readLostText } from "@/lib/check-model";
 import { useT } from "@/lib/i18n";
 
+import { DraftsInPairs } from "./drafts-in-pairs";
+
 const SEVERITY_CLASS: Record<Issue["severity"], string> = {
   block: "border-danger text-danger",
   warn: "border-warn text-warn",
@@ -20,9 +22,10 @@ interface CheckPanelProps {
   canFix: boolean; // 쓸 수 있는 원문일 때만 고치기 단추 — 서버 판정 can_write와 자동 저장의 읽기 전용을 따른다
   onSelect: (issue: Issue) => void;
   onFix: (issue: Issue) => void;
+  onOpenPairs: ((blockId: string) => void) | null; // 짝 보기의 그 문단으로 — 한 언어뿐이면 null
 }
 
-export function CheckPanel({ id, checks, canFix, onSelect, onFix }: CheckPanelProps) {
+export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }: CheckPanelProps) {
   const t = useT();
   const { block, warn } = groupChecks(checks);
   const ordered = [...block, ...warn];
@@ -38,6 +41,7 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix }: CheckPanelPr
       className="max-h-[60vh] w-[min(36rem,calc(100vw-7rem))] overflow-auto rounded-md border border-line bg-surface shadow-lg"
     >
       <h2 className="sticky top-0 border-b border-line bg-surface px-3 py-2 text-sm font-semibold">{t("check-panel.title")}</h2>
+      <DraftsInPairs checks={checks} onOpen={onOpenPairs} />
       {ordered.length === 0 ? (
         <p data-testid="check-empty" className="px-3 py-2 text-sm text-ink-3">
           {t("check-panel.empty")}
