@@ -59,7 +59,7 @@ npm install; npm run dev
 npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
 ```
 
-브라우저 스모크(한 언어 한 바퀴, 여덟 단계): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend와 frontend를 띄운 뒤. 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
+브라우저 스모크(열두 단계 — 한 언어 한 바퀴 · 두 언어 · 관리 백업 탭): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend(`APP_BACKUP_DIR=./smoke-backups` 필요 — 12단계)와 frontend를 띄운 뒤. 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
 
 ## 배포
 

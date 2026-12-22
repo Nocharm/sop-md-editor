@@ -615,7 +615,11 @@ async function step12AdminBackups() {
   await waitAttribute(page, "backups-state", "data-state", "ready");
   const row = byId(page, "backups-row-" + SMOKE_DUMP_NAME);
   await row.waitFor();
-  assert(/2026/.test(await row.innerText()), "the dump row shows no time: " + (await row.innerText()));
+  // size and time are checked in their own spans — the row text also holds the file name, which contains 2026
+  const sizeText = (await byId(page, "backups-size-" + SMOKE_DUMP_NAME).innerText()).trim();
+  assert(sizeText === SMOKE_DUMP_BYTES.length + " B", "the dump row size is " + JSON.stringify(sizeText) + ", expected " + SMOKE_DUMP_BYTES.length + " B");
+  const timeText = (await byId(page, "backups-time-" + SMOKE_DUMP_NAME).innerText()).trim();
+  assert(/\d{4}/.test(timeText) && /\d{1,2}:\d{2}/.test(timeText), "the dump row time is " + JSON.stringify(timeText) + ", expected a date and a time");
 
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: TIMEOUT_MS }), byId(page, "backups-download-" + SMOKE_DUMP_NAME).click()]);
   assert(download.suggestedFilename() === SMOKE_DUMP_NAME, "the downloaded file is named " + download.suggestedFilename());

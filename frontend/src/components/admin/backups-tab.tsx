@@ -6,25 +6,19 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatAge, findBatchRunAt, formatBytes } from "@/lib/admin-model";
 import { describeApiError } from "@/lib/api";
-import { fetchBackupFile, listBackups, listBatchRuns, requestBackup, type BackupFile } from "@/lib/api-admin";
+import { fetchBackupFile, requestBackup, type BackupFile } from "@/lib/api-admin";
 import { formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
-import { useApiResource } from "@/lib/use-api-resource";
+import { useBackups } from "@/lib/use-backups";
 import { useFileSave } from "@/lib/use-file-save";
-import { useIntervalWhile } from "@/lib/use-interval";
 
-const POLL_MS = 3000; // 요청이 남아 있는 동안 목록을 다시 읽는 간격
 const JOB_DB_BACKUP = "db_backup"; // backend app/backups.py JOB_DB_BACKUP
-
-function loadBackupsView() {
-  return Promise.all([listBackups(), listBatchRuns()]);
-}
 
 export function BackupsTab() {
   const t = useT();
   const [lang] = useLang();
   const saveFile = useFileSave();
-  const { data, error, isLoading, reload } = useApiResource("admin-backups", loadBackupsView);
+  const { data, error, isLoading, isFetching, reload } = useBackups();
   const [actionError, setActionError] = useState<unknown>(null);
   const [isRequesting, setIsRequesting] = useState(false);
   const [busyName, setBusyName] = useState<string | null>(null);
@@ -32,7 +26,6 @@ export function BackupsTab() {
   const list = data?.[0] ?? null;
   const runs = data?.[1] ?? [];
   const hasPending = list?.pending != null;
-  useIntervalWhile(hasPending, POLL_MS, reload);
 
   async function handleRun() {
     setActionError(null);
@@ -58,7 +51,7 @@ export function BackupsTab() {
     setBusyName(null);
   }
 
-  const canRun = list?.state === "ready" && !hasPending && !isRequesting;
+  const canRun = list?.state === "ready" && !hasPending && !isRequesting && !isFetching; // 요청 뒤 다시 읽은 답이 올 때까지 — 답 전의 낡은 자료는 pending이 없어 켜져 보인다
   const lastSuccess = findBatchRunAt(runs, JOB_DB_BACKUP, "success");
   const lastFailure = findBatchRunAt(runs, JOB_DB_BACKUP, "failure");
 
@@ -70,7 +63,8 @@ export function BackupsTab() {
       {list ? (
         <>
           <div className="flex flex-wrap items-center gap-3">
-            <p data-testid="backups-state" data-state={list.state} className="min-w-0 flex-1 text-sm text-ink-2">
+            <p data-testid="backups-state" data-state={list.state} role={list.state === "stale" ? "alert" : undefined}
+              className={`min-w-0 flex-1 text-sm ${list.state === "stale" ? "text-danger" : "text-ink-2"}`}>
               {t(`admin.backups.state.${list.state}`)}
             </p>
             <Button data-testid="backups-run" disabled={!canRun} onClick={handleRun}>
@@ -99,9 +93,18 @@ export function BackupsTab() {
               {list.files.map((file) => (
                 <li key={file.name} data-testid={`backups-row-${file.name}`} className="flex items-center gap-3 px-4 py-2">
                   <span className="min-w-0 flex-1 truncate font-mono text-sm">{file.name}</span>
-                  <span className="text-xs text-ink-3">{formatBytes(file.size)}</span>
-                  <span className="text-xs text-ink-3">{formatDateTime(file.modified_at, lang)}</span>
-                  <Button data-testid={`backups-download-${file.name}`} disabled={busyName === file.name} onClick={() => handleDownload(file)}>
+                  <span data-testid={`backups-size-${file.name}`} className="text-xs text-ink-3">
+                    {formatBytes(file.size)}
+                  </span>
+                  <span data-testid={`backups-time-${file.name}`} className="text-xs text-ink-3">
+                    {formatDateTime(file.modified_at, lang)}
+                  </span>
+                  <Button
+                    data-testid={`backups-download-${file.name}`}
+                    aria-label={t("admin.backups.download-file", { name: file.name })}
+                    disabled={busyName !== null}
+                    onClick={() => handleDownload(file)}
+                  >
                     {t("admin.backups.download")}
                   </Button>
                 </li>
