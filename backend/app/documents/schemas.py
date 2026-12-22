@@ -1,7 +1,7 @@
 """문서 API 입출력 꼴 — 글 위치는 UTF-16 code unit(브라우저 · CodeMirror와 같다)."""
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
@@ -78,6 +78,17 @@ class SourceMetaOut(BaseModel):
     updated_by: str
 
 
+class ActiveRoundOut(BaseModel):
+    no: int
+    state: Literal["draft", "open"]
+    due_on: date | None
+
+
+class RevisionReviewOut(BaseModel):
+    round: ActiveRoundOut | None  # 지금 검토 차수 — 초안은 여닫을 수 있는 사람(판의 작성자 · 관리자)에게만
+    open_counts: dict[str, int]  # 판에 있는 언어마다 열린 의견 수
+
+
 class RevisionOut(BaseModel):
     id: int
     document: DocumentRefOut
@@ -92,6 +103,7 @@ class RevisionOut(BaseModel):
     sources: list[SourceMetaOut]
     actions: list[RevisionAction]  # 서버 판정(list_revision_actions) — 화면은 이것만 보고 판 단추를 그린다
     addable_langs: list[Lang]  # 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다
+    review: RevisionReviewOut
 
 
 class DocumentOut(BaseModel):

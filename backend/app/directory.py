@@ -1,15 +1,19 @@
-"""Employee and department reads — search for the people picker, department list."""
+"""Employee and department reads — search for the people picker (by department too), rows for a set of login ids, department list."""
 # 출처: sop-archivist backend/app/routers/directory.py (2026-12-21 복사 후 수정)
 
-from sqlalchemy import select
+from collections.abc import Collection
+
+from sqlalchemy import Select, String, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Department, Employee
 
 
-async def find_employees(session: AsyncSession, q: str, limit: int) -> list[Employee]:
-    """재직자 검색 — login_id · name · korean_name에 대소문자 없이 포함(비우면 전체)."""
+async def find_employees(session: AsyncSession, q: str, limit: int, dept_code: str | None = None) -> list[Employee]:
+    """재직자 검색 — login_id · name · korean_name에 대소문자 없이 포함(비우면 전체). dept_code가 있으면 그 부서와 아래 부서 사람만."""
     stmt = select(Employee).where(Employee.active.is_(True))
+    if dept_code is not None:
+        stmt = stmt.where(Employee.dept_code.in_(_select_department_tree(dept_code)))
     needle = q.strip()
     if needle:
         # autoescape: q의 % _ 를 패턴이 아닌 글자로 취급한다
@@ -19,6 +23,21 @@ async def find_employees(session: AsyncSession, q: str, limit: int) -> list[Empl
             | Employee.korean_name.icontains(needle, autoescape=True)
         )
     return list((await session.scalars(stmt.order_by(Employee.login_id).limit(limit))).all())
+
+
+def _select_department_tree(dept_code: str) -> Select[tuple[str]]:
+    """그 부서와 아래 부서의 코드. UNION(ALL이 아니라)이 이미 본 코드를 버려, 상위 부서가 고리를 이뤄도 멈춘다."""
+    tree = select(literal(dept_code, String).label("code")).cte("department_tree", recursive=True)
+    children = select(Department.dept_code).join(tree, Department.parent_dept_code == tree.c.code)
+    return select(tree.union(children).c.code)
+
+
+async def load_employees(session: AsyncSession, login_ids: Collection[str]) -> dict[str, Employee]:
+    """로그인 id들의 직원 행을 한 번에 — 떠난 사람도, 행이 없는 id는 빠진다."""
+    if not login_ids:
+        return {}
+    rows = await session.scalars(select(Employee).where(Employee.login_id.in_(login_ids)))
+    return {employee.login_id: employee for employee in rows}
 
 
 async def get_active_employee(session: AsyncSession, login_id: str) -> Employee | None:
