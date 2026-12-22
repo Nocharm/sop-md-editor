@@ -399,6 +399,16 @@ def test_cells_a_person_translated_stay_in_a_mostly_untranslated_table(client: T
     assert "저울" not in model.asked[0] and "| Balance | word" in read_body(client, ids)
 
 
+def test_an_untranslated_table_keeps_every_cell_a_person_filled_in(client: TestClient, model: FakeModel) -> None:
+    head, rest = "{#b-t001}\n| 항목 | 기준 | 비고 |\n|---|---|---|\n", "| 세척 | 적합 | 사용한 뒤에 정제수로 세척하고 건조한 다음 기록한다 |\n"
+    ko = head + "| 원료 | 해당 없음 |  |\n| 용량 | 5 리터 | 매일 사용 전에 점검한다 |\n" + rest
+    ids = make_revision(client, ko, head + "| Material | N/A | See note 1 |\n| Volume | 5 L | 매일 사용 전에 점검한다 |\n" + rest)
+
+    assert list_failed(post_draft(client, ids, ["b-t001"])) == {}
+    assert model.asked == [["항목", "기준", "비고", "매일 사용 전에 점검한다", "세척", "적합", "사용한 뒤에 정제수로 세척하고 건조한 다음 기록한다"]]
+    assert "| Material | N/A | See note 1 |\n| Volume | 5 L | word word word word |\n" in read_body(client, ids)
+
+
 # --- 그사이 바뀐 글 ----------------------------------------------------------------------------------------------------------------
 
 

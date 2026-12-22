@@ -84,6 +84,60 @@ def test_a_table_keeps_its_grid_and_merges() -> None:
     assert [[(cell.text, cell.colspan, cell.rowspan) for cell in row if not cell.covered] for row in grid.rows][2] == [("20 minutes", 2, 1), ("word word\nword", 1, 1)]
 
 
+FILLER = "".join(f"| %s {n} | %s | %s |\n" for n in range(1, 6))
+
+
+@pytest.mark.parametrize(
+    ("lang", "theirs", "ours", "expected", "filler"),
+    [
+        (
+            "en",
+            "| 원료 | 해당 없음 |  |\n| 용량 | 5 리터 | 매일 확인한다 |\n| 시간 | 3 시간 | HPLC |\n| 표시창 | 예 | 확인한다 |\n| 온도 | 15 | 25 |\n| 세척 | 없음 | 10 mg |\n",
+            "| Material | N/A | See note 1 |\n| Volume | 5 L | Check 매일 before use |\n| Time | 3 h | HPLC system |\n| Display | Y | 확인했다 |\n| Temp. | 15 °C (59 °F) | 30 |\n| 세척 | 없음 |  |\n",
+            "| Material | N/A | See note 1 |\n| Volume | 5 L | Check 매일 before use |\n| Time | 3 h | HPLC system |\n| Display | Y | [new] |\n| Temp. | 15 °C (59 °F) | 30 |\n| [new] | [new] | 10 mg |\n",
+            FILLER % (("단계", "적합", "사용한 뒤에 정제수로 세척하고 건조한 다음 기록서에 기록한다") * 5),
+        ),
+        (
+            "ko",
+            "| MTX | Not applicable | 1 |\n| V-101 | 5 liters | PP or PE |\n| tR | 3 hours | HPLC system |\n| LCD | Yes | Check it |\n| pH | 15 | 25 |\n| Cleaning | None of it | 10 mg |\n",
+            "| MTX-1 | N/A | - |\n| V-102 | 5 L | PP/PE |\n| tR, k' | 3 h | HPLC |\n| LCD 2 | Y | Check them |\n| pH 7 | 15 °C (59 °F) | 30 |\n| Cleaning | None of it |  |\n",
+            "| MTX-1 | N/A | - |\n| V-102 | 5 L | PP/PE |\n| tR, k' | 3 h | HPLC |\n| LCD 2 | Y | [new] |\n| pH 7 | 15 °C (59 °F) | 30 |\n| [new] | [new] | 10 mg |\n",
+            FILLER % (("Step", "Passed all", "Wash it with purified water, dry it and write that down in the record") * 5),
+        ),
+    ],
+    ids=["into-english", "into-korean"],
+)
+def test_no_cell_a_person_wrote_is_replaced_or_emptied(lang: str, theirs: str, ours: str, expected: str, filler: str) -> None:
+    """The Korean table has no Hangul yet — with one syllable in it the whole table counts as someone's (find_untranslated)."""
+    head = "{#b-t001}\n| A | B | C |\n|---|---|---|\n"
+    mine, other = make_side(lang, head + ours + filler), make_side("ko" if lang == "en" else "en", head + theirs + filler)
+    [target] = find_targets(mine, other).values()
+
+    plan = plan_insert(mine, other, [translate(target, "[new]")])
+
+    assert plan.inserted == ("b-t001",) and f"|---|---|---|\n{expected}|" in plan.side.parsed.source
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_random_tables_only_change_where_the_rule_allows_it(seed: int) -> None:
+    rng = random.Random(seed)
+    pool = ["", "10", "15 °C", "N/A", "-", "Check it", "Check 매일", "매일 확인", "해당 없음", "5 리터", "5 L", "HPLC", "HPLC로 확인", "예", "Y", "**매일** 확인", ":icon[goggles] 매일"]
+    changed = 0
+    for _ in range(120):
+        rows = [[(rng.choice(pool), rng.choice(pool)) for _ in range(3)] for _ in range(4)]
+        rows = [[(theirs, theirs if rng.random() < 0.3 else ours) for ours, theirs in row] for row in rows]
+        texts = ["{#b-t001}\n" + "\n".join(["| 가 | 나 | 다 |\n|---|---|---|", *("| " + " | ".join(cell[side] for cell in row) + " |" for row in rows)]) + "\n" for side in (0, 1)]
+        other, mine = make_side("ko", texts[0]), make_side("en", texts[1])
+        plan = plan_insert(mine, other, [translate(target, "new") for target in find_targets(mine, other).values()])
+        after = [[cell.strip() for cell in line.strip("|").split("|")] for line in plan.side.parsed.source.split("{#b-t001")[1].split("\n")[3:7]]
+        for row, new_row in zip(rows, after, strict=True):
+            for (theirs, ours), new in zip(row, new_row, strict=True):
+                may_change = not ours or ours == theirs or (re.search("[가-힣]", ours) and not re.search("[A-Za-z]", ours.replace(":icon[goggles]", "")))
+                assert may_change or new == ours, (theirs, ours, new)
+                changed += new != ours
+    assert changed > 200
+
+
 def test_a_flowchart_keeps_its_box_ids_arrows_and_places() -> None:
     mine, other = make_side("en", RICH_KO), make_side("ko", RICH_KO)
 

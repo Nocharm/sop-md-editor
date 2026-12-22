@@ -186,7 +186,7 @@ def _place_draft(mine: PairSide, other: PairSide, draft: Draft, anchors: Mapping
 def _build_text_edits(
     segments: Sequence[Segment], spots: Sequence[Segment], texts: Mapping[int, str], kept: AbstractSet[int] = frozenset()
 ) -> list[TextEdit]:
-    """조각마다 이쪽 자리의 글을 — 옮긴 글이 없는 조각은 다른 언어의 글로 맞춘다(사본을 만든 뒤 저쪽의 "15"가 "10"이 됐을 수 있다). kept는 사람이 옮긴 글이라 그대로 둔다."""
+    """조각마다 이쪽 자리의 글을 — 옮긴 글이 없는 조각은 다른 언어의 글로 맞춘다(빈 칸의 "10 mg", 저쪽이 비운 칸의 옛 사본). kept는 사람이 쓴 글이라 그대로 둔다."""
     edits: list[TextEdit] = []
     for number, (segment, spot) in enumerate(zip(segments, spots, strict=True)):
         if number in kept:

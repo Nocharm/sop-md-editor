@@ -53,6 +53,11 @@ def has_translatable_text(text: str, lang: str) -> bool:
     return _HANGUL_RE.search(text) is None and (bool(_list_english_words(text)) or _CAPS_WORD_RE.search(text) is not None)
 
 
+def has_letters(text: str, lang: str) -> bool:
+    """`lang`의 글자가 하나라도 있는가 — en은 로마자, ko는 한글."""
+    return (_LATIN_RE if lang == "en" else _HANGUL_RE).search(_compose(text)) is not None
+
+
 def is_wrong_lang_text(text: str, lang: str) -> bool:
     """이 글이 `lang`(en · ko)으로 쓰이지 않은 듯한가(영어 쪽 표는 has_untranslated_row로). en: 한글 낱말이 있음, 또는 한글은 한 글자뿐인데 로마자가
     없음("예" · "끝" — 흐름도의 짧은 글). ko: 한글이 하나도 없는데 보통 영어 낱말이 `MIN_LATIN_WORDS` 이상 — SOP · QA · GMP 같은 약어, 문서 번호, 단위,

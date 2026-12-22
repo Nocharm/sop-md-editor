@@ -66,6 +66,16 @@ def test_the_language_the_document_was_made_in_is_not_rewritten_from_its_own_cop
     assert find_targets("", english, to_lang="ko") == {"b-p001": (False, (0,))}  # a block it never had may still be drafted
 
 
+@pytest.mark.parametrize("created", ["ko", "en"])
+def test_what_stands_in_the_original_language_is_never_replaced_whatever_language_it_is_in(created: str) -> None:
+    english, korean = "Guideline on the validation of analytical methods. {#b-p001}\n", "분석법 밸리데이션에 대한 지침서이다. {#b-p001}\n"
+    original, copy = (english, korean) if created == "ko" else (korean, english)  # a title the author left in the other language, and what the other side made of it
+    sides = {created: original, "en" if created == "ko" else "ko": copy}
+
+    assert find_targets(sides["ko"], sides["en"], to_lang=created, created_lang=created) == {}
+    assert list(find_targets(sides["ko"], sides["en"], to_lang="en" if created == "ko" else "ko", created_lang=created)) == ["b-p001"]
+
+
 def test_nothing_is_translated_from_a_draft_nobody_has_confirmed() -> None:
     assert find_targets("저울을 확인한다. {#b-p001 .ai-draft}\n", "") == {}
 
@@ -77,8 +87,15 @@ def test_cells_a_person_translated_are_kept_even_in_a_mostly_untranslated_table(
     sides = make_side("en", en), make_side("ko", ko)
     [target] = list_targets(*sides, created_lang="ko", rules=RULES).values()
 
-    assert target.kept == {3}  # "Scale"
-    assert target.asked == (0, 1, 2, 4, 5, 6, 8)  # "10" is an old copy of a cell that now has words, "20" has none
+    assert target.kept == {3, 4, 7}  # "Scale", and the numbers — someone may have corrected them
+    assert target.asked == (0, 1, 2, 5, 6, 8)
+
+
+def test_a_table_with_nothing_left_but_what_a_person_wrote_is_not_a_target() -> None:
+    ko = "{#b-t001}\n| 매일 20 mL로 세척한다 | 5 리터 |\n|---|---|\n"
+
+    assert find_targets(ko, "{#b-t001}\n| 매일 10 mL로 세척한다 | 5 L |\n|---|---|\n") == {}  # the check still warns about the Korean left in it
+    assert find_targets(ko, "{#b-t001}\n| 매일 10 mL로 세척한다 |  |\n|---|---|\n") == {"b-t001": (True, (1,))}  # the empty cell still can be filled
 
 
 @pytest.mark.parametrize(("name", "to_lang", "expected"), [("목적", "en", "Purpose"), ("적용  범위", "en", "Scope"), ("Procedures", "ko", "절차"), ("PURPOSE", "ko", "목적")])

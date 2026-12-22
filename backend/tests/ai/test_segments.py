@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.ai.segments import is_same_shape, is_translated, match_segments, needs_translation, read_segments, strip_opaque
+from app.ai.segments import Segment, can_replace, is_same_shape, match_segments, needs_translation, read_segments, strip_opaque
 from app.pairs import build_pair_side
 from tests.pairs import make_side
 
@@ -178,9 +178,40 @@ def test_only_pieces_with_something_to_translate_are_sent(text: str, to_en: bool
     assert (needs_translation(text, "en"), needs_translation(text, "ko")) == (to_en, to_ko)
 
 
-def test_a_piece_someone_already_translated_is_told_from_an_old_copy() -> None:
-    assert is_translated("10 min", "en") and is_translated("Balance", "en") and is_translated("저울", "ko")
-    assert not any((is_translated("10분", "en"), is_translated("15", "en"), is_translated("", "en"), is_translated("Balance", "ko"), is_translated("`code`", "en")))
+@pytest.mark.parametrize(
+    ("lang", "ours", "theirs", "expected"),
+    [
+        ("en", "", "매일 확인한다", True),  # empty
+        ("en", "매일 확인한다", "매일 확인한다", True),  # the copy
+        ("en", "HPLC로 확인", "HPLC로 확인", True),
+        ("en", "10 mg", "10 mg", True),
+        ("en", "매일 확인한다", "매주 확인한다", True),  # an old copy: not a letter of English in it
+        ("en", ":icon[goggles] 15분<br>[기준서](https://a.b/c)", "20분", True),  # keys and addresses are not words
+        ("en", "Check daily", "매일 확인한다", False),
+        ("en", "Check 매일 before use", "매일 사용 전에 확인한다", False),
+        ("en", "HPLC로 확인", "HPLC로 매일 확인", False),  # could be a copy, could be someone's — left to the person
+        ("en", "N/A", "해당 없음", False),
+        ("en", "5 L", "5 리터", False),
+        ("en", "Y", "예", False),
+        ("en", "15", "10", False),  # someone may have corrected it
+        ("en", "15", "10분", False),
+        ("en", "-", "해당 없음", False),
+        ("en", "See note 1", "", False),
+        ("ko", "", "Check daily", True),
+        ("ko", "Check daily", "Check daily", True),
+        ("ko", "Check daily", "Check weekly", True),
+        ("ko", "매일 확인", "Check daily", False),
+        ("ko", "매일 Check", "Check daily", False),
+        ("ko", "N/A", "Not applicable", False),  # both languages write it so
+        ("ko", "5 L", "5 liters", False),
+        ("ko", "HPLC", "HPLC system", False),
+        ("ko", "15", "10", False),
+    ],
+)
+def test_a_text_is_replaced_only_when_it_is_empty_the_same_or_all_in_the_other_language(lang: str, ours: str, theirs: str, expected: bool) -> None:
+    mine, other = (Segment("cell", text, text, 0, len(text)) for text in (ours, theirs))
+
+    assert can_replace(mine, other, lang) is expected
 
 
 def test_long_hostile_text_is_read_in_linear_time() -> None:

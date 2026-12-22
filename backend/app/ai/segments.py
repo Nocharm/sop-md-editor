@@ -12,12 +12,11 @@ from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.labels import FlowLabel, list_labels
 from app.dialect.positions import TracedText, trace_block
 from app.pairs.check import PairBlock, PairSide
-from app.pairs.wrong_lang import has_translatable_text
+from app.pairs.wrong_lang import has_letters, has_translatable_text
 from app.templates.numbering import PARAGRAPH_CLAUSE_MIN_DEPTH, read_clause_number
 
 SegmentKind = Literal["heading", "text", "cell", "caption", "label"]  # 프롬프트 translate.md의 kind와 같은 낱말
 _LINE_KINDS: dict[str, SegmentKind] = {"heading": "heading", "para": "text", "figure": "caption"}
-_LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
 # 옮기지 않는 조각 — 아이콘 · 코드 글 · 링크 주소 · <br>과 <주소> · 맨 주소. 여는 글자에서 멈추게 해 길이에 비례한다
 _OPAQUE_RE = re.compile(r":icon\[[^\[\]]*\]|`[^`]*`|\]\([^()\[\]]*\)|<[^<>\s]+>|https?://\S+")
 # 마크다운이 글자로 푸는 참조 — 파서의 entity 규칙과 같은 꼴(세미콜론이 있고 자릿수가 정해져 있다 — 끝없는 숫자를 int로 읽지 않는다)
@@ -58,12 +57,13 @@ def needs_translation(text: str, to_lang: str) -> bool:
     return has_translatable_text(strip_opaque(text), to_lang)
 
 
-def is_translated(text: str, lang: str) -> bool:
-    """이미 `lang`으로 쓴 글인가 — 한국어는 한글이 있음, 영어는 한글 없이 로마자 낱말이 있음. "15"처럼 낱말이 없는 글은 아니다(옛 사본의 수일 수 있다)."""
-    shown = strip_opaque(text)
-    if lang == "ko":
-        return has_translatable_text(shown, "en")
-    return not has_translatable_text(shown, "en") and _LATIN_WORD_RE.search(shown) is not None
+def can_replace(ours: Segment, theirs: Segment, lang: str) -> bool:
+    """표 · 흐름도에서 이쪽(lang)의 이 글을 바꿔 써도 되는가 — 셋뿐이다: 빈 글, 다른 언어와 똑같은 글, 이쪽 언어의 글자는 하나도 없이 다른 언어로만 적힌 글(옛 사본). 그 밖은 모두 사람이
+    쓴 것이다: "N/A" · "5 L"처럼 낱말이 아닌 글도, 수만 다른 글도(고친 값일 수 있고, 다르면 pair_numbers가 그 행에 알린다)."""
+    if not ours.text or ours.text == theirs.text:
+        return True
+    shown = strip_opaque(ours.text)
+    return has_translatable_text(shown, lang) and not has_letters(shown, lang)
 
 
 def strip_opaque(text: str) -> str:
