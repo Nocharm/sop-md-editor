@@ -13,12 +13,12 @@ from app.dialect import to_utf16_edits
 from app.documents.models import RevisionSource
 from app.documents.schemas import TextEditOut
 from app.documents.service import PRINT_LANGS, load_revision
-from app.review.anchors import Anchor, ApplyFailure, ResolvedAnchor, build_suggestion_edits, resolve_anchor
+from app.review.anchors import Anchor, AppliedSuggestion, ApplyFailure, ResolvedAnchor, build_suggestion_edits, can_revert, resolve_anchor
 from app.review.blocks import ReviewSource, build_review_source
 from app.review.context import ReviewContext, find_followed_ids, load_context, load_messages
 from app.review.models import ReviewMessage, ReviewThread
 from app.review.schemas import AppliedOut, MessageOut, ThreadAnchorOut, ThreadOriginOut, ThreadOut, ThreadsOut
-from app.review.threads import AppliedChange, load_thread, read_anchor
+from app.review.threads import AppliedChange, is_too_long, load_thread, read_anchor, read_applied
 from app.review.views import People, load_people, read_time
 
 _STATE_ORDER = {"general": 0, "ok": 1, "stale": 2}  # 문서 전체는 맨 앞, 낡은 것은 맨 뒤
@@ -30,12 +30,14 @@ class _Query:
 
     anchor: Anchor
     suggestion: str | None  # 열린 제안만 — 서버가 넣을 수 있는지 본다
+    applied: AppliedSuggestion | None  # 받은 제안만 — 받은 글이 그대로 있는지 본다
 
 
 @dataclass(frozen=True)
 class _Placed:
     anchor: ThreadAnchorOut
     apply_blocked: ApplyFailure | None
+    is_revertable: bool
 
 
 async def load_threads_out(session: AsyncSession, revision_id: int, login_id: str, lang: str | None) -> ThreadsOut:
@@ -123,10 +125,10 @@ def _build_thread_out(
         round_no=round_no,
         anchor=placed.anchor,
         quote=thread.quote,
-        suggestion_text=thread.suggestion_text,
+        suggestion_text=thread.suggestion_text if thread.kind == "suggestion" else None,
         apply_blocked=placed.apply_blocked,
         is_applied=thread.is_applied,
-        origin=_build_origin_out(origin) if origin is not None else None,
+        origin=_build_origin_out(thread, origin) if origin is not None else None,
         created_by=people[thread.created_by],
         created_at=as_kst(thread.created_at),
         closed_by=people[thread.closed_by] if thread.closed_by else None,
@@ -142,19 +144,25 @@ def _build_thread_out(
             )
             for message in messages
         ],
-        actions=access.list_thread_actions(thread, is_applicable=placed.apply_blocked is None),
+        actions=access.list_thread_actions(thread, is_applicable=placed.apply_blocked is None, is_revertable=placed.is_revertable),
     )
 
 
-def _build_origin_out(origin: ReviewThread) -> ThreadOriginOut:
-    """받은 제안이면 넣은 글까지, "반영함"으로 닫은 의견이면 고른 글만 — 손으로 고친 글은 제안과 다를 수 있다."""
+def _build_origin_out(follow_up: ReviewThread, origin: ReviewThread) -> ThreadOriginOut:
+    """받은 제안이면 넣은 글까지(취소했으면 넣었던 글), "반영함"으로 닫은 의견이면 고른 글만 — 손으로 고친 글은 제안과 다를 수 있다."""
     suggestion = origin.suggestion_text if origin.state == "accepted" else None
-    return ThreadOriginOut(thread_id=origin.id, lang=origin.lang, quote=origin.quote, suggestion_text=suggestion)
+    return ThreadOriginOut(
+        thread_id=origin.id,
+        lang=origin.lang,
+        quote=origin.quote,
+        suggestion_text=follow_up.suggestion_text if follow_up.is_undone else suggestion,
+        is_undone=follow_up.is_undone,
+    )
 
 
 def _read_query(thread: ReviewThread) -> _Query:
     is_open_suggestion = thread.kind == "suggestion" and thread.state == "open"
-    return _Query(read_anchor(thread), thread.suggestion_text if is_open_suggestion else None)
+    return _Query(read_anchor(thread), thread.suggestion_text if is_open_suggestion else None, read_applied(thread))
 
 
 def _place_threads(source: str | ReviewSource, queries: Mapping[int, _Query]) -> dict[int, _Placed]:
@@ -164,13 +172,20 @@ def _place_threads(source: str | ReviewSource, queries: Mapping[int, _Query]) ->
 
 def _place_thread(review: ReviewSource, query: _Query) -> _Placed:
     resolved = resolve_anchor(review, query.anchor)
-    blocked: ApplyFailure | None = None
-    if query.suggestion is not None:
-        if resolved.state != "ok":
-            blocked = "stale"
-        elif build_suggestion_edits(resolved, query.suggestion) is None:
-            blocked = "markup"
-    return _Placed(_build_anchor_out(review, query.anchor, resolved), blocked)
+    blocked = _find_apply_failure(review, resolved, query.suggestion) if query.suggestion is not None else None
+    is_revertable = query.applied is not None and can_revert(review, query.applied)
+    return _Placed(_build_anchor_out(review, query.anchor, resolved), blocked, is_revertable)
+
+
+def _find_apply_failure(review: ReviewSource, resolved: ResolvedAnchor, suggestion: str) -> ApplyFailure | None:
+    """받을 수 없는 까닭 — 넣어 보지는 않는다(의견마다 다시 해석하면 목록이 느리다). 드물게 받을 때 거절될 수 있다."""
+    if resolved.state != "ok":
+        return "stale"
+    edits = build_suggestion_edits(resolved, suggestion)
+    if edits is None:
+        return "markup"
+    length = len(review.parsed.source)
+    return "too_long" if is_too_long(length, length + sum(len(edit.text) - (edit.end - edit.start) for edit in edits)) else None
 
 
 def _build_anchor_out(review: ReviewSource, anchor: Anchor, resolved: ResolvedAnchor) -> ThreadAnchorOut:

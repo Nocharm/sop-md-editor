@@ -7,7 +7,7 @@ import httpx2
 from fastapi.testclient import TestClient
 
 from app.clock import now
-from app.review import Anchor, ReviewSource, build_anchor, build_review_source
+from app.review import CONTEXT_CHARS, Anchor, ReviewSource, build_anchor, build_review_source
 from tests.documents import FRONT, DocIds, as_user, get_source, post_doc, save_and_read, utf16_len
 
 AUTHOR = "qa.member"  # 시험 판의 작성자
@@ -102,7 +102,13 @@ def select_text(client: TestClient, ids: DocIds, quote: str, block_id: str = "b-
     review = build_review_source(get_source(client, ids, AUTHOR, lang)["source"])
     anchor, block = pick(review, quote, block_id, nth=nth), review.get_block(block_id)
     assert block is not None
-    return {"block_id": block_id, "quote": quote, "prefix": anchor.prefix, "suffix": anchor.suffix, "start": utf16_len(block.text[: anchor.start])}
+    return {
+        "block_id": block_id,
+        "quote": quote,
+        "prefix": anchor.prefix[-CONTEXT_CHARS:],
+        "suffix": anchor.suffix[:CONTEXT_CHARS],
+        "start": utf16_len(block.text[: anchor.start]),
+    }
 
 
 def post_thread(

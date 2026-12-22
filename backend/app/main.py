@@ -22,6 +22,7 @@ from app.media import router as media_router
 from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
 from app.review import router as review_router
+from app.review.mail_jobs import run_review_mail_loop
 from app.routers import admin_jobs, auth, directory, me
 from app.settings import settings
 from app.templates import router as templates_router
@@ -42,10 +43,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     hr_task = asyncio.create_task(run_hr_sync_loop()) if settings.is_hr_auto_sync_on() else None
     # 메일 보내기 — 메일이 설정됐을 때만(꺼져 있으면 쌓인 줄은 skipped로 남는다)
     mail_task = asyncio.create_task(run_mail_loop()) if settings.is_mail_configured() else None
+    review_mail_task = asyncio.create_task(run_review_mail_loop()) if settings.is_mail_configured() else None  # 요청 밖의 검토 메일 — 묶음 · 마감 전날
     try:
         yield
     finally:
-        for task in (hr_task, mail_task):
+        for task in (hr_task, mail_task, review_mail_task):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):

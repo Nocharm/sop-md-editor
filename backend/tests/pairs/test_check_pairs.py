@@ -289,10 +289,10 @@ def test_a_repeated_marker_pairs_its_first_block() -> None:
 
 
 def test_pair_checks_are_pure() -> None:
-    stdlib_ok = {"bisect", "collections", "dataclasses", "decimal", "functools", "math", "re", "typing"}
-    app_ok = {"app.dialect", "app.pairs.check", "app.pairs.numbers", "app.templates.numbering"}
+    stdlib_ok = {"bisect", "collections", "dataclasses", "decimal", "functools", "math", "re", "typing", "unicodedata"}
+    app_ok = {"app.dialect", "app.pairs.check", "app.pairs.numbers", "app.pairs.units", "app.pairs.wrong_lang", "app.templates.numbering"}
     root = pathlib.Path(__file__).resolve().parents[2] / "app" / "pairs"
-    for path in (root / name for name in ("__init__.py", "numbers.py", "check.py")):
+    for path in (root / name for name in ("__init__.py", "numbers.py", "units.py", "wrong_lang.py", "check.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
             for name in names:
