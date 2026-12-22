@@ -2,7 +2,7 @@
 
 사람은 지우지 않는다 — 피드에서 빠지거나 status가 재직이 아니면 active=false(옛 판의 작성자 이름이 남는다), 다시 오면 되살린다.
 HR 부서(source=hr)는 피드에서 빠지면 지운다 — 문서의 dept_code는 그대로라 고아 부서로 보인다(app/hr/orphans.py, 사용자 결정 2026-12-22).
-dev 행(source=dev)은 읽기만 하고 건드리지 않는다. 피드에 없거나 빈 칸은 저장된 값을 지킨다(설계 S6).
+dev 행(source=dev)은 읽기만 하고 건드리지 않는다. 피드에 없거나 빈 칸은 저장된 값을 지킨다(설계 S6) — 부서의 상위 부서만은 null이 꼭대기라 피드 값 그대로.
 """
 # 출처: sop-archivist backend/app/hr/service.py 계산 부분 (2026-12-22 복사 후 수정 — 순수 계획으로 떼고 부서 지우기를 더함)
 
@@ -27,11 +27,10 @@ EMPLOYEE_FIELDS: tuple[tuple[str, str], ...] = (
     ("korean_dept", "department_ko"),
     ("dept_code", "dept_code"),
 )
-# 부서 칸 ← 피드 칸(HrDepartmentRow 속성) — 위와 같은 규칙. 꼭대기 부서의 parentDeptCode는 null이라 새 부서는 None 그대로다
+# 부서 칸 ← 피드 칸(HrDepartmentRow 속성) — 위와 같은 규칙. 상위 부서는 여기 없다(read_department_values)
 DEPARTMENT_FIELDS: tuple[tuple[str, str], ...] = (
     ("name", "name"),
     ("name_ko", "name_ko"),
-    ("parent_dept_code", "parent_dept_code"),
     ("level", "level"),
 )
 
@@ -47,7 +46,7 @@ def _read_string_limits(model: type[Base], columns: Sequence[str]) -> dict[str, 
 
 
 _EMPLOYEE_LIMITS = _read_string_limits(Employee, ["login_id", *(column for column, _ in EMPLOYEE_FIELDS)])
-_DEPARTMENT_LIMITS = _read_string_limits(Department, ["dept_code", *(column for column, _ in DEPARTMENT_FIELDS)])
+_DEPARTMENT_LIMITS = _read_string_limits(Department, ["dept_code", "parent_dept_code", *(column for column, _ in DEPARTMENT_FIELDS)])
 
 
 def is_active_status(status: str | None) -> bool:
@@ -63,6 +62,12 @@ def read_present_values(row: object, fields: Sequence[tuple[str, str]]) -> dict[
 def read_employee_values(row: HrEmployeeRow) -> dict[str, Any]:
     """새 직원 행 · 고칠 칸의 재료 — 피드에 있는 칸 + 재직 여부."""
     return {**read_present_values(row, EMPLOYEE_FIELDS), "active": is_active_status(row.status)}
+
+
+def read_department_values(row: HrDepartmentRow) -> dict[str, Any]:
+    """새 부서 행 · 고칠 칸의 재료 — 피드에 있는 칸 + 상위 부서. parentDeptCode null은 HR에서 "꼭대기"라는 뜻이라
+    지키지 않고 그대로 쓴다(꼭대기로 옮긴 부서가 옛 상위 아래에 남지 않게 — sop-archivist와 같다)."""
+    return {**read_present_values(row, DEPARTMENT_FIELDS), "parent_dept_code": row.parent_dept_code}
 
 
 def diff_columns(current: object, values: Mapping[str, Any]) -> dict[str, Any]:
@@ -84,7 +89,7 @@ def is_storable_employee(row: HrEmployeeRow) -> bool:
 
 
 def is_storable_department(row: HrDepartmentRow) -> bool:
-    return _is_storable({"dept_code": row.dept_code, **read_present_values(row, DEPARTMENT_FIELDS)}, _DEPARTMENT_LIMITS)
+    return _is_storable({"dept_code": row.dept_code, **read_department_values(row)}, _DEPARTMENT_LIMITS)
 
 
 def pick_employee_row(rows: Sequence[HrEmployeeRow]) -> HrEmployeeRow | None:
@@ -184,7 +189,7 @@ def build_department_plan(feed: HrFeed[HrDepartmentRow], stored: Mapping[str, De
     managed_codes = sorted(code for code, department in stored.items() if department.source == SOURCE_HR)
     plan = DepartmentPlan(scanned=feed.received, skipped=skipped, managed=len(managed_codes), valid_rows=len(chosen))
     for code, row in chosen.items():
-        values = read_present_values(row, DEPARTMENT_FIELDS)
+        values = read_department_values(row)
         current = stored.get(code)
         if current is None:
             plan.creates[code] = values

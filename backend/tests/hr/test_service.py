@@ -99,6 +99,20 @@ def test_changed_fields_are_updated_and_absent_ones_kept(client: TestClient, hr:
     assert hq is not None and (hq.name, hq.name_ko, hq.level) == ("New HQ", "부서 HR-T-HQ", 1)
 
 
+def test_a_department_moved_to_the_top_loses_its_stored_parent(client: TestClient, hr: FakeHr) -> None:
+    hr.departments = [department_row("HR-T-HQ"), department_row("HR-T-QA", parentDeptCode="HR-T-HQ", level=2)]
+    hr.employees = [employee_row("hr.t1")]
+    run_sync(client)
+    hr.departments[1] = department_row("HR-T-QA", parentDeptCode=None, level=1, nameKo=None)
+
+    summary = run_sync(client)
+
+    assert summary.aborted_reason is None and summary.counts.departments_updated == 1
+    qa = run_async(client, lambda: read_department("HR-T-QA"))
+    # parentDeptCode null은 HR에서 "꼭대기"라는 뜻 — 다른 칸처럼 저장된 값을 지키면 옛 상위 부서 아래에 남는다
+    assert qa is not None and (qa.parent_dept_code, qa.level, qa.name_ko) == (None, 1, "부서 HR-T-QA")
+
+
 def test_people_who_leave_are_deactivated_never_deleted_and_come_back(client: TestClient, hr: FakeHr) -> None:
     fill_feed(hr)
     run_sync(client)
