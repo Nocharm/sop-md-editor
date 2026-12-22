@@ -7,7 +7,7 @@ from functools import lru_cache
 from app.dialect import DocTree, Issue, iter_text_nodes
 from app.pdf import FONT_COVERAGE_PATH
 
-SKIPPED_CONTROLS = frozenset("\t\n\v\f\r")  # Typst가 빈칸 · 줄바꿈으로 찍는 제어 글자 — 그 밖의 Cc(U+0001 · U+001F …)는 빈 네모로 찍혀 알린다(2026-12-21 측정)
+SKIPPED_CONTROLS = frozenset("\t\n\v\f\r\x85")  # Typst가 빈칸 · 줄바꿈으로 찍는 제어 글자(\x85 NEL은 줄바꿈) — 그 밖의 Cc(U+0001 · U+001F …)는 빈 네모로 찍혀 알린다(2026-12-21 측정)
 SKIPPED_CATEGORIES = frozenset({"Zs", "Zl", "Zp", "Cf"})  # 빈칸 · 줄 · 문단 구분과 서식 글자(ZWSP · ZWJ · BOM …) — 찍는 모양이 아니다
 
 

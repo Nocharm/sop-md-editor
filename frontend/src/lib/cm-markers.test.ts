@@ -57,6 +57,13 @@ describe("typing after a block-end marker", () => {
     expect(next.selection.main.head).toBe(2);
   });
 
+  it("keeps the cursor where the typing put it inside the moved text (closeBrackets puts it between the pair)", () => {
+    const state = EditorState.create({ doc: line, extensions: [blockMarkerExtension()] });
+    const next = state.update({ changes: { from: line.length, insert: "()" }, selection: { anchor: line.length + 1 }, userEvent: "input.type" }).state;
+    expect(next.doc.toString()).toBe("가() {#b-aaaa}");
+    expect(next.selection.main.head).toBe(2);
+  });
+
   it("moves a one-line paste the same way", () => {
     expect(typeAtEnd(line + "  ", "붙임", { userEvent: "input.paste" }).doc.toString()).toBe("가붙임 {#b-aaaa}  ");
   });

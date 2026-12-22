@@ -11,7 +11,7 @@ from app.clock import now
 from app.dialect import ICON_KEY_PATTERN
 from app.dialect.types import IconView
 from app.errors import raise_rule
-from app.media.images import ICON_TYPES, MAX_ICON_BYTES, sniff_image
+from app.media.images import ICON_TYPES, MAX_ICON_BYTES, ensure_printable_image, sniff_image
 from app.media.models import Icon
 
 
@@ -36,6 +36,7 @@ async def register_icon(session: AsyncSession, *, actor: str, key: str, name_ko:
         raise_rule(422, "image_invalid")
     if await session.get(Icon, key) is not None:
         raise_rule(409, "icon_exists")
+    await ensure_printable_image(media_type, data)  # 값싼 409 다음에 — Typst 자리를 쓰지 않게(같은 키 경합은 아래 IntegrityError가 받는다)
     icon = Icon(
         key=key, name_ko=name_ko, name_en=name_en, media_type=media_type, image=data,
         sha256=hashlib.sha256(data).hexdigest(), status="provisional", created_by=actor,

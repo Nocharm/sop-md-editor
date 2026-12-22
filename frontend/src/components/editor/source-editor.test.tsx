@@ -367,6 +367,20 @@ describe("SourceEditor — renumbering", () => {
     expect(view.state.doc.toString()).toBe("## 4 A\n## 7 B\n");
   });
 
+  it("says to press again when typing meanwhile touched lines it was going to renumber", async () => {
+    let answer: (response: Response) => void = () => {};
+    stubApi({ [RENUMBER]: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    const view = await mount({ ...SOURCE, source: "## 4 A\n## 7 B\n" });
+    await clickTestId("renumber-run");
+    await typeAt(view, 3, "1"); // "## 14 A" — 고칠 "4" 바로 앞
+    await act(async () => {
+      answer(json(200, { edits: [{ start: 3, end: 4, text: "1" }, { start: 10, end: 11, text: "2" }] }));
+    });
+    await settle();
+    expect(readTestId("renumber-note")).toBe(MESSAGES.en["editor.renumber.stale"]);
+    expect(view.state.doc.toString()).toBe("## 14 A\n## 2 B\n");
+  });
+
   it("says so when the numbers are already in order, and why renumbering failed", async () => {
     let answer = json(200, { edits: [] });
     stubApi({ [RENUMBER]: () => answer });
@@ -696,6 +710,21 @@ describe("SourceEditor — history", () => {
     expect(keys.indexOf(RESTORE)).toBeGreaterThan(keys.indexOf(SAVE));
     expect(readJsonBody(fetchMock, RESTORE)).toEqual({ snapshot_id: 12, base_version: 2 });
     expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the source read-only from the restore until the page reloads it, so no typing is lost", async () => {
+    stubApi({
+      [SNAPSHOTS]: () => json(200, [{ id: 12, version: 1, reason: "created", saved_by: "writer.one", saved_at: "2026-12-21T12:00:00+09:00" }]),
+      [EVENTS]: () => json(200, []),
+      [RESTORE]: () => json(200, { version: 3, id_edits: [], saved_at: "2026-12-21T13:06:00+09:00" }),
+    });
+    const view = await mount(SOURCE, () => {}); // 다시 읽기가 아직 오지 않은 때
+    await clickTestId("history-toggle");
+    await clickTestId("history-restore-12");
+    await clickTestId("history-restore-confirm");
+    expect(view.state.readOnly).toBe(true);
+    expect(findTestId<HTMLButtonElement>("renumber-run").disabled).toBe(true); // 고치는 단추도 같이 꺼진다 — 눌러도 아무 일이 없게 두지 않는다
+    expect(findTestId<HTMLButtonElement>("insert-heading").disabled).toBe(true);
   });
 
   it("gives no restore button when the source is not writable", async () => {

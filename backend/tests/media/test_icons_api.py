@@ -44,6 +44,13 @@ def test_register_refuses_an_svg_that_can_run_script(client: TestClient) -> None
     assert client.get("/api/icons/scripted/image", headers=as_user("qa.member")).status_code == 404
 
 
+def test_register_refuses_an_svg_the_pdf_cannot_draw(client: TestClient) -> None:
+    response = post_icon(client, "broken", data=b"<svg xmlns='http://www.w3.org/2000/svg'><rect></svg>")
+
+    assert (response.status_code, response.json()["detail"]) == (422, {"code": "image_invalid", "reason": "unprintable"})
+    assert client.get("/api/icons/broken/image", headers=as_user("qa.member")).status_code == 404
+
+
 def test_promote_requires_admin(client: TestClient, sysadmin: None) -> None:
     post_icon(client, "mask")
 

@@ -53,6 +53,29 @@ def test_asset_upload_refuses_an_svg_with_a_script(client: TestClient) -> None:
     assert response.json()["detail"] == {"code": "image_invalid", "reason": "svg_unsafe"}
 
 
+def test_asset_upload_refuses_an_image_the_pdf_cannot_draw(client: TestClient) -> None:
+    # 머리는 그림이지만 몸이 깨진 파일 — 받아 두면 그 문서 PDF가 통째로 422가 된다
+    ids = post_doc(client, "qa.member")
+
+    broken_svg = upload(client, ids.document_id, "qa.member", b"<svg xmlns='http://www.w3.org/2000/svg'><rect></svg>", "x.svg")
+    broken_png = upload(client, ids.document_id, "qa.member", b"\x89PNG\r\n\x1a\n" + b"not a picture", "x.png")
+
+    assert (broken_svg.status_code, broken_svg.json()["detail"]) == (422, {"code": "image_invalid", "reason": "unprintable"})
+    assert (broken_png.status_code, broken_png.json()["detail"]) == (422, {"code": "image_invalid", "reason": "unprintable"})
+    assert upload(client, ids.document_id, "qa.member", SVG, "ok.svg").status_code == 201
+
+
+def test_asset_upload_refuses_a_picture_with_too_many_pixels(client: TestClient) -> None:
+    # 1 MB도 안 되는 PNG가 20000²를 적으면 풀 때 1.2 GB — Typst에 넘기기 전에 머리로 거절한다
+    ids = post_doc(client, "qa.member")
+    png = bytearray(make_png())
+    png[16:24] = (20000).to_bytes(4, "big") * 2
+
+    response = upload(client, ids.document_id, "qa.member", bytes(png))
+
+    assert (response.status_code, response.json()["detail"]) == (422, {"code": "image_invalid", "reason": "too_many_pixels", "max_megapixels": 50})
+
+
 async def freeze_revision(revision_id: int) -> None:
     """얼리기 API는 아직 없다 — 판 상태를 직접 바꿔 draft가 아닌 판을 만든다."""
     engine = create_async_engine(settings.database_url, hide_parameters=True)

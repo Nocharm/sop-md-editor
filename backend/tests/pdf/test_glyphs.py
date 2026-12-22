@@ -115,8 +115,8 @@ def test_glyph_check_reads_front_matter_and_code() -> None:
 
 
 def test_glyph_check_skips_spaces_controls_and_selectors() -> None:
-    # 탭 · 세로 탭 · 쪽 넘김(Typst가 빈칸 · 줄바꿈으로 찍는다), 구분 글자 Zs · Zl, 서식 글자 Cf, 이체 선택자
-    invisible = "".join(chr(code) for code in (0x09, 0x0B, 0x0C, 0xA0, 0x2028, 0x3000, 0x200B, 0x200D, 0xFEFF, 0xFE0F))
+    # 탭 · 세로 탭 · 쪽 넘김 · NEL(Typst가 빈칸 · 줄바꿈으로 찍는다), 구분 글자 Zs · Zl, 서식 글자 Cf, 이체 선택자
+    invisible = "".join(chr(code) for code in (0x09, 0x0B, 0x0C, 0x85, 0xA0, 0x2028, 0x3000, 0x200B, 0x200D, 0xFEFF, 0xFE0F))
 
     controls = check_glyphs(tree_of(f"가{chr(0x01)}나{chr(0x1F)}다\n"))
 

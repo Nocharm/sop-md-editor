@@ -5,8 +5,7 @@
 ## 최종 검토에서 미룬 판정
 
 - Ruling: I3 parked — spec §219 makes HR sync the employee source and the plan already puts HR sync and the backup sidecar in the "before the first department pilot" deploy plan; a login-upsert source would be a second, unplanned data source — cost if wrong: author handover stays unusable on the server until HR sync lands (pilot precondition anyway); surfaced to the user
-- Ruling: M3 (one bad SVG fails the whole PDF), M4 (no CSP on app pages), M5 (typing during restore lost) parked as minors — M4 needs a Next nonce study, M3/M5 are rare and visible — cost if wrong: rare 422 PDFs / lost seconds of typing
-- Ruling: park the _decode_char_ref digit cap minor — authenticated upload only, no security impact, a one-regex fix for the next branch — cost if wrong: a 500 on a crafted upload
+- Ruling: M4 (no CSP on app pages) parked as a minor — needs a Next nonce study — cost if wrong: no second wall if a script slips into a page
 
 ## 작업마다 미룬 Minor
 
@@ -50,14 +49,9 @@
 - Task 8: minor (deferred): frozen/published revision without stored PDF is typeset fresh without DRAFT (only before T14 or via DB edits) — T14 should make freeze always store; consider 409
 - Task 8: minor (deferred): build_pdf does not guard has_print_form (LIB typesets blank, unknown kind -> FileNotFoundError 500) — latent, only typeset_revision calls it
 - Task 8: minor (deferred): sop.typ and wi.typ identical (expected to diverge with company templates); SVG icon test lacks "[vector]" not in text; tree_of / field / noqa naming nits
-- Task 8: minor (deferred): U+0085 NEL now flagged glyph_missing though Typst prints it as a line break (one char to add to SKIPPED_CONTROLS)
 - Task 9: minor (deferred): globals.css --font-mono self-reference; dev-auth.test comment overclaims (hand-copied literal); api.test translate helper uses replaceAll (reuse interpolateMessage, add $& test); modal no onClose for native close + wrong comment; postcss.config role line; README trailing space
 - Task 10: minor (deferred): author-change-modal catch lacks stale-answer guard, empty query keeps old error; person-name fallback in three places; jsonInit/sourcePath/displayPersonName naming; MAX_TITLE_LENGTH unit comment; NaN document id -> 422 text; small tidy (Lang type, indentation, "use client" in hook, stale field error); no debounce on employee search (a shared use-debounced-value hook is allowed)
-- Task 11: minor (deferred): exception inside handleSaved (out-of-range id_edits / dispatch) leaves state "saving" forever — wrap mapping+dispatch, route to handleFailed
-- Task 11: minor (deferred): marker filter forces cursor to at+text.length (closeBrackets "()" puts cursor after ")") — map original selection offset
 - Task 11: minor (deferred): non-ApiError failure shows network text; onDocChange path unused (T12 may use it); test gaps (visibilitychange, beforeunload, ?lang fallback, not-draft reason, conflict copy, multi-cursor); test_invariants i18n regex reader brittle (add a format comment)
-- Task 12: minor (deferred): applyEdits checks render-time isReadOnly after an await (renumber answer can land in a now read-only editor) — read view.state.readOnly
-- Task 12: minor (deferred): renumber silently no-ops when every edit touched newer typing — show a note
 - Task 12: minor (deferred): scroll-sync anchors not re-measured on pane-height/column-width changes (ResizeObserver); .md-doc clickable div has no testid / keyboard path; preview/autosave controller skeleton duplicated; test gaps (preview-error/loading, selection click), Range.prototype patch not restored
 - Task 13: minor (deferred): upload then insert refused (read-only meanwhile) shows the notice behind the modal; second click uploads again / 409 icon
 - Task 13: minor (deferred): multi-image paste "uploading" notice cleared early; icon preview requests per keystroke inside :icon[…]; icon key regex in two frontend places; server limits hard-coded in i18n texts; new table up to 1000x100 textareas freezes UI; nested paste tables double work; naming (overlaps/containsCell), as-assertion, inline props type; slash-menu "/…" removal is its own undo step and is lost on dialog cancel; table rectangle select mouse-only; test gaps
@@ -69,3 +63,11 @@
 - Task 16: minor (deferred): displayPersonName duplicates displayPersonNameForLang(p,"ko"); admin-model reason strings English-only in ko UI; JSON error does not say which box; skeleton edited as escaped JSON strings (usability); merge button enabled during promote; templates-tab IIFE + sentinel 0; ko particle "{key}를"; no DOM test for rules_invalid / api-admin paths
 - Task 17: minor (deferred): login page hasStartFailed/try-catch dead code (react-oidc-context swallows signinRedirect errors)
 - Task 17: minor (deferred): api.ts renew .catch(() => null) swallows the error (log class name); "/login/" trailing slash passes sanitizeReturnPath; auth redirect decisions untested inside the component; deploy.sh #!/bin/sh + pipefail (old dash); README test-deploy lacks PowerShell note; ^ ranges for oidc deps (plan-mandated; lockfile pins); .dockerignore **/__pycache__; MALLOC_ARENA_MAX only in compose; test-deploy misses checkout-inside-deploy and dev AUTH_MODE-unset cases
+
+## 작은 것 정리(2026-12-22)에서 미룬 것
+
+- Ruling: 그림 검사 메모리는 자식 프로세스 + RLIMIT_AS 대신 머리 크기(화소 한도)로 막았다 — 이 맥에서 RLIMIT_AS를 시험할 수 없고 머리 판정은 결정적이다. SVG 안 GIF · WebP 같은 그림은 크기를 읽지 않고 거절한다 — cost if wrong: 그런 SVG를 쓰던 사람은 안의 그림을 PNG · JPEG로 바꿔야 한다
+- minor (deferred): 번호 다시 매기기 답이 오는 사이 원문이 읽기 전용이 되면 applyEdits가 false — 고침이 알림 없이 사라지거나 stale 알림이 꺼진 단추를 가리킨다(읽기 전용 띠는 뜬다)
+- minor (deferred): cm-markers 표지 앞 옮기기가 커서만 남겨 옮긴 글 안의 선택 범위는 하나로 접힌다(지금 그렇게 부르는 곳은 없다), 커서가 친 글 밖이면 친 글 끝으로
+- minor (deferred): sniff_image는 이벤트 루프에서 돈다 — 10 MiB SVG면 루프가 0.3~0.7초 선다(전부터, 크기 훑기는 스레드로 옮겼다)
+
