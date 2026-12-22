@@ -560,13 +560,15 @@ describe("SourceEditor — review rounds", () => {
     const actions: RevisionAction[] = ["freeze"];
     const here = placeIn(TEXT, 2, "닦는다");
     let open: ThreadView[] = [makeThread(5, { lang: "en" }), here];
-    const { handlers } = await mountEditor({
-      threads: [here],
+    const { server, handlers } = await mountEditor({
       revision: { actions },
       routes: { "GET /api/revisions/7/review/threads": () => json(200, { versions: { en: 1, ko: 1 }, threads: open }) },
     });
+    server.threads = [here]; // 화면이 읽은 뒤에 검토자가 달았다
     await clickTestId("revision-action-freeze");
+    expect(readTestId("editor-thread-count")).toBe("0");
     await clickTestId("freeze-open-threads-view");
+    expect(readTestId("editor-thread-count")).toBe("1");
     expect(findTestId("review-card-2").dataset.selected).toBe("true");
     expect(handlers.onOpenThread).not.toHaveBeenCalled();
 

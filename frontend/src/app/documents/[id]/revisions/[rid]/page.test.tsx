@@ -138,6 +138,52 @@ describe("RevisionEditorPage — languages", () => {
   });
 });
 
+function findEditor(): EditorView {
+  const content = document.querySelector<HTMLElement>(".cm-content");
+  const view = content ? EditorView.findFromDOM(content) : null;
+  if (!view) throw new Error("the editor is not on the screen");
+  return view;
+}
+
+describe("RevisionEditorPage — freezing", () => {
+  it("saves what was typed while the comments were read, and takes no typing from then on", async () => {
+    const server = { state: "draft" as RevisionDetail["state"], source: SOURCE.source, version: 1 };
+    let answerThreads: (response: Response) => void = () => {};
+    let answerFreeze: (response: Response) => void = () => {};
+    let answerFrozen: (response: Response) => void = () => {};
+    const revision = (): RevisionDetail => ({ ...makeRevision(["ko"], []), state: server.state, actions: server.state === "draft" ? ["freeze"] : ["unfreeze"] });
+    const fetchMock = stubPage({
+      [REVISION]: () => (server.state === "draft" ? json(200, revision()) : new Promise<Response>((resolve) => (answerFrozen = resolve))),
+      [SOURCE_KO]: () => json(200, { ...SOURCE, source: server.source, version: server.version, can_write: server.state === "draft" }),
+      "PUT /api/revisions/7/sources/ko": (init) => {
+        server.source = (JSON.parse(String(init?.body)) as { source: string }).source;
+        server.version += 1;
+        return json(200, { version: server.version, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" });
+      },
+      "GET /api/revisions/7/review/threads": () => new Promise<Response>((resolve) => (answerThreads = resolve)),
+      "POST /api/revisions/7/freeze": () => new Promise<Response>((resolve) => (answerFreeze = resolve)),
+    });
+    await renderUi(<RevisionEditorPage />);
+    await clickTestId("revision-action-freeze"); // 친 글이 없어 곧바로 의견을 읽는다
+    await act(async () => findEditor().dispatch({ changes: { from: 0, insert: "마지막에 친 글 " }, userEvent: "input.type" }));
+    await act(async () => answerThreads(json(200, { versions: { ko: 1 }, threads: [] })));
+    await settle();
+    expect(listCalls(fetchMock).slice(-2)).toEqual(["PUT /api/revisions/7/sources/ko", "POST /api/revisions/7/freeze"]);
+    expect(server.source).toBe(`마지막에 친 글 ${SOURCE.source}`);
+    expect(findEditor().state.readOnly).toBe(true);
+
+    const before = findEditor();
+    server.state = "frozen";
+    await act(async () => answerFreeze(json(200, revision())));
+    await settle();
+    expect(before.state.readOnly).toBe(true); // 얼었지만 화면은 아직 그 편집기다 — 여기 친 글은 갈 곳이 없다
+    await act(async () => answerFrozen(json(200, revision())));
+    await settle();
+    expect(findEditor()).not.toBe(before);
+    expect(findEditor().state.doc.toString()).toBe(server.source);
+  });
+});
+
 describe("RevisionEditorPage — comments", () => {
   const SELECTED = "GET /api/revisions/7/review/threads?lang=ko";
 
@@ -215,8 +261,8 @@ describe("RevisionEditorPage — comments", () => {
     });
     await renderUi(<RoutedPage />);
     await writeBoth();
-    const content = document.querySelector<HTMLElement>(".cm-content");
-    await act(async () => content && EditorView.findFromDOM(content)?.dispatch({ changes: { from: 0, insert: "!" } }));
+    const before = findEditor();
+    await act(async () => before.dispatch({ changes: { from: 0, insert: "!" } }));
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true }));
     });
@@ -224,7 +270,7 @@ describe("RevisionEditorPage — comments", () => {
     await clickTestId("editor-conflict-reload");
     await clickTestId("editor-conflict-confirm-ok");
     expect(hasTestId("editor-conflict")).toBe(false);
-    expect(document.querySelector(".cm-content")).not.toBe(content); // 편집기는 새로 떴다
+    expect(findEditor()).not.toBe(before); // 편집기는 새로 떴다
     expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
   });
 

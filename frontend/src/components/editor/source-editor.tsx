@@ -190,6 +190,7 @@ export function SourceEditor({
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
+  const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
   const [isSideShown, setIsSideShown] = useState(true);
   const ownSideWork = useSideWork(source.lang, requestedThreadId === null ? "preview" : "threads");
   const side = sideWork ?? ownSideWork;
@@ -230,7 +231,7 @@ export function SourceEditor({
   const otherLang = pickOtherLang(langs, source.lang);
   useLangShortcut(otherLang ? () => handleSelectTab(otherLang) : null); // 두 언어일 때만 Alt+L을 잡는다
   const isReadOnly = autosave.state === "readonly";
-  const isLocked = isReadOnly || isRestoring || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
+  const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
   const { overview } = review;
   const round = overview ? review.round : revision.review.round; // 읽기 전에는 판이 준 요약으로
   const openCount = review.threads ? countOpen(review.threads) : (revision.review.open_counts[source.lang] ?? 0);
@@ -266,6 +267,7 @@ export function SourceEditor({
       return;
     }
     showThreads();
+    review.reload(); // 얼리기가 새로 읽은 의견이다 — 이 칸의 목록은 그보다 낡았을 수 있다
     if (here) review.selectThread(here.id);
   }
 
@@ -498,6 +500,7 @@ export function SourceEditor({
               onChanged={onRevisionChanged}
               onOpenedNext={onOpenedNext}
               onSelectBlocker={handleSelectBlocker}
+              onFreezing={setIsFreezing}
               onViewThreads={handleViewThreads}
               menuItems={menuItems}
             />

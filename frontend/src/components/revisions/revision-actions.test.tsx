@@ -72,21 +72,63 @@ describe("RevisionActions — buttons follow the server's actions", () => {
 });
 
 describe("RevisionActions — freeze", () => {
-  it("saves the typed text first and freezes only after that", async () => {
-    const order: string[] = [];
-    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
-    const flush = vi.fn(async () => {
-      expect(listCalls(fetchMock)).toEqual([]);
-      order.push("flush");
-      return { ok: true as const };
+  /** 저장 · 잠금 · 요청을 일어난 차례로 적는다 */
+  function recordSteps(answers: { freeze?: () => Response; flush?: () => { ok: true } | { ok: false; failure: unknown }; threads?: ThreadView[] } = {}) {
+    const steps: string[] = [];
+    stubApi({
+      [THREADS]: () => {
+        steps.push("read comments");
+        return giveThreads(answers.threads ?? [])();
+      },
+      [FREEZE]: () => {
+        steps.push("freeze");
+        return answers.freeze?.() ?? json(200, makeRevision([]));
+      },
     });
-    const { handlers, view } = mountActions(["freeze"], { flush });
+    const flush = async () => {
+      steps.push("save");
+      return answers.flush?.() ?? { ok: true as const };
+    };
+    return { steps, flush, onFreezing: (isFreezing: boolean) => steps.push(isFreezing ? "lock" : "unlock") };
+  }
+
+  it("saves the typing first, and once more behind the lock right before it freezes", async () => {
+    const { steps, ...props } = recordSteps();
+    const { handlers, view } = mountActions(["freeze"], props);
     await view;
     await clickTestId("revision-action-freeze");
-    expect(flush).toHaveBeenCalledTimes(1);
-    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
-    expect(order).toEqual(["flush"]);
+    expect(steps).toEqual(["save", "read comments", "lock", "save", "freeze"]); // 얼린 뒤에는 풀지 않는다 — 판이 다시 읽혀 편집기가 새로 뜬다
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves what was typed while it asked about the open comments", async () => {
+    const { steps, ...props } = recordSteps({ threads: [makeThread(1)] });
+    const { view } = mountActions(["freeze"], props);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(steps).toEqual(["save", "read comments"]);
+    await clickTestId("freeze-open-threads-confirm");
+    expect(steps.slice(2)).toEqual(["lock", "save", "freeze"]);
+  });
+
+  it("stops, unlocks and says why when the last save fails", async () => {
+    let saves = 0;
+    const { steps, ...props } = recordSteps({ flush: () => ((saves += 1) === 1 ? { ok: true } : { ok: false, failure: new Error("offline") }) });
+    const { handlers, view } = mountActions(["freeze"], props);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(steps).toEqual(["save", "read comments", "lock", "save", "unlock"]);
+    expect(readTestId("revision-action-note")).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["error.network"]}`);
+    expect(handlers.onChanged).not.toHaveBeenCalled();
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(false);
+  });
+
+  it("unlocks when the server refuses to freeze", async () => {
+    const { steps, ...props } = recordSteps({ freeze: () => json(409, { detail: { code: "revision_not_draft" } }) });
+    const { view } = mountActions(["freeze"], props);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(steps.slice(-2)).toEqual(["freeze", "unlock"]);
   });
 
   it("does not freeze and says why when the text could not be saved", async () => {

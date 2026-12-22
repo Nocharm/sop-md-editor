@@ -1,4 +1,4 @@
-// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기). 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이 있으면 묻고(D38), 막는 검사는 막힘 창으로 보인다.
+// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기). 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이 있으면 묻고(D38), 원문을 잠근 채 한 번 더 저장한 뒤 얼리고, 막는 검사는 막힘 창으로 보인다.
 "use client";
 
 import { useState } from "react";
@@ -40,6 +40,7 @@ interface RevisionActionsProps {
   onChanged: () => void; // 판 상태가 바뀌었다 — 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onSelectBlocker: (blocker: FreezeBlocker) => void;
+  onFreezing?: (isFreezing: boolean) => void; // 얼리는 동안 원문을 잠그라고 — 얼린 뒤에는 풀라고 하지 않는다(판이 다시 읽혀 편집기가 새로 뜰 때까지)
   onViewThreads?: (open: readonly ThreadView[]) => void; // 얼리기 앞의 "의견 보기" — 안 닫힌 의견(두 언어)으로 간다
   menuItems?: readonly RevisionMenuItem[]; // split에서만
   testIdSuffix?: string; // 한 화면에 판이 여럿일 때 단추 이름을 가른다
@@ -54,6 +55,7 @@ export function RevisionActions({
   onChanged,
   onOpenedNext,
   onSelectBlocker,
+  onFreezing,
   onViewThreads,
   menuItems = NO_ITEMS,
   testIdSuffix,
@@ -68,17 +70,20 @@ export function RevisionActions({
     setIsBusy(true);
     setNote(null);
     try {
-      const saved = flush ? await flush() : { ok: true as const };
-      if (!saved.ok) {
-        setNote({ type: "save-failed", failure: saved.failure });
-        return;
-      }
+      if (!(await saveTyping())) return;
       const open = await readOpenThreads();
       if (open.error !== null || open.threads.length > 0) setDialog({ type: "open-threads", ...open });
       else await freeze();
     } finally {
       setIsBusy(false);
     }
+  }
+
+  // 저장하지 못하면 까닭을 보이고 false — flush가 없는 화면(판 목록)에는 친 글이 없다
+  async function saveTyping(): Promise<boolean> {
+    const saved = flush ? await flush() : { ok: true as const };
+    if (!saved.ok) setNote({ type: "save-failed", failure: saved.failure });
+    return saved.ok;
   }
 
   // 화면이 가진 수는 낡았을 수 있어 새로 읽는다. 두 언어 모두 — 얼리면 판 전체가 닫힌다
@@ -91,14 +96,21 @@ export function RevisionActions({
     }
   }
 
+  // 의견을 읽고 묻는 사이에도 칠 수 있었다 — 얼리면 더는 저장할 수 없으니, 원문을 잠그고(다음 타자보다 먼저) 그때까지 친 글을 저장한 뒤에 얼린다
   async function freeze() {
+    flushSync(() => onFreezing?.(true));
+    let isFrozen = false;
     try {
+      if (!(await saveTyping())) return;
       await freezeRevision(revision.id);
+      isFrozen = true;
       onChanged();
     } catch (error) {
       const blockers = readFreezeBlockers(error);
       if (blockers) setDialog({ type: "blocked", blockers });
       else setNote({ type: "failed", error });
+    } finally {
+      if (!isFrozen) onFreezing?.(false);
     }
   }
 
