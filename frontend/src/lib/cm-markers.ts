@@ -55,19 +55,21 @@ export function findLineEndMarkerStart(doc: Text, pos: number): number | null {
 // IME 조합(input.type.compose)은 옮기지 않는다 — 브라우저가 조합 중인 자리와 글이 어긋나 조합이 깨진다. 조합은 아래 keydown이 미리 커서를 옮긴다.
 const keepMarkerAtLineEnd = EditorState.transactionFilter.of((tr) => {
   if (!tr.docChanged || !tr.isUserEvent("input") || tr.isUserEvent("input.type.compose") || tr.annotation(serverEditAnnotation)) return tr;
-  const moves: { at: number; text: string }[] = [];
+  const moves: { at: number; text: string; cursor: number }[] = [];
   let changeCount = 0;
-  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+  tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
     changeCount += 1;
     if (fromA !== toA || inserted.lines !== 1) return;
     const at = findLineEndMarkerStart(tr.startState.doc, fromA);
-    if (at !== null) moves.push({ at, text: inserted.toString() });
+    const head = tr.newSelection.main.head;
+    // 친 글 안의 커서 자리는 그대로(closeBrackets는 "()" 사이에 둔다), 그 밖이면 친 글 끝
+    if (at !== null) moves.push({ at, text: inserted.toString(), cursor: head >= fromB && head <= toB ? head - fromB : toB - fromB });
   });
   if (changeCount !== 1 || moves.length !== 1) return tr; // 여러 커서 · 고쳐 쓰기는 그대로
-  const [{ at, text }] = moves;
+  const [{ at, text, cursor }] = moves;
   return {
     changes: { from: at, insert: text },
-    selection: { anchor: at + text.length },
+    selection: { anchor: at + cursor },
     effects: tr.effects,
     userEvent: tr.annotation(Transaction.userEvent),
     scrollIntoView: tr.scrollIntoView,

@@ -18,14 +18,13 @@ from app.documents.models import Lang, Revision
 from app.errors import raise_rule
 from app.media.assets import load_asset_ids, read_asset
 from app.media.icons import load_icon_views, read_icon_image
-from app.pdf.build import build_pdf, has_print_form
+from app.pdf.build import FILE_EXTENSIONS, build_pdf, has_print_form
 from app.pdf.models import RevisionPdf
 
 logger = logging.getLogger(__name__)
 
 PDF_MAX_CONCURRENCY = 2  # 동시 조판 수 — 단일 워커 CPU, 넘으면 차례를 기다린다. 늘리면 긴 문서 여럿이 다른 요청을 늦춘다
 FILENAME_PART_MAX = 100  # 파일 이름 조각(문서 번호 · Rev.) 길이 — 머리 값은 길이 제한이 없다
-FILE_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/svg+xml": "svg"}  # 그림 종류(sniff_image) → Typst가 읽는 확장자
 _FILENAME_UNSAFE_RE = re.compile(r'[\\/:*?"<>|\s\x00-\x1f\x7f]')  # 경로 · Windows가 막는 글자 · 공백 · 제어 글자
 
 _typesetting = asyncio.Semaphore(PDF_MAX_CONCURRENCY)

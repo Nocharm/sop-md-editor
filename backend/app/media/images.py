@@ -1,8 +1,13 @@
 """그림 판별 — 올린 바이트의 머리를 보고 종류를 정한다(올린 사람이 말한 형식은 믿지 않는다). SVG는 스크립트 · 바깥 자원이 없는 그림만 받는다."""
 
+import asyncio
+import logging
 import re
 
 from app.errors import raise_rule
+from app.pdf.build import find_unprintable_image_error
+
+logger = logging.getLogger(__name__)
 
 MAX_ICON_BYTES = 512 * 1024  # 아이콘 한 장 — 글 사이에 끼는 크기라 작게. 올리면 화면 · PDF가 모두 이 크기를 읽는다
 MAX_ASSET_BYTES = 10 * 1024 * 1024  # 문서 그림 한 장 — 사진 한 장 정도, 늘리면 PDF 쪽 메모리가 는다
@@ -60,7 +65,21 @@ def _normalize_url_text(value: str) -> str:
     return _URL_IGNORED_RE.sub("", _SVG_CHAR_REF_RE.sub(_decode_char_ref, value)).lower()
 
 
+_CHAR_REF_MAX_DIGITS = 8  # 앞 0을 뺀 자릿수 — 0x10FFFF는 16진 6자리 · 10진 7자리라 넘으면 범위 밖. int()는 4,300자리를 넘는 글을 ValueError로 거절한다
+
+
 def _decode_char_ref(match: re.Match[str]) -> str:
     hex_digits, decimal_digits = match.groups()
-    code = int(hex_digits, 16) if hex_digits else int(decimal_digits)
+    digits = (hex_digits or decimal_digits).lstrip("0") or "0"  # 앞 0은 브라우저가 읽는다(&#000106; = j) — 자릿수로 거르기 전에 뺀다
+    if len(digits) > _CHAR_REF_MAX_DIGITS:
+        return _REPLACEMENT_CHAR
+    code = int(digits, 16) if hex_digits else int(digits)
     return chr(code) if code <= 0x10FFFF else _REPLACEMENT_CHAR  # 범위 밖은 XML 파서가 거절하는 글 — 찾기에서는 빈 자리 하나로
+
+
+async def ensure_printable_image(media_type: str, data: bytes) -> None:
+    """PDF가 그릴 수 있는 그림만 받는다 — sniff_image가 머리로 종류를 정한 뒤, Typst가 직접 그려 본다(몇 ms)."""
+    error = await asyncio.to_thread(find_unprintable_image_error, media_type, data)
+    if error is not None:
+        logger.info("image refused: typst cannot draw it", extra={"media_type": media_type, "size": len(data), "error": error})
+        raise_rule(422, "image_invalid", reason="unprintable")

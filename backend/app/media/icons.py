@@ -11,7 +11,7 @@ from app.clock import now
 from app.dialect import ICON_KEY_PATTERN
 from app.dialect.types import IconView
 from app.errors import raise_rule
-from app.media.images import ICON_TYPES, MAX_ICON_BYTES, sniff_image
+from app.media.images import ICON_TYPES, MAX_ICON_BYTES, ensure_printable_image, sniff_image
 from app.media.models import Icon
 
 
@@ -34,6 +34,7 @@ async def register_icon(session: AsyncSession, *, actor: str, key: str, name_ko:
     media_type = sniff_image(data)
     if media_type not in ICON_TYPES:
         raise_rule(422, "image_invalid")
+    await ensure_printable_image(media_type, data)
     if await session.get(Icon, key) is not None:
         raise_rule(409, "icon_exists")
     icon = Icon(

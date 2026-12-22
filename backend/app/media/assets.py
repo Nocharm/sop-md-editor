@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.documents.models import Revision, RevisionSource
 from app.documents.service import can_write_source, load_document
 from app.errors import raise_rule
-from app.media.images import ASSET_TYPES, MAX_ASSET_BYTES, sniff_image
+from app.media.images import ASSET_TYPES, MAX_ASSET_BYTES, ensure_printable_image, sniff_image
 from app.media.models import Asset
 from app.text_input import has_unstorable_char
 
@@ -50,6 +50,7 @@ async def create_asset(session: AsyncSession, *, actor: str, document_id: int, f
     media_type = sniff_image(data)
     if media_type not in ASSET_TYPES:
         raise_rule(422, "image_invalid")
+    await ensure_printable_image(media_type, data)
     asset_id = generate_asset_id()
     for _ in range(_ID_TRIES):
         if await session.get(Asset, asset_id) is None:

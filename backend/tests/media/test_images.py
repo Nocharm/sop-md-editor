@@ -43,6 +43,7 @@ UNSAFE_SVGS = {
     "javascript after spaces": SVG_OPEN + "<a href='  javascript:alert(1)'><text>x</text></a></svg>",
     "javascript split by a tab entity": SVG_OPEN + "<a href='java&#x09;script:alert(1)'><text>x</text></a></svg>",
     "javascript with a decimal entity": SVG_OPEN + "<a href='jav&#97;script:alert(1)'><text>x</text></a></svg>",
+    "javascript with a zero-padded entity": SVG_OPEN + "<a href='&#" + "0" * 5000 + "106;avascript:alert(1)'><text>x</text></a></svg>",
     "javascript set by animation": SVG_OPEN + "<a><set attributeName='href' to='javascript:alert(1)'/><text>x</text></a></svg>",
     "outside image": SVG_OPEN + "<image href='https://example.com/x.png' width='1' height='1'/></svg>",
     "outside use": SVG_OPEN + "<use xlink:href='http://example.com/sprite.svg#a'/></svg>",
@@ -60,6 +61,13 @@ def test_sniff_image_refuses_svg_that_can_run_script_or_load_outside_files(svg: 
 
     assert refused.value.status_code == 422
     assert refused.value.detail == {"code": "image_invalid", "reason": "svg_unsafe"}
+
+
+def test_sniff_image_reads_a_char_reference_with_thousands_of_digits_as_one_unknown_char() -> None:
+    # Python int()는 4,300자리가 넘는 숫자 글을 거절한다(ValueError → 500) — 범위 밖 글자와 같이 빈 자리 하나로 본다
+    svg = SVG_OPEN + "<text>&#" + "9" * 5000 + ";&#x" + "f" * 5000 + ";</text></svg>"
+
+    assert sniff_image(svg.encode()) == "image/svg+xml"
 
 
 def test_sniff_image_keeps_a_plain_svg_with_same_document_and_image_data_references() -> None:

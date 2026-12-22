@@ -92,7 +92,7 @@ function CodeMirrorPane({ initial, initialSelection, readOnly, viewRef, extraExt
   );
 }
 
-type RenumberNote = { type: "none" } | { type: "failed"; error: unknown };
+type RenumberNote = { type: "none" } | { type: "stale" } | { type: "failed"; error: unknown }; // stale = 기다리는 사이 친 글에 닿은 고침을 버렸다
 
 type InsertDialog = { kind: "table"; target: TableTarget | null } | { kind: "image" } | { kind: "icon" } | { kind: "icon-register" };
 
@@ -135,6 +135,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
   const [isPreviewShown, setIsPreviewShown] = useState(true);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
@@ -290,8 +291,10 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
     setRenumberNote(null);
     try {
       const { edits } = await createRenumberEdits(revisionId, source.lang, tracker.source);
+      const mapped = tracker.mapEdits(edits);
       if (edits.length === 0) setRenumberNote({ type: "none" });
-      applyEdits(tracker.mapEdits(edits), RENUMBER_EVENT);
+      else if (mapped.length < edits.length) setRenumberNote({ type: "stale" }); // 번호가 반만 고쳐졌다 — 한 번 더 누르면 지금 글로 다시 계산한다
+      applyEdits(mapped, RENUMBER_EVENT);
     } catch (error) {
       setRenumberNote({ type: "failed", error });
     } finally {
@@ -341,7 +344,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
             <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
               {renumberNote.type === "failed"
                 ? t("editor.renumber.failed", { reason: describeApiError(renumberNote.error, t) })
-                : t("editor.renumber.none")}
+                : t(renumberNote.type === "stale" ? "editor.renumber.stale" : "editor.renumber.none")}
             </span>
           ) : null}
           <Button data-testid="renumber-run" disabled={isReadOnly || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
@@ -371,7 +374,10 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
           lang={source.lang}
           canRestore={source.can_write}
           prepareRestore={prepareRestore}
-          onRestored={onReload}
+          onRestored={() => {
+            setIsRestoring(true); // 판이 새 원문으로 이 편집기를 새로 그리면(key의 version) 처음 값으로 돌아간다
+            onReload();
+          }}
           refreshKey={`${revisionState}-${source.version}`}
         />
       ) : null}
@@ -381,7 +387,7 @@ export function SourceEditor({ revision, header, source, initialLine, onReload, 
         <CodeMirrorPane
           initial={source.source}
           initialSelection={initialLine === undefined ? undefined : findLineStart(source.source, initialLine)}
-          readOnly={isReadOnly} viewRef={setView} extraExtensions={insertExtensions} />
+          readOnly={isReadOnly || isRestoring} viewRef={setView} extraExtensions={insertExtensions} />
         <PreviewPane
           isHidden={!isPreviewShown}
           mediaLoader={mediaLoader}
