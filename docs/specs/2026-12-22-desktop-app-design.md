@@ -128,3 +128,13 @@
 - 서버 HTTPS — 평문 HTTP에서는 같은 망의 누군가가 토큰을 엿볼 수 있다(브라우저 길도 같다). HTTPS가 되면 W7 스위치는 필요 없어진다.
 - 앱 이름 · 아이콘(제품 이름이 가칭 — 제품 설계 §8-4). `appId`는 첫 배포 뒤 바꾸지 않는다(설치 GUID가 여기서 나온다).
 - 업데이트 파일을 둘 서버 자리.
+
+## 9. 계획에서 옮긴 것 (2026-12-22)
+
+구현 계획(DT1 껍데기 · DT2 로그인 한 번 · DT3 설치 파일과 서명 확인 업데이트 · DT4 맥에서 확인)은 2026-12-22에 끝났고 계획 파일은 지웠다(git 기록에 남는다). 결정은 W1~W13(§4) 그대로이고, 최종 검토로 바뀐 것은 W7 · W10 행에 날짜와 함께 적었다. 계획에서 남길 것만 여기로 옮긴다.
+
+- **고정한 판**: Electron 45.8.2 · electron-builder 26.18.0(NSIS) · electron-updater 6.8.11 · TypeScript 5.9.3 · vitest 4.1.12(node 환경), 프런트 oidc-client-ts 3.5.0 · react-oidc-context 3.3.1, 맥 확인은 Playwright `_electron`(playwright-core 1.66.1, 메인 세션만). 정확한 판(`^` 없이)으로 두고 `desktop/package-lock.json`을 커밋한다.
+- **판정은 순수 모듈 한 곳씩**(주소 `config` · 창 안/밖 `navigation` · 저장 `auth-store` · 폐기 `sign-out` · 서명 `updater` · 떠나기 물음 `unload-prompt`), main은 잇기만 — 창 없이 시험한다. 키 스크립트는 컴파일된 `dist/`의 같은 확인 함수를 쓴다(판정 사본 없음 — vitest globalSetup이 먼저 tsc).
+- **토큰 · 사용자 객체를 평문으로 디스크 · 로그에 남기지 않는다** — 로그에는 클래스 이름 · 상태 코드 · 수만. 실서버 주소 · 키 · 인증서는 저장소 밖(주소는 빌드 env · 사용자 설정 파일).
+- 앱 문구는 `desktop/src/messages.ts` en · ko 한 쌍(윈도우 표시 언어가 ko면 한국어). 프런트는 다리(`window.smdeDesktop`)가 없는 브라우저의 동작을 W6 (2) 말고 바꾸지 않는다.
+- **하지 않은 것**: 서버 `/desktop/` 자리(nginx `location` · 폴더 마운트) · 첫 배포 · 공지(사용자, §7), 코드 서명 실제 적용(인증서가 생긴 뒤 — README에 jsign 절차만), 맥 · 리눅스 배포, 앱만의 기능(알림 · 파일 연결), 서버 HTTPS.
