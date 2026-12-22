@@ -1,7 +1,7 @@
 // 저장하지 못해 남긴 글 단위 시험 — 사람 · 판 · 언어마다 한 자리, 여럿이면 새것부터 하나씩만, 로그인한 사람이 바뀌면 앞사람의 것(주인을 모르는 옛 꼴까지)은 지운다, 서버 글과 같으면 보일 것이 없다.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildKeptTextKey, forgetKeptTexts, forgetOthersText, forgetText, hasKeptText, keepText, listOfferedTexts, readKeptTexts } from "./kept-text";
+import { buildKeptTextKey, forgetKeptTexts, forgetOthersText, forgetText, hasKeptText, keepText, listKeptLangs, listOfferedTexts, readKeptTexts } from "./kept-text";
 
 const KEY = buildKeptTextKey("qa.member", 7, "ko");
 
@@ -55,6 +55,16 @@ describe("kept text", () => {
     });
     keepText(KEY, "나!\n");
     expect([hasKeptText("qa.member"), hasKeptText("member")]).toEqual([true, false]);
+  });
+
+  it("is found by the languages of its revision — after the page was loaded again too", () => {
+    expect(listKeptLangs("qa.member", 7)).toEqual([]);
+    for (const lang of ["ko", "en"] as const) keepText(buildKeptTextKey("qa.member", 7, lang), "가!\n");
+    forgetKeptTexts();
+    expect(listKeptLangs("qa.member", 7)).toEqual(["en", "ko"]);
+    forgetText(KEY, "가!\n");
+    expect(listKeptLangs("qa.member", 7)).toEqual(["en"]);
+    expect([listKeptLangs("qa.member", 77), listKeptLangs("member", 7)]).toEqual([[], []]);
   });
 
   it("is given up when it cannot be read, instead of breaking the editor every time", () => {

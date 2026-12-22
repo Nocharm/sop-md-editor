@@ -1,4 +1,4 @@
-// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기). 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이 있으면 묻고(D38), 원문을 잠근 채 한 번 더 저장한 뒤 얼리고, 막는 검사는 막힘 창으로 보인다. 누른 때부터 답까지는 부르는 쪽에 알려 언어를 옮기지 못하게 한다.
+// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기). 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이나 저장하지 못해 남긴 글(다른 언어의 것도)이 있으면 묻고(D38), 원문을 잠근 채 한 번 더 저장한 뒤 얼리고, 막는 검사는 막힘 창으로 보인다. 누른 때부터 답까지는 부르는 쪽에 알려 언어를 옮기지 못하게 한다.
 "use client";
 
 import { useState } from "react";
@@ -8,12 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
 import { describeApiError } from "@/lib/api";
-import type { RevisionAction, RevisionDetail } from "@/lib/api-documents";
+import type { DocLang, RevisionAction, RevisionDetail } from "@/lib/api-documents";
 import { listThreads, type ThreadView } from "@/lib/api-review";
 import { freezeRevision, openNextRevision, readFreezeBlockers, type FreezeBlocker } from "@/lib/api-revisions";
 import { useT } from "@/lib/i18n";
+import { listKeptLangs } from "@/lib/kept-text";
+import { waitForLastSaves } from "@/lib/last-saves";
 import { isAnswerLost } from "@/lib/review-errors";
-import { pickPrimaryAction } from "@/lib/revision-actions-model";
+import { isStateRefusal, pickPrimaryAction } from "@/lib/revision-actions-model";
+import { useLoginId } from "@/lib/signed-in-user";
 import type { FlushResult } from "@/lib/use-autosave";
 
 import { FreezeBlockedDialog } from "./freeze-blocked-dialog";
@@ -24,7 +27,7 @@ import { UnfreezeDialog } from "./unfreeze-dialog";
 type ActionNote = { type: "save-failed"; failure: unknown } | { type: "failed"; error: unknown };
 type ActionDialog =
   | { type: "blocked"; blockers: FreezeBlocker[] }
-  | { type: "open-threads"; threads: ThreadView[]; error: unknown }
+  | { type: "open-threads"; threads: ThreadView[]; error: unknown; keptLangs: DocLang[] }
   | { type: "unfreeze" }
   | { type: "publish" };
 
@@ -38,7 +41,7 @@ export interface RevisionMenuItem {
 interface RevisionActionsProps {
   revision: Pick<RevisionDetail, "id" | "document" | "actions">;
   flush?: () => Promise<FlushResult>; // 얼리기 앞에서 친 글을 서버에 — 없으면(편집기 밖) 보낼 글이 없다
-  onChanged: () => void; // 판 상태가 바뀌었다(답을 받지 못했으면 바뀌었을 수 있다) — 다시 읽는다
+  onChanged: () => void; // 판 상태가 바뀌었다(답을 받지 못했거나, 다른 상태라고 거절했으면 화면이 낡았다) — 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onSelectBlocker: (blocker: FreezeBlocker) => void;
   onFreezing?: (isFreezing: boolean) => void; // 얼리는 동안 원문을 잠그라고 — 얼린 뒤에는 풀라고 하지 않는다(판이 다시 읽혀 편집기가 새로 뜰 때까지)
@@ -67,6 +70,7 @@ export function RevisionActions({
   variant = "inline",
 }: RevisionActionsProps) {
   const t = useT();
+  const loginId = useLoginId();
   const [dialog, setDialog] = useState<ActionDialog | null>(null);
   const [note, setNote] = useState<ActionNote | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -85,8 +89,10 @@ export function RevisionActions({
 
   async function handleFreeze() {
     if (!(await saveTyping())) return;
+    await waitForLastSaves(revision.id); // 방금 떠난 다른 언어의 편집기가 보낸 저장 — 들어가면 남긴 글이 지워진다
+    const keptLangs = listKeptLangs(loginId, revision.id); // 얼리면 이 판에 넣을 수 없는데, 그 언어를 열어야 보인다
     const open = await readOpenThreads();
-    if (open.error !== null || open.threads.length > 0) setDialog({ type: "open-threads", ...open });
+    if (open.error !== null || open.threads.length > 0 || keptLangs.length > 0) setDialog({ type: "open-threads", ...open, keptLangs });
     else await freeze();
   }
 
@@ -125,10 +131,14 @@ export function RevisionActions({
     }
   }
 
-  // 답만 끊겼으면 서버는 이미 했을 수 있다 — 판을 다시 읽어 맞춘다. 그대로 두면 얼린 판에 계속 친다
   function handleFailure(error: unknown) {
     setNote({ type: "failed", error });
-    if (isAnswerLost(error)) onChanged();
+    rereadIfBehind(error);
+  }
+
+  // 답만 끊겼으면 서버는 이미 했을 수 있고, 다른 상태라고 거절했으면 화면이 낡았다(남이 먼저 했거나, 답이 끊긴 얼리기가 다시 읽은 뒤에 됐다) — 그대로 두면 얼린 판에 계속 친다
+  function rereadIfBehind(error: unknown) {
+    if (isAnswerLost(error) || isStateRefusal(error)) onChanged();
   }
 
   function handleFreezeAnyway() {
@@ -248,13 +258,14 @@ export function RevisionActions({
         <FreezeThreadsDialog
           threads={dialog.threads}
           error={dialog.error}
+          keptLangs={dialog.keptLangs}
           onView={onViewThreads ? () => handleViewThreads(dialog.threads) : undefined}
           onConfirm={handleFreezeAnyway}
           onClose={() => setDialog(null)}
         />
       ) : null}
-      {dialog?.type === "unfreeze" ? <UnfreezeDialog revisionId={revision.id} onDone={handleDone} onAnswerLost={onChanged} onClose={() => setDialog(null)} /> : null}
-      {dialog?.type === "publish" ? <PublishDialog revisionId={revision.id} onDone={handleDone} onAnswerLost={onChanged} onClose={() => setDialog(null)} /> : null}
+      {dialog?.type === "unfreeze" ? <UnfreezeDialog revisionId={revision.id} onDone={handleDone} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
+      {dialog?.type === "publish" ? <PublishDialog revisionId={revision.id} onDone={handleDone} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
     </>
   );
 }

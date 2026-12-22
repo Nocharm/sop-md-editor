@@ -360,6 +360,37 @@ describe("RevisionEditorPage — freezing", () => {
     expect(hasTestId("editor-error")).toBe(false);
   });
 
+  it.each<[string, boolean, () => Promise<void>]>([
+    [
+      "save",
+      true,
+      async () => {
+        await type("모르고 친 글 ");
+        await pressSave();
+      },
+    ],
+    ["press of Freeze", false, () => clickTestId("revision-action-freeze")],
+  ])("finds out with the next %s when the server froze it only after the page had looked again", async (_, isTyped, tryAgain) => {
+    let presses = 0;
+    let isFrozen = false;
+    stubPage({
+      [REVISION]: () => json(200, { ...makeRevision(["ko"], []), state: isFrozen ? "frozen" : "draft", actions: isFrozen ? ["unfreeze"] : ["freeze"] }),
+      [SOURCE_KO]: () => json(200, { ...SOURCE, can_write: !isFrozen }),
+      [SAVE_KO]: () => json(409, { detail: { code: "revision_not_draft" } }),
+      "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }),
+      "POST /api/revisions/7/freeze": () => ((presses += 1) === 1 ? json(504, {}) : json(409, { detail: { code: "revision_not_draft" } })), // 프록시가 먼저 끊었다 — 서버는 조판 중이다
+    });
+    await renderUi(<RevisionEditorPage />);
+    await clickTestId("revision-action-freeze");
+    expect(findTestId("revision-state").dataset.state).toBe("draft");
+    isFrozen = true;
+    await tryAgain();
+    expect(findTestId("revision-state").dataset.state).toBe("frozen");
+    expect(findEditor().state.doc.toString()).toBe(SOURCE.source);
+    expect(findEditor().state.readOnly).toBe(true);
+    expect(hasTestId("editor-kept-text")).toBe(isTyped);
+  });
+
   it("reads the frozen text again by itself when that could not be reached either", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     let isFrozen = false;

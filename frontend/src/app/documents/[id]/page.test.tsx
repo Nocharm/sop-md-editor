@@ -1,4 +1,4 @@
-// 문서 화면 시험 — 얼리기의 답이 끊기면 판 목록을 다시 읽어 얼린 판을 보이고(지난 까닭은 거둔다), 다시 읽기마저 끊겨도 목록과 쓰던 사유가 남아 닿을 때까지 다시 읽는다.
+// 문서 화면 시험 — 얼리기의 답이 끊기거나 이미 얼었다고 거절되면 판 목록을 다시 읽어 얼린 판을 보이고(지난 까닭은 거둔다), 다시 읽기마저 끊겨도 목록과 쓰던 사유가 남아 닿을 때까지 다시 읽는다.
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -39,8 +39,16 @@ function makeDocument(state: RevisionDetail["state"]): DocumentDetail {
   return { id: 3, doc_no: "SOP-001", title: "Gloves", kind: "SOP", dept_code: null, created_by: "writer.one", created_at: "2026-12-01T09:00:00+09:00", revisions: [revision] };
 }
 
-describe("DocumentPage — when only the answer of a revision button is lost", () => {
-  it("shows the frozen revision, without the reason of the try before", async () => {
+describe("DocumentPage — when the list is behind the server", () => {
+  it.each<[string, () => Response]>([
+    [
+      "only the answer of the freeze is lost",
+      () => {
+        throw new TypeError("network down");
+      },
+    ],
+    ["someone froze it first", () => json(409, { detail: { code: "revision_not_draft" } })],
+  ])("shows the frozen revision, without the reason of the try before: %s", async (_, answer) => {
     let state: RevisionDetail["state"] = "draft";
     stubApi({
       "GET /api/me": () => json(200, ME),
@@ -48,7 +56,7 @@ describe("DocumentPage — when only the answer of a revision button is lost", (
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
       "POST /api/revisions/7/freeze": () => {
         state = "frozen";
-        throw new TypeError("network down");
+        return answer();
       },
     });
     await renderUi(<DocumentPage />);

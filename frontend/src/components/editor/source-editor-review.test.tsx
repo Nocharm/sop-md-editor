@@ -576,6 +576,19 @@ describe("SourceEditor — accepting a suggestion", () => {
     });
   });
 
+  it("asks for the revision again when it was frozen meanwhile", async () => {
+    const onRevisionChanged = vi.fn();
+    const { view } = await mountEditor({
+      threads: [placeIn(TEXT, 1, "±0.5%", SUGGESTION)],
+      routes: { [ACCEPT]: () => json(409, { detail: { code: "revision_not_draft" } }) },
+      props: { onRevisionChanged },
+    });
+    await clickTestId("editor-side-threads");
+    await clickTestId("review-action-accept-1");
+    expect(view.state.readOnly).toBe(true);
+    expect(onRevisionChanged).toHaveBeenCalledTimes(1);
+  });
+
   it("goes to the conflict bar when the source was changed elsewhere", async () => {
     const { view } = await mountEditor({
       threads: [placeIn(TEXT, 1, "±0.5%", SUGGESTION)],

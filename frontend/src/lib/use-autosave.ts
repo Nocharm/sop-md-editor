@@ -24,6 +24,7 @@ import {
 import { clearHistory } from "./cm-history";
 import { buildServerEditSpec, mapServerEdits, serverEditAnnotation } from "./editor-sync";
 import { trackLastSave } from "./last-saves";
+import { isStateRefusal } from "./revision-actions-model";
 
 export interface AutosaveStatus {
   state: SaveState;
@@ -365,6 +366,7 @@ export interface UseAutosaveOptions {
   canWrite: boolean; // 서버 판정(SourceView.can_write) — 거짓이면 처음부터 읽기 전용
   onSaved?: (source: string) => void; // 저장이 받아들여질 때마다 보낸 글로
   onLeave?: AutosaveOptions["onLeave"]; // 서버에 없는 글을 둔 채 화면을 떠날 때
+  onNotDraft?: () => void; // 판이 이미 초안이 아니라 저장 · 받기가 거절됐다 — 화면의 판이 낡았다
 }
 
 export interface UseAutosaveResult {
@@ -381,7 +383,7 @@ export interface UseAutosaveResult {
   failure: unknown;
 }
 
-export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, onSaved, onLeave }: UseAutosaveOptions): UseAutosaveResult {
+export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, onSaved, onLeave, onNotDraft }: UseAutosaveOptions): UseAutosaveResult {
   const [status, setStatus] = useState<AutosaveStatus>(() => buildInitialStatus(initialVersion));
   const [serverWrites, setServerWrites] = useState(0); // 답을 기다리는 받기 수 — 잇달아 누르면 둘 이상
   const controllerRef = useRef<AutosaveController | null>(null);
@@ -389,6 +391,10 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
   // 부르는 쪽의 최신 처리기를 부른다 — 바뀔 때마다 제어기를 다시 만들지 않게
   const handleSaved = useEffectEvent((source: string) => onSaved?.(source));
   const handleLeave = useEffectEvent((source: string) => onLeave?.(source) ?? (() => {}));
+  const handleStatus = useEffectEvent((next: AutosaveStatus) => {
+    setStatus(next);
+    if (isStateRefusal(next.failure)) onNotDraft?.(); // 읽기 전용은 끝 상태라 한 번만 온다
+  });
 
   useEffect(() => {
     if (!view || !canWrite) return;
@@ -396,7 +402,7 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
       view,
       baseVersion: initialVersion,
       save: (body) => saveSource(revisionId, lang, body),
-      onStatus: setStatus,
+      onStatus: (next) => handleStatus(next),
       onSaved: (source) => handleSaved(source),
       onLeave: (source) => handleLeave(source),
     });

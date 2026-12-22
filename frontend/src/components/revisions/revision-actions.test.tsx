@@ -1,10 +1,12 @@
-// 판 단추 시험 — 서버 actions만 따라 그리고, 얼림 앞에서 글을 먼저 저장하고 안 닫힌 의견을 묻고, 막힘 · 얼림 풀기 · 발행 · 다음 판 열기 흐름을 fetch 스텁으로 본다.
+// 판 단추 시험 — 서버 actions만 따라 그리고, 얼림 앞에서 글을 먼저 저장하고 안 닫힌 의견과 저장하지 못해 남긴 글을 묻고, 막힘 · 얼림 풀기 · 발행 · 다음 판 열기 흐름과 화면이 서버보다 낡았을 때를 fetch 스텁으로 본다.
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RevisionAction, RevisionDetail } from "@/lib/api-documents";
 import type { ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
+import { buildKeptTextKey, forgetText, keepText } from "@/lib/kept-text";
+import { trackLastSave } from "@/lib/last-saves";
 import { changeValue, clickTestId, findTestId, hasTestId, json, listCalls, readTestId, renderUi, settle, stubApi, installDomHarness } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeOrigin, makeThread } from "@/test-utils/review-fixtures";
 
@@ -311,6 +313,68 @@ describe("RevisionActions — comments still open when freezing", () => {
   });
 });
 
+describe("RevisionActions — text that was never saved when freezing", () => {
+  const KOREAN = buildKeptTextKey("dev.admin", 7, "ko"); // 인증 층 밖의 사람은 고른 dev 사용자
+
+  it("asks first, naming the languages it is in, and freezes only after a yes", async () => {
+    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    for (const key of [KOREAN, buildKeptTextKey("dev.admin", 7, "en")]) keepText(key, "친 글\n");
+    const { handlers, view } = mountActions(["freeze"], { onViewThreads: vi.fn() }); // flush 없이 — 판 목록에서 얼릴 때처럼
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.kept-title"]);
+    expect(readTestId("freeze-kept-text")).toContain("English, 한국어");
+    expect(["freeze-open-threads-count", "freeze-open-threads-view", "freeze-open-threads-unknown"].filter(hasTestId)).toEqual([]);
+    expect(listCalls(fetchMock)).toEqual([THREADS]);
+
+    await clickTestId("freeze-open-threads-confirm");
+    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+    expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it together with the open comments, or that they could not be read", async () => {
+    let answer = giveThreads([makeThread(1)]);
+    stubApi({ [THREADS]: () => answer() });
+    keepText(KOREAN, "친 글\n");
+    const { view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.title-1"]);
+    expect(["freeze-kept-text", "freeze-open-threads-item-1"].map(hasTestId)).toEqual([true, true]);
+    await clickTestId("freeze-open-threads-cancel");
+
+    answer = () => json(500, {});
+    await clickTestId("revision-action-freeze");
+    expect(["freeze-kept-text", "freeze-open-threads-unknown"].map(hasTestId)).toEqual([true, true]);
+  });
+
+  it("does not ask about another revision, or about someone else's text", async () => {
+    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    for (const key of [buildKeptTextKey("dev.admin", 8, "ko"), buildKeptTextKey("qa.lead", 7, "ko")]) keepText(key, "친 글\n");
+    const { view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+  });
+
+  it("waits for the save that was sent on leaving the other language, and asks nothing when that got in", async () => {
+    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    let endLeaving: () => void = () => {};
+    keepText(KOREAN, "친 글\n");
+    trackLastSave(7, "ko", new Promise<void>((resolve) => (endLeaving = resolve)));
+    const { view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
+    expect(listCalls(fetchMock)).toEqual([]);
+    expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(true);
+
+    forgetText(KOREAN, "친 글\n");
+    await act(async () => endLeaving());
+    await settle();
+    expect(listCalls(fetchMock)).toEqual([THREADS, FREEZE]);
+  });
+});
+
 describe("RevisionActions — unfreeze", () => {
   it("asks for a reason, blocks a blank one and sends the trimmed reason", async () => {
     const fetchMock = stubApi({ [UNFREEZE]: () => json(200, makeRevision([])) });
@@ -376,7 +440,7 @@ describe("RevisionActions — next revision", () => {
   });
 });
 
-describe("RevisionActions — when only the answer is lost", () => {
+describe("RevisionActions — when the screen may be behind the server", () => {
   const PRESS: [RevisionAction, string, () => Promise<void>][] = [
     ["freeze", FREEZE, () => clickTestId("revision-action-freeze")],
     [
@@ -401,7 +465,7 @@ describe("RevisionActions — when only the answer is lost", () => {
     ["open_next", OPEN_NEXT, () => clickTestId("revision-action-open_next")],
   ];
 
-  it.each(PRESS)("reads the revision again, for the server may have done it: %s", async (action, key, press) => {
+  it.each(PRESS)("reads the revision again when only the answer was lost, for the server may have done it: %s", async (action, key, press) => {
     let presses = 0;
     stubApi({ [THREADS]: giveThreads([]), [key]: () => ((presses += 1) === 1 ? json(504, {}) : Promise.reject(new TypeError("network down"))) });
     const { handlers, view } = mountActions([action]);
@@ -414,7 +478,18 @@ describe("RevisionActions — when only the answer is lost", () => {
     expect(handlers.onOpenedNext).not.toHaveBeenCalled();
   });
 
-  it.each(PRESS)("does not when the server said no: %s", async (action, key, press) => {
+  const REFUSED: Record<RevisionAction, string> = { freeze: "revision_not_draft", unfreeze: "not_frozen", publish: "not_frozen", open_next: "revision_open" };
+
+  it.each(PRESS)("reads it again when the server says the revision is past that already: %s", async (action, key, press) => {
+    stubApi({ [THREADS]: giveThreads([]), [key]: () => json(409, { detail: { code: REFUSED[action] } }) });
+    const { handlers, view } = mountActions([action]);
+    await view;
+    await press();
+    expect(document.body.textContent).toContain(MESSAGES.en[`rule.${REFUSED[action]}`]);
+    expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(PRESS)("does not when the server said no for another reason: %s", async (action, key, press) => {
     stubApi({ [THREADS]: giveThreads([]), [key]: () => json(403, { detail: { code: "not_allowed" } }) });
     const { handlers, view } = mountActions([action]);
     await view;

@@ -1,6 +1,7 @@
 // 저장하지 못한 원문 — 사람 · 판 · 언어마다. 다시 로그인하러 갈 때와 서버에 없는 글을 둔 채 편집 화면을 떠날 때 남기고, 같은 사람이 돌아온 편집 화면에서 서버 글과 다르면 복사하도록 보인다. 편집기에는 넣지 않는다 — 서버 글이 기준이고, 그 사이 남이 고쳤을 수 있다.
 // 여럿일 수 있다: 아직 복사하지 않은 글이 있는데 또 떠나면 함께 둔다(새 글이 앞의 글을 말없이 덮지 않게). 이 모듈이 들고, 새로 고침 · 다시 로그인 뒤에도 남게 이 탭의 sessionStorage에도 둔다(tab-storage.ts).
 import type { DocLang } from "./api-documents";
+import { LANG_ORDER } from "./lang-switch-model";
 import { buildOwnedKey, keepInTab, listOwnKeys, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
 
 const KEY_ROOT = "smde.keptText.";
@@ -65,6 +66,11 @@ export function subscribeKeptText(listener: () => void): () => void {
 export function hasKeptText(loginId: string): boolean {
   const isMine = ([key, kept]: [string, KeptTexts]) => kept.length > 0 && readKeyOwner(KEY_PREFIX, key) === loginId; // 탭에 두지 못한 것은 여기에만 있다
   return [...texts].some(isMine) || listOwnKeys(KEY_PREFIX, loginId).length > 0;
+}
+
+/** loginId가 이 판에 남긴 글이 있는 언어 — 그 언어의 편집 화면을 열어야 보인다 */
+export function listKeptLangs(loginId: string, revisionId: number): DocLang[] {
+  return LANG_ORDER.filter((lang) => readKeptTexts(buildKeptTextKey(loginId, revisionId, lang)).length > 0);
 }
 
 /** loginId가 이 탭에 로그인했다 — 다른 사람이 친 글을 지운다. 같은 사람이 다시 로그인한 것이면(세션이 끝난 뒤) 그대로 남는다 */

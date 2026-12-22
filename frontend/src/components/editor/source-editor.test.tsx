@@ -727,6 +727,19 @@ describe("SourceEditor — read-only in the middle of a session", () => {
     expect(isAskedOnClose()).toBe(true);
   });
 
+  it("asks for the revision again when the save was refused for it is no longer a draft — not when only the writer was refused", async () => {
+    for (const [status, code, times] of [[409, "revision_not_draft", 1], [403, "not_author", 0]] as const) {
+      stubApi({ [SAVE]: () => json(status, { detail: { code } }) });
+      const onRevisionChanged = vi.fn();
+      const view = await mount(SOURCE, () => {}, { onRevisionChanged });
+      await typeAndSave(view);
+      await typeAndSave(view);
+      expect(view.state.readOnly).toBe(true);
+      expect(onRevisionChanged, code).toHaveBeenCalledTimes(times);
+      await act(async () => root?.unmount());
+    }
+  });
+
   it("says that a picture still uploading has nowhere to go", async () => {
     stubApi({ [SAVE]: () => json(403, { detail: { code: "not_author" } }), [ASSETS]: () => new Promise<Response>(() => {}) });
     const view = await mount();
