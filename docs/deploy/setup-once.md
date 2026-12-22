@@ -235,3 +235,17 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
   cd backend; .venv\Scripts\python -m scripts.fake_ai_server --port 9789
   $env:AI_ENABLED="true"; $env:AI_BASE_URL="http://127.0.0.1:9789/v1"; $env:AI_MODEL="fake"; .venv\Scripts\uvicorn app.main:app --port 8787
   ```
+
+## A10. Word 들여오기 (5단계)
+
+새 문서 창의 `Word에서`는 .docx를 올려 읽는다(파일 25 MiB까지). 새 env는 없다 — 읽기는 backend 안의 격리 자식 프로세스 하나가 한다(동시 1, 60초, 리눅스 `RLIMIT_AS` 1024 MiB).
+
+1. **본문 크기** — 앱 nginx(`nginx/default.conf`)에는 `/api/imports`만 `client_max_body_size 26m` · `proxy_read_timeout 150s`가 이미 있다(`backend/tests/test_deploy_config.py`가 `/api/`와 같은 덩이인지 본다). **그 앞에 서버 엣지 nginx · 로드밸런서를 두면 그쪽에도** `/api/imports`에 같은 두 줄(`client_max_body_size 26m;` · `proxy_read_timeout 150s;`)이 필요하다 — 기본 1m 아니면 12m라서 25 MiB 파일이 `413`으로 앱에 닿기도 전에 끊긴다(화면에는 "답이 오지 않았다"로 보인다). 확인: 엣지를 거친 주소로 26 MB쯤 되는 .docx 이름의 파일을 올려 `import_too_large`("larger than 25 MB")가 오면 통과, `413` · 빈 답이면 엣지가 자르는 것이다.
+2. **메모리** — backend 컨테이너는 1G(`docker-compose.yml`)이고 자식은 가상 메모리 1024 MiB까지다. 맥에서 잰 값(문서 계획 §2.5)은 보통 문서 36 MiB · 한도 문서 135 MiB · 그림이 큰 문서 722 MiB(backend 424 + 자식 298)였고, 리눅스 컨테이너에서는 아직 못 쟀다. **배포 뒤 큰 문서 하나를 올리며** 서버에서(배포 폴더가 아니어도 된다 — 읽기만 한다):
+   ```bash
+   docker stats --no-stream $(docker ps --filter name=sop-md-editor-backend -q)     # 올리는 동안 몇 번 — MEM USAGE가 1GiB 한도 가까이 가는지
+   # 자식의 최대 가상 메모리(VmPeak)와 실제 최대(VmHWM) — 자식은 읽는 동안 몇 초만 살아 있어 0.2초마다 훑는다
+   docker exec $(docker ps --filter name=sop-md-editor-backend -q) sh -c 'for i in $(seq 1 300); do grep -H "^\(VmPeak\|VmHWM\)" /proc/[0-9]*/status 2>/dev/null; sleep 0.2; done' | sort -u
+   ```
+   볼 것: `VmPeak`가 1024 MiB(1048576 kB) 아래인지 — 닿으면 자식이 `MemoryError`로 죽고 화면에 `import_too_large`(content) · `import_unreadable`이 뜬다. 그때는 `WORKER_MEMORY_MIB`(`backend/app/word/worker.py`)와 compose `memory`를 함께 올린다. 실문서의 수는 `수만 복사`(글 · 파일 이름 없음)로 이 저장소에 가져온다.
+3. **합성 Word로 한 번** — 로컬 스모크 23~26이 쓰는 파일(`backend/scripts/make_import_samples.py`가 만든 `SYNTHETIC_*.docx`)을 개발 스택에 올려 보면 실문서 없이도 배선(엣지 · 본문 한도 · 거절 문구)을 본다. 이 파일들은 합성이라 어느 서버에 올려도 된다(DB에는 문서 하나가 남는다 — 개발 스택에서만).

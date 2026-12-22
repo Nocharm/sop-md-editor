@@ -1,9 +1,10 @@
-// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13), the review round (phase 3, steps 14-17), the flowchart (phase 4, steps 18-22) and the AI (phase 6, steps 27-30; 23-26 are the Word steps of phase 5) on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13), the review round (phase 3, steps 14-17), the flowchart (phase 4, steps 18-22), the Word import (phase 5, steps 23-26) and the AI (phase 6, steps 27-30) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
 // Step 12 also needs the backend started with APP_BACKUP_DIR=./smoke-backups (relative to backend/).
 // Step 13 also needs the fake HR server (backend/scripts/fake_hr_server.py, port 9787) and the backend started with N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token (HR_SYNC_ENABLED stays off).
 // Steps 14-17 also need the fake SMTP server (backend/scripts/fake_smtp_server.py, port 9788, --out ./smoke-mail) and the backend started with SMTP_HOST=127.0.0.1 SMTP_PORT=9788 MAIL_FROM=sop@example.test MAIL_DOMAIN=example.test APP_PUBLIC_URL=http://localhost:3787 — step 14 reads the request mail from that folder (SMOKE_MAIL_DIR overrides the folder).
 // Steps 18-22 follow one new document (dev.admin writes, qa.member reviews) and need no extra setup: 18 draws, 19 moves boxes and prints, 20 pairs two languages, 21 reviews a box, 22 freezes, publishes and compares (the open round's follow-up makes 22 confirm the freeze warning).
+// Steps 23-26 need no extra setup: before step 23 (or 26) the script runs backend/scripts/make_import_samples.py with the python of backend/.venv (SMOKE_PYTHON overrides) into .dev/smoke/import-samples — five synthetic Word files, the same bytes every run. 23 imports the SOP and links its unknown icon to the goggles of steps 2 and 8, 24 imports a WI with the same icon, 25 follows 23's document (original Word pane, the freeze that waits for "Check finished"), 26 refuses three files. The numbers 6 and 7 (IMPORT_MUST_*) are pinned by backend/tests/imports/test_samples.py.
 // Steps 27-30 follow one new document (dev.admin writes both languages) and need the fake company AI (backend/scripts/fake_ai_server.py, port 9789, FAKE_AI_URL overrides) and the backend started with AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake — without them step 27 fails and says so. 28 and 29 continue 27; 30 turns the fake AI to 503 and back. 28 reads PDF text through backend/.venv (pypdf; SMOKE_PYTHON overrides). The icon goggles of steps 2 and 8 is used.
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1, SHOTS=1 keeps one picture per step and the flowchart PDFs in .dev/smoke/shots)
 import { spawnSync } from "node:child_process";
@@ -1955,6 +1956,370 @@ async function step30AiDown() {
   }
 }
 
+// ---------- phase 5: Word import (steps 23-26) ----------
+// The files come from backend/scripts/make_import_samples.py (synthetic, the same bytes every run); its numbers are pinned in backend/tests/imports/test_samples.py, which this block repeats.
+const IMPORT_SAMPLE_DIR = join(SHOT_DIR, "import-samples");
+const IMPORT_FILES = {
+  sop: "SYNTHETIC_SOP-IMP-0101_tank-operation.docx",
+  wi: "SYNTHETIC_WI-IMP-0201_balance-setup.docx",
+  oldDoc: "SYNTHETIC_refused_old-doc.docx",
+  empty: "SYNTHETIC_refused_no-text.docx",
+  huge: "SYNTHETIC_refused_26mib.docx",
+};
+const IMPORT_MUST_BEFORE_PNG = 6; // step tables whose head row was dropped (MUST_BEFORE_PNG in test_samples.py)
+const IMPORT_MUST_AFTER_PNG = 7; // plus the EMF the browser redrew as a PNG (MUST_AFTER_PNG)
+const IMPORT_ICON_KEY = "goggles"; // made in steps 2 and 8
+const IMPORT_CONVERT_TIMEOUT_MS = 45_000; // the EMF is drawn in a Web Worker and uploaded as a PNG
+const wordImport = { context: null, page: null, importId: 0, docId: 0, revId: 0, doc2Id: 0, rev2Id: 0, iconSha: "" };
+let importSamplesMade = false;
+
+function findBackendPython() {
+  const python = process.env.SMOKE_PYTHON ?? [join(REPO_ROOT, "backend", ".venv", "bin", "python"), join(REPO_ROOT, "backend", ".venv", "Scripts", "python.exe")].find((path) => existsSync(path));
+  assert(python, "no Python to make the Word samples: set SMOKE_PYTHON to the python of backend/.venv");
+  return python;
+}
+
+// run once before the first Word step; a plain run (no -I: the module is found from the backend folder)
+function makeImportSamples() {
+  if (importSamplesMade) return;
+  const result = spawnSync(findBackendPython(), ["-m", "scripts.make_import_samples", "--out", IMPORT_SAMPLE_DIR], { cwd: join(REPO_ROOT, "backend") });
+  assert(result.status === 0, "making the Word samples failed: " + String(result.stderr).slice(0, 400));
+  for (const name of Object.values(IMPORT_FILES)) assert(existsSync(join(IMPORT_SAMPLE_DIR, name)), "the sample " + name + " was not written");
+  importSamplesMade = true;
+}
+
+async function openWordTab(page) {
+  await page.goto(BASE_URL + "/");
+  await byId(page, "new-doc-open").click();
+  await byId(page, "new-doc-modal").waitFor();
+  await byId(page, "new-doc-mode-word").click();
+  await byId(page, "import-dropzone").waitFor();
+}
+
+async function chooseSample(page, name) {
+  await byId(page, "import-file-input").setInputFiles(join(IMPORT_SAMPLE_DIR, name)); // the screen reads the bytes the moment a file is chosen
+  await byId(page, "import-file").waitFor();
+}
+
+async function uploadSampleToPreview(page, name) {
+  await chooseSample(page, name);
+  await byId(page, "import-read").click();
+  await page.waitForURL(/\/import\/\d+$/, { timeout: SAVE_TIMEOUT_MS });
+  await byId(page, "import-layout-select").waitFor();
+  return Number(/\/import\/(\d+)$/.exec(page.url())[1]);
+}
+
+async function postSampleFile(context, loginId, name) {
+  const buffer = readFileSync(join(IMPORT_SAMPLE_DIR, name));
+  const response = await context.request.post(BASE_URL + "/api/imports", { headers: { "X-Dev-User": loginId }, multipart: { file: { name, mimeType: "application/octet-stream", buffer } } });
+  return { status: response.status(), detail: (await response.json().catch(() => ({}))).detail ?? null };
+}
+
+// the browser turns the EMF into a PNG in a worker and uploads it: the create button waits for that, then the report gains the redrawn picture
+async function waitEmfConverted(page, expectedMust) {
+  const outcome = await page.waitForFunction(
+    () => {
+      if (document.querySelector('[data-testid^="import-image-"][data-status="failed"], [data-testid^="import-image-"][data-status="upload_failed"]')) return "failed";
+      return document.querySelector('[data-testid="import-create-waiting"]') === null && document.querySelector('[data-testid="import-images"]') === null ? "done" : false;
+    },
+    undefined,
+    { timeout: IMPORT_CONVERT_TIMEOUT_MS },
+  );
+  assert((await outcome.jsonValue()) === "done", "the browser could not turn the EMF into a PNG");
+  await page.waitForFunction((count) => new RegExp("\\(" + count + "\\)").test(document.querySelector('[data-testid="import-report-must-count"]')?.textContent ?? ""), expectedMust, { timeout: TIMEOUT_MS });
+}
+
+// every picture in the preview has decoded, and the one the EMF became (looked up by its asset id from the API) is among them
+async function expectPreviewPicturesDrawn(page, emfAssetId) {
+  await page.waitForFunction(
+    (assetId) => {
+      const images = Array.from(document.querySelectorAll('[data-testid="import-preview"] img'));
+      const emf = images.find((image) => image.getAttribute("data-asset-id") === assetId);
+      return emf !== undefined && images.length >= 3 && images.every((image) => image.complete && image.naturalWidth > 0);
+    },
+    emfAssetId,
+    { timeout: TIMEOUT_MS },
+  );
+}
+
+async function readImportView(context, importId) {
+  return readApi(context, "dev.admin", "/api/imports/" + importId);
+}
+
+// the block checks of both sources as the server counts them for the preview (the same function the freeze runs)
+async function readBlockingCodes(context, loginId, revisionId, lang) {
+  const source = await readServerSource(context, loginId, revisionId, lang);
+  const response = await context.request.post(BASE_URL + "/api/revisions/" + revisionId + "/preview", { headers: { "X-Dev-User": loginId }, data: { lang, source } });
+  assert(response.ok(), "POST preview answered " + response.status());
+  return (await response.json()).checks.filter((issue) => issue.severity === "block").map((issue) => issue.code);
+}
+
+function readSourceBody(source) {
+  const end = source.indexOf("\n---\n", 4);
+  assert(end > 0, "the source has no front matter end");
+  return source.slice(end + 5).replace(/\s\{#b-\w+(?: \.ai-draft)?\}/g, "").trim();
+}
+
+async function step23WordImport() {
+  makeImportSamples();
+  const context = await openUser("dev.admin");
+  wordImport.context = context;
+  const page = await context.newPage();
+  state.page = page;
+  wordImport.page = page;
+  await openWordTab(page);
+  wordImport.importId = await uploadSampleToPreview(page, IMPORT_FILES.sop);
+
+  // the arrangement the app guessed, and what it asks you to check
+  assert((await byId(page, "import-layout-select").inputValue()) === "sets_ko_en", "the arrangement is " + (await byId(page, "import-layout-select").inputValue()) + ", expected sets_ko_en");
+  assert((await byId(page, "import-layout-origin").innerText()).includes("guessed"), "the arrangement is not shown as guessed");
+  await byId(page, "import-lang-ko").waitFor();
+  await byId(page, "import-lang-en").waitFor();
+  assert(/0 blocking/.test(await byId(page, "import-checks-ko").innerText()) && /0 blocking/.test(await byId(page, "import-checks-en").innerText()), "the languages are not paired without blocking: " + (await byId(page, "import-checks").innerText()).replace(/\s+/g, " "));
+
+  // the EMF becomes a PNG, the preview draws it, and the redrawn picture is one more thing to check
+  await waitEmfConverted(page, IMPORT_MUST_AFTER_PNG);
+  const view = await readImportView(context, wordImport.importId);
+  const emf = view.images.find((image) => image.kind === "emf");
+  assert(emf && emf.needs_png === false && view.images_pending === 0, "the server still waits for a PNG: " + JSON.stringify(view.images));
+  await expectPreviewPicturesDrawn(page, emf.asset_id);
+  const codes = await byId(page, "import-report").locator('[data-level="must"]').evaluateAll((items) => items.map((item) => item.getAttribute("data-code")));
+  assert(codes.length === IMPORT_MUST_AFTER_PNG && codes.filter((code) => code === "step_head_dropped").length === IMPORT_MUST_BEFORE_PNG && codes.filter((code) => code === "image_redrawn").length === 1, "the must-check items are " + codes.join(","));
+  await shoot(page, "23a-import-preview");
+
+  // only Korean: one language tab; back: two again, the same things to check
+  await byId(page, "import-layout-select").selectOption("ko_only");
+  await byId(page, "import-lang-en").waitFor({ state: "detached" });
+  await byId(page, "import-lang-ko").waitFor();
+  assert((await byId(page, "import-layout-origin").innerText()).includes("You chose"), "the arrangement is not shown as chosen");
+  await byId(page, "import-layout-select").selectOption("sets_ko_en");
+  await byId(page, "import-lang-en").waitFor();
+  await byId(page, "import-lang-ko").waitFor();
+  await byId(page, "import-rereading").waitFor({ state: "detached" });
+  await page.waitForFunction((count) => new RegExp("\\(" + count + "\\)").test(document.querySelector('[data-testid="import-report-must-count"]')?.textContent ?? ""), IMPORT_MUST_AFTER_PNG, { timeout: TIMEOUT_MS });
+
+  // the unknown icon (two uses: one per language) is linked to the goggles of step 8
+  await byId(page, "import-icon-0").waitFor();
+  assert((await byId(page, "import-icon-0").getAttribute("data-from-alias")) === "false", "the icon is already linked before anybody linked it");
+  await byId(page, "import-icon-0-link").check();
+  await page.waitForFunction((key) => Array.from(document.querySelectorAll('[data-testid="import-icon-0-pick"] option')).some((option) => option.value === key), IMPORT_ICON_KEY, { timeout: TIMEOUT_MS });
+  await byId(page, "import-icon-0-pick").selectOption(IMPORT_ICON_KEY);
+  await byId(page, "import-icon-0-apply").click();
+  await byId(page, "import-icon-0-saved").waitFor();
+  const linked = await readImportView(context, wordImport.importId);
+  wordImport.iconSha = linked.icons[0].sha256;
+  assert(JSON.stringify(linked.icons[0].choice) === JSON.stringify({ action: "link", key: IMPORT_ICON_KEY }) && linked.icons[0].from_alias === false, "the server holds the icon choice " + JSON.stringify(linked.icons[0]));
+  await shoot(page, "23b-import-icon-linked");
+
+  // make it: the editor opens on the Korean source, with the draft chip, both language tabs and no pair blocking
+  await byId(page, "import-create").click();
+  await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/, { timeout: SAVE_TIMEOUT_MS });
+  const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
+  wordImport.docId = Number(found[1]);
+  wordImport.revId = Number(found[2]);
+  await byId(page, "editor-source").waitFor();
+  await byId(page, "imported-chip").waitFor();
+  await byId(page, "lang-tab-ko").waitFor();
+  await byId(page, "lang-tab-en").waitFor();
+  for (const lang of ["ko", "en"]) {
+    const blocking = await readBlockingCodes(context, "dev.admin", wordImport.revId, lang);
+    assert(blocking.length === 0, "the " + lang + " source blocks on " + blocking.join(",") + " (the pair check must have no block for a fully translated Word file)");
+  }
+  const korean = await readServerSource(context, "dev.admin", wordImport.revId, "ko");
+  const english = await readServerSource(context, "dev.admin", wordImport.revId, "en");
+  assert(korean.includes(":icon[" + IMPORT_ICON_KEY + "]") && english.includes(":icon[" + IMPORT_ICON_KEY + "]"), "the linked icon is not in both sources");
+  assert(/^### 5\.1\.1 /m.test(readSourceBody(korean)) && /^### 5\.1\.1 /m.test(readSourceBody(english)), "clause 5.1.1 is not a heading in both sources");
+  const after = await readImportView(context, wordImport.importId);
+  assert(after.state === "created" && after.document_id === wordImport.docId, "the import is " + after.state);
+}
+
+// a second file with the same icon: the icon is already picked, said to be linked before; chapter and letters come out as the dialect
+async function step24WordImportAlias() {
+  const context = await openUser("dev.admin");
+  const page = await context.newPage();
+  state.page = page;
+  await openWordTab(page);
+  const importId = await uploadSampleToPreview(page, IMPORT_FILES.wi);
+  assert((await byId(page, "import-layout-select").inputValue()) === "ko_only", "the work instruction is not read as one language");
+  await byId(page, "import-icons-linked").waitFor();
+  const card = byId(page, "import-icon-0");
+  await card.waitFor();
+  assert((await card.getAttribute("data-from-alias")) === "true", "the icon is not shown as linked before");
+  assert((await byId(page, "import-icon-0-linked-key").innerText()).trim() === IMPORT_ICON_KEY, "the icon is linked to " + (await byId(page, "import-icon-0-linked-key").innerText()));
+  assert(/Linked before/.test(await byId(page, "import-icon-0-alias-note").innerText()), "the card does not say it was linked before");
+  assert((await byId(page, "import-icon-0-pick").inputValue()) === IMPORT_ICON_KEY, "the icon is not preselected");
+  const view = await readImportView(context, importId);
+  assert(view.icons.length === 1 && view.icons[0].from_alias === true && view.icons[0].sha256 === wordImport.iconSha && JSON.stringify(view.icons[0].choice) === JSON.stringify({ action: "link", key: IMPORT_ICON_KEY }), "the server's icon list is " + JSON.stringify(view.icons));
+  await shoot(page, "24a-import-alias");
+
+  await byId(page, "import-create").click();
+  await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/, { timeout: SAVE_TIMEOUT_MS });
+  const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
+  wordImport.doc2Id = Number(found[1]);
+  wordImport.rev2Id = Number(found[2]);
+  await byId(page, "editor-source").waitFor();
+  const body = readSourceBody(await readServerSource(context, "dev.admin", wordImport.rev2Id));
+  assert(/^# 1 /.test(body), "the work instruction does not start with '# 1': " + JSON.stringify(body.slice(0, 80)));
+  assert(/^1\. :icon\[goggles\] /m.test(body) && /^ {3}1\. 움직이지 않으면 관리자에게 알린다\./m.test(body) && /^2\. 문을 닫는다\./m.test(body), "the letters A, A-1, B are not a two-level list: " + JSON.stringify(body));
+}
+
+async function readFrameBox(frameElement) {
+  const box = await frameElement.boundingBox();
+  assert(box, "the original frame has no box");
+  return box;
+}
+
+// poll: the picked paragraph is drawn and fully inside the frame (the frame scrolls to it)
+async function waitPickedInside(page, expectedText) {
+  const frame = page.frameLocator('[data-testid="original-frame"]');
+  const frameElement = byId(page, "original-frame");
+  const deadline = Date.now() + TIMEOUT_MS;
+  let last = "no picked paragraph";
+  while (Date.now() < deadline) {
+    const picked = frame.locator(".original-picked");
+    if ((await picked.count()) > 0) {
+      const text = ((await picked.first().innerText()) ?? "").replace(/\s+/g, " ");
+      const box = await picked.first().boundingBox();
+      const outer = await readFrameBox(frameElement);
+      last = JSON.stringify({ text: text.slice(0, 60), box, outer });
+      if (text.includes(expectedText) && box && box.y >= outer.y - 1 && box.y + box.height <= outer.y + outer.height + 1 && box.x >= outer.x - 1) return;
+    }
+    await page.waitForTimeout(150);
+  }
+  throw new Error("the picked paragraph is not shown inside the original frame (" + last + ")");
+}
+
+async function readActiveLine(page) {
+  return byId(page, "editor-source").locator(".cm-activeLine").first().innerText();
+}
+
+async function waitActiveLine(page, text) {
+  await page.waitForFunction((wanted) => (document.querySelector('[data-testid="editor-source"] .cm-activeLine')?.textContent ?? "").includes(wanted), text, { timeout: TIMEOUT_MS });
+}
+
+// the original Word beside the source: the cursor's paragraph is picked, a press on another paragraph moves the cursor, the freeze waits for "Check finished"
+async function step25WordOriginal() {
+  const context = wordImport.context;
+  assert(context && wordImport.revId > 0, "step 23 has not made the imported document");
+  const page = await context.newPage();
+  state.page = page;
+  await page.goto(BASE_URL + "/documents/" + wordImport.docId + "/revisions/" + wordImport.revId);
+  await byId(page, "editor-source").waitFor();
+  await byId(page, "imported-chip").waitFor();
+  await byId(page, "editor-side-original").click();
+  await byId(page, "original-frame").waitFor();
+  await waitAttribute(page, "original-pane", "aria-busy", "false");
+
+  // the cursor on the line of clause 5.1.1 -> that paragraph of the original, inside the frame
+  await byId(page, "editor-source").locator(".cm-line", { hasText: "5.1.1" }).first().click();
+  await waitPickedInside(page, "5.1.1");
+  await shoot(page, "25a-original-picked");
+
+  // a real mouse press on another paragraph of the original -> the cursor goes to that line of the source
+  const other = "아래 순서로 확인한다.";
+  await page.frameLocator('[data-testid="original-frame"]').locator("p", { hasText: other }).first().click();
+  await waitActiveLine(page, other);
+  await waitPickedInside(page, other);
+  assert((await readActiveLine(page)).includes(other), "the cursor is on " + JSON.stringify(await readActiveLine(page)));
+
+  // the freeze stops at the unchecked import, and its entry opens the check list
+  const outcome = await clickFreeze(page);
+  assert(outcome === "blocked", "the freeze of an unchecked Word draft ended " + outcome);
+  const stops = await byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]').allInnerTexts();
+  const waiting = stops.findIndex((text) => /has not been checked against the original/.test(text));
+  assert(waiting >= 0, "the freeze does not stop at the unchecked import: " + stops.join(" | "));
+  await shoot(page, "25b-freeze-blocked-import");
+  await byId(page, "freeze-blocked-item-" + waiting).click();
+  await byId(page, "freeze-blocked").waitFor({ state: "detached" });
+  await byId(page, "import-check").waitFor();
+  if ((await byId(page, "import-check-toggle").getAttribute("aria-expanded")) !== "true") await byId(page, "import-check-toggle").click();
+  await byId(page, "import-check-list").waitFor();
+
+  // finishing without having marked the items asks once; "Keep looking" goes back, "Finish anyway" finishes (a source changed in the meantime is opened with its own button, then again)
+  await byId(page, "import-check-finish").click();
+  await byId(page, "import-check-ask").waitFor();
+  assert(/You have not marked \d+ item/.test(await byId(page, "import-check-ask").innerText()), "the question is " + (await byId(page, "import-check-ask").innerText()));
+  await byId(page, "import-check-cancel").click();
+  await byId(page, "import-check-ask").waitFor({ state: "detached" });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await byId(page, "import-check-finish").click();
+    if ((await byId(page, "import-check-ask").count()) > 0 || (await byId(page, "import-check-ask").waitFor({ timeout: 1_500 }).then(() => true, () => false))) await byId(page, "import-check-confirm").click();
+    const result = await page.waitForFunction(() => {
+      if (!document.querySelector('[data-testid="imported-chip"]')) return "done";
+      return document.querySelector('[data-testid="import-check-open-changed"]') ? "changed" : false;
+    }, undefined, { timeout: SAVE_TIMEOUT_MS });
+    if ((await result.jsonValue()) === "done") break;
+    await byId(page, "import-check-open-changed").click(); // the text of the other language changed since this screen saw it: look at it, then finish again
+    await byId(page, "editor-source").waitFor();
+    if ((await byId(page, "import-check").count()) === 0) break;
+  }
+  await byId(page, "imported-chip").waitFor({ state: "detached" });
+  const revision = await readApi(context, "dev.admin", "/api/revisions/" + wordImport.revId);
+  assert(revision.imported && revision.imported.is_confirmed === true && revision.imported.confirmed_by, "the revision's import state is " + JSON.stringify(revision.imported));
+
+  // now nothing in the freeze names the import: it either freezes or is blocked by something else
+  const freeze = await context.request.post(BASE_URL + "/api/revisions/" + wordImport.revId + "/freeze", { headers: { "X-Dev-User": "dev.admin" } });
+  if (freeze.ok()) return;
+  const detail = (await freeze.json()).detail;
+  const issues = detail?.issues ?? [];
+  assert(freeze.status() === 409 && detail.code === "checks_blocking" && !issues.some((issue) => issue.code === "import_not_confirmed"), "the freeze answered " + freeze.status() + " " + JSON.stringify(detail).slice(0, 300));
+}
+
+// three files the server refuses: each has its own words (the API code and the screen), and the new-document window stays usable
+async function step26WordImportRefused() {
+  makeImportSamples();
+  const context = await openUser("dev.admin");
+  const page = await context.newPage();
+  state.page = page;
+  await openWordTab(page);
+  const words = [];
+
+  // an old .doc with a .docx name: the screen cannot tell, the server can
+  await chooseSample(page, IMPORT_FILES.oldDoc);
+  await byId(page, "import-read").click();
+  await byId(page, "import-read-error").waitFor();
+  const oldText = (await byId(page, "import-read-error").innerText()).trim();
+  assert(/old Word file \(\.doc\)/.test(oldText), "the old .doc is answered with " + JSON.stringify(oldText));
+  const oldApi = await postSampleFile(context, "dev.admin", IMPORT_FILES.oldDoc);
+  assert(oldApi.status === 422 && oldApi.detail?.code === "import_not_docx" && oldApi.detail?.reason === "doc", "the API answers " + JSON.stringify(oldApi));
+  words.push(oldText);
+  await shoot(page, "26a-refused-old-doc");
+
+  // a docx with no text
+  await chooseSample(page, IMPORT_FILES.empty);
+  await byId(page, "import-read").click();
+  await page.waitForFunction((before) => (document.querySelector('[data-testid="import-read-error"]')?.textContent ?? "").trim() !== before, oldText, { timeout: SAVE_TIMEOUT_MS });
+  const emptyText = (await byId(page, "import-read-error").innerText()).trim();
+  assert(/no text in this file/.test(emptyText), "the empty docx is answered with " + JSON.stringify(emptyText));
+  const emptyApi = await postSampleFile(context, "dev.admin", IMPORT_FILES.empty);
+  assert(emptyApi.status === 422 && emptyApi.detail?.code === "import_empty", "the API answers " + JSON.stringify(emptyApi));
+  words.push(emptyText);
+
+  // more than 25 MB: the screen stops it before any upload, the server says the same when asked directly
+  await chooseSample(page, IMPORT_FILES.huge);
+  await byId(page, "import-file-problem").waitFor();
+  const hugeText = (await byId(page, "import-file-problem").innerText()).trim();
+  assert(/larger than 25 MB/.test(hugeText), "the big file is answered with " + JSON.stringify(hugeText));
+  assert(await byId(page, "import-read").isDisabled(), "a file over the limit can be read");
+  const hugeApi = await postSampleFile(context, "dev.admin", IMPORT_FILES.huge);
+  assert(hugeApi.status === 422 && hugeApi.detail?.code === "import_too_large" && hugeApi.detail?.reason === "file" && hugeApi.detail?.max === 25, "the API answers " + JSON.stringify(hugeApi));
+  words.push(hugeText);
+  assert(new Set(words).size === 3, "the three refusals do not have their own words: " + JSON.stringify(words));
+  await shoot(page, "26b-refused-too-large");
+
+  // the window is still there: change to a blank document and make one
+  await byId(page, "new-doc-modal").waitFor();
+  await byId(page, "new-doc-mode-blank").click();
+  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
+  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
+  await byId(page, "new-doc-lang-ko").check();
+  await byId(page, "new-doc-title").fill("Refused " + RUN_TAG);
+  await byId(page, "new-doc-submit").click();
+  await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
+  await byId(page, "editor-source").waitFor();
+}
+
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -1978,7 +2343,10 @@ const STEPS = [
   [20, "flowchart-pair", step20FlowchartPair],
   [21, "flowchart-review", step21FlowchartReview],
   [22, "flowchart-freeze-compare", step22FlowchartFreezeCompare],
-  // 23-26 are the Word steps of phase 5
+  [23, "word-import", step23WordImport],
+  [24, "word-import-alias", step24WordImportAlias],
+  [25, "word-original", step25WordOriginal],
+  [26, "word-import-refused", step26WordImportRefused],
   [27, "ai-draft", step27AiDraft],
   [28, "ai-confirm", step28AiConfirm],
   [29, "ai-check", step29AiCheck],

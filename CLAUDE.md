@@ -31,7 +31,7 @@
 npm install && npm run dev                  # :3787, /api는 BACKEND_URL(기본 :8787)로 프록시
 npm run build                               # 경고 0이어야 한다
 npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 전 필수
-node frontend/scripts/pw-smoke.mjs           # 스물여섯 단계 스모크(새 sqlite DB의 backend :8787 + 가짜 HR 서버 :9787 + 가짜 SMTP 서버 :9788 + 가짜 AI 서버 :9789 + frontend :3787 필요 — 전제 env(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN` · `SMTP_HOST` · `SMTP_PORT` · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL`)와 실행법은 frontend/scripts/README.md, 14~17단계가 3단계 검토, 18~22단계가 4단계 흐름도, 27~30단계가 6단계 AI — backend에 `AI_ENABLED` · `AI_BASE_URL` · `AI_MODEL`)
+node frontend/scripts/pw-smoke.mjs           # 서른 단계 스모크(새 sqlite DB의 backend :8787 + 가짜 HR 서버 :9787 + 가짜 SMTP 서버 :9788 + 가짜 AI 서버 :9789 + frontend :3787 필요 — 전제 env(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN` · `SMTP_HOST` · `SMTP_PORT` · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL`)와 실행법은 frontend/scripts/README.md, 14~17단계가 3단계 검토, 18~22단계가 4단계 흐름도, 23~26단계가 5단계 Word 들여오기(합성 Word를 `backend/scripts/make_import_samples.py`가 스모크 앞에서 만든다 — `SMOKE_PYTHON`), 27~30단계가 6단계 AI — backend에 `AI_ENABLED` · `AI_BASE_URL` · `AI_MODEL`)
 # desktop/ — 윈도우 앱(Electron 45). 창을 띄우는 start는 메인 세션만
 npm install                                 # Electron 실행 파일은 첫 실행 때 받는다
 npx vitest run && npm run typecheck && npm run build   # 커밋 전 필수(typecheck = src + test)
