@@ -86,6 +86,11 @@ def try_forbidden_things(data: bytes, limits: WordLimits, **_rest: object) -> Im
     return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=tuple(sorted(results.items())))
 
 
+def view_too_big(data: bytes, limits: WordLimits) -> bytes:
+    """한도(파일 한도의 두 배)를 1바이트 넘는 사본."""
+    return bytes(2 * limits.max_file_bytes + 1)
+
+
 def long_title(data: bytes, limits: WordLimits, **_rest: object) -> ImportDraft:
     """제목이 2,000자를 훨씬 넘는 문서 — 문서 전체가 parse_error가 되면 안 된다."""
     return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(DraftField("title", "긴 제목 " * 5000, "line", "ko"),), report=(), images=(), icons=(), counts=())

@@ -1,7 +1,7 @@
 """격리 자식 프로세스의 본체 — 부모가 `python -I -B`로 띄워 stdin으로 요청을 받고 stdout으로 답한다(5단계 W1b).
 
-요청: 고정 머리 + 설정 JSON + 파일 바이트. 답: 고정 머리 + 머리 JSON(초안의 글 · 보고 · 수, 또는 거절 · 실패의 까닭 코드) + 그림 덩이들. 피클을 쓰지 않는다(wire.py).
-부르는 함수는 `convert_word` 하나다 — 부모가 다른 대상을 주는 길은 worker의 시험용 인자뿐이다. 자식은 환경 변수가 이미 비워져 뜨고, 출력은 파일 기술자째 막는다
+요청: 고정 머리 + 설정 JSON + 파일 바이트. 답: 고정 머리 + 머리 JSON(초안의 글 · 보고 · 수, 보기용 사본의 크기, 또는 거절 · 실패의 까닭 코드) + 덩이들(그림 · 사본). 피클을 쓰지 않는다(wire.py).
+부르는 함수는 둘이다 — `convert_word`(초안)와 `build_view_copy`(보기용 사본). 부모가 다른 대상을 주는 길은 worker의 시험용 인자뿐이다. 자식은 환경 변수가 이미 비워져 뜨고, 출력은 파일 기술자째 막는다
 (읽는 도중 나온 경고 · 트레이스백에 문서 조각이 앱 로그로 새지 않게 — 답은 따로 복제해 둔 기술자로만 나간다).
 """
 
@@ -17,6 +17,7 @@ from app.word import wire
 from app.word.types import WordLimits, WordRejected
 
 DEFAULT_TARGET = ("app.word.convert", "convert_word")
+VIEW_TARGET = ("app.word.view_copy", "build_view_copy")
 _MIB = 1024 * 1024
 _OUT_OF_MEMORY = "out_of_memory"
 _PARSE_ERROR = "parse_error"
@@ -49,6 +50,14 @@ def main() -> None:
 def _run(config: dict[str, object], limits: WordLimits, data: bytes, reply: "_Reply") -> None:
     module_name, function_name = config["target"]  # type: ignore[misc]
     target = getattr(importlib.import_module(module_name), function_name)
+    if config["reply"] == wire.REPLY_VIEW:
+        view = target(data, limits)
+        max_view = wire.get_max_view_bytes(limits)
+        if len(view) > max_view:
+            reply.refuse(wire.STATUS_FAILED, _RESULT_TOO_LARGE, "view", max_view)
+        else:
+            reply.send(wire.STATUS_OK, wire.encode_view(view), [view])
+        return
     draft = target(data, limits, file_name=config["file_name"], layout=config["layout"], icons=config["icons"])
     meta, blobs = wire.encode_draft(draft)
     max_meta = int(config["max_meta_bytes"])  # type: ignore[call-overload]

@@ -120,5 +120,10 @@ interface RevisionImport {
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.
 - **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**는 그 문서가 처음 발행될 때 지운다.
 - **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 줄 0). 확정은 원문을 바꾸지 않는다.
+- **보기용 사본**(D67 — `app/word/view_copy.py`가 부를 때마다 만들고 저장하지 않는다, 화면 `src/lib/original-render.ts`가 docx-preview로 그린다). 두 쪽이 함께 아는 것:
+  - 본문의 문단마다 책갈피 `p<n>` 하나(표 칸 · 글상자 · 도형 안까지, 머리말 · 꼬리말 · 각주에는 없다). 자동 번호는 문단 앞의 글이다.
+  - 글상자는 표 스타일 `smde-box`의 한 칸 표, 그리지 못하는 도형 · 차트는 `smde-shape`의 한 칸 표(안의 글과 사진만 — "Word에서 보기"라는 말은 화면이 얹는다). 상자만 든 문단은 문단 스타일 `smde-host`로 그 상자 맨 앞에 있고 화면이 감춘다(책갈피는 남는다).
+  - 그림의 형식은 내용으로 정한다. `image/x-emf` · `image/x-wmf`는 바이트가 있으나 브라우저가 그리지 못하고, `application/octet-stream`은 쓸 수 없는 그림의 자리다 — 화면이 같은 크기의 상자로 바꾼다.
+  - 스크립트 · 매크로 · 붙은 개체 · 바깥 그림 · 글꼴 파일은 없고 링크는 `http(s)` · `mailto`만. 스타일의 값은 문서에 적힌 그대로라 그리개가 만든 CSS는 화면이 거른다.
 - **짝은 억지로 짓지 않는다**(D59) — 짝을 못 찾은 블록이 있는 조항은 보고 `pair_check`로, 블록은 짝 검사 `pair_missing`으로 보인다.
 - 한도: 파일 25 MB · 풀린 합 200 MiB · 원문 50만 자(언어마다). nginx `location /api/imports`만 `client_max_body_size 26m`.

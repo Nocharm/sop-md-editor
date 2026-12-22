@@ -33,6 +33,7 @@ BLANK_LINE = "____"  # 밑줄 친 빈칸(손으로 적는 자리) — 밑줄 서
 OBJECT_MARK = "\N{OBJECT REPLACEMENT CHARACTER}"  # 누락 대조에 주는 각주 글에서 그림 · 아이콘이 놓인 자리
 EMPTY_TITLE = "—"  # 글이 없는 조항 · 항목의 자리 — 번호만으로는 방언이 조항으로 읽지 않는다
 READABLE_IMAGES = ("png", "jpeg", "emf", "wmf", "gif", "bmp")  # 그대로 쓰거나 브라우저가 PNG로 바꿀 수 있는 그림(D61) — 나머지(tiff …)는 자리만 남긴다
+LINK_PREFIXES = ("http://", "https://", "mailto:")  # 방언이 여는 주소 — 보기용 사본도 이것만 남긴다
 
 
 @dataclass(frozen=True)
@@ -442,7 +443,7 @@ class InlineReader:
         line.findings.extend(findings)
         if text:
             href = run.href or ""
-            if href and not href.lower().startswith(("http://", "https://", "mailto:")):  # 방언이 여는 주소만 — 공유 폴더 주소 따위는 사람이 글로 적는다
+            if href and not href.lower().startswith(LINK_PREFIXES):  # 공유 폴더 주소 따위는 사람이 글로 적는다
                 line.findings.append(Finding("link_lost", href))
                 href = ""
             line.pieces.append(Piece("text", text, bold=run.bold, italic=run.italic, strike=run.strike, href=href))

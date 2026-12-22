@@ -56,6 +56,7 @@ class Style:
     outline_level: int | None
     num_ref: NumRef | None
     rpr: Element | None  # 글자 스타일의 글자 서식(w:rPr) — reader가 풀어 쓴다
+    indent: Element | None  # 문단 들여쓰기(w:ind) — read_list_indent가 목록 수준의 것과 견준다
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,8 @@ class NumLevel:
     style_id: str | None  # 이 수준에 묶인 문단 스타일(제목 스타일 번호)
     restart_after: int | None = None  # w:lvlRestart — 이 번호(1부터 센 수준)의 문단이 올 때만 다시 센다, 0이면 다시 세지 않는다. None이면 위 수준 어느 것이든
     is_legal: bool = False  # w:isLgl — 윗수준 번호도 모두 숫자(1 · 2 · 3)로 보인다
+    indent: Element | None = None  # 이 수준의 문단 들여쓰기(w:pPr/w:ind)
+    rpr: Element | None = None  # 번호 글자의 서식(w:rPr)
 
 
 @dataclass(frozen=True)
@@ -106,11 +109,15 @@ class Numbering:
         self._counters: dict[str, dict[int, int]] = {}
         self._restarted: set[tuple[str, int]] = set()
 
-    def describe(self, number: ParaNumber) -> ListNumber:
-        """번호 문단마다 한 번만 부른다(부를 때마다 카운터가 나아간다)."""
+    def find_level(self, number: ParaNumber) -> tuple[NumInstance | None, int, NumLevel | None]:
+        """번호가 걸린 목록 · 수준과 그 정의(못 찾으면 None) — 세지 않는다."""
         instance = self._instances.get(number.num_id)
         level = number.level if number.level is not None else (_pick_style_level(instance, number) if instance else 0)
-        spec = instance.levels.get(level) if instance is not None else None
+        return instance, level, instance.levels.get(level) if instance is not None else None
+
+    def describe(self, number: ParaNumber) -> ListNumber:
+        """번호 문단마다 한 번만 부른다(부를 때마다 카운터가 나아간다)."""
+        instance, level, spec = self.find_level(number)
         if instance is None or spec is None:
             return ListNumber("", "", level, "", False, False, False, is_resolved=False)
         label = self._take_label(instance, spec, level, number.num_id)
@@ -232,6 +239,7 @@ def load_styles(archive: zipfile.ZipFile, relationships: Iterable[Relationship],
                 outline_level=read_outline_level(p_pr),
                 num_ref=read_num_ref(p_pr),
                 rpr=element.find(x.W_RPR),
+                indent=p_pr.find(x.W_IND) if p_pr is not None else None,
             )
     return styles
 
@@ -296,7 +304,7 @@ def _read_level(level: Element) -> NumLevel:
     fmt, text, suffix, style = (
         level.find(x.W_NUM_FMT), level.find(x.W_LVL_TEXT), level.find(x.W_SUFF), level.find(x.W_PSTYLE),
     )
-    restart = level.find(x.W_LVL_RESTART)
+    restart, p_pr = level.find(x.W_LVL_RESTART), level.find(x.W_PPR)
     restart_value = restart.get(x.W_VAL, "") if restart is not None else ""
     return NumLevel(
         start=_read_number_start(level.find(x.W_START)),
@@ -307,6 +315,8 @@ def _read_level(level: Element) -> NumLevel:
         style_id=style.get(x.W_VAL) if style is not None else None,
         restart_after=int(restart_value) if x.is_digits(restart_value, 3) else None,
         is_legal=x.is_on(level.find(x.W_IS_LGL)),
+        indent=p_pr.find(x.W_IND) if p_pr is not None else None,
+        rpr=level.find(x.W_RPR),
     )
 
 
@@ -343,12 +353,17 @@ def iter_style_chain(style_id: str | None, styles: dict[str, Style]) -> Iterator
         style_id = style.based_on
 
 
+def _read_style_chain(p_pr: Element | None, styles: dict[str, Style]) -> tuple[str | None, list[Style]]:
+    """문단 스타일의 id(styles.xml에 없어도)와 그 스타일 · 조상들."""
+    style_element = p_pr.find(x.W_PSTYLE) if p_pr is not None else None
+    style_id = style_element.get(x.W_VAL) if style_element is not None else None
+    return style_id, list(iter_style_chain(style_id, styles))
+
+
 def read_para_style(paragraph: Element, styles: dict[str, Style]) -> ParaStyle:
     """제목 수준 · 자동 번호 · 캡션 여부 — 문단에 직접 준 값이 먼저, 없으면 스타일과 그 조상을 본다."""
     p_pr = paragraph.find(x.W_PPR)
-    style_element = p_pr.find(x.W_PSTYLE) if p_pr is not None else None
-    style_id = style_element.get(x.W_VAL) if style_element is not None else None
-    chain = list(iter_style_chain(style_id, styles))
+    style_id, chain = _read_style_chain(p_pr, styles)
     # styles.xml에 없는 스타일은 styleId를 이름 삼는다(Heading1 · 제목1처럼 이름이 id에 남는 경우가 많다)
     raw_name = (chain[0].name if chain and chain[0].name else style_id or "").strip()
     name = raw_name.lower()
@@ -388,3 +403,35 @@ def _read_para_number(direct: NumRef | None, style_id: str | None, chain: list[S
     style_ids = dict.fromkeys([style_id, *(style.style_id for style in chain)])
     style_level = next((ref.level for ref in style_refs if ref.level is not None), None)
     return ParaNumber(num_id, level, tuple(item for item in style_ids if item), style_level)
+
+
+_INDENT_GROUPS = tuple(  # w:ind에서 서로를 대신하는 속성들 — 위층이 하나라도 적었으면 아래층의 그 무리는 쓰이지 않는다
+    tuple(map(x.w, names))
+    for names in (
+        ("left", "start", "leftChars", "startChars"), ("right", "end", "rightChars", "endChars"), ("hanging", "firstLine", "hangingChars", "firstLineChars"),
+    )
+)
+
+
+def read_list_layout(paragraph: Element, styles: dict[str, Style], numbering: Numbering) -> tuple[dict[str, str], Element | None]:
+    """목록이 문단에 주던 모양 — (들여쓰기 w:ind의 속성, 번호 글자의 서식 w:rPr). 번호를 글로 적으면 목록과 함께 사라지므로 보기용 사본이 문단에 옮겨 적는다.
+
+    들여쓰기의 차례는 Word와 같다: 문단에 직접 적은 것 → 번호를 스타일이 걸었으면 그 스타일까지의 것 → 목록 수준의 것. 목록이 주는 것이 없으면 빈 사전이다.
+    """
+    p_pr = paragraph.find(x.W_PPR)
+    direct = read_num_ref(p_pr)
+    style_id, chain = _read_style_chain(p_pr, styles)
+    number = _read_para_number(direct, style_id, chain)
+    level = numbering.find_level(number)[2] if number is not None else None
+    if level is None:
+        return {}, None
+    layers = [p_pr.find(x.W_IND) if p_pr is not None else None]
+    if direct is None or direct.num_id is None:
+        owner = next(index for index, style in enumerate(chain) if style.num_ref is not None and style.num_ref.num_id is not None)
+        layers.extend(style.indent for style in chain[: owner + 1])
+    merged: dict[str, str] = {}
+    for layer in (*layers, level.indent) if level.indent is not None else ():
+        for names in _INDENT_GROUPS:
+            if layer is not None and not any(name in merged for name in names):
+                merged.update({name: value for name in names if (value := layer.get(name)) is not None})
+    return merged, level.rpr

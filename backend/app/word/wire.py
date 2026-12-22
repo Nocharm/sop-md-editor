@@ -1,6 +1,6 @@
 """자식 ↔ 부모 사이 선 위의 꼴 — 고정 머리 + JSON + 그림 덩이(5단계 W1b). 피클을 쓰지 않는다.
 
-경계를 넘는 값은 ImportDraft(글 · 보고 · 수 · 그림 바이트)뿐이다. 자식이 보낸 것은 믿지 않는다: 머리의 크기는 정수 · 범위를 보고, JSON은 칸마다
+경계를 넘는 값은 ImportDraft(글 · 보고 · 수 · 그림 바이트)와 보기용 사본(바이트 하나, W7)뿐이다. 자식이 보낸 것은 믿지 않는다: 머리의 크기는 정수 · 범위를 보고, JSON은 칸마다
 꼴(종류 · 길이 · 개수 · 값 범위)을 보고, 어긋나면 WireError(부모는 parse_error로 낸다). 되살리는 것은 draft.py의 클래스뿐이라 이름을 읽어 클래스를 찾는 길이 없다.
 """
 
@@ -11,12 +11,14 @@ import struct
 from dataclasses import dataclass
 
 from app.word.draft import DraftField, DraftIcon, DraftImage, DraftSource, ImportDraft, ReportItem
+from app.word.types import WordLimits
 
 REQUEST_HEAD = struct.Struct(">4sIQ")  # 표지 · 설정 JSON 길이 · 파일 길이
 REQUEST_MAGIC = b"SMWQ"
 RESPONSE_HEAD = struct.Struct(">4sBII")  # 표지 · 상태 · 머리 JSON 길이 · 그림 덩이 수
 RESPONSE_MAGIC = b"SMWR"
 STATUS_OK, STATUS_REJECTED, STATUS_FAILED = 0, 1, 2
+REPLY_DRAFT, REPLY_VIEW = "draft", "view"  # 부모가 바라는 답 — 초안 | 보기용 사본
 MAX_CONFIG_BYTES = 4 * 1024 * 1024  # 부모가 자식에게 보내는 설정 JSON(한도 · 파일 이름 · 아는 아이콘)
 
 MAX_BLOBS = 2048  # 그림 덩이 수 — zip 항목 수 한도(2000)와 같은 크기
@@ -232,3 +234,19 @@ def build_draft(document: dict[str, object], blobs: list[bytes] | None) -> Impor
         layout=_check_word(entry["layout"], "layout"), layout_origin=_check_choice(entry["layout_origin"], ("read", "pinned"), "layout_origin"),
         sources=sources, meta=meta, report=tuple(report), images=tuple(images), icons=tuple(icons), counts=counts,
     )
+
+
+# --- 보기용 사본 — 크기 하나와 덩이 하나 ---
+
+
+def get_max_view_bytes(limits: WordLimits) -> int:
+    """사본의 크기 한도 — 그림은 올린 그대로이고 글이 책갈피만큼 부는 것뿐이라, 올린 파일의 두 배를 넘으면 꼴이 틀린 것이다."""
+    return 2 * limits.max_file_bytes
+
+
+def encode_view(data: bytes) -> bytes:
+    return json.dumps({"size": len(data)}).encode("ascii")
+
+
+def read_view_size(document: dict[str, object]) -> int:
+    return _check_int(_check_object(document, ("size",), "view")["size"], 1, MAX_INT, "view.size")
