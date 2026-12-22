@@ -1,0 +1,99 @@
+// 머리 칸 — 언어마다 번호 · 제목 · Rev. · 적힌 부서(읽은 자리를 작은 글로), 종류 · 부서 · 목록에 보일 언어. 고친 것만 edits에 두고 안 고친 칸은 서버가 읽은 값을 그린다.
+"use client";
+
+import type { DocLang, Department } from "@/lib/api-documents";
+import type { HeadName, ImportView } from "@/lib/api-imports";
+import { useLang, useT } from "@/lib/i18n";
+import { HEAD_FIELDS, readHeadValue, type CreateError, type HeadField, type MetaEdits } from "@/lib/import-model";
+
+const FIELD_CLASS = "h-8 w-full rounded-md border border-line-2 bg-surface px-2 text-sm";
+
+interface MetaFormProps {
+  view: Pick<ImportView, "langs" | "head">;
+  edits: MetaEdits;
+  kind: string;
+  deptCode: string;
+  createdLang: DocLang;
+  kinds: readonly string[];
+  departments: readonly Department[];
+  error: CreateError | null;
+  onEditHead: (lang: DocLang, field: HeadField, value: string) => void;
+  onKind: (kind: string) => void;
+  onDeptCode: (deptCode: string) => void;
+  onCreatedLang: (lang: DocLang) => void;
+}
+
+export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, departments, error, onEditHead, onKind, onDeptCode, onCreatedLang }: MetaFormProps) {
+  const t = useT();
+  const [uiLang] = useLang();
+  return (
+    <section data-testid="import-meta" aria-labelledby="import-meta-title" className="flex flex-col gap-3">
+      <h2 id="import-meta-title" className="text-sm font-semibold">
+        {t("imports.meta.title")}
+      </h2>
+      <label className="flex flex-col gap-1 text-xs">
+        {t("imports.meta.kind")}
+        <select data-testid="import-meta-kind" className={FIELD_CLASS} value={kind} onChange={(event) => onKind(event.target.value)}>
+          <option value="">{t("imports.meta.kind.placeholder")}</option>
+          {kinds.map((item) => (
+            <option key={item} value={item}>
+              {item.toUpperCase()}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-xs">
+        {t("imports.meta.dept-code")}
+        <select data-testid="import-meta-dept-code" className={FIELD_CLASS} value={deptCode} onChange={(event) => onDeptCode(event.target.value)}>
+          <option value="">{t("imports.meta.dept-none")}</option>
+          {departments.map((dept) => (
+            <option key={dept.dept_code} value={dept.dept_code}>
+              {uiLang === "ko" && dept.name_ko ? dept.name_ko : dept.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {view.langs.length > 1 ? (
+        <fieldset className="flex flex-col gap-1 text-xs">
+          <legend className="mb-1">{t("imports.meta.created-lang")}</legend>
+          <span className="flex gap-4">
+            {view.langs.map((lang) => (
+              <label key={lang} className="flex items-center gap-1">
+                <input type="radio" name="import-created-lang" data-testid={`import-meta-created-lang-${lang}`} checked={createdLang === lang} onChange={() => onCreatedLang(lang)} />
+                {t(`lang.${lang}`)}
+              </label>
+            ))}
+          </span>
+        </fieldset>
+      ) : null}
+      {view.langs.map((lang) => (
+        <fieldset key={lang} data-testid={`import-meta-${lang}`} className="flex flex-col gap-2 rounded-md border border-line p-2">
+          <legend className="px-1 text-xs font-medium">{t(`lang.${lang}`)}</legend>
+          {HEAD_FIELDS.map((field) => {
+            const read = view.head[lang]?.[field as HeadName];
+            return (
+              <label key={field} className="flex flex-col gap-0.5 text-xs">
+                {t(`imports.meta.field.${field}`)}
+                <input
+                  data-testid={`import-meta-${lang}-${field}`}
+                  className={FIELD_CLASS}
+                  value={readHeadValue(view, edits, lang, field)}
+                  onChange={(event) => onEditHead(lang, field, event.target.value)}
+                />
+                <span data-testid={`import-meta-${lang}-${field}-origin`} className="text-[11px] text-ink-3">
+                  {read && read.origin !== "" && read.value !== "" ? t(`imports.meta.origin.${read.origin}`) : t("imports.meta.not-read")}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      ))}
+      <p className="text-[11px] text-ink-3">{t("imports.meta.rev-note")}</p>
+      {error ? (
+        <p data-testid="import-meta-error" role="alert" className="text-xs text-danger">
+          {t(`imports.meta.error.${error}`)}
+        </p>
+      ) : null}
+    </section>
+  );
+}

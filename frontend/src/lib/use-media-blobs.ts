@@ -21,9 +21,13 @@ export interface MediaLoader {
   dispose: () => void; // 받은 object URL을 모두 놓는다 — 그 뒤에도 다시 쓸 수 있다(개발 모드 React는 effect를 두 번 돈다)
 }
 
-function readMediaPath(img: HTMLImageElement): string | null {
+export interface MediaLoaderOptions {
+  assetPath?: (assetId: string) => string; // 그림 주소 짓기 — 들여오기 미리보기는 아직 문서가 없어 들여오기의 그림 길을 쓴다
+}
+
+function readMediaPath(img: HTMLImageElement, assetPath: (assetId: string) => string): string | null {
   const { assetId, iconKey } = img.dataset;
-  if (assetId) return buildAssetImagePath(assetId);
+  if (assetId) return assetPath(assetId);
   if (iconKey && img.classList.contains("md-icon")) return buildIconImagePath(iconKey);
   return null;
 }
@@ -53,7 +57,7 @@ function showUrl(img: HTMLImageElement, url: string | null): void {
 }
 
 /** 시험을 위해 React 밖에 둔다. null은 못 받은 주소 — 다시 묻지 않는다(미리보기가 바뀔 때마다 같은 404를 묻지 않게, 새로 열면 다시) */
-export function createMediaLoader(): MediaLoader {
+export function createMediaLoader({ assetPath = buildAssetImagePath }: MediaLoaderOptions = {}): MediaLoader {
   const urls = new Map<string, string | null>();
   const loading = new Set<string>();
   const roots = new Set<HTMLElement>();
@@ -80,7 +84,7 @@ export function createMediaLoader(): MediaLoader {
     // 받는 동안 미리보기가 다시 그려졌을 수 있다 — 그때 뿌리에 있는 같은 주소의 그림에 모두 꽂는다
     for (const root of roots) {
       for (const img of root.querySelectorAll<HTMLImageElement>(MEDIA_SELECTOR)) {
-        if (readMediaPath(img) === path) showUrl(img, url);
+        if (readMediaPath(img, assetPath) === path) showUrl(img, url);
       }
     }
     for (const listener of [...listeners]) listener();
@@ -94,7 +98,7 @@ export function createMediaLoader(): MediaLoader {
     fill(root) {
       roots.add(root);
       for (const img of root.querySelectorAll<HTMLImageElement>(MEDIA_SELECTOR)) {
-        const path = readMediaPath(img);
+        const path = readMediaPath(img, assetPath);
         if (path === null) continue;
         const url = urls.get(path);
         if (url !== undefined) showUrl(img, url);
@@ -130,8 +134,8 @@ export function createIconUrlReader(loader: MediaLoader): (key: string) => strin
 }
 
 /** 편집 화면 하나의 그림 저장소 — 미리보기 · 원문 아이콘 그림 · 아이콘 고르기 창이 같은 주소를 한 번만 받는다. 떠날 때 놓는다 */
-export function useMediaLoader(): MediaLoader {
-  const [loader] = useState(createMediaLoader);
+export function useMediaLoader(options?: MediaLoaderOptions): MediaLoader {
+  const [loader] = useState(() => createMediaLoader(options));
   useLayoutEffect(() => () => loader.dispose(), [loader]);
   return loader;
 }

@@ -92,6 +92,16 @@ export async function changeValue(id: string, value: string): Promise<void> {
   await settle();
 }
 
+/** <select>의 값을 바꾼다 — React는 select의 바뀜을 change 사건으로 듣는다(글 입력의 input이 아니라) */
+export async function changeSelect(id: string, value: string): Promise<void> {
+  const element = findTestId<HTMLSelectElement>(id);
+  await act(async () => {
+    element.value = value;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
+
 /** 창을 닫거나 새로 고치려 한다 — 브라우저가 "떠날까요?"를 물으면 true */
 export function isAskedOnClose(): boolean {
   const event = new Event("beforeunload", { cancelable: true });

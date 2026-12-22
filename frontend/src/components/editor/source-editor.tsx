@@ -10,6 +10,7 @@ import { EditorView } from "@codemirror/view";
 import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
+import { NewDocumentModal } from "@/components/documents/new-document-modal";
 import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { RoundChip } from "@/components/review/round-chip";
 import { RoundDialog } from "@/components/review/round-dialog";
@@ -21,6 +22,7 @@ import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
+import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { blockMarkerExtension } from "@/lib/cm-markers";
@@ -228,6 +230,7 @@ export function SourceEditor({
   const [renumberNote, setRenumberNote] = useState<RenumberNote | null>(null);
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
+  const [droppedWord, setDroppedWord] = useState<File | null>(null); // 편집기에 놓은 Word 파일 — 새 문서 창(Word에서)을 권한다
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 저장된 글로 다시 여는 중(되돌림 · 답을 못 받은 받기) — 판이 다시 읽어 새로 그릴 때까지 잠근다. 그 사이 친 글은 새 판에 덮여 사라진다
   const [isFreezing, setIsFreezing] = useState(false); // 얼리는 중 — 얼린 판에는 저장할 수 없어, 그 사이 친 글은 갈 곳이 없다
@@ -272,6 +275,7 @@ export function SourceEditor({
       uploadImage: async (file) => (await createAsset(documentId, file)).id,
       onNote: setInsertNote,
     }),
+    docxDropExtension(setDroppedWord),
     iconPreviewExtension(createIconUrlReader(mediaLoader)),
     reviewMarksExtension(),
   ]);
@@ -675,6 +679,7 @@ export function SourceEditor({
           onEditRound={() => setRoundDialog({ round: review.round })}
         />
       </div>
+      {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
       <CheckPill checks={preview.checks} canFix={!isLocked} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
       {roundDialog && overview ? (
         <RoundDialog
