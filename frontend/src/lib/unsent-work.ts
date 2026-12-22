@@ -83,6 +83,11 @@ export function subscribeUnsentWork(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** 답을 기다리는 것이 있는가 — 새 의견이든 카드의 부탁이든 */
+export function isSending({ compose, cards }: UnsentWork): boolean {
+  return compose.isBusy || Object.values(cards).some((card) => card.isBusy);
+}
+
 /** 사라지면 잃을 글이 있는가 */
 export function hasTypedWork(work: UnsentWork): boolean {
   return pickTyped(work) !== null;

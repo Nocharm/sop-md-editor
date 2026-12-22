@@ -91,7 +91,7 @@ function readField(id: string): string {
 describe("while a comment is being sent", () => {
   it("starts no other comment until the answer is here", async () => {
     const held = holdAnswer(() => json(201, makeThread(3, { anchor: makeAnchor(4, 4), quote: "0.5%" })));
-    stubPage({ [CREATE]: held.route });
+    const fetchMock = stubPage({ [CREATE]: held.route });
     await renderUi(<ReviewPage />);
     await selectText("0.5%");
     await clickTestId("review-toolbar-comment");
@@ -102,6 +102,7 @@ describe("while a comment is being sent", () => {
     expect(hasTestId("review-toolbar")).toBe(false);
     expect(findTestId<HTMLButtonElement>("review-general-add").disabled).toBe(true);
     await held.release();
+    expect(listCalls(fetchMock).filter((key) => key === THREADS)).toHaveLength(2); // 열 때 · 답을 얹은 뒤
     expect(hasTestId("review-compose")).toBe(false);
     expect(findTestId<HTMLButtonElement>("review-general-add").disabled).toBe(false);
     await clickTestId("review-toolbar-comment"); // 골라 둔 글은 그대로라 이제 쓸 수 있다
@@ -474,6 +475,38 @@ describe("going to another screen of the app", () => {
     await clickTestId("go");
     expect(hasTestId("review-compose")).toBe(false);
     expect(readField("review-reply-input-1")).toBe("쓰던 답글");
+  });
+
+  it("shows a comment and a reply that were answered only after coming straight back", async () => {
+    let list = [COMMENT];
+    const created = holdAnswer(() => {
+      list = [makeThread(3, { quote: "0.5%" }), ...list];
+      return json(201, list[0]);
+    });
+    const replied = holdAnswer(() => {
+      list = list.map((thread) => (thread.id === COMMENT.id ? { ...COMMENT, messages: [...COMMENT.messages, makeMessage(11, "저울 천으로")] } : thread));
+      return json(201, list.at(-1));
+    });
+    stubPage({ [CREATE]: created.route, [REPLY]: replied.route, [THREADS]: () => json(200, makeThreads(list)) });
+    await renderUi(<App />);
+    await selectText("0.5%");
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("review-compose-submit");
+    await clickTestId("go");
+    await clickTestId("go"); // 답이 오기 전 — 목록은 새 의견 없이 읽혔다
+    expect(findTestId("review-compose").getAttribute("aria-busy")).toBe("true");
+    await created.release();
+    expect(hasTestId("review-compose")).toBe(false);
+    expect(hasTestId("review-card-3")).toBe(true);
+
+    await clickTestId("review-card-1");
+    await changeValue("review-reply-input-1", "저울 천으로");
+    await clickTestId("review-reply-submit-1");
+    await clickTestId("go");
+    await clickTestId("go");
+    await replied.release();
+    expect(readTestId("review-message-11")).toContain("저울 천으로");
   });
 });
 

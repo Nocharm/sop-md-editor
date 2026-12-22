@@ -380,6 +380,29 @@ describe("RevisionEditorPage — comments", () => {
     expect(readWritten()).toEqual(["쓰던 의견", "쓰던 답글"]);
   });
 
+  it("shows a comment that was answered only after looking at the other language and coming straight back", async () => {
+    let answer: (response: Response) => void = () => {};
+    const threads = [makeThread(12)];
+    stubReviewed({
+      [SELECTED]: () => json(200, { versions: { ko: 1 }, threads }),
+      "GET /api/revisions/7/review/threads?lang=en": () => json(200, { versions: { en: 1 }, threads: [] }),
+      "POST /api/revisions/7/review/threads": () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    await renderUi(<RoutedPage />);
+    await clickTestId("editor-side-threads");
+    await clickTestId("review-general-add");
+    await changeValue("review-compose-body", "쓰던 의견");
+    await clickTestId("review-compose-submit");
+    await clickTestId("lang-tab-en");
+    await clickTestId("lang-tab-ko");
+    expect(findTestId("review-compose").getAttribute("aria-busy")).toBe("true");
+    threads.push(makeThread(13));
+    await act(async () => answer(json(201, threads[1])));
+    await settle();
+    expect(hasTestId("review-compose")).toBe(false);
+    expect(hasTestId("review-card-13")).toBe(true);
+  });
+
   it("finds it again, in sight, after the side-by-side view — and after the page was loaded again", async () => {
     stubReviewed();
     await renderUi(<RoutedPage />);
