@@ -1,6 +1,6 @@
 // 검토 화면의 순수 판단 — 카드 거르기 · 수 세기 · 넣고 바꾸기, 제안의 낱말 비교, 마감까지 남은 날(KST 날짜끼리), 쓰던 의견(초안), 이름 · 부서 · 때를 화면 언어로. 누가 무엇을 할 수 있는지는 서버의 actions가 정한다.
 import type { DocLang } from "./api-documents";
-import type { ActiveRound, AnchorInput, ReviewPerson, RoundView, ThreadView } from "./api-review";
+import type { ActiveRound, AnchorInput, CreateThreadInput, ReviewPerson, RoundView, ThreadView } from "./api-review";
 import { formatTime } from "./documents-model";
 import type { Lang } from "./i18n-messages";
 
@@ -271,6 +271,11 @@ function isSuggestionTouched({ anchor, suggestion }: ComposeDraft): boolean {
 export function buildDraft(previous: ComposeDraft | null, kind: ComposeDraft["kind"], anchor: AnchorInput | null): ComposeDraft {
   const suggestion = previous !== null && isSuggestionTouched(previous) ? previous.suggestion : toSingleLine(anchor?.quote ?? "");
   return { turn: (previous?.turn ?? 0) + 1, kind, anchor, body: previous?.body ?? "", suggestion };
+}
+
+/** 보낼 꼴 — 앞뒤 빈칸은 빼고, 의견이면 제안 글이 없다 */
+export function buildThreadInput(lang: DocLang, { kind, anchor, body, suggestion }: ComposeDraft): CreateThreadInput {
+  return { lang, kind, anchor, suggestion_text: kind === "suggestion" ? suggestion.trim() : null, body: body.trim() };
 }
 
 /** 떠나면 잃을 글이 있는가 — 고르기만 한 것은 아니다 */

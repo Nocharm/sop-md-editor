@@ -7,6 +7,7 @@ import type { RoundView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makePerson, makeRound, REVIEWER } from "@/test-utils/review-fixtures";
+import { readBody } from "@/test-utils/review-page";
 
 import { RoundDialog } from "./round-dialog";
 
@@ -34,11 +35,6 @@ async function mountDialog(routes: Parameters<typeof stubApi>[0], props: Partial
   const handlers = { onChanged: vi.fn<(round: RoundView) => void>(), onRefused: vi.fn(), onClose: vi.fn() };
   await renderUi(<RoundDialog documentId={3} revisionId={7} round={null} nextNo={2} isMailOn reviewUrl={LINK} {...handlers} {...props} />);
   return { fetchMock, handlers };
-}
-
-function readBody(fetchMock: ReturnType<typeof stubApi>, key: string): unknown {
-  const call = fetchMock.mock.calls.findLast(([input, init]) => `${init?.method ?? "GET"} ${String(input)}` === key);
-  return JSON.parse(String(call?.[1]?.body));
 }
 
 function listPicked(): string[] {
