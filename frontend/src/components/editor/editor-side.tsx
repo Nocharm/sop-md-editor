@@ -1,6 +1,6 @@
 // 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n]으로 둘을 번갈아 보인다(D40). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
-// 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨겨 둬 쓰던 답글 · 고치던 글 · 거르기가 남는다.
-// 새 의견은 세 길 — 미리보기에서 글을 골라, 커서가 든 문단 전체에, 문서 전체에. 쓰던 글은 여기서 든다.
+// 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨기기만 한다. 쓰던 답글 · 고치던 글 · 새 의견은 이 칸보다 위에서 받는다(side — 편집기가 언어 · version마다 새로 떠도 남게).
+// 새 의견은 세 길 — 미리보기에서 글을 골라, 커서가 든 문단 전체에, 문서 전체에.
 "use client";
 
 import type { EditorView } from "@codemirror/view";
@@ -10,41 +10,49 @@ import { RoundSummary } from "@/components/review/round-summary";
 import { ThreadComposer } from "@/components/review/thread-composer";
 import { ThreadPanel } from "@/components/review/thread-panel";
 import { Button } from "@/components/ui/button";
-import { describeApiError } from "@/lib/api";
+import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
-import { createThread, type AnchorInput } from "@/lib/api-review";
+import type { BlockInfo } from "@/lib/api-preview";
+import { createThread, type AnchorInput, type ThreadView } from "@/lib/api-review";
 import { useT, type Translate } from "@/lib/i18n";
-import { buildDraft, type ComposeDraft } from "@/lib/review-model";
+import { buildThreadInput, type ComposeDraft } from "@/lib/review-model";
 import type { FlushResult } from "@/lib/use-autosave";
 import { useCursorBlock } from "@/lib/use-cursor-block";
 import type { EditorReview } from "@/lib/use-editor-review";
 import type { MediaLoader } from "@/lib/use-media-blobs";
 import type { UsePreviewResult } from "@/lib/use-preview";
+import type { SideWork } from "@/lib/use-side-work";
 
 import { PreviewPane } from "./preview-pane";
-
-export type EditorTab = "preview" | "threads";
 
 const TAB_CLASS =
   "inline-flex h-7 items-center gap-1 px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:text-accent-soft-ink";
 
-/** 쓰던 새 의견 — line은 문단 전체 의견의 줄(1부터), 어느 문단인지 쓰는 칸에 적는다 */
-interface EditorDraft {
-  compose: ComposeDraft;
-  line: number | null;
+/** 친 글을 먼저 저장하지 못해 의견을 보내지 않았다 — failure는 저장이 안 된 까닭 */
+class UnsavedTypingError extends Error {
+  constructor(readonly failure: unknown) {
+    super("the typing could not be saved before posting the comment");
+    this.name = "UnsavedTypingError";
+  }
 }
 
-type PostFailure = { type: "save-failed" | "failed"; error: unknown };
+function describePostError(error: unknown, t: Translate): string {
+  if (error instanceof UnsavedTypingError) return t("revision.action.save-failed", { reason: describeApiError(error.failure, t) });
+  return describeApiError(error, t);
+}
 
-function describeDraft({ compose, line }: EditorDraft, t: Translate): string {
-  if (compose.kind === "suggestion") return t("review.suggest");
-  if (compose.anchor === null) return t("review.general");
-  return line === null ? t("review.comment") : t("review.paragraph-line", { line });
+/** 쓰기 칸의 이름 — 문단 전체 의견은 고른 글이 없으니 보인 미리보기에서 그 문단의 줄(1부터)을 적는다 */
+function describeDraft({ kind, anchor }: ComposeDraft, blocks: readonly BlockInfo[], t: Translate): string {
+  if (kind === "suggestion") return t("review.suggest");
+  if (anchor === null) return t("review.general");
+  if (anchor.quote) return t("review.comment");
+  const block = blocks.find(({ id }) => id === anchor.block_id);
+  return block ? t("review.paragraph-line", { line: block.line_start + 1 }) : t("review.add-paragraph");
 }
 
 interface EditorSideProps {
   isShown: boolean; // 거짓이면 칸째 숨는다
-  tab: EditorTab;
+  side: SideWork;
   review: EditorReview;
   openCount: number; // 이 언어의 열린 의견 수
   preview: UsePreviewResult;
@@ -53,98 +61,60 @@ interface EditorSideProps {
   revisionId: number;
   lang: DocLang;
   flush: () => Promise<FlushResult>;
-  onChangeTab: (tab: EditorTab) => void;
   onSelectLine: (line: number) => void; // 미리보기의 블록 → 원문 그 줄
   onEditRound: () => void; // 차수 창을 연다
 }
 
-export function EditorSide({
-  isShown,
-  tab,
-  review,
-  openCount,
-  preview,
-  view,
-  mediaLoader,
-  revisionId,
-  lang,
-  flush,
-  onChangeTab,
-  onSelectLine,
-  onEditRound,
-}: EditorSideProps) {
+export function EditorSide({ isShown, side, review, openCount, preview, view, mediaLoader, revisionId, lang, flush, onSelectLine, onEditRound }: EditorSideProps) {
   const t = useT();
-  const [draft, setDraft] = useState<EditorDraft | null>(null);
-  const [isPosting, setIsPosting] = useState(false);
-  const [failure, setFailure] = useState<PostFailure | null>(null);
+  const { tab, showTab, cards, compose } = side;
+  const { draft, isBusy: isPosting, error: postError } = compose;
+  const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const isThreads = tab === "threads";
   const cursorBlockId = useCursorBlock(isShown && isThreads ? view : null, preview);
   const actions = review.overview?.actions ?? [];
   const canComment = actions.includes("comment");
   const canSuggest = actions.includes("suggest");
+  // 쓰는 사이 차수가 닫혔거나 빠졌다 — 보낼 수 없는 글은 읽기 전용으로 남긴다. 새 차수가 열리면 다시 보낼 수 있다
+  const isDraftLocked = draft !== null && review.overview !== null && !(draft.kind === "suggestion" ? canSuggest : canComment);
 
-  function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null, line: number | null = null) {
-    setDraft((current) => ({ compose: buildDraft(current?.compose ?? null, kind, anchor), line }));
-    setFailure(null);
+  function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null) {
+    compose.start(kind, anchor);
     review.selectThread(null);
-    onChangeTab("threads");
-  }
-
-  function handleParagraph() {
-    const block = preview.readBlocks().find(({ id }) => id !== null && id === cursorBlockId);
-    const head = block ? preview.findLinePos(block.line_start) : null;
-    if (!view || cursorBlockId === null || head === null) return;
-    startDraft("comment", { block_id: cursorBlockId, quote: "", prefix: "", suffix: "", start: 0 }, view.state.doc.lineAt(head).number);
-  }
-
-  function closeDraft() {
-    setDraft(null);
-    setFailure(null);
+    showTab("threads");
   }
 
   async function handlePost() {
-    if (!draft) return;
-    const { kind, anchor, body, suggestion } = draft.compose;
-    setIsPosting(true);
-    setFailure(null);
+    let created: ThreadView;
     try {
-      const saved = await flush(); // 서버는 고른 글을 저장된 글에서 찾는다 — 미리보기는 저장 안 된 글로도 그린다
-      if (!saved.ok) {
-        setFailure({ type: "save-failed", error: saved.failure });
-        return;
-      }
-      const created = await createThread(revisionId, { lang, kind, anchor, suggestion_text: kind === "suggestion" ? suggestion.trim() : null, body: body.trim() });
-      closeDraft();
-      review.placeAnswer(created.id, created);
-      review.selectThread(created.id);
+      created = await compose.post(async (sent) => {
+        const saved = await flush(); // 서버는 고른 글을 저장된 글에서 찾는다 — 미리보기는 저장 안 된 글로도 그린다
+        if (!saved.ok) throw new UnsavedTypingError(saved.failure);
+        return createThread(revisionId, buildThreadInput(lang, sent));
+      });
     } catch (error) {
-      setFailure({ type: "failed", error });
-      review.reload(); // 그 사이 차수가 닫혔거나 판이 얼었을 수 있다 — 단추를 서버와 맞춘다. 쓰던 글은 남는다
-    } finally {
-      setIsPosting(false);
+      if (error instanceof ApiError && error.code !== null) review.reload(); // 그 사이 차수가 닫혔거나 판이 얼었다 — 단추를 서버와 맞춘다. 까닭은 쓰기 칸이 보인다
+      return;
     }
-  }
-
-  let failureText: string | null = null;
-  if (failure) {
-    const reason = describeApiError(failure.error, t);
-    failureText = failure.type === "save-failed" ? t("revision.action.save-failed", { reason }) : reason;
+    review.placeCreated(created);
+    setPostedId(created.id);
   }
 
   const composer = draft ? (
     <ThreadComposer
-      key={`${draft.compose.kind}-${draft.compose.anchor?.block_id}-${draft.compose.anchor?.start}`} // 다시 고르면 새 칸에 포커스를 — 글은 초안이 들고 있다
-      kind={draft.compose.kind}
-      title={describeDraft(draft, t)}
-      quote={draft.compose.anchor?.quote ?? ""}
-      body={draft.compose.body}
-      suggestion={draft.compose.suggestion}
+      key={draft.turn} // 다시 고르면(같은 자리라도) 새 칸에 포커스를 — 글은 초안이 들고 있다
+      kind={draft.kind}
+      title={describeDraft(draft, preview.blocks, t)}
+      quote={draft.anchor?.quote ?? ""}
+      body={draft.body}
+      suggestion={draft.suggestion}
       submitLabel={t("review.compose.submit")}
       isBusy={isPosting}
-      error={failureText}
-      onChange={(value) => setDraft({ ...draft, compose: { ...draft.compose, ...value } })}
+      error={postError ? describePostError(postError, t) : null}
+      lockedReason={isDraftLocked ? t(review.round?.state === "open" ? "review.readonly.not-participant" : "review.readonly.no-round") : null}
+      onChange={compose.change}
       onSubmit={() => void handlePost()}
-      onCancel={closeDraft}
+      onCancel={compose.cancel}
     />
   ) : null;
 
@@ -152,25 +122,28 @@ export function EditorSide({
     <div className={isShown ? "flex min-h-0 min-w-0 flex-col gap-2" : "hidden"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div role="group" aria-label={t("review.side-toggle")} className="inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
-          <button type="button" data-testid="editor-side-preview" aria-pressed={!isThreads} onClick={() => onChangeTab("preview")} className={TAB_CLASS}>
+          <button type="button" data-testid="editor-side-preview" aria-pressed={!isThreads} onClick={() => showTab("preview")} className={TAB_CLASS}>
             {t("editor.preview")}
           </button>
-          <button type="button" data-testid="editor-side-threads" aria-pressed={isThreads} onClick={() => onChangeTab("threads")} className={TAB_CLASS}>
+          <button type="button" data-testid="editor-side-threads" aria-pressed={isThreads} onClick={() => showTab("threads")} className={TAB_CLASS}>
             {t("review.panel")} <span data-testid="editor-thread-count">{openCount}</span>
           </button>
         </div>
         {isThreads && canComment ? (
+          // 보내는 동안은 새로 시작하지 못한다 — 앞 의견의 답과 뒤섞이지 않게
           <div className="ml-auto flex flex-wrap gap-1.5">
             <Button
               size="sm"
               data-testid="review-paragraph-add"
-              disabled={cursorBlockId === null}
+              disabled={isPosting || cursorBlockId === null}
               title={cursorBlockId === null ? t("review.add-paragraph-hint") : undefined}
-              onClick={handleParagraph}
+              onClick={() => {
+                if (cursorBlockId !== null) startDraft("comment", { block_id: cursorBlockId, quote: "", prefix: "", suffix: "", start: 0 });
+              }}
             >
               {t("review.add-paragraph")}
             </Button>
-            <Button size="sm" data-testid="review-general-add" onClick={() => startDraft("comment", null)}>
+            <Button size="sm" data-testid="review-general-add" disabled={isPosting} onClick={() => startDraft("comment", null)}>
               {t("review.add-general")}
             </Button>
           </div>
@@ -181,7 +154,7 @@ export function EditorSide({
         <PreviewPane
           isHidden={!isShown}
           isCovered={isThreads}
-          pick={canComment || canSuggest ? { canComment, canSuggest, onPick: startDraft } : null}
+          pick={canComment || canSuggest ? { canComment, canSuggest, isPaused: isPosting, onPick: startDraft } : null}
           mediaLoader={mediaLoader}
           html={preview.html}
           pending={preview.pending}
@@ -196,8 +169,10 @@ export function EditorSide({
             error={review.threadsError}
             selectedId={review.selectedId}
             revealKey={review.revealKey}
+            focusKey={postedId === null ? null : String(postedId)}
             focusBlockId={cursorBlockId}
             canWrite={canComment || canSuggest}
+            work={cards}
             top={
               <RoundSummary
                 round={review.round}

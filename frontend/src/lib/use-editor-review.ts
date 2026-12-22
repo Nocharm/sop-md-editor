@@ -43,7 +43,7 @@ export interface EditorReview {
   selectThread: (id: number | null) => void;
   selectMarked: (ids: readonly number[]) => void; // 원문의 칠한 글을 눌렀다 — 겹쳐 있으면 다시 누를 때 다음 것
   sendRequest: (thread: ThreadView, request: ThreadRequest) => Promise<void>; // 못 하면 까닭을 던진다 — 카드가 보인다
-  placeAnswer: (id: number, answer: ThreadView | null) => void; // 서버 답을 목록에(null = 지워짐) 얹고 다시 읽는다
+  placeCreated: (thread: ThreadView) => void; // 방금 남긴 의견 — 목록에 얹고 고른다(기다리는 사이 다른 카드를 골랐으면 그대로)
   placeRound: (round: RoundView) => void;
   reload: () => void;
 }
@@ -111,12 +111,18 @@ export function useEditorReview({ revisionId, lang, view, autosave, requestedThr
     if (next) select(next.id, true);
   }
 
+  // 서버 답을 목록에 얹고 다시 읽는다 — 의견째 지워졌으면(null) 뺀다
   function placeAnswer(id: number, answer: ThreadView | null) {
     threads.update((current) => ({
       ...current,
       threads: answer ? placeThread(current.threads, answer) : current.threads.filter((thread) => thread.id !== id),
     }));
     overview.reload(); // 다른 언어의 따라 고칠 것까지 센 열린 수
+  }
+
+  function placeCreated(created: ThreadView) {
+    placeAnswer(created.id, created);
+    setSelection((current) => (current.id === null ? { id: created.id, count: current.count + 1, isFromSource: false } : current));
   }
 
   function placeRound(changed: RoundView) {
@@ -156,7 +162,7 @@ export function useEditorReview({ revisionId, lang, view, autosave, requestedThr
     selectThread: (id) => select(id, false),
     selectMarked,
     sendRequest,
-    placeAnswer,
+    placeCreated,
     placeRound,
     reload() {
       overview.reload();

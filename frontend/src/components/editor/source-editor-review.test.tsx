@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RevisionAction, RevisionDetail, SourceView } from "@/lib/api-documents";
 import type { AppliedView, ReviewOverview, ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
+import { PREVIEW_DELAY_MS } from "@/lib/use-preview";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeAnchor, makeOverview, makeRound, makeThread } from "@/test-utils/review-fixtures";
+import { installRangeBoxes, readBody } from "@/test-utils/review-page";
 
 import { SourceEditor } from "./source-editor";
 
@@ -89,7 +91,7 @@ async function mountEditor({ source, revision, routes = {}, props, ...given }: M
     },
     ...routes,
   });
-  const handlers = { onTabChange: vi.fn(), onOpenThread: vi.fn(), onReload: vi.fn() };
+  const handlers = { onOpenThread: vi.fn(), onReload: vi.fn() };
   await renderUi(
     <SourceEditor
       revision={makeRevision(revision)}
@@ -117,11 +119,6 @@ function listWrites(fetchMock: ReturnType<typeof stubApi>): string[] {
 
 function countCalls(fetchMock: ReturnType<typeof stubApi>, key: string): number {
   return listCalls(fetchMock).filter((call) => call === key).length;
-}
-
-function readBody(fetchMock: ReturnType<typeof stubApi>, key: string): unknown {
-  const call = fetchMock.mock.calls.findLast(([input, init]) => `${init?.method ?? "GET"} ${String(input)}` === key);
-  return JSON.parse(String(call?.[1]?.body));
 }
 
 async function type(view: EditorView, from: number, insert: string) {
@@ -154,21 +151,17 @@ async function pickInPreview(blockId: string, start: number, end: number) {
   await settle();
 }
 
-beforeEach(() => {
-  // jsdom에는 글 범위의 자리 재기가 없다 — CodeMirror의 굴리기와 고른 글 옆 도구의 자리가 쓴다
-  Range.prototype.getClientRects ??= () => document.createElement("span").getClientRects();
-  Range.prototype.getBoundingClientRect ??= () => document.createElement("span").getBoundingClientRect();
-});
+beforeEach(installRangeBoxes); // CodeMirror의 굴리기와 고른 글 옆 도구의 자리가 쓴다
 
 describe("SourceEditor — preview and comments share the right pane", () => {
   it("starts with the preview, counts the open comments and keeps both alive when switching", async () => {
-    const { handlers } = await mountEditor({ threads: [placeIn(TEXT, 1, "±0.5%", SUGGESTION), placeIn(TEXT, 2, "닦는다", { state: "resolved" })] });
+    await mountEditor({ threads: [placeIn(TEXT, 1, "±0.5%", SUGGESTION), placeIn(TEXT, 2, "닦는다", { state: "resolved" })] });
     expect(findTestId("editor-side-preview").getAttribute("aria-pressed")).toBe("true");
     expect(readTestId("editor-thread-count")).toBe("1");
     expect(findTestId("review-panel").closest(".hidden")).not.toBeNull();
 
     await clickTestId("editor-side-threads");
-    expect(handlers.onTabChange).toHaveBeenLastCalledWith("threads");
+    expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
     expect(findTestId("review-panel").closest(".hidden")).toBeNull();
     expect(findTestId("preview-pane").className).toContain("invisible"); // 자리는 지킨다 — 굴림 맞춤이 계속 잰다
     expect(findTestId("preview-pane").hidden).toBe(false);
@@ -248,7 +241,7 @@ describe("SourceEditor — comments on the source", () => {
 
   it("opens on the comment the address asks for", async () => {
     const scrollIntoView = vi.spyOn(EditorView, "scrollIntoView");
-    await mountEditor({ threads: [placeIn(TEXT, 1, "±0.5%"), placeIn(TEXT, 2, "닦는다")], props: { requestedThreadId: 2, initialTab: "threads" } });
+    await mountEditor({ threads: [placeIn(TEXT, 1, "±0.5%"), placeIn(TEXT, 2, "닦는다")], props: { requestedThreadId: 2 } });
     expect(findTestId("editor-side-threads").getAttribute("aria-pressed")).toBe("true");
     expect(findTestId("review-card-2").dataset.selected).toBe("true");
     expect(listMarks()).toEqual(["1:open:±0.5%", "2:selected:닦는다"]);
@@ -314,7 +307,7 @@ describe("SourceEditor — accepting a suggestion", () => {
           return json(200, { thread: server.threads[0], version: 2, edits: [{ start, end: start + 1, text: "5" }], saved_at: "2026-12-22T15:02:00+09:00" });
         },
       },
-      props: { requestedThreadId: 1, initialTab: "threads" },
+      props: { requestedThreadId: 1 },
     });
     await clickTestId("review-action-unaccept-1");
     expect(readBody(fetchMock, UNACCEPT)).toEqual({ version: 1 });
@@ -404,17 +397,83 @@ describe("SourceEditor — leaving a comment", () => {
     });
     expect(hasTestId("review-compose")).toBe(false);
     expect(findTestId("review-card-8").dataset.selected).toBe("true");
+    expect(document.activeElement).toBe(findTestId("review-card-8")); // 쓰기 칸이 사라진 뒤에도 글쇠로 이어 갈 자리
+  });
+
+  it("starts no other comment until the answer is here, and keeps the text picked meanwhile", async () => {
+    let answer: (response: Response) => void = () => {};
+    await mountEditor({ threads: [placeIn(TEXT, 1, "±0.5%")], routes: { [NEW_THREAD]: () => new Promise<Response>((resolve) => (answer = resolve)) } });
+    await clickTestId("editor-side-threads");
+    await clickTestId("review-general-add");
+    await changeValue("review-compose-body", "약어 목록");
+    await clickTestId("review-compose-submit");
+    expect(findTestId<HTMLButtonElement>("review-general-add").disabled).toBe(true);
+    expect(findTestId<HTMLButtonElement>("review-paragraph-add").disabled).toBe(true);
+
+    await clickTestId("review-card-1");
+    await clickTestId("editor-side-preview");
+    await pickInPreview("b-bbbb", 4, 7);
+    expect(hasTestId("review-toolbar")).toBe(false);
+    await act(async () => answer(json(201, ANSWER)));
+    await settle();
+    expect(findTestId("review-card-1").dataset.selected).toBe("true"); // 기다리는 사이 고른 카드를 빼앗지 않는다
+    await clickTestId("review-toolbar-comment"); // 골라 둔 글은 그대로라 이제 쓸 수 있다
+    expect(readTestId("review-compose-quote")).toBe("닦는다");
+    expect(findTestId<HTMLTextAreaElement>("review-compose-body").value).toBe(""); // 간 글을 이어받지 않는다
+  });
+
+  it("puts the cursor in the writing box again when the same words are picked again", async () => {
+    await mountEditor();
+    await pickInPreview("b-aaaa", 4, 9);
+    await clickTestId("review-toolbar-comment");
+    await changeValue("review-compose-body", "쓰던 글");
+    await clickTestId("editor-side-preview");
+    await act(async () => findTestId("editor-side-preview").focus()); // 누르면 포커스가 옮겨 간다 — jsdom의 click()은 옮기지 않는다
+    await pickInPreview("b-aaaa", 4, 9);
+    await clickTestId("review-toolbar-comment");
+    expect(document.activeElement).toBe(findTestId("review-compose-body"));
+    expect(findTestId<HTMLTextAreaElement>("review-compose-body").value).toBe("쓰던 글");
+  });
+
+  it("keeps a comment that can no longer be sent, read only, when the round closes meanwhile", async () => {
+    const { server } = await mountEditor({
+      routes: {
+        [NEW_THREAD]: () => {
+          server.overview = makeOverview();
+          return json(409, { detail: { code: "review_round_closed" } });
+        },
+      },
+    });
+    await clickTestId("editor-side-threads");
+    await clickTestId("review-general-add");
+    await changeValue("review-compose-body", "약어 목록");
+    await clickTestId("review-compose-submit");
+    expect(readTestId("review-compose-error")).toBe(MESSAGES.en["rule.review_round_closed"]);
+    expect(readTestId("review-compose-locked")).toContain(MESSAGES.en["review.readonly.no-round"]);
+    expect(findTestId<HTMLTextAreaElement>("review-compose-body").readOnly).toBe(true);
+    expect(findTestId<HTMLTextAreaElement>("review-compose-body").value).toBe("약어 목록");
   });
 
   it("comments on the paragraph under the cursor, or on the whole document", async () => {
-    const { view, fetchMock } = await mountEditor({ routes: { [NEW_THREAD]: () => json(201, ANSWER) } });
+    const moved = BLOCKS.map((block) => ({ ...block, line_start: block.line_start + 2, line_end: block.line_end + 2 }));
+    const { view, fetchMock } = await mountEditor({
+      routes: {
+        [NEW_THREAD]: () => json(201, ANSWER),
+        [PREVIEW]: (init) => json(200, { html: HTML, checks: [], blocks: String(init?.body).includes("앞 문단") ? moved : BLOCKS }),
+      },
+    });
     await clickTestId("editor-side-threads");
     await act(async () => view.dispatch({ selection: { anchor: TEXT.indexOf("\n") + 1 } })); // 문단 사이 빈 줄
     expect(findTestId<HTMLButtonElement>("review-paragraph-add").disabled).toBe(true);
     await act(async () => view.dispatch({ selection: { anchor: TEXT.indexOf("닦는다") } }));
-    await type(view, 0, "앞 문단\n\n"); // 친 글만큼 밀린 자리로 — 미리보기는 아직 앞의 글이다
+    await type(view, 0, "앞 문단\n\n"); // 미리보기는 아직 앞의 글이다 — 커서의 문단은 친 글만큼 밀린 자리에서 찾는다
+    expect(findTestId<HTMLButtonElement>("review-paragraph-add").disabled).toBe(false);
     await clickTestId("review-paragraph-add");
-    expect(readTestId("review-compose")).toContain("Comment on the paragraph at line 5");
+    expect(readTestId("review-compose")).toContain("Comment on the paragraph at line 3");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 50));
+    });
+    expect(readTestId("review-compose")).toContain("Comment on the paragraph at line 5"); // 미리보기가 따라오면 줄 번호도
     await changeValue("review-compose-body", "무엇으로?");
     await clickTestId("review-compose-submit");
     expect(readBody(fetchMock, NEW_THREAD)).toMatchObject({ anchor: { block_id: "b-bbbb", quote: "", prefix: "", suffix: "", start: 0 }, body: "무엇으로?" });

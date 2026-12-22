@@ -5,7 +5,6 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
-import type { EditorTab } from "@/components/editor/editor-side";
 import { SourceEditor, type EditorHeader } from "@/components/editor/source-editor";
 import { PageHeader } from "@/components/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -16,6 +15,8 @@ import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
+import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
 interface RevisionSourceProps {
   revision: RevisionDetail;
@@ -23,9 +24,8 @@ interface RevisionSourceProps {
   lang: DocLang;
   initialLine?: number;
   initialTop?: number;
-  initialTab: EditorTab;
   requestedThreadId: number | null;
-  onTabChange: (tab: EditorTab) => void;
+  sideWork: SideWork;
   onRevisionChanged: () => void;
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void;
@@ -89,14 +89,16 @@ export default function RevisionEditorPage() {
   const initialTop = parseTop(searchParams.get("top"));
   const requestedThread = searchParams.get("thread"); // 검토 화면의 "편집 화면에서 열기" · 얼리기 앞의 "의견 보기"
   const requestedThreadId = requestedThread !== null && /^\d+$/.test(requestedThread) ? Number(requestedThread) : null;
-  const [tab, setTab] = useState<EditorTab>(requestedThreadId === null ? "preview" : "threads"); // 언어를 바꾸거나 얼려 편집기가 새로 떠도 보던 칸이 남는다
+  // 언어를 바꾸거나 얼리거나 저장된 글로 다시 열면 편집기가 새로 뜬다(key) — 보던 칸과 쓰던 의견 · 답글은 여기서 들어 남긴다
+  const sideWork = useSideWork(lang ?? "", requestedThreadId === null ? "preview" : "threads");
+  useLeaveWarning(sideWork.cards.hasUnsent || sideWork.compose.hasUnsent);
 
   function openSource(nextLang: DocLang, line: number, top?: number) {
     router.push(buildSourceHref(params.id, revisionId, nextLang, line, top));
   }
 
   function openThread(nextLang: DocLang, threadId: number) {
-    setTab("threads");
+    sideWork.showTab("threads");
     router.push(buildThreadHref(params.id, revisionId, nextLang, threadId));
   }
 
@@ -144,9 +146,8 @@ export default function RevisionEditorPage() {
             lang={lang}
             initialLine={initialLine}
             initialTop={initialTop}
-            initialTab={tab}
             requestedThreadId={requestedThreadId}
-            onTabChange={setTab}
+            sideWork={sideWork}
             onRevisionChanged={reload}
             onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}
             onOpenSource={openSource}

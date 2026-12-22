@@ -41,6 +41,7 @@ import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
+import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
 import { PublishedBanner } from "@/components/revisions/published-banner";
@@ -50,7 +51,7 @@ import { AuthBanner } from "./auth-banner";
 import { CheckPill } from "./check-pill";
 import { ConflictBanner } from "./conflict-banner";
 import { CopyTextButton } from "./copy-text-button";
-import { EditorSide, type EditorTab } from "./editor-side";
+import { EditorSide } from "./editor-side";
 import { IconPicker } from "./icon-picker";
 import { IconRegisterDialog } from "./icon-register-dialog";
 import { ImageDialog } from "./image-dialog";
@@ -151,9 +152,8 @@ interface SourceEditorProps {
   source: SourceView;
   initialLine?: number; // 열 때 커서를 둘 줄(0부터) — 얼림 막힘 목록 · 언어 탭에서 다른 언어로 올 때
   initialTop?: number; // px — 열 때 그 줄을 편집기 위에서 이만큼 아래에(언어를 바꿔 같은 높이로 올 때), 없으면 가운데
-  initialTab?: EditorTab; // 오른쪽 칸 — 언어를 바꾸거나 얼려 편집기가 새로 떠도 보던 것이 남게 부르는 쪽이 기억한다
-  requestedThreadId?: number | null; // 주소의 ?thread — 이 의견을 고른 채로 연다
-  onTabChange?: (tab: EditorTab) => void;
+  requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
+  sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
@@ -170,9 +170,8 @@ export function SourceEditor({
   source,
   initialLine,
   initialTop,
-  initialTab = "preview",
   requestedThreadId = null,
-  onTabChange,
+  sideWork,
   onReload,
   onRevisionChanged,
   onOpenedNext,
@@ -192,7 +191,8 @@ export function SourceEditor({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false); // 되돌림이 저장된 뒤 판이 다시 읽어 새로 그릴 때까지 — 그 사이 친 글은 새 판에 덮여 사라진다
   const [isSideShown, setIsSideShown] = useState(true);
-  const [tab, setTab] = useState<EditorTab>(initialTab);
+  const ownSideWork = useSideWork(source.lang, requestedThreadId === null ? "preview" : "threads");
+  const side = sideWork ?? ownSideWork;
   const [roundDialog, setRoundDialog] = useState<{ round: RoundView | null } | null>(null); // 연 때의 차수(null이면 새로) — 뒤에서 다시 읽어도 쓰던 창이 바뀌지 않게
   const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다
   const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
@@ -206,7 +206,7 @@ export function SourceEditor({
     canWrite: source.can_write,
     onSaved: keptText.handleSaved,
   });
-  const isThreadsShown = isSideShown && tab === "threads";
+  const isThreadsShown = isSideShown && side.tab === "threads";
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
@@ -246,14 +246,9 @@ export function SourceEditor({
     return view?.state.doc.toString() ?? "";
   }
 
-  function changeTab(next: EditorTab) {
-    setTab(next);
-    onTabChange?.(next);
-  }
-
   function showThreads() {
     setIsSideShown(true);
-    changeTab("threads");
+    side.showTab("threads");
   }
 
   // 원문의 칠한 글을 누르면 그 카드로 — 의견 칸이 보일 때만. 글을 고르는 중이면 그대로 둔다
@@ -581,7 +576,7 @@ export function SourceEditor({
         </div>
         <EditorSide
           isShown={isSideShown}
-          tab={tab}
+          side={side}
           review={review}
           openCount={openCount}
           preview={preview}
@@ -590,7 +585,6 @@ export function SourceEditor({
           revisionId={revisionId}
           lang={source.lang}
           flush={autosave.flush}
-          onChangeTab={changeTab}
           onSelectLine={moveCursorToLine}
           onEditRound={() => setRoundDialog({ round: review.round })}
         />

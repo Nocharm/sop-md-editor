@@ -20,6 +20,7 @@ import { useTextSelection } from "@/lib/use-text-selection";
 export interface PreviewPick {
   canComment: boolean;
   canSuggest: boolean;
+  isPaused: boolean; // 앞 의견을 보내는 중 — 도구만 감춘다. 골라 둔 글은 그대로라 답이 오면 다시 뜬다
   onPick: (kind: ComposeDraft["kind"], anchor: AnchorInput) => void;
 }
 
@@ -85,7 +86,7 @@ export function PreviewPane({ html, pending, isLoaded, error, view, isHidden = f
         // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
         <div className="md-doc" onClick={handleClick} dangerouslySetInnerHTML={safeHtml} />
       )}
-      {pick && picked ? (
+      {pick && picked && !pick.isPaused ? (
         <SelectionToolbar
           place={picked.place}
           canComment={pick.canComment}
