@@ -37,7 +37,7 @@ export type OpenNote = { tool: BlockTool } & (
 interface BlockOpeningOptions {
   preview: Pick<UsePreviewResult, "readBlocks" | "findLinePos" | "trackEdits" | "waitForShown">;
   onOpenTable: (target: BlockTarget | null) => void; // null = 새 표
-  onOpenFlowchart: (target: FlowTarget | null) => void; // null = 새 흐름도
+  onOpenFlowchart: (target: FlowTarget | null, view: EditorView) => void; // null = 새 흐름도
 }
 
 export interface BlockOpening {
@@ -95,7 +95,7 @@ export function useBlockOpening({ preview, onOpenTable, onOpenFlowchart }: Block
       else if (!tracker.mapRange(block.from, block.to)) refusal = { tool: "flow", kind: "changed" };
       else if (mine === turn.current && !view.state.readOnly) {
         setNote(null);
-        onOpenFlowchart({ ...block, parsed });
+        onOpenFlowchart({ ...block, parsed }, view);
         return;
       }
     } catch (error) {
@@ -112,7 +112,7 @@ export function useBlockOpening({ preview, onOpenTable, onOpenFlowchart }: Block
     openFlowchart(view) {
       void withCursorBlock(view, "flow", (block) => {
         if (block) void readFlowchart(view, block);
-        else onOpenFlowchart(null);
+        else onOpenFlowchart(null, view);
       });
     },
     openFlowchartAt(view, line) {

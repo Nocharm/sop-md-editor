@@ -1,12 +1,13 @@
-// 흐름도 그리기 창 시험 — 오른쪽 칸만으로 그리기, 글 · 종류 · 화살표 고치기, 옮긴 칸, 창 안 되돌리기, 읽지 못한 줄, 적용(서버가 쓴 글 그대로)과 적용 실패, 닫기 앞의 물음.
+// 흐름도 그리기 창 시험 — 오른쪽 칸만으로 그리기, 글 · 종류 · 화살표 고치기, 옮긴 칸, 창 안 되돌리기, 읽지 못한 줄, 적용(서버가 쓴 글 그대로)과 적용 실패(까닭마다 복사 · 다시 로그인), 닫기 앞의 물음, 남긴 그림을 이어서 그리기 · 버리기.
 // 그림 칸은 대역이다(jsdom은 크기를 재지 못한다) — 끌어 놓기 · 변에서 잇기는 그 처리기를 불러 갈음한다.
-import { act } from "react";
+import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { FlowGraph, ParseFlowchartOut } from "@/lib/api-flowchart";
 import type { Issue } from "@/lib/api-preview";
-import { updateArrow } from "@/lib/flow-model";
+import { updateArrow, updateBox } from "@/lib/flow-model";
 import { MESSAGES } from "@/lib/i18n-messages";
+import type { FlowOrigin, KeptFlow } from "@/lib/kept-flow";
 import { DRAW_DELAY_MS } from "@/lib/use-flow-drawing";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { readFlowCanvas } from "@/test-utils/flow-canvas-stub";
@@ -23,6 +24,8 @@ const FORMAT = "POST /api/dialect/flowcharts/format";
 const TOO_BIG = () => json(422, { detail: { code: "flowchart_invalid", reason: "too_big" } });
 const BLOCK = "```mermaid\nflowchart TD\n    n1 --> n2\n```"; // 고치던 블록의 줄
 const WRITTEN = "```mermaid\n(the server wrote this)\n```";
+const ORIGIN = { id: "b-flow", markdown: BLOCK };
+const NEW_ORIGIN = { id: null, markdown: null };
 
 type Routes = Parameters<typeof stubApi>[0];
 
@@ -42,9 +45,12 @@ interface MountOptions {
   issues?: Issue[];
   onApply?: (markdown: string) => boolean;
   lang?: "ko" | "en";
+  kept?: KeptFlow | null;
+  canKeep?: boolean; // 거짓이면 이 탭의 저장소가 막혔다
+  onSignIn?: (() => boolean) | null;
 }
 
-async function mountDialog({ graph, issues = [], onApply = () => true, lang = "ko" }: MountOptions = {}, routes: Routes = {}) {
+async function mountDialog({ graph, issues = [], onApply = () => true, lang = "ko", kept = null, canKeep = true, onSignIn = null }: MountOptions = {}, routes: Routes = {}) {
   const fetchMock = stubApi({
     [DRAW]: (init) => json(200, { drawing: drawGraph(JSON.parse(String(init?.body)).graph), issues: [] }),
     [FORMAT]: () => json(200, { markdown: WRITTEN }),
@@ -52,9 +58,19 @@ async function mountDialog({ graph, issues = [], onApply = () => true, lang = "k
   });
   const parsed: ParseFlowchartOut | null = graph ? { graph, drawing: drawGraph(graph), issues } : null;
   const handlers = { onApply: vi.fn(onApply), onClose: vi.fn() };
-  await renderUi(<FlowDialog lang={lang} source={parsed && { markdown: BLOCK, parsed }} {...handlers} />);
+  const store: { kept: KeptFlow | null } = { kept };
+  const keeper = {
+    keep: vi.fn((flow: KeptFlow) => {
+      if (canKeep) store.kept = flow;
+      return canKeep;
+    }),
+    drop: vi.fn((origin: FlowOrigin) => {
+      if (store.kept?.origin.id === origin.id && store.kept.origin.markdown === origin.markdown) store.kept = null;
+    }),
+  };
+  await renderUi(<FlowDialog lang={lang} source={parsed && { ...ORIGIN, parsed }} kept={kept} keeper={keeper} onSignIn={onSignIn} {...handlers} />);
   await settle(); // 그림 칸 받기(next/dynamic)와 새 흐름도의 첫 그림 — 첫 그림은 기다리지 않고 청한다
-  return { fetchMock, handlers };
+  return { fetchMock, handlers, store };
 }
 
 /** 화살표마다 "앞 글>뒤 글 화살표 글" */
@@ -366,6 +382,7 @@ describe("FlowDialog — applying", () => {
     await mountDialog({ graph: makeSampleGraph(), onApply: () => false });
     await clickTestId("flow-apply");
     expect(readTestId("flow-error")).toBe(MESSAGES.en["flow.not-applied"]);
+    expect(readTestId("flow-copy")).toBe(MESSAGES.en["flow.copy"]);
     await clickTestId("flow-copy");
     expect(copied).toEqual([{ text: WRITTEN, isInDialog: true }]); // 창 밖은 inert라 평문 HTTP의 복사가 먹지 않는다
     await clickTestId("flow-box-n1");
@@ -430,6 +447,37 @@ describe("FlowDialog — applying", () => {
     expect(hasTestId("flow-box-n1")).toBe(true);
   });
 
+  it.each([
+    ["the sign-in ended", () => json(401, { detail: "missing bearer token" }), MESSAGES.en["status.401"]],
+    ["the server failed", () => json(503, {}), MESSAGES.en["status.503"]],
+    [
+      "the connection broke",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      MESSAGES.en["error.network"],
+    ],
+  ])("keeps the window and gives the boxes and arrows as text when %s", async (_name, refuse, reason) => {
+    const copied = stubCopy();
+    const { handlers, store } = await mountDialog({ graph: makeSampleGraph() }, { [FORMAT]: refuse });
+    await clickTestId("flow-box-n4");
+    await changeValue("flow-box-text", "20분 동안 그린 것");
+    await waitForDrawing();
+    await clickTestId("flow-apply");
+    expect(readTestId("flow-error")).toBe(`Could not write the flowchart — ${reason}`);
+    expect(readTestId("flow-copy")).toBe(MESSAGES.en["flow.copy-outline"]); // 원문에 붙여도 흐름도가 되지 않는 글이다
+    await clickTestId("flow-copy");
+    expect(copied).toEqual([
+      {
+        text: ["1. Start/end: 시작", "   → 2. 기준에 맞나?", "2. Decision: 기준에 맞나?", "   → 3. 끝 (예)", "   → 4. 20분 동안 그린 것 (아니오)", "3. Start/end: 끝", "4. Process: 20분 동안 그린 것"].join("\n"),
+        isInDialog: true,
+      },
+    ]);
+    expect(handlers.onApply).not.toHaveBeenCalled();
+    expect(store.kept?.graph.boxes[3].text).toBe("20분 동안 그린 것");
+    expect(hasTestId("flow-signin")).toBe(false); // 로그인이 없는 dev 모드
+  });
+
   it("cannot be edited or undone while the server writes the text", async () => {
     let answer: (response: Response) => void = () => undefined;
     const { handlers } = await mountDialog({ graph: makeSampleGraph(), onApply: () => false }, { [FORMAT]: () => new Promise<Response>((resolve) => (answer = resolve)) });
@@ -453,6 +501,198 @@ describe("FlowDialog — applying", () => {
     await act(async () => answer(json(200, { markdown: WRITTEN })));
     await settle();
     expect(handlers.onApply).not.toHaveBeenCalled();
+  });
+});
+
+describe("FlowDialog — the sign-in ended", () => {
+  const SIGNED_OUT = () => json(401, { detail: "missing bearer token" });
+
+  it("goes to sign in from inside the window, with the drawing kept", async () => {
+    const onSignIn = vi.fn(() => true);
+    const { store } = await mountDialog({ graph: makeSampleGraph(), onSignIn }, { [FORMAT]: SIGNED_OUT });
+    await clickTestId("flow-add-process");
+    await waitForDrawing();
+    await clickTestId("flow-apply");
+    expect(readTestId("flow-signin-note")).toBe(MESSAGES.en["flow.signin-keeps"]);
+    await clickTestId("flow-signin");
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+    expect(store.kept).toEqual({ origin: ORIGIN, graph: readFlowCanvas().graph });
+  });
+
+  it("offers it as soon as a drawing is refused, but not for other failures", async () => {
+    let answer = SIGNED_OUT;
+    await mountDialog({ graph: makeSampleGraph(), onSignIn: () => true }, { [DRAW]: () => answer() });
+    await clickTestId("flow-add-process");
+    await waitForDrawing();
+    expect(hasTestId("flow-signin")).toBe(true);
+    answer = () => json(503, {});
+    await clickTestId("flow-draw-again");
+    await waitForDrawing();
+    expect(readTestId("flow-error")).toContain(MESSAGES.en["status.503"]);
+    expect(hasTestId("flow-signin")).toBe(false);
+  });
+
+  it("does not leave when the tab could not keep the drawing", async () => {
+    const onSignIn = vi.fn(() => true);
+    await mountDialog({ graph: makeSampleGraph(), onSignIn, canKeep: false }, { [FORMAT]: SIGNED_OUT });
+    await clickTestId("flow-add-process");
+    await waitForDrawing();
+    await clickTestId("flow-apply");
+    await clickTestId("flow-signin");
+    expect(onSignIn).not.toHaveBeenCalled();
+    expect(readTestId("flow-signin-note")).toBe(MESSAGES.en["editor.auth.keep-failed"]);
+    expect(hasTestId("flow-copy")).toBe(true);
+  });
+});
+
+describe("FlowDialog — what stays in the tab", () => {
+  it("is the drawing as it is now, and nothing once it was taken back, applied or thrown away", async () => {
+    const { store } = await mountDialog({ graph: makeSampleGraph() });
+    expect(store.kept).toBeNull();
+    await clickTestId("flow-add-process");
+    await changeValue("flow-box-text", "라벨");
+    expect(store.kept).toEqual({ origin: ORIGIN, graph: readFlowCanvas().graph });
+    await clickTestId("flow-undo");
+    await clickTestId("flow-undo");
+    expect(store.kept).toBeNull();
+
+    await clickTestId("flow-redo");
+    expect(store.kept?.graph.boxes).toHaveLength(5);
+    await clickTestId("flow-cancel");
+    expect(store.kept).not.toBeNull();
+    await clickTestId("flow-leave");
+    expect(store.kept).toBeNull();
+  });
+
+  it("goes once the source took it, and not before", async () => {
+    let isTaken = false;
+    const { store } = await mountDialog({ onApply: () => isTaken });
+    await changeValue("flow-box-text", "칭량한다");
+    expect(store.kept?.origin).toEqual(NEW_ORIGIN);
+    await clickTestId("flow-apply");
+    expect(store.kept).not.toBeNull();
+    isTaken = true;
+    await clickTestId("flow-apply");
+    expect(store.kept).toBeNull();
+  });
+
+  it("stays when the screen was left before the server answered", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    stubApi({ [DRAW]: (init) => json(200, { drawing: drawGraph(JSON.parse(String(init?.body)).graph), issues: [] }), [FORMAT]: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    const onApply = vi.fn(() => true);
+    const drop = vi.fn();
+    function Screen() {
+      const [isHere, setIsHere] = useState(true);
+      return (
+        <>
+          <button type="button" data-testid="go-elsewhere" onClick={() => setIsHere(false)} />
+          {isHere ? <FlowDialog lang="ko" source={null} kept={null} keeper={{ keep: () => true, drop }} onSignIn={null} onApply={onApply} onClose={() => undefined} /> : null}
+        </>
+      );
+    }
+    await renderUi(<Screen />);
+    await settle();
+    await changeValue("flow-box-text", "칭량한다");
+    await clickTestId("flow-apply");
+    await clickTestId("go-elsewhere");
+    await act(async () => answer(json(200, { markdown: WRITTEN })));
+    await settle();
+    expect(onApply).not.toHaveBeenCalled();
+    expect(drop).not.toHaveBeenCalled();
+  });
+});
+
+describe("FlowDialog — going on with a drawing", () => {
+  const drawnBefore = (): FlowGraph => updateBox(makeSampleGraph(), "n4", { text: "격리하고 알린다" });
+  const makeKept = (origin: FlowOrigin = ORIGIN): KeptFlow => ({ origin, graph: drawnBefore() });
+  const isInert = (id: string) => findTestId(id).closest("[inert]") !== null;
+
+  it("asks first, with the flowchart as it is in the source behind", async () => {
+    const { store, handlers } = await mountDialog({ graph: makeSampleGraph(), kept: makeKept() });
+    expect(findTestId("flow-kept").dataset.kind).toBe("same");
+    expect(readTestId("flow-kept")).toContain(MESSAGES.en["flow.kept.same"]);
+    expect(document.activeElement).toBe(findTestId("flow-kept-resume"));
+    expect(readFlowCanvas().graph).toEqual(makeSampleGraph());
+    expect([isInert("flow-canvas"), isInert("flow-add-process"), findTestId<HTMLButtonElement>("flow-apply").disabled]).toEqual([true, true, true]);
+    expect(await pressUndo(document.body)).toBe(true);
+
+    await clickTestId("flow-cancel"); // 정하지 않고 닫는다 — 다음에 또 묻는다
+    expect(handlers.onClose).toHaveBeenCalledTimes(1);
+    expect(store.kept).toEqual(makeKept());
+  });
+
+  it("goes on where it was left, and forgets it once applied", async () => {
+    const { fetchMock, handlers, store } = await mountDialog({ graph: makeSampleGraph(), kept: makeKept() });
+    await clickTestId("flow-kept-resume");
+    expect(hasTestId("flow-kept")).toBe(false);
+    expect(readFlowCanvas().graph).toEqual(drawnBefore());
+    expect(isInert("flow-canvas")).toBe(false);
+    expect(findTestId<HTMLButtonElement>("flow-undo").disabled).toBe(true); // 원문의 것으로 되돌아가지는 않는다
+    await clickTestId("flow-apply");
+    expect(readBodies(fetchMock, FORMAT)).toEqual([{ graph: drawnBefore(), markdown: BLOCK }]);
+    expect(handlers.onApply.mock.calls).toEqual([[WRITTEN]]);
+    expect(store.kept).toBeNull();
+  });
+
+  it("asks before it is closed, although nothing was drawn since", async () => {
+    const { handlers } = await mountDialog({ graph: makeSampleGraph(), kept: makeKept() });
+    await clickTestId("flow-kept-resume");
+    await clickTestId("flow-cancel");
+    expect(hasTestId("flow-unsaved")).toBe(true);
+    expect(handlers.onClose).not.toHaveBeenCalled();
+  });
+
+  it("throws it away when told to, and starts from the source", async () => {
+    const { store } = await mountDialog({ graph: makeSampleGraph(), kept: makeKept() });
+    await clickTestId("flow-kept-discard");
+    expect(store.kept).toBeNull();
+    expect(readFlowCanvas().graph).toEqual(makeSampleGraph());
+    expect(isInert("flow-canvas")).toBe(false);
+  });
+
+  it("starts a new flowchart over with the text ready to write when the old one is thrown away", async () => {
+    await mountDialog({ kept: { origin: NEW_ORIGIN, graph: drawnBefore() } });
+    expect(findTestId("flow-kept").dataset.kind).toBe("same");
+    await clickTestId("flow-kept-discard");
+    expect(document.activeElement).toBe(findTestId("flow-box-text"));
+    expect(readArrows()).toEqual(["시작>처리", "처리>끝"]);
+  });
+
+  it("tells when the source changed meanwhile, and replaces it only after asking", async () => {
+    const before = { ...ORIGIN, markdown: "```mermaid\nflowchart TD\n    n1\n```" };
+    const { fetchMock, handlers, store } = await mountDialog({ graph: makeSampleGraph(), kept: makeKept(before) });
+    expect(findTestId("flow-kept").dataset.kind).toBe("changed");
+    expect(readTestId("flow-kept")).toContain(MESSAGES.en["flow.kept.changed"]);
+    await clickTestId("flow-kept-resume");
+    await clickTestId("flow-add-process");
+    expect(store.kept?.origin).toEqual(before); // 또 떠났다 와도 바뀐 것으로 안다
+    await clickTestId("flow-apply");
+    expect(readTestId("flow-overwrite")).toBe(MESSAGES.en["flow.overwrite"]);
+    expect(document.activeElement).toBe(findTestId("flow-overwrite-stay"));
+    await clickTestId("flow-overwrite-stay");
+    expect(listCalls(fetchMock)).not.toContain(FORMAT);
+    await clickTestId("flow-apply");
+    await clickTestId("flow-overwrite-apply");
+    expect(readBodies(fetchMock, FORMAT)[0].markdown).toBe(BLOCK); // 지금 원문의 줄에 쓴다
+    expect(handlers.onApply).toHaveBeenCalledTimes(1);
+    expect(store.kept).toBeNull();
+  });
+
+  it("puts it in as a new one when its flowchart is gone from the source", async () => {
+    const { fetchMock, store } = await mountDialog({ kept: makeKept() });
+    expect(findTestId("flow-kept").dataset.kind).toBe("gone");
+    await clickTestId("flow-kept-resume");
+    await clickTestId("flow-apply");
+    expect(readBodies(fetchMock, FORMAT)).toEqual([{ graph: drawnBefore(), markdown: null }]);
+    expect(store.kept).toBeNull();
+  });
+
+  it("does not give a new box the number of one the source still has", async () => {
+    const graph = makeSampleGraph();
+    await mountDialog({ graph, kept: { origin: ORIGIN, graph: { ...graph, boxes: graph.boxes.slice(0, 3), arrows: graph.arrows.slice(0, 2) } } });
+    await clickTestId("flow-kept-resume");
+    await clickTestId("flow-add-process");
+    expect(readFlowCanvas().graph.boxes.map(({ id }) => id)).toEqual(["n1", "n2", "n3", "n5"]);
   });
 });
 

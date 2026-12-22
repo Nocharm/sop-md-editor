@@ -1,4 +1,4 @@
-// 사람이 쓴 글을 이 탭의 sessionStorage에 두는 바탕 — 다시 로그인 전 친 원문(kept-text.ts) · 보내지 않은 검토 글(unsent-work.ts)이 쓴다.
+// 사람이 쓴 글을 이 탭의 sessionStorage에 두는 바탕 — 다시 로그인 전 친 원문(kept-text.ts) · 그리던 흐름도(kept-flow.ts) · 보내지 않은 검토 글(unsent-work.ts)이 쓴다.
 // 열쇠는 <머리><로그인 아이디>.<판 id>.<언어> — 같은 탭에 다른 사람이 로그인해도 앞사람이 쓴 글을 보지 않게. 사람이 쓴 글이라 로그에는 오류 이름만 남긴다.
 import type { DocLang } from "./api-documents";
 

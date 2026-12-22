@@ -293,14 +293,20 @@ describe("history", () => {
 });
 
 describe("createBoxId", () => {
+  it("does not reuse the number of a box the source still has, when going on with a drawing that dropped it", () => {
+    const opened = makeGraph([makeBox("n1"), makeBox("n2"), makeBox("n3")]);
+    expect(createBoxId(createHistory(deleteBox(opened, "n3")), opened)).toBe("n4");
+  });
+
   it("counts on from the highest number", () => {
-    expect(createBoxId(createHistory(CHAIN))).toBe("n1");
-    expect(createBoxId(createHistory(makeGraph([makeBox("n2"), makeBox("n11"), makeBox("step-40")])))).toBe("n12");
+    const numbered = makeGraph([makeBox("n2"), makeBox("n11"), makeBox("step-40")]);
+    expect(createBoxId(createHistory(CHAIN), CHAIN)).toBe("n1");
+    expect(createBoxId(createHistory(numbered), numbered)).toBe("n12");
   });
 
   it("does not reuse the number of a box deleted in this window", () => {
     const graph = makeGraph([makeBox("n1"), makeBox("n2")]);
-    expect(createBoxId(recordEdit(createHistory(graph), deleteBox(graph, "n2")))).toBe("n3");
-    expect(createBoxId(undoEdit(recordEdit(createHistory(graph), addBox(graph, makeBox("n3")))))).toBe("n4"); // 다시 하기로 돌아올 수 있다
+    expect(createBoxId(recordEdit(createHistory(graph), deleteBox(graph, "n2")), graph)).toBe("n3");
+    expect(createBoxId(undoEdit(recordEdit(createHistory(graph), addBox(graph, makeBox("n3")))), graph)).toBe("n4"); // 다시 하기로 돌아올 수 있다
   });
 });

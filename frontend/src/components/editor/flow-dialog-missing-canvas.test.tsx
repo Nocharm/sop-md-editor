@@ -23,7 +23,17 @@ describe("FlowDialog — the drawing area cannot be loaded", () => {
       "POST /api/dialect/flowcharts/format": () => json(200, { markdown: "written" }),
     });
     const onApply = vi.fn(() => true);
-    await renderUi(<FlowDialog lang="ko" source={{ markdown: "old", parsed: { graph, drawing: drawGraph(graph), issues: [] } }} onApply={onApply} onClose={() => undefined} />);
+    await renderUi(
+      <FlowDialog
+        lang="ko"
+        source={{ id: null, markdown: "old", parsed: { graph, drawing: drawGraph(graph), issues: [] } }}
+        kept={null}
+        keeper={{ keep: () => true, drop: () => undefined }}
+        onSignIn={null}
+        onApply={onApply}
+        onClose={() => undefined}
+      />,
+    );
     await vi.waitFor(() => expect(hasTestId("flow-canvas-missing")).toBe(true));
     await settle();
     expect(readTestId("flow-canvas-missing")).toBe(MESSAGES.en["flow.canvas-missing"]);
