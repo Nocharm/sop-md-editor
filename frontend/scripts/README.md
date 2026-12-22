@@ -16,7 +16,7 @@
 10. pair-view — 영어 문단에만 수 하나(` 30 min`) → 짝 보기 → 살펴볼 행 수 ≥ 1 → `Next`로 숫자 다름 행까지 → 그 행 영어 칸 두 번 누름 → 영어 편집기가 그 줄로
 11. two-set-pdf — 영어 장 이름 번역 · 두 언어 Rev. 2 · 영어에만 문단 하나 → 얼림이 한국어 `pair_missing` 하나로 막힘 → 그 줄 누름 → 한국어 검사 알약의 고치기 → 얼림 → PDF 이름 `_en-ko.pdf` · API로 받은 PDF가 `%PDF`
 12. admin-backups — 스크립트가 `backend/smoke-backups/`에 새 심장박동 파일 `.alive-sop-md-editor`와 알려진 바이트의 `sop-md-editor_20261222-060000.dump`를 만든다 → dev.admin 관리 → Backups → 상태 돎 · 그 파일 줄 → 받기 바이트가 같음 → 지금 백업 → 기다리는 줄(사이드카가 없어 집히지 않음) · API `pending`이 waiting
-13. admin-directory-sync — dev.admin 관리 → Directory sync → 설정됨 · 자동 꺼짐 → 미리 보기(가짜 HR의 normal 장면: 새 직원 8 · 새 부서 4) → 지금 맞추기(확인 창이 뜨면 확인) → 만든 수 8 · 기록 맨 위 줄이 손으로 · 성공 → API `/api/directory/employees?q=hr.alpha`가 hr.alpha를 찾음 → 고아 부서 목록은 빈 상태
+13. admin-directory-sync — dev.admin 관리 → 직원 동기화(Directory sync) → 설정됨 · 자동 꺼짐 → 미리 보기(가짜 HR의 normal 장면: 새 직원 8 · 새 부서 4) → 지금 동기화(새 DB · normal 장면은 비활성 · 부서 지움이 없어 확인 창이 뜨지 않아야 한다) → 만든 수 8 · 기록 맨 위 줄이 수동(manual) · 성공 → API `/api/directory/employees?q=hr.alpha`가 hr.alpha를 찾음 → 동기화 뒤 고아 부서 응답이 빈 목록 · 빈 상태
 
 ### 돌리기 (처음 한 번 + 매번)
 
