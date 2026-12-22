@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Cannot-connect page: shown when the server's /api/auth/mode or a page of the server or Keycloak does not load. Text comes from window.smdeLocal. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SOP Markdown Editor</title>
+    <link rel="stylesheet" href="pages.css">
+    <script src="offline.js" defer></script>
+  </head>
+  <body>
+    <main class="card" data-testid="offline-card">
+      <h1 data-text="offline.title"></h1>
+      <p id="offline-message" data-testid="offline-message"></p>
+      <div class="actions">
+        <button id="offline-change-server" data-testid="offline-change-server" type="button" data-text="offline.change-server"></button>
+        <button id="offline-retry" data-testid="offline-retry" type="button" class="primary" data-text="offline.retry"></button>
+      </div>
+    </main>
+  </body>
+</html>
