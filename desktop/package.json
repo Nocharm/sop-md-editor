@@ -13,7 +13,7 @@
     "icons": "node scripts/make-icons.mjs",
     "config": "node scripts/write-app-config.mjs",
     "dist:win": "npm run build && npm run config && electron-builder --win nsis --x64 --publish never",
-    "release:keygen": "node scripts/release-keygen.mjs",
+    "release:keygen": "npm run build && node scripts/release-keygen.mjs",
     "release:sign": "node scripts/release-sign.mjs"
   },
   "devDependencies": {

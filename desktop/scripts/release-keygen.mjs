@@ -1,9 +1,11 @@
-// Makes the Ed25519 key pair that signs update installers: the private key file (0600) goes to a folder outside this repository, the public key PEM is printed for SMDE_UPDATE_PUBLIC_KEY.
+// Makes the key pair that signs update installers — of the one type the app takes (dist/updater.js UPDATE_KEY_TYPE, ML-DSA-87 — run the build first): the private key file (0600) goes to a folder outside this repository, the public key PEM is printed for SMDE_UPDATE_PUBLIC_KEY.
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+const require = createRequire(import.meta.url);
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const PRIVATE_KEY_NAME = "smde-update-private.pem";
 export const PUBLIC_KEY_NAME = "smde-update-public.pem";
@@ -24,7 +26,7 @@ export function createReleaseKeys(outFolder) {
   const privateKeyFile = join(outFolder, PRIVATE_KEY_NAME);
   const publicKeyFile = join(outFolder, PUBLIC_KEY_NAME);
   if (existsSync(privateKeyFile)) throw new Error("a private key is already there — keep it, it must not be replaced");
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const { privateKey, publicKey } = generateKeyPairSync(require("../dist/updater.js").UPDATE_KEY_TYPE);
   const publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
   mkdirSync(outFolder, { recursive: true, mode: 0o700 });
   writeFileSync(privateKeyFile, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });

@@ -1,4 +1,5 @@
 // release 스크립트 시험 — 키 만들기 → 설치 파일 이름 · 판 · 해시 매니페스트 서명 → 앱이 쓰는 확인 함수로 왕복, 판은 --version 아니면 파일 이름에서(없거나 어긋나면 거절), 명령줄 읽기, 저장소 안 --out 거절, 이미 있는 개인 키 덮어쓰기 거절, 서명이 .sig로 나감.
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,17 @@ describe("release scripts", () => {
     expect(verifyUpdateSignature(signature, { ...facts, data: Buffer.from("other") }, keys.publicKeyPem)).toEqual({ isValid: false, reason: "hash" });
     expect(verifyUpdateSignature(signature, { ...facts, version: "0.1.0" }, keys.publicKeyPem)).toEqual({ isValid: false, reason: "version" });
     expect(verifyUpdateSignature(signature, { ...facts, fileName: "sop-md-editor-setup-0.1.0.exe" }, keys.publicKeyPem)).toEqual({ isValid: false, reason: "name" });
+  });
+
+  it("makes an ML-DSA-87 key pair and will not sign with an Ed25519 key (W10, 2026-12-22)", () => {
+    const keys = createReleaseKeys(join(makeTempFolder(), "keys"));
+    expect(createPublicKey(keys.publicKeyPem).asymmetricKeyType).toBe("ml-dsa-87");
+    const edKey = join(makeTempFolder(), "ed25519.pem");
+    writeFileSync(edKey, generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }));
+    const installer = join(makeTempFolder(), "sop-md-editor-setup-0.2.0.exe");
+    writeFileSync(installer, "x");
+    expect(() => signInstaller(edKey, installer)).toThrow(/ML-DSA-87/);
+    expect(existsSync(`${installer}.sig`)).toBe(false);
   });
 
   it("takes the version from --version, else from the file name, and refuses a missing, malformed or contradicting one", () => {
