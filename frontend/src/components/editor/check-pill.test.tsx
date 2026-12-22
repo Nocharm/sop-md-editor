@@ -1,4 +1,4 @@
-// 검사 알약 시험 — 막음 · 경고 수, 누르면 판, 항목을 눌러도 열린 채, Escape로 닫고 알약으로 포커스, 글을 지우는 고침은 묻기, 판 높이 한도와 안 굴림.
+// 검사 알약 시험 — 막음 · 경고 수, 누르면 판, 항목을 눌러도 열린 채, Escape로 닫고 알약으로 포커스, 글을 지우는 고침은 묻기, AI 초안은 짝 보기로, 판 높이 한도와 안 굴림.
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -16,7 +16,7 @@ function makeIssue(code: string, severity: Issue["severity"], line: number): Iss
 const CHECKS = [makeIssue("why_outside_list", "warn", 0), makeIssue("code_fence", "block", 2), makeIssue("why_outside_list", "warn", 4)];
 
 async function mountPill(checks: Issue[] = CHECKS) {
-  const handlers = { onSelect: vi.fn(), onFix: vi.fn() };
+  const handlers = { onSelect: vi.fn(), onFix: vi.fn(), onOpenPairs: vi.fn() };
   await renderUi(<CheckPill checks={checks} canFix {...handlers} />);
   return handlers;
 }
@@ -104,6 +104,16 @@ describe("CheckPill", () => {
     expect(hasTestId("check-fix-ask-0")).toBe(false);
   });
 
+  it("names the fix of an unconfirmed AI draft \"Confirm\" and applies it at once", async () => {
+    const draft: Issue = { ...makeIssue("ai_draft", "block", 3), fix: [{ start: 8, end: 18, text: "" }] };
+    const { onFix } = await mountPill([draft]);
+    await clickTestId("check-pill");
+
+    expect(readTestId("check-fix-0")).toBe("Confirm");
+    await clickTestId("check-fix-0");
+    expect(onFix).toHaveBeenCalledExactlyOnceWith(draft);
+  });
+
   it("applies a fix that deletes nothing at once", async () => {
     const plain: Issue = { ...makeIssue("pair_flowchart_boxes", "block", 3), args: { mine: "—", other: "[격리]", lost: "" }, fix: [{ start: 0, end: 1, text: "" }] };
     const { onFix } = await mountPill([plain]);
@@ -119,7 +129,7 @@ describe("CheckPill", () => {
     function Host() {
       const [checks, setChecks] = useState<Issue[]>([lossy]);
       refresh = setChecks;
-      return <CheckPill checks={checks} canFix onSelect={() => {}} onFix={onFix} />;
+      return <CheckPill checks={checks} canFix onSelect={() => {}} onFix={onFix} onOpenPairs={null} />;
     }
     await renderUi(<Host />);
     await clickTestId("check-pill");
@@ -130,6 +140,28 @@ describe("CheckPill", () => {
     expect(hasTestId("check-fix-confirm-0")).toBe(false);
     expect(hasTestId("check-fix-0")).toBe(true);
     expect(onFix).not.toHaveBeenCalled();
+  });
+
+  it("leads to the first AI draft in the side-by-side view, with how many there are", async () => {
+    const drafts = [4, 9].map((line) => ({ ...makeIssue("ai_draft", "block", line), block_id: `b-line${line}` }));
+    const { onOpenPairs } = await mountPill([...CHECKS, ...drafts]);
+    await clickTestId("check-pill");
+    expect(readTestId("check-open-pairs")).toBe("See side by side (2)");
+    await clickTestId("check-open-pairs");
+    expect(onOpenPairs).toHaveBeenCalledExactlyOnceWith("b-line4");
+  });
+
+  it("offers no way there without a draft, or without a second language", async () => {
+    await mountPill();
+    await clickTestId("check-pill");
+    expect(hasTestId("check-open-pairs")).toBe(false);
+  });
+
+  it("offers no way there when the revision has one language", async () => {
+    const draft = { ...makeIssue("ai_draft", "block", 4), block_id: "b-line4" }; // 표지를 손으로 붙여 넣은 글
+    await renderUi(<CheckPill checks={[draft]} canFix onSelect={() => {}} onFix={() => {}} onOpenPairs={null} />);
+    await clickTestId("check-pill");
+    expect(hasTestId("check-open-pairs")).toBe(false);
   });
 
   it("caps the panel height and scrolls inside it", async () => {

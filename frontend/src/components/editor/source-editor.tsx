@@ -197,7 +197,7 @@ interface SourceEditorProps {
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
-  onOpenPairs: () => void; // 짝 보기 화면으로
+  onOpenPairs: (blockId?: string) => void; // 짝 보기 화면으로 — blockId가 있으면 그 문단의 행으로
   onOpenThread: (lang: DocLang, threadId: number) => void; // 다른 언어 원문의 그 의견으로
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>; // 더한 언어로 — 판을 다시 읽은 뒤에 옮긴다(낡은 판에는 새 원문이 없다)
 }
@@ -675,7 +675,13 @@ export function SourceEditor({
           onEditRound={() => setRoundDialog({ round: review.round })}
         />
       </div>
-      <CheckPill checks={preview.checks} canFix={!isLocked} onSelect={(issue) => moveCursorToLine(issue.line)} onFix={handleFix} />
+      <CheckPill
+        checks={preview.checks}
+        canFix={!isLocked}
+        onSelect={(issue) => moveCursorToLine(issue.line)}
+        onFix={handleFix}
+        onOpenPairs={revision.sources.length > 1 ? (blockId) => void runSwitch(async () => onOpenPairs(blockId)) : null}
+      />
       {roundDialog && overview ? (
         <RoundDialog
           documentId={documentId}

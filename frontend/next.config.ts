@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
   turbopack: { root: import.meta.dirname },
   // 개발 표시(왼쪽 아래 N 단추)는 왼쪽 막대의 "나" 단추를 덮고 누름을 가로챈다 — 끈다. 컴파일 · 런타임 오류는 그대로 뜬다(개발 때만 걸리는 설정)
   devIndicators: false,
+  // 아래 로컬 프록시가 답을 기다리는 끝(ms) — AI 초안은 묶음 하나에 4분까지 걸리는데 없으면 30초에 끊긴다. nginx `/api/ai/`의 270초와 같게.
+  // 공식 문서에는 없다 — 이름과 단위는 16.4.5의 형(server/config-shared.d.ts)과 server/lib/router-utils/proxy-request.js(기본 30000 = 30초)에서. Next를 올리면 거기서 다시 본다
+  experimental: { proxyTimeout: 270_000 },
   // 로컬 네이티브 개발(Docker/nginx 없음)에서 /api를 backend로 프록시. 서버에서는 nginx가 직접 라우팅해 여기에 닿지 않는다
   async rewrites() {
     const backendUrl = process.env.BACKEND_URL ?? "http://localhost:8787";

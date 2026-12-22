@@ -2,6 +2,7 @@
 
 import ast
 import re
+from typing import get_args
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -131,4 +132,38 @@ def test_word_report_codes_have_messages() -> None:
         for key in (f"import.{code}" for code in codes):
             extra = set(_PLACEHOLDER_RE.findall(messages.get(key, ""))) - {"text", "count"}
             problems += [f"{lang} {key} shows {{{name}}} but a report line carries only text and count" for name in sorted(extra)]
+    assert not problems, "\n".join(problems)
+
+
+def _collect_call_codes() -> set[str]:
+    """client.py · llm.py가 ai_calls.code · 모델 마지막 실패로 남기는 코드 — AiCallError("…") · x.code = "…" · code = "a" if … else "b" · code: str = "…". ok는 실패가 아니다."""
+    codes: set[str] = set()
+    for name in ("client.py", "llm.py"):
+        tree = ast.parse((APP_DIR / "ai" / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _read_call_name(node) == "AiCallError":
+                codes.add(_read_literal(node.args[0] if node.args else None) or "")
+            elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target = node.targets[0]
+                is_code_target = (isinstance(target, ast.Attribute) and target.attr == "code") or (isinstance(target, ast.Name) and target.id == "code")
+                values = [node.value.body, node.value.orelse] if isinstance(node.value, ast.IfExp) else [node.value]
+                if is_code_target:
+                    codes.update(literal for value in values if (literal := _read_literal(value)) is not None)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "code":
+                codes.add(_read_literal(node.value) or "")
+    return codes - {"ok", ""}
+
+
+def test_ai_failure_codes_have_admin_messages() -> None:
+    """관리 AI 탭이 까닭으로 보이는 코드 — 호출의 결과 코드(client.py · llm.py)는 admin.ai.code.<code>, 조각의 까닭(replies.py)은 admin.ai.code.<code> 또는 ai.reason.<code> 문구가 en · ko에 있어야 한다(없으면 화면에 코드만 보인다)."""
+    from app.ai.replies import DraftFailure, Problem
+
+    call_codes = _collect_call_codes()
+    assert {"timeout", "connection", "server_error", "client_error", "bad_reply", "config", "public_address", "busy", "disconnected", "error"} <= call_codes, call_codes  # 모으는 길이 깨지지 않았는지
+    piece_codes = {*get_args(Problem), *get_args(DraftFailure)}
+    problems: list[str] = []
+    for lang, table in MESSAGE_TABLES.items():
+        messages = read_messages(table)
+        problems += [f"add admin.ai.code.{code} ({lang}) to {MESSAGES_PATH}" for code in sorted(call_codes) if f"admin.ai.code.{code}" not in messages]
+        problems += [f"add admin.ai.code.{code} or ai.reason.{code} ({lang}) to {MESSAGES_PATH}" for code in sorted(piece_codes) if f"admin.ai.code.{code}" not in messages and f"ai.reason.{code}" not in messages]
     assert not problems, "\n".join(problems)

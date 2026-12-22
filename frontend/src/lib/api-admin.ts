@@ -226,3 +226,49 @@ export function listHrSyncRuns(limit: number): Promise<HrSyncRun[]> {
 export function listOrphanDepartments(): Promise<OrphanDepartment[]> {
   return apiFetch<OrphanDepartment[]>("/api/admin/hr-sync/orphans");
 }
+
+/** AI 탭의 모델 한 줄 — 주소 · 토큰은 오지 않고 이름과 마지막 성공 · 실패뿐(backend app/ai/admin_router.py AiModelOut) */
+export interface AiModelRow {
+  name: string;
+  last_ok_at: string | null;
+  last_failed_at: string | null;
+  last_code: string | null; // 마지막 실패의 코드
+}
+
+/** 지난 30일 기능 하나의 수 — failed는 까닭 코드별(호출의 결과 코드 + 못 쓴 조각의 까닭) */
+export interface AiUseRow {
+  feature: string;
+  calls: number;
+  items: number; // 물은 조각 수
+  failed: Record<string, number>;
+  median_ms: number | null;
+  tokens: number;
+}
+
+export interface AiAdmin {
+  is_on: boolean;
+  problems: string[]; // bad_endpoints · bad_url · bad_token · no_model · public_address — 이름만
+  models: AiModelRow[];
+  days: number;
+  uses: AiUseRow[];
+}
+
+export interface AiTestResult {
+  ok: boolean;
+  code: string; // ok · off · bad_config · unknown_model · busy · timeout · refused · bad_reply · public_address
+  model: string;
+  latency_ms: number;
+}
+
+export function getAiAdmin(): Promise<AiAdmin> {
+  return apiFetch<AiAdmin>("/api/admin/ai");
+}
+
+/** 고정 글 한 번 — model이 null이면 첫 모델. 모델 하나에 다시 하기 없이 부르니 느린 모델은 4분 가까이 걸릴 수 있어 signal로 멈출 수 있다 */
+export function testAiModel(model: string | null, signal?: AbortSignal): Promise<AiTestResult> {
+  return apiFetch<AiTestResult>("/api/admin/ai/test", {
+    method: "POST",
+    body: JSON.stringify({ model }),
+    signal,
+  });
+}

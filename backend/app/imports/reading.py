@@ -17,7 +17,7 @@ from typing import NoReturn
 from fastapi import HTTPException
 
 from app.errors import raise_rule
-from app.media.images import MAX_ASSET_BYTES, ensure_printable_image, sniff_image
+from app.media.images import MAX_ASSET_BYTES, find_image_problems, sniff_image
 from app.word import types as word
 from app.word import worker
 from app.word.draft import DraftImage, ImportDraft
@@ -29,9 +29,10 @@ from app.word.worker import WorkerOutcome, run_word_worker_sync
 logger = logging.getLogger(__name__)
 
 QUEUE_SECONDS = 30  # 앞의 읽기를 기다리는 시간 — 넘으면 import_busy. 늘리면 nginx /api/imports의 기한도 늘린다(tests/test_deploy_config.py가 본다)
-IMAGE_CHECK_SECONDS = 20  # 그림 검사 전체의 기한 — 그림 하나가 수 ms라 수백 장도 넉넉하다. 큰 그림을 수백 장 담아 다음 사람을 몇 분씩 막는 문서만 걸린다
+IMAGE_CHECK_SECONDS = 20  # 그림 검사 전체의 기한 — 묶어 보면 200장이 1초쯤이다(맥). 큰 그림을 수백 장 담아 다음 사람을 몇 분씩 막는 문서만 걸린다
 # 브라우저가 바꿀 그림(emf · bmp …)의 원래 바이트 — 넘으면 못 쓰는 그림이다. pg_dump가 큰 값의 네 배를 써서(docker-compose.yml db-backup 512M) 밤 백업이 죽지 않게
 MAX_RAW_IMAGE_BYTES = 32 * 1024 * 1024
+PLAIN_KINDS = ("png", "jpeg")  # 그대로 쓰는 그림 — Word 읽기가 바이트 머리로 정한 갈래
 PLAIN_TYPES = ("image/png", "image/jpeg")
 _MIB = 1024 * 1024
 _ZIP_SIGNATURE = b"PK"
@@ -126,27 +127,35 @@ def _refuse(outcome: WorkerOutcome, data: bytes) -> NoReturn:
 
 async def check_images(images: Iterable[DraftImage]) -> list[CheckedImage]:
     """그림마다 쓸 수 있는지 — 못 쓰는 그림은 문서를 거절하지 않고 표시만 한다: 사람이 그 자리에 다시 넣는다."""
-    deadline = time.monotonic() + IMAGE_CHECK_SECONDS
-    checked = []
-    for image in images:
-        if time.monotonic() > deadline:
-            raise_rule(422, "import_too_large", reason="content", max=IMAGE_CHECK_SECONDS)
-        is_plain = image.kind in ("png", "jpeg")
-        if len(image.data) > (MAX_ASSET_BYTES if is_plain else MAX_RAW_IMAGE_BYTES) or image.kind not in READABLE_IMAGES:
-            checked.append(CheckedImage(image.asset_id, None, b"", is_given_up=True))  # 큰 바이트는 담지 않는다
-            continue
-        media_type = await _find_plain_type(image.data) if is_plain else None
-        checked.append(CheckedImage(image.asset_id, media_type, image.data, is_given_up=is_plain and media_type is None))
-    return checked
-
-
-async def _find_plain_type(data: bytes) -> str | None:
-    """그대로 쓸 수 있는 PNG · JPEG의 종류 — 올린 그림과 같은 검사(화소 한도 · Typst가 그려 봄)를 지나지 못하면 None."""
+    images = list(images)
+    types = [_find_plain_type(image) for image in images]
+    plain = [index for index, media_type in enumerate(types) if media_type is not None]
     try:
-        media_type = sniff_image(data)
-        if media_type not in PLAIN_TYPES:
-            return None
-        await ensure_printable_image(media_type, data)
+        problems = await find_image_problems([(types[index] or "", images[index].data) for index in plain], deadline=time.monotonic() + IMAGE_CHECK_SECONDS)
+    except TimeoutError:
+        raise_rule(422, "import_too_large", reason="content", max=IMAGE_CHECK_SECONDS)
+    for index, problem in zip(plain, problems, strict=True):
+        if problem is not None:
+            types[index] = None
+    return [_build_checked(image, media_type) for image, media_type in zip(images, types, strict=True)]
+
+
+def _build_checked(image: DraftImage, media_type: str | None) -> CheckedImage:
+    if _is_too_big(image) or image.kind not in READABLE_IMAGES:
+        return CheckedImage(image.asset_id, None, b"", is_given_up=True)  # 큰 바이트는 담지 않는다
+    return CheckedImage(image.asset_id, media_type, image.data, is_given_up=image.kind in PLAIN_KINDS and media_type is None)
+
+
+def _is_too_big(image: DraftImage) -> bool:
+    return len(image.data) > (MAX_ASSET_BYTES if image.kind in PLAIN_KINDS else MAX_RAW_IMAGE_BYTES)
+
+
+def _find_plain_type(image: DraftImage) -> str | None:
+    """그대로 쓰려는 PNG · JPEG의 종류 — 정말 찍히는지는 find_image_problems가 올린 그림과 같은 검사(화소 한도 · Typst가 그려 봄)로 본다."""
+    if image.kind not in PLAIN_KINDS or _is_too_big(image):
+        return None
+    try:
+        media_type = sniff_image(image.data)
     except HTTPException:  # 거절(image_invalid) — 여기서는 문서 전체가 아니라 그림 하나의 일이다
         return None
-    return media_type
+    return media_type if media_type in PLAIN_TYPES else None

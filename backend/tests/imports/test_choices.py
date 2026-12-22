@@ -30,7 +30,7 @@ from tests.imports import (
 )
 from tests.media import admin_post, post_icon
 from tests.word import docx_factory as f
-from tests.word.shapes import icon, para
+from tests.word.shapes import PAREN, icon, para
 
 
 def read_source(client: TestClient, ids: DocIds, lang: str = "ko") -> str:
@@ -279,6 +279,19 @@ def test_an_icon_kept_as_a_picture_is_printed_small(client: TestClient) -> None:
     assert load_row(client, Icon, f"w-{view['icons'][0]['sha256'][:12]}") is None
 
 
+def test_a_file_used_as_a_picture_and_as_an_icon_keeps_both_sizes(client: TestClient) -> None:
+    """같은 파일이 50 mm 그림으로도 글 사이의 작은 표시로도 놓였다 — 폭은 자산에 달려 있어 하나로 두면 표시가 50 mm로 찍힌다."""
+    picture = make_picture()
+    view = read_import(client, build_korean_docx(picture_line("mark.png"), icon_line("mark.png", "두 명이 작업한다."), media={"mark.png": picture}))
+
+    choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "image"}})
+    ids = create_document(client, view)
+
+    assets = {asset.id: asset for asset in list_assets(client, ids.document_id)}
+    large, small = re.findall(r"asset:(a-\w+)", read_source(client, ids))
+    assert (assets[large].width_mm, assets[small].width_mm) == (50.0, service.ICON_WIDTH_MM) and {asset.data for asset in assets.values()} == {picture}
+
+
 def test_a_dropped_icon_leaves_the_text_and_a_line_in_the_report(client: TestClient) -> None:
     view = read_import(client, make_icon_file(make_picture()))
 
@@ -320,6 +333,49 @@ def test_icon_choices_are_refused_like_the_icon_dictionary_does(client: TestClie
     assert put({one: {"action": "new", "key": "imp-same"}, two: {"action": "new", "key": "imp-same"}}) == (409, {"code": "icon_exists"})
     assert call(client, "PUT", f"/{view['id']}/icons", json={"choices": {one: {"action": "burn"}}}).status_code == 422
     assert [icon["choice"] for icon in call(client, "GET", f"/{view['id']}").json()["icons"]] == [None, None]  # 거절된 것은 하나도 적지 않는다
+
+
+# --- Why ---
+
+
+WHY_STEPS = "# 1 목적\n\n1. 켠다.\n\n   :::why\n   예열이 필요하다.\n   :::\n\n2. 끈다.\n\n   :::why\n   식혀야 한다.\n   :::"
+
+
+def make_step_file(picture: bytes) -> bytes:
+    """단계마다 까닭이 딸린 문서 — 마지막 까닭은 모르는 아이콘이면 목록 밖에 놓인다."""
+    steps = (("켠다.", "예열이 필요하다."), ("끈다.", "식혀야 한다."))
+    return build_korean_docx(*(f.numbered(text, PAREN) + para(icon("why.png"), f" {why}") for text, why in steps), media={"why.png": picture})
+
+
+def test_a_picture_linked_to_why_becomes_the_box_of_its_step(client: TestClient) -> None:
+    """미리보기 · 만든 원문 · 별칭으로 미리 골라진 다음 문서까지 — 처음부터 아는 아이콘이었을 때와 같다."""
+    assert post_icon(client, "why", data=make_picture()).status_code in (201, 409)  # 사전에 이미 있어도 된다
+    picture = make_picture()
+    view = read_import(client, make_step_file(picture))
+
+    choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "link", "key": "why"}})
+    preview = get_preview(client, view["id"])
+
+    assert preview["html"].count('class="md-box md-box-why"') == 2 and "md-icon" not in preview["html"]
+    assert read_source(client, create_document(client, view)) == WHY_STEPS
+    following = read_import(client, make_step_file(picture), "prod.member")
+    assert list_choices(following) == [({"action": "link", "key": "why"}, True, 2)]
+    assert read_source(client, create_document(client, following, login_id="prod.member")) == WHY_STEPS
+
+
+def test_a_new_why_icon_is_registered_though_no_mark_of_it_is_left(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in ("app.word.blocks", "app.imports.service"):
+        monkeypatch.setattr(f"{module}.WHY_ICON_KEY", "imp-new-why")
+    picture = make_picture()
+    view = read_import(client, make_step_file(picture))
+
+    choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "new", "key": "imp-new-why"}})
+
+    assert read_source(client, create_document(client, view)) == WHY_STEPS and load_row(client, Icon, "imp-new-why").image == picture
+    assert read_import(client, make_step_file(picture))["icons"] == []
+
+
+# --- 사전과 부딪칠 때 ---
 
 
 def test_a_key_someone_took_in_the_meantime_stops_the_whole_document(client: TestClient) -> None:
@@ -406,7 +462,7 @@ def test_a_picture_the_browser_must_convert_blocks_until_its_png_arrives(client:
     # 올린 Word에서 나온 바이트가 이 앱의 주소에서 문서로 열리지 않게
     assert (raw.headers["content-type"], raw.headers["content-disposition"], raw.headers["x-content-type-options"]) == ("application/octet-stream", "attachment", "nosniff")
     assert "sandbox" in raw.headers["content-security-policy"] and raw.headers["cache-control"] == "no-store"
-    assert (converted.status_code, converted.json()["images"], converted.json()["images_pending"]) == (200, [], 0)
+    assert (converted.status_code, converted.json()["images"], converted.json()["images_pending"]) == (200, [{**image, "needs_png": False}], 0)
     shown = call(client, "GET", path)
     assert (shown.content, shown.headers["content-type"], shown.headers["x-content-type-options"]) == (png, "image/png", "nosniff")
     [asset] = list_assets(client, create_document(client, view).document_id)
@@ -506,6 +562,56 @@ def test_a_converted_icon_whose_first_icon_was_merged_away_can_still_be_left_alo
     [made] = set(re.findall(r":icon\[([^\]]+)\]", source))
     assert list_choices(second) == [(None, False, 2)] and made.startswith("w-") and made != key
     assert list_choices(read_import(client, make_icon_file(emf, "mark.emf"))) == [({"action": "link", "key": made}, True, 2)]
+
+
+def test_a_choice_for_the_original_leaves_the_icon_once_made_from_it_alone(client: TestClient) -> None:
+    """EMF에서 나온 임시 열쇠는 전에 그것을 바꿔 사전에 넣은 PNG의 열쇠와 같았다 — 둘이 한 문서에 있으면 하나를 뺄 때 아는 아이콘까지 빠졌다."""
+    emf, png = make_emf(), make_picture()
+    first = read_import(client, make_icon_file(emf, "mark.emf"))
+    call(client, "PUT", f"/{first['id']}/images/{get_name(first)}", content=png)
+    create_document(client, first)
+    key = f"w-{first['icons'][0]['sha256'][:12]}"
+    view = read_import(client, build_korean_docx(icon_line("mark.emf", "원래 그림"), icon_line("mark.png", "바꾼 그림"), media={"mark.emf": emf, "mark.png": png}))
+    assert list_choices(view) == [({"action": "link", "key": key}, True, 1)]
+
+    choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "drop"}})
+
+    assert read_source(client, create_document(client, view)) == f"# 1 목적\n\n원래 그림\n\n:icon[{key}] 바꾼 그림"
+
+
+def list_redrawn(view: dict) -> list[tuple[str, str, int]]:  # type: ignore[type-arg]
+    return [(item["level"], item["lang"], item["count"]) for item in view["report"] if item["code"] == "image_redrawn"]
+
+
+def test_a_picture_the_browser_redrew_stays_in_the_report_to_be_compared(client: TestClient) -> None:
+    """다르게 그려졌는지는 사람만 안다 — 그림과 새 아이콘은 놓인 블록과 함께 남고, 사전의 그림이 찍히는 이은 아이콘 · 원래 PNG는 아니다."""
+    assert post_icon(client, "imp-drawn", data=make_picture()).status_code == 201
+    media = {"diagram.emf": make_emf(), "photo.png": make_picture(), "mark.emf": make_emf(), "linked.emf": make_emf()}
+    lines = (picture_line("diagram.emf"), f.p("그림 1. 도면"), picture_line("photo.png"), icon_line("linked.emf", "이은 것"), icon_line("mark.emf", "새 것"), icon_line("mark.emf", "또 하나"))
+    view = read_import(client, build_korean_docx(*lines, media=media))
+    linked = next(item["sha256"] for item in view["icons"] if item["count"] == 1)
+    before = choose_icons(client, view["id"], {linked: {"action": "link", "key": "imp-drawn"}})
+
+    for image in before["images"]:
+        after = call(client, "PUT", f"/{view['id']}/images/{image['asset_id']}", content=make_picture()).json()
+    ids = create_document(client, view)
+
+    assert list_redrawn(before) == [] and list_redrawn(after) == [("must", "ko", 1), ("must", "ko", 2)]
+    assert [(image["kind"], image["needs_png"]) for image in after["images"]] == [("emf", False)] * 2
+    made = call(client, "GET", f"/{view['id']}").json()
+    source = get_source(client, ids, "qa.member")["source"].split("\n")
+    spots = [source[item["line"]] for item in made["report"] if item["code"] == "image_redrawn"]
+    assert spots[0].startswith("![그림 1. 도면](asset:a-") and spots[1].startswith(":icon[w-") and " 새 것 {#b-" in spots[1]
+    imported = client.get(f"/api/revisions/{ids.revision_id}", headers=as_user("qa.member")).json()["imported"]
+    assert imported["must_count"] == sum(item["level"] == "must" for item in made["report"]) >= 2
+
+
+def test_a_redrawn_picture_both_languages_share_is_compared_once(client: TestClient) -> None:
+    view = read_import(client, build_two_language_docx(picture_line("diagram.emf"), picture_line("diagram.emf"), {"diagram.emf": make_emf()}))
+
+    after = call(client, "PUT", f"/{view['id']}/images/{view['images'][0]['asset_id']}", content=make_picture()).json()
+
+    assert after["langs"] == ["en", "ko"] and list_redrawn(after) == [("must", "ko", 1)]
 
 
 def test_the_picture_of_a_linked_or_dropped_icon_is_converted_only_to_be_seen(client: TestClient) -> None:

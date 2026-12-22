@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.ai import admin_router as ai_admin_router
+from app.ai import router as ai_router
 from app.ai.usage import purge_old_calls
 from app.checks import flowcharts as flowcharts_router
 from app.checks import router as checks_router
@@ -89,6 +90,7 @@ app.include_router(flowcharts_router.router)
 app.include_router(pairs_router.router)
 app.include_router(pdf_router.router)
 app.include_router(review_router.router)
+app.include_router(ai_router.router)
 app.include_router(ai_admin_router.router)
 app.include_router(imports_router.router)
 

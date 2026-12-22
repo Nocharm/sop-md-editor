@@ -24,7 +24,7 @@ from app.imports.schemas import (
     SameFileOut,
     UnknownIconOut,
 )
-from app.imports.service import HEAD_NAMES, compose_draft, load_draft, locate_report, read_head
+from app.imports.service import HEAD_NAMES, compose_draft, load_open_draft, locate_report, read_head
 from app.media.icons import load_icon_views
 from app.pairs import PairSide, build_pair_side
 from app.templates.rules import RuleSet, parse_rules
@@ -42,6 +42,7 @@ class _Made:
 
 
 async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
+    draft = await load_open_draft(session, row)  # 맨 먼저 — 그 사이 문서가 됐으면 row가 바뀐다
     document_id = await session.scalar(select(Revision.document_id).where(Revision.id == row.revision_id)) if row.revision_id is not None else None
     base = {
         "id": row.id,
@@ -54,17 +55,16 @@ async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
         "revision_id": row.revision_id,
         "counts": row.counts,
     }
-    if row.state != "read":
+    if draft is None:
         has_file = bool(await session.scalar(select(WordImport.data.is_not(None)).where(WordImport.id == row.id)))
         report = [ReportItemOut(**item) for item in row.report]
         return ImportOut(
             **base, state="created", langs=list(base["head"]), report=report, icons=[], images=[], images_pending=0, checks={}, document_id=document_id, has_file=has_file
         )
-    draft = await load_draft(session, row)
     composed = await compose_draft(session, draft)
     made = await run_in_threadpool(_check_sources, composed, await _load_context(session, row, draft, composed, "en"))
     report = locate_report(composed.report, {lang: side.parsed for lang, side in made.sides.items()})
-    flagged = _find_flagged(draft, report, made.sides)
+    flagged = _find_flagged(draft, report, made.sides) | composed.redrawn
     return ImportOut(
         **base,
         state="read",
@@ -90,9 +90,9 @@ async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
 
 async def load_import_preview(session: AsyncSession, row: WordImport, lang: Lang) -> PreviewOut:
     """만들어질 원문의 미리보기 — 문서 미리보기와 같은 꼴이고, 그림과 아직 등록하지 않은 아이콘은 data-asset-id로 이 들여오기의 그림 길을 가리킨다."""
-    if row.state != "read":
+    draft = await load_open_draft(session, row)
+    if draft is None:
         raise_rule(409, "import_used")
-    draft = await load_draft(session, row)
     if lang not in draft.sources:
         raise_rule(404, "source_not_found")
     composed = await compose_draft(session, draft)

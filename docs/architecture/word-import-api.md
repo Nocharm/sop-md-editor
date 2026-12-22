@@ -71,7 +71,7 @@ interface ImportView {
   head: Partial<Record<DocLang, Record<HeadName, HeadValue>>>;   // 언어마다(번호 · 종류 · Rev.는 두 언어가 같다)
   report: ReportItem[];                  // 꼭 볼 것 먼저, 그 안은 문서 차례
   icons: UnknownIcon[];
-  images: ImportImage[];                 // 화면이 할 일이 있는 것(needs_png)과 보고에 걸린 것만
+  images: ImportImage[];                 // 화면이 할 일이 있는 것(needs_png)과 보고에 걸린 것만(다시 그린 그림 포함)
   images_pending: number;                // needs_png 가운데 문서에 쓰이는 것의 수 — 0이 아니면 만들 수 없다. 있는 아이콘에 잇거나 뺀 아이콘의 그림은 세지 않는다
   checks: Partial<Record<DocLang, { block: number; warn: number }>>;   // 만들었을 때의 검사 수(미리보기의 검사와 같은 함수). 장 이름 · 번호 규칙은 읽은 종류(head의 type)의 것이라, 화면에서 종류를 바꿔 만들면 달라질 수 있다
   same_file: SameFile[];
@@ -121,8 +121,10 @@ interface RevisionImport {
 
 - **미리보기 HTML의 그림**은 `<img data-asset-id="…">`로 오고, 화면이 `GET /api/imports/{id}/images/{asset_id}`로 받아 채운다(만든 뒤의 `/api/assets/…`가 아니다). **모르는 아이콘도** `<img class="md-icon" data-icon-key="…" data-asset-id="…">`로 와서 같은 길로 채운다 — `data-asset-id`가 있으면 그쪽이 먼저다. 아직 PNG로 바꾸지 않은 emf · wmf · gif · bmp는 그 길이 원래 바이트를 주므로 깨진 그림으로 보인다 — 화면은 바꾼 뒤에 미리보기를 다시 읽는다.
 - **브라우저가 바꾸지 못한 그림**(`needs_png`)은 `DELETE …/images/{asset_id}`로 포기한다 — 만들기(`document`)는 `images_pending`이 0이어야 하므로, 포기하지 않으면 계속할 길이 없다. 포기한 그림은 배치를 바꿔 다시 읽어도 포기한 채고 올린 PNG도 남는다(파일이 같으니 그림도 같다). 나중에 PNG를 올리면(`PUT`) 다시 쓴다.
+- **브라우저가 다시 그린 그림**(emf · wmf · gif · bmp → PNG)은 원래와 다르게 그려졌을 수 있고 그것은 사람만 안다 — 문서에 쓰인 그런 그림마다 꼭 볼 것 `image_redrawn`이 하나씩 온다(`lang` · `block_id`는 처음 놓인 자리, 두 언어가 함께 쓰면 국문, `count`는 그 언어에 쓰인 수). 새로 만드는 아이콘과 보통 그림으로 둔 아이콘도 같고, 이은 아이콘은 사전의 그림이 찍히니 아니다. PNG를 올린 뒤부터 오고, 만든 뒤에도 보고에 남아 확인 목록(W8)이 이것을 쓴다. 그런 그림은 `images`에도 `needs_png: false`로 남는다.
 - **서버가 쓰지 못하는 그림**(깨짐 · 10 MiB나 화소 한도를 넘음 · 바꿀 그림이 32 MiB를 넘음)은 읽을 때부터 포기한 것과 같다 — 문서를 거절하지 않고 자리와 `image_unusable`을 남긴다.
 - **아이콘을 아는 길은 둘이다.** 사전의 그림과 바이트가 같으면 바로 그 아이콘이고 `icons`에 오지 않는다. 사람이 전에 이어 둔 그림(별칭)은 사전의 그림과 다른 그림이라 틀렸을 수 있으니, **말없이 쓰지 않고** `icons`에 미리 골라진 채로 온다(`from_alias`). 별칭은 문서를 만들 때 남고 **마지막에 고른 것**이 앞의 것을 갈음한다(누가 · 언제를 행에). `image` · `drop`은 그 문서에만이고 별칭은 그대로다. 별칭이 가리키는 아이콘이 합쳐졌으면 모르는 아이콘으로 온다. 별칭은 파일을 읽은 때의 것이다 — 화면을 연 뒤에 남이 이은 것은 다음 들여오기(와 다시 읽기)부터 온다.
+- **`why`에 이은 그림**은 표시가 아니라 상자가 된다 — 번호 목록 항목 안이나 바로 뒤에서 그 그림으로 시작하는 문단이 `:::why` 상자로 온다(처음부터 아는 아이콘이었을 때와 같다). 미리 골라진 것(`from_alias`)과 열쇠를 `why`로 새로 만드는 것도 같다. 상자는 미리보기 HTML의 `<div class="md-box md-box-why">`이고, 번호 항목 밖의 그림은 아이콘 그대로다.
 - **뺀 아이콘**은 알림 `icon_dropped`(count = 쓰인 수)로 남는다. 아이콘뿐이던 문단은 통째로 빠지고, 빼면 번호가 밀리거나 조항이 사라지는 자리(목록 항목 · 제목)에는 "—"가 남는다.
 - **읽기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 503 `import_busy`(`detail.code`가 있다 — 답이 끊긴 것과 가른다). 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.

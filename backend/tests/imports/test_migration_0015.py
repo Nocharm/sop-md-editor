@@ -35,7 +35,7 @@ def insert_import(engine: Engine, state: str) -> None:
 def test_upgrade_adds_the_import_tables_and_downgrade_keeps_the_saved_texts(tmp_path: Path) -> None:
     db_path = tmp_path / "m0015.db"
     config = make_config(db_path)
-    command.upgrade(config, "0013")
+    command.upgrade(config, "0014")
     engine = create_engine(f"sqlite:///{db_path}")
     try:
         with engine.begin() as conn:
@@ -67,17 +67,24 @@ def test_upgrade_adds_the_import_tables_and_downgrade_keeps_the_saved_texts(tmp_
             assert [conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() for table in ("word_imports", "word_import_images")] == [0, 0]
             for statement in SEED[2:]:
                 conn.execute(text(statement))
+        insert_snapshot(engine, "ai_draft")
         insert_snapshot(engine, "import")
         insert_event(engine, "import")
         insert_event(engine, "import_confirm")
 
-        command.downgrade(config, "0013")
+        command.downgrade(config, "0014")
 
         assert not IMPORT_TABLES & set(inspect(engine).get_table_names())
         assert "width_mm" not in {column["name"] for column in inspect(engine).get_columns("assets")}
         with engine.connect() as conn:
-            assert list(conn.execute(text("SELECT source, reason FROM source_snapshots")).tuples()) == [("text before import", "restore")]
+            assert list(conn.execute(text("SELECT source, reason FROM source_snapshots ORDER BY id")).tuples()) == [
+                ("text before ai_draft", "ai_draft"),  # 앞 리비전의 값은 그대로 — 옛 목록에서 빠지면 여기서 내려가지 못한다
+                ("text before import", "restore"),
+            ]
             assert list(conn.execute(text("SELECT kind FROM revision_events")).scalars()) == ["created"]
+        insert_snapshot(engine, "ai_draft")
+        with pytest.raises(IntegrityError):
+            insert_snapshot(engine, "import")
 
         command.upgrade(config, "0015")
 

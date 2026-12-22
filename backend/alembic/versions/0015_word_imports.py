@@ -1,7 +1,7 @@
 """word imports — uploaded Word files with their drafts and pictures, icon aliases, picture widths; import events and the 'import' snapshot reason
 
 Revision ID: 0015
-Revises: 0013
+Revises: 0014
 Create Date: 2026-12-23
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0015"
-down_revision: str | Sequence[str] | None = "0013"
+down_revision: str | Sequence[str] | None = "0014"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -23,8 +23,8 @@ NEW_KINDS = (
     "kind IN ('created', 'author', 'restore', 'freeze', 'unfreeze', 'publish', 'language', 'review_round', 'review_accept', 'review_unaccept',"
     " 'import', 'import_confirm')"
 )
-OLD_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review')"
-NEW_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review', 'import')"
+OLD_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review', 'ai_draft')"
+NEW_REASONS = "reason IN ('created', 'autosave', 'restore', 'author', 'freeze', 'review', 'ai_draft', 'import')"
 
 
 def upgrade() -> None:
@@ -87,7 +87,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Downgrade schema."""
+    """Downgrade schema.
+
+    문서 · 원문 · 그림 · 아이콘과 저장 기록은 남는다. 잃는 것: 원래 Word와 들여오기 보고, 확정한 사람과 때(word_imports), 아직 만들지 않은 들여오기와 그 그림(word_import_images),
+    사람이 이은 아이콘(icon_aliases — 다음 문서에서 다시 고른다), Word에 놓였던 그림의 폭(assets.width_mm — PDF가 칸의 80%로 찍는다), 확정 사건(import_confirm).
+    """
     # 다시 들여오기 전 글은 잃지 않는다 — 옛 목록 가운데 뜻이 가장 가까운 restore(다른 글로 바꾸기 직전의 글)로 남긴다
     op.execute("UPDATE source_snapshots SET reason = 'restore' WHERE reason = 'import'")
     with op.batch_alter_table("source_snapshots") as batch:

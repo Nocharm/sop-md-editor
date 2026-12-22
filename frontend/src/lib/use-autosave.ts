@@ -25,6 +25,7 @@ import { clearHistory } from "./cm-history";
 import { buildServerEditSpec, mapServerEdits, serverEditAnnotation } from "./editor-sync";
 import { trackLastSave } from "./last-saves";
 import { isStateRefusal } from "./revision-actions-model";
+import { endWithin } from "./use-deadline";
 
 export interface AutosaveStatus {
   state: SaveState;
@@ -345,17 +346,6 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved, onLe
       return left;
     },
   };
-}
-
-/** ended가 끝나거나 ms가 지나면 끝난다 */
-function endWithin(ended: Promise<void>, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    void ended.then(() => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 }
 
 export interface UseAutosaveOptions {

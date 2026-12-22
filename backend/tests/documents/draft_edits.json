@@ -1,0 +1,431 @@
+[
+  {
+    "name": "Backspace at the line end",
+    "start": "Weigh the material within ±0.5%. {#b-aaaa .ai-draft}\n\nHuman text. {#b-bbbb}\n",
+    "saves": [
+      {
+        "typed": "Weigh the material within ±0.5% {#b-aaaa .ai-draft}\n\nHuman text. {#b-bbbb}\n",
+        "id_edits": [],
+        "saved": "Weigh the material within ±0.5% {#b-aaaa .ai-draft}\n\nHuman text. {#b-bbbb}\n"
+      }
+    ]
+  },
+  {
+    "name": "Delete in front of the marker",
+    "start": "Weigh the material within ±0.5%. {#b-aaaa .ai-draft}\n\nHuman text. {#b-bbbb}\n",
+    "saves": [
+      {
+        "typed": "Weigh the material within ±0.5%. {#b-aaaa .ai-draft}\nHuman text. {#b-bbbb}\n",
+        "id_edits": [
+          {
+            "start": 32,
+            "end": 52,
+            "text": ""
+          },
+          {
+            "start": 73,
+            "end": 73,
+            "text": " .ai-draft"
+          }
+        ],
+        "saved": "Weigh the material within ±0.5%.\nHuman text. {#b-bbbb .ai-draft}\n"
+      }
+    ]
+  },
+  {
+    "name": "words and a new paragraph at the end",
+    "start": "Weigh the material within ±0.5%. {#b-aaaa .ai-draft}\n\nHuman text. {#b-bbbb}\n",
+    "saves": [
+      {
+        "typed": "Weigh the material within ±0.5%. Record it. {#b-aaaa .ai-draft}\n\nMy own new paragraph.\n\nHuman text. {#b-bbbb}\n",
+        "id_edits": [
+          {
+            "start": 86,
+            "end": 86,
+            "text": " {#b-new1}"
+          }
+        ],
+        "saved": "Weigh the material within ±0.5%. Record it. {#b-aaaa .ai-draft}\n\nMy own new paragraph. {#b-new1}\n\nHuman text. {#b-bbbb}\n"
+      }
+    ]
+  },
+  {
+    "name": "words and the next list item",
+    "start": "1. Weigh the material. {#b-aaaa .ai-draft}\n2. Close the lid. {#b-bbbb}\n",
+    "saves": [
+      {
+        "typed": "1. Weigh the material. Record it. {#b-aaaa .ai-draft}\n2. Tell the supervisor.\n3. Close the lid. {#b-bbbb}\n",
+        "id_edits": [
+          {
+            "start": 77,
+            "end": 77,
+            "text": " {#b-new1}"
+          }
+        ],
+        "saved": "1. Weigh the material. Record it. {#b-aaaa .ai-draft}\n2. Tell the supervisor. {#b-new1}\n3. Close the lid. {#b-bbbb}\n"
+      }
+    ]
+  },
+  {
+    "name": "a split in the middle, saved and undone",
+    "start": "Weigh the material. Record the weight. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "Weigh the material. \n\nRecord the weight. {#b-aaaa .ai-draft}\n",
+        "id_edits": [
+          {
+            "start": 19,
+            "end": 19,
+            "text": " {#b-new1 .ai-draft}"
+          }
+        ],
+        "saved": "Weigh the material. {#b-new1 .ai-draft} \n\nRecord the weight. {#b-aaaa .ai-draft}\n"
+      },
+      {
+        "typed": "Weigh the material. {#b-new1 .ai-draft} \nRecord the weight. {#b-aaaa .ai-draft}\n",
+        "id_edits": [
+          {
+            "start": 19,
+            "end": 39,
+            "text": ""
+          }
+        ],
+        "saved": "Weigh the material. \nRecord the weight. {#b-aaaa .ai-draft}\n"
+      }
+    ]
+  },
+  {
+    "name": "Enter at the start of a table",
+    "start": "{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+    "saves": [
+      {
+        "typed": "\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+        "id_edits": [],
+        "saved": "\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  },
+  {
+    "name": "Enter on the marker line of a table",
+    "start": "{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+    "saves": [
+      {
+        "typed": "\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+        "id_edits": [],
+        "saved": "\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  },
+  {
+    "name": "a caption typed at the start of a table",
+    "start": "{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+    "saves": [
+      {
+        "typed": "Table 1. Limits\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+        "id_edits": [
+          {
+            "start": 15,
+            "end": 15,
+            "text": " {#b-new1}"
+          }
+        ],
+        "saved": "Table 1. Limits {#b-new1}\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  },
+  {
+    "name": "a caption typed on the marker line of a table",
+    "start": "{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+    "saves": [
+      {
+        "typed": "Table 1. Limits\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+        "id_edits": [
+          {
+            "start": 15,
+            "end": 15,
+            "text": " {#b-new1}"
+          }
+        ],
+        "saved": "Table 1. Limits {#b-new1}\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  },
+  {
+    "name": "Backspace at the start of a table",
+    "start": "Human. {#b-bbbb}\n\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+    "saves": [
+      {
+        "typed": "Human. {#b-bbbb}\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+        "id_edits": [],
+        "saved": "Human. {#b-bbbb}\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  },
+  {
+    "name": "Backspace at the start of a flowchart",
+    "start": "Human. {#b-bbbb}\n\n{#b-ffff .ai-draft}\n```mermaid\nflowchart TD\n    n1[\"Weigh\"] --> n2[\"Record\"]\n```\n",
+    "saves": [
+      {
+        "typed": "Human. {#b-bbbb}\n{#b-ffff .ai-draft}\n```mermaid\nflowchart TD\n    n1[\"Weigh\"] --> n2[\"Record\"]\n```\n",
+        "id_edits": [],
+        "saved": "Human. {#b-bbbb}\n{#b-ffff .ai-draft}\n```mermaid\nflowchart TD\n    n1[\"Weigh\"] --> n2[\"Record\"]\n```\n"
+      }
+    ]
+  },
+  {
+    "name": "the insert toolbar on the marker line of a table",
+    "start": "{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+    "saves": [
+      {
+        "typed": "## \n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+        "id_edits": [
+          {
+            "start": 2,
+            "end": 2,
+            "text": " {#b-new1}"
+          }
+        ],
+        "saved": "## {#b-new1} \n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  },
+  {
+    "name": "two paragraphs joined, saved and undone",
+    "start": "Weigh the material within ±0.5%. {#b-aaaa .ai-draft}\n\nHuman text. {#b-bbbb}\n",
+    "saves": [
+      {
+        "typed": "Weigh the material within ±0.5%. {#b-aaaa .ai-draft}Human text. {#b-bbbb}\n",
+        "id_edits": [
+          {
+            "start": 32,
+            "end": 52,
+            "text": ""
+          },
+          {
+            "start": 72,
+            "end": 72,
+            "text": " .ai-draft"
+          }
+        ],
+        "saved": "Weigh the material within ±0.5%.Human text. {#b-bbbb .ai-draft}\n"
+      },
+      {
+        "typed": "Weigh the material within ±0.5%.\n\nHuman text. {#b-bbbb .ai-draft}\n",
+        "id_edits": [
+          {
+            "start": 32,
+            "end": 32,
+            "text": " {#b-new1 .ai-draft}"
+          }
+        ],
+        "saved": "Weigh the material within ±0.5%. {#b-new1 .ai-draft}\n\nHuman text. {#b-bbbb .ai-draft}\n"
+      }
+    ]
+  },
+  {
+    "name": "the text wrapped in a box",
+    "start": "Weigh the material. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "::: note\nWeigh the material. {#b-aaaa .ai-draft}\n:::\n\n",
+        "id_edits": [],
+        "saved": "::: note\nWeigh the material. {#b-aaaa .ai-draft}\n:::\n\n"
+      }
+    ]
+  },
+  {
+    "name": "a table pasted in front of the marker",
+    "start": "Weigh the material. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "Weigh the material. {#b-aaaa .ai-draft}\n\n| x | y |\n| --- | --- |\n| 1 | 2 |\n\n\n",
+        "id_edits": [
+          {
+            "start": 41,
+            "end": 41,
+            "text": "{#b-new1}\n"
+          }
+        ],
+        "saved": "Weigh the material. {#b-aaaa .ai-draft}\n\n{#b-new1}\n| x | y |\n| --- | --- |\n| 1 | 2 |\n\n\n"
+      }
+    ]
+  },
+  {
+    "name": "the text cut into another paragraph",
+    "start": "Human. {#b-bbbb}\n\nWeigh the material. Record the weight. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "Human. Weigh the material. Record the weight. {#b-aaaa .ai-draft} {#b-bbbb}\n\n\n",
+        "id_edits": [
+          {
+            "start": 45,
+            "end": 65,
+            "text": ""
+          },
+          {
+            "start": 74,
+            "end": 74,
+            "text": " .ai-draft"
+          }
+        ],
+        "saved": "Human. Weigh the material. Record the weight. {#b-bbbb .ai-draft}\n\n\n"
+      }
+    ]
+  },
+  {
+    "name": "the text cut, saved, then pasted into another paragraph",
+    "start": "Human. {#b-bbbb}\n\nWeigh the material. Record the weight. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "Human. {#b-bbbb}\n\n\n",
+        "id_edits": [],
+        "saved": "Human. {#b-bbbb}\n\n\n"
+      },
+      {
+        "typed": "Human. Weigh the material. Record the weight. {#b-aaaa .ai-draft} {#b-bbbb}\n\n\n",
+        "id_edits": [
+          {
+            "start": 45,
+            "end": 65,
+            "text": ""
+          },
+          {
+            "start": 74,
+            "end": 74,
+            "text": " .ai-draft"
+          }
+        ],
+        "saved": "Human. Weigh the material. Record the weight. {#b-bbbb .ai-draft}\n\n\n"
+      }
+    ]
+  },
+  {
+    "name": "one sentence cut, saved, then pasted into another paragraph",
+    "start": "Human. {#b-bbbb}\n\nWeigh the material. Record the weight. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "Human. {#b-bbbb}\n\nWeigh the material.  {#b-aaaa .ai-draft}\n",
+        "id_edits": [],
+        "saved": "Human. {#b-bbbb}\n\nWeigh the material.  {#b-aaaa .ai-draft}\n"
+      },
+      {
+        "typed": "Human. Record the weight. {#b-c0ffee00 .ai-draft} {#b-bbbb}\n\nWeigh the material.  {#b-aaaa .ai-draft}\n",
+        "id_edits": [
+          {
+            "start": 25,
+            "end": 49,
+            "text": ""
+          },
+          {
+            "start": 58,
+            "end": 58,
+            "text": " .ai-draft"
+          }
+        ],
+        "saved": "Human. Record the weight. {#b-bbbb .ai-draft}\n\nWeigh the material.  {#b-aaaa .ai-draft}\n"
+      }
+    ]
+  },
+  {
+    "name": "the paragraph copied with its marker, saved and undone",
+    "start": "Weigh the material. {#b-aaaa .ai-draft}\n\n",
+    "saves": [
+      {
+        "typed": "Weigh the material. {#b-aaaa .ai-draft}\n\nWeigh the material. {#b-c0ff .ai-draft}\n",
+        "id_edits": [],
+        "saved": "Weigh the material. {#b-aaaa .ai-draft}\n\nWeigh the material. {#b-c0ff .ai-draft}\n"
+      },
+      {
+        "typed": "Weigh the material. {#b-aaaa .ai-draft}\n\n",
+        "id_edits": [],
+        "saved": "Weigh the material. {#b-aaaa .ai-draft}\n\n"
+      }
+    ]
+  },
+  {
+    "name": "confirmed, saved and undone",
+    "start": "Weigh the material. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "Weigh the material. {#b-aaaa}\n",
+        "id_edits": [],
+        "saved": "Weigh the material. {#b-aaaa}\n"
+      },
+      {
+        "typed": "Weigh the material. {#b-aaaa .ai-draft}\n",
+        "id_edits": [],
+        "saved": "Weigh the material. {#b-aaaa .ai-draft}\n"
+      }
+    ]
+  },
+  {
+    "name": "only the text deleted, saved and undone",
+    "start": "Weigh the material. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": " {#b-aaaa .ai-draft}\n",
+        "id_edits": [],
+        "saved": " {#b-aaaa .ai-draft}\n"
+      },
+      {
+        "typed": "Weigh the material. {#b-aaaa .ai-draft}\n",
+        "id_edits": [],
+        "saved": "Weigh the material. {#b-aaaa .ai-draft}\n"
+      }
+    ]
+  },
+  {
+    "name": "only the text deleted, saved, then written again",
+    "start": "Weigh the material. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": " {#b-aaaa .ai-draft}\n",
+        "id_edits": [],
+        "saved": " {#b-aaaa .ai-draft}\n"
+      },
+      {
+        "typed": "My own words. {#b-aaaa .ai-draft}\n",
+        "id_edits": [],
+        "saved": "My own words. {#b-aaaa .ai-draft}\n"
+      }
+    ]
+  },
+  {
+    "name": "the text dragged into another paragraph",
+    "start": "Human. {#b-bbbb}\n\nWeigh the material. Record the weight. {#b-aaaa .ai-draft}\n",
+    "saves": [
+      {
+        "typed": "Human. Weigh the material. Record the weight. {#b-bbbb}\n\n {#b-aaaa .ai-draft}\n",
+        "id_edits": [
+          {
+            "start": 54,
+            "end": 54,
+            "text": " .ai-draft"
+          },
+          {
+            "start": 57,
+            "end": 78,
+            "text": ""
+          }
+        ],
+        "saved": "Human. Weigh the material. Record the weight. {#b-bbbb .ai-draft}\n\n"
+      }
+    ]
+  },
+  {
+    "name": "a table cut from the end of its marker line, saved, then pasted",
+    "start": "Human. {#b-bbbb}\n\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+    "saves": [
+      {
+        "typed": "Human. {#b-bbbb}\n\n\n",
+        "id_edits": [],
+        "saved": "Human. {#b-bbbb}\n\n\n"
+      },
+      {
+        "typed": "Human. {#b-bbbb}\n\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
+        "id_edits": [],
+        "saved": "Human. {#b-bbbb}\n\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  }
+]

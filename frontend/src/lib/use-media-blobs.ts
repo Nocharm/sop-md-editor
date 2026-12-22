@@ -136,11 +136,11 @@ export function useMediaLoader(): MediaLoader {
   return loader;
 }
 
-/** html이 바뀌어 미리보기가 다시 그려지면 그림을 다시 꽂는다 — 그리기 전에(layout effect) 꽂아 받아 둔 그림이 깜빡이지 않게 */
-export function useMediaBlobs(loader: MediaLoader, root: HTMLElement | null, html: string): void {
+/** drawn(미리보기 HTML이나, 여러 조각을 그렸으면 그 목록)이 바뀌어 다시 그려지면 그림을 다시 꽂는다 — 그리기 전에(layout effect) 꽂아 받아 둔 그림이 깜빡이지 않게 */
+export function useMediaBlobs(loader: MediaLoader, root: HTMLElement | null, drawn: string | readonly object[] | null): void {
   useLayoutEffect(() => {
-    if (root && html) loader.fill(root);
-  }, [loader, root, html]);
+    if (root && drawn) loader.fill(root);
+  }, [loader, root, drawn]);
 }
 
 /** 그림 하나의 주소 — 받기 전 · 못 받으면 null, 받으면 다시 그린다 */
