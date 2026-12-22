@@ -5,13 +5,14 @@ import pytest
 from app.word.tables import Grid, build_grid, classify_table, find_lang_columns, is_head_row, read_band
 from tests.word import docx_factory as f
 from tests.word.helpers import iter_tables, read_body
-from tests.word.shapes import cell, hidden_cell, hidden_row, lists, order_nums, row, table
+from tests.word.shapes import cell, hidden_cell, hidden_row, lists, order_nums, para, row, table
 
 
 def read_grid(xml: str) -> Grid:
     return build_grid(next(iter_tables(read_body(xml, numbering=order_nums(lists())).body)))
 
 
+HIDDEN_LINE = para(ppr="<w:rPr><w:vanish/></w:rPr>")
 DELETED_ROW = row(cell("나", vm="r"), "0").replace("<w:tr>", '<w:tr><w:trPr><w:del w:id="1" w:author="a"/></w:trPr>', 1)
 
 
@@ -50,7 +51,8 @@ def test_a_row_word_does_not_show_is_left_out_and_its_text_counted() -> None:
 
     assert show(build_grid(found)) == [[(0, 1, 1, "항목"), (1, 1, 1, "값")], [(0, 1, 1, "무게"), (1, 1, 1, "7.2 kg")]]
     assert (tree.counts.hidden_chars, len(tree.hidden_rows), tree.raw_texts) == (10, 1, ("항목", "값", "무게", "7.2 kg"))
-    assert not list(iter_tables(read_body(table(1, hidden_row("모두"), hidden_row("숨김"))).body))
+    for rows in ((hidden_row("모두"), hidden_row("숨김")), (hidden_row(cell(table(1, hidden_row("안까지")) + HIDDEN_LINE)),)):
+        assert not list(iter_tables(read_body(table(1, *rows)).body))
 
 
 @pytest.mark.parametrize(
@@ -58,7 +60,7 @@ def test_a_row_word_does_not_show_is_left_out_and_its_text_counted() -> None:
     [
         hidden_row("", cell("보이는 값")),  # 글 하나가 보인다
         hidden_row("", cell("")),  # 문단 기호가 보인다 — Word에는 빈 행이 있다
-        hidden_row(cell(table(1, row(hidden_cell("안"))))),  # 안에 든 표의 행이 보인다
+        hidden_row(cell(table(1, row(hidden_cell("안"))) + HIDDEN_LINE)),  # 안에 든 표의 행이 보인다
         hidden_row("가", "나").replace("<w:hidden/>", ""),
         hidden_row("가", "나").replace("<w:hidden/>", '<w:hidden w:val="0"/>'),
     ],

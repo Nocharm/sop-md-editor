@@ -298,7 +298,7 @@ class _ViewWriter:
     def _write_table(self, table: Element, place: str) -> list[Element]:
         rows = []
         for row, _path in x.iter_tagged(table, "", x.ROW_TAGS):
-            if id(row) in self.word.hidden_rows:
+            if id(row) in self.word.hidden_row_ids:
                 continue
             cells = [_make(x.W_TC, children=[*self.formats.pick(cell, x.W_TC_PR), *self._write_blocks(cell, place)]) for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS)]
             rows.append(_make(x.W_TR, children=[*self.formats.pick(row, x.W_TBL_PR_EX, x.W_TR_PR), *cells]))

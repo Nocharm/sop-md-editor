@@ -152,7 +152,7 @@ class WordSources:
     margins: tuple[Part, ...]  # 머리말 · 꼬리말
     notes: tuple[tuple[Note, Element], ...]
     paragraphs: tuple[ParagraphTrace, ...]  # Paragraph.index 차례
-    hidden_rows: frozenset[int]  # Word에 보이지 않아 나무에 없는 표 행(w:tr의 id)
+    hidden_row_ids: frozenset[int]  # Word에 보이지 않아 나무에 없는 표 행의 요소(w:tr) id
     styles: dict[str, Style]
     numbering: Numbering
 
