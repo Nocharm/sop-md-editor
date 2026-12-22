@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RevisionDetail } from "@/lib/api-documents";
 import type { PairRow } from "@/lib/api-pairs";
 import { clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { makePairRow, makeSide } from "@/test-utils/pair-fixtures";
 
 import PairsPage from "./page";
 
@@ -39,20 +40,18 @@ const REVISION: RevisionDetail = {
 };
 
 const ROWS: PairRow[] = [
-  { block_id: "front-matter", en: { line: 0, html: "<table class='md-meta'></table>" }, ko: { line: 0, html: "<table class='md-meta'></table>" }, issues: [] },
-  {
-    block_id: "b-p001",
-    en: { line: 5, html: "<p>Weigh the sample.</p>" },
-    ko: { line: 7, html: "<p>시료를 답니다.</p>" },
+  makePairRow("front-matter", { en: makeSide("", { html: "<table class='md-meta'></table>" }), ko: makeSide("", { html: "<table class='md-meta'></table>" }) }),
+  makePairRow("b-p001", {
+    en: makeSide("Weigh the sample.", { line: 5 }),
+    ko: makeSide("시료를 답니다.", { line: 7 }),
     issues: [{ lang: "ko", code: "pair_same_text", severity: "warn", line: 7, args: {} }],
-  },
-  {
-    block_id: "b-p002",
-    en: { line: 9, html: "<p>Record it.</p>" },
+  }),
+  makePairRow("b-p002", {
+    en: makeSide("Record it.", { line: 9 }),
     ko: null,
     issues: [{ lang: "ko", code: "pair_missing", severity: "block", line: 11, args: { lang: "en" } }],
-  },
-  { block_id: "b-p003", en: { line: 13, html: "<p>Done.</p>" }, ko: { line: 15, html: "<p>끝.</p>" }, issues: [] },
+  }),
+  makePairRow("b-p003", { en: makeSide("Done.", { line: 13 }), ko: makeSide("끝.", { line: 15 }) }),
 ];
 
 beforeEach(() => {

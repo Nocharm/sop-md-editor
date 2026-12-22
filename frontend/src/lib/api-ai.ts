@@ -1,0 +1,82 @@
+// AI(번역 초안 · 번역 확인) API 호출과 응답 꼴 — docs/architecture/ai-api.md 그대로. 무엇이 남았고 내가 어느 언어를 쓸 수 있는지는 서버가 AiState로 보내고 화면은 그것만 그린다.
+// 모델을 부르는 길(draft · check)은 묶음 하나에 수십 초가 걸린다 — signal로 끊으면 서버도 모델 연결을 끊는다. 초안의 확인 · 버리기는 모델을 부르지 않아 AI가 꺼져도 된다.
+import { apiFetch } from "./api";
+import type { DocLang } from "./api-documents";
+import type { PairRow } from "./api-pairs";
+
+/** 내가 쓸 수 있는 언어 하나 — 번역 안 한 블록의 수와 그 묶음(블록 표지). 한 요청에 한 묶음을 보낸다 */
+export interface DraftWork {
+  lang: DocLang;
+  blocks: number;
+  batches: string[][];
+}
+
+export interface AiState {
+  is_on: boolean; // 거짓이면 만들기 · 번역 확인을 그리지 않는다(초안 확인 · 문제없음은 그대로)
+  can_check: boolean; // 번역 확인 · 문제없음을 누를 수 있다
+  drafts: DraftWork[]; // 내가 쓸 수 있는 언어만 — 초안의 확인 · 버리기도 이 언어에만
+  check: { seen: number; suspects: number; batches: string[][] }; // 묶음은 아직 안 본 짝
+}
+
+/** 못 만든 까닭 — 문구는 ai.reason.<code> */
+export type DraftFailure = "no_reply" | "empty" | "same" | "language" | "long" | "marks" | "icons" | "links" | "shape" | "too_long" | "changed";
+
+export interface BlockFailure {
+  block_id: string;
+  reason: DraftFailure;
+}
+
+/** 묶음 하나의 답 — rows는 바뀐 행만, state는 넣은 뒤에 남은 수와 묶음 */
+export interface AiRunResult {
+  rows: PairRow[];
+  failed: BlockFailure[];
+  state: AiState;
+}
+
+export interface DraftBatchInput {
+  lang: DocLang;
+  block_ids: string[];
+  run: string; // 한 번 돌리기의 이름(임의 글, 40자까지) — 같은 이름의 첫 쓰기만 저장 기록을 남긴다
+}
+
+export type DraftAction = "confirm" | "discard";
+
+/** 화면에서 본 블록 — 그사이 글이 바뀌었으면(해시가 다르면) 서버가 건너뛴다 */
+export interface SeenBlock {
+  block_id: string;
+  hash: string;
+}
+
+export interface SettleDraftsResult {
+  rows: PairRow[];
+  changed: string[]; // 그사이 글이 바뀌어 건너뛴 블록
+  state: AiState;
+}
+
+function buildInit(method: "POST" | "PATCH", body: unknown, signal?: AbortSignal): RequestInit {
+  return { method, body: JSON.stringify(body), signal };
+}
+
+export function getAiState(revisionId: number): Promise<AiState> {
+  return apiFetch<AiState>(`/api/ai/revisions/${revisionId}`);
+}
+
+/** 503 ai_busy(자리가 없다 — 잠시 뒤 다시) · ai_unavailable {reason}(모델이 답하지 않는다), 409 ai_off · revision_not_draft, 403 not_author */
+export function draftBatch(revisionId: number, input: DraftBatchInput, signal: AbortSignal): Promise<AiRunResult> {
+  return apiFetch<AiRunResult>(`/api/ai/revisions/${revisionId}/draft`, buildInit("POST", input, signal));
+}
+
+/** 거절은 draftBatch와 같고 403 not_allowed(그 판의 작성자도 관리자도 아님) */
+export function checkBatch(revisionId: number, blockIds: string[], signal: AbortSignal): Promise<AiRunResult> {
+  return apiFetch<AiRunResult>(`/api/ai/revisions/${revisionId}/check`, buildInit("POST", { block_ids: blockIds }, signal));
+}
+
+/** "문제없음"과 그 취소 — 404 pair_check_not_found(그사이 글이 바뀌어 결과가 없다), 403 not_allowed */
+export function setPairCheckDismissed(checkId: number, dismissed: boolean): Promise<{ rows: PairRow[]; state: AiState }> {
+  return apiFetch<{ rows: PairRow[]; state: AiState }>(`/api/ai/pair-checks/${checkId}`, buildInit("PATCH", { dismissed }));
+}
+
+/** 초안을 확인하거나(표시를 지움) 버린다(다른 언어의 사본으로) — 409 revision_not_draft, 403 not_author */
+export function settleDrafts(revisionId: number, lang: DocLang, action: DraftAction, blocks: SeenBlock[]): Promise<SettleDraftsResult> {
+  return apiFetch<SettleDraftsResult>(`/api/revisions/${revisionId}/sources/${lang}/drafts`, buildInit("POST", { action, blocks }));
+}
