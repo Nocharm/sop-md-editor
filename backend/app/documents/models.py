@@ -13,9 +13,10 @@ from app.templates.models import TemplateRuleSet
 # 값 목록은 Literal 하나에서 — CHECK 제약과 서비스 타입이 어긋나지 않게(바꾸면 리비전으로 CHECK도 바꾼다)
 Lang = Literal["ko", "en"]
 RevisionState = Literal["draft", "frozen", "published"]
-SnapshotReason = Literal["created", "autosave", "restore", "author", "freeze", "review"]
+SnapshotReason = Literal["created", "autosave", "restore", "author", "freeze", "review", "import"]
 EventKind = Literal[
-    "created", "author", "restore", "freeze", "unfreeze", "publish", "language", "review_round", "review_accept", "review_unaccept"
+    "created", "author", "restore", "freeze", "unfreeze", "publish", "language", "review_round", "review_accept", "review_unaccept",
+    "import", "import_confirm",
 ]
 
 

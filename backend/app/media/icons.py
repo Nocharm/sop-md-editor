@@ -1,9 +1,12 @@
-"""아이콘 사전 서비스 — 올리기(provisional) · official로 올리기 · 합치기 · 방언이 읽는 IconView."""
+"""아이콘 사전 서비스 — 올리기(provisional) · official로 올리기 · 합치기 · 방언이 읽는 IconView · Word 속 그림 파일로 찾기(D62)."""
 
 import hashlib
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +15,7 @@ from app.dialect import ICON_KEY_PATTERN
 from app.dialect.types import IconView
 from app.errors import raise_rule
 from app.media.images import ICON_TYPES, MAX_ICON_BYTES, ensure_printable_image, sniff_image
-from app.media.models import Icon
+from app.media.models import Icon, IconAlias
 
 
 async def load_icon(session: AsyncSession, key: str) -> Icon:
@@ -37,17 +40,49 @@ async def register_icon(session: AsyncSession, *, actor: str, key: str, name_ko:
     if await session.get(Icon, key) is not None:
         raise_rule(409, "icon_exists")
     await ensure_printable_image(media_type, data)  # 값싼 409 다음에 — Typst 자리를 쓰지 않게(같은 키 경합은 아래 IntegrityError가 받는다)
-    icon = Icon(
-        key=key, name_ko=name_ko, name_en=name_en, media_type=media_type, image=data,
-        sha256=hashlib.sha256(data).hexdigest(), status="provisional", created_by=actor,
-    )  # fmt: skip
-    session.add(icon)
+    icon = add_icon(session, actor=actor, key=key, name_ko=name_ko, name_en=name_en, media_type=media_type, data=data)
     try:
         await session.commit()
     except IntegrityError:  # 같은 키를 동시에 올린 쪽
         await session.rollback()
         raise_rule(409, "icon_exists")
     return icon
+
+
+def add_icon(session: AsyncSession, *, actor: str, key: str, name_ko: str, name_en: str, media_type: str, data: bytes) -> Icon:
+    """검사를 마친 그림을 임시 아이콘으로 — 키 · 그림 검사와 commit은 부르는 쪽."""
+    icon = Icon(
+        key=key, name_ko=name_ko, name_en=name_en, media_type=media_type, image=data,
+        sha256=hashlib.sha256(data).hexdigest(), status="provisional", created_by=actor,
+    )  # fmt: skip
+    session.add(icon)
+    return icon
+
+
+@dataclass(frozen=True)
+class IconFiles:
+    """Word 속 그림 파일로 아이콘을 찾는 표."""
+
+    keys: Mapping[str, str]  # 파일 sha256 → 사전 열쇠(끝 아이콘) — 아이콘 그림 자신과 사람이 이어 둔 별칭
+    ends: Mapping[str, str]  # 사전 열쇠 → 끝 열쇠 — 합쳐진 것만 다르다
+
+
+async def load_icon_files(session: AsyncSession) -> IconFiles:
+    """그림 바이트 없이 읽는다. 같은 그림이 둘이면 official이 먼저다."""
+    rows = (await session.execute(select(Icon.key, Icon.sha256, Icon.merged_into).order_by(Icon.status != "official", Icon.key))).tuples().all()
+    ends = {key: merged_into or key for key, _, merged_into in rows}
+    files = [*((sha256, key) for key, sha256, _ in rows), *(await session.execute(select(IconAlias.sha256, IconAlias.icon_key))).tuples()]
+    keys: dict[str, str] = {}
+    for sha256, key in files:
+        keys.setdefault(sha256, ends[key])
+    return IconFiles(keys, ends)
+
+
+async def add_icon_alias(session: AsyncSession, *, actor: str, sha256: str, key: str) -> None:
+    """이 파일은 이 아이콘 — 이미 이어진 파일이면 그대로 둔다(둘이 동시에 이으면 먼저 것). commit은 부르는 쪽."""
+    insert = postgresql.insert if session.get_bind().dialect.name == "postgresql" else sqlite.insert
+    values = {"sha256": sha256, "icon_key": key, "created_by": actor, "created_at": now()}
+    await session.execute(insert(IconAlias).values(**values).on_conflict_do_nothing(index_elements=["sha256"]))
 
 
 async def promote_icon(session: AsyncSession, *, actor: str, key: str) -> Icon:

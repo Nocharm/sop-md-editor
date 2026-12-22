@@ -1,4 +1,4 @@
-"""문서 서비스 — 만들기 · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
+"""문서 서비스 — 만들기(뼈대에서 · Word에서 — 넣는 일은 add_document 한 곳) · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -98,31 +98,49 @@ async def create_document(
     session: AsyncSession, *, actor: str, kind: str, lang: Lang, title: str, dept_code: str | None
 ) -> tuple[Document, Revision]:
     """활성 규칙의 뼈대로 판 1(draft)과 원문 하나를 만든다 — 표지를 달아 두어 첫 저장의 고침이 없다."""
+    rule_set, department = await load_new_document_refs(session, kind=kind, dept_code=dept_code)
+    dept_name = _get_department_name(department, lang) if department is not None else ""
+    parsed = parse_document(build_skeleton(rule_set.skeleton[lang], title=title, lang=lang, kind=kind, dept=dept_name))
+    text = apply_edits(parsed.source, ensure_block_ids(parsed))
+    document, revision = await add_document(
+        session, actor=actor, rule_set=rule_set, dept_code=dept_code, title=title, created_lang=lang,
+        sources={lang: text}, front_matter=parsed.front_matter, event="created", payload={},
+    )  # fmt: skip
+    await session.commit()
+    return document, revision
+
+
+async def load_new_document_refs(session: AsyncSession, *, kind: str, dept_code: str | None) -> tuple[TemplateRuleSet, Department | None]:
+    """새 문서가 가리킬 활성 규칙과 부서 — 없는 종류 · 부서는 거절."""
     rule_set = await get_active_rule_set(session, kind)
     if rule_set is None:
         raise_rule(422, "kind_unknown", kind=kind)
-    dept_name = ""
-    if dept_code is not None:
-        department = await session.get(Department, dept_code)
-        if department is None:
-            raise_rule(422, "unknown_department", dept_code=dept_code)
-        dept_name = _get_department_name(department, lang)
-    parsed = parse_document(build_skeleton(rule_set.skeleton[lang], title=title, lang=lang, kind=kind, dept=dept_name))
-    text = apply_edits(parsed.source, ensure_block_ids(parsed))
+    department = await session.get(Department, dept_code) if dept_code is not None else None
+    if dept_code is not None and department is None:
+        raise_rule(422, "unknown_department", dept_code=dept_code)
+    return rule_set, department
+
+
+async def add_document(
+    session: AsyncSession, *, actor: str, rule_set: TemplateRuleSet, dept_code: str | None, title: str, created_lang: Lang,
+    sources: Mapping[Lang, str], front_matter: Mapping[str, str], event: EventKind, payload: Mapping[str, Any],
+) -> tuple[Document, Revision]:  # fmt: skip
+    """문서 · 판 1 · 언어마다 원문과 첫 기록 · 사건을 넣는다 — 표지까지 단 원문을 받고, 작성자는 모두 만든 사람. front_matter는 created_lang 원문의 머리.
+    commit은 부르는 쪽이 한다(들여오기는 그림 · 아이콘까지 한 트랜잭션)."""
     at = now()
-    document = Document(kind=kind, dept_code=dept_code, title=title, created_lang=lang, created_by=actor, created_at=at)
+    document = Document(kind=rule_set.kind, dept_code=dept_code, title=title, created_lang=created_lang, created_by=actor, created_at=at)
     session.add(document)
     await session.flush()
     revision = Revision(document_id=document.id, seq=1, state="draft", rule_set_id=rule_set.id, created_by=actor, created_at=at)
     session.add(revision)
     await session.flush()
-    source = RevisionSource(revision_id=revision.id, lang=lang, source=text, version=1, author_login=actor, updated_by=actor, updated_at=at)
-    session.add(source)
-    await session.flush()
-    await _copy_front_matter(session, revision, parsed.front_matter, lang=lang)
-    add_snapshot(session, source, reason="created", actor=actor, at=at)
-    await record_event(session, revision.id, "created", actor, {})
-    await session.commit()
+    for lang, text in sources.items():
+        source = RevisionSource(revision_id=revision.id, lang=lang, source=text, version=1, author_login=actor, updated_by=actor, updated_at=at)
+        session.add(source)
+        await session.flush()
+        add_snapshot(session, source, reason="created", actor=actor, at=at)
+    await _copy_front_matter(session, revision, front_matter, lang=created_lang)
+    await record_event(session, revision.id, event, actor, payload)
     return document, revision
 
 

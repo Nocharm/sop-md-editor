@@ -1,4 +1,4 @@
-"""문서 그림 서비스 — 그 문서 draft 판 원문의 작성자만 올린다(판정은 documents.service.can_write_source 한 곳)."""
+"""문서 그림 서비스 — 그 문서 draft 판 원문의 작성자만 올린다(판정은 documents.service.can_write_source 한 곳). Word 들여오기는 문서를 만들며 add_asset으로 함께 넣는다."""
 
 import hashlib
 import secrets
@@ -24,11 +24,11 @@ def generate_asset_id() -> str:
     return "a-" + "".join(secrets.choice(_ID_ALPHABET) for _ in range(8))
 
 
-def clean_filename(filename: str) -> str:
+def clean_filename(filename: str, default: str = DEFAULT_FILENAME) -> str:
     """저장할 파일 이름 — 경로를 떼고, NUL 같은 못 담는 글자가 있거나 비면 기본 이름, 칸 길이로 자른다."""
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
     if not name or has_unstorable_char(name):
-        return DEFAULT_FILENAME
+        return default
     return name[:FILENAME_MAX]
 
 
@@ -51,17 +51,32 @@ async def create_asset(session: AsyncSession, *, actor: str, document_id: int, f
     if media_type not in ASSET_TYPES:
         raise_rule(422, "image_invalid")
     await ensure_printable_image(media_type, data)
+    asset = add_asset(
+        session, asset_id=await draw_asset_id(session), actor=actor, document_id=document_id, filename=filename, media_type=media_type, data=data
+    )
+    await session.commit()
+    return asset
+
+
+async def draw_asset_id(session: AsyncSession) -> str:
+    """아직 쓰지 않은 자산 id 하나."""
     asset_id = generate_asset_id()
     for _ in range(_ID_TRIES):
         if await session.get(Asset, asset_id) is None:
             break
         asset_id = generate_asset_id()
+    return asset_id
+
+
+def add_asset(
+    session: AsyncSession, *, asset_id: str, actor: str, document_id: int, filename: str, media_type: str, data: bytes, width_mm: float | None = None
+) -> Asset:
+    """검사를 마친 그림을 문서에 넣는다 — 권한 · 그림 검사 · commit은 부르는 쪽(올리기는 create_asset, 들여오기는 문서와 한 트랜잭션)."""
     asset = Asset(
         id=asset_id, document_id=document_id, filename=clean_filename(filename), media_type=media_type, data=data,
-        sha256=hashlib.sha256(data).hexdigest(), size=len(data), created_by=actor,
+        sha256=hashlib.sha256(data).hexdigest(), size=len(data), width_mm=width_mm, created_by=actor,
     )  # fmt: skip
     session.add(asset)
-    await session.commit()
     return asset
 
 

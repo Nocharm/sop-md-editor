@@ -12,7 +12,13 @@
   raw(v, block: block)
 }
 
+// 그림 파일 하나 — {path, width}: width는 Word에 놓였던 폭(mm), 모르면 none
 #let find-file(files, kind, id) = if id == none { none } else { files.at(kind + ":" + id, default: none) }
+
+// 폭을 아는 그림은 그 폭으로(칸보다 넓으면 칸에 맞춤), 모르면 칸의 80% — layout은 상자 안에서도 남은 칸 폭을 준다
+#let render-picture(file) = if file.width == none { image(file.path, width: 80%) } else {
+  layout(size => image(file.path, width: calc.min(file.width * 1mm, size.width)))
+}
 
 // 머리의 lang은 사람이 쓴 글이다 — Typst가 모르는 값이면 조판이 멈추므로 아는 언어만 넘긴다
 #let pick-lang(tree) = if tree.lang in ("ko", "en") { tree.lang } else { "en" }
@@ -47,11 +53,11 @@
     } else if t == "link" {
       if node.href == none { render-inlines(node.c, files) } else { link(node.href, render-inlines(node.c, files)) }
     } else if t == "icon" {
-      let path = find-file(files, "icon", node.key)
-      if path == none { "[" + node.key + "]" } else { box(height: 1em, baseline: 15%, image(path)) }
+      let file = find-file(files, "icon", node.key)
+      if file == none { "[" + node.key + "]" } else { box(height: 1em, baseline: 15%, image(file.path)) }
     } else if t == "img" {
-      let path = find-file(files, "asset", node.asset)
-      if path == none { "[" + node.alt + "]" } else { box(image(path, width: 80%)) }
+      let file = find-file(files, "asset", node.asset)
+      if file == none { "[" + node.alt + "]" } else { box(render-picture(file)) }
     }
   }
 }
@@ -102,12 +108,12 @@
     } else if t == "para" {
       par(render-inlines(b.c, files))
     } else if t == "figure" {
-      let path = find-file(files, "asset", b.asset)
+      let file = find-file(files, "asset", b.asset)
       let missing = if b.asset == none { "image" } else { b.asset }
-      let body = if path == none {
+      let body = if file == none {
         block(stroke: rule-stroke, inset: 6pt, "[" + missing + "]")
       } else {
-        image(path, width: 80%)
+        render-picture(file)
       }
       figure(body, kind: image, numbering: none, caption: if b.c.len() > 0 { render-inlines(b.c, files) })
     } else if t == "list" {
