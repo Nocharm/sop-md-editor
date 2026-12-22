@@ -94,20 +94,37 @@ def test_section_extra_in_the_other_language_name_fixes_to_this_languages_name()
     assert any(i.code == "section_missing" for i in check(src.replace("# 1 목적 {#b-h001}\n", ""), lang="en"))
 
 
-def test_section_extra_without_a_known_name_has_no_fix_and_korean_side_works_too() -> None:
+def test_section_extra_without_a_known_name_has_no_fix() -> None:
     [unknown] = [i for i in check(FRONT + "# 1 Whatever\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n") if i.code == "section_extra"]
-    [english] = [i for i in check(KO_NO_PROCEDURES + "\n# 4 Procedures\n") if i.code == "section_extra"]
 
     assert unknown.fix == () and dict(unknown.args) == {"name": "Whatever"}
-    assert [(e.text, e.end - e.start) for e in english.fix] == [("절차", len("Procedures"))]
+
+
+def test_korean_source_accepts_english_section_names_without_a_block_or_a_fix() -> None:
+    """D69 — 회사 SOP 템플릿의 국문 세트는 절 제목이 영어다. 그 언어 이름과 영어 이름이 섞여도 같은 장이고, 막음도 고침도 없다(전에는 section_extra + 영어를 국문으로 바꾸는 고침이었다)."""
+    english = FRONT + "# 1 Purpose\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n"
+    mixed = FRONT + "# 1 purpose\n\n# 2 적용 범위\n\n# 3 RESPONSIBILITIES\n\n# 4 절차\n"
+
+    assert check(english) == [] and check(mixed) == []
+    assert ("section_missing", "block", 0) in codes(check(english.replace("# 4 Procedures\n", "")))  # 영어 이름이어도 빠진 장은 빠진 것
+    assert [c[:2] for c in codes(check(FRONT + "# 1 Purpose\n\n# 2 Responsibilities\n\n# 3 Scope\n\n# 4 Procedures\n"))] == [("section_order", "block")]
+
+
+def test_english_source_still_fixes_korean_section_names_and_a_korean_name_is_not_taken_for_english() -> None:
+    src = FRONT.replace("lang: ko", "lang: en") + "# 1 목적\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n"
+
+    [extra] = [i for i in check(src, lang="en") if i.code == "section_extra"]
+
+    assert [(e.text, e.end - e.start) for e in extra.fix] == [("Purpose", len("목적"))]
 
 
 def test_section_extra_fix_works_on_a_setext_heading() -> None:
-    src = FRONT + "Purpose\n=======\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n"
+    front = FRONT.replace("lang: ko", "lang: en")
+    src = front + "목적\n=======\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n"
 
-    [issue] = [i for i in check(src) if i.code == "section_extra"]
+    [issue] = [i for i in check(src, lang="en") if i.code == "section_extra"]
 
-    assert apply_edits(src, issue.fix).startswith(FRONT + "목적\n=======\n")
+    assert apply_edits(src, issue.fix).startswith(front + "Purpose\n=======\n")
 
 
 def test_check_template_front_matter() -> None:

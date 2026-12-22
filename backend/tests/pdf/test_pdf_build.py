@@ -86,6 +86,34 @@ def test_pdf_code_prints_what_the_glyph_check_lets_through() -> None:
     assert "\x00" not in read_pdf_text(build_pdf([tree_of(source)], kind="SOP", draft=False, files={}))
 
 
+def _read_font_of_line(data: bytes, text: str) -> set[str]:
+    """PDF에서 `text`가 든 글줄의 글꼴 이름."""
+    found: set[str] = set()
+    for page in PdfReader(io.BytesIO(data)).pages:
+
+        def visit(piece: str, _cm: list[float], _tm: list[float], font: object, _size: float) -> None:
+            if text in piece and isinstance(font, dict):
+                found.add(str(font["/BaseFont"]))
+
+        page.extract_text(visitor_text=visit)
+    return found
+
+
+def test_pdf_prints_a_sentence_title_at_normal_weight() -> None:
+    source = FRONT + "# 1 Purpose\n\n## 1.1 Heading without a stop\n\n## 1.2 Weigh the sample carefully.\n"
+
+    data = build_pdf([tree_of(source)], kind="SOP", draft=False, files={})
+
+    plain, sentence = _read_font_of_line(data, "Heading without a stop"), _read_font_of_line(data, "Weigh the sample carefully")
+    assert plain and sentence and all("Bold" in name for name in plain) and not any("Bold" in name for name in sentence)
+
+
+def test_pdf_prints_a_table_without_a_head() -> None:
+    data = build_pdf([tree_of(FRONT + "| | |\n|---|---|\n| 온도 | 25 |\n| 시간 | 30 |\n")], kind="SOP", draft=False, files={})
+
+    assert all(word in read_pdf_text(data) for word in ("온도", "25", "시간", "30"))
+
+
 def test_pdf_page_frame_and_draft_mark() -> None:
     draft = read_pdf_text(build_pdf([tree_of(FRONT + "원료 칭량\n")], kind="SOP", draft=True, files={}))
     final = read_pdf_text(build_pdf([tree_of(FRONT + "원료 칭량\n")], kind="WI", draft=False, files={}))

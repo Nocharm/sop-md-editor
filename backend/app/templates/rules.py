@@ -151,6 +151,9 @@ def _build_rename_fix(parsed: ParsedDocument, line: int, content: str, number: t
 
 def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
     order = {_fold_name(rule.names.get(lang, "")): index for index, rule in enumerate(rules.sections)}
+    if lang == "ko":  # 회사 SOP 템플릿의 국문 세트는 절 제목이 영어다(D69) — 영어 이름도 같은 장. 영문 원문의 한국어 이름은 아래 foreign 고침이 그대로
+        for index, rule in enumerate(rules.sections):
+            order.setdefault(_fold_name(rule.names["en"]), index)
     foreign = {  # 다른 언어의 장 이름 → 그 장 — 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
         _fold_name(rule.names[other]): rule for rule in rules.sections for other in LANGS if other != lang and other in rule.names
     }
