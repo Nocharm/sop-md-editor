@@ -161,6 +161,16 @@ def test_hard_labels_are_read_the_same() -> None:
         assert is_read_the_same(chart), (text, format_flowchart(chart))
 
 
+@pytest.mark.parametrize("text", ["direction TB", "Flow direction TBD", "redirection LR", "direction TB로 바꾼다", "direction\N{NO-BREAK SPACE}RL"])
+def test_a_label_that_sounds_like_a_direction_is_read_the_same(text: str) -> None:
+    """방향 지시 규칙에는 낱말 경계가 없다 — 글 어디에 있든 줄 전체를 방향으로 읽는다."""
+    raw = f'flowchart TD\n    a["{text}"]'
+    chart = Flowchart("TD", (Box("a", "process", text),), ())
+
+    assert [issue.code for issue in read_flowchart(raw)[1]] == ["flowchart_syntax"]  # 손으로 그대로 적었으면 막고
+    assert is_read_the_same(chart), format_flowchart(chart)  # 우리가 쓸 때는 코드로 적는다
+
+
 def test_structured_flowcharts_are_read_the_same() -> None:
     rng = random.Random(5)
     for _ in range(100):

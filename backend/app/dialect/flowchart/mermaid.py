@@ -37,7 +37,7 @@ _GRID_LINE_RE = re.compile(r"%%[ \t]*grid(?:[ \t]+(?P<items>.*))?")
 _GRID_ITEM_RE = re.compile(rf"({ID}):(\d{{1,2}}),(\d{{1,2}})")  # 칸은 1~99(API 계약 bad_cell과 같다)
 MAX_CELL = 99
 _DIRECTIVE_RE = re.compile(r"%%\{")
-_DIRECTION_WORD_RE = re.compile(r"\bdirection(?=[ \t]+(?:TB|TD|BT|RL|LR)\b)", re.IGNORECASE)  # 진짜 Mermaid는 글 속에서도 방향 지시로 읽는다
+_DIRECTION_WORD_RE = re.compile(r"direction(?=[^\S\n]+(?:TB|TD|BT|RL|LR))", re.IGNORECASE)  # 진짜 Mermaid는 글 속에서도 방향 지시로 읽는다 — 문법(/.*direction\s+TB[^\n]*/)에 낱말 경계가 없어 "direction TBD" · "direction TB로"도
 _RAW_LABEL_LIMIT = MAX_LABEL_CHARS * 10  # 글자 참조 하나(#1114111; 10자)가 글자 하나가 되니 날 글이 이보다 길면 풀기 전에 줄을 막는다
 # 따옴표 글, 아니면 양 끝이 빈칸이 아닌 글 — 끝을 빈칸 아닌 글자로 못 박아 닫는 글 앞 빈칸 되돌림이 이차로 늘지 않게(2만 자 한 줄)
 _BARE = r'[^"\[\](){}|\s](?:[^"\[\](){}|]*[^"\[\](){}|\s])?'
