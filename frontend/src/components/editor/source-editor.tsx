@@ -29,7 +29,6 @@ import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { formatMessage, useT } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
-import { keepText } from "@/lib/kept-text";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
@@ -279,7 +278,7 @@ export function SourceEditor({
 
   // 로그인이 끝나 저장이 401 — 지금 글을 이 탭에 남긴 뒤 로그인으로(돌아오면 남긴 글 막대가 보인다). 남기지 못하면 떠나지 않는다
   function handleSignInAgain(): boolean {
-    if (!signInAgain || !keepText(revisionId, source.lang, readEditorText())) return false;
+    if (!signInAgain || !keptText.keep(readEditorText())) return false;
     void signInAgain();
     return true;
   }

@@ -8,7 +8,8 @@ import type { DocLang } from "./api-documents";
 import type { AnchorInput } from "./api-review";
 import { LoginIdContext } from "./signed-in-user";
 import { forgetUnsentWork } from "./unsent-work";
-import { useForgetOthersWork, useUnsentWork, type UnsentWorkStore } from "./use-unsent-work";
+import { useForgetOthers } from "./use-forget-others";
+import { useUnsentWork, type UnsentWorkStore } from "./use-unsent-work";
 
 installDomHarness();
 
@@ -36,7 +37,7 @@ async function mountScreen() {
     const [loginId, setLoginId] = useState<string | null>("qa.member");
     go = setPlace;
     signIn = setLoginId;
-    useForgetOthersWork(loginId);
+    useForgetOthers(loginId);
     return place === null || loginId === null ? null : (
       <LoginIdContext.Provider value={loginId}>
         <Screen {...place} />
@@ -222,13 +223,12 @@ describe.each([
   });
 
   it("shows nothing of it to someone else, and leaves nothing of it in the tab", async () => {
-    window.sessionStorage.setItem("smde.keptText.7.ko", "다른 일의 글");
     const { read, signInAgain, write } = await mountScreen();
     await write("쓰던 의견", ANCHOR);
     await act(async () => read().cards.update(12, { reply: "쓰던 답글" }));
     await signInAgain("member", isReloaded); // 앞사람의 아이디 끝과 같은 아이디
     expect(read()).toMatchObject({ compose: { draft: null }, cards: { works: {} }, hasUnsent: false });
-    expect(Object.keys(window.sessionStorage)).toEqual(["smde.keptText.7.ko"]);
+    expect(Object.keys(window.sessionStorage)).toEqual([]);
     await signInAgain("qa.member", isReloaded); // 그 뒤에 앞사람이 돌아와도 이미 없다
     expect(read().compose.draft).toBeNull();
   });

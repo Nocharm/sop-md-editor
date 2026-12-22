@@ -2,12 +2,11 @@
 // 화면이 아니라 이 모듈이 든다 — 앱 안의 다른 화면(짝 보기 · 문서 목록)에 다녀와도 남고, 보내는 사이 떠나도 답이 오면 비워진다(돌아와 또 보내지 않게).
 // 쓴 글은 이 탭의 sessionStorage에도 둬 새로 고침 · 다시 로그인 뒤에 되살린다. 보냈거나 버렸으면 지우고, 같은 탭에 다른 사람이 로그인하면 앞사람의 것을 지운다(forgetOthersWork).
 import type { DocLang } from "./api-documents";
-import { keepInTab, listTabKeys, readInTab, removeInTab } from "./kept-text";
 import { hasTypedDraft, hasUnsentText, NO_WORK, type CardWork, type ComposeDraft } from "./review-model";
+import { buildOwnedKey, keepInTab, readInTab, readKeyOwner, removeInTab, removeOthersInTab } from "./tab-storage";
 
 const KEY_ROOT = "smde.unsentReview.";
 const KEY_PREFIX = `${KEY_ROOT}1.`; // 남기는 꼴(KeptWork)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
-const OWNER_RE = /^(.+)\.\d+\.(?:en|ko)$/; // 머리를 뗀 열쇠에서 로그인 아이디(점이 들 수 있다)
 const LANGS: readonly DocLang[] = ["en", "ko"];
 
 /** 새 의견 쓰기 */
@@ -34,13 +33,9 @@ export const NO_UNSENT_WORK: UnsentWork = { compose: NO_COMPOSE, cards: {} };
 const works = new Map<string, UnsentWork>(); // sessionStorage와 같은 열쇠
 const listeners = new Set<() => void>();
 
-/** 한 벌의 열쇠 — 로그인 아이디까지 넣는다. 같은 탭에서 다른 사람이 로그인해도 앞사람이 쓰다 만 글을 보지 않게 */
+/** 한 벌의 열쇠 — 메모리와 탭에서 같다 */
 export function buildUnsentKey(loginId: string, revisionId: number, lang: DocLang): string {
-  return `${KEY_PREFIX}${loginId}.${revisionId}.${lang}`;
-}
-
-function readOwner(key: string): string | null {
-  return key.startsWith(KEY_PREFIX) ? (OWNER_RE.exec(key.slice(KEY_PREFIX.length))?.[1] ?? null) : null;
+  return buildOwnedKey(KEY_PREFIX, loginId, revisionId, lang);
 }
 
 function pickTyped({ compose: { draft }, cards }: UnsentWork): KeptWork | null {
@@ -111,9 +106,8 @@ export function forgetSeenRefusals(key: string): void {
 
 /** loginId가 이 탭에 로그인했다 — 다른 사람이 쓰다 만 글을 지운다. 같은 사람이 다시 로그인한 것이면(세션이 끝난 뒤) 그대로 남는다 */
 export function forgetOthersWork(loginId: string): void {
-  const isOthers = (key: string) => key.startsWith(KEY_ROOT) && readOwner(key) !== loginId;
-  listTabKeys().filter(isOthers).forEach(removeInTab);
-  [...works.keys()].filter(isOthers).forEach((key) => works.delete(key));
+  removeOthersInTab(KEY_ROOT, KEY_PREFIX, loginId);
+  for (const key of [...works.keys()]) if (readKeyOwner(KEY_PREFIX, key) !== loginId) works.delete(key);
 }
 
 /** 새로 고친 것처럼 — 이 모듈이 든 것만 잊는다(탭에 남긴 글은 그대로). 시험에서만 부른다 */

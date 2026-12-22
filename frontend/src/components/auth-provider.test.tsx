@@ -1,10 +1,11 @@
-// auth-provider 시험 — 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 쓰던 의견은 쓴 사람에게만 돌아온다.
+// auth-provider 시험 — 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 친 원문과 쓰던 의견은 쓴 사람에게만 돌아온다.
 import { act, useSyncExternalStore, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useKeptText } from "@/lib/use-kept-text";
 import { useUnsentWork } from "@/lib/use-unsent-work";
 import { createAuthDriver, makeStoredUser, type AuthDriver } from "@/test-utils/auth-driver";
-import { changeValue, findTestId, hasTestId, installDomHarness, renderUi, settle } from "@/test-utils/dom-harness";
+import { changeValue, findTestId, hasTestId, installDomHarness, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 
 import { AuthProvider } from "./auth-provider";
 
@@ -81,10 +82,19 @@ describe("AuthProvider gate", () => {
   });
 });
 
-describe("AuthProvider — comments being written in this tab", () => {
+describe("AuthProvider — what was written in this tab", () => {
+  /** 쓰던 의견 하나와, 떠나기 전에 남긴 원문 */
   function Draft() {
     const { compose } = useUnsentWork(7, "ko");
-    return <textarea data-testid="draft" value={compose.draft?.body ?? ""} onFocus={() => compose.start("comment", null)} onChange={(event) => compose.change({ body: event.target.value, suggestion: "" })} />;
+    const kept = useKeptText(7, "ko", "서버 글\n");
+    return (
+      <>
+        <textarea data-testid="draft" value={compose.draft?.body ?? ""} onFocus={() => compose.start("comment", null)} onChange={(event) => compose.change({ body: event.target.value, suggestion: "" })} />
+        <button type="button" data-testid="kept" onClick={() => kept.keep("친 글\n")}>
+          {kept.text}
+        </button>
+      </>
+    );
   }
 
   async function renderDraft(driver: AuthDriver) {
@@ -102,27 +112,28 @@ describe("AuthProvider — comments being written in this tab", () => {
   }
 
   const readDraft = () => findTestId<HTMLTextAreaElement>("draft").value;
-  const listKept = () => Object.keys(window.sessionStorage).filter((key) => key.startsWith("smde.unsentReview."));
+  const listKept = () => Object.keys(window.sessionStorage).filter((key) => key.startsWith("smde."));
 
-  it("come back to the one who wrote them after the session ended, and to nobody else", async () => {
+  it("comes back to the one who wrote it after the session ended, and to nobody else", async () => {
     const driver = createAuthDriver(makeStoredUser({ isExpired: false, loginId: "qa.member" }));
     await renderDraft(driver);
     await act(async () => findTestId("draft").focus());
     await changeValue("draft", "쓰던 의견");
+    await act(async () => findTestId("kept").click());
     await act(async () => driver.update({ user: null, isAuthenticated: false })); // 세션이 끝났다 — 누가 올지 아직 모른다
     expect(hasTestId("draft")).toBe(false);
-    expect(listKept()).toHaveLength(1);
+    expect(listKept()).toHaveLength(2);
 
     await signInAs(driver, "qa.member");
-    expect(readDraft()).toBe("쓰던 의견");
+    expect([readDraft(), readTestId("kept")]).toEqual(["쓰던 의견", "친 글\n"]);
 
     await act(async () => driver.update({ user: null, isAuthenticated: false }));
     await signInAs(driver, "prod.member");
-    expect(readDraft()).toBe("");
+    expect([readDraft(), readTestId("kept")]).toEqual(["", ""]);
     expect(listKept()).toEqual([]);
   });
 
-  it("are told apart by the subject when the token carries no login id", async () => {
+  it("is told apart by the subject when the token carries no login id", async () => {
     window.sessionStorage.setItem("smde.unsentReview.1.u1.7.ko", JSON.stringify({ draft: { turn: 1, kind: "comment", anchor: null, body: "u1의 글", suggestion: "" }, cards: {} }));
     const driver = createAuthDriver(null);
     await renderDraft(driver);
@@ -130,17 +141,19 @@ describe("AuthProvider — comments being written in this tab", () => {
     expect(readDraft()).toBe("u1의 글");
   });
 
-  it("are wiped in dev mode too when another user was picked", async () => {
+  it("is wiped in dev mode too when another user was picked", async () => {
     mocks.holder.mode = "dev";
     window.localStorage.setItem("smde.devUser", "qa.lead");
     window.sessionStorage.setItem("smde.unsentReview.1.qa.lead.7.en", "{}");
     window.sessionStorage.setItem("smde.unsentReview.1.qa.member.7.ko", "{}");
-    window.sessionStorage.setItem("smde.unsentReview.7.ko", "주인을 모르는 옛 꼴");
+    window.sessionStorage.setItem("smde.keptText.qa.lead.7.en", "내가 친 글");
+    window.sessionStorage.setItem("smde.keptText.qa.member.7.ko", "남이 친 글");
+    window.sessionStorage.setItem("smde.keptText.7.ko", "주인을 모르는 옛 꼴");
     await renderUi(
       <AuthProvider>
         <p data-testid="page">page</p>
       </AuthProvider>,
     );
-    expect(listKept()).toEqual(["smde.unsentReview.1.qa.lead.7.en"]);
+    expect(listKept().sort()).toEqual(["smde.keptText.qa.lead.7.en", "smde.unsentReview.1.qa.lead.7.en"]);
   });
 });

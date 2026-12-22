@@ -1,12 +1,16 @@
 // 붙여넣기 확장 — 서식 글은 바꿔 넣되 블록(표 · 제목 · 목록)은 앞뒤 글과 빈 줄로 가르고, 글만 오면 CodeMirror에 맡긴다. 잠긴 사이 다 올라간 그림은 풀린 뒤 제자리에.
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { installRangeBoxes } from "@/test-utils/review-page";
 
 import { pasteExtension, type PasteNote } from "./cm-paste";
 
 let view: EditorView | null = null;
 const notes: (PasteNote | null)[] = [];
+
+beforeEach(installRangeBoxes); // 답을 기다리는 사이 CodeMirror가 다음 틀에서 잰다
 
 afterEach(() => {
   view?.destroy();

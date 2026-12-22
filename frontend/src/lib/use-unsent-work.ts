@@ -9,7 +9,6 @@ import { buildDraft, NO_WORK, type CardWork, type ComposeDraft } from "./review-
 import { useLoginId } from "./signed-in-user";
 import {
   buildUnsentKey,
-  forgetOthersWork,
   forgetSeenRefusals,
   hasUnsentWork,
   NO_COMPOSE,
@@ -97,11 +96,4 @@ export function useUnsentWork(revisionId: number, lang: DocLang | null): UnsentW
       },
     },
   };
-}
-
-/** 인증 층이 부른다 — 로그인한 사람을 알 때마다(부팅 · 다시 로그인) 다른 사람이 이 탭에 남긴 글을 지운다. null이면 아직 모른다 */
-export function useForgetOthersWork(loginId: string | null): void {
-  useEffect(() => {
-    if (loginId !== null) forgetOthersWork(loginId);
-  }, [loginId]);
 }
