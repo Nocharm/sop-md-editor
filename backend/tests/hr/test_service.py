@@ -62,6 +62,11 @@ def fill_feed(hr: FakeHr, people: list[str] = FIVE_PEOPLE, departments: list[str
     hr.departments = [department_row(code) for code in departments]
 
 
+def drop_key(row: dict[str, Any], key: str) -> dict[str, Any]:
+    """피드 행에서 칸 하나를 뺀다 — n8n 쪽 변경으로 칸이 빠지거나 이름이 바뀐 피드."""
+    return {name: value for name, value in row.items() if name != key}
+
+
 def test_first_sync_creates_people_and_departments(client: TestClient, hr: FakeHr) -> None:
     hr.departments = [department_row("HR-T-HQ"), department_row("HR-T-QA", parentDeptCode="HR-T-HQ", level=2, name="QA", nameKo="품질")]
     hr.employees = [
@@ -99,7 +104,7 @@ def test_changed_fields_are_updated_and_absent_ones_kept(client: TestClient, hr:
     assert hq is not None and (hq.name, hq.name_ko, hq.level) == ("New HQ", "부서 HR-T-HQ", 1)
 
 
-def test_a_department_moved_to_the_top_loses_its_stored_parent(client: TestClient, hr: FakeHr) -> None:
+def test_a_null_parent_moves_the_department_to_the_top(client: TestClient, hr: FakeHr) -> None:
     hr.departments = [department_row("HR-T-HQ"), department_row("HR-T-QA", parentDeptCode="HR-T-HQ", level=2)]
     hr.employees = [employee_row("hr.t1")]
     run_sync(client)
@@ -109,8 +114,22 @@ def test_a_department_moved_to_the_top_loses_its_stored_parent(client: TestClien
 
     assert summary.aborted_reason is None and summary.counts.departments_updated == 1
     qa = run_async(client, lambda: read_department("HR-T-QA"))
-    # parentDeptCode null은 HR에서 "꼭대기"라는 뜻 — 다른 칸처럼 저장된 값을 지키면 옛 상위 부서 아래에 남는다
+    # 키가 있고 null이면 HR에서 "꼭대기"라는 뜻 — 다른 칸처럼 저장된 값을 지키면 옛 상위 부서 아래에 남는다
     assert qa is not None and (qa.parent_dept_code, qa.level, qa.name_ko) == (None, 1, "부서 HR-T-QA")
+
+
+def test_a_feed_without_the_parent_key_keeps_the_stored_parent(client: TestClient, hr: FakeHr) -> None:
+    hr.departments = [department_row("HR-T-HQ"), department_row("HR-T-QA", parentDeptCode="HR-T-HQ", level=2)]
+    hr.employees = [employee_row("hr.t1")]
+    run_sync(client)
+    hr.departments = [drop_key(row, "parentDeptCode") for row in hr.departments]
+
+    summary = run_sync(client)
+
+    assert (summary.aborted_reason, summary.counts.departments_updated) == (None, 0)
+    qa = run_async(client, lambda: read_department("HR-T-QA"))
+    # 키를 빠뜨린 피드 하나가 모든 부서를 꼭대기로 올리지 않는다 — 키가 없으면 지키고, null이면 꼭대기
+    assert qa is not None and qa.parent_dept_code == "HR-T-HQ"
 
 
 def test_people_who_leave_are_deactivated_never_deleted_and_come_back(client: TestClient, hr: FakeHr) -> None:
@@ -142,6 +161,21 @@ def test_a_status_other_than_active_deactivates(client: TestClient, hr: FakeHr) 
     assert (summary.counts.deactivated, summary.counts.updated) == (1, 0)
     person = run_async(client, lambda: read_employee("hr.t3"))
     assert person is not None and person.active is False
+
+
+def test_a_feed_without_status_keeps_who_has_left_and_adds_newcomers_as_active(client: TestClient, hr: FakeHr) -> None:
+    fill_feed(hr)
+    hr.employees[2] = employee_row("hr.t3", status="inactive")
+    run_sync(client)
+    hr.employees = [drop_key(row, "status") for row in [*hr.employees, employee_row("hr.new")]]
+
+    summary = run_sync(client)
+
+    assert (summary.aborted_reason, summary.counts.reactivated, summary.counts.created) == (None, 0, 1)
+    left = run_async(client, lambda: read_employee("hr.t3"))
+    assert left is not None and left.active is False  # status가 빠진 피드가 떠난 사람을 되살리지 않는다
+    newcomer = run_async(client, lambda: read_employee("hr.new"))
+    assert newcomer is not None and newcomer.active is True  # 새 사람은 재직(모델 기본값)
 
 
 def test_dev_rows_are_never_touched(client: TestClient, hr: FakeHr) -> None:
@@ -405,6 +439,21 @@ def test_sync_one_creates_the_person_once_a_day(client: TestClient, hr: FakeHr) 
     hr.employees = [employee_row("hr.solo", name="Solo Renamed")]
     assert run_sync_one(client, "hr.solo") is True
     assert len(hr.requests) == 2
+
+
+def test_sync_one_without_status_keeps_the_stored_active_flag(client: TestClient, hr: FakeHr) -> None:
+    hr.employees = [employee_row("hr.solo", status="inactive")]
+    run_sync_one(client, "hr.solo")
+    service._state.single_synced_on["hr.solo"] = date(2026, 1, 1)  # 어제 물은 것으로
+    hr.employees = [drop_key(employee_row("hr.solo", name="Solo Renamed"), "status"), drop_key(employee_row("hr.fresh"), "status")]
+
+    assert run_sync_one(client, "hr.solo") is True
+    assert run_sync_one(client, "hr.fresh") is True
+
+    solo = run_async(client, lambda: read_employee("hr.solo"))
+    assert solo is not None and (solo.name, solo.active) == ("Solo Renamed", False)
+    fresh = run_async(client, lambda: read_employee("hr.fresh"))
+    assert fresh is not None and fresh.active is True
 
 
 def test_sync_one_leaves_unknown_and_dev_people_alone(client: TestClient, hr: FakeHr) -> None:

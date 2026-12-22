@@ -2,7 +2,8 @@
 
 사람은 지우지 않는다 — 피드에서 빠지거나 status가 재직이 아니면 active=false(옛 판의 작성자 이름이 남는다), 다시 오면 되살린다.
 HR 부서(source=hr)는 피드에서 빠지면 지운다 — 문서의 dept_code는 그대로라 고아 부서로 보인다(app/hr/orphans.py, 사용자 결정 2026-12-22).
-dev 행(source=dev)은 읽기만 하고 건드리지 않는다. 피드에 없거나 빈 칸은 저장된 값을 지킨다(설계 S6) — 부서의 상위 부서만은 null이 꼭대기라 피드 값 그대로.
+dev 행(source=dev)은 읽기만 하고 건드리지 않는다. 피드에 없거나 빈 칸은 저장된 값을 지킨다(설계 S6) — status가 없으면 재직 여부도 지키고,
+부서의 상위 부서는 키가 없으면 지키고 null이면 꼭대기. 담을 수 없는 값(칸 길이 · 글자 · level 범위)이면 그 행을 자르지 않고 건너뛴다.
 """
 # 출처: sop-archivist backend/app/hr/service.py 계산 부분 (2026-12-22 복사 후 수정 — 순수 계획으로 떼고 부서 지우기를 더함)
 
@@ -18,6 +19,7 @@ from app.text_input import has_unstorable_char
 
 SOURCE_HR = "hr"
 ACTIVE_STATUS = "active"
+MAX_DEPARTMENT_LEVEL = 2**31 - 1  # departments.level은 32비트 INTEGER — 넘는 값은 운영 Postgres가 flush에서 DataError로 맞추기 전체를 깨뜨린다(sqlite는 받아 준다)
 
 # 직원 칸 ← 피드 칸(HrEmployeeRow 속성). 칸이 None(피드에 없거나 빈 칸)이면 저장된 값을 지킨다
 EMPLOYEE_FIELDS: tuple[tuple[str, str], ...] = (
@@ -50,7 +52,7 @@ _DEPARTMENT_LIMITS = _read_string_limits(Department, ["dept_code", "parent_dept_
 
 
 def is_active_status(status: str | None) -> bool:
-    """status가 없으면 재직, 있으면 대소문자 없이 "active"일 때만 — "Active"로 바뀐 피드가 모두를 떠난 사람으로 만들지 않게."""
+    """status가 없으면 재직(같은 loginId 고르기), 있으면 대소문자 없이 "active"일 때만 — "Active"로 바뀐 피드가 모두를 떠난 사람으로 만들지 않게."""
     return (status or ACTIVE_STATUS).lower() == ACTIVE_STATUS
 
 
@@ -60,14 +62,21 @@ def read_present_values(row: object, fields: Sequence[tuple[str, str]]) -> dict[
 
 
 def read_employee_values(row: HrEmployeeRow) -> dict[str, Any]:
-    """새 직원 행 · 고칠 칸의 재료 — 피드에 있는 칸 + 재직 여부."""
-    return {**read_present_values(row, EMPLOYEE_FIELDS), "active": is_active_status(row.status)}
+    """새 직원 행 · 고칠 칸의 재료 — 피드에 있는 칸 + status가 있을 때만 재직 여부. status가 없으면 있는 행은 저장된
+    재직 여부를 지키고(status가 빠진 피드가 떠난 사람을 모두 되살리지 않게 — 그 수는 어느 지키는 문도 세지 않는다), 새 행은 모델 기본값(재직)."""
+    values = read_present_values(row, EMPLOYEE_FIELDS)
+    if row.status is not None:
+        values["active"] = is_active_status(row.status)
+    return values
 
 
 def read_department_values(row: HrDepartmentRow) -> dict[str, Any]:
-    """새 부서 행 · 고칠 칸의 재료 — 피드에 있는 칸 + 상위 부서. parentDeptCode null은 HR에서 "꼭대기"라는 뜻이라
-    지키지 않고 그대로 쓴다(꼭대기로 옮긴 부서가 옛 상위 아래에 남지 않게 — sop-archivist와 같다)."""
-    return {**read_present_values(row, DEPARTMENT_FIELDS), "parent_dept_code": row.parent_dept_code}
+    """새 부서 행 · 고칠 칸의 재료 — 피드에 있는 칸 + 피드가 말한 상위 부서. parentDeptCode는 키가 없으면 지키고,
+    null이면 HR에서 "꼭대기"라는 뜻이라 그대로 쓴다(꼭대기로 옮긴 부서가 옛 상위 아래에 남지 않게 — sop-archivist와 같다)."""
+    values = read_present_values(row, DEPARTMENT_FIELDS)
+    if row.has_parent_field:
+        values["parent_dept_code"] = row.parent_dept_code
+    return values
 
 
 def diff_columns(current: object, values: Mapping[str, Any]) -> dict[str, Any]:
@@ -89,6 +98,9 @@ def is_storable_employee(row: HrEmployeeRow) -> bool:
 
 
 def is_storable_department(row: HrDepartmentRow) -> bool:
+    """글 칸은 직원과 같은 규칙, level은 0 ~ MAX_DEPARTMENT_LEVEL — 밖이면 그 행을 건너뛴다(부서는 지우지 않는다)."""
+    if row.level is not None and not 0 <= row.level <= MAX_DEPARTMENT_LEVEL:
+        return False
     return _is_storable({"dept_code": row.dept_code, **read_department_values(row)}, _DEPARTMENT_LIMITS)
 
 
@@ -107,7 +119,7 @@ class EmployeePlan:
     skipped: int  # 못 읽은 행 · dev 행과 같은 loginId · 담을 수 없는 칸
     managed: int  # 맞추기 전 재직 관리 행(source=hr) — 지키는 문의 분모
     valid_rows: int  # 맞출 수 있는 사람 수 — 0이면 빈 피드
-    creates: dict[str, dict[str, Any]] = field(default_factory=dict)  # login_id → 새 행 칸(active 포함)
+    creates: dict[str, dict[str, Any]] = field(default_factory=dict)  # login_id → 새 행 칸(status가 없으면 active 없이 — 모델 기본값 재직)
     updates: dict[str, dict[str, Any]] = field(default_factory=dict)  # login_id → 바뀌는 칸만(active 포함)
     updated: int = 0  # 칸(이름 · 부서)이 바뀐 사람 — 재직 여부만 바뀐 사람은 세지 않는다
     deactivated: list[str] = field(default_factory=list)

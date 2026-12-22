@@ -41,7 +41,7 @@ class HrSourceError(Exception):
 @dataclass(frozen=True)
 class HrEmployeeRow:
     login_id: str
-    status: str | None  # None = 피드에 없음 → 재직으로 본다(plan.is_active_status)
+    status: str | None  # None = 피드에 없음 → 있는 행은 저장된 재직 여부를 지키고, 새 행은 재직(plan.read_employee_values)
     name: str | None  # None = 피드에 없거나 빈 칸 → 저장된 값을 지킨다
     name_ko: str | None
     dept_code: str | None
@@ -54,8 +54,9 @@ class HrDepartmentRow:
     dept_code: str
     name: str | None
     name_ko: str | None
-    parent_dept_code: str | None
+    parent_dept_code: str | None  # None = 꼭대기 — has_parent_field일 때만 쓴다
     level: int | None
+    has_parent_field: bool  # parentDeptCode가 글이나 null로 왔다 — 키가 없거나 다른 꼴이면 저장된 상위 부서를 지킨다
 
 
 RowT = TypeVar("RowT")
@@ -109,19 +110,25 @@ def parse_employee_row(row: object) -> HrEmployeeRow | None:
 
 
 def parse_department_row(row: object) -> HrDepartmentRow | None:
-    """부서 행 — deptCode가 없거나 너무 길면 None. level은 정수일 때만(참 · 거짓 · 글은 None)."""
+    """부서 행 — deptCode가 없거나 너무 길면 None. level은 정수일 때만(참 · 거짓 · 글은 None).
+
+    상위 부서는 "키 없음"과 "null"을 가른다 — null(빈 글)은 HR에서 꼭대기라는 뜻이고, 키가 없거나 글이 아닌 값은 피드가
+    말하지 않은 것이다(키를 빠뜨리거나 이름을 바꾼 피드 하나가 모든 부서를 꼭대기로 올리지 않게, 설계 S6).
+    """
     if not isinstance(row, dict):
         return None
     dept_code = _clean(row.get("deptCode"))
     if dept_code is None or len(dept_code) > MAX_DEPT_CODE_CHARS:
         return None
     level = row.get("level")
+    parent = row.get("parentDeptCode")
     return HrDepartmentRow(
         dept_code=dept_code,
         name=_clean(row.get("name")),
         name_ko=_clean(row.get("nameKo")),
-        parent_dept_code=_clean(row.get("parentDeptCode")),
+        parent_dept_code=_clean(parent),
         level=level if isinstance(level, int) and not isinstance(level, bool) else None,
+        has_parent_field="parentDeptCode" in row and (parent is None or isinstance(parent, str)),
     )
 
 

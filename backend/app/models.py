@@ -53,7 +53,7 @@ class Department(Base):
     level: Mapped[int] = mapped_column(Integer, default=0)
     name: Mapped[str] = mapped_column(String(300), default="")
     name_ko: Mapped[str] = mapped_column(String(300), default="")
-    # hr | dev — 리비전 0010이 그 전의 행(dev 시드뿐)을 dev로 채웠다
+    # hr | dev — 리비전 0010이 그 전의 dev 시드 코드 행만 dev로 채웠다(나머지는 기본값 hr)
     source: Mapped[str] = mapped_column(String(10), default="hr", server_default="hr")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
