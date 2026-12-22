@@ -45,16 +45,16 @@ $env:SMDE_SERVER_URL = "http://<server-ip>:<port>"; $env:SMDE_UPDATE_PUBLIC_KEY 
 
 ## 릴리스 (업데이트 서명)
 
-평문 HTTP 망에서는 업데이트 목록(latest.yml)과 파일을 함께 바꿔치기할 수 있어서, 받은 설치 파일은 우리 Ed25519 키의 서명이 맞을 때만 깐다(W10).
+평문 HTTP 망에서는 업데이트 목록(latest.yml)과 파일을 함께 바꿔치기할 수 있고, 우리가 예전에 서명한 옛 설치 파일도 그 `.sig`와 함께 새 판이라며 다시 내밀 수 있다. 그래서 `.sig`는 설치 파일 이름 · 판 · sha512를 담은 작은 매니페스트에 우리 Ed25519 키로 서명하고, 앱은 받은 파일 이름 · latest.yml이 알린 판(지금 판보다 커야) · 받은 파일의 해시가 매니페스트와 모두 맞을 때만 깐다(W10).
 
 1. **키 만들기(한 번)** — 저장소 밖 폴더에. 비밀 키 파일은 `0600`, 저장소 안 경로는 거절한다. 비밀 키는 잃으면 업데이트를 못 내고 새면 누구나 업데이트를 낼 수 있다 — 사용자가 보관한다.
    `npm run release:keygen -- --out ~/smde-keys` → 공개 키 PEM을 찍는다(`SMDE_UPDATE_PUBLIC_KEY`에).
-2. **빌드** — 위 `dist:win`. `package.json` `version`을 올린 뒤(업데이트는 더 큰 버전만 받는다).
-3. **서명** — `npm run release:sign -- --key ~/smde-keys/smde-update-private.pem release/sop-md-editor-setup-<version>.exe` → `<설치 파일>.sig`(앱이 쓰는 확인 함수로 한 번 더 본다).
-4. **올리기** — 서버 `/desktop/` 자리에 `.exe` · `.exe.blockmap` · `latest.yml` · `.sig` 넷을 같이. (서버 자리 — nginx `location` · 폴더 마운트 — 는 배포 단계에서 사용자가 정한다.)
-5. 앱이 켠 지 30초 뒤와 6시간마다 확인해 받아 두고, 서명이 맞으면 도움말에 "다시 시작해 업데이트"가 나타난다(끝낼 때도 깐다). 서명이 없거나 틀리면 깔지 않고 파일을 지운다.
+2. **빌드** — `package.json` `version`을 올린 뒤 위 `dist:win` → `release/sop-md-editor-setup-<x.y.z>.exe` · `.exe.blockmap` · `latest.yml`. 판은 `x.y.z`만 쓴다 — 앱은 지금보다 큰 판만 깔고, `-beta` 같은 꼬리가 붙은 판의 앱은 업데이트를 켜지 않는다.
+3. **서명** — `npm run release:sign -- --key ~/smde-keys/smde-update-private.pem --version <x.y.z> release/sop-md-editor-setup-<x.y.z>.exe` → `<설치 파일>.sig`(JSON `{ payload, signature }` — `payload`는 매니페스트 `{ format: 1, file, version, sha512 }`의 base64, `signature`는 그 바이트의 Ed25519 서명). `--version`을 빼면 파일 이름의 판을 쓰고, 판을 못 읽거나 둘이 다르면 쓰지 않는다. 쓰기 전에 앱이 쓰는 확인 함수로 한 번 더 본다.
+4. **올리기** — 서버 `/desktop/` 자리에 같은 빌드의 넷을 같이: `.exe` · `.exe.blockmap` · `latest.yml` · `.exe.sig`. (서버 자리 — nginx `location` · 폴더 마운트 — 는 배포 단계에서 사용자가 정한다.)
+5. 앱이 켠 지 30초 뒤와 6시간마다 확인해 받아 두고(내려받기 · 확인 중에는 새 확인을 하지 않는다), 매니페스트가 맞으면 도움말에 "다시 시작해 업데이트"가 나타난다. 깔기는 그 메뉴나 앱을 끝낼 때뿐이고, 둘 다 받은 파일을 다시 읽어 해시가 같을 때만 설치 프로그램을 띄운다 — 그 사이 바뀌었으면 깔지 않고 지우며, 끝낼 때는 그냥 끝낸다(다시 확인이 15초를 넘겨도 그냥 끝낸다). 서명이 없거나 틀리거나 이름 · 판 · 해시 하나라도 어긋나거나 지금보다 새 판이 아니면 깔지 않고 파일을 지운다.
 
-코드 서명(W11): 시범은 서명 없이 — 처음 실행 때 SmartScreen "알 수 없는 게시자" → "추가 정보 → 실행" 한 번. 넓힐 때 Azure Artifact Signing 또는 회사 OV 인증서 · 내부 CA로, 맥에서 `jsign`으로 빌드 뒤에 서명한다(`jsign --keystore <저장소> --alias <별칭> release/<설치 파일>.exe` — 인증서가 생긴 뒤 이 절을 채운다). 설치 파일을 코드 서명하면 `.sig` · `latest.yml`의 해시를 서명 뒤 파일로 다시 만들어야 하니 서명 → 빌드 산출물 갱신 → `release:sign` 순서로.
+코드 서명(W11): 시범은 서명 없이 — 처음 실행 때 SmartScreen "알 수 없는 게시자" → "추가 정보 → 실행" 한 번. 넓힐 때 Azure Artifact Signing 또는 회사 OV 인증서 · 내부 CA로, 맥에서 `jsign`으로 빌드 뒤에 서명한다(`jsign --keystore <저장소> --alias <별칭> release/<설치 파일>.exe` — 인증서가 생긴 뒤 이 절을 채운다). 코드 서명은 exe 바이트를 바꾸므로 `latest.yml`의 sha512와 `.sig` 매니페스트의 해시는 코드 서명한 파일로 만들어야 한다 — 차례는 빌드 → `jsign` → 코드 서명한 exe로 `latest.yml` · blockmap 갱신 → `release:sign` → 올리기. `release:sign`을 `jsign` 앞에 하면 앱이 해시가 다르다며 깔지 않는다.
 
 ## Keycloak 확인 (설계 §7)
 
@@ -76,7 +76,7 @@ $env:SMDE_SERVER_URL = "http://<server-ip>:<port>"; $env:SMDE_UPDATE_PUBLIC_KEY 
 7. **다시 로그인** → 목록.
 8. **오른쪽 클릭** — 편집기 글 칸에서 실행 취소 · 다시 실행 · 잘라내기 · 복사 · 붙여넣기 · 모두 선택(할 수 없는 것은 흐리게), 페이지 글을 골랐으면 복사만, 링크 · 그림 · 빈 곳에는 메뉴가 없다.
 9. **서버 주소 바꾸기**(파일 → 서버 주소… → 다른 주소) → 다시 시작 뒤 로그인 카드 — 옛 서버의 로그인은 폐기 · 삭제되어 새 서버로 넘어가지 않는다. 처음 주소로 돌아와도 다시 로그인.
-10. **업데이트** — 더 큰 버전을 서명해 `/desktop/`에 올리고, 6시간 안(또는 도움말 → 업데이트 확인)에 "다시 시작해 업데이트"가 나타나는지, 서명을 지우거나 틀리게 하면 나타나지 않는지.
+10. **업데이트** — 더 큰 버전을 서명해 `/desktop/`에 올리고, 6시간 안(또는 도움말 → 업데이트 확인)에 "다시 시작해 업데이트"가 나타나는지, 그 메뉴와 앱 끝내기로 깔리는지. 서명을 지우거나 틀리게 하면, 옛 판의 exe · `.sig`를 `latest.yml`에서 새 판이라고 하면 나타나지 않는지. 나타난 뒤 `%LOCALAPPDATA%\sop-md-editor-desktop-updater\pending\`의 받은 exe를 바꾸고 끝내면 깔리지 않고 그냥 끝나는지.
 11. **제거** — 설정 → 앱에서 제거하면 `%APPDATA%`의 앱 데이터(저장된 로그인)까지 지워진다.
 12. 정보(도움말 → 정보)에 "이 PC에서는 로그인을 암호화해 둘 수 없어…"가 보이면 DPAPI를 못 쓰는 PC다 — 앱을 닫으면 다시 로그인한다.
 
@@ -85,5 +85,5 @@ $env:SMDE_SERVER_URL = "http://<server-ip>:<port>"; $env:SMDE_UPDATE_PUBLIC_KEY 
 - **서버에 닿지 않습니다** 화면: 네트워크 · 서버 주소(파일 → 서버 주소…)를 본다.
 - **로그아웃을 마치지 못했습니다** 창: 저장된 로그인 파일을 지우지도 빈 것으로 덮지도 못했다(백신 · 색인이 파일을 잡고 있을 때 등) — 앱을 닫았다가 다시 열고 한 번 더 로그아웃한다.
 - **설치가 막힘**: 사용자 폴더 exe 실행을 AppLocker · WDAC · 백신이 막는지 IT에 묻는다(설계 §6). 서명이 해결책이다.
-- **업데이트가 안 나타남**: 그 빌드에 `SMDE_UPDATE_PUBLIC_KEY`가 들어갔는지(없으면 업데이트가 꺼져 있고 도움말에 "업데이트 확인"이 없다), `/desktop/`에 네 파일이 같이 있는지, 버전이 더 큰지.
+- **업데이트가 안 나타남**: 그 빌드에 `SMDE_UPDATE_PUBLIC_KEY`가 들어갔는지(없으면 업데이트가 꺼져 있고 도움말에 "업데이트 확인"이 없다), `/desktop/`에 같은 빌드의 네 파일이 같이 있는지, 버전이 더 큰지, `.sig`를 올린 그 exe로 만들었는지(코드 서명 뒤에 `release:sign` — 로그의 `update rejected` `step`이 `name` · `version` · `hash` · `older`면 매니페스트가 그 파일 · 판과 어긋난 것).
 - 로그는 클래스 이름 · 상태 코드만 남긴다(토큰 · 주소 없음). 개발 실행에서는 터미널에 나온다.

@@ -250,9 +250,10 @@ function startSelfUpdate(config: AppConfig): void {
   state.updater = startUpdater({
     isPackaged: app.isPackaged,
     platform: process.platform,
+    currentVersion: app.getVersion(),
     settings: { updatePublicKey: config.updatePublicKey, updateUrl: config.updateUrl },
     createPort: createElectronUpdaterPort,
-    // The signature is a few bytes next to the installer — no cache, no redirect, and the app's own network stack
+    // The signed manifest is a few hundred bytes next to the installer — no cache, no redirect, and the app's own network stack
     fetchFn: (url, init) => net.fetch(url, init),
     readFile: (file) => readFile(file),
     removeFile: (file) => rm(file, { force: true }),
@@ -260,6 +261,7 @@ function startSelfUpdate(config: AppConfig): void {
       state.isUpdateReady = isReady;
       Menu.setApplicationMenu(buildMenu()); // the restart item shows only while an update is ready
     },
+    quitApp: () => app.quit(),
     log: { info: (message, fields) => console.info(message, fields ?? {}), warn: (message, fields) => console.warn(message, fields ?? {}) },
   });
 }
@@ -427,6 +429,10 @@ function main(): void {
   app.on("second-instance", focusWindow);
   app.on("web-contents-created", (_event, contents) => guardWebContents(contents));
   app.on("window-all-closed", () => app.quit());
+  // A ready update is installed on the way out only after the updater hashed its file again (W10): it holds this quit once and ends it itself
+  app.on("before-quit", (event) => {
+    if (state.updater?.holdQuitForInstall() === true) event.preventDefault();
+  });
   app
     .whenReady()
     .then(handleReady)
