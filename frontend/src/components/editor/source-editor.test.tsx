@@ -664,7 +664,7 @@ describe("SourceEditor — freeze blockers", () => {
   const THREE_LINES: SourceView = { ...SOURCE, source: "가\n나\n다\n" };
 
   function stubBlocked(lang: "ko" | "en", line: number) {
-    stubApi({ "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }), [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
+    stubApi({ "GET /api/ai/revisions/7": () => json(200, makeAiState()), "GET /api/revisions/7/review/threads": () => json(200, { versions: { ko: 1 }, threads: [] }), [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang, code: "freeze_rev", line, args: {} }] } }) });
   }
 
   it("moves the cursor to the line of a blocker in this language", async () => {

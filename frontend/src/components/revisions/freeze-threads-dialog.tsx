@@ -17,6 +17,7 @@ interface FreezeThreadsDialogProps {
   threads: readonly ThreadView[]; // 안 닫힌 의견, 두 언어 모두 — 읽지 못했으면 빈 목록
   error: unknown; // 읽지 못한 까닭, 읽었으면 null
   keptLangs: readonly DocLang[]; // 저장하지 못해 남긴 글이 있는 언어
+  isAiUnread: boolean; // AI 번역 확인의 수를 읽지 못했다(막지 않는다)
   ai: FreezeAiNotice | null; // AI 번역 확인의 의심 · 안 본 짝 — 알리기만 한다(0인 것은 안 보임)
   onView?: () => void; // 의견 보기 — 갈 곳을 모르는 화면이면 없다
   onConfirm: () => void;
@@ -31,12 +32,12 @@ function describeThread(thread: ThreadView, lang: Lang, t: Translate): string {
   return `${who} — ${t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")}`;
 }
 
-export function FreezeThreadsDialog({ threads, error, keptLangs, ai, onView, onConfirm, onClose }: FreezeThreadsDialogProps) {
+export function FreezeThreadsDialog({ threads, error, keptLangs, ai, isAiUnread, onView, onConfirm, onClose }: FreezeThreadsDialogProps) {
   const t = useT();
   const [lang] = useLang();
   const count = threads.length;
   const isUnknown = error !== null;
-  let title = t("review.freeze.ai-title");
+  let title = t(ai ? "review.freeze.ai-title" : "review.freeze.ai-unread-title");
   if (isUnknown) title = t("review.freeze.unknown-title");
   else if (count > 0) title = t(count === 1 ? "review.freeze.title-1" : "review.freeze.title", { n: count });
   else if (keptLangs.length > 0) title = t("review.freeze.kept-title");
@@ -63,6 +64,11 @@ export function FreezeThreadsDialog({ threads, error, keptLangs, ai, onView, onC
     >
       <div className="flex flex-col gap-3 text-sm">
         {keptLangs.length > 0 ? <p data-testid="freeze-kept-text" className="text-warn">{t("review.freeze.kept", { langs: keptLangs.map((keptLang) => t(`lang.${keptLang}`)).join(", ") })}</p> : null}
+        {isAiUnread ? (
+          <p data-testid="freeze-ai-unread" className="text-warn">
+            {t("review.freeze.ai-unread")}
+          </p>
+        ) : null}
         {ai ? (
           <div data-testid="freeze-ai" className="flex flex-col gap-0.5">
             {ai.suspects > 0 ? (

@@ -30,11 +30,11 @@ interface AiBarProps {
 }
 
 /** 멈췄거나 못 하게 됐으면 얼마나 했는지 적지 않는다 — 끊긴 묶음이 들어갔을 수 있어 수가 틀릴 수 있다. 남은 수는 다시 읽은 만들기 단추에 있다 */
-function describeRun(run: AiRun, t: Translate): string | null {
+function describeRun(run: AiRun, state: AiState | null, t: Translate): string | null {
   if (run.status === "failed") return null; // 까닭이 아래에 있다
-  if (run.status === "stopped") return t("pairs.ai.stopped");
+  if (run.status === "stopped") return t(run.target.kind === "check" ? "pairs.ai.stopped-check" : "pairs.ai.stopped");
   const progress = t(`pairs.ai.progress.${run.target.kind}`, { done: countDone(run), total: run.total });
-  const unasked = run.target.kind === "check" ? run.failed.length : 0; // 답에 없어 안 본 채 남은 짝 — 다 본 것처럼 끝나지 않게
+  const unasked = run.target.kind === "check" ? (state?.check.unseen ?? 0) : 0; // 서버가 센 안 본 짝 — 답에 없었거나 그사이 글이 바뀐 것까지, 다 본 것처럼 끝나지 않게
   if (run.status === "done") return [progress, t("pairs.ai.done"), ...(unasked > 0 ? [t("pairs.ai.check-left", { n: unasked })] : [])].join(" · ");
   return isWaitingForRoom(run) ? `${progress} · ${t("rule.ai_busy")}` : progress;
 }
@@ -49,7 +49,7 @@ function readFailedText({ row, lang }: FailedRow): string {
 /** 번역 확인의 수 — 의심이 없는 짝에는 표시를 달지 않으니 본 수는 여기 머리에만 있다. AI가 꺼진 서버는 이미 있는 의심만 */
 function describeCheckSummary(state: AiState, t: Translate): string {
   const { suspects, seen, unseen } = state.check;
-  if (!state.is_on) return t("pairs.ai.check-summary-off", { suspects });
+  if (!state.is_on) return t("pairs.ai.check-summary-off", { suspects, unseen });
   return t("pairs.ai.check-summary", { suspects, seen, unseen });
 }
 
@@ -61,7 +61,8 @@ export function AiBar({ state, stateError, run, view, settleFailure, dismissFail
   const checkPlan = state?.is_on && state.can_check ? buildCheckPlan(state) : null;
   const hasPlan = checkPlan !== null || plans.some(({ plan }) => plan !== null);
   const hasCheckRun = run?.target.kind === "check";
-  const hasSummary = state !== null && !isRunning && (state.check.seen > 0 || state.check.suspects > 0 || (state.is_on && hasCheckRun));
+  // 읽기만 하는 사람 · 얼린 판은 본 짝이 0이어도 안 본 수가 있다. AI가 꺼졌으면 이미 있는 의심이 있을 때만
+  const hasSummary = state !== null && !isRunning && (state.is_on ? state.check.seen > 0 || state.check.suspects > 0 || state.check.unseen > 0 || hasCheckRun : state.check.suspects > 0);
   const skipped = state?.is_on && hasSummary ? listSkipped(state) : [];
   const isStateUnread = state === null && Boolean(stateError);
   const isEmpty = !hasPlan && draftCount === 0 && run === null && changedIds.length === 0 && settleFailure === null && dismissFailure === null && !isStateUnread && !hasSummary;
@@ -92,7 +93,7 @@ export function AiBar({ state, stateError, run, view, settleFailure, dismissFail
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p role="status" data-testid="pairs-ai-progress">
-          {run ? describeRun(run, t) : null}
+          {run ? describeRun(run, state, t) : null}
         </p>
         <p role="status" data-testid="pairs-ai-changed" className="order-last text-warn">
           {changedIds.length > 0 ? t("pairs.ai.changed", { n: changedIds.length }) : null}
@@ -103,9 +104,14 @@ export function AiBar({ state, stateError, run, view, settleFailure, dismissFail
           </Button>
         ) : null}
         {hasSummary && state ? (
-          <p data-testid="pairs-ai-check-summary" data-suspects={state.check.suspects}>
-            {describeCheckSummary(state, t)}
-          </p>
+          <>
+            <p role="status" data-testid="pairs-ai-check-summary" data-suspects={state.check.suspects}>
+              {describeCheckSummary(state, t)}
+            </p>
+            <p data-testid="pairs-ai-check-note" className="text-xs text-ink-3">
+              {t("pairs.ai.check-note")}
+            </p>
+          </>
         ) : null}
         {skipped.length > 0 ? (
           <Menu

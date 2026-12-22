@@ -77,6 +77,7 @@ export function usePairWork(revisionId: number): PairWork {
   const [settleFailure, setSettleFailure] = useState<SettleFailure | null>(null);
   const [closing, setClosing] = useState(NO_IDS);
   const [dismissFailure, setDismissFailure] = useState<unknown>(null);
+  const dismissQueue = useRef<Promise<void>>(Promise.resolve()); // 하나씩 보낸다 — 겹친 닫기의 낡은 수가 뒤에 와서 새 수를 덮지 않게
   const settleQueue = useRef<Promise<void>>(Promise.resolve()); // 하나씩 보낸다 — 답의 남은 수가 보낸 차례로 놓이게
   useRereadUntilReached(pairs);
   useRereadUntilReached(ai, { withFirst: true }); // AI 줄이 없는 것만 보고 화면을 다시 열 사람은 없다
@@ -135,7 +136,6 @@ export function usePairWork(revisionId: number): PairWork {
 
   // 의심을 닫는 사이 그 글이 바뀌었으면(404) · 판이 얼었으면(409) · 답이 끊겼으면 어느 쪽인지 모르니 모두 다시 읽는다. 쓰기가 아니라 last-saves에는 적지 않는다
   async function sendDismiss(checkId: number, isDismissed: boolean): Promise<void> {
-    setClosing((current) => new Set([...current, checkId]));
     setDismissFailure(null);
     try {
       const answer = await setPairCheckDismissed(checkId, isDismissed);
@@ -158,7 +158,9 @@ export function usePairWork(revisionId: number): PairWork {
     closing,
     dismissFailure,
     dismiss(checkId, isDismissed) {
-      if (!closing.has(checkId)) void sendDismiss(checkId, isDismissed);
+      if (closing.has(checkId)) return;
+      setClosing((current) => new Set([...current, checkId]));
+      dismissQueue.current = dismissQueue.current.then(() => sendDismiss(checkId, isDismissed));
     },
     startRun(plan) {
       startAnew();

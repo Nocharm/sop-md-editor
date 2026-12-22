@@ -52,12 +52,12 @@ export function PairSuspectNote({ blockId, index, suspect, canDismiss, isClosing
         {t(`pairs.suspect.verdict.${suspect.verdict}`)}
       </span>
       {words ? (
-        <span data-testid={`pairs-suspect-words-${index}`} className="min-w-0 font-medium [overflow-wrap:anywhere]">
+        <span data-testid={`pairs-suspect-words-${index}`} className="max-w-full min-w-0 font-medium [overflow-wrap:anywhere]">
           {words}
         </span>
       ) : null}
       {note ? (
-        <span data-testid={`pairs-suspect-note-${index}`} className="min-w-0 flex-1 text-ink-2 [overflow-wrap:anywhere]">
+        <span data-testid={`pairs-suspect-note-${index}`} className="min-w-0 flex-[1_1_16rem] text-ink-2 [overflow-wrap:anywhere]">
           {note}
         </span>
       ) : null}

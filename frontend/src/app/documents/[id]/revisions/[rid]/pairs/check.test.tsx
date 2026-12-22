@@ -136,7 +136,7 @@ describe("asking for the translation check", () => {
     const server = createCheckServer(ROWS(), ["b-1", "b-2", "b-3", "b-4"]);
     await openPage(server);
     expect(readTestId("pairs-ai-check")).toBe("Check translations 4");
-    expect(hasTestId("pairs-ai-check-summary")).toBe(false); // 아직 본 것이 없다
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen by AI 0 · Not seen 4"); // 본 것이 없어도 안 본 수는 머리에 보인다
 
     await clickTestId("pairs-ai-check");
     expect(server.pending.map((request) => request.blockIds.join("+"))).toEqual(["b-1+b-2", "b-3+b-4"]);
@@ -146,7 +146,7 @@ describe("asking for the translation check", () => {
     await answer(() => server.pending[0].answer({ "b-2": { en: "Do not", ko: "한다", note_en: "The meaning is reversed.", note_ko: "뜻이 반대입니다." } }));
     await answer(() => server.pending[0].answer());
     expect(readTestId("pairs-ai-progress")).toBe("Checked 4 / 4 · Finished.");
-    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 1 · Seen 4 · Not seen 0");
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 1 · Seen by AI 4 · Not seen 0");
     expect(hasTestId("pairs-ai-check")).toBe(false);
 
     // 의심이 없는 짝에는 아무 표시도 없다 — 본 짝도 안 본 짝처럼
@@ -154,8 +154,10 @@ describe("asking for the translation check", () => {
     expect([0, 2, 3].some((index) => hasTestId(`pairs-suspect-${index}`))).toBe(false);
     expect(readTestId("pairs-suspect-words-1")).toBe("“Do not” ≠ “한다”");
     expect(readTestId("pairs-suspect-note-1")).toBe("The meaning is reversed.");
-    expect(findTestId("pairs-suspect-1").textContent).toContain("Meaning may differ");
+    expect(findTestId("pairs-suspect-1").textContent).toContain("AI thinks the meaning differs");
     expect(findTestId("pairs-row-1").className).toContain("[border-left-style:dotted]");
+    expect(readTestId("pairs-ai-check-note")).toBe("A pair without a mark is not confirmed correct."); // 표시가 없는 짝이 맞다는 뜻이 아니다 — 요약 곁에 늘
+    expect(findTestId("pairs-ai-check-summary").getAttribute("role")).toBe("status"); // 화면 낭독기가 수를 듣는다
   });
 
   it("writes the reason in the language of the screen", async () => {
@@ -165,7 +167,7 @@ describe("asking for the translation check", () => {
     await openPage(server);
     expect(readTestId("pairs-suspect-note-0")).toBe("뜻이 반대입니다.");
     expect(readTestId("pairs-suspect-dismiss-0")).toBe("문제없음");
-    expect(readTestId("pairs-ai-check-summary")).toBe("의심 1 · 본 짝 1 · 안 본 짝 0");
+    expect(readTestId("pairs-ai-check-summary")).toBe("의심 1 · AI가 본 짝 1 · 안 본 짝 0");
   });
 
   it("stops and cuts the requests, and the pairs not asked stay unseen", async () => {
@@ -187,7 +189,7 @@ describe("asking for the translation check", () => {
     expect(readTestId("pairs-ai-error")).toBe("Only a draft can be changed.");
     expect(readTestId("pairs-ai-progress") ?? "").not.toContain("Finished");
     await answer(() => server.pending[0].answer());
-    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen 2 · Not seen 2");
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen by AI 2 · Not seen 2");
   });
 
   it("says that pairs which cannot be asked were left out, and why", async () => {
@@ -199,6 +201,28 @@ describe("asking for the translation check", () => {
     await clickTestId("pairs-ai-skipped");
     expect(readTestId("pairs-ai-skipped-same_text")).toBe("Both languages have the same text3");
     expect(readTestId("pairs-ai-skipped-draft")).toBe("An AI draft nobody has confirmed1");
+  });
+});
+
+describe("what the head says", () => {
+  it("tells the pairs not seen to someone who cannot ask, even when none was seen", async () => {
+    const server = createCheckServer(ROWS(), ["b-1", "b-2"]);
+    server.canCheck = false;
+    await openPage(server);
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen by AI 0 · Not seen 2");
+    expect(hasTestId("pairs-ai-check-note")).toBe(true);
+  });
+
+  it("counts the pairs left unseen by the server's number when a run ends, and words a stop for the check", async () => {
+    const server = createCheckServer(ROWS(), ["b-1", "b-2", "b-3", "b-4"]);
+    await openPage(server);
+    await clickTestId("pairs-ai-check");
+    await answer(() => server.pending[0].answer());
+    await answer(() => server.pending[0].refuse(409, "revision_not_draft"));
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen by AI 2 · Not seen 2");
+    await clickTestId("pairs-ai-check");
+    await clickTestId("pairs-ai-stop");
+    expect(readTestId("pairs-ai-progress")).toBe("Stopped. The pairs already checked stay.");
   });
 });
 
@@ -220,12 +244,36 @@ describe("closing a suspicion", () => {
     expect(findTestId("pairs-suspect-1").textContent).toContain("2026");
     expect(hasTestId("pairs-suspect-words-1")).toBe(false);
     expect(readTestId("pairs-count")).toBe("0 rows need a look");
-    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen 2 · Not seen 0");
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen by AI 2 · Not seen 0");
     expect(document.activeElement).toBe(findTestId("pairs-row-1")); // 누른 단추가 바뀌어도 글쇠가 그 행에서 이어진다
 
     await clickTestId("pairs-suspect-undo-1");
     expect(findTestId("pairs-row-1").dataset.suspect).toBe("open");
     expect(readTestId("pairs-count")).toBe("1 rows need a look");
+  });
+
+  it("sends two closings one after the other, so that an old count never lands on a new one", async () => {
+    const server = createCheckServer([makePairRow("b-1", { suspect: makeSuspect() }), makePairRow("b-2", { suspect: makeSuspect() })], []);
+    server.seen = 2;
+    const gates: (() => void)[] = [];
+    const sent: string[] = [];
+    for (const id of [1, 2]) {
+      const route = server.pairs.routes[`PATCH /api/ai/pair-checks/${id}`];
+      server.pairs.routes[`PATCH /api/ai/pair-checks/${id}`] = (init) =>
+        new Promise<Response>((resolve) => {
+          sent.push(String(id));
+          gates.push(() => resolve(route(init) as Response));
+        });
+    }
+    await openPage(server);
+    await clickTestId("pairs-suspect-dismiss-0");
+    await clickTestId("pairs-suspect-dismiss-1");
+    expect(sent).toEqual(["1"]);
+    await answer(() => gates[0]());
+    await settle();
+    expect(sent).toEqual(["1", "2"]);
+    await answer(() => gates[1]());
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 0 · Seen by AI 2 · Not seen 0");
   });
 
   it("goes to the suspect rows with Previous and Next", async () => {
@@ -253,7 +301,7 @@ describe("when AI is off, or the person can only read", () => {
     server.seen = 1;
     await openPage(server);
     expect(hasTestId("pairs-ai-check")).toBe(false);
-    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 1");
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 1 · Not seen 1");
     await clickTestId("pairs-suspect-dismiss-0");
     expect(findTestId("pairs-row-0").dataset.suspect).toBe("dismissed");
   });
@@ -266,6 +314,6 @@ describe("when AI is off, or the person can only read", () => {
     expect(findTestId("pairs-row-0").dataset.suspect).toBe("open");
     expect(hasTestId("pairs-suspect-dismiss-0")).toBe(false);
     expect(hasTestId("pairs-ai-check")).toBe(false);
-    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 1 · Seen 1 · Not seen 1"); // 안 본 짝은 권한과 상관없이 센 수
+    expect(readTestId("pairs-ai-check-summary")).toBe("Suspect 1 · Seen by AI 1 · Not seen 1"); // 안 본 짝은 권한과 상관없이 센 수
   });
 });

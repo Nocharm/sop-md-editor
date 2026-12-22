@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DocumentDetail, RevisionDetail } from "@/lib/api-documents";
 import { REREAD_RETRY_MS } from "@/lib/use-kept-resource";
+import { makeAiState } from "@/test-utils/pair-fixtures";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 
 import DocumentPage from "./page";
@@ -53,6 +54,7 @@ describe("DocumentPage — when the list is behind the server", () => {
     stubApi({
       "GET /api/me": () => json(200, ME),
       [DOCUMENT]: () => json(200, makeDocument(state)),
+      "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
       "POST /api/revisions/7/freeze": () => {
         state = "frozen";

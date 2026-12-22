@@ -81,6 +81,7 @@ describe("RevisionActions — freeze", () => {
   function recordSteps(answers: { freeze?: () => Response; flush?: () => { ok: true } | { ok: false; failure: unknown }; threads?: ThreadView[] } = {}) {
     const steps: string[] = [];
     stubApi({
+      [AI_STATE]: () => json(200, makeAiState()),
       [THREADS]: () => {
         steps.push("read comments");
         return giveThreads(answers.threads ?? [])();
@@ -121,7 +122,7 @@ describe("RevisionActions — freeze", () => {
         </>
       );
     }
-    stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
     await renderUi(<Host />);
     await clickTestId("revision-action-freeze");
     expect(seen).toEqual([false, true]);
@@ -129,7 +130,7 @@ describe("RevisionActions — freeze", () => {
 
   it("cannot be pressed twice while it freezes, and can be again after a refusal — and says so to the screen", async () => {
     let refuse: (response: Response) => void = () => {};
-    stubApi({ [THREADS]: giveThreads([makeThread(1)]), [FREEZE]: () => new Promise<Response>((resolve) => (refuse = resolve)) });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([makeThread(1)]), [FREEZE]: () => new Promise<Response>((resolve) => (refuse = resolve)) });
     const onBusy = vi.fn<(isBusy: boolean) => void>();
     const { view } = mountActions(["freeze"], { onBusy });
     await view;
@@ -193,6 +194,7 @@ describe("RevisionActions — freeze", () => {
 
   it("lists the blocking checks by language, line and text and jumps to the one that is picked", async () => {
     stubApi({
+      [AI_STATE]: () => json(200, makeAiState()),
       [THREADS]: giveThreads([]),
       [FREEZE]: () =>
         json(409, {
@@ -219,7 +221,7 @@ describe("RevisionActions — freeze", () => {
   });
 
   it("shows the server's reason when freezing is refused for another cause", async () => {
-    stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(409, { detail: { code: "revision_not_draft" } }) });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [FREEZE]: () => json(409, { detail: { code: "revision_not_draft" } }) });
     const { view } = mountActions(["freeze"]);
     await view;
     await clickTestId("revision-action-freeze");
@@ -237,7 +239,7 @@ describe("RevisionActions — comments still open when freezing", () => {
   ];
 
   it("asks first, counting the open comments of both languages, and freezes only after a yes", async () => {
-    const fetchMock = stubApi({ [THREADS]: giveThreads([...OPEN, makeThread(4, { state: "resolved" })]), [FREEZE]: () => json(200, makeRevision([])) });
+    const fetchMock = stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([...OPEN, makeThread(4, { state: "resolved" })]), [FREEZE]: () => json(200, makeRevision([])) });
     const { handlers, view } = mountActions(["freeze"]);
     await view;
     await clickTestId("revision-action-freeze");
@@ -259,7 +261,7 @@ describe("RevisionActions — comments still open when freezing", () => {
 
   it("does nothing on Cancel, and reads the comments again the next time", async () => {
     let threads = OPEN.slice(0, 1);
-    const fetchMock = stubApi({ [THREADS]: () => giveThreads(threads)(), [FREEZE]: () => json(200, makeRevision([])) });
+    const fetchMock = stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: () => giveThreads(threads)(), [FREEZE]: () => json(200, makeRevision([])) });
     const { handlers, view } = mountActions(["freeze"]);
     await view;
     await clickTestId("revision-action-freeze");
@@ -274,7 +276,7 @@ describe("RevisionActions — comments still open when freezing", () => {
   });
 
   it("says when the comments could not be read, and still lets the writer freeze", async () => {
-    const fetchMock = stubApi({ [THREADS]: () => json(500, { detail: "boom" }), [FREEZE]: () => json(200, makeRevision([])) });
+    const fetchMock = stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: () => json(500, { detail: "boom" }), [FREEZE]: () => json(200, makeRevision([])) });
     const { handlers, view } = mountActions(["freeze"], { onViewThreads: vi.fn() });
     await view;
     await clickTestId("revision-action-freeze");
@@ -287,7 +289,7 @@ describe("RevisionActions — comments still open when freezing", () => {
   });
 
   it("goes to the comments instead, when the screen can show them", async () => {
-    stubApi({ [THREADS]: giveThreads(OPEN) });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads(OPEN) });
     const onViewThreads = vi.fn<(open: readonly ThreadView[]) => void>();
     const { handlers, view } = mountActions(["freeze"], { onViewThreads });
     await view;
@@ -301,6 +303,7 @@ describe("RevisionActions — comments still open when freezing", () => {
   it("lists a few of many and still shows the blocking checks after a yes", async () => {
     const many = Array.from({ length: 7 }, (_, index) => makeThread(index + 1));
     stubApi({
+      [AI_STATE]: () => json(200, makeAiState()),
       [THREADS]: giveThreads(many),
       [FREEZE]: () => json(409, { detail: { code: "checks_blocking", issues: [{ lang: "ko", code: "freeze_rev", line: 0, args: {} }] } }),
     });
@@ -319,7 +322,7 @@ describe("RevisionActions — text that was never saved when freezing", () => {
   const KOREAN = buildKeptTextKey("dev.admin", 7, "ko"); // 인증 층 밖의 사람은 고른 dev 사용자
 
   it("asks first, naming the languages it is in, and freezes only after a yes", async () => {
-    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    const fetchMock = stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
     for (const key of [KOREAN, buildKeptTextKey("dev.admin", 7, "en")]) keepText(key, "친 글\n");
     const { handlers, view } = mountActions(["freeze"], { onViewThreads: vi.fn() }); // flush 없이 — 판 목록에서 얼릴 때처럼
     await view;
@@ -336,7 +339,7 @@ describe("RevisionActions — text that was never saved when freezing", () => {
 
   it("says it together with the open comments, or that they could not be read", async () => {
     let answer = giveThreads([makeThread(1)]);
-    stubApi({ [THREADS]: () => answer() });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: () => answer() });
     keepText(KOREAN, "친 글\n");
     const { view } = mountActions(["freeze"]);
     await view;
@@ -351,7 +354,7 @@ describe("RevisionActions — text that was never saved when freezing", () => {
   });
 
   it("does not ask about another revision, or about someone else's text", async () => {
-    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    const fetchMock = stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
     for (const key of [buildKeptTextKey("dev.admin", 8, "ko"), buildKeptTextKey("qa.lead", 7, "ko")]) keepText(key, "친 글\n");
     const { view } = mountActions(["freeze"]);
     await view;
@@ -360,7 +363,7 @@ describe("RevisionActions — text that was never saved when freezing", () => {
   });
 
   it("waits for the save that was sent on leaving the other language, and asks nothing when that got in", async () => {
-    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
+    const fetchMock = stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [FREEZE]: () => json(200, makeRevision([])) });
     let endLeaving: () => void = () => {};
     keepText(KOREAN, "친 글\n");
     trackLastSave(7, "ko", new Promise<void>((resolve) => (endLeaving = resolve)));
@@ -469,7 +472,7 @@ describe("RevisionActions — when the screen may be behind the server", () => {
 
   it.each(PRESS)("reads the revision again when only the answer was lost, for the server may have done it: %s", async (action, key, press) => {
     let presses = 0;
-    stubApi({ [THREADS]: giveThreads([]), [key]: () => ((presses += 1) === 1 ? json(504, {}) : Promise.reject(new TypeError("network down"))) });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [key]: () => ((presses += 1) === 1 ? json(504, {}) : Promise.reject(new TypeError("network down"))) });
     const { handlers, view } = mountActions([action]);
     await view;
     await press();
@@ -483,7 +486,7 @@ describe("RevisionActions — when the screen may be behind the server", () => {
   const REFUSED: Record<RevisionAction, string> = { freeze: "revision_not_draft", unfreeze: "not_frozen", publish: "not_frozen", open_next: "revision_open" };
 
   it.each(PRESS)("reads it again when the server says the revision is past that already: %s", async (action, key, press) => {
-    stubApi({ [THREADS]: giveThreads([]), [key]: () => json(409, { detail: { code: REFUSED[action] } }) });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [key]: () => json(409, { detail: { code: REFUSED[action] } }) });
     const { handlers, view } = mountActions([action]);
     await view;
     await press();
@@ -492,7 +495,7 @@ describe("RevisionActions — when the screen may be behind the server", () => {
   });
 
   it.each(PRESS)("does not when the server said no for another reason: %s", async (action, key, press) => {
-    stubApi({ [THREADS]: giveThreads([]), [key]: () => json(403, { detail: { code: "not_allowed" } }) });
+    stubApi({ [AI_STATE]: () => json(200, makeAiState()), [THREADS]: giveThreads([]), [key]: () => json(403, { detail: { code: "not_allowed" } }) });
     const { handlers, view } = mountActions([action]);
     await view;
     await press();
@@ -571,14 +574,43 @@ describe("RevisionActions — what the AI translation check found when freezing"
     expect(hasTestId("freeze-ai-unseen")).toBe(false);
   });
 
-  it("does not ask at all when there is nothing to tell, or when the numbers could not be read", async () => {
+  it("does not ask at all when there is nothing to tell", async () => {
     const { fetchMock } = await askToFreeze(makeAiState([], { check: { ...CHECK, suspects: 0, unseen: 0 } }));
     expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
     expect(listCalls(fetchMock)).toContain(FREEZE);
   });
 
-  it("freezes without a word about AI when its numbers cannot be read", async () => {
-    const { fetchMock } = await askToFreeze(null);
+  it("says it could not read the numbers, as it does for the comments, and still lets the person freeze", async () => {
+    const { fetchMock, handlers } = await askToFreeze(null);
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.ai-unread-title"]);
+    expect(readTestId("freeze-ai-unread")).toBe("Could not read the numbers of the AI translation check. You can still freeze.");
+    expect(listCalls(fetchMock)).not.toContain(FREEZE);
+    await clickTestId("freeze-open-threads-confirm");
+    expect(listCalls(fetchMock)).toContain(FREEZE);
+    expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not hold the freeze longer than five seconds for an answer that does not come", async () => {
+    stubApi({ [THREADS]: giveThreads([]), [AI_STATE]: () => new Promise<Response>(() => undefined), [FREEZE]: () => json(200, makeRevision([])) });
+    const { view } = mountActions(["freeze"]);
+    await view;
+    vi.useFakeTimers(); // 그리고 난 뒤에 — 그리기가 타이머로 기다린다
+    try {
+      await act(async () => findTestId("revision-action-freeze").click());
+      await act(async () => vi.advanceTimersByTimeAsync(4_999));
+      expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(hasTestId("freeze-ai-unread")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says nothing about a revision with one language — there is nothing to check", async () => {
+    const fetchMock = stubApi({ [THREADS]: giveThreads([]), [AI_STATE]: () => json(409, { detail: { code: "pairs_need_two_langs" } }), [FREEZE]: () => json(200, makeRevision([])) });
+    const { view } = mountActions(["freeze"]);
+    await view;
+    await clickTestId("revision-action-freeze");
     expect(hasTestId("freeze-open-threads-dialog")).toBe(false);
     expect(listCalls(fetchMock)).toContain(FREEZE);
   });
