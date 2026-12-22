@@ -19,6 +19,7 @@ from app.documents.models import Document, Revision, RevisionSource
 from app.documents.service import SourceMeta, add_snapshot, load_document, record_event
 from app.documents.service import list_addable_langs as list_addable_langs  # 판정은 service 한 곳(add_source가 쓴다) — 화면 쪽은 lifecycle로 부른다
 from app.errors import raise_rule
+from app.pairs import PairSide, check_pairs
 from app.pdf.service import delete_stored_pdfs, store_revision_pdf, typeset_revision
 from app.sysadmin import is_sysadmin
 from app.templates.service import get_active_rule_set
@@ -80,16 +81,17 @@ async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str
     document = await load_document(session, revision.document_id)
     checked: list[_CheckedSource] = []
     for source in sources:
-        ctx = await load_source_context(session, revision, source.lang)
+        ctx = await load_source_context(session, revision, source.lang, with_partner=False)  # 얼림은 캐시 없이 — 짝 검사는 아래에서 잠근 채 읽은 두 글로
         parsed, tree, issues = await run_in_threadpool(_check_source, source.source, ctx)  # 긴 원문의 해석 · 검사가 다른 요청을 막지 않게
         checked.append(_CheckedSource(source, source.version, parsed, tree, issues))
+    pair_issues = await run_in_threadpool(_check_pair_sides, checked)
     previous = await _load_previous_revision(session, revision)
     taken = await _load_taken_doc_nos(session, document, {item.parsed.front_matter.get("doc_no", "").strip() for item in checked})
     blocking = [
         {"lang": item.row.lang, "code": issue.code, "line": issue.line, "args": dict(issue.args)}
         for item in checked
         for issue in sorted(
-            [*item.issues, *check_freeze_extras({item.row.lang: item.parsed}, document=document, previous=previous, taken_doc_nos=taken)],
+            [*item.issues, *pair_issues.get(item.row.lang, []), *check_freeze_extras({item.row.lang: item.parsed}, document=document, previous=previous, taken_doc_nos=taken)],
             key=lambda issue: issue.line,
         )
         if issue.severity == "block"
@@ -249,6 +251,14 @@ async def _ensure_versions_unchanged(session: AsyncSession, revision_id: int, ch
     if moved_on is not None:
         await session.rollback()  # 바꾼 판 상태를 버린다 — 되돌린 뒤에는 ORM 행을 건드리지 않는다(만료되어 다시 읽으려 한다)
         raise_rule(409, "version_conflict", current_version=moved_on)
+
+
+def _check_pair_sides(checked: Sequence[_CheckedSource]) -> dict[str, list[Issue]]:
+    """원문이 둘이면 서로를 짝 검사 — 한 언어뿐이면 돌리지 않는다(D25)."""
+    if len(checked) != 2:
+        return {}
+    sides = [PairSide(item.row.lang, item.parsed, item.tree) for item in checked]
+    return {sides[0].lang: check_pairs(sides[0], sides[1]), sides[1].lang: check_pairs(sides[1], sides[0])}
 
 
 def _check_source(text: str, ctx: SourceContext) -> tuple[ParsedDocument, DocTree, list[Issue]]:

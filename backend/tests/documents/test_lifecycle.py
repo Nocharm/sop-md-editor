@@ -339,3 +339,40 @@ def test_unfreeze_requires_reason(client: TestClient) -> None:
     assert unfreeze["payload"] == {"reason": "EQUIS 반려 — 3장 고침", "pdf_sha256": freeze["payload"]["pdf_sha256"]}
     base = get_source(client, ids, "qa.member")["version"]
     assert put_source(client, ids, "qa.member", build_clean_source(doc_no, body="고친 글\n"), base=base).status_code == 200
+
+
+def make_translated_pair(client: TestClient) -> tuple[DocIds, str]:
+    """두 언어가 모두 템플릿을 지키는 판 — 영어 쪽은 복사본의 장 이름만 영어로 바꾼 것(D23)."""
+    ids, _ = create_clean_revision(client)
+    assert client.post(f"/api/revisions/{ids.revision_id}/sources", headers=as_user("qa.member"), json={"lang": "en"}).status_code == 201
+    en = get_source(client, ids, "qa.member", "en")
+    names = {"목적": "Purpose", "적용 범위": "Scope", "책임": "Responsibilities", "절차": "Procedures"}
+    text = en["source"]
+    for ko_name, en_name in names.items():
+        text = text.replace(f" {ko_name} {{#", f" {en_name} {{#")
+    response = put_source(client, ids, "qa.member", text, base=en["version"], lang="en")
+    assert response.status_code == 200, response.text
+    return ids, get_source(client, ids, "qa.member", "en")["source"]
+
+
+def test_freeze_is_blocked_by_a_missing_pair(client: TestClient) -> None:
+    ids, en = make_translated_pair(client)
+    version = get_source(client, ids, "qa.member", "en")["version"]
+    put_source(client, ids, "qa.member", en + "\nAn extra paragraph.\n", base=version, lang="en")
+
+    r = post_freeze(client, ids.revision_id, "qa.member")
+
+    assert read_code(r) == (409, "checks_blocking")
+    missing = [issue for issue in r.json()["detail"]["issues"] if issue["code"] == "pair_missing"]
+    assert [issue["lang"] for issue in missing] == ["ko"] and missing[0]["args"] == {"lang": "en"}
+    assert get_revision(client, ids.revision_id)["state"] == "draft"
+
+
+def test_pair_warnings_do_not_block_freeze(client: TestClient) -> None:
+    ids, en = make_translated_pair(client)
+    version = get_source(client, ids, "qa.member", "en")["version"]
+    put_source(client, ids, "qa.member", en.replace("±0.5%", "±0.9%"), base=version, lang="en")
+
+    r = post_freeze(client, ids.revision_id, "qa.member")
+
+    assert r.status_code == 200, r.text
