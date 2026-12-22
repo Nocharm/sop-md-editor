@@ -74,6 +74,15 @@ services:
       MAIL_DOMAIN: ${MAIL_DOMAIN:-}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
       REVIEW_DIGEST_MINUTES: ${REVIEW_DIGEST_MINUTES:-30}
+      # 사내 AI 모델(sop-archivist와 같은 이름) — 켜짐 · 주소 · 모델이 맞아야 켜진다. bool · int는 빈 글 폴백
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_TOKEN: ${AI_API_TOKEN:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_ENDPOINTS: ${AI_ENDPOINTS:-}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-120}
+      AI_MAX_TOKENS: ${AI_MAX_TOKENS:-8000}
+      AI_MAX_CONCURRENCY: ${AI_MAX_CONCURRENCY:-2}
     volumes:
       # db-backup 사이드카와 같은 호스트 폴더 — 관리 화면의 백업 목록 · 받기. 읽기 전용: backend는 덤프를 지우거나 고치지 않는다
       # ("Back up now" 요청은 DB 줄로 보낸다). 개발 스택에는 사이드카가 없어 빈 폴더가 붙고, 화면은 "사이드카 없음"을 보인다(.alive가 없다)

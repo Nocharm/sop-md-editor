@@ -2,6 +2,7 @@
 # 출처: sop-archivist backend/app/main.py (2026-12-21 복사 후 수정)
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 
@@ -9,6 +10,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.ai import admin_router as ai_admin_router
+from app.ai.usage import purge_old_calls
 from app.checks import flowcharts as flowcharts_router
 from app.checks import router as checks_router
 from app.db import SessionLocal, engine, run_migrations
@@ -29,6 +32,9 @@ from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
 
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Alembic env.py가 asyncio.run을 쓰므로 실행 중인 루프를 막지 않게 스레드에서 돌린다.
@@ -39,6 +45,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             await seed_dev_directory(session)
     async with SessionLocal() as session:
         await seed_default_rule_sets(session)
+    # AI 호출 기록 30일 지나면 지우기 — 줄을 쓸 때도 6시간마다 지운다(usage.py). 못 지워도 기동은 계속
+    try:
+        await purge_old_calls()
+    except Exception as exc:  # noqa: BLE001 -- 묵은 기록 정리가 기동을 막지 않게(다음 줄 쓸 때 다시)
+        logger.warning("AI call purge failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
     # HR 밤 맞추기 — HR_SYNC_ENABLED와 웹훅 주소 · 키가 함께일 때만(관리자 미리 보기 · 지금 맞추기는 켬 없이도 된다)
     hr_task = asyncio.create_task(run_hr_sync_loop()) if settings.is_hr_auto_sync_on() else None
     # 메일 보내기 — 메일이 설정됐을 때만(꺼져 있으면 쌓인 줄은 skipped로 남는다)
@@ -72,6 +83,7 @@ app.include_router(flowcharts_router.router)
 app.include_router(pairs_router.router)
 app.include_router(pdf_router.router)
 app.include_router(review_router.router)
+app.include_router(ai_admin_router.router)
 
 
 @app.exception_handler(RequestValidationError)
