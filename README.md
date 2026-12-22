@@ -22,6 +22,7 @@
 ```
 backend/    FastAPI · SQLAlchemy(async) · Alembic · 방언 파서 · Typst PDF
 frontend/   Next.js · React · Tailwind · CodeMirror 6
+desktop/    윈도우 앱(Electron 45) — 서버를 여는 설치 프로그램 · 로그인 한 번 · 서명 확인 업데이트([`desktop/README.md`](desktop/README.md))
 nginx/      앞단 프록시(/api → backend, 나머지 → frontend)
 ci/         배포 스크립트 · 가드 시험(사내 GitLab 파이프라인이 부른다)
 docs/       설계 · 계획 · 배포 · 교훈
