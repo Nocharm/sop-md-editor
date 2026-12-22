@@ -249,7 +249,7 @@ def test_a_table_with_only_a_header_row_stays_a_table() -> None:
 def test_the_draft_comes_back_from_the_child_process() -> None:
     data = build_shapes()["SHAPE_2_auto_number_interleaved.docx"]
 
-    outcome = run_word_worker_sync(data, target=convert_module.convert_word, allowed_modules=("app.word.draft",), splitter=None)
+    outcome = run_word_worker_sync(data)
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
     assert isinstance(outcome.value, ImportDraft)

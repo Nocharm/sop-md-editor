@@ -92,13 +92,14 @@ def test_hr_response_cap_leaves_room_in_the_backend_memory_limit() -> None:
 
 
 def test_word_import_result_caps_leave_room_in_the_backend_memory_limit() -> None:
-    # 격리 자식이 보낸 구조(풀면 바이트의 약 16배)와 그림 바이트가 부모(backend)에 함께 올라온다 — 상한 안의 문서 하나가 OOM으로 backend를 죽이지 않게 절반 안
+    # 격리 자식이 보낸 머리 JSON(풀면 바이트의 몇 배)과 그림 바이트가 부모(backend)에 함께 올라온다 — 상한 안의 문서 하나가 OOM으로 backend를 죽이지 않게 절반 안
     from app.word.types import MAX_IMAGE_BYTES
-    from app.word.worker import MAX_STRUCTURE_BYTES, STRUCTURE_MEMORY_FACTOR
+    from app.word.worker import META_MEMORY_FACTOR, MAX_META_BYTES
 
     limit = read_memory_bytes(load_compose()["services"]["backend"]["deploy"]["resources"]["limits"]["memory"])
-    needed = MAX_STRUCTURE_BYTES * STRUCTURE_MEMORY_FACTOR + MAX_IMAGE_BYTES
-    assert needed <= limit // 2, "lower MAX_STRUCTURE_BYTES (app/word/worker.py) or MAX_IMAGE_BYTES (app/word/types.py), or raise the backend memory limit"
+    # 꼴을 보고 JSON 사전을 버린 뒤에야 그림을 받으므로 둘은 겹치지 않는다 — 따로 센다
+    assert MAX_META_BYTES * META_MEMORY_FACTOR <= limit // 2, "lower MAX_META_BYTES (app/word/worker.py) or raise the backend memory limit"
+    assert MAX_IMAGE_BYTES <= limit // 2, "lower MAX_IMAGE_BYTES (app/word/types.py) or raise the backend memory limit"
 
 
 def test_nginx_gives_the_hr_sync_routes_time_for_both_feeds() -> None:

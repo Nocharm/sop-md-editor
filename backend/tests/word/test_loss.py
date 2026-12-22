@@ -597,3 +597,33 @@ def test_pictures_over_the_old_32_mib_cap_are_read_when_the_file_itself_is_small
     tree = read_word(data)
 
     assert [i.size for i in tree.images] == [len(m) for m in media.values()]
+
+
+def test_a_field_code_is_cut_after_adding_so_one_huge_piece_cannot_exceed_the_cap() -> None:
+    from app.word import reader as reader_module
+
+    huge = " HYPERLINK \"https://intra.example/sop\" " + "x" * 100_000
+    link = fc("begin") + instr(huge) + fc("separate") + f.run("규정") + fc("end")
+
+    tree = read_body(para(link, f.run(" 뒤")))
+
+    assert [(r.text, r.href) for r in inline_runs(tree)] == [("규정", "https://intra.example/sop"), (" 뒤", None)]  # type: ignore[union-attr]
+    stack = reader_module._FieldStack()
+    stack.begin(None)
+    stack.add_code("y" * 100_000)
+    stack.add_code("z" * 10)
+    assert len(stack.items[0].code) == reader_module.MAX_FIELD_CODE_CHARS
+
+
+def test_the_hyperlink_address_is_read_once_per_field_not_per_result_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.word import reader as reader_module
+
+    calls = []
+    real = reader_module._read_hyperlink_target
+    monkeypatch.setattr(reader_module, "_read_hyperlink_target", lambda code: calls.append(code) or real(code))
+    results = "".join(f.run(f"조각{n} ", "<w:b/>" if n % 2 else "") for n in range(200))
+
+    tree = read_body(para(fc("begin"), instr(' HYPERLINK "https://intra.example/sop" '), fc("separate"), results, fc("end")))
+
+    assert len(calls) == 2  # 나무 읽기 한 번 + 누락 대조용 글 모으기 한 번 — 결과 run(200개)마다 다시 읽지 않는다
+    assert {r.href for r in inline_runs(tree)} == {"https://intra.example/sop"}  # type: ignore[union-attr]
