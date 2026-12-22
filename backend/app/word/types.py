@@ -20,6 +20,7 @@ MAX_XML_DEPTH = 200  # XML 요소 겹침 깊이 — 파이썬 재귀(약 1000틀
 MAX_XML_ELEMENTS = 1_500_000  # XML 부분 하나의 요소 수 — 나무가 메모리 한도(1 GiB) 안에서 지어지게(칸 10만 개 문서 ≈ 80만)
 MAX_IMAGE_BYTES = MAX_UNZIPPED_BYTES  # 읽어 나무에 싣는 그림 바이트의 합 — 풀린 합 한도 안이면 25 MiB 파일이 이것으로 거절되지 않는다(부모 메모리는 worker의 STRUCTURE 상한과 합쳐 맞춘다)
 MAX_TREE_NODES = 250_000  # 나무의 문단 + 칸 + 글 안 조각 수 — 구조 피클(약 60바이트/노드, worker.MAX_STRUCTURE_BYTES 16 MiB)이 한도 안에 들게 자식이 먼저 거절한다
+MAX_SOURCE_CHARS = 500_000  # 언어 하나의 원문 글자 수(D19) — app.text_input.MAX_SOURCE_CHARS와 같다(넘는 원문은 만들어도 저장하지 못한다)
 MAX_PATH_CHARS = 500  # 문단 · 표의 xml 경로 길이 — 깊이 겹친 문서에서 문단마다 긴 글이 곱으로 불지 않게
 MAX_STYLE_NAME_CHARS = 100
 MAX_HREF_CHARS = 2048
@@ -38,7 +39,7 @@ NOT_DOCX = "not_docx"  # zip이지만 word/document.xml이 없다
 INVALID_FORMAT = "invalid_format"  # 부분이 없거나 항목이 깨졌다
 INVALID_XML = "invalid_xml"  # XML이 아니거나 DTD가 있다(what = "dtd")
 ALT_CHUNK = "alt_chunk"  # 다른 문서를 끼운 altChunk
-TOO_LARGE = "too_large"  # 한도를 넘었다(what = file | part | images | elements)
+TOO_LARGE = "too_large"  # 한도를 넘었다(what = file | part | images | elements | nodes | source)
 TOO_DEEP = "too_deep"  # 요소가 너무 깊이 겹쳤다
 
 
@@ -67,6 +68,7 @@ class WordLimits:
     max_xml_elements: int = MAX_XML_ELEMENTS
     max_image_bytes: int = MAX_IMAGE_BYTES
     max_tree_nodes: int = MAX_TREE_NODES
+    max_source_chars: int = MAX_SOURCE_CHARS
 
 
 # --- 글 안(인라인) 조각 ---

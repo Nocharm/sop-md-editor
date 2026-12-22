@@ -1,4 +1,4 @@
-"""app/word의 규칙을 소스로 막는다 — stdlib만 들이기 · XML 읽기는 parse_xml 하나 · zip 열기는 open_package 하나 · 피클 · 동적 import는 worker만 · 자료형은 frozen."""
+"""app/word의 규칙을 소스로 막는다 — stdlib · 방언만 들이기 · XML 읽기는 parse_xml 하나 · zip 열기는 open_package 하나 · 피클 · 동적 import는 worker만 · 자료형은 frozen."""
 
 import ast
 import dataclasses
@@ -10,8 +10,8 @@ import pytest
 from app.word import types
 
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "app" / "word"
-# W2가 app.dialect · 흐름도 모듈을 쓰게 되면 여기에 더한다(그때까지는 stdlib와 자기 자신뿐)
-ALLOWED_APP_PREFIXES = ("app.word",)
+# 방언 원문을 쓰고 되읽는 층(W2)은 방언 핵심까지만 들인다 — 그것도 순수하다. W4가 흐름도 모듈을 쓰게 되면 여기에 더한다
+ALLOWED_APP_PREFIXES = ("app.word", "app.dialect")
 BANNED_MODULES = ("xml.dom", "xml.sax", "xml.etree.cElementTree", "lxml", "defusedxml", "xmlrpc", "marshal", "shelve")
 # 이름을 바꿔 들이는 길(from … import parse as p, ZipFile as Z)까지 import 자리에서 막는다 — 호출 이름만 보면 별명에 속는다
 WATCHED_MODULES = ("xml.etree.ElementTree", "xml.etree", "xml.parsers", "xml.parsers.expat", "zipfile")
@@ -46,7 +46,7 @@ def find_violations(source: str, filename: str) -> list[str]:
             elif top in ("pickle", "importlib") and (filename, top) not in ALLOWED_IMPORTS:
                 found.append(f"{filename}: imports {name} — 피클 · 동적 import는 worker.py의 허용 목록 풀기만")
             elif top not in sys.stdlib_module_names and not name.startswith(ALLOWED_APP_PREFIXES):
-                found.append(f"{filename}: imports {name} — app/word는 stdlib와 app.word만 들인다")
+                found.append(f"{filename}: imports {name} — app/word는 stdlib · app.word · app.dialect만 들인다")
             if filename != "package.py" and name in ONLY_IN_PACKAGE:
                 found.append(f"{filename}: imports {name} — expat은 package.py의 훑기만")
         if isinstance(node, ast.ImportFrom) and (node.module or "") in WATCHED_MODULES and filename != "package.py":
@@ -84,6 +84,7 @@ def test_app_word_follows_its_source_rules() -> None:
         "import xml.dom.minidom\n",
         "import requests\n",
         "from app.settings import settings\n",
+        "from app.pdf.glyphs import load_font_coverage\n",
         "from xml.etree import ElementTree as ET\ndef read(x):\n    ET.fromstring(x)\n",
         "from xml.etree import ElementTree as ET\ndef read(x):\n    ET.parse(x)\n",
         "from xml.etree.ElementTree import parse\n",
