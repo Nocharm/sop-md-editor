@@ -93,7 +93,8 @@ class ReviewThread(Base):
     suggestion_text: Mapped[str | None] = mapped_column(Text, default=None)  # 고침 제안만 — 빈 글은 지우자는 제안
     is_applied: Mapped[bool] = mapped_column(Boolean, default=False)  # resolved 가운데 "반영함"으로 닫음
     origin_thread_id: Mapped[int | None] = mapped_column(ForeignKey("review_threads.id", ondelete="SET NULL"), index=True, default=None)  # 따라 고칠 것만 — 받은 의견
-    # 받은 제안만 — 넣은 글의 닻과 그 자리의 원문 조각 전 · 후(app/review/anchors.py AppliedSuggestion). 받기를 취소하면 비운다
+    # 받은 제안만 — 넣은 글의 닻과 그 자리의 원문 조각 전 · 후(app/review/anchors.py AppliedSuggestion), 그 옆 "covered"는 그 고침에 덮여 낡은 다른 의견의
+    # {의견 id: 자리}(CarriedAnchor.covered_at) — 받기를 취소하면 제자리로 되돌리고 비운다
     applied: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

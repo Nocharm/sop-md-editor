@@ -172,6 +172,54 @@ def test_an_edit_on_the_accepted_text_stops_the_undo(client: TestClient) -> None
     assert (get_thread(client, ids, thread["id"])["state"], get_thread(client, ids, thread["id"])["anchor"]["state"]) == ("accepted", "stale")
 
 
+def test_two_suggestions_on_one_number_do_not_add_up(client: TestClient) -> None:
+    """"5"에 "50"과 "45"를 제안했다 — 하나를 받은 뒤 나머지까지 받아 "450분"이 되면 안 된다. 취소하면 나머지도 다시 받을 수 있다 — 그 사이 같은 문단의
+    다른 제안을 받았어도."""
+    ids = make_review(client)
+    original = read_text(client, ids)
+    first, second, beside = suggest(client, ids, "5", "50", nth=1), suggest(client, ids, "5", "45", nth=1), suggest(client, ids, "섞는다", "젓는다")
+    accepted = write_source(client, ids, first["id"], "accept")
+
+    covered = get_thread(client, ids, second["id"])
+    refused = post_accept(client, second, accepted["version"])
+    write_source(client, ids, beside["id"], "accept")
+    write_source(client, ids, first["id"], "unaccept")
+    back = get_thread(client, ids, second["id"])
+    write_source(client, ids, second["id"], "accept")
+
+    assert (covered["anchor"]["state"], covered["apply_blocked"], covered["actions"]) == ("stale", "stale", ["reject", "resolve", "reply"])
+    assert read_refusal(refused) == (409, {"code": "review_cannot_apply", "reason": "stale"})
+    assert back["anchor"] == second["anchor"] and read_text(client, ids) == original.replace("5분", "45분").replace("섞는다", "젓는다")
+
+
+def test_a_deletion_is_undone_after_the_number_beside_it_changed(client: TestClient) -> None:
+    ids = make_review(client, REVIEW_SOURCE.replace("정제수로 3회", "정제수로 꼭 3회"))
+    original = read_text(client, ids)
+    deleted, changed = suggest(client, ids, "꼭 ", "", "b-p002"), suggest(client, ids, "3회", "5회", "b-p002")
+    for thread in (deleted, changed):
+        write_source(client, ids, thread["id"], "accept")
+
+    write_source(client, ids, deleted["id"], "unaccept")
+
+    assert read_text(client, ids) == original.replace("3회", "5회")
+
+
+def test_undoing_in_any_order_never_mixes_two_numbers(client: TestClient) -> None:
+    ids = make_review(client)
+    original = read_text(client, ids)
+    first = suggest(client, ids, "5", "15", nth=1)
+    write_source(client, ids, first["id"], "accept")
+    second = suggest(client, ids, "15", "150")
+    version = write_source(client, ids, second["id"], "accept")["version"]
+
+    refused = call_thread(client, first["id"], "unaccept", version=version)
+    for thread in (second, first):
+        write_source(client, ids, thread["id"], "unaccept")
+
+    assert read_refusal(refused) == (409, {"code": "review_unaccept_changed"})  # "150"의 "15"만 빼면 "50분"이 된다
+    assert read_text(client, ids) == original
+
+
 def test_a_save_that_lands_first_wins(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """sqlite에는 FOR UPDATE가 없다 — 읽은 뒤 끼어든 저장은 저장 길의 조건부 UPDATE가 잡고, 의견도 그대로 열려 있다."""
     ids = make_review(client)

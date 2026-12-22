@@ -2,11 +2,11 @@
 모두 판부터 잠그고(저장 · 얼림과 같은 차례) 그 아래에서 의견을 다시 읽어 판정한다. 할 수 있는지는 access 목록 하나로 보고, 거절 코드는 그 까닭이다.
 받기 · 받기 취소만 원문을 쓴다 — 저장과 같은 잠금 · 가드 · 쓰기(documents.service)를 그대로 지난다. 원문을 해석하는 일은 스레드에서 한다."""
 
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass, fields, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from os.path import commonprefix
-from typing import Any, Literal, NoReturn
+from typing import Literal, NoReturn
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
@@ -24,12 +24,14 @@ from app.review.anchors import (
     Anchor,
     AppliedSuggestion,
     ApplyFailure,
+    CarriedAnchor,
     SourceChange,
     apply_suggestion,
     build_anchor,
     capture_selection,
     carry_anchor,
     is_same_suggestion,
+    restore_anchor,
     revert_suggestion,
 )
 from app.review.blocks import ReviewSource, build_review_source
@@ -38,6 +40,7 @@ from app.review.models import NoticeKind, ReviewMessage, ReviewThread, ThreadSta
 from app.review.notices import record_notice
 
 ANCHOR_FIELDS = tuple(field.name for field in fields(Anchor))  # 닻의 모든 칸 — review_threads에 같은 이름의 칸이 있다
+APPLIED_FIELDS = tuple(field.name for field in fields(AppliedSuggestion))  # review_threads.applied의 칸 — 그 옆에 "covered"(그 제안에 덮인 다른 의견)가 있다
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,15 @@ class AppliedChange:
     version: int
     saved_at: datetime
     review: ReviewSource  # 고친 뒤 — 응답이 다시 해석하지 않게
+
+
+@dataclass(frozen=True)
+class _CarryQuery:
+    """바뀐 글로 옮길 닻 하나 — 스레드로 넘긴다."""
+
+    anchor: Anchor
+    deleted: str  # 받은 제안이 글을 지웠으면 그 지운 글
+    covered_at: int | None  # 취소하는 제안에 덮였던 닻이면 그때 적어 둔 자리
 
 
 async def create_thread(
@@ -165,15 +177,17 @@ async def accept_suggestion(session: AsyncSession, *, thread_id: int, actor: str
     before, change = await run_in_threadpool(_try_accept, source.source, read_anchor(thread), suggestion_text)
     if isinstance(change, str):
         raise_rule(409, "review_cannot_apply", reason=change)
-    applied = await _write_change(session, revision, source, actor, before, change)
+    if change.applied is None:
+        raise RuntimeError(f"accepted change of review thread {thread.id} has no applied record")
+    result = await _write_change(session, revision, source, actor, before, change)
+    covered = await _carry_anchors(session, thread, before, change, covered={})
     _mark_closed(thread, "accepted", actor)
-    thread.applied = asdict(change.applied) if change.applied is not None else None
-    await _carry_anchors(session, thread, before, change)
+    thread.applied = {**asdict(change.applied), "covered": covered}
     await _open_follow_up(session, context, thread, actor)
-    await record_event(session, revision.id, "review_accept", actor, {"thread_id": thread.id, "lang": thread.lang, "version": applied.version})
+    await record_event(session, revision.id, "review_accept", actor, {"thread_id": thread.id, "lang": thread.lang, "version": result.version})
     await record_notice(session, thread, actor=actor, kinds={thread.created_by: "accepted"})
     await session.commit()
-    return applied
+    return result
 
 
 async def unaccept_suggestion(session: AsyncSession, *, thread_id: int, actor: str, base_version: int) -> AppliedChange:
@@ -181,19 +195,19 @@ async def unaccept_suggestion(session: AsyncSession, *, thread_id: int, actor: s
     context, revision, source, thread = await _lock_for_writing(session, thread_id, actor, base_version)
     _ensure_action(context, thread, "unaccept")
     applied = read_applied(thread)
-    if applied is None:
+    if thread.applied is None or applied is None:
         raise RuntimeError(f"accepted review thread {thread.id} has no applied record")
     before, change = await run_in_threadpool(_try_revert, source.source, applied)
     if change is None:
         raise_rule(409, "review_unaccept_changed")
     result = await _write_change(session, revision, source, actor, before, change)
+    await _carry_anchors(session, thread, before, change, covered=thread.applied["covered"])
     await _reopen(session, thread)
     # 되돌린 글에서 닻을 새로 만든다 — 받아 둔 사이 옆 글이 바뀌었으면 처음 닻의 문맥으로는 못 찾을 수 있다
     block = change.review.get_block(thread.block_id) if thread.block_id is not None else None
-    start = change.target[0] + applied.replaced.index(thread.quote)
+    start = change.target[0] + applied.replaced.index(thread.quote)  # 지운 제안이면 고른 글 옆의 빈칸도 함께 지웠다
     if block is not None:
         _write_anchor(thread, build_anchor(block, start, start + len(thread.quote)))
-    await _carry_anchors(session, thread, before, change)
     await record_event(session, revision.id, "review_unaccept", actor, {"thread_id": thread.id, "lang": thread.lang, "version": result.version})
     await record_notice(session, thread, actor=actor, kinds={thread.created_by: "reopened"})
     await session.commit()
@@ -215,8 +229,8 @@ def read_anchor(thread: ReviewThread) -> Anchor:
 
 
 def read_applied(thread: ReviewThread) -> AppliedSuggestion | None:
-    stored: dict[str, Any] | None = thread.applied
-    return AppliedSuggestion(**{**stored, "anchor": Anchor(**stored["anchor"])}) if stored is not None else None
+    stored = thread.applied
+    return AppliedSuggestion(**{**{name: stored[name] for name in APPLIED_FIELDS}, "anchor": Anchor(**stored["anchor"])}) if stored is not None else None
 
 
 def _write_anchor(thread: ReviewThread, anchor: Anchor) -> None:
@@ -292,8 +306,11 @@ async def _open_follow_up(session: AsyncSession, context: ReviewContext, thread:
     await record_notice(session, follow_up, actor=actor, kinds={context.authors[partner.lang]: "follow_up"})
 
 
-async def _carry_anchors(session: AsyncSession, thread: ReviewThread, before: ReviewSource, change: SourceChange) -> None:
-    """같은 블록에 달린 다른 의견의 닻을 바뀐 글로 옮긴다 — 한 문단의 제안 여럿을 하나씩 받는 동안 나머지가 낡지 않게."""
+async def _carry_anchors(
+    session: AsyncSession, thread: ReviewThread, before: ReviewSource, change: SourceChange, *, covered: Mapping[str, int]
+) -> dict[str, int]:
+    """같은 블록에 달린 다른 의견의 닻을 바뀐 글로 옮긴다 — 한 문단의 제안 여럿을 하나씩 받는 동안 나머지가 낡지 않게. 이 고침에 덮인 의견을 {의견 id: 자리}로
+    돌려주고, 받기를 취소할 때 그것을 covered로 받아 제자리로 되돌린다."""
     query = select(ReviewThread).where(
         ReviewThread.revision_id == thread.revision_id,
         ReviewThread.lang == thread.lang,
@@ -301,12 +318,21 @@ async def _carry_anchors(session: AsyncSession, thread: ReviewThread, before: Re
         ReviewThread.id != thread.id,
     )
     others = [other for other in await session.scalars(query.execution_options(populate_existing=True)) if other.quote]  # 블록 전체 의견은 옮길 자리가 없다
-    for other, anchor in zip(others, await run_in_threadpool(_carry_all, before, change, [read_anchor(other) for other in others]), strict=True):
-        applied = read_applied(other)
-        if applied is None:
-            _write_anchor(other, anchor)
+    queries = [_read_carry_query(other, covered.get(str(other.id))) for other in others]
+    found: dict[str, int] = {}
+    for other, carried in zip(others, await run_in_threadpool(_carry_all, before, change, queries), strict=True):
+        if carried.covered_at is not None:
+            found[str(other.id)] = carried.covered_at
+        if other.applied is None:
+            _write_anchor(other, carried.anchor)
         else:
-            other.applied = asdict(replace(applied, anchor=anchor))
+            other.applied = {**other.applied, "anchor": asdict(carried.anchor)}
+    return found
+
+
+def _read_carry_query(thread: ReviewThread, covered_at: int | None) -> _CarryQuery:
+    applied = read_applied(thread)
+    return _CarryQuery(read_anchor(thread), applied.replaced if applied is not None else "", covered_at)
 
 
 async def _write_change(
@@ -330,8 +356,13 @@ def _build_single_edit(old: str, new: str) -> TextEdit:
     return TextEdit(head, len(old) - tail, new[head : len(new) - tail])
 
 
-def _carry_all(before: ReviewSource, change: SourceChange, anchors: Sequence[Anchor]) -> list[Anchor]:
-    return [carry_anchor(before, change, anchor) for anchor in anchors]
+def _carry_all(before: ReviewSource, change: SourceChange, queries: Sequence[_CarryQuery]) -> list[CarriedAnchor]:
+    return [
+        carry_anchor(before, change, query.anchor, deleted=query.deleted)
+        if query.covered_at is None
+        else CarriedAnchor(restore_anchor(change, query.anchor, query.covered_at, deleted=query.deleted))
+        for query in queries
+    ]
 
 
 def _try_accept(source: str, anchor: Anchor, suggestion: str) -> tuple[ReviewSource, SourceChange | ApplyFailure]:
