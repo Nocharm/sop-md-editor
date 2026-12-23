@@ -1,4 +1,4 @@
-// 흐름도 그리기 창(D50) — 왼쪽 그림(flow-canvas: 끌기 · 잇기 · 확대) · 오른쪽 고른 상자 칸(flow-inspector) · 위 도구 줄. 고친 그래프를 서버가 그리고(use-flow-drawing), 적용하면 서버가 쓴 글을 부르는 쪽이 그 줄에만 넣는다.
+// 흐름도 그리기 창(D50 · S15) — 왼쪽 상자 셋(flow-palette) · 가운데 그림(flow-canvas: 끌기 · 잇기 · 그 자리에서 쓰기 · 확대) · 오른쪽 고른 상자 칸(flow-inspector), 되돌리기 · 적용은 머리에. 고친 그래프를 서버가 그리고(use-flow-drawing), 적용하면 서버가 쓴 글을 부르는 쪽이 그 줄에만 넣는다.
 // 그래프 · 고른 것 · 되돌리기는 여기서 든다. 적용하지 못하면(그사이 원문이 바뀜 · 읽기 전용 · 로그인 끝 · 끊김) 창과 그림을 둔 채 까닭과 그린 글 복사를 보이고, 고친 뒤 닫으면 한 번 묻는다.
 // 고칠 때마다 이 탭에 남긴다(kept-flow) — 로그인이 끝나 떠나거나 새로 고친 뒤 같은 흐름도를 열면 이어서 그릴지 먼저 묻고, 그사이 원문이 바뀌었으면 알리고 덮기 전에 또 묻는다.
 "use client";
@@ -9,12 +9,16 @@ import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
+import { Menu } from "@/components/ui/menu";
 import { Modal } from "@/components/ui/modal";
 import { ApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
-import { drawFlowchart, formatFlowchart, isTooBigToDraw, type FlowGraph, type FlowKind, type ParseFlowchartOut } from "@/lib/api-flowchart";
+import { drawFlowchart, formatFlowchart, isTooBigToDraw, type FlowGraph, type ParseFlowchartOut } from "@/lib/api-flowchart";
 import {
   addBox,
+  addBoxAt,
+  addBoxBeside,
+  addBranchAt,
   addNextBox,
   clearCells,
   connectBoxes,
@@ -26,13 +30,13 @@ import {
   deleteBox,
   endTyping,
   findArrowIndex,
-  FLOW_KINDS,
   insertBoxOnArrow,
   isPinned,
   moveBox,
   pinDrawnCells,
   recordEdit,
   redoEdit,
+  rewireArrow,
   setDirection,
   stepBox,
   undoEdit,
@@ -55,6 +59,7 @@ import { useUndoKeys } from "@/lib/use-undo-keys";
 import type { FlowCanvasHandle, FlowCanvasProps } from "./flow-canvas";
 import { FlowInspector, type FlowInspectorHandle } from "./flow-inspector";
 import { FlowProblem, KeptOffer, LostLines, type ApplyFailure } from "./flow-notices";
+import { FlowPalette } from "./flow-palette";
 
 const WAITING_CLASS = "group-data-offered/kept:opacity-60"; // 그리던 것을 어떻게 할지 정하기 전에는 눌러도 먹지 않는다 — 그림은 견줄 수 있게 보인다
 const CANVAS_FRAME_CLASS = "flex h-full items-center justify-center rounded-md border border-line-2 px-8 text-sm";
@@ -119,6 +124,7 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
   const [initial] = useState(() => (source ? source.parsed.graph : buildStarter(lang)));
   const [history, setHistory] = useState(() => createHistory(initial));
   const [picked, setPicked] = useState<Picked>(source ? NOTHING : { boxId: STARTER_BOX_ID, arrow: null });
+  const [askedId, setAskedId] = useState<string | null>(null); // 그림 위에서 글을 쓰기로 한 상자 — 방금 더했으면 새 그림이 온 뒤에 칸이 열린다
   const [steppedId, setSteppedId] = useState<string | null>(null); // 글쇠로 옮긴 상자 — 새 그림이 오면 어디에 놓였는지 소리로 알린다
   const [isBusy, setIsBusy] = useState(false);
   const [failure, setFailure] = useState<ApplyFailure | null>(null);
@@ -138,10 +144,11 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
 
   const graph = history.present;
   const isDirty = graph !== initial; // 되돌려 처음으로 오면 고친 것이 없다
-  const { drawn, isPending, error: drawError, retry } = useFlowDrawing(graph, source?.parsed.drawing ?? null);
+  const { drawn, issues, isPending, error: drawError, retry } = useFlowDrawing(graph, source?.parsed ?? null, history.mergeKey !== null);
   // 되돌리면 고른 상자 · 화살표가 사라질 수 있다 — 있는 것만
   const box = graph.boxes.find(({ id }) => id === picked.boxId) ?? null;
   const arrowIndex = picked.arrow !== null && box !== null && graph.arrows[picked.arrow]?.source === box.id ? picked.arrow : null;
+  const writingId = askedId !== null && askedId === box?.id ? askedId : null;
   const stepped = steppedId === null || isPending ? undefined : drawn?.drawing?.boxes.find(({ id }) => id === steppedId);
 
   useLeaveWarning(isDirty);
@@ -201,6 +208,23 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
     const id = createBoxId(history, initial);
     flushSync(() => edit(add(id), { boxId: id, arrow: null }));
     inspector.current?.focusText();
+  }
+
+  // 그림 위에서 더한 상자 — 글은 그 자리에서 쓴다. 바뀐 것이 없으면(놓을 수 없는 자리) 아무것도 고르지 않는다
+  function addAndWriteThere(add: (id: string) => FlowGraph) {
+    const id = createBoxId(history, initial);
+    const next = add(id);
+    if (next === graph) return;
+    edit(next, { boxId: id, arrow: null });
+    setAskedId(id);
+  }
+
+  function typeBox(id: string, text: string) {
+    edit(updateBox(graph, id, { text }), { boxId: id, arrow: arrowIndex }, `text:${id}`);
+  }
+
+  function typeArrow(index: number, text: string) {
+    edit(updateArrow(graph, index, { text }), { boxId: graph.arrows[index].source, arrow: index }, `arrow:${index}`);
   }
 
   function removeArrow(index: number) {
@@ -286,18 +310,27 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
     return (!isDirty || keeper.keep({ origin, graph })) && onSignIn !== null && onSignIn();
   }
 
-  let footer = (
-    <>
+  const actions = (
+    <div className="flex items-center gap-1.5">
+      <FlowToolbar
+        isInert={isLocked}
+        canUndo={history.past.length > 0}
+        canRedo={history.future.length > 0}
+        canArrange={isPinned(graph)}
+        onUndo={() => showHistory(undoEdit(history))}
+        onRedo={() => showHistory(redoEdit(history))}
+        onArrange={() => edit(clearCells(graph), picked)}
+      />
       <Button data-testid="flow-cancel" onClick={handleClose}>
         {t("common.cancel")}
       </Button>
-      <Button variant="primary" data-testid="flow-apply" disabled={isLocked || graph.boxes.length === 0 || isTooBigToDraw(drawError)} aria-busy={isBusy} onClick={handleApplyClick}>
+      <Button variant="primary" data-testid="flow-apply" disabled={isLocked || question !== null || graph.boxes.length === 0 || isTooBigToDraw(drawError)} aria-busy={isBusy} onClick={handleApplyClick}>
         {t("flow.apply")}
       </Button>
-    </>
+    </div>
   );
-  if (question !== null) {
-    footer = (
+  const footer =
+    question === null ? undefined : (
       <FooterQuestion
         key={question}
         {...QUESTIONS[question]}
@@ -308,54 +341,61 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
         }}
       />
     );
-  }
 
   return (
-    <Modal title={t(source ? "flow.title-edit" : "flow.title-new")} onClose={handleClose} testId="flow-dialog" size="full" footer={footer}>
-      <div ref={content} data-offered={offered ? "" : undefined} className="group/kept flex h-full min-h-0 flex-col gap-2.5">
-        {offered ? (
-          <KeptOffer relation={compareKept(offered, source)} resumeRef={resumeButton} onResume={() => resumeKept(offered)} onDiscard={() => discardKept(offered)} />
-        ) : null}
-        <FlowToolbar
-          isInert={isLocked}
-          canUndo={history.past.length > 0}
-          canRedo={history.future.length > 0}
-          canArrange={isPinned(graph)}
-          onAdd={(kind) => addAndWrite((id) => addBox(graph, createBox(id, kind)))}
-          onUndo={() => showHistory(undoEdit(history))}
-          onRedo={() => showHistory(redoEdit(history))}
-          onArrange={() => edit(clearCells(graph), picked)}
-        />
-        {source ? <LostLines issues={source.parsed.issues} /> : null}
-        {failure || drawError !== null ? (
-          <FlowProblem
-            failure={failure}
-            drawError={drawError}
-            isDrawn={drawn !== null}
-            readOutline={failure || isDirty ? () => describeFlowchart(graph, t) : null}
-            onDrawAgain={retry}
-            onSignIn={onSignIn && handleSignIn}
-          />
-        ) : null}
+    <Modal title={t(source ? "flow.title-edit" : "flow.title-new")} onClose={handleClose} testId="flow-dialog" size="full" isFlush actions={actions} footer={footer}>
+      <div ref={content} data-offered={offered ? "" : undefined} className="group/kept flex h-full min-h-0 flex-col">
+        <div className="flex flex-col gap-2.5 px-4 not-empty:py-3">
+          {offered ? <KeptOffer relation={compareKept(offered, source)} resumeRef={resumeButton} onResume={() => resumeKept(offered)} onDiscard={() => discardKept(offered)} /> : null}
+          {source ? <LostLines issues={source.parsed.issues} /> : null}
+          {failure || drawError !== null ? (
+            <FlowProblem
+              failure={failure}
+              drawError={drawError}
+              isDrawn={drawn !== null}
+              readOutline={failure || isDirty ? () => describeFlowchart(graph, t) : null}
+              onDrawAgain={retry}
+              onSignIn={onSignIn && handleSignIn}
+            />
+          ) : null}
+        </div>
         {/* 적용을 기다리는 동안은 고치지 못한다 — 답이 오면 창이 닫혀 그 사이 고친 것이 사라진다 */}
-        <div inert={isLocked} className={`grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_18.75rem] grid-rows-[minmax(0,1fr)] gap-3 ${WAITING_CLASS}`}>
+        <div inert={isLocked} className={`grid min-h-0 flex-1 grid-cols-[8.5rem_minmax(0,1fr)_18.75rem] grid-rows-[minmax(0,1fr)] ${WAITING_CLASS}`}>
+          <FlowPalette onAdd={(kind) => addAndWrite((id) => addBox(graph, createBox(id, kind)))} />
           {/* 그림 칸을 받는 동안에도 오른쪽 칸이 제자리에 있게 자리를 먼저 잡는다 */}
           <div className="min-h-0 min-w-0">
             <FlowCanvas
               handleRef={canvas}
               graph={graph}
               drawn={drawn}
+              issues={issues}
               isPending={isPending}
               boxId={box?.id ?? null}
               arrowIndex={arrowIndex}
+              writingId={writingId}
+              answers={[MESSAGES[lang]["flow.answer.yes"], MESSAGES[lang]["flow.answer.no"]]} // 원문의 언어로
               onSelectBox={(id) => pick({ boxId: id, arrow: null })}
               onSelectArrow={pickArrow}
               onMove={handleMove}
               onStep={handleStep}
-              onConnect={(from, to) => connect(from, to, graph.boxes.some(({ id, kind }) => id === from && kind === "decision"))} // 판단의 답은 바로 적게
+              onConnect={(from, to) => connect(from, to, false)} // 고른 화살표 곁에 답 · 글 도구가 뜬다
+              onConnectNew={(from, spot) => addAndWriteThere((id) => addBranchAt(graph, drawn, from, createBox(id, "process"), spot))}
+              onAddAt={(kind, spot) => addAndWriteThere((id) => addBoxAt(graph, drawn, createBox(id, kind), spot))}
+              onAddBeside={(from, side) => addAndWriteThere((id) => addBoxBeside(graph, drawn, from, side, createBox(id, "process")))}
+              onRewire={(index, end, id) => {
+                const next = rewireArrow(graph, index, end, id);
+                if (next !== graph) edit(next, { boxId: next.arrows[index].source, arrow: index });
+              }}
               onDeleteBox={removeBox}
               onDeleteArrow={removeArrow}
-              onEditText={writeText}
+              onWrite={(id) => {
+                if (id !== null) pick({ boxId: id, arrow: null });
+                setAskedId(id);
+              }}
+              onTypeBox={typeBox}
+              onChangeKind={(id, kind) => edit(updateBox(graph, id, { kind }), { boxId: id, arrow: arrowIndex })}
+              onTypeArrow={typeArrow}
+              onInsertOnArrow={(index) => addAndWriteThere((id) => insertBoxOnArrow(graph, drawn, index, createBox(id, "process")))}
             />
           </div>
           <FlowInspector
@@ -368,7 +408,10 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
             onUpdateBox={(patch) => {
               if (box) edit(updateBox(graph, box.id, patch), { boxId: box.id, arrow: arrowIndex }, patch.text === undefined ? null : `text:${box.id}`);
             }}
-            onUpdateArrow={(index, patch) => edit(updateArrow(graph, index, patch), { boxId: graph.arrows[index].source, arrow: index }, patch.text === undefined ? null : `arrow:${index}`)}
+            onUpdateArrow={(index, patch) => {
+              if (patch.text === undefined) edit(updateArrow(graph, index, patch), { boxId: graph.arrows[index].source, arrow: index });
+              else typeArrow(index, patch.text);
+            }}
             onInsertOnArrow={(index) => addAndWrite((id) => insertBoxOnArrow(graph, drawn, index, createBox(id, "process")))}
             onDeleteArrow={(index) => {
               flushSync(() => removeArrow(index));
@@ -439,32 +482,46 @@ interface FlowToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   canArrange: boolean; // 사람이 자리를 정한 상자가 있을 때만 — 없으면 이미 자동 배치다
-  onAdd: (kind: FlowKind) => void;
   onUndo: () => void;
   onRedo: () => void;
   onArrange: () => void;
 }
 
-function FlowToolbar({ isInert, canUndo, canRedo, canArrange, onAdd, onUndo, onRedo, onArrange }: FlowToolbarProps) {
+const SHORTCUTS = ["double", "enter", "tab", "arrows", "delete", "undo", "wheel", "plus", "empty"] as const;
+
+function FlowToolbar({ isInert, canUndo, canRedo, canArrange, onUndo, onRedo, onArrange }: FlowToolbarProps) {
   const t = useT();
   return (
-    <div role="group" aria-label={t("flow.toolbar")} inert={isInert} className={`flex flex-wrap items-center gap-1.5 ${WAITING_CLASS}`}>
-      {FLOW_KINDS.map((kind) => (
-        <Button key={kind} data-testid={`flow-add-${kind}`} className="gap-1.5" title={t("flow.add", { kind: t(`flow.kind.${kind}`) })} onClick={() => onAdd(kind)}>
-          <Icon name={`flow-${kind}`} />
-          {t(`flow.kind.${kind}`)}
-        </Button>
-      ))}
-      <span aria-hidden="true" className="mx-1 h-5 w-px bg-line-2" />
+    <div role="group" aria-label={t("flow.toolbar")} inert={isInert} className={`mr-2 flex items-center gap-1.5 ${WAITING_CLASS}`}>
+      <Button data-testid="flow-undo" className="w-8.5 px-0" title={t("flow.undo")} aria-label={t("flow.undo")} disabled={!canUndo} onClick={onUndo}>
+        <Icon name="undo" />
+      </Button>
+      <Button data-testid="flow-redo" className="w-8.5 px-0" title={t("flow.redo")} aria-label={t("flow.redo")} disabled={!canRedo} onClick={onRedo}>
+        <Icon name="redo" />
+      </Button>
       <Button data-testid="flow-auto-layout" disabled={!canArrange} onClick={onArrange}>
         {t("flow.auto-layout")}
       </Button>
-      <Button data-testid="flow-undo" disabled={!canUndo} onClick={onUndo}>
-        {t("flow.undo")}
-      </Button>
-      <Button data-testid="flow-redo" disabled={!canRedo} onClick={onRedo}>
-        {t("flow.redo")}
-      </Button>
+      <Menu
+        testId="flow-shortcuts-menu"
+        label={t("flow.shortcuts")}
+        align="end"
+        panelClassName="w-96 p-3"
+        trigger={(props) => (
+          <Button {...props} variant="ghost" data-testid="flow-shortcuts">
+            {t("flow.shortcuts")}
+          </Button>
+        )}
+      >
+        <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
+          {SHORTCUTS.map((key) => (
+            <div key={key} className="contents">
+              <dt className="font-medium">{t(`flow.shortcut.${key}`)}</dt>
+              <dd className="text-ink-2">{t(`flow.shortcut.${key}.does`)}</dd>
+            </div>
+          ))}
+        </dl>
+      </Menu>
     </div>
   );
 }

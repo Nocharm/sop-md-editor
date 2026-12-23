@@ -8,6 +8,7 @@ export type IconName =
   | "chevron-up"
   | "checks"
   | "plus"
+  | "minus"
   | "close"
   | "arrow-right"
   | "chevron-right"
@@ -57,6 +58,7 @@ const PATHS: Record<IconName, string> = {
   "chevron-up": "M4 9.75l4-4 4 4",
   checks: "M2.75 8.25l2.5 2.5 5-5.5M9.5 10.75h3.75M11 13h2.25",
   plus: "M8 3.25v9.5M3.25 8h9.5",
+  minus: "M3.25 8h9.5",
   close: "M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5",
   "arrow-right": "M2.75 8h10M9.25 4.5L12.75 8l-3.5 3.5",
   "chevron-right": "M6.25 4l4 4-4 4",

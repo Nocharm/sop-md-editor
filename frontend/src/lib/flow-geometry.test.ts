@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CELL_HEIGHT, CELL_WIDTH, COLUMN_STEP, drawGraph, makeBox, makeGraph, ROW_STEP } from "@/test-utils/flow-fixtures";
 
 import type { FlowDrawing, FlowPoint } from "./api-flowchart";
-import { buildStraightArrow, computeRevealView, computeStartView, findCenter, findDropSpot, hasPoint, measureDropMark } from "./flow-geometry";
+import { buildStraightArrow, computeRevealView, computeStartView, findArrowMiddle, findCenter, findDropSpot, hasPoint, measureDropMark } from "./flow-geometry";
 
 /** 두 행 두 열 — 칸 (1,1) · (2,2)에 상자. 행 2~24 · 42~64, 열 2~90 · 116~204 */
 function drawTwoByTwo(): FlowDrawing {
@@ -87,14 +87,14 @@ describe("views", () => {
     const view = computeStartView({ w: 200, h: 300 }, pane);
     expect(view.zoom).toBe(1.4);
     expect(view.x).toBe((700 - 280) / 2);
-    expect(view.y).toBeLessThan(40);
+    expect(view.y).toBe(72); // 맨 위 상자의 도구가 보일 만큼
   });
 
   it("shrinks a big chart to fit, but not below a readable size — then from its top left", () => {
     expect(computeStartView({ w: 640, h: 300 }, pane).zoom).toBeCloseTo((700 - 56) / 640);
     const tall = computeStartView({ w: 200, h: 3000 }, pane);
     expect(tall.zoom).toBe(0.9);
-    expect(tall.y).toBe(28);
+    expect(tall.y).toBe(72);
     expect(computeStartView({ w: 3000, h: 300 }, pane).x).toBe(28);
   });
 
@@ -104,6 +104,12 @@ describe("views", () => {
     const down = computeRevealView(view, pane, { x: 100, y: 800, w: 88, h: 22 });
     expect(down).toEqual({ x: 0, y: 600 - 28 - 822, zoom: 1 });
     expect(computeRevealView({ ...view, x: -500 }, pane, { x: 10, y: 10, w: 88, h: 22 })).toEqual({ x: 18, y: 18, zoom: 1 });
+  });
+
+  it("finds the middle of an arrow — its text, or half way along the line", () => {
+    const line = { points: [[0, 0], [10, 0], [10, 30]] as [number, number][], head: [], label: null };
+    expect(findArrowMiddle(line)).toEqual([10, 10]);
+    expect(findArrowMiddle({ ...line, label: { x: 2, y: 4, w: 20, h: 10, lines: [] } })).toEqual([12, 9]);
   });
 
   it("knows whether a point is on a box", () => {

@@ -6,9 +6,13 @@ import { makeArrow, makeBox, makeDrawn, makeGraph, makeSampleGraph } from "@/tes
 import type { FlowGraph } from "./api-flowchart";
 import {
   addBox,
+  addBoxAt,
+  addBoxBeside,
+  addBranchAt,
   addNextBox,
   clearCells,
   connectBoxes,
+  countEnds,
   createBox,
   createBoxId,
   createHistory,
@@ -25,6 +29,7 @@ import {
   pinDrawnCells,
   recordEdit,
   redoEdit,
+  rewireArrow,
   setDirection,
   stepBox,
   undoEdit,
@@ -308,5 +313,60 @@ describe("createBoxId", () => {
     const graph = makeGraph([makeBox("n1"), makeBox("n2")]);
     expect(createBoxId(recordEdit(createHistory(graph), deleteBox(graph, "n2")), graph)).toBe("n3");
     expect(createBoxId(undoEdit(recordEdit(createHistory(graph), addBox(graph, makeBox("n3")))), graph)).toBe("n4"); // 다시 하기로 돌아올 수 있다
+  });
+});
+
+describe("boxes made on the drawing", () => {
+  const drawn = makeDrawn(CHAIN);
+  const box = createBox("x", "process");
+
+  it("puts a new box in the cell it was dropped in, and writes every cell from then on", () => {
+    expect(readPlaces(addBoxAt(CHAIN, drawn, box, cell(2, 2)))).toEqual(["a:1,1", "b:2,1", "c:3,1", "x:2,2"]);
+    expect(readPlaces(addBoxAt(CHAIN, drawn, box, newRow(2, 1)))).toEqual(["a:1,1", "b:3,1", "c:4,1", "x:2,1"]);
+  });
+
+  it("makes a row below a cell that is taken — no box loses its place", () => {
+    expect(readPlaces(addBoxAt(CHAIN, drawn, box, cell(2, 1)))).toEqual(["a:1,1", "b:2,1", "c:4,1", "x:3,1"]);
+  });
+
+  it("leaves the place to the server while a box is not drawn yet, and takes the first box", () => {
+    expect(readPlaces(addBoxAt(addBox(CHAIN, createBox("y", "process")), drawn, box, cell(2, 2)))).toEqual(["a", "b", "c", "y", "x"]);
+    expect(readPlaces(addBoxAt(makeGraph([]), null, box, cell(1, 1)))).toEqual(["x:1,1"]);
+  });
+
+  it("connects a box made at the end of a dragged line, and writes it after the one it came from", () => {
+    const next = addBranchAt(CHAIN, drawn, "a", box, cell(1, 2));
+    expect([readPlaces(next), readArrows(next).at(-1)]).toEqual([["a:1,1", "x:1,2", "b:2,1", "c:3,1"], "a>x"]);
+  });
+
+  it("goes on with the flow on the side the flow goes, and branches off on the others", () => {
+    expect(readArrows(addBoxBeside(CHAIN, drawn, "a", "bottom", box))).toEqual(readArrows(addNextBox(CHAIN, drawn, "a", box)));
+    const right = addBoxBeside(CHAIN, drawn, "b", "right", box);
+    expect([readPlaces(right), readArrows(right).at(-1)]).toEqual([["a:1,1", "b:2,1", "x:2,2", "c:3,1"], "b>x"]);
+    expect(readPlaces(addBoxBeside(CHAIN, drawn, "b", "left", box))).toEqual(["a:1,2", "b:2,2", "x:2,1", "c:3,2"]); // 왼쪽 끝이면 열을 새로 끼운다
+    expect(readPlaces(addBoxBeside(CHAIN, drawn, "b", "top", box))).toEqual(["a:1,1", "b:3,1", "x:2,1", "c:4,1"]); // 위 칸이 찼다
+  });
+});
+
+describe("rewireArrow", () => {
+  it("moves one end of an arrow and keeps its text", () => {
+    const sample = makeSampleGraph(); // n1>n2 · n2>n3 예 · n2>n4 아니오
+    expect(readArrows(rewireArrow(sample, 1, "target", "n1"))).toEqual(["n1>n2", "n2>n1 예", "n2>n4 아니오"]);
+    expect(readArrows(rewireArrow(sample, 2, "source", "n3"))).toEqual(["n1>n2", "n2>n3 예", "n3>n4 아니오"]);
+  });
+
+  it("changes nothing for the same box, for itself, for a box that is gone or for a double", () => {
+    const sample = connectBoxes(makeSampleGraph(), "n1", "n4");
+    expect(rewireArrow(sample, 0, "target", "n2")).toBe(sample);
+    expect(rewireArrow(sample, 0, "target", "n1")).toBe(sample);
+    expect(rewireArrow(sample, 0, "target", "n9")).toBe(sample);
+    expect(rewireArrow(sample, 0, "target", "n4")).toBe(sample);
+  });
+});
+
+describe("countEnds", () => {
+  it("counts the start/end boxes nothing enters, and the ones nothing leaves", () => {
+    expect(countEnds(makeSampleGraph())).toEqual({ starts: 1, ends: 1 });
+    expect(countEnds(addBox(makeSampleGraph(), createBox("n5", "terminal")))).toEqual({ starts: 1, ends: 1 }); // 이어지지 않은 것은 어느 쪽도 아니다
   });
 });

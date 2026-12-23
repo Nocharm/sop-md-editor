@@ -1,6 +1,6 @@
 """그래프 쪽 검사 — 글 없는 상자 · 이어지지 않은 상자 · 판단 갈래 · 한도(순수). 글꼴 · 인쇄 크기 검사는 여기가 아니다(글꼴은 app/pdf).
 
-이슈의 줄은 울타리 안 줄(0부터) — 문서 줄로 옮기는 것은 부르는 쪽이다.
+이슈의 줄은 울타리 안 줄(0부터) — 문서 줄로 옮기는 것은 부르는 쪽이다. args의 id는 그 상자(여럿이면 첫 상자) — 그리기 창이 거기로 데려간다.
 """
 
 from app.dialect.flowchart.mermaid import BOX_WRAPS
@@ -17,7 +17,7 @@ def check_flowchart(chart: Flowchart, chars: int = 0) -> list[Issue]:
         issues.append(Issue("flowchart_too_big", "block", 0, {"boxes": len(chart.boxes), "arrows": len(chart.arrows)}))
     empty = [box for box in chart.boxes if not box.text.strip()]
     if empty:
-        issues.append(Issue("flowchart_box_empty", "warn", empty[0].line, {"count": len(empty)}))
+        issues.append(Issue("flowchart_box_empty", "warn", empty[0].line, {"count": len(empty), "id": empty[0].id}))
     issues.extend(_check_unlinked(chart))
     issues.extend(_check_branches(chart))
     return issues
@@ -27,7 +27,7 @@ def _check_unlinked(chart: Flowchart) -> list[Issue]:
     if len(chart.boxes) < 2:
         return []
     linked = {end for arrow in chart.arrows if arrow.source != arrow.target for end in (arrow.source, arrow.target)}  # 자기 자신으로 가는 화살표는 이어짐이 아니다
-    return [Issue("flowchart_unlinked", "warn", box.line, {"box": name_box(box)}) for box in chart.boxes if box.id not in linked]
+    return [Issue("flowchart_unlinked", "warn", box.line, {"box": name_box(box), "id": box.id}) for box in chart.boxes if box.id not in linked]
 
 
 def _check_branches(chart: Flowchart) -> list[Issue]:
@@ -40,7 +40,7 @@ def _check_branches(chart: Flowchart) -> list[Issue]:
             continue
         texts = out_texts.get(box.id, [])
         if len(texts) < 2 or not all(texts):
-            issues.append(Issue("flowchart_branch", "warn", box.line, {"box": name_box(box)}))
+            issues.append(Issue("flowchart_branch", "warn", box.line, {"box": name_box(box), "id": box.id}))
     return issues
 
 

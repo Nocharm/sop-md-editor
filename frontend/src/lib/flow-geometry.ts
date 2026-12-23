@@ -12,9 +12,10 @@ const HEAD_HALF = 2.8;
 
 export const MIN_ZOOM = 0.3;
 export const MAX_ZOOM = 3;
-const START_ZOOM = 1.4; // 미리보기와 같은 배율(svg.py SCALE — 본문 14px ↔ 10pt)
+export const START_ZOOM = 1.4; // 미리보기와 같은 배율(svg.py SCALE — 본문 14px ↔ 10pt)
 const SMALLEST_START_ZOOM = 0.9; // 큰 그림도 글이 읽히게 — 이보다 작아야 다 들어오면 위 · 왼쪽부터 보인다
 const VIEW_MARGIN = 28; // px — 그림과 칸 가장자리 사이
+const VIEW_TOP = 72; // px — 처음 보기의 위쪽. 맨 위 상자를 골랐을 때 그 위의 도구가 칸 밖으로 나가지 않게
 
 export interface FlowViewport {
   x: number;
@@ -111,15 +112,27 @@ export function buildStraightArrow(source: BoxShape, target: BoxShape): FlowDraw
   };
 }
 
+/** 화살표의 가운데 — 글이 있으면 그 글, 없으면 꺾은선 길이의 반. 고른 화살표의 도구를 여기에 띄운다 */
+export function findArrowMiddle({ points, label }: FlowDrawnArrow): FlowPoint {
+  if (label) return findCenter(label);
+  const legs = points.slice(1).map((point, index) => ({ from: points[index], to: point, length: Math.hypot(point[0] - points[index][0], point[1] - points[index][1]) }));
+  let left = legs.reduce((sum, { length }) => sum + length, 0) / 2;
+  for (const { from, to, length } of legs) {
+    if (length >= left && length > 0) return [from[0] + ((to[0] - from[0]) * left) / length, from[1] + ((to[1] - from[1]) * left) / length];
+    left -= length;
+  }
+  return points.at(0) ?? [0, 0];
+}
+
 function clamp(value: number, low: number, high: number): number {
   return Math.min(Math.max(value, low), high);
 }
 
 /** 창을 열 때의 보기 — 가로는 가운데, 세로는 위부터(상자를 더하면 아래로 자란다). 다 들어오지 않으면 왼쪽 위부터 */
 export function computeStartView({ w, h }: Pick<FlowDrawing, "w" | "h">, pane: PaneSize): FlowViewport {
-  const [roomX, roomY] = [pane.width - 2 * VIEW_MARGIN, pane.height - 2 * VIEW_MARGIN];
+  const [roomX, roomY] = [pane.width - 2 * VIEW_MARGIN, pane.height - VIEW_TOP - VIEW_MARGIN];
   const zoom = clamp(Math.min(roomX / w, roomY / h), SMALLEST_START_ZOOM, START_ZOOM);
-  return { x: w * zoom < roomX ? (pane.width - w * zoom) / 2 : VIEW_MARGIN, y: VIEW_MARGIN, zoom };
+  return { x: w * zoom < roomX ? (pane.width - w * zoom) / 2 : VIEW_MARGIN, y: VIEW_TOP, zoom };
 }
 
 function computeShift(start: number, end: number, size: number): number {

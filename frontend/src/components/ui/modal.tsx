@@ -24,6 +24,8 @@ interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   size?: ModalSize;
+  actions?: ReactNode; // 머리 오른쪽 — 있으면 닫기 단추 대신(그 안에 닫는 단추를 둔다)
+  isFlush?: boolean; // 몸통에 여백을 두지 않는다 — 칸을 나눠 끝까지 쓰는 창
 }
 
 function openOnMount(element: HTMLDialogElement | null): (() => void) | undefined {
@@ -35,7 +37,7 @@ function openOnMount(element: HTMLDialogElement | null): (() => void) | undefine
   };
 }
 
-export function Modal({ title, onClose, testId, children, footer, size = "md" }: ModalProps) {
+export function Modal({ title, onClose, testId, children, footer, size = "md", actions, isFlush = false }: ModalProps) {
   const t = useT();
   return (
     <dialog
@@ -47,13 +49,15 @@ export function Modal({ title, onClose, testId, children, footer, size = "md" }:
       }}
       className={`m-auto w-full ${SIZE_CLASS[size]} rounded-md border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-scrim/45`}
     >
-      <header className="flex items-center justify-between border-b border-line px-4 py-3">
+      <header className="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
         <h2 className="text-base font-semibold">{title}</h2>
-        <Button variant="ghost" onClick={onClose} data-testid={`${testId}-close`}>
-          {t("common.close")}
-        </Button>
+        {actions ?? (
+          <Button variant="ghost" onClick={onClose} data-testid={`${testId}-close`}>
+            {t("common.close")}
+          </Button>
+        )}
       </header>
-      <div className={BODY_CLASS[size]}>{children}</div>
+      <div className={isFlush ? "min-h-0 flex-1" : BODY_CLASS[size]}>{children}</div>
       {footer ? <footer className="flex justify-end gap-2 border-t border-line px-4 py-3">{footer}</footer> : null}
     </dialog>
   );
