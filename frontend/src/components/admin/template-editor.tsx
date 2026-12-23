@@ -9,14 +9,14 @@ import { Icon } from "@/components/ui/icons";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { getNextVersion, type RuleSetGroup } from "@/lib/admin-model";
-import { ApiError, describeApiError } from "@/lib/api";
 import { createRuleSetVersion, type RuleSetEntry } from "@/lib/api-admin";
 import { formatDateTime } from "@/lib/documents-model";
 import { useT, type Translate } from "@/lib/i18n";
-import { FRONT_FIELDS, buildTemplateContent, findBadNames, readTemplateForm, readTemplateText, toggleFrontField, writeTemplateText, type ReadTemplate, type TemplateContent } from "@/lib/template-form-model";
+import { FRONT_FIELDS, STEP_NUMBERS, buildTemplateContent, findBadNames, readTemplateForm, readTemplateText, toggleFrontField, writeTemplateText, type ReadTemplate, type TemplateContent, type TemplateForm } from "@/lib/template-form-model";
 import { useFileSave } from "@/lib/use-file-save";
 
 import { TemplateChapters } from "./template-chapters";
+import { TemplatePreview, describeRulesError } from "./template-preview";
 
 type EditorMode = "form" | "text";
 
@@ -95,8 +95,7 @@ export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEd
       await createRuleSetVersion(kind, read.content);
       onSaved();
     } catch (error) {
-      const detail = error instanceof ApiError && error.code === "rules_invalid" ? ` ${String(error.context.path ?? "")}: ${String(error.context.message ?? "")}` : "";
-      setProblem(describeApiError(error, t) + detail);
+      setProblem(describeRulesError(error, t));
       setIsSaving(false);
     }
   }
@@ -177,38 +176,62 @@ export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEd
           options={versions.map((each, index) => ({ value: String(each.version), label: t("admin.templates.version", { version: each.version }), hint: index === 0 ? t("admin.template.in-use") : formatDateTime(each.created_at).slice(0, 10) }))}
         />
       </div>
-      {mode === "text" ? (
-        <textarea
-          data-testid="template-text"
-          aria-label={t("admin.template.mode.text")}
-          value={text}
-          spellCheck={false}
-          onChange={(event) => setText(event.target.value)}
-          className="h-[34rem] w-full rounded-md border border-line-2 bg-surface p-3 font-mono text-xs leading-relaxed"
-        />
-      ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        {mode === "text" ? (
+          <textarea
+            data-testid="template-text"
+            aria-label={t("admin.template.mode.text")}
+            value={text}
+            spellCheck={false}
+            onChange={(event) => setText(event.target.value)}
+            className="h-[40rem] w-full rounded-md border border-line-2 bg-surface p-3 font-mono text-xs leading-relaxed"
+          />
+        ) : (
           <TemplateChapters form={form} onChange={setForm} />
-          <aside className="flex flex-col gap-3">
-            <fieldset className="flex flex-col gap-2.5 rounded-md border border-line bg-surface px-4 py-3.5 text-sm">
-              <legend className="float-left mb-1 font-semibold">{t("admin.template.front")}</legend>
-              {FRONT_FIELDS.map((field) => (
-                <label key={field} className="flex items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    data-testid={`template-front-${field}`}
-                    checked={form.required.includes(field)}
-                    onChange={(event) => setForm(toggleFrontField(form, field, event.target.checked))}
-                    className="size-4 accent-primary"
-                  />
-                  {t(`admin.template.front.${field}`)}
-                </label>
-              ))}
-            </fieldset>
-            <p className="text-sm text-ink-2">{t("admin.template.note")}</p>
-          </aside>
-        </div>
-      )}
+        )}
+        <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-6">
+          <TemplatePreview kind={kind} content={read.ok ? read.content : null} />
+          {mode === "form" ? <TemplateOptions form={form} onChange={setForm} /> : null}
+          <p className="text-sm text-ink-2">{t("admin.template.note")}</p>
+        </aside>
+      </div>
     </div>
+  );
+}
+
+interface TemplateOptionsProps {
+  form: TemplateForm;
+  onChange: (form: TemplateForm) => void;
+}
+
+function TemplateOptions({ form, onChange }: TemplateOptionsProps) {
+  const t = useT();
+  return (
+    <>
+      <fieldset className="flex flex-wrap gap-x-5 gap-y-2.5 rounded-md border border-line bg-surface px-4 py-3.5 text-sm">
+        <legend className="float-left mb-1 w-full font-semibold">{t("admin.template.front")}</legend>
+        {FRONT_FIELDS.map((field) => (
+          <label key={field} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              data-testid={`template-front-${field}`}
+              checked={form.required.includes(field)}
+              onChange={(event) => onChange(toggleFrontField(form, field, event.target.checked))}
+              className="size-4 accent-primary"
+            />
+            {t(`admin.template.front.${field}`)}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="flex flex-col gap-2.5 rounded-md border border-line bg-surface px-4 py-3.5 text-sm">
+        <legend className="float-left mb-1 font-semibold">{t("admin.template.steps")}</legend>
+        {STEP_NUMBERS.map((steps) => (
+          <label key={steps} className="flex items-center gap-2">
+            <input type="radio" name="template-steps" data-testid={`template-steps-${steps}`} checked={form.steps === steps} onChange={() => onChange({ ...form, steps })} className="size-4 accent-primary" />
+            {t(`admin.template.steps.${steps}`)}
+          </label>
+        ))}
+      </fieldset>
+    </>
   );
 }

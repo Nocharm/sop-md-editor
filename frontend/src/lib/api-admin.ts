@@ -1,6 +1,7 @@
 // 관리자 API 호출과 응답 꼴 — backend app/templates/router.py(RuleSetOut · RuleSetIn)와 app/media/router.py(promote · merge), app/routers/admin_jobs.py(batch-runs · backups), HR 동기화 라우터(hr-sync), app/mail/router.py(mail). 아이콘 목록은 api-media의 listIcons를 쓴다.
 import { apiFetch, apiFetchBlob } from "./api";
 import type { IconEntry } from "./api-media";
+import type { PreviewOut } from "./api-preview";
 
 /** 종류 하나의 규칙 판 하나 — 얼린 판은 고치지 않고 새 판을 더한다 */
 export interface RuleSetEntry {
@@ -26,6 +27,15 @@ export function listRuleSets(): Promise<RuleSetEntry[]> {
 /** 규칙이 틀리면 422 rules_invalid(context.path · context.message) */
 export function createRuleSetVersion(kind: string, input: RuleSetInput): Promise<RuleSetEntry> {
   return apiFetch<RuleSetEntry>(`/api/admin/templates/${encodeURIComponent(kind)}/versions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** 저장하지 않고, 이대로 저장하면 새 문서가 어떻게 시작하는지 두 언어로. 규칙이 틀리면 저장과 같은 422 rules_invalid */
+export function previewRuleSet(kind: string, input: RuleSetInput): Promise<Record<"ko" | "en", PreviewOut>> {
+  return apiFetch<Record<"ko" | "en", PreviewOut>>(`/api/admin/templates/${encodeURIComponent(kind)}/preview`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

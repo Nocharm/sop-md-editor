@@ -11,6 +11,7 @@ from app.dialect.numbers import StepNumbers
 from app.templates.numbering import check_numbering, split_typed_number
 
 LANGS = ("en", "ko")
+MAX_SKELETON_CHARS = 100_000  # 새 문서가 시작하는 글 — 장 이름과 몇 문단이면 되고, 미리보기가 칠 때마다 이만큼을 읽는다
 MAX_GUIDE_CHARS = 200  # 장 안내 글 — 빈 장에 흐리게 보이는 한두 문장
 _SKELETON_FIELD_RE = re.compile(r"\{(title|dept|kind|lang)\}")
 _HANGUL_RE = re.compile("[가-힣ㄱ-ㅎㅏ-ㅣ]")
@@ -90,9 +91,17 @@ def parse_skeleton(raw: object) -> dict[str, str]:
     if not isinstance(raw, Mapping):
         raise RuleError("skeleton", "must be an object")
     for lang in LANGS:
-        if not isinstance(raw.get(lang), str):
-            raise RuleError(f"skeleton.{lang}", "must be a string")
+        if not isinstance(raw.get(lang), str) or len(raw[lang]) > MAX_SKELETON_CHARS:
+            raise RuleError(f"skeleton.{lang}", f"must be a string of up to {MAX_SKELETON_CHARS} characters")
     return {lang: raw[lang] for lang in LANGS}
+
+
+def parse_rule_set(kind: str, rules: object, skeleton: object) -> tuple[RuleSet, dict[str, str]]:
+    """저장하거나 미리 보기 전에 — 주소의 종류와 규칙의 종류가 같아야 한다."""
+    parsed = parse_rules(rules)
+    if parsed.kind != kind:
+        raise RuleError("kind", "must match the kind in the URL")
+    return parsed, parse_skeleton(skeleton)
 
 
 def check_template(parsed: ParsedDocument, rules: RuleSet, *, lang: str, kind: str) -> list[Issue]:

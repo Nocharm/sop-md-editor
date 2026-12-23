@@ -1,8 +1,8 @@
 """미리보기 · 표 격자 API — 저장하지 않는다. 읽을 수 있는 누구나(로그인), 모든 글 위치는 요청 글 기준 UTF-16."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +28,10 @@ from app.documents.models import Lang
 from app.documents.schemas import TextEditOut
 from app.errors import raise_rule
 from app.ids import PathId
+from app.media.icons import load_icon_views
+from app.sysadmin import require_sysadmin
+from app.templates.rules import RuleError, build_skeleton, parse_rule_set
+from app.templates.service import KIND_PATTERN
 from app.text_input import MAX_SOURCE_CHARS, StoredText
 
 router = APIRouter(prefix="/api", tags=["checks"])
@@ -98,6 +102,16 @@ class PreviewOut(BaseModel):
     guides: list[GuideOut]
 
 
+class TemplatePreviewIn(BaseModel):
+    rules: dict[str, Any]
+    skeleton: dict[str, Any]
+
+
+class TemplatePreviewOut(BaseModel):
+    ko: PreviewOut
+    en: PreviewOut
+
+
 class GridCellOut(BaseModel):
     text: str  # 이스케이프를 푼 글 — 줄바꿈은 "\n"
     colspan: int
@@ -148,6 +162,26 @@ async def create_preview(
     revision = await documents.load_revision(session, revision_id)
     ctx = await load_source_context(session, revision, body.lang)
     return await run_in_threadpool(build_preview_out, body.source, ctx)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
+
+
+@router.post("/admin/templates/{kind}/preview", response_model=TemplatePreviewOut)
+async def preview_template(
+    body: TemplatePreviewIn,
+    kind: str = Path(pattern=KIND_PATTERN),
+    _: str = Depends(require_sysadmin),
+    session: AsyncSession = Depends(get_session),
+) -> TemplatePreviewOut:
+    """고치는 중인 템플릿을 저장하면 새 문서가 어떻게 시작하는지 — 두 언어의 뼈대를 그 규칙으로 그린다."""
+    try:
+        rules, skeleton = parse_rule_set(kind, body.rules, body.skeleton)
+    except RuleError as error:
+        raise_rule(422, "rules_invalid", path=error.path, message=error.message)
+    outs: dict[str, PreviewOut] = {}
+    for lang in ("ko", "en"):
+        ctx = SourceContext(lang=lang, kind=kind, rules=rules, icons=await load_icon_views(session, lang), asset_ids=frozenset())
+        source = build_skeleton(skeleton[lang], title=kind, lang=lang, kind=kind, dept="")
+        outs[lang] = await run_in_threadpool(build_preview_out, source, ctx)
+    return TemplatePreviewOut(**outs)
 
 
 @router.post("/dialect/tables/parse", response_model=ParseTableOut)

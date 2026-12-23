@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import raise_rule
 from app.templates.models import TemplateRuleSet
-from app.templates.rules import RuleError, RuleSet, parse_rules, parse_skeleton
+from app.templates.rules import RuleSet, parse_rule_set, parse_rules
 
 DEFAULTS_DIR = Path(__file__).resolve().parent / "defaults"
+KIND_PATTERN = r"^[A-Z][A-Z0-9]{0,19}$"  # 관리자가 종류를 더하는 길 — 표 칸(20자)과 같다
 
 
 async def get_active_rule_set(session: AsyncSession, kind: str) -> TemplateRuleSet | None:
@@ -45,9 +46,7 @@ async def create_rule_set_version(
     session: AsyncSession, *, kind: str, rules: dict[str, Any], skeleton: dict[str, Any], actor: str
 ) -> TemplateRuleSet:
     """다음 판을 더한다(행이 없는 종류면 v1). 규칙이 틀리면 RuleError — 저장 전에 읽어 본다."""
-    if parse_rules(rules).kind != kind:
-        raise RuleError("kind", "must match the kind in the URL")
-    clean_skeleton = parse_skeleton(skeleton)
+    _, clean_skeleton = parse_rule_set(kind, rules, skeleton)
     latest = (await session.execute(select(func.max(TemplateRuleSet.version)).where(TemplateRuleSet.kind == kind))).scalar_one()
     row = TemplateRuleSet(kind=kind, version=(latest or 0) + 1, rules=rules, skeleton=clean_skeleton, created_by=actor)
     session.add(row)
