@@ -9,10 +9,11 @@ import { Icon, type IconName } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { ACCENT_IDS } from "@/lib/accent";
-import { useAccent } from "@/lib/use-accent";
 import { LOCAL_USERS, readDevUser, writeDevUser } from "@/lib/dev-auth";
 import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
+import { changePreferences } from "@/lib/me-store";
+import { useAccent } from "@/lib/use-kept-choice";
 import { useMe } from "@/lib/use-me";
 
 const ITEM_CLASS = "flex size-10 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink";
@@ -60,8 +61,8 @@ function RailLink({ href, icon, label, testId, isCurrent }: RailLinkProps) {
 
 export function Rail() {
   const t = useT();
-  const [lang, setLang] = useLang();
-  const [accent, setAccent] = useAccent();
+  const [lang] = useLang();
+  const accent = useAccent();
   const { me, error } = useMe();
   const pathname = usePathname();
 
@@ -112,7 +113,7 @@ export function Rail() {
           </div>
           <label className="flex flex-col gap-1 text-xs text-ink-3">
             {t("rail.language")}
-            <Select data-testid="rail-lang" value={lang} onChange={(value) => setLang(value === "ko" ? "ko" : "en")} options={[{ value: "en", label: t("lang.en") }, { value: "ko", label: t("lang.ko") }]} />
+            <Select data-testid="rail-lang" value={lang} onChange={(value) => changePreferences({ lang: value === "ko" ? "ko" : "en" })} options={[{ value: "en", label: t("lang.en") }, { value: "ko", label: t("lang.ko") }]} />
           </label>
           <div className="flex flex-col gap-1.5 text-xs text-ink-3">
             <span id="rail-accent-label">{t("rail.accent")}</span>
@@ -125,7 +126,7 @@ export function Rail() {
                     data-accent={id} // 견본은 자기 덩이의 --accent로 칠한다 — 색 값은 tokens.css에만
                     aria-label={t(`accent.${id}`)}
                     aria-pressed={accent === id}
-                    onClick={() => setAccent(id)}
+                    onClick={() => changePreferences({ accent: id })}
                     className={`size-6 rounded-full bg-accent ring-offset-2 ring-offset-surface ${accent === id ? "ring-2 ring-ink" : "hover:ring-2 hover:ring-line-2"}`}
                   />
                 </RailTip>

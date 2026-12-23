@@ -11,7 +11,7 @@ import { flushSync } from "react-dom";
 import { setTokenRenewer, setTokenSource } from "@/lib/api";
 import type { AuthModeInfo } from "@/lib/auth-mode";
 import { readDevUser } from "@/lib/dev-auth";
-import { useT } from "@/lib/i18n";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { getUserManager, sanitizeReturnPath, signOutOfKeycloak } from "@/lib/keycloak-login";
 import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
 import { SignOutContext } from "@/lib/sign-out";
@@ -46,11 +46,12 @@ function handleSigninCallback(user: User | void): void {
   if (user) returnPathAfterLogin = readNextFromState(user);
 }
 
+// 서버가 그려 보내는 첫 그림이라 이 사람의 언어를 모른다 — 두 언어를 다 두고 <html lang>(머리 스크립트가 먼저 맞춘다)이 하나를 숨긴다
 function AuthLoading() {
-  const t = useT();
   return (
     <div data-testid="auth-loading" className="p-4 text-sm text-ink-2">
-      {t("auth.loading")}
+      <span className="[html[lang=ko]_&]:hidden">{MESSAGES.en["auth.loading"]}</span>
+      <span className="[html:not([lang=ko])_&]:hidden">{MESSAGES.ko["auth.loading"]}</span>
     </div>
   );
 }

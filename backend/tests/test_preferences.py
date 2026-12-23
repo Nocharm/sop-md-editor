@@ -13,7 +13,7 @@ from sqlalchemy import delete
 
 from app.db import SessionLocal
 from app.models import UserPreference
-from app.preferences import Accent, Preferences, update_preferences
+from app.preferences import Accent, Preferences, TextSize, update_preferences
 from app.routers.me import MeOut
 from app.settings import settings
 from tests.documents import as_user, run_async
@@ -158,7 +158,7 @@ def test_the_answers_have_the_fields_of_the_contract(name: str, shape: type[Base
     assert set(read_contract()[name]) == set(shape.model_fields)
 
 
-@pytest.mark.parametrize(("field", "values", "path", "name"), [("accent", Accent, "accent.ts", "ACCENT_IDS")])
+@pytest.mark.parametrize(("field", "values", "path", "name"), [("accent", Accent, "accent.ts", "ACCENT_IDS"), ("text_size", TextSize, "text-size.ts", "TEXT_SIZES")])
 def test_the_value_lists_are_those_of_the_contract_and_of_the_screen(field: str, values: object, path: str, name: str) -> None:
     [listed] = re.findall(rf"export const {name} = \[([^\]]+)\]", (ROOT / "frontend" / "src" / "lib" / path).read_text(encoding="utf-8"))
 

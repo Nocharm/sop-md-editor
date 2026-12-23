@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
 
 installDomHarness();
 
-const MEMBER: Me = { login_id: "qa.member", name: "QA Member", korean_name: "품질담당", department: "QA", is_sysadmin: false, auth_mode: "dev" };
+const MEMBER: Me = { login_id: "qa.member", name: "QA Member", korean_name: "품질담당", department: "QA", korean_dept: "품질", is_sysadmin: false, auth_mode: "dev" };
 
 async function mountRail(me: Me) {
   stubApi({ "GET /api/me": () => json(200, me) });

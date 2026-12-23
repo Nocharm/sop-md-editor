@@ -6,10 +6,11 @@ paths:
   - "frontend/src/components/*.tsx"
   - "frontend/src/components/ui/**"
   - "frontend/src/components/documents/**"
-  - "frontend/src/lib/{accent,use-accent,use-dismiss,documents-model}*"
+  - "frontend/src/lib/{accent,text-size,screen-lang,editor-choices,kept-choice,use-kept-choice,look-boot}*"
+  - "frontend/src/lib/{api-me,me-store,use-me,use-dismiss,documents-model}*"
 ---
 
-# 화면의 틀 · 공용 부품 · 문서 목록
+# 화면의 틀 · 공용 부품 · 설정 · 문서 목록
 
 경로는 `frontend/` 기준.
 
@@ -41,7 +42,13 @@ paths:
 - **아이콘만 있는 단추 · 고리는 `ui/icon-button.tsx`**(`IconButton` · `IconLink`) — `label` 하나가 aria-label이자 올리면 뜨는 이름표(`app/controls.css` `[data-tip]`, `title`을 함께 달지 않는다). 스크롤 칸의 가장자리면 `tipSide`로 잘리지 않는 쪽에.
 - **줄의 단추는 올렸을 때만**(설계 S25) — 줄에 `reveal-row`, 단추에 `reveal`(`app/controls.css`: 자리는 늘 잡혀 있고, 글쇠로 왔을 때 · 고른 줄 `data-picked="true"` · 마우스가 없는 화면에서는 보인다). 급한 일의 단추와 그 줄의 뜻인 단추에는 쓰지 않는다. 표준 정보(상태 · 종류 · 날짜 · 사람 · EQUIS)는 글로 늘어놓지 않고 `Tag` · `StatusChip` · `IconTile`로(S33).
 - `src/lib/use-dismiss.ts` — `useDismiss`(열린 동안 바깥 `pointerdown` · Escape면 까닭과 함께 닫기, 다른 부품이 먼저 쓴 Escape는 둔다) · `isFocusInside` · `useRefocusingClose`(항목이 닫을 때 연 단추로 포커스 — ref를 부를 때만 읽어 `children(close)`로 넘길 수 있다).
-- `src/lib/accent.ts` — 포인트 색(설계 개편 6.2): `ACCENT_IDS`(tokens.css `[data-accent]` 덩이와 같음) · `normalizeAccent` · `readAccent`(저장소가 던지면 기본) · `writeAccent`(저장 실패해도 `<html data-accent>`는 바꿈) · `ACCENT_BOOT_SCRIPT`(루트 레이아웃 `<head>` 한 줄 — 첫 그림 전에 칠함). React를 들이지 않는다(서버 레이아웃이 읽음) — 훅은 `use-accent.ts` `useAccent`.
+
+## 설정 (설계 §15 S30)
+
+- 원본은 서버의 `me.preferences`(계약 `docs/architecture/me-api.md`)이고, 첫 그림에 쓰는 다섯(언어 · 색 · 글자 크기 · 줄 번호 · 커서 따라가기)만 이 브라우저에도 둔다. **그 다섯을 읽는 화면은 브라우저의 것**(`use-kept-choice.ts` · `useLang`), 나머지는 `me.preferences`. 바꾸는 길은 `me-store.ts` `changePreferences` 하나 — 브라우저의 것만 쓰면(`choice.write`) 다음에 서버의 답이 덮는다.
+- `me-store.ts` — 서버의 답이 이기되 아직 서버가 받지 않은 바꿈은 덮지 않는다. **브라우저의 것은 서버의 답이 왔을 때와 바꾼 칸만 쓴다** — 가진 것을 모두 쓰면 오래 열어 둔 탭이 다른 탭에서 바꾼 것을 되돌린다. 저장하지 못한 것은 다음에 바꿀 때 함께 가고, 거절(422)된 것은 서버의 값으로 돌아간다. 사람이 바뀌면 통째로 새로 연다. 물은 지 10분이 지나 다른 화면이 열리면 뒤에서 다시 묻는다 — 사용량의 "앱을 연 것"이 이 물음이라, 한 번만 묻게 줄이면 며칠 열어 둔 탭의 사람이 세어지지 않는다.
+- `kept-choice.ts`로 만든 고름 가운데 `attribute`가 있는 것은 `<html>`에 칠한다. 첫 그림 전에 칠하는 것은 `look-boot.ts`의 한 줄이다 — 칠하는 고름을 더하면 그 목록에도. 이 둘과 고름의 모듈에는 React를 들이지 않는다(서버 레이아웃이 읽는다).
+- 칸을 더하면: backend `app/preferences.py` · `docs/architecture/me-api.md` · `api-me.ts` · 여기의 줄. 첫 그림에 필요한 것이면 브라우저의 사본도.
 
 ## 문서 목록 — `src/components/documents/`
 
