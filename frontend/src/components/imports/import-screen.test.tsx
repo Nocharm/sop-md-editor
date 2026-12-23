@@ -1,6 +1,5 @@
 // 들여오기 미리보기 화면 시험 — 배치 바꾸기 · 보고 누르기 · 아이콘 네 갈래 · 바꿀 그림(그리개는 가짜) · 만들기 · 답이 끊긴 때 · 버리기 · 수만 복사. 서버는 가짜 API 표다.
-import { act } from "react";
-import { useState } from "react";
+import { act, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
