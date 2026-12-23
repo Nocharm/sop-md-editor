@@ -285,6 +285,26 @@ def test_tables_parse_takes_a_marked_table(client: TestClient) -> None:
     assert parse_table(client, "{#b-tab1}\n| a |\n|---|\n| b |\n").status_code == 200
 
 
+def test_a_long_run_of_dashes_over_many_rows_does_not_blow_the_table_up(client: TestClient) -> None:
+    source = "| 가 | 나 |\n|" + "-" * 90_000 + "|---|\n" + "| 1 | 2 |\n" * 900
+
+    grid = parse_table(client, source).json()["grid"]
+    [markdown] = format_tables(client, [grid]).json()["markdown"]
+
+    assert len(source) > 99_000 and len(markdown) < 13_000 and max(map(len, markdown.split("\n"))) < 60
+
+
+def test_a_table_the_padding_would_carry_over_the_limit_is_refused_before_it_is_written(client: TestClient) -> None:
+    """Every row is padded to the longest cell — one long cell over many rows is a few hundred times the text that was sent."""
+    row = [{"text": "x"}, {"text": "y"}]
+    grid = {"aligns": ["", ""], "rows": [[{"text": "가" * 50_000}, {"text": "y"}], *[row] * 999]}
+
+    refused = format_tables(client, [grid])
+
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "grid_invalid") and "over the source limit" in refused.json()["detail"]["reason"]
+    assert format_tables(client, [{**grid, "rows": grid["rows"][:4]}]).status_code == 200
+
+
 def test_tables_format_bounds_the_size(client: TestClient) -> None:
     cell = {"text": "x"}
     too_many_rows = {"aligns": [""], "rows": [[cell]] * 1_001}

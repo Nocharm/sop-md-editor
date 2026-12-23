@@ -20,7 +20,6 @@ WIDE = ("W", "F")  # 표시 너비 2인 east_asian_width — 한글 · 전각
 AUTO_DASHES = 3  # 칸이 모두 이만큼이면 폭을 적지 않은 표다 — 어느 편집기나 쓰는 꼴이라, 따로 적지 않은 표는 모두 자동이 된다
 MIN_SHARE = 6  # 열 하나의 가장 좁은 폭(%) — A4에서 여백을 뺀 한글 두 글자. 올리면 고르게만 나누는 표(이 폭이 다 안 들어가는 표)가 늘고, 내리면 글이 한 글자씩 세로로 선다
 MAX_SHARED_COLUMNS = 100  # 정수 %로 나눌 수 있는 열 수 — 넘으면 몫이 0인 열이 생긴다
-MAX_WEIGHT = 1_000  # 줄표 수를 이만큼까지만 센다 — 표 창이 되돌려 보내는 폭의 한도이기도 하다(checks/router.py)
 
 # 자동 폭 — 길이의 단위는 표시 너비(로마자 1 · 한글 2)다. 합성 SOP의 표들을 PDF로 찍어 낱말이 끊기지 않는지 보고 정했다(2026-12-24)
 LINE_UNITS = 84  # A4 본문 한 줄(10pt)에 드는 로마자 — 칸에 드는 글의 길이를 %로 바꿀 때
@@ -147,7 +146,7 @@ def _read_cell_text(piece: str) -> str:
 
 def fold_weights(counts: Sequence[int]) -> tuple[int, ...] | None:
     """칸마다의 줄표 수 → 격자의 폭(TableGrid.weights) — 모두 AUTO_DASHES면 폭을 적지 않은 것이라 None."""
-    return None if {*counts} == {AUTO_DASHES} else tuple(min(count, MAX_WEIGHT) for count in counts)
+    return None if {*counts} == {AUTO_DASHES} else tuple(counts)
 
 
 def get_min_share(columns: int) -> int | None:
@@ -220,16 +219,16 @@ def _round_shares(shares: Sequence[float]) -> tuple[int, ...]:
     return tuple(rounded)
 
 
-def pick_weights(shares: Sequence[int]) -> tuple[int, ...]:
-    """다시 읽으면 바로 이 폭(%)이 되는 가장 짧은 줄표 수 — 20 · 45 · 35%면 4 · 9 · 7. %를 그대로 적으면 줄이 백 글자를 넘는다. 칸마다 적어도 셋이고(줄표 하나짜리를 표로 읽지 않는
-    마크다운 도구가 있다) 모두 셋은 자동이라 쓰지 않는다."""
-    columns = len(shares)
-    wanted = calc_shares(shares, columns, ())
+def pick_weights(weights: Sequence[int]) -> tuple[int, ...]:
+    """다시 읽으면 같은 폭(%)이 되는 가장 짧은 줄표 수 — 20 · 45 · 35든 2,000 · 4,500 · 3,500이든 4 · 9 · 7. **앱이 쓰는 줄표는 모두 이것이다**: 사람이 적은 줄표가 아무리 길어도 다시 쓴 표는
+    백 글자쯤에서 멈춘다. 칸마다 적어도 셋이고(줄표 하나짜리를 표로 읽지 않는 마크다운 도구가 있다) 모두 셋은 자동이라 쓰지 않는다."""
+    columns = len(weights)
+    shares = calc_shares(weights, columns, ())
     for total in range(AUTO_DASHES * columns, 100):
-        weights = tuple(max(AUTO_DASHES, round(share * total / 100)) for share in wanted)
-        if fold_weights(weights) is not None and calc_shares(weights, columns, ()) == wanted:
-            return weights
-    return wanted
+        counts = tuple(max(AUTO_DASHES, round(share * total / 100)) for share in shares)
+        if fold_weights(counts) is not None and calc_shares(counts, columns, ()) == shares:
+            return counts
+    return shares
 
 
 def rewrite_delimiter(line: str, shares: Sequence[int] | None) -> str | None:
@@ -254,26 +253,37 @@ def _rewrite_mark(piece: str, count: int) -> str:
 
 def format_table(grid: TableGrid, *, indent: str = "", max_pad: int | None = None) -> str:
     """격자를 파이프 표로 — 덮인 칸은 owner와 같은 열이면 "^^", 아니면 길이 0 조각. 열 너비는 표시 너비로 맞추되 빈칸으로만 채운다: 구분 줄의 줄표 수는 폭이라 글의 길이를 따라가지 않는다.
-    max_pad면 열 너비를 그 칸까지만 맞춘다 — 긴 칸 하나 때문에 나머지 줄이 공백으로 부풀지 않게(Word에서 들여온 표)."""
+    max_pad면 열 너비를 그 칸까지만 맞춘다 — 긴 칸 하나 때문에 나머지 줄이 공백으로 부풀지 않게(Word에서 들여온 표). 격자를 바깥에서 받았으면 measure_table을 먼저 본다."""
+    lines, widths = _lay_out(grid, max_pad)
+    return "\n".join(_format_row(texts, widths, indent) for texts in lines)
+
+
+def measure_table(grid: TableGrid) -> int:
+    """format_table이 쓸 글자 수를 글을 짓기 전에 — 모든 줄을 가장 긴 칸에 맞춰 채우니, 긴 칸 하나와 많은 줄이면 받은 글의 몇백 배가 된다."""
+    lines, widths = _lay_out(grid, None)
+    pads = ((len(text) + 2 + max(0, widths[c] - _measure(text))) for texts in lines for c, text in enumerate(texts) if text is not None)
+    return sum(pads) + sum(len(texts) + 1 for texts in lines) + len(lines) - 1  # 칸 + 세로줄 + 줄바꿈
+
+
+def _lay_out(grid: TableGrid, max_pad: int | None) -> tuple[list[list[str | None]], list[int]]:
+    """(쓸 줄마다의 칸 글 — 구분 줄까지, 열마다 채울 너비). 너비는 칸 글만 본다: 줄표 수까지 따라가면 긴 줄표 하나에 모든 줄이 그만큼 부푼다. 그래서 구분 줄은 다른 줄보다 길 수 있다."""
     owners = _find_owners(grid)
-    texts = [
+    lines: list[list[str | None]] = [
         [
             (MERGE_UP if owners.get((r, c), (r, c))[1] == c else None) if cell.covered else _escape_cell(cell.text)
             for c, cell in enumerate(row)
         ]
         for r, row in enumerate(grid.rows)
     ]
-    counts = grid.weights or (AUTO_DASHES,) * len(grid.aligns)
-    marks = [_format_mark(align, count) for align, count in zip(grid.aligns, counts, strict=True)]
-    widths = [len(mark) for mark in marks]
-    for row_texts in texts:
-        for c, text in enumerate(row_texts):
+    widths = [len(_format_mark(align, AUTO_DASHES)) for align in grid.aligns]
+    for texts in lines:
+        for c, text in enumerate(texts):
             if text is not None and c < len(widths):
                 width = _measure(text)
                 widths[c] = max(widths[c], width if max_pad is None else min(width, max_pad))
-    lines = [_format_row(row_texts, widths, indent) for row_texts in texts]
-    lines.insert(grid.header_rows, _format_row(marks, widths, indent))
-    return "\n".join(lines)
+    counts = (AUTO_DASHES,) * len(grid.aligns) if grid.weights is None else pick_weights(grid.weights)
+    lines.insert(grid.header_rows, [_format_mark(align, count) for align, count in zip(grid.aligns, counts, strict=True)])
+    return lines, widths
 
 
 def _format_row(texts: Sequence[str | None], widths: Sequence[int], indent: str) -> str:
@@ -308,7 +318,7 @@ def _find_owners(grid: TableGrid) -> Owners:
 
 
 def validate_grid(grid: TableGrid) -> list[str]:
-    """격자 꼴 오류 설명(빈 목록 = 파이프 표로 쓰고 다시 읽으면 같은 격자) — API 경계가 쓴다. 칸 위치는 0부터."""
+    """격자 꼴 오류 설명(빈 목록 = 파이프 표로 쓰고 다시 읽으면 같은 격자 — 폭은 같은 %) — API 경계가 쓴다. 칸 위치는 0부터."""
     width = len(grid.aligns)
     problems: list[str] = []
     if width == 0:

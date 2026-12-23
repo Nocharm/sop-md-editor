@@ -25,7 +25,17 @@ from app.dialect.markers import (
 )
 from app.dialect.offsets import Utf16Index, from_utf16_index, to_utf16_edit, to_utf16_edits, to_utf16_index
 from app.dialect.parser import normalize_source, parse_document
-from app.dialect.tables import MAX_WEIGHT, fold_weights, format_table, get_min_share, read_table_grid, rewrite_delimiter, split_table_row, validate_grid
+from app.dialect.tables import (
+    fold_weights,
+    format_table,
+    get_min_share,
+    measure_table,
+    pick_weights,
+    read_table_grid,
+    rewrite_delimiter,
+    split_table_row,
+    validate_grid,
+)
 from app.dialect.tree import build_doc_tree, iter_nodes, iter_text_nodes
 from app.dialect.types import (
     Align,
@@ -48,7 +58,6 @@ __all__ = [
     "DRAFT_MARK",
     "ICON_KEY_PATTERN",
     "MARKER_LINE_RE",
-    "MAX_WEIGHT",
     "NO_NUMBER_MARK",
     "Align",
     "BlockKind",
@@ -81,9 +90,11 @@ __all__ = [
     "get_min_share",
     "iter_nodes",
     "iter_text_nodes",
+    "measure_table",
     "new_block_id",
     "normalize_source",
     "parse_document",
+    "pick_weights",
     "read_front_matter",
     "read_head",
     "read_table_grid",

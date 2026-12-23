@@ -21,6 +21,7 @@ from app.dialect import (
     TextEdit,
     check_dialect,
     format_table,
+    measure_table,
     normalize_source,
     parse_document,
     read_head,
@@ -207,7 +208,7 @@ async def parse_table(body: ParseTableIn, _: str = Depends(get_current_user)) ->
 @router.post("/dialect/tables/format", response_model=FormatTablesOut)
 async def format_tables(body: FormatTablesIn, _: str = Depends(get_current_user)) -> FormatTablesOut:
     """격자를 파이프 표로. 칸 글의 앞뒤 공백 · 줄바꿈 표기는 다시 읽을 때 사라지므로 미리 떼어 읽어도 같은 격자가 되게 하고,
-    칸 글 안에 직접 쓴 "<br>"은 다시 읽을 때 줄바꿈이 된다(방언 D2). 꼴이 틀리거나 칸 글이 모두 원문 한도를 넘으면 422 grid_invalid."""
+    칸 글 안에 직접 쓴 "<br>"은 다시 읽을 때 줄바꿈이 된다(방언 D2). 꼴이 틀리거나 칸 글이나 쓴 글이 원문 한도를 넘으면 422 grid_invalid."""
     total = sum(len(cell.text) for grid in body.grids for row in grid.rows for cell in row)
     if total > MAX_SOURCE_CHARS:
         raise_rule(422, "grid_invalid", reason="the cell text is over the source limit")
@@ -230,11 +231,15 @@ def _build_parse_table_out(markdown: str) -> ParseTableOut:
 
 def _build_format_markdown(grids: list[GridIn]) -> list[str]:
     markdown: list[str] = []
+    written = 0
     for index, grid_in in enumerate(grids):
         grid = _read_grid_in(grid_in)
         problems = validate_grid(grid)
         if problems:
             raise_rule(422, "grid_invalid", grid=index, reason="; ".join(problems[:5]))
+        written += measure_table(grid)
+        if written > MAX_SOURCE_CHARS:  # 칸 글이 한도 안이어도 줄 맞춤으로 채운 빈칸이 넘길 수 있다 — 글을 짓기 전에 본다
+            raise_rule(422, "grid_invalid", grid=index, reason="the written table is over the source limit")
         markdown.append(format_table(grid))
     return markdown
 

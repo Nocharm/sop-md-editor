@@ -103,7 +103,7 @@ def test_text_that_only_looks_like_a_mark_is_left_alone() -> None:
 
 def test_every_mark_is_counted_where_it_stood_even_when_nothing_changes() -> None:
     """어디에 쓰였는지로 보고의 자리를 단다 — 캡션이 있는 그림 · 글 사이 · 표 칸, 그대로 둔 표시도."""
-    source = f"![그림 {ICON}](asset:{PHOTO}) {{#b-0001}}\n\n{{#b-0002}}\n| {ICON} | ![](asset:{PHOTO}) |\n| {'-' * 21} | {'-' * 21} |\n| {ICON} | 값{' ' * 19} |\n"
+    source = f"![그림 {ICON}](asset:{PHOTO}) {{#b-0001}}\n\n{{#b-0002}}\n| {ICON} | ![](asset:{PHOTO}) |\n| {'---':21} | {'---':21} |\n| {ICON} | 값{' ' * 19} |\n"
 
     kept = swap_media(source, "ko", {f"asset:{PHOTO}": Swap("image", PHOTO)})
 

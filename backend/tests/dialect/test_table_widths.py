@@ -6,8 +6,9 @@ from typing import Any
 
 import pytest
 
-from app.dialect import build_doc_tree, format_table, iter_nodes, parse_document, read_table_grid, render_html, rewrite_delimiter
-from app.dialect.tables import AUTO_DASHES, MIN_SHARE, calc_shares, pick_weights
+from app.dialect import build_doc_tree, format_table, iter_nodes, measure_table, parse_document, pick_weights, read_table_grid, render_html, rewrite_delimiter
+from app.dialect.tables import AUTO_DASHES, MIN_SHARE, calc_shares
+from tests.synthetic import build_random_source
 
 
 def read_shares(source: str) -> list[int]:
@@ -139,7 +140,7 @@ def test_written_dashes_read_back_as_the_same_widths(seed: int) -> None:
 
 
 def test_the_dashes_are_as_few_as_the_widths_allow() -> None:
-    assert pick_weights((20, 45, 35)) == (4, 9, 7) and pick_weights((50, 50)) == (4, 4)  # three and three would be automatic
+    assert pick_weights((20, 45, 35)) == pick_weights((2_000, 4_500, 3_500)) == (4, 9, 7) and pick_weights((50, 50)) == (4, 4)  # three and three would be automatic
 
 
 @pytest.mark.parametrize(
@@ -199,3 +200,21 @@ def test_the_grid_keeps_the_widths_when_it_is_written_again() -> None:
         "| 전도도 | 1.3 µS/cm 이하 | FRM-00075 |",
     ]
     assert read_table_grid(format_table(grid).splitlines(), 0, [2])[0] == grid
+
+
+def test_a_long_run_of_dashes_is_not_carried_into_every_row() -> None:
+    lines = ["| 가 | 나 |", "|" + "-" * 50_000 + "|---|", *["| 1 | 2 |"] * 1_000]
+
+    grid, _ = read_table_grid(lines, 0, range(2, len(lines)))
+    written = format_table(grid).splitlines()
+
+    assert written[1] == "| " + "-" * 44 + " | --- |" and {len(line) for line in written[2:]} == {13}  # the widths it says are kept, its length is not
+    assert calc_shares(read_table_grid(written, 0, [])[0].weights, 2, ()) == calc_shares(grid.weights, 2, ()) == (94, 6)
+
+
+def test_the_size_of_a_written_table_is_known_before_it_is_written() -> None:
+    rng = random.Random(11)
+    grids = [token.meta["grid"] for _ in range(600) if (source := build_random_source(rng)) for token in parse_document(source).tokens if token.type == "table_open"]
+    grids += [read_table_grid(["| 구분 | 값 || 비고 |", "| ---- | :---: | -------------- | ---: |", "| a \\| b | x<br>y || c |", "| ^^ | 한글 | z | d |"], 0, [2, 3])[0]]
+
+    assert len(grids) > 20 and [measure_table(grid) for grid in grids] == [len(format_table(grid)) for grid in grids]
