@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { IconTile, type TileTone } from "@/components/ui/icon-tile";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { Tag } from "@/components/ui/tag";
-import { describeListTime, formatDateTime } from "@/lib/documents-model";
+import { describeListTime, describeNextTime, formatDateTime } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { useKstToday } from "@/lib/use-kst-today";
 
@@ -44,13 +44,19 @@ export function OnTag({ isOn, testId, title }: { isOn: boolean; testId?: string;
   );
 }
 
+interface ShortTimeProps {
+  at: string | null;
+  isNext?: boolean; // 앞으로 올 때
+  testId?: string;
+}
+
 /** 짧은 때(오늘 06:00) — 온전한 꼴은 툴팁. 없으면 흐린 "없음" */
-export function ShortTime({ at, testId }: { at: string | null; testId?: string }) {
+export function ShortTime({ at, isNext = false, testId }: ShortTimeProps) {
   const t = useT();
   const today = useKstToday();
   return at ? (
     <time dateTime={at} title={formatDateTime(at)} data-testid={testId}>
-      {describeListTime(at, today, t)}
+      {isNext ? describeNextTime(at, today, t) : describeListTime(at, today, t)}
     </time>
   ) : (
     <span data-testid={testId} className="font-medium text-ink-3">

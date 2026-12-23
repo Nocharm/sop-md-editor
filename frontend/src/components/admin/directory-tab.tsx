@@ -1,141 +1,123 @@
-// 관리 · Directory sync 탭 — 상태(설정 · 켜짐 · 다음 실행 · 마지막 성공 · 실패) · 미리 보기(수 + 표본, 아무것도 쓰지 않음) · 지금 동기화(비활성 · 부서 지움이 있거나 미리 보기가 없거나 낡았으면 확인 창) · 최근 기록 표 · 고아 부서 목록.
-// 화면 꼴 출처: sop-archivist frontend/src/components/admin/hr-sync-panel.tsx(2026-12-22, 꼴만 보고 다시 씀). 판정은 서버가 보낸 값만 그린다.
+// 관리 · 직원 동기화 — 위에 사실 넷(직원 명단과의 연결 · 자동 동기화 · 마지막 성공 · 지금 앱에 있는 사람), 미리보기와 결과는 수 상자와 이름 칩으로, 아래에 지난 회차와 부서가 없어진 문서.
+// 지금 동기화는 비활성 · 부서 지움이 있거나, 미리 보기가 없거나 낡았으면 확인 창을 거친다. 판정은 서버가 보낸 값만 그린다.
+// 화면 꼴 출처: sop-archivist frontend/src/components/admin/hr-sync-panel.tsx(2026-12-22, 꼴만 보고 다시 씀).
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { TileTone } from "@/components/ui/icon-tile";
+import { Icon, type IconName } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
-import { buildRunCountArgs, isPreviewStale, isSampleCapped, needsSyncConfirm, parseHrReason } from "@/lib/admin-model";
+import { Tag, type TagTone } from "@/components/ui/tag";
+import { isPreviewStale, needsSyncConfirm, readSourceState, type HrSourceState } from "@/lib/admin-model";
 import { describeApiError } from "@/lib/api";
-import { runHrSync, previewHrSync, type HrSyncCounts, type HrSyncPreview, type HrSyncResult } from "@/lib/api-admin";
+import { previewHrSync, runHrSync, type HrSyncPreview, type HrSyncResult, type HrSyncStatus } from "@/lib/api-admin";
 import { formatDateTime } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { useDirectorySync } from "@/lib/use-directory-sync";
 
 import { AreaHeader } from "./area-header";
+import { ChangesCard } from "./directory-changes";
+import { DirectoryOrphans, DirectoryRuns, ReasonText } from "./directory-history";
+import { FactCard, FactGrid, Notice, OnTag, ShortTime } from "./facts";
 
-const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
+const SOURCE_LOOK: Record<HrSourceState, { tone: TagTone; icon: IconName; tile: TileTone }> = {
+  missing: { tone: "off", icon: "minus", tile: "plain" },
+  ready: { tone: "plain", icon: "check", tile: "plain" },
+  answered: { tone: "ok", icon: "check", tile: "ok" },
+  silent: { tone: "bad", icon: "close", tile: "bad" },
+};
 
-function ReasonText({ text }: { text: string | null }) {
+function DirectoryFacts({ status }: { status: HrSyncStatus }) {
   const t = useT();
-  const reason = parseHrReason(text);
-  if (!reason) return null;
+  const source = readSourceState(status);
+  const look = SOURCE_LOOK[source];
   return (
     <>
-      <span>{t(`admin.directory.reason.${reason.code}`)}</span>
-      {reason.detail ? <span className="text-ink-3"> ({reason.detail})</span> : null}
-    </>
-  );
-}
-
-function CountGroup({ title, prefix, items }: { title: string; prefix: string; items: [string, number][] }) {
-  const t = useT();
-  return (
-    <div className="flex flex-col gap-1">
-      <h4 className="text-xs font-medium text-ink-3">{title}</h4>
-      <dl className="flex flex-wrap gap-x-5 gap-y-1">
-        {items.map(([key, value]) => (
-          <div key={key} className="flex items-baseline gap-1.5">
-            <dt className="text-xs text-ink-3">{t(`admin.directory.count.${key.replace("departments_", "")}`)}</dt>
-            <dd data-testid={`${prefix}-${key}`} className="text-sm font-medium tabular-nums">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-function Counts({ prefix, counts }: { prefix: string; counts: HrSyncCounts }) {
-  const t = useT();
-  return (
-    <>
-      <CountGroup
-        title={t("admin.directory.people")}
-        prefix={prefix}
-        items={[
-          ["scanned", counts.scanned],
-          ["created", counts.created],
-          ["updated", counts.updated],
-          ["deactivated", counts.deactivated],
-          ["reactivated", counts.reactivated],
-          ["skipped", counts.skipped],
-          ["duplicates", counts.duplicates],
-        ]}
-      />
-      <CountGroup
-        title={t("admin.directory.departments")}
-        prefix={prefix}
-        items={[
-          ["departments_scanned", counts.departments_scanned],
-          ["departments_created", counts.departments_created],
-          ["departments_updated", counts.departments_updated],
-          ["departments_deleted", counts.departments_deleted],
-          ["departments_skipped", counts.departments_skipped],
-        ]}
-      />
-    </>
-  );
-}
-
-function SampleList({ id, title, items, total }: { id: string; title: string; items: string[]; total: number }) {
-  const t = useT();
-  if (items.length === 0) return null;
-  return (
-    <div data-testid={id} className="flex flex-col gap-1">
-      <h4 className="text-xs font-medium text-ink-3">
-        {title} ({items.length}
-        {isSampleCapped(items, total) ? ` · ${t("admin.directory.sample.capped", { n: items.length })}` : ""})
-      </h4>
-      <p className="break-words font-mono text-xs text-ink-2">{items.join(", ")}</p>
-    </div>
-  );
-}
-
-function PreviewTile({ preview, previewedAt }: { preview: HrSyncPreview; previewedAt: string }) {
-  const t = useT();
-  return (
-    <section data-testid="directory-preview" className={TILE_CLASS}>
-      <h3 className="text-sm font-semibold">{t("admin.directory.preview-title")}</h3>
-      <p data-testid="directory-preview-at" className="text-xs text-ink-3">
-        {t("admin.directory.preview-at", { at: formatDateTime(previewedAt) })}
-      </p>
-      {preview.would_abort ? (
-        <p data-testid="directory-preview-abort" role="alert" className="text-sm text-warn">
-          {t("admin.directory.abort-preview")} <ReasonText text={preview.would_abort} />
-        </p>
+      <FactGrid>
+        <FactCard icon="link" tone={look.tile} label={t("admin.directory.fact.source")}>
+          <Tag testId="directory-configured" data-configured={String(status.configured)} data-source={source} tone={look.tone} icon={look.icon}>
+            {t(`admin.directory.source.${source}`)}
+          </Tag>
+        </FactCard>
+        <FactCard icon="clock" label={t("admin.directory.fact.auto")}>
+          <span data-testid="directory-enabled" data-enabled={String(status.enabled)}>
+            <OnTag isOn={status.enabled} title={status.enabled ? undefined : t("admin.directory.auto-off")} />
+          </span>
+          {status.next_run_at ? (
+            <span className="text-[13px] font-medium text-ink-2">
+              {t("admin.directory.next-run")} <ShortTime at={status.next_run_at} isNext testId="directory-next-run" />
+            </span>
+          ) : null}
+        </FactCard>
+        <FactCard icon="check" label={t("admin.directory.fact.last")}>
+          <ShortTime at={status.last_success_at} testId="directory-last-success" />
+        </FactCard>
+        <FactCard icon="people" label={t("admin.directory.fact.now")}>
+          <span data-testid="directory-now">
+            {t("admin.n.people", { n: status.employees })} · {t("admin.n.departments", { n: status.departments })}
+          </span>
+        </FactCard>
+      </FactGrid>
+      {status.configured ? null : (
+        <Notice tone="warn" testId="directory-missing">
+          {t("admin.directory.source-missing")}
+        </Notice>
+      )}
+      {status.last_failure ? (
+        <Notice tone="bad" testId="directory-last-failure">
+          {t("admin.directory.last-failure", { at: formatDateTime(status.last_failure.at) })} <ReasonText text={status.last_failure.detail} />
+        </Notice>
       ) : null}
-      <Counts prefix="directory-preview" counts={preview} />
-      <SampleList id="directory-sample-create" title={t("admin.directory.sample.create")} items={preview.create_login_ids} total={preview.created} />
-      <SampleList id="directory-sample-deactivate" title={t("admin.directory.sample.deactivate")} items={preview.deactivate_login_ids} total={preview.deactivated} />
-      <SampleList id="directory-sample-reactivate" title={t("admin.directory.sample.reactivate")} items={preview.reactivate_login_ids} total={preview.reactivated} />
-      <SampleList id="directory-sample-delete-dept" title={t("admin.directory.sample.delete-dept")} items={preview.delete_dept_codes} total={preview.departments_deleted} />
-      <p data-testid="directory-preview-orphans-after" className="text-sm text-ink-2">
-        {t("admin.directory.orphans-after", { n: preview.orphan_documents_after })}
-      </p>
+    </>
+  );
+}
+
+function PreviewCard({ preview, at }: { preview: HrSyncPreview; at: string }) {
+  const t = useT();
+  return (
+    <section data-testid="directory-preview" className="rounded-md border border-accent/35 bg-surface px-4 py-3.5">
+      <ChangesCard prefix="directory-preview" icon="eye" tone="accent" title={t("admin.directory.preview-title")} tag={<Tag tone="accent">{t("admin.directory.preview-tag")}</Tag>} at={at} changes={preview}>
+        {preview.would_abort ? (
+          <Notice tone="warn" testId="directory-preview-abort">
+            {t("admin.directory.abort-preview")} <ReasonText text={preview.would_abort} />
+          </Notice>
+        ) : null}
+        {preview.orphan_documents_after > 0 ? (
+          <Notice tone="plain" testId="directory-preview-orphans-after">
+            {t("admin.directory.orphans-after", { n: preview.orphan_documents_after })}
+          </Notice>
+        ) : null}
+      </ChangesCard>
     </section>
   );
 }
 
-function ResultTile({ result }: { result: HrSyncResult }) {
+function ResultCard({ result }: { result: HrSyncResult }) {
   const t = useT();
+  const isStopped = result.aborted_reason !== null;
   return (
-    <section data-testid="directory-result" data-aborted={result.aborted_reason ? "true" : "false"} className={TILE_CLASS}>
-      <h3 className="text-sm font-semibold">{t("admin.directory.result-title")}</h3>
-      <p data-testid="directory-result-at" className="text-xs text-ink-3">
-        {t("admin.directory.result-at", { at: formatDateTime(result.ran_at) })}
-      </p>
-      {result.aborted_reason ? (
-        <p data-testid="directory-result-abort" role="alert" className="text-sm text-warn">
-          {t("admin.directory.abort-result")} <ReasonText text={result.aborted_reason} />
-        </p>
-      ) : (
-        <p role="status" className="text-sm text-ink-2">{t("admin.directory.result-done")}</p>
-      )}
-      <Counts prefix="directory-result" counts={result} />
+    <section data-testid="directory-result" data-aborted={String(isStopped)} className="rounded-md border border-line bg-surface px-4 py-3.5">
+      <ChangesCard
+        prefix="directory-result"
+        icon={isStopped ? "warning" : "check"}
+        tone={isStopped ? "warn" : "ok"}
+        title={t("admin.directory.result-title")}
+        tag={
+          <span role="status">
+            <Tag tone={isStopped ? "warn" : "ok"}>{t(isStopped ? "admin.directory.result-stopped" : "admin.directory.result-applied")}</Tag>
+          </span>
+        }
+        at={result.ran_at}
+        changes={result}
+      >
+        {isStopped ? (
+          <Notice tone="warn" testId="directory-result-abort">
+            {t("admin.directory.abort-result")} <ReasonText text={result.aborted_reason} />
+          </Notice>
+        ) : null}
+      </ChangesCard>
     </section>
   );
 }
@@ -151,7 +133,6 @@ export function DirectoryTab() {
 
   const info = status.data;
   const canAct = info?.configured === true && busy === null;
-  const none = t("admin.directory.none");
   // 확인 창 판정은 최근 회차보다 앞서 본 미리 보기를 없는 것으로 본다 — 그 사이 HR 자료가 바뀌었을 수 있다
   const preview = previewState && !isPreviewStale(previewState.at, runs.data?.[0]?.ran_at) ? previewState.data : null;
 
@@ -189,135 +170,40 @@ export function DirectoryTab() {
     else void handleSync();
   }
 
+  const errors: [string, unknown][] = [["directory-status-error", status.error], ["directory-action-error", actionError], ["directory-runs-error", runs.error], ["directory-orphans-error", orphans.error]];
   return (
     <div data-testid="admin-directory" className="flex flex-col gap-4">
-      <AreaHeader area="directory" />
-      {status.error ? (
-        <p data-testid="directory-status-error" role="alert" className="text-danger">
-          {describeApiError(status.error, t)}
-        </p>
-      ) : null}
-      {actionError ? (
-        <p data-testid="directory-action-error" role="alert" className="text-danger">
-          {describeApiError(actionError, t)}
-        </p>
-      ) : null}
-      {status.isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
-      {info ? (
-        <section data-testid="directory-status" className={TILE_CLASS}>
-          <p data-testid="directory-configured" data-configured={String(info.configured)} className={`text-sm ${info.configured ? "text-ink-2" : "text-warn"}`}>
-            {t(info.configured ? "admin.directory.configured-yes" : "admin.directory.configured-no")}
-          </p>
-          <p data-testid="directory-enabled" data-enabled={String(info.enabled)} className="text-sm text-ink-2">
-            {t(info.enabled ? "admin.directory.enabled-on" : "admin.directory.enabled-off")}
-          </p>
-          <p className="text-xs text-ink-3">
-            <span data-testid="directory-next-run">{t("admin.directory.next-run", { at: info.next_run_at ? formatDateTime(info.next_run_at) : none })}</span>
-            {" · "}
-            <span data-testid="directory-last-success">
-              {t("admin.directory.last-success", { at: info.last_success_at ? formatDateTime(info.last_success_at) : none })}
+      <AreaHeader
+        area="directory"
+        actions={
+          <>
+            <span role="status" className="text-sm text-ink-3">
+              {busy ? <span data-testid="directory-busy">{t("admin.directory.working")}</span> : null}
             </span>
-            {" · "}
-            <span data-testid="directory-last-failure">
-              {t("admin.directory.last-failure", { at: info.last_failure ? formatDateTime(info.last_failure.at) : none })}
-              {info.last_failure ? (
-                <>
-                  {" - "}
-                  <ReasonText text={info.last_failure.detail} />
-                </>
-              ) : null}
-            </span>
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
             <Button data-testid="directory-preview-run" disabled={!canAct} onClick={handlePreview}>
+              <Icon name="eye" />
               {t("admin.directory.preview-run")}
             </Button>
             <Button data-testid="directory-sync-run" variant="primary" disabled={!canAct} onClick={handleSyncClick}>
+              <Icon name="refresh" />
               {t("admin.directory.sync-run")}
             </Button>
-            <span role="status" className="text-xs text-ink-3">
-              {busy ? <span data-testid="directory-busy">{t("admin.directory.working")}</span> : null}
-            </span>
-          </div>
-        </section>
-      ) : null}
-      {previewState ? <PreviewTile preview={previewState.data} previewedAt={previewState.at} /> : null}
-      {result ? <ResultTile result={result} /> : null}
-
-      <section className={TILE_CLASS}>
-        <h3 className="text-sm font-semibold">{t("admin.directory.runs-title")}</h3>
-        {runs.error ? (
-          <p data-testid="directory-runs-error" role="alert" className="text-danger">
-            {describeApiError(runs.error, t)}
+          </>
+        }
+      />
+      {errors.map(([testId, error]) =>
+        error ? (
+          <p key={testId} data-testid={testId} role="alert" className="text-danger">
+            {describeApiError(error, t)}
           </p>
-        ) : null}
-        {runs.data && runs.data.length === 0 ? (
-          <p data-testid="directory-runs-empty" className="text-ink-3">
-            {t("admin.directory.runs-empty")}
-          </p>
-        ) : null}
-        {runs.data && runs.data.length > 0 ? (
-          <table data-testid="directory-runs" className="w-full text-left text-sm">
-            <thead className="text-xs text-ink-3">
-              <tr>
-                <th className="py-1 pr-3 font-medium">{t("admin.directory.col.time")}</th>
-                <th className="py-1 pr-3 font-medium">{t("admin.directory.col.trigger")}</th>
-                <th className="py-1 pr-3 font-medium">{t("admin.directory.col.outcome")}</th>
-                <th className="py-1 pr-3 font-medium">{t("admin.directory.col.counts")}</th>
-                <th className="py-1 font-medium">{t("admin.directory.col.detail")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {runs.data.map((run, index) => (
-                <tr key={run.id} data-testid={`directory-run-${index}`} data-run-id={run.id} data-trigger={run.trigger} data-outcome={run.outcome} className="align-top">
-                  <td className="whitespace-nowrap py-1.5 pr-3 text-ink-2">{formatDateTime(run.ran_at)}</td>
-                  <td className="py-1.5 pr-3">{t(`admin.directory.trigger.${run.trigger}`)}</td>
-                  <td className={`py-1.5 pr-3 ${run.outcome === "failure" ? "text-danger" : ""}`}>{t(`admin.directory.outcome.${run.outcome}`)}</td>
-                  <td className="py-1.5 pr-3 text-xs text-ink-2">{t("admin.directory.run-counts", buildRunCountArgs(run))}</td>
-                  <td className="py-1.5 text-xs">
-                    <ReasonText text={run.detail} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-      </section>
-
-      <section className={TILE_CLASS}>
-        <h3 className="text-sm font-semibold">{t("admin.directory.orphans-title")}</h3>
-        <p className="text-xs text-ink-3">{t("admin.directory.orphans-note")}</p>
-        {orphans.error ? (
-          <p data-testid="directory-orphans-error" role="alert" className="text-danger">
-            {describeApiError(orphans.error, t)}
-          </p>
-        ) : null}
-        {orphans.data && orphans.data.length === 0 ? (
-          <p data-testid="directory-orphans-empty" className="text-ink-3">
-            {t("admin.directory.orphans-empty")}
-          </p>
-        ) : null}
-        {orphans.data && orphans.data.length > 0 ? (
-          <ul data-testid="directory-orphans" className="flex flex-col divide-y divide-line">
-            {orphans.data.map((department) => (
-              <li key={department.dept_code} data-testid={`directory-orphan-${department.dept_code}`} className="flex flex-col gap-1 py-2">
-                <span className="font-mono text-sm">{department.dept_code}</span>
-                <ul className="flex flex-col gap-0.5 pl-3">
-                  {department.documents.map((document) => (
-                    <li key={document.id} className="text-sm">
-                      <Link href={`/documents/${document.id}`} data-testid={`directory-orphan-doc-${document.id}`} className="underline underline-offset-2 hover:text-accent">
-                        {document.title}
-                      </Link>
-                      {document.doc_no ? <span className="text-xs text-ink-3"> · {document.doc_no}</span> : null}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
-
+        ) : null,
+      )}
+      {status.isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
+      {info ? <DirectoryFacts status={info} /> : null}
+      {previewState ? <PreviewCard preview={previewState.data} at={previewState.at} /> : null}
+      {result ? <ResultCard result={result} /> : null}
+      {orphans.data ? <DirectoryOrphans departments={orphans.data} /> : null}
+      {runs.data ? <DirectoryRuns runs={runs.data} /> : null}
       {isConfirmOpen ? (
         <Modal
           title={t("admin.directory.confirm-title")}

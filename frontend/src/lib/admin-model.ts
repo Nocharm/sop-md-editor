@@ -1,8 +1,9 @@
 // 관리 화면 모델(순수) — 첫 화면의 볼 것 · 아이콘 거르기 · 합치기 대상 · 종류별 판 묶기 · 백업의 날 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자 · 메일 줄 이름 열쇠.
 import type { StripState } from "@/components/charts/day-strip";
+import type { TagTone } from "@/components/ui/tag";
 
 import type { AdminArea } from "./admin-areas";
-import type { AdminOverview, AreaState, BackupDay, BatchRun, HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
+import type { AdminOverview, AreaState, BackupDay, BatchRun, HrSyncCounts, HrSyncPreview, HrSyncStatus, RuleSetEntry } from "./api-admin";
 import { MESSAGES, type Lang, type Translate } from "./i18n-messages";
 import type { IconEntry, IconStatus } from "./api-media";
 import { describeDay } from "./usage-model";
@@ -154,6 +155,35 @@ export function parseHrReason(text: string | null): HrReason | null {
   const detail = split === -1 ? "" : trimmed.slice(split + 1).trim();
   if (Object.hasOwn(MESSAGES.en, HR_REASON_KEY_PREFIX + code)) return { code, detail: detail || null };
   return { code: "unknown", detail: trimmed };
+}
+
+export type HrSourceState = "missing" | "ready" | "answered" | "silent";
+
+/** 직원 명단(HR)과의 연결 — 설정이 없음 · 설정만 있고 아직 받은 적 없음 · 받았음 · 마지막에 답하지 않음 */
+export function readSourceState({ configured, last_success_at, last_failure }: HrSyncStatus): HrSourceState {
+  if (!configured) return "missing";
+  if (parseHrReason(last_failure?.detail ?? null)?.code === "source_failed") return "silent";
+  return last_success_at === null ? "ready" : "answered";
+}
+
+export interface ChangeChip {
+  tone: TagTone;
+  text: string;
+}
+
+/** 한 회차가 바꾼 것을 짧은 칩으로 — 바뀐 것이 없으면 비어 있다. 돌아온 사람은 온 사람에 더한다 */
+export function listChangeChips(counts: HrSyncCounts, t: Translate): ChangeChip[] {
+  const people: [TagTone, number, string][] = [
+    ["ok", counts.created + counts.reactivated, `+${counts.created + counts.reactivated}`],
+    ["bad", counts.deactivated, `−${counts.deactivated}`],
+    ["plain", counts.updated, t("admin.directory.change.updated", { n: counts.updated })],
+  ];
+  const departments: [TagTone, number, string][] = [
+    ["ok", counts.departments_created, `+${counts.departments_created}`],
+    ["bad", counts.departments_deleted, `−${counts.departments_deleted}`],
+    ["plain", counts.departments_updated, t("admin.directory.change.updated", { n: counts.departments_updated })],
+  ];
+  return [...people, ...departments.map(([tone, count, text]): [TagTone, number, string] => [tone, count, t("admin.directory.change.department", { change: text })])].filter(([, count]) => count > 0).map(([tone, , text]) => ({ tone, text }));
 }
 
 /** 메일 줄의 종류 · 상태 · 설정 문제 이름의 문구 열쇠 — 문구 표에 있는 것만(백엔드에 종류가 늘어도 화면은 서버가 준 글자 그대로 보인다). 없으면 null */

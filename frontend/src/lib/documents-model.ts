@@ -115,6 +115,14 @@ export function describeListTime(iso: string, today: string, t: Translate): stri
   return day.slice(0, 4) === today.slice(0, 4) ? day.slice(5) : day;
 }
 
+/** 앞으로 올 때 — 오늘 · 내일은 시각까지, 그 뒤는 월-일과 시각 */
+export function describeNextTime(iso: string, today: string, t: Translate): string {
+  const [day, time] = formatDateTime(iso).split(" ");
+  if (day === today) return t("time.today", { time });
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  return day === tomorrow ? t("time.tomorrow", { time }) : `${day.slice(5)} ${time}`;
+}
+
 /** 시각만(24시간) — 저장 상태 "Saved 13:05"처럼 같은 날 안의 표시에 쓴다. 날짜와 같이 Asia/Seoul로 못박는다 */
 export function formatTime(iso: string, lang: "en" | "ko"): string {
   return new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-GB", {
