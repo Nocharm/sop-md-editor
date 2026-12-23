@@ -140,6 +140,7 @@ def test_nginx_gives_the_ai_routes_more_time_than_the_whole_request_cap(path: st
 
 
 def test_nginx_lets_a_whole_word_file_through_and_waits_for_its_reading() -> None:
+    from app.imports.printout import MAX_PRINT_BYTES
     from app.imports.reading import IMAGE_CHECK_SECONDS, QUEUE_SECONDS
     from app.word.types import MAX_FILE_BYTES
     from app.word.worker import WORKER_TIMEOUT_SECONDS
@@ -151,18 +152,19 @@ def test_nginx_lets_a_whole_word_file_through_and_waits_for_its_reading() -> Non
     needed = QUEUE_SECONDS + WORKER_TIMEOUT_SECONDS + IMAGE_CHECK_SECONDS + 10
     for name in TIMEOUT_DIRECTIVES:
         assert int(imports[name].removesuffix("s")) >= needed, f"{name} {imports[name]} must be at least {needed}s (nginx/default.conf)"
-    assert read_memory_bytes(imports["client_max_body_size"].upper()) > MAX_FILE_BYTES, "a file at the limit must reach the app, which answers with the reason"
+    assert read_memory_bytes(imports["client_max_body_size"].upper()) > max(MAX_FILE_BYTES, MAX_PRINT_BYTES), "a file at the limit must reach the app, which answers with the reason"
     assert [item for item in locations["/api/imports"] if item[0] not in own] == [item for item in api if item[0] not in own]
 
 
 def test_the_largest_stored_file_fits_the_backup_sidecar() -> None:
-    """pg_dump는 큰 값 하나의 약 4배를 쓴다 — 올린 Word나 그 안의 그림 하나가 밤 백업을 죽이지 않게."""
+    """pg_dump는 행 하나의 약 4배를 쓴다 — 올린 Word와 그 출력물(한 행에 함께 있다)이나 그 안의 그림 하나가 밤 백업을 죽이지 않게."""
+    from app.imports.printout import MAX_PRINT_BYTES
     from app.imports.reading import MAX_RAW_IMAGE_BYTES
     from app.media.images import MAX_ASSET_BYTES
     from app.word.types import MAX_FILE_BYTES
 
     limit = read_memory_bytes(load_compose()["services"]["db-backup"]["deploy"]["resources"]["limits"]["memory"])
-    assert max(MAX_FILE_BYTES, MAX_RAW_IMAGE_BYTES, MAX_ASSET_BYTES) * 4 <= limit // 2
+    assert max(MAX_FILE_BYTES + MAX_PRINT_BYTES, MAX_RAW_IMAGE_BYTES, MAX_ASSET_BYTES) * 4 <= limit // 2
 
 
 def test_backend_mounts_the_deploy_folders_certs_read_only_and_git_ignores_it() -> None:

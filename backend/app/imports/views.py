@@ -34,6 +34,7 @@ from app.imports.schemas import (
     UnknownIconOut,
 )
 from app.imports.service import HEAD_NAMES, compose_draft, load_open_draft, read_head
+from app.imports.summary import build_print_out
 from app.media.icons import load_icon_views
 from app.pairs import PairSide, build_pair_side
 from app.templates.rules import RuleSet, parse_rules
@@ -74,6 +75,7 @@ async def load_import_out(session: AsyncSession, row: WordImport) -> ImportOut:
         "is_layout_pinned": row.is_layout_pinned,
         "head": _build_head(row),
         "same_file": await _load_same_files(session, row, document_id),
+        "print": build_print_out(row),
         "counts": row.counts,
     }
     if draft is None:

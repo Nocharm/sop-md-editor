@@ -27,7 +27,7 @@ from app.errors import raise_rule
 from app.imports.access import list_import_actions
 from app.imports.compose import Composed, Draft, Picture, compose_import
 from app.imports.current import check_seen_versions, load_current_import, load_situation, lock_imports
-from app.imports.models import WordImport, WordImportImage
+from app.imports.models import FILES_GONE, WordImport, WordImportImage
 from app.imports.reading import CheckedImage, check_images, read_word, take_turn
 from app.imports.report import locate_report
 from app.media.assets import add_asset, clean_filename, draw_asset_id
@@ -143,9 +143,13 @@ async def _load_draft_row(session: AsyncSession, import_id: int, login_id: str) 
 
 
 async def lock_draft_row(session: AsyncSession, import_id: int, login_id: str) -> WordImport:
-    """쓰기는 모두 이것부터 — 잠근 채 다시 읽는다(PG FOR UPDATE, sqlite는 만들기의 조건부 UPDATE가 지킨다)."""
-    row = await session.get(WordImport, import_id, with_for_update=True, populate_existing=True)
-    return _require_unused(_require_visible(row, login_id))
+    """만들기 전의 쓰기는 모두 이것부터 — 잠근 채 다시 읽는다(PG FOR UPDATE, sqlite는 만들기의 조건부 UPDATE가 지킨다)."""
+    return _require_unused(await lock_import(session, import_id, login_id))
+
+
+async def lock_import(session: AsyncSession, import_id: int, login_id: str) -> WordImport:
+    """줄을 잠근 채 다시 읽는다 — 이미 만든 것이면 판을 먼저 잠그고 부른다(잠그는 차례는 판 → 들여오기)."""
+    return _require_visible(await session.get(WordImport, import_id, with_for_update=True, populate_existing=True), login_id)
 
 
 def _require_visible(row: WordImport | None, login_id: str) -> WordImport:
@@ -401,7 +405,7 @@ async def confirm_import(session: AsyncSession, *, import_id: int, actor: str, v
     if row.state == "read" or row.revision_id is None:  # 적용하지 않은 읽기 — 확정할 판이 없다
         raise_rule(403, "not_allowed")
     revision = await lock_revision(session, row.revision_id)
-    row = _require_visible(await session.get(WordImport, import_id, with_for_update=True, populate_existing=True), actor)
+    row = await lock_import(session, import_id, actor)
     current = await load_current_import(session, revision.id)
     if revision.state != "draft":
         raise_rule(409, "revision_not_draft")
@@ -438,8 +442,8 @@ async def read_file(session: AsyncSession, *, import_id: int, login_id: str) -> 
 
 
 async def delete_file(session: AsyncSession, *, import_id: int, login_id: str) -> None:
-    """그 판에 넣은 원래 Word를 발행 전에 지운다 — 다시 들여와 갈음된 것까지 모두(하나라도 남으면 되돌렸을 때 다시 보인다). 해시 · 이름 · 보고는 남아 대조는 끝낼 수 있다. 이미
-    지웠으면 할 일이 없다. 만들기 전의 것은 통째로 버린다(delete_import)."""
+    """그 판에 넣은 원래 Word와 출력물을 발행 전에 지운다 — 다시 들여와 갈음된 것까지 모두(하나라도 남으면 되돌렸을 때 다시 보인다). 해시 · Word 이름 · 보고는 남아 대조는 끝낼 수
+    있다. 이미 지웠으면 할 일이 없다. 만들기 전의 것은 통째로 버린다(delete_import)."""
     row = await load_import(session, import_id, login_id)
     if row.state == "read" or row.revision_id is None:
         raise_rule(403, "not_allowed")
@@ -448,5 +452,5 @@ async def delete_file(session: AsyncSession, *, import_id: int, login_id: str) -
     if "delete_file" not in list_import_actions(situation, login_id=login_id, sysadmin=is_sysadmin(login_id)):
         raise_rule(403, "not_allowed")
     await lock_imports(session, revision.id)
-    await session.execute(update(WordImport).where(WordImport.revision_id == revision.id, WordImport.applied_at.is_not(None)).values(data=None))
+    await session.execute(update(WordImport).where(WordImport.revision_id == revision.id, WordImport.applied_at.is_not(None)).values(**FILES_GONE))
     await session.commit()

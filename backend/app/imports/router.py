@@ -1,13 +1,13 @@
 """들여오기 API(5단계 W5 · W7 · W8) — 계약은 docs/architecture/word-import-api.md. 로그인한 누구나 들여오고(D65), 만들기 전에는 올린 사람만 본다.
 
-올린 Word에서 나온 바이트를 내주는 길(그림 · 원래 Word)은 문서 그림과 같은 머리(sandbox CSP · nosniff)를 달고, 브라우저가 그릴 수 있는 PNG · JPEG 말고는 내려받기로만 준다 —
+올린 파일에서 나온 바이트를 내주는 길(그림 · 원래 Word · 출력물)은 문서 그림과 같은 머리(sandbox CSP · nosniff)를 달고, 브라우저가 그릴 수 있는 PNG · JPEG와 PDF 말고는 내려받기로만 준다 —
 Word 속의 SVG · HTML이 이 앱의 주소에서 열리지 않게. 모든 응답은 브라우저가 담아 두지 않는다(대외비).
 """
 
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Header, Request, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
@@ -15,17 +15,19 @@ from app.checks.router import PreviewOut
 from app.db import get_session
 from app.documents.models import Lang
 from app.documents.router import load_revision_out
-from app.documents.schemas import CreatedDocumentOut, RevisionOut
+from app.documents.schemas import CreatedDocumentOut, PrintFileOut, RevisionOut
 from app.ids import PathId
-from app.imports import reimport, service
+from app.imports import printout, reimport, service
 from app.imports.original import make_original_view, read_marks
 from app.imports.schemas import ApplyImportIn, ChangeLayoutIn, CreateFromImportIn, IconChoicesIn, ImportOut, OriginalMarksOut, SeenVersionsIn
+from app.imports.summary import build_print_out
 from app.imports.views import load_import_out, load_import_preview
 from app.media.images import IMAGE_HEADERS, MAX_ASSET_BYTES
 
 NO_STORE = {"Cache-Control": "no-store"}
 DOWNLOAD_TYPE = "application/octet-stream"  # 브라우저가 풀이하지 않는 종류
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+PDF_TYPE = "application/pdf"
 
 
 def _forbid_storing(response: Response) -> None:
@@ -162,6 +164,27 @@ async def get_file(import_id: PathId, login_id: str = Depends(get_current_user),
 @router.delete("/{import_id}/file", status_code=204)
 async def delete_file(import_id: PathId, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> None:
     await service.delete_file(session, import_id=import_id, login_id=login_id)
+
+
+@router.put("/{import_id}/print", response_model=PrintFileOut)
+async def put_print(
+    import_id: PathId, request: Request, x_file_name: Annotated[str, Header()] = "", login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> PrintFileOut | None:
+    """Word에서 저장한 PDF(S14) — 본문이 그 바이트다. 앞의 것은 갈음한다. 이름은 머리 X-File-Name(퍼센트 인코딩)으로 — 주소에 실으면 uvicorn · nginx의 접속 로그에 남는다."""
+    data = await _read_body(request, printout.MAX_PRINT_BYTES + 1)
+    return build_print_out(await printout.put_print(session, import_id=import_id, login_id=login_id, name=unquote(x_file_name), data=data))
+
+
+@router.get("/{import_id}/print")
+async def get_print(import_id: PathId, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> Response:
+    name, data = await printout.read_print(session, import_id=import_id, login_id=login_id)
+    disposition = f"inline; filename*=UTF-8''{quote(name, safe='')}"
+    return Response(content=data, media_type=PDF_TYPE, headers={**IMAGE_HEADERS, **NO_STORE, "Content-Disposition": disposition})
+
+
+@router.delete("/{import_id}/print", status_code=204)
+async def delete_print(import_id: PathId, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> None:
+    await printout.delete_print(session, import_id=import_id, login_id=login_id)
 
 
 async def _read_body(request: Request, limit: int) -> bytes:

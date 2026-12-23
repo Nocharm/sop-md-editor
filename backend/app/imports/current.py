@@ -14,7 +14,7 @@ from sqlalchemy.orm import aliased
 from app.documents.models import Revision, RevisionEvent, RevisionSource
 from app.errors import raise_rule
 from app.imports.access import ImportSituation
-from app.imports.models import IS_CURRENT, WordImport, WordImportImage
+from app.imports.models import FILES_GONE, IS_CURRENT, WordImport, WordImportImage
 from app.review.models import ReviewRound
 
 
@@ -49,6 +49,7 @@ async def load_situation(session: AsyncSession, revision: Revision, current: Wor
         import_state=current.state if current is not None else None,
         is_from_word=bool(await find_documents_from_word(session, [revision.document_id])),
         has_file=bool(await session.scalar(select(has_any_file(revision.id)))),
+        has_current_file=current is not None and bool(await session.scalar(select(WordImport.data.is_not(None)).where(WordImport.id == current.id))),
         has_open_round=await session.scalar(open_round) is not None,
         authors=frozenset(authors),
     )
@@ -130,9 +131,9 @@ async def check_seen_versions(session: AsyncSession, revision_id: int, versions:
 
 
 async def delete_word_files(session: AsyncSession, document_id: int) -> None:
-    """그 문서에 넣은 원래 Word 모두의 바이트와 남은 그림 — 발행할 때(D67), 갈음된 것까지. 해시 · 이름 · 보고 · 표지 표는 남는다. 아직 적용하지 않은 읽기는 7일 규칙이
-    지운다(cleanup). commit은 부르는 쪽(발행과 한 트랜잭션)."""
+    """그 문서에 넣은 원래 Word 모두의 바이트 · 출력물 PDF와 남은 그림 — 발행할 때(D67 · S14), 갈음된 것까지. 해시 · Word 이름 · 보고 · 표지 표는 남는다. 아직 적용하지 않은 읽기는
+    7일 규칙이 지운다(cleanup). commit은 부르는 쪽(발행과 한 트랜잭션)."""
     mine = (WordImport.revision_id.in_(select(Revision.id).where(Revision.document_id == document_id)), WordImport.applied_at.is_not(None))
     without_sync = {"synchronize_session": False}  # 이 세션이 쥔 행을 다시 맞출 것이 없다 — 바이트는 물을 때만 읽는 칸이라 파이썬에서 조건을 볼 수도 없다
     await session.execute(delete(WordImportImage).where(WordImportImage.import_id.in_(select(WordImport.id).where(*mine))).execution_options(**without_sync))
-    await session.execute(update(WordImport).where(*mine, WordImport.data.is_not(None)).values(data=None).execution_options(**without_sync))
+    await session.execute(update(WordImport).where(*mine).values(**FILES_GONE).execution_options(**without_sync))

@@ -71,7 +71,7 @@ def test_an_imported_draft_can_be_frozen_only_after_the_author_has_compared_it(c
     assert blocked.json()["detail"]["issues"] == [{"lang": "en", "code": "import_not_confirmed", "line": 0, "args": {}}]  # 판 전체의 것이라 한 번
     assert done.status_code == 200, done.text
     imported = done.json()["imported"]
-    assert (imported["is_confirmed"], imported["confirmed_by"]["login_id"], imported["actions"]) == (True, "qa.member", ["delete_file"])
+    assert (imported["is_confirmed"], imported["confirmed_by"]["login_id"], imported["actions"]) == (True, "qa.member", ["delete_file", "change_print"])
     assert imported["confirmed_at"] is not None and done.json()["sources"] == [
         {key: item[key] for key in ("lang", "version", "author_login", "author_name", "updated_at")} | {"updated_by": "qa.member"} for item in (sources["en"], sources["ko"])
     ]  # 확정은 원문을 바꾸지 않는다
@@ -92,7 +92,7 @@ def test_only_an_author_or_an_admin_can_finish_the_check(client: TestClient, sys
     refused = confirm(client, view["id"], versions, "qa.lead")
     by_the_translator = confirm(client, view["id"], versions, "prod.member")  # 원문의 작성자 중 하나면 된다
 
-    assert actions == {login: ["confirm", "delete_file"] if login != "qa.lead" else [] for login in actions}
+    assert actions == {login: ["confirm", "delete_file", "change_print"] if login != "qa.lead" else [] for login in actions}
     assert refuse_code(refused) == (403, {"code": "not_allowed"})
     assert by_the_translator.status_code == 200 and by_the_translator.json()["imported"]["confirmed_by"]["login_id"] == "prod.member"
 
