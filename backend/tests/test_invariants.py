@@ -174,12 +174,13 @@ def _collect_call_codes() -> set[str]:
 
 
 def test_ai_failure_codes_have_admin_messages() -> None:
-    """관리 AI 탭이 까닭으로 보이는 코드 — 호출의 결과 코드(client.py · llm.py)는 admin.ai.code.<code>, 조각의 까닭(replies.py)은 admin.ai.code.<code> 또는 ai.reason.<code> 문구가 en · ko에 있어야 한다(없으면 화면에 코드만 보인다)."""
+    """관리 AI 탭이 까닭으로 보이는 코드 — 호출의 결과 코드(client.py · llm.py)는 admin.ai.code.<code>, 조각의 까닭(replies.py · help_replies.py)은 admin.ai.code.<code> 또는 ai.reason.<code> 문구가 en · ko에 있어야 한다(없으면 화면에 코드만 보인다)."""
+    from app.ai.help_replies import HelpProblem
     from app.ai.replies import DraftFailure, Problem
 
     call_codes = _collect_call_codes()
     assert {"timeout", "connection", "server_error", "client_error", "bad_reply", "config", "public_address", "busy", "disconnected", "error"} <= call_codes, call_codes  # 모으는 길이 깨지지 않았는지
-    piece_codes = {*get_args(Problem), *get_args(DraftFailure)}
+    piece_codes = {*get_args(Problem), *get_args(DraftFailure), *get_args(HelpProblem)}
     problems: list[str] = []
     for lang, table in MESSAGE_TABLES.items():
         messages = read_messages(table)

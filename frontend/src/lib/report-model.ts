@@ -85,3 +85,19 @@ export function pickHeadline({ counts }: Pick<RevisionReport, "counts">, isDraft
   if (!isDraft) return "closed";
   return counts.block > 0 ? "blocked" : "ready";
 }
+
+const FIXABLE: ReadonlySet<string> = new Set(["pair_numbers", "pair_units", "ai_suspect"]); // AI에게 수정안을 묻는 것(backend help_payloads.list_fix_asks)
+
+/** 수정안이 풀려던 문제가 아직 남았는가 — 다른 길로 이미 고쳤으면 거짓 */
+export function isFixPending({ groups }: Pick<RevisionReport, "groups">, blockId: string): boolean {
+  return groups.some(({ code, items }) => FIXABLE.has(code) && items.some((item) => item.block_id === blockId));
+}
+
+/** 그 문단이 든 조항 — 이미 고쳐 보고서에 없으면 null */
+export function findPlace({ groups }: Pick<RevisionReport, "groups">, blockId: string): ReportItem | null {
+  for (const { items } of groups) {
+    const found = items.find((item) => item.block_id === blockId);
+    if (found) return found;
+  }
+  return null;
+}

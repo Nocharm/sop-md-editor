@@ -81,16 +81,16 @@ def _find_terms(sides: Mapping[str, PairSide], blocks: Mapping[str, PairBlock], 
     source, target = blocks[source_lang].plain, blocks[target_lang].plain
     partners: dict[str, list[str]] = {}
     for term, partner in _iter_short_pairs(sides[source_lang], sides[target_lang], skipped=blocks[source_lang].ref.id):
-        if _is_term(term, source_lang) and _is_term(partner, target_lang):
+        if is_term(term, source_lang) and is_term(partner, target_lang):
             partners.setdefault(term.casefold(), []).append(partner)
     facts: list[PairFact] = []
     taken: list[Span] = []
     for term in sorted(partners, key=len, reverse=True):
-        spans = [span for span in _find_term(source, term, source_lang, is_whole=True) if not any(start <= span[0] and span[1] <= end for start, end in taken)]
+        spans = [span for span in find_term(source, term, source_lang, is_whole=True) if not any(start <= span[0] and span[1] <= end for start, end in taken)]
         if not spans or len(facts) == MAX_TERMS:
             continue
         taken += spans
-        found = next((spot for partner in partners[term] for spot in _find_term(target, partner, target_lang, is_whole=False)), None)
+        found = next((spot for partner in partners[term] for spot in find_term(target, partner, target_lang, is_whole=False)), None)
         shown = {source_lang: source[slice(*spans[0])], target_lang: partners[term][0] if found is None else target[slice(*found)]}
         facts.append(PairFact("term", shown["en"], shown["ko"], found is not None))
     return facts
@@ -108,22 +108,29 @@ def _iter_short_pairs(source: PairSide, target: PairSide, *, skipped: str | None
             yield from zip((part.text for part in list_parts(source, block)), (part.text for part in list_parts(target, partner)), strict=True)
 
 
-def _is_term(text: str, lang: str) -> bool:
+def is_term(text: str, lang: str) -> bool:
     """짧은 이름인가 — 수가 든 글과 문장은 아니고, 그 언어로 쓴 것만(번역 안 한 사본이 짝으로 들지 않게)."""
     if len(text) > MAX_TERM_CHARS[lang] or _SENTENCE_END_RE.search(text) is not None or any(map(str.isdigit, text)):
         return False
     return len(_LETTER_RE[lang].findall(text)) >= MIN_TERM_LETTERS[lang] and not (lang == "en" and has_letters(text, "ko"))
 
 
-def _find_term(text: str, term: str, lang: str, *, is_whole: bool) -> list[Span]:
+def find_term(text: str, term: str, lang: str, *, is_whole: bool) -> list[Span]:
     """글에서 용어가 선 자리. 영어는 낱말끼리(대소문자와 단순한 복수는 접는다), 한국어는 띄어쓰기를 접고 — is_whole이면 앞뒤에 다른 한글이 붙지 않은 곳만(조사는 된다)."""
     if lang == "ko":
         letters = r"\s?".join(map(re.escape, "".join(term.split())))
         pattern = f"(?<![가-힣])({letters}){_PARTICLES}" if is_whole else f"({letters})"
         return [found.span(1) for found in re.finditer(pattern, text, re.IGNORECASE)]
     words = [(_fold_word(found.group()), *found.span()) for found in _ENGLISH_WORD_RE.finditer(text)]
-    wanted = [_fold_word(word) for word in _ENGLISH_WORD_RE.findall(term)]
+    wanted = fold_words(term)
+    if not wanted:
+        return []
     return [(words[at][1], words[at + len(wanted) - 1][2]) for at in range(len(words) - len(wanted) + 1) if [word for word, _, _ in words[at : at + len(wanted)]] == wanted]
+
+
+def fold_words(text: str) -> list[str]:
+    """영어 낱말들 — 대소문자와 단순한 복수를 접은 것."""
+    return [_fold_word(word) for word in _ENGLISH_WORD_RE.findall(text)]
 
 
 def _fold_word(word: str) -> str:

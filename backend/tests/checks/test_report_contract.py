@@ -1,4 +1,4 @@
-"""점검 보고서 · 한 문단 보기 계약 대조 — 화면이 쓰는 타입(frontend/src/lib/api-report.ts)의 꼴 · 길 · 값 목록이 앱과 같은지. 화면은 이 타입만 보고 만든다."""
+"""점검 보고서 · 한 문단 보기 계약 대조 — docs/architecture/report-api.md와 화면이 쓰는 타입(frontend/src/lib/api-report.ts)의 꼴 · 길 · 값 목록이 앱과 같은지. 화면은 이것만 보고 만든다."""
 
 import re
 from pathlib import Path
@@ -16,7 +16,9 @@ from app.pairs.facts import FactKind
 from app.pairs.schemas import PairDetailOut, PairFactOut, PairPieceOut, PiecesIn, PlaceOut
 from tests.test_invariants import MESSAGE_TABLES, read_messages
 
-SCREEN = (Path(__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "api-report.ts").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[3]
+CONTRACT = (ROOT / "docs" / "architecture" / "report-api.md").read_text(encoding="utf-8")
+SCREEN = (ROOT / "frontend" / "src" / "lib" / "api-report.ts").read_text(encoding="utf-8")
 SHAPES: dict[str, type[BaseModel]] = {
     "RevisionReport": report_schemas.RevisionReportOut,
     "RevisionReport.counts": report_schemas.ReportCountsOut,
@@ -44,8 +46,19 @@ def read_shapes(code: str) -> dict[str, set[str]]:
     return shapes
 
 
-def test_the_types_of_the_screen_have_the_fields_of_the_answers() -> None:
-    assert read_shapes(SCREEN) == {name: set(shape.model_fields) for name, shape in SHAPES.items()}
+def test_the_contract_and_the_types_of_the_screen_have_the_fields_of_the_answers() -> None:
+    written = "\n".join(re.findall(r"```ts\n(.*?)```", CONTRACT, re.S))
+
+    assert read_shapes(written) == read_shapes(SCREEN) == {name: set(shape.model_fields) for name, shape in SHAPES.items()}
+
+
+def test_every_route_and_reason_of_the_contract_is_one_of_the_app() -> None:
+    listed = {(method, re.sub(r"\{\w+\}", "{id}", path)) for method, path in re.findall(r"^\| `(GET|PUT|POST) ([^`]+)`", CONTRACT, re.M)}
+    served = {(method, re.sub(r"\{\w+\}", "{id}", route.path)) for route in app.routes if isinstance(route, APIRoute) for method in route.methods}
+    table = CONTRACT.split("## 조각을 쓰지 않는 까닭")[1]
+
+    assert len(listed) == 3 and listed <= served
+    assert set(re.findall(r"^\| `(\w+)` \|", table, re.M)) == set(get_args(PieceProblem))
 
 
 def test_the_value_lists_are_those_of_the_app() -> None:
