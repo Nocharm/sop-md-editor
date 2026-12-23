@@ -29,7 +29,7 @@ import { createContext, useContext, useId, useImperativeHandle, useMemo, useStat
 
 import { Icon } from "@/components/ui/icons";
 
-import type { FlowDrawing, FlowDrawnBox, FlowGraph, FlowKind, FlowPoint } from "@/lib/api-flowchart";
+import type { FlowDrawing, FlowDrawnBox, FlowGraph, FlowKind, FlowPoint, FlowRect } from "@/lib/api-flowchart";
 import type { Issue } from "@/lib/api-preview";
 import { buildStraightArrow, computeStartView, findArrowMiddle, findCenter, findDropSpot, findToolsSide, hasPoint, MAX_ZOOM, measureDropMark, MIN_ZOOM, START_ZOOM, TOOLS_OFFSET } from "@/lib/flow-geometry";
 import { FLOW_KINDS, matchDrawnArrow, MAX_FLOW_TEXT_LENGTH, type DrawnFlow, type DropSpot, type FlowSide, type StepDirection } from "@/lib/flow-model";
@@ -187,7 +187,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
   );
 }
 
-type BoxNodeData = { box: FlowDrawnBox; fontSize: number; isPicked: boolean; writing: string | null; busy: string }; // interface는 React Flow의 Record 제약에 맞지 않는다
+type BoxNodeData = { box: FlowDrawnBox; fontSize: number; isPicked: boolean; writing: string | null; busy: string; labels: readonly FlowRect[] }; // interface는 React Flow의 Record 제약에 맞지 않는다
 type BoxNode = Node<BoxNodeData, "flow-box">;
 
 function toPath(points: readonly FlowPoint[]): string {
@@ -225,7 +225,7 @@ type NodeActions = Pick<FlowCanvasProps, "onWrite" | "onTypeBox" | "onChangeKind
 /** 상자 하나하나는 React Flow가 그린다 — 처리기를 자료(data)에 실으면 부를 때마다 모든 상자가 다시 그려져 따로 건넨다 */
 const Actions = createContext<NodeActions | null>(null);
 
-function BoxNodeView({ data: { box, fontSize, isPicked, writing, busy } }: NodeProps<BoxNode>) {
+function BoxNodeView({ data: { box, fontSize, isPicked, writing, busy, labels } }: NodeProps<BoxNode>) {
   const t = useT();
   const actions = useContext(Actions);
   return (
@@ -262,7 +262,7 @@ function BoxNodeView({ data: { box, fontSize, isPicked, writing, busy } }: NodeP
             </Handle>
           ))
         : null}
-      {actions && isPicked && writing === null ? <BoxTools box={box} actions={actions} /> : null}
+      {actions && isPicked && writing === null ? <BoxTools box={box} labels={labels} actions={actions} /> : null}
     </>
   );
 }
@@ -303,15 +303,15 @@ function BoxWriter({ box, fontSize, text }: { box: FlowDrawnBox; fontSize: numbe
   );
 }
 
-/** 고른 상자 곁의 도구 — 종류 셋 · 글 쓰기 · 문서 안 링크 · 지우기. 다른 상자를 덮지 않는 쪽에 뜬다(findToolsSide) */
-function BoxTools({ box, actions }: { box: FlowDrawnBox; actions: NodeActions }) {
+/** 고른 상자 곁의 도구 — 종류 셋 · 글 쓰기 · 문서 안 링크 · 지우기. 다른 상자와 화살표 글(labels)을 덮지 않는 쪽에 뜬다(findToolsSide) */
+function BoxTools({ box, labels, actions }: { box: FlowDrawnBox; labels: readonly FlowRect[]; actions: NodeActions }) {
   const t = useT();
   const view = useViewport();
   const [width, height] = [useViewportStore((pane) => pane.width), useViewportStore((pane) => pane.height)];
   const rects = new Map(useNodes<BoxNode>().map(({ id, position, data }) => [id, { ...position, w: data.box.w, h: data.box.h }])); // 끄는 동안의 자리까지
   const mine = rects.get(box.id) ?? box;
   rects.delete(box.id);
-  const side = findToolsSide(mine, [...rects.values()], view, { width, height });
+  const side = findToolsSide(mine, [...rects.values()], labels, view, { width, height });
   return (
     <NodeToolbar isVisible position={SIDE_POSITION[side]} offset={TOOLS_OFFSET}>
       <div data-testid="flow-box-tools" role="group" aria-label={t("flow.box-tools")} className="nodrag nopan flex items-center gap-0.5 rounded-md border border-line-2 bg-surface p-1 shadow-md">
@@ -399,8 +399,9 @@ function FlowSurface({
   const toolsId = arrowIndex === null ? boxId : null; // 화살표를 골랐으면 그 상자의 도구와 +는 거둔다 — 화살표의 것과 겹친다
   const texts = useMemo(() => new Map(graph.boxes.map((box) => [box.id, box.text])), [graph.boxes]);
   const nodes = useMemo(
-    () =>
-      boxes.map((box): BoxNode => {
+    () => {
+      const labels = drawing.arrows.flatMap(({ label }) => label ?? []);
+      return boxes.map((box): BoxNode => {
         const { id, kind, row, col, x, y, w, h, lines } = box;
         const text = lines.map(({ v }) => v).join("").trim() || t("flow.no-text");
         const attributes = {
@@ -429,13 +430,14 @@ function FlowSurface({
             width: HANDLE_SIZE,
             height: HANDLE_SIZE,
           })),
-          data: { box, fontSize: drawing.size, isPicked: id === toolsId, busy: findBusySides(box, drawing, drawnGraph), writing: id === writingId ? (texts.get(id) ?? "") : null },
+          data: { box, fontSize: drawing.size, isPicked: id === toolsId, busy: findBusySides(box, drawing, drawnGraph), writing: id === writingId ? (texts.get(id) ?? "") : null, labels },
           zIndex: id === toolsId ? 3 : 0, // 고른 상자의 +가 화살표 글(층 2)에 가리지 않게
           className: "group outline-none!", // 포커스가 온 상자는 늘 고른 상자라 굵은 테두리가 이미 말한다
           ariaLabel: t("flow.box-label", { kind: t(`flow.kind.${kind}`), text, row, col }),
           domAttributes: attributes,
         };
-      }),
+      });
+    },
     [boxes, drawing, drawnGraph, boxId, toolsId, writingId, texts, hintId, t],
   );
   const heldNodes = held ? nodes.map((node) => (node.id === held.id ? { ...node, position: { x: held.x, y: held.y }, zIndex: 3 } : node)) : nodes;
