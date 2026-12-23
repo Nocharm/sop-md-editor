@@ -46,8 +46,8 @@
   outline-offset: 3px;
 }
 
-/* 글쇠로 옮겨 온 상자 — <g>의 outline은 브라우저마다 그리는 자리가 달라 초점도 테두리로 보인다 */
-.md-doc :is(.md-flow-box, .md-flow-label):focus-visible {
+/* 초점이 온 상자 — <g>의 outline은 브라우저마다 그리는 자리가 다르고, 크롬은 눌러서 고른 것에도 파란 네모를 두른다. 초점도 고른 것도 상자의 테두리로만 보인다 */
+.md-doc :is(.md-flow-box, .md-flow-label):focus {
   outline: none;
 }
 
