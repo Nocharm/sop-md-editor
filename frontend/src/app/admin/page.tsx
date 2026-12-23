@@ -12,12 +12,14 @@ import { IconsTab } from "@/components/admin/icons-tab";
 import { MailTab } from "@/components/admin/mail-tab";
 import { AdminOverviewPanel } from "@/components/admin/overview";
 import { TemplatesTab } from "@/components/admin/templates-tab";
+import { UsageTab } from "@/components/admin/usage-tab";
 import { PageHeader } from "@/components/page-header";
 import { ADMIN_AREAS, buildAdminHref, parseAdminArea, type AdminArea } from "@/lib/admin-areas";
 import { useT } from "@/lib/i18n";
 import { useMe } from "@/lib/use-me";
 
-const PANELS: Record<Exclude<AdminArea, "templates">, ComponentType> = { icons: IconsTab, backups: BackupsTab, directory: DirectoryTab, mail: MailTab, ai: AiTab, equis: EquisTab };
+// 머리를 화면이 함께 그리는 칸 — 템플릿과 사용량은 머리에 고르는 것이 있어 제 머리를 그린다
+const PANELS: Record<Exclude<AdminArea, "templates" | "usage">, ComponentType> = { icons: IconsTab, backups: BackupsTab, directory: DirectoryTab, mail: MailTab, ai: AiTab, equis: EquisTab };
 
 export default function AdminPage() {
   const t = useT();
@@ -41,12 +43,12 @@ export default function AdminPage() {
       ) : null}
       {/* 숨긴 칸은 Activity가 상태를 지킨다(동기화 도중 다른 칸을 보고 와도 단추 · 결과가 남고, 효과는 멈춰 Backups 다시 읽기도 쉰다) */}
       {ADMIN_AREAS.filter((each) => visited.has(each)).map((each) => {
-        const Panel = each === "templates" ? null : PANELS[each];
+        const Panel = each === "templates" || each === "usage" ? null : PANELS[each];
         return (
           <Activity key={each} mode={each === area ? "visible" : "hidden"}>
-            {Panel === null ? (
-              <TemplatesTab kind={params.get("kind")} onPickKind={(kind) => router.replace(buildAdminHref("templates", { kind }))} />
-            ) : (
+            {each === "templates" ? <TemplatesTab kind={params.get("kind")} onPickKind={(kind) => router.replace(buildAdminHref("templates", { kind }))} /> : null}
+            {each === "usage" ? <UsageTab /> : null}
+            {Panel === null ? null : (
               <div className="flex flex-col gap-4">
                 <PageHeader testId="admin-header" crumbs={[{ label: t("admin.title"), href: "/admin", testId: "admin-back" }, { label: t(`admin.tab.${each}`) }]} title={t(`admin.tab.${each}`)} />
                 <Panel />

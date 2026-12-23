@@ -33,7 +33,7 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 | `app/checks/` · `app/templates/` · `app/media/` | `checks.md` · `templates.md` · `media.md` |
 | `app/hr/` · `app/mail/` · `app/backups.py` · `app/batch_runs.py` | `hr.md` · `mail.md` · `backups.md` |
 | `app/equis/` — 문서 번호로 EQUIS의 상태 · 날짜 읽기 | `equis.md` |
-| `app/usage/` — 누가 어떤 기능을 썼는지 세기 | `usage.md` |
+| `app/usage/` — 누가 어떤 기능을 썼는지 세기 · 사용량 대시보드 · 멈춘 문서 | `usage.md` |
 | `app/child_process.py` · 두 자식의 부모와 본체 | `child-process.md` |
 | `alembic/` · `models.py` | `migrations.md` |
 | `tests/` · `scripts/` | `tests.md` |

@@ -22,6 +22,8 @@ from tests.documents import as_user, run_async
 from tests.equis import FakeEquis, make_document, make_effective, make_number
 from tests.equis.conftest import equis, equis_off, webhook  # noqa: F401 -- 고정물
 from tests.media import post_icon
+from tests.usage import FakeClock, add_use
+from tests.usage.conftest import usage_clock  # noqa: F401 -- 고정물
 
 ADMIN = as_user("dev.admin")
 
@@ -63,6 +65,15 @@ def test_a_server_with_nothing_switched_on_has_nothing_to_look_at(client: TestCl
     assert overview["directory"]["reason"] in (None, "orphans")  # 부서를 잃은 문서는 같은 작업자의 앞 시험이 남긴 것일 수 있다
     saved = client.get("/api/admin/templates", headers=ADMIN).json()  # 버전도 같은 작업자의 앞 시험이 올려 두었을 수 있다
     assert {(each["kind"], each["version"]) for each in overview["templates"]["kinds"]} == {(kind, max(each["version"] for each in saved if each["kind"] == kind)) for kind in {each["kind"] for each in saved}}
+
+
+def test_usage_is_the_people_of_the_last_week_against_the_week_before(client: TestClient, usage_clock: FakeClock) -> None:  # noqa: F811 -- 고정물
+    assert read_overview(client)["usage"] == {"state": "ok", "people": 0, "change": None, "daily": [0] * 14}
+    for login_id, days_ago in (("a", 0), ("b", 0), ("a", 3), ("a", 8)):
+        add_use(client, login_id, "open", usage_clock.at - timedelta(days=days_ago))
+    assert read_overview(client)["usage"] == {"state": "ok", "people": 2, "change": None, "daily": [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 2]}
+    add_use(client, "c", "open", usage_clock.at - timedelta(days=13))
+    assert read_overview(client)["usage"]["change"] == 0
 
 
 def test_a_provisional_icon_waits_for_a_decision(client: TestClient) -> None:

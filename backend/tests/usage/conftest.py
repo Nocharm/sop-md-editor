@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app import clock
 from app.usage import counter as usage_counter
 from tests.documents import run_async
-from tests.usage import FakeClock, clear_usage
+from tests.usage import FakeClock, add_people, clear_usage, remove_people
 
 
 @pytest.fixture
@@ -20,3 +20,10 @@ def usage_clock(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Iterator
     run_async(client, clear_usage)
     yield fake
     run_async(client, clear_usage)
+
+
+@pytest.fixture
+def people(client: TestClient) -> Iterator[None]:
+    run_async(client, add_people)
+    yield
+    run_async(client, remove_people)

@@ -37,6 +37,7 @@ from app.routers import admin_jobs, admin_overview, auth, directory, me, todos
 from app.settings import settings
 from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
+from app.usage import router as usage_router
 from app.usage.counter import UsageMiddleware, run_usage_loop, run_usage_round
 from app.word.process_guard import make_process_undumpable
 
@@ -108,6 +109,7 @@ app.include_router(ai_admin_router.router)
 app.include_router(equis_router.router)
 app.include_router(equis_admin_router.router)
 app.include_router(imports_router.router)
+app.include_router(usage_router.router)
 
 
 @app.exception_handler(RequestValidationError)
