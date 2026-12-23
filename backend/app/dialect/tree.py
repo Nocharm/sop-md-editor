@@ -22,13 +22,14 @@ FLOWCHART_LANG = "mermaid"
 Node = dict[str, Any]
 
 
-def build_doc_tree(parsed: ParsedDocument, *, steps: StepNumbers | None) -> DocTree:
-    """steps는 그 판의 규칙(RuleSet.numbering_steps) — 기본값이 없어 부르는 곳마다 정한다. None이면 번호를 달지 않는다: 글과 모양만 읽는 곳이 쓰고, 그런 나무는 그리지 못한다."""
+def build_doc_tree(parsed: ParsedDocument, *, steps: StepNumbers | None, follows_links: bool = True) -> DocTree:
+    """steps는 그 판의 규칙(RuleSet.numbering_steps) — 기본값이 없어 부르는 곳마다 정한다. None이면 번호를 달지 않는다: 글과 모양만 읽는 곳이 쓰고, 그런 나무는 그리지 못한다.
+    follows_links가 아니면 문서 안 링크의 이름표를 원문에 적힌 글 그대로 읽는다 — Word의 글과 견줄 때만 쓴다."""
     meta = dict(parsed.front_matter)
     lang = meta.get("lang", "")
     numbers = index_numbers(parsed.tokens, steps=steps) if steps is not None else {}
     links = LinkTargets({block.id for block in parsed.blocks if block.id is not None}, index_labels(numbers.values()))
-    blocks = _TreeReader(parsed.tokens, lang, numbers, links).read_blocks(None)
+    blocks = _TreeReader(parsed.tokens, lang, numbers, links if follows_links else None).read_blocks(None)
     section = 0
     for block in blocks:  # 맨 위 블록마다 든 절의 깊이 — 화면과 PDF의 들여쓰기가 이것 하나를 쓴다(S12)
         section = block["level"] if block["t"] == "heading" else section

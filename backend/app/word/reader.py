@@ -15,6 +15,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
+from typing import NamedTuple
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
@@ -79,6 +80,7 @@ MAX_EMU = 2_147_483_647  # 조작한 큰 크기는 크기 없음으로 본다
 _REPLACEMENT_CHAR = chr(0xFFFD)
 _BOX_CHECKED, _BOX_UNCHECKED = "☑", "☐"
 _HIDDEN_MARKER_FIELDS = frozenset({"xe", "tc", "ta", "rd", "nocomp"})  # 색인 · 목차 항목 표시 — 화면에 아무것도 그리지 않는 필드
+_CONTAINER_TAGS = x.BLOCK_TAGS | {x.W_BOOKMARK_START}  # 칸 · 본문 바로 아래에서 볼 것 — 문단 밖에서 시작하는 책갈피도 있다
 _LIMIT_NOTE_KINDS = (("footnotes", x.W_FOOTNOTE, "footnote"), ("endnotes", x.W_ENDNOTE, "endnote"))
 # 필드 코드 구간에서는 건너뛰는 글 · 그림 · 수식 요소 — 필드 표지(fldChar)와 감싸는 요소는 건너뛰지 않는다
 _LEAF_TAGS = frozenset({
@@ -91,6 +93,21 @@ PAGE_FIELDS = frozenset({"page", "section", "sectionpages"})  # 쪽마다 값이
 _SYMBOL_CODE_RE = re.compile(r"symbol\s+(0x[0-9a-fA-F]+|\d+)", re.IGNORECASE)
 _SYMBOL_FONT_RE = re.compile(r'\\f\s+(?:"([^"]+)"|(\S+))')
 _HYPERLINK_TARGET_RE = re.compile(r'hyperlink\s+(?:\\[a-z]\s+)*(?:"([^"]*)"|([^\s\\]+))', re.IGNORECASE)
+_HYPERLINK_PLACE_RE = re.compile(r'hyperlink\s+(?:""\s*)?\\l\s+(?:"([^"]*)"|([^\s\\]+))', re.IGNORECASE)  # 문서 안 이동 — 앞에 파일 이름이 있으면 딴 문서의 자리다
+_REFERENCE_RE = re.compile(r'ref\s+"?([^\s"\\]+)"?(.*)', re.IGNORECASE | re.DOTALL)
+_NUMBER_SWITCH_RE = re.compile(r"\\[rnw](?![a-z])", re.IGNORECASE)  # REF가 책갈피의 글 대신 문단 번호를 보이게 하는 스위치
+_POSITION_SWITCH_RE = re.compile(r"\\p(?![a-z])", re.IGNORECASE)  # 번호 뒤에 "위" · "아래"를 덧붙이는 스위치
+
+
+class LinkTo(NamedTuple):
+    """링크가 가는 곳 — 꼴은 types.Run의 href · shows_number."""
+
+    href: str
+    shows_number: bool = False
+
+    @property
+    def outside(self) -> str | None:
+        return None if self.href.startswith("#") else self.href
 
 
 @dataclass(frozen=True)
@@ -168,6 +185,10 @@ class _ParaState:
     simple_field: str = ""  # 지금 읽는 w:fldSimple의 이름
     leaves: list[Leaf] | None = None  # 자취를 남기는 읽기에서만
 
+    def add_bookmark(self, name: str) -> None:
+        if name and len(self.bookmarks) < MAX_BOOKMARKS_PER_PARAGRAPH:
+            self.bookmarks.append(name[:MAX_BOOKMARK_CHARS])
+
 
 @dataclass
 class _Field:
@@ -179,7 +200,7 @@ class _Field:
     has_result: bool = False  # 결과 구간에 글 · 그림이 하나라도 나왔다
     # 아래 둘은 separate에서 코드를 한 번만 읽어 둔다(결과 run마다 다시 읽지 않는다)
     name: str = ""
-    href: str | None = None  # HYPERLINK 필드의 바깥 주소
+    link: LinkTo | None = None
 
 
 class _FieldStack:
@@ -198,7 +219,7 @@ class _FieldStack:
         if self.items and self.items[-1].phase == "code":
             self.items[-1].phase = "result"
             self.items[-1].name = _field_name(self.items[-1].code)
-            self.items[-1].href = _read_hyperlink_target(self.items[-1].code)
+            self.items[-1].link = _read_field_link(self.items[-1].code)
 
     def end(self) -> _Field | None:
         return self.items.pop() if self.items else None
@@ -213,11 +234,8 @@ class _FieldStack:
             if item.phase == "result":
                 item.has_result = True
 
-    def get_href(self) -> str | None:
-        for item in reversed(self.items):
-            if item.phase == "result" and item.href is not None:
-                return item.href
-        return None
+    def get_link(self) -> LinkTo | None:
+        return next((item.link for item in reversed(self.items) if item.phase == "result" and item.link is not None), None)
 
     def get_result_name(self) -> str:
         """지금 결과를 읽고 있는 가장 안쪽 필드의 이름."""
@@ -431,14 +449,36 @@ def _has_dot_tab(paragraph: Element) -> bool:
     return tabs is not None and any(tab.get(x.W_LEADER) == "dot" for tab in tabs)
 
 
-def _read_hyperlink_target(code: str) -> str | None:
-    """HYPERLINK 필드 코드의 바깥 주소 — 문서 안 이동(\\l)이나 HYPERLINK가 아니면 None."""
+def _read_field_link(code: str) -> LinkTo | None:
+    """필드가 가는 곳 — HYPERLINK의 바깥 주소나 문서 안 자리(\\l), 상호 참조(REF)의 책갈피. PAGEREF는 쪽 번호라 앱에 갈 곳이 없다("#"). 그 밖의 필드와 딴 문서 안의 자리는 None."""
     stripped = code.strip()
-    if not stripped.lower().startswith("hyperlink") or re.search(r"\\l\b", stripped) is not None:
+    name = _field_name(stripped)
+    if name == "pageref":
+        return LinkTo("#")
+    if name == "ref":
+        found = _REFERENCE_RE.match(stripped)
+        if found is None:
+            return None
+        shows_number = _NUMBER_SWITCH_RE.search(found.group(2)) is not None and _POSITION_SWITCH_RE.search(found.group(2)) is None
+        return _to_bookmark(found.group(1), shows_number=shows_number)
+    if name != "hyperlink":
         return None
+    if re.search(r"\\l\b", stripped) is not None:
+        place = _HYPERLINK_PLACE_RE.match(stripped)
+        return _to_bookmark(place.group(1) or place.group(2) or "") if place is not None else None
     match = _HYPERLINK_TARGET_RE.match(stripped)
     target = (match.group(1) or match.group(2) or "") if match is not None else ""
-    return target[:MAX_HREF_CHARS] or None
+    return LinkTo(target[:MAX_HREF_CHARS]) if target else None
+
+
+def _read_hyperlink(element: Element, ctx: _Ctx) -> LinkTo | None:
+    """하이퍼링크 요소(w:hyperlink) — 바깥 주소가 있으면 그것, 없으면 문서 안의 책갈피."""
+    address, anchor = ctx.externals.get(element.get(x.R_ID, "")), element.get(x.W_ANCHOR, "")
+    return LinkTo(address) if address else _to_bookmark(anchor) if anchor else None
+
+
+def _to_bookmark(name: str, *, shows_number: bool = False) -> LinkTo:
+    return LinkTo(f"#{name[:MAX_BOOKMARK_CHARS]}", shows_number)
 
 
 def _field_name(code: str) -> str:
@@ -565,6 +605,7 @@ class _Reader:
         self.shown_count = 0  # 지금까지 읽은 문단 · 표 행 가운데 Word에 보이는 것 — 숨긴 행 안에 보이는 것이 있는지 본다
         self.hidden_rows: list[TableRow] = []
         self.hidden_row_ids: set[int] = set()
+        self.loose_bookmarks: list[str] = []  # 문단 밖에서 시작한 책갈피 — 바로 다음 문단의 것이다
 
     def _bump(self) -> None:
         self.nodes += 1
@@ -596,7 +637,7 @@ class _Reader:
         state.runs.append(item)
         self.fields.mark_result()
 
-    def _walk(self, parent: Element, fmt: RunFormat, href: str | None, state: _ParaState, ctx: _Ctx) -> None:
+    def _walk(self, parent: Element, fmt: RunFormat, link: LinkTo | None, state: _ParaState, ctx: _Ctx) -> None:
         for child in parent:
             tag = child.tag
             if tag == x.W_INSTR_TEXT:
@@ -621,28 +662,28 @@ class _Reader:
                 self.counts.underline_runs += own.underline
                 self.counts.color_runs += own.colored
                 outer, state.run = state.run, child
-                self._walk(child, own, href, state, ctx)
+                self._walk(child, own, link, state, ctx)
                 state.run = outer
             elif tag == x.W_HYPERLINK:
-                self._walk(child, fmt, ctx.externals.get(child.get(x.R_ID, "")) or href, state, ctx)
+                self._walk(child, fmt, _read_hyperlink(child, ctx) or link, state, ctx)
             elif tag == x.W_FLD_SIMPLE:
                 instr = child.get(x.w("instr"), "")
                 outer_field, state.simple_field = state.simple_field, _field_name(instr)
-                self._walk(child, fmt, _read_hyperlink_target(instr) or href, state, ctx)
+                self._walk(child, fmt, _read_field_link(instr) or link, state, ctx)
                 state.simple_field = outer_field
             elif tag == x.MC_ALTERNATE_CONTENT:
                 picked = x.pick_alternative(child)
                 if picked is not None:
-                    self._walk(picked, fmt, href, state, ctx)
+                    self._walk(picked, fmt, link, state, ctx)
             elif tag == x.W_TXBX_CONTENT:
                 self._append(state, TextBox(self._text_reader(state, ctx)(child)))
             elif tag in (x.M_OMATH, x.M_OMATH_PARA):
                 self.counts.equations += 1
-                self._read_math(child, "", fmt, href, state)
+                self._read_math(child, "", fmt, link, state)
             elif tag in (x.W_T, x.M_T):
-                self._add_text(state, child.text or "", fmt, href)
+                self._add_text(state, child.text or "", fmt, link)
             elif tag in x.RUN_CHARS:
-                self._add_text(state, x.RUN_CHARS[tag], fmt, href)
+                self._add_text(state, x.RUN_CHARS[tag], fmt, link)
             elif tag == x.W_BR:
                 kind = child.get(x.W_TYPE, "")
                 if kind in ("page", "column"):
@@ -651,28 +692,27 @@ class _Reader:
                 else:
                     self._append(state, Break("line"))
             elif tag == x.W_SYM:
-                self._add_symbol(state, child, fmt, href)
+                self._add_symbol(state, child, fmt, link)
             elif tag == x.SYMEX:
-                self._add_symex(state, child, fmt, href)
+                self._add_symex(state, child, fmt, link)
             elif tag in (x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE):
                 kind = "footnote" if tag == x.W_FOOTNOTE_REFERENCE else "endnote"
                 self._append(state, NoteRef(kind, child.get(x.W_ID, "")))
             elif tag == x.W_COMMENT_REF:
                 self.counts.comments += 1
             elif tag == x.W_BOOKMARK_START:
-                name = child.get(x.W_NAME, "")[:MAX_BOOKMARK_CHARS]
-                if name and len(state.bookmarks) < MAX_BOOKMARKS_PER_PARAGRAPH:
-                    state.bookmarks.append(name)
+                state.add_bookmark(child.get(x.W_NAME, ""))
             elif tag == x.W_DRAWING:
                 self._read_drawing(child, state, ctx)
             elif tag in (x.W_PICT, x.W_OBJECT):
                 self._read_vml(child, state, ctx)
             else:
-                self._walk(child, fmt, href, state, ctx)
+                self._walk(child, fmt, link, state, ctx)
             if state.leaves is not None and (tag in _LEAF_TAGS or tag == x.W_LAST_PAGE_BREAK):
                 field_name = state.simple_field or self.fields.get_result_name()
                 page_field = field_name if field_name in PAGE_FIELDS else ""
-                state.leaves.append(Leaf(child, state.run, href or self.fields.get_href(), fmt, page_field, tuple(state.runs[start:])))
+                shown = link or self.fields.get_link()
+                state.leaves.append(Leaf(child, state.run, shown.outside if shown is not None else None, fmt, page_field, tuple(state.runs[start:])))
 
     def _read_field_char(self, element: Element, state: _ParaState, fmt: RunFormat) -> None:
         kind = element.get(x.W_FLD_CHAR_TYPE)
@@ -696,14 +736,15 @@ class _Reader:
                     name = _field_name(finished.code)
                     state.leaves.append(Leaf(element, state.run, None, fmt, name if name in PAGE_FIELDS else "", (fallback,)))
 
-    def _add_text(self, state: _ParaState, text: str, fmt: RunFormat, href: str | None, *, is_symbol: bool = False) -> None:
+    def _add_text(self, state: _ParaState, text: str, fmt: RunFormat, link: LinkTo | None, *, is_symbol: bool = False) -> None:
         if not text:
             return
         self.fields.mark_result()
         out = state.runs
+        link = link or self.fields.get_link()
         run = Run(
             text=text, bold=fmt.bold, italic=fmt.italic, strike=fmt.is_struck, vert=fmt.vert, font=fmt.font, is_symbol=is_symbol,
-            href=href or self.fields.get_href(), hidden=fmt.hidden, underline=fmt.underline, colored=fmt.colored,
+            href=link.href if link is not None else None, shows_number=link is not None and link.shows_number, hidden=fmt.hidden, underline=fmt.underline, colored=fmt.colored,
         )
         last = out[-1] if out else None
         if isinstance(last, Run) and replace(last, text="") == replace(run, text=""):
@@ -712,21 +753,21 @@ class _Reader:
             self._bump()
             out.append(run)
 
-    def _add_symbol(self, state: _ParaState, element: Element, fmt: RunFormat, href: str | None) -> None:
+    def _add_symbol(self, state: _ParaState, element: Element, fmt: RunFormat, link: LinkTo | None) -> None:
         font = SYMBOL_FONTS.get(element.get(x.W_FONT, "").lower(), fmt.font)
-        self._add_text(state, read_sym(element), replace(fmt, font=font), href, is_symbol=True)
+        self._add_text(state, read_sym(element), replace(fmt, font=font), link, is_symbol=True)
 
-    def _add_symex(self, state: _ParaState, element: Element, fmt: RunFormat, href: str | None) -> None:
+    def _add_symex(self, state: _ParaState, element: Element, fmt: RunFormat, link: LinkTo | None) -> None:
         char = read_symex(element)
         if char is None:
             self.counts.unknown_graphics += 1
             self._append(state, UnknownGraphic("symex"))
         else:
-            self._add_text(state, char, fmt, href)
+            self._add_text(state, char, fmt, link)
 
     # --- 수식 ---
 
-    def _read_math(self, node: Element, vert: str, fmt: RunFormat, href: str | None, state: _ParaState) -> None:
+    def _read_math(self, node: Element, vert: str, fmt: RunFormat, link: LinkTo | None, state: _ParaState) -> None:
         """수식 → 글. 위 · 아래 첨자(sSup · sSub · sSubSup)는 첨자 run으로, 분수 같은 못 옮기는 것은 Placeholder로 남긴다."""
         for child in node:
             tag = child.tag
@@ -734,17 +775,17 @@ class _Reader:
                 text = "".join(t.text or "" for t in child.iter(x.M_T))
                 own = read_format(list_format_layers(child.find(x.W_RPR), self.styles), state.base)  # 기울임은 수식의 꾸밈이라 옮기지 않는다 — 지운 것과 숨긴 것만
                 self.counts.hidden_chars += len(text) if own.hidden else 0
-                self._add_text(state, text, replace(fmt, vert=vert or fmt.vert, strike=own.is_struck, double_strike=False, hidden=own.hidden), href)
+                self._add_text(state, text, replace(fmt, vert=vert or fmt.vert, strike=own.is_struck, double_strike=False, hidden=own.hidden), link)
             elif tag in (x.M_OMATH, x.M_OMATH_PARA, x.M_E, x.M_SUP, x.M_SUB):
-                self._read_math(child, vert, fmt, href, state)
+                self._read_math(child, vert, fmt, link, state)
             elif tag in (x.M_S_SUP, x.M_S_SUB, x.M_S_SUB_SUP):
                 for part in child:
                     if part.tag == x.M_E:
-                        self._read_math(part, vert, fmt, href, state)
+                        self._read_math(part, vert, fmt, link, state)
                     elif part.tag == x.M_SUP:
-                        self._read_math(part, "sup", fmt, href, state)
+                        self._read_math(part, "sup", fmt, link, state)
                     elif part.tag == x.M_SUB:
-                        self._read_math(part, "sub", fmt, href, state)
+                        self._read_math(part, "sub", fmt, link, state)
             elif x.get_local_name(tag).endswith("Pr"):
                 continue  # 수식 속성(m:rPr · m:fPr …)
             else:
@@ -882,8 +923,11 @@ class _Reader:
         saved, self.fields = self.fields, _FieldStack()  # 필드는 칸 · 글상자 안에서 닫힌다 — 바깥 필드 상태는 따로 둔다
         try:
             nodes: list[Node] = []
-            for item, item_path in x.iter_tagged(parent, path, x.BLOCK_TAGS):
-                if item.tag == x.W_P:
+            for item, item_path in x.iter_tagged(parent, path, _CONTAINER_TAGS):
+                if item.tag == x.W_BOOKMARK_START:
+                    if len(self.loose_bookmarks) < MAX_BOOKMARKS_PER_PARAGRAPH:
+                        self.loose_bookmarks.append(item.get(x.W_NAME, ""))
+                elif item.tag == x.W_P:
                     nodes.append(self.read_paragraph(item, item_path, ctx))
                 else:
                     table = self.read_table(item, item_path, ctx)
@@ -901,6 +945,9 @@ class _Reader:
         number = self.numbering.describe(style.number) if style.number is not None else None
         base = read_base(style.run_props)
         state = _ParaState(_fit_path(path), base, leaves=trace.leaves if trace is not None else None)
+        for name in self.loose_bookmarks:
+            state.add_bookmark(name)
+        self.loose_bookmarks = []
         self._walk(element, read_format((), base), None, state, ctx)
         self.counts.unclosed_fields += self.fields.drop_unclosed()
         is_hidden = all(isinstance(run, Run) and run.hidden for run in state.runs) and self._is_mark_hidden(element, base)

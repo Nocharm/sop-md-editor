@@ -17,6 +17,7 @@ from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is
 from app.word.clauses import format_parts, is_sentence
 from app.word.draft import DraftField, DraftIcon, DraftImage, DraftSource, ImportDraft
 from app.word.languages import COLUMNS, INTERLEAVED, SETS_KO_EN, Layout, split_languages
+from app.word.links import index_bookmarks, link_blocks
 from app.word.markdown import Written, write_source
 from app.word.meta import MAX_TITLE_LINE_CHARS, TITLE_JOINER, cut_doc_no, list_head_texts, read_head
 from app.word.pairing import Row, iter_lines, list_open_clauses, read_block_plain
@@ -72,7 +73,7 @@ def build_draft(
     head, rows = _take_second_title(head, body, found, rows)
     meta = _split_head(head, found.langs)
     kind = next(field.value for field in meta if field.name == "type")
-    output = _write_sources(rows, _draw_ids(len(rows), make_id), meta, found.langs, limits, steps=steps.get(kind, "clause"))
+    output = _write_sources(rows, _draw_ids(len(rows), make_id), meta, found.langs, limits, steps=steps.get(kind, "clause"), nodes=tree.body)
     objects, notes = reader.count_objects(tree.body)
     findings = [
         *_list_block_findings(output, found), *_find_lost_texts(tree, reader, body, output, notes), *_find_lost_objects(objects, body, output), *_list_pair_findings(output, found),
@@ -153,14 +154,19 @@ def _draw_ids(count: int, make_id: Callable[[], str]) -> list[str]:
     return list(ids)
 
 
-def _write_sources(rows: list[Row], ids: list[str], meta: Sequence[DraftField], langs: Sequence[str], limits: WordLimits, *, steps: StepNumbers) -> _Output:
+def _write_sources(
+    rows: list[Row], ids: list[str], meta: Sequence[DraftField], langs: Sequence[str], limits: WordLimits, *, steps: StepNumbers, nodes: Sequence[Node]
+) -> _Output:
     blocks: dict[str, Block] = {}
     written: dict[str, Written] = {}
+    bookmarks = index_bookmarks(nodes, [(block_id, block) for block_id, row in zip(ids, rows, strict=True) for lang in langs if (block := row.get(lang)) is not None])
     for lang in langs:
         items = [(block_id, block) for block_id, row in zip(ids, rows, strict=True) if (block := row.get(lang)) is not None]
         for arrange in (nest_between_items, nest_deep_clauses, open_whys):
             arrange([block for _, block in items])
-        written[lang] = write_source({field.name: field.value for field in meta if field.lang == lang}, items, lang, steps=steps)
+        head = {field.name: field.value for field in meta if field.lang == lang}
+        link_blocks(items, bookmarks, doc_no=head["doc_no"])
+        written[lang] = write_source(head, items, lang, steps=steps)
         if len(written[lang].source) > limits.max_source_chars:
             raise WordRejected(TOO_LARGE, "source", limits.max_source_chars)
         blocks.update((f"{lang}:{block_id}", block) for block_id, block in items)

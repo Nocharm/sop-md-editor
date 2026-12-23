@@ -168,3 +168,17 @@ def find_box_link(parsed: ParsedDocument, token: Token, box: Box) -> tuple[int, 
         return line, (TextEdit(*find_fence_place(parsed, token, start, end), ""),)
     after = parsed.line_starts[line + 1] if line + 1 < len(parsed.lines) else len(parsed.source)
     return line, (TextEdit(parsed.line_starts[line], after, ""),)
+
+
+def retarget_links(parsed: ParsedDocument, names: Mapping[str, str]) -> list[TextEdit]:
+    """링크 · 흐름도 상자가 가리킨 표지를 바꾸는 고침 — names는 지금 표지 → 새 표지. 블록의 표지를 바꾸는 쪽이 함께 얹는다. 두지 않으면 링크가 갈 곳을 잃는다."""
+    places = [(link.target, link.traced.label_end, link.traced.end) for link in list_links(parsed) if link.target in names and link.traced is not None]
+    for token, box in iter_linked_boxes(parsed):
+        if box.link in names and box.link_span is not None:
+            places.append((box.link, *find_fence_place(parsed, token, *box.link_span)))
+    edits: list[TextEdit] = []
+    for target, start, end in places:
+        at = parsed.source.find(f"#{target}", start, end) + 1  # 참조식 링크([글][이름])의 주소는 여기 없다 — 앱은 그 꼴로 쓰지 않는다
+        if at:
+            edits.append(TextEdit(at, at + len(target), names[target]))
+    return edits

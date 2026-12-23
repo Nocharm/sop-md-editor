@@ -55,7 +55,8 @@ class Piece:
     bold: bool = False
     italic: bool = False
     strike: bool = False
-    href: str = ""
+    href: str = ""  # 바깥 주소나 "#…" — 처음에는 Word의 책갈피 이름("#"뿐이면 갈 곳이 없다), 표지를 뽑은 뒤에는 그 블록의 표지(links.py)
+    shows_number: bool = False  # 글이 가리킨 곳의 번호 자체인 링크(types.Run)
     width: int = 0  # image — 문서에 놓인 폭(EMU), 모르면 0
 
 
@@ -453,10 +454,10 @@ class InlineReader:
         line.findings.extend(findings)
         if text:
             href = run.href or ""
-            if href and not href.lower().startswith(LINK_PREFIXES):  # 공유 폴더 주소 따위는 사람이 글로 적는다
+            if href and not href.startswith("#") and not href.lower().startswith(LINK_PREFIXES):  # 공유 폴더 주소 따위는 사람이 글로 적는다
                 line.findings.append(Finding("link_lost", href))
                 href = ""
-            line.pieces.append(Piece("text", text, bold=run.bold, italic=run.italic, strike=run.strike, href=href))
+            line.pieces.append(Piece("text", text, bold=run.bold, italic=run.italic, strike=run.strike, href=href, shows_number=run.shows_number))
 
     def _add_note(self, line: Part, ref: NoteRef) -> None:
         pieces, findings = self.read_note(ref)
@@ -477,7 +478,8 @@ def find_flattened(nodes: Sequence[Node]) -> list[Finding]:
     """서식 없는 글로 펴는 덩이(도형 안 글 · 각주 안의 표)가 잃는 것 — 지운 글은 살아 있는 글로 읽히고, 링크는 주소가 사라진다."""
     runs = [run for paragraph in iter_paragraphs(nodes) for run in paragraph.runs if isinstance(run, Run) and not run.hidden]
     struck = [Finding("strike_lost", text) for run in runs if run.strike and (text := run.text.strip())]
-    return [*struck, *(Finding("link_lost", href) for href in dict.fromkeys(run.href for run in runs) if href)]
+    links = {run.href: run.text.strip() for run in reversed(runs) if run.href}  # 주소마다 처음 나온 글
+    return [*struck, *(Finding("link_plain", text) if href.startswith("#") else Finding("link_lost", href) for href, text in reversed(links.items()))]
 
 
 def _is_blank_line(run: Run) -> bool:

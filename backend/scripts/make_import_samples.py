@@ -164,6 +164,16 @@ def _field(code: str, result: str) -> str:
     return f"{begin}<w:r><w:instrText> {code} </w:instrText></w:r>{middle}{f.run(result)}{end}"
 
 
+def _bookmark(number: int, text: str) -> str:
+    """책갈피를 건 글 — 이름은 Word가 상호 참조를 넣을 때 붙이는 꼴."""
+    return f'<w:bookmarkStart w:id="{number}" w:name="_Ref{number:09d}"/>{f.run(text)}<w:bookmarkEnd w:id="{number}"/>'
+
+
+def _bullet(*runs: str) -> str:
+    """링크가 든 글머리표 한 줄."""
+    return para(*runs, ppr=f'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{BULLET}"/></w:numPr>')
+
+
 def _make_header(kind: str, number: str, title: str, version: str) -> str:
     """쪽마다 서는 머리말 표 — 종류와 쪽, 그 아래 문서 번호 · 제목 · 버전."""
     page = cell(para("Page ", _field("PAGE", "1"), " of ", _field("NUMPAGES", "6"), ppr=CENTERED))
@@ -176,8 +186,12 @@ def _cover_line(text: str) -> str:
 
 
 def _half(is_ko: bool) -> str:
-    """SOP의 한 언어 세트 — 장 1~7, 조항 5.1.1까지, 띠 표 · 단계 표 · 표 안의 표 · EMF · 모르는 아이콘. 두 언어가 같은 차례여야 짝 막음이 0이다."""
+    """SOP의 한 언어 세트 — 장 1~7, 조항 5.1.1까지, 띠 표 · 단계 표 · 표 안의 표 · EMF · 모르는 아이콘 · 문서 안 링크 넷(상호 참조와 하이퍼링크 하나씩, 손으로 적은 번호 둘). 두 언어가
+    같은 차례여야 짝 막음이 0이다."""
     t = (lambda ko, en: ko) if is_ko else (lambda ko, en: en)
+    check, conditions = (1, 2) if is_ko else (3, 4)  # 책갈피 — 5.1.1의 제목 · 표 1의 이름
+    to_check = _field(f"REF _Ref{check:09d} \\r \\h", "5.1.1")
+    to_conditions = f'<w:hyperlink w:anchor="_Ref{conditions:09d}">{f.run(t("표 1", "Table 1"))}</w:hyperlink>'
     inner = _grid(
         (1700, 2700, 2700), row(t("구역", "Area"), t("탱크 번호", "Tank No."), t("작업 용량", "Working volume")),
         row(cell("DS-0001", vm="r"), "120-PV-0001", "300 L"), row(cell("", vm="c"), "120-PV-0002", "150 L"), row("DS-0002", "120-PV-0003", "700 L"),
@@ -196,7 +210,7 @@ def _half(is_ko: bool) -> str:
         _grid(
             (2600, 7038), row(t("부서", "Department"), t("책임", "Responsibility"), header=True),
             row(t("생산 부서\n(작업자)", "Production\n(Operator)"), bl(t("절차서를 따른다.", "Follow the procedure.")) + bl(t("작업 전에 교육을 받는다.", "Be trained before the work."))),
-            row(t("품질 부서", "Quality"), bl(t("기록을 검토한다.", "Review the records."))),
+            row(t("품질 부서", "Quality"), bl(t("5.2.2에 따라 적은 기록을 검토한다.", "Review the records written according to 5.2.2."))),
         ),
         f.make_band_table("4", t("일반 요구사항 (General Requirements)", "General Requirements")),
         _grid(
@@ -208,17 +222,17 @@ def _half(is_ko: bool) -> str:
         _grid(
             (2900, 6738), row(cell(f.make_band_table("5.1", t("준비", "Preparation")), span=2)),
             _head(t("단위 업무", "Activity"), t("세부 업무 내용", "Description")),
-            row(cell(t("5.1.1 장비 상태 확인", "5.1.1 Check the equipment"), vm="r"), f.p("SOP-QA-0074 " + t("장비 점검", "Inspection of equipment")) + f.p("FRM-00074 Logbook")),
+            row(cell(para(_bookmark(check, t("5.1.1 장비 상태 확인", "5.1.1 Check the equipment"))), vm="r"), f.p("SOP-QA-0074 " + t("장비 점검", "Inspection of equipment")) + f.p("FRM-00074 Logbook")),
             row(cell("", vm="c"), f.p(t("아래 순서로 확인한다.", "Check in the order below.")) + bl(t("로그북에서 청소 상태를 확인한다.", "Check the cleaning status in the logbook.")) + bl(t("압력이 0.5 bar 이하인지 확인한다.", "Confirm that the pressure is 0.5 bar or less."))),
-            row(t("5.1.2 필터 설치", "5.1.2 Install the filter"), bl(t("필터 상태를 확인한다.", "Check the filter.")) + bl(t("30분 안에 설치한다.", "Install it within 30 minutes."), 1) + f.p(t("표 1. 설치 조건", "Table 1. Installation conditions")) + values),
+            row(t("5.1.2 필터 설치", "5.1.2 Install the filter"), _bullet(t("필터 상태를 확인한다(", "Check the filter ("), to_conditions, ").") + bl(t("30분 안에 설치한다.", "Install it within 30 minutes."), 1) + para(_bookmark(conditions, t("표 1. 설치 조건", "Table 1. Installation conditions"))) + values),
             has_head=False,
         ),
         f.p(""),
         _grid(
             (2900, 6738), row(cell(f.make_band_table("5.2", t("배출", "Drain")), span=2)),
             _head(t("단위 업무", "Activity"), t("세부 업무 내용", "Description")),
-            row(t("5.2.1 배출 밸브 열기", "5.2.1 Open the drain valve"), bl(t("밸브를 천천히 연다.", "Open the valve slowly.")) + para(f.make_drawing_run("photo1.png", cx=1800000, cy=1200000)) + f.p(t("그림 1. 배출 밸브", "Figure 1. Drain valve"))),
-            row(t("5.2.2 기록", "5.2.2 Record"), bl(t("시간과 이름을 적는다.", "Write the time and the name."))),
+            row(t("5.2.1 배출 밸브 열기", "5.2.1 Open the drain valve"), bl(t("밸브를 천천히 연다(5.1.2 참조).", "Open the valve slowly (see 5.1.2).")) + para(f.make_drawing_run("photo1.png", cx=1800000, cy=1200000)) + f.p(t("그림 1. 배출 밸브", "Figure 1. Drain valve"))),
+            row(t("5.2.2 기록", "5.2.2 Record"), _bullet(*((to_check, "의 로그북에 시간과 이름을 적는다.") if is_ko else ("Write the time and the name in the logbook of ", to_check, ".")))),
             has_head=False,
         ),
         f.make_band_table("6", t("부록 (Appendices)", "Appendices")),

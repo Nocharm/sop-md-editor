@@ -33,6 +33,11 @@ LINE_LETTER_RE = re.compile(r"([A-Z])(?:-(\d{1,3}))?")  # WI 줄 글자 — A ·
 _ATTACHED_UNIT_RE = re.compile(WEAK_UNITS)  # 빈칸 없이 붙은 "7.5도에서" — "6.1일반사항"일 수도 있다
 _AMOUNT_RE = re.compile(r"이상|이하|미만|초과|이내|정도|까지|부터|보다")  # "7.0 이상이어야 한다."
 _ATTACHED_JOSA_RE = re.compile(rf"(?:{JOSA}|은|는|이|가|에|과|와|의|도)(?=\s|$|[.,)])")  # "7.0에 맞춘다."
+_PARTICLES = r"(?:에서|에|의|을|를|은|는|이|가|과|와|도|만|까지|부터|으로)?(?![가-힣])"
+_BOUND_REFERENCE = rf"\s?[항절](?:에\s?따[라른르]|{_PARTICLES})|[을를]\s?(?:참조|참고)|에\s?따[라른르]|의\s?절차"  # "항목" · "절차" · "절반"은 아니다
+# 번호 뒤에 와서 그 번호를 이 문서의 조항을 가리킨 말로 만드는 것 — "5.3.2항에" · "5.3.2 참조" · "5.3.2에 따라". 참고 문서 · 참고치는 제목이나 값의 이름이다
+REFERENCE_RE = re.compile(rf"{_BOUND_REFERENCE}|\s?(?:참조|참고)(?!\s?(?:문서|문헌|자료|규격|규정|도서|값|치|용))")
+_BOUND_REFERENCE_RE = re.compile(_BOUND_REFERENCE)
 _MEASURE_RE = re.compile(rf"\d\s?(?:{UNIT_RE.pattern}|{WEAK_UNIT_RE.pattern})")
 _SENTENCE_END_RE = re.compile(r"(?:[.!?。]|다|세요|시오|것)[)\]\"'”’]*$")
 
@@ -158,7 +163,7 @@ def _read_typed_mark(text: str, *, is_styled: bool) -> NumberMark | None:
 def _read_dotted_mark(text: str, found: re.Match[str]) -> NumberMark | None:
     label, rest = found.group().strip(), text[found.end() :]
     parts = read_parts(found.group(1)) or ()
-    if not parts or parts[0] > MAX_CHAPTER:
+    if not parts or parts[0] > MAX_CHAPTER or len(parts) > 1 and _BOUND_REFERENCE_RE.match(text, found.end(1)):  # "5.3.2항에 따라 세척한다." — 그 조항의 줄이 아니라 그 조항을 가리킨 글이다
         return None
     is_attached = len(parts) > 1 and not found.group()[-1].isspace()
     is_decimal = len(parts) > 1 and parts[-1] == 0

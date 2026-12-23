@@ -72,6 +72,8 @@ REPORT_LEVELS: Mapping[str, str] = {
     "number_restyled": NOTE,  # 값이 같은 조항과 번호 목록에서 번호의 꼴이 바뀐 곳 — Chapter 1. → 1, 1) → 5.3.1.1, WI의 A → 5.3.1.2
     "number_added": NOTE,  # Word에서 번호가 없었는데 번호가 붙은 제목 — 부록 · WI의 부분 제목(count = 제목 수)
     "copied_to_both": NOTE,  # Word에 하나뿐이라 두 원문에 함께 넣은 표 · 그림 · 표지(count = 블록 수)
+    "reference_linked": NOTE,  # 손으로 적은 조항 번호를 그 조항으로 가는 링크로 바꾼 곳("5.3.2 참조", count = 번호 수) — 맞게 이었는지 사람이 본다
+    "link_plain": NOTE,  # 갈 곳이 원문에 없어 글로 둔 문서 안 링크와 쪽 번호 참조(PAGEREF) — 앱에는 쪽이 없다(count = 링크 수)
 }
 
 
