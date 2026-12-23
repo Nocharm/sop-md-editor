@@ -1,4 +1,4 @@
-// 편집 화면의 원래 Word 칸 이음 시험 — 들여온 판에만 뜨는 칸, 열 때만 받기, 커서와 문단 오가기, 다른 칸에 다녀와도 그대로, 지운 파일, 받기 단추.
+// 편집 화면의 원래 Word 칸 이음 시험 — 들여온 판에만 뜨는 칸, 열 때만 받기, 커서와 문단 오가기, 다른 칸에 다녀와도 그대로, 지운 파일, 받기 단추, 크게 대조(원문 칸을 가리고 원본 옆에 미리보기).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -27,7 +27,7 @@ const docx = Uint8Array.from(atob(sample.docx), (char) => char.charCodeAt(0));
 const findMark = (text: string) => sample.paragraphs.find((paragraph) => paragraph.text === text)?.mark ?? 0;
 
 const TEXT = "# 목적 {#b-aaaa}\n\n## 실행 {#b-bbbb}\n";
-const IMPORTED: RevisionImport = { import_id: 5, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, actions: [] };
+const IMPORTED: RevisionImport = { import_id: 5, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, print: null, actions: [] };
 
 async function mountEditor(imported: RevisionImport | null, routes: Parameters<typeof stubApi>[0] = {}) {
   const revision: RevisionDetail = {
@@ -139,7 +139,7 @@ describe("SourceEditor — the original Word document", () => {
     const drawn = getFrameDoc();
     await clickTestId("editor-side-threads");
     expect(findTestId("original-frame").closest(".invisible")).not.toBeNull();
-    expect(hasTestId("original-download")).toBe(false);
+    expect(findTestId("original-download").closest(".invisible")).not.toBeNull(); // 받기 단추도 이 칸의 것이라 함께 가려진다
     await clickTestId("preview-toggle");
     await clickTestId("preview-toggle");
     await openOriginal();
@@ -147,11 +147,11 @@ describe("SourceEditor — the original Word document", () => {
     expect(countViews(fetchMock)).toBe(1);
   });
 
-  it("says the file is no longer kept, and offers no download", async () => {
+  it("says the file is no longer kept, and offers no download and nothing to compare", async () => {
     const { fetchMock } = await mountEditor({ ...IMPORTED, has_file: false });
     await clickTestId("editor-side-original");
     expect(readTestId("original-gone")).toBe(MESSAGES.en["rule.import_file_gone"]);
-    expect(hasTestId("original-download")).toBe(false);
+    expect([hasTestId("original-download"), hasTestId("original-compare")]).toEqual([false, false]);
     expect(countViews(fetchMock)).toBe(0);
   });
 
@@ -176,5 +176,52 @@ describe("SourceEditor — the original Word document", () => {
     await clickTestId("original-download");
     expect(hasTestId("original-download-error")).toBe(false);
     expect(saved).toEqual(["틀.docx"]);
+  });
+});
+
+describe("SourceEditor — the original beside the preview", () => {
+  const isCovered = (id: string) => findTestId(id).closest(".invisible") !== null;
+  const isOff = (id: string) => findTestId<HTMLButtonElement>(id).disabled;
+  const readCompared = () => Array.from(findTestId("preview-pane").querySelectorAll("[data-compared]"), (block) => block.textContent);
+
+  async function openCompare() {
+    const mounted = await mountEditor(IMPORTED);
+    await openOriginal();
+    await clickTestId("original-compare");
+    return mounted;
+  }
+
+  it("takes the place of the source text, with the preview at its side, and gives it back", async () => {
+    const { fetchMock } = await openCompare();
+    const drawn = getFrameDoc();
+    expect(["editor-source", "original-frame", "preview-pane"].map(isCovered)).toEqual([true, false, false]);
+    expect(["insert-heading", "insert-table", "preview-toggle"].map(isOff)).toEqual([true, true, true]); // 보이지 않는 글에 넣지 않는다
+    expect(readTestId("original-compare")).toBe(MESSAGES.en["original.compare-end"]);
+    await clickTestId("original-compare");
+    expect(["editor-source", "original-frame", "preview-pane"].map(isCovered)).toEqual([false, false, true]);
+    expect(["insert-heading", "insert-table", "preview-toggle"].map(isOff)).toEqual([false, false, false]);
+    expect(readTestId("original-compare")).toBe(MESSAGES.en["original.compare"]);
+    expect([getFrameDoc() === drawn, countViews(fetchMock), readCompared()]).toEqual([true, 1, []]);
+  });
+
+  it("marks the same paragraph on both sides, whichever is pressed", async () => {
+    const { view } = await openCompare();
+    expect([readPicked(), readCompared()]).toEqual([["1. 목적"], ["1 목적"]]);
+    await act(async () => findTestId("preview-pane").querySelector<HTMLElement>('[data-block-id="b-bbbb"]')?.click());
+    expect([readPicked(), readCompared()]).toEqual([["2.2 실행"], ["2.2 실행"]]);
+    await act(async () => {
+      const paragraph = getFrameDoc().getElementById(`p${findMark("1.목적")}`)?.parentElement;
+      paragraph?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect([readPicked(), readCompared()]).toEqual([["1. 목적"], ["1 목적"]]);
+    expect(view.state.selection.main.head).toBe(0); // 가려진 원문의 커서가 축이다
+  });
+
+  it("ends when another pane is opened, and does not come back by itself", async () => {
+    await openCompare();
+    await clickTestId("editor-side-preview");
+    expect(["editor-source", "preview-pane"].map(isCovered)).toEqual([false, false]);
+    await clickTestId("editor-side-original");
+    expect([isCovered("editor-source"), readTestId("original-compare")]).toEqual([false, MESSAGES.en["original.compare"]]);
   });
 });

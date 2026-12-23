@@ -88,6 +88,12 @@ export interface SourceMeta {
   updated_by: string;
 }
 
+/** 원본의 출력물(S14) — 작성자가 Word에서 PDF로 저장해 올린 파일 */
+export interface PrintFile {
+  name: string;
+  size: number;
+}
+
 /** Word에서 들여온 판의 사정(docs/architecture/word-import-api.md) — 원래 Word 칸과 확정이 이것을 본다 */
 export interface RevisionImport {
   import_id: number;
@@ -96,7 +102,8 @@ export interface RevisionImport {
   confirmed_at: string | null;
   must_count: number; // 꼭 볼 것의 수
   has_file: boolean; // 이 글이 온 원래 Word가 남아 있다
-  actions: ("confirm" | "delete_file")[]; // 서버 판정 — 지금 이 사람이 할 수 있는 것
+  print: PrintFile | null; // 그 Word의 출력물 — 올리지 않았으면 null
+  actions: ("confirm" | "delete_file" | "change_print")[]; // 서버 판정 — 지금 이 사람이 할 수 있는 것
 }
 
 /** 다시 들여오면 — 확정 전 초안의 원문을 바꾼다(replace) · 발행된 판 다음의 새 판 초안을 연다(next) */

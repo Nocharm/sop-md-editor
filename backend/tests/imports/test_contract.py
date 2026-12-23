@@ -9,7 +9,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from app.documents.models import Lang
-from app.documents.schemas import RevisionImportOut
+from app.documents.schemas import PrintFileOut, RevisionImportOut
 from app.imports import schemas
 from app.imports.access import ImportAction
 from app.imports.compose import IconAction
@@ -23,6 +23,7 @@ SHAPES: dict[str, type[BaseModel]] = {
     "ReportItem": schemas.ReportItemOut,
     "UnknownIcon": schemas.UnknownIconOut,
     "ImportImage": schemas.ImportImageOut,
+    "PrintFile": PrintFileOut,
     "SameFile": schemas.SameFileOut,
     "ImportView": schemas.ImportOut,
     "ReimportTarget": schemas.ReimportTargetOut,
@@ -76,8 +77,8 @@ def test_every_route_of_the_contract_is_served_or_waits_for_a_later_step() -> No
 
 
 def test_refusal_codes_are_those_of_the_contract() -> None:
-    """앱이 내는 import_* 코드가 모두 문서에 있고, 문서의 코드는 앱이 내거나 뒤 스텝의 것이다."""
-    raised = {use.code for use in iter_code_uses() if use.code is not None and use.code.startswith("import_")}
-    listed = set(re.findall(r"`(import_[a-z_]+)[ `]", CONTRACT))
+    """앱이 내는 import_* · print_* 코드가 모두 문서에 있고, 문서의 코드는 앱이 내거나 뒤 스텝의 것이다."""
+    raised = {use.code for use in iter_code_uses() if use.code is not None and use.code.startswith(("import_", "print_"))}
+    listed = set(re.findall(r"`((?:import|print)_[a-z_]+)[ `]", CONTRACT))
 
     assert raised | LATER_CODES == listed

@@ -1,8 +1,20 @@
 // 원래 Word 칸의 순수 계산 — 블록 ↔ 문단 번호, 종이를 칸 폭에 맞추는 배율, 바탕에 묻히지 않는 글 색. 번호는 서버가 센 것(보기용 사본의 책갈피 p<n>)이라 여기서 세지 않는다.
 import type { DocLang } from "./api-documents";
+import type { BlockInfo } from "./api-preview";
 
 /** 언어마다 블록 표지 → 문단 번호 — 들여온 때의 것이라 그 뒤에 쓴 블록은 없다 */
 export type OriginalMarks = Record<DocLang, Record<string, number>>;
+
+/** 지금 원문의 블록 표지를 차례대로 — 아직 저장하지 않아 표지가 없는 것은 뺀다 */
+export function listBlockIds(blocks: readonly BlockInfo[]): string[] {
+  return blocks.flatMap(({ id }) => (id === null ? [] : [id]));
+}
+
+/** 그 블록이 온 문단 — 이 언어로 들여왔으면 이 언어의 것만, 아니면(뒤에 더한 번역) 들여온 언어의 것. 두 언어가 앞뒤로 놓인 원본에서 굴림의 기준이 딴 벌로 튀지 않게 */
+export function findOwnParagraph(marks: OriginalMarks, lang: DocLang, blockId: string): number | null {
+  const own = Object.keys(marks[lang]).length > 0 ? marks[lang] : marks[pickOther(lang)];
+  return own[blockId] ?? null;
+}
 
 function pickOther(lang: DocLang): DocLang {
   return lang === "ko" ? "en" : "ko";
@@ -17,12 +29,13 @@ export interface OriginalPlace {
 /**
  * 이 블록이 온 문단 — 이 언어의 것이 먼저, 없으면 다른 언어의 것(들여온 뒤에 더한 언어는 표지째 베낀 글이다).
  * 들여온 뒤에 썼거나 갈라 낸 블록은 온 문단이 없으니 원문에서 바로 앞에 있는 블록의 것을 준다. 앞에도 없으면 null. blockIds는 지금 원문의 차례.
+ * isShown은 그 문단을 보일 수 있나 — 출력물은 종이에서 찾지 못한 문단(글이 없는 그림 …)도 앞 블록으로 간다.
  */
-export function findPlace(marks: OriginalMarks, lang: DocLang, blockIds: readonly string[], blockId: string): OriginalPlace | null {
+export function findPlace(marks: OriginalMarks, lang: DocLang, blockIds: readonly string[], blockId: string, isShown: (paragraph: number) => boolean = () => true): OriginalPlace | null {
   for (let index = blockIds.indexOf(blockId); index >= 0; index -= 1) {
     const id = blockIds[index];
     const paragraph = marks[lang][id] ?? marks[pickOther(lang)][id];
-    if (paragraph !== undefined) return { paragraph, blockId: id };
+    if (paragraph !== undefined && isShown(paragraph)) return { paragraph, blockId: id };
   }
   return null;
 }

@@ -52,7 +52,7 @@ describe("DocumentProgress — the five steps", () => {
 describe("DocumentProgress — what to do now", () => {
   const WAITING: EquisMatch = { state: "in_progress", version: "5.0", status: "In Review", approved_on: null, effective_on: null };
   const APPROVED: EquisMatch = { state: "current", version: "5.0", status: "Effective", approved_on: "2026-12-23", effective_on: "2027-01-04" };
-  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 1, has_file: true, actions: ["confirm" as const] };
+  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 1, has_file: true, print: null, actions: ["confirm" as const] };
 
   it.each<[string, RevisionDetail, string]>([
     ["write", makeRevision("draft", "now todo todo todo todo"), "/documents/3/revisions/7"],

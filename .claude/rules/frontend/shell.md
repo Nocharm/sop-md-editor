@@ -15,7 +15,7 @@ paths:
 
 ## 색 · 글꼴 · CSS
 
-- `src/styles/tokens.css` — 색 · 글꼴 · 모서리 토큰(라이트, 모노 아연). 원시 값은 이 파일에만, 색은 모두 `#rrggbb`(`tokens.test.ts`가 읽어 글 · 견본 · 칩 · 주 단추 대비 4.5:1을 잰다). 포인트 색 견본은 `[data-accent="…"]` 덩이(`:root` = indigo), 상태 칩 `status-*`, 주 단추 `primary`(검정), 미리보기 문서 `doc-*`(회색만), 검토 표시 `review-mark*`(노랑 — 문서 글 대비를 시험이 잰다), 고침 제안 카드의 지움 · 더함 낱말 바탕 `diff-del-bg` · `diff-ins-bg`(옅은 바탕 — 글 대비를 시험이 잰다), 모서리 `--radius` 하나.
+- `src/styles/tokens.css` — 색 · 글꼴 · 모서리 토큰(라이트, 모노 아연). 원시 값은 이 파일에만, 색은 모두 `#rrggbb`(`tokens.test.ts`가 읽어 글 · 견본 · 칩 · 주 단추 대비 4.5:1을 잰다). 포인트 색 견본은 `[data-accent="…"]` 덩이(`:root` = indigo), 상태 칩 `status-*`, 주 단추 `primary`(검정), 미리보기 문서 `doc-*`(회색만), 검토 표시 `review-mark*`(노랑 — 문서 글 대비를 시험이 잰다), 고침 제안 카드의 지움 · 더함 낱말 바탕 `diff-del-bg` · `diff-ins-bg`(옅은 바탕 — 글 대비를 시험이 잰다), 원본의 종이가 놓인 책상 `desk`, 모서리 `--radius` 하나. 종이의 그림자는 `globals.css`의 `shadow-paper`이고 원본 Word 칸의 틀(`original-render.ts`)이 같은 값을 따로 적는다 — 틀은 다른 문서다.
 - `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard · 원문 칸 JetBrains Mono(latin), 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
 
 ## 때와 이름

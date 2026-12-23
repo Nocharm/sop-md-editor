@@ -96,6 +96,7 @@ class NumLevel:
     is_legal: bool = False  # w:isLgl — 윗수준 번호도 모두 숫자(1 · 2 · 3)로 보인다
     indent: Element | None = None  # 이 수준의 문단 들여쓰기(w:pPr/w:ind)
     rpr: Element | None = None  # 번호 글자의 서식(w:rPr)
+    has_tab: bool = True  # 번호 뒤가 탭이다(w:suff를 적지 않아도) — 보기용 사본만 쓴다
 
 
 @dataclass(frozen=True)
@@ -342,6 +343,7 @@ def _read_level(level: Element) -> NumLevel:
         is_legal=x.is_on(level.find(x.W_IS_LGL)),
         indent=p_pr.find(x.W_IND) if p_pr is not None else None,
         rpr=level.find(x.W_RPR),
+        has_tab=suffix is None or suffix.get(x.W_VAL, "tab") == "tab",
     )
 
 
@@ -444,7 +446,7 @@ def _read_para_number(direct: NumRef | None, style_id: str | None, chain: list[S
     return ParaNumber(num_id, level, tuple(item for item in style_ids if item), style_level)
 
 
-_INDENT_GROUPS = tuple(  # w:ind에서 서로를 대신하는 속성들 — 위층이 하나라도 적었으면 아래층의 그 무리는 쓰이지 않는다
+INDENT_GROUPS = tuple(  # w:ind에서 서로를 대신하는 속성들 — 위층이 하나라도 적었으면 아래층의 그 무리는 쓰이지 않는다
     tuple(map(x.w, names))
     for names in (
         ("left", "start", "leftChars", "startChars"), ("right", "end", "rightChars", "endChars"), ("hanging", "firstLine", "hangingChars", "firstLineChars"),
@@ -452,28 +454,34 @@ _INDENT_GROUPS = tuple(  # w:ind에서 서로를 대신하는 속성들 — 위�
 )
 
 
-def read_list_layout(paragraph: Element, styles: dict[str, Style], numbering: Numbering) -> tuple[dict[str, str], Element | None]:
-    """목록이 문단에 주던 모양 — (들여쓰기 w:ind의 속성, 번호 글자의 서식 w:rPr). 번호를 글로 적으면 목록과 함께 사라지므로 보기용 사본이 문단에 옮겨 적는다.
+@dataclass(frozen=True)
+class ListLayout:
+    """목록이 문단에 주던 모양 — 번호를 글로 적으면 목록과 함께 사라지므로 보기용 사본이 문단에 옮겨 적는다."""
 
-    들여쓰기의 차례는 Word와 같다: 문단에 직접 적은 것 → 번호를 스타일이 걸었으면 그 스타일까지의 것 → 목록 수준의 것. 목록이 주는 것이 없으면 빈 사전이다.
-    """
+    indent: dict[str, str]  # 들여쓰기 w:ind의 속성 — 목록이 주는 것이 없으면 빈 사전
+    rpr: Element | None  # 번호 글자의 서식(w:rPr)
+    has_tab: bool  # 번호와 글 사이가 탭이다 — 글이 들여쓰기 자리에서 시작한다
+
+
+def read_list_layout(paragraph: Element, styles: dict[str, Style], numbering: Numbering) -> ListLayout:
+    """들여쓰기의 차례는 Word와 같다: 문단에 직접 적은 것 → 번호를 스타일이 걸었으면 그 스타일까지의 것 → 목록 수준의 것."""
     p_pr = paragraph.find(x.W_PPR)
     direct = read_num_ref(p_pr)
     style_id, chain = _read_style_chain(p_pr, styles)
     number = _read_para_number(direct, style_id, chain)
     level = numbering.find_level(number)[2] if number is not None else None
     if level is None:
-        return {}, None
+        return ListLayout({}, None, has_tab=False)
     layers = [p_pr.find(x.W_IND) if p_pr is not None else None]
     if direct is None or direct.num_id is None:
         owner = next(index for index, style in enumerate(chain) if style.num_ref is not None and style.num_ref.num_id is not None)
         layers.extend(style.indent for style in chain[: owner + 1])
     merged: dict[str, str] = {}
     for layer in (*layers, level.indent) if level.indent is not None else ():
-        for names in _INDENT_GROUPS:
+        for names in INDENT_GROUPS:
             if layer is not None and not any(name in merged for name in names):
                 merged.update({name: value for name in names if (value := layer.get(name)) is not None})
-    return merged, level.rpr
+    return ListLayout(merged, level.rpr, level.has_tab)
 
 
 def starts_new_page(paragraph: Element, styles: dict[str, Style]) -> bool:

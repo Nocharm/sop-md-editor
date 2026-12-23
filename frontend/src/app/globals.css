@@ -13,6 +13,7 @@
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
   --color-scrim: var(--scrim);
+  --color-desk: var(--desk);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
@@ -45,6 +46,8 @@
   --color-status-published-bg: var(--status-published-bg);
   --color-status-published-ink: var(--status-published-ink);
   --color-status-published-line: var(--status-published-line);
+
+  --shadow-paper: 0 0 0 1px var(--line-2), 0 2px 8px color-mix(in srgb, var(--scrim) 14%, transparent); /* 책상 위의 종이 — 원본 Word 칸의 틀(original-render)도 같은 값을 쓴다 */
 
   /* 모서리는 하나(설계 V9) — rounded-full만 예외 */
   --radius-xs: var(--radius);

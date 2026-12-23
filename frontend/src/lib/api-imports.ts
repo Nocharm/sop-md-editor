@@ -1,7 +1,7 @@
 // Word 들여오기 API 호출과 응답 꼴 — docs/architecture/word-import-api.md 그대로(backend app/imports/router.py).
 // 판정(배치 · 보고 · 검사 수 · 만들 수 있는지)은 모두 서버가 보낸 칸이고 화면은 그리기만 한다. 올리기는 multipart라 Content-Type을 브라우저가 정한다.
 import { apiFetch, apiFetchBlob } from "./api";
-import type { DocLang, ReimportMode, RevisionDetail, SourceMeta } from "./api-documents";
+import type { DocLang, PrintFile, ReimportMode, RevisionDetail, SourceMeta } from "./api-documents";
 import type { PreviewOut } from "./api-preview";
 
 export type ImportLayout = "ko_only" | "en_only" | "sets_ko_en" | "sets_en_ko" | "interleaved" | "columns";
@@ -96,6 +96,7 @@ export interface ImportView {
   document_id: number | null;
   revision_id: number | null;
   has_file: boolean;
+  print: PrintFile | null; // 함께 올린 출력물 PDF
   counts: Record<string, number>;
   target?: ReimportTarget | null; // 다시 들여올 읽기면 — 만들기 대신 적용한다
 }

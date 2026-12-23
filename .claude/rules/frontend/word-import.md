@@ -1,16 +1,19 @@
 ---
 paths:
   - "frontend/src/components/imports/**"
-  - "frontend/src/components/editor/original-*"
+  - "frontend/src/components/editor/{original-,print-}*"
+  - "frontend/src/app/original.css"
   - "frontend/src/app/import/**"
   - "frontend/src/test-utils/import-fixtures.ts"
   - "frontend/src/lib/{api-imports,import-model,import-draft,import-checks,import-check-model}*"
   - "frontend/src/lib/{use-import-draft,use-import-images,use-import-focus,use-import-checks,use-abort-on-unmount}*"
   - "frontend/src/lib/{metafile,picked-file,cm-docx-drop}*"
-  - "frontend/src/lib/{api-original,original-render,original-metafiles,original-model,use-original-view,use-original-frame}*"
+  - "frontend/src/lib/{api-original,original-render,original-metafiles,original-model,original-text,original-fonts,original-tabs,use-original-view,use-original-frame}*"
+  - "frontend/src/lib/{print-match,print-model,print-render,print-sample,use-print-view,use-print-paper,use-print-upload,use-print-failure}*"
+  - "frontend/src/lib/{follow-model,use-compare-follow}*"
 ---
 
-# Word 들여오기 · 원래 Word 칸
+# Word 들여오기 · 원본 Word 칸(Word · 출력물 PDF)
 
 경로는 `frontend/` 기준. 계약 `docs/architecture/word-import-api.md`.
 
@@ -23,7 +26,7 @@ paths:
 - `import-draft.ts`+`use-import-draft.ts`(미리보기에서 친 머리 칸 · 아이콘 고름을 들여오기마다 탭에 남김, 창을 닫을 때 묻고 다른 사람 것은 지움)
 - `use-import-images.ts`(needs_png 그림을 한 번에 하나 바꿔 올리는 일꾼 — 그림마다 15초 기한 · 기한을 넘긴 그림은 탭이 기억 · 바꾸기 실패와 올리기 실패를 가름 · 포기는 어느 상태에서든)
 - `use-import-focus.ts`(보고에서 누른 블록으로 굴림)
-- `cm-docx-drop.ts`(편집기에 놓은 .docx → 새 문서 창을 권함, 원문은 안 바뀜). 화면: `components/imports/`(`upload-step` — 새 문서 창의 Word에서 `import-*` · `import-screen` — `app/import/[id]/page.tsx`의 본문, 못 끝낸 들여오기로는 주소로만 돌아온다 · `import-preview` · `report-list` · `icon-choices` · `image-list` · `meta-form`). 미리보기 그림은 `createMediaLoader({ assetPath })`로 들여오기의 그림 길에서 받고, 미리보기 · 아이콘 칸은 배치 · 아이콘 · 그림이 바뀌면 key로 새로 세운다(그림 저장소는 주소마다 한 번만 받는다).
+- `cm-docx-drop.ts`(편집기에 놓은 .docx → 새 문서 창을 권함, 원문은 안 바뀜). 화면: `components/imports/`(`upload-step` — 새 문서 창의 Word에서 `import-*`, 출력물 PDF를 함께 고르면 Word를 읽은 뒤 올린다 — **못 올려도 들여오기는 이어지고** 까닭은 다음 화면이 한 번 말한다(`use-print-failure.ts`). Word 없이 놓은 PDF는 Word 자리로 보내 읽을 수 없는 까닭을 말한다 · `import-screen` — `app/import/[id]/page.tsx`의 본문, 못 끝낸 들여오기로는 주소로만 돌아온다 · `import-preview` · `report-list` · `icon-choices` · `image-list` · `meta-form`). 미리보기 그림은 `createMediaLoader({ assetPath })`로 들여오기의 그림 길에서 받고, 미리보기 · 아이콘 칸은 배치 · 아이콘 · 그림이 바뀌면 key로 새로 세운다(그림 저장소는 주소마다 한 번만 받는다).
 
 ## 들여온 초안의 확인 (D66)
 
@@ -43,10 +46,17 @@ paths:
 ## 원래 Word 칸 (D67)
 
 - 판의 `RevisionDetail.imported`가 있을 때만 — 다음 판은 앞 판의 글을 베낀 것이라 null이다.
-- `src/lib/api-original.ts`(보기용 사본 · 블록마다의 문단 번호 · 원래 파일, 대외비라 셋 다 `cache: "no-store"`)
-- `original-render.ts`(사본을 docx-preview로 그려 거른다 — 그리개는 `import()`로만, ESLint가 막는다. **그린 요소 · 속성 · CSS는 아는 것만 남기고, 스크립트(`FRAME_SANDBOX`)와 바깥 요청(`FRAME_HTML`의 CSP)이 막힌 iframe 안에만 넣는다** — 이 둘을 늦추거나 그린 것을 앱의 문서에 바로 붙이지 않는다. 같은 그림은 한 번만 읽어 나눠 쓴다(`sharePictures` — 머리말 로고가 쪽마다 새 글자가 되지 않게). 틀에 넣은 뒤 `keepReadable`이 그려진 색을 재어 바탕에 묻힌 글(흰 종이의 흰 글 · 짙은 바탕의 검은 글)의 색만 바꾼다. 표시할 자리 `markTarget`(바로 앞 블록의 자리면 점선 + 툴팁) · 누른 자리 `readPressed`(누른 표 안의 딴 표 문단까지), 화면이 얹는 말 `labelOriginal`, 서버가 붙인 이름은 계약 문서 "보기용 사본")
+- `src/lib/api-original.ts`(보기용 사본 · 블록마다의 문단 번호 · 원래 파일 · 출력물 PDF, 대외비라 모두 `cache: "no-store"`. **올리는 파일의 이름은 머리 `X-File-Name`으로** — 주소에 실으면 접속 로그에 남는다)
+- `original-render.ts`(사본을 docx-preview로 그려 거른다 — 그리개는 `import()`로만, ESLint가 막는다. **그린 요소 · 속성 · CSS는 아는 것만 남기고, 스크립트(`FRAME_SANDBOX`)와 바깥 요청(`FRAME_HTML`의 CSP)이 막힌 iframe 안에만 넣는다** — 이 둘을 늦추거나 그린 것을 앱의 문서에 바로 붙이지 않는다. 같은 그림은 한 번만 읽어 나눠 쓴다(`sharePictures` — 머리말 로고가 쪽마다 새 글자가 되지 않게). 틀에 넣은 뒤 `keepReadable`이 그려진 색을 재어 바탕에 묻힌 글(흰 종이의 흰 글 · 짙은 바탕의 검은 글)의 색만 바꾼다. `original-tabs.ts`가 탭을 다음 탭 자리까지 벌리고(배치된 뒤에야 안다 — 자리는 서버가 클래스 이름 `smde-tab-…`에 적어 보낸다. 번호 뒤도 탭이다), `original-fonts.ts`가 없는 글꼴에 같은 갈래의 이름을 이어 적는다. 표시할 자리 `markTarget`(바로 앞 블록의 자리면 점선 + 툴팁) · 누른 자리 `readPressed`(누른 표 안의 딴 표 문단까지), 화면이 얹는 말 `labelOriginal`, 서버가 붙인 이름은 계약 문서 "보기용 사본")
 - `original-metafiles.ts`(사본 안의 EMF · WMF — 자리만 두고 문서를 먼저 보인 뒤 들여오기와 같은 Web Worker(`metafile.ts`)로 하나씩 그려 채운다, 칸이 보이지 않으면 멈춘다. 들여올 때 올린 PNG는 만든 뒤 Word 속 어느 파일의 것인지 남지 않아 쓰지 않는다. **두 쪽이 같은 그리개라 틀려도 똑같이 틀리니, 그린 그림에는 늘 "Word에서 견주기"를 붙인다**)
 - `original-model.ts`(순수 — 블록 ↔ 문단 번호 `findPlace`(들여온 뒤에 쓴 블록은 바로 앞 블록의 것) · `findBlock`, 종이 배율, 글 색 `pickInk`)
 - `use-original-view.ts`(그린 것 하나를 모듈이 들어 편집기가 새로 떠도 다시 받거나 그리지 않는다, 그리다 멈추면 덜 꾸민 사본(`?plain=true`)으로 한 번 더 그리고 `original-plain`이 그렇다고 말한다, 실패는 남기지 않아 칸을 다시 열거나 `original-retry`를 누르면 다시 한다)
-- `use-original-frame.ts`(틀 채우기와 틀이 닫히기 전에 도로 가져오기 · 폭 맞추기 · 커서 따라가기 — 사람이 굴리거나 누른 뒤 1초는 쉰다(누른 글은 손 밑에서 움직이지 않고 표시만 옮는다) · 문단 누르기 · 링크를 새 탭으로 · 틀 안의 Ctrl · Alt 글쇠를 앱으로 — 틀 안에서는 스크립트가 돌지 않아 리스너는 모두 이쪽이 단다). 화면은 `components/editor/original-pane.tsx`(`original-pane` · `original-frame` · `original-loading` · `original-error` · `original-retry` · `original-marks-error` · `original-plain`, 지운 파일은 `editor-side`의 `original-gone`)
+- `use-original-frame.ts`(틀 채우기와 틀이 닫히기 전에 도로 가져오기 · 폭 맞추기 · 커서 따라가기 — 사람이 굴리거나 누른 뒤 1초는 쉰다(누른 글은 손 밑에서 움직이지 않고 표시만 옮는다) · 문단 누르기 · 링크를 새 탭으로 · 틀 안의 Ctrl · Alt 글쇠를 앱으로 — 틀 안에서는 스크립트가 돌지 않아 리스너는 모두 이쪽이 단다). 화면은 `components/editor/original-side.tsx`(보는 꼴 고르기 `original-view-word | print` — 출력물이 있으면 그것부터, 한 번 본 것은 숨기기만) 안의 `original-pane.tsx`(`original-pane` · `original-frame` · `original-loading` · `original-error` · `original-retry` · `original-marks-error` · `original-plain`, 지운 파일은 `editor-side`의 `original-gone`)
 - `original-download.tsx`(`original-download` · `-error`). 그리는 시험은 진짜 그리개로 backend `tests/word/view_samples.json`을 읽어 글 · 첨자 · 취소선 · 수식의 꼴까지 견준다(`readMarked`) — 그리개 판을 올리면 여기서 먼저 본다.
+
+## 출력물(PDF) 보기 · 크게 대조 (S14)
+
+- `print-render.ts`(pdf.js — `import()`로만, ESLint가 막는다. 일꾼도 `new Worker(new URL(…))`로 우리 묶음에 담는다: 회사 망에는 인터넷이 없다). **legacy 묶음을 쓴다** — 보통 묶음은 갓 나온 브라우저의 기능(`Map.getOrInsertComputed` · `Math.sumPrecise`)을 그대로 불러, 몇 달 묵은 브라우저에서는 열리지 않는다. 판을 올리면 그대로인지 본다. 메모 · 양식 · 스크립트는 부르지 않고, 링크는 문서 안의 것만 따라간다. 글꼴이 붙지 않은 PDF의 한글은 빠질 수 있다(CMap을 싣지 않았다 — Word가 저장한 PDF에는 글꼴이 붙는다).
+- `print-match.ts`(순수 — 문단마다 종이의 자리. **맞추는 글은 지금 원문이 아니라 원본 Word의 문단 글**(`original-text.ts`가 보기용 사본에서 읽는다)이라, 고친 블록도 표지 표를 거쳐 제자리를 찾는다. 틀린 자리보다 모르는 자리가 낫다 — 모자라면 자리를 주지 않고 화면이 앞 문단을 점선으로 보인다. 시험은 작은 경우 `print-match.test.ts` · 진짜 PDF `print-sample.test.ts`(backend `tests/imports/print_sample.json`))
+- `use-print-view.ts`(연 PDF 하나를 모듈이 든다 — 종이를 먼저 보이고 문단의 자리는 뒤따라 온다. **바꾸거나 지우면 `forgetPrint`**) · `use-print-paper.ts`(가까운 쪽만 캔버스를 쥔다 · 배율을 바꿔도 보던 곳 · 커서 따라가기는 원본 Word 칸과 같은 규칙) · `print-pane` · `print-upload` · `print-menu`(`print-*` testid, 바꾸기는 서버 판정 `change_print`만).
+- **크게 대조** — 원문 칸을 내리지 않고 가린다(`source-editor`의 `isComparing`): 커서와 굴림의 축이라 어느 쪽을 눌러도 원문의 커서가 옮고 두 칸이 그것을 본다. 두 칸의 굴림은 `use-compare-follow.ts`가 같은 문단끼리 맞추고(자리 짝은 `follow-model.ts`가 어긋난 것을 뺀다), 누른 뒤 0.5초는 서로 끌지 않는다. 미리보기의 표시는 `app/original.css` — `preview.css`는 흑백 PDF의 모양이라 두지 않는다.

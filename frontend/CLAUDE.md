@@ -28,7 +28,7 @@ Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/
 | 흐름도 그리기 창 | `flowchart.md` |
 | 검토 화면 · 의견 칸 · 차수 창 | `review.md` |
 | 얼림 · 발행 · 기록 · 판 비교 | `revisions.md` |
-| Word 들여오기 · 대조 · 원래 Word 칸 | `word-import.md` |
+| Word 들여오기 · 대조 · 원본 Word 칸(Word · 출력물 PDF) · 크게 대조 | `word-import.md` |
 | 관리 화면 | `admin.md` |
 | 브라우저 스모크 | `smoke.md` |
 

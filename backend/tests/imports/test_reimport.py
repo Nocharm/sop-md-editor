@@ -202,7 +202,7 @@ def test_after_publishing_anyone_opens_the_next_draft_from_a_new_word(client: Te
     revision = get_revision(client, nxt, "prod.member")
     assert (nxt.revision_id != ids.revision_id, revision["seq"], revision["state"], revision["rev"]) == (True, 2, "draft", "4.0")  # 번호는 Word의 것이 아니라 다음 개정의 것
     assert {meta["lang"]: (meta["version"], meta["author_login"]) for meta in revision["sources"]} == {"en": (2, "prod.member"), "ko": (2, "prod.member")}
-    assert (revision["imported"]["actions"], revision["reimport"]) == (["confirm", "delete_file"], "replace")
+    assert (revision["imported"]["actions"], revision["reimport"]) == (["confirm", "delete_file", "change_print"], "replace")
     assert (get_revision(client, ids)["imported"]["actions"], get_revision(client, ids)["reimport"]) == ([], None)
     assert [event["kind"] for event in list_events(client, nxt)] == ["import", "created"]
     assert "import" not in {snapshot["reason"] for snapshot in list_snapshots(client, nxt)}  # 앞 글은 앞 판이 갖고 있다

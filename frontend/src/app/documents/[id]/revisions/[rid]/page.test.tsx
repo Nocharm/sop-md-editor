@@ -930,7 +930,7 @@ describe("RevisionEditorPage — the header after a save", () => {
 });
 
 describe("RevisionEditorPage — a draft from Word (D66)", () => {
-  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, actions: ["confirm" as const] };
+  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, print: null, actions: ["confirm" as const] };
   const REPORT = [{ code: "toc_dropped", level: "note" as const, lang: null, block_id: null, line: null, text: "", count: 1, block_state: null }];
 
   it("says so in the header, and opens what to check when the address asks for it", async () => {

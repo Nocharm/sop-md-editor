@@ -16,6 +16,7 @@ paths:
 - `tests/pairs/__init__.py` — 짝 시험 도우미(`FRONT_EN` · `FRONT_KO` · `make_side` · `check_bodies`).
 - `tests/review/block_text_cases.json` — 원문 · 미리보기 HTML · 블록 글 사례, **frontend 시험도 읽는다**(미리보기 HTML이나 글 규칙을 바꾸면 `.venv/bin/python -m tests.review.block_text_cases`로 다시 뽑는다).
 - `tests/documents/draft_edits.json` — 초안을 고치는 사례(편집기가 보내는 글 · 저장의 고침 · 저장된 글), **frontend 시험도 읽는다**(표지 규칙을 바꾸면 `.venv/bin/python -m tests.documents.draft_edits`로 다시 뽑는다).
+- `tests/word/view_samples.json` · `tests/imports/print_sample.json` — 보기용 사본 표본과, 합성 SOP의 사본 + 출력물 PDF. **frontend 시험이 진짜 그리개 · pdf.js로 읽는다**(사본의 꼴이나 합성 SOP를 바꾸면 `.venv/bin/python -m tests.word.view_samples` · `-m tests.imports.print_sample`로 다시 뽑는다).
 - `tests/synthetic.py` — 긴 문서 `build_long_source` · 깨진 마크다운 `build_random_source` · 무작위 흐름도 `build_flowchart_source`(속성 시험) · 표지 달기 `mark_blocks`.
 
 ## 저장소를 보는 시험
@@ -32,4 +33,4 @@ paths:
 - `fake_smtp_server`(가짜 SMTP — asyncio, 기본 127.0.0.1:9788, `--out` 폴더에 받은 그대로 `<n>.eml`(봉투는 `X-Envelope-*` 머리 줄), `--reject` 550 · `--tempfail` 451 · `--auth` PLAIN · `--tls starttls|tls` · `--data-delay`, 시험은 `start_server`를 빈 포트에 진짜 소켓으로 띄움 — 시험용 장면은 `FakeSmtpState`의 `rcpt_replies` · `drop_after` · `busy_after` · `ready_delay` 등)
 - `fake_ai_server`(가짜 사내 AI — OpenAI 호환, 기본 127.0.0.1:9789, 구분 줄 안 `task`(translate · check · ping)로 답을 고르고 열쇠(`key`)는 받은 그대로 돌려주며 번역은 정해 둔 한글 낱말 · 숫자 뒤 단위만 영어로, `POST /_mode`로 503 · slow · fence · drop-number · cut · null을 돌리는 중에 바꿈, 시험은 `build_server(0)`을 빈 포트에 진짜 소켓으로 띄움 — 배선 확인용이지 품질 근거가 아니다. 번역은 `KO_TO_EN`의 낱말뿐이라 스모크 문서도 그 낱말로만 쓴다)
 - `fake_equis_server`(가짜 EQUIS 조회 웹훅 — 합성 문서 다섯, 기본 127.0.0.1:9790, `POST /_mode`로 normal · approved · down · slow · unfiltered를 돌리는 중에 바꿈, 시험은 `build_server(0)`. 행에는 실제 표의 함정이 들어 있다 — `equis.md`)
-- `make_import_samples`(스모크 23~26과 시연이 올리는 합성 Word 다섯 — SOP(국문 → 영문 세트) · WI · 거절 셋, `python -m scripts.make_import_samples --out <폴더>`, docx 짓기는 `tests/word/docx_factory.py` · `shapes.py`를 불러 쓰므로 저장소 안에서만(배포 이미지에는 tests · scripts가 없다), 바이트가 매번 같고, 진짜로 그려지는 EMF를 직접 쓴다 — 시험 쪽 `make_emf`는 머리만 있다).
+- `make_import_samples`(스모크 23~26과 시연이 올리는 합성 Word 다섯과 SOP의 출력물 PDF — SOP(국문 → 영문 세트, 회사 문서처럼 머리말 표 · 스타일로 준 테두리 · 회색 머리 행) · WI · 거절 셋, `python -m scripts.make_import_samples --out <폴더>`, docx 짓기는 `tests/word/docx_factory.py` · `shapes.py`를 불러 쓰므로 저장소 안에서만(배포 이미지에는 tests · scripts가 없다), 바이트가 매번 같고, 진짜로 그려지는 EMF를 직접 쓴다 — 시험 쪽 `make_emf`는 머리만 있다). PDF는 `import_sample_print.py` · `.typ`가 그 Word를 읽어 Typst로 짠다 — 글을 따로 적지 않아 둘이 어긋나지 않고, 쪽은 Word가 나눴다고 적은 자리(`PAGE_STARTS`)에서 넘긴다.

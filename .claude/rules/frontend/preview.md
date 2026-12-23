@@ -17,5 +17,6 @@ paths:
 - `use-media-blobs.ts` — 그림 저장소(`createMediaLoader` — 인증 헤더로 받아 PNG · JPEG는 object URL, SVG · 그 밖은 data: URL(blob:은 앱 origin을 물려받아 새 탭에서 연 SVG의 스크립트가 앱에서 돈다), 주소마다 한 번, 떠날 때 object URL만 놓음, dispose 뒤에도 다시 씀) · `useMediaLoader`(편집 화면 하나에 하나 — 미리보기 · 원문 아이콘 그림 · 아이콘 고르기가 함께) · `useMediaBlobs` · `useMediaUrl` · `useIconPreviewRefresh`.
 - `scroll-sync-model.ts` · `use-scroll-sync.ts` — 원문 ↔ 미리보기 굴림 따라가기(`data-line` 기준 사이를 줄 비율로, 메아리는 두 틀 막음). 굴릴 때는 맨 윗줄을, 커서를 옮기거나 글을 고친 뒤 · 미리보기가 새로 그려진 뒤(언어를 바꿔 온 때도)에는 **커서가 든 글이 보이는지까지** 맞춘다 — 사이에 큰 그림이 있으면 윗줄만으로는 쓰는 문단이 밀려난다. 그림이 늦게 들어오면 사람이 굴리기 전까지만 다시 맞춘다.
 - `check-model.ts` — `groupChecks`(막음 · 경고 · AI 의심 셋 — 의심은 경고 수에 들지 않는다) · `describeCheck`(`check.<code>`).
+- `preview-pane`의 `rootRef` — 굴림 칸을 밖에 준다. 크게 대조가 원본과 굴림을 맞추고 커서의 문단을 표시하는 데 쓴다(`word-import.md`).
 - `use-file-save.ts` — 받은 파일 저장(object URL은 잠시 뒤 놓음).
 - `preview.css`(미리보기 꼴 — 서버 HTML의 `md-*` 클래스를 미리보기 글 `.md-doc` 안에서만, 색은 흑백 `--doc-*` 토큰만 · 코드는 `--font-doc-mono`(PDF와 같게, 설계 개편 V4), 임시 아이콘 점선 · 빠진 그림 경고 상자 · AI 초안 블록(`data-ai-draft`)의 점선과 "AI" 꼬리표만 경고 색 — `preview-css.test.ts`가 지킨다. 조항 번호(`md-number`)와 글은 격자의 두 칸이라 넘친 줄이 글에 맞고, 절의 깊이 `data-depth`마다 `--doc-indent` 한 걸음 들인다 — PDF의 `lib.typ`와 같은 규칙이라 함께 고친다. 문단 하나만 그리는 칸(나란히 보기 · 비교)에는 깊이가 없어 바깥 들여쓰기도 없다)

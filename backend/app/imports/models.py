@@ -1,6 +1,6 @@
 """들여오기 표 — word_imports(올린 Word와 읽은 초안) · word_import_images(초안이 쓰는 그림).
 
-원문 · 그림 · 고름은 만들기 전까지만 있다 — 만들면 문서와 자산이 참이라 비운다. 남는 것은 파일 이름 · 해시 · 머리 칸 · 보고 · 수, 그리고 원래 Word다. 한 판에 여럿이면
+원문 · 그림 · 고름은 만들기 전까지만 있다 — 만들면 문서와 자산이 참이라 비운다. 남는 것은 파일 이름 · 해시 · 머리 칸 · 보고 · 수, 그리고 원래 Word와 그 출력물(PDF)이다. 한 판에 여럿이면
 (다시 들여오기) 마지막에 넣은 하나가 지금 것이고(IS_CURRENT), 나머지는 갈음된 것이라 보고와 이름만 남는다.
 """
 
@@ -30,6 +30,10 @@ class WordImport(Base):
     size: Mapped[int] = mapped_column(Integer)
     # 원래 Word(대외비, 25 MiB까지) — 지우면 NULL. 물을 때만 읽는다: 미리보기마다 싣지 않게
     data: Mapped[bytes | None] = mapped_column(LargeBinary, default=None, deferred=True)
+    # 출력물(S14) — 작성자가 Word에서 저장한 PDF. 원래 Word와 함께만 있다: Word를 지우는 길은 이 셋도 비운다(FILES_GONE). 이름이 있으면 PDF가 있다 — 바이트를 읽지 않고 안다
+    print_data: Mapped[bytes | None] = mapped_column(LargeBinary, default=None, deferred=True)
+    print_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    print_size: Mapped[int | None] = mapped_column(Integer, default=None)
     state: Mapped[str] = mapped_column(String(20), default="read")
     layout: Mapped[str] = mapped_column(String(20))
     is_layout_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -51,6 +55,9 @@ class WordImport(Base):
     confirmed_by: Mapped[str | None] = mapped_column(String(100), default=None)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
+
+# 원래 Word를 지울 때 비우는 칸 — 발행 · "원본 Word 삭제"가 함께 쓴다. 바이트가 든 칸을 더하면 여기에도: 빠뜨리면 대외비 파일이 발행 뒤에도 남는다
+FILES_GONE: dict[str, None] = {"data": None, "print_data": None, "print_name": None, "print_size": None}
 
 # 판의 지금 들여오기 — 그 판의 글이 온 Word. 넣은 차례로 정한다: id는 올린 차례라, 먼저 올린 것을 나중에 넣으면 남의 보고 · 파일로 확정하게 된다
 IS_CURRENT = and_(WordImport.applied_at.is_not(None), WordImport.superseded_at.is_(None))

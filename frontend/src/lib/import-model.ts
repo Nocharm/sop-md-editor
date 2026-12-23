@@ -39,6 +39,25 @@ export function describeFileProblem(problem: FileProblem, t: Translate): string 
   }
 }
 
+export type PrintFileProblem = "other" | "too_large";
+
+export const PDF_ACCEPT = ".pdf,application/pdf"; // 고르기 창의 거름일 뿐 — 판정은 서버
+
+/** 출력물 PDF를 올리기 전에 눈에 보이는 잘못만 — 진짜 PDF인지는 서버가 안다(회사 문서 보안이 감싼 파일도 이름은 .pdf다) */
+export function checkPrintFile(file: Pick<File, "name" | "size">): PrintFileProblem | null {
+  if (!isPdfName(file.name) || file.size <= 0) return "other";
+  return file.size > MAX_IMPORT_BYTES ? "too_large" : null;
+}
+
+export function isPdfName(name: string): boolean {
+  return name.trim().toLowerCase().endsWith(".pdf");
+}
+
+/** 서버 거절과 같은 문구 — rule.print_* */
+export function describePrintProblem(problem: PrintFileProblem, t: Translate): string {
+  return problem === "too_large" ? t("rule.print_too_large", { max: MAX_IMPORT_MB }) : t("rule.print_not_pdf");
+}
+
 /** 편집기에 놓은 파일이 Word 파일인가 — 놓은 곳이 이름 · 종류만 알아서 .doc도 이 창으로 보내 까닭을 알린다 */
 export function isWordFile(file: Pick<File, "name" | "type">): boolean {
   const name = file.name.trim().toLowerCase();

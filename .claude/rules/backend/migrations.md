@@ -29,3 +29,4 @@ paths:
 - `0015` Word 들여오기(`word_imports` · `word_import_images` · `icon_aliases` · `assets.width_mm` + CHECK 넓히기: 사건 `import` · `import_confirm`, 저장 기록 `import` — 내리면 저장 기록은 `restore`, 만든 사건은 `created`로 남기고, **원래 Word와 보고 · 만들지 않은 들여오기 · 아이콘 별칭 · 그림의 폭 · 확정 사건은 잃는다**).
 - `0017` 들여오기를 판에 넣은 때와 갈음된 때(`word_imports.applied_at` · `superseded_at` + 지금 것은 판마다 하나인 색인 — 전에 만든 것은 판을 만든 때로 채우고 파일은 건드리지 않는다. 내리면 두 칸을 잃어, 올린 차례와 다르게 다시 들여온 판은 옛 앱이 마지막에 올린 것을 본다).
 - `0018` EQUIS 조회 결과(`equis_lookups` — 받아 둔 사본이라 내렸다 다시 올리면 고리가 다시 묻는다).
+- `0019` 원본의 출력물 PDF(`word_imports.print_data` · `print_name` · `print_size` — 내리면 **올린 PDF를 잃는다**, 원래 Word는 남는다).

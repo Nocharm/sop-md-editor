@@ -106,6 +106,13 @@ class RevisionReviewOut(BaseModel):
     closed_no: int | None  # 끝난 검토 차수 가운데 가장 새 것의 번호
 
 
+class PrintFileOut(BaseModel):
+    """원본의 출력물(PDF) — 바이트는 GET /api/imports/{id}/print로만."""
+
+    name: str
+    size: int
+
+
 class RevisionImportOut(BaseModel):
     import_id: int
     is_confirmed: bool
@@ -113,6 +120,7 @@ class RevisionImportOut(BaseModel):
     confirmed_at: datetime | None
     must_count: int  # 꼭 볼 것의 수
     has_file: bool  # 이 글이 온 원래 Word가 남아 있다
+    print: PrintFileOut | None  # 그 Word의 출력물 — 올리지 않았으면 null
     actions: list[ImportAction]  # 서버 판정(app/imports/access.py) — 화면은 이것만 보고 단추를 그린다
 
 

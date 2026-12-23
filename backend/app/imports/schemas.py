@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field
 
 from app.documents.models import Lang
-from app.documents.schemas import SourceMetaOut
+from app.documents.schemas import PrintFileOut, SourceMetaOut
 from app.imports.access import ReimportMode, ReimportRefusal
 from app.imports.leave_out import NewLangChoice
 from app.imports.report import BlockState
@@ -144,6 +144,7 @@ class ImportOut(BaseModel):
     document_id: int | None
     revision_id: int | None
     has_file: bool
+    print: PrintFileOut | None  # 함께 올린 출력물 PDF
     counts: dict[str, int]
     target: ReimportTargetOut | None  # 다시 들여올 읽기면 — 만든 뒤에는 None
 

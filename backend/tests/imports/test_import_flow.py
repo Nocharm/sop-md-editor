@@ -212,7 +212,7 @@ def test_what_is_kept_after_the_document_is_made(client: TestClient) -> None:
     assert load_rows(client, select(WordImportImage.asset_id).where(WordImportImage.import_id == view["id"])) == []
     revision = client.get(f"/api/revisions/{ids.revision_id}", headers=as_user("prod.member")).json()
     assert revision["imported"] == {
-        "import_id": view["id"], "is_confirmed": False, "confirmed_by": None, "confirmed_at": None, "must_count": row.must_count, "has_file": True, "actions": [],
+        "import_id": view["id"], "is_confirmed": False, "confirmed_by": None, "confirmed_at": None, "must_count": row.must_count, "has_file": True, "print": None, "actions": [],
     }  # fmt: skip
 
 
@@ -422,7 +422,8 @@ def test_who_may_remove_the_original_is_listed_with_the_revision(client: TestCli
         for login in ("qa.member", "dev.admin", "prod.member")
     }
 
-    assert actions == {"qa.member": ["confirm", "delete_file"], "dev.admin": ["confirm", "delete_file"], "prod.member": []}
+    everything = ["confirm", "delete_file", "change_print"]
+    assert actions == {"qa.member": everything, "dev.admin": everything, "prod.member": []}
     plain = client.post("/api/documents", headers=as_user("qa.member"), json={"kind": "SOP", "lang": "ko", "title": "빈 문서"}).json()
     assert client.get(f"/api/revisions/{plain['revision_id']}", headers=as_user("qa.member")).json()["imported"] is None
 

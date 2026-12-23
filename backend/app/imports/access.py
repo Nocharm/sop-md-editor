@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-ImportAction = Literal["confirm", "delete_file"]
+ImportAction = Literal["confirm", "delete_file", "change_print"]
 ReimportMode = Literal["replace", "next"]  # 같은 판의 원문을 바꾼다 · 새 판 초안을 연다(D66)
 ReimportRefusal = Literal["not_allowed", "import_not_allowed_now", "import_no_shared_lang"]
 
@@ -17,12 +17,13 @@ class ImportSituation:
     import_state: str | None  # created | confirmed — 들여온 판이 아니면 None
     is_from_word: bool  # 문서의 어느 판이든 Word에서 온 적이 있다
     has_file: bool  # 이 판에 넣은 원래 Word가 하나라도 남아 있다 — 갈음된 것까지
+    has_current_file: bool  # 지금 들여오기의 원래 Word가 남아 있다 — 출력물은 그것과 함께만 있다
     has_open_round: bool  # 보낸 검토 차수가 열려 있다 — 원문이 통째로 바뀌면 의견의 닻이 한꺼번에 떨어진다
     authors: frozenset[str]
 
 
 def list_import_actions(situation: ImportSituation, *, login_id: str, sysadmin: bool) -> list[ImportAction]:
-    """확정 · 파일 지움은 그 판 원문의 작성자 중 하나나 관리자(D66 · D67)."""
+    """확정 · 파일 지움 · 출력물 올리고 지우기는 그 판 원문의 작성자 중 하나나 관리자(D66 · D67 · S14). 만들기 전의 출력물은 올린 사람의 것이라 여기서 보지 않는다."""
     if not _is_manager(situation, login_id=login_id, sysadmin=sysadmin):
         return []
     actions: list[ImportAction] = []
@@ -30,6 +31,8 @@ def list_import_actions(situation: ImportSituation, *, login_id: str, sysadmin: 
         actions.append("confirm")
     if situation.has_file:
         actions.append("delete_file")
+    if situation.has_current_file:
+        actions.append("change_print")
     return actions
 
 

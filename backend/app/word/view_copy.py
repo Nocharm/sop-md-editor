@@ -9,18 +9,22 @@
   "Word에서 보기"로 적는다.
 - 자르거나 돌린 그림은 자르기 전 그림을 그대로 두고 표시한다(ALTERED_STYLE) — 그리개는 모양만 바꾸고 자리는 그대로 둬 위아래 글을 덮고, 원문에 들어가는 것도 자르기 전 그림이다.
 - 각주 번호도 글로 — 그리개는 쪽마다 1부터 다시 센다. 그리개가 찍는 번호는 화면이 감춘다(NOTE_STYLE).
+- 모양은 Word가 겹친 결과를 칸마다, 문단은 우리가 지은 스타일로 적는다(S14) — 스타일의 테두리와 음영(view_cascade), 글꼴이 정한 줄 높이(view_lines). 문서의 스타일은 사본에 없다.
+- 표도 Word가 쪽을 나눈 행에서 나누고 머리 행을 다시 적는다 — 그리개는 표 안의 쪽 나눔을 몰라, 표가 거의 다인 SOP가 종이 한 장으로 이어졌다.
+- 탭은 화면이 벌린다 — 탭 자리를 글자 스타일의 이름(view_paragraph.TAB_STYLE)에 적어 보낸다. 번호와 글 사이도 탭이라 글이 들여쓰기 자리에서 가지런히 시작한다.
 - 매크로 · 붙은 개체 · 바깥 그림 · 메모 · 글꼴 파일은 들어갈 길이 없다: 넣는 부분은 write가 적은 것뿐이고, 바깥 주소는 웹 링크(LINK_PREFIXES)만 남는다.
 """
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
 from app.word.drawing import A_EXT, A_GRAPHIC, A_OFF, A_XFRM, PIC_PIC, PIC_SP_PR
-from app.word.numbering import format_number, list_format_layers, read_list_layout, read_para_style, starts_new_page
+from app.word.numbering import ListLayout, format_number, list_format_layers, read_list_layout, read_para_style, starts_new_page
 from app.word.package import find_targets, format_xml, open_package, parse_xml, read_entry, write_package
 from app.word.reader import Leaf, read_base, read_format, read_sources, read_sym, read_symex
 from app.word.text import LINK_PREFIXES, SYMBOL_FONTS, UNKNOWN_CHAR, map_symbols
@@ -37,8 +41,10 @@ from app.word.types import (
     WordRejected,
     is_turned,
 )
+from app.word.view_cascade import CellSpot, Look, Properties, StyleSheet, TableLook, read_grid, read_number, read_theme_fonts
 from app.word.view_format import FONT, FormatWriter, write_script
 from app.word.view_math import write_math
+from app.word.view_paragraph import PAGE_SIDE, PAGE_WIDTH, ParagraphWriter
 
 # 화면(frontend src/lib/original-render.ts)이 함께 아는 이름 — 바꾸면 그 파일과 docs/architecture/word-import-api.md "보기용 사본"을 같은 커밋에서
 MARK_PREFIX = "p"  # 책갈피 이름의 머리 — 뒤는 Paragraph.index
@@ -68,9 +74,12 @@ _NOT_XML_RE = re.compile(f"[{chr(0)}-{chr(8)}{chr(0xB)}{chr(0xC)}{chr(0xE)}-{chr
 _NOTE_FORMATS = {"footnote": "decimal", "endnote": "lowerRoman"}  # Word의 기본 번호 꼴 — 문서가 고른 것이 있으면 그것(_NoteRule)
 _CUSTOM_MARK = x.w("customMarkFollows")  # 번호 대신 사람이 친 글(*)이 뒤따르는 각주 — 번호를 세지 않는다
 _FONT_NAMES = {key: name.title() for name, key in SYMBOL_FONTS.items()}  # reader의 기호 글꼴 열쇠 → 글꼴 이름
-_PAGE_SIZE = {x.W_W: "11906", x.w("h"): "16838"}  # twip — 종이를 적지 않은 문서에서 Word가 쓰는 A4. 없으면 그리개가 종이 없이 그린다
-_PAGE_MARGINS = {x.w(side): value for side, value in (("top", "1440"), ("right", "1440"), ("bottom", "1440"), ("left", "1440"), ("header", "851"), ("footer", "992"))}
+_PAGE_SIZE = {x.W_W: str(PAGE_WIDTH), x.w("h"): "16838"}  # twip — 종이를 적지 않은 문서에서 Word가 쓰는 A4. 없으면 그리개가 종이 없이 그린다
+_PAGE_MARGINS = {**{x.w(side): str(PAGE_SIDE) for side in ("top", "right", "bottom", "left")}, x.w("header"): "851", x.w("footer"): "992"}
 _SECTION_TAGS = (x.W_TYPE, x.W_PG_SZ, x.W_PG_MAR, x.W_COLS, x.W_TITLE_PG)
+_BLANK = "blank "  # 비운 머리말 · 꼬리말의 이름(뒤에 header · footer) — 부분 이름과 겹치지 않는다
+_NEW_LAYOUT = 15  # 이 호환 모드(Word 2013)부터 표의 왼쪽 변을 글의 왼쪽 끝에 맞춘다 — 그 앞은 칸 안의 글을 맞춘다
+_REFERENCES = (x.W_FOOTNOTE_REFERENCE, x.W_ENDNOTE_REFERENCE)
 # 덩이가 놓이는 자리 — 책갈피는 본문에만, 쪽 나눔은 본문 바로 아래에만 둔다(그리개가 칸 안의 쪽 나눔을 모른다)
 _BODY, _INNER, _MARGIN = "body", "inner", "margin"  # 본문 바로 아래 | 본문의 칸 · 상자 안 | 머리말 · 꼬리말 · 각주
 
@@ -131,10 +140,14 @@ class _Line:
     """새로 짜는 문단 하나의 내용."""
 
     formats: FormatWriter
+    base: Properties = field(default_factory=dict)  # 문단이 그 글에 물려주는 서식
+    has_own_size: bool = False  # 문단에 적는 크기가 물려줄 크기와 다르다 — 크기를 적지 않은 글에는 물려줄 크기를 적는다
+    tab: str = ""  # 이 문단의 탭에 줄 글자 스타일
     parts: list[Element] = field(default_factory=list)  # w:r · w:hyperlink · m:oMath
     boxes: list[tuple[str, list[_Frame]]] = field(default_factory=list)  # 문단 뒤에 놓을 상자 — (표 스타일, 칸들)
     breaks: list[tuple[int, bool]] = field(default_factory=list)  # 쪽 나눔 — (앞에 놓인 parts의 수, 사람이 넣은 것인가)
     starts_page: bool = False
+    is_flowed: bool = False  # 쪽을 넘긴 것이 사람이 아니다 — Word는 그런 쪽의 맨 위에서 문단 앞 간격을 두지 않는다
     ends_page: bool = False
     is_in_page_field: bool = False  # 바로 앞에 쪽 번호 자리를 적었다 — 값이 여러 조각이어도 한 번만
     _run: Element | None = None
@@ -145,7 +158,7 @@ class _Line:
         source = (id(leaf.run), leaf.href, mark)
         if self._run is None or self._source != source:
             own = leaf.run.find(x.W_RPR) if leaf.run is not None else None
-            rpr = self.formats.write_run(own, leaf.fmt, mark=mark, drops_font=bool(leaf.fmt.font))
+            rpr = self.formats.write_run(own, leaf.fmt, base=self.base, has_own_size=self.has_own_size, mark=mark, drops_font=bool(leaf.fmt.font))
             self._run, self._source = _make(x.W_R, children=[rpr] if rpr is not None else []), source
             self.parts.append(_make(x.W_HYPERLINK, {x.R_ID: link_id}, [self._run]) if link_id else self._run)
         self._run.append(child)
@@ -172,7 +185,8 @@ class _Line:
         at = next((at for at, _ in self.breaks if at), None)
         if not (self.parts or self.boxes) and any(is_hard for _, is_hard in self.breaks):
             at = 0
-        self.starts_page = at != 0 and any(spot == 0 for spot, _ in self.breaks)
+        starts = [is_hard for spot, is_hard in self.breaks if spot == 0]
+        self.starts_page, self.is_flowed = at != 0 and bool(starts), not any(starts)
         if at == len(self.parts):
             self.end_page()
         elif at is not None:
@@ -181,6 +195,37 @@ class _Line:
     def end_page(self) -> None:
         self.parts.append(_write_page_break())
         self.ends_page = True
+
+
+@dataclass(frozen=True)
+class _Weight:
+    """요소와 글자의 수."""
+
+    elements: int
+    chars: int
+
+    def add(self, other: "_Weight") -> "_Weight":
+        return _Weight(self.elements + other.elements, self.chars + other.chars)
+
+    def fits(self, limit: "_Weight") -> bool:
+        return self.elements <= limit.elements and self.chars <= limit.chars
+
+
+@dataclass
+class _Spare:
+    """나눈 표에 다시 적는 것(표의 틀 · 머리 행)에 남은 몫 — 표를 나눌 자리는 파일이 정하니, 세지 않으면 큰 머리 행과 수만 번의 쪽 나눔을 함께 담은 작은 파일이 사본을 제 몇백 배로 불린다.
+    몫은 받은 문서와 합쳐 문서 하나의 한도(WordLimits)까지다. 떨어지면 머리 행 없이 나누고, 그것도 안 되면 그 뒤는 나누지 않는다 — 글은 빠지지 않는다."""
+
+    left: _Weight
+
+    def take(self, weight: _Weight) -> bool:
+        if not weight.fits(self.left):
+            return False
+        self.left = _Weight(self.left.elements - weight.elements, self.left.chars - weight.chars)
+        return True
+
+
+_MAX_HEAD_ROWS, _MAX_HEADS = 5, _Weight(1_000, 2_000)  # 이보다 큰 머리 행은 되풀이하지 않는다 — 회사 양식의 머리는 많아야 세 줄이다
 
 
 @dataclass(frozen=True)
@@ -208,12 +253,18 @@ class _ViewWriter:
         self.word = read_sources(data, limits)
         self.traces = {id(trace.element): trace for trace in self.word.paragraphs}
         self.images = {image.part: image for image in self.word.tree.images}
-        self.formats = FormatWriter(self.word.styles)
-        self.settings = self._read_part("settings")
+        self.theme, self.settings = self._read_part("theme"), self._read_part("settings")
+        fonts = read_theme_fonts(self.theme)
+        self.formats = FormatWriter(self.word.styles, fonts)
+        self.sheet = StyleSheet(None if is_plain else self._read_part("styles"), fonts)
+        self.paragraphs = ParagraphWriter(self.sheet, self.formats, self.word.styles, self.settings)
         self.notes = {(note.kind, note.note_id): element for note, element in self.word.notes}
         self.note_marks: dict[tuple[str, str], tuple[str, str]] = {}  # 가리킨 차례대로 — (사본의 id, 번호 글)
         self.note_rules = {kind: _NoteRule(fmt).update(self.settings, kind) for kind, fmt in _NOTE_FORMATS.items()}
         self.note_counts = dict.fromkeys(_NOTE_FORMATS, 0)  # 마지막으로 처음부터 센 뒤의 수
+        modes = [item for item in self.settings.iter(x.w("compatSetting")) if item.get(x.W_NAME) == "compatibilityMode"] if self.settings is not None else []
+        self.is_old_layout = read_number(modes[0] if modes else None) < _NEW_LAYOUT
+        self.has_even_margins = self.settings is not None and x.is_on(self.settings.find(x.w("evenAndOddHeaders")))
         self.relations: dict[tuple[str, str], str] = {}  # (종류, 대상) → 관계 id
         self.files: dict[str, bytes] = {}  # 그림 파일
         self.margin_names: dict[str, str] = {}  # 구역이 쓰는 머리말 · 꼬리말의 원래 부분 이름 → 사본의 이름
@@ -222,6 +273,7 @@ class _ViewWriter:
         self.section_index = 0  # 지금 쓰는 구역
         self.last_of_page = _find_sections_before_a_page(self.sections)
         self.is_new_page = True  # 지금 쪽에 아직 아무것도 놓지 않았다
+        self.spare = _Spare(_Weight(max(limits.max_xml_elements - sum(1 for _ in self.word.document.root.iter()), 0), limits.max_source_chars))
 
     def write(self) -> bytes:
         body = self.word.document.root.find(x.W_BODY)
@@ -236,10 +288,13 @@ class _ViewWriter:
             notes = [self._write_note(key) for key in self.note_marks if key[0] == kind]
             if notes:
                 roots[f"{kind}s"] = _make(x.w(f"{kind}s"), children=notes)
-        for kind in () if self.is_plain else ("styles", "theme"):
-            if (root := self._copy_side_part(kind)) is not None:
-                roots[kind] = root
-        if self.settings is not None and x.is_on(self.settings.find(x.w("evenAndOddHeaders"))):
+        roots["styles"] = self.paragraphs.write_styles()  # 머리말 · 각주의 문단까지 다 쓴 뒤에 — 모양이 모두 모였다
+        for kind in ("header", "footer"):
+            if (name := self.margin_names.get(_BLANK + kind)) is not None:
+                roots[name] = _make(x.w("hdr" if kind == "header" else "ftr"), children=[_make(x.W_P)])
+        if not self.is_plain and self.theme is not None and (theme := self.formats.copy(self.theme)) is not None and theme.find(_THEME_ELEMENTS) is not None:
+            roots["theme"] = theme  # 테마 색을 이름으로 고른 글 · 칸이 본다. 그리개는 themeElements가 없으면 멈춘다
+        if self.has_even_margins:
             roots["settings"] = _make(x.w("settings"), children=[_make(x.w("evenAndOddHeaders"))])  # 짝수 쪽 머리말을 따로 둔 문서 — 이것이 없으면 그리개가 홀수 쪽 것만 그린다
         for name in roots:
             if name not in ("document", *self.margin_names.values()):
@@ -275,55 +330,90 @@ class _ViewWriter:
                 raise
             return None
 
-    def _copy_side_part(self, kind: str) -> Element | None:
-        root = self._read_part(kind)
-        copied = self.formats.copy(root) if root is not None else None
-        if kind == "theme" and (copied is None or copied.find(_THEME_ELEMENTS) is None):
-            return None  # 그리개는 이것이 없으면 멈춘다
-        return copied
-
     # --- 덩이 ---
 
-    def _write_blocks(self, parent: Element, place: str) -> list[Element]:
-        """문단과 표 — 읽기 층과 같은 훑기(iter_tagged)라 감싸는 요소(내용 컨트롤 …) 안의 것도 모두 나온다."""
+    def _write_blocks(self, parent: Element, place: str, look: Look = ()) -> list[Element]:
+        """문단과 표 — 읽기 층과 같은 훑기(iter_tagged)라 감싸는 요소(내용 컨트롤 …) 안의 것도 모두 나온다. look은 이 칸의 글에 표 스타일이 주는 것."""
         out: list[Element] = []
-        for item, _path in x.iter_tagged(parent, "", x.BLOCK_TAGS):
+        items = [None, *(item for item, _path in x.iter_tagged(parent, "", x.BLOCK_TAGS)), None]
+        below = 0  # 바로 앞 문단의 아래 간격(twip)
+        for before, item, after in zip(items, items[1:], items[2:], strict=False):
+            assert item is not None  # noqa: S101 -- 없는 것은 앞뒤 끝뿐이다
             if item.tag == x.W_P:
-                out.extend(self._write_paragraph(item, place))
-            elif table := self._write_table(item, _go_inside(place)):
+                made, below = self._write_paragraph(item, place, look, (before, after), below)
+                out.extend(made)
+            elif table := self._write_table(item, place):
                 out.extend(table)
-                self.is_new_page = self.is_new_page and place != _BODY
+                self.is_new_page, below = self.is_new_page and place != _BODY, 0
         return out
 
     def _write_table(self, table: Element, place: str) -> list[Element]:
-        rows = []
-        for row, _path in x.iter_tagged(table, "", x.ROW_TAGS):
-            if id(row) in self.word.hidden_row_ids:
-                continue
-            cells = [_make(x.W_TC, children=[*self.formats.pick(cell, x.W_TC_PR), *self._write_blocks(cell, place)]) for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS)]
-            rows.append(_make(x.W_TR, children=[*self.formats.pick(row, x.W_TBL_PR_EX, x.W_TR_PR), *cells]))
-        # 떠 있는 표의 자리(tblpPr)는 허용 목록에 없다 — 그리개가 흐름에서 빼, 쪽에 그 표뿐이면 아래가 잘린다
-        return [_make(x.W_TBL, children=[*self.formats.pick(table, x.W_TBL_PR, x.W_TBL_GRID), *rows])] if rows else []
+        """표 하나 — 본문 바로 아래의 표는 Word가 쪽을 나눈 행에서 나눠, 다음 쪽에 머리 행(w:tblHeader)을 다시 적고 잇는다. 떠 있는 표의 자리(tblpPr)는 적지 않는다: 그리개가 흐름에서
+        빼, 쪽에 그 표뿐이면 아래가 잘린다."""
+        rows = [row for row, _path in x.iter_tagged(table, "", x.ROW_TAGS) if id(row) not in self.word.hidden_row_ids]
+        starts = [x.read_int(row.find(f"{x.W_TR_PR}/{x.W_GRID_BEFORE}"), 0) for row in rows]
+        grid = read_grid([[cell for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS)] for row in rows], starts)
+        look = TableLook(self.sheet, table, grid)
+        props = self.formats.copy(look.read_table(is_old=self.is_old_layout))
+        frame = [*([props] if props is not None else []), *(self.formats.pick(table, x.W_TBL_GRID) if look.has_grid else [])]
+        turn = _write_host([_write_page_break()])  # 쪽을 넘기는 감춘 문단 — 표의 틀과 함께 나눌 때마다 같은 것을 쓴다
+        frame_weight, heads_weight = _weigh([*frame, turn]), _Weight(0, 0)
+        out: list[Element] = []
+        shown: list[Element] = []  # 지금 쪽의 행들
+        heads: list[Element] = []  # 쪽마다 다시 적을 머리 행 — 표 맨 앞에 이어진 것만
+        can_repeat = True
+        for number, (row, spots) in enumerate(zip(rows, grid, strict=True)):
+            is_cut = place == _BODY and self._starts_page(row) and not (self.is_new_page and not shown) and self.spare.take(frame_weight)
+            if is_cut:
+                out.extend([_make(x.W_TBL, children=[*frame, *shown])] if shown else [])
+                out.append(turn)
+                shown = list(heads) if heads and self.spare.take(heads_weight) else []
+            shown.append(self._write_row(row, number, spots, look, _go_inside(place), opens_part=is_cut))
+            if can_repeat and number == len(heads) and x.is_on(row.find(f"{x.W_TR_PR}/{x.W_TBL_HEADER}")):
+                heads_weight = heads_weight.add(_weigh(shown[-1:]))
+                can_repeat = number < _MAX_HEAD_ROWS and heads_weight.fits(_MAX_HEADS)
+                heads = [*heads, _copy_as_repeat(shown[-1])] if can_repeat else []
+        return [*out, *([_make(x.W_TBL, children=[*frame, *shown])] if shown else [])]
 
-    def _write_paragraph(self, element: Element, place: str) -> list[Element]:
+    def _write_row(self, row: Element, number: int, spots: Sequence[CellSpot], look: TableLook, place: str, *, opens_part: bool) -> Element:
+        exception = look.read_exception(row)
+        cells = []
+        for spot in spots:
+            props = self.formats.copy(look.read_cell(number, spot, exception, opens_part=opens_part))
+            cells.append(_make(x.W_TC, children=[*([props] if props is not None else []), *self._write_blocks(spot.element, place, look.get_look(number, spot))]))
+        return _make(x.W_TR, children=[*self.formats.pick(row, x.W_TR_PR), *cells])
+
+    def _starts_page(self, row: Element) -> bool:
+        """Word가 이 행 앞에서 쪽을 나눴나 — 그 행의 첫 글에 표시(w:lastRenderedPageBreak)가 있다. 행 가운데에서 나뉜 것은 그 행을 통째로 앞 쪽에 둔다."""
+        for paragraph in row.iter(x.W_P):
+            trace = self.traces.get(id(paragraph))
+            first = next((leaf for leaf in trace.leaves if not leaf.fmt.hidden), None) if trace is not None else None
+            if first is not None:
+                return first.element.tag == x.W_LAST_PAGE_BREAK
+        return False
+
+    def _write_paragraph(self, element: Element, place: str, look: Look, beside: tuple[Element | None, Element | None], below: int) -> tuple[list[Element], int]:
+        """문단 하나와 거기 딸린 상자들, 그리고 이 문단의 아래 간격 — beside는 앞뒤의 덩이, below는 앞 문단의 아래 간격."""
         trace = self.traces.get(id(element))
         if trace is None or trace.paragraph is None:  # 읽기 층이 버린 도형(한 그림에 500개 넘게 겹친 것 따위)의 글 — 원문에 없는 글일수록 여기서는 보여야 한다
-            return [_make(x.W_P, children=[_make(x.W_R, children=[_make_text("".join(text.text or "" for text in element.iter(x.W_T)))])])]
+            return [_make(x.W_P, children=[_make(x.W_R, children=[_make_text("".join(text.text or "" for text in element.iter(x.W_T)))])])], 0
         paragraph = trace.paragraph
         p_pr = element.find(x.W_PPR)
         ends_section = p_pr is not None and p_pr.find(x.W_SECT_PR) is not None
         if trace.is_hidden and not ends_section:  # 줄째 숨긴 문단 — 책갈피만 남긴다
-            return [_write_host(_write_mark(paragraph))] if place != _MARGIN else []
+            return [_write_host(_write_mark(paragraph))] if place != _MARGIN else [], below
         breaks_before = place == _BODY and starts_new_page(element, self.word.styles)
         if breaks_before:
             self._restart_notes("eachPage")
-        line = _Line(self.formats)
+        layout = read_list_layout(element, self.word.styles, self.word.numbering) if paragraph.number is not None else ListLayout({}, None, has_tab=False)
+        shape = self.paragraphs.measure(element, trace.leaves, look)
+        holder = self._get_section()  # 이 문단이 든 구역 — 구역의 마지막 문단이면 아래에서 다음 구역으로 넘어간다
+        line = _Line(self.formats, shape.look.run, has_own_size=shape.has_own_size, tab=self.paragraphs.name_tab(shape, trace.leaves, list_indent=layout.indent, section=holder))
         for leaf in trace.leaves:
             self._add_leaf(line, leaf, place)
         line.settle_breaks()
-        indent, number_format = read_list_layout(element, self.word.styles, self.word.numbering) if paragraph.number is not None else ({}, None)
         mark = _write_mark(paragraph) if place != _MARGIN else []
-        label = self._write_label(element, paragraph, number_format)
+        label = self._write_label(element, paragraph, layout, line)
         section = [self._write_section(found)] if p_pr is not None and (found := p_pr.find(x.W_SECT_PR)) is not None else []
         if section and id(found) in self.last_of_page and not line.ends_page:
             line.end_page()
@@ -335,24 +425,28 @@ class _ViewWriter:
             line.boxes[0][1][0].blocks.insert(0, _write_host(mark))
         boxes = [_write_box(style, frames) for style, frames in line.boxes]
         if is_host:
-            return boxes
-        # 허용 목록에 없어 빠지는 것 — 번호(글로 적었다) · 구역과 앞에서 쪽 나누기(여기서 다시 적는다 — 쪽 맨 앞에서 또 넘기면 빈 쪽이 생긴다) · 떠 있는 틀(그리개가 흐름에서 빼 다른 글을 덮는다)
-        props = next(iter(self.formats.pick(element, x.W_PPR)), _make(x.W_PPR))
-        kept = [child for child in props if not (indent and child.tag == x.W_IND)]
-        moved = self.formats.copy(_make(x.W_IND, indent)) if indent else None
-        extra = [*([moved] if moved is not None else []), *([_make(x.W_PAGE_BREAK_BEFORE)] if starts_page else []), *section]
-        return [_make(x.W_P, children=[_make(x.W_PPR, children=[*kept, *extra]), *mark, *label, *line.parts]), *boxes]
+            return boxes, 0
+        above, own_below = self.paragraphs.read_gaps(shape, element, beside)
+        if starts_page:
+            above = 0 if line.is_flowed and not breaks_before else above  # Word는 저절로 넘어간 쪽의 맨 위에서 문단 앞 간격을 두지 않는다
+        elif above:
+            above += below  # 그리개의 CSS는 맞닿은 두 간격을 큰 것 하나로 접는다 — Word는 더한다
+        name = self.paragraphs.name_look(shape, (above, own_below), list_indent=layout.indent, grid=holder if place == _BODY else None)  # 표 안의 글은 눈금에 맞추지 않는다(Word의 기본)
+        # 쪽 맨 앞에서 또 넘기면 빈 쪽이 생긴다 — 문단이 적은 것(w:pageBreakBefore)은 옮기지 않고 여기서 정해 적는다
+        props = [_make(x.W_PSTYLE, {x.W_VAL: name}), *([_make(x.W_PAGE_BREAK_BEFORE)] if starts_page else []), *section]
+        return [_make(x.W_P, children=[_make(x.W_PPR, children=props), *mark, *label, *line.parts]), *boxes], 0 if boxes else own_below
 
-    def _write_label(self, element: Element, paragraph: Paragraph, over: Element | None) -> list[Element]:
-        """Word가 찍던 번호를 글로 — 글자는 읽기 층이 센 그대로, 서식은 문단 기호의 것 위에 목록 수준의 것(over — Word의 차례). 글머리표는 이미 유니코드라 기호 글꼴을 적지 않는다."""
+    def _write_label(self, element: Element, paragraph: Paragraph, layout: ListLayout, line: _Line) -> list[Element]:
+        """Word가 찍던 번호를 글로 — 글자는 읽기 층이 센 그대로, 서식은 문단 기호의 것 위에 목록 수준의 것(Word의 차례). 글머리표는 이미 유니코드라 기호 글꼴을 적지 않는다."""
         number, p_pr = paragraph.number, element.find(x.W_PPR)
         if number is None or not number.label:
             return []
         own = p_pr.find(x.W_RPR) if p_pr is not None else None
-        layers = [*list_format_layers(own, self.word.styles), *([over] if over is not None else [])]
+        layers = [*list_format_layers(own, self.word.styles), *([layout.rpr] if layout.rpr is not None else [])]
         fmt = replace(read_format(layers, read_base(read_para_style(element, self.word.styles).run_props)), vert="")
-        rpr = self.formats.write_run(own, fmt, over=over, drops_font=number.fmt == "bullet")
-        return [_make(x.W_R, children=[*([rpr] if rpr is not None else []), _make_text(f"{number.label} ")])]
+        rpr = self.formats.write_run(own, fmt, base=line.base, has_own_size=line.has_own_size, over=layout.rpr, drops_font=number.fmt == "bullet")
+        text = _make(x.W_R, children=[*([rpr] if rpr is not None else []), _make_text(number.label if layout.has_tab else f"{number.label} ")])
+        return [text, *([_write_styled(line.tab, _make(x.W_TAB))] if layout.has_tab else [])]
 
     def _write_section(self, section: Element | None) -> Element:
         """구역 — 종이 · 여백 · 단과 머리말 · 꼬리말만. 머리말을 적지 않은 구역은 앞 구역의 것을 잇는데(Word), 그리개는 그것을 몰라 여기서 채운다 — 구역은 문서 차례로 온다."""
@@ -364,16 +458,27 @@ class _ViewWriter:
                 which = child.get(x.W_TYPE, "")
                 self.margins_shown[(child.tag, which if which in ("first", "even") else "default")] = target
         children = []
-        for (tag, which), target in self.margins_shown.items():
+        blanks = {key: name for key, name in self._list_blank_margins(section).items() if key not in self.margins_shown}
+        for (tag, which), target in {**self.margins_shown, **blanks}.items():
             kind = "header" if tag == x.W_HEADER_REF else "footer"
             name = self.margin_names.setdefault(target, f"{kind}{len(self.margin_names) + 1}")
             children.append(_make(tag, {x.W_TYPE: which, x.R_ID: self._relate(kind, f"{name}.xml")}))
-        children.extend(self.formats.pick(section, *_SECTION_TAGS))
-        tags = {child.tag for child in children}
-        children.extend(_make(tag, values) for tag, values in ((x.W_PG_SZ, _PAGE_SIZE), (x.W_PG_MAR, _PAGE_MARGINS)) if tag not in tags)
+        paper = _make(x.W_SECT_PR, children=[_write_page_margins(section.find(x.W_PG_MAR) if section is not None else None)])
+        picked = {item.tag: item for item in (*self.formats.pick(section, *_SECTION_TAGS), *self.formats.pick(paper, x.W_PG_MAR))}
+        picked.setdefault(x.W_PG_SZ, _make(x.W_PG_SZ, _PAGE_SIZE))
+        children.extend(picked[tag] for tag in _SECTION_TAGS if tag in picked)
         self.section_index += 1
         self._restart_notes("eachSect", *(["eachPage"] if id(section) in self.last_of_page else []))
         return _make(x.W_SECT_PR, children=children)
+
+    def _list_blank_margins(self, section: Element | None) -> dict[tuple[str, str], str]:
+        """첫 쪽 · 짝수 쪽을 따로 두기로 하고 적지 않은 머리말 · 꼬리말 — Word는 비워 두는데 그리개는 여느 쪽의 것을 대신 그린다."""
+        is_apart = {"first": section is not None and x.is_on(section.find(x.W_TITLE_PG)), "even": self.has_even_margins}
+        return {(tag, which): _BLANK + kind for tag, kind in ((x.W_HEADER_REF, "header"), (x.W_FOOTER_REF, "footer")) if (tag, "default") in self.margins_shown for which, is_on in is_apart.items() if is_on}
+
+    def _get_section(self) -> Element | None:
+        """지금 쓰는 문단이 든 구역의 서식 — 본문을 다 쓴 뒤(머리말 · 꼬리말)에는 마지막 구역의 것."""
+        return self.sections[min(self.section_index, len(self.sections) - 1)] if self.sections else None
 
     # --- 문단 안 ---
 
@@ -403,7 +508,7 @@ class _ViewWriter:
             href = leaf.href or ""
             link_id = self._relate("hyperlink", href) if href.lower().startswith(LINK_PREFIXES) else None
             for child in self._write_characters(leaf):
-                line.add(child, leaf, link_id=link_id)
+                line.add(child, leaf, link_id=link_id, mark=line.tab if tag in (x.W_TAB, x.W_PTAB) else "")
 
     def _write_characters(self, leaf: Leaf) -> list[Element]:
         """글자 조각 하나 — 그리개가 모르는 것은 같은 뜻의 아는 것으로."""
@@ -430,8 +535,7 @@ class _ViewWriter:
                 self.note_counts[kind] = 0
 
     def _get_note_rule(self, kind: str) -> _NoteRule:
-        section = self.sections[self.section_index] if self.section_index < len(self.sections) else None
-        return self.note_rules[kind].update(section, kind)
+        return self.note_rules[kind].update(self._get_section(), kind)
 
     def _add_note(self, line: _Line, leaf: Leaf, kind: str) -> None:
         """각주를 가리키는 자리 — 번호는 가리킨 차례(Word와 같다)로 세어 글로, 각주를 쪽 아래에 그리게 하는 표시는 감추는 run에."""
@@ -542,6 +646,32 @@ def _find_sections_before_a_page(sections: Sequence[Element]) -> set[int]:
         return kind is not None and kind.get(x.W_VAL) in ("continuous", "nextColumn")
 
     return {id(section) for section, following in pairwise(sections) if not is_continuous(following) or read_paper(section) != read_paper(following)}
+
+
+def _write_page_margins(margins: Element | None) -> Element:
+    """종이의 여백 — 적지 않은 것은 Word의 기본. 묶는 쪽(gutter)은 왼쪽 여백에 더하고(그리개가 모른다), 음수(머리말이 길어도 밀리지 않게 못 박은 것)는 그 크기로."""
+    values = {**_PAGE_MARGINS, **(margins.attrib if margins is not None else {})}
+    values |= {x.w(side): str(abs(x.parse_int(values[x.w(side)]))) for side in ("top", "bottom")}
+    values[x.w("left")] = str(x.parse_int(values[x.w("left")]) + x.parse_int(values.get(x.w("gutter"))))
+    return _make(x.W_PG_MAR, values)
+
+
+def _weigh(parts: Iterable[Element]) -> _Weight:
+    elements = chars = 0
+    for node in (node for part in parts for node in part.iter()):
+        elements += 1
+        chars += len(node.text or "")
+    return _Weight(elements, chars)
+
+
+def _copy_as_repeat(row: Element) -> Element:
+    """다음 쪽에 다시 찍는 머리 행 — 책갈피와 각주 표시를 뺀다(책갈피는 문서에 하나뿐이고, 각주는 처음 쪽 아래에 이미 있다)."""
+    copied = deepcopy(row)
+    for parent in list(copied.iter()):
+        for child in list(parent):
+            if child.tag in (x.W_BOOKMARK_START, x.W_BOOKMARK_END) or any(child.find(tag) is not None for tag in _REFERENCES):
+                parent.remove(child)
+    return copied
 
 
 def _write_page_break() -> Element:

@@ -33,6 +33,7 @@ export function makeImportView(overrides: Partial<ImportView> = {}): ImportView 
     document_id: null,
     revision_id: null,
     has_file: true,
+    print: null,
     counts: { "table.band": 2, "table.step": 3, "block.heading": 40, "lang.ko": 38 },
     ...overrides,
   };

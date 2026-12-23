@@ -1,0 +1,158 @@
+// 원본 Word 칸의 머리 시험 — 출력물이 있으면 그것부터, 두 보기를 오가도 다시 받지 않기, 출력물 올리기(고르기 · 끌어 놓기) · 교체 · 삭제, 바꿀 수 없는 사람의 화면. 종이는 진짜 pdf.js가 열고 그리는 것만 흉내다.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { act, useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { PrintFile, RevisionImport } from "@/lib/api-documents";
+import { MESSAGES } from "@/lib/i18n-messages";
+import { forgetOriginal } from "@/lib/use-original-view";
+import { forgetPrint } from "@/lib/use-print-view";
+import type { OriginalKind } from "@/lib/use-side-work";
+import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+
+import { OriginalSide } from "./original-side";
+
+vi.mock("@/lib/print-render", async (load) => {
+  const real = await load<typeof import("@/lib/print-render")>();
+  return { ...real, openPrint: async (file: Blob) => ({ ...(await real.openPrint(file)), drawPage: async () => document.createElement("canvas") }) };
+});
+
+installDomHarness();
+beforeEach(forgetOriginal);
+beforeEach(forgetPrint);
+
+const VIEW = "GET /api/imports/5/view";
+const PRINT = "GET /api/imports/5/print";
+const PUT = "PUT /api/imports/5/print";
+const sample = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../backend/tests/imports/print_sample.json"), "utf8")) as { view: string; pdf: string };
+const unpack = (packed: string) => Uint8Array.from(atob(packed), (char) => char.charCodeAt(0));
+const OLD: PrintFile = { name: "옛 종이.pdf", size: 2_048 };
+const NEW: PrintFile = { name: "새 종이.pdf", size: 4_096 };
+const IMPORTED: RevisionImport = { import_id: 5, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, print: null, actions: ["change_print"] };
+
+async function mountSide(imported: Partial<RevisionImport> = {}, routes: Parameters<typeof stubApi>[0] = {}) {
+  const fetchMock = stubApi({
+    [VIEW]: () => new Response(unpack(sample.view)),
+    [PRINT]: () => new Response(unpack(sample.pdf)),
+    "GET /api/imports/5/marks?lang=ko": () => json(200, { marks: {} }),
+    "GET /api/imports/5/marks?lang=en": () => json(200, { marks: {} }),
+    ...routes,
+  });
+  const onChanged = vi.fn();
+  function Host() {
+    const [kind, setKind] = useState<OriginalKind | null>(null);
+    return <OriginalSide imported={{ ...IMPORTED, ...imported }} lang="ko" isActive kind={kind} onKind={setKind} cursorBlockId={null} readBlocks={() => []} onSelectLine={() => {}} beside={null} onChanged={onChanged} />;
+  }
+  await renderUi(<Host />);
+  await waitForPanes();
+  return { fetchMock, onChanged };
+}
+
+async function waitForPanes(): Promise<void> {
+  for (let turn = 0; turn < 300 && (hasTestId("print-loading") || hasTestId("original-loading")); turn += 1) await settle();
+  await settle();
+}
+
+const isShown = (id: string) => hasTestId(id) && findTestId(id).closest(".invisible") === null;
+const makePdf = (name: string) => new File([unpack(sample.pdf)], name, { type: "application/pdf" });
+
+async function pickPdf(input: string, file: File): Promise<void> {
+  const element = findTestId<HTMLInputElement>(input);
+  Object.defineProperty(element, "files", { value: [file], configurable: true });
+  await act(async () => void element.dispatchEvent(new Event("change", { bubbles: true })));
+  await waitForPanes();
+}
+
+describe("OriginalSide — choosing how to look", () => {
+  it("opens on the paper when there is one, and draws the Word file only when it is asked for", async () => {
+    const { fetchMock } = await mountSide({ print: OLD });
+    expect([findTestId("original-view-print").getAttribute("aria-pressed"), readTestId("print-page-count")]).toEqual(["true", "Page 1 / 6"]);
+    expect(hasTestId("original-pane")).toBe(false);
+    await clickTestId("original-view-word");
+    await waitForPanes();
+    expect([isShown("original-frame"), isShown("print-scroller")]).toEqual([true, false]);
+    await clickTestId("original-view-print");
+    expect([isShown("original-frame"), isShown("print-scroller")]).toEqual([false, true]);
+    expect(listCalls(fetchMock).filter((call) => call === PRINT)).toHaveLength(1);
+  });
+
+  it("opens on the Word view without a PDF", async () => {
+    await mountSide();
+    expect([findTestId("original-view-word").getAttribute("aria-pressed"), isShown("original-frame")]).toEqual(["true", true]);
+    expect(hasTestId("print-dropzone")).toBe(false);
+  });
+
+  it("tells a person who may not add a PDF that there is none", async () => {
+    await mountSide({ actions: [] });
+    await clickTestId("original-view-print");
+    expect(readTestId("print-none")).toBe(MESSAGES.en["print.none"]);
+    expect(hasTestId("print-dropzone")).toBe(false);
+  });
+});
+
+describe("OriginalSide — the PDF", () => {
+  it("is uploaded with its name in a header, not in the address, and shown at once", async () => {
+    const { fetchMock, onChanged } = await mountSide({}, { [PUT]: () => json(200, NEW) });
+    await clickTestId("original-view-print");
+    expect(readTestId("print-dropzone")).toContain(MESSAGES.en["print.hint"]);
+    await pickPdf("print-file-input", makePdf(NEW.name));
+    expect(readTestId("print-page-count")).toBe("Page 1 / 6");
+    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+    expect(String(sent?.[0])).toBe("/api/imports/5/print");
+    expect(new Headers(sent?.[1]?.headers).get("X-File-Name")).toBe(encodeURIComponent(NEW.name));
+    expect((sent?.[1]?.body as ArrayBuffer).byteLength).toBe(unpack(sample.pdf).byteLength);
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it("can be dropped on the box too", async () => {
+    await mountSide({}, { [PUT]: () => json(200, NEW) });
+    await clickTestId("original-view-print");
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { files: [makePdf(NEW.name)] } });
+    await act(async () => void findTestId("print-dropzone").dispatchEvent(drop));
+    await waitForPanes();
+    expect([drop.defaultPrevented, readTestId("print-page-count")]).toEqual([true, "Page 1 / 6"]);
+  });
+
+  it("is refused before it is sent when it is no PDF, and in the server's words when the server says so", async () => {
+    const { fetchMock, onChanged } = await mountSide({}, { [PUT]: () => json(422, { detail: { code: "print_not_pdf" } }) });
+    await clickTestId("original-view-print");
+    await pickPdf("print-file-input", new File(["x"], "sop.docx"));
+    expect(readTestId("print-upload-error")).toBe(MESSAGES.en["rule.print_not_pdf"]);
+    expect(listCalls(fetchMock)).not.toContain(PUT);
+    await pickPdf("print-file-input", makePdf("wrapped.pdf"));
+    expect(readTestId("print-upload-error")).toContain(MESSAGES.en["rule.print_not_pdf"]);
+    expect([hasTestId("print-dropzone"), onChanged.mock.calls.length]).toEqual([true, 0]);
+  });
+
+  it("is replaced from the menu, and the new one is read", async () => {
+    const { fetchMock } = await mountSide({ print: OLD }, { [PUT]: () => json(200, NEW) });
+    await clickTestId("print-more");
+    expect(readTestId("print-name")).toBe("옛 종이.pdf (2 KB)");
+    await clickTestId("print-replace");
+    await pickPdf("print-replace-input", makePdf(NEW.name));
+    expect(listCalls(fetchMock).filter((call) => call === PRINT)).toHaveLength(2);
+    await clickTestId("print-more");
+    expect(readTestId("print-name")).toBe("새 종이.pdf (4 KB)");
+  });
+
+  it("is deleted after a question, and leaves the box to add another", async () => {
+    let isRefused = true;
+    const { fetchMock, onChanged } = await mountSide({ print: OLD }, { "DELETE /api/imports/5/print": () => (isRefused ? json(403, { detail: { code: "not_allowed" } }) : new Response(null, { status: 204 })) });
+    await clickTestId("print-more");
+    await clickTestId("print-delete");
+    expect(listCalls(fetchMock).some((call) => call.startsWith("DELETE"))).toBe(false);
+    await clickTestId("print-delete-confirm");
+    expect(readTestId("print-delete-error")).toBe(MESSAGES.en["rule.not_allowed"]);
+    isRefused = false;
+    await clickTestId("print-delete-confirm");
+    expect([hasTestId("print-delete-dialog"), hasTestId("print-dropzone"), hasTestId("print-more")]).toEqual([false, true, false]);
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it("has no menu for a person who may not change it", async () => {
+    await mountSide({ print: OLD, actions: [] });
+    expect([hasTestId("print-more"), readTestId("print-page-count")]).toEqual([false, "Page 1 / 6"]);
+  });
+});

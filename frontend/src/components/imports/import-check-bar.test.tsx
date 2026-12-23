@@ -19,7 +19,7 @@ beforeEach(() => copy.mockReset());
 
 const READ = "GET /api/imports/41";
 const CONFIRM = "POST /api/imports/41/confirm";
-const IMPORTED: RevisionImport = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 3, has_file: true, actions: ["confirm", "delete_file"] };
+const IMPORTED: RevisionImport = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 3, has_file: true, print: null, actions: ["confirm", "delete_file"] };
 const REPORT: ReportItem[] = [
   { code: "text_lost", level: "must", lang: "ko", block_id: "b-aaaa", line: 4, text: "synthetic lost sentence", count: 1, block_state: "same" },
   { code: "symbol_unknown", level: "must", lang: "en", block_id: "b-bbbb", line: 6, text: "", count: 2, block_state: "edited" },

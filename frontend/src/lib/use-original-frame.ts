@@ -5,7 +5,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { drawMetafiles } from "./original-metafiles";
-import { fitPages, labelOriginal, markTarget, openOriginal, placeMetafile, readPressed, type DrawnOriginal, type OriginalLabels, type OriginalTarget, type PressedPlace } from "./original-render";
+import { layOutTabs } from "./original-tabs";
+import { findScroller, fitPages, labelOriginal, markTarget, openOriginal, placeMetafile, readPressed, type DrawnOriginal, type OriginalLabels, type OriginalTarget, type PressedPlace } from "./original-render";
 import { computeReveal } from "./reveal-model";
 
 const HAND_PAUSE_MS = 1000; // 사람이 이 칸을 굴리거나 누른 뒤 이만큼은 커서를 따라가지 않는다 — 짧으면 굴리는 손을 끌고 가고, 길면 따라오지 않는 것처럼 보인다
@@ -30,10 +31,6 @@ function forwardShortcut(event: KeyboardEvent, frame: Element): void {
 }
 
 // DOM을 바꾸는 일은 훅 밖의 함수로 — 훅 인자에서 온 값을 훅 안에서 고치면 React 컴파일러 규칙에 걸린다
-function findScroller(doc: Document): Element {
-  return doc.scrollingElement ?? doc.documentElement;
-}
-
 /** 그 자리로 굴리고 실제로 선 자리를 돌려준다 — 끝에 닿으면 덜 굴린다 */
 function scrollTo(doc: Document, top: number): number {
   const scroller = findScroller(doc);
@@ -56,7 +53,8 @@ export interface OriginalFrameOptions {
   onPress: (place: PressedPlace) => void;
 }
 
-export function useOriginalFrame({ doc, original, isActive, labels, target, onPress }: OriginalFrameOptions): void {
+/** 돌려주는 함수는 화면이 이 칸을 굴릴 때 부른다(크게 대조) — 사람의 굴림과 갈라 두어 커서 따라가기가 쉬지 않는다 */
+export function useOriginalFrame({ doc, original, isActive, labels, target, onPress }: OriginalFrameOptions): (top: number) => void {
   const press = useEffectEvent(onPress);
   const top = useRef(0); // 이 칸이 마지막으로 있던 자리 — 여기서 벗어난 굴림은 사람의 것이다
   const handAt = useRef(-Infinity);
@@ -84,7 +82,10 @@ export function useOriginalFrame({ doc, original, isActive, labels, target, onPr
   useEffect(() => {
     const view = doc?.defaultView;
     if (!doc || !view) return;
-    const handleResize = () => fitPages(doc);
+    const handleResize = () => {
+      layOutTabs(original.body); // 보이지 않던 동안 열려 아직 벌리지 못한 탭 — 한 번 한 것은 그대로 돌아온다
+      fitPages(doc);
+    };
     handleResize();
     view.addEventListener("resize", handleResize); // 숨었다 보일 때도 온다 — 틀의 크기가 0에서 바뀐다
     return () => view.removeEventListener("resize", handleResize);
@@ -145,4 +146,8 @@ export function useOriginalFrame({ doc, original, isActive, labels, target, onPr
     if (performance.now() - handAt.current < HAND_PAUSE_MS) return;
     top.current = scrollTo(doc, top.current + measureReveal(doc, element));
   }, [doc, original, isActive, targetKey, note]);
+
+  return (next) => {
+    if (doc) top.current = scrollTo(doc, next);
+  };
 }

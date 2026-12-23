@@ -19,6 +19,7 @@ const FLOW_CANVAS = "src/components/editor/flow-canvas.tsx";
 const LAZY_CANVAS_MESSAGE = "Load the canvas with next/dynamic (see flow-dialog.tsx); a static import puts React Flow into the editor page. Types may be imported with `import type`.";
 const FLOW_LIBRARY_MESSAGE = "Only flow-canvas.tsx imports React Flow. Put the behaviour there and pass plain props and callbacks.";
 const DOCX_PAINTER_MESSAGE = 'Load docx-preview with import("docx-preview") (see src/lib/original-render.ts); a static import puts it into the editor page. Types may be imported with `import type`.';
+const PDF_PAINTER_MESSAGE = 'Load pdf.js with import("pdfjs-dist/legacy/build/pdf.mjs") (see src/lib/print-render.ts); a static import puts it into the editor page. Types may be imported with `import type`.';
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -58,6 +59,7 @@ const eslintConfig = defineConfig([
             { group: ["@xyflow/*"], message: FLOW_LIBRARY_MESSAGE },
             { group: ["**/flow-canvas"], message: LAZY_CANVAS_MESSAGE, allowTypeImports: true },
             { group: ["docx-preview"], message: DOCX_PAINTER_MESSAGE, allowTypeImports: true },
+            { group: ["pdfjs-dist", "pdfjs-dist/*"], message: PDF_PAINTER_MESSAGE, allowTypeImports: true },
           ],
         },
       ],

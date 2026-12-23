@@ -321,6 +321,25 @@ describe("the frame", () => {
     expect(readInk("검은문단스타일에서빨강굵게")).toMatch(/^rgb\(255, 0, 0\) on /); // 글자 스타일이 문단 스타일에 지지 않는다
   });
 
+  it("cuts a table where Word turned the page, and puts the header on every page", async () => {
+    const sop = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../backend/tests/imports/print_sample.json"), "utf8")) as { view: string };
+    const { body } = await drawOriginal(new Blob([Uint8Array.from(atob(sop.view), (char) => char.charCodeAt(0))]));
+    const pages = Array.from(body.querySelectorAll("section"));
+    expect(pages.map((page) => readShown(page.querySelector("header") as Element).slice(0, 34))).toEqual(Array(6).fill("StandardOperatingProcedurePage#of6"));
+    expect(pages.map((page) => readShown(Array.from(page.querySelectorAll("article p")).find((line) => readShown(line) !== "") as Element))).toEqual([
+      "SOP-IMP-0101합성탱크운전", "4", "5.1.2필터설치", "1", "4", "5.1.2Installthefilter", // 출력물 PDF와 같은 자리다
+    ]);
+  });
+
+  it("draws the lines and the shades a table style gives, and the paragraphs in the size of the document", async () => {
+    const { doc } = await openSample("look");
+    const head = Array.from(doc.querySelectorAll("td")).find((cell) => readShown(cell) === "표스타일의머리") as HTMLElement;
+    expect([head.style.backgroundColor, head.style.paddingLeft]).toEqual(["rgb(0, 0, 128)", "5.4pt"]);
+    const paragraph = head.querySelector("p") as HTMLElement;
+    expect(doc.defaultView?.getComputedStyle(paragraph).fontSize).toMatch(/^\d/); // 그리개는 문단에 직접 적은 크기를 버린다 — 우리가 지은 스타일로 온다
+    expect(doc.head.textContent).toMatch(/p\.ov_smde-p1 \{[^}]*font-size: [\d.]+pt/);
+  });
+
   it("hides a paragraph Word does not show and dots what Word dotted", async () => {
     const { doc } = await openSample("look");
     const hidden = doc.querySelector("p.ov_smde-host") as HTMLElement;
@@ -340,7 +359,7 @@ describe("the frame", () => {
 
   it("fits every page to the pane on its own", async () => {
     const { doc } = await openSample("everything");
-    Object.defineProperty(doc.documentElement, "clientWidth", { value: 24 + 397 });
+    Object.defineProperty(doc.documentElement, "clientWidth", { value: 32 + 397 });
     fitPages(doc);
     const zooms = Array.from(doc.querySelectorAll<HTMLElement>("section"), ({ style }) => Number(style.getPropertyValue("zoom")));
     expect(zooms.map((zoom) => zoom.toFixed(2))).toEqual(["0.35", "0.35", "0.50"]);

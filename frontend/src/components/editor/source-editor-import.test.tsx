@@ -35,7 +35,7 @@ const REPORT = [
 ];
 
 function makeImported(extra: Partial<RevisionImport> = {}): RevisionImport {
-  return { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 2, has_file: true, actions: ["confirm", "delete_file"], ...extra };
+  return { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 2, has_file: true, print: null, actions: ["confirm", "delete_file"], ...extra };
 }
 
 /** 판 화면이 드는 목록의 상태 — 펼친 채 */

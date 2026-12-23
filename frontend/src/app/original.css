@@ -1,0 +1,8 @@
+/* 크게 대조의 표시 — 원본 옆에 선 미리보기에서 커서가 선 문단(lib/use-compare-follow.ts의 useCompareMark). 원본 칸의 표시(original-render · print-pane)와 같은 꼴이라 두 칸의 같은 문단을 눈으로 잇는다.
+   preview.css에 두지 않는다 — 그 파일은 흑백 PDF와 같은 모양을 지키고(preview-css.test.ts), 이것은 대조하는 동안만 얹는 표시다. */
+.md-doc [data-block-id][data-compared] {
+  border-radius: var(--radius);
+  background-color: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
