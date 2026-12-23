@@ -149,8 +149,8 @@ describe("SourceEditor — the original Word document", () => {
 
   it("says the file is no longer kept, and offers no download and nothing to compare", async () => {
     const { fetchMock } = await mountEditor({ ...IMPORTED, has_file: false });
-    await clickTestId("editor-side-word");
-    expect(readTestId("original-gone")).toBe(MESSAGES.en["rule.import_file_gone"]);
+    const tabs = ["editor-side-word", "editor-side-print"].map((id) => findTestId<HTMLButtonElement>(id));
+    expect(tabs.map(({ disabled, title }) => [disabled, title])).toEqual([[true, MESSAGES.en["rule.import_file_gone"]], [true, MESSAGES.en["rule.import_file_gone"]]]);
     expect([hasTestId("original-download"), hasTestId("original-compare")]).toEqual([false, false]);
     expect(countViews(fetchMock)).toBe(0);
   });

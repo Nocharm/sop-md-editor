@@ -20,16 +20,18 @@ const KINDS: readonly (readonly [OriginalKind, IconName])[] = [
 ];
 
 interface OriginalTabsProps {
+  hasFile: boolean; // 발행하면 원본은 지워진다 — 두 탭 모두 끄고 까닭은 올려 두면 보인다
   original: OriginalPrint;
   isActive: boolean; // 원본 칸이 보인다
   onPick: (kind: OriginalKind) => void;
 }
 
-export function OriginalTabs({ original, isActive, onPick }: OriginalTabsProps) {
+export function OriginalTabs({ hasFile, original, isActive, onPick }: OriginalTabsProps) {
   const t = useT();
   const { print, shown, canChange } = original;
   return KINDS.map(([kind, icon]) => {
-    const isMissing = kind === "print" && print === null;
+    const isMissing = !hasFile || (kind === "print" && print === null);
+    const hint = isMissing ? (canChange ? "original.no-print" : "print.none") : "original.hint";
     return (
       <button
         key={kind}
@@ -37,7 +39,7 @@ export function OriginalTabs({ original, isActive, onPick }: OriginalTabsProps) 
         data-testid={`editor-side-${kind}`}
         aria-pressed={isActive && shown === kind}
         disabled={isMissing}
-        title={t(isMissing ? (canChange ? "original.no-print" : "print.none") : "original.hint")}
+        title={t(hasFile ? hint : "rule.import_file_gone")}
         onClick={() => onPick(kind)}
         className={SIDE_TAB_CLASS}
       >
