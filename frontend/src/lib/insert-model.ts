@@ -44,16 +44,16 @@ const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
 const LABEL_LANGS: readonly Lang[] = ["en", "ko"];
 
 export const INSERT_ITEMS: readonly InsertItem[] = [
-  ...HEADING_LEVELS.map((level): InsertItem => ({ id: `h${level}`, kind: "heading", level, labelKey: "insert.heading-level" })),
   { id: "numbered", kind: "numbered", labelKey: "insert.numbered" },
   { id: "bullet", kind: "bullet", labelKey: "insert.bullet" },
   { id: "why", kind: "why", labelKey: "insert.why" },
-  { id: "note", kind: "note", labelKey: "insert.note" },
-  { id: "warning", kind: "warning", labelKey: "insert.warning" },
   { id: "table", kind: "table", labelKey: "insert.table" },
+  { id: "icon", kind: "icon", labelKey: "insert.icon" },
   { id: "flowchart", kind: "flowchart", labelKey: "insert.flowchart" },
   { id: "image", kind: "image", labelKey: "insert.image" },
-  { id: "icon", kind: "icon", labelKey: "insert.icon" },
+  { id: "note", kind: "note", labelKey: "insert.note" },
+  { id: "warning", kind: "warning", labelKey: "insert.warning" },
+  ...HEADING_LEVELS.map((level): InsertItem => ({ id: `h${level}`, kind: "heading", level, labelKey: "insert.heading-level" })), // 여섯이라 뒤에 — 앞에 두면 / 메뉴에서 표 · 흐름도가 굴려야 보인다
   { id: "hr", kind: "hr", labelKey: "insert.hr" },
 ];
 

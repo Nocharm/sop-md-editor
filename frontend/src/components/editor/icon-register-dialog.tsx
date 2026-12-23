@@ -4,6 +4,7 @@
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FilePicker } from "@/components/ui/file-picker";
 import { Modal } from "@/components/ui/modal";
 import { describeApiError } from "@/lib/api";
 import { createIcon, type IconEntry } from "@/lib/api-media";
@@ -68,10 +69,7 @@ export function IconRegisterDialog({ onCreated, onClose }: IconRegisterDialogPro
           {t("icon-register.name-en")}
           <input data-testid="icon-register-name-en" value={nameEn} onChange={(event) => setNameEn(event.target.value)} className="h-8 rounded-md border border-line-2 px-2" />
         </label>
-        <label className="flex flex-col gap-1">
-          {t("icon-register.file")}
-          <input data-testid="icon-register-file" type="file" accept={ICON_FILE_TYPES} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-        </label>
+        <FilePicker label={t("icon-register.file")} accept={ICON_FILE_TYPES} file={file} testId="icon-register-file" onPick={setFile} />
         {note ? (
           <p data-testid={`icon-register-${note.kind}`} role="status" className="text-danger">
             {note.kind === "missing" ? t("icon-register.missing") : t("icon-register.failed", { reason: describeApiError(note.error, t) })}
