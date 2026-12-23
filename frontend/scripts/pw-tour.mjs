@@ -655,13 +655,9 @@ async function tourHome() {
   await row.hover();
   const actions = row.locator('[data-testid^="docs-open-"], [data-testid^="pdf-download"]');
   await shoot(page, "home-row", { marks: [joinBoxes([await measure(actions.first()), await measure(actions.last())])], part: [row], pad: { left: 0, top: 70, right: 0, bottom: 64 }, keepMouse: true });
-  await byId(page, "rail-me").click();
-  await byId(page, "rail-me-menu").waitFor();
-  await shoot(page, "home-me", { marks: [byId(page, "rail-me"), byId(page, "rail-me-menu")], part: [byId(page, "rail-me"), byId(page, "rail-me-menu")] });
-  // 화면 언어와 포인트 색은 설정에 있다
-  await byId(page, "rail-me-settings").click();
+  await byId(page, "rail-settings").click();
   await byId(page, "settings-mail-due").waitFor(); // 서버의 설정이 온 뒤 — 그 앞에는 고르는 것이 없다
-  await shoot(page, "home-settings", { marks: [byId(page, "rail-settings"), byId(page, "settings-lang-ko"), byId(page, "settings-accent-indigo"), byId(page, "settings-look")], part: [byId(page, "settings-header"), byId(page, "settings-screen"), byId(page, "settings-look")] });
+  await shoot(page, "home-settings", { marks: [byId(page, "rail-settings"), byId(page, "settings-lang-ko"), byId(page, "settings-accent-indigo"), byId(page, "settings-look")], part: [byId(page, "settings-header"), byId(page, "settings-look"), byId(page, "settings-line-numbers"), byId(page, "settings-cursor-follow")] });
 }
 
 async function tourStart() {
@@ -686,7 +682,8 @@ async function tourStart() {
   await byId(page, "new-doc-look-up").click(); // 누를 때만 EQUIS에 묻는다
   await byId(page, "new-doc-equis-use").click(); // 제목 · 부서 · Rev.가 채워진다
   await byId(page, "new-doc-equis-rev").waitFor();
-  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-look-up"), byId(page, "new-doc-equis"), byId(page, "new-doc-preview")], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), byId(page, "new-doc-preview")] });
+  const pictures = byId(page, "new-doc-preview").locator("xpath=ancestor::section[1]/.."); // 만들면 보일 종이와 그다음 할 일
+  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-look-up"), byId(page, "new-doc-equis"), pictures], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), pictures] });
   await byId(page, "new-doc-submit").click();
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   [story.blankDocId, story.blankRevId] = /documents\/(\d+)\/revisions\/(\d+)/.exec(page.url()).slice(1).map(Number);
@@ -703,7 +700,7 @@ async function tourStart() {
   await byId(page, "import-file").waitFor();
   await byId(page, "import-print-input").setInputFiles(join(ART, PRINT_NAME));
   await byId(page, "import-print-file").waitFor();
-  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-dropzone"), byId(page, "import-print"), byId(page, "import-read")], part: [byId(page, "new-doc-mode-blank"), byId(page, "import-read"), byId(page, "new-doc-word-steps")] });
+  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-file").locator("xpath=.."), byId(page, "import-print"), byId(page, "import-read")], part: [byId(page, "new-doc-mode-blank"), byId(page, "import-read"), byId(page, "new-doc-word-steps")] });
   await byId(page, "import-read").click();
   await page.waitForURL(/\/import\/\d+$/, { timeout: SAVE_TIMEOUT_MS });
   story.importId = Number(/import\/(\d+)$/.exec(page.url())[1]);
@@ -1066,7 +1063,7 @@ async function tourLangs() {
 async function tourAi() {
   const page = await openAs(AUTHOR);
   await openPairs(page);
-  const looks = joinBoxes([await measure(byId(page, "pairs-look-untranslated")), await measure(byId(page, "pairs-look-differ"))]);
+  const looks = joinBoxes(await Promise.all(["untranslated", "differ"].map((kind) => measure(byId(page, "pairs-look-" + kind).locator("xpath=.."))))); // 누르는 칸 전체
   await shoot(page, "ai-make", { marks: [byId(page, "pairs-ai-draft-en"), looks, byId(page, "pairs-chapters")], part: [byId(page, "pairs-share"), byId(page, "pairs-chapters")] });
   const first = await findPairRow(page, /5\.3\s*세척(?!액)/); // 번호는 앱이 센 것이라 제목과 따로 그린다
   await showPairRow(page, first, 240);
@@ -1574,10 +1571,11 @@ function findScene(name) {
 async function main() {
   const from = process.env.FROM ? findScene(process.env.FROM) : 0;
   const until = process.env.UNTIL ? findScene(process.env.UNTIL) : SCENES.length - 1;
+  const isFresh = !process.env.FROM;
+  if (isFresh) for (const folder of [MAIL_DIR, BACKUP_DIR]) rmSync(folder, { recursive: true, force: true }); // 같은 폴더로 다시 찍으면 앞의 메일이 먼저 잡힌다
   for (const folder of [RAW, PAGE_IMG, WORK, CHECKPOINTS, MAIL_DIR, BACKUP_DIR]) mkdirSync(folder, { recursive: true });
   await checkPorts();
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { stopServers(); process.exit(130); });
-  const isFresh = !process.env.FROM;
   if (isFresh) rmSync(DB, { force: true });
   else loadCheckpoint(from === 0 ? "seed" : SCENES[from - 1][0]);
   let failure = null;
