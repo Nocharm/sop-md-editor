@@ -82,6 +82,15 @@ def test_a_fixed_paragraph_is_fine_and_keeps_its_marker() -> None:
     assert fixed.blocks["b-p001"].plain == "Within the limits in Table 2."
 
 
+def test_a_missing_link_is_not_told_again_as_a_number_that_differs() -> None:
+    sides = make_side("en", EN % "Rinse as in 1.1, twice."), make_side("ko", KO % "[1.1](#b-h001)처럼 두 번.")
+    wrong = make_side("en", EN % "Rinse as in 1.1 for 30 min."), make_side("ko", KO % "[1.1](#b-h001)처럼 20분.")
+
+    told = [[dict(found.args) for found in check_pairs(mine, other) if found.code == "pair_numbers"] for mine, other in (sides, sides[::-1], wrong)]
+
+    assert told == [[], [], [{"mine": "30", "other": "20"}]]  # a number besides the link still counts
+
+
 def test_links_in_the_cells_of_a_table_count_together() -> None:
     en = "{#b-g001}\n| Item | Where |\n| --- | --- |\n| Rinse | Table 2 |\n"
     ko = "{#b-g001}\n| 항목 | 어디 |\n| --- | --- |\n| 헹굼 | [표 2](#b-t002) |\n"
