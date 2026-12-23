@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { Tag } from "@/components/ui/tag";
 import { getNextVersion, type RuleSetGroup } from "@/lib/admin-model";
 import { createRuleSetVersion, type RuleSetEntry } from "@/lib/api-admin";
-import { formatDateTime } from "@/lib/documents-model";
+import { describeListTime, formatDateTime } from "@/lib/documents-model";
 import { useT, type Translate } from "@/lib/i18n";
 import { FRONT_FIELDS, STEP_NUMBERS, buildTemplateContent, findBadNames, readTemplateForm, readTemplateText, toggleFrontField, writeTemplateText, type ReadTemplate, type TemplateContent, type TemplateForm } from "@/lib/template-form-model";
 import { useFileSave } from "@/lib/use-file-save";
+import { useKstToday } from "@/lib/use-kst-today";
 
 import { AreaHeader } from "./area-header";
 import { TemplateChapters } from "./template-chapters";
@@ -39,6 +41,7 @@ interface TemplateEditorProps {
 export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEditorProps) {
   const t = useT();
   const saveFile = useFileSave();
+  const today = useKstToday();
   const { kind, versions } = group;
   const [base, setBase] = useState<RuleSetEntry>(versions[0]); // 새 판이 앞 — 화면은 가장 새 판에서 시작한다
   const [form, setForm] = useState(() => readTemplateForm(versions[0]));
@@ -106,9 +109,24 @@ export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEd
         area="templates"
         title={t("admin.template.title", { kind })}
         meta={
-          <span data-testid={`admin-template-made-${kind}`}>
-            {t("admin.templates.version", { version: base.version })} · {t("admin.templates.made", { name: base.created_by === "seed" ? t("admin.templates.seed") : base.created_by_name || base.created_by, at: formatDateTime(base.created_at) })}
-          </span>
+          <>
+            <Tag>{t("admin.templates.version", { version: base.version })}</Tag>
+            {base.version === versions[0].version ? (
+              <Tag tone="ok" icon="check">
+                {t("admin.template.in-use")}
+              </Tag>
+            ) : (
+              <Tag tone="off">{t("admin.template.older")}</Tag>
+            )}
+            {isChanged ? (
+              <Tag tone="warn" icon="edit" testId="template-changed">
+                {t("admin.template.changed")}
+              </Tag>
+            ) : null}
+            <span data-testid={`admin-template-made-${kind}`} title={formatDateTime(base.created_at)}>
+              {t("admin.templates.made", { name: base.created_by === "seed" ? t("admin.templates.seed") : base.created_by_name || base.created_by, at: describeListTime(base.created_at, today, t) })}
+            </span>
+          </>
         }
         actions={
           <>
@@ -175,7 +193,7 @@ export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEd
           options={versions.map((each, index) => ({ value: String(each.version), label: t("admin.templates.version", { version: each.version }), hint: index === 0 ? t("admin.template.in-use") : formatDateTime(each.created_at).slice(0, 10) }))}
         />
       </div>
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
         {mode === "text" ? (
           <textarea
             data-testid="template-text"
