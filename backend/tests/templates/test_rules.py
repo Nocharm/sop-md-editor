@@ -48,6 +48,8 @@ def changed(path: list[str | int], value: Any) -> dict[str, Any]:
         (changed(["sections", "items", 0, "guide"], {"fr": "Bonjour"}), "sections.items[0].guide"),
         (changed(["front_matter", "required"], "doc_no"), "front_matter.required"),
         (changed(["numbering"], {}), "numbering.severity"),
+        (changed(["numbering", "steps"], "letters"), "numbering.steps"),
+        (changed(["numbering", "steps"], None), "numbering.steps"),
         (changed(["kind"], ""), "kind"),
     ],
 )
@@ -200,6 +202,11 @@ def test_check_template_includes_numbering() -> None:
     issues = check(FRONT + "# 1 목적\n\n# 3 적용 범위\n\n# 4 책임\n\n# 5 절차\n")
 
     assert ("number_out_of_order", "block", 10) in codes(issues)
+
+
+def test_the_steps_option_says_how_step_lists_are_numbered() -> None:
+    assert "steps" not in SOP_DEFAULT["rules"]["numbering"] and SOP_RULES.numbering_steps == "clause"  # without it steps go on with the clause number
+    assert parse_rules(changed(["numbering", "steps"], "plain")).numbering_steps == "plain"
 
 
 def test_empty_items_skip_section_check() -> None:

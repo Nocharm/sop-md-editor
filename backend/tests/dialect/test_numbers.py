@@ -1,0 +1,82 @@
+"""Clause numbers (S9 · S10) — headings and step lists are counted from where they stand; nothing the author typed decides a number."""
+
+import time
+
+from app.dialect import parse_document
+from app.dialect.numbers import StepNumbers, number_clauses
+
+
+def count(source: str, steps: StepNumbers = "clause") -> list[str]:
+    return [f"{number.label} {number.kind}" for number in number_clauses(parse_document(source), steps=steps)]
+
+
+def test_headings_count_by_level() -> None:
+    source = "# A\n\n## B\n\n## C\n\n### D\n\n# E\n\n## F\n"
+
+    assert count(source) == ["1 heading", "1.1 heading", "1.2 heading", "1.2.1 heading", "2 heading", "2.1 heading"]
+
+
+def test_a_missing_level_counts_as_one() -> None:
+    assert count("# A\n\n### B\n\n### C\n\n## D\n") == ["1 heading", "1.1.1 heading", "1.1.2 heading", "1.2 heading"]
+    assert count("### A\n") == ["1.1.1 heading"]
+
+
+def test_steps_go_on_with_the_clause_number_across_text_tables_and_bullets() -> None:
+    source = "# A\n\n## B\n\n### C\n\n1. a\n1. b\n\n글\n\n| 가 |\n|---|\n| 1 |\n\n- 점\n\n7. c\n\n#### D\n\n1. e\n\n### E\n\n1. f\n"
+
+    assert count(source) == [
+        "1 heading", "1.1 heading", "1.1.1 heading", "1.1.1.1 step", "1.1.1.2 step", "1.1.1.3 step", "1.1.1.4 heading", "1.1.1.4.1 step", "1.1.2 heading", "1.1.2.1 step",
+    ]  # fmt: skip
+
+
+def test_nested_steps_go_one_deeper_and_the_typed_marker_does_not_matter() -> None:
+    source = "# A\n\n5. a\n\n   3. b\n   3. c\n\n      글\n\n      1. d\n5. e\n"
+
+    assert count(source) == ["1 heading", "1.1 step", "1.1.1 step", "1.1.2 step", "1.1.2.1 step", "1.2 step"]
+
+
+def test_lists_inside_a_bullet_a_quote_or_a_box_stay_plain() -> None:
+    source = "# A\n\n- 점\n  1. x\n\n> 1. x\n\n::: note\n1. x\n:::\n\n1. a\n\n   ::: why\n   1. x\n   :::\n\n   - 점\n     1. x\n\n   1. b\n"
+
+    assert count(source) == ["1 heading", "1.1 step", "1.1.1 step"]
+
+
+def test_headings_inside_a_list_a_quote_or_a_box_are_not_counted() -> None:
+    assert count("# A\n\n- # x\n\n> # x\n\n::: note\n# x\n:::\n\n1. # x\n\n# B\n") == ["1 heading", "1.1 step", "2 heading"]
+
+
+def test_before_the_first_heading_steps_start_at_one() -> None:
+    assert count("1. a\n   1. b\n2. c\n") == ["1 step", "1.1 step", "2 step"]
+
+
+def test_plain_steps_leave_only_the_headings() -> None:
+    assert count("# A\n\n1. a\n\n## B\n\n1. b\n", "plain") == ["1 heading", "1.1 heading"]
+
+
+def test_each_number_knows_its_line_depth_and_block() -> None:
+    source = "# A {#b-0001}\n\n1. 글 {#b-0002}\n{#b-0003}\n2. | 가 |\n   |---|\n   | 1 |\n3. ::: why\n   까닭 {#b-0004}\n   :::\n4. 1. 안쪽 {#b-0005}\n5. 표지 없는 글\n6. - 점 {#b-0006}\n"
+
+    found = [(number.line, number.label, number.depth, number.block_id) for number in number_clauses(parse_document(source))]
+
+    assert found == [
+        (0, "1", 1, "b-0001"),
+        (2, "1.1", 2, "b-0002"),
+        (4, "1.2", 2, "b-0003"),
+        (7, "1.3", 2, "b-0004"),
+        (10, "1.4", 2, None),  # the words belong to the step inside — one block carries one number
+        (10, "1.4.1", 3, "b-0005"),
+        (11, "1.5", 2, None),
+        (12, "1.6", 2, "b-0006"),
+    ]
+
+
+def test_counting_a_long_document_is_linear() -> None:
+    def measure(size: int) -> float:
+        parsed = parse_document("# A\n\n" + "1. 단계\n" * size)
+        started = time.perf_counter()
+        number_clauses(parsed)
+        return time.perf_counter() - started
+
+    small, large = min(measure(2_000) for _ in range(3)), min(measure(16_000) for _ in range(3))
+
+    assert large < max(small, 0.001) * 8 * 4

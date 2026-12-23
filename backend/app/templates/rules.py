@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, get_args
 
 from app.dialect import Issue, ParsedDocument, RuleSeverity, TextEdit
+from app.dialect.numbers import StepNumbers
 from app.templates.numbering import check_numbering, read_clause_number
 
 LANGS = ("en", "ko")
@@ -39,6 +40,7 @@ class RuleSet:
     sections: tuple[SectionRule, ...]
     sections_severity: RuleSeverity
     numbering_severity: RuleSeverity
+    numbering_steps: StepNumbers  # 번호 목록이 조항 번호를 잇는지(S10)
 
 
 def parse_rules(raw: Mapping[str, Any]) -> RuleSet:
@@ -72,13 +74,15 @@ def parse_rules(raw: Mapping[str, Any]) -> RuleSet:
         if not isinstance(item.get("required"), bool):
             raise RuleError(f"{path}.required", "must be true or false")
         rules.append(SectionRule(key, {lang: names[lang] for lang in LANGS}, item["required"], _read_guide(item, path)))
+    numbering = _read_object(raw, "numbering")
     return RuleSet(
         kind=kind,
         front_matter_required=tuple(required),
         front_matter_severity=_read_severity(front_matter, "front_matter"),
         sections=tuple(rules),
         sections_severity=_read_severity(sections, "sections"),
-        numbering_severity=_read_severity(_read_object(raw, "numbering"), "numbering"),
+        numbering_severity=_read_severity(numbering, "numbering"),
+        numbering_steps=_read_steps(numbering),
     )
 
 
@@ -118,6 +122,14 @@ def _read_guide(item: Mapping[str, Any], path: str) -> dict[str, str]:
     if not isinstance(guide, Mapping) or not all(lang in LANGS and isinstance(text, str) and len(text) <= MAX_GUIDE_CHARS and "\n" not in text for lang, text in guide.items()):
         raise RuleError(f"{path}.guide", f"must have one line of up to {MAX_GUIDE_CHARS} characters for en and ko")
     return {lang: text.strip() for lang, text in guide.items() if text.strip()}
+
+
+def _read_steps(numbering: Mapping[str, Any]) -> StepNumbers:
+    """번호 목록의 번호 — 없으면 조항 번호를 잇는다."""
+    value = numbering.get("steps", "clause")
+    if value not in get_args(StepNumbers):
+        raise RuleError("numbering.steps", "must be clause or plain")
+    return value
 
 
 def _read_severity(section: Mapping[str, Any], path: str) -> RuleSeverity:

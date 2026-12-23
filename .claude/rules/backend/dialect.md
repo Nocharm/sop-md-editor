@@ -16,6 +16,7 @@ paths:
 - `compose_edits`(고침 두 벌 → 처음 글 기준 한 벌)
 - 표지 정규식은 글자 그대로의 선택 묶음이라 선형 — `test_linear_time.py`
 - `ensure_block_ids` · `apply_edits` · `set_front_matter_value`(머리 한 칸 바꾸기 · 더하기, 못 읽는 머리는 그대로) · `build_doc_tree`(D6 JSON 나무 — 흐름도 노드는 `{t, line, id, v, svg, w, h, boxes, arrows}`: `v`는 원문 그대로(못 그릴 때 보이는 글), `svg` · `w` · `h`는 그린 것(못 읽었거나 한도를 넘으면 null), `boxes` `{id, kind, text, line}` · `arrows` `{source, target, text, line}`의 line은 원문 줄 · 나무를 읽는 `iter_flowchart_nodes`는 목록 · 인용 · 상자 안까지)
+- **번호 세기는 `numbers.py` `number_clauses` 한 곳**(S9 · S10). 제목은 맨 위의 것만 세고 번호 목록이 그 번호를 잇는다. 규칙 묶음의 `numbering.steps`가 `plain`이면 목록은 1, 2, 3이다.
 - `render_html`(그린 흐름도는 `<figure class="md-flow-figure" data-line data-block-id>` + 서버 SVG, 못 그린 것은 `<pre class="md-flowchart">`, 아이콘은 `IconView.asset_id`가 있으면 `data-asset-id`도 — 들여오기 미리보기에서 아직 사전에 없는 그림)
 - `check_dialect`(흐름도 이슈는 읽을 때 이미 나 있다) · 표 `split_table_row` · `read_table_grid` · `format_table`(`max_pad`면 열 맞춤을 그 칸까지만 — Word에서 들여온 긴 칸) · `validate_grid`
 - `is_headless`(머리 줄이 모두 빈 표 — 나무 · 미리보기 · PDF · 블록 글 `_trace_table`이 그 줄을 같이 빼고 `header_rows: 0`, 원문에는 빈 머리 줄이 남는다 — 이 판정을 바꾸면 넷을 함께) · 나무 제목의 `sentence`(번호 있는 문장 제목, 미리보기 `md-sentence` · `lib.typ` 보통 굵기) · UTF-16 `offsets`(글 하나에서 많은 자리를 바꾸면 `Utf16Index`)
