@@ -76,6 +76,30 @@ def test_the_check_task_flags_pairs_whose_numbers_differ(fake_ai: Starter) -> No
     assert (items[1]["key"], items[1]["verdict"], items[1]["note_en"] != "", items[1]["note_ko"] != "") == ("r08", "meaning", True, True)
 
 
+def test_the_correct_task_puts_the_korean_value_into_the_english_and_names_the_busiest_chapter(fake_ai: Starter) -> None:
+    items = [
+        {"key": "k47", "kind": "number", "en": "Install it within 30 minutes.", "ko": "20분 안에 설치한다.", "differs_en": "30 minutes", "differs_ko": "20분"},
+        {"key": "r08", "kind": "unit", "en": "Dry it for 24 minutes.", "ko": "24시간 말린다.", "differs_en": "24 minutes", "differs_ko": "24시간"},
+        {"key": "m11", "kind": "meaning", "en": "Turn it on.", "ko": "끈다.", "differs_en": "on", "differs_ko": "끈다"},
+    ]
+    chapters = [{"number": "1", "ko": "목적", "en": "Purpose", "block": 0, "warn": 3}, {"number": "5", "ko": "절차", "en": "Procedures", "block": 2, "warn": 0}]
+
+    data = read_json_object(ask(fake_ai(), "correct", {"items": items, "chapters": chapters}).content, ("summary", "items"))  # type: ignore[attr-defined]
+
+    assert data is not None and [(item["key"], item["side"], item["text"]) for item in data["items"]] == [
+        ("k47", "en", "Install it within 20 minutes."), ("r08", "en", "Dry it for 24 hours."), ("m11", "none", ""),
+    ]
+    assert data["summary"] == {"ko": "5장 절차에 할 일이 가장 많습니다.", "en": "Most of the work is in chapter 5, Procedures."}
+
+
+def test_the_terms_task_finds_a_term_with_two_names(fake_ai: Starter) -> None:
+    pairs = [{"ko": "배지를 거른다", "en": "Filter the media"}, {"ko": "배지를 버린다", "en": "Discard the medium"}, {"ko": "세척액", "en": "Cleaning solution"}]
+
+    found = [read_json_object(ask(fake_ai(), "terms", {"pairs": sent}).content, ("items",)) for sent in (pairs, pairs[1:])]  # type: ignore[attr-defined]
+
+    assert found == [{"items": [{"ko": "배지", "en": ["media", "medium"]}]}, {"items": []}]
+
+
 def test_ping_and_unknown_tasks(fake_ai: Starter) -> None:
     base = fake_ai()
 

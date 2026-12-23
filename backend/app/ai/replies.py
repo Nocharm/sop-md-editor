@@ -98,7 +98,7 @@ def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None
         return "long"
     if has_unstorable_char(text) or _list_hidden(text, shown) - set(original) or _has_new_mark(sent, shown, original):
         return "marks"
-    if _list_foreign(shown) - set(original) or _is_left_untranslated(sent, text, to_lang):
+    if list_foreign(shown) - set(original) or _is_left_untranslated(sent, text, to_lang):
         return "language"
     ours, theirs = _read_marks(text, sent), _read_marks(sent.text, sent)
     if ours.codes != theirs.codes or (ours.has_html and not theirs.has_html) or (ours.has_loose and not theirs.has_loose):
@@ -210,7 +210,7 @@ def _read_start_mark(text: str) -> str | None:
     return "number" if found.group("number") else (found.group("word") or found.group("open"))[0]
 
 
-def _list_foreign(text: str) -> set[str]:
+def list_foreign(text: str) -> set[str]:
     """한국어도 영어도 아닌 글자들(한자 · 가나 · 키릴) — 원문에 병기한 한자는 부르는 쪽이 뺀다."""
     return {char for char in set(text) if unicodedata.category(char).startswith("L") and unicodedata.name(char, "").startswith(_FOREIGN_SCRIPTS)}
 

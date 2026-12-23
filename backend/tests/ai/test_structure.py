@@ -63,11 +63,11 @@ def test_no_outside_model_sdk_in_the_code_or_the_requirements() -> None:
     assert (leaks, listed) == ([], []), "outside models, SDKs and MCP never enter this repo (only the company model through app/ai/client.py)"
 
 
-def test_the_prompts_are_the_two_files_the_contract_names() -> None:
-    assert sorted(path.name for path in (APP / "ai" / "prompts").iterdir()) == ["check.md", "translate.md"]
+def test_the_prompts_are_the_files_that_have_a_version() -> None:
+    assert sorted(path.name for path in (APP / "ai" / "prompts").iterdir()) == ["check.md", "correct.md", "terms.md", "translate.md"] == sorted(f"{name}.md" for name in llm.PROMPT_VERSIONS)
 
 
-PROMPT_PRINTS = {("translate", 2): "2d8c23fb585b", ("check", 2): "4420ad7771de"}  # (파일, 판) → 글의 지문
+PROMPT_PRINTS = {("translate", 2): "2d8c23fb585b", ("check", 2): "4420ad7771de", ("correct", 1): "8c3ae8c45775", ("terms", 1): "a6a484dd8b01"}  # (파일, 판) → 글의 지문
 
 
 def test_a_changed_prompt_gets_a_new_version() -> None:
@@ -77,11 +77,11 @@ def test_a_changed_prompt_gets_a_new_version() -> None:
     assert prints == PROMPT_PRINTS, "a prompt changed — raise its number in app/ai/llm.py PROMPT_VERSIONS and write the new print here"
 
 
-PURE_MODULES = ("segments", "replies", "targets", "payloads", "insert", "check_replies")
+PURE_MODULES = ("segments", "replies", "targets", "payloads", "insert", "check_replies", "help_payloads", "help_replies")
 PURE_IMPORTS = (
-    "app.dialect", "app.pairs.check", "app.pairs.numbers", "app.pairs.units", "app.pairs.verdicts", "app.pairs.wrong_lang", "app.templates.numbering", "app.templates.rules",
-    "app.text_input", "app.pdf.glyphs", "markdown_it", *(f"app.ai.{name}" for name in PURE_MODULES),
-)
+    "app.dialect", "app.pairs.check", "app.pairs.numbers", "app.pairs.units", "app.pairs.verdicts", "app.pairs.wrong_lang", "app.pairs.excerpts", "app.pairs.facts",
+    "app.templates.numbering", "app.templates.rules", "app.text_input", "app.pdf.glyphs", "app.checks.report_schemas", "markdown_it", *(f"app.ai.{name}" for name in PURE_MODULES),
+)  # report_schemas는 보고서의 꼴일 뿐이다 — 도움은 이미 낸 보고서에서 물을 것을 고른다
 
 
 def test_choosing_checking_and_inserting_drafts_stay_pure() -> None:

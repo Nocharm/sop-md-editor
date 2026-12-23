@@ -67,6 +67,35 @@ export interface SettleDraftsResult {
   state: AiState;
 }
 
+/** 모델에게 답을 받지 못한 까닭 — 문구는 rule.ai_unavailable.<까닭> */
+export type AiFailure = "timeout" | "refused" | "bad_reply";
+
+/** 점검 보고서의 도움 — 제안만 한다. 하나를 못 받았으면 failed에 그 까닭이 있고 나머지는 들어 있다 */
+export interface ReportHelp {
+  summary: { ko: string; en: string } | null; // 어디에 어떤 할 일이 몰려 있는지 한두 문장 — 글로만 그린다
+  fixes: ReportFix[]; // 열둘까지, 문단마다 하나 — 앱이 얹어 보고 알린 문제가 사라진 것만
+  terms: ReportTerm[]; // 여섯까지
+  failed: AiFailure | null;
+}
+
+/** 한 문단의 수정안 — hash · partner_hash · texts를 그대로 savePieces(api-report.ts)에 보낸다 */
+export interface ReportFix {
+  block_id: string;
+  lang: DocLang; // 고칠 쪽
+  hash: string;
+  partner_hash: string;
+  note: { ko: string; en: string }; // 까닭 한 문장 — 모델이 그 언어로 쓰지 않았으면 ""
+  before: string[]; // 그 쪽 문단의 글 조각 모두(지금 글)
+  texts: string[]; // 고친 뒤의 조각 모두 — 바뀐 것은 before와 다른 자리다
+}
+
+/** 한 문서에서 두 가지 넘게 옮긴 용어 */
+export interface ReportTerm {
+  ko: string;
+  en: string[]; // 많이 쓴 것부터
+  places: { block_id: string; en: string; number: string }[]; // 그 용어가 선 문단과 거기서 쓴 이름, 조항 번호 — 스물까지
+}
+
 function buildInit(method: "POST" | "PATCH", body: unknown, signal?: AbortSignal): RequestInit {
   return { method, body: JSON.stringify(body), signal };
 }
@@ -83,6 +112,11 @@ export function draftBatch(revisionId: number, input: DraftBatchInput, signal: A
 /** 거절은 draftBatch와 같고 403 not_allowed(그 판의 작성자도 관리자도 아님) */
 export function checkBatch(revisionId: number, blockIds: string[], signal: AbortSignal): Promise<AiRunResult> {
   return apiFetch<AiRunResult>(`/api/ai/revisions/${revisionId}/check`, buildInit("POST", { block_ids: blockIds }, signal));
+}
+
+/** 점검 보고서의 도움을 묻는다 — 모델에 두 번 물어 1~2분 걸린다. 거절은 checkBatch와 같고, ai_unavailable은 물은 것이 모두 안 됐을 때만 */
+export function askReportHelp(revisionId: number, signal: AbortSignal): Promise<ReportHelp> {
+  return apiFetch<ReportHelp>(`/api/ai/revisions/${revisionId}/report`, { method: "POST", signal });
 }
 
 /** "문제없음"과 그 취소 — 404 pair_check_not_found(그사이 글이 바뀌어 결과가 없다 — 다시 읽는다), 403 not_allowed. AI가 꺼져도 된다 */
