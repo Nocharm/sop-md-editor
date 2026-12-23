@@ -17,6 +17,8 @@ const SEVERITY_CLASS: Record<Issue["severity"], string> = {
   suspect: "border-dashed border-ink-2 text-ink-2", // 점선 — 막음 · 경고와 색이 아니라 모양으로 가른다
 };
 
+const FIX_LABELS: Partial<Record<string, string>> = { ai_draft: "check-panel.confirm", pair_missing: "check-panel.copy" }; // 고침이 하는 일이 "고치기"가 아닌 코드 — 단추가 무엇을 하는지 스스로 말하게
+
 interface CheckPanelProps {
   id?: string;
   checks: readonly Issue[];
@@ -71,7 +73,7 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }:
               ) : null}
               {canFix && issue.fix.length > 0 && asked !== issue ? (
                 <Button data-testid={`check-fix-${index}`} onClick={() => (readLostText(issue) ? setAsked(issue) : onFix(issue))} className="shrink-0">
-                  {t(issue.code === "ai_draft" ? "check-panel.confirm" : "check-panel.fix")}
+                  {t(FIX_LABELS[issue.code] ?? "check-panel.fix")}
                 </Button>
               ) : null}
               {canFix && asked === issue ? (

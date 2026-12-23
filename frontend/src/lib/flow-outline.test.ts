@@ -24,6 +24,6 @@ describe("describeFlowchart", () => {
 
   it("keeps line breaks visible and tells boxes without text, or with the same text, apart", () => {
     const graph = makeGraph([makeBox("a", { text: "칭량\n기록" }), makeBox("b", { text: "" }), makeBox("c", { text: "칭량\n기록" })], [makeArrow("a", "c", "다시\n한 번"), makeArrow("c", "b")]);
-    expect(describeFlowchart(graph, t).split("\n")).toEqual(["1. 처리: 칭량 / 기록", "   → 3. 칭량 / 기록 (다시 / 한 번)", "2. 처리: (글 없음)", "3. 처리: 칭량 / 기록", "   → 2. (글 없음)"]);
+    expect(describeFlowchart(graph, t).split("\n")).toEqual(["1. 처리: 칭량 / 기록", "   → 3. 칭량 / 기록 (다시 / 한 번)", "2. 처리: (텍스트 없음)", "3. 처리: 칭량 / 기록", "   → 2. (텍스트 없음)"]);
   });
 });

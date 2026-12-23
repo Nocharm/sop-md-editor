@@ -167,7 +167,7 @@ describe("asking for the translation check", () => {
     await openPage(server);
     expect(readTestId("pairs-suspect-note-0")).toBe("뜻이 반대입니다.");
     expect(readTestId("pairs-suspect-dismiss-0")).toBe("문제없음");
-    expect(readTestId("pairs-ai-check-summary")).toBe("의심 1 · AI가 본 짝 1 · 안 본 짝 0");
+    expect(readTestId("pairs-ai-check-summary")).toBe("AI 의심 1 · 점검 완료 1 · 미점검 0");
   });
 
   it("stops and cuts the requests, and the pairs not asked stay unseen", async () => {

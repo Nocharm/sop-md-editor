@@ -62,7 +62,7 @@ describe("describeReportItem", () => {
 
   it("names the language that was not put in", () => {
     const item = { code: "lang_left_out", level: "note", lang: "en", block_id: null, line: null, text: "", count: 1 } as const;
-    expect(describeReportItem(item, speak("ko"))).toBe("이번 Word의 영문은 넣지 않았습니다.");
+    expect(describeReportItem(item, speak("ko"))).toBe("이번 Word 파일의 영문 내용은 가져오지 않았습니다.");
     expect(describeReportItem({ ...item, lang: "ko" }, speak("en"))).toBe("The Korean text of this Word file was not put in.");
   });
 

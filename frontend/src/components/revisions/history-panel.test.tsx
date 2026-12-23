@@ -110,7 +110,7 @@ describe("HistoryPanel — lists", () => {
     expect(readTestId("history-event-1")).toContain("Accepted a suggested change · English");
     expect(findTestId("history-event-comment-1").getAttribute("href")).toBe("/documents/3/revisions/7/review?lang=en&thread=31");
     expect(readTestId("history-event-2")).toContain("Undid an accepted change · English");
-    expect(readTestId("history-event-3")).toContain("Frozen · Comments left open: 2");
+    expect(readTestId("history-event-3")).toContain("Revision confirmed · Comments left open: 2");
     expect(readTestId("history-event-4")).toContain("Review round · R3writer.one"); // 모르는 일은 번호만 — 내부 이름을 보이지 않는다
   });
 

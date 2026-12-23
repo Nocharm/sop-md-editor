@@ -50,12 +50,12 @@ describe("ReviewRequests", () => {
 
     const [first, late, done] = [5, 6, 7].map((id) => findTestId(`review-request-${id}`));
     expect(first.getAttribute("href")).toBe("/documents/9/revisions/5/review?lang=ko");
-    expect(first.parentElement?.textContent).toBe("칭량 SOPSOP-QA-001Rev. 4 · R1정민서 님이 부탁12-30까지 · 8일 남음");
+    expect(first.parentElement?.textContent).toBe("칭량 SOPSOP-QA-001Rev. 4 · R1정민서 님이 요청12-30까지 · 8일 남음");
     expect(late.getAttribute("href")).toBe("/documents/10/revisions/6/review?lang=en");
     expect(late.parentElement?.textContent).toContain("12-20까지 · 2일 지남");
     expect(late.parentElement?.querySelector(".text-warn")?.textContent).toBe("12-20까지 · 2일 지남");
     expect(done.dataset.done).toBe("true");
-    expect(done.parentElement?.textContent).toContain("검토 끝오늘까지");
+    expect(done.parentElement?.textContent).toContain("검토 완료오늘까지");
   });
 
   it("takes no room when nothing is asked of me", async () => {

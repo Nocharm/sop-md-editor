@@ -60,7 +60,7 @@ describe("RoundDialog — a new round", () => {
     window.localStorage.setItem("smde.lang", "ko");
     const round = makeRound({ no: 2 });
     const { fetchMock, handlers } = await mountDialog({ [findPeople("lee")]: () => json(200, [LEE]), [CREATE]: () => json(201, round) });
-    expect(findTestId("round-dialog").querySelector("h2")?.textContent).toBe("검토 부탁 · R2");
+    expect(findTestId("round-dialog").querySelector("h2")?.textContent).toBe("검토 요청 · R2");
     expect(findTestId<HTMLTextAreaElement>("round-message").value).toBe(MESSAGES.ko["review.mail-message-default"]);
     expect(findTestId<HTMLInputElement>("round-due").min).toBe("2026-12-22");
 

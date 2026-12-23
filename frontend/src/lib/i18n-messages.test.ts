@@ -20,7 +20,7 @@ describe("MESSAGES", () => {
 
   it("keeps 확인 for what a person does — the progress of the AI translation check says that the AI looked", () => {
     // "확인 15 / 15"은 사람이 초안을 확인한 수로 읽혔다(이 화면의 확인은 초안 확인이다)
-    expect(MESSAGES.ko["pairs.ai.progress.check"]).toBe("AI가 봄 {done} / {total}");
+    expect(MESSAGES.ko["pairs.ai.progress.check"]).toBe("점검 {done} / {total}");
     expect(MESSAGES.ko["pairs.ai.progress.check"]).not.toContain("확인");
   });
 

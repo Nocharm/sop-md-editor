@@ -52,7 +52,7 @@ describe("AiTab status", () => {
     await renderUi(<AiTab />);
     expect(findTestId("ai-state").getAttribute("data-on")).toBe("false");
     expect(readTestId("ai-state")).toContain("AI_ENABLED=true");
-    expect(readTestId("ai-state")).toContain("setup-once.md");
+    expect(readTestId("ai-state")).toContain("AI_BASE_URL and AI_MODEL in the server .env");
     expect(readTestId("ai-models-empty")).toContain("not read");
     expect(readTestId("ai-models-empty")).not.toContain("No model name");
     expect(hasTestId("ai-uses-empty")).toBe(true);

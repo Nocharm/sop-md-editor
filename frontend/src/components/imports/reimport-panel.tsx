@@ -49,7 +49,7 @@ export function ReimportPanel({ target, langs }: ReimportPanelProps) {
         {target.kept_langs.map((lang) => (
           <li key={lang} data-testid={`reimport-source-${lang}`} data-change="kept" className="text-warn">
             {t("imports.reimport.kept", { lang: t(`lang.${lang}`) })}
-            {target.broken_pairs > 0 ? ` — ${t("imports.reimport.broken-pairs", { count: target.broken_pairs })}` : null}
+            {target.broken_pairs > 0 ? ` · ${t("imports.reimport.broken-pairs", { count: target.broken_pairs })}` : null}
           </li>
         ))}
       </ul>

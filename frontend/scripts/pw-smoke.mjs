@@ -325,7 +325,7 @@ async function step5ReadOnlyOtherUser() {
   assert(/Only the author/.test(reason), "unexpected read-only reason: " + reason);
   assert(await byId(page, "insert-why").isDisabled(), "the insert toolbar is still enabled");
   assert(await byId(page, "renumber-run").isDisabled(), "Renumber is still enabled");
-  assert((await byId(page, "revision-action-freeze").count()) === 0, "a non-author is offered Freeze");
+  assert((await byId(page, "revision-action-freeze").count()) === 0, "a non-author is offered Confirm revision");
   assert((await readEditorText(page)).includes(TEAM_MARK), "the read-only view does not show the saved source");
   await shoot(page, "5a-read-only-view");
   await context.close();
@@ -388,7 +388,7 @@ async function step7FreezePublishNextCompare() {
   await byId(page, "editor-source").waitFor();
   await waitAttribute(page, "editor-save-status", "data-state", "readonly");
   const frozenReason = await byId(page, "editor-readonly-reason").innerText();
-  assert(/Frozen/.test(frozenReason), "unexpected frozen reason: " + frozenReason);
+  assert(/Confirmed/.test(frozenReason), "unexpected frozen reason: " + frozenReason);
   assert(await byId(page, "insert-why").isDisabled(), "the insert toolbar is enabled on a frozen revision");
 
   await byId(page, "revision-action-publish").click();

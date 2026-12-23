@@ -155,7 +155,7 @@ describe("ImportScreen — importing into a revision again", () => {
     window.localStorage.setItem("smde.lang", "ko");
     await mountOneLanguage(oneLanguage[0]).view;
     await clickTestId("import-apply");
-    expect([readTestId("reimport-new-lang-leave-out"), readTestId("reimport-new-lang-add")]).toEqual(["국문만 바꾸기", "영문도 더하기"]);
+    expect([readTestId("reimport-new-lang-leave-out"), readTestId("reimport-new-lang-add")]).toEqual(["국문만 바꾸기", "영문도 추가"]);
     expect(findTestId<HTMLSelectElement>("import-layout-select").options[0].text).toBe("한 언어: 국문");
   });
 
