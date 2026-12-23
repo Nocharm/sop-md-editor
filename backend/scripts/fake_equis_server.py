@@ -57,6 +57,7 @@ CALIBRATION = ("SOP-QA-0044", "910044", "계측기 교정 관리", "품질보증
 MEDIUM = ("SOP-PR-0031", "910031", "배지 조제", "생산1팀")
 PH_METER = ("WI-QA-0203", "910203", "pH 측정기 사용", "품질보증1팀")
 DEVIATION = ("SOP-QA-0012", "910012", "일탈 관리", "품질보증1팀")
+CLEANING = ("SOP-QA-0052", "910052", "세척액 조제", "품질보증1팀")  # 이 앱에는 없는 문서 — 새 문서 화면에서 번호로 칸을 채워 보는 데 쓴다
 
 
 def _build_rows(*, is_approved: bool) -> list[Row]:
@@ -72,6 +73,7 @@ def _build_rows(*, is_approved: bool) -> list[Row]:
         _build_row(MEDIUM, "2.0", "Effective", "2026-12-03", "2026-12-10", is_latest=True),
         _build_row(PH_METER, "2.0", "Effective", "2026-11-20", "2026-11-27", is_latest=True),
         _build_row(DEVIATION, "3.0", "Effective", "2026-11-12", "2026-11-20", is_latest=True),
+        _build_row(CLEANING, "1.0", "Effective", "2025-06-09", "2025-06-16", is_latest=True),
     ]
 
 
