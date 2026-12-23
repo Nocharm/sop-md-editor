@@ -11,6 +11,7 @@ import re
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 from app.dialect.link_labels import find_label_number
 from app.dialect.units import UNIT_RE, WEAK_UNIT_RE
@@ -228,6 +229,7 @@ def _cut_sentence(text: str, start: int, end: int) -> str:
     return text[stops[-1] if stops else low : stop.start() if stop is not None else high]
 
 
+@lru_cache(maxsize=8)  # 표의 한 줄은 그 줄의 글줄마다 다시 묻는다 — 칸 하나에 문단이 수백 개인 단계 표에서 줄 수만큼 되풀이하지 않게
 def _names_other_document(text: str, doc_no: str) -> bool:
     return _OTHER_DOCUMENT_RE.search(text.replace(doc_no, "") if doc_no else text) is not None
 
