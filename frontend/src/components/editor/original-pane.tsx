@@ -7,36 +7,47 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
-import { fetchOriginalMarks } from "@/lib/api-original";
+import { fetchAllMarks } from "@/lib/api-original";
 import type { BlockInfo } from "@/lib/api-preview";
 import { useT } from "@/lib/i18n";
-import { findBlock, findPlace, type OriginalMarks } from "@/lib/original-model";
-import { FRAME_HTML, FRAME_SANDBOX, type DrawnOriginal, type OriginalTarget, type PressedPlace } from "@/lib/original-render";
+import { findBlock, findOwnParagraph, findPlace, listBlockIds } from "@/lib/original-model";
+import { findScroller, FRAME_HTML, FRAME_SANDBOX, measureParagraphTop, type DrawnOriginal, type OriginalTarget, type PressedPlace } from "@/lib/original-render";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useCompareFollow } from "@/lib/use-compare-follow";
 import { useOriginalFrame } from "@/lib/use-original-frame";
 import { useOriginalView } from "@/lib/use-original-view";
-
-function listIds(blocks: readonly BlockInfo[]): string[] {
-  return blocks.flatMap(({ id }) => (id === null ? [] : [id]));
-}
-
-async function loadMarks(importId: number): Promise<OriginalMarks> {
-  const [en, ko] = await Promise.all([fetchOriginalMarks(importId, "en"), fetchOriginalMarks(importId, "ko")]);
-  return { en, ko };
-}
 
 interface OriginalFrameProps {
   original: DrawnOriginal;
   isActive: boolean;
   target: OriginalTarget | null;
   onPress: (place: PressedPlace) => void;
+  beside: HTMLElement | null; // 나란히 선 미리보기 — 크게 대조일 때만
+  findParagraph: (blockId: string) => number | null;
 }
 
-function OriginalFrame({ original, isActive, target, onPress }: OriginalFrameProps) {
+function OriginalFrame({ original, isActive, target, onPress, beside, findParagraph }: OriginalFrameProps) {
   const t = useT();
   const [doc, setDoc] = useState<Document | null>(null);
   const labels = { shape: t("original.shape"), picture: t("original.picture"), altered: t("original.altered"), redrawn: t("original.redrawn") };
-  useOriginalFrame({ doc, original, isActive, target, onPress, labels });
+  const moveTo = useOriginalFrame({ doc, original, isActive, target, onPress: handlePress, labels });
+  const holdStill = useCompareFollow({
+    preview: isActive ? beside : null,
+    scroller: doc && findScroller(doc),
+    events: doc,
+    moveOriginal: moveTo,
+    findTop: (blockId) => {
+      const paragraph = findParagraph(blockId);
+      return doc && paragraph !== null ? measureParagraphTop(doc, paragraph) : null;
+    },
+    markKey: target && String(target.paragraph),
+  });
+
+  function handlePress(place: PressedPlace) {
+    holdStill();
+    onPress(place);
+  }
+
   return (
     <iframe
       data-testid="original-frame"
@@ -56,17 +67,18 @@ interface OriginalPaneProps {
   cursorBlockId: string | null;
   readBlocks: () => BlockInfo[];
   onSelectLine: (line: number) => void; // 원문의 그 줄로
+  beside: HTMLElement | null; // 나란히 선 미리보기의 굴림 칸 — 크게 대조일 때만
 }
 
-export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBlocks, onSelectLine }: OriginalPaneProps) {
+export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBlocks, onSelectLine, beside }: OriginalPaneProps) {
   const t = useT();
   const { original, isPlain, error, retry } = useOriginalView(importId, isActive);
-  const marks = useApiResource(String(importId), () => loadMarks(importId));
+  const marks = useApiResource(String(importId), () => fetchAllMarks(importId));
 
   function findTarget(): OriginalTarget | null {
     if (!marks.data || cursorBlockId === null) return null;
     const blocks = readBlocks();
-    const place = findPlace(marks.data, lang, listIds(blocks), cursorBlockId);
+    const place = findPlace(marks.data, lang, listBlockIds(blocks), cursorBlockId);
     if (!place) return null;
     const isTable = blocks.find(({ id }) => id === place.blockId)?.kind === "table";
     return { paragraph: place.paragraph, isTable, note: place.blockId === cursorBlockId ? null : t("original.near") };
@@ -74,7 +86,7 @@ export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBloc
 
   function handlePress({ paragraph, inner }: PressedPlace) {
     const blocks = readBlocks();
-    const blockId = marks.data && findBlock(marks.data, lang, listIds(blocks), paragraph, inner);
+    const blockId = marks.data && findBlock(marks.data, lang, listBlockIds(blocks), paragraph, inner);
     const block = blocks.find(({ id }) => id !== null && id === blockId);
     if (block) onSelectLine(block.line_start);
   }
@@ -108,7 +120,15 @@ export function OriginalPane({ importId, lang, isActive, cursorBlockId, readBloc
       ) : null}
       {original ? (
         <div className="min-h-0 flex-1">
-          <OriginalFrame key={importId} original={original} isActive={isActive} target={findTarget()} onPress={handlePress} />
+          <OriginalFrame
+            key={importId}
+            original={original}
+            isActive={isActive}
+            target={findTarget()}
+            onPress={handlePress}
+            beside={beside}
+            findParagraph={(blockId) => marks.data && findOwnParagraph(marks.data, lang, blockId)}
+          />
         </div>
       ) : (
         <p data-testid="original-loading" className="text-sm text-ink-3">

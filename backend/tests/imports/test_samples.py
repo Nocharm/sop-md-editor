@@ -5,6 +5,7 @@
 """
 
 import itertools
+import json
 import re
 import struct
 from collections import Counter
@@ -17,6 +18,7 @@ from app.word.text import iter_paragraphs, read_raw
 from app.word.types import Paragraph
 from scripts import make_import_samples as samples
 from tests.imports import call, choose_icons, create_document, read_import, refuse_code, upload
+from tests.imports import print_sample
 from tests.imports.test_choices import read_source
 from tests.imports.test_import_flow import list_preview_checks
 from tests.media import post_icon
@@ -151,6 +153,11 @@ def test_the_paper_has_the_words_of_the_word_file_page_by_page() -> None:
     assert body[at:] == ""
     starts = [page.replace(head, "").removeprefix("SYNTHETIC-CONFIDENTIAL") for page, head in zip(pages, heads, strict=True)]
     assert [next(mark for mark in ("5.1.2", "4", "1", samples.SOP_NO) if start.startswith(mark)) for start in starts] == [samples.SOP_NO, "4", "5.1.2", "1", "4", "5.1.2"]
+
+
+def test_the_screen_is_tested_with_this_very_paper() -> None:
+    kept = json.loads(print_sample.SAMPLE_PATH.read_text(encoding="utf-8"))
+    assert print_sample.unpack_sample(kept) == print_sample.unpack_sample(print_sample.build_sample()), print_sample.REGENERATE
 
 
 def test_the_files_are_the_same_bytes_every_time(tmp_path: Path) -> None:

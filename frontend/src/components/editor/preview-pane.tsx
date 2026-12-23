@@ -3,7 +3,7 @@
 "use client";
 
 import type { EditorView } from "@codemirror/view";
-import { useMemo, useRef, useState, type MouseEvent } from "react";
+import { useImperativeHandle, useMemo, useRef, useState, type MouseEvent, type Ref } from "react";
 
 import { SelectionToolbar, TOOLBAR_SIZE } from "@/components/review/selection-toolbar";
 import { describeApiError } from "@/lib/api";
@@ -40,6 +40,7 @@ interface PreviewPaneProps {
   mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
   onOpenFlowchart?: ((line: number) => void) | null; // 두 번 누른 흐름도의 줄 — 없으면(읽기 전용) 두 번 누름은 여느 글처럼 낱말을 고른다
+  rootRef?: Ref<HTMLDivElement | null>; // 굴림 칸 — 크게 대조가 원본과 굴림을 맞추고 문단을 표시한다
 }
 
 export function PreviewPane({
@@ -54,9 +55,11 @@ export function PreviewPane({
   mediaLoader,
   onSelectLine,
   onOpenFlowchart = null,
+  rootRef,
 }: PreviewPaneProps) {
   const t = useT();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useImperativeHandle<HTMLDivElement | null, HTMLDivElement | null>(rootRef, () => root, [root]);
   const [picked, setPicked] = useState<PickedText | null>(null);
   // 첫 누름이 닿은 흐름도 — 첫 누름에 원문이 그 줄로 굴러 미리보기도 따라 움직이므로, 둘째 누름 때 손 밑에 있는 것으로 정하면 다른 블록이 된다
   const pressedFlowchart = useRef<HTMLElement | null>(null);

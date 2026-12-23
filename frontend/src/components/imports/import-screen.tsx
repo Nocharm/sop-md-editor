@@ -44,12 +44,14 @@ import {
   type HeadField,
   type IconDraft,
 } from "@/lib/import-model";
+import { PickedFileReadError } from "@/lib/picked-file";
 import { isAnswerLost } from "@/lib/review-errors";
 import { useApiResource } from "@/lib/use-api-resource";
 import type { ImportFocus } from "@/lib/use-import-focus";
 import { useImportDraft } from "@/lib/use-import-draft";
 import { useImportImages } from "@/lib/use-import-images";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
+import { usePrintFailure } from "@/lib/use-print-failure";
 
 import { CopyCounts } from "./copy-counts";
 import { IconChoices } from "./icon-choices";
@@ -91,6 +93,7 @@ export function ImportScreen({ importId }: { importId: number }) {
 
   const showView = (next: ImportView) => kept.update(() => next);
   const images = useImportImages(importId, view?.images ?? [], showView);
+  const printFailure = usePrintFailure(importId); // 함께 고른 출력물 PDF를 올리지 못하고 넘어왔다 — 들여오기는 그대로 이어진다
 
   // 서버가 하지 않았다고 말한 것이 아니면(답이 끊김) 이미 됐을 수 있다 — 다시 읽어 보인다
   function handleActionError(error: unknown) {
@@ -255,8 +258,22 @@ export function ImportScreen({ importId }: { importId: number }) {
         testId="import-header"
         crumbs={crumbs}
         title={t(target ? "imports.reimport.title" : "imports.title")}
-        meta={view ? <span data-testid="import-file-name" className="[overflow-wrap:anywhere]">{t("imports.page.meta", { name: view.file_name, size: formatFileSize(view.size) })}</span> : null}
+        meta={
+          view ? (
+            <>
+              <span data-testid="import-file-name" className="[overflow-wrap:anywhere]">{t("imports.page.meta", { name: view.file_name, size: formatFileSize(view.size) })}</span>
+              {view.print ? (
+                <span data-testid="import-print-name" className="[overflow-wrap:anywhere]">{t("imports.page.print", { name: view.print.name, size: formatFileSize(view.print.size) })}</span>
+              ) : null}
+            </>
+          ) : null
+        }
       />
+      {printFailure ? (
+        <p data-testid="import-print-failed" role="status" className="text-sm text-warn">
+          {t("imports.upload.print-failed", { reason: printFailure instanceof PickedFileReadError ? t("imports.upload.read-failed") : describeApiError(printFailure, t) })}
+        </p>
+      ) : null}
       {view?.state === "read" ? (
         <p data-testid="import-return-note" className="-mt-2 text-xs text-ink-3">
           {t("imports.page.reading-note")}

@@ -69,7 +69,7 @@ describe("RevisionList — revision buttons", () => {
 });
 
 describe("RevisionList — imported from Word", () => {
-  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 1, has_file: true, actions: ["confirm" as const] };
+  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 1, has_file: true, print: null, actions: ["confirm" as const] };
 
   it("marks only a draft that still has to be compared with the original", async () => {
     await mountList([{ ...makeRevision(3, "draft"), imported: IMPORTED }, { ...makeRevision(2, "frozen"), imported: IMPORTED }, { ...makeRevision(1, "draft"), imported: { ...IMPORTED, is_confirmed: true } }], AUTHOR);

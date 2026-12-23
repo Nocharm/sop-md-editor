@@ -57,6 +57,7 @@ interface PaneState {
   isMounted: boolean;
   cursorBlockId: string | null;
   lang: DocLang;
+  beside: HTMLElement | null;
 }
 
 async function mountPane(routes: Parameters<typeof stubApi>[0] = {}, given: Partial<PaneState> = {}) {
@@ -64,7 +65,7 @@ async function mountPane(routes: Parameters<typeof stubApi>[0] = {}, given: Part
   const onSelectLine = vi.fn<(line: number) => void>();
   let patch: (next: Partial<PaneState>) => void = () => {};
   function Host() {
-    const [state, setState] = useState<PaneState>({ isActive: true, isMounted: true, cursorBlockId: null, lang: "ko", ...given });
+    const [state, setState] = useState<PaneState>({ isActive: true, isMounted: true, cursorBlockId: null, lang: "ko", beside: null, ...given });
     patch = (next) => setState((current) => ({ ...current, ...next }));
     const { isMounted, ...props } = state;
     return isMounted ? <OriginalPane importId={5} readBlocks={() => BLOCKS} onSelectLine={onSelectLine} {...props} /> : null;
@@ -343,6 +344,62 @@ describe("OriginalPane — following the cursor", () => {
     doc.documentElement.scrollTop = 0; // 숨은 동안 브라우저가 되돌렸다
     await update({ isActive: true, cursorBlockId: "b-step" });
     expect(doc.documentElement.scrollTop).toBe(70);
+  });
+});
+
+describe("OriginalPane — beside the preview", () => {
+  /** 나란히 선 미리보기 — 블록은 위에서 40px마다 하나씩, 그 원본은 문단 번호 × 100px */
+  function makePreview(): HTMLElement {
+    const preview = document.createElement("div");
+    for (const [index, { id }] of BLOCKS.entries()) {
+      const block = document.createElement("p");
+      if (id !== null) block.dataset.blockId = id;
+      block.getBoundingClientRect = () => DOMRect.fromRect({ y: index * 40 - preview.scrollTop, width: 100, height: 20 });
+      preview.append(block);
+    }
+    preview.getBoundingClientRect = () => DOMRect.fromRect({ width: 100, height: 300 });
+    Object.defineProperties(preview, { clientHeight: { value: 30 }, scrollHeight: { value: 1_000 } });
+    return preview;
+  }
+
+  const scroll = (target: EventTarget) => act(async () => void target.dispatchEvent(new Event("scroll")));
+
+  it("keeps the two at the same paragraph, whichever is scrolled, and does not answer its own scroll", async () => {
+    installLayout();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const preview = makePreview();
+    await mountPane({}, { beside: preview });
+    giveHeight();
+    const doc = getFrameDoc();
+    Object.defineProperty(doc.documentElement, "scrollHeight", { configurable: true, value: 50_000 });
+    now += 1_000;
+    preview.scrollTop = 80; // b-step
+    await scroll(preview);
+    expect(doc.documentElement.scrollTop).toBe(STEP * ROW_HEIGHT);
+    await scroll(doc); // 브라우저가 알리는 메아리
+    expect(preview.scrollTop).toBe(80);
+    doc.documentElement.scrollTop = PURPOSE * ROW_HEIGHT;
+    await scroll(doc);
+    expect(preview.scrollTop).toBe(0);
+  });
+
+  it("stands still for a moment after a press, while the other side brings the paragraph into view", async () => {
+    installLayout();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const preview = makePreview();
+    await mountPane({}, { beside: preview });
+    giveHeight();
+    const doc = getFrameDoc();
+    now += 1_000;
+    await press("2.2실행");
+    preview.scrollTop = 80;
+    await scroll(preview);
+    expect(doc.documentElement.scrollTop).toBe(0);
+    now += 501;
+    await scroll(preview);
+    expect(doc.documentElement.scrollTop).toBe(STEP * ROW_HEIGHT);
   });
 });
 

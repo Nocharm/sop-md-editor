@@ -310,6 +310,17 @@ function findTarget(doc: Document, { paragraph, isTable }: OriginalTarget): HTML
   return own.closest<HTMLElement>(isBox ? "table" : `table.${SHAPE_CLASS}`) ?? own;
 }
 
+/** 틀의 굴림 칸 — 문서 전체가 굴러간다 */
+export function findScroller(doc: Document): Element {
+  return doc.scrollingElement ?? doc.documentElement;
+}
+
+/** 그 문단의 굴림 안 자리(px) — 감춰진 문단이면 그것을 품은 표나 행의 것. 없으면 null */
+export function measureParagraphTop(doc: Document, paragraph: number): number | null {
+  const element = findTarget(doc, { paragraph, isTable: false, note: null });
+  return element ? element.getBoundingClientRect().top + findScroller(doc).scrollTop : null;
+}
+
 /** 그 자리를 표시하고 돌려준다 — 앞의 표시는 거둔다 */
 export function markTarget(doc: Document, target: OriginalTarget | null): HTMLElement | null {
   for (const old of doc.querySelectorAll(`.${PICKED_CLASS}`)) {

@@ -1,5 +1,6 @@
 // 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n | 원래 Word]로 번갈아 보인다(D40 · D67 — 원래 Word는 들여온 판에만). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
 // 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨기기만 하며, 원래 Word는 처음 열 때 그린 뒤 보이지만 않게 한다(다시 그리면 몇 초다). 쓰던 답글 · 고치던 글 · 새 의견은 이 칸보다 위에서 받는다(side — 편집기가 언어 · version마다 새로 떠도 남게).
+// 크게 대조(isComparing, S14)면 두 칸 폭을 다 써서 원본을 왼쪽에, 미리보기를 오른쪽에 나란히 — 둘이 서로의 굴림을 따라가고 한쪽을 누르면 다른 쪽도 그 문단을 표시한다.
 // 새 의견은 세 길 — 미리보기에서 글을 골라, 커서가 든 문단 전체에, 문서 전체에.
 "use client";
 
@@ -20,13 +21,13 @@ import { buildThreadInput, type ComposeDraft } from "@/lib/review-model";
 import type { FlushResult } from "@/lib/use-autosave";
 import { useCursorBlock } from "@/lib/use-cursor-block";
 import type { EditorReview } from "@/lib/use-editor-review";
+import { useCompareMark } from "@/lib/use-compare-follow";
 import type { MediaLoader } from "@/lib/use-media-blobs";
 import { useOnEarlierAnswer } from "@/lib/use-on-earlier-answer";
 import type { UsePreviewResult } from "@/lib/use-preview";
 import type { SideWork } from "@/lib/use-side-work";
 
-import { OriginalDownload } from "./original-download";
-import { OriginalPane } from "./original-pane";
+import { OriginalSide } from "./original-side";
 import { PreviewPane } from "./preview-pane";
 
 const TAB_CLASS =
@@ -43,6 +44,7 @@ function describeDraft({ kind, anchor }: ComposeDraft, blocks: readonly BlockInf
 
 interface EditorSideProps {
   isShown: boolean; // 거짓이면 칸째 숨는다
+  isComparing: boolean; // 크게 대조 — 원문 칸을 가리고 이 칸이 두 칸 폭을 쓴다
   side: SideWork;
   review: EditorReview;
   openCount: number; // 이 언어의 열린 의견 수
@@ -56,10 +58,12 @@ interface EditorSideProps {
   onSelectLine: (line: number) => void; // 미리보기의 블록 → 원문 그 줄
   onOpenFlowchart: ((line: number) => void) | null; // 두 번 누른 흐름도 → 그리기 창, null이면 고칠 수 없다
   onEditRound: () => void; // 차수 창을 연다
+  onRevisionChanged: () => void; // 원본의 출력물을 올리거나 지웠다 — 판을 다시 읽는다
 }
 
 export function EditorSide({
   isShown,
+  isComparing,
   side,
   review,
   openCount,
@@ -73,6 +77,7 @@ export function EditorSide({
   onSelectLine,
   onOpenFlowchart,
   onEditRound,
+  onRevisionChanged,
 }: EditorSideProps) {
   const t = useT();
   const { showTab, cards, compose } = side;
@@ -81,10 +86,10 @@ export function EditorSide({
   const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const isThreads = tab === "threads";
   const isOriginal = tab === "original";
-  const [isOriginalOpened, setIsOriginalOpened] = useState(false);
-  if (isOriginal && !isOriginalOpened) setIsOriginalOpened(true);
+  const [previewRoot, setPreviewRoot] = useState<HTMLDivElement | null>(null);
   useOnEarlierAnswer(`${revisionId}-${lang}`, side.isSending, review.reload);
   const cursorBlockId = useCursorBlock(isShown && tab !== "preview" ? view : null, preview);
+  useCompareMark(isComparing ? previewRoot : null, preview.html, cursorBlockId);
   const actions = review.overview?.actions ?? [];
   const canComment = actions.includes("comment");
   const canSuggest = actions.includes("suggest");
@@ -132,7 +137,7 @@ export function EditorSide({
   ) : null;
 
   return (
-    <div className={isShown ? "flex min-h-0 min-w-0 flex-col gap-2" : "hidden"}>
+    <div className={isShown ? `flex min-h-0 min-w-0 flex-col gap-2 ${isComparing ? "[grid-area:1/1/2/-1]" : ""}` : "hidden"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div role="group" aria-label={t("review.side-toggle")} className="inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
           <button type="button" data-testid="editor-side-preview" aria-pressed={tab === "preview"} onClick={() => showTab("preview")} className={TAB_CLASS}>
@@ -167,27 +172,33 @@ export function EditorSide({
           </div>
         ) : null}
         {isOriginal && imported?.has_file ? (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <span className="text-xs text-ink-3">{t("original.hint")}</span>
-            <OriginalDownload importId={imported.import_id} />
-          </div>
+          <Button size="sm" data-testid="original-compare" className="ml-auto" onClick={() => side.setComparing(!isComparing)}>
+            {t(isComparing ? "original.compare-end" : "original.compare")}
+          </Button>
         ) : null}
       </div>
-      {/* 모두 한 칸에 겹친다 — 가려진 미리보기도 제 크기로 놓여 있어야 굴림을 맞춘다 */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] *:[grid-area:1/1]">
-        <PreviewPane
-          isHidden={!isShown}
-          isCovered={tab !== "preview"}
-          pick={canComment || canSuggest ? { canComment, canSuggest, isPaused: isPosting, onPick: startDraft } : null}
-          mediaLoader={mediaLoader}
-          html={preview.html}
-          pending={preview.pending}
-          isLoaded={preview.isLoaded}
-          error={preview.error}
-          view={view}
-          onSelectLine={onSelectLine}
-          onOpenFlowchart={onOpenFlowchart}
-        />
+      {/* 모두 한 칸에 겹친다 — 가려진 미리보기도 제 크기로 놓여 있어야 굴림을 맞춘다. 크게 대조면 원본이 앞 칸(좁은 창이면 윗줄), 미리보기가 뒤 칸 */}
+      <div
+        className={`grid min-h-0 flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isComparing ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)] *:[grid-area:1/1]"}`}
+      >
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+          {/* 원본의 보기 고르기 줄과 같은 높이 — 두 칸의 위 끝이 나란하게 */}
+          {isComparing ? <p className="flex h-7 shrink-0 items-center text-xs text-ink-3">{t("editor.preview")}</p> : null}
+          <PreviewPane
+            rootRef={setPreviewRoot}
+            isHidden={!isShown}
+            isCovered={tab !== "preview" && !isComparing}
+            pick={canComment || canSuggest ? { canComment, canSuggest, isPaused: isPosting, onPick: startDraft } : null}
+            mediaLoader={mediaLoader}
+            html={preview.html}
+            pending={preview.pending}
+            isLoaded={preview.isLoaded}
+            error={preview.error}
+            view={view}
+            onSelectLine={onSelectLine}
+            onOpenFlowchart={onOpenFlowchart}
+          />
+        </div>
         <div className={isThreads ? "min-h-0 min-w-0" : "hidden"}>
           <ThreadPanel
             threads={review.threads}
@@ -214,16 +225,21 @@ export function EditorSide({
             onRequest={review.sendRequest}
           />
         </div>
-        {imported && isOriginalOpened ? (
-          <div className={`min-h-0 min-w-0 ${isOriginal ? "" : "invisible"}`}>
+        {imported ? (
+          <div className={`min-h-0 min-w-0 ${isOriginal ? "" : "invisible"} ${isComparing ? "order-first" : ""}`}>
             {imported.has_file ? (
-              <OriginalPane
-                importId={imported.import_id}
+              <OriginalSide
+                key={imported.import_id}
+                imported={imported}
                 lang={lang}
                 isActive={isShown && isOriginal}
+                kind={side.originalKind}
+                onKind={side.showOriginal}
                 cursorBlockId={cursorBlockId}
                 readBlocks={preview.readBlocks}
                 onSelectLine={onSelectLine}
+                beside={isComparing ? previewRoot : null}
+                onChanged={onRevisionChanged}
               />
             ) : (
               <p data-testid="original-gone" className="text-sm text-ink-3">

@@ -288,6 +288,7 @@ export function SourceEditor({
     onNotDraft: onRevisionChanged,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
+  const isComparing = isSideShown && side.isComparing && side.tab === "original" && imported?.has_file === true; // 원본과 미리보기를 크게 — 원문 칸은 가려진 채 커서와 굴림의 축으로 남는다
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const mediaLoader = useMediaLoader();
@@ -703,7 +704,7 @@ export function SourceEditor({
       ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2">
         <InsertToolbar
-          disabled={isLocked || !view}
+          disabled={isLocked || !view || isComparing}
           canInsertImages={source.can_write}
           note={isReadOnly && insertNote?.kind === "uploading" ? { kind: "readonly" } : insertNote} // 잠깐 잠긴 것이 아니면 다 올라가도 넣을 곳이 없다
           onInsert={(item) => {
@@ -723,7 +724,7 @@ export function SourceEditor({
             {t("editor.renumber")}
           </Button>
           {/* 끄면 오른쪽 칸을 숨기기만 한다 — 미리보기 계산 · 검사 · 표 자리는 계속 돌고, 쓰던 의견도 남는다 */}
-          <Button data-testid="preview-toggle" aria-pressed={isSideShown} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsSideShown((isShown) => !isShown)}>
+          <Button data-testid="preview-toggle" aria-pressed={isSideShown} disabled={isComparing} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsSideShown((isShown) => !isShown)}>
             {t("review.side-toggle")}
           </Button>
         </div>
@@ -755,7 +756,7 @@ export function SourceEditor({
       <div
         className={`relative mb-10 grid min-h-[16rem] flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isSideShown ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
       >
-        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+        <div className={`flex min-h-0 min-w-0 flex-col gap-2 ${isComparing ? "invisible [grid-area:1/1]" : ""}`}>
           {/* 오른쪽 칸 머리와 같은 높이 — 두 칸의 위 끝이 나란해야 굴림 맞춘 줄이 나란히 선다 */}
           {isSideShown ? <p className="flex h-7 items-center text-xs text-ink-3">{t("editor.source")}</p> : null}
           <div className="min-h-0 flex-1">
@@ -772,6 +773,7 @@ export function SourceEditor({
         </div>
         <EditorSide
           isShown={isSideShown}
+          isComparing={isComparing}
           side={side}
           review={review}
           openCount={openCount}
@@ -785,8 +787,9 @@ export function SourceEditor({
           onSelectLine={moveCursorToLine}
           onOpenFlowchart={isLocked || !view ? null : (line) => opening.openFlowchartAt(view, line)}
           onEditRound={() => setRoundDialog({ round: review.round })}
+          onRevisionChanged={onRevisionChanged}
         />
-        {isReadOnly ? <StateMark state={revisionState} /> : null}
+        {isReadOnly && !isComparing ? <StateMark state={revisionState} /> : null}
       </div>
       {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
       {isReimporting && revision.reimport ? <ReimportModal revisionId={revisionId} mode={revision.reimport} onClose={() => setIsReimporting(false)} /> : null}
