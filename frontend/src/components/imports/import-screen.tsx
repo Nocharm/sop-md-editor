@@ -26,11 +26,9 @@ import {
   type ReimportTarget,
   type ReportItem,
 } from "@/lib/api-imports";
-import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import {
-  buildCountsText,
   buildCreateBody,
   applyHeadEdit,
   buildIconChoice,
@@ -53,6 +51,7 @@ import { useImportDraft } from "@/lib/use-import-draft";
 import { useImportImages } from "@/lib/use-import-images";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 
+import { CopyCounts } from "./copy-counts";
 import { IconChoices } from "./icon-choices";
 import { ImageList } from "./image-list";
 import { ImportPreview } from "./import-preview";
@@ -90,7 +89,6 @@ export function ImportScreen({ importId }: { importId: number }) {
   const [fieldError, setFieldError] = useState<CreateError | null>(null);
   const [isDiscardAsked, setIsDiscardAsked] = useState(false);
   const [isNewLangAsked, setIsNewLangAsked] = useState(false); // 지금 판에 없는 언어도 든 Word — 더하면 뺄 수 없어, 적용을 누르면 먼저 고른다
-  const [copyState, setCopyState] = useState<{ text: string; ok: boolean } | null>(null);
 
   const showView = (next: ImportView) => kept.update(() => next);
   const images = useImportImages(importId, view?.images ?? [], showView);
@@ -239,12 +237,6 @@ export function ImportScreen({ importId }: { importId: number }) {
       handleActionError(error);
       setBusy(null);
     }
-  }
-
-  async function handleCopyCounts() {
-    if (!view) return;
-    const text = buildCountsText(view, new Date());
-    setCopyState({ text, ok: await copyText(text) });
   }
 
   const pendingImages = view?.images.filter((image) => image.needs_png) ?? [];
@@ -451,25 +443,7 @@ export function ImportScreen({ importId }: { importId: number }) {
                 </Button>
               )}
             </div>
-            <div className="flex flex-col gap-1">
-              <Button data-testid="import-copy-counts" className="w-fit" onClick={() => void handleCopyCounts()}>
-                {t("imports.copy-counts")}
-              </Button>
-              <p className="text-xs text-ink-3">{t("imports.copy-counts.help")}</p>
-              {copyState?.ok ? (
-                <p data-testid="import-copy-done" role="status" className="text-xs text-ink-2">
-                  {t("imports.copy-counts.done")}
-                </p>
-              ) : null}
-              {copyState && !copyState.ok ? (
-                <>
-                  <p data-testid="import-copy-failed" role="alert" className="text-xs text-warn">
-                    {t("imports.copy-counts.failed")}
-                  </p>
-                  <textarea data-testid="import-copy-text" readOnly rows={8} value={copyState.text} className="w-full rounded-md border border-line-2 bg-surface p-2 font-mono text-xs" />
-                </>
-              ) : null}
-            </div>
+            <CopyCounts view={view} />
           </div>
         </div>
       ) : null}

@@ -137,6 +137,23 @@ def test_word_report_codes_have_messages() -> None:
     assert not problems, "\n".join(problems)
 
 
+def test_word_count_names_are_copied_by_the_screen() -> None:
+    """화면의 "수만 복사"는 아는 머리의 수만 싣는다 — 서버가 세는 이름의 머리가 그 목록에 없으면 회사에서 가져온 글에서 말없이 빠진다(짝 · 그림의 수가 그렇게 빠져 있었다)."""
+    from scripts.make_import_samples import build_sop, build_wi
+    from tests.word.converting import convert
+    from tests.word.shapes import build_shapes
+
+    path = "frontend/src/lib/import-model.ts"
+    [pattern] = re.findall(r"const COUNT_NAME_PATTERN = /(.+)/;", (BACKEND_DIR.parent / path).read_text(encoding="utf-8"))
+    [heads] = re.findall(r"^\^\(([a-z|]+)\)", pattern)
+    documents = [*build_shapes().values(), build_sop(), build_wi()]
+    names = {name for data in documents for name, _ in convert(data).counts} | {"read.ms"}  # read.ms는 읽기를 부른 쪽(imports/reading.py)이 단다
+
+    left_out = sorted(name for name in names if not re.search(pattern, name))
+    assert not left_out, f"add the head to COUNT_NAME_PATTERN in {path} — these counts are dropped from the copied text: {', '.join(left_out)}"
+    assert {name.partition(".")[0] for name in names} == set(heads.split("|"))  # 표본이 모든 머리를 한 번씩은 낸다 — 아니면 위의 대조가 빈말이다
+
+
 def _collect_call_codes() -> set[str]:
     """client.py · llm.py가 ai_calls.code · 모델 마지막 실패로 남기는 코드 — AiCallError("…") · x.code = "…" · code = "a" if … else "b" · code: str = "…". ok는 실패가 아니다."""
     codes: set[str] = set()

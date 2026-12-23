@@ -21,6 +21,8 @@ import { useImportChecks } from "@/lib/use-import-checks";
 import { useKeptResource, useRereadUntilReached, type KeptResource } from "@/lib/use-kept-resource";
 import { useOnVisible } from "@/lib/use-on-visible";
 
+import { CopyCounts } from "./copy-counts";
+
 /** 끝내기 앞의 준비 — 친 글을 먼저 저장하고, 이 사람이 본 원문들의 version을 낸다(열어 보지 않은 언어는 0) */
 export type ConfirmPreparation = { ok: true; versions: Partial<Record<DocLang, number>> } | { ok: false; failure: unknown };
 
@@ -161,6 +163,7 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
             <span className="text-ink-3">{t("imports.check.finish-help")}</span>
           </>
         ) : null}
+        {data ? <CopyCounts view={data} isInline /> : null}
         {failure ? (
           <div className="flex basis-full flex-wrap items-center gap-2">
             <p data-testid="import-check-failure" role="alert" className="text-danger">
