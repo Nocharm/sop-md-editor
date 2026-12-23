@@ -1,8 +1,9 @@
-// auth-provider 시험 — 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 친 원문과 쓰던 의견은 쓴 사람에게만 돌아오고, 그 글(그리던 흐름도도)이 있는 동안은 어느 화면에서 창을 닫아도 묻는다.
+// auth-provider 시험 — 로그아웃은 다시 묻지 않고 Keycloak으로 떠난다. 게이트는 저장된 로그인을 조용히 갱신하는 동안 로딩 줄을 보이고(로그인 화면이 먼저 번쩍이지 않게), 갱신이 실패하면 그때 /login으로 보낸다. refresh 토큰이 없으면 전처럼 바로 /login. 같은 탭에 다시 로그인하면 친 원문과 쓰던 의견은 쓴 사람에게만 돌아오고, 그 글(그리던 흐름도도)이 있는 동안은 어느 화면에서 창을 닫아도 묻는다.
 import { act, useState, useSyncExternalStore, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildKeptFlowKey, dropFlow, keepFlow } from "@/lib/kept-flow";
+import { useSignOut } from "@/lib/sign-out";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useUnsentWork } from "@/lib/use-unsent-work";
 import { createAuthDriver, makeStoredUser, type AuthDriver } from "@/test-utils/auth-driver";
@@ -81,6 +82,55 @@ describe("AuthProvider gate", () => {
     await renderGate(driver);
     expect(mocks.router.replace).toHaveBeenCalledWith("/login?next=%2Fdocuments%2F3");
     expect(driver.signinSilent).not.toHaveBeenCalled();
+  });
+});
+
+describe("AuthProvider — signing out", () => {
+  function SignOutProbe() {
+    const signOut = useSignOut();
+    return signOut ? <button type="button" data-testid="leave" onClick={() => void signOut()} /> : <p data-testid="no-sign-out" />;
+  }
+
+  async function renderProbe(driver: AuthDriver | null) {
+    if (driver) mocks.holder.driver = driver;
+    await renderUi(
+      <AuthProvider>
+        <SignOutProbe />
+      </AuthProvider>,
+    );
+  }
+
+  it("leaves for Keycloak without a second question, and without a glimpse of the login page", async () => {
+    window.sessionStorage.setItem("smde.unsentReview.1.qa.member.7.ko", "{}"); // 단추가 이미 물었다
+    const driver = createAuthDriver(makeStoredUser({ isExpired: false, loginId: "qa.member" }));
+    await renderProbe(driver);
+    expect(isAskedOnClose()).toBe(true);
+    let wasAsked: boolean | null = null;
+    driver.signoutRedirect.mockImplementationOnce(async () => {
+      wasAsked = isAskedOnClose(); // 떠나는 순간
+      driver.update({ user: null, isAuthenticated: false, isLoading: true, activeNavigator: "signoutRedirect" });
+      await driver.leaving.promise;
+    });
+    await clickTestId("leave");
+    expect(driver.signoutRedirect).toHaveBeenCalledWith({ post_logout_redirect_uri: "http://localhost:3000/login" });
+    expect(wasAsked).toBe(false);
+    expect(hasTestId("auth-loading")).toBe(true);
+    expect(mocks.router.replace).not.toHaveBeenCalled();
+  });
+
+  it("goes to the login page when Keycloak could not be reached", async () => {
+    const driver = createAuthDriver(makeStoredUser({ isExpired: false, loginId: "qa.member" }));
+    await renderProbe(driver);
+    await clickTestId("leave");
+    await act(async () => driver.leaving.resolve());
+    await settle();
+    expect(mocks.router.replace).toHaveBeenCalledWith("/login?next=%2Fdocuments%2F3");
+  });
+
+  it("is not there in dev mode, which has no sign-in", async () => {
+    mocks.holder.mode = "dev";
+    await renderProbe(null);
+    expect(hasTestId("no-sign-out")).toBe(true);
   });
 });
 

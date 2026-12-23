@@ -91,7 +91,7 @@ realm `ai-portal`(다른 사내 앱과 공유)에 이 앱 전용 **public 클라
 | Standard flow | On(Authorization Code) |
 | PKCE | **필수로 걸지 않는다**(선택) — 앱이 평문 HTTP에서는 `crypto.subtle`이 없어 PKCE를 끈다 |
 | Valid redirect URIs | `http://<server-ip>:<APP_PORT>/*` |
-| Valid post logout redirect URIs | `http://<server-ip>:<APP_PORT>/*` |
+| Valid post logout redirect URIs | `http://<server-ip>:<APP_PORT>/*`(설정 화면의 로그아웃이 `<origin>/login`으로 돌아온다 — 없으면 Keycloak의 오류 화면에서 멈춘다) |
 | Web origins | `http://<server-ip>:<APP_PORT>`(빼먹으면 로그인 왕복은 되는데 토큰 교환이 CORS로 죽는다) |
 | Mappers | 토큰의 `preferred_username`이 로그인 아이디(직원 표의 `login_id`와 같은 값) |
 
