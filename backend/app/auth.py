@@ -5,7 +5,7 @@ import logging
 from functools import lru_cache
 
 import jwt
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 
 from app.settings import settings
 
@@ -22,6 +22,7 @@ def _jwk_client() -> jwt.PyJWKClient:
 
 
 def get_current_user(
+    request: Request,
     authorization: str | None = Header(None),
     x_dev_user: str | None = Header(None),
 ) -> str:
@@ -32,6 +33,7 @@ def get_current_user(
         if authorization is None or not authorization.startswith("Bearer "):
             raise HTTPException(status_code=401, detail="missing bearer token")
         login_id = _decode_keycloak_token(authorization.removeprefix("Bearer "))
+    request.state.login_id = login_id  # 사용량 세기(app/usage/counter.py)가 답이 나간 뒤 읽는다
     return login_id
 
 

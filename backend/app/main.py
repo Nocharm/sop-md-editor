@@ -37,6 +37,7 @@ from app.routers import admin_jobs, admin_overview, auth, directory, me, todos
 from app.settings import settings
 from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
+from app.usage.counter import UsageMiddleware, run_usage_loop, run_usage_round
 from app.word.process_guard import make_process_undumpable
 
 
@@ -68,19 +69,22 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # EQUIS 조회 결과 새로 고치기 — 웹훅 주소와 표 이름이 맞을 때만(링크 앞부분은 없어도 된다)
     equis_task = asyncio.create_task(run_equis_refresh_loop()) if settings.is_equis_configured() else None
     import_task = asyncio.create_task(run_import_cleanup_loop())  # 만들지 않은 Word 들여오기 — 7일 뒤 파일째 지운다
+    usage_task = asyncio.create_task(run_usage_loop())  # 메모리에 센 사용량 — 1분마다 표에 더한다
     try:
         yield
     finally:
-        for task in (hr_task, mail_task, review_mail_task, equis_task, import_task):
+        for task in (hr_task, mail_task, review_mail_task, equis_task, import_task, usage_task):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
         await stop_lookups()  # 고리나 사람이 기다리던 EQUIS 조회 — DB를 닫은 뒤에 결과를 쓰지 않게
+        await run_usage_round()  # 고리가 아직 쓰지 않은 마지막 1분
         await engine.dispose()
 
 
 app = FastAPI(title="SOP MD Editor", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+app.add_middleware(UsageMiddleware)
 
 
 app.include_router(auth.router)
