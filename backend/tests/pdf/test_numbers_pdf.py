@@ -1,4 +1,4 @@
-"""Clause numbers and indentation in the PDF (S9 · S10 · S12) — where each line starts, what the bookmarks say, and that depth never costs a wide table its width."""
+"""Clause numbers and indentation in the PDF (S9 · S10 · S12) — where each line starts and what the bookmarks say."""
 
 import io
 
@@ -11,7 +11,6 @@ from tests.images import make_png
 from tests.pdf import FRONT, read_bookmarks, read_line_starts, read_pdf_pages, read_pdf_text, tree_of
 
 SIX = "# 가\n\n## 나\n\n### 다\n\n#### 라\n\n##### 마\n\n###### 바\n\n"
-CELL_INSET_MM = 1.8  # 표 칸의 안 여백(5pt)
 
 
 def print_pdf(source: str, kind: str = "SOP") -> bytes:
@@ -113,18 +112,6 @@ def test_a_sentence_heading_is_regular_down_to_its_number() -> None:
 
     assert read_fonts(data, "1.1") == read_fonts(data, "시료를") == {"Regular"}
     assert read_fonts(data, "1.2") == read_fonts(data, "기록") == {"Bold"}
-
-
-def test_a_wide_table_under_a_deep_heading_keeps_the_width_of_the_page() -> None:
-    wide = "| 첫칸 | 할 일 |\n|---|---|\n| 세척 | " + "세척액을 데운 뒤 펌프를 켠다. " * 8 + "|\n"
-    narrow = "| 항목 | 값 |\n|---|---|\n| 온도 | 60 ℃ |\n"
-    data = print_pdf(SIX + "표 1. 넓은 표\n\n" + wide + "\n표 2. 좁은 표\n\n" + narrow)
-
-    assert find_starts(data, "표 1.", "첫칸") == pytest.approx([0, CELL_INSET_MM], abs=0.2)  # 제목도 표와 같은 자리에서
-    assert find_starts(data, "표 2.", "항목") == pytest.approx([25, 25 + CELL_INSET_MM], abs=0.2)
-    lines = [piece for piece, _ in read_line_starts(data) if "펌프를" in piece]
-    top = [piece for piece, _ in read_line_starts(print_pdf("# 가\n\n" + wide)) if "펌프를" in piece]
-    assert lines == top  # 여섯째 단계 아래에서도 1단계 아래와 같은 곳에서 줄이 넘어간다
 
 
 @pytest.mark.parametrize("deep", ["## 끝에 걸린 제목\n\n", "### 끝에 걸린 제목\n\n1. ", "## 끝에 걸린 제목 {#b-h001 .no-number}\n\n"])

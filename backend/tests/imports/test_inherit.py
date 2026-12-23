@@ -55,6 +55,16 @@ def test_the_same_text_keeps_its_marker_wherever_it_moved_and_the_text_itself_ne
     assert parse_document(renamed["ko"]).lines == tuple(line.replace("b-n001", "b-aaaa").replace("b-n002", "b-cccc").replace("b-n003", "b-dddd").replace("b-n004", "b-bbbb") for line in parse_document(new).lines)
 
 
+def test_a_table_keeps_its_marker_whatever_widths_it_was_given() -> None:
+    """폭은 글이 아니다(S28) — 앱에서 열 사이를 끈 표도 같은 표다. 다시 들여온 표의 폭은 새로 읽은 것(자동)이다."""
+    old = write([("| 가 | 나 |\n|----|----------------|\n| 1 | 2 |", "b-aaaa"), ("| 다 | 라 |\n|---|---|\n| 3 | 4 |", "b-bbbb")])
+    new = write([("| 다 | 라 |\n|---|---|\n| 3 | 4 |", "b-n001"), ("| 가 | 나 |\n|---|---|\n| 1 | 2 |", "b-n002")])
+
+    _, renamed = inherit({"ko": new}, {"ko": old})
+
+    assert renamed["ko"] == new.replace("b-n001", "b-bbbb").replace("b-n002", "b-aaaa")
+
+
 def test_a_title_has_a_number_or_none_as_the_new_word_has_it() -> None:
     """번호가 있는지는 Word의 것이다 — 앞 원문에서 앱이 켜고 끈 것을 물려받으면 읽을 때 견준 번호와 달라진다. 초안 표시와는 따로 간다."""
     old = write([("# 작업 지시", "b-aaaa"), ("# 준비", "b-bbbb .no-number"), ("# 부록", "b-cccc .ai-draft")])

@@ -22,6 +22,7 @@ from app.dialect.flowchart.view import FlowchartView, read_flowchart_block
 from app.dialect.link_labels import index_labels
 from app.dialect.links import follow_labels
 from app.dialect.numbers import StepNumbers, number_clauses
+from app.dialect.tables import drop_delimiter
 from app.documents.models import Lang, Revision, RevisionSource, SourceSnapshot
 from app.documents.service import load_revision, load_snapshot, load_source
 from app.errors import raise_rule
@@ -89,7 +90,7 @@ class _Side:
     block_id: str | None
     source: str
     followed: str  # 견줄 원문 — 문서 안 링크의 이름표는 두 쪽 모두 새 글이 센 번호로
-    key: tuple[object, ...]  # 두 쪽이 같은 블록인지 — 견줄 원문에서 목록에 적힌 번호와 들여쓰기를 뺀 것
+    key: tuple[object, ...]  # 두 쪽이 같은 블록인지 — 견줄 원문에서 목록에 적힌 번호와 들여쓰기, 표의 구분 줄(맞춤 · 폭)을 뺀 것
     html: str
     block: BlockRef
     flow: FlowchartView | None  # 그릴 수 있는 흐름도 블록이면 그 그림 한 벌 — 비교 표시를 새로 써 넣는 데 쓴다
@@ -121,7 +122,7 @@ def compare_documents(
 ) -> list[BlockDiff]:
     """표지로 짝짓고(표지 없는 블록은 added · removed), 새 글 차례로 늘어놓되 지운 블록은 옛 글에서 바로 앞 짝 블록(뒤에 붙은
     더한 블록들) 뒤에. 원문이 다르면 changed + 낱말 비교, 같은데 짝 차례가 거꾸로면(가장 긴 차례 밖) moved. 맨 앞은 문서 머리. **위에 조항이 늘어 번호만 밀린 블록은 바뀐 것이
-    아니다** — 미리보기에는 쪽마다 그 판의 번호가 보인다. 그 번호를 적은 링크 이름표([5.3.2](#b-…))도 같다."""
+    아니다** — 미리보기에는 쪽마다 그 판의 번호가 보인다. 그 번호를 적은 링크 이름표([5.3.2](#b-…))와 표의 폭 · 맞춤(구분 줄)도 같다."""
     old_renderer = _BlockRenderer(build_doc_tree(old, steps=old_steps), icons)
     new_renderer = _BlockRenderer(build_doc_tree(new, steps=new_steps), icons)
     numbers = index_labels(number_clauses(new, steps=new_steps))
@@ -233,7 +234,9 @@ def _read_sides(renderer: _BlockRenderer, parsed: ParsedDocument, numbers: Mappi
         source, lists = _read_block_source(parsed, block), renderer.read_lists(block)
         first, stop = (bisect.bisect_left(starts, parsed.line_starts[line] if line < len(parsed.lines) else len(parsed.source)) for line in (block.line_start, block.line_end))
         followed = _read_block_source(parsed, block, labels[first:stop]) if first < stop else source
-        key = (lists, _fold_list_heads(followed)) if lists else (lists, followed)
+        is_table = block.kind == "table"  # 열쇠에 든다 — 구분 줄을 뺀 표는 줄글로 읽히던 같은 줄들과 글이 같다
+        content = "\n".join(drop_delimiter(followed.split("\n"))) if is_table else followed
+        key = (lists, is_table, _fold_list_heads(content) if lists else content)
         sides.append(_Side(block.id, source, followed, key, renderer.render(block), block, renderer.read_flow(block)))
     return sides
 
@@ -285,7 +288,7 @@ def render_front_matter_html(meta: Mapping[str, str]) -> str:
 
 def _compare_pair(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, *, is_in_order: bool) -> BlockDiff:
     if old.key != new.key:
-        words = _compare_words(_align_list_head(old, new), new.followed)
+        words = _compare_words(_align_notation(old, new), new.followed)
         if old.flow is None or new.flow is None:  # 한쪽만 그릴 수 있거나 둘 다 못 그리면 글 비교만
             return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, words)
         return _compare_flowcharts(old, new, old_renderer, new_renderer, words)
@@ -293,12 +296,15 @@ def _compare_pair(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_rend
     return BlockDiff(status, new.block_id, old.source, new.source, old.html, new.html, None)
 
 
-def _align_list_head(old: _Side, new: _Side) -> str:
-    """낱말 비교에 쓸 옛 글 — 같은 꼴의 목록 안이면 적힌 번호만 새 글의 것으로. 밀린 번호를 바뀐 낱말로 칠하지 않는다."""
-    if not old.key[0] or old.key[0] != new.key[0]:
-        return old.followed
-    old_head, new_head = LIST_HEAD_RE.match(old.followed), LIST_HEAD_RE.match(new.followed)
-    return (new_head.group() if new_head else "") + old.followed[old_head.end() if old_head else 0 :]
+def _align_notation(old: _Side, new: _Side) -> str:
+    """낱말 비교에 쓸 옛 글 — 같은 꼴의 목록 안이면 적힌 번호를, 표면 구분 줄을 새 글의 것으로. 밀린 번호와 고친 폭을 바뀐 낱말로 칠하지 않는다."""
+    lines = old.followed.split("\n")
+    if old.block.kind == new.block.kind == "table":
+        lines[1] = new.followed.split("\n")[1]
+    if old.key[0] and old.key[0] == new.key[0]:
+        old_head, new_head = LIST_HEAD_RE.match(old.followed), LIST_HEAD_RE.match(new.followed)
+        lines[0] = (new_head.group() if new_head else "") + lines[0][old_head.end() if old_head else 0 :]
+    return "\n".join(lines)
 
 
 def _compare_flowcharts(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, words: list[Word]) -> BlockDiff:

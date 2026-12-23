@@ -101,6 +101,25 @@ def test_compare_reads_block_sources_and_front_matter() -> None:
     assert step.new_html.startswith("<ol") and 'data-block-id="b-s001"' in step.new_html and "{#" not in step.new_html
 
 
+def test_the_widths_and_alignment_of_a_table_are_not_a_change() -> None:
+    """The delimiter row is how the table looks (S28) — dragging a column border must not send a reviewer looking for what changed."""
+    head = "{#b-t001}\n| 가 | 나 |\n"
+    old = head + "|---|---|\n| 1 | 2 |\n\n1. 단계 {#b-s001}\n\n   {#b-t002}\n   | 다 | 라 |\n   |---|---|\n   | 3 | 4 |\n"
+    new = old.replace("|---|---|\n| 1", "| ---- | ----------------: |\n| 1").replace("   |---|---|", "   |--|--------|")
+
+    def compare(before: str, after: str) -> dict[str | None, BlockDiff]:
+        return {diff.block_id: diff for diff in compare_documents(parse_document(before), parse_document(after), icons={}, old_steps="clause", new_steps="clause")}
+
+    same, edited = compare(old, new), compare(old, new.replace("| 2 |", "| 5 |").replace("| 4 |", "| 6 |"))
+
+    assert {diff.status for diff in same.values()} == {"same"}
+    assert 'style="width:20%"' in same["b-t001"].new_html and 'style="width:50%"' in same["b-t001"].old_html  # each side is drawn as it was
+    for block_id, numbers in (("b-t001", ("2", "5")), ("b-t002", ("4", "6"))):
+        assert [word for word in edited[block_id].words if word[0] != "same"] == [("del", numbers[0]), ("add", numbers[1])]  # not the dashes
+    assert edited["b-t001"].new_source.split("\n")[1] == "| ---- | ----------------: |"  # the source is shown as it is written
+    assert compare("| 가 | 나 |\n| 1 | 2 | {#b-t001}\n", head + "|---|---|\n| 1 | 2 |\n")["b-t001"].status == "changed"  # the same lines read as text until they became a table
+
+
 def test_compare_words_on_a_long_table() -> None:
     """낱말 비교는 바뀐 줄 안에서만 — 1,000줄 표의 칸 하나가 바뀌면 그 칸만 지움 · 더함, 이어 붙이면 양쪽 원문 그대로."""
     rows = "\n".join(f"| 행 {row} | 값 {row} | mg |" for row in range(1000))

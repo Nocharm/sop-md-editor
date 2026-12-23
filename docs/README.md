@@ -4,7 +4,7 @@
 |---|---|
 | `specs/` | 설계 — [`2026-12-21-sop-md-editor-design.md`](specs/2026-12-21-sop-md-editor-design.md) (승인 2026-12-21, U1~U16) |
 | `plans/` | 구현 계획 — 새 단계를 시작하면 하나씩, 끝나면 결정을 설계로 옮기고 지운다. 지금은 [`2026-12-24-feedback-round-3.md`](plans/2026-12-24-feedback-round-3.md) |
-| `architecture/` | 두 쪽이 함께 보는 API 계약 — 검토 [`review-api.md`](architecture/review-api.md) · 흐름도 [`flowchart-api.md`](architecture/flowchart-api.md) · Word 들여오기 [`word-import-api.md`](architecture/word-import-api.md) · AI [`ai-api.md`](architecture/ai-api.md) · 점검 보고서와 한 문단 보기 [`report-api.md`](architecture/report-api.md) · EQUIS 조회 [`equis-api.md`](architecture/equis-api.md) |
+| `architecture/` | 두 쪽이 함께 보는 API 계약 — 검토 [`review-api.md`](architecture/review-api.md) · 흐름도 [`flowchart-api.md`](architecture/flowchart-api.md) · Word 들여오기 [`word-import-api.md`](architecture/word-import-api.md) · AI [`ai-api.md`](architecture/ai-api.md) · 점검 보고서와 한 문단 보기 [`report-api.md`](architecture/report-api.md) · EQUIS 조회 [`equis-api.md`](architecture/equis-api.md) · 표의 폭 [`table-api.md`](architecture/table-api.md) · 사용량 [`usage-api.md`](architecture/usage-api.md) |
 | `deploy/` | 서버 배포 — [`setup-once.md`](deploy/setup-once.md) · 백업 [`backup.md`](deploy/backup.md) |
 | `qa/` | 검증 · 미룬 것 |
 
@@ -25,6 +25,8 @@
 - [architecture/ai-api.md](architecture/ai-api.md) — AI(6단계) API 계약: 초안 표지 · 초안 만들기와 확인 · 번역 확인 · 까닭 코드
 - [architecture/report-api.md](architecture/report-api.md) — 점검 보고서(설계 §15 S16) · 한 문단 보기(S17) API 계약: 장마다의 수 · 종류마다의 묶음, 글 조각 · 견준 것 · 조각 고치기와 거절 까닭
 - [architecture/equis-api.md](architecture/equis-api.md) — EQUIS 조회(설계 §15 S5) API 계약: 문서 번호로 읽은 버전 · 상태 · 날짜, 이 판이 어느 버전인가, 지금 조회 · 관리자 시험
+- [architecture/table-api.md](architecture/table-api.md) — 표(설계 §15 S28) API 계약: 격자로 읽기 · 쓰기, 열의 폭과 구분 줄 고쳐 쓰기
+- [architecture/usage-api.md](architecture/usage-api.md) — 사용량(설계 §15 S29) API 계약: 무엇을 세는지, 기간마다의 수 · 사람 · 기능
 - [architecture/word-import-api.md](architecture/word-import-api.md) — Word 들여오기(5단계) API 계약: 미리보기 · 배치 · 아이콘 · 만들기 · 원래 Word · 확정
 - [architecture/flowchart-api.md](architecture/flowchart-api.md) — 흐름도(4단계) API 계약: 그래프 · 그림 값, parse · draw · format
 - [specs/2026-12-21-visual-redesign-design.md](specs/2026-12-21-visual-redesign-design.md) — 화면 모양 개편 설계(배치 C · 모노 아연 · 사람마다 포인트 색 · 흑백 미리보기 · PDF 글꼴 Pretendard, V1~V10)

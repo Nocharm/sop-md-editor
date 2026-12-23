@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from app.dialect import BlockRef, ParsedDocument
 from app.dialect.markers import MARKER_RE
+from app.dialect.tables import drop_delimiter
 from app.imports.compose import ReportLine
 
 BlockState = Literal["same", "edited", "gone"]
@@ -45,8 +46,9 @@ def track_report(report: Sequence[Mapping[str, Any]], parsed: Mapping[str, Parse
 
 
 def hash_block(parsed: ParsedDocument, block: BlockRef) -> str:
-    """블록 원문의 해시 — 표지는 빼고, 목록 머리 · 서식은 넣는다."""
-    text = MARKER_RE.sub("", "\n".join(parsed.lines[block.line_start : block.line_end]))
+    """블록 원문의 해시 — 표지와 표의 구분 줄(폭 · 맞춤)은 빼고, 목록 머리 · 서식은 넣는다."""
+    lines = parsed.lines[block.line_start : block.line_end]
+    text = MARKER_RE.sub("", "\n".join(drop_delimiter(lines) if block.kind == "table" else lines))
     return hashlib.sha256(text.encode()).hexdigest()[:HASH_CHARS]
 
 

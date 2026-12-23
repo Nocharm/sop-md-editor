@@ -45,7 +45,7 @@ def test_a_bullet_people_tick_is_kept_as_text() -> None:
 
     assert body_of(f.numbered("수평 확인", 91) + f.numbered("전원 확인", 91), numbering=CHECKS) == "- □ 수평 확인\n- □ 전원 확인"
     assert [body_of(f.numbered("전원", number), numbering=CHECKS) for number in (92, 93)] == ["- ■ 전원", "- 전원"]  # ☑는 인쇄할 수 있는 ■로
-    assert body_of(f.p("준비") + form, numbering=CHECKS) == "준비\n\n| 항목   | 확인 |\n| ------ | ---- |\n| □ 장갑 | □    |\n| 마스크 |      |"
+    assert body_of(f.p("준비") + form, numbering=CHECKS) == "준비\n\n| 항목   | 확인 |\n| ---    | ---  |\n| □ 장갑 | □    |\n| 마스크 |      |"
     assert body_of(CHAPTER + f.p("7.1 세척", "Heading2") + steps, numbering=CHECKS).split("\n\n")[2:] == ["### □ 노즐을 씻는다.", "### 말린다."]
     assert body_of(f.p("앞") + f.numbered("", 91) + f.numbered("", 93) + f.p("뒤"), numbering=CHECKS) == "앞\n\n□\n\n뒤"
     picture = para(IMAGE, ppr='<w:numPr><w:ilvl w:val="0"/><w:numId w:val="91"/></w:numPr>')
@@ -91,7 +91,7 @@ def test_three_columns_stay_a_table_even_around_a_nested_table() -> None:
 
     assert "| 7.1.1 | 노즐을 씻는다. | 얼룩 없음 |" in body_of(head + plain)
     assert "| 7.1.1 | 노즐을 씻는다. | 아래 표<br>(↓) |" in body_of(head + nested).split("\n\n")[2]
-    assert body_of(head + nested).split("\n\n")[3:] == ["| 탱크 | 용량  |\n| ---- | ----- |\n| A    | 300 L |"]
+    assert body_of(head + nested).split("\n\n")[3:] == ["| 탱크 | 용량  |\n| ---  | ---   |\n| A    | 300 L |"]
 
 
 def test_one_bullet_per_language_next_to_a_number_is_the_title_in_both() -> None:
@@ -141,7 +141,7 @@ def test_text_and_tables_between_two_numbers_stay_inside_the_item() -> None:
     body = body_of(CHAPTER + f.numbered("압력을 본다.", PAREN) + f.p("표를 따른다.") + table(2, row("항목", "값"), row("압력", "1 bar")) + f.numbered("값을 적는다.", PAREN) + f.p("끝낸다."))
 
     assert body == (
-        "# 절차\n\n1. 압력을 본다.\n\n   표를 따른다.\n\n   | 항목 | 값    |\n   | ---- | ----- |\n   | 압력 | 1 bar |\n\n2. 값을 적는다.\n\n끝낸다."
+        "# 절차\n\n1. 압력을 본다.\n\n   표를 따른다.\n\n   | 항목 | 값    |\n   | ---  | ---   |\n   | 압력 | 1 bar |\n\n2. 값을 적는다.\n\n끝낸다."
     )
 
 
@@ -174,7 +174,7 @@ def test_clauses_past_six_levels_are_steps_that_hold_what_follows_them() -> None
     draft = convert_body("".join(cl(level, f.run(f"{level + 1}단")) for level in range(6)) + deep + cl(0, f.run("다음 장")) + f.p("밖의 글이다."))
 
     assert read_body(draft).split("\n\n", 5)[5] == (
-        "###### 6단\n\n1. 7단\n\n   7단의 글이다.\n\n   - 장갑\n   1. 8단\n\n      | 항목 | 값    |\n      | ---- | ----- |\n      | 압력 | 1 bar |\n\n2. 다시 7단\n\n   끝 글이다.\n\n# 다음 장\n\n밖의 글이다."
+        "###### 6단\n\n1. 7단\n\n   7단의 글이다.\n\n   - 장갑\n   1. 8단\n\n      | 항목 | 값    |\n      | ---  | ---   |\n      | 압력 | 1 bar |\n\n2. 다시 7단\n\n   끝 글이다.\n\n# 다음 장\n\n밖의 글이다."
     )
     assert (list_issues(draft), list_codes(draft)) == ([], [])  # Word의 1.1.1.1.1.1.1과 같은 번호로 세어진다
 

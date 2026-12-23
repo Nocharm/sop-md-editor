@@ -168,6 +168,26 @@ def test_the_preview_says_every_number_and_every_place_a_link_can_point_to(clien
     ]
 
 
+def test_the_preview_says_the_widths_of_every_table_at_its_delimiter_row(client: TestClient) -> None:
+    ids = new_revision(client)
+    many = "|" + " 가 |" * 17 + "\n|" + "---|" * 17 + "\n"
+    source = (
+        "# 기준\n\n| 항목 | 기준 | 기록 |\n| ---- | --------- | ------- |\n| 전도도 | 1.3 | FRM |\n\n1. 단계\n\n   {#b-t001}\n   | 구분 | 적용 범위 | 구역 | 제품 |\n   |---|---|---|---|\n"
+        "   | 내용 | 합성 조제 탱크 | USP2 | 공통 |\n\n> | 가 | 나 |\n> |---|---|\n\n" + many
+    )  # fmt: skip
+
+    body = post_preview(client, ids, source).json()
+
+    assert body["tables"] == [
+        {"line": 3, "shares": [20, 45, 35], "is_auto": False, "min_share": 6},
+        {"line": 10, "shares": [19, 43, 19, 19], "is_auto": True, "min_share": 6},
+        {"line": 14, "shares": [50, 50], "is_auto": True, "min_share": 6},
+        {"line": 17, "shares": [6] * 15 + [5] * 2, "is_auto": True, "min_share": None},  # too many columns to drag
+    ]
+    assert [line for line, text in enumerate(source.split("\n")) if "--|" in text or "-- |" in text] == [table["line"] for table in body["tables"]]
+    assert body["html"].count("<colgroup>") == 4 and '<col style="width:45%">' in body["html"]
+
+
 def test_a_heading_without_a_number_can_be_pointed_to_by_its_name(client: TestClient) -> None:
     ids = new_revision(client)
 
@@ -215,6 +235,42 @@ def test_tables_api_round_trip(client: TestClient) -> None:
     [markdown] = formatted.json()["markdown"]
 
     assert parse_table(client, markdown).json()["grid"] == grid
+
+
+def test_the_grid_window_keeps_the_widths_of_a_table(client: TestClient) -> None:
+    typed = parse_table(client, "| 항목 | 기준 |\n| ---- | ----------------: |\n| 가 | 나 |\n").json()["grid"]
+    fitted = parse_table(client, MERGED_TABLE).json()["grid"]
+
+    [markdown] = format_tables(client, [{**typed, "rows": [*typed["rows"], [{"text": "다"}, {"text": "라"}]]}]).json()["markdown"]
+
+    assert (typed["weights"], fitted["weights"]) == ([3, 12], None)  # the shortest dashes of the same widths, 20 and 80 %
+    assert parse_table(client, markdown).json()["grid"]["weights"] == [3, 12] and markdown.split("\n")[1] == "| ---  | ------------: |"
+    assert format_tables(client, [{**typed, "weights": None}]).json()["markdown"][0].split("\n")[1] == "| ---  | ---: |"
+    assert format_tables(client, [{**typed, "weights": [3, 3]}]).json()["markdown"][0].split("\n")[1] == "| ---  | ---: |"  # three and three is how a table says nothing
+    for wrong in ([4, 16, 5], [4], []):  # another number of columns than the table has
+        assert format_tables(client, [{**typed, "weights": wrong}]).json()["detail"]["code"] == "grid_invalid"
+    assert format_tables(client, [{**typed, "weights": [0, 5]}]).status_code == format_tables(client, [{**typed, "weights": [1, 101]}]).status_code == 422
+
+
+def write_delimiter(client: TestClient, line: str, shares: list[int] | None) -> Any:  # noqa: ANN401
+    return post_json(client, "/api/dialect/tables/delimiter", {"line": line, "shares": shares})
+
+
+def test_a_dragged_border_rewrites_the_one_line(client: TestClient) -> None:
+    written = write_delimiter(client, "> | :--- | --- | ---: |", [20, 45, 35])
+    fitted = write_delimiter(client, written.json()["line"], None)
+
+    assert (written.status_code, written.json()) == (200, {"line": "> | :---- | --------- | -------: |"})
+    assert fitted.json() == {"line": "> | :---  | ---       | ---:     |"}  # the cells keep the room they had, so the column lines stay straight
+
+
+def test_a_line_that_is_no_delimiter_row_of_that_many_columns_is_refused(client: TestClient) -> None:
+    refused = [write_delimiter(client, line, shares) for line, shares in [("| 가 | 나 |", [50, 50]), ("| --- | --- |", [100]), ("| --- | --- |\n| 가 | 나 |", None), ("---", None)]]
+
+    assert [(answer.status_code, answer.json()["detail"]["code"]) for answer in refused] == [(422, "not_a_table")] * 4
+    for shares in ([0, 100], [-5, 105], [50] * 101, "50"):
+        assert write_delimiter(client, "| --- | --- |", shares).status_code == 422
+    assert post_json(client, "/api/dialect/tables/delimiter", {"line": "| --- |"}).status_code == 422  # forgetting the widths is not asking for automatic ones
 
 
 def test_tables_parse_reports_merge_issues_and_rejects_non_tables(client: TestClient) -> None:
@@ -283,6 +339,26 @@ def test_tables_parse_only_takes_a_top_level_table(client: TestClient, markdown:
 
 def test_tables_parse_takes_a_marked_table(client: TestClient) -> None:
     assert parse_table(client, "{#b-tab1}\n| a |\n|---|\n| b |\n").status_code == 200
+
+
+def test_a_long_run_of_dashes_over_many_rows_does_not_blow_the_table_up(client: TestClient) -> None:
+    source = "| 가 | 나 |\n|" + "-" * 90_000 + "|---|\n" + "| 1 | 2 |\n" * 900
+
+    grid = parse_table(client, source).json()["grid"]
+    [markdown] = format_tables(client, [grid]).json()["markdown"]
+
+    assert len(source) > 99_000 and len(markdown) < 13_000 and max(map(len, markdown.split("\n"))) < 60
+
+
+def test_a_table_the_padding_would_carry_over_the_limit_is_refused_before_it_is_written(client: TestClient) -> None:
+    """Every row is padded to the longest cell — one long cell over many rows is a few hundred times the text that was sent."""
+    row = [{"text": "x"}, {"text": "y"}]
+    grid = {"aligns": ["", ""], "rows": [[{"text": "가" * 50_000}, {"text": "y"}], *[row] * 999]}
+
+    refused = format_tables(client, [grid])
+
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "grid_invalid") and "over the source limit" in refused.json()["detail"]["reason"]
+    assert format_tables(client, [{**grid, "rows": grid["rows"][:4]}]).status_code == 200
 
 
 def test_tables_format_bounds_the_size(client: TestClient) -> None:

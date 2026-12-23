@@ -200,8 +200,11 @@
   border-top: 1px solid var(--doc-line);
 }
 
+/* 표는 늘 놓인 자리의 폭을 다 쓰고 열의 폭은 서버가 준 %(<col>)다 — 글에 맞춰 스스로 늘고 줄면 PDF와 달라진다(설계 S28). 칸보다 긴 낱말은 끊는다 */
 .md-doc .md-table {
   margin: 0.6em 0;
+  width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
 }
 
@@ -209,6 +212,7 @@
 .md-doc .md-table td {
   border: 1px solid var(--doc-line);
   padding: 0.3em 0.6em;
+  overflow-wrap: anywhere;
   text-align: left;
   vertical-align: top;
 }
@@ -399,6 +403,11 @@
 
 .md-doc > [data-depth="6"] {
   --doc-depth: 5;
+}
+
+/* 들인 만큼 좁다 — 100%면 오른쪽으로 그만큼 삐져나간다 */
+.md-doc > .md-table[data-depth] {
+  width: calc(100% - var(--doc-depth) * var(--doc-indent));
 }
 
 .md-doc > :is(.md-clause, h1, h2, h3, h4, h5, h6)[data-depth] {

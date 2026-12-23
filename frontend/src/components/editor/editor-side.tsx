@@ -32,6 +32,7 @@ import type { SideWork } from "@/lib/use-side-work";
 import { OriginalSide } from "./original-side";
 import { OriginalActions, OriginalTabs, SIDE_TAB_CLASS } from "./original-tabs";
 import { PreviewPane } from "./preview-pane";
+import type { ResizeTable } from "./table-borders";
 
 /** 쓰기 칸의 이름 — 문단 전체 의견은 고른 글이 없으니 보인 미리보기에서 그 문단의 줄(1부터)을 적는다 */
 function describeDraft({ kind, anchor }: ComposeDraft, blocks: readonly BlockInfo[], t: Translate): string {
@@ -57,6 +58,7 @@ interface EditorSideProps {
   flush: () => Promise<FlushResult>;
   onSelectLine: (line: number) => void; // 미리보기의 블록 → 원문 그 줄
   onOpenFlowchart: ((line: number) => void) | null; // 두 번 누른 흐름도 → 그리기 창, null이면 고칠 수 없다
+  onResizeTable: ResizeTable | null; // 미리보기에서 옮긴 열 경계 → 원문의 구분 줄, null이면 고칠 수 없다
   onEditRound: () => void; // 차수 창을 연다
   onRevisionChanged: () => void; // 원본의 출력물을 올리거나 지웠다 — 판을 다시 읽는다
 }
@@ -76,6 +78,7 @@ export function EditorSide({
   flush,
   onSelectLine,
   onOpenFlowchart,
+  onResizeTable,
   onEditRound,
   onRevisionChanged,
 }: EditorSideProps) {
@@ -206,6 +209,8 @@ export function EditorSide({
             view={view}
             onSelectLine={onSelectLine}
             onOpenFlowchart={onOpenFlowchart}
+            tables={preview.tables}
+            onResizeTable={onResizeTable}
           />
         </div>
         <div className={isThreads ? "min-h-0 min-w-0" : "hidden"}>

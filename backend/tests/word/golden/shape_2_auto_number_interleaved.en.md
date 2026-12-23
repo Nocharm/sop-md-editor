@@ -9,7 +9,7 @@ dept: ""
 
 {#b-0001}
 | Summary of Changes for only current version |||
-| ---------------------------------------- | --------------------- | ------------------ |
+| ---                                      | ---                   | ---                |
 | Document No.                             | Ver.                  | Title              |
 | SOP-QA-7002                              | 15.0                  | Synthetic Cleaning |
 | Record No.                               | Title                 ||
@@ -55,7 +55,7 @@ dept: ""
 
 {#b-0021}
 | Part    | Agent             | Time   |
-| ------- | ----------------- | ------ |
+| ---     | ---               | ---    |
 | Rotor   | Neutral detergent | 10 min |
 | Chamber | Purified water    | 5 min  |
 

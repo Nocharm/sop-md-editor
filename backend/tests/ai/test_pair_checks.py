@@ -154,6 +154,19 @@ def test_changing_either_text_makes_the_pair_unseen_again_and_the_suspect_disapp
     assert read_unseen(client, ids) == ["b-p001", "b-p002"]
 
 
+def test_changing_the_widths_of_a_table_keeps_what_was_found_about_it(client: TestClient, checker: FakeChecker) -> None:
+    ko, en = "{#b-t001}\n| 시간 | 비고 |\n|---|---|\n| 30분 | 칭량 |\n", "{#b-t001}\n| Time | Note |\n|---|---|\n| 30 hours | Weighing |\n"
+    ids = make_pair_revision(client, ko, en)
+    check_all(client, ids)
+    before = get_state(client, ids)["check"]
+    source = get_source(client, ids, "qa.member", "ko")
+
+    saved = put_source(client, ids, "qa.member", source["source"].replace("|---|---|", "|----|----------------|"), base=source["version"], lang="ko")
+
+    assert saved.status_code == 200 and (before["seen"], before["suspects"]) == (1, 1) and get_state(client, ids)["check"] == before
+    assert get_pair_rows(client, ids)["b-t001"]["suspect"]["en"] == "30 hours"
+
+
 def test_a_pair_that_is_asked_once_is_not_asked_again(client: TestClient, checker: FakeChecker) -> None:
     ids = make_pair_revision(client)
     post_check(client, ids, ["b-h001", "b-p001", "b-p002"])

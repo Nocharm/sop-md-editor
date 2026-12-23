@@ -62,6 +62,14 @@ describe("numbers and indentation", () => {
     expect(depth).toBeGreaterThan(previewCss.lastIndexOf("margin: "));
   });
 
+  it("keeps a table as wide as the text it stands in, and its columns as the server shares them", () => {
+    const table = readRule(".md-doc .md-table");
+    expect(table).toMatch(/(?<![-\w])width: 100%;/);
+    expect(table).toContain("table-layout: fixed;"); // 자동 배치면 브라우저가 글에 맞춰 폭을 다시 정한다
+    expect(readRule(".md-doc > .md-table[data-depth]")).toContain("width: calc(100% - var(--doc-depth) * var(--doc-indent));"); // 들인 만큼 뺀다 — 오른쪽 끝이 글과 같다
+    expect(readRule(".md-doc .md-table th,\n.md-doc .md-table td")).toContain("overflow-wrap: anywhere;");
+  });
+
   it("lays number and text in two columns, so a wrapped line starts under the text", () => {
     for (const selector of [".md-doc .md-clause", ".md-doc .md-steps", ".md-doc .md-steps > li"]) expect(readRule(selector)).toContain("grid-template-columns: max-content minmax(0, 1fr);");
     expect(readRule(".md-doc .md-step")).toContain("display: contents;");

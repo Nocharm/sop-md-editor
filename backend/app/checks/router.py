@@ -20,10 +20,14 @@ from app.dialect import (
     TableGrid,
     TextEdit,
     check_dialect,
+    fold_weights,
     format_table,
+    measure_table,
     normalize_source,
     parse_document,
+    pick_weights,
     read_head,
+    rewrite_delimiter,
     to_utf16_edits,
     validate_grid,
 )
@@ -97,6 +101,15 @@ class GuideOut(BaseModel):
     text: str
 
 
+class TableOut(BaseModel):
+    """표 하나의 열 폭 — 편집기가 구분 줄 끝에 보이고, 미리보기에서 열 사이를 끌 때 쓴다."""
+
+    line: int  # 구분 줄
+    shares: list[int]  # 열마다 % — 합이 100이다(열이 100을 넘는 표만 모두 1)
+    is_auto: bool  # 줄표가 모두 셋이라 내용에 맞춘 것
+    min_share: int | None  # 열 하나를 좁힐 수 있는 끝 — null이면 열이 너무 많아 고르게만 나눈다(끌 수 없다)
+
+
 class PreviewOut(BaseModel):
     html: str
     checks: list[IssueOut]
@@ -104,6 +117,7 @@ class PreviewOut(BaseModel):
     numbers: list[NumberOut]
     targets: list[TargetOut]
     guides: list[GuideOut]
+    tables: list[TableOut]
 
 
 class TemplatePreviewIn(BaseModel):
@@ -127,6 +141,7 @@ class GridOut(BaseModel):
     aligns: list[Align]
     header_rows: int
     rows: list[list[GridCellOut]]
+    weights: list[int] | None  # 열마다 폭의 비율 — 적힌 줄표 수가 아니라 같은 폭이 나오는 가장 짧은 줄표 수(다시 쓸 때의 것). null이면 내용에 맞춘다
 
 
 class GridCellIn(BaseModel):
@@ -140,6 +155,7 @@ class GridIn(BaseModel):
     aligns: Annotated[list[Literal["", "left", "center", "right"]], Field(max_length=MAX_GRID_COLUMNS)]
     header_rows: int = 1
     rows: Annotated[list[Annotated[list[GridCellIn], Field(max_length=MAX_GRID_COLUMNS)]], Field(max_length=MAX_GRID_ROWS)]
+    weights: Annotated[list[Annotated[int, Field(ge=1, le=100)]], Field(max_length=MAX_GRID_COLUMNS)] | None = None  # GridOut이 준 것 — 하나가 100을 넘지 않는다
 
 
 class ParseTableIn(BaseModel):
@@ -157,6 +173,15 @@ class FormatTablesIn(BaseModel):
 
 class FormatTablesOut(BaseModel):
     markdown: list[str]
+
+
+class WriteDelimiterIn(BaseModel):
+    line: Annotated[StoredText, Field(max_length=MAX_TABLE_MARKDOWN_CHARS)]  # 원문의 구분 줄 하나 — 목록 · 인용의 줄 머리째
+    shares: Annotated[list[Annotated[int, Field(ge=1, le=100)]], Field(max_length=MAX_GRID_COLUMNS)] | None  # 열마다 % — null이면 다시 자동
+
+
+class WriteDelimiterOut(BaseModel):
+    line: str
 
 
 @router.post("/revisions/{revision_id}/preview", response_model=PreviewOut)
@@ -207,11 +232,21 @@ async def parse_table(body: ParseTableIn, _: str = Depends(get_current_user)) ->
 @router.post("/dialect/tables/format", response_model=FormatTablesOut)
 async def format_tables(body: FormatTablesIn, _: str = Depends(get_current_user)) -> FormatTablesOut:
     """격자를 파이프 표로. 칸 글의 앞뒤 공백 · 줄바꿈 표기는 다시 읽을 때 사라지므로 미리 떼어 읽어도 같은 격자가 되게 하고,
-    칸 글 안에 직접 쓴 "<br>"은 다시 읽을 때 줄바꿈이 된다(방언 D2). 꼴이 틀리거나 칸 글이 모두 원문 한도를 넘으면 422 grid_invalid."""
+    칸 글 안에 직접 쓴 "<br>"은 다시 읽을 때 줄바꿈이 된다(방언 D2). 꼴이 틀리거나 칸 글이나 쓴 글이 원문 한도를 넘으면 422 grid_invalid."""
     total = sum(len(cell.text) for grid in body.grids for row in grid.rows for cell in row)
     if total > MAX_SOURCE_CHARS:
         raise_rule(422, "grid_invalid", reason="the cell text is over the source limit")
     return FormatTablesOut(markdown=await run_in_threadpool(_build_format_markdown, body.grids))
+
+
+@router.post("/dialect/tables/delimiter", response_model=WriteDelimiterOut)
+async def write_delimiter(body: WriteDelimiterIn, _: str = Depends(get_current_user)) -> WriteDelimiterOut:
+    """구분 줄 하나를 이 폭이 나오는 줄표로 고쳐 쓴다 — 미리보기에서 열 사이를 끈 화면이 그 줄만 바꾼다. 나머지 줄 · 줄 머리 · 맞춤은 그대로라 목록 · 인용 · 상자 안의 표에도 된다.
+    표의 구분 줄이 아니거나 열 수가 다르면 422 not_a_table."""
+    line = rewrite_delimiter(body.line, body.shares)
+    if line is None:
+        raise_rule(422, "not_a_table")
+    return WriteDelimiterOut(line=line)
 
 
 def _build_parse_table_out(markdown: str) -> ParseTableOut:
@@ -230,11 +265,15 @@ def _build_parse_table_out(markdown: str) -> ParseTableOut:
 
 def _build_format_markdown(grids: list[GridIn]) -> list[str]:
     markdown: list[str] = []
+    written = 0
     for index, grid_in in enumerate(grids):
         grid = _read_grid_in(grid_in)
         problems = validate_grid(grid)
         if problems:
             raise_rule(422, "grid_invalid", grid=index, reason="; ".join(problems[:5]))
+        written += measure_table(grid)
+        if written > MAX_SOURCE_CHARS:  # 칸 글이 한도 안이어도 줄 맞춤으로 채운 빈칸이 넘길 수 있다 — 글을 짓기 전에 본다
+            raise_rule(422, "grid_invalid", grid=index, reason="the written table is over the source limit")
         markdown.append(format_table(grid))
     return markdown
 
@@ -243,7 +282,7 @@ def _read_grid_in(grid: GridIn) -> TableGrid:
     rows = tuple(
         tuple(GridCell(normalize_source(cell.text).strip(), cell.colspan, cell.rowspan, cell.covered) for cell in row) for row in grid.rows
     )
-    return TableGrid(tuple(grid.aligns), rows, grid.header_rows)
+    return TableGrid(tuple(grid.aligns), rows, grid.header_rows, None if grid.weights is None else fold_weights(grid.weights))
 
 
 def _build_grid_out(grid: TableGrid) -> GridOut:
@@ -251,6 +290,7 @@ def _build_grid_out(grid: TableGrid) -> GridOut:
         aligns=list(grid.aligns),
         header_rows=grid.header_rows,
         rows=[[GridCellOut(text=c.text, colspan=c.colspan, rowspan=c.rowspan, covered=c.covered) for c in row] for row in grid.rows],
+        weights=None if grid.weights is None else list(pick_weights(grid.weights)),
     )
 
 
@@ -263,6 +303,7 @@ def build_preview_out(source: str, ctx: SourceContext, head_issues: Sequence[Iss
         numbers=[NumberOut(line=n.line, label=n.label, depth=n.depth, kind=n.kind) for n in result.numbers],
         targets=[TargetOut(id=t.id, kind=t.kind, label=t.label, text=t.text, line=t.line) for t in result.targets],
         guides=[GuideOut(line=line, text=text) for line, text in result.guides],
+        tables=[TableOut(line=t.line, shares=list(t.shares), is_auto=t.is_auto, min_share=t.min_share) for t in result.tables],
     )
 
 

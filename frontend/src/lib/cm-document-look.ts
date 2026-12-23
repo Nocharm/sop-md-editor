@@ -1,5 +1,5 @@
-// 원문을 마크다운인 채로 읽기 좋게 — 제목 크기와 절을 따른 들여쓰기 · 문법 표시(# · 1. · **)는 흐리게 · 표와 울타리만 고정폭, 서버가 센 조항 번호를 줄 앞에, 빈 장에는 안내 글을(설계 S11 · S12).
-// 보기일 뿐 글은 그대로다. 번호와 안내는 미리보기 답(numbers · guides)에서 오고 여기서 세지 않는다 — 새 답이 오기까지는 친 글을 따라 옮겨 둔다.
+// 원문을 마크다운인 채로 읽기 좋게 — 제목 크기와 절을 따른 들여쓰기 · 문법 표시(# · 1. · **)는 흐리게 · 표와 울타리만 고정폭, 서버가 센 조항 번호를 줄 앞에, 빈 장에는 안내 글을(설계 S11 · S12), 표의 구분 줄 끝에는 열의 폭을(S28).
+// 보기일 뿐 글은 그대로다. 번호 · 안내 · 폭은 미리보기 답(numbers · guides · tables)에서 오고 여기서 세지 않는다 — 새 답이 오기까지는 친 글을 따라 옮겨 둔다.
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension, type Line, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
@@ -7,12 +7,14 @@ import { tags } from "@lezer/highlight";
 
 import { readHead } from "./cm-front-matter";
 import { readBlockMarker } from "./marker-model";
+import type { WidthsLabel } from "./table-widths";
 
 const HEADING_RE = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const TABLE_ROW_RE = /^[ \t>]*\|/;
 const FENCE_RE = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/;
 const BOX_EDGE_RE = /^[ \t>]*:::/; // 상자(::: why · note · warning)를 여닫는 줄
 const LIST_HEAD_RE = /^[ \t>]*/; // 번호를 놓을 자리 — 들여쓴 목록이면 그 표시 앞
+const DELIMITER_ROW_RE = /^[ \t>|:]*-[ \t|:-]*$/; // 표의 구분 줄로 보이는 줄 — 폭의 꼬리표가 아직 제 줄에 있는지만 본다(구분 줄인지는 서버가 정했다)
 const MAX_DEPTH = 5; // 들여쓰기 걸음 — 6단계 절의 내용(preview.css와 같은 규칙)
 
 type LineKind = "text" | "heading" | "mono" | "hidden";
@@ -119,7 +121,7 @@ const lineClasses = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
-// ── 번호와 안내
+// ── 번호 · 안내 · 표의 폭
 
 /** 줄 머리의 자리(지금 글)와 거기 보일 것 */
 export interface NumberMark {
@@ -133,7 +135,17 @@ export interface GuideMark {
   text: string;
 }
 
-export const setDocumentMarks = StateEffect.define<{ numbers: readonly NumberMark[]; guides: readonly GuideMark[] }>();
+export interface WidthsMark extends WidthsLabel {
+  pos: number; // 표의 구분 줄
+}
+
+interface DocumentMarks {
+  numbers: readonly NumberMark[];
+  guides: readonly GuideMark[];
+  tables: readonly WidthsMark[];
+}
+
+export const setDocumentMarks = StateEffect.define<DocumentMarks>();
 
 class NumberWidget extends WidgetType {
   constructor(
@@ -183,14 +195,47 @@ class GuideWidget extends WidgetType {
   }
 }
 
-function buildMarks(doc: Text, { numbers, guides }: { numbers: readonly NumberMark[]; guides: readonly GuideMark[] }): DecorationSet {
+class WidthsWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly hint: string,
+    readonly isAuto: boolean,
+  ) {
+    super();
+  }
+
+  eq(other: WidthsWidget): boolean {
+    return other.label === this.label && other.hint === this.hint && other.isAuto === this.isAuto;
+  }
+
+  toDOM(): HTMLElement {
+    const tag = document.createElement("span");
+    tag.className = `cm-table-widths ${this.isAuto ? "" : "cm-table-widths-typed"}`;
+    tag.textContent = this.label;
+    tag.title = this.hint;
+    return tag;
+  }
+
+  ignoreEvent(): boolean {
+    return false; // 누르면 그 줄 끝에 커서가 선다
+  }
+}
+
+const typedWidths = Decoration.line({ class: "cm-typed-widths" }); // 줄표가 폭을 뜻하는 줄 — 셋뿐인 줄과 갈린다
+
+function buildMarks(doc: Text, { numbers, guides, tables }: DocumentMarks): DecorationSet {
   const marks = numbers.map(({ pos, label, kind }) => {
     const line = doc.lineAt(Math.min(pos, doc.length));
     const at = kind === "heading" ? line.from : line.from + (LIST_HEAD_RE.exec(line.text)?.[0].length ?? 0);
     return Decoration.widget({ widget: new NumberWidget(label, kind), side: -1 }).range(at);
   });
   const notes = guides.map(({ pos, text }) => placeGuide(doc, doc.lineAt(Math.min(pos, doc.length)), text));
-  return Decoration.set([...marks, ...notes], true);
+  const widths = tables.flatMap(({ pos, label, hint, isAuto }) => {
+    const line = doc.lineAt(Math.min(pos, doc.length));
+    const tag = Decoration.widget({ widget: new WidthsWidget(label, hint, isAuto), side: 1 }).range(line.to);
+    return !DELIMITER_ROW_RE.test(line.text) ? [] : isAuto ? [tag] : [typedWidths.range(line.from), tag];
+  });
+  return Decoration.set([...marks, ...notes, ...widths], true);
 }
 
 // 제목 아래 빈 줄이 있으면 그 줄에(누르면 거기서 쓰기 시작한다), 없으면 제목 밑에 따로
@@ -200,15 +245,20 @@ function placeGuide(doc: Text, heading: Line, text: string): Range<Decoration> {
   return Decoration.widget({ widget: new GuideWidget(text, false), side: 1, block: true }).range(heading.to);
 }
 
-/** 안내가 놓인 줄에 글을 쓰기 시작했다 — 다음 미리보기를 기다리지 않고 바로 치운다 */
-function dropFilledGuides(marks: DecorationSet, doc: Text): DecorationSet {
-  return marks.update({ filter: (from, _to, { spec }) => !(spec.widget instanceof GuideWidget && spec.widget.isInline) || doc.lineAt(from).text.trim() === "" });
+/** 다음 미리보기를 기다리지 않고 바로 치울 것 — 글을 쓰기 시작한 줄의 안내와, 구분 줄을 떠난 폭(그 줄 끝에서 줄을 바꾸거나 표를 지웠다) */
+function dropMisplaced(marks: DecorationSet, doc: Text): DecorationSet {
+  return marks.update({
+    filter: (from, _to, value) => {
+      if (value.spec.widget instanceof GuideWidget) return !value.spec.widget.isInline || doc.lineAt(from).text.trim() === "";
+      return !(value === typedWidths || value.spec.widget instanceof WidthsWidget) || DELIMITER_ROW_RE.test(doc.lineAt(from).text);
+    },
+  });
 }
 
 const marksField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(marks, tr) {
-    const mapped = tr.docChanged ? dropFilledGuides(marks.map(tr.changes), tr.newDoc) : marks;
+    const mapped = tr.docChanged ? dropMisplaced(marks.map(tr.changes), tr.newDoc) : marks;
     return tr.effects.reduce((shown, effect) => (effect.is(setDocumentMarks) ? buildMarks(tr.newDoc, effect.value) : shown), mapped);
   },
   provide: (field) => EditorView.decorations.from(field),
@@ -242,6 +292,9 @@ const theme = EditorView.theme({
   ".cm-clause-number": { marginRight: "0.6em", color: "var(--accent)", fontFamily: "var(--font-ui)", fontVariantNumeric: "tabular-nums", userSelect: "none" },
   ".cm-clause-heading": { fontWeight: "650" },
   ".cm-clause-step": { fontSize: "0.9em", fontWeight: "550" },
+  ".cm-typed-widths": { color: "var(--accent)" },
+  ".cm-table-widths": { marginLeft: "12px", padding: "1px 7px", borderRadius: "4px", border: "1px solid var(--line)", backgroundColor: "var(--sunken)", color: "var(--ink-3)", fontFamily: "var(--font-ui)", fontSize: "11.5px", fontWeight: "550", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", userSelect: "none" },
+  ".cm-table-widths-typed": { borderColor: "color-mix(in srgb, var(--accent) 25%, transparent)", backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" },
   ".cm-guide": { color: "var(--ink-3)", fontSize: "14px" },
   "div.cm-guide": { padding: `0 16px 0 calc(12px + ${STEP})` },
   "&.cm-focused": { outline: "none" },

@@ -46,6 +46,14 @@ export interface ChapterGuide {
   text: string;
 }
 
+/** 표 하나의 열 폭(설계 S28) — 서버가 구분 줄의 줄표에서 읽거나 내용에 맞춘 값이고, 미리보기의 <col>과 같다 */
+export interface TableWidths {
+  line: number; // 구분 줄
+  shares: number[]; // 열마다 %, 합이 100
+  is_auto: boolean; // 줄표가 모두 셋이라 내용에 맞춘 것
+  min_share: number | null; // 열 하나를 좁힐 수 있는 끝(%) — null이면 열이 너무 많아 늘 고르게 나눈다(끌 수 없다)
+}
+
 export interface PreviewOut {
   html: string;
   checks: Issue[];
@@ -53,6 +61,7 @@ export interface PreviewOut {
   numbers: NumberedLine[];
   targets: LinkTarget[];
   guides: ChapterGuide[];
+  tables: TableWidths[]; // 문서 차례
 }
 
 export interface ParseTableOut {
@@ -78,6 +87,12 @@ export function parseTable(markdown: string): Promise<ParseTableOut> {
 export async function formatTables(grids: readonly TableGrid[]): Promise<string[]> {
   const { markdown } = await apiFetch<{ markdown: string[] }>("/api/dialect/tables/format", { method: "POST", body: JSON.stringify({ grids }) });
   return markdown;
+}
+
+/** 구분 줄 하나를 이 폭(%)이 나오는 줄표로 고쳐 쓴 줄 — shares가 null이면 다시 자동. 줄 머리 · 맞춤은 그대로다. 구분 줄이 아니거나 열 수가 다르면 422 not_a_table */
+export async function writeDelimiter(line: string, shares: readonly number[] | null): Promise<string> {
+  const written = await apiFetch<{ line: string }>("/api/dialect/tables/delimiter", { method: "POST", body: JSON.stringify({ line, shares }) });
+  return written.line;
 }
 
 /** 판의 PDF 한 파일 — 두 언어면 영어 세트 → 한국어 세트(backend D28). 초안은 DRAFT 물자국으로 그때그때 조판, 얼린 · 발행 판은 보관본. 저장 이름은 서버가 짓는다 */

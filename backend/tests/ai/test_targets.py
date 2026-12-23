@@ -133,6 +133,7 @@ def test_the_fingerprint_follows_the_text_not_the_place_or_the_number() -> None:
     assert heading[0] == heading[1]
     tables = [read("{#b-p001}\n| 가 |  |\n|---|---|\n", "{#b-p001}\n| 가 |" + " " * width + "|\n|---|---|\n") for width in (1, 9)]
     assert tables[0] == tables[1]  # the padding of an empty cell is not text
+    assert read("{#b-p001}\n| 가 |  |\n|------|---|\n", "{#b-p001}\n| 가 |  |\n|---|------|\n") == tables[0]  # nor are the widths: someone may drag a column while the model thinks
 
 
 # --- 묶기 --------------------------------------------------------------------------------------------------------------------------

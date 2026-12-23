@@ -122,6 +122,18 @@ def test_the_hash_is_of_the_words(client: TestClient, change: tuple[str, str]) -
     assert read_hashes(client, ids, "b-p002") == before
 
 
+def test_a_table_whose_widths_changed_after_it_was_read_is_confirmed_as_it_was_read(client: TestClient) -> None:
+    ko, en = "{#b-t001}\n| 무게 | 5 kg |\n|---|---|\n| 시간 | 3분 |\n", "{#b-t001 .ai-draft}\n| Weight | 5 kg |\n|---|---|\n| Time | 3 min |\n"
+    ids = make_revision(client, ko, en)
+    seen = read_hashes(client, ids, "b-t001")
+    for lang in ("ko", "en"):
+        run_async(client, lambda lang=lang: save_as(ids, lang, lambda source: source.replace("|---|---|", "|----|----------------|")))
+
+    answer = read_answer(post_settle(client, ids, "confirm", seen))
+
+    assert answer["changed"] == [] and read_body(client, ids) == en.replace(" .ai-draft", "").replace("|---|---|", "|----|----------------|")
+
+
 def test_the_hash_does_not_follow_the_clause_number(client: TestClient) -> None:
     body = "## 안전 {#b-h001}\n\n1. 단계 {#b-p001}\n\n5.1 원료 {#b-p002}\n"
     moved = "# 앞 장\n\n## 1.1 안전 {#b-h001}\n\n4. 단계 {#b-p001}\n\n5.2 원료 {#b-p002}\n"  # one chapter more above, a number still typed, another list marker

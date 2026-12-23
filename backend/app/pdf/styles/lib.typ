@@ -44,19 +44,35 @@
 #let name-anchor(env, id) = label("set-" + str(env.index) + "-" + id)
 #let put-anchor(b, env) = if b.id != none and env.targets.at(b.id, default: none) == b.line { [#metadata(none)#name-anchor(env, b.id)] }
 
+// 표 칸 안의 글 — Typst는 낱말을 끊지 않고 옆 칸 위에 겹쳐 찍는다. 칸(room)에 다 들어가지 않는 낱말만 글자 사이에서 줄이 바뀌게 틈을 넣는다. 틈은 글자(U+200B)가 아니라 보이지 않을 만큼 좁은
+// 빈칸이라, PDF에서 그 낱말을 찾고 복사해도 그대로다. 한글은 원래 글자마다 바뀌므로 로마자 · 숫자 덩이만 본다. draw는 글을 그리는 법(굵게면 그만큼 넓다)
+#let hair = h(0.001pt)
+#let solid-run = regex("[^\\s\\p{Hangul}\\p{Han}]{2,}")
+#let break-long(v, room, draw) = {
+  let at = 0
+  for run in v.matches(solid-run) {
+    let letters = run.text.clusters()
+    if letters.len() * text.size <= room or measure(draw(run.text)).width <= room { continue } // 글자 하나는 글자 크기보다 넓지 않다 — 짧은 낱말은 재 보지 않는다
+    draw(v.slice(at, run.start))
+    letters.map(draw).join(hair)
+    at = run.end
+  }
+  if at < v.len() { draw(v.slice(at)) }
+}
+
 #let render-inlines(nodes, env) = {
   for node in nodes {
     let t = node.t
     if t == "text" or t == "raw" {
-      node.v
+      if "room" in env { break-long(node.v, env.room, letters => text(weight: env.at("weight", default: "regular"), letters)) } else { node.v }
     } else if t == "soft" {
       " "
     } else if t == "br" {
       linebreak()
     } else if t == "code" {
-      render-code(node.v)
+      if "room" in env { break-long(node.v, env.room, render-code) } else { render-code(node.v) }
     } else if t == "strong" {
-      strong(render-inlines(node.c, env))
+      strong(render-inlines(node.c, env + (weight: "bold")))
     } else if t == "em" {
       emph(render-inlines(node.c, env))
     } else if t == "strike" {
@@ -76,17 +92,18 @@
   }
 }
 
-// 덮인 칸은 나무에 없다 — 남은 칸을 차례로 놓으면 Typst가 위 줄 rowspan이 차지한 자리를 건너뛴다
+// 덮인 칸은 나무에 없다 — 남은 칸을 차례로 놓으면 Typst가 위 줄 rowspan이 차지한 자리를 건너뛴다. 칸 글은 제 칸의 폭을 알아야 넘칠 낱말을 끊는다
 #let render-cells(rows, env) = {
-  rows.map(row => row.cells.map(cell => table.cell(colspan: cell.cs, rowspan: cell.rs, render-inlines(cell.c, env)))).flatten()
+  rows.map(row => row.cells.map(cell => table.cell(colspan: cell.cs, rowspan: cell.rs, layout(size => render-inlines(cell.c, env + (room: size.width)))))).flatten()
 }
 
+// 표는 놓인 자리의 폭을 다 쓰고, 열의 몫은 서버가 정한 %다(app/dialect/tables.py — 미리보기도 같은 값)
 #let render-table(b, env) = {
   let aligns = b.aligns.map(a => if a == "center" { center } else if a == "right" { right } else { left })
   let split = calc.min(b.header_rows, b.rows.len())
   let head = b.rows.slice(0, split)
   table(
-    columns: b.aligns.len(),
+    columns: b.shares.map(share => share * 1fr),
     align: (x, _) => aligns.at(x, default: left),
     stroke: 0.5pt,
     ..if head.len() > 0 { (table.header(..render-cells(head, env)),) } else { () },
@@ -163,21 +180,21 @@
   grid(columns: (auto, 1fr), column-gutter: number-gap, row-gutter: 0.8em, ..cells)
 }
 
-// 들인 자리(폭 room)에 다 들어가지 않는 표 · 그림 · 흐름도인가 — 표는 줄을 나누지 않고 다 놓은 폭으로 본다(Typst는 모자란 폭을 칸마다 똑같이 깎아 낱말이 옆 칸에 겹친다)
-#let is-wide(b, env, body, room) = if b.t == "table" { measure(body).width > room } else if b.t == "flowchart" { b.w != none and b.w * 1pt > room } else {
+// 들인 자리(폭 room)에 다 들어가지 않는 그림 · 흐름도인가 — 표는 아니다: 제 폭이 없어 늘 놓인 자리에 맞고, 낱말이 넘치면 칸 안에서 끊는다(render-table)
+#let is-wide(b, env, room) = if b.t == "flowchart" { b.w != none and b.w * 1pt > room } else {
   let file = find-file(env.files, "asset", b.asset)
   file != none and file.width != none and file.width * 1mm > room
 }
 
-// 블록 하나를 절을 따라 들인 자리에 놓는다 — 넓은 표 · 그림 · 흐름도는 왼쪽 끝부터라 깊은 절에서도 폭을 잃지 않는다. title은 바로 위의 표 제목: 표와 같은 자리에서 시작하고,
-// 붙여 두지 않으면(sticky) 앞 쪽 끝에 제목만 남고 표는 다음 쪽에 찍힌다
+// 블록 하나를 절을 따라 들인 자리에 놓는다 — 넓은 그림 · 흐름도만 왼쪽 끝부터라 깊은 절에서도 작아지지 않는다. 표는 화면처럼 절의 글과 같은 자리에서 시작해 오른쪽 끝까지다. title은 바로 위의
+// 표 제목: 붙여 두지 않으면(sticky) 앞 쪽 끝에 제목만 남고 표는 다음 쪽에 찍힌다
 #let place-block(b, env, indent, body, title: none) = {
   let place(left) = {
     if title != none { block(sticky: true, inset: (left: left), par(title)) }
     if left == 0pt { body } else { pad(left: left, body) }
   }
-  if indent == 0pt or b.t not in ("table", "figure", "flowchart") { place(indent) } else {
-    layout(size => place(if is-wide(b, env, body, size.width - indent) { 0pt } else { indent }))
+  if indent == 0pt or b.t not in ("figure", "flowchart") { place(indent) } else {
+    layout(size => place(if is-wide(b, env, size.width - indent) { 0pt } else { indent }))
   }
 }
 
