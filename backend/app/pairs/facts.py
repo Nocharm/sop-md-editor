@@ -78,7 +78,8 @@ def _find_terms(sides: Mapping[str, PairSide], blocks: Mapping[str, PairBlock], 
     """원문에 든 용어마다 그 짝이 다른 언어의 글에도 있는지 — 긴 것부터, 더 긴 용어 안에서만 나오는 것은 뺀다("세척 용액" 속의 "세척"). 문서가 한 용어를 여러 가지로 옮겼으면 그 가운데
     하나만 있어도 맞다."""
     target_lang = next(lang for lang in blocks if lang != source_lang)
-    source, target = blocks[source_lang].plain, blocks[target_lang].plain
+    asked = blocks[source_lang].asked  # 옮길 때 문서 안 링크의 이름표는 번호로 보낸다 — 이름표에만 있던 말은 옮긴 글에 없는 것이 맞다
+    source, target = blocks[source_lang].plain if asked is None else asked, blocks[target_lang].plain
     partners: dict[str, list[str]] = {}
     for term, partner in _iter_short_pairs(sides[source_lang], sides[target_lang], skipped=blocks[source_lang].ref.id):
         if is_term(term, source_lang) and is_term(partner, target_lang):

@@ -15,6 +15,7 @@ import { savePieces, type ReportItem, type RevisionReport } from "@/lib/api-repo
 import { useLang, useT } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n-messages";
 import { buildPairsHref } from "@/lib/lang-switch-model";
+import { readPieceText } from "@/lib/piece-text";
 import { keepHelp, readHelp, type KeptHelp } from "@/lib/report-help-store";
 import { describePlace, findPlace, isFixPending } from "@/lib/report-model";
 import { diffWords } from "@/lib/review-model";
@@ -189,7 +190,7 @@ function FixCard({ fix, report, asked, state, pairsHref, canApply, onApply }: Fi
   const item = findPlace(report, fix.block_id) ?? asked;
   const place = item ? describePlace("", item, lang, t) : null;
   const isSolved = state === "applied" || (state === null && !isFixPending(report, fix.block_id));
-  const changes = fix.texts.flatMap((text, index) => (text === fix.before[index] ? [] : [{ before: fix.before[index] ?? "", after: text }]));
+  const changes = fix.texts.flatMap((text, index) => (text === fix.before[index] ? [] : [{ before: readPieceText(fix.before[index] ?? ""), after: readPieceText(text) }]));
   return (
     <li data-testid={`report-fix-${fix.block_id}`} data-state={isSolved ? "solved" : (state ?? "open")} className="flex flex-col gap-2 rounded-md border border-line px-4 py-3 text-sm">
       <h3 className="flex items-start gap-2 font-semibold">

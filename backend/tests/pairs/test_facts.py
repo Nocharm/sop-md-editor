@@ -77,6 +77,14 @@ def test_a_term_translated_in_two_ways_is_right_with_either() -> None:
     assert compare_terms("Drain the liquid.", "세척액을 뺀다.", glossary=glossary) == [("Cleaning solution", "세척액", False)]
 
 
+def test_the_words_of_a_link_are_no_term_when_the_translation_gets_the_number() -> None:
+    """옮길 때 링크의 이름표는 조항 번호로 보낸다 — 번호만 적힌 번역이 용어를 빠뜨린 것으로 보이지 않게."""
+    ko, en = "# 절차 {#b-c001}\n\n## 배출 밸브 {#b-h001}\n\n%s {#b-p001}\n", "# Procedures {#b-c001}\n\n## Drain valve {#b-h001}\n\n%s {#b-p001}\n"
+
+    assert compare(en % "Work as in [1.1](#b-h001).", ko % "[배출 밸브](#b-h001)처럼 한다.") == []
+    assert compare(en % "Close it.", ko % "배출 밸브를 잠근다.") == [("term", "Drain valve", "배출 밸브", False)]
+
+
 def test_the_original_can_be_english() -> None:
     assert compare_terms("Close the Drain Valves.", "배출 밸브를 잠근다.", source_lang="en") == [("Drain Valves", "배출 밸브", True)]
     assert compare_terms("Close it.", "배출 밸브를 잠근다.", source_lang="en") == []
