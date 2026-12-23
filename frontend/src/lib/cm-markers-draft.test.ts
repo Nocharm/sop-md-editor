@@ -164,6 +164,7 @@ const EDITS: Record<string, ((view: EditorView) => void)[]> = {
     },
     (view) => (view.dispatch({ selection: { anchor: "Human. {#b-bbbb}\n\n".length } }), pasteText(view, clipboard)),
   ],
+  "a pause behind a space, saved, then the next words": [(view) => (view.dispatch({ selection: { anchor: view.state.doc.length } }), type(view, "Weigh ")), (view) => type(view, "the material.")],
   "confirmed, saved and undone": [
     (view) => {
       const from = readDoc(view).indexOf(" .ai-draft");
