@@ -38,6 +38,11 @@ export interface EquisInfo {
   checked_at: string | null;
 }
 
+/** 번호로 물은 답 — 현행 다음 개정의 번호 제안까지(현행이 없으면 null) */
+export interface EquisLookup extends EquisInfo {
+  next_rev: string | null;
+}
+
 /** 이 판의 Rev.가 EQUIS의 어느 버전인가 — 서버 판정 */
 export interface EquisMatch {
   state: "current" | "in_progress";
@@ -177,6 +182,16 @@ export interface CreateDocumentInput {
   lang: DocLang;
   title: string;
   dept_code: string | null;
+  doc_no?: string; // 비우면 번호 없이 시작한다
+  rev?: string;
+}
+
+/** 종류 하나의 활성 규칙(GET /api/templates/{kind}) — 화면이 읽는 칸만. 규칙의 뜻(검사)은 서버가 본다 */
+export interface TemplateView {
+  kind: string;
+  version: number;
+  rules: { sections?: { items?: { key: string; names: Record<DocLang, string>; required: boolean; guide?: Partial<Record<DocLang, string>> }[] } };
+  skeleton: Record<DocLang, string>;
 }
 
 export interface CreatedDocument {
@@ -225,10 +240,14 @@ export function listTodos(): Promise<Todo[]> {
 }
 
 /** 문서 번호 하나를 지금 조회한다(10분 안의 결과가 있으면 그것) — 503 equis_not_configured(꺼짐) · 422 equis_number_invalid */
-export function lookUpEquis(number: string, options: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<EquisInfo> {
+export function lookUpEquis(number: string, options: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<EquisLookup> {
   const query = new URLSearchParams({ number });
   if (options.fresh) query.set("fresh", "true");
-  return apiFetch<EquisInfo>(`/api/equis/lookup?${query.toString()}`, { signal: options.signal });
+  return apiFetch<EquisLookup>(`/api/equis/lookup?${query.toString()}`, { signal: options.signal });
+}
+
+export function getTemplate(kind: string): Promise<TemplateView> {
+  return apiFetch<TemplateView>(`/api/templates/${encodeURIComponent(kind)}`);
 }
 
 export function createDocument(input: CreateDocumentInput): Promise<CreatedDocument> {

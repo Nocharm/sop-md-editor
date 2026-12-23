@@ -14,7 +14,7 @@ from tests.equis import DOC_URL_BASE, FakeEquis, age_lookup, make_document, make
 
 ADMIN = as_user("dev.admin")
 MEMBER = as_user("qa.member")
-INFO_FIELDS = {"number", "state", "title", "department", "current", "next", "retired", "url", "checked_at"}
+INFO_FIELDS = {"number", "state", "title", "department", "current", "next", "retired", "url", "checked_at", "next_rev"}
 
 
 def get_info(client: TestClient, number: str, **params: str) -> httpx2.Response:
@@ -46,6 +46,7 @@ def test_a_known_number_answers_with_versions_and_dates(client: TestClient, equi
         "next": {"version": "5.0", "status": "In Review"},
         "retired": None,
         "url": f"{DOC_URL_BASE}/ui/#doc_info/900001",
+        "next_rev": "5.0",
     }
 
 

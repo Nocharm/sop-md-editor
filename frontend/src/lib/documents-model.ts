@@ -1,5 +1,5 @@
 // 문서 목록 화면의 순수 판정 — 만들기 입력 검증 · 판 이름표 · 찾기 · 사람 이름 표시(서버 판정은 여기서 되풀이하지 않는다).
-import type { CreateDocumentInput, DocLang, DocumentRow, RevisionState, RevisionSummary } from "./api-documents";
+import type { CreateDocumentInput, Department, DocLang, DocumentRow, RevisionState, RevisionSummary, TemplateView } from "./api-documents";
 import type { Translate } from "./i18n-messages";
 
 export const MAX_TITLE_LENGTH = 300; // backend CreateDocumentIn.title max_length
@@ -9,6 +9,8 @@ export interface NewDocumentForm {
   lang: DocLang | null; // 기본값 없음(D21) — 만드는 사람이 고른다
   title: string;
   deptCode: string; // "" = 부서 없음
+  docNo?: string;
+  rev?: string;
 }
 
 export type CreateInputError = "kind" | "lang" | "title";
@@ -18,7 +20,25 @@ export function buildCreateInput(form: NewDocumentForm): { input: CreateDocument
   if (form.lang === null) return { error: "lang" };
   const title = form.title.trim();
   if (title.length < 1 || title.length > MAX_TITLE_LENGTH) return { error: "title" };
-  return { input: { kind: form.kind, lang: form.lang, title, dept_code: form.deptCode || null } };
+  const docNo = form.docNo?.trim();
+  return { input: { kind: form.kind, lang: form.lang, title, dept_code: form.deptCode || null, ...(docNo ? { doc_no: docNo } : {}), ...(form.rev ? { rev: form.rev } : {}) } };
+}
+
+/** 이름으로 적힌 부서(EQUIS · 직원 행) → 부서 목록의 코드 — 두 언어 어느 이름이든 똑같을 때만. 없으면 빈 글 */
+export function findDeptCode(departments: readonly Department[], name: string): string {
+  const wanted = name.trim().toLowerCase();
+  return wanted === "" ? "" : (departments.find((dept) => [dept.name, dept.name_ko].some((each) => each.trim().toLowerCase() === wanted))?.dept_code ?? "");
+}
+
+export interface StartChapter {
+  name: string;
+  guide: string;
+}
+
+/** 새 문서가 시작할 장들 — 뼈대의 1단계 제목과 그 장의 안내 글. 보여 주기만 한다: 진짜 원문은 서버가 만든다 */
+export function listStartChapters(template: TemplateView, lang: DocLang): StartChapter[] {
+  const items = template.rules.sections?.items ?? [];
+  return Array.from((template.skeleton[lang] ?? "").matchAll(/^# (?:\d+\.? )?(.+)$/gm), ([, name]) => ({ name: name.trim(), guide: items.find((item) => item.names[lang] === name.trim())?.guide?.[lang] ?? "" }));
 }
 
 export function formatRevisionLabel(rev: Pick<RevisionSummary, "rev">, t: Translate): string {

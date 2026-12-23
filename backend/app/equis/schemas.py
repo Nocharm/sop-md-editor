@@ -38,6 +38,12 @@ class EquisInfoOut(BaseModel):
     checked_at: datetime | None = None  # EQUIS가 마지막으로 답한 때 — unavailable이면 보이는 값이 그때의 것이다
 
 
+class EquisLookupOut(EquisInfoOut):
+    """사람이 번호로 물은 답 — 새 문서 화면이 처음 Rev.로 쓸 번호까지."""
+
+    next_rev: str | None = None  # 현행 다음 개정의 번호 제안(documents.lifecycle.suggest_next_rev) — 현행이 없거나 제안할 수 없으면 null
+
+
 class EquisMatchOut(BaseModel):
     state: Literal["current", "in_progress"]
     approved_on: date | None

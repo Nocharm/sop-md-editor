@@ -32,6 +32,17 @@ def test_create_document_from_skeleton(client: TestClient) -> None:
     assert list_docs(client)[0]["revision"]["state"] == "draft"
 
 
+def test_create_document_with_a_number_and_a_rev(client: TestClient) -> None:
+    body = {"kind": "SOP", "lang": "ko", "title": "원료 칭량", "doc_no": ' SOP-"7"-001 ', "rev": "5.0"}
+    created = client.post("/api/documents", headers=as_user("qa.member"), json=body)
+    assert created.status_code == 201, created.text
+
+    [row] = [row for row in list_docs(client) if row["id"] == created.json()["document_id"]]
+    assert (row["doc_no"], row["revision"]["rev"]) == ('SOP-"7"-001', "5.0")  # 글자 그대로 — 따옴표가 머리를 깨지 않는다
+    source = client.get(f"/api/revisions/{created.json()['revision_id']}/sources/ko", headers=as_user("qa.member")).json()["source"]
+    assert ensure_block_ids(parse_document(source)) == [] and parse_document(source).issues == ()
+
+
 @pytest.mark.parametrize("lang", ["ko", "en"])
 def test_create_in_each_language(client: TestClient, lang: str) -> None:
     ids = post_doc(client, "qa.lead", kind="WI", lang=lang, title="작업 지시", dept_code="TEAM-QA1")

@@ -30,7 +30,6 @@ import { useApiResource } from "@/lib/use-api-resource";
 import { useKstToday } from "@/lib/use-kst-today";
 
 import { EquisCell } from "./equis-cell";
-import { NewDocumentModal } from "./new-document-modal";
 import { TodoCards } from "./todo-cards";
 
 const STATES = ["all", "draft", "frozen", "published"] as const satisfies readonly StateFilter[];
@@ -109,7 +108,6 @@ export function DocumentList() {
   const [kind, setKind] = useState(""); // "" = 모든 종류
   const [isMine, setIsMine] = useState(false);
   const [sort, setSort] = useState<DocumentSort>("updated");
-  const [isCreating, setIsCreating] = useState(false);
   const { data, error, isLoading } = useApiResource("documents", () => listDocuments());
   const kinds = useApiResource("doc-kinds", listDocKinds); // 종류를 못 읽으면 거르기에는 "모든 종류"만 — 목록은 그대로 보이고 까닭을 한 줄로
   const departments = useApiResource("departments", listDepartments); // 못 읽으면 부서 이름만 빠진다
@@ -146,10 +144,10 @@ export function DocumentList() {
                 className="h-8.5 w-80 rounded-md border border-line-2 bg-surface pr-2 pl-8.5 text-sm"
               />
             </span>
-            <Button variant="primary" data-testid="new-doc-open" onClick={() => setIsCreating(true)}>
+            <Link href="/documents/new" data-testid="new-doc-open" className={buttonClass("primary")}>
               <Icon name="plus" />
               {t("docs.new")}
-            </Button>
+            </Link>
           </>
         }
       />
@@ -236,7 +234,6 @@ export function DocumentList() {
           ) : null}
         </div>
       ) : null}
-      {isCreating ? <NewDocumentModal onClose={() => setIsCreating(false)} /> : null}
     </section>
   );
 }

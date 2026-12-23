@@ -12,7 +12,7 @@ import { EditorView } from "@codemirror/view";
 import { useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
-import { NewDocumentModal } from "@/components/documents/new-document-modal";
+import { WordDropModal } from "@/components/documents/word-drop-modal";
 import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { RoundChip } from "@/components/review/round-chip";
 import { RoundDialog } from "@/components/review/round-dialog";
@@ -788,7 +788,7 @@ export function SourceEditor({
         />
         {isReadOnly ? <StateMark state={revisionState} /> : null}
       </div>
-      {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
+      {droppedWord ? <WordDropModal file={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
       {isReimporting && revision.reimport ? <ReimportModal revisionId={revisionId} mode={revision.reimport} onClose={() => setIsReimporting(false)} /> : null}
       {isDeletingOriginal && imported?.actions.includes("delete_file") ? (
         <DeleteOriginalDialog importId={imported.import_id} isAwaitingCheck={isAwaitingCheck} onChanged={onRevisionChanged} onClose={() => setIsDeletingOriginal(false)} />
