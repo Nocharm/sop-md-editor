@@ -29,6 +29,6 @@
     footer: context align(center, [#counter(page).display() / #count-set-pages(i)]),
   )
   begin-set()
-  render-blocks(tree.blocks, data.files)
+  render-blocks(tree.blocks, (files: data.files, index: i, targets: s.targets))
   end-set(i)
 }

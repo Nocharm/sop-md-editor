@@ -39,7 +39,12 @@
 #let end-set(i) = [#metadata(i) <set-end>]
 #let count-set-pages(i) = counter(page).at(query(<set-end>).at(i).location()).first() // context 안에서 부른다
 
-#let render-inlines(nodes, files) = {
+// env는 세트 하나가 그리는 데 쓰는 것 — files(그림 파일) · index(몇째 세트) · targets(문서 안 링크가 가리키는 블록 표지 → 그 블록의 줄). 두 언어의 세트가 같은 표지를 쓰니 자리의
+// 이름에는 세트를 붙인다(한국어 세트의 링크가 영어 세트로 가지 않게). targets에는 정말 찍히는 블록만 있다 — 없는 자리로 잇는 링크가 하나라도 있으면 조판이 통째로 멈춘다
+#let name-anchor(env, id) = label("set-" + str(env.index) + "-" + id)
+#let put-anchor(b, env) = if b.id != none and env.targets.at(b.id, default: none) == b.line { [#metadata(none)#name-anchor(env, b.id)] }
+
+#let render-inlines(nodes, env) = {
   for node in nodes {
     let t = node.t
     if t == "text" or t == "raw" {
@@ -51,29 +56,32 @@
     } else if t == "code" {
       render-code(node.v)
     } else if t == "strong" {
-      strong(render-inlines(node.c, files))
+      strong(render-inlines(node.c, env))
     } else if t == "em" {
-      emph(render-inlines(node.c, files))
+      emph(render-inlines(node.c, env))
     } else if t == "strike" {
-      strike(render-inlines(node.c, files))
+      strike(render-inlines(node.c, env))
     } else if t == "link" {
-      if node.href == none { render-inlines(node.c, files) } else { link(node.href, render-inlines(node.c, files)) }
+      let body = render-inlines(node.c, env)
+      if "ref" in node and node.ref in env.targets { // 색을 쓰지 않고 가는 밑줄만 — 둘레 글처럼 읽힌다
+        link(name-anchor(env, node.ref), underline(stroke: 0.4pt + luma(50%), offset: 1.5pt, body))
+      } else if node.href == none { body } else { link(node.href, body) }
     } else if t == "icon" {
-      let file = find-file(files, "icon", node.key)
+      let file = find-file(env.files, "icon", node.key)
       if file == none { "[" + node.key + "]" } else { box(height: 1em, baseline: 15%, image(file.path)) }
     } else if t == "img" {
-      let file = find-file(files, "asset", node.asset)
+      let file = find-file(env.files, "asset", node.asset)
       if file == none { "[" + node.alt + "]" } else { box(render-picture(file)) }
     }
   }
 }
 
 // 덮인 칸은 나무에 없다 — 남은 칸을 차례로 놓으면 Typst가 위 줄 rowspan이 차지한 자리를 건너뛴다
-#let render-cells(rows, files) = {
-  rows.map(row => row.cells.map(cell => table.cell(colspan: cell.cs, rowspan: cell.rs, render-inlines(cell.c, files)))).flatten()
+#let render-cells(rows, env) = {
+  rows.map(row => row.cells.map(cell => table.cell(colspan: cell.cs, rowspan: cell.rs, render-inlines(cell.c, env)))).flatten()
 }
 
-#let render-table(b, files) = {
+#let render-table(b, env) = {
   let aligns = b.aligns.map(a => if a == "center" { center } else if a == "right" { right } else { left })
   let split = calc.min(b.header_rows, b.rows.len())
   let head = b.rows.slice(0, split)
@@ -81,8 +89,8 @@
     columns: b.aligns.len(),
     align: (x, _) => aligns.at(x, default: left),
     stroke: 0.5pt,
-    ..if head.len() > 0 { (table.header(..render-cells(head, files)),) } else { () },
-    ..render-cells(b.rows.slice(split), files),
+    ..if head.len() > 0 { (table.header(..render-cells(head, env)),) } else { () },
+    ..render-cells(b.rows.slice(split), env),
   )
 }
 
@@ -106,8 +114,8 @@
 }
 
 // 제목 — 번호는 자료의 글 그대로 찍고(numbering이라 PDF 책갈피에도 실린다), 줄이 넘치면 번호가 아니라 글에 맞춘다. 문장으로 된 조항(sentence, D54)은 번호까지 보통 굵기
-#let render-heading(b, files) = {
-  let body = render-inlines(b.c, files)
+#let render-heading(b, env) = {
+  let body = put-anchor(b, env) + render-inlines(b.c, env)
   let weight = if b.at("sentence", default: false) { (weight: "regular") } else { (:) }
   let number = b.at("number", default: none)
   if number == none { // 목록 · 인용 · 상자 안의 제목
@@ -123,7 +131,7 @@
 
 // 조항 번호를 잇는 목록 — 번호는 자료의 글 그대로 찍는다(enum은 제 번호를 센다). 안쪽 목록은 바깥 글이 아니라 바깥 번호에서 한 걸음 들인 자리에 놓으므로 글과 같은 칸에 두지
 // 않는다. indent는 이 목록이 놓인 자리(max-indent를 넘지 않게)
-#let render-steps(b, files, indent, render) = {
+#let render-steps(b, env, indent, render) = {
   let cells = ()
   for item in b.items {
     let number = item.number
@@ -135,12 +143,12 @@
         continue
       }
       if run.len() > 0 or number != none and (is-steps or part == none) {
-        cells += (number, render(run, files))
+        cells += (number, render(run, env))
         (number, run) = (none, ())
       }
       if is-steps {
         let inner = calc.min(indent + indent-step, max-indent)
-        cells.push(grid.cell(colspan: 2, pad(left: inner - indent, render-steps(part, files, inner, render))))
+        cells.push(grid.cell(colspan: 2, pad(left: inner - indent, render-steps(part, env, inner, render))))
       }
     }
   }
@@ -148,63 +156,67 @@
 }
 
 // 들인 자리(폭 room)에 다 들어가지 않는 표 · 그림 · 흐름도인가 — 표는 줄을 나누지 않고 다 놓은 폭으로 본다(Typst는 모자란 폭을 칸마다 똑같이 깎아 낱말이 옆 칸에 겹친다)
-#let is-wide(b, files, body, room) = if b.t == "table" { measure(body).width > room } else if b.t == "flowchart" { b.w != none and b.w * 1pt > room } else {
-  let file = find-file(files, "asset", b.asset)
+#let is-wide(b, env, body, room) = if b.t == "table" { measure(body).width > room } else if b.t == "flowchart" { b.w != none and b.w * 1pt > room } else {
+  let file = find-file(env.files, "asset", b.asset)
   file != none and file.width != none and file.width * 1mm > room
 }
 
 // 블록 하나를 절을 따라 들인 자리에 놓는다 — 넓은 표 · 그림 · 흐름도는 왼쪽 끝부터라 깊은 절에서도 폭을 잃지 않는다. title은 바로 위의 표 제목: 표와 같은 자리에서 시작하고,
 // 붙여 두지 않으면(sticky) 앞 쪽 끝에 제목만 남고 표는 다음 쪽에 찍힌다
-#let place-block(b, files, indent, body, title: none) = {
+#let place-block(b, env, indent, body, title: none) = {
   let place(left) = {
     if title != none { block(sticky: true, inset: (left: left), par(title)) }
     if left == 0pt { body } else { pad(left: left, body) }
   }
   if indent == 0pt or b.t not in ("table", "figure", "flowchart") { place(indent) } else {
-    layout(size => place(if is-wide(b, files, body, size.width - indent) { 0pt } else { indent }))
+    layout(size => place(if is-wide(b, env, body, size.width - indent) { 0pt } else { indent }))
   }
 }
 
-#let render-blocks(blocks, files) = {
+#let render-blocks(blocks, env) = {
   let title = none
   for b in blocks {
     let t = b.t
     let indent = get-indent(b.at("depth", default: 0)) // 맨 위 블록만 깊이가 있다 — 안에 든 블록은 바깥을 따라간다
     if t == "heading" {
-      render-heading(b, files)
+      render-heading(b, env)
     } else if b.at("table_title", default: false) {
-      title = render-inlines(b.c, files) // 바로 뒤의 표가 함께 놓는다
+      title = put-anchor(b, env) + render-inlines(b.c, env) // 바로 뒤의 표가 함께 놓는다
     } else {
-      place-block(b, files, indent, title: title, {
+      place-block(b, env, indent, title: title, {
         if t == "para" {
-          par(render-inlines(b.c, files))
+          par(put-anchor(b, env) + render-inlines(b.c, env))
         } else if t == "figure" {
-          let file = find-file(files, "asset", b.asset)
+          put-anchor(b, env)
+          let file = find-file(env.files, "asset", b.asset)
           let missing = if b.asset == none { "image" } else { b.asset }
           let body = if file == none {
             block(stroke: rule-stroke, inset: 6pt, "[" + missing + "]")
           } else {
             render-picture(file)
           }
-          figure(body, kind: image, numbering: none, caption: if b.c.len() > 0 { render-inlines(b.c, files) })
+          figure(body, kind: image, numbering: none, caption: if b.c.len() > 0 { render-inlines(b.c, env) })
         } else if t == "list" and b.at("steps", default: false) {
-          render-steps(b, files, indent, render-blocks)
+          render-steps(b, env, indent, render-blocks)
         } else if t == "list" {
-          let items = b.items.map(item => render-blocks(item.blocks, files))
+          let items = b.items.map(item => render-blocks(item.blocks, env))
           if b.ordered { enum(start: b.start, ..items) } else { list(marker: list-markers, ..items) }
         } else if t == "quote" {
           // quote 요소는 안에서 show 규칙을 쓴다 — 겹친 인용이 깊으면 Typst 한도에 걸려 block으로 그린다
-          block(stroke: (left: 1pt + luma(75%)), inset: (left: 8pt, y: 2pt), render-blocks(b.blocks, files))
+          block(stroke: (left: 1pt + luma(75%)), inset: (left: 8pt, y: 2pt), render-blocks(b.blocks, env))
         } else if t == "box" {
           block(stroke: (left: 2pt + luma(60%)), inset: 6pt, width: 100%, {
             par(strong(b.label))
-            render-blocks(b.blocks, files)
+            render-blocks(b.blocks, env)
           })
         } else if t == "table" {
-          render-table(b, files)
+          put-anchor(b, env)
+          render-table(b, env)
         } else if t == "flowchart" {
+          put-anchor(b, env)
           render-flowchart(b)
         } else if t == "code" {
+          put-anchor(b, env)
           render-code(b.v, block: true)
         } else if t == "hr" {
           line(length: 100%, stroke: rule-stroke)
