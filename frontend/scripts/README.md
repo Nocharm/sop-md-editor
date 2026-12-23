@@ -132,3 +132,23 @@ $env:HEADED = "1"; $env:BASE_URL = "http://localhost:3787"; node frontend/script
 - 23~26단계는 5단계 Word 들여오기다 — 새 설정은 없지만 **스모크가 단계 앞에서 `backend/.venv`의 파이썬으로 `python -m scripts.make_import_samples --out .dev/smoke/import-samples`를 한 번 돌려** 합성 Word 다섯(SOP · WI · 거절 셋)을 만든다. 파이썬은 `SMOKE_PYTHON`으로 바꾼다. 거절 파일 하나가 27 MB라 `.dev/smoke/`(git이 무시)에 남는다. 23은 2 · 8단계의 아이콘 `goggles`에 잇고, 24는 23이 남긴 별칭을 보고, 25는 23이 만든 문서를 잇는다(23 → 24 · 25 → 26 — 26만 앞 단계 없이 돌 수 있다). 23의 EMF는 브라우저(Web Worker의 `emf-converter`)가 진짜로 그려 PNG로 올리므로 시스템 Chrome이 그릴 수 있어야 하고, 25의 `원래 Word` 칸은 서버가 만든 보기용 사본을 docx-preview로 그린다. AI 서버는 있어도 없어도 통과한다. 꼭 볼 것의 수(6 · 7)는 `backend/tests/imports/test_samples.py`가 먼저 못 박은 수라, 합성 Word를 고치면 그 시험과 이 단계의 `IMPORT_MUST_*`를 함께 고친다.
 - 스크립트는 로그인 대신 dev 모드(`smde.devUser` · `X-Dev-User`)를 쓴다 — `AUTH_MODE=dev`가 아닌 서버에는 돌리지 않는다. 운영 · 개발 서버 DB에 돌리지 않는다(문서 · 아이콘이 남는다).
 - 화면 문구는 영어(`smde.lang=en`)로 맞춰 읽는다.
+
+## pw-tour.mjs — 사용 흐름 화면 찍기
+
+문서 하나(합성 Word "합성 탱크 운전")가 들어와 발행되고 다음 판이 열릴 때까지를 열한 장면으로 돌며 화면을 찍는다. 사용 흐름을 설명하는 페이지가 쓸 그림이고 시험이 아니다 — 시험은 `pw-smoke.mjs`.
+
+```bash
+node frontend/scripts/pw-tour.mjs                                          # 처음부터, 약 2분 반
+TOUR_WORK=/tmp/tour FROM=review UNTIL=freeze node frontend/scripts/pw-tour.mjs   # 그 장면만 — 같은 TOUR_WORK로 처음부터 한 번 돌린 뒤에
+```
+
+```powershell
+node frontend/scripts/pw-tour.mjs
+$env:TOUR_WORK = "$env:TEMP\tour"; $env:FROM = "review"; $env:UNTIL = "freeze"; node frontend/scripts/pw-tour.mjs
+```
+
+- **서버를 직접 띄운다** — 가짜 HR · SMTP · backend(새 sqlite) · frontend를 띄우고 끝나면 제가 띄운 것만 끈다. 포트(3787 · 8787 · 9787~9789)를 누가 쓰고 있으면 끄지 않고 멈춘다. 미리 할 것은 `backend/.venv` · `npm install` · playwright-core(위 스모크와 같음) · Chrome · Node 22.13 이상(`node:sqlite`).
+- **번역은 예시다** — AI는 이 스크립트 안의 작은 서버가 문장째 돌려준다(`TRANSLATIONS`). 이야기의 글을 바꾸면 그 표에도 — 없는 문장이 있으면 그 문장을 말하며 멈춘다.
+- 낼 것은 `.dev/tour/`(git이 무시): `page/img/<이름>.webp` 화면 전체 · `<이름>.part.webp` 크게 볼 부분 · `page/shots.js` 크기와 번호 자리(CSS 화소) · `raw/` 원본. 멈추면 그때의 화면이 `raw/FAIL-<장면>-<사람>.png`에 남는다.
+- 장면이 끝날 때마다 DB를 `TOUR_WORK`에 남겨 `FROM`이 거기서 잇는다(기본은 매번 새 임시 폴더). 장면: `home` · `start` · `compare` · `write` · `flow` · `langs` · `ai` · `review` · `freeze` · `publish` · `admin`. `KEEP=1`이면 끝나도 서버를 켜 둔다, `HEADED=1`이면 창이 보인다.
+- 이름이 `found-`인 그림은 찍다가 본 이상한 화면이다 — 그것을 고치면 그 줄은 지운다.
