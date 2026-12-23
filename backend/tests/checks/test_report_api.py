@@ -214,6 +214,17 @@ def test_a_big_group_does_not_push_the_others_out(sizes: list[int], shares: list
     assert report._share_items(sizes) == shares
 
 
+def test_a_header_field_that_differs_is_one_item_for_each_field(client: TestClient) -> None:
+    ids = make_revision(client, KO, EN)
+    save_text(client, ids, (FRONT % "en").replace('rev: "1"', 'rev: "2"').replace("SOP-AI-001", "SOP-AI-002") + EN, lang="en")
+
+    group = get_group(get_report(client, ids), "pair_front_matter")
+
+    assert [(item["lang"], item["args"], item["block_id"], item["en"]) for item in group["items"]] == [
+        (None, {"field": "doc_no", "mine": "SOP-AI-002", "other": "SOP-AI-001"}, None, None), (None, {"field": "rev", "mine": "2", "other": "1"}, None, None),
+    ]
+
+
 def test_what_belongs_to_the_whole_revision_hangs_on_no_paragraph() -> None:
     sides = {"ko": make_side("ko", KO)}
     issues = {"ko": [Issue("import_not_confirmed", "block", 0), Issue("freeze_rev", "block", 0)]}

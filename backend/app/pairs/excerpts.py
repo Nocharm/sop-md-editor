@@ -117,16 +117,22 @@ def _find_gaps(block: PairBlock, partner: PairBlock, ours: Sequence[TextPart], t
     mine: Marks = {}
     other: Marks = {}
     if are_paired(block, partner):
-        partners = {part.name: part for part in theirs}
+        partners = {part.name: _hide_typed_number(partner, part.text) for part in theirs}
         for part in ours:
-            if part.name in partners and part.text != partners[part.name].text:
-                left, right = find(part.text, partners[part.name].text)
+            text = _hide_typed_number(block, part.text)
+            if part.name in partners and text != partners[part.name]:
+                left, right = find(text, partners[part.name])
                 mine.update({part.name: left} if left else {})
                 other.update({part.name: right} if right else {})
     if mine or other or block.chart is not None:
         return mine, other
-    left, right = find(" ".join(part.text for part in ours), " ".join(part.text for part in theirs))
+    left, right = find(*(_hide_typed_number(one, " ".join(part.text for part in parts)) for one, parts in ((block, ours), (partner, theirs))))
     return _split_spans(ours, left), _split_spans(theirs, right)
+
+
+def _hide_typed_number(block: PairBlock, text: str) -> str:
+    """제목에 사람이 적어 둔 조항 번호를 같은 길이의 빈칸으로 — 짝 검사는 그것을 수로 치지 않는다."""
+    return " " * len(block.typed) + text[len(block.typed) :]
 
 
 def _split_spans(parts: Sequence[TextPart], spans: Sequence[Span]) -> Marks:

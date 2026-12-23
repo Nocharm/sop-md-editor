@@ -5,7 +5,7 @@ paths:
   - "frontend/src/components/editor/{lang-tabs,drafts-notice}*"
   - "frontend/src/test-utils/pair-fixtures.ts"
   - "frontend/src/lib/{api-pairs,lang-switch-model,use-lang-shortcut,pairs-model,row-view,use-latest-turn,use-stable-handler}*"
-  - "frontend/src/lib/{api-ai,ai-run-model,use-ai-run,use-pair-work}*"
+  - "frontend/src/lib/{api-ai,api-report,ai-run-model,use-ai-run,use-pair-work}*"
 ---
 
 # 짝 보기 · 언어 바꾸기 · AI 초안과 번역 확인
@@ -15,6 +15,7 @@ paths:
 ## 짝과 언어 바꾸기
 
 - `src/lib/api-pairs.ts` — 짝 API(backend `app/pairs/router.py` 꼴 그대로): `getPairLine(판 id, from, to, 줄)` → `{line, found}`(D26 — 서버 저장 글 기준, 짝이 없으면 넣을 자리 줄 + found 거짓) · `getPairs(판 id)` → `PairsResult{rows: PairRow[]}`(`PairRow` = block_id · `en` · `ko`(`PairSide` 줄 · HTML 또는 null) · `PairIssue[]` · AI 칸 — 쪽마다 `hash` · `is_draft` · `can_draft`, 행에 `chapter` · `suspect`, D27 짝 보기).
+- `src/lib/api-report.ts` — 점검 보고서와 한 문단 보기(계약 `docs/architecture/report-api.md`): `getReport` · `getPairDetail` · `savePieces`(답은 `settleDrafts`와 같은 꼴 — 본 두 글의 해시와 함께, `texts`는 고치지 않은 조각까지 온 차례대로). 보고서의 수 · 차례 · "맞다 · 다르다"는 서버의 것이라 화면이 세거나 견주지 않는다. AI 도움은 `api-ai.ts` `askReportHelp`이고, 수정안의 `hash` · `partner_hash` · `texts`를 그대로 `savePieces`에 보낸다.
 - `lang-switch-model.ts` — 순수: `orderLangs`(영어 먼저, U13) · `pickOtherLang`(Alt+L로 갈 언어, 하나면 null) · `parseTop`(URL `?top` 0~10000 정수만) · `fitTop`(잰 높이를 보이는 칸 안으로, 정수 px) · `isLangShortcut`(Alt만 + `code === "KeyL"` — macOS Option+L은 ¬, 한국어 자판은 ㅣ) · `buildSourceHref` · `buildPairsHref`(짝 보기, 문단이 있으면 `?block`).
 - `use-lang-shortcut.ts` — `useLangShortcut(처리기 | null)`(창 keydown 캡처 — CodeMirror보다 먼저 받아 `preventDefault`로 글자가 안 들어감, 누른 채 두면 한 번, null이면 듣지 않아 글쇠를 그대로 둔다, 창(모달)이 열려 있어도 그대로 둔다 — 창 밖은 inert이고 옮기면 창에 쓰던 것을 잃는다).
 
@@ -29,7 +30,7 @@ paths:
 
 ## AI 실행
 
-- `src/lib/api-ai.ts` — 계약 `docs/architecture/ai-api.md`의 꼴과 길(`getAiState` · `draftBatch` · `checkBatch` · `setPairCheckDismissed` · `settleDrafts` — 관리 길은 `api-admin.ts`의 몫).
+- `src/lib/api-ai.ts` — 계약 `docs/architecture/ai-api.md`의 꼴과 길(`getAiState` · `draftBatch` · `checkBatch` · `askReportHelp` · `setPairCheckDismissed` · `settleDrafts` — 관리 길은 `api-admin.ts`의 몫).
 - `ai-run-model.ts` — 한 번 돌리기의 순수 상태(D79, 초안과 번역 확인이 같이 쓴다): 일감 `buildDraftPlan`(블록 하나만도) · `buildCheckPlan`, 묶음을 `RUN_LANES` 2씩, `ai_busy`면 그 묶음만 `BUSY_RETRY_MS` 10초 쉬고, 그 밖의 까닭이면 더 보내지 않되 함께 보낸 것의 답은 받는다.
 - **얼마나 했는지는 세지 않는다** — 답마다 온 `state`의 남은 수를 시작할 때와 견주고, 서버가 이제 남지 않았다고 한 블록(다른 탭이 만듦)은 보내지 않는다. `describeAiError` · `isAiAnswerLost`(503이어도 까닭 코드가 있으면 서버가 답한 것).
 - `use-ai-run.ts` — `startAiRun`(React 밖, 멈춤 `stop` · 떠남 `dispose` 둘 다 요청을 끊고 `onCut`) · `useAiRun`(화면에 돌리기 하나, 화면이 내려가면 끊는다). 시험 견본 `src/test-utils/pair-fixtures.ts` — 짝 행 · `AiState` · 초안을 만들고 확인하는 가짜 서버 `createPairServer`(묶음의 답은 시험이 하나씩 돌려준다).
