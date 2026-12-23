@@ -4,7 +4,7 @@ import httpx2
 from fastapi.testclient import TestClient
 
 from app.dialect import IconView, ParsedDocument, build_doc_tree, parse_document
-from app.documents.compare import compare_documents, render_blocks_html
+from app.documents.compare import BlockDiff, compare_documents, render_blocks_html
 from tests.documents import as_user, get_source, list_snapshots, post_doc, save_and_read
 
 
@@ -167,6 +167,24 @@ def test_a_number_that_only_moved_is_not_a_change() -> None:
     }  # fmt: skip
     assert ">1</span>" in diffs["b-a001"].old_html and ">2</span>" in diffs["b-a001"].new_html  # each side shows the number of its own revision
     assert [word for word in diffs["b-s004"].words if word[0] != "same"] == [("add", " "), ("add", "바뀜")]  # not "3." and "11."
+
+
+def test_switching_the_number_of_a_heading_off_or_on_is_a_change() -> None:
+    """The words are the same, but a reader sees another title — the heading is a change in the preview and in the source, and the chapters that only got another number are not."""
+    numbered = "# 작업 지시 {#b-h001}\n\n# 준비 {#b-h002}\n\n1. 켠다. {#b-p001}\n"
+    plain = numbered.replace("{#b-h001}", "{#b-h001 .ai-draft .no-number}")
+
+    def compare(old: str, new: str) -> list[BlockDiff]:
+        return compare_documents(parse_document(old), parse_document(new), icons={}, old_steps="clause", new_steps="clause")
+
+    off, on = compare(numbered, plain), compare(plain, numbered)
+
+    assert [(diff.block_id, diff.status) for diff in off] == [("front-matter", "same"), ("b-h001", "changed"), ("b-h002", "same"), ("b-p001", "same")]
+    assert (off[1].old_source, off[1].new_source) == ("# 작업 지시", "# 작업 지시 {.no-number}")
+    assert [word for word in off[1].words or [] if word[0] != "same"] == [("add", " "), ("add", "{.no-number}")]
+    assert [word for word in on[1].words or [] if word[0] != "same"] == [("del", " "), ("del", "{.no-number}")]
+    assert '<span class="md-number">1</span>' in (off[1].old_html or "") and "md-number" not in (off[1].new_html or "")
+    assert compare(plain, plain.replace(" .ai-draft", ""))[1].status == "same"  # confirming a draft changes nothing a reader sees
 
 
 def test_a_step_that_moved_into_another_list_is_a_change() -> None:

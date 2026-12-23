@@ -48,7 +48,7 @@ REPORT_LEVELS: Mapping[str, str] = {
     "flow_guessed": MUST,  # 그 흐름도에서 짐작으로 이은 선 · 자리를 고른 글의 이름(count = 짐작 수)
     "flow_loose": MUST,  # 그 흐름도에서 상자에 잇지 못한 선(count = 선 수)
     "textbox_placed": MUST,  # 글상자의 글을 그 문단 뒤에 두었다
-    "clause_renumbered": MUST,  # 앱이 센 번호가 Word와 달라진 조항 — 같은 조항 아래 잇달아 달라진 것끼리 한 줄(글 = 첫 조항의 "5.3.4 → 5.3.3", count = 조항 수)
+    "clause_renumbered": MUST,  # 앱이 센 번호가 Word와 달라진 조항 — 같은 조항 아래 잇달아 달라진 것끼리 한 줄(글 = 첫 조항의 "5.3.4 → 5.3.3", 번호를 잃었으면 "5.3.4 → —", count = 조항 수)
     "clause_out_of_order": MUST,  # 차례가 맞지 않아 조항으로 받지 않은 번호
     "value_not_clause": MUST,  # 단위가 붙거나 .0으로 끝나 조항으로 받지 않은 번호
     "chapter_unsure": MUST,  # 조항인지 앞 목록의 다음 항목(값)인지 번호만으로 가를 수 없던 줄 — 원문에는 한쪽으로 골라 두었다
@@ -70,7 +70,7 @@ REPORT_LEVELS: Mapping[str, str] = {
     "tracked_accepted": NOTE,
     "letter_list_plain": NOTE,  # a. · 가. 항목 — 글자를 그대로 둔 문단
     "number_restyled": NOTE,  # 값이 같은 조항과 번호 목록에서 번호의 꼴이 바뀐 곳 — Chapter 1. → 1, 1) → 5.3.1.1, WI의 A → 5.3.1.2
-    "number_added": NOTE,  # Word에서 번호가 없었는데 번호가 붙은 제목 — 부록 · WI의 부분 제목(count = 제목 수)
+    "number_added": NOTE,  # Word에서 번호가 없었는데 앱이 세는 제목 — 그 단계에 번호가 하나도 없는 문서, 제 번호를 잃은 장(count = 제목 수)
     "copied_to_both": NOTE,  # Word에 하나뿐이라 두 원문에 함께 넣은 표 · 그림 · 표지(count = 블록 수)
 }
 

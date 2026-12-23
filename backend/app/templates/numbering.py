@@ -8,6 +8,7 @@ from itertools import islice
 from markdown_it.token import Token
 
 from app.dialect import Issue, ParsedDocument, RuleSeverity, TextEdit
+from app.dialect.numbers import number_clauses
 from app.word.clauses import is_unit
 
 _PARTS = r"[1-9]\d{0,2}(?:\.\d{1,3})*"  # 마디마다 세 자리까지 — "2026 계획"의 해, "0.5 M"의 값은 번호가 아니다
@@ -45,7 +46,8 @@ def check_numbering(parsed: ParsedDocument, *, severity: RuleSeverity) -> list[I
         for token in parsed.tokens
         if token.type == "heading_open" and token.level == 0 and token.map  # 목록 · 인용 · 상자 안의 제목은 세지 않는다(numbers.py)
     ]
-    return [*_check_typed_numbers(parsed, headings, severity), *_check_levels(parsed, headings, severity)]
+    counted = {number.line for number in number_clauses(parsed, steps="plain")}  # 번호 없음 제목과 그 아래에 적은 번호는 겹치는 것이 아니라 그 제목의 글이다(부록에서 1부터 다시 센 번호)
+    return [*_check_typed_numbers(parsed, [heading for heading in headings if heading.line in counted], severity), *_check_levels(parsed, headings, severity)]
 
 
 def _check_typed_numbers(parsed: ParsedDocument, headings: Sequence[_Heading], severity: RuleSeverity) -> list[Issue]:

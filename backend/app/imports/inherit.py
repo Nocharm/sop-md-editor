@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
-from app.dialect import DRAFT_MARK, ParsedDocument, TextEdit, apply_edits, new_block_id
+from app.dialect import ParsedDocument, TextEdit, apply_edits, format_marker, new_block_id
 from app.pairs import PairBlock, PairSide
 
 ASSET_NAME_RE = re.compile(r"\(asset:(a-[a-z0-9]{8})\)")
@@ -141,7 +141,8 @@ def _redraw_clashes(new: Mapping[str, PairSide], old: Mapping[str, PairSide], na
 
 
 def rename_blocks(parsed: ParsedDocument, lang: str, inherited: Inherited) -> str:
-    """원문의 표지를 표대로 바꾼다 — 확인하지 않은 AI 초안과 같은 글이면 표시까지(표시는 얼림을 막는다). 블록의 글 · 줄 수는 그대로다."""
+    """원문의 표지를 표대로 바꾼다 — 확인하지 않은 AI 초안과 같은 글이면 표시까지(표시는 얼림을 막는다). 번호 없음 표시는 새로 읽은 Word의 것을 지킨다: 앞 원문의 것을 물려받으면
+    읽을 때 견준 번호(clause_renumbered)와 달라진다. 블록의 글 · 줄 수는 그대로다."""
     drafts = inherited.drafts.get(lang, frozenset())
     edits: list[TextEdit] = []
     for block in parsed.blocks:
@@ -151,7 +152,7 @@ def rename_blocks(parsed: ParsedDocument, lang: str, inherited: Inherited) -> st
         if name == block.id and block.id not in drafts:
             continue
         at = parsed.source.index("{#" + block.id, *block.marker)
-        edits.append(TextEdit(at, parsed.source.index("}", at) + 1, "{#" + name + (DRAFT_MARK if block.id in drafts else "") + "}"))
+        edits.append(TextEdit(at, parsed.source.index("}", at) + 1, format_marker(name, is_draft=block.id in drafts, is_unnumbered=block.is_unnumbered)))
     return apply_edits(parsed.source, edits)
 
 

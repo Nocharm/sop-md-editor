@@ -30,7 +30,6 @@ REPORTS = {
         ("step_head_dropped", "en", "b-0019", "Activity | Description", 1), ("step_head_dropped", "ko", "b-0019", "단위 업무 | 세부 업무 내용", 1),
         ("step_head_dropped", "en", "b-0033", "Activity | Description", 1), ("step_head_dropped", "ko", "b-0033", "단위 업무 | 세부 업무 내용", 1),
         ("copied_to_both", "", "", COVER_TEXT, 1), ("toc_dropped", "", "", "1. 목적 2", 6), ("header_footer_dropped", "", "", "Standard Operating Procedure SOP-QA-7001 Ver. 31.0", 2),
-        ("number_added", "", "", "Appendix 1. 장비 사양", 2),
     ],
     "SHAPE_2_auto_number_interleaved": [
         ("pair_check", "ko", "b-0020", "3.2 점검", 1), ("copied_to_both", "", "", COVER_TEXT, 5), ("number_restyled", "", "", "1) → 3.1.1.1.1", 3),  # 칸마다 "로터 Rotor"인 표를 가른 것은 짐작이다
@@ -50,7 +49,7 @@ REPORTS = {
         ("tracked_accepted", "", "", "", 2), ("number_restyled", "", "", "1. → 1.1", 2),
     ],
     "SHAPE_6_page_frame": [("head_line_dropped", "", "", "SOP-QA-7006 틀 표 문서", 1)],
-    "SHAPE_7_appendix_auto_numbers": [("number_restyled", "", "", "1. → 3.1", 1), ("number_added", "", "", "Appendix 1. 장비 사양 (Equipment Specification)", 1)],
+    "SHAPE_7_appendix_auto_numbers": [],
 }
 
 

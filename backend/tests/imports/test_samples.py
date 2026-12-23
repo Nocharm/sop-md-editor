@@ -6,6 +6,7 @@
 
 import itertools
 import json
+import re
 import struct
 from collections import Counter
 from pathlib import Path
@@ -117,7 +118,8 @@ def test_a_linked_icon_comes_back_picked_and_the_wi_reads_chapter_and_letters(cl
     assert [(icon["choice"], icon["from_alias"]) for icon in wi["icons"]] == [({"action": "link", "key": "imp-samples-goggles"}, True)]
     wi_ids = create_document(client, wi)
     text = read_source(client, wi_ids)
-    assert text.startswith("# 준비") and ":icon[imp-samples-goggles]" in text and "\n   1. 움직이지 않으면 관리자에게 알린다." in text and "\n2. 문을 닫는다." in text
+    assert re.match(r"# Instruction \{#b-\w{4} \.no-number\}\n\n# 준비\n", text) and ":icon[imp-samples-goggles]" in text and "\n   1. 움직이지 않으면 관리자에게 알린다." in text and "\n2. 문을 닫는다." in text
+    assert [(line.kind, line.label) for line in number_clauses(parse_document(text))][:2] == [("heading", "1"), ("step", "1.1")]  # Chapter 1은 1이다 — 번호가 없던 부분 제목은 세지 않는다
 
 
 def test_each_refused_file_has_its_own_code(client: TestClient) -> None:

@@ -38,6 +38,7 @@ class BlockRef:
     line_end: int  # 제외(markdown-it map)
     marker: tuple[int, int] | None  # 지울 때의 자리 — 제목 · 문단: 앞 공백부터 "}"까지, 표 · 울타리: 표지 줄 전체와 "\n"
     is_draft: bool = False  # 표지에 ".ai-draft" — AI가 쓰고 사람이 아직 확인하지 않은 글
+    is_unnumbered: bool = False  # 제목의 표지에 ".no-number" — 그 제목과 그 아래에는 조항 번호가 없다(numbers.py)
 
 
 @dataclass(frozen=True)

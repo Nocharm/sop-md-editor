@@ -4,8 +4,9 @@
 import type { Line, Text } from "@codemirror/state";
 
 const DRAFT_MARK = " .ai-draft"; // backend DRAFT_MARK — AI가 쓰고 사람이 아직 확인하지 않은 글
-// backend BLOCK_ID_PATTERN(b- + 소문자 · 숫자 4–12자)과 같은 폭 — 그 밖의 글은 표지로 보지 않아 사람이 틀린 표지를 본다
-export const MARKER_RE = /\{#b-[a-z0-9]{4,12}(?: \.ai-draft)?\}/g;
+// backend _MARKER_BODY와 같은 꼴 — id는 b- + 소문자 · 숫자 4–12자, 그 뒤에 번호 없음(제목만) · 초안 표시가 저마다 한 번, 차례는 상관없다. 그 밖의 글은 표지로 보지 않아 사람이
+// 틀린 표지를 본다
+export const MARKER_RE = /\{#b-[a-z0-9]{4,12}(?: \.no-number(?: \.ai-draft)?| \.ai-draft(?: \.no-number)?)?\}/g;
 const MAX_ID_DRAWS = 20; // 새 id를 다시 뽑는 횟수 — 넷짜리 id가 스무 번 겹칠 일은 없고, 그래도 겹치면 저장이 바꾼다
 const HEAD_ONLY_RE = /^[ \t>]*$/; // 들여쓰기 · 인용 머리뿐 — 빈 줄이거나, 표지 앞이면 표 · 울타리 위의 표지 줄
 const BLOCK_HEAD_RE = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)]|#{1,6})[ \t]+)*/; // 줄 앞의 들여쓰기 · 인용 · 목록 · 제목 표시

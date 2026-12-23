@@ -35,8 +35,10 @@ def test_long_space_runs_parse_in_linear_time(body: str) -> None:
         f"a {{#b-p001 .ai-draft}}{GAP}b{GAP}c {{#b-p002 .ai-draft}}\n",
         f"{{#b-t001 .ai-draft}}{GAP}\n| a |\n|---|\n",
         "a " + "{#b-p001 .ai-draft} " * 5_000 + "\n",
+        f"# 1 a{GAP}b ## {{#b-h001 .no-number .ai-draft}}\n",
+        "# a " + "{#b-p001 .ai-draft .no-number} " * 5_000 + "\n",
     ],
-    ids=["gap-in-text", "gap-before-marker", "heading", "stray", "line-marker-trailing-gap", "many-marks"],
+    ids=["gap-in-text", "gap-before-marker", "heading", "stray", "line-marker-trailing-gap", "many-marks", "two-classes", "many-marks-with-two-classes"],
 )
 def test_long_space_runs_around_a_draft_marker_parse_in_linear_time(body: str) -> None:
     started = time.perf_counter()
@@ -49,8 +51,11 @@ def test_long_space_runs_around_a_draft_marker_parse_in_linear_time(body: str) -
 
 @pytest.mark.parametrize(
     "body",
-    [f"a {{#b-p001{GAP}.ai-draft}}\n", f"a {{#b-p001 {GAP}.ai-draft}}\n", f"a {{#b-p001 .ai-draft{GAP}}}\n", f"a {{#b-p001 .ai-draft}}{GAP}x\n"],
-    ids=["gap-inside-id", "gap-before-class", "gap-after-class", "text-after"],
+    [
+        f"a {{#b-p001{GAP}.ai-draft}}\n", f"a {{#b-p001 {GAP}.ai-draft}}\n", f"a {{#b-p001 .ai-draft{GAP}}}\n", f"a {{#b-p001 .ai-draft}}{GAP}x\n",
+        "# a {#b-p001" + " .no-number .ai-draft" * 5_000 + "}\n",
+    ],
+    ids=["gap-inside-id", "gap-before-class", "gap-after-class", "text-after", "many-classes"],
 )
 def test_long_space_runs_inside_a_draft_marker_that_does_not_match_parse_in_linear_time(body: str) -> None:
     started = time.perf_counter()

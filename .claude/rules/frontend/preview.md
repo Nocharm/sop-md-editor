@@ -19,4 +19,4 @@ paths:
 - `check-model.ts` — `groupChecks`(막음 · 경고 · AI 의심 셋 — 의심은 경고 수에 들지 않는다) · `describeCheck`(`check.<code>`).
 - `preview-pane`의 `rootRef` — 굴림 칸을 밖에 준다. 크게 대조가 원본과 굴림을 맞추고 커서의 문단을 표시하는 데 쓴다(`word-import.md`).
 - `use-file-save.ts` — 받은 파일 저장(object URL은 잠시 뒤 놓음).
-- `preview.css`(미리보기 꼴 — 서버 HTML의 `md-*` 클래스를 미리보기 글 `.md-doc` 안에서만, 색은 흑백 `--doc-*` 토큰만 · 코드는 `--font-doc-mono`(PDF와 같게, 설계 개편 V4), 임시 아이콘 점선 · 빠진 그림 경고 상자 · AI 초안 블록(`data-ai-draft`)의 점선과 "AI" 꼬리표만 경고 색 — `preview-css.test.ts`가 지킨다. 조항 번호(`md-number`)와 글은 격자의 두 칸이라 넘친 줄이 글에 맞고, 절의 깊이 `data-depth`마다 `--doc-indent` 한 걸음 들인다 — PDF의 `lib.typ`와 같은 규칙이라 함께 고친다. 문단 하나만 그리는 칸(나란히 보기 · 비교)에는 깊이가 없어 바깥 들여쓰기도 없다)
+- `preview.css`(미리보기 꼴 — 서버 HTML의 `md-*` 클래스를 미리보기 글 `.md-doc` 안에서만, 색은 흑백 `--doc-*` 토큰만 · 코드는 `--font-doc-mono`(PDF와 같게, 설계 개편 V4), 임시 아이콘 점선 · 빠진 그림 경고 상자 · AI 초안 블록(`data-ai-draft`)의 점선과 "AI" 꼬리표만 경고 색 — `preview-css.test.ts`가 지킨다. 조항 번호(`md-number`)와 글은 격자의 두 칸이라 넘친 줄이 글에 맞고, 절의 깊이 `data-depth`마다 `--doc-indent` 한 걸음 들인다(번호 없는 제목은 감싸개 `md-clause`가 없어 제목 요소에 깊이가 있다) — PDF의 `lib.typ`와 같은 규칙이라 함께 고친다. 문단 하나만 그리는 칸(나란히 보기 · 비교)에는 깊이가 없어 바깥 들여쓰기도 없다)

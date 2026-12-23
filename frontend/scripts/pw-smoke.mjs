@@ -485,7 +485,7 @@ async function step8AdminPromoteIcon() {
 
 // ---------- phase 2: two languages ----------
 
-const BLOCK_MARKER_RE = /\{#(b-[a-z0-9]+)(?: \.ai-draft)?\}/g; // 초안 표시(D73)가 든 표지도 같은 id
+const BLOCK_MARKER_RE = /\{#(b-[a-z0-9]+)(?: \.(?:ai-draft|no-number)){0,2}\}/g; // 초안(D73) · 번호 없음(S9) 표시가 든 표지도 같은 id
 const EN_CHAPTERS = { "목적": "Purpose", "적용 범위": "Scope", "책임": "Responsibilities", "절차": "Procedures" }; // the SOP template names (backend templates/defaults/sop.json)
 const NUMBER_MARK = " 30 min"; // a number only the English text has: the pair check warns, it does not block
 const EN_ONLY_TEXT = "English only paragraph.";
@@ -2082,7 +2082,7 @@ async function readBlockingCodes(context, loginId, revisionId, lang) {
 function readSourceBody(source) {
   const end = source.indexOf("\n---\n", 4);
   assert(end > 0, "the source has no front matter end");
-  return source.slice(end + 5).replace(/\s\{#b-\w+(?: \.ai-draft)?\}/g, "").trim();
+  return source.slice(end + 5).replace(/\s\{#b-\w+(?: \.(?:ai-draft|no-number)){0,2}\}/g, "").trim();
 }
 
 async function step23WordImport() {
@@ -2160,7 +2160,7 @@ async function step23WordImport() {
   assert(after.state === "created" && after.document_id === wordImport.docId, "the import is " + after.state);
 }
 
-// a second file with the same icon: the icon is already picked, said to be linked before; chapter and letters come out as the dialect
+// a second file with the same icon: the icon is already picked, said to be linked before; part title, chapter and letters come out as the dialect
 async function step24WordImportAlias() {
   const context = await openUser("dev.admin");
   const page = await context.newPage();
@@ -2186,8 +2186,12 @@ async function step24WordImportAlias() {
   wordImport.doc2Id = Number(found[1]);
   wordImport.rev2Id = Number(found[2]);
   await byId(page, "editor-source").waitFor();
-  const body = readSourceBody(await readServerSource(context, "dev.admin", wordImport.rev2Id));
-  assert(/^# 준비/.test(body), "the work instruction does not start with its first chapter: " + JSON.stringify(body.slice(0, 80)));
+  const source = await readServerSource(context, "dev.admin", wordImport.rev2Id);
+  const body = readSourceBody(source);
+  assert(/^# Instruction\n\n# 준비/.test(body), "the work instruction does not start with its part title and its first chapter: " + JSON.stringify(body.slice(0, 80)));
+  assert(/^# Instruction \{#b-\w+ \.no-number\}$/m.test(source), "the part title, which has no number in Word, is not marked: " + JSON.stringify(source.split("\n").filter((line) => line.startsWith("#"))));
+  await waitClauses(page, ["1 준비"]); // the same number as in the Word file: the part title above it takes none
+  assert((await byId(page, "preview-pane").locator("h1", { hasText: "Instruction" }).count()) === 1 && !(await readClauses(page)).some((text) => text.includes("Instruction")), "the preview does not show the part title without a number");
   assert(/^1\. :icon\[goggles\] /m.test(body) && /^ {3}1\. 움직이지 않으면 관리자에게 알린다\./m.test(body) && /^2\. 문을 닫는다\./m.test(body), "the letters A, A-1, B are not a two-level list: " + JSON.stringify(body));
 }
 

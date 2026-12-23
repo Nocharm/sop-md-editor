@@ -12,7 +12,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dialect import BlockRef, DocTree, IconView, ParsedDocument, build_doc_tree, render_html
+from app.dialect import NO_NUMBER_MARK, BlockRef, DocTree, IconView, ParsedDocument, build_doc_tree, render_html
 from app.dialect.flowchart.change import diff_flowchart, list_arrow_keys
 from app.dialect.flowchart.check import name_box, shorten_label
 from app.dialect.flowchart.draw import FlowDrawing
@@ -239,12 +239,14 @@ def _fold_list_heads(source: str) -> str:
 
 
 def _read_block_source(parsed: ParsedDocument, block: BlockRef) -> str:
-    """블록의 원문 줄 — 제목 · 문단 끝 표지는 잘라 낸다(표 · 울타리 표지 줄은 블록 줄 밖에 있다)."""
+    """블록의 원문 줄 — 제목 · 문단 끝 표지는 잘라 낸다(표 · 울타리 표지 줄은 블록 줄 밖에 있다). 번호 없음 표시만은 남긴다: 켜고 끄면 읽는 사람에게 달라 보이는데 글에는 흔적이 없어,
+    바뀐 제목으로도 낱말 비교로도 드러나게 "{.no-number}"로 보인다."""
     start = parsed.line_starts[block.line_start]
     last = block.line_end - 1
     end = parsed.line_starts[last] + len(parsed.lines[last])
     if block.marker is not None and start <= block.marker[0] < end:
-        return parsed.source[start : block.marker[0]] + parsed.source[block.marker[1] : end]
+        note = f" {{{NO_NUMBER_MARK.strip()}}}" if block.is_unnumbered else ""
+        return parsed.source[start : block.marker[0]] + note + parsed.source[block.marker[1] : end]
     return parsed.source[start:end]
 
 

@@ -10,7 +10,19 @@ from decimal import Decimal
 from functools import cached_property
 from typing import Any, Literal, TypeVar
 
-from app.dialect import BlockRef, DocTree, Issue, ParsedDocument, TextEdit, add_draft_mark, apply_edits, build_doc_tree, parse_document, remove_draft_marks
+from app.dialect import (
+    BlockRef,
+    DocTree,
+    Issue,
+    ParsedDocument,
+    TextEdit,
+    add_draft_mark,
+    apply_edits,
+    build_doc_tree,
+    build_number_edit,
+    parse_document,
+    remove_draft_marks,
+)
 from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.check import shorten_label, sketch_box
 from app.dialect.flowchart.labels import list_labels
@@ -79,7 +91,7 @@ class PairBlock:
     ref: BlockRef
     kind: str  # 나무 노드 종류 — heading · para · figure · table · code · flowchart
     level: int | None = None  # 제목 단계
-    number: str = ""  # 제목의 조항 번호("5.3") — 앱이 센 것. 두 언어의 짜임이 같으면 번호도 같아 견주지 않고, AI에 어느 조항인지 알릴 때 쓴다
+    number: str = ""  # 제목의 조항 번호("5.3") — 앱이 센 것. 두 언어의 짜임이 같으면 번호도 같아 있는지만 견주고, AI에 어느 조항인지 알릴 때 쓴다. 번호 없음 제목과 그 아래는 빈 글
     typed: str = ""  # 사람이 제목에 적어 둔 번호 — 검사 typed_numbers가 지우라고 알린다
     texts: Mapping[str, _Text] = field(default_factory=dict)  # 짝 열쇠 → 글 — 열쇠는 흐름도만 상자 · 화살표 이름(list_labels), 그 밖은 빈 글 하나. 코드 · 읽지 못한 흐름도는 견줄 글이 없다
     icons: tuple[str, ...] = ()
@@ -148,7 +160,7 @@ class PairSide:
         """표지 → 그 블록에서 보이는 것과 둘러싼 겹의 종류 — 원문 한 곳을 고친 뒤 다른 블록이 그대로인지 견준다. 줄 번호는 넣지 않는다(위에서 글이 늘면 밀린다)."""
         return {
             block_id: (
-                block.kind, block.level, block.typed, block.plain, block.icons, block.table, block.ref.is_draft, block.links,
+                block.kind, block.level, block.ref.is_unnumbered, block.typed, block.plain, block.icons, block.table, block.ref.is_draft, block.links,
                 tuple(layer.kind for layer in self._layers.get(block.ref.line_start, ())),
             )
             for block_id, block in self.blocks.items()
@@ -576,12 +588,21 @@ def _check_pair(block: PairBlock, partner: PairBlock, mine: PairSide, *, is_in_o
         shape = check_flowchart_shape(mine.parsed, block.ref, block.chart, partner.chart)
         if shape is not None:
             issues.append(shape)
+    # 한쪽만 번호가 있는 제목 — 그 뒤의 번호가 두 언어에서 어긋난다. 위 제목 탓에 번호가 없는 것은 그 제목에서 알린다
+    if bool(block.number) != bool(partner.number) and block.ref.is_unnumbered != partner.ref.is_unnumbered:
+        args = {"mine": _name_numbering(block), "other": _name_numbering(partner)}
+        issues.append(Issue("pair_heading_number", "block", line, args, block_id, (build_number_edit(mine.parsed, block.ref, is_unnumbered=partner.ref.is_unnumbered),)))
     if block.icons != partner.icons:
         issues.append(Issue("pair_icons", "block", line, {"mine": _join(block.icons), "other": _join(partner.icons)}, block_id))
     if not is_in_order:
         issues.append(Issue("pair_order", "block", line, block_id=block_id))
     issues.extend(_check_texts(block, partner, mine.lang))
     return issues
+
+
+def _name_numbering(block: PairBlock) -> str:
+    """화면이 check-value.<이름> 문구로 바꾸는 이름."""
+    return "unnumbered" if block.ref.is_unnumbered else "numbered"
 
 
 def _check_texts(block: PairBlock, partner: PairBlock, lang: str) -> list[Issue]:
@@ -714,7 +735,7 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
     else:
         _read_inlines(node["c"], texts, icons, links)
     text = "".join(texts).strip()
-    typed, text = split_typed_number(text, node["level"]) if kind == "heading" else ("", text)
+    typed, text = split_typed_number(text, node["level"]) if node.get("number") else ("", text)  # 앱이 번호를 세지 않는 제목에 적은 번호는 글이다 — 두 언어가 다르면 pair_numbers가 알린다
     return PairBlock(
         ref=ref,
         kind=kind,

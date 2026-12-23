@@ -290,13 +290,13 @@ def test_a_row_named_attachment_is_a_name() -> None:
 def test_a_real_appendix_keeps_its_own_numbers_out_of_the_body() -> None:
     body = body_of(lines("1. 목적", "정한다.", "2. 절차", "섞는다.", "부록 1 점검표", "아래를 본다.", "1. 수평", "2. 라벨", "3. 전원"))
 
-    assert body == ["# 목적", "정한다.", "# 절차", "섞는다.", "# 부록 1 점검표", "아래를 본다.", "1. 수평\n2. 라벨\n3. 전원"]
+    assert body == ["# 목적", "정한다.", "# 절차", "섞는다.", "# 부록 1 점검표 {.no-number}", "아래를 본다.", "1. 수평\n2. 라벨\n3. 전원"]
 
 
 def test_a_number_that_goes_on_both_in_the_appendix_and_in_the_body_is_reported() -> None:
     draft = convert(lines("1. 목적", "정한다.", "2. 절차", "섞는다.", "부록 1 점검표", "아래를 본다.", "1. 수평", "설명", "2. 라벨", "설명", "3. 전원", "설명"))
 
-    assert read_body(draft).split("\n\n")[4] == "# 부록 1 점검표"
+    assert read_body(draft).split("\n\n")[4] == "# 부록 1 점검표 {.no-number}"
     assert musts(draft) == [("chapter_unsure", "3. 전원")]
 
 

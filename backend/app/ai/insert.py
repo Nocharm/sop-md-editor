@@ -148,7 +148,7 @@ def _read_look(block: PairBlock) -> tuple[object, ...]:
     drawn = None
     if chart is not None:
         drawn = (chart.direction, [(box.id, box.kind) for box in chart.boxes], [(arrow.source, arrow.target) for arrow in chart.arrows], dict(chart.cells))
-    return block.kind, block.level, block.plain, block.icons, block.table, drawn
+    return block.kind, block.level, block.ref.is_unnumbered, block.plain, block.icons, block.table, drawn
 
 
 def _apply(mine: PairSide, edits: Sequence[TextEdit]) -> PairSide:

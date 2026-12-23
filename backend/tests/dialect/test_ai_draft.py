@@ -277,9 +277,12 @@ def test_random_sources_only_gain_or_lose_the_mark_with_their_marker(seed: int) 
         assert [letters[at] for at in sorted(was_draft - is_draft - is_blocked)] == [], (raw, saved.source)
 
 
+DRAWN_TOKENS = ("heading_open", "paragraph_open", "table_open", "fence", "code_block", "html_block", "front_matter")
+
+
 def read_draft_letters(parsed: ParsedDocument) -> tuple[str, set[int], set[int]]:
     """The letters outside the markers, the ones that stand in a draft block, and the ones a missing marker turned into indented code or HTML — those block freezing by
-    a check of their own. A save only adds and removes markers, so the same letter has the same number before and after."""
+    a check of their own — or into a link definition, which nothing draws. A save only adds and removes markers, so the same letter has the same number before and after."""
     markers = {at for found in MARKER_RE.finditer(parsed.source) for at in range(*found.span())}
     places = [at for at, letter in enumerate(parsed.source) if letter.isalpha() and at not in markers]
 
@@ -289,7 +292,9 @@ def read_draft_letters(parsed: ParsedDocument) -> tuple[str, set[int], set[int]]
 
     drafts = [(block.line_start, block.line_end) for block in parsed.blocks if block.is_draft]
     blocked = [(token.map[0], token.map[1]) for token in parsed.tokens if token.type in ("code_block", "html_block") and token.map]
-    return "".join(parsed.source[at] for at in places), number_letters(drafts), number_letters(blocked)
+    drawn = {line for token in parsed.tokens if token.map and token.type in DRAWN_TOKENS for line in range(*token.map)}
+    undrawn = [(line, line + 1) for line in range(len(parsed.lines)) if line not in drawn]
+    return "".join(parsed.source[at] for at in places), number_letters(drafts), number_letters([*blocked, *undrawn])
 
 
 def settle_marks(source: str) -> str | None:

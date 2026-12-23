@@ -113,6 +113,7 @@ class Block:
     pieces: list[Piece] = field(default_factory=list)  # heading · para
     parts: tuple[int, ...] = ()  # Word의 조항 번호 — 원문에는 적지 않는다. 일곱 마디부터는 여섯째 제목 아래의 단계로 쓴다(nest_deep_clauses)
     level: int = 0  # 제목 단계(1 ~ 6)
+    is_unnumbered: bool = False  # 제목에 번호 없음 표시를 단다 — 언어를 가른 뒤에 정한다(mark_unnumbered)
     marker: str = ""  # 목록 항목이면 "-" 또는 "1"
     value: int = 0  # 번호 목록의 번호
     label: str = ""  # 조항 · 번호 목록에 Word가 보이던 번호 그대로("Chapter 1." · "①" · "A-1") — 앱이 센 번호와 견준다(renumbered.py)
@@ -1157,6 +1158,33 @@ def nest_deep_clauses(blocks: Sequence[Block]) -> None:
                 block.marker, block.value, block.depth = "1", block.parts[-1], base
         elif base:
             block.depth = min(block.depth + base, MAX_LIST_DEPTH)
+
+
+def mark_unnumbered(blocks: Sequence[Block]) -> None:
+    """Word에서 번호가 없던 제목(WI의 "Instruction" · 부록)에 번호 없음을 적는다 — 세면 그 뒤의 장이 모두 밀린다. 그 단계의 제목에 번호가 하나도 없는 문서면 두고 앱이 센다(회사 양식은
+    번호를 쓴다). 그 아래에 조항이 있으면 그 번호가 이 제목의 자리를 말해 준다 — 번호 없는 제목의 아래로 들어간 조항은 번호를 잃는다.
+
+    - 앞 조항을 잇는 번호면(1 뒤에 다른 언어로 한 번 더 쓴 제목과 1.1) 그 조항 안의 제목이다 — 1.1과 같은 단계로 내린다.
+    - 아니면("1 목적" 뒤의 "절차"와 2.1) 제 번호를 잃은 조항이라 센다.
+
+    언어를 가른 뒤에 줄기마다 부른다.
+    """
+    headings = [block for block in blocks if block.kind == "heading"]
+    numbered = {block.level for block in headings if block.parts}
+    first_below: dict[int, tuple[int, ...]] = {}  # 단계 → 그 단계의 제목 아래에서 처음 만나는 조항의 번호 — 뒤에서부터 채운다
+    below: list[tuple[int, ...]] = []
+    for block in reversed(headings):
+        below.append(first_below.get(block.level, ()))
+        first_below = {level: block.parts or first_below.get(level, ()) for level in range(1, block.level)}
+    before: tuple[int, ...] = ()
+    for block, inner in zip(headings, reversed(below), strict=True):
+        before = block.parts or before
+        if block.parts or block.level not in numbered:
+            continue
+        if not inner:
+            block.is_unnumbered = True
+        elif inner[: block.level] == before[: block.level]:
+            block.is_unnumbered, block.level = True, min(len(inner), MAX_HEADING_DEPTH)
 
 
 def open_whys(blocks: Sequence[Block]) -> None:

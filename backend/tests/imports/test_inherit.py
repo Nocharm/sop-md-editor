@@ -55,6 +55,16 @@ def test_the_same_text_keeps_its_marker_wherever_it_moved_and_the_text_itself_ne
     assert parse_document(renamed["ko"]).lines == tuple(line.replace("b-n001", "b-aaaa").replace("b-n002", "b-cccc").replace("b-n003", "b-dddd").replace("b-n004", "b-bbbb") for line in parse_document(new).lines)
 
 
+def test_a_title_has_a_number_or_none_as_the_new_word_has_it() -> None:
+    """번호가 있는지는 Word의 것이다 — 앞 원문에서 앱이 켜고 끈 것을 물려받으면 읽을 때 견준 번호와 달라진다. 초안 표시와는 따로 간다."""
+    old = write([("# 작업 지시", "b-aaaa"), ("# 준비", "b-bbbb .no-number"), ("# 부록", "b-cccc .ai-draft")])
+    new = write([("# 작업 지시", "b-n001 .no-number"), ("# 준비", "b-n002"), ("# 부록", "b-n003 .no-number"), ("# 서식", "b-n004 .no-number")])
+
+    _, renamed = inherit({"ko": new}, {"ko": old})
+
+    assert renamed["ko"] == write([("# 작업 지시", "b-aaaa .no-number"), ("# 준비", "b-bbbb"), ("# 부록", "b-cccc .no-number .ai-draft"), ("# 서식", "b-n004 .no-number")])
+
+
 def test_repeated_sentences_are_told_apart_by_where_they_stand() -> None:
     """"확인한다."가 여럿이면 자리로 정한다 — 가운데 하나가 빠졌을 때 남은 것들이 제 표지를 지킨다."""
     old = [("# 준비", "b-h001"), ("확인한다.", "b-c001"), ("# 칭량", "b-h002"), ("확인한다.", "b-c002"), ("# 정리", "b-h003"), ("확인한다.", "b-c003")]

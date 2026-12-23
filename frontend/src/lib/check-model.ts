@@ -16,12 +16,13 @@ export function readLostText(issue: Pick<Issue, "args">): string {
   return String(issue.args.lost ?? "");
 }
 
-/** 서버가 글이 아니라 이름으로 보내는 값 — 언어 · 머리 칸 · 문단 종류 · 상자. 이것만 화면 말로 바꾸고, 원문에서 온 글과 수는 그대로 둔다 */
+/** 서버가 글이 아니라 이름으로 보내는 값 — 언어 · 머리 칸 · 문단 종류 · 상자 · 번호가 있는지. 이것만 화면 말로 바꾸고, 원문에서 온 글과 수는 그대로 둔다 */
 const NAMED_ARGS: Record<string, readonly string[]> = {
   front_matter_missing: ["key"],
   pair_box: ["mine", "other"],
   pair_front_matter: ["field"],
   pair_header_lang: ["field"],
+  pair_heading_number: ["mine", "other"],
   pair_kind: ["mine", "other"],
   pair_missing: ["lang"],
 };
