@@ -864,7 +864,7 @@ async function step15ReviewComment() {
   const page = await context.newPage();
   state.page = page;
   await page.goto(BASE_URL + "/");
-  await byId(page, "review-request-" + review.revId).click(); // the home "Review requests" row
+  await byId(page, "todo-review-" + review.revId).click(); // the "Review request" card of "My tasks" on the home page
   await page.waitForURL((url) => url.pathname === "/documents/" + review.docId + "/revisions/" + review.revId + "/review");
   await byId(page, "review-doc").getByText("Wash hands with").first().waitFor();
   await byId(page, "review-guide").waitFor();

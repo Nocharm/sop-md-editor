@@ -133,18 +133,6 @@ export interface AppliedView {
   saved_at: string;
 }
 
-/** 나에게 열린 차수 — 홈 "검토 요청" */
-export interface AssignedView {
-  revision_id: number;
-  document: { id: number; doc_no: string | null; title: string; kind: string };
-  seq: number;
-  rev: string | null;
-  langs: DocLang[];
-  round: { id: number; no: number; due_on: string; sent_at: string };
-  requested_by: ReviewPerson;
-  done_at: string | null;
-}
-
 // ── 보내는 꼴
 
 export interface CreateRoundInput {
@@ -256,9 +244,4 @@ export function resolveThread(threadId: number, input: { applied: boolean; body?
 
 export function reopenThread(threadId: number): Promise<ThreadView> {
   return apiFetch<ThreadView>(`/api/review/threads/${threadId}/reopen`, buildInit("POST"));
-}
-
-/** 안 끝낸 것 먼저, 마감이 가까운 차례 */
-export function listAssigned(): Promise<AssignedView[]> {
-  return apiFetch<AssignedView[]>("/api/review/assigned");
 }

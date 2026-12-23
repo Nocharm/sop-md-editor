@@ -1,122 +1,239 @@
-// 문서 목록 — 머리에 찾기 · 종류 거르기 · 새 문서, 나에게 온 검토 요청(있을 때만), 아래 표(번호 · 제목 · 종류 · Rev. · 상태 · 작성자 · 고친 때). 행 전체가 문서로 가는 고리.
+// 문서 목록(홈) — 찾기와 새 문서, 내 할 일, 상태 · 종류 · 내 문서로 거르기, 아래 표. 한 줄이 한 문서이고 줄 전체가 문서로 가는 고리다.
 "use client";
 
 import Link from "next/link";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
-import { ReviewRequests } from "@/components/review/review-requests";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 import { ImportedChip } from "@/components/imports/imported-chip";
+import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
 import { StatusChip } from "@/components/ui/status-chip";
-import { listDocKinds, listDocuments } from "@/lib/api-documents";
+import { listDepartments, listDocKinds, listDocuments, type Department, type DocumentRow } from "@/lib/api-documents";
 import { describeApiError } from "@/lib/api";
-import { filterDocuments, filterDocumentsByKind, formatDateTime } from "@/lib/documents-model";
-import { useT } from "@/lib/i18n";
+import {
+  countByState,
+  describeListTime,
+  filterDocuments,
+  filterDocumentsByKind,
+  filterMyDocuments,
+  formatDateTime,
+  sortDocuments,
+  type DocumentSort,
+  type StateFilter,
+} from "@/lib/documents-model";
+import { useLang, useT } from "@/lib/i18n";
+import { useLoginId } from "@/lib/signed-in-user";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useKstToday } from "@/lib/use-kst-today";
 
+import { EquisCell } from "./equis-cell";
 import { NewDocumentModal } from "./new-document-modal";
+import { TodoCards } from "./todo-cards";
 
-const COLUMNS = ["no", "title", "kind", "rev", "state", "authors", "updated"] as const;
-const CELL = "px-3 py-2.5 align-middle";
+const STATES = ["all", "draft", "frozen", "published"] as const satisfies readonly StateFilter[];
+const SORTS = ["updated", "number", "title"] as const satisfies readonly DocumentSort[];
+const HEAD = "px-4 py-2.5 text-left text-xs font-semibold whitespace-nowrap text-ink-2";
+const CELL = "px-4 py-3 align-middle";
+
+interface RowProps {
+  row: DocumentRow;
+  departments: readonly Department[];
+  hasEquis: boolean;
+}
+
+function Row({ row, departments, hasEquis }: RowProps) {
+  const t = useT();
+  const [lang] = useLang();
+  const today = useKstToday();
+  const { revision } = row;
+  const dept = departments.find((each) => each.dept_code === row.dept_code);
+  const deptName = dept ? (lang === "ko" ? dept.name_ko || dept.name : dept.name || dept.name_ko) : null;
+  const authors = [...new Set(revision.authors.map((author) => author.name || author.login_id))];
+  return (
+    // 줄 전체가 고리 — 제목 고리의 ::after가 줄을 덮는다(표 안에 a로 tr을 감쌀 수 없어서)
+    <tr className="relative border-t border-line hover:bg-hover focus-within:bg-hover">
+      <td className={`${CELL} min-w-72`}>
+        <Link
+          href={`/documents/${row.id}`}
+          data-testid={`docs-row-${row.id}`}
+          className="text-[15px] font-semibold tracking-tight [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-['']"
+        >
+          {row.title}
+        </Link>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
+          <span className={row.doc_no ? "font-mono text-ink-2 [overflow-wrap:anywhere]" : ""}>{row.doc_no ?? t("docs.no-number")}</span>
+          {deptName ? <span>{deptName}</span> : null}
+          <span className="inline-flex gap-1">
+            {revision.authors.map((author) => (
+              <span key={author.lang} className="rounded-md border border-line-2 px-1 text-[10.5px] leading-4 font-semibold text-ink-3">
+                {author.lang.toUpperCase()}
+              </span>
+            ))}
+          </span>
+        </span>
+      </td>
+      <td className={`${CELL} text-[15px] font-medium whitespace-nowrap tabular-nums`}>{revision.rev || <span className="text-ink-4">-</span>}</td>
+      <td className={CELL}>
+        <span className="flex flex-wrap gap-1">
+          <StatusChip state={revision.state} testId={`docs-state-${row.id}`} />
+          {revision.is_imported_draft ? <ImportedChip testId={`docs-imported-${row.id}`} /> : null}
+        </span>
+      </td>
+      {hasEquis ? (
+        <td data-testid={`docs-equis-${row.id}`} className={CELL}>
+          <EquisCell info={row.equis} />
+        </td>
+      ) : null}
+      <td className={`${CELL} text-ink-2`}>
+        {authors.map((name) => (
+          <span key={name} className="block whitespace-nowrap">
+            {name}
+          </span>
+        ))}
+      </td>
+      <td className={`${CELL} whitespace-nowrap text-ink-2 tabular-nums`} title={formatDateTime(revision.updated_at)}>
+        {describeListTime(revision.updated_at, today, t)}
+      </td>
+    </tr>
+  );
+}
 
 export function DocumentList() {
   const t = useT();
+  const loginId = useLoginId();
   const [query, setQuery] = useState("");
+  const [state, setState] = useState<StateFilter>("all");
   const [kind, setKind] = useState(""); // "" = 모든 종류
+  const [isMine, setIsMine] = useState(false);
+  const [sort, setSort] = useState<DocumentSort>("updated");
   const [isCreating, setIsCreating] = useState(false);
   const { data, error, isLoading } = useApiResource("documents", () => listDocuments());
   const kinds = useApiResource("doc-kinds", listDocKinds); // 종류를 못 읽으면 거르기에는 "모든 종류"만 — 목록은 그대로 보이고 까닭을 한 줄로
+  const departments = useApiResource("departments", listDepartments); // 못 읽으면 부서 이름만 빠진다
 
-  const rows = data ? filterDocumentsByKind(filterDocuments(data, query), kind || null) : [];
+  const found = filterMyDocuments(filterDocumentsByKind(filterDocuments(data ?? [], query), kind || null), isMine ? loginId : null);
+  const counts = countByState(found);
+  const rows = sortDocuments(state === "all" ? found : found.filter((row) => row.revision.state === state), sort);
+  const hasEquis = (data ?? []).some((row) => row.equis); // 조회가 꺼진 서버면 칸째 없다
+  const isFiltered = query.trim() !== "" || state !== "all" || kind !== "" || isMine;
+
+  function clearFilters() {
+    setQuery("");
+    setState("all");
+    setKind("");
+    setIsMine(false);
+  }
 
   return (
-    <section className="mx-auto flex max-w-6xl flex-col gap-4">
+    <section className="mx-auto flex max-w-7xl flex-col gap-5">
       <PageHeader
         testId="docs-header"
         title={t("docs.title")}
         actions={
           <>
-            <input
-              data-testid="docs-search"
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t("docs.search")}
-              aria-label={t("docs.search")}
-              className="h-8 w-64 rounded-md border border-line-2 bg-surface px-2 text-sm"
-            />
-            <select
-              data-testid="docs-kind-filter"
-              value={kind}
-              onChange={(event) => setKind(event.target.value)}
-              aria-label={t("docs.kind-filter")}
-              className="h-8 rounded-md border border-line-2 bg-surface px-2 text-sm"
-            >
-              <option value="">{t("docs.kind-all")}</option>
-              {(kinds.data ?? []).map((entry) => (
-                <option key={entry.kind} value={entry.kind}>
-                  {entry.kind}
-                </option>
-              ))}
-            </select>
+            <span className="relative inline-flex">
+              <Icon name="search" className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+              <input
+                data-testid="docs-search"
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t("docs.search")}
+                aria-label={t("docs.search")}
+                className="h-8.5 w-80 rounded-md border border-line-2 bg-surface pr-2 pl-8.5 text-sm"
+              />
+            </span>
             <Button variant="primary" data-testid="new-doc-open" onClick={() => setIsCreating(true)}>
+              <Icon name="plus" />
               {t("docs.new")}
             </Button>
           </>
         }
       />
-      <ReviewRequests />
+      <TodoCards />
       {error ? <p data-testid="docs-error" className="text-danger">{describeApiError(error, t)}</p> : null}
-      {kinds.error ? (
-        <p data-testid="docs-kinds-error" role="status" className="text-xs text-warn">
-          {t("docs.kinds-error", { reason: describeApiError(kinds.error, t) })}
-        </p>
-      ) : null}
       {isLoading ? <p data-testid="docs-loading" className="text-ink-3">{t("common.loading")}</p> : null}
-      {data && rows.length === 0 ? <p data-testid="docs-empty" className="text-ink-3">{t(data.length === 0 ? "docs.empty" : "docs.no-match")}</p> : null}
-      {rows.length > 0 ? (
-        <div className="overflow-x-auto rounded-md border border-line bg-surface">
-          <table data-testid="docs-list" className="w-full text-sm">
-            <thead className="border-b border-line bg-sunken text-left text-xs text-ink-3">
-              <tr>
-                {COLUMNS.map((column) => (
-                  <th key={column} scope="col" className="px-3 py-2 font-medium whitespace-nowrap">
-                    {t(`docs.col.${column}`)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {rows.map((row) => (
-                // 행 전체가 고리 — 제목 고리의 ::after가 행을 덮는다(표 안에 a로 tr을 감쌀 수 없어서)
-                <tr key={row.id} className="relative hover:bg-hover focus-within:bg-hover">
-                  <td className={`${CELL} w-44 font-mono text-xs text-ink-3 [overflow-wrap:anywhere]`}>{row.doc_no ?? t("docs.no-number")}</td>
-                  <td className={`${CELL} min-w-64 font-medium [overflow-wrap:anywhere]`}>
-                    <Link href={`/documents/${row.id}`} data-testid={`docs-row-${row.id}`} className="after:absolute after:inset-0 after:content-['']">
-                      {row.title}
-                    </Link>
-                  </td>
-                  <td className={`${CELL} text-xs text-ink-2 uppercase`}>{row.kind}</td>
-                  <td className={`${CELL} whitespace-nowrap text-ink-2`}>{row.revision.rev ?? "—"}</td>
-                  <td className={CELL}>
-                    <span className="flex flex-wrap gap-1">
-                      <StatusChip state={row.revision.state} testId={`docs-state-${row.id}`} />
-                      {row.revision.is_imported_draft ? <ImportedChip testId={`docs-imported-${row.id}`} /> : null}
-                    </span>
-                  </td>
-                  <td className={`${CELL} text-xs text-ink-2`}>
-                    {row.revision.authors.map((author) => (
-                      <span key={author.lang} className="block whitespace-nowrap">
-                        <span className="text-ink-3">{author.lang.toUpperCase()}</span> {author.name || author.login_id}
-                      </span>
-                    ))}
-                  </td>
-                  <td className={`${CELL} text-xs whitespace-nowrap text-ink-3`}>{formatDateTime(row.revision.updated_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {data && data.length === 0 ? (
+        <div data-testid="docs-empty" className="flex flex-col items-center gap-1 rounded-md border border-dashed border-line-2 px-6 py-14 text-center">
+          <Icon name="document" className="mb-2 size-7 text-ink-4" />
+          <p className="font-semibold">{t("docs.empty")}</p>
+          <p className="text-sm text-ink-2">{t("docs.empty-hint")}</p>
+        </div>
+      ) : null}
+      {data && data.length > 0 ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              label={t("docs.state-filter")}
+              value={state}
+              onChange={setState}
+              items={STATES.map((each) => ({ value: each, label: each === "all" ? t("docs.state-all") : t(`revision.state.${each}`), count: counts[each], testId: `docs-state-filter-${each}` }))}
+            />
+            <Select
+              data-testid="docs-kind-filter"
+              aria-label={t("docs.kind-filter")}
+              icon="document"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: "", label: t("docs.kind-all") },
+                ...(kinds.data ?? []).map((entry) => ({ value: entry.kind, label: entry.kind, hint: entry.kind === "SOP" || entry.kind === "WI" ? t(`docs.kind-hint.${entry.kind}`) : undefined })),
+              ]}
+            />
+            <button
+              type="button"
+              data-testid="docs-mine"
+              aria-pressed={isMine}
+              onClick={() => setIsMine((on) => !on)}
+              className={`${buttonClass()} aria-pressed:border-accent-soft-ink/30 aria-pressed:bg-accent-soft aria-pressed:font-semibold aria-pressed:text-accent-soft-ink`}
+            >
+              <Icon name="person" className="size-3.5" />
+              {t("docs.mine")}
+            </button>
+            {isFiltered ? (
+              <Button variant="ghost" data-testid="docs-clear" onClick={clearFilters}>
+                {t("docs.clear-filters")}
+              </Button>
+            ) : null}
+            <Select
+              className="ml-auto"
+              data-testid="docs-sort"
+              aria-label={t("docs.sort")}
+              value={sort}
+              onChange={(value) => setSort(SORTS.find((each) => each === value) ?? "updated")}
+              options={SORTS.map((each) => ({ value: each, label: t(`docs.sort.${each}`) }))}
+            />
+          </div>
+          {kinds.error ? (
+            <p data-testid="docs-kinds-error" role="status" className="text-xs text-warn">
+              {t("docs.kinds-error", { reason: describeApiError(kinds.error, t) })}
+            </p>
+          ) : null}
+          {rows.length === 0 ? <p data-testid="docs-no-match" className="rounded-md border border-line px-4 py-10 text-center text-ink-2">{t("docs.no-match")}</p> : null}
+          {rows.length > 0 ? (
+            <div className="overflow-x-auto rounded-md border border-line-2 bg-surface">
+              <table data-testid="docs-list" className="w-full text-sm">
+                <thead className="bg-sunken">
+                  <tr>
+                    <th scope="col" className={`${HEAD} w-[40%]`}>{t("docs.col.document")}</th>
+                    <th scope="col" className={HEAD}>{t("docs.col.rev")}</th>
+                    <th scope="col" className={HEAD}>{t("docs.col.state")}</th>
+                    {hasEquis ? <th scope="col" className={HEAD}>{t("docs.col.equis")}</th> : null}
+                    <th scope="col" className={HEAD}>{t("docs.col.authors")}</th>
+                    <th scope="col" className={HEAD}>{t("docs.col.updated")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <Row key={row.id} row={row} departments={departments.data ?? []} hasEquis={hasEquis} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {isCreating ? <NewDocumentModal onClose={() => setIsCreating(false)} /> : null}

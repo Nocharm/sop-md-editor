@@ -2,7 +2,21 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentRow, RevisionSummary } from "./api-documents";
-import { buildCreateInput, displayPersonName, displayPersonNameForLang, filterDocuments, filterDocumentsByKind, formatDateTime, formatRecentTime, formatRevisionLabel, formatTime } from "./documents-model";
+import {
+  buildCreateInput,
+  countByState,
+  describeListTime,
+  displayPersonName,
+  displayPersonNameForLang,
+  filterDocuments,
+  filterDocumentsByKind,
+  filterMyDocuments,
+  formatDateTime,
+  formatRecentTime,
+  formatRevisionLabel,
+  formatTime,
+  sortDocuments,
+} from "./documents-model";
 import { MESSAGES } from "./i18n-messages";
 
 const translate = (key: string, args?: Record<string, string | number>) => {
@@ -103,6 +117,37 @@ describe("formatDateTime · formatRecentTime", () => {
   it("leaves the date out for today only", () => {
     expect(formatRecentTime("2026-12-21T04:05:00Z", "2026-12-21")).toBe("13:05");
     expect(formatRecentTime("2026-12-21T04:05:00Z", "2026-12-22")).toBe("2026-12-21 13:05");
+  });
+});
+
+describe("the document list", () => {
+  const rows = [makeRow(1, "SOP-QA-10", "나"), makeRow(2, null, "가"), makeRow(3, "SOP-QA-2", "다")];
+
+  it("sorts numbers as numbers, and puts documents without a number last", () => {
+    expect(sortDocuments(rows, "number").map((row) => row.id)).toEqual([3, 1, 2]);
+    expect(sortDocuments(rows, "title").map((row) => row.id)).toEqual([2, 1, 3]);
+    expect(sortDocuments(rows, "updated").map((row) => row.id)).toEqual([1, 2, 3]); // 서버가 준 차례 그대로
+  });
+
+  it("finds what I write, in any language of the newest revision", () => {
+    const authors = [{ lang: "en" as const, login_id: "qa.lead", name: "" }, { lang: "ko" as const, login_id: "qa.member", name: "" }];
+    const mine = { ...rows[0], revision: makeRevision({ id: 1, authors }) };
+    expect(filterMyDocuments([mine, rows[1]], "qa.member")).toEqual([mine]);
+    expect(filterMyDocuments([mine, rows[1]], null)).toHaveLength(2);
+  });
+
+  it("counts by status", () => {
+    expect(countByState([rows[0], { ...rows[1], revision: makeRevision({ state: "published" }) }])).toEqual({ all: 2, draft: 1, frozen: 0, published: 1 });
+  });
+});
+
+describe("describeListTime", () => {
+  it("names today and yesterday in Seoul, then the day of this year, then the full date", () => {
+    const describe = (iso: string) => describeListTime(iso, "2027-01-01", translate);
+    expect(describe("2026-12-31T15:05:00Z")).toBe("Today 00:05");
+    expect(describe("2026-12-31T23:59:00+09:00")).toBe("Yesterday 23:59"); // 해가 바뀌어도
+    expect(describe("2026-12-30T09:00:00+09:00")).toBe("2026-12-30");
+    expect(describeListTime("2026-11-20T09:00:00+09:00", "2026-12-23", translate)).toBe("11-20");
   });
 });
 

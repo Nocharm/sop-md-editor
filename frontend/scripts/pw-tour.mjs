@@ -603,9 +603,9 @@ async function seedLibrary() {
 async function tourHome() {
   const page = await openAs(AUTHOR);
   await page.goto(BASE_URL + "/");
-  await byId(page, "review-requests").waitFor();
+  await byId(page, "todos").waitFor();
   await byId(page, "docs-list").waitFor();
-  const [request, search, kind, make] = [byId(page, "review-requests").locator("li").first(), byId(page, "docs-search"), byId(page, "docs-kind-filter"), byId(page, "new-doc-open")];
+  const [request, search, kind, make] = [byId(page, "todos").locator("li").first(), byId(page, "docs-search"), byId(page, "docs-kind-filter"), byId(page, "new-doc-open")];
   await shoot(page, "home", { marks: [request, joinBoxes([await measure(search), await measure(kind)]), make], part: [byId(page, "docs-header"), byId(page, "docs-list")] });
   await byId(page, "rail-me").click();
   await byId(page, "rail-me-menu").waitFor();
@@ -998,10 +998,10 @@ async function tourReview() {
   // 검토자
   const reviewer = await openAs(REVIEWER);
   await reviewer.goto(BASE_URL + "/");
-  const request = byId(reviewer, "review-request-" + story.revId);
+  const request = byId(reviewer, "todo-review-" + story.revId);
   await request.waitFor();
   await byId(reviewer, "docs-list").waitFor();
-  await shoot(reviewer, "review-home", { marks: [byId(reviewer, "review-requests").locator("li").first()], part: [byId(reviewer, "docs-header"), byId(reviewer, "review-requests")] });
+  await shoot(reviewer, "review-home", { marks: [byId(reviewer, "todos").locator("li").first()], part: [byId(reviewer, "docs-header"), byId(reviewer, "todos")] });
   await request.click();
   await reviewer.waitForURL((url) => url.pathname.endsWith("/review"));
   const doc = byId(reviewer, "review-doc");

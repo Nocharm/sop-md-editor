@@ -1,5 +1,5 @@
 // 문서 목록 화면의 순수 판정 — 만들기 입력 검증 · 판 이름표 · 찾기 · 사람 이름 표시(서버 판정은 여기서 되풀이하지 않는다).
-import type { CreateDocumentInput, DocLang, DocumentRow, RevisionSummary } from "./api-documents";
+import type { CreateDocumentInput, DocLang, DocumentRow, RevisionState, RevisionSummary } from "./api-documents";
 import type { Translate } from "./i18n-messages";
 
 export const MAX_TITLE_LENGTH = 300; // backend CreateDocumentIn.title max_length
@@ -36,6 +36,30 @@ export function filterDocumentsByKind(rows: readonly DocumentRow[], kind: string
   return kind === null ? [...rows] : rows.filter((row) => row.kind === kind);
 }
 
+/** 내 문서만 — 마지막 판의 어느 언어든 내가 작성자인 것 */
+export function filterMyDocuments(rows: readonly DocumentRow[], loginId: string | null): DocumentRow[] {
+  return loginId === null ? [...rows] : rows.filter((row) => row.revision.authors.some((author) => author.login_id === loginId));
+}
+
+export type StateFilter = "all" | RevisionState;
+
+/** 상태마다의 수 — 다른 거르기를 지난 줄로 센다(누르면 보일 수와 같게) */
+export function countByState(rows: readonly DocumentRow[]): Record<StateFilter, number> {
+  const counts: Record<StateFilter, number> = { all: rows.length, draft: 0, frozen: 0, published: 0 };
+  for (const row of rows) counts[row.revision.state] += 1;
+  return counts;
+}
+
+export type DocumentSort = "updated" | "number" | "title";
+
+/** 서버가 준 차례(고친 때, 새것부터)가 기본 — 번호는 숫자를 수로 견준다(SOP-2가 SOP-10보다 먼저), 번호 없는 문서는 뒤로 */
+export function sortDocuments(rows: readonly DocumentRow[], sort: DocumentSort): DocumentRow[] {
+  if (sort === "updated") return [...rows];
+  const compare = new Intl.Collator("ko", { numeric: true, sensitivity: "base" }).compare;
+  if (sort === "title") return [...rows].sort((a, b) => compare(a.title, b.title));
+  return [...rows].sort((a, b) => Number(a.doc_no === null) - Number(b.doc_no === null) || compare(a.doc_no ?? "", b.doc_no ?? ""));
+}
+
 // 숫자로만(en-CA는 YYYY-MM-DD) — 화면 언어를 따르면 "오후 2:33"과 저장 상태의 "14:33"이 한 화면에 섞인다
 const DATE_TIME = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
@@ -48,6 +72,15 @@ export function formatDateTime(iso: string): string {
 export function formatRecentTime(iso: string, today: string): string {
   const text = formatDateTime(iso);
   return text.startsWith(today) ? text.slice(today.length + 1) : text;
+}
+
+/** 목록 · 카드의 짧은 때 — 오늘 · 어제는 시각까지, 올해면 월-일, 그 앞은 온전한 날짜. 온전한 꼴은 툴팁(title)으로 함께 준다. today는 KST의 YYYY-MM-DD */
+export function describeListTime(iso: string, today: string, t: Translate): string {
+  const [day, time] = formatDateTime(iso).split(" ");
+  if (day === today) return t("time.today", { time });
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  if (day === yesterday) return t("time.yesterday", { time });
+  return day.slice(0, 4) === today.slice(0, 4) ? day.slice(5) : day;
 }
 
 /** 시각만(24시간) — 저장 상태 "Saved 13:05"처럼 같은 날 안의 표시에 쓴다. 날짜와 같이 Asia/Seoul로 못박는다 */

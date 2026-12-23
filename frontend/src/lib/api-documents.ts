@@ -25,6 +25,26 @@ export interface RevisionSummary {
   is_imported_draft?: boolean; // Word에서 들여와 아직 원래 문서와 대조하지 않은 초안 — 이 칸이 없는 서버면 아닌 것으로 읽는다
 }
 
+/** 문서 번호로 읽은 EQUIS의 정보(docs/architecture/equis-api.md) — 버전 · 상태 글자는 EQUIS가 적은 그대로다 */
+export interface EquisInfo {
+  number: string;
+  state: "found" | "not_found" | "unavailable" | "pending"; // pending = 아직 물은 적이 없다
+  title: string; // 모르면 빈 글
+  department: string;
+  current: { version: string; status: string; approved_on: string | null; effective_on: string | null } | null;
+  next: { version: string; status: string } | null; // 현행 위에서 승인 · 시행을 향해 가는 버전
+  retired: { version: string; status: string; on: string | null } | null;
+  url: string | null;
+  checked_at: string | null;
+}
+
+/** 이 판의 Rev.가 EQUIS의 어느 버전인가 — 서버 판정 */
+export interface EquisMatch {
+  state: "current" | "in_progress";
+  approved_on: string | null;
+  effective_on: string | null;
+}
+
 export interface DocumentRow {
   id: number;
   doc_no: string | null;
@@ -32,6 +52,24 @@ export interface DocumentRow {
   kind: string;
   dept_code: string | null;
   revision: RevisionSummary;
+  equis?: EquisInfo | null; // 조회가 꺼졌거나 문서 번호가 없으면 null
+}
+
+/** 홈의 내 할 일 하나(GET /api/me/todos) — 무엇이 할 일인지와 차례는 서버가 정한다 */
+export interface Todo {
+  kind: "review" | "publish" | "threads" | "import_check" | "register";
+  document: { id: number; doc_no: string | null; title: string; kind: string };
+  revision_id: number;
+  rev: string | null;
+  langs: DocLang[]; // review — 그 판에 있는 언어
+  lang: DocLang | null; // threads — 의견이 달린 내 글의 언어
+  thread_id: number | null; // threads — 가장 새 의견
+  count: number; // threads — 열린 의견 · import_check — 필수 확인의 수
+  suggestions: number; // threads — 그 가운데 수정 제안
+  follow_ups: number; // threads — 그 가운데 함께 수정할 항목(다른 언어에서 반영한 것)
+  person: ReviewPerson | null; // 함께 수정할 항목이면 없다
+  due_on: string | null;
+  at: string | null;
 }
 
 export interface SourceMeta {
@@ -83,6 +121,8 @@ export interface RevisionDetail {
   previous: PreviousRevision | null; // 첫 판이면 null
   next_rev: string | null; // 다음 판을 열 수 있을 때만 — 서버가 제안하는 번호(제안할 수 없으면 빈 글)
   reimport: ReimportMode | null; // 서버 판정 — 이 사람이 지금 Word를 다시 들여올 수 있으면 무엇이 되나. 앱에서 고쳐 발행한 판(imported가 null)에도 있다
+  equis?: EquisInfo | null;
+  equis_match?: EquisMatch | null; // 발행 창의 날짜와 "EQUIS에서 승인됨"이 이것을 본다
 }
 
 export interface DocumentDetail {
@@ -93,6 +133,7 @@ export interface DocumentDetail {
   dept_code: string | null;
   created_by: string;
   created_at: string;
+  equis?: EquisInfo | null;
   revisions: RevisionDetail[];
 }
 
@@ -177,6 +218,17 @@ export function listDocuments(params: { q?: string; kind?: string } = {}): Promi
   const queryText = query.toString(); // URLSearchParams.size는 새 API라 오래된 브라우저에서 질의를 조용히 버린다
   const suffix = queryText ? `?${queryText}` : "";
   return apiFetch<DocumentRow[]>(`/api/documents${suffix}`);
+}
+
+export function listTodos(): Promise<Todo[]> {
+  return apiFetch<Todo[]>("/api/me/todos");
+}
+
+/** 문서 번호 하나를 지금 조회한다(10분 안의 결과가 있으면 그것) — 503 equis_not_configured(꺼짐) · 422 equis_number_invalid */
+export function lookUpEquis(number: string, options: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<EquisInfo> {
+  const query = new URLSearchParams({ number });
+  if (options.fresh) query.set("fresh", "true");
+  return apiFetch<EquisInfo>(`/api/equis/lookup?${query.toString()}`, { signal: options.signal });
 }
 
 export function createDocument(input: CreateDocumentInput): Promise<CreatedDocument> {

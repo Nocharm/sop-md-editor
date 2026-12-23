@@ -1,4 +1,4 @@
-// 가는 선 아이콘 — 막대 · 메뉴 · 알약에 쓰는 열 개 안팎이라 라이브러리 대신 인라인 SVG 하나(설계 6.7). 늘 aria-hidden — 뜻은 단추의 aria-label이 말한다.
+// 가는 선 아이콘 — 라이브러리 대신 16×16 인라인 SVG 한 벌(설계 6.7). 늘 aria-hidden — 뜻은 곁의 글이나 단추의 aria-label이 말한다. 고르는 칸의 항목처럼 요소를 넣을 수 없는 곳은 buildIconUrl(CSS 가면).
 export type IconName =
   | "document"
   | "admin"
@@ -10,6 +10,40 @@ export type IconName =
   | "plus"
   | "close"
   | "arrow-right"
+  | "chevron-right"
+  | "check"
+  | "search"
+  | "filter"
+  | "building"
+  | "download"
+  | "upload"
+  | "refresh"
+  | "edit"
+  | "trash"
+  | "undo"
+  | "redo"
+  | "link"
+  | "external"
+  | "lock"
+  | "clock"
+  | "mail"
+  | "people"
+  | "database"
+  | "ai"
+  | "compare"
+  | "word"
+  | "pdf"
+  | "template"
+  | "grip"
+  | "warning"
+  | "heading" // 넣기 — 제목 · 번호 목록 · 글머리 목록 · Why · 표 · 그림 · 아이콘 · 흐름도
+  | "list-numbered"
+  | "list-bullet"
+  | "why"
+  | "table"
+  | "image"
+  | "symbol"
+  | "flowchart"
   | "flow-process" // 흐름도 상자 셋 — 그림의 모양 그대로
   | "flow-decision"
   | "flow-terminal";
@@ -25,10 +59,52 @@ const PATHS: Record<IconName, string> = {
   plus: "M8 3.25v9.5M3.25 8h9.5",
   close: "M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5",
   "arrow-right": "M2.75 8h10M9.25 4.5L12.75 8l-3.5 3.5",
+  "chevron-right": "M6.25 4l4 4-4 4",
+  check: "M3 8.5l3.25 3.25L13 5",
+  search: "M7.25 12a4.75 4.75 0 1 0 0-9.5 4.75 4.75 0 0 0 0 9.5zM10.75 10.75L13.5 13.5",
+  filter: "M2.5 4h11M4.75 8h6.5M6.75 12h2.5",
+  building: "M3.5 14V2.75h6V14M9.5 6.25h3V14M2 14h12M5.5 5.25h2M5.5 8h2M5.5 10.75h2",
+  download: "M8 2.5v8M4.75 7.5L8 10.75l3.25-3.25M3 13.5h10",
+  upload: "M8 11V3M4.75 6L8 2.75 11.25 6M3 13.5h10",
+  refresh: "M13 8a5 5 0 1 1-1.5-3.55M13 2.5v2.75h-2.75",
+  edit: "M10.5 2.75l2.75 2.75L6 12.75l-3.5.75.75-3.5z",
+  trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9",
+  undo: "M5.5 3L2.5 6l3 3M2.5 6h7a4 4 0 0 1 0 8H7",
+  redo: "M10.5 3l3 3-3 3M13.5 6h-7a4 4 0 0 0 0 8H9",
+  link: "M6.5 9.5l3-3M7 4.5l1.25-1.25a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.25 1.25a2.8 2.8 0 0 1-4-4L5 7.5",
+  external: "M9.25 2.75h4v4M13 3L7.5 8.5M11.25 9.25v4h-8.5v-8.5h4",
+  lock: "M4 7.25h8v6.25H4zM5.5 7.25V5a2.5 2.5 0 0 1 5 0v2.25",
+  clock: "M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM8 4.5V8l2.5 1.5",
+  mail: "M2 4h12v8.5H2zM2.25 4.25L8 8.75l5.75-4.5",
+  people: "M6 7.5a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5zM1.75 13c.4-2.2 2.1-3.5 4.25-3.5s3.85 1.3 4.25 3.5M10.5 3.25a2.25 2.25 0 0 1 0 4M11.5 9.75c1.5.4 2.5 1.6 2.75 3.25",
+  database: "M8 6c2.9 0 5-.9 5-2s-2.1-2-5-2-5 .9-5 2 2.1 2 5 2zM3 4v8c0 1.1 2.1 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.1 2 5 2s5-.9 5-2",
+  ai: "M8 2l1.4 4.6L14 8l-4.6 1.4L8 14l-1.4-4.6L2 8l4.6-1.4z",
+  compare: "M2 3.25h5v9.5H2zM9 3.25h5v9.5H9z",
+  word: "M4 1.75h5.5L12.25 4.5v9.75H4zM5.75 7.5l1 4 1.25-3 1.25 3 1-4",
+  pdf: "M4 1.75h5.5L12.25 4.5v9.75H4zM9.25 1.75V4.75h3M6 11.5v-4h1.1a1.2 1.2 0 0 1 0 2.4H6",
+  template: "M2.5 2.75h11v2.5h-11zM2.5 7.75h4.5v5.5H2.5zM9.5 7.75h4v5.5h-4z",
+  grip: "M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01",
+  warning: "M8 2.25l6.25 11.25H1.75zM8 6.5v3.25M8 11.75h.01",
+  heading: "M4 3v10M12 3v10M4 8h8",
+  "list-numbered": "M6 4h8M6 8h8M6 12h8M2.5 3v2M2 8h1.25L2 10h1.25",
+  "list-bullet": "M6 4h8M6 8h8M6 12h8M2.75 4h.01M2.75 8h.01M2.75 12h.01",
+  why: "M8 11.5v.01M6 6a2 2 0 1 1 2.75 1.85c-.5.2-.75.6-.75 1.15v.5M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z",
+  table: "M2 3.5h12v9H2zM2 6.5h12M6 6.5v6M10 6.5v6",
+  image: "M2 3h12v10H2zM2.25 11l3.5-3.5 2.75 2.75 1.75-1.75 3.5 3.25M10.5 6h.01",
+  symbol: "M8 1.75l5.5 3v6.5l-5.5 3-5.5-3v-6.5zM8 8l5.5-3.25M8 8v6.25M8 8L2.5 4.75",
+  flowchart: "M5.5 2h5v3h-5zM5.5 11h5v3h-5zM8 5v6",
   "flow-process": "M2 4.25h12v7.5H2z",
   "flow-decision": "M8 2.5L14.5 8 8 13.5 1.5 8z",
   "flow-terminal": "M5.5 4.5h5a3.5 3.5 0 0 1 0 7h-5a3.5 3.5 0 0 1 0-7z",
 };
+
+const DOTTED: ReadonlySet<IconName> = new Set(["more", "grip"]); // 점만 있는 그림 — 선 굵기가 곧 점의 크기다
+
+/** CSS 가면(mask)으로 쓸 주소 — 색은 쓰는 쪽의 바탕색이 정한다 */
+export function buildIconUrl(name: IconName): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${PATHS[name]}"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
 
 interface IconProps {
   name: IconName;
@@ -36,7 +112,7 @@ interface IconProps {
 }
 
 export function Icon({ name, className = "" }: IconProps) {
-  const isDots = name === "more";
+  const isDots = DOTTED.has(name);
   return (
     <svg
       aria-hidden="true"

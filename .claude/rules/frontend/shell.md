@@ -20,7 +20,7 @@ paths:
 
 ## 때와 이름
 
-- 때를 적는 꼴은 하나다 — `documents-model.ts` `formatDateTime`(`2026-12-23 14:33`, 화면 언어와 상관없이), 저장 상태는 `formatRecentTime`(오늘이면 시각만). 화면 언어의 긴 꼴("오후 2:33")과 섞지 않는다.
+- 때를 적는 꼴은 하나다 — `documents-model.ts` `formatDateTime`(`2026-12-23 14:33`, 화면 언어와 상관없이), 저장 상태는 `formatRecentTime`(오늘이면 시각만). 문서 목록과 내 할 일 카드만 짧게 `describeListTime`(오늘 · 어제 · 12-21, 온전한 꼴은 툴팁 — 사용자가 고른 시안 S7). 화면 언어의 긴 꼴("오후 2:33")과 섞지 않는다.
 - 사람은 이름으로 — 서버가 `*_name`을 준다(직원 표에 없으면 빈 글이고 그때만 로그인 id).
 
 ## 틀과 공용 부품
@@ -32,7 +32,9 @@ paths:
 - `ui/button.tsx`(primary = 검정 `primary` 토큰, `size` md · sm(카드 안), `ref`를 넘겨 `Menu` 연 단추로도 쓴다. 같은 모양의 고리는 `buttonClass`)
 - `ui/modal.tsx`(네이티브 `<dialog>`, `size` md · wide · full(창을 꽉 채움 — 흐름도), 거두기 전에 ref 정리에서 `close()` — 열린 채 빠지면 브라우저가 연 단추로 포커스를 돌리지 않는다. 창을 닫고 다른 곳(원문)에 포커스를 주려면 `flushSync`로 창을 먼저 거둔다 — 열린 동안 바깥은 inert)
 - `ui/menu.tsx`(`Menu` — 연 단추 + 떠 있는 판 `role="dialog"`, 바깥 누름 · Escape · Tab으로 판 밖에 나가면 닫고, 포커스가 판 안이었으면(Escape · 항목이 `close`) 연 단추로)
-- `ui/icons.tsx`(`Icon` — 가는 선 인라인 SVG, aria-hidden)
+- `ui/icons.tsx`(`Icon` — 가는 선 인라인 SVG, aria-hidden. 요소를 넣을 수 없는 곳은 `buildIconUrl`을 CSS 가면으로)
+- `ui/select.tsx`(`Select` — **고르는 칸은 모두 이것으로**. 진짜 `<select>`를 `app/controls.css`의 `appearance: base-select`로 그려 키보드 · 낭독 · 시험의 `selectOption`이 그대로다. 모르는 브라우저에서는 목록만 운영체제의 것. 항목 안에 요소를 넣지 않는다 — 옛 파서가 버린다: 아이콘은 `icon`, 흐린 설명은 `hint`)
+- `ui/segmented.tsx`(`Segmented` — 하나를 고르는 이어진 단추. 주소가 바뀌는 탭은 고리라 쓰지 않는다)
 - `ui/file-picker.tsx`(`FilePicker` — 브라우저의 파일 칸은 글자처럼 보여 단추 `<testid>-choose`로 그린다, 파일 칸 `<testid>`은 숨은 채 — 시험은 거기에 파일을 넣는다)
 - `ui/state-mark.tsx`(`StateMark` — 고칠 수 없는 화면의 비스듬한 큰 글자. 사용자 요청 2026-12-23: BPM의 읽기 전용 캔버스와 같게, 상태 글자는 두 언어 모두 영어)
 - `ui/status-chip.tsx`(`StatusChip` — 판 상태 칩, 색은 `status-*`).
@@ -41,4 +43,4 @@ paths:
 
 ## 문서 목록 — `src/components/documents/`
 
-- `src/components/documents/` — `document-list`(표 — 번호 · 제목 · 종류 · Rev. · 상태 칩 · 작성자 · 고친 때, 제목 고리 `docs-row-<id>`의 `::after`가 행 전체를 덮음, 머리에 찾기 · 종류 거르기 `docs-kind-filter`(`filterDocumentsByKind`, 종류는 `/api/doc-kinds`) · 새 문서, 머리와 표 사이에 `review-requests`) · `new-document-modal` · `revision-list` · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).
+- `src/components/documents/` — `todo-cards`(내 할 일 S7 — 무엇이 할 일인지와 차례는 서버 `GET /api/me/todos`(backend `app/routers/todos.py`) 한 곳, 화면은 말과 갈 곳만. 셋이 넘으면 접는다) · `document-list`(표 — 문서(제목 · 번호 · 부서 · 언어) · Rev. · 상태 칩 · EQUIS 현행본 · 작성자 · 수정, 제목 고리 `docs-row-<id>`의 `::after`가 행 전체를 덮음(EQUIS 고리만 그 위). 상태마다의 수는 다른 거르기를 지난 줄로 센다 — 누르면 보일 수와 같게. EQUIS 칸은 `row.equis`가 하나라도 있을 때만 — 조회가 꺼진 서버면 모두 null) · `new-document-modal` · `revision-list` · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).

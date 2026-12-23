@@ -5,6 +5,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import type { ThreadAction, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang } from "@/lib/documents-model";
@@ -28,7 +29,6 @@ import type { CardWorkStore } from "@/lib/use-unsent-work";
 import { ThreadCard } from "./thread-card";
 import { UnsentNote } from "./unsent-note";
 
-const SELECT_CLASS = "h-7 w-full min-w-0 rounded-md border border-line-2 bg-surface px-1.5 text-xs text-ink-2";
 
 interface ThreadPanelProps {
   threads: readonly ThreadView[] | null; // null = 아직 못 읽음
@@ -105,30 +105,23 @@ export function ThreadPanel({
         <h2 className="text-sm font-semibold">
           {t("review.open-comments")} <span data-testid="review-count">{countOpen(threads ?? [])}</span>
         </h2>
-        <select
+        <Select
+          size="sm"
           data-testid="review-filter-state"
           aria-label={t("review.filter.state")}
           value={scope}
-          onChange={(event) => setScope(event.target.value === "all" ? "all" : "open")}
-          className={SELECT_CLASS}
-        >
-          <option value="open">{t("review.filter.open")}</option>
-          <option value="all">{t("review.filter.all")}</option>
-        </select>
-        <select
+          onChange={(value) => setScope(value === "all" ? "all" : "open")}
+          options={[{ value: "open", label: t("review.filter.open") }, { value: "all", label: t("review.filter.all") }]}
+        />
+        <Select
+          size="sm"
+          icon="person"
           data-testid="review-filter-person"
           aria-label={t("review.filter.person")}
           value={shownPerson ?? ""}
-          onChange={(event) => setPersonId(event.target.value || null)}
-          className={SELECT_CLASS}
-        >
-          <option value="">{t("review.filter.everyone")}</option>
-          {people.map((person) => (
-            <option key={person.login_id} value={person.login_id}>
-              {[displayPersonNameForLang(person, lang), displayDepartmentForLang(person, lang)].filter(Boolean).join(" · ")}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => setPersonId(value || null)}
+          options={[{ value: "", label: t("review.filter.everyone") }, ...people.map((person) => ({ value: person.login_id, label: displayPersonNameForLang(person, lang), hint: displayDepartmentForLang(person, lang) || undefined }))]}
+        />
         <Button
           size="sm"
           data-testid="review-filter-block"
