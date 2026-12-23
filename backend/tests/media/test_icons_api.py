@@ -1,8 +1,9 @@
-"""Icon dictionary API — provisional register, key rules, promote, merge aliases, sandboxed images."""
+"""Icon dictionary API — provisional register, key rules, promote, merge aliases, how many documents use an icon, sandboxed images."""
 
 from fastapi.testclient import TestClient
 
 from app.media.images import MAX_ICON_BYTES
+from tests.documents import SRC, post_doc, save_and_read
 from tests.images import make_png
 from tests.media import SVG, admin_post, as_user, load_views, post_icon
 
@@ -95,6 +96,20 @@ def test_merge_rejections(client: TestClient, sysadmin: None) -> None:
     assert (to_self.status_code, to_self.json()["detail"]["code"]) == (422, "icon_merge_self")
     denied = client.post("/api/admin/icons/m2/merge", headers=as_user("qa.member"), json={"into": "m1"})
     assert denied.status_code == 403
+
+
+def test_uses_count_documents_by_their_last_text(client: TestClient, sysadmin: None) -> None:
+    for text in ("장갑 :icon[used-gloves]을 두 번 :icon[used-gloves]", "장갑 :icon[used-gloves]과 마스크 :icon[used-mask]", "아이콘 없음"):
+        save_and_read(client, post_doc(client, "qa.member"), SRC + f"\n{text}\n")
+    changed = post_doc(client, "qa.member")
+    save_and_read(client, changed, SRC + "\n:icon[used-hat]\n")
+    save_and_read(client, changed, SRC)
+
+    uses = client.get("/api/admin/icons/uses", headers=as_user("dev.admin"))
+
+    assert uses.status_code == 200
+    assert {key: count for key, count in uses.json().items() if key.startswith("used-")} == {"used-gloves": 2, "used-mask": 1}  # 한 문서는 한 번, 지운 아이콘은 세지 않는다
+    assert client.get("/api/admin/icons/uses", headers=as_user("qa.member")).status_code == 403
 
 
 def test_icon_images_served_sandboxed(client: TestClient) -> None:

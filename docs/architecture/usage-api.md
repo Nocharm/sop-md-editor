@@ -81,15 +81,4 @@ interface StuckDocument {
 - **activity의 단계**: 그날 쓴 횟수(모든 기능, 앱을 연 것까지)가 0 → 0, 1 ~ 2 → 1, 3 ~ 7 → 2, 8부터 → 3.
 - **stuck**: 마지막 판이 초안이고 30일 이상 아무도 손대지 않은 문서. 손댄 것은 원문 저장, 판의 사건(만들기 · 검토 요청 · 확정 해제 · 작성자 변경 …), 의견과 답글이다 — 다른 사람이 검토하고 있는 문서는 멈춘 것이 아니다.
 
-## GET /api/admin/overview의 usage
-
-관리 첫 화면의 사용량 칸 — 다른 칸과 함께 온다.
-
-```ts
-interface UsageArea {
-  state: "ok";                   // 볼 것이 생기는 칸이 아니다
-  people: number;                // 최근 7일에 쓴 사람
-  change: number | null;         // 직전 7일과의 차이 — 견줄 기록이 없으면 null
-  daily: number[];               // 최근 14일 동안 날마다 쓴 사람, 오래된 날부터
-}
-```
+관리 첫 화면의 사용량 칸은 `GET /api/admin/overview`가 다른 칸과 함께 보낸다 — [`admin-overview-api.md`](admin-overview-api.md).

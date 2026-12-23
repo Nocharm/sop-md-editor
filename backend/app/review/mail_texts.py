@@ -16,6 +16,8 @@ DIGEST_MAX_LINES = 30  # 묶음 한 통에 싣는 줄 — 넘는 것은 문서�
 SEPARATOR = "--"  # 한국어 다음 영어를 가르는 줄
 UNTITLED = "(제목 없음)"
 
+_DUE_SUFFIX_RE = re.compile(r" · \d{2}-\d{2}$")  # 요청 메일의 제목 끝에 붙는 마감 날짜
+_LABEL_NUMBER_RE = re.compile(r" \((?!rev)([^()]+?)(?: rev[^()]*)?\)$", re.IGNORECASE)  # build_doc_label의 괄호 — "(SOP-QA-001 Rev. 4)"
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _MESSAGE_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # 줄바꿈(\n)과 탭만 남긴다
 _WEEKDAYS_KO = "월화수목금토일"
@@ -103,6 +105,18 @@ def build_doc_label(doc: DocInfo) -> str:
         parts.append(label if label.lower().startswith("rev") else f"Rev. {label}")
     title = flatten(doc.title) or UNTITLED
     return f"{title} ({' '.join(parts)})" if parts else title
+
+
+def read_subject_label(subject: str) -> str:
+    """아래가 지은 제목에서 어느 문서인지만(build_doc_label의 글) — 메일 줄에는 문서가 따로 적혀 있지 않아 관리 화면이 제목에서 읽는다. 제목의 꼴을 바꾸면 함께."""
+    _, separator, label = subject.partition(": ")
+    return _DUE_SUFFIX_RE.sub("", label) if separator else subject
+
+
+def read_label_number(label: str) -> str | None:
+    """그 글의 괄호에 든 문서 번호 — 번호 없는 문서의 제목이 괄호로 끝나면 그 말이 온다. 있는 번호인지는 부르는 쪽이 본다."""
+    found = _LABEL_NUMBER_RE.search(label)
+    return found[1] if found else None
 
 
 def build_request_mail(*, doc: DocInfo, asker: PersonNames, due_on: date, message: str, link: str | None) -> MailText:

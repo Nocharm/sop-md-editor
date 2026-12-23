@@ -1,6 +1,6 @@
-"""관리자 메일 API — 목록(본문 · 주소 없음) · 빠진 env 이름 · 시험 메일 · 권한."""
+"""관리자 메일 API — 목록(본문 · 주소 없음) · 받는 사람과 문서 · 최근 7일의 수 · 빠진 env 이름 · 시험 메일 · 권한."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,9 +9,10 @@ from sqlalchemy import update
 from app import clock
 from app.db import SessionLocal
 from app.mail.models import MailOutbox
-
+from app.review.mail_texts import DocInfo, PersonNames, build_request_mail
 from app.settings import settings
 from tests.documents import as_user, run_async
+from tests.equis import make_document, make_number
 from tests.mail import FakeSmtp, queue_and_commit, read_outbox, run_round
 
 ADMIN = as_user("dev.admin")
@@ -36,9 +37,51 @@ def test_list_shows_newest_first_without_bodies_or_addresses(client: TestClient,
     assert (data["configured"], data["missing"], data["problems"]) == (True, [], [])
     assert [row["subject"] for row in data["mails"]] == ["mail 2", "mail 1", "mail 0"]
     first = data["mails"][0]
-    assert set(first) == {"id", "kind", "to_login", "subject", "state", "attempts", "last_error", "created_at", "sent_at", "next_attempt_at", "can_retry"}
+    assert set(first) == {"id", "kind", "to_login", "to", "subject", "about", "document", "state", "attempts", "last_error", "created_at", "sent_at", "next_attempt_at", "can_retry"}
     assert (first["to_login"], first["state"], first["attempts"]) == ("user2", "sent", 1)
+    assert data["max_attempts"] == 5
     assert "Secret body" not in response.text and "@mail.test" not in response.text
+
+
+def test_a_line_names_the_person_and_the_document_of_its_subject(client: TestClient, sysadmin: None, fake_smtp: FakeSmtp) -> None:
+    number = make_number()
+    document = make_document(client, number)
+
+    def make_subject(doc_no: str | None) -> str:
+        return build_request_mail(doc=DocInfo("보낼 때의 제목", doc_no, "1"), asker=PersonNames("a"), due_on=date(2026, 12, 30), message="", link=None).subject
+
+    for login_id, doc_no in (("qa.member", number), ("not.in.hr", "SOP-GONE-1"), ("not.in.hr", None)):
+        run_async(client, lambda login_id=login_id, doc_no=doc_no: queue_and_commit(login_id, subject=make_subject(doc_no)))
+
+    unnumbered, gone, known = client.get("/api/admin/mail", headers=ADMIN).json()["mails"]
+
+    assert (known["to"]["korean_name"], known["to"]["korean_dept"] != "") == ("품질담당", True)
+    assert known["document"] == {"id": document.document_id, "doc_no": number, "title": "원료 칭량"}  # 지금 제목
+    assert (gone["to"], gone["document"], gone["about"]) == ({"login_id": "not.in.hr", "name": "", "korean_name": "", "department": "", "korean_dept": ""}, None, "보낼 때의 제목 (SOP-GONE-1 Rev. 1)")
+    assert (unnumbered["document"], unnumbered["about"]) == (None, "보낼 때의 제목 (Rev. 1)")
+
+
+def test_the_week_counts_the_days_and_remembers_the_last_mail(client: TestClient, sysadmin: None, fake_smtp: FakeSmtp) -> None:
+    moment = clock.now()
+
+    def make_line(state: str, days_ago: int, *, sent: bool = False) -> MailOutbox:
+        at = moment - timedelta(days=days_ago)
+        return MailOutbox(kind="test", to_login="qa.member", subject="s", body="b", state=state, created_at=at, sent_at=at if sent else None)
+
+    async def add(*lines: MailOutbox) -> None:
+        async with SessionLocal() as session:
+            session.add_all(lines)
+            await session.commit()
+
+    assert client.get("/api/admin/mail", headers=ADMIN).json()["week"] == {"sent": 0, "failed": 0, "daily": [0] * 7, "last_sent_at": None}
+    run_async(client, lambda: add(make_line("sent", 7, sent=True), make_line("failed", 7)))
+    old = client.get("/api/admin/mail", headers=ADMIN).json()["week"]
+    run_async(client, lambda: add(make_line("sent", 6, sent=True), make_line("sent", 0, sent=True), make_line("sent", 0, sent=True), make_line("failed", 1), make_line("queued", 0), make_line("skipped", 0)))
+    week = client.get("/api/admin/mail", headers=ADMIN).json()["week"]
+
+    assert (old["sent"], old["failed"], old["last_sent_at"][:10]) == (0, 0, (moment - timedelta(days=7)).date().isoformat())
+    assert (week["sent"], week["failed"], week["daily"]) == (3, 1, [1, 0, 0, 0, 0, 0, 2])
+    assert week["last_sent_at"][:16] == moment.isoformat()[:16] and week["last_sent_at"].endswith("+09:00")
 
 
 def test_list_limit_is_validated_and_applied(client: TestClient, sysadmin: None, fake_smtp: FakeSmtp) -> None:

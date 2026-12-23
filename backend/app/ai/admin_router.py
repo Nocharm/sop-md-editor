@@ -2,6 +2,7 @@
 
 import time
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
@@ -24,6 +25,8 @@ TEST_PAYLOAD = {"items": [{"n": 1, "kind": "text", "text": "Connection test."}]}
 
 class AiModelOut(BaseModel):
     name: str
+    state: Literal["ok", "failed", "unused"]  # 가장 최근 결과 — unused는 부른 적이 없다
+    median_ms: int | None  # 최근 days일에 답한 호출이 보통 걸린 시간
     last_ok_at: datetime | None
     last_failed_at: datetime | None
     last_code: str | None  # 마지막 실패의 코드
@@ -40,6 +43,7 @@ class AiUseOut(BaseModel):
 
 class AiAdminOut(BaseModel):
     is_on: bool
+    is_private_only: bool  # 공인 주소의 모델에는 글을 보내지 않는다(AI_ALLOW_PUBLIC_ADDRESS가 꺼져 있다)
     problems: list[str]
     models: list[AiModelOut]
     days: int
@@ -63,7 +67,16 @@ async def _read_model_row(endpoint: AiEndpoint, label: str) -> AiModelOut:
     seen_at, seen_code = llm.read_model_failure(endpoint)
     if seen_at is not None and (failed_at is None or seen_at > failed_at):
         failed_at, code = seen_at, seen_code
-    return AiModelOut(name=label, last_ok_at=None if ok_at is None else as_kst(ok_at), last_failed_at=failed_at, last_code=code)
+    last_ok_at = None if ok_at is None else as_kst(ok_at)
+    is_failing = failed_at is not None and (last_ok_at is None or failed_at > last_ok_at)
+    return AiModelOut(
+        name=label,
+        state="failed" if is_failing else "unused" if last_ok_at is None else "ok",
+        median_ms=await usage.read_model_median_ms(label),
+        last_ok_at=last_ok_at,
+        last_failed_at=failed_at,
+        last_code=code,
+    )
 
 
 @router.get("", response_model=AiAdminOut)
@@ -74,7 +87,9 @@ async def get_ai_admin(_login_id: str = Depends(require_sysadmin)) -> AiAdminOut
         AiUseOut(feature=use.feature, calls=use.calls, items=use.items, failed=dict(use.failed), median_ms=use.median_ms, tokens=use.tokens)
         for use in await usage.read_feature_uses()
     ]
-    return AiAdminOut(is_on=llm.is_ai_on(), problems=[*config.problems, *llm.list_runtime_problems()], models=models, days=KEEP_DAYS, uses=uses)
+    return AiAdminOut(
+        is_on=llm.is_ai_on(), is_private_only=not settings.ai_allow_public_address, problems=[*config.problems, *llm.list_runtime_problems()], models=models, days=KEEP_DAYS, uses=uses
+    )
 
 
 @router.post("/test", response_model=AiTestOut)

@@ -62,6 +62,10 @@ class EquisCountsOut(BaseModel):
     not_found: int
     unavailable: int
     pending: int
+    # found 가운데 — 현행이 있으면서 다음 버전이 올라가는 번호는 current와 in_progress 둘 다에 든다
+    current: int
+    in_progress: int
+    retired: int
 
 
 class EquisAdminOut(BaseModel):

@@ -3,7 +3,7 @@
 
 from collections.abc import Collection, Iterable
 
-from sqlalchemy import Select, String, literal, select
+from sqlalchemy import Select, String, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Department, Employee
@@ -48,6 +48,13 @@ async def load_employees(session: AsyncSession, login_ids: Collection[str]) -> d
 async def get_active_employee(session: AsyncSession, login_id: str) -> Employee | None:
     employee = await session.get(Employee, login_id)
     return employee if employee is not None and employee.active else None
+
+
+async def count_directory(session: AsyncSession) -> tuple[int, int]:
+    """지금 앱에 있는 재직자 수와 부서 수."""
+    employees = await session.scalar(select(func.count()).select_from(Employee).where(Employee.active.is_(True)))
+    departments = await session.scalar(select(func.count()).select_from(Department))
+    return employees or 0, departments or 0
 
 
 async def list_departments(session: AsyncSession) -> list[Department]:

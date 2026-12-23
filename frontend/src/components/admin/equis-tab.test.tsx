@@ -10,7 +10,7 @@ installDomHarness();
 
 const STATE = "GET /api/admin/equis";
 const TEST = "POST /api/admin/equis/test";
-const ON: EquisAdmin = { is_enabled: true, missing: [], problems: [], last_success_at: "2026-12-23T09:00:00+09:00", last_failure: null, counts: { found: 4, not_found: 2, unavailable: 0, pending: 1 } };
+const ON: EquisAdmin = { is_enabled: true, missing: [], problems: [], last_success_at: "2026-12-23T09:00:00+09:00", last_failure: null, counts: { found: 4, not_found: 2, unavailable: 0, pending: 1, current: 4, in_progress: 1, retired: 0 } };
 
 describe("EquisTab", () => {
   it("names what is missing while it is off, and cannot be tried", async () => {

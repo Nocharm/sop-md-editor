@@ -12,8 +12,8 @@ const ZERO = {
   scanned: 0, skipped: 0, duplicates: 0, managed: 0, created: 0, updated: 0, deactivated: 0, reactivated: 0,
   departments_scanned: 0, departments_skipped: 0, departments_created: 0, departments_updated: 0, departments_deleted: 0,
 };
-const STATUS_OK: HrSyncStatus = { configured: true, enabled: false, next_run_at: null, last_success_at: null, last_failure: null };
-const STATUS_NONE: HrSyncStatus = { configured: false, enabled: false, next_run_at: null, last_success_at: null, last_failure: null };
+const STATUS_OK: HrSyncStatus = { configured: true, enabled: false, next_run_at: null, last_success_at: null, last_failure: null, employees: 248, departments: 37 };
+const STATUS_NONE: HrSyncStatus = { ...STATUS_OK, configured: false };
 const ORPHANS: OrphanDepartment[] = [{ dept_code: "GONE-QA", documents: [{ id: 41, title: "Gloving SOP", doc_no: "SOP-001" }, { id: 42, title: "No number", doc_no: null }] }];
 const RUN: HrSyncRun = { ...ZERO, id: 7, ran_at: "2026-12-22T06:30:00+09:00", trigger: "manual", outcome: "failure", detail: "source_failed: HTTP 502", created: 3 };
 

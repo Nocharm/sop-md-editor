@@ -23,13 +23,13 @@ const ZERO = {
 const OVERVIEW: AdminOverview = {
   at: "2026-12-23T14:40:00+09:00",
   usage: { state: "ok", people: 12, change: 3, daily: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] },
-  icons: { state: "ok", provisional: 0, official: 9 },
+  icons: { state: "ok", provisional: 0, official: 9, samples: [] },
   templates: { state: "ok", kinds: [{ kind: "SOP", version: 2 }, { kind: "WI", version: 1 }] },
-  backups: { state: "ok", reason: null, last_at: "2025-12-20T06:00:00+09:00", last_size: 18874368 },
-  directory: { state: "off", reason: null, employees: 8, departments: 4, orphans: 0, last_success_at: null },
-  mail: { state: "ok", sent: 12, failed: 0 },
-  ai: { state: "ok", reason: null, calls: 240, last_ok_at: null },
-  equis: { state: "ok", reason: null, found: 5, last_success_at: null },
+  backups: { state: "ok", reason: null, last_at: "2025-12-20T06:00:00+09:00", last_size: 18874368, days: [] },
+  directory: { state: "off", reason: null, employees: 8, departments: 4, orphans: 0, last_success_at: null, changes: null },
+  mail: { state: "ok", sent: 12, failed: 0, daily: [1, 2, 0, 3, 2, 0, 4] },
+  ai: { state: "ok", reason: null, calls: 240, last_ok_at: null, model: null, median_ms: null, daily: [0, 0, 0, 0, 0, 0, 0] },
+  equis: { state: "ok", reason: null, current: 4, in_progress: 1, not_found: 2, last_success_at: null },
 };
 
 function makeMe(isSysadmin: boolean) {
@@ -66,7 +66,7 @@ describe("AdminPage — overview", () => {
   });
 
   it("gathers what needs a look at the top, with the reason", async () => {
-    const overview: AdminOverview = { ...OVERVIEW, icons: { state: "attention", provisional: 3, official: 9 }, equis: { state: "attention", reason: "failed", found: 5, last_success_at: null } };
+    const overview: AdminOverview = { ...OVERVIEW, icons: { ...OVERVIEW.icons, state: "attention", provisional: 3 }, equis: { ...OVERVIEW.equis, state: "attention", reason: "failed" } };
     stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/overview": () => json(200, overview) });
     await renderUi(<AdminPage />);
     expect(readTestId("admin-attention")).toContain("To check: 2");
@@ -88,7 +88,7 @@ describe("AdminPage — areas", () => {
     stubApi({
       "GET /api/me": makeMe(true),
       "GET /api/icons": () => json(200, []),
-      "GET /api/admin/hr-sync": () => json(200, { configured: true, enabled: false, next_run_at: null, last_success_at: null, last_failure: null }),
+      "GET /api/admin/hr-sync": () => json(200, { configured: true, enabled: false, next_run_at: null, last_success_at: null, last_failure: null, employees: 8, departments: 4 }),
       "GET /api/admin/hr-sync/runs?limit=20": () => json(200, []),
       "GET /api/admin/hr-sync/orphans": () => json(200, []),
       "GET /api/admin/hr-sync/preview": () => json(200, { ...ZERO, would_abort: null, create_login_ids: [], deactivate_login_ids: [], reactivate_login_ids: [], delete_dept_codes: [], orphan_documents_after: 0, created: 8 }),
@@ -118,7 +118,7 @@ describe("AdminPage — areas", () => {
   });
 
   it("opens the area of the address", async () => {
-    stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/mail?limit=50": () => json(200, { configured: true, missing: [], problems: [], mails: [] }) });
+    stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/mail?limit=50": () => json(200, { configured: true, missing: [], problems: [], max_attempts: 5, week: { sent: 0, failed: 0, daily: [0, 0, 0, 0, 0, 0, 0], last_sent_at: null }, mails: [] }) });
     navigation.query = "area=mail";
     await renderUi(<AdminPage />);
     expect(hasTestId("mail-state")).toBe(true);

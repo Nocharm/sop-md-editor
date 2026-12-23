@@ -20,7 +20,7 @@ from app.db import SessionLocal
 from app.documents.models import Document, Revision
 from app.equis.client import EquisUnavailable, fetch_rows
 from app.equis.models import EquisLookup
-from app.equis.rules import DocFacts, build_facts, dump_facts, read_number
+from app.equis.rules import DocFacts, build_facts, dump_facts, load_facts, read_number
 from app.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -151,11 +151,20 @@ async def find_newest_number(session: AsyncSession) -> str | None:
 
 
 async def read_status(session: AsyncSession) -> EquisStatus:
-    """관리 화면의 상태 — 마지막 성공 · 실패와, 문서들이 쓰는 번호를 상태마다 센 수(물은 적 없으면 pending)."""
-    counts = {"found": 0, "not_found": 0, "unavailable": 0, "pending": 0}
-    states = dict((await session.execute(select(EquisLookup.doc_number, EquisLookup.state))).tuples().all())
+    """관리 화면의 상태 — 마지막 성공 · 실패와, 문서들이 쓰는 번호를 상태마다 센 수(물은 적 없으면 pending).
+
+    찾은 것(found)은 다시 현행 · 진행 중 · 폐기로 센다 — 현행이 있으면서 다음 버전이 올라가는 문서는 둘 다에 든다."""
+    counts = {"found": 0, "not_found": 0, "unavailable": 0, "pending": 0, "current": 0, "in_progress": 0, "retired": 0}
+    rows = (await session.execute(select(EquisLookup.doc_number, EquisLookup.state, EquisLookup.facts))).tuples()
+    lookups = {number: (state, facts) for number, state, facts in rows}
     for number in await load_document_numbers(session):
-        counts[states.get(number, "pending")] += 1
+        state, stored = lookups.get(number, ("pending", None))
+        counts[state] += 1
+        facts = load_facts(stored) if state == "found" else None
+        if facts is not None:
+            counts["current"] += facts.current is not None and facts.retired is None
+            counts["in_progress"] += facts.next_version is not None
+            counts["retired"] += facts.retired is not None
     succeeded = await session.scalar(select(func.max(EquisLookup.fetched_at)))
     last_success_at = None if succeeded is None else as_kst(succeeded)
     failed = (await session.execute(

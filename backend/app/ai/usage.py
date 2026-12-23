@@ -6,11 +6,13 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from datetime import time as day_time
 
 from sqlalchemy import delete, select, update
 
 from app import clock
 from app.ai.models import KEEP_DAYS, AiCall
+from app.clock import as_kst
 from app.db import SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -121,6 +123,25 @@ async def read_feature_uses() -> list[FeatureUse]:
         for reason, count in (failed or {}).items():
             use.failed[reason] += int(count)
     return sorted(uses.values(), key=lambda use: use.feature)
+
+
+async def read_daily_calls(days: int) -> list[int]:
+    """최근 며칠 동안 날마다 부른 수, 오래된 날부터 — read_feature_uses의 calls와 같은 줄을 센다."""
+    today = clock.now().date()
+    shown = [today - timedelta(days=back) for back in reversed(range(days))]
+    since = datetime.combine(shown[0], day_time.min, tzinfo=clock.KST)
+    async with SessionLocal() as session:
+        moments = await session.scalars(select(AiCall.created_at).where(AiCall.created_at >= since))
+        calls = Counter(as_kst(moment).date() for moment in moments)
+    return [calls[day] for day in shown]
+
+
+async def read_model_median_ms(model: str) -> int | None:
+    """한 모델이 답하는 데 보통 걸리는 시간 — 최근 KEEP_DAYS일에 답한 호출의 가운데값. 답한 적이 없으면 None."""
+    async with SessionLocal() as session:
+        query = select(AiCall.duration_ms).where(AiCall.model == model, AiCall.code == "ok", AiCall.created_at >= clock.now() - timedelta(days=KEEP_DAYS))
+        durations = (await session.scalars(query)).all()
+    return round(statistics.median(durations)) if durations else None
 
 
 async def read_model_last_results(model: str) -> tuple[datetime | None, tuple[datetime, str] | None]:

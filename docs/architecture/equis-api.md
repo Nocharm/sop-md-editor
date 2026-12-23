@@ -75,7 +75,10 @@ interface EquisAdmin {
   problems: string[];                                     // 채워졌지만 쓸 수 없는 설정 — bad_query_url · bad_table(꺼짐) · bad_doc_url(링크만 없음)
   last_success_at: string | null;
   last_failure: { at: string; reason: string } | null;    // 가장 최근 결과가 실패일 때만
-  counts: { found: number; not_found: number; unavailable: number; pending: number };   // 문서들이 쓰는 번호를 상태마다
+  counts: {                                               // 문서들이 쓰는 번호를 상태마다
+    found: number; not_found: number; unavailable: number; pending: number;
+    current: number; in_progress: number; retired: number;   // found 가운데 — 현행이 있으면서 다음 버전이 올라가는 번호는 current와 in_progress 둘 다에 든다
+  };
 }
 
 interface EquisTest {

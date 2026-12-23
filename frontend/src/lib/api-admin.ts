@@ -1,7 +1,8 @@
 // 관리자 API 호출과 응답 꼴 — backend app/templates/router.py(RuleSetOut · RuleSetIn)와 app/media/router.py(promote · merge), app/routers/admin_jobs.py(batch-runs · backups), HR 동기화 라우터(hr-sync), app/mail/router.py(mail). 아이콘 목록은 api-media의 listIcons를 쓴다.
 import { apiFetch, apiFetchBlob } from "./api";
-import type { IconEntry } from "./api-media";
+import type { IconEntry, IconStatus } from "./api-media";
 import type { PreviewOut } from "./api-preview";
+import type { ReviewPerson } from "./api-review";
 
 /** 종류 하나의 규칙 판 하나 — 얼린 판은 고치지 않고 새 판을 더한다 */
 export interface RuleSetEntry {
@@ -48,6 +49,11 @@ export function promoteIcon(key: string): Promise<IconEntry> {
   return apiFetch<IconEntry>(`/api/admin/icons/${encodeURIComponent(key)}/promote`, { method: "POST" });
 }
 
+/** 아이콘 키 → 그것을 쓰는 문서 수(마지막 판의 글에서) — 쓰는 문서가 없는 키는 없다 */
+export function listIconUses(): Promise<Record<string, number>> {
+  return apiFetch<Record<string, number>>("/api/admin/icons/uses");
+}
+
 /** 임시 아이콘을 정식 아이콘 `into`에 합친다 — 대상이 정식이 아니면 icon_not_official, 자기 자신이면 icon_merge_self */
 export function mergeIcon(key: string, into: string): Promise<IconEntry> {
   return apiFetch<IconEntry>(`/api/admin/icons/${encodeURIComponent(key)}/merge`, {
@@ -78,9 +84,17 @@ export interface BackupFailed {
   detail: string | null;
 }
 
+/** 하루에 백업이 있었나 — none은 빠진 날이 아니다(첫 백업보다 앞선 날 · 아직 뜰 수 있는 오늘) */
+export interface BackupDay {
+  day: string; // YYYY-MM-DD(KST)
+  state: "made" | "missing" | "none";
+}
+
 export interface BackupList {
   state: BackupState;
   files: BackupFile[];
+  days: BackupDay[]; // 최근 14일, 오래된 날부터 — 백업이 하나도 없으면 빈 목록
+  next_at: string | null; // 자동으로 다음에 뜰 때 — ready가 아니면 null
   pending: BackupPending | null;
   failed: BackupFailed | null;
 }
@@ -111,12 +125,15 @@ export function fetchBackupFile(name: string): Promise<{ blob: Blob; fileName: s
   return apiFetchBlob(`/api/admin/backups/${encodeURIComponent(name)}`);
 }
 
-/** 메일 줄 하나 — 받는 주소 · 본문은 오지 않고 받는 사람은 로그인 id만(backend app/mail/router.py MailRowOut) */
+/** 메일 줄 하나 — 받는 주소 · 본문은 오지 않는다(backend app/mail/router.py MailRowOut) */
 export interface MailRow {
   id: number;
   kind: string;
   to_login: string;
+  to: ReviewPerson;
   subject: string;
+  about: string; // 제목에서 어느 문서인지만 — document가 없는 줄은 이것을 보인다
+  document: { id: number; doc_no: string; title: string } | null;
   state: string;
   attempts: number;
   last_error: string | null;
@@ -131,6 +148,8 @@ export interface MailList {
   configured: boolean;
   missing: string[];
   problems: string[];
+  max_attempts: number; // 한 통을 이만큼 시도하고 그만둔다
+  week: { sent: number; failed: number; daily: number[]; last_sent_at: string | null }; // 최근 7일, daily는 날마다 보낸 수(오래된 날부터)
   mails: MailRow[];
 }
 
@@ -175,20 +194,26 @@ export interface HrSyncStatus {
   last_success_at: string | null;
   /** detail은 "<code>[: <detail>]" 꼴 — admin-model parseHrReason */
   last_failure: { at: string; detail: string | null } | null;
+  employees: number; // 지금 앱에 있는 재직자
+  departments: number;
 }
 
-/** 아무것도 쓰지 않는 미리 보기 — 표본 목록은 서버가 50개로 자른다 */
-export interface HrSyncPreview extends HrSyncCounts {
-  would_abort: string | null;
+/** 수와, 누가 · 어느 부서가 바뀌는지의 표본 — 목록은 서버가 50개로 자른다 */
+export interface HrSyncChanges extends HrSyncCounts {
   create_login_ids: string[];
   deactivate_login_ids: string[];
   reactivate_login_ids: string[];
   delete_dept_codes: string[];
+}
+
+/** 아무것도 쓰지 않는 미리 보기 */
+export interface HrSyncPreview extends HrSyncChanges {
+  would_abort: string | null;
   orphan_documents_after: number;
 }
 
 /** 지키는 문에 걸려도 200 — aborted_reason이 채워진다 */
-export interface HrSyncResult extends HrSyncCounts {
+export interface HrSyncResult extends HrSyncChanges {
   trigger: "manual";
   ran_at: string;
   aborted_reason: string | null;
@@ -242,6 +267,8 @@ export function listOrphanDepartments(): Promise<OrphanDepartment[]> {
 /** AI 탭의 모델 한 줄 — 주소 · 토큰은 오지 않고 이름과 마지막 성공 · 실패뿐(backend app/ai/admin_router.py AiModelOut) */
 export interface AiModelRow {
   name: string;
+  state: "ok" | "failed" | "unused"; // 가장 최근 결과
+  median_ms: number | null; // 답하는 데 보통 걸리는 시간
   last_ok_at: string | null;
   last_failed_at: string | null;
   last_code: string | null; // 마지막 실패의 코드
@@ -259,6 +286,7 @@ export interface AiUseRow {
 
 export interface AiAdmin {
   is_on: boolean;
+  is_private_only: boolean; // 공인 주소의 모델에는 글을 보내지 않는다
   problems: string[]; // bad_endpoints · bad_url · bad_token · no_model · public_address — 이름만
   models: AiModelRow[];
   days: number;
@@ -272,19 +300,27 @@ export interface AiTestResult {
   latency_ms: number;
 }
 
-/** 관리 첫 화면(backend app/routers/admin_overview.py) — 칸마다 상태와 한 줄에 쓸 수. attention의 까닭은 reason, off는 이 서버에서 켜지 않은 것 */
+/** 관리 첫 화면 — 칸마다 상태와 그림에 쓸 수(계약 docs/architecture/admin-overview-api.md). attention의 까닭은 reason, off는 이 서버에서 켜지 않은 것. daily · days는 오래된 날부터 */
 export type AreaState = "ok" | "attention" | "off";
 
 export interface AdminOverview {
   at: string;
-  usage: { state: AreaState; people: number; change: number | null; daily: number[] }; // 최근 7일에 쓴 사람 · 직전 7일과의 차이(견줄 기록이 없으면 null) · 최근 14일(오래된 날부터)
-  icons: { state: AreaState; provisional: number; official: number };
+  usage: { state: AreaState; people: number; change: number | null; daily: number[] }; // 최근 7일에 쓴 사람 · 직전 7일과의 차이(견줄 기록이 없으면 null) · 최근 14일
+  icons: { state: AreaState; provisional: number; official: number; samples: { key: string; name_ko: string; name_en: string; status: IconStatus }[] }; // samples는 다섯까지, 임시부터
   templates: { state: AreaState; kinds: { kind: string; version: number }[] };
-  backups: { state: AreaState; reason: "failed" | "stale" | "old" | null; last_at: string | null; last_size: number | null };
-  directory: { state: AreaState; reason: "failed" | "orphans" | null; employees: number; departments: number; orphans: number; last_success_at: string | null };
-  mail: { state: AreaState; sent: number; failed: number };
-  ai: { state: AreaState; reason: "settings" | "failed" | null; calls: number; last_ok_at: string | null };
-  equis: { state: AreaState; reason: "settings" | "failed" | null; found: number; last_success_at: string | null };
+  backups: { state: AreaState; reason: "failed" | "stale" | "old" | null; last_at: string | null; last_size: number | null; days: BackupDay[] };
+  directory: {
+    state: AreaState;
+    reason: "failed" | "orphans" | null;
+    employees: number;
+    departments: number;
+    orphans: number;
+    last_success_at: string | null;
+    changes: { added: number; updated: number; left: number } | null; // 마지막으로 적용한 동기화가 바꾼 직원
+  };
+  mail: { state: AreaState; sent: number; failed: number; daily: number[] }; // 최근 7일
+  ai: { state: AreaState; reason: "settings" | "failed" | null; calls: number; last_ok_at: string | null; model: string | null; median_ms: number | null; daily: number[] }; // daily는 최근 7일
+  equis: { state: AreaState; reason: "settings" | "failed" | null; current: number; in_progress: number; not_found: number; last_success_at: string | null }; // 현행이 있으면서 다음 버전이 올라가는 문서는 둘 다에
 }
 
 export function getAdminOverview(): Promise<AdminOverview> {
@@ -298,7 +334,7 @@ export interface EquisAdmin {
   problems: string[];
   last_success_at: string | null;
   last_failure: { at: string; reason: string } | null;
-  counts: { found: number; not_found: number; unavailable: number; pending: number };
+  counts: { found: number; not_found: number; unavailable: number; pending: number; current: number; in_progress: number; retired: number }; // 뒤의 셋은 found 가운데
 }
 
 export interface EquisTest {

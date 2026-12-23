@@ -16,7 +16,10 @@ from app.backups import (
     BACKUP_NAME_RE,
     JOB_DB_BACKUP,
     STALE_AFTER_SECONDS,
+    BackupFile,
     find_backup_file,
+    get_next_backup_at,
+    list_backup_days,
     list_backup_files,
     read_age_seconds,
     read_backup_state,
@@ -153,6 +156,35 @@ def test_find_returns_the_path_of_a_listed_dump(backup_dir: Path) -> None:
     assert find_backup_file("", OLD) is None
 
 
+# --- 날마다의 띠 · 다음 때 ------------------------------------------------------------
+
+NOON = datetime(2026, 12, 24, 12, 0, tzinfo=clock.KST)
+
+
+def make_files(*days: str) -> list[BackupFile]:
+    return [BackupFile(f"sop-md-editor_{day}-060000.dump", 1, NOON) for day in days]
+
+
+def read_strip(*days: str) -> str:
+    """12-11 ~ 12-24를 글자 열넷으로 — o 뜸 · x 빠짐 · . 빠진 것이 아님."""
+    return "".join({"made": "o", "missing": "x", "none": "."}[each.state] for each in list_backup_days(make_files(*days), NOON))
+
+
+def test_a_day_without_a_dump_is_missing_only_after_the_first_dump_and_before_today() -> None:
+    assert read_strip("20261220", "20261222", "20261223") == "." * 9 + "oxoo."
+    assert read_strip("20261201", "20261224") == "x" * 13 + "o"  # 첫 덤프가 띠보다 앞이면 모두 센다
+    assert read_strip("20269999", "20261223") == "." * 12 + "o."  # 이름 꼴은 맞아도 없는 날짜
+
+
+def test_a_folder_without_dumps_has_no_strip() -> None:
+    assert list_backup_days([], NOON) == []
+
+
+@pytest.mark.parametrize(("days", "expected"), [((), 24), (("20261223",), 24), (("20261224",), 25)])
+def test_the_next_backup_is_today_until_there_is_one_of_today(days: tuple[str, ...], expected: int) -> None:
+    assert get_next_backup_at(make_files(*days), NOON) == datetime(2026, 12, expected, 6, 0, tzinfo=clock.KST)
+
+
 # --- 요청 줄 · 기다림 · 실패 -----------------------------------------------------------
 
 
@@ -231,11 +263,13 @@ def test_list_reports_state_files_pending_and_failure(client: TestClient, sysadm
     assert body["pending"]["stage"] == "waiting" and body["pending"]["age_seconds"] >= 0
     assert body["pending"]["since"].endswith("+09:00")
     assert body["failed"]["detail"] == "pg_dump or verify failed"
+    assert len(body["days"]) == 14 and body["days"][-1] == {"day": clock.now().date().isoformat(), "state": "none"}
+    assert body["next_at"] == f"{clock.now().date().isoformat()}T06:00:00+09:00"
 
 
 def test_list_is_off_without_a_configured_folder(client: TestClient, sysadmin: None, monkeypatch: pytest.MonkeyPatch, clean_runs: None) -> None:
     monkeypatch.setattr(settings, "app_backup_dir", "")
-    assert client.get("/api/admin/backups", headers=ADMIN).json() == {"state": "off", "files": [], "pending": None, "failed": None}
+    assert client.get("/api/admin/backups", headers=ADMIN).json() == {"state": "off", "files": [], "days": [], "next_at": None, "pending": None, "failed": None}
 
 
 @pytest.mark.parametrize("alive_age", [None, STALE_AFTER_SECONDS + 5])

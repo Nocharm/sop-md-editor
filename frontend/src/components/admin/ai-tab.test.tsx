@@ -2,7 +2,7 @@
 import { Activity, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AiAdmin, AiTestResult } from "@/lib/api-admin";
+import type { AiAdmin, AiModelRow, AiTestResult } from "@/lib/api-admin";
 import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
 
 import { AiTab } from "./ai-tab";
@@ -15,12 +15,17 @@ const TEST = "POST /api/admin/ai/test";
 function makeData(over: Partial<AiAdmin> = {}): AiAdmin {
   return {
     is_on: true,
+    is_private_only: true,
     problems: [],
     days: 30,
-    models: [{ name: "main/model-a", last_ok_at: "2026-12-22T09:00:00+09:00", last_failed_at: "2026-12-21T10:00:00+09:00", last_code: "timeout" }],
+    models: [{ name: "main/model-a", state: "ok", median_ms: 1200, last_ok_at: "2026-12-22T09:00:00+09:00", last_failed_at: "2026-12-21T10:00:00+09:00", last_code: "timeout" }],
     uses: [{ feature: "draft", calls: 12, items: 40, failed: { timeout: 1, language: 3 }, median_ms: 3200, tokens: 12345 }],
     ...over,
   };
+}
+
+function makeUnused(name: string): AiModelRow {
+  return { name, state: "unused", median_ms: null, last_ok_at: null, last_failed_at: null, last_code: null };
 }
 
 function makeResult(over: Partial<AiTestResult> = {}): AiTestResult {
@@ -60,7 +65,7 @@ describe("AiTab status", () => {
   });
 
   it("keeps the models of a setting problem on the screen with every test button off", async () => {
-    stubApi({ [LIST]: () => json(200, makeData({ is_on: false, problems: ["bad_url"], models: [{ name: "model-b", last_ok_at: null, last_failed_at: null, last_code: null }], uses: [] })) });
+    stubApi({ [LIST]: () => json(200, makeData({ is_on: false, problems: ["bad_url"], models: [makeUnused("model-b")], uses: [] })) });
     await renderUi(<AiTab />);
     expect(findTestId<HTMLButtonElement>("ai-test-run-0").disabled).toBe(true);
     expect(readTestId("ai-model-ok-0")).toBe("never");
@@ -122,7 +127,7 @@ describe("AiTab numbers", () => {
 
   it("keeps a long model name in its cell and a feature without numbers readable", async () => {
     const name = "gateway-with-a-very-long-name/".repeat(6) + "model";
-    stubApi({ [LIST]: () => json(200, makeData({ models: [{ name, last_ok_at: null, last_failed_at: null, last_code: null }], uses: [{ feature: "check", calls: 0, items: 0, failed: {}, median_ms: null, tokens: 0 }] })) });
+    stubApi({ [LIST]: () => json(200, makeData({ models: [makeUnused(name)], uses: [{ feature: "check", calls: 0, items: 0, failed: {}, median_ms: null, tokens: 0 }] })) });
     await renderUi(<AiTab />);
     expect(readTestId("ai-model-0")).toContain(name);
     expect(findTestId("ai-model-0").innerHTML).toContain("overflow-wrap:anywhere");
@@ -179,7 +184,7 @@ describe("AiTab test", () => {
   it("waits with a stop button, and a stop ends the test without asking the next model", async () => {
     const asked: unknown[] = [];
     stubApi({
-      [LIST]: () => json(200, makeData({ models: [{ name: "a", last_ok_at: null, last_failed_at: null, last_code: null }, { name: "b", last_ok_at: null, last_failed_at: null, last_code: null }] })),
+      [LIST]: () => json(200, makeData({ models: [makeUnused("a"), makeUnused("b")] })),
       [TEST]: (init) =>
         new Promise<Response>((_resolve, reject) => {
           asked.push(bodyOf(init));
@@ -202,7 +207,7 @@ describe("AiTab test", () => {
   it("tests every model in the order of the list", async () => {
     const asked: unknown[] = [];
     stubApi({
-      [LIST]: () => json(200, makeData({ models: [{ name: "a", last_ok_at: null, last_failed_at: null, last_code: null }, { name: "b", last_ok_at: null, last_failed_at: null, last_code: null }] })),
+      [LIST]: () => json(200, makeData({ models: [makeUnused("a"), makeUnused("b")] })),
       [TEST]: (init) => {
         const body = bodyOf(init) as { model: string };
         asked.push(body);
@@ -249,7 +254,7 @@ describe("AiTab copy", () => {
 });
 
 describe("AiTab leaving", () => {
-  const TWO = [{ name: "a", last_ok_at: null, last_failed_at: null, last_code: null }, { name: "b", last_ok_at: null, last_failed_at: null, last_code: null }];
+  const TWO = [makeUnused("a"), makeUnused("b")];
 
   function Harness() {
     const [isShown, setShown] = useState(true);

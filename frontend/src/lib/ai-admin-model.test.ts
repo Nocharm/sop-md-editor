@@ -7,11 +7,12 @@ import { buildAiUsageText, findAiLabelKey, findFailureHintKey, formatLatency, so
 
 const DATA: AiAdmin = {
   is_on: true,
+  is_private_only: true,
   problems: [],
   days: 30,
   models: [
-    { name: "main/model-a", last_ok_at: "2026-12-22T09:00:00+09:00", last_failed_at: "2026-12-21T10:00:00+09:00", last_code: "timeout" },
-    { name: "model-b", last_ok_at: null, last_failed_at: null, last_code: null },
+    { name: "main/model-a", state: "ok", median_ms: 3200, last_ok_at: "2026-12-22T09:00:00+09:00", last_failed_at: "2026-12-21T10:00:00+09:00", last_code: "timeout" },
+    { name: "model-b", state: "unused", median_ms: null, last_ok_at: null, last_failed_at: null, last_code: null },
   ],
   uses: [{ feature: "draft", calls: 12, items: 40, failed: { timeout: 1, language: 3, same: 0 }, median_ms: 3200, tokens: 12345 }],
 };
@@ -61,7 +62,7 @@ describe("buildAiUsageText", () => {
   });
 
   it("says none when nothing was called and the problems when there are some", () => {
-    const text = buildAiUsageText({ is_on: false, problems: ["bad_url", "no_model"], days: 30, models: [], uses: [] });
+    const text = buildAiUsageText({ is_on: false, is_private_only: true, problems: ["bad_url", "no_model"], days: 30, models: [], uses: [] });
     expect(text).toContain("state: off");
     expect(text).toContain("problems: bad_url, no_model");
     expect(text.match(/- none/g)).toHaveLength(2);

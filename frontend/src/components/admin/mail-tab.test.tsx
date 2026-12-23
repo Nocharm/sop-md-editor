@@ -10,11 +10,11 @@ import { MailTab } from "./mail-tab";
 installDomHarness();
 
 function makeRow(id: number, over: Partial<MailRow> = {}): MailRow {
-  return { id, kind: "review_request", to_login: "qa.member", subject: "[SOP] Review request", state: "sent", attempts: 1, last_error: null, created_at: "2026-12-22T09:00:00+09:00", sent_at: "2026-12-22T09:00:05+09:00", next_attempt_at: null, can_retry: false, ...over };
+  return { id, kind: "review_request", to_login: "qa.member", to: { login_id: "qa.member", name: "", korean_name: "", department: "", korean_dept: "" }, subject: "[SOP] Review request", about: "Weighing SOP", document: null, state: "sent", attempts: 1, last_error: null, created_at: "2026-12-22T09:00:00+09:00", sent_at: "2026-12-22T09:00:05+09:00", next_attempt_at: null, can_retry: false, ...over };
 }
 
 function makeList(over: Partial<MailList> = {}): MailList {
-  return { configured: true, missing: [], problems: [], mails: [], ...over };
+  return { configured: true, missing: [], problems: [], max_attempts: 5, week: { sent: 0, failed: 0, daily: [0, 0, 0, 0, 0, 0, 0], last_sent_at: null }, mails: [], ...over };
 }
 
 const LIST = "GET /api/admin/mail?limit=50";
