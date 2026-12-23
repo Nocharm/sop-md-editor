@@ -18,6 +18,10 @@ from app.checks import router as checks_router
 from app.db import SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.documents import router as documents_router
+from app.equis import admin_router as equis_admin_router
+from app.equis import router as equis_router
+from app.equis.refresh import run_equis_refresh_loop
+from app.equis.service import stop_lookups
 from app.hr import router as hr_router
 from app.hr.scheduler import run_hr_sync_loop
 from app.imports import router as imports_router
@@ -61,15 +65,18 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # 메일 보내기 — 메일이 설정됐을 때만(꺼져 있으면 쌓인 줄은 skipped로 남는다)
     mail_task = asyncio.create_task(run_mail_loop()) if settings.is_mail_configured() else None
     review_mail_task = asyncio.create_task(run_review_mail_loop()) if settings.is_mail_configured() else None  # 요청 밖의 검토 메일 — 묶음 · 마감 전날
+    # EQUIS 조회 결과 새로 고치기 — 웹훅 주소와 표 이름이 맞을 때만(링크 앞부분은 없어도 된다)
+    equis_task = asyncio.create_task(run_equis_refresh_loop()) if settings.is_equis_configured() else None
     import_task = asyncio.create_task(run_import_cleanup_loop())  # 만들지 않은 Word 들여오기 — 7일 뒤 파일째 지운다
     try:
         yield
     finally:
-        for task in (hr_task, mail_task, review_mail_task, import_task):
+        for task in (hr_task, mail_task, review_mail_task, equis_task, import_task):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+        await stop_lookups()  # 고리나 사람이 기다리던 EQUIS 조회 — DB를 닫은 뒤에 결과를 쓰지 않게
         await engine.dispose()
 
 
@@ -92,6 +99,8 @@ app.include_router(pdf_router.router)
 app.include_router(review_router.router)
 app.include_router(ai_router.router)
 app.include_router(ai_admin_router.router)
+app.include_router(equis_router.router)
+app.include_router(equis_admin_router.router)
 app.include_router(imports_router.router)
 
 
