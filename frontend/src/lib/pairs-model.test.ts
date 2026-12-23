@@ -38,7 +38,7 @@ function view(rows: PairRow[], input: Partial<PairViewInput> = {}) {
 }
 
 function show(rows: PairRow[], notices: [string, RowNotice][] = [], readAt = 0): ShownPairs {
-  return { rows, notices: new Map(notices), readAt };
+  return { rows, notices: new Map(notices), confirmed: new Set(), readAt };
 }
 
 function runOne(blockId: string, batches: string[][]): AiRun {

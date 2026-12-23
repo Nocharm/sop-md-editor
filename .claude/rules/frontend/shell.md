@@ -39,7 +39,7 @@ paths:
 - `ui/state-mark.tsx`(`StateMark` — 고칠 수 없는 화면의 비스듬한 큰 글자. 사용자 요청 2026-12-23: BPM의 읽기 전용 캔버스와 같게, 상태 글자는 두 언어 모두 영어)
 - `ui/status-chip.tsx`(`StatusChip` — 판 상태 칩, 색은 `status-*`) · `ui/tag.tsx`(`Tag` — 그 밖의 표준 정보 칩, 색은 뜻으로: ok · warn · bad · accent · off · plain, 같은 꼴의 고리는 `tagClass`) · `ui/icon-tile.tsx`(`IconTile` — 카드 · 줄 앞의 네모 아이콘, 색의 뜻은 `Tag`와 같다).
 - **아이콘만 있는 단추 · 고리는 `ui/icon-button.tsx`**(`IconButton` · `IconLink`) — `label` 하나가 aria-label이자 올리면 뜨는 이름표(`app/controls.css` `[data-tip]`, `title`을 함께 달지 않는다). 스크롤 칸의 가장자리면 `tipSide`로 잘리지 않는 쪽에.
-- **줄의 단추는 올렸을 때만**(설계 S25) — 줄에 `reveal-row`, 단추에 `reveal`(`app/controls.css`: 자리는 늘 잡혀 있고, 글쇠로 왔을 때 · 고른 줄 `data-picked="true"` · 마우스가 없는 화면에서는 보인다). 급한 일의 단추와 그 줄의 뜻인 단추에는 쓰지 않는다. 표준 정보(상태 · 종류 · 날짜 · 사람 · EQUIS)는 글로 늘어놓지 않고 `Tag` · `StatusChip` · `IconTile`로(S33).
+- **줄의 단추는 올렸을 때만**(설계 S25) — 줄에 `reveal-row`, 단추에 `reveal`(`app/controls.css`: 자리는 늘 잡혀 있고, 글쇠로 왔을 때 · 고른 줄 `data-picked="true"` · 마우스가 없는 화면에서는 보인다. 같은 자리에 선 표지는 `reveal-rest` — 단추가 뜨는 동안 비켜난다). 급한 일의 단추와 그 줄의 뜻인 단추에는 쓰지 않는다. 표준 정보(상태 · 종류 · 날짜 · 사람 · EQUIS)는 글로 늘어놓지 않고 `Tag` · `StatusChip` · `IconTile`로(S33).
 - `src/lib/use-dismiss.ts` — `useDismiss`(열린 동안 바깥 `pointerdown` · Escape면 까닭과 함께 닫기, 다른 부품이 먼저 쓴 Escape는 둔다) · `isFocusInside` · `useRefocusingClose`(항목이 닫을 때 연 단추로 포커스 — ref를 부를 때만 읽어 `children(close)`로 넘길 수 있다).
 - `src/lib/accent.ts` — 포인트 색(설계 개편 6.2): `ACCENT_IDS`(tokens.css `[data-accent]` 덩이와 같음) · `normalizeAccent` · `readAccent`(저장소가 던지면 기본) · `writeAccent`(저장 실패해도 `<html data-accent>`는 바꿈) · `ACCENT_BOOT_SCRIPT`(루트 레이아웃 `<head>` 한 줄 — 첫 그림 전에 칠함). React를 들이지 않는다(서버 레이아웃이 읽음) — 훅은 `use-accent.ts` `useAccent`.
 

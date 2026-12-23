@@ -56,7 +56,7 @@ describe("revealRow", () => {
     revealRow(place(300, 100));
     expect(scrolls).not.toHaveBeenCalled();
     revealRow(place(760, 100));
-    revealRow(place(120, 100));
+    revealRow(place(100, 100)); // 붙은 머리에 가린다
     expect(scrolls).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,6 +1,6 @@
 // 짝 보기 화면 — /documents/[id]/revisions/[rid]/pairs?block=<표지>. 두 언어의 같은 블록을 한 행에 나란히(서버가 짝지은 행 그대로), 살펴볼 행(어긋남 · 확인하지 않은 AI 초안)은 이전 · 다음으로 오간다. ?block이 있으면 그 행으로 가서 고른다.
 // 번역 안 한 블록의 AI 초안을 만들고(둘씩, 화면을 떠나면 끊는다) 원문과 나란히 읽어 행마다 · 장마다 확인하거나 버린다(D74 · D75) — 자료와 요청은 use-pair-work, 여기는 고른 행 · 묻는 일 · 옮겨 가기만.
-// 머리의 AI 줄에 번역 확인(안 본 짝을 묻고 의심만 행에 단다)과 그 끝의 수, 의심 행은 "문제없음"으로 닫는다(D80 · D81). 의심이 없는 짝에는 아무 표시도 없다.
+// 위의 대시보드(check-dashboard, 설계 S32)에서 번역 점검(안 본 짝을 묻고 의심만 행에 단다)과 번역 제안을 시키고 볼 까닭마다 다음 행으로 간다. 의심 행은 "문제없음"으로 닫는다(D80 · D81) — 의심이 없는 짝에는 아무 표시도 없다. 대시보드가 굴러 사라지면 얇은 줄(check-bar)이 따라온다.
 // 칸을 두 번 누르면 그 언어 편집 화면의 그 줄로, 언어 탭은 고른 행의 그 언어 줄(없으면 0)로 간다. 돌아오면(뒤로) 그 행에서 이어 본다.
 "use client";
 
@@ -8,10 +8,13 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
-import { AiBar } from "@/components/pairs/ai-bar";
+import { CheckBar } from "@/components/pairs/check-bar";
+import { CheckDashboard } from "@/components/pairs/check-dashboard";
+import { CheckNotes } from "@/components/pairs/check-notes";
 import { PairTable } from "@/components/pairs/pair-table";
 import { LangTabs, type LangTabTarget } from "@/components/editor/lang-tabs";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { StatusChip } from "@/components/ui/status-chip";
 import { buildDraftPlan } from "@/lib/ai-run-model";
 import { ApiError, describeApiError } from "@/lib/api";
 import { getRevision, type DocLang } from "@/lib/api-documents";
@@ -19,10 +22,12 @@ import { getPairLine, type PairRow } from "@/lib/api-pairs";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { buildDraftsHref, buildReportHref, buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
+import { findNextLook, type LookKind } from "@/lib/pair-progress";
 import {
   buildPairView,
   countChanged,
   findNextDraft,
+  hasDraft,
   judgeConfirm,
   listMismatchRows,
   listRowDrafts,
@@ -33,6 +38,8 @@ import {
 } from "@/lib/pairs-model";
 import { scrollToRow } from "@/lib/row-view";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useDiffHighlights } from "@/lib/use-diff-highlights";
+import { useInView } from "@/lib/use-in-view";
 import { useLatestTurn } from "@/lib/use-latest-turn";
 import { useMediaBlobs, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePairWork } from "@/lib/use-pair-work";
@@ -67,12 +74,15 @@ export default function PairsPage() {
   const rows = pairs.data?.rows ?? NO_ROWS;
   const notices = pairs.data?.notices ?? NO_NOTICES;
   const state = ai.data;
-  const mismatchCount = useMemo(() => listMismatchRows(rows).length, [rows]);
-  const view = useMemo(() => buildPairView(rows, { state, run, settling, notices, ask, closing }), [rows, state, run, settling, notices, ask, closing]);
+  const confirmed = pairs.data?.confirmed;
+  const mismatches = useMemo(() => listMismatchRows(rows), [rows]);
+  const view = useMemo(() => buildPairView(rows, { state, run, settling, notices, confirmed, ask, closing }), [rows, state, run, settling, notices, confirmed, ask, closing]);
   const selectedIndex = rows.findIndex((row) => row.block_id === selected);
   const current = selectedIndex === -1 ? null : selectedIndex; // 고른 행이 다시 읽은 목록에 없으면 고르지 않은 것과 같다
   const mediaLoader = useMediaLoader();
   useMediaBlobs(mediaLoader, root, rows);
+  useDiffHighlights(root, rows);
+  const [dashboardRef, isDashboardShown] = useInView();
   const takeTurn = useLatestTurn();
 
   function findRow(blockId: string): PairRow | undefined {
@@ -116,6 +126,13 @@ export default function PairsPage() {
 
   function handleNextDraft() {
     const next = findNextDraft(rows, selected, view.writable, settling) ?? findNextDraft(rows, null, view.writable, settling);
+    if (next !== null) goTo(next, "center");
+  }
+
+  /** 볼 까닭 하나를 거듭 누르며 돈다 — 확인할 번역은 내가 확인할 것만 */
+  function handleLook(kind: LookKind) {
+    if (kind === "draft" && view.writable.length > 0) return handleNextDraft();
+    const next = findNextLook(rows, current, kind);
     if (next !== null) goTo(next, "center");
   }
 
@@ -223,6 +240,8 @@ export default function PairsPage() {
     }
   });
 
+  const canStep = { previous: stepMismatch(rows, current, -1) !== null, next: stepMismatch(rows, current, 1) !== null };
+  const rank = current === null ? -1 : mismatches.indexOf(current);
   const langs: DocLang[] = revision ? revision.sources.map((source) => source.lang) : ["en", "ko"];
   return (
     <section className="flex flex-col gap-3">
@@ -235,19 +254,21 @@ export default function PairsPage() {
         title={revision ? revision.document.title : t("pairs.title")}
         meta={
           <>
-            {revision ? <span>{formatRevisionLabel(revision, t)}</span> : null}
+            {revision ? (
+              <>
+                <span className="font-mono text-xs text-ink-2">{revision.document.doc_no}</span>
+                <span>{formatRevisionLabel(revision, t)}</span>
+                <StatusChip state={revision.state} />
+              </>
+            ) : null}
             <LangTabs langs={langs} addable={[]} current="pairs" busy={false} onSelect={handleTab} onAdd={() => undefined} />
           </>
         }
         actions={
           <span className="flex items-center gap-2 text-sm text-ink-3">
-            <span data-testid="pairs-count">{t("pairs.count", { n: mismatchCount })}</span>
-            <Button data-testid="pairs-prev" disabled={stepMismatch(rows, current, -1) === null} onClick={(event) => handleStep(-1, event.detail > 0)}>
-              {t("pairs.prev")}
-            </Button>
-            <Button data-testid="pairs-next" disabled={stepMismatch(rows, current, 1) === null} onClick={(event) => handleStep(1, event.detail > 0)}>
-              {t("pairs.next")}
-            </Button>
+            <span data-testid="pairs-count">{t("pairs.count", { n: mismatches.length })}</span>
+            <IconButton icon="chevron-up" size="md" label={t("pairs.prev")} tipSide="below" data-testid="pairs-prev" disabled={!canStep.previous} onClick={(event) => handleStep(-1, event.detail > 0)} className="border border-line-2" />
+            <IconButton icon="chevron-down" size="md" label={t("pairs.next")} tipSide="below" data-testid="pairs-next" disabled={!canStep.next} onClick={(event) => handleStep(1, event.detail > 0)} className="border border-line-2" />
           </span>
         }
       />
@@ -267,30 +288,47 @@ export default function PairsPage() {
         </p>
       ) : null}
       {pairs.data ? (
-        <div ref={setRoot}>
-          <PairTable
-            rows={rows}
-            view={view}
-            selected={selected}
-            arrival={arrival}
-            toolbar={
-              <AiBar
-                state={state}
-                stateError={ai.error}
-                run={run}
-                view={view}
-                settleFailure={settleFailure}
-                dismissFailure={dismissFailure}
-                onStart={startRun}
-                onStop={stopRun}
-                onGoTo={(blockId) => goTo(blockId, "center")}
-                onNextDraft={handleNextDraft}
-                draftsHref={buildDraftsHref(params.id, revisionId)}
-              />
-            }
-            onRequest={handleRequest}
-          />
-        </div>
+        <>
+          <div ref={dashboardRef}>
+            <CheckDashboard
+              rows={rows}
+              state={state}
+              run={run}
+              view={view}
+              draftsHref={buildDraftsHref(params.id, revisionId)}
+              onStart={startRun}
+              onStop={stopRun}
+              onLook={handleLook}
+              onGoTo={(blockId) => goTo(blockId, "start")}
+            />
+          </div>
+          <CheckNotes state={state} stateError={ai.error} run={run} view={view} settleFailure={settleFailure} dismissFailure={dismissFailure} onGoTo={(blockId) => goTo(blockId, "center")} />
+          <div ref={setRoot}>
+            <PairTable
+              rows={rows}
+              view={view}
+              selected={selected}
+              arrival={arrival}
+              hasCheck={state !== null && (state.is_on ? state.check.seen + state.check.unseen > 0 : state.check.suspects > 0)}
+              bar={
+                isDashboardShown ? null : (
+                  <CheckBar
+                    rows={rows}
+                    state={state}
+                    run={run}
+                    draftCount={view.writable.length > 0 ? view.draftCount : rows.filter(hasDraft).length}
+                    position={rank === -1 ? null : t("pairs.position", { n: rank + 1, total: mismatches.length })}
+                    canStep={canStep}
+                    onStep={handleStep}
+                    onLook={handleLook}
+                    onStop={stopRun}
+                  />
+                )
+              }
+              onRequest={handleRequest}
+            />
+          </div>
+        </>
       ) : null}
     </section>
   );

@@ -40,7 +40,7 @@ async function mountTable(initial: Shown) {
     const [shown, setShown] = useState(initial);
     change = (next) => setShown((current) => ({ ...current, ...next }));
     const { rows, state, run = null, settling = NONE, selected = null } = shown;
-    return <PairTable rows={rows} view={buildPairView(rows, { state, run, settling, notices: new Map(), ask: null })} selected={selected} arrival={null} toolbar={null} onRequest={onRequest} />;
+    return <PairTable rows={rows} view={buildPairView(rows, { state, run, settling, notices: new Map(), ask: null })} selected={selected} arrival={null} hasCheck={false} bar={null} onRequest={onRequest} />;
   }
   await renderUi(<Host />);
   return {
@@ -93,7 +93,7 @@ describe("PairTable with 1,700 rows", () => {
   it("redraws nothing when everything was read again and is the same", async () => {
     const state = makeAiState(batches);
     const { redraw } = await mountTable({ rows, state });
-    const show = (shown: PairRow[]) => ({ rows: shown, notices: new Map(), readAt: 0 });
+    const show = (shown: PairRow[]) => ({ rows: shown, notices: new Map(), confirmed: new Set<string>(), readAt: 0 });
     const again = placeReread(show(rows), show(rows.map((row) => structuredClone(row)))).rows;
     expect(await redraw({ rows: again, state: makeAiState(batches) })).toBe(0);
   });
@@ -167,14 +167,14 @@ describe("PairTable for different people", () => {
     await mountTable({ rows: [makeDraftRow("b-1"), makeCopiedRow("b-2", { en: makeSide("b-2 한국어") })], state: makeAiState([], { drafts: [] }) });
     expect(findTestId("pairs-draft-0-en").textContent).toContain("Suggested");
     expect(findTestId("pairs-table").querySelectorAll("button")).toHaveLength(0);
-    expect(findTestId("pairs-cell-0-en").parentElement?.children).toHaveLength(2); // 빈 단추 칸이 글의 폭을 빼앗지 않는다
+    expect(findTestId("pairs-cell-0-en").parentElement?.children).toHaveLength(2); // 글 칸 둘뿐이다 — 단추 칸이 따로 없다
   });
 
-  it("asks for each language by name when both sides are drafts", async () => {
+  it("has the buttons in the cell of each draft, named by its language, when both sides are drafts", async () => {
     const both = makeDraftRow("b-1", { ko: makeSide("AI가 쓴 한국어", { is_draft: true }) });
     const { onRequest } = await mountTable({ rows: [both], state: makeAiState([], { drafts: ["en", "ko"].map((lang) => ({ lang: lang as "en" | "ko", blocks: 0, batches: [] })) }) });
-    expect(findTestId("pairs-confirm-0-en").parentElement?.textContent).toContain("English");
-    expect(findTestId("pairs-confirm-0-ko").parentElement?.textContent).toContain("한국어");
+    expect(["en", "ko"].map((lang) => findTestId(`pairs-cell-0-${lang}`).contains(findTestId(`pairs-confirm-0-${lang}`)))).toEqual([true, true]);
+    expect(["en", "ko"].map((lang) => findTestId(`pairs-confirm-0-${lang}`).getAttribute("aria-label"))).toEqual(["Confirm - English", "Confirm - 한국어"]);
     await clickTestId("pairs-confirm-0-ko");
     expect(onRequest).toHaveBeenNthCalledWith(1, { type: "confirm", blockId: "b-1", lang: "ko", isMovingOn: false, pressedAt: expect.any(Number) });
   });

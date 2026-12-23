@@ -145,6 +145,23 @@
   }
 }
 
+/* 단추와 같은 자리에 선 표지 — 단추가 뜨는 동안 비켜난다. 마우스가 없는 화면에서는 단추가 늘 있으니 표지를 내지 않는다 */
+.reveal-rest {
+  transition: opacity 0.12s;
+}
+
+@media (hover: hover) {
+  .reveal-row:is(:hover, :focus-within, [data-picked="true"]) .reveal-rest {
+    opacity: 0;
+  }
+}
+
+@media (hover: none) {
+  .reveal-rest {
+    display: none;
+  }
+}
+
 /* 글 위에 뜨는 단추 묶음(문서 목록의 줄) — 늘 보이면 글을 덮으므로 마우스가 없는 화면에서는 아예 내지 않는다 */
 @media (hover: none) {
   .reveal-over {
