@@ -54,7 +54,7 @@ describe("numbers and indentation", () => {
   it("has a step of indentation for every depth the server writes", () => {
     for (const depth of [3, 4, 5, 6]) expect(readRule(`.md-doc > [data-depth="${depth}"]`)).toContain(`--doc-depth: ${depth - 1};`);
     expect(readRule('.md-doc > :is([data-depth="1"], [data-depth="2"])')).toContain("--doc-depth: 1;");
-    expect(readRule(".md-doc > .md-clause[data-depth]")).toContain("(var(--doc-depth) - 1)"); // 제목은 제 내용보다 한 걸음 앞
+    expect(readRule(".md-doc > :is(.md-clause, h1, h2, h3, h4, h5, h6)[data-depth]")).toContain("(var(--doc-depth) - 1)"); // 제목은 번호가 없어도 제 내용보다 한 걸음 앞
   });
 
   it("keeps the rules of the depth after every margin they have to beat", () => {

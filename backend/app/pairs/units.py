@@ -6,6 +6,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
+from typing import NamedTuple
 
 UNIT_CACHE_SIZE = 8192  # 블록 글 → 읽은 단위 — 타자마다 안 바뀐 블록을 다시 읽지 않는다(20만 자 두 언어에서 첫 검사 150 ms → 그 뒤 몇 ms). 올리면 기억이 늘고 내리면 큰 문서에서 다시 읽는다
 MAX_CACHED_CHARS = 400  # 이보다 긴 블록 글(큰 표)은 캐시에 두지 않는다 — 값(수마다 꾸러미)이 글보다 커서, 고칠 때마다 쌓이면 수백 MB가 된다
@@ -60,6 +61,8 @@ _INVISIBLE_TABLE = {ord(char): None for char in INVISIBLE_CHARS}
 _DASH_TABLE = {ord(char): "-" for char in "‐‑‒–−"}  # 하이픈 · en dash · 마이너스를 하나로 — 부호와 범위 판정이 같은 글자를 보게
 _SUPERSCRIPT_RUN_RE = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+")
 _SUPERSCRIPT_TABLE = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+_FOLD_PIECE_RE = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+|.[\u0300-\u036f\u1160-\u11ff]*", re.DOTALL)  # 따로 접어도 되는 조각 — 지수 한 줄, 글자와 거기 붙는 부호 · 풀린 자모
+_UNIT_GAP_CHARS = " \t\n\r\f\v-‐‑‒–−\u00a0\u202f"  # 수와 단위 사이("15-mL")
 # 범위 "2-8 ℃" · "4 to 8 °C", 택일 "5 or 10 mL", 늘어놓기 "1, 2 and 5 mL", 허용 오차 "37 ± 2 °C"의 앞 수는 뒤 수의 단위를 함께 쓴다
 MAX_RANGE_GAP = 32  # 두 수 사이가 이보다 멀면 범위로 보지 않는다 — 긴 공백에서 정규식이 되돌지 않게
 _RANGE_GAP_RE = re.compile(r"\s*(?:[-~∼〜±]|,(?:\s*(?i:to|and|or))?|(?i:to|and|or)|내지|또는|혹은|및)\s*", re.ASCII)
@@ -139,9 +142,54 @@ def read_unit_values(text: str) -> list[tuple[str, str | None]]:
     return [(_normalize_number(token), label) for token, label in zip(tokens, labels, strict=True)]
 
 
+class UnitSpan(NamedTuple):
+    """글에 나온 수 하나와 그 자리, 붙은 단위."""
+
+    value: str  # 견주는 꼴 — read_unit_groups의 열쇠("30.0"도 "30")
+    label: str | None  # 단위 묶음(compare_unit_groups가 견주는 것), 단위가 없으면 None
+    start: int
+    end: int  # 붙은 단위의 끝 — 단위가 없거나 뒤 수에서 퍼진 것이면 수의 끝
+    unit: str  # 글에 적힌 단위("분" · "minutes") — 퍼진 것이면 뒤 수의 것
+
+
+def read_unit_spans(text: str) -> list[UnitSpan]:
+    """read_unit_values와 같은 읽기에 자리까지 — 어긋난 값을 칠하고 적힌 단위를 보일 때. 접은 글은 원래 글과 글자 수가 달라(㎖ → ml) 조각마다 온 자리를 적어 두고 되짚는다. 되짚지 못하는
+    글이면 빈 목록이다(칠하지 않을 뿐, 견주는 값은 그대로다)."""
+    folded, starts, ends = _fold_with_places(text)
+    tokens, labels, places = _scan_folded(folded)
+    spans: list[UnitSpan] = []
+    unit = ""
+    for token, label, (start, number_end, unit_end) in reversed(list(zip(tokens, labels, places, strict=True))):
+        if unit_end > number_end:
+            unit = text[ends[number_end - 1] : ends[unit_end - 1]].strip(_UNIT_GAP_CHARS)
+        spans.append(UnitSpan(_format_value(_normalize_number(token)), label, starts[start], ends[unit_end - 1], unit if label is not None else ""))
+    return spans[::-1]
+
+
+def _fold_with_places(text: str) -> tuple[str, Sequence[int], Sequence[int]]:
+    """(접은 글, 그 글자마다 온 조각의 처음, 끝) — 조각을 따로 접어 이은 것이 통째로 접은 것과 다르면 빈 글."""
+    if text.isascii():
+        return text, range(len(text)), range(1, len(text) + 1)
+    pieces: list[str] = []
+    starts: list[int] = []
+    ends: list[int] = []
+    for found in _FOLD_PIECE_RE.finditer(text):
+        piece = _fold_text(found.group())
+        pieces.append(piece)
+        starts.extend([found.start()] * len(piece))
+        ends.extend([found.end()] * len(piece))
+    folded = "".join(pieces)
+    return (folded, starts, ends) if folded == _fold_text(text) else ("", (), ())
+
+
 def _scan_units(text: str) -> tuple[list[str], list[str | None]]:
-    folded = _fold_text(text)
-    spans: list[tuple[int, int]] = []  # 수 덩이마다 (수 시작, 단위 끝) — 단위가 없으면 수 끝
+    tokens, labels, _ = _scan_folded(_fold_text(text))
+    return tokens, labels
+
+
+def _scan_folded(folded: str) -> tuple[list[str], list[str | None], list[tuple[int, int, int]]]:
+    """(수 덩이, 단위 묶음, 덩이마다 수 시작 · 수 끝 · 단위 끝 — 단위가 없으면 수 끝)."""
+    spans: list[tuple[int, int, int]] = []
     tokens: list[str] = []
     labels: list[str | None] = []
     position = 0
@@ -149,16 +197,16 @@ def _scan_units(text: str) -> tuple[list[str], list[str | None]]:
         unit_end, label = _find_unit(folded, found.end())
         tokens.append(found.group("num"))
         labels.append(label)
-        spans.append((found.start(), unit_end))
+        spans.append((found.start(), found.end(), unit_end))
         position = unit_end
     for index in range(len(tokens) - 2, -1, -1):  # 뒤에서부터 — "2 - 5 - 8 ℃"처럼 이어진 범위도 단위가 앞으로 퍼진다
         if labels[index] is None and labels[index + 1] is not None:
-            start, end, following = spans[index][0], spans[index][1], spans[index + 1][0]
+            start, end, following = spans[index][0], spans[index][2], spans[index + 1][0]
             if folded[start - 1 : start] == "-" and "," in folded[end : min(following, end + MAX_RANGE_GAP)]:  # "2025-03-10, 2-8 ℃" — 날짜의 끝 마디는 늘어놓기의 앞 수가 아니다
                 continue
             if following - end <= MAX_RANGE_GAP and _RANGE_GAP_RE.fullmatch(folded, end, following):
                 labels[index] = labels[index + 1]
-    return tokens, labels
+    return tokens, labels, spans
 
 
 def _find_unit(text: str, start: int) -> tuple[int, str | None]:
@@ -182,20 +230,26 @@ def find_unit_mismatches(mine: str, other: str) -> tuple[list[str], list[str]]:
 
 
 def compare_unit_groups(mine_values: UnitGroups, other_values: UnitGroups) -> tuple[list[str], list[str]]:
-    """같은 수에 붙은 단위가 두 쪽에서 다른 것을 쪽마다 "수 단위"로(글 차례) — 없으면 둘 다 빈 목록.
-    같은 수가 여러 번 나오면(24시간 … 24시간) 꾸러미에서 서로 맞는 것을 뺀 나머지만 보고, **두 쪽 모두에 남을 때만** 다르다고 한다 —
-    한쪽에서 단위를 못 읽었으면("10 밀리리터", 단위 없음) 남는 것이 한쪽뿐이라 견주지 않는 것이 된다."""
+    """같은 수에 붙은 단위가 두 쪽에서 다른 것을 쪽마다 "수 단위"로(글 차례) — 없으면 둘 다 빈 목록."""
     shown_mine: list[str] = []
     shown_other: list[str] = []
     for value, units in mine_values.items():
         theirs = other_values.get(value)
         if theirs is None:
             continue
-        only_mine, only_other = units - theirs, theirs - units
-        if only_mine and only_other:
-            shown_mine.extend(f"{value} {label}" for label in _order_units(only_mine))
-            shown_other.extend(f"{value} {label}" for label in _order_units(only_other))
+        only_mine, only_other = find_unit_gap(units, theirs)
+        shown_mine.extend(f"{value} {label}" for label in only_mine)
+        shown_other.extend(f"{value} {label}" for label in only_other)
     return shown_mine, shown_other
+
+
+def find_unit_gap(units: Counter[str], theirs: Counter[str]) -> tuple[list[str], list[str]]:
+    """같은 수의 두 꾸러미에서 서로 다른 단위. 같은 수가 여러 번 나오면(24시간 … 24시간) 서로 맞는 것을 뺀 나머지만 보고, **두 쪽 모두에 남을 때만** 다르다고 한다 —
+    한쪽에서 단위를 못 읽었으면("10 밀리리터", 단위 없음) 남는 것이 한쪽뿐이라 견주지 않는 것이 된다."""
+    if units == theirs:
+        return [], []
+    only_mine, only_other = units - theirs, theirs - units
+    return (_order_units(only_mine), _order_units(only_other)) if only_mine and only_other else ([], [])
 
 
 def read_unit_groups(text: str) -> UnitGroups:

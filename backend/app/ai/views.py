@@ -6,12 +6,14 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from functools import cached_property
 
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import llm
 from app.ai.access import AiAccess, build_access
 from app.ai.schemas import AiStateOut, CheckStateOut, DraftStateOut
 from app.ai.targets import DraftTarget, build_batches, build_check_batches, list_targets
+from app.db import SessionLocal
 from app.dialect import IconView
 from app.documents.models import Revision
 from app.documents.service import PRINT_LANGS, load_document
@@ -103,6 +105,13 @@ def build_view_rows(view: PairView, icons: Icons, only: AbstractSet[str] | None 
     draftable = {lang: targets.keys() for lang, targets in view.targets.items()}
     rows = build_pair_rows(view.get_side("en"), view.get_side("ko"), icons=icons, draftable=draftable, verdicts=view.verdicts, only=only)
     return build_row_outs(rows, view.people)
+
+
+async def load_answer(view: PairView, block_ids: AbstractSet[str]) -> tuple[list[PairRowOut], AiStateOut]:
+    """원문이나 결과를 쓴 뒤의 답 — 바뀐 행과 남은 수를 쓴 뒤의 글로."""
+    async with SessionLocal() as session:
+        icons = await load_icons(session)
+    return await run_in_threadpool(lambda: (build_view_rows(view, icons, block_ids), build_state(view)))
 
 
 def build_state(view: PairView | None) -> AiStateOut:

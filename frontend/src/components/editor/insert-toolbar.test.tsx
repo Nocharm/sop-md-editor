@@ -12,7 +12,7 @@ const INSIDE = ["insert-note", "insert-warning", "insert-image", "insert-hr"];
 
 async function mountToolbar(options: { disabled?: boolean; canInsertImages?: boolean } = {}) {
   const onInsert = vi.fn();
-  await renderUi(<InsertToolbar disabled={options.disabled ?? false} canInsertImages={options.canInsertImages ?? true} onInsert={onInsert} />);
+  await renderUi(<InsertToolbar disabled={options.disabled ?? false} canInsertImages={options.canInsertImages ?? true} onInsert={onInsert} onUnnumbered={vi.fn()} />);
   return onInsert;
 }
 

@@ -5,7 +5,7 @@ import bisect
 import hashlib
 from collections.abc import Iterator, Mapping
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from app.dialect import IconView, Issue
@@ -65,32 +65,65 @@ def build_pair_rows(
     html = {lang: render_blocks_html(side.parsed, side.tree, icons=icons[lang], only=only) for lang, side in sides.items()}
     issues = _group_issues(en, ko)
     rows = [_build_front_matter_row(en, ko, issues)] if only is None or FRONT_MATTER_ID in only else []
-    chapter: str | None = None
-    for block_id in _iter_row_ids(en, ko):
-        block = en.blocks.get(block_id) or ko.blocks[block_id]
-        if block.kind == "heading" and block.level == 1:
-            chapter = block_id
+    for block_id, place in read_places(sides).items():
         if only is not None and block_id not in only:
             continue
         cells = {
             lang: _build_cell(side.blocks.get(block_id), html[lang], can_draft=block_id in (draftable or {}).get(lang, ())) for lang, side in sides.items()
         }
         suspect = pick_suspect(en.blocks.get(block_id), ko.blocks.get(block_id), verdicts, lang=PRIMARY_LANG) if verdicts else None
-        rows.append(PairRow(block_id, cells, tuple(issues.get(block_id, ())), chapter, suspect))
+        rows.append(PairRow(block_id, cells, tuple(issues.get(block_id, ())), place.chapter, suspect))
     return rows
 
 
-def _iter_row_ids(en: PairSide, ko: PairSide) -> Iterator[str]:
+@dataclass(frozen=True)
+class RowPlace:
+    """행이 문서의 어디인지 — 바로 위(제 자신 포함) 제목의 표지. 첫 제목 앞이면 None."""
+
+    chapter: str | None  # 1단계 제목
+    heading: str | None  # 가장 가까운 제목
+
+
+@dataclass(frozen=True)
+class HeadingName:
+    """제목 하나를 부르는 말."""
+
+    number: str = ""  # 앱이 센 조항 번호
+    names: Mapping[str, str] = field(default_factory=dict)  # 언어 → 제목 글, 그 제목이 없는 언어는 빠진다
+
+
+def read_places(sides: Mapping[str, PairSide]) -> dict[str, RowPlace]:
+    """행의 차례대로 블록 표지 → 그 자리. **어느 장 · 조항인지의 판정은 여기 한 곳** — 짝 보기의 행, 점검 보고서의 장마다 수, 한 행 보기가 같은 것을 쓴다. 한 언어뿐이면 그 원문의 차례."""
+    en, ko = (sides[lang].blocks if lang in sides else {} for lang in (PRIMARY_LANG, SECONDARY_LANG))
+    places: dict[str, RowPlace] = {}
+    chapter = heading = None
+    for block_id in _iter_row_ids(en, ko):
+        block = en.get(block_id) or ko[block_id]
+        if block.kind == "heading":
+            heading = block_id
+            chapter = block_id if block.level == 1 else chapter
+        places[block_id] = RowPlace(chapter, heading)
+    return places
+
+
+def name_heading(sides: Mapping[str, PairSide], block_id: str | None, *, created_lang: str) -> HeadingName:
+    """제목의 번호와 두 언어 이름 — 번호는 문서를 만든 언어의 것이 먼저다. 번역하는 동안 다른 언어에는 빠진 조항만큼 번호가 당겨져 있어, 두 조항이 같은 번호로 보인다."""
+    found = {lang: side.blocks[block_id] for lang, side in sides.items() if block_id is not None and block_id in side.blocks}
+    numbers = [found[lang].number for lang in sorted(found, key=lambda lang: lang != created_lang)]
+    return HeadingName(next((number for number in numbers if number), ""), {lang: block.plain for lang, block in found.items()})
+
+
+def _iter_row_ids(en: Mapping[str, PairBlock], ko: Mapping[str, PairBlock]) -> Iterator[str]:
     """행의 차례대로 블록 표지."""
     ko_after: dict[str | None, list[str]] = {}  # 한국어의 앞 짝 블록(없으면 None) → 그 뒤의 한국어만 있는 블록
     anchor: str | None = None
-    for block_id in ko.blocks:
-        if block_id in en.blocks:
+    for block_id in ko:
+        if block_id in en:
             anchor = block_id
         else:
             ko_after.setdefault(anchor, []).append(block_id)
     yield from ko_after.get(None, [])
-    for block_id in en.blocks:
+    for block_id in en:
         yield block_id
         yield from ko_after.get(block_id, [])
 

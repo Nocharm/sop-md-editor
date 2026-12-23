@@ -129,15 +129,15 @@ class LinkTargets:
         spot.nodes[spot.at : spot.at + 1] = [piece for piece in pieces if piece["v"]]
 
 
-def rewrite_label_numbers(node: Node, write: Callable[[str], str]) -> Node:
-    """링크 이름표의 번호 조각만 write(가리킨 표지)로 바꾼 사본 — 위에 조항이 늘어 번호만 밀린 것을 글이 바뀐 것으로 보지 않게 할 때."""
+def rewrite_label_numbers(node: Node, write: Callable[[str, str], str]) -> Node:
+    """링크 이름표의 번호 조각만 write(보이는 번호, 가리킨 표지)로 바꾼 사본 — 위에 조항이 늘어 번호만 밀린 것을 글이 바뀐 것으로 보지 않게 할 때."""
     return _rewrite(node, write, None)
 
 
-def _rewrite(node: Node, write: Callable[[str], str], target: str | None) -> Node:
+def _rewrite(node: Node, write: Callable[[str, str], str], target: str | None) -> Node:
     target = node.get("ref", target)
     if "typed" in node and target is not None:
-        return {**node, "v": write(target)}
+        return {**node, "v": write(node["v"], target)}
     changed = {name: [_rewrite(child, write, target) for child in node[name]] for name in ("c", "rows", "cells") if name in node}
     return {**node, **changed} if changed else node
 

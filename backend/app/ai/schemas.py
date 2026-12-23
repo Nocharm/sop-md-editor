@@ -7,14 +7,13 @@ from pydantic import BaseModel, Field
 from app.ai.replies import DraftFailure
 from app.ai.targets import MAX_BATCH_PIECES, MAX_CHECK_PAIRS
 from app.documents.models import Lang
-from app.pairs.schemas import PairRowOut
+from app.pairs.schemas import PairRowOut, TextHash
 from app.text_input import StoredText
 
 MAX_RUN_CHARS = 40  # 화면이 만든 임의 글(한 번 돌리기의 이름)
 MAX_SETTLED_BLOCKS = 2_000  # 한 번에 확인 · 버릴 블록 수 — "이 장 확인"이 보내는 것(1,700행 문서의 한 장보다 넉넉하게)
 
 BlockId = Annotated[StoredText, Field(min_length=1, max_length=20)]
-TextHash = Annotated[StoredText, Field(max_length=64)]
 
 
 class DraftStateOut(BaseModel):
@@ -87,3 +86,39 @@ class SettledDraftsOut(BaseModel):
     rows: list[PairRowOut]
     changed: list[str]
     state: AiStateOut
+
+
+class BothLangsOut(BaseModel):
+    ko: str
+    en: str
+
+
+class ReportFixOut(BaseModel):
+    """한 문단의 수정안 — 앱이 얹어 보고 알린 문제가 사라진 것만. texts를 그대로 조각 고치기(PUT …/pieces)에 보낼 수 있다."""
+
+    block_id: str
+    lang: Lang
+    hash: str
+    partner_hash: str
+    note: BothLangsOut
+    before: list[str]
+    texts: list[str]
+
+
+class TermPlaceOut(BaseModel):
+    block_id: str
+    en: str
+    number: str  # 든 조항의 번호
+
+
+class ReportTermOut(BaseModel):
+    ko: str
+    en: list[str]
+    places: list[TermPlaceOut]
+
+
+class ReportHelpOut(BaseModel):
+    summary: BothLangsOut | None
+    fixes: list[ReportFixOut]
+    terms: list[ReportTermOut]
+    failed: Literal["timeout", "refused", "bad_reply"] | None  # 물음 하나를 못 받은 까닭 — 나머지는 들어 있다

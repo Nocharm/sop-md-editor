@@ -1,4 +1,4 @@
-"""초안을 원문에 넣기 · 버리기 — 글 조각만 바꾼 원문을 만들고 **다시 해석해 확인한다**(D77): 초안 블록 밖은 그대로이고, 초안 블록은 짝과 종류 · 모양이 같고, 새 막음이 없을 때만 넣는다.
+"""초안을 원문에 넣기 · 버리기, 사람이 고친 조각 얹기 — 글 조각만 바꾼 원문을 만들고 **다시 해석해 확인한다**(D77): 초안 블록 밖은 그대로이고, 초안 블록은 짝과 종류 · 모양이 같고, 새 막음이 없을 때만 넣는다.
 블록은 통째로 넣거나 안 넣는다. 한꺼번에 얹어 보고 어긋나면 탓인 블록을 나눠 찾는데, 해석하는 횟수에 상한이 있다(MAX_REPARSES). 순수(DB 없음) — **잠그기 전에** 스레드에서 돌리고, 쓰기는
 drafts.py가 저장과 같은 길로 한다."""
 
@@ -10,10 +10,10 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import TypeVar
 
-from app.ai.replies import encode_text, fit_cell
+from app.ai.replies import PieceProblem, check_typed_text, encode_text, fit_cell
 from app.ai.segments import Segment, read_segments
 from app.ai.targets import DraftTarget, read_spots
-from app.dialect import TextEdit, apply_edits, build_draft_edit, check_dialect, find_draft_mark, remove_draft_marks
+from app.dialect import TextEdit, apply_edits, build_confirm_edits, build_draft_edit, check_dialect, find_draft_mark, remove_draft_marks
 from app.dialect.markers import find_draft_marks
 from app.pairs.check import (
     MissingBlock,
@@ -30,6 +30,8 @@ from app.pairs.check import (
 from app.pdf.glyphs import check_glyphs
 
 MAX_REPARSES = 16  # 계획 하나에서 원문을 다시 해석하는 횟수 — 20만 자에서 한 번이 0.1~0.2초다. 탓인 블록 하나를 40개 가운데서 찾을 만큼이고, 넘으면 아직 못 정한 블록은 손대지 않고 돌려준다
+
+DEAD_LINK = "link_target_missing"  # 갈 곳이 없는 문서 안 링크의 검사 코드
 
 Item = TypeVar("Item")
 
@@ -48,8 +50,8 @@ class Draft:
 
 
 @dataclass(frozen=True)
-class _Known:
-    """넣기 전부터 있던 막음 — 초안이 새로 만든 것만 가른다."""
+class KnownProblems:
+    """넣기 전부터 있던 것 — 새로 생긴 막음만 가른다."""
 
     pair_issues: AbstractSet[tuple[str, str | None]]  # (코드, 표지)
     dialect_issues: Counter[tuple[str, str | None]]
@@ -64,6 +66,10 @@ class InsertPlan:
     undecided: tuple[str, ...] = ()  # 해석할 횟수를 다 써서 탓인지 보지 못했다
 
 
+def read_known_problems(mine: PairSide, other: PairSide) -> KnownProblems:
+    return KnownProblems({(issue.code, issue.block_id) for issue in check_pairs(mine, other)}, _count_blocking(mine), _list_unprintable(mine))
+
+
 def plan_insert(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> InsertPlan:
     """한꺼번에 얹어 보고, 어긋나면 나눠서 탓인 블록만 뺀다 — 하나가 틀렸다고 나머지를 버리지 않는다."""
     order = {block_id: at for at, block_id in enumerate(other.blocks)}
@@ -75,7 +81,7 @@ def plan_insert(mine: PairSide, other: PairSide, drafts: Sequence[Draft]) -> Ins
     side = mine
     if not ready:
         return InsertPlan(side, (), tuple(refused))
-    known = _Known({(issue.code, issue.block_id) for issue in check_pairs(mine, other)}, _count_blocking(mine), _list_unprintable(mine))
+    known = read_known_problems(mine, other)
     waiting = [sorted(ready, key=lambda draft: order[draft.block_id])]
     for _ in range(MAX_REPARSES):
         if not waiting:
@@ -130,6 +136,58 @@ def discard_drafts(mine: PairSide, other: PairSide, block_ids: Sequence[str]) ->
     return side, [*kept, *(block_id for group in waiting for block_id in group)]
 
 
+@dataclass(frozen=True)
+class TextPlan:
+    side: PairSide  # 고친 뒤의 이쪽 원문 — 고칠 것이 없거나 쓰지 못하면 그대로
+    problem: PieceProblem | None = None
+
+
+def plan_texts(
+    mine: PairSide, other: PairSide, block_id: str, texts: Sequence[str], *, is_confirmed: bool = False, known: KnownProblems | None = None
+) -> TextPlan | None:
+    """사람이 고친 글 조각을 제자리에 — texts는 read_segments(keeps_labels)의 차례대로 하나씩이고 달라진 것만 바꾼다. 다시 해석해 블록 밖이 그대로 · 이 블록의 종류와 모양과 조각이 그대로 · 새 막음이 없을
+    때만 쓴다. is_confirmed면 초안 표시도 함께 뗀다. 조각이 texts와 하나씩 맞지 않으면 None. 같은 원문에 여럿을 얹어 볼 때는 known(read_known_problems)을 한 번만 읽어 준다."""
+    spots = read_segments(mine, block_id, keeps_labels=True)
+    if spots is None or len(spots) != len(texts):
+        return None
+    typed = [text.replace("\t", " ").strip() for text in texts]
+    changed = {number: text for number, (text, spot) in enumerate(zip(typed, spots, strict=True)) if text != spot.text.strip()}
+    problem = next((found for number, text in changed.items() if (found := check_typed_text(text, spots[number])) is not None), None)
+    if problem is not None:
+        return TextPlan(mine, problem)
+    written = {number: encode_text(text, spots[number]) for number, text in changed.items()}
+    edits = [TextEdit(spots[number].start, spots[number].end, text) for number, text in written.items()]
+    if is_confirmed and mine.blocks[block_id].ref.is_draft:
+        edits += build_confirm_edits(mine.parsed, {block_id})
+    if not edits:
+        return TextPlan(mine)
+    if not _are_apart(edits):
+        return TextPlan(mine, "markup")
+    after = _apply(mine, edits)
+    is_as_written = _reads_back(after, block_id, [written.get(number, spot.raw) for number, spot in enumerate(spots)])
+    problem = _find_text_problem(mine, after, other, block_id, known or read_known_problems(mine, other)) if is_as_written else "markup"
+    return TextPlan(after) if problem is None else TextPlan(mine, problem)
+
+
+def _reads_back(after: PairSide, block_id: str, written: Sequence[str]) -> bool:
+    """조각마다 쓴 글 그대로 다시 읽히나 — 친 글이 문법으로 읽혀 조각이 갈리거나 사라지면 화면에서 본 글과 저장된 글이 달라진다."""
+    spots = read_segments(after, block_id, keeps_labels=True)
+    return spots is not None and [spot.raw.strip() for spot in spots] == [text.strip() for text in written]
+
+
+def _find_text_problem(before: PairSide, after: PairSide, other: PairSide, block_id: str, known: KnownProblems) -> PieceProblem | None:
+    block = after.blocks.get(block_id)
+    if block is None or _find_suspects(before, after, {block_id}) or _read_shape(block) != _read_shape(before.blocks[block_id]):
+        return "markup"
+    if _list_unprintable(after) - known.unprintable:
+        return "glyph"
+    new = {issue.code for issue in check_pairs(after, other) if issue.severity == "block" and (issue.code, issue.block_id) not in known.pair_issues}
+    if new:
+        return "icons" if new == {"pair_icons"} else "markup"
+    blocked = {code for code, _ in _count_blocking(after) - known.dialect_issues}
+    return None if not blocked else "links" if blocked == {DEAD_LINK} else "markup"
+
+
 def _split(group: list[Item], are_guilty: Sequence[bool]) -> list[list[Item]]:
     """[탓이 아닌 것, 탓인 것] — 어느 것 탓인지 모르면 반씩."""
     if all(are_guilty) or not any(are_guilty):
@@ -143,12 +201,17 @@ def _is_copy(mine: PairSide, other: PairSide, block_id: str) -> bool:
 
 
 def _read_look(block: PairBlock) -> tuple[object, ...]:
-    """사본이면 같아야 하는 것 — 보이는 글(링크 이름표의 번호는 빼고 — 두 언어의 짜임이 다른 동안은 어긋난다)과 모양. 흐름도는 상자의 종류 · 화살표 · 사람이 정한 자리까지(글 조각만 되돌리면 그 뒤에 사람이 고쳐 그린 것이 남는다)."""
+    """사본이면 같아야 하는 것 — 보이는 글(링크 이름표의 번호는 빼고 — 두 언어의 짜임이 다른 동안은 어긋난다)과 모양."""
+    return *_read_shape(block), block.steady, block.icons
+
+
+def _read_shape(block: PairBlock) -> tuple[object, ...]:
+    """글을 뺀 모양 — 흐름도는 상자의 종류 · 화살표 · 사람이 정한 자리까지(글 조각만 되돌리면 그 뒤에 사람이 고쳐 그린 것이 남는다)."""
     chart = block.chart
     drawn = None
     if chart is not None:
         drawn = (chart.direction, [(box.id, box.kind) for box in chart.boxes], [(arrow.source, arrow.target) for arrow in chart.arrows], dict(chart.cells))
-    return block.kind, block.level, block.steady, block.icons, block.table, drawn
+    return block.kind, block.level, block.ref.is_unnumbered, block.table, drawn
 
 
 def _apply(mine: PairSide, edits: Sequence[TextEdit]) -> PairSide:
@@ -226,7 +289,7 @@ def _build_copy_edits(mine: PairSide, other: PairSide, block_id: str) -> list[Te
     return [TextEdit(start, end, remove_draft_marks(read_block_text(other.parsed, other.blocks[block_id].ref)))]
 
 
-def _find_broken(before: PairSide, after: PairSide, other: PairSide, drafted: Mapping[str, Draft], known: _Known) -> set[str]:
+def _find_broken(before: PairSide, after: PairSide, other: PairSide, drafted: Mapping[str, Draft], known: KnownProblems) -> set[str]:
     """얹은 원문에서 어긋난 초안 블록 — 어느 것 탓인지 모르면 모두(부르는 쪽이 나눠 본다)."""
     broken = _find_suspects(before, after, drafted.keys())
     broken |= {block_id for block_id, draft in drafted.items() if not _is_like_its_pair(after.blocks.get(block_id), other.blocks[block_id], draft)}
@@ -264,10 +327,10 @@ def _find_suspects(before: PairSide, after: PairSide, changed: AbstractSet[str])
     return near | doubled | {block_id for block_id in changed if block_id not in after.blocks} or set(changed)
 
 
-def _find_newly_blocked(after: PairSide, drafted: AbstractSet[str], known: _Known) -> set[str]:
+def _find_newly_blocked(after: PairSide, drafted: AbstractSet[str], known: KnownProblems) -> set[str]:
     """새로 생긴 막는 방언 검사(원시 HTML · 앱 밖 그림 · 표 병합 · 흐름도 문법)가 있는 블록. 번호 · 장 검사와 갈 곳이 없는 문서 안 링크는 보지 않는다 — 번호는 다른 언어의 것이고 아직
     안 넣은 블록 때문에 튀어 보이거나 끊겨 보일 수 있다(주소는 답이 지켰는지 replies가 이미 봤다). 어느 블록의 것인지 모르는 새 막음이면 모두."""
-    found = {block_id for _, block_id in _count_blocking(after) - known.dialect_issues}
+    found = {block_id for code, block_id in _count_blocking(after) - known.dialect_issues if code != DEAD_LINK}
     return set(drafted) if found - drafted else {block_id for block_id in found if block_id is not None}
 
 
@@ -276,13 +339,13 @@ def _count_blocking(side: PairSide) -> Counter[tuple[str, str | None]]:
     starts = [ref.line_start for ref in refs]
     counts: Counter[tuple[str, str | None]] = Counter()
     for issue in check_dialect(side.parsed):
-        if issue.severity == "block" and issue.code not in ("ai_draft", "link_target_missing"):
+        if issue.severity == "block" and issue.code != "ai_draft":
             at = bisect.bisect_right(starts, issue.line) - 1
             counts[(issue.code, refs[at].id if at >= 0 and issue.line < refs[at].line_end else None)] += 1  # 블록 밖(들여쓰기 코드 · 원시 HTML 덩이)이면 표지가 없다
     return counts
 
 
-def _find_unprintable(after: PairSide, other: PairSide, drafted: AbstractSet[str], known: _Known) -> set[str]:
+def _find_unprintable(after: PairSide, other: PairSide, drafted: AbstractSet[str], known: KnownProblems) -> set[str]:
     """PDF 글꼴이 못 찍는 글자를 새로 들인 블록(glyph_missing, 막음) — 다른 언어의 글에 이미 있던 글자는 그 글의 일이다."""
     new = _list_unprintable(after) - known.unprintable
     if not new:

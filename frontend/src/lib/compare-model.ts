@@ -1,6 +1,7 @@
 // 비교 화면의 순수 판단 — 같은 블록 접기 · 낱말을 쪽별로 가르기 · 비교 주소. 블록 비교 자체는 서버(app/documents/compare.py)가 한다.
 import type { DocLang, RevisionDetail } from "./api-documents";
 import type { BlockDiff, Word } from "./api-revisions";
+import { MESSAGES, type Translate } from "./i18n-messages";
 
 export type FoldedRun = { folded: number };
 export type GroupedBlock = BlockDiff | FoldedRun;
@@ -59,4 +60,14 @@ export function buildPreviousCompareHref(revision: Pick<RevisionDetail, "id" | "
   const shared = revision.sources.map(({ lang }) => lang).filter((lang) => previous.langs.includes(lang));
   const lang = shared.find((each) => each === wanted) ?? shared.at(0);
   return lang === undefined ? null : buildCompareHref(revision.document.id, lang, `rev-${previous.id}`, `rev-${revision.id}`);
+}
+
+/** 문서 정보 블록인가 — 본문의 블록은 "---" 다음 줄로 이어지지 않는다 */
+export function isFrontMatter({ old_source: before, new_source: after }: Pick<BlockDiff, "old_source" | "new_source">): boolean {
+  return (after ?? before ?? "").startsWith("---\n");
+}
+
+/** 문서 정보의 칸 이름(doc_no …)을 화면 말로 — 줄 첫머리의 것만, 모르는 이름은 그대로 */
+export function nameFieldKeys(text: string, t: Translate): string {
+  return text.replace(/^(\w+)(?=:)/gm, (key) => (`front-matter.${key}` in MESSAGES.en ? t(`front-matter.${key}`) : key));
 }

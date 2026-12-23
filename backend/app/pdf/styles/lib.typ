@@ -68,7 +68,7 @@
       } else if node.href == none { body } else { link(node.href, body) }
     } else if t == "icon" {
       let file = find-file(env.files, "icon", node.key)
-      if file == none { "[" + node.key + "]" } else { box(height: 1em, baseline: 15%, image(file.path)) }
+      if file == none { "[" + node.key + "]" } else { box(height: 0.7em, align(horizon, image(file.path, height: 1em))) } // 자리는 글자 높이만큼만 — 아이콘이 줄을 키우면 옆 칸의 번호와 글이 어긋난다
     } else if t == "img" {
       let file = find-file(env.files, "asset", node.asset)
       if file == none { "[" + node.alt + "]" } else { box(render-picture(file)) }
@@ -120,19 +120,20 @@
   }
 }
 
-// 제목 — 번호는 자료의 글 그대로 찍고(numbering이라 PDF 책갈피에도 실린다), 줄이 넘치면 번호가 아니라 글에 맞춘다. 문장으로 된 조항(sentence, D54)은 번호까지 보통 굵기
+// 제목 — 번호는 자료의 글 그대로 찍고(numbering이라 PDF 책갈피에도 실린다), 줄이 넘치면 번호가 아니라 글에 맞춘다. 번호 없음 제목(WI의 부분 제목 · 부록)도 같은 단계의 제목과 한
+// 자리에서 시작한다. 문장으로 된 조항(sentence, D54)은 번호까지 보통 굵기
 #let render-heading(b, env) = {
   let body = put-anchor(b, env) + render-inlines(b.c, env)
   let weight = if b.at("sentence", default: false) { (weight: "regular") } else { (:) }
   let number = b.at("number", default: none)
-  if number == none { // 목록 · 인용 · 상자 안의 제목
+  if "depth" not in b { // 목록 · 인용 · 상자 안의 제목
     heading(level: b.level, text(..weight, body))
   } else {
     show heading: it => block(sticky: true, width: 100%, inset: (left: get-indent(b.depth) - indent-step), {
       set text(..weight)
-      grid(columns: (auto, 1fr), column-gutter: number-gap, number, it.body)
+      if number == none { it.body } else { grid(columns: (auto, 1fr), column-gutter: number-gap, number, it.body) }
     })
-    heading(level: b.level, numbering: (..) => number, body)
+    heading(level: b.level, numbering: if number != none { (..) => number }, body)
   }
 }
 

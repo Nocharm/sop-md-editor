@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import NamedTuple
 
-from app.dialect.markers import MARKER_RE, ensure_block_ids, find_draft_mark
+from app.dialect.markers import DRAFT_MARK, MARKER_RE, ensure_block_ids, find_draft_mark
 from app.dialect.tree import FLOWCHART_LANG
 from app.dialect.types import BlockKind, ParsedDocument, TextEdit
 
@@ -137,7 +137,7 @@ def _read_texts(parsed: ParsedDocument) -> list[_MarkedText]:
         lines, is_draft = parsed.lines[block.line_start : block.line_end], block.is_draft
         if block.kind == "table" and find_draft_mark(parsed, block) is None:
             stuck = {line: found for line in lines if "{#" in line and (found := MARKER_RE.search(line))}
-            texts += [_MarkedText(found.group(1), index, found.group(2) is not None, _read_words([line], block.kind)) for line, found in stuck.items()]
+            texts += [_MarkedText(found["id"], index, DRAFT_MARK in found["classes"], _read_words([line], block.kind)) for line, found in stuck.items()]
             lines, is_draft = [line for line in lines if line not in stuck], False
         texts.append(_MarkedText(block.id, index, is_draft, _read_words(lines, block.kind)))
     return texts

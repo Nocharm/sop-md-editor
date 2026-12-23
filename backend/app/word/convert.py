@@ -13,7 +13,7 @@ from app.dialect import new_block_id
 from app.dialect.numbers import StepNumbers
 from app.word.audit import build_report, count_shown_objects, find_lost, list_units, list_word_texts, merge_units, rewrite_split_lines
 from app.word.bilingual import split_line
-from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is_bare_text, nest_between_items, nest_deep_clauses, open_whys
+from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is_bare_text, mark_unnumbered, nest_between_items, nest_deep_clauses, open_whys
 from app.word.clauses import format_parts, is_sentence
 from app.word.draft import DraftField, DraftIcon, DraftImage, DraftSource, ImportDraft
 from app.word.languages import COLUMNS, INTERLEAVED, SETS_KO_EN, Layout, split_languages
@@ -159,11 +159,13 @@ def _write_sources(
 ) -> _Output:
     blocks: dict[str, Block] = {}
     written: dict[str, Written] = {}
+    sides = {lang: [(block_id, block) for block_id, row in zip(ids, rows, strict=True) if (block := row.get(lang)) is not None] for lang in langs}
     bookmarks = index_bookmarks(nodes, [(block_id, block) for block_id, row in zip(ids, rows, strict=True) for lang in langs if (block := row.get(lang)) is not None])
-    for lang in langs:
-        items = [(block_id, block) for block_id, row in zip(ids, rows, strict=True) if (block := row.get(lang)) is not None]
-        for arrange in (nest_between_items, nest_deep_clauses, open_whys):
+    for items in sides.values():
+        for arrange in (nest_between_items, nest_deep_clauses, open_whys, mark_unnumbered):
             arrange([block for _, block in items])
+    _match_unnumbered(rows)
+    for lang, items in sides.items():
         head = {field.name: field.value for field in meta if field.lang == lang}
         link_blocks(items, bookmarks, doc_no=head["doc_no"])
         written[lang] = write_source(head, items, lang, steps=steps)
@@ -174,6 +176,14 @@ def _write_sources(
     for place, block in blocks.items():
         places[block.order].append(place)
     return _Output(ids, rows, blocks, written, places)
+
+
+def _match_unnumbered(rows: Sequence[Row]) -> None:
+    """번역 짝인 두 제목은 번호가 함께 있거나 함께 없게, 단계도 같게 — 한 언어의 세트가 덜 들어 있으면 줄기만 보고 정한 것이 언어마다 다를 수 있다."""
+    for en, ko in ((row.en, row.ko) for row in rows if row.en is not None and row.ko is not None):
+        if en.kind == ko.kind == "heading" and (en.is_unnumbered or ko.is_unnumbered):
+            en.is_unnumbered = ko.is_unnumbered = True
+            en.level = ko.level = max(en.level, ko.level)
 
 
 def _list_marks(output: _Output, lang: str) -> tuple[tuple[str, int], ...]:

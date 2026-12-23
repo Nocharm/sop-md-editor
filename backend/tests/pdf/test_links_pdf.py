@@ -44,6 +44,12 @@ def test_a_link_to_nothing_prints_its_words_and_does_not_stop_the_print() -> Non
     assert [link.text for link in read_links(data)] == ["1"] and "5.3 세척 뒤의 글 1" in read_pdf_pages(data)[0]
 
 
+def test_a_heading_without_a_number_can_be_a_target() -> None:
+    data = print_pdf(FRONT + "# 작업 지시 {#b-h001 .no-number}\n\n" + FILLER + "# 절차 {#b-h002}\n\n[작업 지시](#b-h001) · [9](#b-h002) {#b-p001}\n")
+
+    assert [(link.text, link.target_page, link.target_text) for link in read_links(data)] == [("작업 지시", 0, "작업 지시"), ("1", 1, "절차")]
+
+
 def test_only_blocks_that_are_linked_to_carry_a_name() -> None:
     twice = tree_of(FRONT + "# 가 {#b-a001}\n\n- 나 {#b-a002}\n\n다 {#b-a002}\n\n[1](#b-a002) {#b-p001}\n")
 

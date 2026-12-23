@@ -65,9 +65,9 @@ export function ReviewHeader({
             addable={[]}
             current={lang}
             busy={false}
-            hasPairs={false}
+            hasWork={false}
             onSelect={(target) => {
-              if (target !== "pairs") onOpenLang(target);
+              if (target !== "pairs" && target !== "report") onOpenLang(target);
             }}
             onAdd={() => undefined}
           />

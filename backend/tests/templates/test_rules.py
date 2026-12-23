@@ -127,6 +127,14 @@ def test_find_section_name_gives_the_chapter_name_of_this_language() -> None:
     assert {key: find_section_name(SOP_RULES, *key) for key in names} == names
 
 
+def test_the_name_changes_and_the_marker_with_its_classes_stays() -> None:
+    source = FRONT.replace("lang: ko", "lang: en") + "# 목적 {#b-h001 .no-number .ai-draft}\n"
+
+    [issue] = [issue for issue in check(source, lang="en") if issue.code == "section_extra"]
+
+    assert apply_edits(source, issue.fix) == source.replace("목적", "Purpose")
+
+
 def test_section_extra_without_a_known_name_has_no_fix() -> None:
     [unknown] = [i for i in check(FRONT + "# Whatever\n\n# 적용 범위\n\n# 책임\n\n# 절차\n") if i.code == "section_extra"]
 

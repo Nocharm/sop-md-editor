@@ -57,7 +57,7 @@ async def create_checks(
     """한 묶음의 번역 확인. AiOff · AiBusy · AiUnavailable · AiDisconnected는 그대로 올리고 그때는 아무것도 쓰지 않는다. 화면이 보낸 묶음의 크기를 믿지 않는다 — 짝 하나의 상한(too_long)은
     서버가 대상에서 빼고, 묶음의 상한(4,000자 · 20짝)을 넘으면 나눠 차례로 묻는다(첫 물음이 안 되면 까닭을 올리고, 뒤의 물음이 안 되면 받은 것까지만 쓴다)."""
     async with SessionLocal() as session:
-        view = await _load_checkable_view(session, await load_revision(session, revision_id), actor)
+        view = await load_checkable_view(session, await load_revision(session, revision_id), actor)
     if not llm.is_ai_on():
         raise AiOff
     pairs, unseen = await run_in_threadpool(lambda: (view.check_pairs, {pair.key for pair in view.check_counts.unseen}))
@@ -85,7 +85,7 @@ async def create_checks(
         if key not in answered:  # 답에 없는 짝은 안 본 채로 — 다시 누르면 다시 묻는다
             failed.update(dict.fromkeys((pair.block_id for pair in group), "no_reply"))
     async with SessionLocal() as session:  # 묻는 사이 얼렸으면 이 답의 상태를 "다 봤다"로 내지 않는다
-        view = await _load_checkable_view(session, await load_revision(session, revision_id), actor)
+        view = await load_checkable_view(session, await load_revision(session, revision_id), actor)
     asked = frozenset(groups)
     rows = frozenset(block_ids) | {block_id for block_id, pair in view.check_pairs.items() if pair.key in asked}  # 같은 글을 쓰는 다른 묶음의 행도 바뀐다
     counts = dict(Counter(failed.values()))
@@ -105,7 +105,7 @@ async def set_dismissed(*, check_id: int, is_dismissed: bool, actor: str) -> Dis
             raise_rule(404, "pair_check_not_found")
         key = (row.en_hash, row.ko_hash)
         latest = (await session.execute(select(Revision).where(Revision.document_id == row.document_id).order_by(Revision.seq.desc()).limit(1))).scalar_one()
-        view = await _load_checkable_view(session, latest, actor)
+        view = await load_checkable_view(session, latest, actor)
         if not any(pair.key == key for pair in await run_in_threadpool(lambda: view.check_pairs.values())):  # 그사이 글이 바뀌어 이 의심은 이제 어느 짝에도 서 있지 않다
             raise_rule(404, "pair_check_not_found")
         if is_dismissed:
@@ -120,7 +120,7 @@ async def set_dismissed(*, check_id: int, is_dismissed: bool, actor: str) -> Dis
     return DismissOutcome(view, rows)
 
 
-async def _load_checkable_view(session: AsyncSession, revision: Revision, actor: str) -> PairView:
+async def load_checkable_view(session: AsyncSession, revision: Revision, actor: str) -> PairView:
     """두 언어가 있고, 초안 판이고, 그 판 원문의 작성자 중 하나(또는 관리자)일 때만."""
     view = await load_pair_view(session, revision, actor)
     if view is None:

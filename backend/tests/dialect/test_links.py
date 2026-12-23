@@ -57,6 +57,13 @@ def test_a_target_without_a_number_or_plain_steps_leave_the_label() -> None:
     assert 'data-ref="b-s001">5.5</a>' in plain and follow_own_labels(parse_document(source), steps="plain") == []
 
 
+def test_a_heading_without_a_number_and_all_below_it_leave_the_label() -> None:
+    source = "# 작업 지시 {#b-h001 .no-number}\n\n## 준비 {#b-h002}\n\n1. 켠다. {#b-s001}\n\n# 절차 {#b-h003}\n\n[3](#b-h001) [3.1 준비](#b-h002) [3.1.1](#b-s001) [3](#b-h003) {#b-p001}\n"
+
+    assert follow(source) == source.replace("[3](#b-h003)", "[1](#b-h003)") and list_dead(source) == []
+    assert '#b-h001" data-ref="b-h001">3</a>' in draw(source) and 'data-ref="b-h003">1</a>' in draw(source)
+
+
 def test_the_source_gets_the_number_the_views_already_show() -> None:
     source = HEAD + "앞 [9.9 세척][go] · [2\\.2](<#b-s001> '제목') · [**7.1**\n굵게](#b-b001) · `[9.9](#b-b001)` · [**5**.3.2](#b-b001) {#b-p001}\n" + STEPS + "\n[go]: #b-b001\n"
 

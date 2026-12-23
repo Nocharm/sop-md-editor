@@ -13,7 +13,9 @@ from app.main import app
 from app.pairs.schemas import PairRowOut, PairSideOut, PairSuspectOut
 from tests.test_invariants import MESSAGE_TABLES, iter_code_uses, read_messages
 
-CONTRACT = (Path(__file__).resolve().parents[3] / "docs" / "architecture" / "ai-api.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[3]
+CONTRACT = (ROOT / "docs" / "architecture" / "ai-api.md").read_text(encoding="utf-8")
+SCREEN = (ROOT / "frontend" / "src" / "lib" / "api-ai.ts").read_text(encoding="utf-8")
 SHAPES: dict[str, type[BaseModel]] = {
     "AiState": schemas.AiStateOut,
     "AiState.drafts": schemas.DraftStateOut,
@@ -21,6 +23,12 @@ SHAPES: dict[str, type[BaseModel]] = {
     "AiRunResult": schemas.AiRunOut,
     "AiRunResult.failed": schemas.DraftFailureOut,
     "PairSuspect": PairSuspectOut,
+    "ReportHelp": schemas.ReportHelpOut,
+    "ReportHelp.summary": schemas.BothLangsOut,
+    "ReportFix": schemas.ReportFixOut,
+    "ReportFix.note": schemas.BothLangsOut,
+    "ReportTerm": schemas.ReportTermOut,
+    "ReportTerm.places": schemas.TermPlaceOut,
 }
 
 
@@ -29,10 +37,10 @@ def read_code() -> str:
     return re.sub(r"//[^\n]*", "", "\n".join(re.findall(r"```ts\n(.*?)```", CONTRACT, re.S)))
 
 
-def read_shapes() -> dict[str, set[str]]:
-    """interface마다 칸 이름 — 칸 안에 적은 꼴은 "이름.칸"으로."""
+def read_shapes(code: str | None = None) -> dict[str, set[str]]:
+    """interface마다 칸 이름 — 칸 안에 적은 꼴은 "이름.칸"으로. code가 없으면 계약의 것."""
     shapes: dict[str, set[str]] = {}
-    for name, body in re.findall(r"interface (\w+) \{(.*?)\n\}", read_code(), re.S):
+    for name, body in re.findall(r"interface (\w+) \{(.*?)\n\}", read_code() if code is None else code, re.S):
         for field, inner in re.findall(r"(\w+)\??: \{([^{}]*)\}", body):
             shapes[f"{name}.{field}"] = set(re.findall(r"(\w+)\??:", inner))
         shapes[name] = set(re.findall(r"(\w+)\??:", re.sub(r"\{[^{}]*\}", "", body)))
@@ -42,6 +50,13 @@ def read_shapes() -> dict[str, set[str]]:
 @pytest.mark.parametrize("name", SHAPES)
 def test_responses_have_the_fields_of_the_contract(name: str) -> None:
     assert set(SHAPES[name].model_fields) == read_shapes()[name]
+
+
+def test_the_types_of_the_screen_for_the_report_help_are_those_of_the_contract() -> None:
+    screen = read_shapes(re.sub(r"//[^\n]*", "", SCREEN))
+    names = [name for name in SHAPES if name.startswith("Report")]
+
+    assert {name: screen[name] for name in names} == {name: read_shapes()[name] for name in names}
 
 
 def test_the_pair_row_has_the_added_fields() -> None:

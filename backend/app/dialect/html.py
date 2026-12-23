@@ -90,11 +90,13 @@ class _HtmlWriter:
             out.append(f'<div class="md-raw"{attrs}>{_escape(block["v"])}</div>')
 
     def write_heading(self, block: Node, attrs: str) -> None:
-        """번호는 표지(data-block-id)가 달린 요소 밖에 둔다 — 의견의 닻이 그 요소 안의 글자를 센다."""
+        """번호는 표지(data-block-id)가 달린 요소 밖에 둔다 — 의견의 닻이 그 요소 안의 글자를 센다. 번호가 없으면 감쌀 것도 없어 깊이는 제목 요소에."""
         attrs += ' class="md-sentence"' if block.get("sentence") else ""  # 문장 조항은 보통 굵기(D54)
         number = block.get("number")
         if number is not None:
             self.out.append(f'<div class="md-clause"{_format_depth(block)}><span class="md-number">{_escape(number)}</span>')
+        else:
+            attrs = _format_depth(block) + attrs
         self.out.append(f"<h{block['level']}{attrs}>")
         self.write_inlines(block["c"])
         self.out.append(f"</h{block['level']}>")

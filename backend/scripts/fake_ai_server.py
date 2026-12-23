@@ -12,6 +12,8 @@ backend를 이쪽으로:
 계약은 OpenAI 호환과 같다: POST <아무 경로>/chat/completions, 사용자 메시지에 구분 줄(<<<DATA 값>>> … <<<END DATA 값>>>) 사이의 JSON 한 줄 — 그 안 task로 답을 고른다.
   translate  items[{key, text}] → 한글 낱말만 정해 둔 영어로 바꾼 {"items": [{key, text}]}(열쇠는 받은 그대로, 숫자 · :icon[…] · 영어는 그대로, 모르는 한글은 그대로 남는다)
   check      pairs[{key, en, ko}] → 두 글의 숫자가 다르면 meaning, 아니면 ok  ·  ping  → {"items": [{"n": 1, "text": "ok"}]}
+  correct    items[{key, kind, en, ko, differs_en, differs_ko}] → 숫자 · 단위가 다르면 영어를 한국어에 맞춘 글, 뜻이 다른 것은 side none, 그리고 할 일이 가장 많은 장을 말하는 요약
+  terms      pairs[{ko, en}] → 정해 둔 용어(SPLIT_TERMS) 가운데 두 가지로 옮긴 것 — 배지(media · medium)
 돌리는 중에 장면 바꾸기(토큰은 보지 않는다):
     curl -X POST http://127.0.0.1:9789/_mode -d '{"mode": "503"}'
   normal       정상  ·  503  모든 요청에 503  ·  slow  답을 늦춘다(seconds, 기본 30 — 기한 · 끊기를 본다)  ·  fence  ```json 울타리 + 생각 글 + 앞뒤 말로 감싼 답
@@ -40,6 +42,7 @@ KO_TO_EN = {
     "이내로": "within", "하지 않는다": "Do not", "한다": "Do",
 }
 KO_UNITS = {"분": " minutes", "시간": " hours", "초": " seconds", "일": " days"}
+SPLIT_TERMS = {"배지": ("media", "medium"), "세척액": ("cleaning solution", "washing liquid"), "기록지": ("record sheet", "log sheet")}  # 두 가지로 옮긴 것으로 알릴 용어 — 스모크 문서에 이 말을 쓴다
 UNIT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(분|시간|초|일)(?![가-힣])")
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
 FACT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(분|시간|초|일|minutes?|hours?|seconds?|days?|min|h|sec)?(?![가-힣A-Za-z])")
@@ -76,12 +79,47 @@ def check_pair(pair: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def correct_item(item: dict[str, Any]) -> dict[str, Any]:
+    """영어의 어긋난 값 자리에 한국어의 값을 영어 단위로 — 뜻이 다른 것은 어느 쪽이 맞는지 모른다고 한다."""
+    en, wrong, right = (str(item.get(name, "")) for name in ("en", "differs_en", "differs_ko"))
+    if item.get("kind") not in ("number", "unit") or not wrong or not right:
+        return {"key": item["key"], "side": "none", "text": "", "note_ko": "어느 쪽이 맞는지 보여 주는 내용이 없습니다.", "note_en": "Nothing shows which side is right."}
+    text = en
+    for old, new in zip(wrong.split(", "), right.split(", "), strict=False):
+        text = text.replace(old, UNIT_RE.sub(lambda m: m.group(1) + KO_UNITS[m.group(2)], new), 1)
+    return {"key": item["key"], "side": "en", "text": text, "note_ko": f"한국어에는 {right}으로 적혀 있습니다.", "note_en": f"The Korean text says {right}."}
+
+
+def summarize(data: dict[str, Any]) -> dict[str, str]:
+    """막음이 가장 많은 장 — 없으면 남은 수만."""
+    chapters = sorted(data.get("chapters", []), key=lambda chapter: -(chapter.get("block", 0) * 100 + chapter.get("warn", 0)))
+    if not chapters:
+        return {"ko": "문서 정보에 할 일이 남아 있습니다.", "en": "What is left is in the document header."}
+    top = chapters[0]
+    return {"ko": f"{top['number']}장 {top['ko']}에 할 일이 가장 많습니다.", "en": f"Most of the work is in chapter {top['number']}, {top['en'] or top['ko']}."}
+
+
+def find_split_terms(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """정해 둔 용어가 든 짝들의 영어에 두 이름이 모두 나오면."""
+    found = []
+    for ko, names in SPLIT_TERMS.items():
+        texts = [str(pair.get("en", "")).lower() for pair in pairs if ko in str(pair.get("ko", ""))]
+        used = [name for name in names if any(name in text for text in texts)]
+        if len(used) > 1:
+            found.append({"ko": ko, "en": used})
+    return found
+
+
 def build_answer(task: str, data: dict[str, Any], mode: str) -> dict[str, Any] | None:
     """task별 답 — 모르는 task면 None(400)."""
     if task == "translate":
         return {"items": [{"key": item["key"], "text": translate_text(str(item.get("text", "")), drop_numbers=mode == "drop-number")} for item in data.get("items", [])]}
     if task == "check":
         return {"items": [check_pair(pair) for pair in data.get("pairs", [])]}
+    if task == "correct":
+        return {"summary": summarize(data), "items": [correct_item(item) for item in data.get("items", [])]}
+    if task == "terms":
+        return {"items": find_split_terms(data.get("pairs", []))}
     if task == "ping":
         return {"items": [{"n": 1, "text": "ok"}]}
     return None

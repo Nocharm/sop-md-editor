@@ -1,4 +1,4 @@
-// 블록 표지 {#b-…} — 사람이 손댈 일이 없어 숨기고 한 덩어리로 둔다(커서가 표지 안에 들어가지 않는다. 설계 S11). 확인하지 않은 AI 초안만 "AI 초안" 꼬리표로 보인다. 사람이 친 · 지운 · 붙인 고침은 표지가 제 글 곁에 남게 옮긴다(자리는 marker-model.ts).
+// 블록 표지 {#b-…} — 사람이 손댈 일이 없어 숨기고 한 덩어리로 둔다(커서가 표지 안에 들어가지 않는다. 설계 S11). 확인하지 않은 AI 초안과 번호를 붙이지 않는 제목만 꼬리표로 보인다. 사람이 친 · 지운 · 붙인 고침은 표지가 제 글 곁에 남게 옮긴다(자리는 marker-model.ts).
 // 보기 · 입력 도움일 뿐 판정이 아니다(표지 판정은 backend app/dialect/markers.py).
 import { EditorSelection, EditorState, Prec, Transaction, type ChangeSet, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, keymap, MatchDecorator, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
@@ -6,7 +6,7 @@ import { Decoration, EditorView, keymap, MatchDecorator, ViewPlugin, WidgetType,
 import { isLineInFence } from "./cm-document-look";
 import { serverEditAnnotation } from "./editor-sync";
 import { genId } from "./id";
-import { listKept, MARKER_RE, placeChange, planCut, readBlockMarker, readTextMarker, renewCopiedIds, stepBackspace, stepDelete, type PlacedChange } from "./marker-model";
+import { listKept, MARKER_RE, placeChange, planCut, readBlockMarker, readTextMarker, renewCopiedIds, stepBackspace, stepDelete, toggleNoNumber, type PlacedChange } from "./marker-model";
 
 const CUT_ID_LENGTH = 8; // 잘라낸 글에 싣는 새 표지의 글자 수(b- 뒤) — 다른 문서에 붙여도 겹치지 않을 만큼, backend가 읽는 4–12 안에서
 
@@ -14,32 +14,42 @@ function drawId(length: number): string {
   return genId().replaceAll("-", "").slice(0, length); // 16진 글자라 표지의 글자(소문자 · 숫자) 안이다
 }
 
-class DraftWidget extends WidgetType {
-  constructor(readonly label: string) {
+export type MarkerTag = "draft" | "no-number"; // 표지 가운데 사람이 알아야 하는 것 둘 — 확인하지 않은 AI 초안 · 번호를 붙이지 않는 제목
+
+class TagWidget extends WidgetType {
+  constructor(readonly tags: readonly { kind: MarkerTag; label: string }[]) {
     super();
   }
 
-  eq(other: DraftWidget): boolean {
-    return other.label === this.label;
+  eq(other: TagWidget): boolean {
+    return other.tags.length === this.tags.length && this.tags.every(({ kind, label }, index) => other.tags[index].kind === kind && other.tags[index].label === label);
   }
 
   toDOM(): HTMLElement {
-    const span = document.createElement("span");
-    span.className = "cm-draft-tag";
-    span.textContent = this.label;
-    return span;
+    const box = document.createElement("span");
+    for (const { kind, label } of this.tags) {
+      const tag = box.appendChild(document.createElement("span"));
+      tag.className = `cm-marker-tag cm-${kind}-tag`;
+      tag.textContent = label;
+    }
+    return box;
   }
+}
+
+function listTags(marker: string): MarkerTag[] {
+  return [...(marker.includes(".no-number") ? (["no-number"] as const) : []), ...(marker.includes(".ai-draft") ? (["draft"] as const) : [])];
 }
 
 const hidden = Decoration.replace({});
 const codeText = Decoration.mark({ class: "cm-block-marker" }); // 울타리 안의 표지 모양 글은 코드다 — 보이게 두되 흐리게
 
-function buildMarkerPlugin(readDraftLabel: () => string) {
+function buildMarkerPlugin(readLabel: (tag: MarkerTag) => string) {
   const decorator = new MatchDecorator({
     regexp: MARKER_RE,
     decoration(match, view, pos) {
       if (isLineInFence(view.state, pos)) return codeText;
-      return match[0].includes(".ai-draft") ? Decoration.replace({ widget: new DraftWidget(readDraftLabel()) }) : hidden;
+      const tags = listTags(match[0]).map((kind) => ({ kind, label: readLabel(kind) }));
+      return tags.length > 0 ? Decoration.replace({ widget: new TagWidget(tags) }) : hidden;
     },
   });
   return ViewPlugin.fromClass(
@@ -64,10 +74,9 @@ function buildMarkerPlugin(readDraftLabel: () => string) {
 
 const markerTheme = EditorView.baseTheme({
   ".cm-block-marker": { color: "var(--ink-4)" },
-  ".cm-draft-tag": {
-    marginLeft: "0.4em", padding: "1px 6px", borderRadius: "5px", border: "1px solid var(--status-draft-line)", backgroundColor: "var(--status-draft-bg)", color: "var(--status-draft-ink)",
-    fontFamily: "var(--font-ui)", fontSize: "11px", fontWeight: "600", verticalAlign: "0.12em", userSelect: "none",
-  },
+  ".cm-marker-tag": { marginLeft: "0.4em", padding: "1px 6px", borderRadius: "5px", border: "1px solid var(--line-2)", fontFamily: "var(--font-ui)", fontSize: "11px", fontWeight: "600", verticalAlign: "0.12em", userSelect: "none" },
+  ".cm-draft-tag": { borderColor: "var(--status-draft-line)", backgroundColor: "var(--status-draft-bg)", color: "var(--status-draft-ink)" },
+  ".cm-no-number-tag": { backgroundColor: "var(--sunken)", color: "var(--ink-3)" },
 });
 
 interface TypedPlace {
@@ -163,8 +172,16 @@ const cutWithMarker = EditorView.domEventHandlers({
   },
 });
 
-/** readDraftLabel은 지금 화면 언어의 "AI 초안" — 확장은 한 번 짜인다 */
-export function blockMarkerExtension(readDraftLabel: () => string = () => "AI draft"): Extension {
+/** 커서가 있는 제목의 번호를 없애거나 다시 붙인다 — 제목이 아니면 거짓. 아래에 딸린 제목까지 번호가 없어진다(세는 것은 서버) */
+export function toggleHeadingNumber(view: EditorView): boolean {
+  const change = view.state.readOnly ? null : toggleNoNumber(view.state.doc.lineAt(view.state.selection.main.head), () => drawId(CUT_ID_LENGTH));
+  if (!change) return false;
+  view.dispatch({ changes: change, userEvent: "check.fix" }); // input이 아니라 표지를 글 곁으로 옮기는 필터가 건드리지 않는다
+  return true;
+}
+
+/** readLabel은 지금 화면 언어의 꼬리표 글 — 확장은 한 번 짜인다 */
+export function blockMarkerExtension(readLabel: (tag: MarkerTag) => string = (tag) => tag): Extension {
   // Prec.highest — markdown()의 Enter · Backspace(Prec.high)보다 먼저. 자동 완성의 글쇠도 highest지만 basicSetup이 앞이라 열린 / 메뉴가 먼저 받는다
-  return [buildMarkerPlugin(readDraftLabel), markerTheme, keepMarkersByText, Prec.highest(keymap.of([{ any: handleMarkerKey }])), prepareComposing, cutWithMarker];
+  return [buildMarkerPlugin(readLabel), markerTheme, keepMarkersByText, Prec.highest(keymap.of([{ any: handleMarkerKey }])), prepareComposing, cutWithMarker];
 }

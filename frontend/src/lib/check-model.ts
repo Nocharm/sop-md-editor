@@ -16,12 +16,13 @@ export function readLostText(issue: Pick<Issue, "args">): string {
   return String(issue.args.lost ?? "");
 }
 
-/** 서버가 글이 아니라 이름으로 보내는 값 — 언어 · 머리 칸 · 문단 종류 · 상자. 이것만 화면 말로 바꾸고, 원문에서 온 글과 수는 그대로 둔다 */
+/** 서버가 글이 아니라 이름으로 보내는 값 — 언어 · 머리 칸 · 문단 종류 · 상자 · 번호가 있는지. 이것만 화면 말로 바꾸고, 원문에서 온 글과 수는 그대로 둔다 */
 const NAMED_ARGS: Record<string, readonly string[]> = {
   front_matter_missing: ["key"],
   pair_box: ["mine", "other"],
   pair_front_matter: ["field"],
   pair_header_lang: ["field"],
+  pair_heading_number: ["mine", "other"],
   pair_kind: ["mine", "other"],
   pair_missing: ["lang"],
 };
@@ -34,11 +35,16 @@ function nameValue(value: unknown, t: Translate): string {
     .join(", ");
 }
 
+/** 서버가 보낸 값 하나를 화면 말로 */
+export function readCheckArg({ code, args }: Pick<Issue, "code" | "args">, name: string, t: Translate): string {
+  return (NAMED_ARGS[code] ?? []).includes(name) ? nameValue(args[name], t) : String(args[name] ?? "");
+}
+
 /** check.<code>에 서버가 보낸 값을 끼운다. 이 화면이 모르는 코드(서버가 먼저 올라간 때)는 코드 이름으로 */
 export function describeCheck(issue: Pick<Issue, "code" | "args">, t: Translate): string {
   const key = `check.${issue.code}`;
   if (!(key in MESSAGES.en)) return t("check-panel.unknown", { code: issue.code });
   const args = { ...issue.args };
-  for (const name of NAMED_ARGS[issue.code] ?? []) if (name in args) args[name] = nameValue(args[name], t);
+  for (const name of NAMED_ARGS[issue.code] ?? []) if (name in args) args[name] = readCheckArg(issue, name, t);
   return t(key, args);
 }

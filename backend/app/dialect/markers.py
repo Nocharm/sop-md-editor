@@ -12,7 +12,10 @@ from markdown_it.token import Token
 from app.dialect.types import BLOCK_ID_PATTERN, BlockKind, BlockRef, ParsedDocument, StrayMarker, TextEdit
 
 DRAFT_MARK = " .ai-draft"  # 표지 안의 "AI 초안" 표시(D73) — attrs 꼴의 클래스라 pandoc · mdit attrs도 읽는다. 사람이 확인하면 이 글자만 지운다
-_MARKER_BODY = r"\{#(" + BLOCK_ID_PATTERN + r")(" + re.escape(DRAFT_MARK) + r")?\}"  # 1 = id, 2 = 표시(있을 때만) — 표시는 글자 그대로라 선형
+NO_NUMBER_MARK = " .no-number"  # 표지 안의 "번호 없음" 표시(S9) — 제목에서만 뜻이 있어, 다른 블록에 남은 것은 저장이 지운다
+# id 뒤의 표시는 이 둘뿐이고 저마다 한 번, 차례는 어느 쪽이 먼저든 된다. 다른 클래스가 든 것은 표지가 아니라 글이다 — 사람이 틀린 것을 본다
+_CLASSES = "|".join(f"{re.escape(first)}(?:{re.escape(second)})?" for first, second in ((NO_NUMBER_MARK, DRAFT_MARK), (DRAFT_MARK, NO_NUMBER_MARK)))
+_MARKER_BODY = r"\{#(?P<id>" + BLOCK_ID_PATTERN + r")(?P<classes>(?:" + _CLASSES + r")?)\}"  # 표시는 글자 그대로의 선택이라 선형
 MARKER_LINE_RE = re.compile(r"^([ \t>]*)" + _MARKER_BODY + r"[ \t]*$")
 # 앞 공백까지 잡는 정규식은 공백 줄기의 첫 글자에서만 시작한다((?<![ \t])) — 없으면 긴 공백(4만 자)에서 시작 자리마다 끝까지 훑어 몇 초가 걸린다
 TRAILING_MARKER_RE = re.compile(r"(?<![ \t])[ \t]*" + _MARKER_BODY + r"[ \t]*\Z")
@@ -32,17 +35,19 @@ class MarkerLine(NamedTuple):
     head: str
     id: str
     is_draft: bool
+    is_unnumbered: bool
 
 
 MarkerLines = Mapping[int, MarkerLine]  # 줄 → 표지만 있는 줄
 
 
 def find_marker_lines(lines: Sequence[str]) -> dict[int, MarkerLine]:
-    found: dict[int, MarkerLine] = {}
-    for number, line in enumerate(lines):
-        if "{#" in line and (matched := MARKER_LINE_RE.match(line)):
-            found[number] = MarkerLine(matched.group(1), matched.group(2), matched.group(3) is not None)
-    return found
+    return {number: found for number, line in enumerate(lines) if "{#" in line and (found := _read_marker_line(line)) is not None}
+
+
+def _read_marker_line(line: str) -> MarkerLine | None:
+    found = MARKER_LINE_RE.match(line)
+    return MarkerLine(found.group(1), found["id"], DRAFT_MARK in found["classes"], NO_NUMBER_MARK in found["classes"]) if found is not None else None
 
 
 def erase_marker_lines(lines: Sequence[str], marker_lines: MarkerLines) -> str:
@@ -62,11 +67,13 @@ def strip_inline_markers(state: StateCore) -> None:
         content = inline.content
         if "{#" not in content:
             continue
-        if DRAFT_MARK in content and any(found.group(2) for found in MARKER_RE.finditer(content)):
+        if _has_draft_marker([content]):
             token.meta["ai_draft"] = True  # 문단에 든 표지 가운데 하나라도 초안이면 초안 — 두 문단이 붙어도 표시가 조용히 사라지지 않게
         trailing = TRAILING_MARKER_RE.search(content)
         if trailing:
-            token.attrs["id"] = trailing.group(1)
+            token.attrs["id"] = trailing["id"]
+            if token.type == "heading_open" and NO_NUMBER_MARK in trailing["classes"]:
+                token.meta["no_number"] = True
             content = content[: trailing.start()]
         inline.content = MARKER_RE.sub("", content)
 
@@ -90,10 +97,10 @@ def collect_blocks(
                 n, matched = found.pop()  # 글 끝 표지는 마지막 글 줄의 마지막 표지다
                 marker = (line_starts[n] + matched.start(), line_starts[n] + matched.end())
             strays.extend(
-                StrayMarker(m.group(1), (line_starts[n] + m.start(), line_starts[n] + m.end()), n) for n, m in found
+                StrayMarker(m["id"], (line_starts[n] + m.start(), line_starts[n] + m.end()), n) for n, m in found
             )
-            is_draft = bool(token.meta.get("ai_draft"))
-            blocks.append(BlockRef(kind, str(block_id) if block_id is not None else None, start, end, marker, is_draft))
+            is_draft, is_unnumbered = bool(token.meta.get("ai_draft")), bool(token.meta.get("no_number"))
+            blocks.append(BlockRef(kind, str(block_id) if block_id is not None else None, start, end, marker, is_draft, is_unnumbered))
         elif token.type in ("table_open", "fence") and token.map:
             start, end = token.map
             line_marker = marker_lines.get(start - 1)
@@ -114,7 +121,7 @@ def collect_blocks(
 
 
 def _has_draft_marker(lines: Sequence[str]) -> bool:
-    return any(DRAFT_MARK in line and any(found.group(2) for found in MARKER_RE.finditer(line)) for line in lines)
+    return any(DRAFT_MARK in line and any(DRAFT_MARK in found["classes"] for found in MARKER_RE.finditer(line)) for line in lines)
 
 
 def _is_setext(token: Token) -> bool:
@@ -136,7 +143,7 @@ def _find_line_strays(
     for number in sorted(marker_lines):
         if number in attached:
             continue
-        head, block_id, _ = marker_lines[number]
+        head, block_id = marker_lines[number].head, marker_lines[number].id
         keep = head if ">" in head else ""
         start = line_starts[number]
         prev = number - 1
@@ -168,8 +175,8 @@ def new_block_id() -> str:
 
 
 def ensure_block_ids(parsed: ParsedDocument, *, make_id: Callable[[], str] = new_block_id, moved: Set[str] = frozenset()) -> list[TextEdit]:
-    """블록마다 표지 하나 — 없는 블록에 넣고, 같은 표지의 둘째부터 새로 바꾸고, 외톨이를 지운다. 홀로 남은 초안 표지만은 닿아 있는 표지 없는 블록에 주거나, 없으면
-    그 자리에 둔다 — 글이 다른 데로 옮겨 간 초안(moved, 그 id들)의 것은 옮겨 간 글에만 주고 두지 않는다. 오름차순 · 겹치지 않음."""
+    """블록마다 표지 하나 — 없는 블록에 넣고, 같은 표지의 둘째부터 새로 바꾸고, 외톨이를 지운다. 제목이던 글이 문단이 되어 뜻을 잃은 번호 없음 표시도 지운다. 홀로 남은 초안
+    표지만은 닿아 있는 표지 없는 블록에 주거나, 없으면 그 자리에 둔다 — 글이 다른 데로 옮겨 간 초안(moved, 그 id들)의 것은 옮겨 간 글에만 주고 두지 않는다. 오름차순 · 겹치지 않음."""
     used = {block.id for block in parsed.blocks if block.id}
     taken = used | {stray.id for stray in parsed.strays}
     lone_drafts = _find_lone_drafts(parsed)
@@ -185,27 +192,30 @@ def ensure_block_ids(parsed: ParsedDocument, *, make_id: Callable[[], str] = new
     edits: list[TextEdit] = []
     for block in parsed.blocks:
         if block.id is None:
-            touching = (line for line in (block.line_start - 1, block.line_end) if line in lone_drafts and (block.is_draft or lone_drafts[line] not in moved))
+            touching = (line for line in (block.line_start - 1, block.line_end) if line in lone_drafts and (block.is_draft or lone_drafts[line].id not in moved))
             left = next((lone_drafts.pop(line) for line in touching), None)
             if left is None:
                 edits.append(_build_insert(parsed, block, draw_id()))
             else:  # 표의 윗줄들이나 문단의 끝 줄만 지우고 남은 글 — 바로 위나 아래 줄의 표지가 그 글의 것이다
-                edits.append(_build_insert(parsed, replace(block, is_draft=True), draw_id() if left in used else left))
-                used.add(left)
+                owner = replace(block, is_draft=True, is_unnumbered=left.is_unnumbered and block.kind == "heading")
+                edits.append(_build_insert(parsed, owner, draw_id() if left.id in used else left.id))
+                used.add(left.id)
         elif block.id in kept:
             edits.append(_build_renew(parsed, block, draw_id()))
         else:
             kept.add(block.id)
             if block.is_draft and block.marker is not None and not _holds_own_mark(parsed, block):  # 붙은 문단의 표시를 남은 표지로 옮긴다
                 edits.append(build_draft_edit(parsed, block))
-    waiting = {block_id: line for line, block_id in lone_drafts.items() if block_id not in used and block_id not in moved}  # 같은 표지가 둘이면 하나만
+            if block.kind != "heading" and (mark := _find_mark(parsed, block, NO_NUMBER_MARK)) is not None:
+                edits.append(TextEdit(*mark, ""))
+    waiting = {left.id: line for line, left in lone_drafts.items() if left.id not in used and left.id not in moved}  # 같은 표지가 둘이면 하나만
     edits.extend(TextEdit(*stray.span, "") for stray in parsed.strays if waiting.get(stray.id) != stray.line)
     return sorted(edits, key=lambda edit: (edit.start, edit.end))
 
 
-def _find_lone_drafts(parsed: ParsedDocument) -> dict[int, str]:
-    """홀로 한 줄에 남은 초안 표지 — 줄 → id. 글만 지운 자리다: 지워 버리면 지운 글을 되돌리거나(Ctrl+Z) 거기 새로 쓴 글이 표시도 두 언어의 짝도 없이 저장된다."""
-    return {stray.line: stray.id for stray in parsed.strays if (found := MARKER_LINE_RE.match(parsed.lines[stray.line])) and found.group(3)}
+def _find_lone_drafts(parsed: ParsedDocument) -> dict[int, MarkerLine]:
+    """홀로 한 줄에 남은 초안 표지 — 줄 → 그 표지. 글만 지운 자리다: 지워 버리면 지운 글을 되돌리거나(Ctrl+Z) 거기 새로 쓴 글이 표시도 두 언어의 짝도 없이 저장된다."""
+    return {stray.line: found for stray in parsed.strays if (found := _read_marker_line(parsed.lines[stray.line])) is not None and found.is_draft}
 
 
 def split_glued_markers(parsed: ParsedDocument) -> list[TextEdit]:
@@ -223,10 +233,13 @@ def split_glued_markers(parsed: ParsedDocument) -> list[TextEdit]:
 
 def find_draft_mark(parsed: ParsedDocument, block: BlockRef) -> tuple[int, int] | None:
     """그 블록 표지 안 " .ai-draft"의 자리. 표시가 없으면 None — 다른 표지의 표시로 초안인 블록(붙인 문단)도 None이라, 지울 자리는 find_draft_marks로."""
-    if block.marker is None:
-        return None
-    at = parsed.source.find(DRAFT_MARK + "}", *block.marker)
-    return (at, at + len(DRAFT_MARK)) if at >= 0 else None
+    return _find_mark(parsed, block, DRAFT_MARK)
+
+
+def _find_mark(parsed: ParsedDocument, block: BlockRef, mark: str) -> tuple[int, int] | None:
+    """그 블록 표지 안에서 표시(DRAFT_MARK · NO_NUMBER_MARK)의 자리 — 표지의 자리에는 표지뿐이라 글자로 찾는다."""
+    at = parsed.source.find(mark, *block.marker) if block.marker is not None else -1
+    return (at, at + len(mark)) if at >= 0 else None
 
 
 def find_draft_marks(parsed: ParsedDocument, block: BlockRef) -> list[tuple[int, int]]:
@@ -236,7 +249,9 @@ def find_draft_marks(parsed: ParsedDocument, block: BlockRef) -> list[tuple[int,
     marks = [own] if own is not None else []
     if block.kind != "fence":  # 울타리 안의 글은 표지처럼 생겨도 코드다
         end = parsed.line_starts[block.line_end - 1] + len(parsed.lines[block.line_end - 1])
-        marks += [found.span(2) for found in MARKER_RE.finditer(parsed.source, parsed.line_starts[block.line_start], end) if found.group(2)]
+        inside = [found for found in MARKER_RE.finditer(parsed.source, parsed.line_starts[block.line_start], end) if DRAFT_MARK in found["classes"]]
+        starts = [found.start("classes") + found["classes"].index(DRAFT_MARK) for found in inside]
+        marks += [(start, start + len(DRAFT_MARK)) for start in starts]
     return marks
 
 
@@ -258,12 +273,16 @@ def add_draft_mark(block_text: str, kind: BlockKind) -> str:
         found = MARKER_LINE_RE.match(head)
         if found is None:
             raise ValueError("a table or fence block text must start with its marker line")
-        return head[: found.end(2)] + DRAFT_MARK + head[found.end(2) :] + newline + rest if found.group(3) is None else block_text
+        return _insert_draft_mark(head, found) + newline + rest
     markers = list(MARKER_RE.finditer(block_text))
     if not markers or AFTER_MARKER_RES[kind].match(block_text, markers[-1].end()) is None:
         raise ValueError("a heading or paragraph block text must end with its marker")
-    found = markers[-1]
-    return block_text if found.group(2) else block_text[: found.end(1)] + DRAFT_MARK + block_text[found.end(1) :]
+    return _insert_draft_mark(block_text, markers[-1])
+
+
+def _insert_draft_mark(text: str, marker: re.Match[str]) -> str:
+    at = marker.end("classes")
+    return text if DRAFT_MARK in marker["classes"] else text[:at] + DRAFT_MARK + text[at:]
 
 
 def build_draft_edit(parsed: ParsedDocument, block: BlockRef) -> TextEdit:
@@ -274,18 +293,30 @@ def build_draft_edit(parsed: ParsedDocument, block: BlockRef) -> TextEdit:
     return TextEdit(at, at, DRAFT_MARK)
 
 
+def build_number_edit(parsed: ParsedDocument, block: BlockRef, *, is_unnumbered: bool) -> TextEdit:
+    """원문에 있는 제목의 번호 없음 표시를 달거나 떼는 고침 — 표지 안만 고쳐 제목의 글도, 초안 표시도 그대로다."""
+    if block.marker is None or block.id is None or block.kind != "heading" or block.is_unnumbered is is_unnumbered:
+        raise ValueError("only a heading whose marker says otherwise can be switched")
+    mark = _find_mark(parsed, block, NO_NUMBER_MARK)
+    if mark is not None:
+        return TextEdit(*mark, "")
+    at = parsed.source.index(block.id, *block.marker) + len(block.id)
+    return TextEdit(at, at, NO_NUMBER_MARK)
+
+
 def build_confirm_edits(parsed: ParsedDocument, block_ids: Set[str] | None = None) -> list[TextEdit]:
     """초안 표시를 지우는 고침(확인) — block_ids가 None이면 모두, 아니면 사람이 확인한 블록만."""
     drafts = (block for block in parsed.blocks if block.is_draft and (block_ids is None or block.id in block_ids))
     return [TextEdit(*mark, "") for block in drafts for mark in find_draft_marks(parsed, block)]
 
 
-def _format_marker(block_id: str, block: BlockRef) -> str:
-    return "{#" + block_id + (DRAFT_MARK if block.is_draft else "") + "}"
+def format_marker(block_id: str, *, is_draft: bool = False, is_unnumbered: bool = False) -> str:
+    """표지 글자 — 표지를 새로 적는 곳은 모두 이것으로. 손으로 이으면 표시가 하나 늘 때마다 그곳에서 사라진다."""
+    return "{#" + block_id + (NO_NUMBER_MARK if is_unnumbered else "") + (DRAFT_MARK if is_draft else "") + "}"
 
 
 def _build_insert(parsed: ParsedDocument, block: BlockRef, new_id: str) -> TextEdit:
-    marker = _format_marker(new_id, block)
+    marker = format_marker(new_id, is_draft=block.is_draft, is_unnumbered=block.is_unnumbered)
     if block.kind in ("table", "fence"):
         head = HEAD_RE.match(parsed.lines[block.line_start])
         at = parsed.line_starts[block.line_start]
@@ -304,7 +335,7 @@ def _build_renew(parsed: ParsedDocument, block: BlockRef, new_id: str) -> TextEd
     if block.marker is None or block.id is None:
         raise ValueError("a block without a marker cannot be renewed")
     at = parsed.source.index("{#" + block.id, *block.marker)
-    return TextEdit(at, parsed.source.index("}", at) + 1, _format_marker(new_id, block))
+    return TextEdit(at, parsed.source.index("}", at) + 1, format_marker(new_id, is_draft=block.is_draft, is_unnumbered=block.is_unnumbered))
 
 
 def apply_edits(source: str, edits: Sequence[TextEdit]) -> str:

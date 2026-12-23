@@ -24,7 +24,7 @@ dept: ""
 
 # 부록 (Appendices) {#b-0004}
 
-# Appendix 1. 장비 사양 (Equipment Specification) {#b-0005}
+# Appendix 1. 장비 사양 (Equipment Specification) {#b-0005 .no-number}
 
 1. 합성 광도계 {#b-0006}
 

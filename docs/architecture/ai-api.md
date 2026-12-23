@@ -3,13 +3,13 @@
 6단계의 backend(`app/ai/` · `app/pairs/`)와 화면(`frontend/src/lib/api-ai.ts`)이 함께 보는 계약. 결정은 계획의 D71~D85, 판정은 모두 서버가 하고 화면은 서버가 보낸 칸만 그린다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
 
 - **모델은 사내 것뿐이고 사람이 누를 때만 부른다.** 저절로 도는 번역 · 확인은 없다. AI가 꺼져도(또는 답하지 않아도) 저장 · 검토 · 초안 확인과 버리기 · PDF · 얼림은 그대로 돈다.
-- 읽기는 로그인한 누구나(D10). 초안 만들기 · 확인 · 버리기는 **그 언어 원문의 작성자**, 번역 확인 · 문제없음은 그 판 원문의 작성자 중 하나나 관리자, 모두 초안 판에서만.
+- 읽기는 로그인한 누구나(D10). 초안 만들기 · 확인 · 버리기는 **그 언어 원문의 작성자**, 번역 확인 · 문제없음 · 점검 보고서의 도움은 그 판 원문의 작성자 중 하나나 관리자, 모두 초안 판에서만.
 - 시각은 ISO 8601(KST). 원문 글 · 프롬프트 · 답 · 토큰 · 모델 주소는 로그에 남기지 않는다 — 기능 · 모델 이름 · 걸린 시간 · 수 · 까닭 코드만.
 - 거절은 `{"detail": {"code": …, …}}` — 문구는 `rule.<code>`(까닭이 있으면 `rule.<code>.<reason>`).
 
 ## 표지
 
-원문의 블록 표지 안에 산다: `{#b-x7k2 .ai-draft}` — AI가 쓰고 사람이 아직 확인하지 않은 블록(D73). 이 클래스 하나만 받고 다른 클래스가 든 것은 지금처럼 글로 본다. 표시는 사람이 **확인**할 때만 지워진다(글을 고쳐도 남는다 — 낱말 하나를 고친 것이 문단을 다 읽었다는 뜻은 아니다). 표시가 남은 판은 얼리지 못한다(`ai_draft`, 막음). 미리보기는 점선과 "AI" 꼬리표, PDF에는 찍히지 않는다.
+원문의 블록 표지 안에 산다: `{#b-x7k2 .ai-draft}` — AI가 쓰고 사람이 아직 확인하지 않은 블록(D73). 표지가 받는 클래스는 이것과 제목의 `.no-number`(번호 없음, 설계 S9) 둘뿐이고 — 함께 있으면 차례는 상관없다 — 다른 클래스가 든 것은 글로 본다. 초안을 넣고 확인하고 버려도 `.no-number`는 그대로다. 표시는 사람이 **확인**할 때만 지워진다(글을 고쳐도 남는다 — 낱말 하나를 고친 것이 문단을 다 읽었다는 뜻은 아니다). 표시가 남은 판은 얼리지 못한다(`ai_draft`, 막음). 미리보기는 점선과 "AI" 꼬리표, PDF에는 찍히지 않는다.
 
 표시는 표지가 아니라 **글을 따라간다.** 편집하다 표지가 글에서 떨어지면(가르기 · 글만 잘라 옮기기 · 되돌리기) 저장이 앞에 저장된 글과 견줘 그 글에 표시를 다시 단다 — 그래서 저장의 답(`id_edits`)에 표시가 들 수 있고, 원문을 쓰는 길은 모두 `write_source`를 지나며 답의 원문을 쓴다. 같은 표지가 표시 없이 남은 블록은 사람이 확인하거나 버린 것으로 본다.
 
@@ -52,6 +52,29 @@ interface PairSuspect {
   dismissed_at: string | null;                        // 닫은 때(ISO, KST)
 }
 
+interface ReportHelp {                                // POST /api/ai/revisions/{id}/report — 제안만 한다. 아래 "점검 보고서의 도움"
+  summary: { ko: string; en: string } | null;         // 어디에 어떤 할 일이 몰려 있는지 한두 문장
+  fixes: ReportFix[];                                 // 열둘까지, 문단마다 하나
+  terms: ReportTerm[];                                // 여섯까지
+  failed: "timeout" | "refused" | "bad_reply" | null; // 두 물음 가운데 하나를 못 받은 까닭 — 나머지는 들어 있다
+}
+
+interface ReportFix {
+  block_id: string;
+  lang: DocLang;                                      // 고칠 쪽
+  hash: string;                                       // 물을 때의 두 글 — 그 뒤 바뀌었으면 조각 고치기가 쓰지 않는다
+  partner_hash: string;
+  note: { ko: string; en: string };                   // 까닭 한 문장 — 글로만 그린다. 모델이 그 언어로 쓰지 않았으면 ""
+  before: string[];                                   // 그 쪽 문단의 글 조각 모두(지금 글)
+  texts: string[];                                    // 고친 뒤의 조각 모두 — PUT /api/revisions/{id}/sources/{lang}/blocks/{block_id}/pieces에 그대로 보낸다
+}
+
+interface ReportTerm {
+  ko: string;
+  en: string[];                                       // 이 문서에서 쓴 영어 이름들, 많이 쓴 것부터
+  places: { block_id: string; en: string; number: string }[];   // 그 용어가 선 문단과 거기서 쓴 이름, 조항 번호 — 스물까지
+}
+
 // GET /api/revisions/{id}/pairs의 행(PairRow)에 더하는 칸
 interface PairRowAi {
   chapter: string | null;                             // 이 행이 든 장 제목의 블록 표지 — 바로 위 1단계 제목, 장 제목 행은 제 자신. 머리 행과 첫 장 앞은 null. "이 장 확인"
@@ -67,6 +90,7 @@ interface PairRowAi {
 | `GET /api/ai/revisions/{id}` | | `AiState` | |
 | `POST /api/ai/revisions/{id}/draft` | `{lang, block_ids: string[], run: string}` — 한 묶음(서버가 나눠 준 것). 같은 `run`(화면이 만든 임의 글, 40자까지)의 첫 쓰기만 저장 기록 `ai_draft`(바꾸기 전 글)를 남긴다 | `AiRunResult` | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason: timeout \| refused \| bad_reply}` 503 · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403 |
 | `POST /api/ai/revisions/{id}/check` | `{block_ids: string[]}` — `state.check.batches`의 한 묶음(20개까지) | `AiRunResult` — `failed`의 까닭은 `no_reply`(답에 없어 안 본 채) · `changed`(그사이 글이 바뀌었거나 이제 물을 짝이 아님) · `too_long`(짝 하나가 8,000자를 넘음)뿐. 묻는 사이 판이 얼면 결과는 남기고 답은 `revision_not_draft` | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason}` 503 · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_allowed` 403(그 판 원문의 작성자도 관리자도 아님) |
+| `POST /api/ai/revisions/{id}/report` | | `ReportHelp` — 아무것도 쓰지 않는다 | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason}` 503(물은 것이 모두 안 됐을 때만) · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_allowed` 403 |
 | `PATCH /api/ai/pair-checks/{id}` | `{dismissed: boolean}` — `suspect.id` | `{rows: PairRow[], state: AiState}` — 그 의심이 선 행 모두 | `pair_check_not_found` 404(없거나 의심이 아닌 줄) · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_allowed` 403. **AI가 꺼져도 된다** |
 | `POST /api/revisions/{id}/sources/{lang}/drafts` | `{action: "confirm" \| "discard", blocks: {block_id, hash, partner_hash}[]}` — 화면에서 나란히 본 두 글의 해시(행의 두 칸에 있다), 2,000개까지. `partner_hash`는 다른 언어의 칸, 그 칸이 `null`이면 `null` — **빠뜨리면 422** | `{rows: PairRow[], changed: string[], state: AiState}` — 그사이 바뀐 블록은 건너뛰고 `changed`에. rows는 보낸 블록 모두의 지금 행(건너뛴 것도, 지워진 블록은 빠진다) | `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403. **AI가 꺼져도 된다** |
 | `GET /api/admin/ai` | | `{is_on, problems: string[], models: {name, last_ok_at, last_failed_at, last_code}[], days: 30, uses: {feature, calls, items, failed: {[reason]: number}, median_ms, tokens}[]}` | `not_admin` 403 |
@@ -91,6 +115,15 @@ interface PairRowAi {
 - **닫기 · 되돌리기**는 그 판(문서의 마지막 판, 초안)의 원문 작성자 중 하나나 관리자가 한다. 얼린 · 발행된 판에서는 새로 닫을 수 없다(읽기만). 이미 닫힌 것을 또 닫아도 처음 닫은 사람 · 때가 남는다. 글이 같은 짝이 여러 블록이면 한 번의 닫기가 그 블록들에 모두 선다(`rows`가 모두 온다).
 - 모델이 말한 다른 낱말(`en` · `ko`)이 그 글에 없으면 낱말만 빈 글로 버리고 의심은 남는다. 까닭 글(`note_en` · `note_ko`)은 HTML · 링크 · 보이지 않는 글자를 걷고 300자에서 자른 글로만 온다.
 - 답의 열쇠가 모르는 것이거나 겹치거나, 말한 낱말이 제 짝의 글에 없고 빠진 열쇠가 있거나 다른 짝의 글에 있으면(판정이 한 칸 밀린 답) 그 답을 하나도 쓰지 않고 새 열쇠로 모두 한 번 더 묻는다. 그래도 그러면 모두 `no_reply`다. 답에 빠진 짝은 `no_reply`로 안 본 채 남아 다시 누르면 다시 묻는다.
+
+## 점검 보고서의 도움 (설계 §15 S16)
+
+- **사람이 누를 때만 묻고 제안만 한다.** 넣는 것은 사람이 조각 고치기(`PUT …/pieces`)로 하고, 거기서 두 글의 해시와 문서의 짜임을 다시 본다. 관리 화면의 사용량에는 물음마다 한 줄 — `report` · `report_terms`.
+- 물음은 둘이고 차례로 묻는다(한 사람의 한 번이 사내 모델의 자리를 하나만 쓴다). 첫째는 요약과 수정안(`prompts/correct.md`), 둘째는 용어(`prompts/terms.md`)다. 요청 전체는 240초이고, 첫째가 늦어도 둘째를 물을 시간(80초)은 남겨 둔다. **하나가 안 되면** 그 까닭을 `failed`에 적고 나머지를 준다. 첫 물음의 차례가 오지 않으면 `ai_busy`다.
+- **수정안은 앱이 얹어 본 것만 온다.** 보내는 것은 `pair_numbers` · `pair_units` · 닫지 않은 의심에서 고른 조각 24개까지(종류를 번갈아)와 같은 장에서 그 값이 선 다른 문단 셋까지다. 모델은 어느 쪽을 고칠지와 그 조각의 새 글을 말하고(모르면 `none`), 앱은 초안과 같은 확인(표시 · 아이콘 · 링크 · 언어 · 길이)을 지난 글을 그 자리에 넣어 그 행의 짝 검사를 다시 돌린다(문서 안 링크는 두 언어의 이름표가 적힌 그대로 오간다 — 옮기는 것이 아니라 그 언어의 글을 고치는 것이라 번호로 바꾸지 않는다) — 알린 문제가 사라지고 새 문제가 없을 때만 싣는다. 의심은 글이 조금만 바뀌어도 사라지니, 모델이 짚었던 그 낱말이 없어졌는지로 본다. 표의 두 칸이 틀렸으면 둘을 함께 고친 것이 수정안 하나다.
+- **요약은 보낸 데이터에 있는 수만 말할 때 온다** — 없는 장이나 수를 말하면 `null`이다.
+- **용어는 문서에 정말 있는 것만 온다** — 한국어 용어가 짝 둘 이상에 서고(조사는 떼고 본다), 영어 이름마다 그 용어가 든 짝의 영어에 있고, 그런 이름이 둘 이상일 때. 단수와 복수 · 대소문자만 다른 것은 한 이름이고, 더 긴 이름 속에 든 것은 세지 않는다. 묻는 짝은 짧은 글(언어마다 200자)로 8,000자까지이며, 긴 문서에서는 옮긴 말이 갈린 듯한 낱말이 든 것부터 고른다. `places`는 묻지 않은 짝까지 문서 전체에서 찾는다.
+- 남은 것이 하나도 없는 보고서는 첫 물음을, 짝이 둘이 안 되는 문서는 둘째 물음을 하지 않는다.
 
 ## 규칙
 

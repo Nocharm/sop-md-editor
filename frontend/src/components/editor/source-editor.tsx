@@ -31,7 +31,7 @@ import { documentLookExtension } from "@/lib/cm-document-look";
 import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { frontMatterExtension } from "@/lib/cm-front-matter";
-import { blockMarkerExtension } from "@/lib/cm-markers";
+import { blockMarkerExtension, toggleHeadingNumber } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
@@ -41,7 +41,7 @@ import type { PickedFile } from "@/lib/picked-file";
 import { formatMessage, useLang, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
-import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
+import { fitTop, pickOtherLang, type RevisionView } from "@/lib/lang-switch-model";
 import { isAnswerLost } from "@/lib/review-errors";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
@@ -91,7 +91,7 @@ const CHECK_FIX_EVENT = "check.fix";
 const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon"]); // 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
-  return [editorSetup, markdown(), EditorView.lineWrapping, documentLookExtension(), blockMarkerExtension(() => formatMessage("editor.draft-tag")), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
+  return [editorSetup, markdown(), EditorView.lineWrapping, documentLookExtension(), blockMarkerExtension((tag) => formatMessage(`editor.tag.${tag}`)), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -218,7 +218,7 @@ interface SourceEditorProps {
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
-  onOpenPairs: (blockId?: string) => void; // 짝 보기 화면으로 — blockId가 있으면 그 문단의 행으로
+  onOpenView: (view: RevisionView, blockId?: string) => void; // 짝 보기 · 점검 보고서 · AI 초안 확인으로 — blockId가 있으면 그 문단으로
   onOpenThread: (lang: DocLang, threadId: number) => void; // 다른 언어 원문의 그 의견으로
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>; // 더한 언어로 — 판을 다시 읽은 뒤에 옮긴다(낡은 판에는 새 원문이 없다)
 }
@@ -238,7 +238,7 @@ export function SourceEditor({
   onRevisionChanged,
   onOpenedNext,
   onOpenSource,
-  onOpenPairs,
+  onOpenView,
   onOpenThread,
   onLanguageAdded,
 }: SourceEditorProps) {
@@ -429,8 +429,8 @@ export function SourceEditor({
 
   // 언어 탭 · Alt+L — 짝 보기는 저장 뒤 그 화면으로, 언어는 커서 줄의 짝 줄(서버)을 같은 높이로
   function handleSelectTab(target: LangTabTarget) {
-    if (target === "pairs") {
-      void runSwitch(async () => onOpenPairs());
+    if (target === "pairs" || target === "report") {
+      void runSwitch(async () => onOpenView(target));
       return;
     }
     void runSwitch(async () => {
@@ -525,6 +525,16 @@ export function SourceEditor({
   }
 
   // 넣기 막대와 / 메뉴가 함께 쓴다 — slash는 / 메뉴에서 지울 "/…"
+  // 커서가 제목에 있으면 그 제목의 번호를 켜고 끄고, 아니면 번호 없는 새 제목을 넣는다
+  function handleUnnumbered() {
+    if (!view || isLocked) return;
+    if (!toggleHeadingNumber(view)) {
+      dispatchInsertion(view, "heading", { level: 1 });
+      toggleHeadingNumber(view);
+    }
+    view.focus();
+  }
+
   function runInsert(targetView: EditorView, item: InsertItem, slash?: { from: number; to: number }) {
     if (targetView.state.readOnly) {
       setInsertNote({ kind: "readonly" });
@@ -712,6 +722,7 @@ export function SourceEditor({
             onInsert={(item) => {
               if (view) runInsert(view, item);
             }}
+            onUnnumbered={handleUnnumbered}
           />
         ) : (
           readOnlyNote
@@ -748,7 +759,7 @@ export function SourceEditor({
       >
         <div className={`flex min-h-0 min-w-0 flex-col gap-2 ${isComparing ? "invisible [grid-area:1/1]" : ""}`}>
           {/* 오른쪽 칸 머리와 같은 높이 — 두 칸의 위 끝이 나란해야 굴림 맞춘 줄이 나란히 선다 */}
-          {isSideShown ? <p className="flex h-7 items-center text-xs text-ink-3">{t("editor.source")}</p> : null}
+          {isSideShown ? <p className="flex h-7 items-center text-xs text-ink-3">{t(isWritable ? "editor.source" : "editor.source-read")}</p> : null}
           <div className="min-h-0 flex-1">
             <CodeMirrorPane
               initial={source.source}
@@ -791,7 +802,7 @@ export function SourceEditor({
         canFix={!isLocked}
         onSelect={(issue) => moveCursorToLine(issue.line)}
         onFix={handleFix}
-        onOpenPairs={revision.sources.length > 1 ? (blockId) => void runSwitch(async () => onOpenPairs(blockId)) : null}
+        onOpenView={revision.sources.length > 1 ? (view, blockId) => void runSwitch(async () => onOpenView(view, blockId)) : null}
       />
       {roundDialog && overview ? (
         <RoundDialog

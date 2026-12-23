@@ -144,6 +144,15 @@ def test_the_label_follows_a_clause_that_got_another_number() -> None:
     assert list_notes(draft) == [("reference_linked", "3.4항", 1)] and "clause_renumbered" in list_codes(draft)
 
 
+def test_a_title_without_a_number_can_be_a_target() -> None:
+    """부록처럼 번호 없이 들여온 제목 — 이름표는 Word의 글 그대로다."""
+    titles = f.p("1 목적", "Heading1") + para(mark("_RefA", f.run("부록. 점검표")), ppr='<w:pStyle w:val="Heading1"/>') + para(mark("_Ref2", f.run("3 절차")), ppr='<w:pStyle w:val="Heading1"/>')
+    draft = convert_body(titles + para(anchor("_RefA", "부록. 점검표"), " · ", anchor("_RefA", "1 부록"), " · ", anchor("_Ref2", "3 절차")))
+
+    assert "# 부록. 점검표 {.no-number}" in read_body(draft)
+    assert read_links(draft) == [("부록. 점검표", "부록. 점검표"), ("1 부록", "부록. 점검표"), ("2 절차", "절차")]
+
+
 def test_links_stay_inside_their_language() -> None:
     ko = [f.numbered("목적", CLAUSE), para("이 절차는 저울 사용을 정한다."), f.numbered("절차", CLAUSE), para(mark("_K", f.run("저울을 준비한다."))), para("다시 ", anchor("_K", "준비"), "하고 ", anchor("_E", "영문"), "을 본다.")]
     en = [f.numbered("Purpose", EN_CLAUSE), para("This procedure defines the use of the balance."), f.numbered("Procedure", EN_CLAUSE), para(mark("_E", f.run("Prepare the balance."))), para("Do ", anchor("_E", "the preparation"), " again and see ", anchor("_K", "the Korean text"), ".")]

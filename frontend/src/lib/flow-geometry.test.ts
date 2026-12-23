@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CELL_HEIGHT, CELL_WIDTH, COLUMN_STEP, drawGraph, makeBox, makeGraph, ROW_STEP } from "@/test-utils/flow-fixtures";
 
 import type { FlowDrawing, FlowPoint } from "./api-flowchart";
-import { buildStraightArrow, computeRevealView, computeStartView, findArrowMiddle, findCenter, findDropSpot, hasPoint, measureDropMark } from "./flow-geometry";
+import { buildStraightArrow, computeRevealView, computeStartView, findArrowMiddle, findCenter, findDropSpot, findToolsSide, hasPoint, measureDropMark } from "./flow-geometry";
 
 /** 두 행 두 열 — 칸 (1,1) · (2,2)에 상자. 행 2~24 · 42~64, 열 2~90 · 116~204 */
 function drawTwoByTwo(): FlowDrawing {
@@ -110,6 +110,19 @@ describe("views", () => {
     const line = { points: [[0, 0], [10, 0], [10, 30]] as [number, number][], head: [], label: null };
     expect(findArrowMiddle(line)).toEqual([10, 10]);
     expect(findArrowMiddle({ ...line, label: { x: 2, y: 4, w: 20, h: 10, lines: [] } })).toEqual([12, 9]);
+  });
+
+  it("puts the tools of the picked box where they cover no other box", () => {
+    const view = { x: 0, y: 0, zoom: 1 };
+    const box = { x: 300, y: 200, w: 88, h: 22 };
+    const [above, below, right, left] = [{ ...box, y: 140 }, { ...box, y: 260 }, { ...box, x: 460 }, { ...box, x: 140 }];
+    const findSide = (...others: (typeof box)[]) => findToolsSide(box, others, view, pane);
+    expect([findSide(), findSide(below), findSide(above, below), findSide(above, below, right)]).toEqual(["top", "top", "right", "left"]);
+    expect(findSide(above, right, left)).toBe("bottom");
+    expect(findSide(above, below, right, left)).toBe("top"); // 덮지 않을 쪽이 없다
+    expect(findToolsSide({ ...box, y: 40 }, [], view, pane)).toBe("right"); // 위에 자리가 없다
+    expect(findToolsSide({ ...box, x: 600, y: 200 }, [{ ...above, x: 600 }], view, pane)).toBe("left"); // 오른쪽은 칸 밖
+    expect(findToolsSide(box, [above], { ...view, zoom: 2 }, { width: 2000, height: 2000 })).toBe("top"); // 확대하면 사이가 벌어져 도구가 들어간다
   });
 
   it("knows whether a point is on a box", () => {

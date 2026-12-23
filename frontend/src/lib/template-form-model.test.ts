@@ -42,6 +42,16 @@ describe("template form", () => {
     expect(buildTemplateContent(readTemplateForm(CONTENT))).toEqual(CONTENT);
   });
 
+  it("keeps headings the rules do not name, before the chapters or after them", () => {
+    const part = "# 작업 지시 {#b-instr .no-number}";
+    const bare: TemplateContent = { rules: { ...CONTENT.rules, sections: { severity: "block", items: [] } }, skeleton: { en: "---\ntype: WI\n---\n\n# Instruction\n", ko: `---\ntype: WI\n---\n\n${part}\n\n손을 씻는다.\n` } };
+    expect(buildTemplateContent(readTemplateForm(bare))).toEqual(bare);
+    const mixed = { ...CONTENT, skeleton: { en: CONTENT.skeleton.en, ko: `${part}\n\n# 목적\n\n# 적용 범위\n\n# 붙임\n\n- 양식\n` } };
+    const form = readTemplateForm(mixed);
+    expect(buildTemplateContent(form)).toEqual(mixed);
+    expect(readSkeleton(buildTemplateContent(moveChapter(form, form.chapters[1].id, 0)), "ko")).toBe(`${part}\n\n# 적용 범위\n\n# 목적\n\n# 붙임\n\n- 양식\n`);
+  });
+
   it("reads an old skeleton with typed numbers and markers, and writes headings without them", () => {
     const form = readTemplateForm({ ...CONTENT, skeleton: { en: "# 1 Purpose {#b-0001}\n\n# 2. Scope\n", ko: "# 1 목적\n" } });
     const built = buildTemplateContent(form);

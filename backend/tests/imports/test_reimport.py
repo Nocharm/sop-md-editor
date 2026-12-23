@@ -113,6 +113,28 @@ def test_before_the_check_is_finished_the_same_draft_takes_the_new_word(client: 
     )  # fmt: skip
 
 
+def test_a_title_has_a_number_or_none_as_word_has_it_after_another_import_too(client: TestClient) -> None:
+    """부록에는 번호가 없다 — 표시는 표지와 함께 이어지고, 그 사이 앱에서 켠 번호는 고친 글처럼 Word의 것으로 돌아간다."""
+
+    def read_titles() -> list[str]:
+        sources = [get_source(client, ids, "qa.member", lang)["source"] for lang in ("ko", "en")]
+        return [line for source in sources for line in source.split("\n") if line.startswith(("# 부록", "# Appendix"))]
+
+    appendix = [f.p("부록 1. 점검표", "Heading1") + f.p("아래를 본다."), f.p("Appendix 1. Checklist", "Heading1") + f.p("See below.")]
+    _, ids = make_imported(client, build_two_language_docx(*appendix))
+    imported = read_titles()
+    for lang in ("ko", "en"):
+        source = get_source(client, ids, "qa.member", lang)
+        assert put_source(client, ids, "qa.member", source["source"].replace(" .no-number", ""), base=source["version"], lang=lang).status_code == 200
+    switched = read_titles()
+
+    assert apply(client, read_reimport(client, ids, build_two_language_docx(*appendix, changes={"30분 동안": "60분 동안", "for 30 minutes": "for 60 minutes"}))).status_code == 200
+
+    assert [line.split(" ", 4)[-1].endswith(" .no-number}") for line in imported] == [True, True] and not any("no-number" in line for line in switched)
+    assert read_titles() == imported  # 같은 표지에 같은 표시
+    assert list_pair_blocks(client, ids) == []
+
+
 def test_the_new_word_must_be_compared_again_and_the_old_one_stays_until_publishing(client: TestClient) -> None:
     """갈음된 Word도 저장 기록으로 되돌리면 다시 견줄 것이라 남기고, 발행할 때 그 문서의 것을 모두 지운다."""
     view, ids = make_imported(client)

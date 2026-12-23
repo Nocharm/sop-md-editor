@@ -412,6 +412,30 @@ def test_a_block_whose_edits_cannot_be_put_in_does_not_take_the_others_with_it(m
 # --- 버리기 ------------------------------------------------------------------------------------------------------------------------
 
 
+PART = "# 작업 지시 {#b-0001 .no-number}\n\n칭량한다. {#b-0002}\n"
+
+
+@pytest.mark.parametrize("start", [PART, ""], ids=["copy", "empty"])
+def test_a_title_keeps_that_it_has_no_number_when_it_is_drafted_and_discarded(start: str) -> None:
+    mine, other = make_side("en", start), make_side("ko", PART)
+
+    plan = insert_all(mine, other)
+    side, kept = discard_drafts(plan.side, other, list(plan.inserted))
+
+    assert plan.refused == () and "# word word {#b-0001 .no-number .ai-draft}\n" in plan.side.parsed.source and list_blocking(plan.side, other) == []
+    assert kept == [] and "# 작업 지시 {#b-0001 .no-number}\n" in side.parsed.source
+
+
+def test_a_discarded_title_is_a_copy_down_to_its_number() -> None:
+    """The person switched the number on after the draft — the copy of the other language has none."""
+    other = make_side("ko", "# 작업 지시 {#b-0001 .no-number}\n")
+    mine = make_side("en", "# Instruction {#b-0001 .ai-draft}\n")
+
+    side, kept = discard_drafts(mine, other, ["b-0001"])
+
+    assert kept == [] and side.parsed.source.endswith("# 작업 지시 {#b-0001 .no-number}\n")
+
+
 @pytest.mark.parametrize("start", [RICH_KO, ""], ids=["copy", "empty"])
 def test_a_discarded_draft_is_the_copy_again_without_the_mark(start: str) -> None:
     mine, other = make_side("en", start), make_side("ko", RICH_KO)

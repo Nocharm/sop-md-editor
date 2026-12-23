@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useMemo, useRef, type FormEvent, type MouseEvent, type RefObject } from "react";
 
+import { DiffText } from "@/components/diff-text";
 import { Button, buttonClass } from "@/components/ui/button";
 import type { ThreadAction, ThreadMessage, ThreadOrigin, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
@@ -21,7 +22,6 @@ import {
   readUnsentText,
   toSingleLine,
   type CardWork,
-  type DiffOp,
   type ThreadRequest,
 } from "@/lib/review-model";
 import { isFocusFree } from "@/lib/use-focus-move";
@@ -30,11 +30,6 @@ import { useKstToday } from "@/lib/use-kst-today";
 import { MessageItem } from "./message-item";
 import { UnsentNote } from "./unsent-note";
 
-const DIFF_CLASS: Record<Exclude<DiffOp, "same">, string> = {
-  // 옅은 바탕 + 낱말 사이 간격 — 바탕이 없으면 "방법을절차를"처럼 지움과 더함이 한 낱말로 붙어 읽힌다
-  del: "mx-0.5 rounded-sm bg-diff-del-bg px-0.5 text-danger line-through",
-  ins: "mx-0.5 rounded-sm bg-diff-ins-bg px-0.5 text-status-published-ink underline", // 비교 화면과 같은 더함 색 — 포인트 색은 사람마다 바뀌어 지움과 헷갈린다
-};
 const TAG_CLASS = "inline-flex h-5 items-center rounded-md border border-line-2 bg-surface px-1.5 text-xs whitespace-nowrap text-ink-2";
 const NONE: readonly ThreadAction[] = [];
 
@@ -160,19 +155,7 @@ export function ThreadCard({
   const place = isFollowUp ? (
     thread.origin ? describeOrigin(thread.origin, t) : null
   ) : kind === "suggestion" ? (
-    pieces.map((piece, index) =>
-      piece.op === "same" ? (
-        <span key={index}>{piece.text}</span>
-      ) : piece.op === "del" ? (
-        <del key={index} className={DIFF_CLASS.del}>
-          {piece.text}
-        </del>
-      ) : (
-        <ins key={index} className={DIFF_CLASS.ins}>
-          {piece.text}
-        </ins>
-      ),
-    )
+    <DiffText pieces={pieces} />
   ) : (
     quote || t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")
   );

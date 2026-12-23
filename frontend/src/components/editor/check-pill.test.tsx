@@ -16,7 +16,7 @@ function makeIssue(code: string, severity: Issue["severity"], line: number): Iss
 const CHECKS = [makeIssue("why_outside_list", "warn", 0), makeIssue("code_fence", "block", 2), makeIssue("why_outside_list", "warn", 4)];
 
 async function mountPill(checks: Issue[] = CHECKS) {
-  const handlers = { onSelect: vi.fn(), onFix: vi.fn(), onOpenPairs: vi.fn() };
+  const handlers = { onSelect: vi.fn(), onFix: vi.fn(), onOpenView: vi.fn() };
   await renderUi(<CheckPill checks={checks} canFix {...handlers} />);
   return handlers;
 }
@@ -129,7 +129,7 @@ describe("CheckPill", () => {
     function Host() {
       const [checks, setChecks] = useState<Issue[]>([lossy]);
       refresh = setChecks;
-      return <CheckPill checks={checks} canFix onSelect={() => {}} onFix={onFix} onOpenPairs={null} />;
+      return <CheckPill checks={checks} canFix onSelect={() => {}} onFix={onFix} onOpenView={null} />;
     }
     await renderUi(<Host />);
     await clickTestId("check-pill");
@@ -144,24 +144,24 @@ describe("CheckPill", () => {
 
   it("leads to the first AI draft in the side-by-side view, with how many there are", async () => {
     const drafts = [4, 9].map((line) => ({ ...makeIssue("ai_draft", "block", line), block_id: `b-line${line}` }));
-    const { onOpenPairs } = await mountPill([...CHECKS, ...drafts]);
+    const { onOpenView } = await mountPill([...CHECKS, ...drafts]);
     await clickTestId("check-pill");
-    expect(readTestId("check-open-pairs")).toBe("See side by side (2)");
-    await clickTestId("check-open-pairs");
-    expect(onOpenPairs).toHaveBeenCalledExactlyOnceWith("b-line4");
+    expect(readTestId("check-open-drafts")).toBe("Confirm 2 AI drafts");
+    await clickTestId("check-open-drafts");
+    expect(onOpenView).toHaveBeenCalledExactlyOnceWith("drafts", "b-line4");
   });
 
   it("offers no way there without a draft, or without a second language", async () => {
     await mountPill();
     await clickTestId("check-pill");
-    expect(hasTestId("check-open-pairs")).toBe(false);
+    expect(hasTestId("check-open-drafts")).toBe(false);
   });
 
   it("offers no way there when the revision has one language", async () => {
     const draft = { ...makeIssue("ai_draft", "block", 4), block_id: "b-line4" }; // 표지를 손으로 붙여 넣은 글
-    await renderUi(<CheckPill checks={[draft]} canFix onSelect={() => {}} onFix={() => {}} onOpenPairs={null} />);
+    await renderUi(<CheckPill checks={[draft]} canFix onSelect={() => {}} onFix={() => {}} onOpenView={null} />);
     await clickTestId("check-pill");
-    expect(hasTestId("check-open-pairs")).toBe(false);
+    expect(hasTestId("check-open-drafts")).toBe(false);
   });
 
   it("caps the panel height and scrolls inside it", async () => {
@@ -203,6 +203,6 @@ describe("CheckPill — AI suspicions", () => {
     expect(readTestId("check-item-1")).toContain("Do not / 한다");
     expect(hasTestId("check-fix-1")).toBe(false); // 고칠 글이 없다 — 닫는 것은 짝 보기에서
     await clickTestId("check-open-pairs-1");
-    expect(handlers.onOpenPairs).toHaveBeenCalledWith("b-1");
+    expect(handlers.onOpenView).toHaveBeenCalledWith("pairs", "b-1");
   });
 });

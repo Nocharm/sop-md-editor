@@ -177,15 +177,15 @@ describe("RevisionEditorPage — languages", () => {
     expect(navigation.push).toHaveBeenCalledWith("/documents/9/revisions/7/pairs");
   });
 
-  it("opens the side-by-side view at the AI draft the checks lead to", async () => {
+  it("opens the draft screen at the AI draft the checks lead to", async () => {
     const draft = { code: "ai_draft", severity: "block", line: 0, args: {}, block_id: "b-x7k2", fix: [] };
     stubPage({ [REVISION]: () => json(200, makeRevision(["ko", "en"], [])), [PREVIEW]: () => json(200, { html: "", checks: [draft], blocks: [] }) });
     await renderUi(<RevisionEditorPage />);
 
     await clickTestId("check-pill");
-    await clickTestId("check-open-pairs");
+    await clickTestId("check-open-drafts");
 
-    expect(navigation.push).toHaveBeenCalledWith("/documents/9/revisions/7/pairs?block=b-x7k2");
+    expect(navigation.push).toHaveBeenCalledWith("/documents/9/revisions/7/drafts?block=b-x7k2");
   });
 
   it("opens the line of the address at the height it gives", async () => {

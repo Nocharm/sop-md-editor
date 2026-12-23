@@ -13,13 +13,13 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
-from app.dialect import DRAFT_MARK, ParsedDocument, TextEdit, apply_edits, new_block_id
+from app.dialect import ParsedDocument, TextEdit, apply_edits, format_marker, new_block_id
 from app.dialect.links import retarget_links
 from app.dialect.types import BLOCK_ID_PATTERN
 from app.pairs import PairBlock, PairSide
 
 ASSET_NAME_RE = re.compile(r"\(asset:(a-[a-z0-9]{8})\)")
-_TARGET_RE = re.compile(rf"#({BLOCK_ID_PATTERN})")  # PairBlock.unnumbered에서 이름표의 번호가 있던 자리
+_TARGET_RE = re.compile(rf"#({BLOCK_ID_PATTERN})")  # PairBlock.addressed에서 이름표의 번호가 있던 자리
 LANG_ORDER = ("ko", "en")  # 두 언어가 서로 다른 앞 블록을 가리키면 국문을 따른다
 MAX_ORDER_CELLS = 250_000  # 되풀이되는 글의 차례를 맞출 표의 칸 수 — 넘으면(같은 글이 수백 번 이어짐) 앞에서부터 짝짓는다. 늘리면 그런 문서에서 이벤트 루프 밖의 스레드가 오래 돈다
 
@@ -145,7 +145,8 @@ def _redraw_clashes(new: Mapping[str, PairSide], old: Mapping[str, PairSide], na
 
 
 def rename_blocks(parsed: ParsedDocument, lang: str, inherited: Inherited) -> str:
-    """원문의 표지를 표대로 바꾼다 — 그 표지로 가는 문서 안 링크도 함께, 확인하지 않은 AI 초안과 같은 글이면 표시까지(표시는 얼림을 막는다). 블록의 글 · 줄 수는 그대로다."""
+    """원문의 표지를 표대로 바꾼다 — 그 표지로 가는 문서 안 링크도 함께, 확인하지 않은 AI 초안과 같은 글이면 표시까지(표시는 얼림을 막는다). 번호 없음 표시는 새로 읽은 Word의 것을
+    지킨다: 앞 원문의 것을 물려받으면 읽을 때 견준 번호(clause_renumbered)와 달라진다. 블록의 글 · 줄 수는 그대로다."""
     drafts = inherited.drafts.get(lang, frozenset())
     edits: list[TextEdit] = retarget_links(parsed, inherited.names.get(lang, {}))
     for block in parsed.blocks:
@@ -155,7 +156,7 @@ def rename_blocks(parsed: ParsedDocument, lang: str, inherited: Inherited) -> st
         if name == block.id and block.id not in drafts:
             continue
         at = parsed.source.index("{#" + block.id, *block.marker)
-        edits.append(TextEdit(at, parsed.source.index("}", at) + 1, "{#" + name + (DRAFT_MARK if block.id in drafts else "") + "}"))
+        edits.append(TextEdit(at, parsed.source.index("}", at) + 1, format_marker(name, is_draft=block.id in drafts, is_unnumbered=block.is_unnumbered)))
     return apply_edits(parsed.source, edits)
 
 
@@ -200,7 +201,7 @@ def _list_linked_keys(side: PairSide) -> dict[str, Key]:
         target = side.blocks.get(found[1])
         return f"#{target.plain if target is not None else ''}"
 
-    return {block_id: ("linked", _TARGET_RE.sub(write, block.unnumbered)) for block_id, block in side.blocks.items() if block.unnumbered is not None}
+    return {block_id: ("linked", _TARGET_RE.sub(write, block.addressed)) for block_id, block in side.blocks.items() if block.addressed is not None}
 
 
 def _read_key(parsed: ParsedDocument, block: PairBlock, files: Mapping[str, str]) -> Key | None:

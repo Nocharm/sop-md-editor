@@ -64,11 +64,16 @@ def find_word(word: object, shown: str) -> str:
     cleaned = " ".join(word.split())
     if not cleaned or len(cleaned) > MAX_WORD_CHARS:
         return ""
-    text, at = " ".join(shown.split()), -1
-    while (at := text.find(cleaned, at + 1)) != -1:
-        if not _is_attached(text, at, at + len(cleaned)):
-            return cleaned
-    return ""
+    return cleaned if find_word_span(cleaned, " ".join(shown.split())) is not None else ""
+
+
+def find_word_span(word: str, text: str) -> tuple[int, int] | None:
+    """빈칸을 모은 낱말이 빈칸을 모은 글의 어디에 처음 서는지 — 더 긴 영문자 · 숫자 덩이의 한가운데는 아니다. 점검 보고서가 이것으로 칠한다."""
+    at = -1
+    while (at := text.find(word, at + 1)) != -1:
+        if not _is_attached(text, at, at + len(word)):
+            return at, at + len(word)
+    return None
 
 
 def _is_attached(text: str, start: int, end: int) -> bool:

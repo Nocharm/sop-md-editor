@@ -1,5 +1,5 @@
 r"""블록의 글 조각 — 모델과는 이것만 오간다(D76). 표는 칸 글, 흐름도는 상자 · 화살표 글, 문단 · 제목 · 캡션은 인라인 마크다운 한 줄이다. 조항 번호 · 목록 머리 ·
-상자(:::) · 병합 표시 · 표지 · 상자 id는 조각에 들지 않으니 모델이 무엇을 답해도 그대로다. 문서 안 링크는 아이콘처럼 통째로 한 조각이다 — 이름표를 가리킨 조항의 번호로 바꿔 보내고
+상자(:::) · 병합 표시 · 표지 · 상자 id는 조각에 들지 않으니 모델이 무엇을 답해도 그대로다. 문서 안 링크는 아이콘처럼 통째로 한 조각이다 — 옮길 때는 이름표를 가리킨 조항의 번호로 바꿔 보내고
 ([세척 단계](#b-…) → [5.3.2](#b-…)), 답은 그것을 그대로 돌려줘야 한다. 조각마다 원문 자리가 있어 그 글만 바꿔 쓴다(insert.py).
 순수 — stdlib · app.dialect · 순수한 app.pairs · app.templates.numbering만(tests/ai/test_structure.py가 import를 본다)."""
 
@@ -11,6 +11,7 @@ from typing import Literal
 
 from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.labels import FlowLabel, list_labels
+from app.dialect.link_labels import find_label_number
 from app.dialect.positions import TracedText, trace_block
 from app.dialect.types import BLOCK_ID_PATTERN
 from app.pairs.check import PairBlock, PairSide
@@ -23,7 +24,7 @@ _LINE_KINDS: dict[str, SegmentKind] = {"heading": "heading", "para": "text", "fi
 NUMBER_LINK_RE = re.compile(r"\[[\d.]+\]\(#[^()\[\]\s]*\)")
 # 옮기지 않는 조각 — 아이콘 · 코드 글 · 번호가 이름표인 링크 · 링크 주소 · <br>과 <주소> · 맨 주소. 여는 글자에서 멈추게 해 길이에 비례한다
 _OPAQUE_RE = re.compile(r":icon\[[^\[\]]*\]|`[^`]*`|" + NUMBER_LINK_RE.pattern + r"|\]\([^()\[\]]*\)|<[^<>\s]+>|https?://\S+")
-_DOC_LINK_RE = re.compile(r"`[^`]*`|(?<!\\)\[[^\[\]]*\]\(<?#(?P<target>" + BLOCK_ID_PATTERN + r")>?\)")  # 코드 글 안의 것은 글자다
+_DOC_LINK_RE = re.compile(r"`[^`]*`|(?<!\\)\[(?P<label>[^\[\]]*)\]\(<?#(?P<target>" + BLOCK_ID_PATTERN + r")>?\)")  # 코드 글 안의 것은 글자다
 # 마크다운이 글자로 푸는 참조 — 파서의 entity 규칙과 같은 꼴(세미콜론이 있고 자릿수가 정해져 있다 — 끝없는 숫자를 int로 읽지 않는다)
 _REFERENCE_RE = re.compile(r"&(?:#(?:[xX][0-9A-Fa-f]{1,6}|[0-9]{1,7})|[A-Za-z][A-Za-z0-9]{1,31});")
 
@@ -43,8 +44,9 @@ class Segment:
     copy: str = ""  # 옮기지 않는 조각이 이대로 베낄 글 — raw에서 문서 안 링크의 이름표만 번호로
 
 
-def read_segments(side: PairSide, block_id: str) -> tuple[Segment, ...] | None:
-    """그 블록의 글 조각을 원문 차례로(글이 빈 칸도 든다 — 두 언어의 짝이 맞게). 코드 · 읽지 못한 흐름도 · 굳은 줄바꿈이 든 문단처럼 조각으로 뗄 수 없으면 None."""
+def read_segments(side: PairSide, block_id: str, *, keeps_labels: bool = False) -> tuple[Segment, ...] | None:
+    """그 블록의 글 조각을 원문 차례로(글이 빈 칸도 든다 — 두 언어의 짝이 맞게). 코드 · 읽지 못한 흐름도 · 굳은 줄바꿈이 든 문단처럼 조각으로 뗄 수 없으면 None. 옮기는 것이 아니라 그 언어의
+    글을 고칠 때는 keeps_labels — 문서 안 링크의 이름표가 적힌 그대로 온다. 번호로 바꿔 보내면 다른 낱말을 고친 저장이 사람이 쓴 이름표를 지운다."""
     index, block = side.find_token(block_id), side.blocks.get(block_id)
     if index is None or block is None or block.kind == "code" or (block.kind == "flowchart" and block.chart is None):
         return None
@@ -60,7 +62,8 @@ def read_segments(side: PairSide, block_id: str) -> tuple[Segment, ...] | None:
         if line is None:
             return None
         segments = [line]
-    return tuple(_number_links(replace(segment, references=side.parsed.references), side) for segment in segments)
+    segments = [replace(segment, references=side.parsed.references) for segment in segments]
+    return tuple(segments if keeps_labels else [_number_links(segment, side) for segment in segments])
 
 
 def _number_links(segment: Segment, side: PairSide) -> Segment:
@@ -92,6 +95,24 @@ def can_replace(ours: Segment, theirs: Segment, lang: str) -> bool:
 def strip_opaque(text: str) -> str:
     """두 언어가 똑같아야 하는 부분(아이콘 · 코드 · 번호 링크 · 주소)을 뺀 글 — 그 안의 글자로 언어를 가리지 않게."""
     return read_shown(_OPAQUE_RE.sub(" ", text))
+
+
+def blank_opaque(text: str, numbers: Mapping[str, str]) -> str:
+    """strip_opaque가 빼는 부분과 글자 참조, 링크 이름표가 따라가는 조항 번호("5.3.2 세척")를 같은 길이의 빈칸으로 — 남은 글자의 자리가 원래 글과 같다(수를 칠할 때). numbers는 그 문서의
+    표지 → 번호(PairSide.numbers)."""
+
+    def blank_number(found: re.Match[str]) -> str:
+        spot = find_label_number(found["label"] or "", numbers.get(found["target"] or ""))
+        if spot is None:
+            return found.group()
+        start, end = (found.start("label") - found.start() + at for at in spot)
+        return found.group()[:start] + " " * (end - start) + found.group()[end:]
+
+    return _REFERENCE_RE.sub(_blank, _OPAQUE_RE.sub(_blank, _DOC_LINK_RE.sub(blank_number, text)))
+
+
+def _blank(found: re.Match[str]) -> str:
+    return " " * len(found.group())
 
 
 def read_shown(text: str) -> str:

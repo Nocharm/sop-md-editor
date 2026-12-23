@@ -49,6 +49,19 @@ def test_text_that_is_not_a_counted_heading_keeps_its_number() -> None:
     assert run_check("# A\n\n1.1 번호로 시작하는 문단\n\n- ## 1.1 목록 안\n\n> # 1 인용\n\n1. 1.1.1 단계\n") == []
 
 
+def test_a_number_typed_where_the_app_counts_none_is_the_text_of_the_title() -> None:
+    """Under an appendix the numbers start again from 1 and only the author can write them — "numbers are added for you" would be wrong, and its fix would lose them."""
+    source = "# 부록 {#b-h001 .no-number}\n\n## 1.1 표\n\n# 1 기록 {#b-h002 .no-number}\n\n# 1 절차\n\n## 1.1 준비\n"
+
+    assert run_check(source) == [("typed_numbers", 6, {"count": 2, "first": "1"})]
+    assert fix(source, "typed_numbers") == source.replace("# 1 절차", "# 절차").replace("## 1.1 준비", "## 준비")
+
+
+def test_a_heading_without_a_number_still_has_a_level() -> None:
+    assert run_check("# 부록 {#b-h001 .no-number}\n\n### 표\n") == [("heading_skip_level", 2, {"level": 3, "expected": 2})]
+    assert fix("# A\n\n### 주의 {#b-h001 .no-number}\n", "heading_skip_level") == "# A\n\n## 주의 {#b-h001 .no-number}\n"
+
+
 def test_a_typed_number_goes_from_an_underlined_title_too() -> None:
     assert fix("1 목적\n===\n\n1.1 배경\n---\n", "typed_numbers") == "목적\n===\n\n배경\n---\n"
 

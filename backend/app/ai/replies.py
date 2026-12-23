@@ -22,10 +22,12 @@ from app.dialect.tables import BR_RE, MERGE_UP
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
 from app.pairs.units import find_unit_mismatches, format_unit_values
 from app.pairs.wrong_lang import has_letters, is_wrong_lang_text
+from app.templates.numbering import split_typed_number
 from app.text_input import has_unstorable_char
 
 DraftFailure = Literal["no_reply", "empty", "same", "language", "long", "marks", "icons", "links", "shape", "too_long", "changed"]  # 계약의 까닭 코드
 Problem = Literal["no_reply", "mixed", "empty", "same", "language", "long", "marks", "icons", "links", "numbers", "units"]  # 조각 하나의 답에서 찾은 것
+PieceProblem = Literal["line_break", "hidden", "empty", "number", "too_long", "markup", "links", "icons", "glyph"]  # 사람이 친 조각을 쓰지 않는 까닭 — 문구 rule.piece_text_invalid.<까닭>
 UNANSWERED = frozenset({"no_reply", "mixed"})  # 그 조각의 답이라고 믿을 것이 없다 — mixed(답들이 뒤섞임)도 계약의 까닭은 no_reply다
 SOFT_PROBLEMS = frozenset({"numbers", "units"})  # 한 번 더 묻되 그래도 같으면 넣는다 — "1만" ↔ "10,000"처럼 맞는 번역도 걸리고, 넣은 뒤 짝 검사(pair_numbers · pair_units)가 그 행에 알린다
 
@@ -97,7 +99,7 @@ def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None
         return "long"
     if has_unstorable_char(text) or _list_hidden(text, shown) - set(original) or _has_new_mark(sent, shown, original):
         return "marks"
-    if _list_foreign(shown) - set(original) or _is_left_untranslated(sent, text, to_lang):
+    if list_foreign(shown) - set(original) or _is_left_untranslated(sent, text, to_lang):
         return "language"
     ours, theirs = _read_marks(text, sent), _read_marks(sent.text, sent)
     if ours.codes != theirs.codes or (ours.has_html and not theirs.has_html) or (ours.has_loose and not theirs.has_loose):
@@ -110,6 +112,21 @@ def check_reply(sent: Segment, text: str | None, to_lang: str) -> Problem | None
     if any(find_unmatched_numbers(extract_numbers(original_words), extract_numbers(words), tolerance=0)):
         return "numbers"
     return "units" if any(find_unit_mismatches(original_words, words)) else None
+
+
+def check_typed_text(text: str, spot: Segment) -> PieceProblem | None:
+    """사람이 그 자리에 친 글 — 글만 보고 아는 까닭. 얹어 봐야 아는 것(문서의 짜임 · 아이콘 · 찍지 못하는 글자)은 insert.plan_texts가 본다. 줄 머리의 "- "처럼 문법이 되는 글자는 막지
+    않는다: 쓸 때 이스케이프해(encode_text) 친 그대로 보인다."""
+    if len(text.splitlines()) > 1:
+        return "line_break"
+    shown, original = _read_shown(text, spot), _read_shown(spot.text, spot)
+    if _list_hidden(text, shown) - set(original):
+        return "hidden"
+    if not BR_RE.sub(" ", shown).strip():
+        return "empty"
+    if spot.number and split_typed_number(text, spot.number.count(".") + 1)[0]:  # 번호는 앱이 센다 — 적으면 화면에 번호가 둘이다
+        return "number"
+    return "too_long" if spot.kind == "label" and len(BR_RE.sub("\n", text)) > MAX_LABEL_CHARS else None
 
 
 def is_unchanged(sent: Segment, text: str) -> bool:
@@ -194,7 +211,7 @@ def _read_start_mark(text: str) -> str | None:
     return "number" if found.group("number") else (found.group("word") or found.group("open"))[0]
 
 
-def _list_foreign(text: str) -> set[str]:
+def list_foreign(text: str) -> set[str]:
     """한국어도 영어도 아닌 글자들(한자 · 가나 · 키릴) — 원문에 병기한 한자는 부르는 쪽이 뺀다."""
     return {char for char in set(text) if unicodedata.category(char).startswith("L") and unicodedata.name(char, "").startswith(_FOREIGN_SCRIPTS)}
 

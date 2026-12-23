@@ -112,6 +112,19 @@ def test_a_real_change_next_to_a_moved_number_shows_only_itself() -> None:
     assert changed.block_id == "b-p001" and [word for word in changed.words or () if word[0] != "same"] == [("del", "건조는"), ("add", "냉각은")]
 
 
+def test_a_heading_without_a_number_is_compared_with_its_link_followed() -> None:
+    """제목의 링크 번호만 밀린 것은 같고, 번호를 끈 것만 바뀜이다 — 두 고침이 한 줄에 얹힌다."""
+    linked = BODY.replace("## 세척 {#b-c003}", "## [1](#b-c001) 다음의 세척 {#b-c003%s}")
+    moved = "# 앞 {#b-c000}\n\n" + linked.replace("[1]", "[2]")
+
+    def compare(old: str, new: str) -> list[tuple[str | None, list[tuple[str, str]]]]:
+        diffs = compare_documents(parse_document(old), parse_document(new), icons={}, old_steps="clause", new_steps="clause")
+        return [(diff.block_id, [word for word in diff.words or [] if word[0] != "same"]) for diff in diffs if diff.status == "changed"]
+
+    assert compare(linked % " .no-number", moved % " .no-number") == []
+    assert compare(linked % "", moved % " .no-number") == [("b-c003", [("add", " "), ("add", "{.no-number}")])]
+
+
 def test_another_target_or_other_words_are_a_change() -> None:
     def compare(text: str) -> list[str]:
         diffs = compare_documents(parse_document(BODY), parse_document(BODY.replace("[2.1.1](#b-s001)", text)), icons={}, old_steps="clause", new_steps="clause")
