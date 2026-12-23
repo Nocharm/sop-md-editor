@@ -27,5 +27,5 @@ type(scope): English summary — 한국어 요약
 
 ## 서비스 버전
 
-- 단일 소스는 `frontend/package.json` `version`(frontend가 생기면). `0.x`로 시작하고 한 부서 시범 배포 때 `1.0.0`.
+- 단일 소스는 `frontend/package.json` `version`. `0.x`로 시작하고 한 부서 시범 배포 때 `1.0.0`.
 - `CHANGELOG.md`는 첫 배포 때 만든다. 그 뒤 번호 규칙은 sop-archivist와 같게 — 앱 동작이 바뀌는 푸시 한 번에 번호 하나, 운영에 올린 뒤 첫 푸시는 MINOR.
