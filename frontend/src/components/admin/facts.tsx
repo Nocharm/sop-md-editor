@@ -93,7 +93,7 @@ export function Notice({ tone, testId, children }: NoticeProps) {
 }
 
 interface SettingsNoticeProps {
-  testId: string; // 줄은 `<testId>-missing` · `<testId>-problem-<code>`
+  testId: string; // 줄은 `<testId>-off` · `<testId>-missing` · `<testId>-problem-<code>`
   text?: string; // 꺼졌을 때 무엇이 어떻게 되는지
   missing?: readonly string[]; // 비어 있는 env 이름
   problems: readonly { code: string; text: string }[]; // 채워졌지만 쓸 수 없는 설정 — 무엇을 고칠지
@@ -105,7 +105,7 @@ export function SettingsNotice({ testId, text, missing = [], problems }: Setting
   if (!text && missing.length === 0 && problems.length === 0) return null;
   return (
     <Notice tone={problems.length > 0 ? "warn" : "plain"}>
-      {text ? <p>{text}</p> : null}
+      {text ? <p data-testid={`${testId}-off`}>{text}</p> : null}
       {missing.length > 0 ? (
         <p data-testid={`${testId}-missing`} className="font-mono text-xs leading-5">
           {t("admin.missing", { names: missing.join(", ") })}

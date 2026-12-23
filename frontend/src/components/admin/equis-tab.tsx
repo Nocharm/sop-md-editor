@@ -55,45 +55,47 @@ export function EquisTab() {
 
   return (
     <div data-testid="admin-equis" className="flex flex-col gap-4">
-      <AreaHeader
-        area="equis"
-        actions={
-          <>
-            <input
-              data-testid="equis-test-number"
-              value={number}
-              onChange={(event) => setNumber(event.target.value)}
-              placeholder={t("admin.equis.test-number")}
-              aria-label={t("admin.equis.test-number")}
-              className="h-8.5 w-72 rounded-md border border-line-2 bg-surface px-2.5 font-mono text-sm placeholder:font-sans"
-            />
-            <Button data-testid="equis-test-run" disabled={!data?.is_enabled || isTesting} aria-busy={isTesting} onClick={handleTest}>
-              <Icon name="refresh" />
-              {t("admin.equis.test-run")}
-            </Button>
-          </>
-        }
-      />
+      <div>
+        <AreaHeader
+          area="equis"
+          actions={
+            <>
+              <input
+                data-testid="equis-test-number"
+                value={number}
+                onChange={(event) => setNumber(event.target.value)}
+                placeholder={t("admin.equis.test-number")}
+                aria-label={t("admin.equis.test-number")}
+                className="h-8.5 w-72 rounded-md border border-line-2 bg-surface px-2.5 font-mono text-sm placeholder:font-sans"
+              />
+              <Button data-testid="equis-test-run" disabled={!data?.is_enabled || isTesting} aria-busy={isTesting} onClick={handleTest}>
+                <Icon name="refresh" />
+                {t("admin.equis.test-run")}
+              </Button>
+            </>
+          }
+        />
+        <div role="status">
+          {isTesting ? <p className="mt-3 text-sm text-ink-3">{t("admin.equis.test-waiting")}</p> : null}
+          {result ? (
+            <div data-testid="equis-test-result" data-ok={String(result.ok)} className="mt-3">
+              <Notice tone={result.ok ? "ok" : "bad"}>{t(result.ok ? `admin.equis.test.${result.state}` : "admin.equis.test.failed", { ms: result.ms, reason: result.reason ?? "" })}</Notice>
+            </div>
+          ) : null}
+          {testError ? (
+            <div className="mt-3">
+              <Notice tone="bad" testId="equis-test-error">
+                {describeApiError(testError, t)}
+              </Notice>
+            </div>
+          ) : null}
+        </div>
+      </div>
       {equis.error ? (
         <p data-testid="equis-error" role="alert" className="text-danger">
           {describeApiError(equis.error, t)}
         </p>
       ) : null}
-      <div role="status" className="empty:hidden">
-        {isTesting ? <p className="text-sm text-ink-3">{t("admin.equis.test-waiting")}</p> : null}
-        {result ? (
-          <Notice tone={result.ok ? "ok" : "bad"}>
-            <p data-testid="equis-test-result" data-ok={String(result.ok)}>
-              {t(result.ok ? `admin.equis.test.${result.state}` : "admin.equis.test.failed", { ms: result.ms, reason: result.reason ?? "" })}
-            </p>
-          </Notice>
-        ) : null}
-        {testError ? (
-          <Notice tone="bad" testId="equis-test-error">
-            {describeApiError(testError, t)}
-          </Notice>
-        ) : null}
-      </div>
       {equis.isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
       {data ? (
         <>

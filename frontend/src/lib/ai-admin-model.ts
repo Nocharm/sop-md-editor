@@ -31,6 +31,11 @@ export function formatLatency(ms: number | null, lang: Lang = "en"): string {
   return ms === null ? "-" : `${toSeconds(ms)}${lang === "ko" ? "초" : " s"}`;
 }
 
+/** 많이 물은 기능부터 — 막대가 긴 것이 위에 선다 */
+export function orderUses(uses: readonly AiUseRow[]): AiUseRow[] {
+  return [...uses].sort((a, b) => b.items - a.items || a.feature.localeCompare(b.feature));
+}
+
 /** 까닭별 수를 많은 것부터(같으면 코드 순) — 화면과 복사 글이 같은 차례 */
 export function sortFailures(failed: Readonly<Record<string, number>>): [string, number][] {
   return Object.entries(failed)
