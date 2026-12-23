@@ -116,13 +116,15 @@ describe("views", () => {
     const view = { x: 0, y: 0, zoom: 1 };
     const box = { x: 300, y: 200, w: 88, h: 22 };
     const [above, below, right, left] = [{ ...box, y: 140 }, { ...box, y: 260 }, { ...box, x: 460 }, { ...box, x: 140 }];
-    const findSide = (...others: (typeof box)[]) => findToolsSide(box, others, view, pane);
+    const findSide = (...others: (typeof box)[]) => findToolsSide(box, others, [], view, pane);
     expect([findSide(), findSide(below), findSide(above, below), findSide(above, below, right)]).toEqual(["top", "top", "right", "left"]);
     expect(findSide(above, right, left)).toBe("bottom");
     expect(findSide(above, below, right, left)).toBe("top"); // 덮지 않을 쪽이 없다
-    expect(findToolsSide({ ...box, y: 40 }, [], view, pane)).toBe("right"); // 위에 자리가 없다
-    expect(findToolsSide({ ...box, x: 600, y: 200 }, [{ ...above, x: 600 }], view, pane)).toBe("left"); // 오른쪽은 칸 밖
-    expect(findToolsSide(box, [above], { ...view, zoom: 2 }, { width: 2000, height: 2000 })).toBe("top"); // 확대하면 사이가 벌어져 도구가 들어간다
+    const answer = { x: 400, y: 205, w: 30, h: 12 }; // 오른쪽으로 나가는 화살표의 글
+    expect([findToolsSide(box, [above, below], [answer], view, pane), findToolsSide(box, [above, below, left], [answer], view, pane)]).toEqual(["left", "right"]); // 글은 되도록, 상자는 꼭 덮지 않는다
+    expect(findToolsSide({ ...box, y: 40 }, [], [], view, pane)).toBe("right"); // 위에 자리가 없다
+    expect(findToolsSide({ ...box, x: 600, y: 200 }, [{ ...above, x: 600 }], [], view, pane)).toBe("left"); // 오른쪽은 칸 밖
+    expect(findToolsSide(box, [above], [], { ...view, zoom: 2 }, { width: 2000, height: 2000 })).toBe("top"); // 확대하면 사이가 벌어져 도구가 들어간다
   });
 
   it("knows whether a point is on a box", () => {
