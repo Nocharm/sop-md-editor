@@ -630,8 +630,9 @@ async function tourHome() {
   await page.goto(BASE_URL + "/");
   await byId(page, "todos").waitFor();
   await byId(page, "docs-list").waitFor();
-  const [request, search, kind, make] = [byId(page, "todos").locator("li").first(), byId(page, "docs-search"), byId(page, "docs-kind-filter"), byId(page, "new-doc-open")];
-  await shoot(page, "home", { marks: [request, joinBoxes([await measure(search), await measure(kind)]), make], part: [byId(page, "docs-header"), byId(page, "docs-list")] });
+  const equis = page.locator('[data-testid^="docs-equis-"]');
+  const filters = joinBoxes([await measure(byId(page, "docs-state-filter-all")), await measure(byId(page, "docs-mine"))]);
+  await shoot(page, "home", { marks: [byId(page, "todos"), filters, joinBoxes([await measure(equis.first()), await measure(equis.last())]), byId(page, "new-doc-open")], part: [byId(page, "docs-header"), byId(page, "docs-list")] });
   await byId(page, "rail-me").click();
   await byId(page, "rail-me-menu").waitFor();
   await shoot(page, "home-me", { marks: [byId(page, "rail-me"), byId(page, "rail-me-menu")], part: [byId(page, "rail-me"), byId(page, "rail-me-menu")] });
