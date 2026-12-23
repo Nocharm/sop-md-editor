@@ -22,7 +22,7 @@ interface RailTipProps {
   isSuppressed?: boolean; // 연 메뉴 위에 겹치지 않게 — 메뉴가 열린 동안 연 단추에 포커스가 남아 상자가 뜬다
 }
 
-/** 아이콘만 있는 항목의 설명 상자 — 호버 · 포커스 때 오른쪽에(title 대신 보이는 상자). 뜻은 항목의 aria-label이 말해 상자는 aria-hidden */
+/** 아이콘만 있는 항목의 설명 상자 — 호버 · 글쇠로 왔을 때 오른쪽에(title 대신 보이는 상자). 마우스로 누른 뒤 남은 포커스에는 뜨지 않는다. 뜻은 항목의 aria-label이 말해 상자는 aria-hidden */
 function RailTip({ label, children, isSuppressed = false }: RailTipProps) {
   if (isSuppressed) return <span className="relative flex">{children}</span>;
   return (
@@ -30,7 +30,7 @@ function RailTip({ label, children, isSuppressed = false }: RailTipProps) {
       {children}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-full z-50 ml-2 -translate-y-1/2 rounded-md bg-primary px-2 py-1 text-xs whitespace-nowrap text-on-primary opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+        className="pointer-events-none absolute top-1/2 left-full z-50 ml-2 -translate-y-1/2 rounded-md bg-primary px-2 py-1 text-xs whitespace-nowrap text-on-primary opacity-0 transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100"
       >
         {label}
       </span>

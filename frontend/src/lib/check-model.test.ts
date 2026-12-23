@@ -41,7 +41,7 @@ describe("describeCheck", () => {
   it("says names the server sends as codes in the language of the screen, and leaves texts alone", () => {
     const ko: Translate = (key, args) => interpolateMessage(MESSAGES.ko[key] ?? key, args);
     expect(describeCheck(makeIssue("pair_missing", "block", 0, { lang: "ko", text: "title" }), ko)).toBe("한국어에만 있는 문단: “title”");
-    expect(describeCheck(makeIssue("pair_box", "block", 0, { mine: "—", other: "note, why" }), ko)).toContain("이 언어: —, 다른 언어: 참고 상자, Why 상자");
+    expect(describeCheck(makeIssue("pair_box", "block", 0, { mine: "—", other: "note, why" }), ko)).toContain("이 언어: 없음, 다른 언어: 참고 상자, Why 상자");
     expect(describeCheck(makeIssue("pair_front_matter", "block", 0, { field: "rev", mine: "why", other: "5" }), ko)).toContain("Rev. 값이 다릅니다(이 언어: why, 다른 언어: 5)");
     expect(describeCheck(makeIssue("pair_heading_number", "block", 0, { mine: "unnumbered", other: "numbered" }), ko)).toContain("이 언어: 번호 없음, 다른 언어: 번호 있음");
     expect(describeCheck(makeIssue("code_fence", "block", 0, { lang: "en" }), t)).toContain("en"); // 코드 울타리의 언어 이름은 그대로
