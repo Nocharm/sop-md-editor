@@ -10,6 +10,7 @@ import { LangTabs, type LangTabTarget } from "@/components/editor/lang-tabs";
 import { PageHeader } from "@/components/page-header";
 import { ReportChapters } from "@/components/report/report-chapters";
 import { ReportGroupSection } from "@/components/report/report-group";
+import { ReportHelpPanel } from "@/components/report/report-help";
 import { ReportSummary } from "@/components/report/report-summary";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
@@ -44,6 +45,7 @@ export default function ReportPage() {
   useOnVisible(report.reload);
 
   const { data } = report;
+  const hasHelp = data !== null && data.groups.length > 0 && ai.data?.is_on === true && ai.data.can_check; // 켜져 있고 물을 수 있는 사람일 때만
   const groups = data ? pickChapter(data.groups, picked) : [];
   const chapter = picked === undefined ? undefined : data?.chapters.find((each) => each.id === picked);
 
@@ -133,34 +135,37 @@ export default function ReportPage() {
       ) : null}
       {report.isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
       {data ? (
-        <div className="flex min-w-0 flex-col gap-6">
-          <ReportSummary report={data} isDraft={revision?.state !== "frozen" && revision?.state !== "published"} />
-          <ReportChapters chapters={data.chapters} picked={picked} onPick={setPicked} />
-          {chapter ? (
-            <p data-testid="report-picked" role="status" className="flex items-center gap-3 text-sm text-ink-2 print:hidden">
-              {t("report.picked", { name: chapter.id === null ? t("report.place.head") : `${chapter.number} ${pickName(chapter.names, uiLang)}` })}
-              <Button size="sm" data-testid="report-pick-clear" onClick={() => setPicked(undefined)}>
-                {t("report.show-all")}
-              </Button>
-            </p>
-          ) : null}
-          {groups.map((group) => (
-            <ReportGroupSection
-              key={`${group.severity}-${group.code}`}
-              group={group}
-              documentId={params.id}
-              revisionId={revisionId}
-              action={buildAction(group)}
-              onDismiss={ai.data?.can_check ? handleDismiss : null}
-              isDismissing={isDismissing}
-            />
-          ))}
-          {data.groups.length === 0 ? (
-            <p data-testid="report-clean" className="flex items-center gap-2 text-sm text-ink-2">
-              <Icon name="check" className="text-ink-3" />
-              {t("report.clean")}
-            </p>
-          ) : null}
+        <div className={hasHelp ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] print:block" : ""}>
+          <div className="flex min-w-0 flex-col gap-6">
+            <ReportSummary report={data} isDraft={revision?.state !== "frozen" && revision?.state !== "published"} />
+            <ReportChapters chapters={data.chapters} picked={picked} onPick={setPicked} />
+            {chapter ? (
+              <p data-testid="report-picked" role="status" className="flex items-center gap-3 text-sm text-ink-2 print:hidden">
+                {t("report.picked", { name: chapter.id === null ? t("report.place.head") : `${chapter.number} ${pickName(chapter.names, uiLang)}` })}
+                <Button size="sm" data-testid="report-pick-clear" onClick={() => setPicked(undefined)}>
+                  {t("report.show-all")}
+                </Button>
+              </p>
+            ) : null}
+            {groups.map((group) => (
+              <ReportGroupSection
+                key={`${group.severity}-${group.code}`}
+                group={group}
+                documentId={params.id}
+                revisionId={revisionId}
+                action={buildAction(group)}
+                onDismiss={ai.data?.can_check ? handleDismiss : null}
+                isDismissing={isDismissing}
+              />
+            ))}
+            {data.groups.length === 0 ? (
+              <p data-testid="report-clean" className="flex items-center gap-2 text-sm text-ink-2">
+                <Icon name="check" className="text-ink-3" />
+                {t("report.clean")}
+              </p>
+            ) : null}
+          </div>
+          {hasHelp ? <ReportHelpPanel documentId={params.id} revisionId={revisionId} report={data} writable={(ai.data?.drafts ?? []).map((work) => work.lang)} onChanged={report.reload} /> : null}
         </div>
       ) : null}
     </section>
