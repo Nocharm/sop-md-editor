@@ -284,3 +284,18 @@ export function stepDelete(doc: Text, pos: number): KeyStep | null {
   if (isRestBlank && !isBlankLine(line.text) && readBlockMarker(doc, line.number + 1)) return { isDone: true };
   return ahead ? { cursor: isRestBlank ? line.to : ahead.to, isDone: false } : null;
 }
+
+const NO_NUMBER_MARK = " .no-number"; // backend NO_NUMBER_MARK — 조항 번호를 붙이지 않는 제목
+const HEADING_LINE_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+
+/** 그 줄의 제목에 "번호 없음"을 달거나 뗀다 — 제목이 아니면 null. 아직 저장하지 않아 표지가 없는 제목에는 표지째 단다 */
+export function toggleNoNumber(line: Line, drawId: () => string): { from: number; to: number; insert: string } | null {
+  if (!HEADING_LINE_RE.test(line.text)) return null;
+  const marker = readTextMarker(line);
+  if (!marker) return { from: line.to, to: line.to, insert: `${line.text.endsWith(" ") ? "" : " "}{#b-${drawId()}${NO_NUMBER_MARK}}` };
+  const text = line.text.slice(marker.from - line.from, marker.to - line.from);
+  const at = text.indexOf(NO_NUMBER_MARK);
+  if (at !== -1) return { from: marker.from + at, to: marker.from + at + NO_NUMBER_MARK.length, insert: "" };
+  const idEnd = marker.from + text.search(/[ }]/);
+  return { from: idEnd, to: idEnd, insert: NO_NUMBER_MARK };
+}

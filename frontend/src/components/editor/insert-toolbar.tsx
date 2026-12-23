@@ -13,21 +13,24 @@ import { describeInsertItem, INSERT_ITEMS, type InsertItem, type InsertKind } fr
 
 const HEADING_ITEMS = INSERT_ITEMS.filter((item) => item.kind === "heading");
 const HEADING_SAMPLES = ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.1.1"]; // 그 단계의 번호가 몇 마디인지
+const UNNUMBERED = "unnumbered"; // 제목 고르기의 마지막 항목 — 번호를 붙이지 않는 제목(WI의 부분 제목 · 부록)
 const OUTSIDE_KINDS: ReadonlySet<InsertKind> = new Set(["numbered", "bullet", "why", "table", "icon", "flowchart"]); // 제목 select와 함께 밖에 — 나머지는 메뉴 안
 
 interface InsertToolbarProps {
   disabled: boolean;
   canInsertImages: boolean;
   onInsert: (item: InsertItem) => void;
+  onUnnumbered: () => void; // 번호 없는 제목 — 커서의 제목을 바꾸고, 제목이 아니면 새로 넣는다
 }
 
-export function InsertToolbar({ disabled, canInsertImages, onInsert }: InsertToolbarProps) {
+export function InsertToolbar({ disabled, canInsertImages, onInsert, onUnnumbered }: InsertToolbarProps) {
   const t = useT();
   const items = INSERT_ITEMS.filter((item) => item.kind !== "heading" && (canInsertImages || item.kind !== "image"));
   const outside = items.filter((item) => OUTSIDE_KINDS.has(item.kind));
   const folded = items.filter((item) => !OUTSIDE_KINDS.has(item.kind));
 
   function handleHeading(level: string) {
+    if (level === UNNUMBERED) onUnnumbered();
     const item = HEADING_ITEMS.find((heading) => String(heading.level) === level);
     if (item) onInsert(item);
   }
@@ -42,7 +45,7 @@ export function InsertToolbar({ disabled, canInsertImages, onInsert }: InsertToo
         value=""
         disabled={disabled}
         onChange={handleHeading}
-        options={[{ value: "", label: t("insert.heading"), isDisabled: true }, ...HEADING_ITEMS.map((item) => ({ value: String(item.level), label: describeInsertItem(item, t), hint: HEADING_SAMPLES[(item.level ?? 1) - 1] }))]}
+        options={[{ value: "", label: t("insert.heading"), isDisabled: true }, ...HEADING_ITEMS.map((item) => ({ value: String(item.level), label: describeInsertItem(item, t), hint: HEADING_SAMPLES[(item.level ?? 1) - 1] })), { value: UNNUMBERED, label: t("insert.heading-unnumbered"), hint: t("insert.heading-unnumbered-hint") }]}
       />
       {outside.map((item) => (
         <Button key={item.id} data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)}>

@@ -31,7 +31,7 @@ import { documentLookExtension } from "@/lib/cm-document-look";
 import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { frontMatterExtension } from "@/lib/cm-front-matter";
-import { blockMarkerExtension } from "@/lib/cm-markers";
+import { blockMarkerExtension, toggleHeadingNumber } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
@@ -91,7 +91,7 @@ const CHECK_FIX_EVENT = "check.fix";
 const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon"]); // 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
-  return [editorSetup, markdown(), EditorView.lineWrapping, documentLookExtension(), blockMarkerExtension(() => formatMessage("editor.draft-tag")), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
+  return [editorSetup, markdown(), EditorView.lineWrapping, documentLookExtension(), blockMarkerExtension((tag) => formatMessage(`editor.tag.${tag}`)), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -525,6 +525,16 @@ export function SourceEditor({
   }
 
   // 넣기 막대와 / 메뉴가 함께 쓴다 — slash는 / 메뉴에서 지울 "/…"
+  // 커서가 제목에 있으면 그 제목의 번호를 켜고 끄고, 아니면 번호 없는 새 제목을 넣는다
+  function handleUnnumbered() {
+    if (!view || isLocked) return;
+    if (!toggleHeadingNumber(view)) {
+      dispatchInsertion(view, "heading", { level: 1 });
+      toggleHeadingNumber(view);
+    }
+    view.focus();
+  }
+
   function runInsert(targetView: EditorView, item: InsertItem, slash?: { from: number; to: number }) {
     if (targetView.state.readOnly) {
       setInsertNote({ kind: "readonly" });
@@ -712,6 +722,7 @@ export function SourceEditor({
             onInsert={(item) => {
               if (view) runInsert(view, item);
             }}
+            onUnnumbered={handleUnnumbered}
           />
         ) : (
           readOnlyNote

@@ -27,7 +27,8 @@ export interface TemplateForm {
   required: string[]; // 확정할 때 있어야 하는 정보
   steps: StepNumbers;
   rules: Record<string, unknown>; // 읽은 규칙 — 양식이 다루지 않는 칸의 원본
-  heads: LangText; // 뼈대의 첫 제목 앞(문서 머리)
+  heads: LangText; // 뼈대의 첫 장 앞(문서 머리 · 규칙에 없는 제목)
+  tails: LangText; // 장들 뒤에 남은, 규칙에 없는 제목
 }
 
 export interface TemplateContent {
@@ -51,18 +52,32 @@ function foldName(name: string): string {
   return name.replace(NUMBER_RE, "").replace(MARKER_RE, "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+interface SkeletonBlock {
+  heading: string; // 제목 줄 그대로
+  name: string;
+  body: string;
+}
+
+/** 규칙에 없는 제목의 덩이(WI의 "작업 지시" 같은 부분 제목) — 양식에는 보이지 않지만 버리지 않는다. 장보다 앞에 있던 것은 머리에, 나머지는 끝에 둔다 */
+function keepUnknown({ head, blocks }: { head: string; blocks: SkeletonBlock[] }, known: ReadonlySet<string>): { head: string; tail: string } {
+  const write = (kept: readonly SkeletonBlock[]) => kept.filter(({ name }) => !known.has(name)).map(({ heading, body }) => (body ? `${heading}\n\n${body}` : heading));
+  const first = blocks.findIndex(({ name }) => known.has(name));
+  const cut = first === -1 ? blocks.length : first;
+  return { head: [head, ...write(blocks.slice(0, cut))].filter(Boolean).join("\n\n"), tail: write(blocks.slice(cut)).join("\n\n") };
+}
+
 /** 뼈대 글 → 머리와 제목마다의 덩이 */
-function splitSkeleton(text: string): { head: string; blocks: { name: string; body: string }[] } {
-  const blocks: { name: string; lines: string[] }[] = [];
+function splitSkeleton(text: string): { head: string; blocks: SkeletonBlock[] } {
+  const blocks: { heading: string; name: string; lines: string[] }[] = [];
   const head: string[] = [];
   let isFenced = false;
   for (const line of text.split("\n")) {
     if (line.startsWith("```")) isFenced = !isFenced;
     const heading = isFenced ? null : HEADING_RE.exec(line);
-    if (heading) blocks.push({ name: foldName(heading[1]), lines: [] });
+    if (heading) blocks.push({ heading: line.trimEnd(), name: foldName(heading[1]), lines: [] });
     else (blocks.at(-1)?.lines ?? head).push(line);
   }
-  return { head: head.join("\n").trim(), blocks: blocks.map(({ name, lines }) => ({ name, body: lines.join("\n").trim() })) };
+  return { head: head.join("\n").trim(), blocks: blocks.map(({ heading, name, lines }) => ({ heading, name, body: lines.join("\n").trim() })) };
 }
 
 /** 규칙과 뼈대를 양식으로 — 꼴이 다른 칸은 빈 것으로 읽는다(저장할 때 서버가 까닭을 말한다) */
@@ -88,12 +103,15 @@ export function readTemplateForm(content: TemplateContent): TemplateForm {
       rest,
     };
   });
+  const listNames = (lang: TemplateLang) => new Set(chapters.flatMap((chapter) => TEMPLATE_LANGS.map((each) => foldName(chapter.names[each]))).filter((name) => split[lang].blocks.some((block) => block.name === name)));
+  const kept = { ko: keepUnknown(split.ko, listNames("ko")), en: keepUnknown(split.en, listNames("en")) };
   return {
     chapters,
     required: Array.isArray(front.required) ? front.required.filter((field) => typeof field === "string") : [],
     steps: numbering.steps === "plain" ? "plain" : "clause",
     rules: content.rules,
-    heads: { ko: split.ko.head, en: split.en.head },
+    heads: { ko: kept.ko.head, en: kept.en.head },
+    tails: { ko: kept.ko.tail, en: kept.en.tail },
   };
 }
 
@@ -111,7 +129,7 @@ function writeSkeleton(form: TemplateForm, lang: TemplateLang): string {
     if (start === null) return [];
     return [start === "" ? `# ${chapter.names[lang].trim()}` : `# ${chapter.names[lang].trim()}\n\n${start}`];
   });
-  return `${[form.heads[lang], ...blocks].filter(Boolean).join("\n\n")}\n`;
+  return `${[form.heads[lang], ...blocks, form.tails[lang]].filter(Boolean).join("\n\n")}\n`;
 }
 
 /** 양식을 저장할 꼴로 */

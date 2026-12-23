@@ -31,10 +31,10 @@ export function StartPreview({ kind, lang, docNo, title, rev }: StartPreviewProp
           <span className="px-2 py-1.5 whitespace-nowrap">Rev. {rev || "-"}</span>
         </div>
         <ol className="flex flex-col gap-4">
-          {chapters.map((chapter, index) => (
+          {chapters.map((chapter) => (
             <li key={chapter.name} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-1.5 gap-y-1">
-              <b className="font-semibold text-accent-soft-ink tabular-nums">{index + 1}</b>
-              <b className="font-semibold">{chapter.name}</b>
+              {chapter.number ? <b className="font-semibold text-accent-soft-ink tabular-nums">{chapter.number}</b> : null}
+              <b className={`font-semibold ${chapter.number ? "" : "col-span-2"}`}>{chapter.name}</b>
               {chapter.guide || fallback ? <span className="col-start-2 text-sm text-ink-3">{chapter.guide || fallback}</span> : null}
             </li>
           ))}

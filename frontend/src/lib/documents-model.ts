@@ -31,6 +31,7 @@ export function findDeptCode(departments: readonly Department[], name: string): 
 }
 
 export interface StartChapter {
+  number: string; // 번호 없는 제목(WI의 부분 제목)이면 빈 글
   name: string;
   guide: string;
 }
@@ -38,7 +39,12 @@ export interface StartChapter {
 /** 새 문서가 시작할 장들 — 뼈대의 1단계 제목과 그 장의 안내 글. 보여 주기만 한다: 진짜 원문은 서버가 만든다 */
 export function listStartChapters(template: TemplateView, lang: DocLang): StartChapter[] {
   const items = template.rules.sections?.items ?? [];
-  return Array.from((template.skeleton[lang] ?? "").matchAll(/^# (?:\d+\.? )?(.+)$/gm), ([, name]) => ({ name: name.trim(), guide: items.find((item) => item.names[lang] === name.trim())?.guide?.[lang] ?? "" }));
+  let count = 0;
+  return Array.from((template.skeleton[lang] ?? "").matchAll(/^# (?:\d+\.? )?(.+?)[ \t]*(\{#[^}]*\})?[ \t]*$/gm), ([, name, marker = ""]) => {
+    const isNumbered = !marker.includes(".no-number");
+    if (isNumbered) count += 1;
+    return { number: isNumbered ? String(count) : "", name, guide: items.find((item) => item.names[lang] === name)?.guide?.[lang] ?? "" };
+  });
 }
 
 export function formatRevisionLabel(rev: Pick<RevisionSummary, "rev">, t: Translate): string {
