@@ -36,8 +36,9 @@ function makeRevision(actions: RevisionAction[], extra: Partial<RevisionDetail> 
     effective_on: null,
     sources: [],
     actions,
+    steps: [],
     addable_langs: [],
-    review: { round: null, open_counts: {} },
+    review: { round: null, open_counts: {}, closed_no: null },
     imported: null,
     previous: null,
     next_rev: null,
@@ -64,20 +65,33 @@ describe("RevisionActions — buttons follow the server's actions", () => {
     for (const action of ["freeze", "unfreeze", "publish", "open_next"]) expect(hasTestId(`revision-action-${action}`)).toBe(false);
   });
 
-  it("draws exactly the buttons of the list", async () => {
+  it("draws exactly the buttons of the list — the next step as a button, the rest behind ⋯", async () => {
     const { view } = mountActions(["unfreeze", "publish"]);
     await view;
     expect(hasTestId("revision-action-freeze")).toBe(false);
-    expect(readTestId("revision-action-unfreeze")).toBe(MESSAGES.en["revision.action.unfreeze"]);
+    expect(findTestId("revision-action-publish").className).toContain("bg-primary");
     expect(readTestId("revision-action-publish")).toBe(MESSAGES.en["revision.action.publish"]);
-    expect(hasTestId("revision-action-open_next")).toBe(false);
+    expect(hasTestId("revision-action-unfreeze")).toBe(false);
+    await clickTestId("revision-more");
+    expect(readTestId("revision-action-unfreeze")).toBe(MESSAGES.en["revision.action.unfreeze"]);
   });
 
-  it("puts the revision id after the test id when asked, for lists with several revisions", async () => {
-    const { view } = mountActions(["freeze"], { testIdSuffix: "7" });
+  it("puts what the screen adds behind ⋯ too, even when the server offers only the primary step", async () => {
+    const onSelect = vi.fn();
+    const { view } = mountActions(["freeze"], { menuItems: [{ testId: "ask-review", label: "Ask", onSelect }] });
     await view;
-    expect(hasTestId("revision-action-freeze-7")).toBe(true);
-    expect(hasTestId("revision-action-freeze")).toBe(false);
+    expect(hasTestId("ask-review")).toBe(false);
+    await clickTestId("revision-more");
+    await clickTestId("ask-review");
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(hasTestId("ask-review")).toBe(false);
+  });
+
+  it("draws no ⋯ when the server offers only the primary step, and steps back when something else comes first", async () => {
+    const { view } = mountActions(["freeze"], { primaryVariant: "secondary" });
+    await view;
+    expect(findTestId("revision-action-freeze").className).not.toContain("bg-primary");
+    expect(hasTestId("revision-more")).toBe(false);
   });
 });
 
@@ -151,7 +165,7 @@ describe("RevisionActions — freeze", () => {
   });
 
   it("does not start while the screen is moving to the other language", async () => {
-    const { view } = mountActions(["unfreeze", "publish"], { variant: "split", isBlocked: true });
+    const { view } = mountActions(["unfreeze", "publish"], { isBlocked: true });
     await view;
     expect(["revision-action-publish", "revision-more"].map((id) => findTestId<HTMLButtonElement>(id).disabled)).toEqual([true, true]);
   });
@@ -390,6 +404,7 @@ describe("RevisionActions — unfreeze", () => {
     const fetchMock = stubApi({ [UNFREEZE]: () => json(200, makeRevision([])) });
     const { handlers, view } = mountActions(["unfreeze", "publish"]);
     await view;
+    await clickTestId("revision-more");
     await clickTestId("revision-action-unfreeze");
     expect(findTestId<HTMLButtonElement>("unfreeze-confirm").disabled).toBe(true);
 
@@ -416,6 +431,27 @@ describe("RevisionActions — publish", () => {
     await clickTestId("publish-confirm");
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ approved_on: "2026-12-01", effective_on: "2026-12-15" });
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("fills in the dates of a revision EQUIS has in use, and lets the person change them", async () => {
+    const fetchMock = stubApi({ [PUBLISH]: () => json(200, makeRevision([])) });
+    const equis = { number: "SOP-001", state: "found" as const, title: "", department: "", current: null, next: null, retired: null, url: null, checked_at: null };
+    const match = { state: "current" as const, version: "5.0", status: "Effective", approved_on: "2026-12-23", effective_on: "2027-01-04" };
+    await mountActions(["publish"], { revision: makeRevision(["publish"], { rev: "5", equis, equis_match: match }) }).view;
+    await clickTestId("revision-action-publish");
+    expect(readTestId("publish-equis")).toBe(`${MESSAGES.en["publish.equis-approved"]}SOP-001 · 5.0 Effective`);
+    await changeValue("publish-effective-on", "2027-01-05");
+    await clickTestId("publish-confirm");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ approved_on: "2026-12-23", effective_on: "2027-01-05" });
+  });
+
+  it("says that EQUIS does not have the revision yet, and leaves the dates to the person", async () => {
+    stubApi({});
+    const equis = { number: "SOP-001", state: "not_found" as const, title: "", department: "", current: null, next: null, retired: null, url: null, checked_at: null };
+    await mountActions(["publish"], { revision: makeRevision(["publish"], { rev: "5", equis, equis_match: null }) }).view;
+    await clickTestId("revision-action-publish");
+    expect(readTestId("publish-equis")).toContain("Rev. 5");
+    expect(findTestId<HTMLInputElement>("publish-approved-on").value).toBe("");
   });
 
   it("keeps the window open with the server's reason when the dates are out of order", async () => {
@@ -470,6 +506,7 @@ describe("RevisionActions — when the screen may be behind the server", () => {
       "unfreeze",
       UNFREEZE,
       async () => {
+        await clickTestId("revision-more");
         await clickTestId("revision-action-unfreeze");
         await changeValue("unfreeze-reason", "fix a typo");
         await clickTestId("unfreeze-confirm");
@@ -529,44 +566,6 @@ describe("RevisionActions — when the screen may be behind the server", () => {
     await press();
     expect(document.body.textContent).toContain(MESSAGES.en["rule.not_allowed"]);
     expect(handlers.onChanged).not.toHaveBeenCalled();
-  });
-});
-
-describe("RevisionActions — split (editor header)", () => {
-  it("shows the next step as the black primary button and the rest behind ⋯", async () => {
-    const { view } = mountActions(["unfreeze", "publish"], { variant: "split" });
-    await view;
-    expect(findTestId("revision-action-publish").className).toContain("bg-primary");
-    expect(hasTestId("revision-action-unfreeze")).toBe(false);
-    await clickTestId("revision-more");
-    expect(readTestId("revision-action-unfreeze")).toBe(MESSAGES.en["revision.action.unfreeze"]);
-  });
-
-  it("puts what the screen adds behind ⋯ too, even when the server offers only the primary step", async () => {
-    const onSelect = vi.fn();
-    const { view } = mountActions(["freeze"], { variant: "split", menuItems: [{ testId: "ask-review", label: "Ask", onSelect }] });
-    await view;
-    expect(hasTestId("ask-review")).toBe(false);
-    await clickTestId("revision-more");
-    await clickTestId("ask-review");
-    expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(hasTestId("ask-review")).toBe(false);
-  });
-
-  it("draws no ⋯ when the server offers only the primary step", async () => {
-    const { view } = mountActions(["freeze"], { variant: "split" });
-    await view;
-    expect(hasTestId("revision-action-freeze")).toBe(true);
-    expect(hasTestId("revision-more")).toBe(false);
-  });
-
-  it("opens the unfreeze dialog from the ⋯ menu", async () => {
-    stubApi({});
-    const { view } = mountActions(["unfreeze", "publish"], { variant: "split" });
-    await view;
-    await clickTestId("revision-more");
-    await clickTestId("revision-action-unfreeze");
-    expect(hasTestId("unfreeze-dialog")).toBe(true);
   });
 });
 

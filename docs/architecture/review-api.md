@@ -63,6 +63,7 @@ interface ReviewOverview {
 interface RevisionReviewSummary {
   round: { no: number; state: "draft" | "open"; due_on: string | null } | null;   // 지금 차수(초안은 여닫을 수 있는 사람에게만)
   open_counts: Partial<Record<DocLang, number>>;
+  closed_no: number | null;      // 끝난 차수 가운데 가장 새 것 — 문서 화면의 단계 줄("R1 완료")
 }
 // RevisionOut.review: RevisionReviewSummary
 

@@ -73,8 +73,9 @@ function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
     effective_on: null,
     sources: [],
     actions: [],
+    steps: [],
     addable_langs: [],
-    review: { round: null, open_counts: { ko: 9 } },
+    review: { round: null, open_counts: { ko: 9 }, closed_no: null },
     imported: null,
     previous: null,
     next_rev: null,
@@ -185,7 +186,7 @@ describe("SourceEditor — preview and comments share the right pane", () => {
 
   it("hides the whole pane with the toggle, and shows what the revision knows until the comments and the round arrive", async () => {
     const pending = () => new Promise<Response>(() => {});
-    await mountEditor({ routes: { [THREADS]: pending, [REVIEW]: pending }, revision: { review: { round: { no: 3, state: "open", due_on: "2099-12-30" }, open_counts: { ko: 9 } } } });
+    await mountEditor({ routes: { [THREADS]: pending, [REVIEW]: pending }, revision: { review: { round: { no: 3, state: "open", due_on: "2099-12-30" }, open_counts: { ko: 9 }, closed_no: null } } });
     expect(readTestId("editor-thread-count")).toBe("9");
     expect(readTestId("editor-round-chip")).toContain("R3");
     await clickTestId("preview-toggle");
@@ -841,7 +842,7 @@ describe("SourceEditor — leaving a comment", () => {
 
 describe("SourceEditor — review rounds", () => {
   it("opens the comments from the round chip in the header", async () => {
-    await mountEditor({ revision: { review: { round: { no: 1, state: "open", due_on: "2026-12-30" }, open_counts: {} } } });
+    await mountEditor({ revision: { review: { round: { no: 1, state: "open", due_on: "2026-12-30" }, open_counts: {}, closed_no: null } } });
     expect(readTestId("editor-round-chip")).toContain("R1");
     await clickTestId("preview-toggle");
     await clickTestId("editor-round-chip");

@@ -46,6 +46,8 @@ class EquisLookupOut(EquisInfoOut):
 
 class EquisMatchOut(BaseModel):
     state: Literal["current", "in_progress"]
+    version: str  # EQUIS가 적은 그대로 — Rev.와 글자가 다를 수 있다("5" ↔ "5.0")
+    status: str
     approved_on: date | None
     effective_on: date | None
 

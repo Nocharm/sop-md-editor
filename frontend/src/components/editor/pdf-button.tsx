@@ -4,6 +4,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 import { describeApiError } from "@/lib/api";
 import { fetchRevisionPdf } from "@/lib/api-preview";
 import { useT } from "@/lib/i18n";
@@ -45,6 +46,7 @@ export function PdfButton({ revisionId, isDraft, flush }: PdfButtonProps) {
   return (
     <>
       <Button data-testid="pdf-download" disabled={isBusy} aria-busy={isBusy} onClick={handleClick}>
+        <Icon name="download" />
         {label}
       </Button>
       {failure ? (

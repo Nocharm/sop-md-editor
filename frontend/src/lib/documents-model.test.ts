@@ -71,7 +71,7 @@ describe("formatRevisionLabel", () => {
   });
 
   it("shows a dash while the revision has no number", () => {
-    expect(formatRevisionLabel(makeRevision({ rev: null }), translate)).toBe("Rev. —");
+    expect(formatRevisionLabel(makeRevision({ rev: null }), translate)).toBe("Rev. -");
   });
 });
 

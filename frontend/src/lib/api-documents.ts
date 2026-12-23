@@ -46,6 +46,8 @@ export interface EquisLookup extends EquisInfo {
 /** 이 판의 Rev.가 EQUIS의 어느 버전인가 — 서버 판정 */
 export interface EquisMatch {
   state: "current" | "in_progress";
+  version: string; // EQUIS가 적은 그대로 — "5.0" · "Effective"
+  status: string;
   approved_on: string | null;
   effective_on: string | null;
 }
@@ -100,6 +102,13 @@ export interface RevisionImport {
 /** 다시 들여오면 — 확정 전 초안의 원문을 바꾼다(replace) · 발행된 판 다음의 새 판 초안을 연다(next) */
 export type ReimportMode = "replace" | "next";
 
+/** 작성 → 검토 → 확정 → EQUIS 등록 · 승인 → 발행(backend documents/steps.py) — 늘 다섯이고 차례도 같다. now는 많아야 하나, skipped는 검토를 열지 않고 지나온 것 */
+export type StepKey = "write" | "review" | "confirm" | "register" | "publish";
+export interface RevisionStep {
+  key: StepKey;
+  state: "done" | "skipped" | "now" | "todo";
+}
+
 /** 바로 앞 판 — "이전 개정과 비교"가 갈 곳. 비교는 두 판에 다 있는 언어로만 된다 */
 export interface PreviousRevision {
   id: number;
@@ -120,6 +129,7 @@ export interface RevisionDetail {
   effective_on: string | null;
   sources: SourceMeta[];
   actions: RevisionAction[];
+  steps: RevisionStep[];
   addable_langs: DocLang[]; // 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다(영어 → 한국어 차례)
   review: RevisionReviewSummary; // 지금 검토 차수(초안은 여닫을 수 있는 사람에게만)와 언어마다 열린 의견 수
   imported: RevisionImport | null; // 들여온 판이 아니면 null — 다음 판은 앞 판의 글을 베낀 것이라 null이다(원래 Word는 발행 때 지운다)

@@ -37,6 +37,8 @@ class ReviewSummary:
 
     round: ReviewRound | None  # 지금 차수 — 초안은 여닫을 수 있는 사람에게만
     open_counts: Mapping[str, int]  # 판에 있는 언어마다 열린 의견 수
+    is_open: bool  # 열린 차수가 있다 — 누가 보든 같다
+    closed_no: int | None  # 끝난 차수 가운데 가장 새 것
 
 
 async def load_context(session: AsyncSession, revision: Revision, login_id: str) -> ReviewContext:
@@ -78,8 +80,14 @@ async def find_followed_ids(session: AsyncSession, revision_id: int) -> set[int]
 async def load_review_summaries(session: AsyncSession, views: Sequence[RevisionView], *, login_id: str) -> dict[int, ReviewSummary]:
     """판이 몇이든 질의 둘 — 문서 화면이 판 목록을 그릴 때도 부른다."""
     revision_ids = [view.revision.id for view in views]
-    query = select(ReviewRound).where(ReviewRound.revision_id.in_(revision_ids), ReviewRound.state != "closed")
-    active = {found.revision_id: RoundMembers(found, ()) for found in await session.scalars(query.execution_options(populate_existing=True))}
+    query = select(ReviewRound).where(ReviewRound.revision_id.in_(revision_ids)).order_by(ReviewRound.no)
+    active: dict[int, RoundMembers] = {}
+    closed: dict[int, int] = {}
+    for found in await session.scalars(query.execution_options(populate_existing=True)):
+        if found.state == "closed":
+            closed[found.revision_id] = found.no
+        else:
+            active[found.revision_id] = RoundMembers(found, ())
     counts = await count_open_threads(session, revision_ids)
     sysadmin = is_sysadmin(login_id)
     summaries: dict[int, ReviewSummary] = {}
@@ -88,7 +96,12 @@ async def load_review_summaries(session: AsyncSession, views: Sequence[RevisionV
         members = active.get(view.revision.id)
         access = build_access(view.revision, authors, [members] if members else [], login_id=login_id, sysadmin=sysadmin)
         shown = members.round if members is not None and access.can_see_round(members.round) else None
-        summaries[view.revision.id] = ReviewSummary(shown, {lang: counts.get(view.revision.id, {}).get(lang, 0) for lang in authors})
+        summaries[view.revision.id] = ReviewSummary(
+            round=shown,
+            open_counts={lang: counts.get(view.revision.id, {}).get(lang, 0) for lang in authors},
+            is_open=members is not None and members.round.state == "open",
+            closed_no=closed.get(view.revision.id),
+        )
     return summaries
 
 

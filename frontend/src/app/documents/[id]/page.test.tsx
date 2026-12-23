@@ -34,9 +34,10 @@ function makeDocument(state: RevisionDetail["state"]): DocumentDetail {
     approved_on: null,
     effective_on: null,
     sources: [{ lang: "en", version: 1, author_login: "writer.one", author_name: "Writer One", updated_at: "2026-12-21T12:00:00+09:00", updated_by: "writer.one" }],
-    actions: state === "draft" ? ["freeze"] : ["unfreeze"],
+    actions: state === "draft" ? ["freeze"] : ["unfreeze", "publish"],
+    steps: [],
     addable_langs: [],
-    review: { round: null, open_counts: {} },
+    review: { round: null, open_counts: {}, closed_no: null },
     imported: null,
     previous: null,
     next_rev: null,
@@ -67,10 +68,10 @@ describe("DocumentPage — when the list is behind the server", () => {
       },
     });
     await renderUi(<DocumentPage />);
-    await clickTestId("revision-action-freeze-7");
+    await clickTestId("revision-action-freeze");
     expect(findTestId("revision-state-7").dataset.state).toBe("frozen");
-    expect(hasTestId("revision-action-unfreeze-7")).toBe(true);
-    expect(hasTestId("revision-action-note-7")).toBe(false);
+    expect(hasTestId("revision-action-publish")).toBe(true);
+    expect(hasTestId("revision-action-note")).toBe(false);
   });
 
   it("keeps the list and the reason being written when it cannot be read again either, until the server is back", async () => {
@@ -87,7 +88,8 @@ describe("DocumentPage — when the list is behind the server", () => {
       },
     });
     await renderUi(<DocumentPage />);
-    await clickTestId("revision-action-unfreeze-7");
+    await clickTestId("revision-more");
+    await clickTestId("revision-action-unfreeze");
     await changeValue("unfreeze-reason", "6.2절 오타");
     await clickTestId("unfreeze-confirm");
     expect(hasTestId("document-error")).toBe(true);
@@ -112,7 +114,7 @@ describe("DocumentPage — a draft from Word", () => {
       "POST /api/revisions/7/freeze": () => json(409, { detail: { code: "checks_blocking", issues: [{ lang: "en", code: "import_not_confirmed", line: 0, args: {} }] } }),
     });
     await renderUi(<DocumentPage />);
-    await clickTestId("revision-action-freeze-7");
+    await clickTestId("revision-action-freeze");
     await clickTestId("freeze-blocked-item-0");
     expect(push).toHaveBeenCalledWith("/documents/3/revisions/7?import=check");
   });

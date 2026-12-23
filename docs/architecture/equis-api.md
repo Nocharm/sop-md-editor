@@ -29,6 +29,8 @@ type EquisLookup = EquisInfo & { next_rev: string | null };
 
 interface EquisMatch {
   state: "current" | "in_progress";
+  version: string;             // EQUIS가 적은 버전과 상태 — "5.0" · "Effective"
+  status: string;
   approved_on: string | null;
   effective_on: string | null;
 }

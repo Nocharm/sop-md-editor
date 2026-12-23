@@ -76,7 +76,7 @@ def test_a_draft_is_private_until_it_is_sent(client: TestClient) -> None:
     assert (draft["no"], draft["state"], draft["due_on"], draft["reviewers"]) == (1, "draft", None, [])
     assert draft["actions"] == ["edit", "send", "discard"]
     assert get_overview(client, ids.revision_id)["rounds"] == [draft] and get_overview(client, ids.revision_id)["actions"] == []
-    assert get_revision(client, ids.revision_id)["review"] == {"round": {"no": 1, "state": "draft", "due_on": None}, "open_counts": {"ko": 0}}
+    assert get_revision(client, ids.revision_id)["review"] == {"round": {"no": 1, "state": "draft", "due_on": None}, "open_counts": {"ko": 0}, "closed_no": None}
     for login_id in (REVIEWER, OTHER):
         assert get_overview(client, ids.revision_id, login_id)["rounds"] == []
         assert get_revision(client, ids.revision_id, login_id)["review"]["round"] is None

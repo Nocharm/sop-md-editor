@@ -57,7 +57,7 @@ export function NextRevisionDialog({ revision, onOpened, onFailed, onClose }: Ne
       }
     >
       <form id={FORM_ID} onSubmit={handleSubmit} className="flex flex-col gap-3 text-sm">
-        <p className="text-ink-2">{t("next-revision.intro", { rev: revision.rev ?? "—" })}</p>
+        <p className="text-ink-2">{t("next-revision.intro", { rev: revision.rev ?? "-" })}</p>
         <label className="flex flex-col gap-1">
           {t("next-revision.rev")}
           <input

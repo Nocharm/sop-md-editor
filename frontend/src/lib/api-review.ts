@@ -62,6 +62,7 @@ export interface ActiveRound {
 export interface RevisionReviewSummary {
   round: ActiveRound | null;
   open_counts: OpenCounts;
+  closed_no: number | null; // 끝난 차수 가운데 가장 새 것
 }
 
 // ── 의견
