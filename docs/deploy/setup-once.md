@@ -212,7 +212,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    AI_MAX_TOKENS=8000
    AI_MAX_CONCURRENCY=2
    ```
-   모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 — `name`은 관리 화면에 모델 이름으로 보이고 수만 복사에도 들어가니 주소 · 호스트 이름을 쓰지 않는다. `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
+   모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 — `name`은 관리 화면에 모델 이름으로 보이고 통계만 복사에도 들어가니 주소 · 호스트 이름을 쓰지 않는다. `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
 3. **배포** — 파이프라인. 요청 하나는 모델 차례와 다시 하기를 다 써도 240초까지(앱 nginx는 `/api/ai/` · `/api/admin/ai/`만 270초 기다린다 — 앞단 프록시를 두면 그 기한도).
 4. **시험** — 시스템 관리자 계정으로 관리 화면 AI 탭의 **시험**(`POST /api/admin/ai/test`) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
 
@@ -260,7 +260,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    # 자식의 최대 가상 메모리(VmPeak)와 실제 최대(VmHWM) — 읽는 동안 몇 초만 살아 있어 0.2초마다 1분 훑는다. /proc/1은 앱(uvicorn)이라 뺀다
    docker exec "$C" sh -c 'for i in $(seq 1 300); do grep -H "^\(VmPeak\|VmHWM\)" /proc/[0-9]*/status 2>/dev/null; sleep 0.2; done' | grep -v "^/proc/1/" | sort -u
    ```
-   볼 것: `VmPeak`가 1024 MiB(1048576 kB) 아래인지 — 닿으면 자식이 `MemoryError`로 죽고 화면에 `import_too_large`(content) · `import_unreadable`이 뜬다. 그때는 `WORKER_MEMORY_MIB`(`backend/app/word/worker.py`)와 compose `memory`를 함께 올린다. 실문서의 수는 `수만 복사`(글 · 파일 이름 없음)로 이 저장소에 가져온다.
+   볼 것: `VmPeak`가 1024 MiB(1048576 kB) 아래인지 — 닿으면 자식이 `MemoryError`로 죽고 화면에 `import_too_large`(content) · `import_unreadable`이 뜬다. 그때는 `WORKER_MEMORY_MIB`(`backend/app/word/worker.py`)와 compose `memory`를 함께 올린다. 실문서의 수는 `통계만 복사`(글 · 파일 이름 없음)로 이 저장소에 가져온다.
 3. **합성 Word로 한 번** — 로컬 스모크 23~26이 쓰는 파일(`backend/scripts/make_import_samples.py`가 만든 `SYNTHETIC_*.docx`)을 개발 스택에 올려 보면 실문서 없이도 배선(올리기 · 그림 바꾸기 · 원본 Word 칸 · 거절 문구)을 본다. 이 파일들은 합성이라 어느 서버에 올려도 된다(DB에는 문서 하나가 남는다 — 개발 스택에서만).
 
 ## A11. EQUIS 조회 켜기

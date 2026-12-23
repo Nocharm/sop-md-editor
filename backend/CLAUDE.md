@@ -31,6 +31,7 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 | `app/pdf/` — 인쇄 꼴 · 조판 · 글꼴 | `pdf.md` |
 | `app/checks/` · `app/templates/` · `app/media/` | `checks.md` · `templates.md` · `media.md` |
 | `app/hr/` · `app/mail/` · `app/backups.py` · `app/batch_runs.py` | `hr.md` · `mail.md` · `backups.md` |
+| `app/equis/` — 문서 번호로 EQUIS의 상태 · 날짜 읽기 | `equis.md` |
 | `app/child_process.py` · 두 자식의 부모와 본체 | `child-process.md` |
 | `alembic/` · `models.py` | `migrations.md` |
 | `tests/` · `scripts/` | `tests.md` |
@@ -39,8 +40,8 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 
 ## 공통 토대
 
-- `app/main.py` — FastAPI 앱(`/api` 아래), lifespan이 Alembic `upgrade head`를 스레드에서 돌리고 고리들을 띄웠다 내릴 때 끊는다(자동 HR 맞추기가 켜졌으면 밤 고리 `run_hr_sync_loop`, 만들지 않은 Word 들여오기를 지우는 `run_import_cleanup_loop`는 늘), 422 본문은 type · loc · msg만, `GET /api/health`.
-- `app/settings.py` — 설정이 틀려도 기동은 죽이지 않고 그 기능만 끈다: AI는 `app/ai/llm.py` `read_ai_config`, 메일은 `list_mail_problems`(짧은 코드만, 값은 안 낸다)와 `list_missing_mail_settings`(비어 있는 env **이름**). 새 env는 settings · `.env.example` · compose 세 곳.
+- `app/main.py` — FastAPI 앱(`/api` 아래), lifespan이 Alembic `upgrade head`를 스레드에서 돌리고 고리들을 띄웠다 내릴 때 끊는다(자동 HR 맞추기가 켜졌으면 밤 고리 `run_hr_sync_loop`, EQUIS 조회가 켜졌으면 `run_equis_refresh_loop`, 만들지 않은 Word 들여오기를 지우는 `run_import_cleanup_loop`는 늘), 422 본문은 type · loc · msg만, `GET /api/health`.
+- `app/settings.py` — 설정이 틀려도 기동은 죽이지 않고 그 기능만 끈다: AI는 `app/ai/llm.py` `read_ai_config`, 메일은 `list_mail_problems`(짧은 코드만, 값은 안 낸다)와 `list_missing_mail_settings`(비어 있는 env **이름**), EQUIS는 `list_equis_problems` · `list_missing_equis_settings`. 새 env는 settings · `.env.example` · compose 세 곳.
 - `app/db.py` — sqlite는 연결마다 `PRAGMA foreign_keys=ON`.
 - `app/auth.py` — dev는 `X-Dev-User`(없으면 `DEV_USER`), keycloak은 RS256 · issuer · `azp == KEYCLOAK_CLIENT_ID`(다른 앱 토큰 거절). 관리자 판정은 `app/sysadmin.py` 한 곳(403 `not_admin`).
 - `app/directory.py` — `dept_code`로 찾으면 그 부서와 아래 부서 사람까지(재귀 CTE의 UNION이 상위 부서 고리에서도 멈춘다). `app/dev_users.py`의 시드는 dev 모드만, 모두 `source="dev"`.

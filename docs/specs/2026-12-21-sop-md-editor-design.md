@@ -504,7 +504,7 @@ CommonMark + GFM 위에 아래만 더한다. 원칙: **편집기 없이 읽어�
 | 번역 확인 · 안 본 짝 | 번역 점검 · 미점검 | Check translations · Not checked |
 | 들여오기 · 대조 끝 · 꼭 볼 것 | 가져오기 · 대조 완료 · 필수 확인 | Import from Word · Check finished · Must check |
 | 저장 기록 · 사건 | 저장 이력 · 활동 | Saved records · Events |
-| 받기(파일) | 다운로드 | Download |
+| 받기(파일) · 수만 복사 | 다운로드 · 통계만 복사 | Download · Copy counts only |
 
 - "확인"은 사람이 AI 초안을 확인할 때만 쓴다 — 개정에는 "확정", AI가 보는 일에는 "점검".
 - 글에는 긴 대시 대신 " - "를 쓴다. 개발자에게 하는 말(환경 변수 이름, 저장소 문서 경로)은 화면에 두지 않는다.
