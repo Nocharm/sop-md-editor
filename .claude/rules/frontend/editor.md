@@ -1,0 +1,65 @@
+---
+paths:
+  - "frontend/src/components/editor/**"
+  - "frontend/src/app/documents/*/revisions/*/page*"
+  - "frontend/src/lib/cm-*"
+  - "frontend/src/lib/{use-codemirror,marker-model,editor-sync,front-matter}*"
+  - "frontend/src/lib/{autosave-model,use-autosave,last-saves,use-deadline}*"
+  - "frontend/src/lib/{tab-storage,kept-text,use-kept-text,use-forget-others,use-leave-warning}*"
+  - "frontend/src/lib/{insert-model,table-grid-model,paste-model,api-media}*"
+  - "frontend/src/lib/{use-side-work,use-cursor-block}*"
+---
+
+# 원문 편집 화면
+
+경로는 `frontend/` 기준. 흐름도 창은 `flowchart.md`, 미리보기는 `preview.md`, 원래 Word 칸은 `word-import.md`.
+
+## 판 화면 — `app/documents/[id]/revisions/[rid]/page.tsx`
+
+- 원문 편집 — `?lang=`, 없거나 그 언어 원문이 없으면 첫 원문(연 뒤에는 그 언어에 머문다 — 다시 읽은 판의 첫 원문은 달라질 수 있다), `?line`(0부터) · `?top`(`parseTop`, 그 줄을 편집기 위에서 px) · `?thread=<의견 id>`(`buildThreadHref` — 의견 칸을 열고 그 카드를 고른 채로), 보던 오른쪽 칸은 이 화면이 `useSideWork`로 들어 언어를 바꾸거나 저장된 글로 다시 열어도 남는다, 머리의 경로 · 제목 · 메타를 지어 `SourceEditor`에 넘김, 원문을 읽는 동안은 단추 없는 머리.
+- 언어를 옮기면 `buildSourceHref`로 `router.push`, 더하면 판을 `getRevision`으로 직접 받아 그 판으로 그린 **뒤에** 옮긴다 — 다시 읽기(reload)는 기다릴 수 없고 낡은 판에는 새 원문이 없어 첫 원문으로 떨어진다. 받은 판은 `useKeptResource`의 `update`로 얹는다 — 먼저 나간 읽기의 늦은 답이 덮지 못하고(직접 받은 답이 늦었으면 보낸 차례 `turn`을 보고 버린다) 한 번 더 읽어 서버와 맞춘다.
+- 서버의 글(저장이 받아들여진 글 · 다시 읽은 글)이 머리 칸에서 달라졌으면(`lib/front-matter.ts` `readFrontMatterText` — 자리만, 뜻은 서버가 읽는다) 같은 길로 판을 다시 받아 문서 번호 · 제목 · Rev.를 새로 그린다 — 편집기의 key는 그대로라 커서 · 되돌리기가 남고, 못 받으면 옛 머리를 두고 다음 저장 때 다시 한다.
+- 판과 원문은 `useKeptResource`로 읽는다 — 다시 읽다 끊겨도 편집기가 오류 글로 바뀌지 않고, 닿을 때까지 다시 읽는다(원문은 처음 읽기도 — 얼린 것을 알아챈 화면이 스스로 새로 읽는다), 짝 보기는 `…/pairs`
+
+## 편집기와 표지
+
+- `src/lib/use-codemirror.ts` — `useCodeMirror`(ref 콜백이 편집기를 만들고 없앤다, `initial` · `extensions`는 만들 때 한 번 — 다른 글은 부르는 쪽이 key로 새로 마운트, `readOnly`는 Compartment로 바꾼다, `initialSelection`이 있으면 그 줄을 가운데에 · `initialTop`도 있으면 `scrollIntoView(head, { y: "start", yMargin: initialTop })`).
+- `cm-markers.ts` — `blockMarkerExtension`(표지 `{#b-…}` 흐리게 + 원자 범위 — 초안 표시가 든 표지 `{#b-… .ai-draft}`는 한 덩어리 · 경고 색(`cm-block-marker-draft`)).
+- **사람의 고침(치기 · 지우기 · 붙이기 · 끌어 놓기)은 표지가 제 글 곁에 남게 transactionFilter가 자리를 옮긴다** — 표지가 떨어지면 두 언어의 짝 · 의견의 닻이 끊기고 초안 표시(D73)를 잃는다. 되돌리기 · 서버 고침 · 확인은 그대로 둔다. 글 끝의 Enter는 표지 뒤로, 표지 뒤의 Backspace는 글을, 표 · 울타리 위 표지 줄에 친 글은 그 위로. 초안 표지는 제 글이 남아 있으면 지워지지 않고(울타리 안의 표지 모양 글은 코드라 지워진다), 초안의 글만 잘라내면 클립보드에 표지를 함께 싣는다(저장을 지나 다른 곳에 붙여도 표시가 남게), 붙인 글의 표지가 이미 원문에 있으면 붙이는 그 자리에서 새 id를 준다(원래 블록이 짝을 지키고 되돌리면 남는 것이 없다). IME는 옮길 수 없어 조합 전 keydown에서 커서 · 고른 범위를 옮긴다. 어디로 옮기는지는 `marker-model.ts`(순수 — `placeChange` · `listKept` · `stepBackspace` · `stepDelete` · `planCut` · `renewCopiedIds`). 보기 · 입력 도움일 뿐 판정 아님 — 떨어진 표시를 다시 다는 마지막 문은 backend `draft_marks.py`이고, 글쇠가 만드는 글과 저장의 답은 두 쪽 시험이 `backend/tests/documents/draft_edits.json`을 같이 본다(`cm-markers-draft.test.ts`).
+
+## 자동 저장
+
+- `src/lib/editor-sync.ts` — `mapServerEdits`(서버가 단 표지를 보낸 뒤 친 글 위로 옮김, 닿은 고침은 버려 다음 저장이 다시 단다) · `serverEditAnnotation` · `buildServerEditSpec`(되돌리기 기록 밖).
+- `autosave-model.ts` — `nextSaveState`(충돌 · 읽기 전용은 끝 상태, `auth` = 로그인 끝 401 — 고침마다 보내지 않고 Ctrl/Cmd+S · flush만 다시) · `classifySaveFailure` · `shouldRetrySave`(0 · 5xx만 기다려 다시, 4xx 거절은 다음 고침이나 Ctrl/Cmd+S에) · `isSaveShortcut` · `AUTOSAVE_DELAY_MS` · `AUTOSAVE_RETRY_MS` · `LAST_SAVE_WAIT_MS`.
+- `use-autosave.ts` — `startAutosave`(편집기 하나의 제어기 — 한 번에 요청 하나, `stop`은 서버에 없는 글을 먼저 남기고(`onLeave` → `kept-text`, 그 글이 들어가면 지운다) 한 번 보낸다, 서버 표지를 얹다 던지면 error로 · 글은 그대로, `onSaved`는 받아들여진 보낸 글, `hasUnsaved`는 거절당해 충돌 · 읽기 전용이 된 글도 센다) · `useAutosave`(`hasUnsaved`면 창을 닫을 때 물음 · 탭 숨김 때 보냄 · Ctrl/Cmd+S · `onNotDraft` = 판이 이미 초안이 아니라고 저장이나 받기가 거절됨 — 화면의 판이 낡았으니 다시 읽는다).
+- `last-saves.ts` — `waitForLastSaves(판 id, 언어들)`(닫힌 편집기가 보낸 것의 답까지, 떠난 때부터 `LAST_SAVE_WAIT_MS`를 넘기지 않고 — 판 화면이 판 · 원문을 읽기 전에, 판 단추가 얼리기 전에 기다린다. 짝 보기가 초안을 넣고 확인하는 쓰기도 여기 적힌다. 곧바로 돌아와도 방금 친 글이 보이고 다음 저장이 스스로와 부딪치지 않게).
+- `use-deadline.ts` — `sleep` · `endWithin`(기다림에 끝을 두는 약속 — 훅은 아니지만 타이머라 이 이름의 파일에).
+- **서버가 원문을 쓰는 일(의견 받기)은 `applyServerWrite(요청)` 한 길로** — flush → 지금 version으로 요청(그동안 저장을 보내지 않고, 잇달아 부르면 차례로) → 답의 `edits`를 서버 고침으로 얹고 version을 맞춘 뒤 되돌리기 기록을 비운다(`cm-history.ts` `clearHistory` — 서버가 내가 친 글 안을 바꿨으면 그 앞을 되돌릴 때 글이 깨진다. 원문 편집기는 `basicSetup` 대신 `editorSetup`을 쓴다: 같은 것에 기록만 칸에 넣은 것). 친 글을 먼저 저장하지 못했으면 묻지 않고 `UnsavedTypingError`, 거절이면 까닭을 던지고 글 · version은 그대로(충돌 · 쓸 수 없음은 그 상태로), 얹지 못하면 충돌로 둬 다음 저장이 서버 글을 덮지 않는다. `isServerWriting` 동안은 화면이 원문을 잠그고, `syncedVersion`은 편집기 글이 그 version의 글과 똑같을 때만 있다(저장된 글 기준의 자리를 놓을 때 본다).
+
+## 탭에 남기는 글
+
+- `tab-storage.ts` — 사람이 쓴 글을 이 탭의 sessionStorage에 두는 바탕(`keepInTab`은 못 남기면 false · `readInTab` · `removeInTab`).
+- **열쇠는 `<머리><로그인 id>.<판 id>.<언어>`** — 같은 탭에 다른 사람이 로그인해도 앞사람의 글을 보지 않게. 로그인한 사람을 알 때마다 인증 층이 다른 사람의 것(주인을 모르는 옛 꼴까지)을 지운다: `use-forget-others.ts` `useForgetOthers` → `forgetOthersText` · `forgetOthersFlows`(그리던 흐름도 — 아래 줄) · `forgetOthersWork`. 지금 사람은 `signed-in-user.ts` `useLoginId`(토큰의 `preferred_username`, dev면 고른 사용자). 그 사람의 글이 하나라도 있으면(`hasUnsentWork` · `hasKeptText` · `hasKeptFlow`) 어느 화면에서 창을 닫아도 묻는다 — 화면이 아니라 인증 층이 `use-leave-warning.ts` `useTabTextWarning`을 건다(탭에 남기는 글의 종류를 더하면 여기에도).
+- `kept-text.ts` — 저장하지 못한 원문(`smde.keptText.1.…`, 모듈이 들고 탭에도 둔다. 아직 복사하지 않은 글이 있는데 또 떠나면 함께 둔다 — 새 글이 앞의 글을 덮지 않게. `listKeptLangs(사람, 판 id)`는 얼리기 앞에서 — 그 언어를 열어야 보이는 글이다), `use-kept-text.ts` — `useKeptText`(`keep`은 로그인하러 가기 전에(탭에 남기지 못했으면 떠나지 않으니 모듈에서도 잊는다) · `leave`는 서버에 없는 글을 둔 채 편집기가 닫힐 때, 새것부터 하나씩 내놓음, 서버 글과 같으면 지움, 버리기 · 같은 글 저장이 지움 — 편집기에 넣지 않는다. 충돌 막대에서 버리겠다고 한 글은 `autosave.discard()`라 남기지 않는다).
+
+## 넣기 · 붙여넣기
+
+- `src/lib/insert-model.ts` — 넣기 도우미(순수): `buildInsertion`(빈 줄이 아니면 빈 줄 띄고 다음 줄, 위아래 글과는 늘 빈 줄로 가름, Why · 참고 · 주의 · 흐름도 · 그림은 목록 항목 안이면 내용 들여쓰기만큼, 상자는 고른 글을 감쌈, 아이콘은 커서 자리) · `readInsertContext`(줄과 위아래 줄) · `readListContentIndent` · `INSERT_ITEMS` · `filterInsertItems`(id와 en · ko 이름) · `findIconChoices`(merged는 빼고 끝 아이콘으로) · `formatIconMarkdown` · `formatImageMarkdown`.
+- `table-grid-model.ts` — 표 격자(backend GridOut 꼴): 합치기(다른 병합을 자르거나 머리 줄과 몸을 이으면 null) · 나누기 · 행열 넣기(병합을 가로지르면 span+1) · 지우기(owner 줄이면 다음 줄이 이어받음) · `findBlockRange`(보인 미리보기 blocks에서 그 자리를 품은 표 · 울타리 → 그 표지와 지금 글의 범위 — 흐름도도 쓴다).
+- `paste-model.ts` — `convertPastedHtml`(turndown + 표 규칙, D22 — 칸 줄바꿈 `<br>`, 표 안 표는 ` / `로 폄, 병합은 첫 칸에만 글, 그림은 버리고 셈) · `placePastedMarkdown`(블록으로 시작 · 끝나면 그쪽을 앞뒤 글과 빈 줄로, 문단 글은 그 줄에).
+- `api-media.ts` — 아이콘 사전 · 등록 · 문서 그림 올리기(multipart).
+- `src/lib/cm-slash-menu.ts` — 줄 머리 / 메뉴(basicSetup 자동 완성에 languageData로) · `dispatchInsertion`(넣기 한 거래, `input.insert`, 읽기 전용이면 false).
+- `cm-paste.ts` — 붙여넣기 · 끌어 놓기(서식 글 변환, 그림 파일은 자산으로 — 올리는 동안 자리를 따라감, 다 올라간 때 원문이 잠겨 있으면 풀린 뒤 그 자리에, 글만 오면 CodeMirror에).
+- `cm-icon-preview.ts` — 원문 `:icon[키]` 뒤 1em 그림(보기일 뿐, `refreshIconPreview`로 다시 그림).
+
+## 화면 부품 — `src/components/editor/`
+
+- `src/components/editor/`
+  - `source-editor`(화면 전체, 창 높이에 맞춤: `PageHeader` 메타 줄 끝에 `lang-tabs`(+ 실패 까닭 `lang-switch-error`), 단추 자리에 저장 상태 · `history-toggle` · `pdf-download` · 판 주 단추와 `⋯`, 그 아래 `insert-toolbar` + 오른쪽 `renumber-run` · `preview-toggle`(오른쪽 칸 켜고 끄기 — 숨기기만), 띠들, 기록 판, 왼쪽 원문 · 오른쪽 `editor-side`(아래 "검토 — 편집 화면"), 오른쪽 아래 `check-pill`(두 칸 아래는 알약 자리만큼 비움), 넣기 창 `table-grid-dialog`(`table-grid-*`) · `flow-dialog`(`flow-*`) · `image-dialog`(`image-dialog-*`, 작성자만) · `icon-picker`(`icon-picker-*`) · `icon-register-dialog`(`icon-register-*`). 자동 저장 · 미리보기가 부모, 편집기 칸은 자식이 `useImperativeHandle`로 view를 넘긴다 — 읽기 전용이 자동 저장 상태에서 나와서. 검사 고침 · 번호는 사람 고침으로 — dirty · 되돌리기에 들어가고 읽기 전용이면 막음, 기다리는 사이 친 글에 닿은 번호 고침은 버리고 다시 누르라고 알림. 기록에서 되돌리면 판이 새 원문으로 다시 그릴 때까지 읽기 전용)
+  - `insert-toolbar`(밖에 `insert-heading` · numbered · bullet · why · table · icon, `insert-more` 메뉴 안에 note · warning · flowchart · image(작성자만) · hr) · `preview-pane` · `check-pill`(`check-count-block` · `check-count-warn`, `data-severity`, 누르면 `check-panel` — 항목을 눌러도 열린 채, Escape · 바깥 누름으로 닫음)
+  - `check-panel`(판 내용, 높이 60vh까지 · 안에서 굴림, `check-item-<i>` · `check-fix-<i>` — 서버가 `args.lost`로 지울 글을 알린 고침(흐름도 모양 맞추기)은 그 글을 보이고 묻는다 `check-fix-ask | confirm | cancel-<i>`, 새 미리보기가 오면 물음을 걷는다. 코드 `ai_draft`의 고침 단추 이름만 "확인"(`check-panel.confirm`) — 고침은 표시만 지운다)
+  - `pdf-button`(판 PDF 한 파일 — 서버가 이름을 주지 않으면 `revision-<id>.pdf`) · `save-status` · `conflict-banner` · `auth-banner`(로그인 끝 — 복사 · 다시 로그인, 글을 남기지 못하면 떠나지 않음) · `kept-text-banner`(저장하지 못해 남긴 글 — 새것부터 하나씩 복사 · 버리기. 복사하지 않은 글은 `editor-kept-text-discard-confirm | cancel`로 한 번 묻고, 두 번 누름의 둘째는 듣지 않는다) · `kept-flow-banner`(그리던 흐름도)
+  - `copy-text-button`(막대들과 `unsent-note`의 "내 글 복사", 흐름도 창의 "그린 글 복사"(`label`), testid `<id>` · `<id>-result`)(`editor-*` testid). **언어 바꾸기(D26)** — 탭 · Alt+L(두 언어일 때만 `useLangShortcut`에 처리기): 자동 저장 `flush()`(실패면 까닭을 띄우고 머문다 — 짝 줄은 서버 저장 글로 찾는다) → 커서 줄과 그 줄 머리의 높이(`lineBlockAt` 높이 지도 — `coordsAtPos`는 그려진 범위 밖이면 null, `fitTop`으로 보이는 칸 안) → `getPairLine` → `onOpenSource(언어, 짝 줄, top)`, 짝 보기는 flush 뒤 `onOpenPairs`, 더하기는 flush → `addSource` → `getPairLine` → `onLanguageAdded`(규칙 거절이거나 답을 받지 못했으면 `onRevisionChanged`로 판을 다시 읽음). 옮긴 뒤에는 바쁜 채로 둔다(편집기가 내려간다).
+  - 판 단추가 바쁜 동안 — 얼리기를 누른 때부터 얼린 판이 그려질 때까지 — 에는 옮기지 않는다(얼리는 잠금은 그 편집기의 것이라 다른 언어에 친 글이 얼린 판에 막힌다). Alt+L은 받되 아무 일도 하지 않는다(¬가 들어가지 않게). `lang-tabs`(`LangTabs` — 분할 단추 `lang-tab-<en|ko>` · 두 언어일 때만 `lang-tab-pairs`(검토 화면은 `hasPairs={false}`), 지금 탭은 `aria-current="page"` + accent-soft · 누르면 아무 일 없음, 더할 언어는 흐린 `lang-add-<lang>`, `busy`면 모두 막힘, 두 언어면 묶음 `title` · `aria-keyshortcuts="Alt+L"`, 있는 언어 · 더할 언어는 서버 값만).
+- `src/components/editor/editor-side.tsx` — 오른쪽 칸 [미리보기 | 의견 n | 원래 Word](`editor-side-preview | threads | original` · `editor-thread-count`, 원래 Word는 들여온 판에만 — 아래 줄) + 새 의견(미리보기에서 골라 `review-toolbar-*` · `review-paragraph-add` = 커서 문단 전체 · `review-general-add`, 보내기 전에 `flush`, 보내는 동안은 새로 시작하지 못한다).
+- **두 칸 모두 내리지 않는다** — 미리보기는 `invisible`(자리를 지켜야 굴림 맞춤이 잰다), 의견 칸은 `hidden`(거르기 · 굴린 자리가 남게), 원래 Word는 처음 열 때 붙여 그 뒤로 `invisible`. 머리의 차수 칩 `editor-round-chip`은 의견 칸을 열고 `⋯`의 `round-open-menu`는 차수 창을 연다.
