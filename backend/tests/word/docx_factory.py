@@ -354,11 +354,13 @@ def build_docx(
     alt_chunks: Sequence[str] = (),
     numbering: str = "",
     styles: str | None = None,
+    section: str = "",
 ) -> bytes:
     """최소 DOCX 바이트 — 머리말·꼬리말은 구역에 걸고, 미디어 관계 id는 get_media_rel_id, altChunk는 rIdAltChunk{n}.
 
     numbering은 w:numbering 안에 넣을 XML(abstractNum·num)이다 — 주면 번호 부분(word/numbering.xml)을 만든다.
     styles는 w:styles 안에 넣을 XML(make_style들)이다 — 주면 기본 스타일(STYLES_XML) 대신 쓴다.
+    section은 마지막 구역(w:sectPr)에 더 넣을 XML — 종이 크기 · 여백.
     """
     styles_xml = STYLES_XML if styles is None else f"<w:styles {NAMESPACES}>{styles}</w:styles>"
     files: dict[str, bytes] = {"word/styles.xml": (XML_DECL + styles_xml).encode()}
@@ -395,7 +397,7 @@ def build_docx(
         rels.append((f"rIdAltChunk{n}", f"{REL}/aFChunk", f"afchunk{n}.htm"))
     files["word/document.xml"] = (
         f"{XML_DECL}<w:document {NAMESPACES}><w:body>{body_xml}"
-        f"<w:sectPr>{''.join(section_refs)}</w:sectPr></w:body></w:document>"
+        f"<w:sectPr>{''.join(section_refs)}{section}</w:sectPr></w:body></w:document>"
     ).encode()
     files["word/_rels/document.xml.rels"] = _build_rels(rels).encode()
     files["_rels/.rels"] = _build_rels([("rId1", f"{REL}/officeDocument", "word/document.xml")]).encode()
