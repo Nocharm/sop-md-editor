@@ -7,7 +7,9 @@
 import { useId, useState, type ReactNode, type Ref } from "react";
 
 import { Button } from "@/components/ui/button";
+import { IconTile } from "@/components/ui/icon-tile";
 import { Icon } from "@/components/ui/icons";
+import { Tag } from "@/components/ui/tag";
 import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang, RevisionImport } from "@/lib/api-documents";
 import { confirmImport, getImport, type ImportView } from "@/lib/api-imports";
@@ -187,15 +189,17 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
   }
 
   return (
-    <section ref={ref} tabIndex={-1} data-testid="import-check" aria-label={t("imports.check.title")} className="flex flex-col rounded-md border border-warn bg-surface text-sm focus:outline-none">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
-        <span className="font-medium text-warn">{t("imports.check.title")}</span>
-        <span data-testid="import-check-progress" className="text-xs text-ink-2">
+    <section ref={ref} tabIndex={-1} data-testid="import-check" aria-label={t("imports.check.title")} className="flex flex-col overflow-hidden rounded-md border border-status-draft-line bg-surface text-sm focus:outline-none">
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 bg-status-draft-bg/50 px-3.5 py-2">
+        <IconTile name="compare" tone="warn" size="sm" />
+        <span className="font-semibold">{t("imports.check.title")}</span>
+        <span data-testid="import-check-progress" className="text-ink-2 tabular-nums">
           {t(mustTotal > 0 ? "imports.check.progress" : "imports.check.no-must", { seen: mustSeen, total: mustTotal })}
         </span>
-        <Button size="sm" className="ml-auto gap-1" data-testid="import-check-toggle" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} onClick={handleToggle}>
-          {t(isOpen ? "imports.check.close" : "imports.check.open")}
-          <Icon name={isOpen ? "chevron-up" : "chevron-down"} />
+        {mustTotal > 0 ? <StepBar done={mustSeen} total={mustTotal} /> : null}
+        <Button size="sm" className="ml-auto" data-testid="import-check-toggle" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} onClick={handleToggle}>
+          {isOpen ? t("imports.check.close") : unseen > 0 ? t("imports.check.open-left", { n: unseen }) : t("imports.check.open")}
+          <Icon name={isOpen ? "chevron-up" : "chevron-down"} className="size-3.5" />
         </Button>
       </div>
       {isOpen ? (
@@ -209,6 +213,26 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
         </CheckReport>
       ) : null}
     </section>
+  );
+}
+
+const MAX_STEPS = 24; // 이보다 많으면 칸이 실처럼 가늘다 — 이어진 막대 하나로
+
+/** 확인한 만큼 채운 칸들 — 수는 곁의 글이 말한다 */
+function StepBar({ done, total }: { done: number; total: number }) {
+  if (total > MAX_STEPS) {
+    return (
+      <span aria-hidden="true" className="h-2 w-56 overflow-hidden rounded-full bg-status-draft-line/60">
+        <span className="block h-full bg-warn-mark" style={{ width: `${(done / total) * 100}%` }} />
+      </span>
+    );
+  }
+  return (
+    <span aria-hidden="true" className="flex h-2 w-56 gap-0.5 overflow-hidden rounded-full">
+      {Array.from({ length: total }, (_, index) => (
+        <span key={index} className={`flex-1 ${index < done ? "bg-warn-mark" : "bg-status-draft-line/60"}`} />
+      ))}
+    </span>
   );
 }
 
@@ -252,7 +276,7 @@ function CheckRow({ entry: { id, item, place, state }, index, isSeen, isCurrent,
       data-level={item.level}
       data-state={state ?? "none"}
       data-seen={isSeen}
-      className={`flex items-start gap-2 border-l-2 px-3 py-1.5 text-xs hover:bg-hover ${isCurrent ? "border-l-accent bg-hover" : "border-l-transparent"}`} // 바탕은 accent-soft가 아니라 hover — 포인트 색에 따라 흐린 글이 4.5:1 아래로 내려간다
+      className={`flex items-center gap-2 border-l-2 px-3 py-1 text-xs hover:bg-hover ${isCurrent ? "border-l-accent bg-hover" : "border-l-transparent"}`} // 바탕은 accent-soft가 아니라 hover — 포인트 색에 따라 흐린 글이 4.5:1 아래로 내려간다
     >
       <input
         type="checkbox"
@@ -261,10 +285,12 @@ function CheckRow({ entry: { id, item, place, state }, index, isSeen, isCurrent,
         aria-label={t("imports.check.mark", { n: index + 1 })}
         title={t("imports.check.mark", { n: index + 1 })}
         onChange={(event) => onSeen(event.target.checked)}
-        className="mt-0.5 shrink-0"
+        className="shrink-0 accent-primary"
       />
-      <span className={`w-17 shrink-0 whitespace-nowrap ${item.level === "must" ? "font-medium text-danger" : "text-ink-3"}`}>{t(item.level === "must" ? "imports.report.level.must" : "imports.check.level.note")}</span>
-      <span className="w-6 shrink-0 text-ink-3">{item.lang?.toUpperCase() ?? ""}</span>
+      <span className="w-19 shrink-0">
+        <Tag tone={item.level === "must" ? "bad" : "off"}>{t(item.level === "must" ? "imports.report.level.must" : "imports.check.level.note")}</Tag>
+      </span>
+      <span className="w-6 shrink-0 font-semibold text-ink-3">{item.lang?.toUpperCase() ?? ""}</span>
       {place ? (
         <button type="button" data-testid={`import-check-go-${index}`} onClick={() => onGo(place, id)} className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:underline ${isSeen ? "text-ink-3" : ""}`}>
           {text}

@@ -1,8 +1,9 @@
-// 넣기 막대 — 자주 쓰는 것(제목(1–6) · 번호 목록 · 점 목록 · Why · 표 · 아이콘 · 흐름도)은 그림과 함께 밖에, 나머지(그림 · 문서 안 링크 · 참고 · 주의 · 가로줄)는 "+ Insert" 메뉴 안에(설계 개편 6.6 · S11). 붙여넣기 · 넣기 알림 한 줄은 따로(InsertNote).
+// 넣기 막대 — 테두리 없는 한 줄: 제목(1–6) | 번호 · 글머리 목록(아이콘만) | Why · 표 · 아이콘 · 흐름도 · 링크 | 나머지(그림 · 참고 · 주의 · 가로줄)는 "+ 삽입" 메뉴(설계 개편 6.6 · S11 · S33). 붙여넣기 · 넣기 알림 한 줄은 따로(InsertNote).
 // 같은 항목을 원문 줄 첫머리 / 메뉴로도 고른다(cm-slash-menu). 그림은 작성자에게만 — 올리기는 서버가 다시 본다.
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Icon } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
@@ -14,7 +15,12 @@ import { describeInsertItem, INSERT_ITEMS, type InsertItem, type InsertKind } fr
 const HEADING_ITEMS = INSERT_ITEMS.filter((item) => item.kind === "heading");
 const HEADING_SAMPLES = ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.1.1"]; // 그 단계의 번호가 몇 마디인지
 const UNNUMBERED = "unnumbered"; // 제목 고르기의 마지막 항목 — 번호를 붙이지 않는 제목(WI의 부분 제목 · 부록)
-const OUTSIDE_KINDS: ReadonlySet<InsertKind> = new Set(["numbered", "bullet", "why", "table", "icon", "flowchart"]); // 제목 select와 함께 밖에 — 나머지는 메뉴 안
+const LIST_KINDS: ReadonlySet<InsertKind> = new Set(["numbered", "bullet"]); // 그림만으로 아는 것 — 이름은 올리면 뜬다
+const BLOCK_KINDS: ReadonlySet<InsertKind> = new Set(["why", "table", "icon", "flowchart", "link"]); // 그림과 이름 — 나머지는 메뉴 안
+
+function Divider() {
+  return <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-line-2" />;
+}
 
 interface InsertToolbarProps {
   disabled: boolean;
@@ -26,8 +32,9 @@ interface InsertToolbarProps {
 export function InsertToolbar({ disabled, canInsertImages, onInsert, onUnnumbered }: InsertToolbarProps) {
   const t = useT();
   const items = INSERT_ITEMS.filter((item) => item.kind !== "heading" && (canInsertImages || item.kind !== "image"));
-  const outside = items.filter((item) => OUTSIDE_KINDS.has(item.kind));
-  const folded = items.filter((item) => !OUTSIDE_KINDS.has(item.kind));
+  const lists = items.filter((item) => LIST_KINDS.has(item.kind));
+  const blocks = items.filter((item) => BLOCK_KINDS.has(item.kind));
+  const folded = items.filter((item) => !LIST_KINDS.has(item.kind) && !BLOCK_KINDS.has(item.kind));
 
   function handleHeading(level: string) {
     if (level === UNNUMBERED) onUnnumbered();
@@ -36,9 +43,10 @@ export function InsertToolbar({ disabled, canInsertImages, onInsert, onUnnumbere
   }
 
   return (
-    <div role="group" aria-label={t("insert.toolbar")} data-testid="insert-toolbar" className="flex flex-wrap items-center gap-1">
+    <div role="group" aria-label={t("insert.toolbar")} data-testid="insert-toolbar" className="-ml-2.5 flex flex-wrap items-center gap-0.5">
       {/* 고른 뒤 늘 처음 값으로 — 같은 단계를 잇달아 넣을 수 있게 */}
       <Select
+        look="ghost"
         icon="heading"
         data-testid="insert-heading"
         aria-label={t("insert.heading")}
@@ -47,20 +55,26 @@ export function InsertToolbar({ disabled, canInsertImages, onInsert, onUnnumbere
         onChange={handleHeading}
         options={[{ value: "", label: t("insert.heading"), isDisabled: true }, ...HEADING_ITEMS.map((item) => ({ value: String(item.level), label: describeInsertItem(item, t), hint: HEADING_SAMPLES[(item.level ?? 1) - 1] })), { value: UNNUMBERED, label: t("insert.heading-unnumbered"), hint: t("insert.heading-unnumbered-hint") }]}
       />
-      {outside.map((item) => (
-        <Button key={item.id} data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)}>
+      <Divider />
+      {lists.map((item) => (
+        <IconButton key={item.id} size="md" icon={item.icon} label={describeInsertItem(item, t)} tipSide="below" data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)} />
+      ))}
+      <Divider />
+      {blocks.map((item) => (
+        <Button key={item.id} variant="ghost" data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)} className="px-2.5">
           <Icon name={item.icon} />
           {describeInsertItem(item, t)}
         </Button>
       ))}
+      <Divider />
       <Menu
         testId="insert-more-menu"
         label={t("insert.more")}
         trigger={(props) => (
-          <Button {...props} data-testid="insert-more" disabled={disabled} className="gap-1">
+          <Button {...props} variant="ghost" data-testid="insert-more" disabled={disabled} className="px-2.5">
             <Icon name="plus" />
             {t("insert.toolbar")}
-            <Icon name="chevron-down" />
+            <Icon name="chevron-down" className="size-3.5" />
           </Button>
         )}
       >

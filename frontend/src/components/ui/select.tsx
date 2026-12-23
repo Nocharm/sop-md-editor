@@ -18,13 +18,14 @@ interface SelectProps extends Omit<ComponentProps<"select">, "onChange" | "size"
   onChange: (value: string) => void;
   icon?: IconName; // 닫힌 칸 앞의 아이콘 — 무엇을 고르는 칸인지
   size?: "md" | "sm";
+  look?: "box" | "ghost"; // ghost는 테두리 없이 — 도구 줄처럼 단추 사이에 설 때
 }
 
-export function Select({ value, options, onChange, icon, size = "md", className = "", ...rest }: SelectProps) {
+export function Select({ value, options, onChange, icon, size = "md", look = "box", className = "", ...rest }: SelectProps) {
   return (
     <span className={`relative inline-flex min-w-0 ${className}`}>
       {icon ? <Icon name={icon} className="pointer-events-none absolute top-1/2 left-2.5 z-10 -translate-y-1/2 text-ink-3" /> : null}
-      <select {...rest} value={value} data-size={size} data-icon={icon ? "true" : undefined} onChange={(event) => onChange(event.target.value)} className="ui-select w-full">
+      <select {...rest} value={value} data-size={size} data-look={look} data-icon={icon ? "true" : undefined} onChange={(event) => onChange(event.target.value)} className="ui-select w-full">
         {options.map((option) => (
           <option
             key={option.value}

@@ -17,6 +17,7 @@ import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { RoundChip } from "@/components/review/round-chip";
 import { RoundDialog } from "@/components/review/round-dialog";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Icon } from "@/components/ui/icons";
 import { StateMark } from "@/components/ui/state-mark";
 import { ApiError, describeApiError } from "@/lib/api";
@@ -654,7 +655,7 @@ export function SourceEditor({
   const isStepShown = revisionState === "frozen";
   const revisionButtons = (
     <>
-      <PdfButton revisionId={revisionId} isDraft={revisionState === "draft"} flush={autosave.flush} />
+      <PdfButton revisionId={revisionId} isDraft={revisionState === "draft"} flush={autosave.flush} look={isStepShown ? "full" : "short"} />
       <EquisOpenLink revision={revision} />
       <RevisionActions
         revision={revision}
@@ -716,9 +717,7 @@ export function SourceEditor({
         actions={
           <>
             <SaveStatus state={autosave.state} savedAt={autosave.savedAt} sourceUpdatedAt={source.updated_at} failure={autosave.failure} />
-            <Button data-testid="history-toggle" variant="ghost" aria-pressed={isHistoryOpen} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsHistoryOpen((isOpen) => !isOpen)}>
-              {t("history.toggle")}
-            </Button>
+            <IconButton icon="clock" size="md" label={t("history.toggle")} tipSide="below" data-testid="history-toggle" aria-pressed={isHistoryOpen} onClick={() => setIsHistoryOpen((isOpen) => !isOpen)} />
             {isStepShown ? null : revisionButtons}
           </>
         }
@@ -766,9 +765,7 @@ export function SourceEditor({
         {opening.note ? <OpenNoteLine note={opening.note} /> : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* 끄면 오른쪽 칸을 숨기기만 한다 — 미리보기 계산 · 검사 · 표 자리는 계속 돌고, 쓰던 의견도 남는다 */}
-          <Button data-testid="preview-toggle" aria-pressed={isSideShown} disabled={isComparing} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsSideShown((isShown) => !isShown)}>
-            {t("review.side-toggle")}
-          </Button>
+          <IconButton icon="compare" size="md" label={t("review.side-toggle")} tipSide="left" data-testid="preview-toggle" aria-pressed={isSideShown} disabled={isComparing} onClick={() => setIsSideShown((isShown) => !isShown)} />
         </div>
       </div>
       {keptText.text !== null ? <KeptTextBanner text={keptText.text} olderCount={keptText.olderCount} onDiscard={keptText.discard} /> : null}

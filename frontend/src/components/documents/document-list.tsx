@@ -53,7 +53,7 @@ function RowActions({ row, isMine }: { row: DocumentRow; isMine: boolean }) {
         {canWrite ? t("next-step.write.open") : t("docs.open-text")}
       </Link>
       {revision.authors.length > 1 ? <IconLink icon="compare" label={t("docs.open-pairs")} href={`${href}/pairs`} data-testid={`docs-open-pairs-${row.id}`} /> : null}
-      <PdfButton revisionId={revision.id} isDraft={revision.state === "draft"} isIcon />
+      <PdfButton revisionId={revision.id} isDraft={revision.state === "draft"} look="icon" />
       {row.equis?.url ? <IconLink icon="external" label={t("equis.open")} href={row.equis.url} target="_blank" rel="noreferrer" data-testid={`docs-open-equis-${row.id}`} /> : null}
     </span>
   );

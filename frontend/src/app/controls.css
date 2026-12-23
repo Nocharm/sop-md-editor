@@ -19,6 +19,10 @@
   padding-inline: 9px 7px;
   font-size: 12.5px;
 }
+.ui-select[data-look="ghost"]:not(:open) {
+  border-color: transparent;
+  background-color: transparent;
+}
 .ui-select[data-icon] {
   padding-inline-start: 33px;
 }
