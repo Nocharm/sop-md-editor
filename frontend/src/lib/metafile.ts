@@ -1,5 +1,5 @@
 // 브라우저가 서버 대신 PNG로 바꾸는 그림 — emf · wmf는 Web Worker(metafile.worker.ts, emf-converter lite · OffscreenCanvas), gif · bmp는 브라우저가 읽어 canvas로.
-// 서버에는 그리개가 없다(계획 D61). 못 바꾸면 이유와 함께 실패를 돌려준다 — 화면이 그 자리에 무엇이 들어갈지 알리고 계속하게 한다. 평문 HTTP에서 막힌 API(crypto · clipboard)는 쓰지 않는다.
+// 서버에는 그리개가 없다(D61). 못 바꾸면 이유와 함께 실패를 돌려준다 — 화면이 그 자리에 무엇이 들어갈지 알리고 계속하게 한다. 평문 HTTP에서 막힌 API(crypto · clipboard)는 쓰지 않는다.
 // 기한은 부르는 쪽이 signal로 준다(타이머는 use-*.ts에만 둔다). signal이 끊으면 Worker를 terminate()해 도는 일을 죽인다.
 import type { ImportImageKind } from "./api-imports";
 import type { CoreResult } from "./metafile-core";

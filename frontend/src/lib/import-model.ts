@@ -229,7 +229,7 @@ function isSafeCountName(name: string): boolean {
 
 /**
  * "수만 복사" 글 — 배치 · 표 갈래와 그 밖의 수(counts) · 보고 코드별 수 · 검사 수 · 그림과 아이콘 수 · 시간만.
- * 글 · 파일 이름 · 블록 id · 문서 제목은 싣지 않는다(실문서 정확도를 글 없이 이 저장소로 가져오는 길, 계획 D64).
+ * 글 · 파일 이름 · 블록 id · 문서 제목은 싣지 않는다(실문서 정확도를 글 없이 이 저장소로 가져오는 길, D64).
  */
 export function buildCountsText(view: ImportView, at: Date): string {
   const lines = ["sop-md-editor word import counts", `at: ${at.toISOString()}`, `layout: ${view.layout}`, `layout_pinned: ${view.is_layout_pinned ? "yes" : "no"}`];

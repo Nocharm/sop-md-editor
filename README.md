@@ -8,12 +8,12 @@
 
 ## 상태
 
-설계 승인(2026-12-21). 1단계(한 언어로 끝까지) 끝(2026-12-21, 로컬 — 서버 배포 전) — 계획의 결정은 설계 §9로 옮겼다.
+설계의 여섯 단계(한 언어 · 두 언어 · 검토 · 흐름도 · Word 들여오기 · AI)와 시범 준비(HR 동기화 · 백업) · 윈도우 앱이 로컬에서 끝났다(2026-12-23). 서버 배포 전이다 — 첫 배포는 [`docs/deploy/setup-once.md`](docs/deploy/setup-once.md). 단계마다의 결정은 설계 §9~§14에 있다.
 
 ## 문서
 
 - 설계: [`docs/specs/2026-12-21-sop-md-editor-design.md`](docs/specs/2026-12-21-sop-md-editor-design.md) — 결정 U1~U16, 방언, 화면, 두 언어, 검토, PDF, 만드는 차례
-- 계획: `docs/plans/` (단계마다 하나)
+- 계획: 새 단계를 시작하면 `docs/plans/`에 하나씩 — 끝나면 결정을 설계로 옮기고 지운다
 - 진행: [`PROGRESS.md`](PROGRESS.md)
 - 작업 규칙: [`CLAUDE.md`](CLAUDE.md) · `rules/`
 

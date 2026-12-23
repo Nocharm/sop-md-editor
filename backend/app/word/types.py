@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 _MIB = 1024 * 1024
 
-# --- 서버 한도(계획 D70) — 이름 있는 상수, 바꾸면 거절되는 문서가 달라진다 ---
+# --- 서버 한도(D70) — 이름 있는 상수, 바꾸면 거절되는 문서가 달라진다 ---
 MAX_FILE_BYTES = 25 * _MIB  # 올린 파일 크기(바이트)
 MAX_ZIP_ENTRIES = 2000  # zip 항목 수
 MAX_COMPRESSION_RATIO = 200  # 항목 하나의 풀린 크기 / 압축 크기 — RATIO_CHECK_MIN_BYTES 이상인 항목에만
