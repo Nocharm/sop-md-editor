@@ -49,3 +49,15 @@ export function findPreviewTop(anchors: readonly LineAnchor[], line: number): nu
 export function findSourceLine(anchors: readonly LineAnchor[], top: number): number {
   return Math.floor(interpolate(anchors, "top", "line", top));
 }
+
+const REVEAL_MARGIN_PX = 24; // 글 한 줄쯤 — 칸 끝에 걸친 줄은 보인 것으로 치지 않는다
+
+/**
+ * 커서 줄의 글(미리보기 자리 y)이 칸 안에 보이게 할 굴림 자리 — 이미 보이면 null.
+ * 보이지 않으면 원문의 그 줄과 같은 높이(besideTop, 원문 칸 위에서 px)에 나란히 세운다.
+ */
+export function findRevealTop(y: number, pane: { scrollTop: number; height: number }, besideTop: number): number | null {
+  const isSeen = y >= pane.scrollTop && y + REVEAL_MARGIN_PX <= pane.scrollTop + pane.height;
+  if (isSeen) return null;
+  return Math.max(0, y - Math.min(Math.max(besideTop, REVEAL_MARGIN_PX), Math.max(REVEAL_MARGIN_PX, pane.height - REVEAL_MARGIN_PX * 2)));
+}
