@@ -26,6 +26,7 @@ PAIRED_FRONT_MATTER = ("doc_no", "type", "rev")  # 두 언어가 같아야 하�
 LANG_FRONT_MATTER = ("title", "dept")  # 그 언어로 써야 하는 머리 칸 — pair_wrong_lang이 본다
 PRIMARY_LANG = "en"  # 차례 판정의 기준 — 두 쪽 검사가 같은 블록에 pair_order를 달게 늘 영어 차례로 본다
 SHOWN_NUMBERS = 5  # pair_numbers 문구에 쪽마다 보이는 수 — 넘으면 "…"를 붙인다
+SHOWN_TEXT_CHARS = 40  # pair_missing 문구에 보이는 블록 글의 길이 — 검사 판에서 한두 줄
 EMPTY_VALUE = "—"  # 끼울 값이 없을 때(빈 머리 칸 · 아이콘 없음 · 번호 없음) — 문구가 "이쪽 , 다른 언어 4"처럼 비지 않게
 TEXT_HASH_CHARS = 16  # 블록 글 해시의 길이(16진수 = 64비트) — 한 문서 안에서 글이 그대로인지만 가르면 되고, 1,700행 응답에 두 쪽씩 실린다
 _LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart"})  # 표지 블록(BlockRef)이 되는 나무 노드 — compare.py와 같다
@@ -33,6 +34,7 @@ _FALLBACK_KINDS = {"heading": "heading", "paragraph": "para", "table": "table", 
 _SPACES_RE = re.compile(r"[^\S\t\n]+")  # 표의 블록 글에서 칸 사이 탭 · 줄 사이 줄바꿈만 남기고 모을 공백
 _CELL_EDGE_RE = re.compile(r" ?([\t\n]) ?")  # 모은 뒤 칸 가장자리의 빈칸 — 글자로 안 남는 아이콘이 칸 앞에 있으면 생긴다
 _WORD_RE = re.compile(r"[^\W\d_]{2,}|[가-힣]")  # 글자 둘 이상 이어진 낱말, 한글은 한 글자도("예" · "끝") — "N/A" · 숫자 · 기호만인 글은 두 언어가 같아도 된다
+_LINE_HEAD_RE = re.compile(r"[ \t>]*")  # 줄 앞의 들여쓰기 · 인용 머리 — 감싸는 상자의 여닫는 줄이 같은 목록 항목 · 인용 안에 있게
 _QUOTE_HEAD_RE = re.compile(r"(?:[ \t]*>)*")  # 넣는 블록 첫 줄의 인용 머리 — 앞뒤 빈 줄도 그 인용 안의 빈 줄(">")이어야 인용이 끊기지 않는다
 _LAYER_TOKENS = frozenset({"bullet_list", "ordered_list", "list_item", "blockquote"})  # 블록을 둘러싸는 겹의 토큰(_open · _close 앞) — 상자 container_*와 함께
 _LEAF_TOKENS = frozenset({"heading_open", "paragraph_open", "table_open", "fence"})  # 표지 블록(BlockRef)이 되는 토큰 — 방언 collect_blocks와 같다
@@ -94,7 +96,16 @@ class PairBlock:
 @dataclass(frozen=True)
 class PairInsert:
     pos: int  # 이쪽 원문 글자 위치(Python) — API로 낼 때 UTF-16으로
-    line: int  # 얹은 뒤 그 블록이 시작하는 줄
+    line: int  # 얹은 뒤 그 블록(여럿이면 첫 블록)이 시작하는 줄
+    text: str
+
+
+@dataclass(frozen=True)
+class MissingBlock:
+    """이쪽에 넣을 블록 하나 — 다른 언어에만 있다. 글은 표지 · 머리째이고 초안 표시까지 정해져 있다(build_missing_block)."""
+
+    block_id: str
+    anchor_id: str | None  # 다른 언어 차례에서 바로 앞의 짝 블록(list_insert_anchors)
     text: str
 
 
@@ -105,6 +116,11 @@ class _Layer:
     kind: str  # 여는 토큰 종류(container_why_open · ordered_list_open · list_item_open · blockquote_open …) — 두 언어의 같은 깊이 겹이 같은 겹인지 본다
     first: int  # 여는 줄 — 이 겹 밖 앞에 넣으면 이 줄 앞에
     last: int  # 끝 줄(상자는 닫는 ":::" 줄) — 이 겹 밖 뒤에 넣으면 이 줄 뒤에
+
+    @property
+    def box(self) -> str | None:
+        """상자의 이름(why · note · warning) — 목록 · 인용이면 None."""
+        return self.kind.removeprefix("container_").removesuffix("_open") if self.kind.startswith("container_") else None
 
 
 @dataclass(frozen=True)
@@ -135,6 +151,10 @@ class PairSide:
             )
             for block_id, block in self.blocks.items()
         }
+
+    def list_boxes(self, block_id: str) -> tuple[str, ...]:
+        """그 블록이 든 상자의 이름, 바깥부터 — 상자의 여닫는 줄은 블록 밖이라 블록 글에는 없다."""
+        return tuple(layer.box for layer in self._layers.get(self.blocks[block_id].ref.line_start, ()) if layer.box is not None)
 
     def find_token(self, block_id: str) -> int | None:
         """그 블록을 여는 토큰의 자리(parsed.tokens) — 글 조각의 원문 자리를 물을 때."""
@@ -171,6 +191,7 @@ def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
         partner = theirs.get(block_id)
         if partner is not None:
             issues.extend(_check_pair(block, partner, mine, is_in_order=block_id not in out_of_order))
+    issues.extend(_check_boxes(mine, other))
     return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
 
 
@@ -248,16 +269,74 @@ def _can_read_header(parsed: ParsedDocument) -> bool:
 
 
 def _check_missing(mine: PairSide, other: PairSide) -> list[Issue]:
-    """other에만 있는 블록마다 넣을 자리의 고침 하나 — 같은 자리에 여럿이면 other 차례로 이어 얹힌다(고침마다 앞을 빈 줄로 가른다)."""
-    ours, theirs = mine.blocks, other.blocks
+    """other에만 있는 블록마다 이슈 하나, 넣을 자리의 고침 하나 — 같은 자리에 여럿이면 other 차례로 이어 얹힌다(고침마다 앞을 빈 줄로 가른다). 이쪽에 없는 상자에
+    든 블록들은 고침 하나가 상자째 넣으므로 첫 블록에만 고침이 있다 — 블록마다 있으면 누를 때마다 상자가 하나씩 생긴다."""
+    ours = mine.blocks
+    missing = [build_missing_block(other, block_id, anchor) for block_id, anchor in _iter_anchors(ours, other.blocks) if block_id not in ours]
     issues: list[Issue] = []
-    for block_id, anchor in _iter_anchors(ours, theirs):
-        if block_id in ours:
-            continue
-        insert = _build_missing(mine, other, block_id, anchor)
-        fix = (TextEdit(insert.pos, insert.pos, insert.text),)
-        issues.append(Issue("pair_missing", "block", insert.line, {"lang": other.lang}, block_id, fix))
+    for group, insert in _build_inserts(mine, other, missing):
+        for block in group:
+            fix = (TextEdit(insert.pos, insert.pos, insert.text),) if block is group[0] else ()
+            args = {"lang": other.lang, "text": _shorten_text(other.blocks[block.block_id].plain) or EMPTY_VALUE}
+            issues.append(Issue("pair_missing", "block", insert.line, args, block.block_id, fix))
     return issues
+
+
+def _shorten_text(plain: str) -> str:
+    """검사 줄에 보일 블록 글의 앞머리 — 빠진 문단이 여럿이면 자리(줄)가 모두 같아 글이 있어야 가른다."""
+    text = " ".join(plain.split())
+    return text if len(text) <= SHOWN_TEXT_CHARS else text[:SHOWN_TEXT_CHARS].rstrip() + "…"
+
+
+def _check_boxes(mine: PairSide, other: PairSide) -> list[Issue]:
+    """짝인 두 블록이 든 상자(Why · 참고 · 주의)가 다르다 — 글과 종류가 같아 다른 검사는 모르는데 인쇄에서는 상자가 사라진다. 고침(다른 언어의 상자로 감싸기)은 상자가
+    없는 쪽에만 있고, 상자에 문단이 여럿이면 첫 문단의 고침이 모두를 감싼다. 상자를 벗기는 고침은 내지 않는다 — 어느 쪽이 맞는지는 사람만 안다."""
+    if ":::" not in mine.parsed.source and ":::" not in other.parsed.source:
+        return []
+    issues: list[Issue] = []
+    wrapped: set[str] = set()
+    for block_id, block in mine.blocks.items():
+        if block_id not in other.blocks:
+            continue
+        ours, theirs = mine.list_boxes(block_id), other.list_boxes(block_id)
+        if ours == theirs:
+            continue
+        fix: tuple[TextEdit, ...] = ()
+        if block_id not in wrapped:
+            members, fix = _build_box_fix(mine, other, block_id)
+            wrapped.update(members)
+        issues.append(Issue("pair_box", "block", block.ref.line_start, {"mine": _join(ours), "other": _join(theirs)}, block_id, fix))
+    return issues
+
+
+def _build_box_fix(mine: PairSide, other: PairSide, block_id: str) -> tuple[list[str], tuple[TextEdit, ...]]:
+    """(감싼 블록들, 고침) — 다른 언어에서 이 블록이 든 상자의 블록들이 이쪽에서도 한 겹에 이어져 있고 상자만 없을 때. 아니면 빈 것(문구만 낸다)."""
+    ours = mine._layers.get(mine.blocks[block_id].ref.line_start, ())
+    theirs = other._layers.get(other.blocks[block_id].ref.line_start, ())
+    kinds = [layer.kind for layer in ours]
+    depth = next((n for n, layer in enumerate(theirs) if layer.box is not None and [one.kind for one in (*theirs[:n], *theirs[n + 1 :])] == kinds), None)
+    if depth is None:
+        return [], ()
+    box, name = theirs[depth], theirs[depth].box
+    members = [found_id for found_id, block in other.blocks.items() if box in other._layers.get(block.ref.line_start, ())]
+    refs = [mine.blocks[member].ref for member in members if member in mine.blocks]
+    every = mine.parsed.blocks
+    at = next((n for n, ref in enumerate(every) if ref is refs[0]), -1) if len(refs) == len(members) else -1
+    if at < 0 or [ref.line_start for ref in every[at : at + len(refs)]] != [ref.line_start for ref in refs]:
+        return [], ()  # 이쪽에 없는 블록이 있거나 사이에 딴 블록이 있다
+    layers = [mine._layers.get(ref.line_start, ()) for ref in refs]
+    around = [mine._layers.get(ref.line_start, ()) for ref in (*every[max(at - 1, 0) : at], *every[at + len(refs) : at + len(refs) + 1])]
+    if any(chain[:depth] != ours[:depth] for chain in layers) or any(len(ours) > depth and chain[: depth + 1] in [layer[: depth + 1] for layer in layers] for chain in around):
+        return [], ()  # 다른 목록 항목으로 흩어졌거나, 감쌀 목록에 상자 밖의 항목이 있다
+    first = layers[0][depth].first if len(layers[0]) > depth else _find_text_start(refs[0])
+    last = layers[-1][depth].last if len(layers[-1]) > depth else refs[-1].line_end - 1
+    if any(layer.kind == "list_item_open" and layer.first == first for layer in ours[:depth]):
+        return [], ()  # 목록 머리("1. ")가 있는 줄에는 여는 줄을 둘 수 없다
+    lines, starts = mine.parsed.lines, mine.parsed.line_starts
+    head = _LINE_HEAD_RE.match(lines[first])
+    prefix = head.group() if head else ""
+    end = starts[last] + len(lines[last])
+    return members, (TextEdit(starts[first], starts[first], f"{prefix}::: {name}\n"), TextEdit(end, end, f"\n{prefix}:::"))
 
 
 def _iter_anchors(ours: Mapping[str, PairBlock], theirs: Mapping[str, PairBlock]) -> Iterator[tuple[str, str | None]]:
@@ -280,21 +359,63 @@ def build_missing_insert(
         raise ValueError(f"block {block_id} is not in the {other.lang} source")
     if anchor_id is None:
         anchor_id = next(found for found_id, found in _iter_anchors(mine.blocks, other.blocks) if found_id == block_id)
-    return _build_missing(mine, other, block_id, anchor_id, text=text, is_draft=is_draft)
+    [insert] = build_missing_inserts(mine, other, [build_missing_block(other, block_id, anchor_id, text=text, is_draft=is_draft)])
+    return insert
 
 
-def _build_missing(
-    mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None, *, text: str | None = None, is_draft: bool = False
-) -> PairInsert:
-    """anchor_id를 아는 넣기 — 빠진 블록을 모두 내는 짝 검사가 블록마다 처음부터 훑지 않게 가른다(블록 수의 제곱)."""
-    after = _find_insert_line(mine, other, block_id, anchor_id)
+def build_missing_block(other: PairSide, block_id: str, anchor_id: str | None, *, text: str | None = None, is_draft: bool = False) -> MissingBlock:
+    """넣을 글을 정한다 — text가 없으면 다른 언어의 사본. 초안 표시는 부르는 쪽이 달라고 할 때만 있다."""
     ref = other.blocks[block_id].ref
     body = remove_draft_marks(read_block_text(other.parsed, ref) if text is None else text)
-    return _build_insert(mine.parsed, after, add_draft_mark(body, ref.kind) if is_draft else body)
+    return MissingBlock(block_id, anchor_id, add_draft_mark(body, ref.kind) if is_draft else body)
 
 
-def _find_insert_line(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> int:
-    """넣을 줄(이 줄 뒤에). 줄 규칙(앞 짝 블록의 끝 줄 뒤, 없으면 이쪽 첫 블록 앞)은 other에서 빠진 블록도 든 겹 안에서만 —
+def build_missing_inserts(mine: PairSide, other: PairSide, blocks: Sequence[MissingBlock]) -> list[PairInsert]:
+    """여러 블록을 함께 넣는 고침 — other 차례로 준다. 이쪽에 없는 상자에 함께 드는 블록들은 고침 하나가 된다: 상자의 여닫는 줄은 블록 밖이라, 블록만 옮기면 Why가 보통
+    문단이 되고 블록마다 상자를 두르면 상자가 둘로 갈린다."""
+    return [insert for _, insert in _build_inserts(mine, other, blocks)]
+
+
+def _build_inserts(mine: PairSide, other: PairSide, blocks: Sequence[MissingBlock]) -> list[tuple[list[MissingBlock], PairInsert]]:
+    groups: list[tuple[int, _Layer | None, list[MissingBlock]]] = []
+    for block in blocks:
+        after, box = _find_insert_line(mine, other, block.block_id, block.anchor_id)
+        if box is not None and groups and groups[-1][0] == after and groups[-1][1] is box:
+            groups[-1][2].append(block)
+        else:
+            groups.append((after, box, [block]))
+    inserts: list[tuple[list[MissingBlock], PairInsert]] = []
+    for after, box, group in groups:
+        text, lead = (group[0].text, 0) if box is None else _copy_box(other.parsed, box, {block.block_id: block.text for block in group})
+        insert = _build_insert(mine.parsed, after, text)
+        inserts.append((group, PairInsert(insert.pos, insert.line + lead, insert.text)))
+    return inserts
+
+
+def _copy_box(parsed: ParsedDocument, box: _Layer, texts: Mapping[str, str]) -> tuple[str, int]:
+    """(다른 언어의 상자를 여닫는 줄째 베낀 글, 그 안에서 첫 블록이 시작하는 줄) — 넣을 블록은 준 글로 바꾸고, 이쪽에 이미 있거나 넣지 않는 블록은 뺀다."""
+    copied: list[str] = []
+    lead = 0
+    at = box.first
+    for ref in parsed.blocks:
+        start = _find_text_start(ref)
+        if not box.first < start <= box.last:
+            continue
+        between = parsed.lines[at:start]
+        if copied and not copied[-1].strip(" \t>") and between and not between[0].strip(" \t>"):
+            between = between[1:]  # 앞 블록을 뺀 자리 — 빈 줄이 겹치지 않게
+        copied.extend(between)
+        text = texts.get(ref.id or "")
+        if text is not None:
+            lead = lead or len(copied) + (ref.line_start - start)
+            copied.extend(text.split("\n"))
+        at = ref.line_end
+    copied.extend(parsed.lines[at : box.last + 1])
+    return "\n".join(copied), lead
+
+
+def _find_insert_line(mine: PairSide, other: PairSide, block_id: str, anchor_id: str | None) -> tuple[int, _Layer | None]:
+    """(넣을 줄 — 이 줄 뒤에, 빠진 블록과 함께 넣어야 할 다른 언어의 상자 — 이쪽에 이미 있거나 상자 안이 아니면 None). 줄 규칙(앞 짝 블록의 끝 줄 뒤, 없으면 이쪽 첫 블록 앞)은 other에서 빠진 블록도 든 겹 안에서만 —
     기준 블록(앞 짝 블록, 없으면 이쪽 첫 블록)을 둘러싼 겹 가운데 빠진 블록이 들지 않은 바깥 겹이 있으면 그 겹의 끝 줄 뒤
     (앞에 짝이 없으면 여는 줄 앞)에 넣는다. 상자는 여닫는 ":::" 줄이 있어 그 안 블록 끝 줄에 붙이면 사본이 상자에 들고,
     목록 항목 안 Why 상자면 다음 항목이 상자를 닫아 남은 ":::"가 문단이 된다."""
@@ -303,15 +424,20 @@ def _find_insert_line(mine: PairSide, other: PairSide, block_id: str, anchor_id:
         anchor = mine.blocks[anchor_id].ref
         layers = mine._layers.get(anchor.line_start, ())
         kept = _count_shared_layers(layers, other._layers.get(other.blocks[anchor_id].ref.line_start, ()), missing)
-        return anchor.line_end - 1 if kept == len(layers) else layers[kept].last
+        return anchor.line_end - 1 if kept == len(layers) else layers[kept].last, _find_new_box(missing, kept)
     if not mine.parsed.blocks:
-        return _find_top_spot(mine.parsed)
+        return _find_top_spot(mine.parsed), _find_new_box(missing, 0)
     first = mine.parsed.blocks[0]
     layers = mine._layers.get(first.line_start, ())
     partner = other.blocks.get(first.id) if first.id is not None else None
     partner_layers = other._layers.get(partner.ref.line_start, ()) if partner is not None else missing  # 짝 없는 첫 블록은 종류만 견준다
     kept = _count_shared_layers(layers, partner_layers, missing)
-    return _find_top_spot(mine.parsed) if kept == len(layers) else layers[kept].first - 1
+    return _find_top_spot(mine.parsed) if kept == len(layers) else layers[kept].first - 1, _find_new_box(missing, kept)
+
+
+def _find_new_box(missing: Sequence[_Layer], kept: int) -> _Layer | None:
+    """빠진 블록이 든 겹 가운데 이쪽에 없는 가장 바깥 상자."""
+    return next((layer for layer in missing[kept:] if layer.box is not None), None)
 
 
 def _count_shared_layers(layers: Sequence[_Layer], partner_layers: Sequence[_Layer], missing: Sequence[_Layer]) -> int:

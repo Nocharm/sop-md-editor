@@ -365,7 +365,7 @@ def test_freeze_is_blocked_by_a_missing_pair(client: TestClient) -> None:
 
     assert read_code(r) == (409, "checks_blocking")
     missing = [issue for issue in r.json()["detail"]["issues"] if issue["code"] == "pair_missing"]
-    assert [issue["lang"] for issue in missing] == ["ko"] and missing[0]["args"] == {"lang": "en"}
+    assert [issue["lang"] for issue in missing] == ["ko"] and missing[0]["args"] == {"lang": "en", "text": "An extra paragraph."}
     assert get_revision(client, ids.revision_id)["state"] == "draft"
 
 
