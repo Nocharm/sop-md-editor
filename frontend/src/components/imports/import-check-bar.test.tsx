@@ -33,7 +33,7 @@ interface MountOptions {
 
 async function mountBar({ imported = IMPORTED, currentId, routes = {}, prepared = { ok: true, versions: { ko: 3, en: 2 } } }: MountOptions = {}) {
   const fetchMock = stubApi({ [READ]: () => json(200, makeImportView({ id: 41, state: "created", report: REPORT })), [CONFIRM]: () => json(200, {}), ...routes });
-  const handlers = { onToggle: vi.fn<(isOpen: boolean) => void>(), onGo: vi.fn(), onOpenChanged: vi.fn(), prepareConfirm: vi.fn(async () => prepared), onChanged: vi.fn() };
+  const handlers = { onToggle: vi.fn<(isOpen: boolean) => void>(), onGo: vi.fn(), onOpenUnseen: vi.fn(), prepareConfirm: vi.fn(async () => prepared), onChanged: vi.fn() };
   await renderUi(<ImportCheckBar imported={imported} lang="ko" blocks={BLOCKS} isOpen currentId={currentId ?? null} {...handlers} />);
   return { fetchMock, handlers };
 }
@@ -80,9 +80,9 @@ describe("ImportCheckBar — the list", () => {
 
   it("is one line until it is opened, and asks the server for nothing — the count came with the revision", async () => {
     const fetchMock = stubApi({});
-    window.localStorage.setItem("smde.importChecks.1.dev.admin.41", '["must.0.text_lost.ko.b-aaaa","note.3.toc_dropped.-.-"]');
+    window.localStorage.setItem("smde.importChecks.1.dev.admin.41", '{"marks":["must.0.text_lost.ko.b-aaaa","note.3.toc_dropped.-.-"],"versions":{}}');
     const onToggle = vi.fn();
-    await renderUi(<ImportCheckBar imported={IMPORTED} lang="ko" blocks={null} isOpen={false} currentId={null} onToggle={onToggle} onGo={vi.fn()} onOpenChanged={vi.fn()} prepareConfirm={vi.fn()} onChanged={vi.fn()} />);
+    await renderUi(<ImportCheckBar imported={IMPORTED} lang="ko" blocks={null} isOpen={false} currentId={null} onToggle={onToggle} onGo={vi.fn()} onOpenUnseen={vi.fn()} prepareConfirm={vi.fn()} onChanged={vi.fn()} />);
     expect(hasTestId("import-check-list")).toBe(false);
     expect(readTestId("import-check-progress")).toContain("1 of 3 seen");
     expect(listCalls(fetchMock)).toEqual([]);
@@ -129,13 +129,17 @@ describe("ImportCheckBar — finishing", () => {
     expect(handlers.onChanged).not.toHaveBeenCalled();
   });
 
-  it("says which language changed meanwhile, with the way to look at it, and reads the revision again", async () => {
+  it.each([
+    ["was never opened", "{}", "You have not opened the English text yet"],
+    ["changed since it was looked at", '{"en":3}', "The English text changed"],
+  ])("says which language %s, with the way to look at it, and reads the revision again", async (_, versions, said) => {
+    window.localStorage.setItem("smde.importChecks.1.dev.admin.41", `{"marks":[],"versions":${versions}}`);
     const { fetchMock, handlers } = await mountBar({ routes: { [CONFIRM]: () => json(409, { detail: { code: "version_conflict", current_version: 4, lang: "en" } }) } });
     for (const index of [0, 1, 2]) await clickTestId(`import-check-mark-${index}`);
     await clickTestId("import-check-finish");
-    expect(readTestId("import-check-failure")).toContain("The English text changed");
-    await clickTestId("import-check-open-changed");
-    expect(handlers.onOpenChanged).toHaveBeenCalledWith("en");
+    expect(readTestId("import-check-failure")).toContain(said);
+    await clickTestId("import-check-open-unseen");
+    expect(handlers.onOpenUnseen).toHaveBeenCalledWith("en");
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
     expect(listCalls(fetchMock).filter((call) => call === READ)).toHaveLength(2); // 목록의 자리도 다시 읽는다
     expect(findTestId<HTMLButtonElement>("import-check-finish").disabled).toBe(false);
@@ -146,7 +150,7 @@ describe("ImportCheckBar — finishing", () => {
     for (const index of [0, 1, 2]) await clickTestId(`import-check-mark-${index}`);
     await clickTestId("import-check-finish");
     expect(readTestId("import-check-failure")).toBe(MESSAGES.en["rule.import_changed"]);
-    expect(hasTestId("import-check-open-changed")).toBe(false);
+    expect(hasTestId("import-check-open-unseen")).toBe(false);
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
   });
 

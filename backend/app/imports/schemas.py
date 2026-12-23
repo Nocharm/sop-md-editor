@@ -165,9 +165,9 @@ class ImportHeadIn(BaseModel):
 
 
 class SeenVersionsIn(BaseModel):
-    """화면이 본 원문들의 version — 판의 모든 언어. 하나라도 지금과 다르면 그 사이 누가 고쳤으니 거절한다."""
+    """화면이 본 원문들의 version — 판의 모든 언어, 열어 보지 않은 언어는 0. 하나라도 지금과 다르면 보지 않은 글이 있으니 거절한다."""
 
-    versions: Annotated[dict[Lang, Annotated[int, Field(ge=1)]], Field(min_length=1)]
+    versions: Annotated[dict[Lang, Annotated[int, Field(ge=0)]], Field(min_length=1)]
 
 
 class ApplyImportIn(SeenVersionsIn):

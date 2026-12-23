@@ -29,7 +29,6 @@ interface RevisionSourceProps {
   requestedThreadId: number | null;
   sideWork: SideWork;
   importCheck: ImportCheckState;
-  onVersionSeen: (lang: DocLang, version: number) => void;
   onServerText: (lang: DocLang, source: string) => void; // 서버가 가진 글 — 읽었거나 저장이 받아들여졌다
   onRevisionChanged: () => void;
   onOpenedNext: (revisionId: number) => void;
@@ -52,7 +51,6 @@ function RevisionSource({ revision, header, lang, onServerText, ...editorProps }
     await waitForLastSaves(revision.id, [lang]);
     const source = await getSource(revision.id, lang);
     onServerText(lang, source.source);
-    editorProps.onVersionSeen(lang, source.version);
     return source;
   });
   useRereadUntilReached(kept, { withFirst: true });
@@ -120,14 +118,12 @@ export default function RevisionEditorPage() {
   // 언어를 바꾸거나 얼리거나 저장된 글로 다시 열면 편집기가 새로 뜬다(key) — 보던 칸은 여기서 들어 남긴다. 쓰던 의견 · 답글은 다른 화면에 다녀와도 남는다(unsent-work)
   const sideWork = useSideWork(revisionId, lang ?? null, requestedThreadId !== null);
   const [isImportCheckOpen, setIsImportCheckOpen] = useState(searchParams.get("import") === "check"); // 판 목록의 얼리기가 막힌 자리에서 왔다
-  const seenVersions = useRef<Partial<Record<DocLang, number>>>({}); // 언어마다 이 화면에서 마지막으로 본 원문(안 열었으면 처음 안 것) — 대조는 본 글로만 끝난다
   const [importCheckId, setImportCheckId] = useState<string | null>(null);
   const importCheck: ImportCheckState = {
     isOpen: isImportCheckOpen,
     setOpen: setIsImportCheckOpen,
     currentId: importCheckId,
     setCurrentId: setImportCheckId,
-    readSeenVersions: () => seenVersions.current,
   };
 
   function openSource(nextLang: DocLang, line: number, top?: number) {
@@ -141,9 +137,7 @@ export default function RevisionEditorPage() {
 
   async function readRevision(): Promise<ReadRevision> {
     const turn = (reads.current += 1);
-    const read = await getRevision(revisionId);
-    for (const { lang: each, version } of read.sources) seenVersions.current[each] ??= version; // 다시 읽어도 앞당기지 않는다 — 그 사이 남이 고친 글은 열어 보아야 본 것이 된다
-    return { turn, revision: read };
+    return { turn, revision: await getRevision(revisionId) };
   }
 
   // 화면을 둔 채 판을 다시 받아 그린다 — reload는 다 읽기를 기다릴 수 없다. update가 그 앞에 나간 읽기의 늦은 답을 버리고 한 번 더 읽는다
@@ -211,9 +205,6 @@ export default function RevisionEditorPage() {
             requestedThreadId={requestedThreadId}
             sideWork={sideWork}
             importCheck={importCheck}
-            onVersionSeen={(seenLang, version) => {
-              seenVersions.current[seenLang] = version;
-            }}
             onServerText={syncHeader}
             onRevisionChanged={reload}
             onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}

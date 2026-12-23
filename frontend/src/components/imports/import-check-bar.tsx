@@ -21,13 +21,13 @@ import { useImportChecks } from "@/lib/use-import-checks";
 import { useKeptResource, useRereadUntilReached, type KeptResource } from "@/lib/use-kept-resource";
 import { useOnVisible } from "@/lib/use-on-visible";
 
-/** 끝내기 앞의 준비 — 친 글을 먼저 저장하고, 화면이 본 원문들의 version을 낸다 */
+/** 끝내기 앞의 준비 — 친 글을 먼저 저장하고, 이 사람이 본 원문들의 version을 낸다(열어 보지 않은 언어는 0) */
 export type ConfirmPreparation = { ok: true; versions: Partial<Record<DocLang, number>> } | { ok: false; failure: unknown };
 
 type Failure = { kind: "save" | "confirm"; error: unknown };
 
-/** 이 화면에서 본 뒤로 바뀐 원문의 언어 — 그것 때문에 거절된 것이 아니면 null */
-function readChangedLang({ kind, error }: Failure): DocLang | null {
+/** 보지 않은 글이 있는 언어 — 연 적이 없거나, 본 뒤에 바뀌었다. 그것 때문에 거절된 것이 아니면 null */
+function readUnseenLang({ kind, error }: Failure): DocLang | null {
   if (kind !== "confirm" || !(error instanceof ApiError) || error.code !== "version_conflict") return null;
   const { lang } = error.context;
   return lang === "ko" || lang === "en" ? lang : null;
@@ -41,13 +41,13 @@ interface ImportCheckBarProps {
   onToggle: (isOpen: boolean) => void;
   currentId: string | null; // 마지막으로 누른 줄 — 다른 언어로 옮기면 목록이 새로 서므로 판 화면이 든다
   onGo: (place: NonNullable<CheckItem["place"]>, id: string) => void;
-  onOpenChanged: (lang: DocLang) => void; // 보는 사이 바뀐 그 언어의 글을 연다
+  onOpenUnseen: (lang: DocLang) => void; // 아직 보지 않은 그 언어의 글을 연다
   prepareConfirm: () => Promise<ConfirmPreparation>;
   onChanged: () => void; // 끝냈거나, 남이 끝냈거나 다시 들여왔을 수 있다 — 판을 다시 읽는다
   ref?: Ref<HTMLElement>; // 얼리기가 막힌 자리에서 이리로 올 때 포커스를 받는다
 }
 
-export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, currentId, onGo, onOpenChanged, prepareConfirm, onChanged, ref }: ImportCheckBarProps) {
+export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, currentId, onGo, onOpenUnseen, prepareConfirm, onChanged, ref }: ImportCheckBarProps) {
   const t = useT();
   const listId = useId();
   const importId = imported.import_id;
@@ -60,7 +60,7 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const mustTotal = imported.must_count;
-  const mustSeen = countSeenMust(checks.seen);
+  const mustSeen = countSeenMust(checks.seen.marks);
   const unseen = mustTotal - mustSeen;
 
   function handleToggle() {
@@ -93,7 +93,7 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
     }
   }
 
-  const changedLang = failure ? readChangedLang(failure) : null;
+  const unseenLang = failure ? readUnseenLang(failure) : null;
 
   function renderList({ data, error }: KeptResource<ImportView>): ReactNode {
     if (data === null) {
@@ -118,7 +118,7 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
       // 창 높이의 삼분의 일까지 — 두 칸이 견줄 만큼 남는다. 넘으면 목록 안에서 굴린다
       <ul data-testid="import-check-list" className="max-h-[30vh] divide-y divide-line overflow-auto">
         {listCheckItems(data.report, lang, blocks).map((entry, index) => (
-          <CheckRow key={entry.id} entry={entry} index={index} isSeen={checks.seen.has(entry.id)} isCurrent={entry.id === currentId} onSeen={(isSeen) => checks.set(entry.id, isSeen)} onGo={onGo} />
+          <CheckRow key={entry.id} entry={entry} index={index} isSeen={checks.seen.marks.has(entry.id)} isCurrent={entry.id === currentId} onSeen={(isSeen) => checks.set(entry.id, isSeen)} onGo={onGo} />
         ))}
       </ul>
     );
@@ -166,9 +166,9 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
             <p data-testid="import-check-failure" role="alert" className="text-danger">
               {describeFailure(failure)}
             </p>
-            {changedLang ? (
-              <Button size="sm" data-testid="import-check-open-changed" onClick={() => onOpenChanged(changedLang)}>
-                {t("imports.check.open-changed", { lang: t(`lang.${changedLang}`) })}
+            {unseenLang ? (
+              <Button size="sm" data-testid="import-check-open-unseen" onClick={() => onOpenUnseen(unseenLang)}>
+                {t("imports.check.open-unseen", { lang: t(`lang.${unseenLang}`) })}
               </Button>
             ) : null}
           </div>
@@ -179,7 +179,8 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
 
   function describeFailure({ kind, error }: Failure): string {
     if (kind === "save") return t("revision.action.save-failed", { reason: describeApiError(error, t) });
-    return changedLang ? t("imports.check.conflict", { lang: t(`lang.${changedLang}`) }) : describeApiError(error, t);
+    if (!unseenLang) return describeApiError(error, t);
+    return t(checks.seen.versions[unseenLang] === undefined ? "imports.check.unopened" : "imports.check.changed", { lang: t(`lang.${unseenLang}`) });
   }
 
   return (

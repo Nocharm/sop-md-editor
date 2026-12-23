@@ -2,7 +2,8 @@
 // 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
-// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 서고, ⋯에서 Word를 다시 들여온다(reimport-modal) — D66.
+// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 서고, ⋯에서 Word를 다시 들여온다(reimport-modal) — D66. 이 편집기가 연 언어의 version은 본 것으로 적힌다
+// (use-import-checks) — 대조는 본 글로만 끝난다.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
@@ -49,6 +50,7 @@ import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
+import { useSeenVersion } from "@/lib/use-import-checks";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
 import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
@@ -185,13 +187,12 @@ function findLineStart(text: string, line: number): number {
   return pos;
 }
 
-/** 들여온 초안의 확인 목록(D66) — 판 화면이 든다: 언어를 바꿔 편집기가 새로 떠도 펼친 채 누른 줄에서 이어 가고, 이 화면에서 본 다른 언어 원문의 version을 안다 */
+/** 들여온 초안의 확인 목록(D66) — 판 화면이 든다: 언어를 바꿔 편집기가 새로 떠도 펼친 채 누른 줄에서 이어 간다 */
 export interface ImportCheckState {
   isOpen: boolean;
   setOpen: (isOpen: boolean) => void;
   currentId: string | null; // 마지막으로 누른 줄
   setCurrentId: (id: string) => void;
-  readSeenVersions: () => Partial<Record<DocLang, number>>;
 }
 
 export interface EditorHeader {
@@ -209,7 +210,6 @@ interface SourceEditorProps {
   requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
   sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
   importCheck?: ImportCheckState; // 들여온 초안의 확인 목록 — 없으면 스스로 든다
-  onVersionSeen?: (lang: DocLang, version: number) => void; // 이 언어의 원문을 이 version까지 보았다 — 다른 언어로 옮기기 앞에
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
   onSaved?: (source: string) => void; // 저장이 받아들여진 글 — 판 화면이 머리(문서 번호 · 제목 · Rev.)를 맞춘다
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
@@ -230,7 +230,6 @@ export function SourceEditor({
   requestedThreadId = null,
   sideWork,
   importCheck,
-  onVersionSeen,
   onReload,
   onSaved,
   onRevisionChanged,
@@ -261,8 +260,11 @@ export function SourceEditor({
   const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
   const [ownCheckOpen, setOwnCheckOpen] = useState(false);
   const [ownCheckId, setOwnCheckId] = useState<string | null>(null);
-  const check: ImportCheckState = importCheck ?? { isOpen: ownCheckOpen, setOpen: setOwnCheckOpen, currentId: ownCheckId, setCurrentId: setOwnCheckId, readSeenVersions: () => ({}) };
+  const check: ImportCheckState = importCheck ?? { isOpen: ownCheckOpen, setOpen: setOwnCheckOpen, currentId: ownCheckId, setCurrentId: setOwnCheckId };
   const checkBarRef = useRef<HTMLElement>(null);
+  const { imported } = revision;
+  const isAwaitingCheck = imported !== null && !imported.is_confirmed && revisionState === "draft"; // 대조를 끝내야 얼린다(D66)
+  const seenVersion = useSeenVersion(isAwaitingCheck ? imported.import_id : null, source.lang, source.version);
   const [reimportMode, setReimportMode] = useState<ReimportMode | null>(null); // 다시 들여오기 창을 열었다
   const [reimportFailure, setReimportFailure] = useState<SwitchFailure | null>(null);
   const signInAgain = useSignInAgain();
@@ -276,6 +278,7 @@ export function SourceEditor({
     canWrite: source.can_write,
     onSaved: handleSaved,
     onLeave: keptText.leave,
+    onAccepted: seenVersion.accept,
     onNotDraft: onRevisionChanged,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
@@ -310,8 +313,6 @@ export function SourceEditor({
   const isReadOnly = autosave.state === "readonly";
   const isMoveBlocked = isSwitching || isRevisionBusy || isFreezing; // 다른 언어로 옮기지 않는다 — 얼리는 잠금은 이 편집기의 것이라 거기까지 가지 못한다. 얼린 뒤에도 이 편집기가 내려갈 때까지(isFreezing)
   const isLocked = isReadOnly || isRestoring || isFreezing || autosave.isServerWriting; // 되돌린 뒤 다시 읽기 · 얼리기 · 의견 받기의 답을 기다리는 사이도 원문 · 고치는 단추가 함께 쉰다(까닭 띠는 읽기 전용일 때만)
-  const { imported } = revision;
-  const isAwaitingCheck = imported != null && !imported.is_confirmed && revisionState === "draft"; // 대조를 끝내야 얼린다(D66)
   const { overview } = review;
   const keptFlow = keptFlows.offered;
   const round = overview ? review.round : revision.review.round; // 읽기 전에는 판이 준 요약으로
@@ -405,7 +406,6 @@ export function SourceEditor({
       stopSwitch(saved.failure);
       return;
     }
-    onVersionSeen?.(source.lang, autosave.readVersion() ?? source.version); // 여기까지 본 글이다 — 떠난 뒤에는 이 편집기에 물을 수 없다
     try {
       await move();
     } catch (error) {
@@ -463,18 +463,18 @@ export function SourceEditor({
     view.focus();
   }
 
-  // 대조하는 사이 바뀐 글 — 다른 언어면 탭처럼 옮겨 가고, 이 언어면(다른 창에서 고쳤다) 저장된 글로 다시 연다
-  function handleOpenChanged(lang: DocLang) {
+  // 보지 않은 글 — 다른 언어면(아직 안 열었거나 그 뒤 바뀌었다) 탭처럼 옮겨 가고, 이 언어면(다른 창에서 고쳤다) 저장된 글로 다시 연다
+  function handleOpenUnseen(lang: DocLang) {
     if (lang === source.lang) onReload();
     else handleSelectTab(lang);
   }
 
-  // 대조는 이 화면이 본 글로만 끝난다 — 다른 언어는 이 화면에서 마지막으로 본 version(안 열었으면 화면을 연 때의 것)이라, 그 사이 남이 고쳤으면 서버가 거절한다
+  // 대조는 이 사람이 편집 화면에서 연 글로만 끝난다 — 열어 본 적 없는 언어는 0으로 보내 서버가 그 언어로 거절한다. 본 뒤에 남이 고쳤거나 새로 더한 언어도 같다
   async function prepareImportConfirm(): Promise<ConfirmPreparation> {
     const saved = await autosave.flush();
     if (!saved.ok) return saved;
-    const seen = check.readSeenVersions();
-    const versions = Object.fromEntries(revision.sources.map(({ lang, version }) => [lang, seen[lang] ?? version]));
+    const seen = seenVersion.read();
+    const versions = Object.fromEntries(revision.sources.map(({ lang }) => [lang, seen[lang] ?? 0]));
     return { ok: true, versions: { ...versions, [source.lang]: autosave.readVersion() ?? source.version } };
   }
 
@@ -686,7 +686,7 @@ export function SourceEditor({
           onToggle={check.setOpen}
           currentId={check.currentId}
           onGo={handleGoToCheck}
-          onOpenChanged={handleOpenChanged}
+          onOpenUnseen={handleOpenUnseen}
           prepareConfirm={prepareImportConfirm}
           onChanged={onRevisionChanged}
         />

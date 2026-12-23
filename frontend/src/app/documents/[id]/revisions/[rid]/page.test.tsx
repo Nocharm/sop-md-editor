@@ -9,7 +9,7 @@ import { MESSAGES } from "@/lib/i18n-messages";
 import { forgetUnsentWork } from "@/lib/unsent-work";
 import { REREAD_RETRY_MS } from "@/lib/use-kept-resource";
 import { makeAiState } from "@/test-utils/pair-fixtures";
-import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { AuthLayer, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, isAskedOnClose, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview, makeQuietReview, makeRound, makeThread } from "@/test-utils/review-fixtures";
 import { returnToTab } from "@/test-utils/review-page";
 
@@ -959,36 +959,91 @@ describe("RevisionEditorPage — a draft from Word (D66)", () => {
     expect(findEditor()).toBe(editor); // 치던 편집기는 그대로다
   });
 
-  it("does not finish over a text somebody changed after this page was opened until it was looked at — not even on the second try", async () => {
-    const server = { en: 1 };
-    const sent: unknown[] = [];
+  const SEEN = "smde.importChecks.1.dev.admin.41";
+
+  /** 두 언어가 저마다 version을 가진 서버 — 확정은 보낸 version이 모두 지금 것일 때만 된다 */
+  function stubVersions(initial: Partial<Record<DocLang, number>>) {
+    const server = { versions: { ...initial }, sent: [] as unknown[], isConfirmed: false };
+    const langs = () => (["ko", "en"] as const).filter((lang) => server.versions[lang] !== undefined);
     stubPage({
       [REVISION]: () => {
-        const revision = makeRevision(["ko", "en"], []);
-        return json(200, { ...revision, sources: revision.sources.map((source) => (source.lang === "en" ? { ...source, version: server.en } : source)), imported: IMPORTED });
+        const revision = makeRevision(langs(), []);
+        return json(200, { ...revision, sources: revision.sources.map((source) => ({ ...source, version: server.versions[source.lang] })), imported: { ...IMPORTED, is_confirmed: server.isConfirmed } });
       },
-      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en", version: server.en }),
+      [SOURCE_KO]: () => json(200, { ...SOURCE, version: server.versions.ko }),
+      [SAVE_KO]: () => {
+        server.versions.ko = (server.versions.ko ?? 0) + 1;
+        return json(200, { version: server.versions.ko, id_edits: [], saved_at: "2026-12-22T15:00:00+09:00" });
+      },
+      "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en", version: server.versions.en }),
       "GET /api/revisions/7/pair-line?from=ko&to=en&line=0": () => json(200, { line: 0, found: true }),
+      "GET /api/revisions/7/pair-line?from=en&to=ko&line=0": () => json(200, { line: 0, found: true }),
       "GET /api/imports/41": () => json(200, { report: REPORT }),
       "POST /api/imports/41/confirm": (init) => {
-        const { versions } = JSON.parse(String(init?.body)) as { versions: Record<string, number> };
-        sent.push(versions);
-        return versions.en === server.en ? json(200, {}) : json(409, { detail: { code: "version_conflict", current_version: server.en, lang: "en" } });
+        const { versions } = JSON.parse(String(init?.body)) as { versions: Partial<Record<DocLang, number>> };
+        server.sent.push(versions);
+        const unseen = (["en", "ko"] as const).find((lang) => server.versions[lang] !== versions[lang]);
+        if (unseen) return json(409, { detail: { code: "version_conflict", current_version: server.versions[unseen] ?? 0, lang: unseen } });
+        server.isConfirmed = true;
+        return json(200, {});
       },
     });
+    return server;
+  }
+
+  it("does not finish over a language nobody opened here, however often it is asked", async () => {
+    const server = stubVersions({ ko: 1, en: 3 });
     await renderUi(<RoutedPage />);
     await clickTestId("import-check-toggle");
-    server.en = 5; // 영어 작성자가 고쳤다
     await clickTestId("import-check-finish");
-    await clickTestId("import-check-finish"); // 판을 다시 읽었어도 그 글은 아직 보지 않았다
-    await clickTestId("import-check-open-changed");
+    await clickTestId("import-check-finish"); // 판을 다시 읽은 것은 본 것이 아니다
+    expect(readTestId("import-check-failure")).toContain("You have not opened the English text yet");
+    await clickTestId("import-check-open-unseen");
     expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
+    expect(hasTestId("import-check")).toBe(true);
     await clickTestId("import-check-finish");
-    expect(sent).toEqual([
-      { ko: 1, en: 1 },
-      { ko: 1, en: 1 },
-      { ko: 1, en: 5 },
-    ]);
+    expect(server.sent).toEqual([{ ko: 1, en: 0 }, { ko: 1, en: 0 }, { ko: 1, en: 3 }]);
+    expect(hasTestId("import-check")).toBe(false);
+  });
+
+  it("does not finish over a language somebody added while this page was open — not after coming back to the tab either", async () => {
+    const server = stubVersions({ ko: 1 });
+    await renderUi(<RoutedPage />);
+    await clickTestId("import-check-toggle");
+    server.versions.en = 1; // 다른 사람이 영문을 더했다
+    await clickTestId("import-check-finish");
+    await clickTestId("import-check-finish");
+    await returnToTab();
+    await clickTestId("import-check-finish");
+    expect(server.isConfirmed).toBe(false);
+    await clickTestId("import-check-open-unseen");
+    await clickTestId("import-check-finish");
+    expect(server.sent).toEqual([{ ko: 1 }, { ko: 1, en: 0 }, { ko: 1, en: 0 }, { ko: 1, en: 1 }]);
+    expect(server.isConfirmed).toBe(true);
+  });
+
+  it("counts what was looked at yesterday while it is still the same text, and not after somebody edited it", async () => {
+    window.localStorage.setItem(SEEN, '{"marks":[],"versions":{"en":3}}');
+    const server = stubVersions({ ko: 1, en: 4 }); // 어제 본 뒤 영문 작성자가 고쳤다
+    await renderUi(<RoutedPage />);
+    await clickTestId("import-check-toggle");
+    await clickTestId("import-check-finish");
+    expect(readTestId("import-check-failure")).toContain("The English text changed");
+    window.localStorage.setItem(SEEN, '{"marks":[],"versions":{"en":4}}'); // 어제 본 것이 지금 것이면
+    await clickTestId("import-check-finish");
+    expect(server.sent).toEqual([{ ko: 1, en: 3 }, { ko: 1, en: 4 }]);
+    expect(server.isConfirmed).toBe(true);
+    expect(window.localStorage.getItem(SEEN)).toBeNull(); // 끝난 것은 잊는다 — 되돌려 다시 대조하면 처음부터 본다
+  });
+
+  it("counts the text this person saved last, also when the answer came after leaving the page", async () => {
+    stubVersions({ ko: 1 });
+    await renderUi(<RoutedPage />);
+    await act(async () => findEditor().dispatch({ changes: { from: 0, insert: "가" }, userEvent: "input.type" }));
+    await act(async () => navigation.push("/documents/9/revisions/7/pairs")); // 저장을 기다리지 않고 떠났다
+    await settle();
+    expect(hasTestId("pairs-back")).toBe(true);
+    expect(JSON.parse(window.localStorage.getItem(SEEN) ?? "{}")).toEqual({ marks: [], versions: { ko: 2 } });
   });
 
   it("goes on from the item pressed when it leads to the other language", async () => {

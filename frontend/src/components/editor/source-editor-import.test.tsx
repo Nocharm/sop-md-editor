@@ -37,9 +37,9 @@ function makeImported(extra: Partial<RevisionImport> = {}): RevisionImport {
   return { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 2, has_file: true, actions: ["confirm", "reimport", "delete_file"], ...extra };
 }
 
-/** 판 화면이 드는 목록의 상태 — 펼친 채, 이 화면에서 본 다른 언어의 version과 함께 */
-function makeOpenCheck(seen: ReturnType<ImportCheckState["readSeenVersions"]> = {}): ImportCheckState {
-  return { isOpen: true, setOpen: () => {}, currentId: null, setCurrentId: () => {}, readSeenVersions: () => seen };
+/** 판 화면이 드는 목록의 상태 — 펼친 채 */
+function makeOpenCheck(): ImportCheckState {
+  return { isOpen: true, setOpen: () => {}, currentId: null, setCurrentId: () => {} };
 }
 
 function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
@@ -150,24 +150,32 @@ describe("SourceEditor — a draft that came from Word", () => {
     expect(listCalls(fetchMock)).toContain(SAVE);
   });
 
-  it("finishes with the texts this screen has seen — its own after saving, the other language as last looked at", async () => {
-    const seen: [string, number][] = [];
-    const { view, fetchMock, handlers } = await mountEditor({
-      routes: { [CONFIRM]: () => json(200, makeRevision()) },
-      props: { importCheck: makeOpenCheck({ en: 6 }), onVersionSeen: (lang, version) => seen.push([lang, version]) },
-    });
+  it("finishes with the texts this person has seen — this one after saving, the other language as last opened", async () => {
+    window.localStorage.setItem("smde.importChecks.1.dev.admin.41", '{"marks":[],"versions":{"en":6}}');
+    const { view, fetchMock, handlers } = await mountEditor({ routes: { [CONFIRM]: () => json(200, makeRevision()) }, props: { importCheck: makeOpenCheck() } });
     await type(view, "고침 ");
     await clickTestId("import-check-finish");
     await clickTestId("import-check-confirm");
     expect(readBody(fetchMock, CONFIRM)).toEqual({ versions: { en: 6, ko: 2 } });
     expect(handlers.onRevisionChanged).toHaveBeenCalledTimes(1);
-    expect(seen).toEqual([]); // 다른 언어로 옮기지 않았다
+  });
+
+  it("sends 0 for a language that was never opened — the version the revision came with is not one that was seen", async () => {
+    const { fetchMock } = await mountEditor({ routes: { [CONFIRM]: () => json(409, { detail: { code: "version_conflict", current_version: 4, lang: "en" } }) }, props: { importCheck: makeOpenCheck() } });
+    await clickTestId("import-check-finish");
+    await clickTestId("import-check-confirm");
+    expect(readBody(fetchMock, CONFIRM)).toEqual({ versions: { en: 0, ko: 1 } });
+  });
+
+  it("does not remember what was opened of a revision that waits for no check", async () => {
+    await mountEditor({ revision: makeRevision({ imported: makeImported({ is_confirmed: true, actions: [] }) }) });
+    expect(Object.keys(window.localStorage).filter((key) => key.startsWith("smde.importChecks."))).toEqual([]);
   });
 
   it.each([
     ["the other language — goes there like the tab, at the same place", "en"],
     ["this language — opens the saved text again", "ko"],
-  ] as const)("opens the text that changed meanwhile: %s", async (_, lang) => {
+  ] as const)("opens the text that was not looked at: %s", async (_, lang) => {
     const { handlers } = await mountEditor({
       routes: {
         [CONFIRM]: () => json(409, { detail: { code: "version_conflict", current_version: 9, lang } }),
@@ -177,7 +185,7 @@ describe("SourceEditor — a draft that came from Word", () => {
     });
     await clickTestId("import-check-finish");
     await clickTestId("import-check-confirm");
-    await clickTestId("import-check-open-changed");
+    await clickTestId("import-check-open-unseen");
     if (lang === "en") expect(handlers.onOpenSource).toHaveBeenCalledWith("en", 3, expect.any(Number));
     else expect(handlers.onReload).toHaveBeenCalledTimes(1);
   });
