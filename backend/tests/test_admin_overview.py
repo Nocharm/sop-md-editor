@@ -61,7 +61,8 @@ def test_a_server_with_nothing_switched_on_has_nothing_to_look_at(client: TestCl
     areas = ("templates", "backups", "mail", "ai", "equis")
     assert {area: overview[area]["state"] for area in areas} == {"templates": "ok", "backups": "off", "mail": "off", "ai": "off", "equis": "off"}
     assert overview["directory"]["reason"] in (None, "orphans")  # 부서를 잃은 문서는 같은 작업자의 앞 시험이 남긴 것일 수 있다
-    assert {"kind": "SOP", "version": 1} in overview["templates"]["kinds"]
+    saved = client.get("/api/admin/templates", headers=ADMIN).json()  # 버전도 같은 작업자의 앞 시험이 올려 두었을 수 있다
+    assert {(each["kind"], each["version"]) for each in overview["templates"]["kinds"]} == {(kind, max(each["version"] for each in saved if each["kind"] == kind)) for kind in {each["kind"] for each in saved}}
 
 
 def test_a_provisional_icon_waits_for_a_decision(client: TestClient) -> None:
