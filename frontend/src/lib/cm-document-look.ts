@@ -242,7 +242,7 @@ const theme = EditorView.theme({
   ".cm-clause-number": { marginRight: "0.6em", color: "var(--accent)", fontFamily: "var(--font-ui)", fontVariantNumeric: "tabular-nums", userSelect: "none" },
   ".cm-clause-heading": { fontWeight: "650" },
   ".cm-clause-step": { fontSize: "0.9em", fontWeight: "550" },
-  ".cm-guide": { color: "var(--ink-4)", fontSize: "14px" },
+  ".cm-guide": { color: "var(--ink-3)", fontSize: "14px" },
   "div.cm-guide": { padding: `0 16px 0 calc(12px + ${STEP})` },
   "&.cm-focused": { outline: "none" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--accent) 5%, transparent)" }, // 비치게 — 고른 글의 바탕은 그 아래에 그려진다

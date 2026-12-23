@@ -1,6 +1,8 @@
 // 미리보기 HTML 거르기 — 서버(app/dialect/html.py)가 내는 태그 · 속성만 남긴다. 서버가 이미 이스케이프하지만 화면에 HTML을 넣는 길이라 한 번 더 거른다.
 import DOMPurify, { type Config, type DOMPurify as Purifier } from "dompurify";
 
+import type { ChapterGuide } from "./api-preview";
+
 const ALLOWED_TAGS = [
   "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "strong", "em", "s", "code", "a", "img", "span", "div", "pre",
   "ul", "ol", "li", "blockquote", "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td",
@@ -72,4 +74,19 @@ export function sanitizePreviewHtml(html: string): string {
   if (typeof window === "undefined") return "";
   purifier ??= createPurifier(window);
   return purifier.sanitize(html, CONFIG);
+}
+
+/** 빈 장의 안내 글을 그 제목 아래에 넣은 HTML — 거르기 전의 글에 넣고, 거르는 것은 보이는 쪽(PreviewHtml)이 한다 */
+export function placeGuides(html: string, guides: readonly ChapterGuide[]): string {
+  if (guides.length === 0 || typeof window === "undefined") return html;
+  const page = new DOMParser().parseFromString(html, "text/html");
+  for (const { line, text } of guides) {
+    const heading = page.querySelector(`h1[data-line="${line}"]`);
+    const guide = page.createElement("p");
+    guide.className = "md-guide";
+    guide.dataset.depth = "1";
+    guide.textContent = text;
+    (heading?.closest(".md-clause") ?? heading)?.after(guide);
+  }
+  return page.body.innerHTML;
 }

@@ -25,6 +25,11 @@ function makeSet(version: number, rules: unknown = RULES) {
 
 const LIST = "GET /api/admin/templates";
 const SAVE = "POST /api/admin/templates/SOP/versions";
+const PREVIEW = "POST /api/admin/templates/SOP/preview";
+
+function makePage(name: string, guide: string) {
+  return { html: `<div class="md-clause" data-depth="1"><span class="md-number">1</span><h1 data-line="4">${name}</h1></div>`, checks: [], blocks: [], numbers: [], targets: [], guides: guide ? [{ line: 4, text: guide }] : [] };
+}
 
 async function mount(routes: Parameters<typeof stubApi>[0] = {}) {
   const fetchMock = stubApi({ [LIST]: () => json(200, [makeSet(2), makeSet(1, { ...RULES, sections: { ...RULES.sections, items: [RULES.sections.items[0]] } })]), ...routes });
@@ -33,7 +38,7 @@ async function mount(routes: Parameters<typeof stubApi>[0] = {}) {
 }
 
 function readSaved(fetchMock: ReturnType<typeof stubApi>) {
-  const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+  const call = fetchMock.mock.calls.find(([url, init]) => init?.method === "POST" && String(url).endsWith("/versions"));
   return JSON.parse(String(call?.[1]?.body)) as { rules: typeof RULES; skeleton: typeof SKELETON };
 }
 
@@ -45,6 +50,36 @@ async function importFile(content: string) {
   });
   await settle();
 }
+
+describe("TemplateEditor — preview", () => {
+  const readPage = () => findTestId("template-preview").querySelector(".md-doc")?.innerHTML;
+
+  it("shows how a new document starts in either language, with the guides in place", async () => {
+    await mount({ [PREVIEW]: () => json(200, { ko: makePage("목적", "목적을 쓰세요."), en: makePage("Purpose", "") }) });
+    await settle();
+    expect(readPage()).toContain('</div><p class="md-guide" data-depth="1">목적을 쓰세요.</p>');
+    await clickTestId("template-preview-en");
+    expect(readPage()).toContain("Purpose");
+    expect(readPage()).not.toContain("md-guide");
+  });
+
+  it("keeps the last picture when the server cannot draw the change, and says why", async () => {
+    const answers = [json(200, { ko: makePage("목적", ""), en: makePage("Purpose", "") }), json(422, { detail: { code: "rules_invalid", path: "sections.items[0].names", message: "must not be empty" } })];
+    await mount({ [PREVIEW]: () => answers.shift() ?? json(500, {}) });
+    await settle();
+    await changeValue("template-chapter-name-0-en", "");
+    // 치기를 멈추고 잠시 뒤에 묻는다
+    await vi.waitFor(
+      async () => {
+        await settle();
+        expect(hasTestId("template-preview-error")).toBe(true);
+      },
+      { timeout: 2000 },
+    );
+    expect(readTestId("template-preview-error")).toContain("sections.items[0].names");
+    expect(readPage()).toContain("목적");
+  });
+});
 
 describe("TemplateEditor — form", () => {
   it("starts from the version in use with nothing to save, though the old skeleton has typed numbers", async () => {
@@ -62,8 +97,10 @@ describe("TemplateEditor — form", () => {
     await changeValue("template-chapter-name-2-ko", "부록");
     await changeValue("template-chapter-name-2-en", "Appendices");
     await clickTestId("template-front-dept");
+    await clickTestId("template-steps-plain");
     await clickTestId("admin-template-save");
     const { rules, skeleton } = readSaved(fetchMock);
+    expect(rules.numbering).toEqual({ severity: "block", steps: "plain" });
     expect(rules.front_matter.required).toEqual(["doc_no", "dept"]);
     expect(rules.sections.items.slice(1)).toEqual([
       { key: "scope", names: { en: "Scope", ko: "적용 범위" }, required: true, guide: { en: "Say where it applies." } },

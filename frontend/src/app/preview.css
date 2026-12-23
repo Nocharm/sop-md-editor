@@ -85,6 +85,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 빈 장의 안내 글 — 템플릿의 미리보기에만 있다 */
+.md-doc .md-guide {
+  color: var(--doc-ink-2);
+}
+
 .md-doc > :first-child {
   margin-top: 0; /* 첫 블록의 위 여백은 칸 여백과 겹친다 */
 }

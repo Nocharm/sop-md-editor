@@ -4,6 +4,10 @@ export const TEMPLATE_LANGS = ["ko", "en"] as const;
 export type TemplateLang = (typeof TEMPLATE_LANGS)[number];
 type LangText = Record<TemplateLang, string>;
 
+/** 번호 목록에 붙는 번호 — 조항 번호를 잇거나(4.1.1, 4.1.2) 목록마다 1부터. backend rules.py numbering.steps, 없으면 clause */
+export const STEP_NUMBERS = ["clause", "plain"] as const;
+export type StepNumbers = (typeof STEP_NUMBERS)[number];
+
 /** 확정할 때 있어야 하는지 고르는 문서 정보 — 원문 머리의 칸 이름 그대로 */
 export const FRONT_FIELDS = ["doc_no", "title", "rev", "dept"] as const;
 export const MAX_GUIDE_CHARS = 200; // backend rules.py MAX_GUIDE_CHARS
@@ -21,6 +25,7 @@ export interface ChapterForm {
 export interface TemplateForm {
   chapters: ChapterForm[];
   required: string[]; // 확정할 때 있어야 하는 정보
+  steps: StepNumbers;
   rules: Record<string, unknown>; // 읽은 규칙 — 양식이 다루지 않는 칸의 원본
   heads: LangText; // 뼈대의 첫 제목 앞(문서 머리)
 }
@@ -65,6 +70,7 @@ export function readTemplateForm(content: TemplateContent): TemplateForm {
   const sections = isRecord(content.rules.sections) ? content.rules.sections : {};
   const items = Array.isArray(sections.items) ? sections.items.filter(isRecord) : [];
   const front = isRecord(content.rules.front_matter) ? content.rules.front_matter : {};
+  const numbering = isRecord(content.rules.numbering) ? content.rules.numbering : {};
   const split = { ko: splitSkeleton(readText(content.skeleton.ko)), en: splitSkeleton(readText(content.skeleton.en)) };
   const chapters = items.map((item, index): ChapterForm => {
     const { key, names, required, guide, ...rest } = item;
@@ -82,7 +88,13 @@ export function readTemplateForm(content: TemplateContent): TemplateForm {
       rest,
     };
   });
-  return { chapters, required: Array.isArray(front.required) ? front.required.filter((field) => typeof field === "string") : [], rules: content.rules, heads: { ko: split.ko.head, en: split.en.head } };
+  return {
+    chapters,
+    required: Array.isArray(front.required) ? front.required.filter((field) => typeof field === "string") : [],
+    steps: numbering.steps === "plain" ? "plain" : "clause",
+    rules: content.rules,
+    heads: { ko: split.ko.head, en: split.en.head },
+  };
 }
 
 function pickKey(chapter: ChapterForm, taken: ReadonlySet<string>): string {
@@ -119,8 +131,9 @@ export function buildTemplateContent(form: TemplateForm): TemplateContent {
   });
   const sections = isRecord(form.rules.sections) ? form.rules.sections : { severity: "block" };
   const front = isRecord(form.rules.front_matter) ? form.rules.front_matter : { severity: "block" };
+  const numbering = isRecord(form.rules.numbering) ? form.rules.numbering : { severity: "block" };
   return {
-    rules: { ...form.rules, front_matter: { ...front, required: form.required }, sections: { ...sections, items } },
+    rules: { ...form.rules, front_matter: { ...front, required: form.required }, sections: { ...sections, items }, numbering: { ...numbering, steps: form.steps } },
     skeleton: { en: writeSkeleton(form, "en"), ko: writeSkeleton(form, "ko") },
   };
 }

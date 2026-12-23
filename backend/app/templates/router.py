@@ -15,11 +15,9 @@ from app.errors import raise_rule
 from app.sysadmin import require_sysadmin
 from app.templates.models import TemplateRuleSet
 from app.templates.rules import RuleError
-from app.templates.service import create_rule_set_version, get_active_rule_set, list_kinds, list_rule_sets
+from app.templates.service import KIND_PATTERN, create_rule_set_version, get_active_rule_set, list_kinds, list_rule_sets
 
 router = APIRouter(prefix="/api", tags=["templates"])
-
-KIND_PATTERN = r"^[A-Z][A-Z0-9]{0,19}$"  # 관리자가 종류를 더하는 길 — 표 칸(20자)과 같다
 
 
 class DocKindOut(BaseModel):

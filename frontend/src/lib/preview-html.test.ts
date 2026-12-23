@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { sanitizePreviewHtml } from "./preview-html";
+import { placeGuides, sanitizePreviewHtml } from "./preview-html";
 
 function parseHtml(html: string): DocumentFragment {
   const template = document.createElement("template");
@@ -175,5 +175,15 @@ describe("sanitizePreviewHtml — flowchart figure", () => {
     const out = parseHtml(sanitizePreviewHtml('<p x="1" y="2" fill="none" d="M0 0" width="9" data-box-id="n1">a</p><img width="999999" alt="t">'));
     expect(readAttrs(out, "p")).toEqual({});
     expect(readAttrs(out, "img")).toEqual({ alt: "t" });
+  });
+});
+
+describe("placeGuides", () => {
+  it("puts each guide under its own chapter as text, and leaves a guide without a chapter out", () => {
+    const html = '<div class="md-clause" data-depth="1"><span class="md-number">1</span><h1 data-line="0">목적</h1></div><h1 data-line="2">절차</h1>';
+    const placed = placeGuides(html, [{ line: 0, text: "<b>목적</b>을 쓰세요." }, { line: 2, text: "순서대로." }, { line: 9, text: "없는 장" }]);
+    expect(sanitizePreviewHtml(placed)).toBe(
+      '<div class="md-clause" data-depth="1"><span class="md-number">1</span><h1 data-line="0">목적</h1></div><p class="md-guide" data-depth="1">&lt;b&gt;목적&lt;/b&gt;을 쓰세요.</p><h1 data-line="2">절차</h1><p class="md-guide" data-depth="1">순서대로.</p>',
+    );
   });
 });

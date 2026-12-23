@@ -76,3 +76,32 @@ def test_admin_adds_new_kind(client: TestClient, sysadmin: None) -> None:
     lower = client.post("/api/admin/templates/form/versions", headers=ADMIN, json={"rules": rules, "skeleton": current["skeleton"]})
 
     assert created.status_code == 201 and created.json()["version"] == 1 and lower.status_code == 422
+
+
+def test_preview_shows_how_a_new_document_would_start(client: TestClient, sysadmin: None) -> None:
+    current = client.get("/api/templates/SOP", headers=ADMIN).json()
+    rules = copy.deepcopy(current["rules"])
+    rules["sections"]["items"][0]["guide"] = {"ko": "목적을 쓰세요.", "en": "Say why."}
+    head = "---\ntype: {kind}\ntitle: {title}\nlang: {lang}\n---\n\n"
+    names = rules["sections"]["items"][0]["names"]
+    skeleton = {lang: f"{head}# {names[lang]}\n\n# {rules['sections']['items'][1]['names'][lang]}\n\n1. 첫 단계\n" for lang in ("ko", "en")}
+
+    drawn = client.post("/api/admin/templates/SOP/preview", headers=ADMIN, json={"rules": rules, "skeleton": skeleton}).json()
+    rules["numbering"]["steps"] = "plain"
+    plain = client.post("/api/admin/templates/SOP/preview", headers=ADMIN, json={"rules": rules, "skeleton": skeleton}).json()
+
+    assert [[number["label"] for number in side["numbers"]] for side in (drawn["ko"], drawn["en"], plain["ko"])] == [["1", "2", "2.1"], ["1", "2", "2.1"], ["1", "2"]]
+    assert [side["guides"] for side in (drawn["ko"], drawn["en"])] == [[{"line": 6, "text": "목적을 쓰세요."}], [{"line": 6, "text": "Say why."}]]
+    assert names["ko"] in drawn["ko"]["html"] and names["en"] in drawn["en"]["html"] and "md-front" not in drawn["ko"]["html"]
+    assert client.get("/api/templates/SOP", headers=ADMIN).json()["version"] == current["version"]  # nothing is saved
+
+
+def test_preview_is_for_admins_and_says_what_is_wrong(client: TestClient, sysadmin: None) -> None:
+    current = client.get("/api/templates/SOP", headers=ADMIN).json()
+    payload = {"rules": current["rules"], "skeleton": current["skeleton"]}
+    long = {**current["skeleton"], "ko": "가" * 100_001}
+
+    assert client.post("/api/admin/templates/SOP/preview", headers=MEMBER, json=payload).status_code == 403
+    for path, kind, body in (("kind", "WI", payload), ("skeleton.ko", "SOP", {**payload, "skeleton": long})):
+        detail = client.post(f"/api/admin/templates/{kind}/preview", headers=ADMIN, json=body).json()["detail"]
+        assert (detail["code"], detail["path"]) == ("rules_invalid", path)
