@@ -33,7 +33,7 @@ def test_doc_kinds_and_active_template(client: TestClient) -> None:
     body = client.get("/api/templates/WI", headers=MEMBER).json()
 
     assert kinds["SOP"] >= 1 and kinds["WI"] >= 1
-    assert set(body) == {"id", "kind", "version", "rules", "skeleton", "created_by", "created_by_name", "created_at"}
+    assert set(body) == {"id", "kind", "version", "rules", "skeleton", "created_by", "created_by_name", "created_at", "default_guide"}
     assert body["rules"]["sections"]["items"] == [] and "# Instruction" in body["skeleton"]["en"]
     assert client.get("/api/templates/NOPE", headers=MEMBER).json()["detail"]["code"] == "template_not_found"
 
