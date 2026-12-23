@@ -7,7 +7,8 @@ import { Modal } from "@/components/ui/modal";
 import { describeApiError } from "@/lib/api";
 import { changeAuthor, searchEmployees, type DocLang, type Employee } from "@/lib/api-documents";
 import { displayPersonName } from "@/lib/documents-model";
-import { useT } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n";
+import { displayDepartmentForLang } from "@/lib/review-model";
 
 interface AuthorChangeModalProps {
   revisionId: number;
@@ -18,6 +19,7 @@ interface AuthorChangeModalProps {
 
 export function AuthorChangeModal({ revisionId, lang, onClose, onChanged }: AuthorChangeModalProps) {
   const t = useT();
+  const [uiLang] = useLang();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Employee[]>([]);
   const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function AuthorChangeModal({ revisionId, lang, onClose, onChanged }: Auth
                   <span>{displayPersonName(employee)}</span>
                   <span className="text-xs text-ink-3">{employee.login_id}</span>
                   <span className="flex-1" />
-                  <span className="text-xs text-ink-3">{employee.department}</span>
+                  <span className="text-xs text-ink-3">{displayDepartmentForLang(employee, uiLang)}</span>
                 </button>
               </li>
             ))}

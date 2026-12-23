@@ -138,7 +138,7 @@ export function IconsTab() {
               <IconImage loader={loader} iconKey={icon.key} />
               <span className="font-mono text-sm">{icon.key}</span>
               <span className="min-w-0 flex-1 truncate text-sm">{`${icon.name_en} / ${icon.name_ko}`}</span>
-              <span className="text-xs text-ink-3">{icon.created_by}</span>
+              <span className="text-xs text-ink-3">{icon.created_by_name || icon.created_by}</span>
               <span className="rounded border border-line-2 px-1.5 text-xs text-ink-2">{t(`admin.icons.status.${icon.status}`)}</span>
               {icon.status === "provisional" ? (
                 <>

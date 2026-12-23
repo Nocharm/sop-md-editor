@@ -159,6 +159,7 @@ export interface Employee {
   name: string;
   korean_name: string;
   department: string;
+  korean_dept: string;
 }
 
 function jsonInit(method: string, body: unknown, signal?: AbortSignal): RequestInit {

@@ -210,7 +210,7 @@ def test_after_publishing_anyone_opens_the_next_draft_from_a_new_word(client: Te
     status = {block["block_id"]: block["status"] for block in compared}
     assert {status[old_blocks[text]] for text in old_blocks if text in read_blocks(client, nxt)} == {"same"}
     assert sorted(set(status.values())) == ["added", "changed", "removed", "same"]
-    assert [block["block_id"] for block in compared if block["status"] == "changed"] == [None]  # 문서 머리의 Rev.만
+    assert [block["block_id"] for block in compared if block["status"] == "changed"] == ["front-matter"]  # 문서 머리의 Rev.만
     # 새 판도 대조해야 얼리고, 원래 Word는 그 판을 발행할 때 지운다
     set_rev(client, nxt, "4", "prod.member")
     assert [issue["code"] for issue in post_freeze(client, nxt.revision_id, "prod.member").json()["detail"]["issues"]] == ["import_not_confirmed"]

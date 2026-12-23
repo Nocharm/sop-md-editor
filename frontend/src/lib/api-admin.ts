@@ -9,7 +9,8 @@ export interface RuleSetEntry {
   version: number;
   rules: Record<string, unknown>;
   skeleton: Record<string, string>;
-  created_by: string;
+  created_by: string; // 로그인 id 또는 "seed"(앱이 처음 넣은 것)
+  created_by_name: string; // 직원 표에 없으면 빈 글
   created_at: string;
 }
 

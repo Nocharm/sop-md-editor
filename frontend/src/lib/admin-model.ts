@@ -16,7 +16,7 @@ export function filterIcons(icons: IconEntry[], { q, status }: IconFilter): Icon
   return icons.filter((icon) => {
     if (status !== "all" && icon.status !== status) return false;
     if (!needle) return true;
-    return [icon.key, icon.name_ko, icon.name_en, icon.created_by].some((text) => text.toLowerCase().includes(needle));
+    return [icon.key, icon.name_ko, icon.name_en, icon.created_by, icon.created_by_name].some((text) => text.toLowerCase().includes(needle));
   });
 }
 

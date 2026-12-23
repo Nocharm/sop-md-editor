@@ -12,7 +12,7 @@ def test_register_icon_is_provisional(client: TestClient) -> None:
 
     assert response.status_code == 201
     assert response.json() == {
-        "key": "clear-goggles", "name_ko": "보안경", "name_en": "Goggles", "status": "provisional", "merged_into": None, "created_by": "qa.member",
+        "key": "clear-goggles", "name_ko": "보안경", "name_en": "Goggles", "status": "provisional", "merged_into": None, "created_by": "qa.member", "created_by_name": "품질담당",
     }
     listed = client.get("/api/icons", headers=as_user("prod.member")).json()
     assert "clear-goggles" in [icon["key"] for icon in listed]

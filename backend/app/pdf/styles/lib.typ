@@ -99,14 +99,26 @@
   }
 }
 
+// 인라인 노드들의 첫 글 — 굵게 · 기울임으로 싼 것까지
+#let read-first-text(nodes) = {
+  let node = nodes.at(0, default: none)
+  if node == none { "" } else if node.t in ("text", "raw") { node.v } else if "c" in node { read-first-text(node.c) } else { "" }
+}
+
+// 표 위의 제목("표 2. …" · "Table 2. …") — 그림의 제목과 달리 보통 문단이라, 붙여 두지 않으면 앞 쪽 끝에 제목만 남고 표는 다음 쪽에 찍힌다
+#let is-table-title(blocks, i) = {
+  let following = blocks.at(i + 1, default: none)
+  following != none and following.t == "table" and read-first-text(blocks.at(i).c).contains(regex("^\\s*(표|[Tt]able|TABLE)\\s*\\d"))
+}
+
 #let render-blocks(blocks, files) = {
-  for b in blocks {
+  for (i, b) in blocks.enumerate() {
     let t = b.t
     if t == "heading" {
       // 문장으로 된 조항(sentence, D54)은 보통 굵기 — 제목의 굵기는 글자 쪽에서 이기도록 본문을 text(weight)로 싼다
       heading(level: b.level, if b.at("sentence", default: false) { text(weight: "regular", render-inlines(b.c, files)) } else { render-inlines(b.c, files) })
     } else if t == "para" {
-      par(render-inlines(b.c, files))
+      if is-table-title(blocks, i) { block(sticky: true, par(render-inlines(b.c, files))) } else { par(render-inlines(b.c, files)) }
     } else if t == "figure" {
       let file = find-file(files, "asset", b.asset)
       let missing = if b.asset == none { "image" } else { b.asset }

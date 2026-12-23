@@ -33,7 +33,7 @@ def test_doc_kinds_and_active_template(client: TestClient) -> None:
     body = client.get("/api/templates/WI", headers=MEMBER).json()
 
     assert kinds["SOP"] >= 1 and kinds["WI"] >= 1
-    assert set(body) == {"id", "kind", "version", "rules", "skeleton", "created_by", "created_at"}
+    assert set(body) == {"id", "kind", "version", "rules", "skeleton", "created_by", "created_by_name", "created_at"}
     assert body["rules"]["sections"]["items"] == [] and "# 1 Instruction" in body["skeleton"]["en"]
     assert client.get("/api/templates/NOPE", headers=MEMBER).json()["detail"]["code"] == "template_not_found"
 
@@ -46,7 +46,7 @@ def test_admin_new_version(client: TestClient, sysadmin: None) -> None:
     created = client.post("/api/admin/templates/SOP/versions", headers=ADMIN, json={"rules": rules, "skeleton": current["skeleton"]})
 
     assert created.status_code == 201 and created.json()["version"] == current["version"] + 1
-    assert created.json()["created_by"] == "dev.admin"
+    assert (created.json()["created_by"], created.json()["created_by_name"]) == ("dev.admin", "개발관리자")
     assert client.get("/api/templates/SOP", headers=ADMIN).json()["version"] == current["version"] + 1
     assert client.get("/api/admin/templates", headers=ADMIN).status_code == 200
 

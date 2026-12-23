@@ -1,6 +1,6 @@
 """문서 서비스 — 만들기(뼈대에서 · Word에서 — 넣는 일은 add_document 한 곳) · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
@@ -26,7 +26,7 @@ from app.dialect import (
     set_front_matter_value,
     split_glued_markers,
 )
-from app.directory import get_active_employee
+from app.directory import format_person_name, get_active_employee
 from app.documents.models import (
     Document,
     EventKind,
@@ -223,21 +223,12 @@ async def load_revision_views(session: AsyncSession, document: Document, revisio
 async def load_source_meta(session: AsyncSession, source: RevisionSource) -> SourceMeta:
     employee = await session.get(Employee, source.author_login)
     return SourceMeta(
-        source.lang, source.version, source.author_login, _format_name(employee), source.updated_at, source.updated_by
+        source.lang, source.version, source.author_login, format_person_name(employee), source.updated_at, source.updated_by
     )
 
 
 async def load_author_name(session: AsyncSession, login_id: str) -> str:
-    return _format_name(await session.get(Employee, login_id))
-
-
-async def load_person_names(session: AsyncSession, login_ids: Iterable[str]) -> dict[str, str]:
-    """로그인 id → 이름 — 기록 · 아이콘 목록처럼 id가 여러 줄에 되풀이되는 곳. 직원 표에 없는 사람(HR 동기화 전 · 시드)은 들지 않는다."""
-    wanted = set(login_ids)
-    if not wanted:
-        return {}
-    employees = await session.scalars(select(Employee).where(Employee.login_id.in_(wanted)))
-    return {employee.login_id: name for employee in employees if (name := _format_name(employee))}
+    return format_person_name(await session.get(Employee, login_id))
 
 
 @dataclass(frozen=True)
@@ -513,15 +504,8 @@ async def _load_source_metas(session: AsyncSession, revision_ids: Sequence[int])
     )
     metas: dict[int, list[SourceMeta]] = {}
     for revision_id, lang, version, author_login, updated_at, updated_by, employee in await session.execute(query):
-        metas.setdefault(revision_id, []).append(SourceMeta(lang, version, author_login, _format_name(employee), updated_at, updated_by))
+        metas.setdefault(revision_id, []).append(SourceMeta(lang, version, author_login, format_person_name(employee), updated_at, updated_by))
     return {revision_id: tuple(found) for revision_id, found in metas.items()}
-
-
-def _format_name(employee: Employee | None) -> str:
-    """사람 이름 한 칸 — 한국어 이름, 없으면 영어 이름. 직원 표에 없는 사람(HR 동기화 전)은 빈 글."""
-    if employee is None:
-        return ""
-    return employee.korean_name or employee.name
 
 
 def _get_department_name(department: Department, lang: Lang) -> str:
