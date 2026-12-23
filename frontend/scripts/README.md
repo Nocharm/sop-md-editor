@@ -6,7 +6,7 @@
 
 1. new-document — qa.member로 새 SOP 문서(ko) 만들기 → 편집 화면
 2. insert-blocks — 장 `# Records` · 조항 `## General rules` · Why 상자(안에 글과 아이콘 `:icon[goggles]`, 임시 등록) · 병합 표 · 그림 삽입 → Saved · 미리보기에 `colspan` · 아이콘 · 그림, 표와 그림은 상자 밖
-3. numbers — 끝에 조항을 더하면 미리보기의 번호가 5.2 → 가운데에 조항을 넣으면 뒤의 번호가 5.2 · 5.3으로 밀림(원문에는 번호가 없다) → 제목에 `9.9`를 직접 쓰면 `typed_numbers` → 그 검사의 고침이 번호를 지우고 5.4가 됨, 저장된 원문에 번호 없음
+3. numbers — 끝에 조항을 더하면 미리보기의 번호가 5.2 → `+ Insert` → 문서 안 링크 창에서 낱말로 찾아 Enter로 5.1에 잇기 → 가운데에 조항을 넣으면 뒤의 번호가 5.2 · 5.3으로 밀리고(원문에는 번호가 없다) 링크의 이름표도 5.2 → 미리보기의 링크를 누르면 원문의 커서가 그 조항으로 → 제목에 `9.9`를 직접 쓰면 `typed_numbers` → 그 검사의 고침이 번호를 지우고 5.4가 됨, 저장된 원문에 번호 없음
 4. conflict — 둘째 탭이 먼저 저장 → 첫 탭 충돌 막대 → 작성 내용 복사 · 다시 열기
 5. read-only-other-user — prod.member는 읽기 전용 + 까닭
 6. pdf-draft — PDF 다운로드(`%PDF` · 파일 이름 `_DRAFT`)
@@ -135,10 +135,10 @@ $env:HEADED = "1"; $env:BASE_URL = "http://localhost:3787"; node frontend/script
 
 ## pw-tour.mjs — 사용 흐름 화면 찍기
 
-문서 하나(합성 Word "합성 탱크 운전")가 들어와 발행되고 다음 판이 열릴 때까지를 열한 장면으로 돌며 화면을 찍는다. 사용 흐름을 설명하는 페이지가 쓸 그림이고 시험이 아니다 — 시험은 `pw-smoke.mjs`.
+문서 하나(합성 Word "합성 탱크 운전")가 들어와 발행되고 다음 판이 열릴 때까지를 열두 장면으로 돌며 화면을 찍는다. 사용 흐름을 설명하는 페이지가 쓸 그림이고 시험이 아니다 — 시험은 `pw-smoke.mjs`.
 
 ```bash
-node frontend/scripts/pw-tour.mjs                                          # 처음부터, 약 2분 반
+node frontend/scripts/pw-tour.mjs                                          # 처음부터, 약 4분
 TOUR_WORK=/tmp/tour FROM=review UNTIL=freeze node frontend/scripts/pw-tour.mjs   # 그 장면만 — 같은 TOUR_WORK로 처음부터 한 번 돌린 뒤에
 ```
 
@@ -147,8 +147,7 @@ node frontend/scripts/pw-tour.mjs
 $env:TOUR_WORK = "$env:TEMP\tour"; $env:FROM = "review"; $env:UNTIL = "freeze"; node frontend/scripts/pw-tour.mjs
 ```
 
-- **서버를 직접 띄운다** — 가짜 HR · SMTP · backend(새 sqlite) · frontend를 띄우고 끝나면 제가 띄운 것만 끈다. 포트(3787 · 8787 · 9787~9789)를 누가 쓰고 있으면 끄지 않고 멈춘다. 미리 할 것은 `backend/.venv` · `npm install` · playwright-core(위 스모크와 같음) · Chrome · Node 22.13 이상(`node:sqlite`).
+- **서버를 직접 띄운다** — 가짜 HR · SMTP · EQUIS · backend(새 sqlite) · frontend를 띄우고 끝나면 제가 띄운 것만 끈다. 포트(3787 · 8787 · 9787~9790)를 누가 쓰고 있으면 끄지 않고 멈춘다. 미리 할 것은 `backend/.venv` · `npm install` · playwright-core(위 스모크와 같음) · Chrome · Node 22.13 이상(`node:sqlite`).
 - **번역은 예시다** — AI는 이 스크립트 안의 작은 서버가 문장째 돌려준다(`TRANSLATIONS`). 이야기의 글을 바꾸면 그 표에도 — 없는 문장이 있으면 그 문장을 말하며 멈춘다.
 - 낼 것은 `.dev/tour/`(git이 무시): `page/img/<이름>.webp` 화면 전체 · `<이름>.part.webp` 크게 볼 부분 · `page/shots.js` 크기와 번호 자리(CSS 화소) · `raw/` 원본. 지어 둔 `page/index.html`이 있으면 그 안의 `<script id="shots">`도 새것으로 바꾼다. 멈추면 그때의 화면이 `raw/FAIL-<장면>-<사람>.png`에 남는다.
-- 장면이 끝날 때마다 DB를 `TOUR_WORK`에 남겨 `FROM`이 거기서 잇는다(기본은 매번 새 임시 폴더). 장면: `home` · `start` · `compare` · `write` · `flow` · `langs` · `ai` · `review` · `freeze` · `publish` · `admin`. `KEEP=1`이면 끝나도 서버를 켜 둔다, `HEADED=1`이면 창이 보인다.
-- 이름이 `found-`인 그림은 찍다가 본 이상한 화면이다 — 그것을 고치면 그 줄은 지운다.
+- 장면이 끝날 때마다 DB를 `TOUR_WORK`에 남겨 `FROM`이 거기서 잇는다(기본은 매번 새 임시 폴더). 장면: `home` · `start` · `compare` · `write` · `flow` · `links` · `langs` · `ai` · `review` · `freeze` · `publish` · `admin`. `KEEP=1`이면 끝나도 서버를 켜 둔다, `HEADED=1`이면 창이 보인다.

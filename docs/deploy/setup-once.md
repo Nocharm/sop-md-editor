@@ -287,4 +287,4 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
 
 - **회사에서 볼 것** — 값은 EQUIS가 아니라 데이터 창고(EDW)의 사본에서 온다. EQUIS에서 막 승인된 문서로 몇 시간 뒤에 바뀌는지 한 번 재 둔다: 발행할 때 날짜가 채워지는 때가 그만큼 늦다. 검토 중인 문서도 하나 조회해 버전이 어떻게 적히는지(`5.0`인지 `4.1`인지) 본다 — 이 앱은 작성자가 적은 Rev.와 같은 번호만 "진행 중"으로 잇는다.
 - 앱이 남기는 로그에는 수와 까닭 코드만 있다 — 웹훅 주소 · 표 이름 · 문서 번호가 없고, 웹훅이 주는 사람 이름 칸은 받는 자리에서 버린다(DB에도 없다).
-- 로컬에서 미리 해 보려면 가짜 웹훅 `backend/scripts/fake_equis_server.py`(합성 문서 다섯, 돌리는 중에 장면 바꾸기 `POST /_mode` — 실행법은 파일 머리).
+- 로컬에서 미리 해 보려면 가짜 웹훅 `backend/scripts/fake_equis_server.py`(합성 문서 여섯, 돌리는 중에 장면 바꾸기 `POST /_mode` — 실행법은 파일 머리).

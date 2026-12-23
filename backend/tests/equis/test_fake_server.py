@@ -126,7 +126,7 @@ def test_the_old_filter_fields_work_too_and_other_kinds_are_refused(fake_server:
     exact, contains = build_answer({**old, "filter_mode": "exact"}, "normal"), build_answer({**old, "filter_value": "SOP-QA", "filter_mode": "contains"}, "normal")
 
     assert exact is not None and [row["DOC_DOCUMENT_NUMBER"] for row in exact["rows"]] == ["SOP-QA-0012"] and "WHERE [DOC_DOCUMENT_NUMBER] = N'SOP-QA-0012'" in exact["query"]
-    assert contains is not None and {row["DOC_DOCUMENT_NUMBER"] for row in contains["rows"]} == {"SOP-QA-0044", "SOP-QA-0012"}
+    assert contains is not None and {row["DOC_DOCUMENT_NUMBER"] for row in contains["rows"]} == {"SOP-QA-0044", "SOP-QA-0012", "SOP-QA-0052"}
     assert build_answer({"kind": "query"}, "normal") is None and build_answer(["x"], "normal") is None
 
 

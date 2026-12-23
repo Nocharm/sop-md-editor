@@ -1,5 +1,5 @@
 // 사용 흐름 화면 찍기 — 문서 하나(합성 탱크 운전)가 Word에서 들어와 발행되고 다음 판이 열릴 때까지를 지금 화면으로 찍고, 누를 곳의 자리를 함께 적는다.
-// 사용 흐름을 설명하는 페이지가 쓸 그림이다(시험이 아니다 — 시험은 pw-smoke.mjs). 서버 다섯을 새 DB로 직접 띄우고, 끝나면 제가 띄운 것만 끈다. 포트를 누가 쓰고 있으면 끄지 않고 멈춘다.
+// 사용 흐름을 설명하는 페이지가 쓸 그림이다(시험이 아니다 — 시험은 pw-smoke.mjs). 서버 여섯을 새 DB로 직접 띄우고, 끝나면 제가 띄운 것만 끈다. 포트를 누가 쓰고 있으면 끄지 않고 멈춘다.
 // 낼 것(.dev/tour/, git이 무시): page/img/<이름>.webp 화면 전체 · <이름>.part.webp 크게 볼 부분, page/shots.js 크기 · 부분 · 번호 자리 · 받은 메일, raw/ 원본 PNG · PDF
 // 번역은 이 안의 작은 가짜 AI가 문장째 돌려준다(TRANSLATIONS) — 화면의 번역은 예시이고 사내 모델의 품질과 상관없다.
 // 실행: node frontend/scripts/pw-tour.mjs   (FROM=<장면> 그 장면부터 · UNTIL=<장면> 그 장면까지 · KEEP=1 서버를 켠 채 둠 · TOUR_WORK=<폴더> DB · 메일을 둘 곳) — scripts/README.md
@@ -27,7 +27,7 @@ const MAIL_DIR = join(WORK, "mail");
 const BACKUP_DIR = join(WORK, "backups");
 const ART = join(WORK, "art");
 
-const PORTS = { backend: 8787, frontend: 3787, hr: 9787, smtp: 9788, ai: 9789 };
+const PORTS = { backend: 8787, frontend: 3787, hr: 9787, smtp: 9788, ai: 9789, equis: 9790 };
 const BASE_URL = "http://localhost:" + PORTS.frontend;
 const VIEWPORT = { width: 1360, height: 850 }; // 노트북 창 하나 — 더 넓으면 페이지에서 글자가 작아진다
 const SCALE = 2;
@@ -121,6 +121,7 @@ async function startServers() {
   const python = findBackendPython();
   startServer("hr", python, ["-m", "scripts.fake_hr_server", "--port", String(PORTS.hr)], { cwd: BACKEND });
   startServer("smtp", python, ["-m", "scripts.fake_smtp_server", "--out", MAIL_DIR, "--port", String(PORTS.smtp)], { cwd: BACKEND });
+  startServer("equis", python, ["-m", "scripts.fake_equis_server", "--port", String(PORTS.equis)], { cwd: BACKEND });
   await startFakeAi();
   startServer("backend", python, ["-m", "uvicorn", "app.main:app", "--port", String(PORTS.backend)], {
     cwd: BACKEND,
@@ -131,6 +132,9 @@ async function startServers() {
       APP_BACKUP_DIR: BACKUP_DIR,
       N8N_HR_URL: "http://127.0.0.1:" + PORTS.hr + "/webhook/hr",
       N8N_HR_TOKEN: "fake-hr-token",
+      N8N_QUERY_URL: "http://127.0.0.1:" + PORTS.equis + "/webhook/query",
+      EQUIS_EDW_TABLE: "fake.EQUIS_DOCUMENT",
+      EQUIS_DOC_URL_BASE: "http://127.0.0.1:" + PORTS.equis,
       SMTP_HOST: "127.0.0.1",
       SMTP_PORT: String(PORTS.smtp),
       MAIL_FROM: "sop@example.test",
@@ -154,10 +158,10 @@ const TRANSLATIONS = new Map([
   ["세척액 순환", "Circulate the cleaning solution"],
   [":icon[lockout] 배출 밸브에 잠금 표지를 건다.", ":icon[lockout] Hang the lockout tag on the drain valve."],
   ["세척액을 20분 동안 순환한다.", "Circulate the cleaning solution for 20 minutes."],
-  ["20분보다 짧으면 탱크 벽에 배지가 남는다.", "If it runs for less than 20 minutes, media stays on the tank wall."],
+  ["20분보다 짧으면 탱크 벽에 배지가 남는다.", "If it runs for less than 20 minutes, medium stays on the tank wall."],
   ["배출 밸브를 열어 세척액을 뺀다.", "Open the drain valve and drain the cleaning solution."],
   ["헹굼 판정", "Accept the rinse"],
-  ["헹굼수가 표 2의 기준에 들 때까지 헹군다.", "Rinse until the rinse water is within the limits in Table 2."],
+  ["헹굼수가 [표 2](#)의 기준에 들 때까지 헹군다.", "Rinse until the rinse water is within the limits in [Table 2](#)."], // 문서 안 링크의 주소는 뽑을 때마다 달라 비우고 견준다
   ["표 2. 헹굼수 기준", "Table 2. Limits for the rinse water"],
   ["항목", "Item"],
   ["기준", "Limit"],
@@ -182,6 +186,14 @@ const SUSPECT = {
   note_ko: "한국어에만 유효 기한을 확인하라는 말이 있습니다.",
   note_en: "Only the Korean text says to check the expiry date.",
 };
+// 점검 보고서의 도움 — 어긋난 자리의 고침 둘과, 두 가지로 옮긴 용어 하나
+const CORRECTIONS = [
+  { from: "30 min", to: "20 min", note_ko: "같은 조항의 문단에는 두 언어 모두 20분으로 적혀 있습니다.", note_en: "The paragraph of the same clause says 20 minutes in both languages." },
+  { from: "Check the cleaning status in the logbook.", to: "Check the cleaning status and the expiry date in the logbook.", note_ko: "한국어에는 유효 기한을 확인하라는 말이 함께 있습니다.", note_en: "The Korean text also says to check the expiry date." },
+];
+const HELP_SUMMARY = { ko: "5장 절차에 할 일이 몰려 있습니다. 5.1 준비에서 시간 하나가 다르고, 영어에 빠진 말이 하나 있습니다.", en: "Most of the work is in chapter 5, Procedures. In 5.1, Preparation, one time differs and one phrase is missing in English." };
+const SPLIT_TERM = { ko: "배지", en: ["media", "medium"] };
+const ADDRESS_RE = /\(#b-[a-z0-9]+\)/g;
 const DATA_RE = /<<<DATA (\w+)>>>\n([\s\S]*)\n<<<END DATA \1>>>/;
 const unknownTexts = new Set();
 let fakeAi = null;
@@ -195,11 +207,22 @@ function answerAi(data) {
       ),
     };
   }
+  if (data.task === "correct") {
+    return {
+      summary: HELP_SUMMARY,
+      items: data.items.map(({ key, en }) => {
+        const found = CORRECTIONS.find(({ from }) => en.includes(from));
+        return found ? { key, side: "en", text: en.replace(found.from, found.to), note_ko: found.note_ko, note_en: found.note_en } : { key, side: "none", text: "", note_ko: "", note_en: "" };
+      }),
+    };
+  }
+  if (data.task === "terms") return { items: [SPLIT_TERM] };
   return {
     items: data.items.map(({ key, text }) => {
-      const found = TRANSLATIONS.get(text.trim());
+      const addresses = text.match(ADDRESS_RE) ?? [];
+      const found = TRANSLATIONS.get(text.trim().replace(ADDRESS_RE, "(#)"));
       if (found === undefined) unknownTexts.add(text);
-      return { key, text: found ?? text };
+      return { key, text: addresses.reduce((translated, address) => translated.replace("(#)", address), found ?? text) };
     }),
   };
 }
@@ -243,6 +266,8 @@ const VALVE_SVG =
   '<path d="M183 60h434v30c0 66-88 104-206 122h-22C271 194 183 156 183 90z" fill="#dfe3ea"/><g font-family="Helvetica, Arial, sans-serif" font-size="34" fill="#1b1b1f"><text x="600" y="360">DV-01</text><text x="352" y="150">TANK</text></g></svg>';
 const SAMPLE_NAME = "SYNTHETIC_SOP-IMP-0101_tank-operation.docx"; // backend/scripts/make_import_samples.py의 "합성 탱크 운전"
 const WORD_NAME = "SOP-IMP-0101_합성 탱크 운전_Ver.4.0.docx";
+const PRINT_NAME = "SOP-IMP-0101_합성 탱크 운전_Ver.4.0.pdf";
+const PRINT_SCRIPT = "import sys; from pathlib import Path; from scripts.make_import_samples import build_sop_print; Path(sys.argv[2]).write_bytes(build_sop_print(Path(sys.argv[1]).read_bytes()))"; // 그림을 바꿔 끼운 그 Word의 출력물
 // 표본의 그림 둘은 자리만 채운 네모다 — 글은 그대로 두고 그 자리에 그린 그림을 끼운다
 const SWAP_SCRIPT = [
   "import sys, zipfile",
@@ -275,6 +300,7 @@ async function makeArt() {
   writeFileSync(join(ART, NEW_ICON + ".svg"), getIconSvg(NEW_ICON));
   runPython(["-m", "scripts.make_import_samples", "--out", ART], { cwd: BACKEND });
   runPython(["-I", "-c", SWAP_SCRIPT, join(ART, SAMPLE_NAME), join(ART, WORD_NAME), "word/media/icon_unknown.png=" + join(ART, "two-person.png"), "word/media/photo1.png=" + join(ART, "valve.png")]);
+  runPython(["-c", PRINT_SCRIPT, join(ART, WORD_NAME), join(ART, PRINT_NAME)], { cwd: BACKEND });
 }
 
 // ---------- 찍기 ----------
@@ -596,6 +622,7 @@ async function seedLibrary() {
     await callApi(ADMIN, "POST", "/api/admin/icons/" + key + "/promote");
   }
   for (const entry of LIBRARY) await addDocument(entry);
+  for (const { author, no } of LIBRARY) await callApi(author, "GET", "/api/equis/lookup?number=" + encodeURIComponent(no)); // 목록의 EQUIS 칸 — 서버의 5분 고리를 기다리지 않고
 }
 
 // ---------- 장면 ----------
@@ -605,8 +632,9 @@ async function tourHome() {
   await page.goto(BASE_URL + "/");
   await byId(page, "todos").waitFor();
   await byId(page, "docs-list").waitFor();
-  const [request, search, kind, make] = [byId(page, "todos").locator("li").first(), byId(page, "docs-search"), byId(page, "docs-kind-filter"), byId(page, "new-doc-open")];
-  await shoot(page, "home", { marks: [request, joinBoxes([await measure(search), await measure(kind)]), make], part: [byId(page, "docs-header"), byId(page, "docs-list")] });
+  const equis = page.locator('[data-testid^="docs-equis-"]');
+  const filters = joinBoxes([await measure(byId(page, "docs-state-filter-all")), await measure(byId(page, "docs-mine"))]);
+  await shoot(page, "home", { marks: [byId(page, "todos"), filters, joinBoxes([await measure(equis.first()), await measure(equis.last())]), byId(page, "new-doc-open")], part: [byId(page, "docs-header"), byId(page, "docs-list")] });
   await byId(page, "rail-me").click();
   await byId(page, "rail-me-menu").waitFor();
   await shoot(page, "home-me", { marks: [byId(page, "rail-me"), byId(page, "rail-me-menu")], part: [byId(page, "rail-me"), byId(page, "rail-me-menu")] });
@@ -623,10 +651,10 @@ async function tourStart() {
   // 빈 문서
   await openDialog();
   await byId(page, "new-doc-kind-SOP").click();
-  await byId(page, "new-doc-title").fill("세척액 조제");
-  await page.waitForFunction(() => [...(document.querySelector('[data-testid="new-doc-dept"]')?.options ?? [])].some((option) => option.value === "TEAM-QA1"));
-  await byId(page, "new-doc-dept").selectOption("TEAM-QA1");
-  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-no"), byId(page, "new-doc-preview")], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), byId(page, "new-doc-preview")] });
+  await byId(page, "new-doc-no").fill("SOP-QA-0052"); // EQUIS에는 있고 이 앱에는 없는 번호
+  await byId(page, "new-doc-equis-use").click(); // 제목 · 부서 · Rev.가 채워진다
+  await byId(page, "new-doc-equis-rev").waitFor();
+  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-no"), byId(page, "new-doc-equis"), byId(page, "new-doc-preview")], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), byId(page, "new-doc-preview")] });
   await byId(page, "new-doc-submit").click();
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   [story.blankDocId, story.blankRevId] = /documents\/(\d+)\/revisions\/(\d+)/.exec(page.url()).slice(1).map(Number);
@@ -641,7 +669,9 @@ async function tourStart() {
   await byId(page, "import-dropzone").waitFor();
   await byId(page, "import-file-input").setInputFiles(join(ART, WORD_NAME));
   await byId(page, "import-file").waitFor();
-  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-dropzone"), byId(page, "import-read")], part: [byId(page, "new-doc-mode-word"), byId(page, "import-read")] });
+  await byId(page, "import-print-input").setInputFiles(join(ART, PRINT_NAME));
+  await byId(page, "import-print-file").waitFor();
+  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-dropzone"), byId(page, "import-print"), byId(page, "import-read")], part: [byId(page, "new-doc-mode-word"), byId(page, "import-read")] });
   await byId(page, "import-read").click();
   await page.waitForURL(/\/import\/\d+$/, { timeout: SAVE_TIMEOUT_MS });
   story.importId = Number(/import\/(\d+)$/.exec(page.url())[1]);
@@ -678,13 +708,30 @@ async function tourCompare() {
   await openEditor(page, story.revId, "en"); // 대조는 두 언어를 다 연 사람만 끝낸다
   await openEditor(page);
   await byId(page, "editor-side-original").click();
-  await byId(page, "original-frame").waitFor();
-  await waitAttribute(page, "original-pane", "aria-busy", "false");
+  await waitAttribute(page, "print-pane", "data-traced", "true"); // 출력물에서 문단의 자리를 다 찾았다
   await putCursor(page, "### 필터 설치", "Home");
   await showLine(page, "### 장비 상태 확인", 60);
-  await page.waitForTimeout(1200); // 원래 Word가 커서를 따라간다
+  const onPaper = byId(page, "print-mark").first();
+  await onPaper.waitFor();
+  await page.waitForTimeout(1200); // 종이가 커서를 따라간다
+  await shoot(page, "compare", { marks: [byId(page, "editor-side-original"), findLine(page, "### 필터 설치"), onPaper], part: [byId(page, "editor-side-original"), byId(page, "editor-source"), byId(page, "print-pane")] });
+  // 크게 대조 — 출력물과 미리보기를 화면 폭 전체로
+  await byId(page, "original-compare").click();
+  await byId(page, "preview-pane").getByText("필터 설치").first().waitFor();
+  await page.waitForTimeout(1200);
+  await shoot(page, "compare-large", { marks: [byId(page, "original-compare"), onPaper, byId(page, "preview-pane").getByText("필터 설치").first()], part: [byId(page, "original-compare"), byId(page, "print-pane"), byId(page, "preview-pane")] });
+  await byId(page, "original-compare").click();
+  // 출력물이 없을 때의 Word 보기
+  await byId(page, "original-view-word").click();
+  await byId(page, "original-frame").waitFor();
+  await waitAttribute(page, "original-pane", "aria-busy", "false");
+  await putCursor(page, "### 필터 설치", "End");
+  await showLine(page, "### 장비 상태 확인", 60);
   const picked = page.frameLocator('[data-testid="original-frame"]').locator(".original-picked").first();
-  await shoot(page, "compare", { marks: [byId(page, "editor-side-original"), findLine(page, "### 필터 설치"), picked], part: [byId(page, "editor-side-original"), byId(page, "editor-source"), byId(page, "original-frame")] });
+  await picked.waitFor();
+  await page.waitForTimeout(1200);
+  await shoot(page, "compare-word", { marks: [byId(page, "original-view-word"), picked], part: [byId(page, "editor-side-original"), byId(page, "original-frame")] });
+  await byId(page, "original-view-print").click();
   await byId(page, "import-check-toggle").click();
   await byId(page, "import-check-list").waitFor();
   const items = page.locator('[data-testid^="import-check-mark-"]');
@@ -698,8 +745,8 @@ async function tourCompare() {
   await byId(page, "imported-chip").waitFor({ state: "detached" });
 }
 
-const NEW_SECTION = /^## 세척(?!액)/; // 새 조항의 줄 — 그 아래 "### 세척액 순환"이 아니라
-const NEW_SECTION_EN = /^## Cleaning/;
+const NEW_SECTION = /(?<!#)## 세척(?!액)/; // 새 조항의 줄 — 그 아래 "### 세척액 순환"이 아니라. 앞에는 앱이 센 번호가 서 있다
+const NEW_SECTION_EN = /(?<!#)## Cleaning/;
 const NEW_CLAUSE = ["", "", "### 세척액 순환", "", "1. 배출 밸브에 잠금 표지를 건다.", "2. 세척액을 20분 동안 순환한다.", "3. 배출 밸브를 열어 세척액을 뺀다.", "", "### 헹굼 판정", "", "헹굼수가 표 2의 기준에 들 때까지 헹군다."].join("\n");
 const NEW_TABLE = [["항목", "기준", "기록"], ["전도도", "1.3 μS/cm 이하", "FRM-00075"], ["TOC", "500 ppb 이하", ""]];
 
@@ -867,6 +914,47 @@ async function waitAiRun(page) {
   assert((await byId(page, "pairs-ai-failed").count()) === 0 && (await byId(page, "pairs-ai-error").count()) === 0, "an AI run left something undone");
 }
 
+// 문서 안 링크 — 글의 "표 2"와, 같은 표를 묻는 흐름도의 판단 상자에
+async function tourLinks() {
+  const page = await openAs(AUTHOR);
+  await openEditor(page);
+  const pick = async () => {
+    await byId(page, "doc-link-picker").waitFor();
+    await byId(page, "doc-link-search").fill("헹굼수");
+    await page.locator('[data-testid^="doc-link-option-"]', { hasText: "표 2" }).first().waitFor();
+  };
+  await dragWord(page, await showLine(page, "기준에 들 때까지 헹군다"), "표 2");
+  await byId(page, "insert-more").click();
+  await byId(page, "insert-link").click();
+  await pick();
+  const target = page.locator('[data-testid^="doc-link-option-"]', { hasText: "표 2" }).first();
+  await shoot(page, "link-pick", { marks: [byId(page, "doc-link-search"), target], part: [byId(page, "doc-link-picker")] });
+  await target.click();
+  await byId(page, "doc-link-picker").waitFor({ state: "detached" });
+  await waitSaved(page);
+  await showLine(page, "### 헹굼 판정", 40);
+  await shoot(page, "link-done", { marks: [byId(page, "editor-source").locator(".cm-doc-link", { hasText: "표 2" }).first(), byId(page, "preview-pane").locator("a.md-ref", { hasText: "표 2" }).first()], part: [byId(page, "editor-source"), byId(page, "preview-pane")], pad: { bottom: -250 } });
+
+  await page.setViewportSize({ width: VIEWPORT.width, height: 780 });
+  const drawing = byId(page, "preview-pane").locator("svg.md-flow").first();
+  await showLine(page, "flowchart TD", 60);
+  await drawing.waitFor();
+  const frame = await drawing.boundingBox();
+  await drawing.dblclick({ position: { x: frame.width - 4, y: 4 } });
+  await byId(page, "flow-dialog").waitFor();
+  await byId(page, "flow-box-n4").click();
+  await byId(page, "flow-tool-link").click();
+  await pick();
+  await page.keyboard.press("Enter");
+  await byId(page, "doc-link-picker").waitFor({ state: "detached" });
+  await waitAttribute(page, "flow-canvas", "aria-busy", "false");
+  await shoot(page, "link-flow", { marks: [byId(page, "flow-tool-link"), byId(page, "flow-link-mark-n4"), byId(page, "flow-box-link")], part: [byId(page, "flow-canvas"), byId(page, "flow-inspector")] });
+  await byId(page, "flow-apply").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+  await page.setViewportSize(VIEWPORT);
+  await waitSaved(page);
+}
+
 async function tourLangs() {
   const page = await openAs(AUTHOR);
   await openEditor(page);
@@ -882,6 +970,15 @@ async function tourLangs() {
   await openChecks(page);
   await shoot(page, "langs-missing", { marks: [byId(page, "check-pill"), findCheck(page, "한국어에만 있는 문단"), byId(page, "check-panel").locator('[data-testid^="check-fix-"]').first()], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
   await page.keyboard.press("Escape");
+  // 점검 보고서 — 두 언어에 남은 할 일을 한 장으로
+  await byId(page, "lang-tab-report").click();
+  await byId(page, "report-chapters").waitFor();
+  const missing = byId(page, "report-group-pair_missing");
+  await missing.waitFor();
+  await shoot(page, "report", { marks: [byId(page, "lang-tab-report"), byId(page, "report-summary"), byId(page, "report-chapters"), byId(page, "report-make-drafts-pair_missing")], part: [byId(page, "report-header"), byId(page, "report-chapters"), missing], pad: { bottom: -40 } });
+  const numbers = byId(page, "report-group-pair_numbers");
+  await numbers.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 70));
+  await shoot(page, "report-numbers", { marks: [byId(page, "report-item-pair_numbers-0"), byId(page, "report-item-pair_numbers-1")], part: [numbers] });
   await openPairs(page);
   const isNumberRow = async () => /맞지 않는 숫자/.test((await page.locator('[data-testid^="pairs-row-"][data-selected="true"]').allInnerTexts()).join(" "));
   for (let step = 0; step < 40 && !(await isNumberRow()); step += 1) {
@@ -896,8 +993,7 @@ async function tourLangs() {
   await page.waitForURL((url) => url.searchParams.get("lang") === "en" && /\/revisions\/\d+$/.test(url.pathname));
   await byId(page, "editor-source").waitFor();
   await waitCalm(page);
-  await replaceWord(page, "within 30 minutes", "30", "20");
-  await replaceWord(page, "30 min ", "30", "20");
+  await replaceWord(page, "within 30 minutes", "30", "20"); // 표의 30 min은 보고서의 AI 도움이 고친다
   await waitSaved(page);
 }
 
@@ -912,23 +1008,33 @@ async function tourAi() {
   await byId(page, "pairs-ai-next").click();
   await page.waitForTimeout(700); // 옮겨 온 지 0.4초 안의 Enter는 듣지 않는다
   await showPairRow(page, first, 240);
-  await shoot(page, "ai-drafts", { marks: [byId(page, "pairs-ai-next"), byId(page, "pairs-draft-" + first + "-en"), byId(page, "pairs-confirm-" + first + "-en"), byId(page, "pairs-discard-" + first + "-en")], part: [byId(page, "pairs-ai"), byId(page, "pairs-row-" + (first + 3))] });
-  await byId(page, "pairs-ai-next").click();
-  await page.waitForTimeout(700);
-  for (let step = 0; step < 3; step += 1) {
-    await page.keyboard.press("Enter"); // 확인하고 다음 초안으로
+  await shoot(page, "ai-drafts", { marks: [byId(page, "pairs-draft-" + first + "-en"), byId(page, "pairs-confirm-" + first + "-en"), byId(page, "pairs-open-drafts")], part: [byId(page, "pairs-ai"), byId(page, "pairs-row-" + (first + 3))] });
+
+  // 초안 확인 화면 — 한 문단씩 크게
+  await byId(page, "pairs-open-drafts").click();
+  const list = byId(page, "draft-list");
+  await list.waitFor();
+  const showDraft = async (text) => {
+    await list.locator('[data-testid^="draft-item-"]', { hasText: text }).first().click();
+    await page.waitForFunction((wanted) => document.querySelector('[data-testid="draft-source"]')?.textContent.includes(wanted), text);
+    await byId(page, "draft-facts").waitFor();
+    await waitCalm(page);
+  };
+  await showDraft("세척액을 20분");
+  await shoot(page, "drafts", { marks: [list, byId(page, "draft-source"), byId(page, "draft-piece-0"), byId(page, "draft-facts"), byId(page, "draft-confirm")], part: [list, byId(page, "draft-panel")] });
+  for (let step = 0; step < 2; step += 1) {
+    await page.waitForTimeout(700); // 새 글이 뜬 지 0.5초 안의 Enter는 듣지 않는다
+    await byId(page, "draft-confirm").press("Enter"); // 확인하고 다음 초안으로
     await page.waitForTimeout(900);
   }
-  const chapter = page.locator('[data-testid^="pairs-chapter-"]').first();
-  const chapterRow = Number((await chapter.getAttribute("data-testid")).replace("pairs-chapter-", ""));
-  await showPairRow(page, chapterRow, 240);
-  await chapter.click();
-  await byId(page, "pairs-ask-" + chapterRow).waitFor();
-  await shoot(page, "ai-chapter", { marks: [chapter, byId(page, "pairs-ask-yes-" + chapterRow)], part: [byId(page, "pairs-row-" + chapterRow)], pad: { left: 0, top: 90, right: 0, bottom: 60 } });
-  await byId(page, "pairs-ask-yes-" + chapterRow).click();
-  await byId(page, "pairs-ai-next").waitFor({ state: "detached" });
-  await waitCalm(page);
-  await page.waitForTimeout(600);
+  await list.locator('[data-testid^="draft-chapter-all-"]').first().click();
+  const yes = list.locator('[data-testid^="draft-chapter-yes-"]').first();
+  await yes.waitFor();
+  await shoot(page, "drafts-chapter", { marks: [yes], part: [list] });
+  await yes.click();
+  await byId(page, "drafts-done").waitFor();
+  await openPairs(page);
+  assert((await byId(page, "pairs-ai-next").count()) === 0, "some drafts are still not confirmed");
 
   // 번역 확인 → 의심 하나 → 영어를 고친다
   await byId(page, "pairs-ai-check").click();
@@ -937,11 +1043,22 @@ async function tourAi() {
   await byId(page, "pairs-suspect-" + suspect).waitFor();
   await showPairRow(page, suspect, 330);
   await shoot(page, "ai-check", { marks: [byId(page, "pairs-ai-check-summary"), byId(page, "pairs-suspect-" + suspect), byId(page, "pairs-suspect-dismiss-" + suspect)], part: [byId(page, "pairs-ai"), byId(page, "pairs-suspect-" + suspect)] });
-  await byId(page, "pairs-cell-" + suspect + "-en").dblclick();
-  await page.waitForURL((url) => url.searchParams.get("lang") === "en" && /\/revisions\/\d+$/.test(url.pathname));
-  await byId(page, "editor-source").waitFor();
+
+  // 보고서의 AI 도움 — 무엇을 먼저 할지, 어느 쪽을 어떻게 고칠지, 두 가지로 옮긴 말
+  await byId(page, "lang-tab-report").click();
+  await byId(page, "report-help-ask").click();
+  await byId(page, "report-help-summary").waitFor({ timeout: 30_000 });
+  const apply = page.locator('[data-testid^="report-fix-apply-"]');
+  assert((await apply.count()) === 2 && (await byId(page, "report-term-" + SPLIT_TERM.ko).count()) === 1, "the help shows " + (await apply.count()) + " fixes, expected two and the split term");
+  await shoot(page, "report-help", { marks: [byId(page, "report-help-summary"), apply.first(), byId(page, "report-term-" + SPLIT_TERM.ko)], part: [byId(page, "report-help")] });
+  for (let left = await apply.count(); left > 0; left -= 1) {
+    await apply.first().click();
+    await page.waitForFunction((count) => document.querySelectorAll('[data-testid^="report-fix-apply-"]').length === count, left - 1);
+  }
   await waitCalm(page);
-  await replaceWord(page, "Check the cleaning status in the logbook", "status", "status and the expiry date");
+  await shoot(page, "report-after", { marks: [byId(page, "report-summary")], part: [byId(page, "report-header"), byId(page, "report-summary")] });
+  await openEditor(page, story.revId, "en");
+  await replaceWord(page, "medium stays on the tank wall", "medium", "media");
   await waitSaved(page);
 }
 
@@ -1097,6 +1214,7 @@ async function answerFreeze(page) {
 
 async function tourFreeze() {
   const page = await openAs(AUTHOR);
+  await callApi(AUTHOR, "GET", "/api/equis/lookup?number=SOP-IMP-0101"); // 서버의 5분 고리를 기다리지 않고 — 카드가 "확인 중"으로 찍히지 않게
   await openEditor(page);
   assert((await pressFreeze(page)) === "ask", "the freeze did not ask about the follow-ups");
   await shoot(page, "freeze-ask", { marks: [byId(page, "freeze-open-threads-view"), byId(page, "freeze-open-threads-confirm")], part: [byId(page, "freeze-open-threads-dialog")] });
@@ -1143,17 +1261,29 @@ async function tourFreeze() {
   const pdf = join(RAW, "revision.pdf");
   await download.saveAs(pdf);
   extras.pdfPages = await shootPdf(pdf, "pdf");
+  await page.goto(BASE_URL + "/documents/" + story.docId);
+  await byId(page, "next-step").waitFor();
+  await shoot(page, "progress", { marks: [byId(page, "step-track"), byId(page, "next-step"), byId(page, "pdf-download")], part: [byId(page, "step-track"), byId(page, "next-step")] });
+}
+
+async function setEquisMode(mode) {
+  const response = await fetch("http://127.0.0.1:" + PORTS.equis + "/_mode", { method: "POST", body: JSON.stringify({ mode }) });
+  assert(response.ok, "the fake EQUIS did not take the mode " + mode);
 }
 
 async function tourPublish() {
   const page = await openAs(AUTHOR);
-  await openEditor(page);
+  await setEquisMode("approved"); // EQUIS에서 5.0이 승인되었다
+  await page.goto(BASE_URL + "/documents/" + story.docId);
+  await byId(page, "equis-recheck").click();
+  await waitAttribute(page, "next-step", "data-step", "publish");
+  await shoot(page, "progress-approved", { marks: [byId(page, "next-step"), byId(page, "revision-action-publish")], part: [byId(page, "step-track"), byId(page, "next-step")] });
   await byId(page, "revision-action-publish").click();
   await byId(page, "publish-dialog").waitFor();
-  await byId(page, "publish-approved-on").fill(formatDay(0));
-  await byId(page, "publish-effective-on").fill(formatDay(12));
-  await shoot(page, "publish", { marks: [byId(page, "publish-approved-on"), byId(page, "publish-effective-on"), byId(page, "publish-confirm")], part: [byId(page, "publish-dialog")] });
+  await shoot(page, "publish", { marks: [byId(page, "publish-equis"), joinBoxes([await measure(byId(page, "publish-approved-on")), await measure(byId(page, "publish-effective-on"))]), byId(page, "publish-confirm")], part: [byId(page, "publish-dialog")] });
   await byId(page, "publish-confirm").click();
+  await waitAttribute(page, "next-step", "data-step", "done");
+  await openEditor(page);
   await byId(page, "published-banner").waitFor();
   await waitAttribute(page, "revision-state", "data-state", "published");
   await byId(page, "editor-source").waitFor();
@@ -1230,7 +1360,8 @@ function seedBackups() {
 
 async function tourAdmin() {
   const page = await openAs(ADMIN);
-  await page.setViewportSize({ width: 920, height: 820 }); // 여섯 탭을 반 폭으로 나란히 놓아도 글자가 읽히게
+  const NARROW = { width: 920, height: 820 }; // 반 폭으로 나란히 놓아도 글자가 읽히게
+  await page.setViewportSize(NARROW);
   const openTab = async (name) => {
     await page.goto(BASE_URL + "/admin?area=" + name);
     await waitCalm(page);
@@ -1238,7 +1369,9 @@ async function tourAdmin() {
   await page.goto(BASE_URL + "/admin");
   await byId(page, "admin-overview").waitFor();
   await waitCalm(page);
+  await page.setViewportSize({ width: NARROW.width, height: 960 }); // 카드 일곱이 다 보이게
   await shoot(page, "admin-home", { marks: [byId(page, "admin-attention"), byId(page, "admin-card-templates"), byId(page, "admin-card-equis")], part: [byId(page, "admin-attention"), byId(page, "admin-overview")] });
+  await page.setViewportSize(NARROW);
   await openTab("icons");
   await byId(page, "admin-icons-status").selectOption("all");
   await byId(page, "admin-icon-" + NEW_ICON).waitFor();
@@ -1247,7 +1380,13 @@ async function tourAdmin() {
   await byId(page, "icon-promote-" + NEW_ICON).waitFor({ state: "detached" });
   await openTab("templates");
   await byId(page, "admin-kind-SOP").waitFor();
-  await shoot(page, "admin-templates", { marks: [byId(page, "template-mode-text"), byId(page, "template-chapter-move-0"), byId(page, "template-import")], part: [byId(page, "admin-templates")] });
+  await page.setViewportSize(VIEWPORT); // 미리보기가 옆에 선다
+  await byId(page, "template-preview").getByText("목적").first().waitFor();
+  await shoot(page, "admin-templates", { marks: [byId(page, "template-mode-form"), byId(page, "template-chapter-move-0"), byId(page, "template-preview"), joinBoxes([await measure(byId(page, "template-import")), await measure(byId(page, "template-export"))])], part: [byId(page, "admin-templates")] });
+  await byId(page, "template-mode-text").click();
+  await byId(page, "template-text").waitFor();
+  await shoot(page, "admin-templates-text", { marks: [byId(page, "template-mode-text"), byId(page, "template-text"), byId(page, "template-preview")], part: [byId(page, "admin-templates")] });
+  await page.setViewportSize(NARROW);
   seedBackups();
   await openTab("backups");
   await waitAttribute(page, "backups-state", "data-state", "ready");
@@ -1277,6 +1416,7 @@ const SCENES = [
   ["compare", tourCompare],
   ["write", tourWrite],
   ["flow", tourFlow],
+  ["links", tourLinks],
   ["langs", tourLangs],
   ["ai", tourAi],
   ["review", tourReview],
