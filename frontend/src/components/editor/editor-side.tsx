@@ -1,4 +1,4 @@
-// 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n | 원래 Word]로 번갈아 보인다(D40 · D67 — 원래 Word는 들여온 판에만). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
+// 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n | Word | PDF]로 번갈아 보인다(D40 · D67 · S23 — 원본 둘은 들여온 판에만). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
 // 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨기기만 하며, 원래 Word는 처음 열 때 그린 뒤 보이지만 않게 한다(다시 그리면 몇 초다). 쓰던 답글 · 고치던 글 · 새 의견은 이 칸보다 위에서 받는다(side — 편집기가 언어 · version마다 새로 떠도 남게).
 // 크게 대조(isComparing, S14)면 두 칸 폭을 다 써서 원본을 왼쪽에, 미리보기를 오른쪽에 나란히 — 둘이 서로의 굴림을 따라가고 한쪽을 누르면 다른 쪽도 그 문단을 표시한다.
 // 새 의견은 세 길 — 미리보기에서 글을 골라, 커서가 든 문단 전체에, 문서 전체에.
@@ -11,6 +11,7 @@ import { RoundSummary } from "@/components/review/round-summary";
 import { ThreadComposer } from "@/components/review/thread-composer";
 import { ThreadPanel } from "@/components/review/thread-panel";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 import type { DocLang, RevisionImport } from "@/lib/api-documents";
 import type { BlockInfo } from "@/lib/api-preview";
 import { createThread, type AnchorInput, type ThreadView } from "@/lib/api-review";
@@ -24,14 +25,13 @@ import type { EditorReview } from "@/lib/use-editor-review";
 import { useCompareMark } from "@/lib/use-compare-follow";
 import type { MediaLoader } from "@/lib/use-media-blobs";
 import { useOnEarlierAnswer } from "@/lib/use-on-earlier-answer";
+import { useOriginalPrint } from "@/lib/use-original-print";
 import type { UsePreviewResult } from "@/lib/use-preview";
 import type { SideWork } from "@/lib/use-side-work";
 
 import { OriginalSide } from "./original-side";
+import { OriginalActions, OriginalTabs, SIDE_TAB_CLASS } from "./original-tabs";
 import { PreviewPane } from "./preview-pane";
-
-const TAB_CLASS =
-  "inline-flex h-7 items-center gap-1 px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:text-accent-soft-ink";
 
 /** 쓰기 칸의 이름 — 문단 전체 의견은 고른 글이 없으니 보인 미리보기에서 그 문단의 줄(1부터)을 적는다 */
 function describeDraft({ kind, anchor }: ComposeDraft, blocks: readonly BlockInfo[], t: Translate): string {
@@ -86,6 +86,7 @@ export function EditorSide({
   const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const isThreads = tab === "threads";
   const isOriginal = tab === "original";
+  const original = useOriginalPrint(imported, side.originalKind, side.showOriginal, onRevisionChanged);
   const [previewRoot, setPreviewRoot] = useState<HTMLDivElement | null>(null);
   useOnEarlierAnswer(`${revisionId}-${lang}`, side.isSending, review.reload);
   const cursorBlockId = useCursorBlock(isShown && tab !== "preview" ? view : null, preview);
@@ -140,16 +141,23 @@ export function EditorSide({
     <div className={isShown ? `flex min-h-0 min-w-0 flex-col gap-2 ${isComparing ? "[grid-area:1/1/2/-1]" : ""}` : "hidden"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div role="group" aria-label={t("review.side-toggle")} className="inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
-          <button type="button" data-testid="editor-side-preview" aria-pressed={tab === "preview"} onClick={() => showTab("preview")} className={TAB_CLASS}>
+          <button type="button" data-testid="editor-side-preview" aria-pressed={tab === "preview"} onClick={() => showTab("preview")} className={SIDE_TAB_CLASS}>
+            <Icon name="eye" className="size-3.5" />
             {t("editor.preview")}
           </button>
-          <button type="button" data-testid="editor-side-threads" aria-pressed={isThreads} onClick={() => showTab("threads")} className={TAB_CLASS}>
+          <button type="button" data-testid="editor-side-threads" aria-pressed={isThreads} onClick={() => showTab("threads")} className={SIDE_TAB_CLASS}>
+            <Icon name="chat" className="size-3.5" />
             {t("review.panel")} <span data-testid="editor-thread-count">{openCount}</span>
           </button>
           {imported ? (
-            <button type="button" data-testid="editor-side-original" aria-pressed={isOriginal} onClick={() => showTab("original")} className={TAB_CLASS}>
-              {t("original.tab")}
-            </button>
+            <OriginalTabs
+              original={original}
+              isActive={isOriginal}
+              onPick={(kind) => {
+                side.showOriginal(kind);
+                showTab("original");
+              }}
+            />
           ) : null}
         </div>
         {isThreads && canComment ? (
@@ -172,9 +180,12 @@ export function EditorSide({
           </div>
         ) : null}
         {isOriginal && imported?.has_file ? (
-          <Button size="sm" data-testid="original-compare" className="ml-auto" onClick={() => side.setComparing(!isComparing)}>
-            {t(isComparing ? "original.compare-end" : "original.compare")}
-          </Button>
+          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+            <OriginalActions imported={imported} original={original} />
+            <Button size="sm" data-testid="original-compare" onClick={() => side.setComparing(!isComparing)}>
+              {t(isComparing ? "original.compare-end" : "original.compare")}
+            </Button>
+          </div>
         ) : null}
       </div>
       {/* 모두 한 칸에 겹친다 — 가려진 미리보기도 제 크기로 놓여 있어야 굴림을 맞춘다. 크게 대조면 원본이 앞 칸(좁은 창이면 윗줄), 미리보기가 뒤 칸 */}
@@ -182,8 +193,6 @@ export function EditorSide({
         className={`grid min-h-0 flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isComparing ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)] *:[grid-area:1/1]"}`}
       >
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
-          {/* 원본의 보기 고르기 줄과 같은 높이 — 두 칸의 위 끝이 나란하게 */}
-          {isComparing ? <p className="flex h-7 shrink-0 items-center text-xs text-ink-3">{t("editor.preview")}</p> : null}
           <PreviewPane
             rootRef={setPreviewRoot}
             isHidden={!isShown}
@@ -230,16 +239,14 @@ export function EditorSide({
             {imported.has_file ? (
               <OriginalSide
                 key={imported.import_id}
-                imported={imported}
+                importId={imported.import_id}
+                original={original}
                 lang={lang}
                 isActive={isShown && isOriginal}
-                kind={side.originalKind}
-                onKind={side.showOriginal}
                 cursorBlockId={cursorBlockId}
                 readBlocks={preview.readBlocks}
                 onSelectLine={onSelectLine}
                 beside={isComparing ? previewRoot : null}
-                onChanged={onRevisionChanged}
               />
             ) : (
               <p data-testid="original-gone" className="text-sm text-ink-3">

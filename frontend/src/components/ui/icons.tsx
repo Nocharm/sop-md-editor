@@ -38,6 +38,8 @@ export type IconName =
   | "grip"
   | "warning"
   | "hint" // 안내 글
+  | "eye" // 미리보기 · 다시 볼 곳
+  | "chat" // 의견
   | "heading" // 넣기 — 제목 · 번호 목록 · 글머리 목록 · Why · 표 · 그림 · 아이콘 · 흐름도
   | "list-numbered"
   | "list-bullet"
@@ -89,6 +91,8 @@ const PATHS: Record<IconName, string> = {
   template: "M2.5 2.75h11v2.5h-11zM2.5 7.75h4.5v5.5H2.5zM9.5 7.75h4v5.5h-4z",
   grip: "M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01",
   warning: "M8 2.25l6.25 11.25H1.75zM8 6.5v3.25M8 11.75h.01",
+  eye: "M1.5 8S4 3.75 8 3.75 14.5 8 14.5 8 12 12.25 8 12.25 1.5 8 1.5 8zM8 9.9a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8z",
+  chat: "M2.25 3h11.5v8H7.5L4.75 13.5V11h-2.5z",
   hint: "M5.75 11h4.5M6.25 13.5h3.5M5.9 11c0-1.5-1.9-2.2-1.9-4.75a4 4 0 0 1 8 0C12 8.8 10.1 9.5 10.1 11",
   heading: "M4 3v10M12 3v10M4 8h8",
   "list-numbered": "M6 4h8M6 8h8M6 12h8M2.5 3v2M2 8h1.25L2 10h1.25",

@@ -90,7 +90,7 @@ async function mountEditor(imported: RevisionImport | null, routes: Parameters<t
 }
 
 async function openOriginal(): Promise<void> {
-  await clickTestId("editor-side-original");
+  await clickTestId("editor-side-word");
   for (let turn = 0; turn < 200 && hasTestId("original-loading"); turn += 1) await settle();
   await settle();
 }
@@ -102,15 +102,15 @@ const countViews = (fetchMock: ReturnType<typeof stubApi>) => listCalls(fetchMoc
 describe("SourceEditor — the original Word document", () => {
   it("has no such pane for a revision that did not come from Word itself — written here, or the next one after it", async () => {
     await mountEditor(null);
-    expect(hasTestId("editor-side-original")).toBe(false);
+    expect(hasTestId("editor-side-word")).toBe(false);
   });
 
   it("reads nothing until the pane is opened, then covers the preview without taking it down", async () => {
     const { fetchMock } = await mountEditor(IMPORTED);
-    expect(readTestId("editor-side-original")).toBe(MESSAGES.en["original.tab"]);
+    expect([readTestId("editor-side-word"), readTestId("editor-side-print")]).toEqual(["Word", "PDF"]);
     expect(listCalls(fetchMock).some((call) => call.includes("/api/imports/"))).toBe(false);
     await openOriginal();
-    expect(findTestId("editor-side-original").getAttribute("aria-pressed")).toBe("true");
+    expect(findTestId("editor-side-word").getAttribute("aria-pressed")).toBe("true");
     expect(findTestId("editor-side-preview").getAttribute("aria-pressed")).toBe("false");
     expect(findTestId("preview-pane").className).toContain("invisible");
     expect(hasTestId("original-download")).toBe(true);
@@ -139,7 +139,7 @@ describe("SourceEditor — the original Word document", () => {
     const drawn = getFrameDoc();
     await clickTestId("editor-side-threads");
     expect(findTestId("original-frame").closest(".invisible")).not.toBeNull();
-    expect(findTestId("original-download").closest(".invisible")).not.toBeNull(); // 받기 단추도 이 칸의 것이라 함께 가려진다
+    expect(hasTestId("original-download")).toBe(false); // 받기 단추는 원본을 보는 동안만 탭 줄에 있다
     await clickTestId("preview-toggle");
     await clickTestId("preview-toggle");
     await openOriginal();
@@ -149,7 +149,7 @@ describe("SourceEditor — the original Word document", () => {
 
   it("says the file is no longer kept, and offers no download and nothing to compare", async () => {
     const { fetchMock } = await mountEditor({ ...IMPORTED, has_file: false });
-    await clickTestId("editor-side-original");
+    await clickTestId("editor-side-word");
     expect(readTestId("original-gone")).toBe(MESSAGES.en["rule.import_file_gone"]);
     expect([hasTestId("original-download"), hasTestId("original-compare")]).toEqual([false, false]);
     expect(countViews(fetchMock)).toBe(0);
@@ -221,7 +221,7 @@ describe("SourceEditor — the original beside the preview", () => {
     await openCompare();
     await clickTestId("editor-side-preview");
     expect(["editor-source", "preview-pane"].map(isCovered)).toEqual([false, false]);
-    await clickTestId("editor-side-original");
+    await clickTestId("editor-side-word");
     expect([isCovered("editor-source"), readTestId("original-compare")]).toEqual([false, MESSAGES.en["original.compare"]]);
   });
 });
