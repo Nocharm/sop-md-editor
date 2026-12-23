@@ -260,7 +260,7 @@ function CheckRow({ entry: { id, item, place, state }, index, isSeen, isCurrent,
         onChange={(event) => onSeen(event.target.checked)}
         className="mt-0.5 shrink-0"
       />
-      <span className={`w-12 shrink-0 ${item.level === "must" ? "font-medium text-danger" : "text-ink-3"}`}>{t(item.level === "must" ? "imports.report.level.must" : "imports.check.level.note")}</span>
+      <span className={`w-17 shrink-0 whitespace-nowrap ${item.level === "must" ? "font-medium text-danger" : "text-ink-3"}`}>{t(item.level === "must" ? "imports.report.level.must" : "imports.check.level.note")}</span>
       <span className="w-6 shrink-0 text-ink-3">{item.lang?.toUpperCase() ?? ""}</span>
       {place ? (
         <button type="button" data-testid={`import-check-go-${index}`} onClick={() => onGo(place, id)} className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:underline ${isSeen ? "text-ink-3" : ""}`}>
