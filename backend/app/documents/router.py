@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
+from app.directory import load_person_names
 from app.dialect import IconView, normalize_source, parse_document, to_utf16_edits
 from app.documents import compare, lifecycle, service
 from app.documents.models import Document, Revision, SourceSnapshot
@@ -248,7 +249,7 @@ async def get_snapshots(
     revision_id: PathId, lang: service.Lang, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> list[SnapshotOut]:
     snapshots = await service.list_snapshots(session, revision_id=revision_id, lang=lang)
-    names = await service.load_person_names(session, (snapshot.saved_by for snapshot in snapshots))
+    names = await load_person_names(session, (snapshot.saved_by for snapshot in snapshots))
     return [_build_snapshot_out(snapshot, names) for snapshot in snapshots]
 
 
@@ -257,7 +258,7 @@ async def get_snapshot(
     snapshot_id: PathId, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> SnapshotDetailOut:
     snapshot = await service.load_snapshot(session, snapshot_id)
-    names = await service.load_person_names(session, [snapshot.saved_by])
+    names = await load_person_names(session, [snapshot.saved_by])
     return SnapshotDetailOut(**_build_snapshot_out(snapshot, names).model_dump(), source=snapshot.source)
 
 
@@ -282,7 +283,7 @@ async def get_events(
     revision_id: PathId, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> list[EventOut]:
     events = await service.list_events(session, revision_id)
-    names = await service.load_person_names(session, (event.actor for event in events))
+    names = await load_person_names(session, (event.actor for event in events))
     return [EventOut(kind=event.kind, actor=event.actor, actor_name=names.get(event.actor, ""), at=event.at, payload=event.payload) for event in events]
 
 

@@ -1,5 +1,6 @@
 """그림 API — 아이콘 사전(읽기 · 올리기는 로그인한 누구나, 올리기 · 합치기는 관리자)과 문서 그림."""
 
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
+from app.directory import load_person_names
 from app.ids import PathId
 from app.media import assets, icons
 from app.media.images import IMAGE_HEADERS, MAX_ASSET_BYTES, MAX_ICON_BYTES
@@ -27,6 +29,7 @@ class IconOut(BaseModel):
     status: str
     merged_into: str | None
     created_by: str
+    created_by_name: str  # 직원 표에 없으면 빈 글
 
 
 class MergeIconIn(BaseModel):
@@ -40,10 +43,19 @@ class AssetOut(BaseModel):
     size: int
 
 
-def _build_icon_out(icon: Icon) -> IconOut:
-    return IconOut(
-        key=icon.key, name_ko=icon.name_ko, name_en=icon.name_en, status=icon.status, merged_into=icon.merged_into, created_by=icon.created_by
-    )
+async def _load_icon_outs(session: AsyncSession, found: Sequence[Icon]) -> list[IconOut]:
+    names = await load_person_names(session, (icon.created_by for icon in found))
+    return [
+        IconOut(
+            key=icon.key, name_ko=icon.name_ko, name_en=icon.name_en, status=icon.status, merged_into=icon.merged_into,
+            created_by=icon.created_by, created_by_name=names.get(icon.created_by, ""),
+        )
+        for icon in found
+    ]  # fmt: skip
+
+
+async def _load_icon_out(session: AsyncSession, icon: Icon) -> IconOut:
+    return (await _load_icon_outs(session, [icon]))[0]
 
 
 def _build_image_response(media_type: str, data: bytes) -> Response:
@@ -52,7 +64,7 @@ def _build_image_response(media_type: str, data: bytes) -> Response:
 
 @router.get("/icons", response_model=list[IconOut])
 async def get_icons(_: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> list[IconOut]:
-    return [_build_icon_out(icon) for icon in await icons.list_icons(session)]
+    return await _load_icon_outs(session, await icons.list_icons(session))
 
 
 @router.post("/icons", response_model=IconOut, status_code=201)
@@ -66,7 +78,7 @@ async def create_icon(
 ) -> IconOut:
     data = await file.read(MAX_ICON_BYTES + 1)  # 한도 + 1바이트만 읽어 큰 파일이 메모리를 채우지 않게
     icon = await icons.register_icon(session, actor=actor, key=key, name_ko=name_ko, name_en=name_en, data=data)
-    return _build_icon_out(icon)
+    return await _load_icon_out(session, icon)
 
 
 @router.get("/icons/{key}/image")
@@ -77,14 +89,14 @@ async def get_icon_image(key: str, _: str = Depends(get_current_user), session: 
 
 @router.post("/admin/icons/{key}/promote", response_model=IconOut)
 async def promote_icon(key: str, admin: str = Depends(require_sysadmin), session: AsyncSession = Depends(get_session)) -> IconOut:
-    return _build_icon_out(await icons.promote_icon(session, actor=admin, key=key))
+    return await _load_icon_out(session, await icons.promote_icon(session, actor=admin, key=key))
 
 
 @router.post("/admin/icons/{key}/merge", response_model=IconOut)
 async def merge_icon(
     key: str, body: MergeIconIn, admin: str = Depends(require_sysadmin), session: AsyncSession = Depends(get_session)
 ) -> IconOut:
-    return _build_icon_out(await icons.merge_icon(session, actor=admin, key=key, into=body.into))
+    return await _load_icon_out(session, await icons.merge_icon(session, actor=admin, key=key, into=body.into))
 
 
 @router.post("/documents/{document_id}/assets", response_model=AssetOut, status_code=201)

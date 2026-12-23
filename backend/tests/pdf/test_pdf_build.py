@@ -282,3 +282,17 @@ def test_pdf_long_document() -> None:
 
     assert time.perf_counter() - started < 10.0
     assert count_pages(data) > 50
+
+
+@pytest.mark.parametrize("title", ["표 1. 설치 조건", "**Table 1.** Conditions"])
+def test_a_table_title_stays_on_the_page_of_its_table(title: str) -> None:
+    """쪽 끝 어디에 걸리든 — 제목이 쪽의 마지막 줄이 되는 길이가 반드시 들게 한 줄씩 늘려 본다."""
+    table = f"{title}\n\n| 구분 | 값 |\n|---|---|\n| 압력 | 첫줄 |\n| 시간 | 20 min |\n"
+    split = []
+    for lines in range(28, 48):
+        pages = read_pdf_pages(build_pdf([tree_of(FRONT + "글 한 줄\n\n" * lines + table)], kind="SOP", draft=False, files={}))
+        [title_page] = [n for n, page in enumerate(pages) if "1." in page]
+        [table_page] = [n for n, page in enumerate(pages) if "첫줄" in page]
+        split.append(title_page != table_page)
+    assert len({len(read_pdf_pages(build_pdf([tree_of(FRONT + "글 한 줄\n\n" * lines + table)], kind="SOP", draft=False, files={}))) for lines in (28, 47)}) == 2  # 이 사이에서 쪽이 넘어간다
+    assert not any(split)

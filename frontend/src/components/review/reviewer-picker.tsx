@@ -28,7 +28,7 @@ function PersonLine({ employee }: { employee: Employee }) {
     <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
       <span className="[overflow-wrap:anywhere]">{displayPersonNameForLang(employee, lang)}</span>
       <span className="text-xs text-ink-3">{employee.login_id}</span>
-      <span className="ml-auto text-xs text-ink-3 [overflow-wrap:anywhere]">{employee.department}</span>
+      <span className="ml-auto text-xs text-ink-3 [overflow-wrap:anywhere]">{displayDepartmentForLang(employee, lang)}</span>
     </span>
   );
 }
@@ -119,7 +119,7 @@ export function ReviewerPicker({ reviewers, onChange }: ReviewerPickerProps) {
 
   function toggle(employee: Employee) {
     if (pickedIds.has(employee.login_id)) remove(employee.login_id);
-    else onChange([...reviewers, { korean_dept: "", ...employee }]); // 직원 찾기 답에는 부서 이름이 하나뿐이다
+    else onChange([...reviewers, employee]);
   }
 
   function handlePick(employee: Employee) {

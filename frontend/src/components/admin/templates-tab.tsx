@@ -146,7 +146,7 @@ export function TemplatesTab() {
               </Button>
             </div>
             <p className="text-xs text-ink-3">
-              {t("admin.templates.made", { name: current.created_by, at: formatDateTime(current.created_at) })}
+              {t("admin.templates.made", { name: current.created_by === "seed" ? t("admin.templates.seed") : current.created_by_name || current.created_by, at: formatDateTime(current.created_at) })}
             </p>
             <h3 className="text-sm font-medium">{t("admin.templates.rules")}</h3>
             <pre data-testid={`admin-rules-${group.kind}`} className={PRE_CLASS}>{JSON.stringify(current.rules, null, 2)}</pre>

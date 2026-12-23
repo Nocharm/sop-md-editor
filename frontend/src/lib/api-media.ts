@@ -12,6 +12,7 @@ export interface IconEntry {
   status: IconStatus;
   merged_into: string | null;
   created_by: string;
+  created_by_name: string; // 직원 표에 없으면 빈 글
 }
 
 export interface AssetEntry {

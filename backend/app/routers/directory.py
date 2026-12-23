@@ -23,6 +23,7 @@ class EmployeeOut(BaseModel):
     name: str
     korean_name: str
     department: str
+    korean_dept: str
 
 
 class DepartmentOut(BaseModel):
@@ -42,7 +43,7 @@ async def search_employees(
     """dept_code는 그 부서와 아래 부서 사람만(차수 창 "부서에서 고르기")."""
     rows = await find_employees(session, q, limit, dept_code)
     return [
-        EmployeeOut(login_id=e.login_id, name=e.name, korean_name=e.korean_name, department=e.department)
+        EmployeeOut(login_id=e.login_id, name=e.name, korean_name=e.korean_name, department=e.department, korean_dept=e.korean_dept)
         for e in rows
     ]
 
