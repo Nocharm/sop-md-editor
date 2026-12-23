@@ -4,6 +4,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Icon } from "@/components/ui/icons";
 import { describeApiError } from "@/lib/api";
 import { fetchRevisionPdf } from "@/lib/api-preview";
@@ -15,9 +16,10 @@ interface PdfButtonProps {
   revisionId: number;
   isDraft: boolean; // 초안 PDF에는 서버가 DRAFT 물자국을 찍는다 — 단추에도 알린다
   flush?: () => Promise<FlushResult>; // 서버는 저장된 글로 조판한다 — 받기 앞에서 친 글을 먼저 보낸다
+  isIcon?: boolean; // 목록의 줄 — 아이콘만
 }
 
-export function PdfButton({ revisionId, isDraft, flush }: PdfButtonProps) {
+export function PdfButton({ revisionId, isDraft, flush, isIcon = false }: PdfButtonProps) {
   const t = useT();
   const saveFile = useFileSave();
   const [isBusy, setIsBusy] = useState(false);
@@ -45,10 +47,14 @@ export function PdfButton({ revisionId, isDraft, flush }: PdfButtonProps) {
   if (isBusy) label = t("editor.pdf.busy");
   return (
     <>
-      <Button data-testid="pdf-download" disabled={isBusy} aria-busy={isBusy} onClick={handleClick}>
-        <Icon name="download" />
-        {label}
-      </Button>
+      {isIcon ? (
+        <IconButton icon="pdf" label={label} data-testid={`pdf-download-${revisionId}`} disabled={isBusy} aria-busy={isBusy} onClick={handleClick} />
+      ) : (
+        <Button data-testid="pdf-download" disabled={isBusy} aria-busy={isBusy} onClick={handleClick}>
+          <Icon name="download" />
+          {label}
+        </Button>
+      )}
       {failure ? (
         <span data-testid="pdf-error" role="alert" className="text-xs text-danger">
           {t("editor.pdf.failed", { reason: describeApiError(failure, t) })}
