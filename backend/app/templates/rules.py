@@ -3,13 +3,14 @@
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, get_args
 
 from app.dialect import Issue, ParsedDocument, RuleSeverity, TextEdit
 from app.templates.numbering import check_numbering, read_clause_number
 
 LANGS = ("en", "ko")
+MAX_GUIDE_CHARS = 200  # 장 안내 글 — 빈 장에 흐리게 보이는 한두 문장
 _SKELETON_FIELD_RE = re.compile(r"\{(title|dept|kind|lang)\}")
 _HANGUL_RE = re.compile("[가-힣ㄱ-ㅎㅏ-ㅣ]")
 _NAME_JOINER_RE = re.compile(r"[()\[\]（）/|·,]+")  # 두 언어의 장 이름을 함께 쓸 때 사이에 끼는 부호 — "목적 (Purpose)" · "Purpose / 목적"
@@ -27,6 +28,7 @@ class SectionRule:
     key: str
     names: Mapping[str, str]
     required: bool
+    guide: Mapping[str, str] = field(default_factory=dict)  # 그 장에 무엇을 쓰는지 한두 문장 — 빈 장에만 흐리게 보이고 원문 · PDF에는 없다. 없는 언어는 안내가 없다
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,7 @@ def parse_rules(raw: Mapping[str, Any]) -> RuleSet:
             raise RuleError(f"{path}.names", "must have a non-empty string for each of en and ko")
         if not isinstance(item.get("required"), bool):
             raise RuleError(f"{path}.required", "must be true or false")
-        rules.append(SectionRule(key, {lang: names[lang] for lang in LANGS}, item["required"]))
+        rules.append(SectionRule(key, {lang: names[lang] for lang in LANGS}, item["required"], _read_guide(item, path)))
     return RuleSet(
         kind=kind,
         front_matter_required=tuple(required),
@@ -108,6 +110,14 @@ def _read_object(raw: Mapping[str, Any], key: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise RuleError(key, "must be an object")
     return value
+
+
+def _read_guide(item: Mapping[str, Any], path: str) -> dict[str, str]:
+    """장 안내 글 — 없어도 된다. 있으면 언어마다 한 줄 글이고 빈 글은 없는 것과 같다."""
+    guide = item.get("guide", {})
+    if not isinstance(guide, Mapping) or not all(lang in LANGS and isinstance(text, str) and len(text) <= MAX_GUIDE_CHARS and "\n" not in text for lang, text in guide.items()):
+        raise RuleError(f"{path}.guide", f"must have one line of up to {MAX_GUIDE_CHARS} characters for en and ko")
+    return {lang: text.strip() for lang, text in guide.items() if text.strip()}
 
 
 def _read_severity(section: Mapping[str, Any], path: str) -> RuleSeverity:
