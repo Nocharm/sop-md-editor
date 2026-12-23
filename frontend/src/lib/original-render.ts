@@ -4,8 +4,10 @@
 // 출처: sop-archivist frontend/src/components/original/original-render.ts의 CSS · 링크 거르기 (2026-12-23 복사 후 수정 — 막을 것을 고르는 대신 아는 것만 남기고, 그림자 뿌리 대신 틀에 그린다)
 import type { Options } from "docx-preview";
 
+import { addFallbacks } from "./original-fonts";
 import { holdMetafile, isTicket, type Metafiles } from "./original-metafiles";
 import { fitPaper, pickInk, readColor, readPaperWidth, type Rgb } from "./original-model";
+import { layOutTabs } from "./original-tabs";
 
 const PAPER_CLASS = "ov"; // 그리개가 붙이는 클래스의 머리 — 스타일은 `ov_<id>`
 // 사본이 붙인 이름(서버 view_copy.py의 상수, 계약 word-import-api.md "보기용 사본")
@@ -25,7 +27,7 @@ const ALTERED_LABEL = "--original-altered";
 const REDRAWN_LABEL = "--original-redrawn";
 const NOTED_WIDTH = 100; // pt — 이보다 좁은 그림(글 속 아이콘)에는 말이 들어갈 자리가 없어 테두리와 툴팁만 둔다
 const REDRAWN_NOTED_SIZE = { width: 150, height: 60 }; // pt — 다시 그린 그림의 말은 그림 자리 안에 한 줄로 적는다(아래 글이 밀리지 않게). 이보다 작으면 그림이 눌린다
-const PAGE_GAP = 12; // px — 종이 둘레
+const PAGE_GAP = 16; // px — 종이 둘레. 출력물 칸(print-model)과 같게 — 두 보기를 오가도 종이가 제자리다
 
 /** 스크립트를 켜지 않는다 — allow-same-origin은 이 화면이 틀 안을 채우고 굴리기 위한 것이다. 둘을 함께 주면 틀이 스스로 벗어날 수 있다 */
 export const FRAME_SANDBOX = "allow-same-origin";
@@ -71,6 +73,8 @@ function cleanDeclarations(style: CSSStyleDeclaration): void {
   for (const name of Array.from(style)) {
     if (!isKeptDeclaration(name, style.getPropertyValue(name))) style.removeProperty(name);
   }
+  const fonts = style.getPropertyValue("font-family");
+  if (fonts) style.setProperty("font-family", addFallbacks(fonts));
 }
 
 /** CSS 글을 문서에 붙이지 않고 규칙으로 — 만든 시트는 @import를 받으러 가지 않는다. 없는 환경(jsdom)은 창이 없는 문서에서 읽는다 */
@@ -194,12 +198,14 @@ export function placeMetafile({ body }: DrawnOriginal, ticket: string, url: stri
   }
 }
 
-// 색 · 글꼴은 앱의 토큰(FRAME_TOKENS로 틀에 옮긴다)만. 종이의 꼴은 그리개의 것이 거르기에서 빠져(display · overflow) 여기서 다시 적는다
+// 색 · 글꼴은 앱의 토큰(FRAME_TOKENS로 틀에 옮긴다)만. 종이의 꼴은 그리개의 것이 거르기에서 빠져(display · overflow) 여기서 다시 적는다. 빈 문단(책갈피뿐인 것까지)에는 폭 없는 글자 하나를
+// 넣는다 — 글이 없으면 CSS의 높이는 글자 크기뿐이라, 빈 줄로 띄운 서명란이 Word보다 눌려 보인다
 const FRAME_CSS = `
-html { background: var(--sunken); }
+html { background: var(--desk); }
 body { margin: 0; padding: ${PAGE_GAP}px ${PAGE_GAP}px 1px; }
-section.${PAPER_CLASS} { box-sizing: border-box; display: flex; flex-direction: column; margin: 0 auto ${PAGE_GAP}px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); }
+section.${PAPER_CLASS} { box-sizing: border-box; display: flex; flex-direction: column; margin: 0 auto ${PAGE_GAP}px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2), 0 2px 8px color-mix(in srgb, var(--scrim) 14%, transparent); }
 section.${PAPER_CLASS} > article { flex: 1 0 auto; }
+.${PAPER_CLASS} p:empty::before, .${PAPER_CLASS} p > span[id]:only-child:empty::before { content: "\\200B"; }
 .${HOST_CLASS}, .${NOTE_CLASS}, td[data-merged] { display: none; }
 .${PAPER_CLASS} ol { margin: 0; padding: 4px 0 0; border-top: 1px solid var(--line-2); list-style: none; }
 a[href] { cursor: pointer; text-decoration: underline; }
@@ -217,7 +223,7 @@ table.${SHAPE_CLASS}::before, .${MISSING_CLASS}::before, .${NOTED_CLASS}::after 
 .${PICKED_CLASS} { outline: 2px solid var(--accent); outline-offset: 2px; background-color: var(--accent-soft) !important; }
 .${PICKED_CLASS}.${NEAR_CLASS} { outline-style: dashed; background-color: transparent !important; }
 `;
-const FRAME_TOKENS = ["--accent", "--accent-soft", "--font-ui", "--ink-3", "--line-2", "--sunken", "--surface"]; // 틀은 다른 문서라 앱의 토큰을 물려받지 못한다
+const FRAME_TOKENS = ["--accent", "--accent-soft", "--desk", "--font-ui", "--ink-3", "--line-2", "--scrim", "--surface"]; // 틀은 다른 문서라 앱의 토큰을 물려받지 못한다
 
 const PAPER: Rgb = [255, 255, 255];
 const inked = new WeakSet<HTMLElement>(); // 글 색을 이미 본 것 — 틀을 옮길 때마다 모든 글을 다시 재지 않는다
@@ -262,6 +268,7 @@ export function openOriginal(doc: Document, { styles, body }: DrawnOriginal): ()
   doc.head.append(style);
   doc.body.append(body);
   keepReadable(doc, body);
+  layOutTabs(body);
   return () => {
     style.remove();
     document.adoptNode(body);

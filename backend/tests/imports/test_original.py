@@ -39,6 +39,7 @@ from tests.media import post_icon
 from tests.word import docx_factory as f
 from tests.word.converting import iter_blocks, list_words
 from tests.word.shapes import PAREN, build_shapes, icon, para, row, table
+from tests.word.view_samples import power
 
 
 def get_view(client: TestClient, import_id: int, login_id: str = "qa.member", *, query: str = "") -> httpx2.Response:
@@ -57,7 +58,7 @@ def read_places(view: bytes) -> dict[int, tuple[str, bool]]:
         root = parse_xml(archive.read("word/document.xml"), WordLimits())
     pictured = {id(paragraph) for holder in root.iter() if holder.tag in (x.W_P, x.W_TBL) and next(holder.iter(x.W_DRAWING), None) is not None for paragraph in holder.iter(x.W_P)}
     return {
-        int(mark.get(x.W_NAME, "")[1:]): ("".join(text.text or "" for text in paragraph.iter(x.W_T)), id(paragraph) in pictured)
+        int(mark.get(x.W_NAME, "")[1:]): ("".join(" " if item.tag == x.W_TAB else item.text or "" for item in paragraph.iter() if item.tag in (x.W_T, x.W_TAB)), id(paragraph) in pictured)
         for paragraph in root.iter(x.W_P) for mark in paragraph.findall(x.W_BOOKMARK_START)
     }  # fmt: skip
 
@@ -167,16 +168,15 @@ def test_an_import_read_before_the_marks_were_kept_has_none(client: TestClient) 
 
 
 def test_the_copy_is_given_as_a_download_nothing_keeps(client: TestClient) -> None:
-    data = build_korean_docx(f.numbered("밸브를 닫는다.", PAREN), "압력을 기록한다.")
+    data = build_korean_docx(f.numbered("밸브를 닫는다.", PAREN), "압력을 기록한다.", para("비율 ", power("10", "-3")))
     view = read_import(client, data)
 
     response, plain = (get_view(client, view["id"], query=query) for query in ("", "?plain=true"))
 
     assert (response.status_code, plain.status_code) == (200, 200) and response.content != data
-    assert [text for text, _ in read_places(response.content).values()] == ["1. 목적", "1) 밸브를 닫는다.", "압력을 기록한다."]  # 자동 번호까지 글이다
-    assert read_places(plain.content) == read_places(response.content)
-    names = [zipfile.ZipFile(BytesIO(item.content)).namelist() for item in (response, plain)]
-    assert ["word/styles.xml" in listed for listed in names] == [True, False]
+    texts = [[text for text, _ in read_places(item.content).values()] for item in (response, plain)]
+    assert texts[0] == ["1. 목적", "1) 밸브를 닫는다.", "압력을 기록한다.", "비율 "]  # 자동 번호까지 글이다. 수식은 수식으로
+    assert texts[1] == [*texts[0][:-1], "비율 10^(-3)"]  # 덜 꾸민 사본은 수식도 글로
     for headers in (response.headers, call(client, "GET", f"/{view['id']}/marks?lang=ko").headers):
         assert headers["cache-control"] == "no-store"
     assert "sandbox" in response.headers["content-security-policy"] and response.headers["x-content-type-options"] == "nosniff"

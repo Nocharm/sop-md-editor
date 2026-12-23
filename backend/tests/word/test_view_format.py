@@ -15,11 +15,11 @@ from app.word.package import parse_xml
 from app.word.reader import RunFormat
 from app.word.types import WordLimits, WordRejected
 from app.word.view_copy import build_view_copy
-from app.word.view_format import DOTS_STYLE, NUMBER, RULES, FormatWriter, Rule
+from app.word.view_format import DOTS_STYLE, NUMBER, RULES, RUN_RULES, FormatWriter, Rule
 from tests.word import docx_factory as f
 from tests.word.random_docs import build_random_doc
-from tests.word.shapes import STYLES, build_shapes, cell, para
-from tests.word.test_view_copy import add_relationships, build, list_marked, read_drawn, read_parts, read_root
+from tests.word.shapes import build_shapes, cell, para
+from tests.word.test_view_copy import add_relationships, build, list_marked, read_dressed, read_drawn, read_parts, read_root
 from tests.word.view_samples import HOSTILE_VALUES, QUOTES, TRACKER, build_equations, build_everything, build_hostile, build_look, build_pages
 
 BANNED_NAMES = {
@@ -130,7 +130,7 @@ def test_nothing_hidden_in_the_styles_or_the_theme_goes_along(hidden: str) -> No
     view = build_view_copy(data)
 
     assert find_hidden(view) == []
-    assert read_root(view, "word/styles.xml").find(f".//{x.W_B}") is not None
+    assert read_dressed(view).find(f".//{x.W_PPR}/{x.W_B}") is not None  # 스타일이 준 굵기는 남는다
     assert b"112233" in read_parts(view)["word/theme.xml"]
 
 
@@ -165,7 +165,7 @@ def test_no_format_takes_a_value_that_could_open_a_css_rule(value: str) -> None:
         made = writer.copy(fill_rule(tag, rule, value))
 
         assert made is None or not [element.tag for element in made.iter() if element.attrib], tag
-    names = [*(name.partition("}")[2] for name in RULES[x.W_RPR].children), "highlight", "em", "position", "vertAlign", "rStyle"]
+    names = [*(name.partition("}")[2] for name in RUN_RULES), "highlight", "em", "position", "vertAlign", "rStyle"]
     direct = Element(x.W_RPR)
     direct.extend(Element(x.w(name), {x.w(key): value for key in ("val", "color", "fill", "ascii", "eastAsia", "asciiTheme", "sz", "themeColor")}) for name in names)
     written = writer.write_run(direct, RunFormat())
@@ -180,15 +180,25 @@ def test_ordinary_values_pass() -> None:
     """위 시험이 모두 버려서 통과한 것이 아님을 — 흔한 서식은 그대로 남는다."""
     run = '<w:rFonts w:ascii="Times New Roman" w:eastAsia="맑은 고딕"/><w:b/><w:i w:val="0"/><w:color w:val="1F497D"/><w:sz w:val="21"/><w:shd w:val="clear" w:fill="FFFF00"/><w:u w:val="single" w:color="auto"/>'
     borders = '<w:tcBorders><w:top w:val="double" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="nil"/></w:tcBorders>'
-    source = f'<w:x {f.NAMESPACES}><w:rPr>{run}</w:rPr><w:tcPr><w:tcW w:w="2500" w:type="pct"/><w:vMerge/>{borders}<w:vAlign w:val="center"/></w:tcPr><w:rPr><w:dstrike/></w:rPr></w:x>'
+    paragraph = '<w:sz w:val="21"/><w:color w:val="1F497D"/><w:jc w:val="both"/><w:spacing w:before="120" w:line="360" w:lineRule="exact"/><w:ind w:left="720" w:hanging="360"/>'
+    source = f'<w:x {f.NAMESPACES}><w:tcPr><w:tcW w:w="2500" w:type="pct"/><w:vMerge/>{borders}<w:vAlign w:val="center"/></w:tcPr><w:pPr>{paragraph}</w:pPr></w:x>'
     made = [FormatWriter({}).copy(element) for element in parse_xml(source.encode(), WordLimits())]
 
     shown = [[(child.tag.partition("}")[2], *sorted(child.attrib.values())) for child in element.iter()][1:] for element in made if element is not None]
-    assert shown[0] == [
-        ("rFonts", "Times New Roman", "맑은 고딕"), ("b",), ("i", "0"), ("color", "1F497D"), ("sz", "21"), ("shd", "FFFF00"), ("u", "auto", "single"),
+    assert list_written(run) == [
+        ("rFonts", "Times New Roman", "맑은 고딕"), ("b",), ("i", "0"), ("color", "1F497D"), ("sz", "21"), ("u", "auto", "single"), ("shd", "FFFF00"),
     ]
-    assert shown[1] == [("tcW", "2500", "pct"), ("vMerge",), ("tcBorders",), ("top", "4", "auto", "double"), ("left", "nil"), ("vAlign", "center")]
-    assert shown[2] == [("strike",)]  # 그리개는 두 줄 취소선을 모른다 — 지운 글이 살아 있는 글로 보이지 않게
+    assert shown[0] == [("tcW", "2500", "pct"), ("vMerge",), ("tcBorders",), ("top", "4", "auto", "double"), ("left", "nil"), ("vAlign", "center")]
+    assert shown[1] == [("sz", "21"), ("color", "1F497D"), ("jc", "both"), ("spacing", "120", "360", "exact"), ("ind", "360", "720")]
+
+
+def test_a_run_takes_from_its_paragraph_only_what_css_does_not_hand_down() -> None:
+    """글꼴 · 크기 · 색은 문단에 한 번 적으면 물려받는다. 밑줄 · 음영은 그렇지 않아(밑줄은 물려받은 글이 끌 수도 없다) run마다 적는다."""
+    base = {item.tag: item for item in read_format_xml('<w:sz w:val="20"/><w:b/><w:color w:val="112233"/><w:u w:val="single"/><w:shd w:val="clear" w:fill="EEEEEE"/>')}
+
+    assert list_written("", base=base) == [("u", "single"), ("shd", "EEEEEE")]
+    assert list_written('<w:u w:val="none"/>', base=base) == [("u", "none"), ("shd", "EEEEEE")]
+    assert list_written("", base=base, has_own_size=True) == [("sz", "20"), ("u", "single"), ("shd", "EEEEEE")]  # 문단이 딴 크기를 적었다
 
 
 def test_a_run_carries_the_format_of_its_styles_itself() -> None:
@@ -267,11 +277,3 @@ def test_every_value_in_every_copy_is_plain() -> None:
         assert [value for value in values if re.fullmatch(r"[\w .,+&%-]*", value) is None] == [], name
         assert not any(TRACKER.encode() in content for content in read_parts(view).values()), name
         assert find_hidden(view) == [], name
-
-
-def test_the_styles_of_the_shapes_are_all_found_under_their_new_names() -> None:
-    view = build_view_copy(build(f.p("제목", "Heading1") + f.p("없는 스타일", "Nowhere"), styles=STYLES))
-
-    named = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}") for _, paragraph in list_marked(view)]
-    assert named[0] is not None and named[0].get(x.W_VAL) in {style.get(x.W_STYLE_ID) for style in read_root(view, "word/styles.xml").iter(x.W_STYLE)}
-    assert named[1] is None

@@ -19,6 +19,7 @@ from app.word.reader import read_word
 from app.word.text import iter_paragraphs
 from app.word.types import WordLimits, WordRejected
 from app.word.view_copy import ALTERED_STYLE, BOX_STYLE, HOST_STYLE, IMAGE_TYPES, NO_IMAGE, NOTE_STYLE, SHAPE_STYLE, build_view_copy
+from app.word.view_paragraph import LOOK_STYLE, TAB_STYLE
 from tests.word import docx_factory as f
 from tests.word.converting import convert
 from tests.word.helpers import rewrite_zip
@@ -61,6 +62,19 @@ def read_parts(view: bytes) -> dict[str, bytes]:
 
 def read_root(view: bytes, name: str = "word/document.xml") -> Element:
     return parse_xml(read_parts(view)[name], WordLimits())
+
+
+def read_dressed(view: bytes) -> Element:
+    """본문 — 우리가 지은 문단 스타일(smde-p<n>)의 서식을 그것을 쓰는 문단마다 풀어 놓은 것."""
+    root = read_root(view)
+    looks = {style.get(x.W_STYLE_ID): style.find(x.W_PPR) for style in read_root(view, "word/styles.xml")}
+    for props in root.iter(x.W_PPR):
+        name = props.find(x.W_PSTYLE)
+        look = looks.get(name.get(x.W_VAL)) if name is not None else None
+        if name is not None and look is not None:
+            props.remove(name)
+            props.extend(look)
+    return root
 
 
 def is_covered(run: Element) -> bool:
@@ -178,7 +192,7 @@ def test_the_check_above_sees_what_was_lost(monkeypatch: pytest.MonkeyPatch) -> 
     document = read_parts(view)["word/document.xml"].decode()
     script, strike = (re.search(rf"<w:{name}\b[^>]*/>", document).group() for name in ("vertAlign", "strike"))  # type: ignore[union-attr]
 
-    for old, new in ((">둘<", "><"), ('w:name="p2"', 'w:name="p3"'), (">1. <", ">2. <"), (script, ""), (strike, "")):
+    for old, new in ((">둘<", "><"), ('w:name="p2"', 'w:name="p3"'), (">1.<", ">2.<"), (script, ""), (strike, "")):
         assert document.count(old) == 1
         broken = rewrite_zip(view, {"word/document.xml": document.replace(old, new).encode()})
         monkeypatch.setattr("tests.word.test_view_copy.build_view_copy", lambda _data, broken=broken: broken)
@@ -321,17 +335,16 @@ def test_the_look_of_text_tables_and_pictures_is_carried_over() -> None:
         + '<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:shd w:fill="EEEEEE"/></w:tcPr>' + f.p("칸") + "</w:tc></w:tr></w:tbl>"
         + para(f.make_drawing_run("photo1.png", cx=1_800_000, cy=900_000))
     )
-    view = build_view_copy(build(body))
-    root = read_root(view)
+    root = read_dressed(build_view_copy(build(body)))
 
     title = root.find(f"{x.W_BODY}/{x.W_P}")
     assert title is not None
-    assert [child.tag for child in title.find(x.W_PPR)] == [x.W_PSTYLE, x.w("jc")]  # type: ignore[union-attr]
+    assert title.find(f"{x.W_PPR}/{x.w('jc')}").get(x.W_VAL) == "center"  # type: ignore[union-attr]
     assert [child.tag for child in title.find(f"{x.W_R}/{x.W_RPR}")] == [x.W_B, x.W_COLOR]  # type: ignore[union-attr]
     grid = root.find(f"{x.W_BODY}/{x.W_TBL}")
     assert grid is not None
     assert [column.get(x.W_W) for column in grid.iter(x.W_GRID_COL)] == ["100", "200"]
-    assert grid.find(f".//{x.W_TBL_HEADER}") is not None and grid.find(f".//{x.w('shd')}") is not None
+    assert grid.find(f".//{x.W_GRID_SPAN}") is not None and grid.find(f".//{x.w('shd')}").get(x.w("fill")) == "EEEEEE"  # type: ignore[union-attr]
     extent = root.find(f".//{x.WP_INLINE}/{x.WP_EXTENT}")
     assert extent is not None and (extent.get("cx"), extent.get("cy")) == ("1800000", "900000")
 
@@ -340,14 +353,23 @@ def test_a_list_keeps_the_indent_and_the_look_its_level_gave_the_number() -> Non
     """번호를 글로 적으면 목록 정의가 주던 들여쓰기 · 글씨도 사라진다 — 문단과 번호 글에 옮겨 적는다."""
     level = '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1)"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:b/></w:rPr></w:lvl>'
     numbering = f'<w:abstractNum w:abstractNumId="1">{level}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>'
-    [(_, paragraph)] = list_marked(build_view_copy(build(f.numbered("항목", 1), numbering=numbering)))
+    [paragraph] = read_dressed(build_view_copy(build(f.numbered("항목", 1), numbering=numbering))).iter(x.W_P)
 
     indent = paragraph.find(f"{x.W_PPR}/{x.W_IND}")
     assert indent is not None and (indent.get(x.w("left")), indent.get(x.w("hanging"))) == ("720", "360")
     assert paragraph.find(f"{x.W_PPR}/{x.W_NUM_PR}") is None
-    label, text = paragraph.findall(x.W_R)
-    assert (label.findtext(x.W_T), label.find(f"{x.W_RPR}/{x.W_B}") is not None) == ("1) ", True)
+    label, tab, text = paragraph.findall(x.W_R)
+    assert (label.findtext(x.W_T), label.find(f"{x.W_RPR}/{x.W_B}") is not None) == ("1)", True)
+    assert [item.tag for item in tab] == [x.W_RPR, x.W_TAB] and tab.find(f"{x.W_RPR}/{x.W_RSTYLE}").get(x.W_VAL) == f"{TAB_STYLE}-720-720ln"  # type: ignore[union-attr]
     assert (text.findtext(x.W_T), text.find(x.W_RPR)) == ("항목", None)
+
+
+@pytest.mark.parametrize(("suffix", "expected"), [("", "1)\t항목"), ('<w:suff w:val="tab"/>', "1)\t항목"), ('<w:suff w:val="space"/>', "1) 항목")])
+def test_only_a_tab_after_the_number_starts_the_text_at_the_indent(suffix: str, expected: str) -> None:
+    level = f'<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/>{suffix}<w:lvlText w:val="%1)"/></w:lvl>'
+    numbering = f'<w:abstractNum w:abstractNumId="1">{level}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>'
+
+    assert list(read_view(f.numbered("항목", 1), numbering=numbering).values()) == [expected]
 
 
 def test_floating_things_come_into_the_flow() -> None:
@@ -385,9 +407,9 @@ def test_a_paragraph_with_only_a_box_keeps_its_mark_inside_the_box() -> None:
     view = build_view_copy(build(para(f.make_textbox_run(f.p("상자 글")))))
 
     marked = list_marked(view)
-    styles = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}") for _, paragraph in marked]
+    styles = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}").get(x.W_VAL) for _, paragraph in marked]  # type: ignore[union-attr]
     assert [number for number, _ in marked] == [1, 2]
-    assert [style.get(x.W_VAL) if style is not None else None for style in styles] == [HOST_STYLE, None]
+    assert styles == [HOST_STYLE, f"{LOOK_STYLE}1"]
     assert [child.tag for child in read_root(view).find(x.W_BODY)] == [x.W_TBL, x.W_SECT_PR]  # type: ignore[union-attr]
 
 
@@ -544,7 +566,6 @@ def test_a_style_that_starts_a_page_makes_no_empty_one() -> None:
 
     starts = [paragraph.find(f"{x.W_PPR}/{x.W_PAGE_BREAK_BEFORE}") is not None for _, paragraph in list_marked(view)]
     assert starts == [False, False, True, False, False, False, True]
-    assert not list(read_root(view, "word/styles.xml").iter(x.W_PAGE_BREAK_BEFORE))
 
 
 def test_a_document_without_a_page_size_is_drawn_on_a4_and_a_wide_section_stays_wide() -> None:
@@ -591,9 +612,30 @@ def test_a_section_without_its_own_header_keeps_the_one_before() -> None:
 
     sections = list(read_root(view).iter(x.W_SECT_PR))
     shown = [[(item.tag.partition("}")[2][:6], item.get(x.W_TYPE)) for item in section if item.tag in (x.W_HEADER_REF, x.W_FOOTER_REF)] for section in sections]
-    assert shown == [[], [("header", "default"), ("footer", "default")], *[[("header", "default"), ("footer", "default"), ("header", "first")]] * 2]
+    usual = [("header", "default"), ("footer", "default")]
+    assert shown == [[], usual, [*usual, ("header", "first"), ("footer", "first")], [*usual, ("header", "first")]]
     assert [section.find(x.W_TITLE_PG) is not None for section in sections] == [False, False, True, False]
     assert sum(name.startswith("word/header") for name in read_parts(view)) == 2
+
+
+def test_a_first_page_set_apart_without_a_header_of_its_own_has_none() -> None:
+    """그리개는 없는 첫 쪽 머리말 대신 여느 쪽의 것을 그린다 — 표지에 없던 머리말이 보인다."""
+    refs = '<w:headerReference w:type="default" r:id="rIdHeader1"/><w:footerReference w:type="default" r:id="rIdFooter1"/>'
+    view = build_view_copy(build(make_section(refs) + make_section("<w:titlePg/>") + f.p("끝"), headers=[f.p("머리말")], footers=[f.p("꼬리말")]))
+
+    relations = {item.get("Id"): item.get("Target", "") for item in read_root(view, "word/_rels/document.xml.rels")}
+    [_, apart, _] = read_root(view).iter(x.W_SECT_PR)
+    shown = {(item.tag, item.get(x.W_TYPE)): "".join(read_root(view, f"word/{relations[item.get(x.R_ID)]}").itertext()) for item in apart if x.R_ID in item.attrib}
+    assert shown == {(x.W_HEADER_REF, "default"): "머리말", (x.W_FOOTER_REF, "default"): "꼬리말", (x.W_HEADER_REF, "first"): "", (x.W_FOOTER_REF, "first"): ""}
+
+
+def test_the_margins_of_the_paper_are_the_ones_word_uses() -> None:
+    """묶는 쪽은 그리개가 몰라 왼쪽 여백에 더하고, 음수로 못 박은 여백은 그 크기로."""
+    body = make_section('<w:pgMar w:top="-1700" w:right="850" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="284"/>')
+    margins = read_root(build_view_copy(build(body))).find(f".//{x.W_PG_MAR}")
+    assert margins is not None and {name.partition("}")[2]: value for name, value in margins.attrib.items()} == {
+        "top": "1700", "right": "850", "bottom": "1134", "left": "1418", "header": "567", "footer": "567", "gutter": "284",
+    }
 
 
 HEAD = "<w:headerReference w:type=\"{}\" r:id=\"rIdHeader{}\"/>"
@@ -645,9 +687,9 @@ def test_a_paragraph_word_does_not_show_leaves_only_its_mark() -> None:
     hidden = f'<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{PAREN}"/></w:numPr><w:rPr><w:vanish/></w:rPr></w:pPr>{f.run("숨긴 글", "<w:vanish/>")}</w:p>'
     marked = list_marked(build_view_copy(build(f.numbered("하나", PAREN) + hidden + f.numbered("셋", PAREN))))
 
-    assert [read_drawn(paragraph) for _, paragraph in marked] == ["1) 하나", "", "3) 셋"]
-    styles = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}") for _, paragraph in marked]
-    assert [style.get(x.W_VAL) if style is not None else None for style in styles] == [None, HOST_STYLE, None]
+    assert [read_drawn(paragraph) for _, paragraph in marked] == ["1)\t하나", "", "3)\t셋"]
+    styles = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}").get(x.W_VAL, "") for _, paragraph in marked]  # type: ignore[union-attr]
+    assert [style.startswith(LOOK_STYLE) for style in styles] == [True, False, True] and styles[1] == HOST_STYLE
 
 
 def test_a_table_row_word_does_not_show_is_not_in_the_copy() -> None:
@@ -693,11 +735,10 @@ def test_a_crossed_out_equation_stays_crossed_out() -> None:
 
 
 def test_a_plain_copy_has_the_same_text_with_less_that_could_go_wrong() -> None:
-    """화면이 그리다 멈추면 이것으로 한 번 더 그린다 — 글 · 번호 · 그림 · 첨자는 그대로고, 수식은 글로, 스타일과 테마는 없다."""
+    """화면이 그리다 멈추면 이것으로 한 번 더 그린다 — 글 · 번호 · 그림 · 첨자는 그대로고, 수식은 글로, 스타일이 준 모양과 테마는 없다."""
     for name, data in {"look": build_look(), "everything": build_everything(), "pages": build_pages()}.items():
         view, plain = build_view_copy(data), build_view_copy(data, is_plain=True)
-        parts = read_parts(plain)
-        assert "word/styles.xml" not in parts and "word/theme.xml" not in parts and "word/styles.xml" in read_parts(view), name
+        assert "word/theme.xml" not in read_parts(plain), name
         assert not [element for element in read_root(plain).iter() if element.tag.startswith(f"{{{x.M_NS}}}")], name
         full, bare = ({number: write_marked(iter_drawn(paragraph)) for number, paragraph in list_marked(copy)} for copy in (view, plain))
         assert {number: text for number, text in full.items() if text != bare[number]} == ({6: full[6]} if name == "everything" else {}), name  # 분수가 있는 문단
@@ -756,25 +797,28 @@ def test_only_web_links_stay_links(address: str, is_kept: bool) -> None:
     assert outside == ([address.replace("&amp;", "&")] if is_kept else [])
 
 
-def test_a_style_goes_along_under_a_short_name_of_our_own() -> None:
-    """스타일 id는 그리개가 CSS 선택자에 그대로 끼운다 — 이름을 바꿔도 가리키는 쪽과 이어받음이 함께 바뀐다."""
+def test_no_style_goes_along_only_what_it_gave() -> None:
+    """스타일의 id와 이름은 그리개가 CSS 선택자에 그대로 끼운다 — 사본에는 하나도 없고, 겹친 결과만 문단에 직접 적혀 있다."""
     odd = 'Strange} * {position:fixed'
     styles = (
         '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults>'
-        f'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:color w:val="112233"/></w:rPr></w:style>'
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:color w:val="112233"/></w:rPr></w:style>'
         f'<w:style w:type="paragraph" w:styleId="{odd}"><w:name w:val="x"/><w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="right"/></w:pPr></w:style>'
     )
     view = build_view_copy(build(f.p("글", odd), styles=styles))
 
-    root = read_root(view, "word/styles.xml")
-    base, own = root.findall(x.W_STYLE)
-    [(_, paragraph)] = list_marked(view)
-    used = paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}")
-    assert used is not None and used.get(x.W_VAL) == own.get(x.W_STYLE_ID)
-    assert own.find(x.W_BASED_ON).get(x.W_VAL) == base.get(x.W_STYLE_ID)  # type: ignore[union-attr]
-    assert re.fullmatch(r"s\d+", own.get(x.W_STYLE_ID, "")) and own.find(f"{x.W_PPR}/{x.w('jc')}") is not None
-    assert base.get(x.w("default")) == "1" and root.find(f".//{x.w('sz')}") is not None
-    assert odd not in read_parts(view)["word/styles.xml"].decode()
+    [paragraph] = read_dressed(view).iter(x.W_P)
+    props = {item.tag: item.get(x.W_VAL) for item in paragraph.find(x.W_PPR)}  # type: ignore[union-attr]
+    assert (props[x.w("jc")], props[x.W_COLOR], props[x.w("sz")]) == ("right", "112233", "20")
+    assert [style.get(x.W_STYLE_ID) for style in read_root(view, "word/styles.xml")] == [f"{LOOK_STYLE}1"]
+    assert not any(odd.encode() in content for content in read_parts(view).values())
+
+
+def test_paragraphs_that_look_the_same_share_one_style_of_ours() -> None:
+    view = build_view_copy(build(f.p("하나") + f.p("둘") + para("셋", ppr='<w:jc w:val="center"/>') + table(1, row("넷"))))
+
+    names = [paragraph.find(f"{x.W_PPR}/{x.W_PSTYLE}").get(x.W_VAL) for _, paragraph in list_marked(view)]  # type: ignore[union-attr]
+    assert names == [f"{LOOK_STYLE}{number}" for number in (1, 1, 2, 1)]
 
 
 def test_hiding_written_in_a_style_does_not_hide_what_the_reader_saw() -> None:
@@ -783,8 +827,8 @@ def test_hiding_written_in_a_style_does_not_hide_what_the_reader_saw() -> None:
     view = build_view_copy(build(para(*runs), styles=STYLES + hidden))
 
     assert [read_drawn(paragraph) for _, paragraph in list_marked(view)] == ["다시 보이는 글"]
-    styles = read_root(view, "word/styles.xml")
-    assert not list(styles.iter(x.W_VANISH)) and list(styles.iter(x.W_B))
+    root = read_root(view)
+    assert not list(root.iter(x.W_VANISH)) and list(root.iter(x.W_B))
 
 
 @pytest.mark.parametrize(("content", "is_kept"), [("<broken", False), (f"<a:theme xmlns:a='{x.A_NS}'/>", False), (f"<a:theme xmlns:a='{x.A_NS}'><a:themeElements/></a:theme>", True)])

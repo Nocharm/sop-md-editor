@@ -5,6 +5,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { drawMetafiles } from "./original-metafiles";
+import { layOutTabs } from "./original-tabs";
 import { findScroller, fitPages, labelOriginal, markTarget, openOriginal, placeMetafile, readPressed, type DrawnOriginal, type OriginalLabels, type OriginalTarget, type PressedPlace } from "./original-render";
 import { computeReveal } from "./reveal-model";
 
@@ -81,7 +82,10 @@ export function useOriginalFrame({ doc, original, isActive, labels, target, onPr
   useEffect(() => {
     const view = doc?.defaultView;
     if (!doc || !view) return;
-    const handleResize = () => fitPages(doc);
+    const handleResize = () => {
+      layOutTabs(original.body); // 보이지 않던 동안 열려 아직 벌리지 못한 탭 — 한 번 한 것은 그대로 돌아온다
+      fitPages(doc);
+    };
     handleResize();
     view.addEventListener("resize", handleResize); // 숨었다 보일 때도 온다 — 틀의 크기가 0에서 바뀐다
     return () => view.removeEventListener("resize", handleResize);

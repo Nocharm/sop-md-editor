@@ -66,7 +66,7 @@ class _Layout:
 
     def _read_paragraph(self, element: Element, trace: ParagraphTrace) -> Block:
         number = trace.paragraph.number if trace.paragraph is not None else None
-        indent = read_list_layout(element, self.word.styles, self.word.numbering)[0] if number is not None else {}
+        indent = read_list_layout(element, self.word.styles, self.word.numbering).indent if number is not None else {}
         align = element.find(f"{x.W_PPR}/{x.w('jc')}")
         runs = [run for leaf in trace.leaves if (run := self._read_leaf(leaf)) is not None]
         return {

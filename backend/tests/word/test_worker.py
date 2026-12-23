@@ -26,6 +26,7 @@ from app.word.types import WordLimits
 from app.word.view_copy import build_view_copy
 from tests.word import worker_targets as targets
 from tests.word.shapes import build_shapes
+from tests.word.view_samples import build_everything
 
 pytestmark = pytest.mark.usefixtures("child_way")
 
@@ -420,8 +421,9 @@ def test_the_view_copy_comes_back_equal_to_the_in_process_one() -> None:
 
         assert (outcome.outcome, outcome.error_class) == ("ok", None), name
         assert outcome.value == build_view_copy(data), name
+    data = build_everything()  # 수식과 스타일이 들어, 덜 꾸민 사본은 다르다
     plain = asyncio.run(worker.run_view_worker(data, is_plain=True)).value
-    assert plain == build_view_copy(data, is_plain=True) != outcome.value
+    assert plain == build_view_copy(data, is_plain=True) != build_view_copy(data)
 
 
 def test_a_file_we_do_not_take_is_refused_the_same_way_for_the_view() -> None:
