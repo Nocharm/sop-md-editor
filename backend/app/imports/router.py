@@ -1,4 +1,4 @@
-"""들여오기 API(5단계 W5 · W7) — 계약은 docs/architecture/word-import-api.md. 로그인한 누구나 들여오고(D65), 만들기 전에는 올린 사람만 본다.
+"""들여오기 API(5단계 W5 · W7 · W8) — 계약은 docs/architecture/word-import-api.md. 로그인한 누구나 들여오고(D65), 만들기 전에는 올린 사람만 본다.
 
 올린 Word에서 나온 바이트를 내주는 길(그림 · 원래 Word)은 문서 그림과 같은 머리(sandbox CSP · nosniff)를 달고, 브라우저가 그릴 수 있는 PNG · JPEG 말고는 내려받기로만 준다 —
 Word 속의 SVG · HTML이 이 앱의 주소에서 열리지 않게. 모든 응답은 브라우저가 담아 두지 않는다(대외비).
@@ -14,11 +14,12 @@ from app.auth import get_current_user
 from app.checks.router import PreviewOut
 from app.db import get_session
 from app.documents.models import Lang
-from app.documents.schemas import CreatedDocumentOut
+from app.documents.router import load_revision_out
+from app.documents.schemas import CreatedDocumentOut, RevisionOut
 from app.ids import PathId
-from app.imports import service
+from app.imports import reimport, service
 from app.imports.original import make_original_view, read_marks
-from app.imports.schemas import ChangeLayoutIn, CreateFromImportIn, IconChoicesIn, ImportOut, OriginalMarksOut
+from app.imports.schemas import ApplyImportIn, ChangeLayoutIn, CreateFromImportIn, IconChoicesIn, ImportOut, OriginalMarksOut, SeenVersionsIn
 from app.imports.views import load_import_out, load_import_preview
 from app.media.images import IMAGE_HEADERS, MAX_ASSET_BYTES
 
@@ -39,6 +40,14 @@ async def create_import(
     file: Annotated[UploadFile, File()], actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> ImportOut:
     return await load_import_out(session, await service.read_upload(session, actor=actor, file=file))
+
+
+@router.post("/for-revision/{revision_id}", response_model=ImportOut, status_code=201)
+async def create_reimport(
+    revision_id: PathId, file: Annotated[UploadFile, File()], actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> ImportOut:
+    """그 판에 다시 들여올 읽기(D66) — 할 수 없는 때나 사람이면 파일을 읽기 전에 거절한다. 만들기 대신 apply로 그 판에 넣는다."""
+    return await load_import_out(session, await reimport.read_reimport(session, revision_id=revision_id, actor=actor, file=file))
 
 
 @router.get("/{import_id}", response_model=ImportOut)
@@ -106,6 +115,26 @@ async def create_document(
         head={lang: head.model_dump() for lang, head in body.head.items()},
     )  # fmt: skip
     return CreatedDocumentOut(document_id=document.id, revision_id=revision.id)
+
+
+@router.post("/{import_id}/apply", response_model=CreatedDocumentOut)
+async def apply_import(
+    import_id: PathId, body: ApplyImportIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> CreatedDocumentOut:
+    """다시 들여온 읽기를 그 판에 — 확정 전 초안이면 그 원문을 바꾸고(앞 글은 저장 기록 import), 발행된 마지막 판이면 새 판 초안을 열어 넣는다."""
+    document_id, revision_id = await reimport.apply_import(
+        session, import_id=import_id, actor=actor, versions=body.versions, layout=body.layout, seen_mode=body.mode, new_lang=body.new_lang
+    )
+    return CreatedDocumentOut(document_id=document_id, revision_id=revision_id)
+
+
+@router.post("/{import_id}/confirm", response_model=RevisionOut)
+async def confirm_import(
+    import_id: PathId, body: SeenVersionsIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> RevisionOut:
+    """대조 끝(D66) — 그 판 원문의 작성자 중 하나나 관리자. 확정 전에는 얼릴 수 없다(import_not_confirmed)."""
+    revision = await service.confirm_import(session, import_id=import_id, actor=actor, versions=body.versions)
+    return await load_revision_out(session, revision, actor)
 
 
 @router.get("/{import_id}/view")

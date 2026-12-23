@@ -19,6 +19,7 @@ from app.documents.models import Document, Revision, RevisionSource
 from app.documents.service import SourceMeta, add_snapshot, load_document, lock_revision, record_event
 from app.documents.service import list_addable_langs as list_addable_langs  # 판정은 service 한 곳(add_source가 쓴다) — 화면 쪽은 lifecycle로 부른다
 from app.errors import raise_rule
+from app.imports.current import delete_word_files, is_awaiting_check
 from app.pairs import PairSide, check_pairs
 from app.pdf.service import delete_stored_pdfs, store_revision_pdf, typeset_revision
 from app.review.freeze import settle_review_on_freeze
@@ -50,11 +51,12 @@ def list_revision_actions(
 
 
 def check_freeze_extras(
-    parsed_by_lang: Mapping[str, ParsedDocument], *, document: Document, previous: Revision | None, taken_doc_nos: AbstractSet[str]
-) -> list[Issue]:
+    parsed_by_lang: Mapping[str, ParsedDocument], *, document: Document, previous: Revision | None, taken_doc_nos: AbstractSet[str], is_awaiting_import_check: bool = False,
+) -> list[Issue]:  # fmt: skip
     """얼릴 때만 보는 검사(설계 §6.1 "판을 얼릴 때 둘 다 필수") — 모두 막음 · 줄 0(문서 머리).
-    taken_doc_nos는 document 밖의 문서들이 쓰는 번호(부르는 쪽이 document를 빼고 읽는다), previous는 같은 문서의 바로 앞 판."""
-    issues: list[Issue] = []
+    taken_doc_nos는 document 밖의 문서들이 쓰는 번호(부르는 쪽이 document를 빼고 읽는다), previous는 같은 문서의 바로 앞 판. is_awaiting_import_check면
+    들여온 초안의 대조를 끝내지 않았다(D66) — 어느 원문이 아니라 판 전체의 것이다."""
+    issues: list[Issue] = [Issue("import_not_confirmed", "block", 0)] if is_awaiting_import_check else []
     previous_rev = (previous.rev_label or "").strip() if previous is not None else None
     for parsed in parsed_by_lang.values():
         doc_no = parsed.front_matter.get("doc_no", "").strip()
@@ -89,12 +91,19 @@ async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str
     pair_issues = await run_in_threadpool(_check_pair_sides, checked)
     previous = await _load_previous_revision(session, revision)
     taken = await _load_taken_doc_nos(session, document, {item.parsed.front_matter.get("doc_no", "").strip() for item in checked})
+    is_awaiting = await is_awaiting_check(session, revision.id)
     blocking = [
         {"lang": item.row.lang, "code": issue.code, "line": issue.line, "args": dict(issue.args)}
-        for item in checked
+        for index, item in enumerate(checked)
         for issue in sorted(
-            [*item.issues, *pair_issues.get(item.row.lang, []), *check_freeze_extras({item.row.lang: item.parsed}, document=document, previous=previous, taken_doc_nos=taken)],
-            key=lambda issue: issue.line,
+            [
+                *item.issues,
+                *pair_issues.get(item.row.lang, []),
+                *check_freeze_extras(
+                    {item.row.lang: item.parsed}, document=document, previous=previous, taken_doc_nos=taken, is_awaiting_import_check=is_awaiting and index == 0
+                ),
+            ],
+            key=lambda issue: (issue.line, issue.code != "import_not_confirmed"),  # 대조를 끝내지 않은 것은 판 전체의 것이라 첫 원문에 한 번, 맨 앞에
         )
         if issue.severity == "block"
     ]
@@ -135,7 +144,8 @@ async def unfreeze_revision(session: AsyncSession, *, revision_id: int, actor: s
 
 
 async def publish_revision(session: AsyncSession, *, revision_id: int, actor: str, approved_on: date, effective_on: date) -> Revision:
-    """발행 표시 — 앱은 승인 시스템과 이어지지 않아 작성자가 승인일 · 시행일을 적는다(설계 §6.1). 보관본은 그대로 발행본이 된다."""
+    """발행 표시 — 앱은 승인 시스템과 이어지지 않아 작성자가 승인일 · 시행일을 적는다(설계 §6.1). 보관본은 그대로 발행본이 되고, 이 문서에
+    넣은 원래 Word를 모두 같은 트랜잭션에서 지운다(D67 — 현행본은 EQUIS에 있다. 다시 들여와 갈음된 것도 여기까지만 둔다)."""
     revision = await lock_revision(session, revision_id)
     if revision.state != "frozen":
         raise_rule(409, "not_frozen")
@@ -146,12 +156,21 @@ async def publish_revision(session: AsyncSession, *, revision_id: int, actor: st
     revision.approved_on, revision.effective_on = approved_on, effective_on
     payload = {"approved_on": approved_on.isoformat(), "effective_on": effective_on.isoformat()}
     await record_event(session, revision.id, "publish", actor, payload)
+    await delete_word_files(session, revision.document_id)
     await session.commit()
     return revision
 
 
 async def open_next_revision(session: AsyncSession, *, document_id: int, actor: str) -> Revision:
-    """마지막 판이 발행됐을 때만 다음 판(draft) — 규칙은 지금 활성 묶음, 원문은 언어마다 그대로(표지 그대로) 복사하고 작성자는 연 사람."""
+    """마지막 판이 발행됐을 때만 다음 판(draft)을 연다."""
+    revision = await add_next_revision(session, document_id=document_id, actor=actor)
+    await session.commit()
+    return revision
+
+
+async def add_next_revision(session: AsyncSession, *, document_id: int, actor: str) -> Revision:
+    """다음 판(draft)을 넣는다 — 마지막 판이 발행됐을 때만. 규칙은 지금 활성 묶음, 원문은 언어마다 그대로(표지 그대로) 복사하고 작성자는 연 사람. commit은
+    부르는 쪽 — 다시 들여오기(app/imports/reimport.py)는 이렇게 연 판의 원문을 같은 트랜잭션에서 Word의 것으로 바꾼다."""
     document = await load_document(session, document_id)
     latest = await _lock_latest_revision(session, document.id)
     # 잠금을 기다리는 사이 다른 사람이 판을 열었으면 잠근 판은 더 이상 마지막 판이 아니다 — 같은 seq를 두 번 넣지 않게 다시 센다
@@ -181,7 +200,6 @@ async def open_next_revision(session: AsyncSession, *, document_id: int, actor: 
         await session.flush()
         add_snapshot(session, row, reason="created", actor=actor, at=at)
     await record_event(session, revision.id, "created", actor, {"from_revision": latest.id})
-    await session.commit()
     return revision
 
 

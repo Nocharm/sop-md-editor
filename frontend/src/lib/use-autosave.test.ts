@@ -39,6 +39,7 @@ function setUp(doc = "가\n", extensions: Extension[] = []) {
   const statuses: AutosaveStatus[] = [];
   const saved: string[] = [];
   const kept: string[] = []; // 떠나며 남긴 글 — 서버에 들어갔다고 하면 뺀다
+  const accepted: number[] = [];
   const controller = startAutosave({
     view,
     baseVersion: 1,
@@ -54,8 +55,10 @@ function setUp(doc = "가\n", extensions: Extension[] = []) {
       kept.push(source);
       return () => kept.splice(kept.indexOf(source), 1);
     },
+    onAccepted: (version) => accepted.push(version),
   });
   return {
+    accepted,
     view,
     calls,
     saved,
@@ -612,6 +615,38 @@ describe("startAutosave — the server writes the source", () => {
     editor.controller.stop();
     await expect(result).rejects.toMatchObject({ name: "UnsavedTypingError", failure: null });
     expect(versions).toEqual([]);
+  });
+});
+
+describe("startAutosave — the version the server has this text as", () => {
+  it("is told for every save and every text the server wrote, and for the save that is answered after leaving", async () => {
+    const editor = setUp();
+    editor.type(1, "!");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    editor.answers[0].resolve(answer(2));
+    await vi.advanceTimersByTimeAsync(0);
+    const written = editor.controller.applyServerWrite(async () => ({ version: 3, edits: [], saved_at: "2026-12-21T13:03:00+09:00" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await written;
+    editor.type(0, "앞");
+    void editor.controller.stop();
+    editor.answers[1].resolve(answer(4));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.accepted).toEqual([2, 3, 4]);
+  });
+
+  it("is not told when the server refused, or when what it wrote could not be placed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const refused = setUp();
+    refused.type(1, "!");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    refused.answers[0].reject(new ApiError(409, "version_conflict", { current_version: 5 }, "x"));
+    await vi.advanceTimersByTimeAsync(0);
+    const misplaced = setUp();
+    const written = misplaced.controller.applyServerWrite(async () => ({ version: 2, edits: [{ start: 50, end: 60, text: "x" }], saved_at: "2026-12-21T13:02:00+09:00" }));
+    await vi.advanceTimersByTimeAsync(0);
+    await written;
+    expect([refused.accepted, misplaced.accepted]).toEqual([[], []]);
   });
 });
 

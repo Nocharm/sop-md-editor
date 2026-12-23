@@ -38,6 +38,7 @@ from app.documents.models import (
     SourceSnapshot,
 )
 from app.errors import raise_rule
+from app.imports.current import follow_restored_text, lock_imports
 from app.models import Department, Employee
 from app.review.notices import move_author_notices
 from app.sysadmin import is_sysadmin
@@ -243,16 +244,20 @@ async def save_source(session: AsyncSession, *, revision_id: int, lang: Lang, ac
 async def restore_snapshot(
     session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, snapshot_id: int, base_version: int
 ) -> SaveResult:
-    """저장과 같은 가드 → 지금 글을 restore 기록으로 남기고 → 그 기록의 글로 저장 차례 4부터."""
+    """저장과 같은 가드 → 지금 글을 restore 기록으로 남기고 → 그 기록의 글로 저장 차례 4부터. 들여온 판이면 지금 들여오기도 그 글의 것으로 돌아간다 — 앞 Word의 글이 뒤 Word의
+    확정으로 얼리지 않게(follow_restored_text)."""
+    await lock_revision(session, revision_id)
+    await lock_imports(session, revision_id)
     revision, row = await lock_source(session, revision_id, lang)
     check_writable(revision, row, actor, base_version)
     snapshot = await load_snapshot(session, snapshot_id)
     if snapshot.source_id != row.id:  # 다른 원문(다른 문서 · 언어)의 기록은 이 원문 아래에 없다
         raise_rule(404, "snapshot_not_found")
     at = now()
+    followed = await follow_restored_text(session, revision.id, lang=lang, replaced=row.version, restored=snapshot.version, at=at)
     add_snapshot(session, row, reason="restore", actor=actor, at=at)
     result = await write_source(session, revision=revision, source=row, actor=actor, text=snapshot.source, base_version=base_version, at=at)
-    await record_event(session, revision.id, "restore", actor, {"snapshot_id": snapshot.id})
+    await record_event(session, revision.id, "restore", actor, {"snapshot_id": snapshot.id, **followed})
     await session.commit()
     return result
 
@@ -371,12 +376,15 @@ def check_writable(revision: Revision, source: RevisionSource, actor: str, base_
 
 
 async def write_source(
-    session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime, keeps_autosave: bool = False
-) -> SaveResult:
+    session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime,
+    keeps_autosave: bool = False, is_other_text: bool = False,
+) -> SaveResult:  # fmt: skip
     """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에.
-    keeps_autosave면 창이 열린 자동 저장 기록(사람이 친 글)을 덮지 않고 새 기록을 연다 — 서버가 사람의 글을 바꾸거나 지우는 쓰기."""
+    keeps_autosave면 창이 열린 자동 저장 기록(사람이 친 글)을 덮지 않고 새 기록을 연다 — 서버가 사람의 글을 바꾸거나 지우는 쓰기.
+    is_other_text면 앞 글을 고친 것이 아니라 다른 글로 갈아 끼운 것이다(Word에서 다시 들여오기) — 초안 표시는 받은 글의 것만 두고(앞의 AI 초안과 비슷한 사람의 번역에 달지 않게),
+    새 기록은 닫아 둔다(바로 뒤의 저장이 덮지 않아, 넣은 그대로로 되돌아갈 수 있다)."""
     # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 있으면 앞 글도 해석해 세 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
-    parsed, edits, final = await run_in_threadpool(_mark_blocks, text, source.source)
+    parsed, edits, final = await run_in_threadpool(_mark_blocks, text, "" if is_other_text else source.source)
     version = base_version + 1
     written = await session.execute(
         update(RevisionSource)
@@ -387,7 +395,7 @@ async def write_source(
     if written.rowcount == 0:
         current = (await session.execute(select(RevisionSource.version).where(RevisionSource.id == source.id))).scalar_one()
         raise_rule(409, "version_conflict", current_version=current)
-    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at, is_new=keeps_autosave)
+    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at, is_new=keeps_autosave or is_other_text, is_closed=is_other_text)
     await _copy_front_matter(session, revision, parsed.front_matter, lang=source.lang)
     return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
 
@@ -407,9 +415,11 @@ def _mark_blocks(text: str, previous: str = "") -> tuple[ParsedDocument, list[Te
     return parsed, edits, final
 
 
-async def _record_autosave(session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime, is_new: bool = False) -> None:
+async def _record_autosave(
+    session: AsyncSession, *, source_id: int, version: int, text: str, actor: str, at: datetime, is_new: bool = False, is_closed: bool = False
+) -> None:
     """이 사람의 마지막 autosave 기록의 창이 아직 열려 있으면(창 시작이 at - 10분보다 뒤) 그 행을 덮고, 아니면(is_new도) 새 행.
-    창 시작은 처음 만들 때 고정 — 덮을 때 saved_at만 바꾼다. 창 비교는 SQL에서(sqlite는 시각을 tz 없이 돌려준다)."""
+    창 시작은 처음 만들 때 고정 — 덮을 때 saved_at만 바꾼다. 창 비교는 SQL에서(sqlite는 시각을 tz 없이 돌려준다). is_closed면 창이 없어 아무도 덮지 않는다."""
     is_open = (SourceSnapshot.window_started_at > at - SNAPSHOT_COALESCE).label("is_open")
     query = (
         select(SourceSnapshot, is_open)
@@ -424,7 +434,7 @@ async def _record_autosave(session: AsyncSession, *, source_id: int, version: in
         return
     session.add(
         SourceSnapshot(
-            source_id=source_id, version=version, source=text, reason="autosave", saved_by=actor, saved_at=at, window_started_at=at
+            source_id=source_id, version=version, source=text, reason="autosave", saved_by=actor, saved_at=at, window_started_at=None if is_closed else at
         )
     )
 

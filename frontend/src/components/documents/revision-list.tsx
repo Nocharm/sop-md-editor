@@ -11,6 +11,7 @@ import type { ThreadView } from "@/lib/api-review";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import type { Me } from "@/lib/use-me";
 
+import { ImportedChip } from "@/components/imports/imported-chip";
 import { RoundChip } from "@/components/review/round-chip";
 import { RevisionActions } from "@/components/revisions/revision-actions";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -46,6 +47,7 @@ export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSour
             <div className="flex items-center gap-3">
               <span className="font-medium">{formatRevisionLabel(revision, t)}</span>
               <StatusChip state={revision.state} testId={`revision-state-${revision.id}`} />
+              {revision.imported && !revision.imported.is_confirmed && revision.state === "draft" ? <ImportedChip testId={`revision-imported-${revision.id}`} /> : null}
               {revision.review.round ? <RoundChip round={revision.review.round} testId={`revision-round-${revision.id}`} /> : null}
               {latestUpdate ? <span className="text-xs text-ink-3">{formatDateTime(latestUpdate, uiLang)}</span> : null}
               <span className="flex-1" />

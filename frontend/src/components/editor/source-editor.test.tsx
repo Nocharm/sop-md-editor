@@ -100,6 +100,7 @@ function makeRevision(actions: RevisionAction[] = [], extra: Partial<RevisionDet
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: null,
+    reimport: null,
     ...extra,
   };
 }

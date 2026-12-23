@@ -61,10 +61,10 @@ export function countReportLevels(items: readonly ReportItem[]): { must: number;
   return { must, note: items.length - must };
 }
 
-/** 보고 글 — 모르는 코드는 코드 글자 그대로 */
+/** 보고 글 — 모르는 코드는 코드 글자 그대로. {lang}은 그 항목의 언어 이름 */
 export function describeReportItem(item: ReportItem, t: Translate): string {
   const key = `import.${item.code}`;
-  const text = t(key, { text: item.text, count: item.count });
+  const text = t(key, { text: item.text, count: item.count, lang: item.lang === null ? "" : t(`imports.lang.${item.lang}`) });
   return text === key ? item.code : text;
 }
 

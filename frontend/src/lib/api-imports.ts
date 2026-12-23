@@ -1,7 +1,7 @@
 // Word 들여오기 API 호출과 응답 꼴 — docs/architecture/word-import-api.md 그대로(backend app/imports/router.py).
 // 판정(배치 · 보고 · 검사 수 · 만들 수 있는지)은 모두 서버가 보낸 칸이고 화면은 그리기만 한다. 올리기는 multipart라 Content-Type을 브라우저가 정한다.
 import { apiFetch, apiFetchBlob } from "./api";
-import type { DocLang } from "./api-documents";
+import type { DocLang, ReimportMode, RevisionDetail, SourceMeta } from "./api-documents";
 import type { PreviewOut } from "./api-preview";
 
 export type ImportLayout = "ko_only" | "en_only" | "sets_ko_en" | "sets_en_ko" | "interleaved" | "columns";
@@ -15,14 +15,42 @@ export interface HeadValue {
   origin: HeadOrigin;
 }
 
+/** 만든 뒤에만 — 그 블록이 지금 저장된 원문에 그대로 · 고쳐짐 · 지워짐 */
+export type BlockState = "same" | "edited" | "gone";
+
 export interface ReportItem {
   code: string; // 문구는 import.<code> — 모르는 코드는 코드 글자 그대로
   level: "must" | "note";
   lang: DocLang | null;
   block_id: string | null;
-  line: number | null;
+  line: number | null; // 만든 뒤에는 지금 저장된 원문의 줄 — 지워졌으면 null
   text: string;
   count: number;
+  block_state?: BlockState | null; // 자리가 없던 보고 · 만들기 전에는 null
+}
+
+export interface HeadChange {
+  lang: DocLang;
+  name: HeadName;
+  current: string;
+  word: string;
+}
+
+/** 다시 들여올 판의 지금 모습 — 적용은 여기 온 version · 갈래를 그대로 보낸다 */
+export interface ReimportTarget {
+  document_id: number;
+  revision_id: number;
+  doc_no: string | null;
+  title: string;
+  rev: string | null;
+  mode: ReimportMode;
+  refusal: "not_allowed" | "import_not_allowed_now" | "import_no_shared_lang" | null; // 지금 적용할 수 없는 까닭 — 문구 rule.<까닭>. 겹치는 언어가 없는 것은 배치를 잘못 읽은 것이면 바꿔 풀린다
+  edited_revs: string[]; // 마지막으로 Word에서 온 판 뒤에 앱에서 고쳐 발행한 판들의 Rev. — 거기서 고친 것은 이번 Word에 없다
+  sources: SourceMeta[];
+  added_langs: DocLang[]; // 지금 판에 없는데 이번 Word에 있는 언어 — 더할지 넣지 않을지 적용 전에 묻고 new_lang으로 보낸다
+  kept_langs: DocLang[]; // 이번 Word에 없어 그대로 두는 언어 — checks에는 이것도 온다
+  broken_pairs: number; // 그대로 두는 언어에서 짝을 잃는 문단 수
+  head: HeadChange[]; // Word의 값이 지금 판과 다른 머리 칸 — 지금 값을 지킨다
 }
 
 export type IconChoice = { action: "link"; key: string } | { action: "new"; key: string } | { action: "image" } | { action: "drop" };
@@ -69,6 +97,17 @@ export interface ImportView {
   revision_id: number | null;
   has_file: boolean;
   counts: Record<string, number>;
+  target?: ReimportTarget | null; // 다시 들여올 읽기면 — 만들기 대신 적용한다
+}
+
+/** 지금 판에 없는 언어를 — 함께 더한다(뺄 수 없다) · 넣지 않는다 */
+export type NewLangChoice = "add" | "leave_out";
+
+export interface ApplyImportInput {
+  versions: Partial<Record<DocLang, number>>; // 화면이 본 지금 원문들의 version — 판의 모든 언어
+  layout: ImportLayout;
+  mode: ReimportMode;
+  new_lang?: NewLangChoice; // added_langs가 있을 때만 — 없이 보내면 서버가 거절한다(import_new_lang)
 }
 
 export interface CreateImportDocumentInput {
@@ -95,6 +134,13 @@ export function uploadImport(file: File, signal?: AbortSignal): Promise<ImportVi
   const form = new FormData();
   form.append("file", file);
   return apiFetch<ImportView>("/api/imports", { method: "POST", body: form, signal });
+}
+
+/** 이미 있는 판에 다시 들여올 읽기 — 할 수 없는 때면 서버가 파일을 읽기 전에 거절한다. 미리보기에서 만들기 대신 적용한다 */
+export function uploadReimport(revisionId: number, file: File, signal?: AbortSignal): Promise<ImportView> {
+  const form = new FormData();
+  form.append("file", file);
+  return apiFetch<ImportView>(`/api/imports/for-revision/${revisionId}`, { method: "POST", body: form, signal });
 }
 
 export function getImport(id: number): Promise<ImportView> {
@@ -134,6 +180,15 @@ export function skipImportImage(id: number, assetId: string): Promise<ImportView
 /** 보낸 것만 바꾼다 */
 export function putImportIcons(id: number, choices: Record<string, IconChoice>): Promise<ImportView> {
   return apiFetch<ImportView>(importPath(id, "/icons"), jsonInit("PUT", { choices }));
+}
+
+export function applyImport(id: number, input: ApplyImportInput): Promise<{ document_id: number; revision_id: number }> {
+  return apiFetch<{ document_id: number; revision_id: number }>(importPath(id, "/apply"), jsonInit("POST", input));
+}
+
+/** 원래 Word와 대조를 끝냈다 — versions는 이 사람이 편집 화면에서 본 원문들의 version(판의 모든 언어, 열어 보지 않은 언어는 0). 원문은 바뀌지 않는다 */
+export function confirmImport(id: number, versions: Partial<Record<DocLang, number>>): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(importPath(id, "/confirm"), jsonInit("POST", { versions }));
 }
 
 export function createImportDocument(id: number, input: CreateImportDocumentInput): Promise<{ document_id: number; revision_id: number }> {
