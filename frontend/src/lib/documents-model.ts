@@ -30,6 +30,12 @@ export function findDeptCode(departments: readonly Department[], name: string): 
   return wanted === "" ? "" : (departments.find((dept) => [dept.name, dept.name_ko].some((each) => each.trim().toLowerCase() === wanted))?.dept_code ?? "");
 }
 
+/** 화면 언어의 부서 이름 — 그 언어의 이름이 없으면 다른 언어의 것 */
+export function pickDepartmentName(department: Pick<Department, "name" | "name_ko"> | undefined, lang: "en" | "ko"): string | null {
+  if (!department) return null;
+  return (lang === "ko" ? department.name_ko || department.name : department.name || department.name_ko) || null;
+}
+
 export interface StartChapter {
   number: string; // 번호 없는 제목(WI의 부분 제목)이면 빈 글
   name: string;

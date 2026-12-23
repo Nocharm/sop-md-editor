@@ -64,8 +64,8 @@ describe("RevisionList — what happened when", () => {
     const published = { ...makeRevision(1, "published"), approved_on: "2025-02-20", effective_on: "2025-03-02", equis_match: { state: "current" as const, version: "1.0", status: "Effective", approved_on: null, effective_on: null } };
     const confirmed = { ...makeRevision(2, "frozen"), frozen_at: "2025-12-20T10:00:00+09:00", equis_match: { state: "in_progress" as const, version: "2.0", status: "In Review", approved_on: null, effective_on: null } };
     await mountList([confirmed, published], AUTHOR);
-    expect(readTestId("revision-dates-2")).toBe("Confirmed 2025-12-20");
-    expect(readTestId("revision-dates-1")).toBe("Approved 2025-02-20 · Effective 2025-03-02");
+    expect(readTestId("revision-dates-2")).toBe("2025-12-20"); // 무엇을 한 때인지는 곁의 상태가 말한다
+    expect(readTestId("revision-dates-1")).toBe("Approved 2025-02-20Effective 2025-03-02");
     expect(readTestId("revision-equis-1")).toBe("In use in EQUIS");
     expect(readTestId("revision-equis-2")).toBe("EQUIS: In Review");
   });

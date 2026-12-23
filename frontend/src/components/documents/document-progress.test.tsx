@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { EquisInfo, EquisMatch, RevisionDetail, RevisionStep } from "@/lib/api-documents";
-import { clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeAiState } from "@/test-utils/pair-fixtures";
 import { makeThread } from "@/test-utils/review-fixtures";
 
@@ -72,21 +72,25 @@ describe("DocumentProgress — what to do now", () => {
   });
 
   it("asks to upload the PDF after confirming", async () => {
+    stubApi({ "GET /api/me": () => json(200, { login_id: "writer.one", equis_url: "http://equis.test/ui/" }) });
     await mount(makeRevision("frozen", "done skipped done now todo", { equis: EQUIS }));
-    expect(readTestId("next-step")).toContain("To do now - upload the PDF to EQUIS");
+    expect(readTestId("next-step")).toContain("Upload the PDF to EQUIS");
     expect(hasTestId("pdf-download") && isPrimary("revision-action-publish")).toBe(true);
+    expect(readTestId("equis-delay")).toBe("EQUIS results can be up to two days late");
+    expect(findTestId("equis-open-app").getAttribute("href")).toBe("http://equis.test/ui/"); // 아직 등록되지 않았으면 첫 화면
   });
 
-  it("asks to wait while EQUIS has it under way", async () => {
-    await mount(makeRevision("frozen", "done skipped done now todo", { equis: EQUIS, equis_match: WAITING }));
-    expect(readTestId("next-step")).toContain("EQUIS has it as 5.0 In Review");
+  it("asks to wait while EQUIS has it under way, and opens that document there", async () => {
+    await mount(makeRevision("frozen", "done skipped done now todo", { equis: { ...EQUIS, url: "http://equis.test/doc/7" }, equis_match: WAITING }));
+    expect(readTestId("next-step")).toContain("EQUIS 5.0 In Review");
+    expect(findTestId("equis-open-app").getAttribute("href")).toBe("http://equis.test/doc/7");
     expect(isPrimary("revision-action-publish")).toBe(false);
   });
 
   it("asks to mark it as published, with the dates EQUIS gave", async () => {
     await mount(makeRevision("frozen", "done skipped done done now", { equis: EQUIS, equis_match: APPROVED }));
-    expect(readTestId("next-step")).toContain("EQUIS has it as 5.0 Effective. Approved 2026-12-23 · Effective 2027-01-04");
-    expect(hasTestId("equis-recheck")).toBe(false);
+    for (const fact of ["EQUIS 5.0 Effective", "Approved 2026-12-23", "Effective 2027-01-04"]) expect(readTestId("next-step")).toContain(fact);
+    expect([hasTestId("equis-recheck"), hasTestId("equis-delay")]).toEqual([false, false]);
   });
 
   it("tells a person who cannot act only what is going on", async () => {
@@ -106,9 +110,9 @@ describe("DocumentProgress — asking EQUIS again", () => {
   it("asks EQUIS itself, reads the revision again and says so", async () => {
     const fetchMock = stubApi({ "GET /api/equis/lookup?number=SOP-001&fresh=true": () => json(200, { ...EQUIS, next_rev: null }) });
     const onChanged = await mount(makeRevision("frozen", "done skipped done now todo", { equis: EQUIS }));
-    expect(readTestId("equis-recheck-status")).toBe("Read from EQUIS 2025-12-20");
+    expect(readTestId("equis-recheck-status")).toBe("Checked 2025-12-20");
     await clickTestId("equis-recheck");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(listCalls(fetchMock).filter((call) => call.includes("/api/equis/"))).toHaveLength(1);
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(readTestId("equis-recheck-status")).toContain("Checked just now");
   });

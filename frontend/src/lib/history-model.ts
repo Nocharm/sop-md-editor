@@ -1,6 +1,9 @@
 // 판 사건의 payload를 사람이 읽을 말로 — 차수 번호와 한 일, 어느 언어의 의견인지, 열린 채 남은 의견 수, Word를 다시 들여온 갈래, 되돌린 글이 어느 Word의 것인지. 모르는 꼴이면 비워 사건 이름만 보인다(서버가 먼저 올라간 때).
 import type { DocLang } from "./api-documents";
 import type { RevisionEvent } from "./api-revisions";
+import type { TileTone } from "@/components/ui/icon-tile";
+import type { IconName } from "@/components/ui/icons";
+
 import { MESSAGES, type Translate } from "./i18n-messages";
 
 export interface EventDetail {
@@ -9,6 +12,26 @@ export interface EventDetail {
 }
 
 const NO_DETAIL: EventDetail = { text: null, thread: null };
+
+const EVENT_LOOKS: Record<string, readonly [IconName, TileTone]> = {
+  created: ["plus", "plain"],
+  restore: ["undo", "plain"],
+  author: ["person", "plain"],
+  language: ["translate", "plain"],
+  import: ["word", "plain"],
+  import_confirm: ["compare", "ok"],
+  review_round: ["people", "plain"],
+  review_accept: ["check", "ok"],
+  review_unaccept: ["undo", "warn"],
+  freeze: ["lock", "accent"],
+  unfreeze: ["undo", "warn"],
+  publish: ["upload", "ok"],
+};
+
+/** 사건의 그림과 색 — 모르는 사건이면(서버가 먼저 올라간 때) 시계 */
+export function pickEventLook(kind: string): readonly [IconName, TileTone] {
+  return EVENT_LOOKS[kind] ?? ["clock", "plain"];
+}
 
 function readRoundText({ round_no: no, action }: RevisionEvent["payload"], t: Translate): string | null {
   if (typeof no !== "number") return null;

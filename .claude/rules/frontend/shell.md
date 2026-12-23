@@ -20,12 +20,12 @@ paths:
 
 ## 때와 이름
 
-- 때를 적는 꼴은 하나다 — `documents-model.ts` `formatDateTime`(`2026-12-23 14:33`, 화면 언어와 상관없이), 저장 상태는 `formatRecentTime`(오늘이면 시각만). 문서 목록과 내 할 일 카드만 짧게 `describeListTime`(오늘 · 어제 · 12-21, 온전한 꼴은 툴팁 — 사용자가 고른 시안 S7). 화면 언어의 긴 꼴("오후 2:33")과 섞지 않는다.
+- 때를 적는 꼴은 하나다 — `documents-model.ts` `formatDateTime`(`2026-12-23 14:33`, 화면 언어와 상관없이), 저장 상태는 `formatRecentTime`(오늘이면 시각만). 훑어보는 줄(문서 목록 · 내 할 일 · 개정 · 활동 · 저장 이력)은 짧게 `describeListTime`(오늘 · 어제 · 12-21, 온전한 꼴은 툴팁 — 사용자가 고른 시안 S7). 화면 언어의 긴 꼴("오후 2:33")과 섞지 않는다.
 - 사람은 이름으로 — 서버가 `*_name`을 준다(직원 표에 없으면 빈 글이고 그때만 로그인 id).
 
 ## 틀과 공용 부품
 
-- `src/app/` — `layout.tsx`(글꼴 변수 둘 · `Providers` · 왼쪽 막대 `Rail` + `main`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 단계 줄 · 지금 할 일 + 개정 이력 — 다시 읽다 끊겨도 그대로 둔다)
+- `src/app/` — `layout.tsx`(글꼴 변수 둘 · `Providers` · 왼쪽 막대 `Rail` + `main`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 단계 줄 · 지금 할 일 + 개정 · 활동(마지막 판의 `revisions/activity-card`) — 다시 읽다 끊겨도 그대로 둔다)
 - `src/components/` — `providers.tsx`
 - `rail.tsx`(왼쪽 막대 56px — 앱 표시 · 문서 · 관리(관리자만), 아래 "나" 메뉴에 이름 · 버전 · 화면 언어 · 포인트 색 견본 여섯(`rail-accent-<id>`, 견본은 자기 `data-accent`로 칠함) · dev 사용자(화면이 정말 떠날 때 바뀐다 — 쓰던 글이 있어 머물면 그대로), 아이콘 항목은 보이는 툴팁 + aria-label, 지금 화면은 `aria-current` + accent-soft, `rail-*` testid)
 - `page-header.tsx`(`PageHeader` — 경로 · 큰 제목 · 메타 줄 · 단추 자리, 긴 제목은 감싸고 단추 줄은 자리가 모자라면 내려간다)
@@ -37,11 +37,13 @@ paths:
 - `ui/segmented.tsx`(`Segmented` — 하나를 고르는 이어진 단추. 주소가 바뀌는 탭은 고리라 쓰지 않는다)
 - `ui/file-picker.tsx`(`FilePicker` — 브라우저의 파일 칸은 글자처럼 보여 단추 `<testid>-choose`로 그린다, 파일 칸 `<testid>`은 숨은 채 — 시험은 거기에 파일을 넣는다)
 - `ui/state-mark.tsx`(`StateMark` — 고칠 수 없는 화면의 비스듬한 큰 글자. 사용자 요청 2026-12-23: BPM의 읽기 전용 캔버스와 같게, 상태 글자는 두 언어 모두 영어)
-- `ui/status-chip.tsx`(`StatusChip` — 판 상태 칩, 색은 `status-*`) · `ui/tag.tsx`(`Tag` — 그 밖의 표준 정보 칩, 색은 뜻으로: ok · warn · bad · accent · off · plain).
+- `ui/status-chip.tsx`(`StatusChip` — 판 상태 칩, 색은 `status-*`) · `ui/tag.tsx`(`Tag` — 그 밖의 표준 정보 칩, 색은 뜻으로: ok · warn · bad · accent · off · plain, 같은 꼴의 고리는 `tagClass`) · `ui/icon-tile.tsx`(`IconTile` — 카드 · 줄 앞의 네모 아이콘, 색의 뜻은 `Tag`와 같다).
+- **아이콘만 있는 단추 · 고리는 `ui/icon-button.tsx`**(`IconButton` · `IconLink`) — `label` 하나가 aria-label이자 올리면 뜨는 이름표(`app/controls.css` `[data-tip]`, `title`을 함께 달지 않는다). 스크롤 칸의 가장자리면 `tipSide`로 잘리지 않는 쪽에.
+- **줄의 단추는 올렸을 때만**(설계 S25) — 줄에 `reveal-row`, 단추에 `reveal`(`app/controls.css`: 자리는 늘 잡혀 있고, 글쇠로 왔을 때 · 고른 줄 `data-picked="true"` · 마우스가 없는 화면에서는 보인다). 급한 일의 단추와 그 줄의 뜻인 단추에는 쓰지 않는다. 표준 정보(상태 · 종류 · 날짜 · 사람 · EQUIS)는 글로 늘어놓지 않고 `Tag` · `StatusChip` · `IconTile`로(S33).
 - `src/lib/use-dismiss.ts` — `useDismiss`(열린 동안 바깥 `pointerdown` · Escape면 까닭과 함께 닫기, 다른 부품이 먼저 쓴 Escape는 둔다) · `isFocusInside` · `useRefocusingClose`(항목이 닫을 때 연 단추로 포커스 — ref를 부를 때만 읽어 `children(close)`로 넘길 수 있다).
 - `src/lib/accent.ts` — 포인트 색(설계 개편 6.2): `ACCENT_IDS`(tokens.css `[data-accent]` 덩이와 같음) · `normalizeAccent` · `readAccent`(저장소가 던지면 기본) · `writeAccent`(저장 실패해도 `<html data-accent>`는 바꿈) · `ACCENT_BOOT_SCRIPT`(루트 레이아웃 `<head>` 한 줄 — 첫 그림 전에 칠함). React를 들이지 않는다(서버 레이아웃이 읽음) — 훅은 `use-accent.ts` `useAccent`.
 
 ## 문서 목록 — `src/components/documents/`
 
 - 새 문서는 창이 아니라 화면이다(`app/documents/new` → `new-document-screen`, 설계 S8) — 빈 문서와 Word 두 갈래, 종류 · 언어 · 내 부서는 미리 골라 둔다. 번호 칸 `number-field`는 "조회"를 누를 때만 EQUIS에 묻고(S21 — 꺼진 서버면 `me.is_equis_on`이 false라 단추가 없다), "채우기"를 누른 때만 제목 · 부서와 처음 Rev.(서버의 `next_rev`)를 가져온다 — EQUIS에 없는 번호는 누르지 않아도 1.0. 이 앱에 이미 있는 번호는 치는 동안 `lib/use-number-owner.ts`가 찾아 만들기를 막는다(S20, 판정은 서버) — 알림 상자 `number-notice`는 Word 미리보기의 머리 칸도 쓴다. 오른쪽 `start-preview`는 템플릿의 뼈대와 안내 글로 그린 보기일 뿐 — 원문은 서버가 만든다. 편집기에 놓은 Word는 `word-drop-modal`.
-- `src/components/documents/` — `todo-cards`(내 할 일 S7 — 무엇이 할 일인지와 차례는 서버 `GET /api/me/todos`(backend `app/routers/todos.py`) 한 곳, 화면은 말과 갈 곳만. 셋이 넘으면 접는다) · `document-list`(표 — 문서(제목 · 번호 · 부서 · 언어) · Rev. · 상태 칩 · EQUIS 현행본 · 작성자 · 수정, 제목 고리 `docs-row-<id>`의 `::after`가 행 전체를 덮음(EQUIS 고리만 그 위). 상태마다의 수는 다른 거르기를 지난 줄로 센다 — 누르면 보일 수와 같게. EQUIS 칸은 `row.equis`가 하나라도 있을 때만 — 조회가 꺼진 서버면 모두 null) · `document-progress`(마지막 판의 단계 줄과 지금 할 일 카드 — 판 단추는 이 화면에 여기 한 벌) · `revision-list`(개정 이력 — 언제 무엇이 됐는지, EQUIS의 어느 버전인지, 비교 · 열기 · 작성자) · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).
+- `src/components/documents/` — `todo-cards`(내 할 일 S7 — 무엇이 할 일인지와 차례는 서버 `GET /api/me/todos`(backend `app/routers/todos.py`) 한 곳, 화면은 말과 갈 곳만. 셋이 넘으면 접는다) · `document-list`(표 — 문서(제목 · 번호 · 부서 · 언어) · Rev. · 상태 칩 · EQUIS 현행본 · 작성자 · 수정, 제목 고리 `docs-row-<id>`의 `::after`가 행 전체를 덮음(EQUIS 고리만 그 위). 상태마다의 수는 다른 거르기를 지난 줄로 센다 — 누르면 보일 수와 같게. EQUIS 칸은 `row.equis`가 하나라도 있을 때만 — 조회가 꺼진 서버면 모두 null) · `document-progress`(마지막 판의 단계 줄과 지금 할 일 카드 — 판 단추는 이 화면에 여기 한 벌) · `revision-list`(개정 — 언제 무엇이 됐는지와 EQUIS의 어느 버전인지는 칩, 언어 칩(작성자)이 그 언어로 가는 고리, 비교 · 열기 · 작성자 변경은 올렸을 때) · `equis-cell`(`EquisCell` 목록의 칸 · `EquisBadge` 문서 머리의 칩) · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).

@@ -6,6 +6,7 @@ import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import type { DocLang, Department, DocumentRow } from "@/lib/api-documents";
 import type { HeadName, ImportView } from "@/lib/api-imports";
+import { pickDepartmentName } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { HEAD_FIELDS, readHeadValue, type CreateError, type HeadField, type MetaEdits } from "@/lib/import-model";
 
@@ -59,7 +60,7 @@ export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, depa
           data-testid="import-meta-dept-code"
           value={deptCode}
           onChange={onDeptCode}
-          options={[{ value: "", label: t("imports.meta.dept-none") }, ...departments.map((dept) => ({ value: dept.dept_code, label: uiLang === "ko" && dept.name_ko ? dept.name_ko : dept.name }))]}
+          options={[{ value: "", label: t("imports.meta.dept-none") }, ...departments.map((dept) => ({ value: dept.dept_code, label: pickDepartmentName(dept, uiLang) ?? dept.dept_code }))]}
         />
       </label>
       {view.langs.length > 1 ? (

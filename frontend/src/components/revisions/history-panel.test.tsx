@@ -48,7 +48,8 @@ describe("HistoryPanel — lists", () => {
       [EVENTS]: () => json(200, [{ kind: "publish", actor: "writer.one", actor_name: "김작성", at, payload: { approved_on: "2026-12-23", effective_on: "2027-01-04" } }]),
     });
     await mountPanel({ previous: { rev: "5.0", href: "/documents/3/compare?lang=ko&old=rev-6&new=rev-7" } });
-    expect(readTestId("history-snapshot-16")).toContain("김작성 · 2026-12-22 10:00");
+    expect(readTestId("history-snapshot-16")).toContain("김작성");
+    expect(findTestId("history-snapshot-16").querySelector("time")?.title).toBe("2026-12-22 10:00");
     expect(readTestId("history-event-0")).toContain("Approved 2026-12-23 · Effective 2027-01-04");
     expect(readTestId("history-event-0")).not.toContain("writer.one");
     expect(findTestId("history-compare-previous").getAttribute("href")).toContain("old=rev-6");

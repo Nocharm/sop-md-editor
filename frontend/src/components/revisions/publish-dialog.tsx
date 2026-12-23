@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
 import { describeApiError } from "@/lib/api";
@@ -32,13 +32,20 @@ function EquisNote({ revision }: { revision: PublishedRevision }) {
     <div
       data-testid="publish-equis"
       data-state={match?.state ?? "none"}
-      className={`grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-3 rounded-md border px-3.5 py-3 ${isApproved ? "border-status-published-line bg-status-published-bg text-status-published-ink" : "border-line-2 bg-sunken text-ink-2"}`}
+      className={`grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md border px-3.5 py-3 ${isApproved ? "border-status-published-line bg-status-published-bg text-status-published-ink" : "border-line-2 bg-sunken text-ink-2"}`}
     >
       <Icon name={isApproved ? "check" : "clock"} />
       <span>
         <b className="block font-semibold">{t(key, { rev: revision.rev ?? "-" })}</b>
         <span className="tabular-nums">{detail}</span>
+        {isApproved ? null : <span className="block text-xs text-ink-3" title={t("equis.delay.why")}>{t("equis.delay")}</span>}
       </span>
+      {equis.url ? (
+        <a href={equis.url} target="_blank" rel="noreferrer" data-testid="publish-equis-open" className={buttonClass("secondary", "sm")}>
+          <Icon name="external" className="size-3.5" />
+          {t("equis.open-app")}
+        </a>
+      ) : null}
     </div>
   );
 }

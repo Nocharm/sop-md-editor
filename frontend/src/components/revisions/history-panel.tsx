@@ -1,21 +1,25 @@
-// 기록 칸 — 이 원문의 저장 기록(지금과 비교 · 작성자만 되돌리기)과 판의 사건 목록(만듦 · 얼림 · 얼림 풀기 사유 · 발행 · 검토 차수 · 제안 받기 …). 검토 사건은 그 의견으로 가는 고리와 함께.
+// 기록 칸 — 이 원문의 저장 기록(지금과 비교 · 작성자만 되돌리기 — 줄에 올렸을 때)과 판의 활동(activity-list).
 "use client";
 
 import Link from "next/link";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { IconButton, IconLink } from "@/components/ui/icon-button";
+import { Icon } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
+import { Tag } from "@/components/ui/tag";
 import { describeApiError } from "@/lib/api";
 import { listSnapshots, restoreSnapshot, type DocLang, type Snapshot } from "@/lib/api-documents";
-import { listEvents, type RevisionEvent } from "@/lib/api-revisions";
+import { listEvents } from "@/lib/api-revisions";
 import { buildCompareHref } from "@/lib/compare-model";
-import { formatDateTime } from "@/lib/documents-model";
-import { describeEvent } from "@/lib/history-model";
+import { describeListTime, formatDateTime } from "@/lib/documents-model";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { useT } from "@/lib/i18n";
-import { buildReviewHref } from "@/lib/review-model";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useKstToday } from "@/lib/use-kst-today";
+
+import { ActivityList } from "./activity-list";
 
 export type RestorePreparation = { ok: true; version: number } | { ok: false; failure: unknown };
 
@@ -30,12 +34,9 @@ interface HistoryPanelProps {
   previous?: { rev: string | null; href: string } | null; // 바로 앞 판과의 비교 — 앞 판이 없으면 없다
 }
 
-function readEventReason(event: RevisionEvent): string | null {
-  return typeof event.payload.reason === "string" && event.payload.reason !== "" ? event.payload.reason : null;
-}
-
 export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepareRestore, onRestored, refreshKey, previous = null }: HistoryPanelProps) {
   const t = useT();
+  const today = useKstToday();
   const snapshots = useApiResource(`snapshots-${revisionId}-${lang}-${refreshKey}`, () => listSnapshots(revisionId, lang));
   const events = useApiResource(`events-${revisionId}-${refreshKey}`, () => listEvents(revisionId));
   const [target, setTarget] = useState<Snapshot | null>(null);
@@ -67,18 +68,19 @@ export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepare
     }
   }
 
-  function labelOf(prefix: string, name: string): string {
-    const key = `${prefix}.${name}`;
-    return key in MESSAGES.en ? t(key) : name; // 서버가 먼저 올라가 새 이름이 생긴 때는 이름 그대로
+  function describeReason(reason: string): string {
+    const key = `history.reason.${reason}`;
+    return key in MESSAGES.en ? t(key) : reason; // 서버가 먼저 올라가 새 이름이 생긴 때는 이름 그대로
   }
 
   return (
-    <section data-testid="history-panel" aria-label={t("history.title")} className="grid gap-4 rounded-md border border-line bg-surface p-3 text-sm lg:grid-cols-2">
+    <section data-testid="history-panel" aria-label={t("history.title")} className="grid gap-x-8 gap-y-4 rounded-md border border-line bg-surface px-5 py-3.5 text-sm lg:grid-cols-2">
       <div>
-        <h2 className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">
+        <h2 className="mb-2 flex h-6 items-center justify-between gap-2 text-base font-semibold">
           {t("history.snapshots")}
           {previous ? (
-            <Link href={previous.href} data-testid="history-compare-previous" className="font-normal text-accent hover:underline">
+            <Link href={previous.href} data-testid="history-compare-previous" className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
+              <Icon name="compare" className="size-3.5" />
               {t("compare.previous", { rev: previous.rev ?? "-" })}
             </Link>
           ) : null}
@@ -86,63 +88,33 @@ export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepare
         {snapshots.isLoading ? <p className="text-ink-3">{t("history.loading")}</p> : null}
         {snapshots.error ? <p className="text-danger">{describeApiError(snapshots.error, t)}</p> : null}
         {snapshots.data?.length === 0 ? <p className="text-ink-3">{t("history.empty")}</p> : null}
-        <ul className="max-h-[30vh] overflow-auto">
+        <ul className="-mx-2 max-h-[34vh] overflow-auto">
           {snapshots.data?.map((snapshot) => (
-            <li key={snapshot.id} data-testid={`history-snapshot-${snapshot.id}`} className="flex flex-wrap items-baseline gap-2 border-b border-line py-1 last:border-b-0">
-              <span className="font-mono text-xs text-ink-3">{t("history.version", { version: snapshot.version })}</span>
-              <span>{labelOf("history.reason", snapshot.reason)}</span>
-              <span className="text-xs text-ink-3">
-                {snapshot.saved_by_name || snapshot.saved_by} · {formatDateTime(snapshot.saved_at)}
+            <li key={snapshot.id} data-testid={`history-snapshot-${snapshot.id}`} className="reveal-row flex min-h-9 items-center gap-x-2.5 rounded-md px-2 hover:bg-hover/60">
+              <Tag className="tabular-nums">{t("history.version", { version: snapshot.version })}</Tag>
+              <span className="min-w-0 truncate font-medium">{describeReason(snapshot.reason)}</span>
+              <span className="min-w-0 truncate text-xs text-ink-3">{snapshot.saved_by_name || snapshot.saved_by}</span>
+              <time dateTime={snapshot.saved_at} title={formatDateTime(snapshot.saved_at)} className="ml-auto text-xs whitespace-nowrap text-ink-3 tabular-nums">
+                {describeListTime(snapshot.saved_at, today, t)}
+              </time>
+              <span className="reveal flex items-center">
+                <IconLink icon="compare" size="sm" tipSide="left" label={t("history.compare")} href={buildCompareHref(documentId, lang, `snap-${snapshot.id}`, `rev-${revisionId}`)} data-testid={`history-compare-${snapshot.id}`} />
+                {canRestore ? <IconButton icon="undo" tipSide="left" label={t("history.restore")} data-testid={`history-restore-${snapshot.id}`} onClick={() => setTarget(snapshot)} /> : null}
               </span>
-              <span className="flex-1" />
-              <Link
-                href={buildCompareHref(documentId, lang, `snap-${snapshot.id}`, `rev-${revisionId}`)}
-                data-testid={`history-compare-${snapshot.id}`}
-                className="text-accent hover:underline"
-              >
-                {t("history.compare")}
-              </Link>
-              {canRestore ? (
-                <button type="button" data-testid={`history-restore-${snapshot.id}`} onClick={() => setTarget(snapshot)} className="text-accent hover:underline">
-                  {t("history.restore")}
-                </button>
-              ) : null}
             </li>
           ))}
         </ul>
       </div>
       <div>
-        <h2 className="mb-1 font-semibold">{t("history.events")}</h2>
+        <h2 className="mb-2 flex h-6 items-center text-base font-semibold">{t("history.events")}</h2>
         {events.isLoading ? <p className="text-ink-3">{t("history.loading")}</p> : null}
         {events.error ? <p className="text-danger">{describeApiError(events.error, t)}</p> : null}
         {events.data?.length === 0 ? <p className="text-ink-3">{t("history.empty")}</p> : null}
-        <ul className="max-h-[30vh] overflow-auto">
-          {events.data?.map((event, index) => {
-            const reason = readEventReason(event);
-            const { text, thread } = describeEvent(event, t);
-            return (
-              <li key={`${index}-${event.kind}-${event.at}`} data-testid={`history-event-${index}`} className="border-b border-line py-1 last:border-b-0">
-                <span>
-                  {labelOf("history.event", event.kind)}
-                  {text ? ` · ${text}` : null}
-                </span>
-                <span className="ml-2 text-xs text-ink-3">
-                  {event.actor_name || event.actor} · {formatDateTime(event.at)}
-                </span>
-                {thread ? (
-                  <Link
-                    href={buildReviewHref(documentId, revisionId, thread.lang, thread.id)}
-                    data-testid={`history-event-comment-${index}`}
-                    className="ml-2 text-xs text-accent hover:underline"
-                  >
-                    {t("history.event.show-comment")}
-                  </Link>
-                ) : null}
-                {reason ? <p className="text-xs text-ink-2">{t("history.event.reason", { reason })}</p> : null}
-              </li>
-            );
-          })}
-        </ul>
+        {events.data ? (
+          <div className="max-h-[34vh] overflow-auto">
+            <ActivityList documentId={documentId} revisionId={revisionId} events={events.data} />
+          </div>
+        ) : null}
       </div>
       {target ? (
         <Modal

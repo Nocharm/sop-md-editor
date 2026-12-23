@@ -13,7 +13,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import { createDocument, listDepartments, listDocKinds, type DocLang, type EquisLookup } from "@/lib/api-documents";
-import { buildCreateInput, findDeptCode, MAX_TITLE_LENGTH, type CreateInputError } from "@/lib/documents-model";
+import { buildCreateInput, findDeptCode, MAX_TITLE_LENGTH, pickDepartmentName, type CreateInputError } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { pickFile, type PickedFile } from "@/lib/picked-file";
 import { useApiResource } from "@/lib/use-api-resource";
@@ -238,7 +238,7 @@ export function NewDocumentScreen() {
                   className="w-full max-w-80"
                   value={deptCode}
                   onChange={setPickedDept}
-                  options={[{ value: "", label: t("new-doc.dept.none") }, ...(departments.data ?? []).map((dept) => ({ value: dept.dept_code, label: uiLang === "ko" && dept.name_ko ? dept.name_ko : dept.name }))]}
+                  options={[{ value: "", label: t("new-doc.dept.none") }, ...(departments.data ?? []).map((dept) => ({ value: dept.dept_code, label: pickDepartmentName(dept, uiLang) ?? dept.dept_code }))]}
                 />
               </FormRow>
               {submitError || loadError ? (
