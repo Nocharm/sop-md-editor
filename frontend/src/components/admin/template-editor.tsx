@@ -217,7 +217,7 @@ function TemplateOptions({ form, onChange }: TemplateOptionsProps) {
               data-testid={`template-front-${field}`}
               checked={form.required.includes(field)}
               onChange={(event) => onChange(toggleFrontField(form, field, event.target.checked))}
-              className="size-4 accent-primary"
+              className="size-4"
             />
             {t(`admin.template.front.${field}`)}
           </label>
@@ -227,7 +227,7 @@ function TemplateOptions({ form, onChange }: TemplateOptionsProps) {
         <legend className="float-left mb-1 font-semibold">{t("admin.template.steps")}</legend>
         {STEP_NUMBERS.map((steps) => (
           <label key={steps} className="flex items-center gap-2">
-            <input type="radio" name="template-steps" data-testid={`template-steps-${steps}`} checked={form.steps === steps} onChange={() => onChange({ ...form, steps })} className="size-4 accent-primary" />
+            <input type="radio" name="template-steps" data-testid={`template-steps-${steps}`} checked={form.steps === steps} onChange={() => onChange({ ...form, steps })} className="size-4" />
             {t(`admin.template.steps.${steps}`)}
           </label>
         ))}
