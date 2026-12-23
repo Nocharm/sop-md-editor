@@ -71,7 +71,7 @@ npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
 .venv\Scripts\python -m scripts.make_import_samples --out ..\.dev\smoke\import-samples   # 올려 볼 합성 Word
 ```
 
-그다음 backend · frontend를 띄우고 — 화면은 처음에 영어다, 왼쪽 아래 사람 단추에서 언어를 한국어로 바꾼다. ① `새 문서` → `빈 문서`로 만든 문서에 `그림`으로 PNG 하나를 넣는다: 미리보기에 보인다. ② `PDF 받기(DRAFT)`: 받은 파일에 그 그림이 찍혀 있다. ③ `새 문서` → `Word에서` → `SYNTHETIC_SOP-IMP-0101_tank-operation.docx` → `파일 읽기`: 언어 배치가 "세트 둘: 국문 다음 영문"이다. 안 되면 앞의 시험이 찍은 실패 글을 가져온다 — 화면의 문구보다 까닭이 자세하다.
+그다음 backend · frontend를 띄우고 — 화면은 처음에 영어다, 왼쪽 아래 사람 단추에서 언어를 한국어로 바꾼다. ① `새 문서` → `빈 문서`로 만든 문서에 `그림`으로 PNG 하나를 넣는다: 미리보기에 보인다. ② `PDF 다운로드 (DRAFT)`: 받은 파일에 그 그림이 찍혀 있다. ③ `새 문서` → `Word에서 가져오기` → `SYNTHETIC_SOP-IMP-0101_tank-operation.docx` → `파일 읽기`: 언어 구성이 "두 세트: 국문 다음 영문"이다. 안 되면 앞의 시험이 찍은 실패 글을 가져온다 — 화면의 문구보다 까닭이 자세하다.
 
 브라우저 스모크(서른 단계 — 한 언어 한 바퀴 · 두 언어 · 관리 백업 탭 · 관리 직원 동기화 탭 · 검토 · 흐름도 · Word 들여오기 · AI): `node frontend/scripts/pw-smoke.mjs` — 새 sqlite DB의 backend(`APP_BACKUP_DIR` · `N8N_HR_URL` · `N8N_HR_TOKEN`은 12 · 13단계, `SMTP_*` · `MAIL_*` · `APP_PUBLIC_URL`은 14~17단계에 필요 — 18~26단계는 따로 필요한 것이 없다, 27~30단계는 `AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake`)와 가짜 HR · 가짜 SMTP · 가짜 AI 서버(:9789), frontend를 띄운 뒤. 전제 · 실행법(bash · PowerShell)은 [`frontend/scripts/README.md`](frontend/scripts/README.md).
 

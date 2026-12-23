@@ -673,7 +673,6 @@ async function tourStart() {
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/, { timeout: SAVE_TIMEOUT_MS });
   [story.docId, story.revId] = /documents\/(\d+)\/revisions\/(\d+)/.exec(page.url()).slice(1).map(Number);
   await byId(page, "imported-chip").waitFor();
-  await shoot(page, "found-first-lang", { marks: [byId(page, "editor-lang")], part: [byId(page, "editor-header"), byId(page, "editor-source")], pad: { bottom: -430 } });
 }
 
 async function tourCompare() {
@@ -718,7 +717,6 @@ async function tourWrite() {
   await page.keyboard.press("End");
   await pasteText(page, NEW_CLAUSE);
   await waitSaved(page);
-  await shoot(page, "found-typing", { marks: [findLine(page, "헹굼수가 표 2의 기준에"), byId(page, "preview-pane")], part: [byId(page, "editor-source"), byId(page, "preview-pane")] });
 
   // 아이콘 — 사전에 없어 임시로 등록한다
   await putCursor(page, "배출 밸브에 잠금 표지를 건다", "Home");
@@ -781,9 +779,6 @@ async function tourWrite() {
   await page.keyboard.press("Escape");
   await byId(page, "renumber-run").click();
   await waitSaved(page);
-  await (await showLine(page, "표 2. 헹굼수 기준")).click(); // 줄의 빈 곳을 누르면 커서가 표지 뒤에 선다
-  await showLine(page, "## 5.3 세척", 6);
-  await shoot(page, "found-brackets", { marks: [findLine(page, "표 2. 헹굼수 기준")], pad: { left: 60, top: 70, right: -200, bottom: 70 } });
   await putCursor(page, "세척액을 20분 동안", "Home");
   await showLine(page, "## 5.3 세척", 6);
   await shoot(page, "write", { marks: [findLine(page, "세척액을 20분 동안"), byId(page, "preview-pane").getByText("세척액을 20분 동안").first(), byId(page, "insert-toolbar")], part: [byId(page, "insert-toolbar"), byId(page, "editor-source"), byId(page, "preview-pane")], pad: { bottom: -70 } });
@@ -876,8 +871,6 @@ async function tourLangs() {
   await waitAttribute(page, "lang-tab-en", "aria-current", "page");
   await byId(page, "editor-source").waitFor();
   const panes = [byId(page, "editor-source"), byId(page, "preview-pane")];
-  await shoot(page, "found-lang-preview", { marks: [findLine(page, "within 30 minutes"), byId(page, "preview-pane")], part: panes });
-  await byId(page, "editor-source").locator(".cm-scroller").evaluate((element) => (element.scrollTop += 2)); // 한 번 굴리면 미리보기가 따라온다
   await shoot(page, "langs-switch", { marks: [byId(page, "lang-tabs"), findLine(page, "within 30 minutes"), byId(page, "preview-pane").getByText("within 30 minutes").first()], part: [byId(page, "lang-tabs"), ...panes] });
   await openChecks(page);
   await shoot(page, "langs-missing", { marks: [byId(page, "check-pill"), findCheck(page, "한국어에만 있는 문단"), byId(page, "check-panel").locator('[data-testid^="check-fix-"]').first()], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
@@ -913,10 +906,6 @@ async function tourAi() {
   await page.waitForTimeout(700); // 옮겨 온 지 0.4초 안의 Enter는 듣지 않는다
   await showPairRow(page, first, 240);
   await shoot(page, "ai-drafts", { marks: [byId(page, "pairs-ai-next"), byId(page, "pairs-draft-" + first + "-en"), byId(page, "pairs-confirm-" + first + "-en"), byId(page, "pairs-discard-" + first + "-en")], part: [byId(page, "pairs-ai"), byId(page, "pairs-row-" + (first + 3))] });
-  const whyRow = await findPairRow(page, "20분보다 짧으면");
-  await showPairRow(page, whyRow, 330);
-  await shoot(page, "found-why", { marks: [byId(page, "pairs-cell-" + whyRow + "-en"), byId(page, "pairs-cell-" + whyRow + "-ko")], pad: { left: 0, top: 130, right: 0, bottom: 60 } });
-  await showPairRow(page, first, 240);
   await byId(page, "pairs-ai-next").click();
   await page.waitForTimeout(700);
   for (let step = 0; step < 3; step += 1) {
@@ -1001,7 +990,6 @@ async function tourReview() {
   await byId(page, "round-due").fill(formatDay(5));
   await byId(page, "round-message").fill("세척 조항(5.3)을 새로 넣었습니다. 순환 시간과 헹굼 기준을 봐 주세요.");
   await shoot(page, "review-ask", { marks: [byId(page, "round-reviewer-" + REVIEWER), byId(page, "round-due"), byId(page, "round-message"), byId(page, "round-submit")], part: [byId(page, "round-dialog")] });
-  await shoot(page, "found-dept", { marks: [byId(page, "round-reviewer-" + REVIEWER)], part: [byId(page, "round-reviewer-search"), byId(page, "round-reviewer-" + REVIEWER)], pad: { left: 20, top: 44, right: 20, bottom: 20 } });
   await byId(page, "round-submit").click();
   await byId(page, "round-dialog").waitFor({ state: "detached" });
   await waitAttribute(page, "review-round-chip", "data-state", "open");
@@ -1103,7 +1091,6 @@ async function answerFreeze(page) {
 async function tourFreeze() {
   const page = await openAs(AUTHOR);
   await openEditor(page);
-  await shoot(page, "found-follow", { marks: [byId(page, "editor-side-threads")], part: [byId(page, "editor-header"), byId(page, "editor-side-threads")] });
   assert((await pressFreeze(page)) === "ask", "the freeze did not ask about the follow-ups");
   await shoot(page, "freeze-ask", { marks: [byId(page, "freeze-open-threads-view"), byId(page, "freeze-open-threads-confirm")], part: [byId(page, "freeze-open-threads-dialog")] });
   assert((await answerFreeze(page)) === "blocked", "nothing blocked the freeze");
