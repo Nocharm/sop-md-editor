@@ -1,5 +1,5 @@
-"""GET /api/me — who is logged in (identity from the employees table, refreshed from HR once a KST day in keycloak mode)."""
-# 출처: sop-archivist backend/app/routers/me.py (2026-12-21 복사 후 수정 — 권한 · 접속 기록을 뺐다, 2026-12-22 HR 한 사람 맞추기)
+"""GET /api/me — who is logged in (identity from the employees table, refreshed from HR once a KST day in keycloak mode) and what they chose in the settings; PATCH /api/me/preferences changes that (docs/architecture/me-api.md)."""
+# 출처: sop-archivist backend/app/routers/me.py (2026-12-21 복사 후 수정 — 권한 · 접속 기록을 뺐다, 2026-12-22 HR 한 사람 맞추기, 2026-12-24 설정)
 
 import logging
 from typing import Literal
@@ -14,6 +14,7 @@ from app.directory import get_active_employee
 from app.equis.views import build_home_url
 from app.hr.client import HrSourceError
 from app.hr.service import sync_one
+from app.preferences import Preferences, load_preferences, update_preferences
 from app.settings import settings
 from app.sysadmin import is_sysadmin
 
@@ -28,10 +29,12 @@ class MeOut(BaseModel):
     name: str
     korean_name: str
     department: str
+    korean_dept: str
     is_sysadmin: bool
     auth_mode: Literal["keycloak", "dev"]
     is_equis_on: bool  # EQUIS 조회가 켜졌나 — 꺼진 서버에서는 화면이 조회 단추를 내지 않는다
     equis_url: str | None  # EQUIS 첫 화면
+    preferences: Preferences
 
 
 @router.get("/api/me", response_model=MeOut)
@@ -55,8 +58,20 @@ async def get_me(
         name=employee.name if employee else "",
         korean_name=employee.korean_name if employee else "",
         department=employee.department if employee else "",
+        korean_dept=employee.korean_dept if employee else "",
         is_sysadmin=is_sysadmin(login_id),
         auth_mode=settings.resolved_auth_mode(),
         is_equis_on=settings.is_equis_configured(),
         equis_url=build_home_url(),
+        preferences=await load_preferences(session, login_id),
     )
+
+
+@router.patch("/api/me/preferences", response_model=Preferences)
+async def patch_preferences(
+    changes: Preferences,
+    login_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Preferences:
+    """보낸 칸만 바꾸고 모두를 돌려준다."""
+    return await update_preferences(session, login_id, changes.model_dump(exclude_unset=True))

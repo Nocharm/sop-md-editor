@@ -7,6 +7,7 @@ import { isLineInFence } from "./cm-document-look";
 import { serverEditAnnotation } from "./editor-sync";
 import { genId } from "./id";
 import { listKept, MARKER_RE, placeChange, planCut, readBlockMarker, readTextMarker, renewCopiedIds, stepBackspace, stepDelete, toggleNoNumber, type PlacedChange } from "./marker-model";
+import { scaleText } from "./text-size";
 
 const CUT_ID_LENGTH = 8; // 잘라낸 글에 싣는 새 표지의 글자 수(b- 뒤) — 다른 문서에 붙여도 겹치지 않을 만큼, backend가 읽는 4–12 안에서
 
@@ -74,7 +75,7 @@ function buildMarkerPlugin(readLabel: (tag: MarkerTag) => string) {
 
 const markerTheme = EditorView.baseTheme({
   ".cm-block-marker": { color: "var(--ink-4)" },
-  ".cm-marker-tag": { marginLeft: "0.4em", padding: "1px 6px", borderRadius: "5px", border: "1px solid var(--line-2)", fontFamily: "var(--font-ui)", fontSize: "11px", fontWeight: "600", verticalAlign: "0.12em", userSelect: "none" },
+  ".cm-marker-tag": { marginLeft: "0.4em", padding: "1px 6px", borderRadius: "5px", border: "1px solid var(--line-2)", fontFamily: "var(--font-ui)", fontSize: scaleText("11px"), fontWeight: "600", verticalAlign: "0.12em", userSelect: "none" },
   ".cm-draft-tag": { borderColor: "var(--status-draft-line)", backgroundColor: "var(--status-draft-bg)", color: "var(--status-draft-ink)" },
   ".cm-no-number-tag": { backgroundColor: "var(--sunken)", color: "var(--ink-3)" },
 });

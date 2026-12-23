@@ -29,8 +29,9 @@ function KeycloakLogin({ info }: { info: AuthModeInfo }) {
   // backend가 설정을 못 알렸으면(장애 폴백) 주소가 비어 로그인을 시작할 수 없다
   const isReady = info.keycloakIssuer !== "" && info.keycloakClientId !== "";
   // 저장된 로그인 갱신(useStoredSessionRenew — auth.signinSilent를 부르는 유일한 곳)이 실패하면 react-oidc-context가 source "signinSilent" 오류를
-  // 남긴다. 사람이 시작한 로그인이 실패한 것이 아니라 그 오류로는 실패 줄을 보이지 않는다(만료된 로그인은 카드만)
-  const hasSigninFailed = hasStartFailed || (auth.error !== undefined && auth.error.source !== "signinSilent");
+  // 남긴다. 사람이 시작한 로그인이 실패한 것이 아니라 그 오류로는 실패 줄을 보이지 않는다(만료된 로그인은 카드만). 로그아웃이 Keycloak에 닿지 못한 것(signoutRedirect)은 따로 알린다
+  const isSignOutIncomplete = auth.error?.source === "signoutRedirect";
+  const hasSigninFailed = hasStartFailed || (auth.error !== undefined && auth.error.source !== "signinSilent" && !isSignOutIncomplete);
 
   async function handleSignin() {
     setHasStartFailed(false);
@@ -54,6 +55,11 @@ function KeycloakLogin({ info }: { info: AuthModeInfo }) {
         {!isReady ? (
           <p data-testid="login-unavailable" className="text-sm text-ink-2">
             {t("login.unavailable")}
+          </p>
+        ) : null}
+        {isSignOutIncomplete ? (
+          <p data-testid="login-sign-out-incomplete" role="alert" className="text-sm text-warn">
+            {t("login.sign-out-incomplete")}
           </p>
         ) : null}
         {hasSigninFailed ? (

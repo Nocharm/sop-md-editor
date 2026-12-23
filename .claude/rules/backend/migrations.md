@@ -31,3 +31,4 @@ paths:
 - `0018` EQUIS 조회 결과(`equis_lookups` — 받아 둔 사본이라 내렸다 다시 올리면 고리가 다시 묻는다).
 - `0019` 원본의 출력물 PDF(`word_imports.print_data` · `print_name` · `print_size` — 내리면 **올린 PDF를 잃는다**, 원래 Word는 남는다).
 - `0020` 사용량(`usage_days` — 내리면 **센 수를 모두 잃는다**, 지난 날을 다시 셀 길은 없다).
+- `0021` 사람마다의 설정(`user_preferences` — 내리면 모두 기본값으로 돌아가, **메일을 꺼 둔 사람에게 다시 메일이 간다**). 설정의 칸은 JSON 하나라 칸을 더하는 데는 리비전이 없다(`app/preferences.py`).

@@ -50,8 +50,9 @@ import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
 import { useAutosave } from "@/lib/use-autosave";
 import { useBlockOpening, type BlockTarget, type FlowTarget, type OpenNote } from "@/lib/use-block-opening";
-import { useCodeMirror, useFrontMatterLabels } from "@/lib/use-codemirror";
+import { useCodeMirror, useFrontMatterLabels, useTextSizeMeasure } from "@/lib/use-codemirror";
 import { useEditorReview } from "@/lib/use-editor-review";
+import { useHasLineNumbers, useTextSize } from "@/lib/use-kept-choice";
 import { useKeptFlows } from "@/lib/use-kept-flows";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
@@ -117,7 +118,9 @@ interface CodeMirrorPaneProps {
 function CodeMirrorPane({ initial, initialSelection, initialTop, readOnly, viewRef, extraExtensions, onClick }: CodeMirrorPaneProps) {
   const t = useT();
   const [extensions] = useState(() => buildExtensions(extraExtensions));
-  const { ref, view } = useCodeMirror({ initial, initialSelection, initialTop, readOnly, extensions, onDocChange: ignoreDocChange });
+  const hasLineNumbers = useHasLineNumbers();
+  const { ref, view } = useCodeMirror({ initial, initialSelection, initialTop, readOnly, hasLineNumbers, extensions, onDocChange: ignoreDocChange });
+  useTextSizeMeasure(view, useTextSize());
   // 만든 편집기를 부모의 자동 저장에 넘긴다 — 읽기 전용은 자동 저장의 답에 따라 부모가 정해 다시 내려 준다
   useImperativeHandle<EditorView | null, EditorView | null>(viewRef, () => view, [view]);
   const [uiLang] = useLang();

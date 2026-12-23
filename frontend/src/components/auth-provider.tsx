@@ -1,18 +1,20 @@
-// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트(만료된 저장 로그인은 조용한 갱신을 먼저) + 토큰 공급(setTokenSource · setTokenRenewer) + 다시 로그인(SignInAgainContext) + 지금 사람(LoginIdContext)을 씌운다. 이 탭에 로그인한 사람이 바뀌면 앞사람이 쓴 글을 지우고, 이 사람이 쓰다 만 글이 있으면 어느 화면에서든 창을 닫을 때 묻는다.
-// 출처: sop-archivist frontend/src/components/providers.tsx (2026-12-21 복사 후 줄임 — 세션 · 앱 셸 · 로그아웃 · 자동 prompt=none 로그인을 뺐다)
+// 인증 층 — 부팅 때 backend가 알린 모드로 dev는 그대로, keycloak은 로그인 게이트(만료된 저장 로그인은 조용한 갱신을 먼저) + 토큰 공급(setTokenSource · setTokenRenewer) + 다시 로그인(SignInAgainContext) + 로그아웃(SignOutContext) + 지금 사람(LoginIdContext)을 씌운다. 이 탭에 로그인한 사람이 바뀌면 앞사람이 쓴 글을 지우고, 이 사람이 쓰다 만 글이 있으면 어느 화면에서든 창을 닫을 때 묻는다.
+// 출처: sop-archivist frontend/src/components/providers.tsx (2026-12-21 복사 후 줄임 — 세션 · 앱 셸 · 자동 prompt=none 로그인을 뺐다, 로그아웃은 2026-12-24에 새로)
 "use client";
 
 import type { User } from "oidc-client-ts";
 import { AuthProvider as OidcAuthProvider, useAuth } from "react-oidc-context";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { setTokenRenewer, setTokenSource } from "@/lib/api";
 import type { AuthModeInfo } from "@/lib/auth-mode";
 import { readDevUser } from "@/lib/dev-auth";
-import { useT } from "@/lib/i18n";
-import { getUserManager, sanitizeReturnPath } from "@/lib/keycloak-login";
+import { MESSAGES } from "@/lib/i18n-messages";
+import { getUserManager, sanitizeReturnPath, signOutOfKeycloak } from "@/lib/keycloak-login";
 import { SignInAgainContext, type SignInAgain } from "@/lib/sign-in-again";
+import { SignOutContext } from "@/lib/sign-out";
 import { LoginIdContext, readLoginId } from "@/lib/signed-in-user";
 import { useAuthModeLoader } from "@/lib/use-auth-mode";
 import { useForgetOthers } from "@/lib/use-forget-others";
@@ -44,11 +46,12 @@ function handleSigninCallback(user: User | void): void {
   if (user) returnPathAfterLogin = readNextFromState(user);
 }
 
+// 서버가 그려 보내는 첫 그림이라 이 사람의 언어를 모른다 — 두 언어를 다 두고 <html lang>(머리 스크립트가 먼저 맞춘다)이 하나를 숨긴다
 function AuthLoading() {
-  const t = useT();
   return (
     <div data-testid="auth-loading" className="p-4 text-sm text-ink-2">
-      {t("auth.loading")}
+      <span className="[html[lang=ko]_&]:hidden">{MESSAGES.en["auth.loading"]}</span>
+      <span className="[html:not([lang=ko])_&]:hidden">{MESSAGES.ko["auth.loading"]}</span>
     </div>
   );
 }
@@ -63,8 +66,16 @@ function AuthGate({ children }: { children: ReactNode }) {
   // 조용한 갱신은 /login을 숨은 iframe으로 불러온다 — 그 안에서 홈으로 이동하면 부모가 받을 응답이 사라진다
   const isInFrame = window.self !== window.top;
   const loginId = auth.isAuthenticated && auth.user ? readLoginId(auth.user) : null;
+  const [isSigningOut, setIsSigningOut] = useState(false);
   useForgetOthers(loginId);
-  useTabTextWarning(loginId);
+  useTabTextWarning(isSigningOut ? null : loginId);
+
+  // 남긴 글이 있는지는 단추가 먼저 묻는다(settings/my-info) — 브라우저까지 물으면, 거기서 머문 사람은 로그인만 지워진 화면에 남는다. 그래서 그 듣기를 거둔 뒤에 떠난다
+  async function handleSignOut() {
+    flushSync(() => setIsSigningOut(true));
+    await signOutOfKeycloak(auth, window.location.origin);
+    setIsSigningOut(false);
+  }
 
   let redirectTo: string | null = null;
   if (isSettled && !auth.isAuthenticated && !isLoginPage) {
@@ -78,7 +89,12 @@ function AuthGate({ children }: { children: ReactNode }) {
     // 콜백을 처리하는 중이거나 이미 로그인됐으면(이동 대기) 로그인 카드가 끼어들지 않게 한다
     return auth.isLoading || auth.isAuthenticated || isRenewing ? <AuthLoading /> : <>{children}</>;
   }
-  return auth.isAuthenticated ? <LoginIdContext.Provider value={loginId}>{children}</LoginIdContext.Provider> : <AuthLoading />;
+  if (!auth.isAuthenticated) return <AuthLoading />;
+  return (
+    <LoginIdContext.Provider value={loginId}>
+      <SignOutContext.Provider value={handleSignOut}>{children}</SignOutContext.Provider>
+    </LoginIdContext.Provider>
+  );
 }
 
 function KeycloakAuth({ modeInfo, children }: { modeInfo: AuthModeInfo; children: ReactNode }) {

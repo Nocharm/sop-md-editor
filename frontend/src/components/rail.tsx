@@ -1,16 +1,14 @@
-// 왼쪽 막대(56px, 모든 화면) — 앱 표시(버전은 툴팁) · 문서 목록 · 관리(관리자만), 아래 "나" 메뉴(이름 · 버전 · 화면 언어 · dev 사용자 고르기). 옛 상단 막대의 것을 그대로 옮겼다(설계 6.6).
+// 왼쪽 막대(56px, 모든 화면) — 앱 표시(버전은 툴팁) · 문서 목록 · 관리(관리자만), 아래에 설정과 "나" 메뉴(이름 · 버전 · 설정 · dev 사용자 고르기). 언어와 색을 고르는 것은 설정 화면이다(설계 §15 S30).
 "use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { DevUserSelect } from "@/components/dev-user-select";
+import { buttonClass } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
-import { Select } from "@/components/ui/select";
-import { ACCENT_IDS } from "@/lib/accent";
-import { useAccent } from "@/lib/use-accent";
-import { LOCAL_USERS, readDevUser, writeDevUser } from "@/lib/dev-auth";
 import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { useMe } from "@/lib/use-me";
@@ -60,17 +58,9 @@ function RailLink({ href, icon, label, testId, isCurrent }: RailLinkProps) {
 
 export function Rail() {
   const t = useT();
-  const [lang, setLang] = useLang();
-  const [accent, setAccent] = useAccent();
+  const [lang] = useLang();
   const { me, error } = useMe();
   const pathname = usePathname();
-
-  function handleDevUserChange(loginId: string) {
-    const switchUser = () => writeDevUser(loginId);
-    window.addEventListener("pagehide", switchUser, { once: true }); // 정말 떠날 때 바꾼다 — 쓰던 글이 있어 브라우저가 묻고 사람이 머물면, 이 화면은 앞사람의 것 그대로다
-    window.addEventListener("pointerdown", () => window.removeEventListener("pagehide", switchUser), { once: true }); // 머물렀다 — 나중에 새로 고칠 때 바뀌지 않게
-    window.location.reload(); // 사용자가 바뀌면 화면이 읽은 것 전부가 낡는다 — 다시 불러오는 것이 가장 단순하고 확실하다
-  }
 
   const myName = me ? displayPersonNameForLang(me, lang) : null; // 직원 행이 아직 없으면 name이 ""라 로그인 id까지 내려간다
   const version = t("app.version", { version: process.env.APP_VERSION ?? "" });
@@ -87,6 +77,7 @@ export function Rail() {
       <RailLink href="/" icon="document" label={t("rail.documents")} testId="rail-documents" isCurrent={isDocumentsPath} />
       {me?.is_sysadmin ? <RailLink href="/admin" icon="admin" label={t("rail.admin")} testId="rail-admin" isCurrent={isAdminPath} /> : null}
       <span className="flex-1" />
+      <RailLink href="/settings" icon="settings" label={t("settings.title")} testId="rail-settings" isCurrent={pathname.startsWith("/settings")} />
       <Menu
         testId="rail-me-menu"
         label={t("rail.me")}
@@ -101,44 +92,23 @@ export function Rail() {
           </RailTip>
         )}
       >
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col">
-            <span data-testid="rail-user" className="font-medium [overflow-wrap:anywhere]">
-              {myName ?? (error ? t("rail.me.error") : t("rail.me.loading"))}
-            </span>
-            <span data-testid="rail-version" className="text-xs text-ink-3">
-              {t("app.name")} {version}
-            </span>
-          </div>
-          <label className="flex flex-col gap-1 text-xs text-ink-3">
-            {t("rail.language")}
-            <Select data-testid="rail-lang" value={lang} onChange={(value) => setLang(value === "ko" ? "ko" : "en")} options={[{ value: "en", label: t("lang.en") }, { value: "ko", label: t("lang.ko") }]} />
-          </label>
-          <div className="flex flex-col gap-1.5 text-xs text-ink-3">
-            <span id="rail-accent-label">{t("rail.accent")}</span>
-            <div role="group" aria-labelledby="rail-accent-label" className="flex items-center gap-2">
-              {ACCENT_IDS.map((id) => (
-                <RailTip key={id} label={t(`accent.${id}`)}>
-                  <button
-                    type="button"
-                    data-testid={`rail-accent-${id}`}
-                    data-accent={id} // 견본은 자기 덩이의 --accent로 칠한다 — 색 값은 tokens.css에만
-                    aria-label={t(`accent.${id}`)}
-                    aria-pressed={accent === id}
-                    onClick={() => setAccent(id)}
-                    className={`size-6 rounded-full bg-accent ring-offset-2 ring-offset-surface ${accent === id ? "ring-2 ring-ink" : "hover:ring-2 hover:ring-line-2"}`}
-                  />
-                </RailTip>
-              ))}
+        {(close) => (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col">
+              <span data-testid="rail-user" className="font-medium [overflow-wrap:anywhere]">
+                {myName ?? (error ? t("rail.me.error") : t("rail.me.loading"))}
+              </span>
+              <span data-testid="rail-version" className="text-xs text-ink-3">
+                {t("app.name")} {version}
+              </span>
             </div>
+            <Link href="/settings" data-testid="rail-me-settings" onClick={close} className={buttonClass("secondary", "sm")}>
+              <Icon name="settings" className="size-3.5" />
+              {t("settings.title")}
+            </Link>
+            {me?.auth_mode === "dev" ? <DevUserSelect testId="rail-dev-user" /> : null}
           </div>
-          {me?.auth_mode === "dev" ? (
-            <label className="flex flex-col gap-1 text-xs text-ink-3">
-              {t("rail.dev-user")}
-              <Select icon="person" data-testid="rail-dev-user" value={readDevUser()} onChange={handleDevUserChange} options={LOCAL_USERS.map((user) => ({ value: user.loginId, label: user.name, hint: user.loginId }))} />
-            </label>
-          ) : null}
-        </div>
+        )}
       </Menu>
     </nav>
   );

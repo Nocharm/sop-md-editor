@@ -7,6 +7,7 @@ import { I18nProvider } from "@/lib/i18n";
 import { forgetImportDrafts } from "@/lib/import-draft";
 import { forgetKeptTexts } from "@/lib/kept-text";
 import { forgetLastSaves } from "@/lib/last-saves";
+import { forgetMe } from "@/lib/me-store";
 import { useLoginId } from "@/lib/signed-in-user";
 import { forgetUnsentWork } from "@/lib/unsent-work";
 import { useTabTextWarning } from "@/lib/use-leave-warning";
@@ -149,6 +150,7 @@ export function installDomHarness(): void {
     forgetUnsentWork();
     forgetImportDrafts();
     forgetLastSaves();
+    forgetMe();
     installDialogPolyfill();
   });
   afterEach(async () => {

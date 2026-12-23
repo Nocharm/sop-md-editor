@@ -1,4 +1,4 @@
-// 새 문서 화면 시험 — 미리 골라 둔 것, 만들면 보일 모습, 눌러서 EQUIS 조회(있음 · 없음 · 답 없음 · 꺼진 서버)와 처음 Rev., 이미 있는 번호, 만들기와 거절, Word 카드에 놓은 파일.
+// 새 문서 화면 시험 — 미리 골라 둔 것(설정에서 고른 것이 먼저), 만들면 보일 모습, 눌러서 EQUIS 조회(있음 · 없음 · 답 없음 · 꺼진 서버)와 처음 Rev., 이미 있는 번호, 만들기와 거절, Word 카드에 놓은 파일.
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -65,6 +65,23 @@ describe("NewDocumentScreen", () => {
     await clickTestId("new-doc-kind-WI");
     expect(readTestId("new-doc-preview")).toContain("1InstructionWrite here."); // 적힌 번호는 떼고, 안내를 정하지 않은 장은 서버의 짧은 안내
     expect(readTestId("new-doc-preview")).not.toContain(MESSAGES.en["new-doc.callout.numbers"]); // 장이 하나면 번호를 짚을 틈이 없다
+  });
+
+  it("starts with what was picked in the settings, and still lets each be changed", async () => {
+    const preferences = { new_doc_kind: "WI", new_doc_lang: "ko", new_doc_dept: "QA1" };
+    const fetchMock = stubApi({
+      ...ROUTES,
+      "GET /api/me": () => json(200, { login_id: "qa.member", name: "", korean_name: "", department: "Production Team 1", is_sysadmin: false, auth_mode: "dev", is_equis_on: true, preferences }),
+      "POST /api/documents": () => json(201, { document_id: 3, revision_id: 9 }),
+    });
+    await renderUi(<NewDocumentScreen />);
+    expect(["new-doc-kind-WI", "new-doc-lang-ko"].map((id) => findTestId(id).getAttribute("aria-pressed"))).toEqual(["true", "true"]);
+    expect(findTestId<HTMLSelectElement>("new-doc-dept").value).toBe("QA1");
+    await clickTestId("new-doc-kind-SOP");
+    await changeSelect("new-doc-dept", "");
+    await changeValue("new-doc-title", "Weighing");
+    await clickTestId("new-doc-submit");
+    expect(readBody(fetchMock)).toEqual({ kind: "SOP", lang: "ko", title: "Weighing", dept_code: null });
   });
 
   it("asks EQUIS only when told to, fills in what it knows and starts with the Rev. after the one in use", async () => {

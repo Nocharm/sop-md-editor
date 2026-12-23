@@ -1,6 +1,7 @@
 """검토 메일 일(D39) — 요청 메일 쌓기 · 알림 묶음 · 마감 전날 알림 · 고리. 글은 mail_texts가 짓고 줄은 app.mail.outbox.queue_mail로 넣기만 한다(보내기 · 다시 시도는 app.mail.sender).
 
 묶음은 알림 줄의 sent_at과 queue_mail이 같은 트랜잭션이라 두 번 나가지도 빠지지도 않는다. 사람마다 commit해 한 사람의 실패가 나머지를 막지 않는다.
+묶음과 마감 알림은 사람마다 끌 수 있고(설정 — app/preferences.py), 끈 사람에게 보내지 않는 것과 다시 켠 사람에게 그동안의 것을 몰아 보내지 않는 것은 여기서만 정한다. 요청 메일은 끌 수 없다.
 로그는 id · 수 · 예외 클래스 이름만 — 글 · 주소는 남기지 않는다.
 """
 
@@ -21,6 +22,7 @@ from app.mail.addresses import build_app_link
 from app.mail.models import DEFAULT_EXPIRY, MailOutbox
 from app.mail.outbox import queue_mail
 from app.models import Employee
+from app.preferences import MailSwitch, load_mail_switches
 from app.review.mail_texts import DigestDoc, DigestLine, DocInfo, PersonNames, build_digest_mail, build_due_mail, build_request_mail
 from app.review.models import ReviewMessage, ReviewNotice, ReviewRound, ReviewRoundReviewer, ReviewThread
 from app.settings import settings
@@ -108,9 +110,11 @@ async def queue_changed_due_mails(session: AsyncSession, review_round: ReviewRou
     if not trigger <= moment < end:
         return 0
     query = select(ReviewRoundReviewer.login_id).where(ReviewRoundReviewer.round_id == review_round.id, ReviewRoundReviewer.done_at.is_(None))
+    login_ids = list(await session.scalars(query.order_by(ReviewRoundReviewer.id)))
+    switches = await load_mail_switches(session, "is_due_mail_on", login_ids)
     sent = 0
-    for login_id in await session.scalars(query.order_by(ReviewRoundReviewer.id)):
-        if login_id not in skip:
+    for login_id in login_ids:
+        if login_id not in skip and switches[login_id].is_on:  # 지금 바뀐 마감이라 켜기 전의 일이 아니다
             target = DueTarget(review_round.id, review_round.revision_id, review_round.due_on, login_id)
             sent += await _queue_due_mail(session, target, moment, moment.date(), is_changed=True)
     return sent
@@ -177,8 +181,11 @@ async def _send_digest_to(session: AsyncSession, login_id: str, moment: datetime
     employee = (await load_employees(session, [login_id])).get(login_id)
     if employee is not None and not employee.active:  # 떠난 사람에게는 보내지 않고 줄만 닫는다 — 행이 없는 사람은 떠난 것이 아니다(계약직 등 HR 밖)
         return 0
+    switch = (await load_mail_switches(session, "is_comment_mail_on", [login_id]))[login_id]
+    if not switch.is_on:  # 끈 사람도 줄은 닫는다
+        return 0
     stale_before = moment - STALE_NOTICE
-    fresh = [notice for notice in notices if clock.as_kst(notice.created_at) >= stale_before]  # 메일을 껐다 켠 뒤 묵은 알림은 닫기만
+    fresh = [notice for notice in notices if (at := clock.as_kst(notice.created_at)) >= stale_before and not _was_off(switch, at)]  # 서버의 메일을 껐다 켠 뒤 묵은 알림 · 이 사람이 꺼 둔 동안의 알림은 닫기만
     docs = await _build_digest_docs(session, login_id, fresh)
     if not docs:
         return 0
@@ -241,6 +248,16 @@ def build_due_window(due_on: date) -> tuple[datetime, datetime]:
     )
 
 
+def _was_off(switch: MailSwitch, at: datetime) -> bool:
+    """지금은 켠 사람이 그때는 이 메일을 꺼 두고 있었나 — 마지막으로 꺼 둔 동안만 안다. 끈 때를 모르면 켤 때까지 줄곧 꺼져 있던 것으로 본다."""
+    return switch.off_until is not None and at < switch.off_until and (switch.off_from is None or switch.off_from <= at)
+
+
+def _wants_due_mail(switch: MailSwitch, trigger: datetime) -> bool:
+    """켜져 있고, 알림 때가 다시 켠 뒤인가 — 꺼 둔 동안의 것이 켜자마자 몰려오지 않게(차수마다 한 통이라 여럿일 수 있다). 끈 때는 보지 않는다: 꺼 둔 동안 당긴 마감은 알림 때가 끄기 전일 수 있다."""
+    return switch.is_on and (switch.off_until is None or switch.off_until <= trigger)
+
+
 async def _list_due_targets(session: AsyncSession, moment: datetime, today: date) -> list[DueTarget]:
     """알림 때가 됐고 아직 줄이 없는 (차수, 검토자) — 이미 쌓은 줄은 한 번에 걸러 매 바퀴 질의가 늘지 않게."""
     rounds = (
@@ -259,6 +276,8 @@ async def _list_due_targets(session: AsyncSession, moment: datetime, today: date
         for login_id, requested_at in (await session.execute(query.order_by(ReviewRoundReviewer.id))).tuples():
             if requested_at is None or clock.as_kst(requested_at) <= trigger:  # 메일이 꺼져 부탁 메일이 없던 사람은 알림이 오히려 도움이 된다
                 targets.append(DueTarget(round_id, revision_id, due_on, login_id))
+    switches = await load_mail_switches(session, "is_due_mail_on", {target.login_id for target in targets})
+    targets = [target for target in targets if _wants_due_mail(switches[target.login_id], build_due_window(target.due_on)[0])]
     if not targets:
         return targets
     keys = {target.build_key() for target in targets}
