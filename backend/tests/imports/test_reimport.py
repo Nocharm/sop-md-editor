@@ -546,3 +546,30 @@ def test_a_reading_for_a_revision_can_be_thrown_away_and_icons_chosen_like_any_o
     assert get_revision(client, ids)["imported"]["import_id"] == view["id"]
     unused = create_document(client, read_import(client, build_korean_docx("다른 문서다.")))
     assert unused.document_id != ids.document_id and read_code(post_freeze(client, ids.revision_id, "qa.member")) == (409, "checks_blocking")
+
+
+def test_numbers_are_compared_by_the_rules_the_text_will_follow(client: TestClient, sysadmin: None) -> None:
+    """번호 목록이 조항 번호를 잇지 않는 규칙이면 "1."은 그대로다 — 새 문서는 지금 활성 규칙으로, 확정 전 판에 다시 들여올 읽기는 그 판의 규칙으로 견준다. 배치를 바꿔 다시 읽어도 같다."""
+
+    def list_notes(view: dict[str, Any]) -> list[str]:
+        assert view["revision_id"] is None
+        return [item["text"] for item in view["report"] if item["code"] == "number_restyled"]
+
+    _, ids = make_imported(client)  # 조항 번호를 잇는 규칙으로 만든 판
+    data = build_two_language_docx(f.p("1. 분동을 올린다."), f.p("1. Put the weight on."))
+    template = client.get("/api/templates/SOP", headers=as_user("qa.member")).json()
+
+    def post_rules(rules: dict[str, Any]) -> None:
+        response = client.post("/api/admin/templates/SOP/versions", headers=as_user("dev.admin"), json={"rules": rules, "skeleton": template["skeleton"]})
+        assert response.status_code == 201, response.text
+
+    before = read_import(client, data)
+    post_rules({**template["rules"], "numbering": {"severity": "block", "steps": "plain"}})
+    try:
+        plain, again = read_import(client, data), read_reimport(client, ids, data)
+        repinned = [call(client, "PUT", f"/{view['id']}/layout", json={"layout": "sets_ko_en"}).json() for view in (plain, again)]
+    finally:
+        post_rules(template["rules"])
+
+    assert (list_notes(before), list_notes(plain), list_notes(again)) == (["1. → 4.1"], [], ["1. → 4.1"])
+    assert [list_notes(view) for view in repinned] == [[], ["1. → 4.1"]]

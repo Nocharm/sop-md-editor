@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 
 from app.word.types import ListNumber
 
-MAX_HEADING_DEPTH = 6  # 방언의 제목 단계 수(D4) — 더 깊은 조항은 번호로 시작하는 문단
+MAX_HEADING_DEPTH = 6  # 방언의 제목 단계 수(D4) — 더 깊은 조항은 그 아래의 단계(번호 목록)
 MAX_TITLE_CHARS = 60  # 손으로 친 한 마디 번호("5. …")가 장 제목일 수 있는 글자 수 — 넘으면 목록 문장으로 본다
 MAX_CHAPTER = 99  # 이보다 큰 첫 마디는 조항이 아니라 날짜 · 연도(2026.12.22)다
 MAX_LABELED_CHARS = 80  # "Appendix 1 …"이 부록 제목일 수 있는 글자 수

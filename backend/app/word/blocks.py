@@ -111,10 +111,11 @@ class Block:
     kind: str  # heading | para | table | figure | place(그림 · 도형이 있던 자리)
     lang: str = ""  # ko | en | ""(중립)
     pieces: list[Piece] = field(default_factory=list)  # heading · para
-    parts: tuple[int, ...] = ()  # 조항 번호 — 일곱 마디부터는 번호로 시작하는 문단으로 쓴다
+    parts: tuple[int, ...] = ()  # Word의 조항 번호 — 원문에는 적지 않는다. 일곱 마디부터는 여섯째 제목 아래의 단계로 쓴다(nest_deep_clauses)
     level: int = 0  # 제목 단계(1 ~ 6)
     marker: str = ""  # 목록 항목이면 "-" 또는 "1"
     value: int = 0  # 번호 목록의 번호
+    label: str = ""  # 조항 · 번호 목록에 Word가 보이던 번호 그대로("Chapter 1." · "①" · "A-1") — 앱이 센 번호와 견준다(renumbered.py)
     depth: int = 0  # 항목이면 제 깊이(1부터), 아니면 들어 있는 항목의 깊이(0 = 목록 밖)
     is_why: bool = False
     table: TableText | None = None
@@ -149,7 +150,6 @@ class Dropped:
 class Body:
     blocks: list[Block]
     dropped: list[Dropped]
-    restyled: list[str]  # 번호 모양을 바꾼 곳의 원래 모양 — "Chapter 1." · "2.0" · "A-1" · "①"
     table_kinds: Counter[str]
     findings: list[Finding]  # 붙일 블록이 없는 까닭 — 문서 끝에서 버린 머리 행 따위
 
@@ -201,7 +201,7 @@ def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_text
         lines[index].mark = None  # 첨부 목록의 한 줄 — 제목이 아니라 글이다
     assembler = _Assembler({id(lines[index]) for index in chain.clauses}, collector, frozenset(filter(None, map(_fold_title, head_texts))), everything)
     assembler.add_all(entries)
-    return Body(assembler.blocks, assembler.dropped, assembler.restyled, collector.table_kinds, assembler.pending)
+    return Body(assembler.blocks, assembler.dropped, collector.table_kinds, assembler.pending)
 
 
 def _iter_entries(entries: Sequence[_Entry]) -> Iterator[_Entry]:
@@ -930,7 +930,6 @@ class _Assembler:
         self.titles = frozenset(filter(None, (_fold_title(text) for entry in heads for text in (_read_labeled_text(entry), _read_rest(entry)))))
         self.blocks: list[Block] = []
         self.dropped: list[Dropped] = []
-        self.restyled: list[str] = []
         self.trackers: dict[int, _ListTracker] = {}
         self.last_parts: tuple[int, ...] = ()
         self.pending: list[Finding] = []  # 블록이 되지 않은 덩이의 까닭 — 다음 블록에 붙인다
@@ -962,7 +961,6 @@ class _Assembler:
             self.add_all(self.collector.read_data(group.grid, group.lang, group.scope))  # 번호 절반도 조항이 아니다 — 표 그대로
             return
         self.dropped.extend(group.dropped)
-        self.restyled.extend(item.text for item in group.dropped if not item.code)
         self.add_all(group.children)
 
     def _add_object(self, entry: _Entry) -> None:
@@ -1019,10 +1017,8 @@ class _Assembler:
             pieces = _join_pieces(pieces, make_pieces(title or EMPTY_TITLE))
             if not title:
                 entry.findings.append(Finding("title_missing", format_parts(mark.parts)))
-        if mark.source == "chapter" or mark.label.strip().removesuffix(".") != format_parts(mark.parts):
-            self.restyled.append(mark.label)
         self.last_parts, self.in_appendix = mark.parts, False
-        self._add_heading(entry, pieces, mark.parts, min(len(mark.parts), MAX_HEADING_DEPTH))
+        self._add_heading(entry, pieces, mark.parts, min(len(mark.parts), MAX_HEADING_DEPTH), mark.label)
 
     def _add_appendix(self, entry: _Entry, mark: NumberMark | None) -> None:
         """부록 제목 — 번호는 글로 둔다. 그 아래 번호는 1부터 다시 세므로 조항이 아니다."""
@@ -1030,16 +1026,14 @@ class _Assembler:
         has_label = mark is not None and mark.source != "typed" and not APPENDIX_RE.match(read_plain(entry.pieces))
         self._add_heading(entry, _add_label(entry.pieces, mark.label) if has_label and mark is not None else entry.pieces, (), 1)
 
-    def _add_heading(self, entry: _Entry, pieces: list[Piece], parts: tuple[int, ...], level: int) -> None:
+    def _add_heading(self, entry: _Entry, pieces: list[Piece], parts: tuple[int, ...], level: int, label: str = "") -> None:
         self.is_started = True
         self.trackers.pop(entry.scope, None)
-        self._append(Block("heading", entry.lang, pieces, parts, level), entry)
+        self._append(Block("heading", entry.lang, pieces, parts, level, label=label), entry)
 
     def _add_item(self, entry: _Entry, mark: NumberMark) -> None:
         block = Block("para", entry.lang, _cut_bullet(entry.pieces, mark) if mark.kind == "bullet" else _cut_number(entry.pieces, mark.length, entry.findings))
         self._place_item(block, entry, mark)
-        if mark.kind != "bullet" and mark.source != "letter" and mark.label != f"{block.value}.":
-            self.restyled.append(mark.label)
         if mark.kind == "clause" and _is_styled(entry, mark):
             entry.findings.append(Finding("clause_out_of_order", mark.label))
         self._append(block, entry)
@@ -1047,6 +1041,7 @@ class _Assembler:
     def _place_item(self, block: Block, entry: _Entry, mark: NumberMark) -> None:
         block.marker = "-" if mark.kind == "bullet" else "1"
         block.value = mark.parts[0] if mark.parts else 0
+        block.label = "" if mark.kind == "bullet" else mark.label
         block.list_key = (*mark.key, str(mark.level))
         block.depth = self._get_tracker(entry.scope).place(mark, block.marker, is_resumed=id(entry) in self.resumed)
 
@@ -1147,6 +1142,21 @@ def _nest(blocks: Sequence[Block], item: Block) -> None:
         is_outside = is_outside or block.scope != item.scope or (not block.marker and block.depth < item.depth)
         if is_outside:
             block.depth = min(block.depth + item.depth, MAX_LIST_DEPTH)
+
+
+def nest_deep_clauses(blocks: Sequence[Block]) -> None:
+    """일곱 마디부터의 조항은 제목이 될 수 없다(여섯 단계까지) — 앞 제목 아래의 단계로 겹치고, 다음 조항 전까지의 글 · 표 · 목록을 그 안에 둔다. 밖에 두면 단계의 겹이 끊긴다.
+
+    블록의 자리를 고쳐 쓴다 — nest_between_items는 조항에서 목록을 끊어 보므로 그 뒤에, 번호 항목 안의 Why를 보는 open_whys 앞에 줄기마다 부른다.
+    """
+    base = 0  # 지금 든 깊은 조항의 겹 — 여섯 마디까지의 조항 아래면 0
+    for block in blocks:
+        if block.kind == "heading":
+            base = max(len(block.parts) - MAX_HEADING_DEPTH, 0)
+            if base:
+                block.marker, block.value, block.depth = "1", block.parts[-1], base
+        elif base:
+            block.depth = min(block.depth + base, MAX_LIST_DEPTH)
 
 
 def open_whys(blocks: Sequence[Block]) -> None:

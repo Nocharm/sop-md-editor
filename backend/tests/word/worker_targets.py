@@ -17,9 +17,11 @@ def tiny_draft(text: str = "x") -> ImportDraft:
     return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=(("n", len(text)),))
 
 
-def echo_name(data: bytes, limits: WordLimits, *, file_name: str = "", layout: str | None = None, icons: dict[str, str] | None = None) -> ImportDraft:
-    """파일 이름 · 배치 · 아이콘 · 바이트 수가 한글 그대로 건너왔는지 보인다."""
-    return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=((f"{file_name}|{layout}|{sorted(icons or {})}|{len(data)}", 1),))
+def echo_name(
+    data: bytes, limits: WordLimits, *, file_name: str = "", layout: str | None = None, icons: dict[str, str] | None = None, steps: dict[str, str] | None = None
+) -> ImportDraft:
+    """파일 이름 · 배치 · 아이콘 · 종류마다의 번호 규칙 · 바이트 수가 한글 그대로 건너왔는지 보인다."""
+    return ImportDraft(layout="ko_only", layout_origin="read", sources=(), meta=(), report=(), images=(), icons=(), counts=((f"{file_name}|{layout}|{sorted(icons or {})}|{steps}|{len(data)}", 1),))
 
 
 def sleep_forever(data: bytes, limits: WordLimits, **_rest: object) -> NoReturn:

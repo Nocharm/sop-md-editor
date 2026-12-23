@@ -2,7 +2,8 @@
 
 "조용히 사라지지 않는다"를 지키는 마지막 문이다. 나무 읽기 · 블록 · 쓰기의 어느 걸음이 글을 떨어뜨려도 여기서 걸리도록, 블록이 아니라 다 쓴 원문을 되읽은 글과
 견준다. 같은 글이 두 번 나오면 두 번 다 있어야 한다. 일부러 버린 글은 까닭과 함께 받은 것(dropped)만 봐준다. 글뿐 아니라 Word가 찍던 자동 번호, 그림 · 아이콘의 수,
-각주도 여기서 견준다 — 이 셋은 raw_texts에 없어 나무에서 얻는다. 조항 번호는 원문에 없으니(앱이 센다) 쓰는 쪽이 적지 않았다고 넘긴 번호를 글 앞에 놓고 견준다.
+각주도 여기서 견준다 — 이 셋은 raw_texts에 없어 나무에서 얻는다. 조항 번호는 원문에 없으니(앱이 센다) 쓰는 쪽이 적지 않았다고 넘긴 번호를 글 앞에 놓고 견준다 — 앱이 센 번호가
+Word의 것과 다른지는 renumbered.py가 본다.
 """
 
 import re
@@ -47,6 +48,7 @@ REPORT_LEVELS: Mapping[str, str] = {
     "flow_guessed": MUST,  # 그 흐름도에서 짐작으로 이은 선 · 자리를 고른 글의 이름(count = 짐작 수)
     "flow_loose": MUST,  # 그 흐름도에서 상자에 잇지 못한 선(count = 선 수)
     "textbox_placed": MUST,  # 글상자의 글을 그 문단 뒤에 두었다
+    "clause_renumbered": MUST,  # 앱이 센 번호가 Word와 달라진 조항 — 같은 조항 아래 잇달아 달라진 것끼리 한 줄(글 = 첫 조항의 "5.3.4 → 5.3.3", count = 조항 수)
     "clause_out_of_order": MUST,  # 차례가 맞지 않아 조항으로 받지 않은 번호
     "value_not_clause": MUST,  # 단위가 붙거나 .0으로 끝나 조항으로 받지 않은 번호
     "chapter_unsure": MUST,  # 조항인지 앞 목록의 다음 항목(값)인지 번호만으로 가를 수 없던 줄 — 원문에는 한쪽으로 골라 두었다
@@ -67,7 +69,8 @@ REPORT_LEVELS: Mapping[str, str] = {
     "format_dropped": NOTE,  # 밑줄 · 글자색 · 쪽 나눔
     "tracked_accepted": NOTE,
     "letter_list_plain": NOTE,  # a. · 가. 항목 — 글자를 그대로 둔 문단
-    "number_restyled": NOTE,  # 번호 모양이 바뀐 곳 — Chapter 1. → 1, ① → 1., WI의 A → 1.
+    "number_restyled": NOTE,  # 값이 같은 조항과 번호 목록에서 번호의 꼴이 바뀐 곳 — Chapter 1. → 1, 1) → 5.3.1.1, WI의 A → 5.3.1.2
+    "number_added": NOTE,  # Word에서 번호가 없었는데 번호가 붙은 제목 — 부록 · WI의 부분 제목(count = 제목 수)
     "copied_to_both": NOTE,  # Word에 하나뿐이라 두 원문에 함께 넣은 표 · 그림 · 표지(count = 블록 수)
 }
 
@@ -85,8 +88,8 @@ class Unit:
 
 def list_units(tree: DocTree, numbers: Mapping[str, str]) -> list[Unit]:
     """되읽은 원문의 글 — 문서 차례대로. 빈 칸 · 캡션 없는 그림은 뺀다(번호가 붙은 것은 그 번호 때문에 남긴다). numbers는 표지 → 원문에 적지 않은 Word의 조항 번호로,
-    Word에 보이던 대로 글 앞에 놓는다."""
-    units = (unit if unit.block_id not in numbers else replace(unit, text=f"{numbers[unit.block_id]} {unit.text}") for unit in _iter_units(tree["blocks"], ""))
+    Word에 보이던 대로 글 앞에 놓는다 — 단계가 된 깊은 조항은 목록 표시 대신이다."""
+    units = (unit if unit.block_id not in numbers else replace(unit, text=f"{numbers[unit.block_id]} {unit.text}", label="") for unit in _iter_units(tree["blocks"], ""))
     return [unit for unit in units if unit.text.strip() or unit.label not in ("", "-")]
 
 

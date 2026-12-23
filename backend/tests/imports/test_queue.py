@@ -79,7 +79,7 @@ def test_a_cancelled_request_still_keeps_the_next_child_waiting(monkeypatch: pyt
     monkeypatch.setattr(reading, "QUEUE_SECONDS", 0.2)
 
     async def read() -> object:
-        return await reading.read_word(b"x", file_name="", layout=None, icons={})
+        return await reading.read_word(b"x", file_name="", layout=None, icons={}, steps={})
 
     async def run() -> None:
         first = asyncio.create_task(read())

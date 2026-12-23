@@ -328,6 +328,7 @@ def test_a_list_as_long_as_its_chapter_number_does_not_swallow_the_chapters_afte
 
         heads = [line for line in read_body(draft).split("\n") if line.startswith("#")]
         assert heads == [f"# {name}" for name in CHAPTERS], count
+        assert "clause_renumbered" not in list_codes(draft), count  # 장마다 Word의 번호로 읽었다 — 다르게 읽었으면 센 번호와 어긋난다
 
 
 def test_a_number_that_could_open_the_next_chapter_is_reported_when_it_stays_a_list() -> None:
@@ -668,7 +669,7 @@ def test_a_picture_in_a_merged_head_is_shown_once() -> None:
 def test_a_struck_number_cannot_stay_struck_and_is_reported() -> None:
     draft = convert(STEPS + table(2, row(cell(para(struck("7.1.1"))), "닦는다."), row("7.1.2", "말린다.")))
 
-    assert musts(draft) == [("strike_lost", "7.1.1")]
+    assert musts(draft) == [("clause_renumbered", "7 → 1"), ("strike_lost", "7.1.1")]
 
 
 def test_every_column_table_of_a_work_instruction_is_judged_by_shape() -> None:

@@ -32,7 +32,7 @@ def test_a_step_table_becomes_clauses_with_their_text_below() -> None:
     assert read_body(draft) == (
         "# 절차\n\n## 필터\n\n### 준비\n\n아래 순서로 한다.\n\n- 필터를 준비한다.\n\n### 설치\n\n필터를 끼운다."
     )
-    assert [(item.code, item.text) for item in draft.report] == [("step_head_dropped", "단위 업무 | 세부 업무 내용")]
+    assert [(item.code, item.text) for item in draft.report] == [("clause_renumbered", "7 → 1"), ("step_head_dropped", "단위 업무 | 세부 업무 내용")]
 
 
 CHECKS = order_nums(lists() + make_bullet(91, "Wingdings", 0xF0A8) + make_bullet(92, "Wingdings", 0xF0FE) + make_bullet(93, "Wingdings", 0xF0D8) + f.make_list(94, [("koreanCounting", "%1.")], [94]))
@@ -60,12 +60,12 @@ def test_a_korean_counting_number_stays_what_word_shows() -> None:
 
 
 def test_a_paragraph_word_does_not_show_leaves_no_line_and_no_number() -> None:
-    """장 번호만 넘기는 숨긴 제목 — "—"를 만들면 Word에 없는 조항이 생긴다. Word의 다음 번호는 그것까지 센 것(2.1)이고 앱의 것은 1.2다."""
+    """장 번호만 넘기는 숨긴 제목 — "—"를 만들면 Word에 없는 조항이 생긴다. Word의 다음 번호는 그것까지 센 것(2.1)이라 앱의 것(1.2)과 다르다고 알린다."""
     hidden = '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{}"/></w:numPr><w:rPr><w:vanish/></w:rPr></w:pPr>{}</w:p>'.format(CLAUSE, f.run("숨긴 장", "<w:vanish/>"))
     draft = convert_body(f.numbered("목적", CLAUSE) + f.numbered("첫 절", CLAUSE, 1) + hidden + f.numbered("둘째 장의 절", CLAUSE, 1))
 
     assert read_body(draft) == "# 목적\n\n## 첫 절\n\n## 둘째 장의 절"
-    assert list_codes(draft) == ["hidden_dropped"]
+    assert [(item.code, item.text) for item in draft.report] == [("clause_renumbered", "2.1 → 1.2"), ("hidden_dropped", "숨긴 장")]
 
 
 def test_a_turned_picture_is_reported() -> None:
@@ -79,7 +79,7 @@ def test_a_cell_with_only_a_number_takes_its_title_from_the_next_cell() -> None:
     draft = convert_body(CHAPTER + f.p("7.1 세척", "Heading2") + steps)
 
     assert read_body(draft).split("\n\n")[2:] == ["### 노즐을 씻는다.", "얼룩이 없어야 한다.", "### —", "- 밸브를 연다.\n- 압력을 본다."]
-    assert [(item.code, item.text) for item in draft.report] == [("title_missing", "7.1.2")]
+    assert [(item.code, item.text) for item in draft.report] == [("clause_renumbered", "7 → 1"), ("title_missing", "7.1.2")]
 
 
 def test_three_columns_stay_a_table_even_around_a_nested_table() -> None:
@@ -155,7 +155,7 @@ def test_letter_items_keep_their_letters() -> None:
     draft = convert_body(CHAPTER + f.numbered("전원", ALPHA) + f.numbered("압력", ALPHA) + f.p("가. 손으로 친 항목"))
 
     assert read_body(draft) == "# 절차\n\na. 전원\n\nb. 압력\n\n가. 손으로 친 항목"
-    assert [(item.code, item.count) for item in draft.report] == [("letter_list_plain", 3)]
+    assert [(item.code, item.count) for item in draft.report] == [("clause_renumbered", 1), ("letter_list_plain", 3)]
 
 
 def test_unstyled_chapters_numbered_by_a_plain_word_list_are_headings() -> None:
@@ -167,10 +167,16 @@ def test_unstyled_chapters_numbered_by_a_plain_word_list_are_headings() -> None:
     assert body == "# 목적\n\n방법을 정한다.\n\n# 범위\n\n시험실에 쓴다.\n\n# 절차\n\n아래와 같다."
 
 
-def test_deep_clauses_past_six_levels_are_paragraphs_with_their_number() -> None:
-    body = body_of("".join(cl(level, f.run(f"{level + 1}단")) for level in range(8)))
+def test_clauses_past_six_levels_are_steps_that_hold_what_follows_them() -> None:
+    """일곱 마디부터는 제목이 될 수 없다 — 여섯째 제목 아래의 단계로 겹치고, 다음 조항까지의 글 · 목록 · 표가 그 안에 있어야 번호가 이어진다."""
+    grid = table(2, row("항목", "값"), row("압력", "1 bar"))
+    deep = cl(6, f.run("7단")) + f.p("7단의 글이다.") + bl("장갑") + cl(7, f.run("8단")) + grid + cl(6, f.run("다시 7단")) + f.p("끝 글이다.")
+    draft = convert_body("".join(cl(level, f.run(f"{level + 1}단")) for level in range(6)) + deep + cl(0, f.run("다음 장")) + f.p("밖의 글이다."))
 
-    assert body.split("\n\n")[5:] == ["###### 6단", "1.1.1.1.1.1.1 7단", "1.1.1.1.1.1.1.1 8단"]
+    assert read_body(draft).split("\n\n", 5)[5] == (
+        "###### 6단\n\n1. 7단\n\n   7단의 글이다.\n\n   - 장갑\n   1. 8단\n\n      | 항목 | 값    |\n      | ---- | ----- |\n      | 압력 | 1 bar |\n\n2. 다시 7단\n\n   끝 글이다.\n\n# 다음 장\n\n밖의 글이다."
+    )
+    assert (list_issues(draft), list_codes(draft)) == ([], [])  # Word의 1.1.1.1.1.1.1과 같은 번호로 세어진다
 
 
 def test_a_why_line_inside_a_numbered_item_becomes_a_why_box() -> None:
@@ -273,7 +279,7 @@ def test_a_list_definition_that_is_missing_is_reported_not_guessed() -> None:
     draft = convert_body(CHAPTER + f.numbered("번호를 잃은 줄", 99))
 
     assert read_body(draft) == "# 절차\n\n번호를 잃은 줄"
-    assert list_codes(draft) == ["number_unresolved"]
+    assert list_codes(draft) == ["clause_renumbered", "number_unresolved"]
 
 
 def test_auto_numbered_clauses_and_bullets_inside_a_cell_keep_their_marks() -> None:

@@ -190,7 +190,7 @@ def test_the_cover_the_history_and_the_last_table_are_in_both_sources() -> None:
     assert pairs[1] == ("Rev | Change | 01 | New document",) * 2
     assert pairs[2] == ("1 목적", "1 Purpose")
     assert pairs[-2:] == [("3 Document Relationships",) * 2, ("Form | FRM-QA-0001 | SOP | SOP-QA-0004",) * 2]
-    assert [(item.code, item.level, item.count) for item in draft.report] == [("copied_to_both", "note", 4)]
+    assert [(item.code, item.level, item.count) for item in draft.report] == [("copied_to_both", "note", 4), ("number_added", "note", 1)]
 
 
 def test_each_set_keeps_its_own_part_titles() -> None:

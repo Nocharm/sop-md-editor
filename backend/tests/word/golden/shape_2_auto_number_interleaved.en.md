@@ -48,9 +48,8 @@ dept: ""
 
 ###### Release it. {#b-0017}
 
-3.1.1.2.1.1.1 Check the lamp. {#b-0018}
-
-3.1.1.2.1.1.1.1 Record the lamp color. {#b-0019}
+1. Check the lamp. {#b-0018}
+   1. Record the lamp color. {#b-0019}
 
 ## Inspection {#b-0020}
 

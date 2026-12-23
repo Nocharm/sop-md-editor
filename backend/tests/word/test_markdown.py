@@ -26,7 +26,7 @@ MARKUP = (
 
 def write(*blocks: Block, lang: str = "ko") -> Written:
     ids = itertools.count(1)
-    return write_source(META, [(f"b-{next(ids):04d}", block) for block in blocks], lang)
+    return write_source(META, [(f"b-{next(ids):04d}", block) for block in blocks], lang, steps="clause")
 
 
 def body_of(written: Written) -> str:
@@ -172,7 +172,7 @@ def test_long_cells_do_not_stretch_the_other_rows() -> None:
 def test_the_front_matter_keeps_quotes_colons_and_dashes() -> None:
     meta = {**META, "title": '저울: "사용" --- \\ # 1', "doc_no": "", "dept": "품질: 1팀"}
 
-    written = write_source(meta, [], "en")
+    written = write_source(meta, [], "en", steps="clause")
 
     front = parse_document(written.source).front_matter
     assert {name: front[name] for name in meta} == meta

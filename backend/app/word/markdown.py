@@ -4,7 +4,7 @@
 다시 쓴다(stage). 그래도 다르면 그 블록을 text_lost로 보고한다 — 번호 목록의 번호 · 제목 단계 · 표 모양과, 글자마다의 취소선 · 링크 주소도 함께 견준다(지운 글이
 살아 있는 글로, 산 글이 지운 글로 읽히면 뜻이 뒤집힌다). 굵게 · 기울임은 모양일 뿐이라 견주지 않는다.
 
-제목의 조항 번호는 원문에 적지 않는다(S9) — 앱이 센다. 적지 않은 Word의 번호는 Written.numbers로 돌려준다: 누락 대조가 본다.
+조항 번호는 원문에 적지 않는다(S9) — 앱이 센다. 적지 않은 Word의 번호는 Written.numbers로, 앱이 대신 보일 번호는 Written.shown으로 돌려준다: 누락 대조와 번호 대조가 본다.
 """
 
 import itertools
@@ -19,6 +19,7 @@ from urllib.parse import unquote
 from app.dialect import DocTree, GridCell, TableGrid, build_doc_tree, check_dialect, format_table, parse_document, validate_grid
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.mermaid import format_flowchart
+from app.dialect.numbers import StepNumbers, number_clauses
 from app.dialect.positions import iter_visible_runs, read_visible_text
 from app.dialect.tables import is_headless
 from app.word.blocks import Block, CellText, TableText
@@ -45,6 +46,7 @@ class Written:
     tree: DocTree  # source를 되읽은 나무 — 누락 대조가 이것을 본다
     findings: tuple[tuple[str, Finding], ...]  # (블록 표지, 까닭) — 되읽어 다른 블록 · 병합을 옮기지 못한 표
     numbers: Mapping[str, str]  # 표지 → 원문에 적지 않은 Word의 조항 번호("5.3.4")
+    shown: Mapping[str, str]  # 표지 → 화면에 붙는 번호 — 조항이 이어지는 것은 센 번호("5.3.3"), 그 밖의 번호 목록은 원문의 표시("2.")
 
 
 @dataclass(frozen=True)
@@ -59,14 +61,14 @@ class BlockReading:
     marks: Marks = ()
 
 
-def write_source(meta: Mapping[str, str], items: Sequence[tuple[str, Block]], lang: str) -> Written:
-    """(표지, 블록) 줄기 하나 → 원문. meta는 문서 머리 다섯 칸."""
+def write_source(meta: Mapping[str, str], items: Sequence[tuple[str, Block]], lang: str, *, steps: StepNumbers) -> Written:
+    """(표지, 블록) 줄기 하나 → 원문. meta는 문서 머리 다섯 칸, steps는 이 문서가 쓸 규칙의 번호 목록 번호 — 원문은 어느 쪽이든 같고 shown만 다르다."""
     stages: dict[str, int] = {block_id: FULL for block_id, _ in items}
     for _ in range(MAX_PASSES):
         writer = _SourceWriter(lang, stages)
         source = _write_front_matter(meta, lang) + writer.write(items)
         parsed = parse_document(source)
-        tree = build_doc_tree(parsed, steps=None)  # 글과 모양만 견준다 — 목록의 번호는 원문에 적은 표시로 본다
+        tree = build_doc_tree(parsed, steps=steps)
         broken = _find_broken(writer.readings, tree)
         for issue in check_dialect(parsed):
             if issue.severity == "block":
@@ -78,7 +80,9 @@ def write_source(meta: Mapping[str, str], items: Sequence[tuple[str, Block]], la
     texts = {block_id: writer.readings[block_id].text for block_id in sorted(broken) if block_id in writer.readings}
     lost = [(block_id, Finding("text_lost", text, len(text))) for block_id, text in texts.items() if text]
     lost.extend(("", Finding("text_lost", value, len(value))) for name, value in meta.items() if parsed.front_matter.get(name, "") != value)
-    return Written(source, tree, (*writer.findings, *lost), writer.numbers)
+    shown = {block_id: reading.marker for block_id, reading in writer.readings.items() if reading.marker not in ("", "-")}
+    shown.update((line.block_id, line.label) for line in number_clauses(parsed, steps=steps) if line.block_id is not None)
+    return Written(source, tree, (*writer.findings, *lost), writer.numbers, shown)
 
 
 def _write_front_matter(meta: Mapping[str, str], lang: str) -> str:
@@ -381,18 +385,17 @@ class _SourceWriter:
             return "para", [self._write_line([Piece("text", text)], stage)], text, ()
         number = format_parts(block.parts)
         is_heading = block.kind == "heading" and len(block.parts) <= MAX_HEADING_DEPTH
-        label = "" if not block.marker or stage < FLAT else f"{block.value}." if block.marker == "1" else "•"
-        if is_heading and number:
+        label = "" if is_heading or not block.marker or stage < FLAT else number or f"{block.value}." if block.marker == "1" else "•"
+        if number and not label:
             self.numbers[block_id] = number
-        lead = label or ("" if is_heading else number)
-        self._runs.append((lead, False, ""))
+        self._runs.append((label, False, ""))
         text = self._read_shown(block.pieces)
         body = self._write_line(block.pieces, stage, is_title=block.kind == "heading")
         if is_heading:
             level = max(1, min(block.level, MAX_HEADING_DEPTH))
             return f"heading{level}", [f"{'#' * level} {_escape_lead_number(body, level)}"], text, ()
-        if lead:
-            text, body = f"{lead} {text}", f"{lead} {body}"
+        if label:
+            text, body = f"{label} {text}", f"{label} {body}"
         return "para", [escape_line_start(body)], text, ()
 
     def _render_table(self, block_id: str, table: TableText, stage: int) -> tuple[str, list[str], str, Shape]:
