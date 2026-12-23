@@ -53,7 +53,7 @@ function SuspectLine({ item, onDismiss, isBusy }: SuspectLineProps) {
   const note = lang === "ko" ? suspect.note_ko || suspect.note_en : suspect.note_en || suspect.note_ko;
   return (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2">
-      <Icon name="ai" className="text-accent" />
+      <Icon name="eye" className="text-accent" />
       <span className="min-w-0 flex-1">{note || t("report.suspect-plain")}</span>
       {onDismiss ? (
         <Button size="sm" data-testid={`report-dismiss-${suspect.id}`} title={t("pairs.suspect.dismiss-hint")} disabled={isBusy} onClick={() => onDismiss(suspect.id)} className="print:hidden">

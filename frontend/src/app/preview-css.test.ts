@@ -86,7 +86,7 @@ describe("the mark of an unconfirmed AI draft", () => {
   }
 
   it.each(DRAFT_TAGS)("tags a draft %s with \"AI\"", (tag) => {
-    expect(readRules(previewCss, buildBlock(tag, {}))).toContain('content: "AI"');
+    expect(readRules(previewCss, buildBlock(tag, {}))).toContain('content: "Suggested"');
   });
 
   it("keeps the dashed line of a draft that is picked in a review, beside the line of the pick", () => {

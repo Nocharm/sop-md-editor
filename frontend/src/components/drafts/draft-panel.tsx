@@ -85,7 +85,7 @@ export function DraftPanel({ documentId, revisionId, item, texts, changed, failu
         ) : null}
         {status === "making" ? (
           <p role="status" className="flex items-center gap-2 text-sm text-ink-2">
-            <Icon name="ai" className="animate-pulse text-accent" />
+            <Icon name="translate" className="animate-pulse text-accent" />
             {t("drafts.making")}
           </p>
         ) : null}

@@ -67,7 +67,7 @@ def test_the_prompts_are_the_files_that_have_a_version() -> None:
     assert sorted(path.name for path in (APP / "ai" / "prompts").iterdir()) == ["check.md", "correct.md", "terms.md", "translate.md"] == sorted(f"{name}.md" for name in llm.PROMPT_VERSIONS)
 
 
-PROMPT_PRINTS = {("translate", 2): "2d8c23fb585b", ("check", 2): "4420ad7771de", ("correct", 1): "8c3ae8c45775", ("terms", 1): "a6a484dd8b01"}  # (파일, 판) → 글의 지문
+PROMPT_PRINTS = {("translate", 2): "2d8c23fb585b", ("check", 2): "4420ad7771de", ("correct", 2): "fbbab77223e9", ("terms", 1): "a6a484dd8b01"}  # (파일, 판) → 글의 지문
 
 
 def test_a_changed_prompt_gets_a_new_version() -> None:

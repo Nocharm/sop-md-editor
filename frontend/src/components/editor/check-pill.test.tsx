@@ -146,7 +146,7 @@ describe("CheckPill", () => {
     const drafts = [4, 9].map((line) => ({ ...makeIssue("ai_draft", "block", line), block_id: `b-line${line}` }));
     const { onOpenView } = await mountPill([...CHECKS, ...drafts]);
     await clickTestId("check-pill");
-    expect(readTestId("check-open-drafts")).toBe("Confirm 2 AI drafts");
+    expect(readTestId("check-open-drafts")).toBe("Confirm 2 suggested translations");
     await clickTestId("check-open-drafts");
     expect(onOpenView).toHaveBeenCalledExactlyOnceWith("drafts", "b-line4");
   });
@@ -181,7 +181,7 @@ describe("CheckPill — AI suspicions", () => {
     await mountPill([makeIssue("why_outside_list", "warn", 0), SUSPECT, { ...SUSPECT, line: 8 }]);
     expect(readTestId("check-count-block")).toBe("Blocking 0");
     expect(readTestId("check-count-warn")).toBe("Warnings 1");
-    expect(readTestId("check-count-suspect")).toBe("? Suspect 2");
+    expect(readTestId("check-count-suspect")).toBe("? Look again 2");
     expect(findTestId("check-pill").getAttribute("data-severity")).toBe("warn");
   });
 
@@ -199,7 +199,7 @@ describe("CheckPill — AI suspicions", () => {
     const handlers = await mountPill([SUSPECT, makeIssue("code_fence", "block", 2)]);
     await clickTestId("check-pill");
     expect(readTestId("check-item-0")).toContain("Blocking");
-    expect(readTestId("check-item-1")).toContain("Suspect");
+    expect(readTestId("check-item-1")).toContain("Look again");
     expect(readTestId("check-item-1")).toContain("Do not / 한다");
     expect(hasTestId("check-fix-1")).toBe(false); // 고칠 글이 없다 — 닫는 것은 짝 보기에서
     await clickTestId("check-open-pairs-1");

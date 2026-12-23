@@ -874,7 +874,7 @@ describe("SourceEditor — review rounds", () => {
     await clickTestId("round-save-draft");
     expect(listWrites(fetchMock)).toEqual(["POST /api/revisions/7/review/rounds"]);
     expect(hasTestId("round-dialog")).toBe(false);
-    expect(readTestId("editor-round-chip")).toBe("Review R2 draft");
+    expect(readTestId("editor-round-chip")).toBe("Review R2 not sent");
     expect(hasTestId("round-send")).toBe(true);
   });
 

@@ -587,8 +587,8 @@ describe("RevisionActions — what the AI translation check found when freezing"
   it("lets the person know about suspicions and pairs not seen, without stopping the freeze", async () => {
     const { fetchMock, handlers } = await askToFreeze(makeAiState([], { check: CHECK }));
     expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.ai-title"]);
-    expect(readTestId("freeze-ai-suspects")).toBe("Suspect pairs: 2");
-    expect(readTestId("freeze-ai-unseen")).toBe("Pairs AI has not looked at: 3");
+    expect(readTestId("freeze-ai-suspects")).toBe("Places to look at again: 2");
+    expect(readTestId("freeze-ai-unseen")).toBe("Paragraphs not checked: 3");
     expect(listCalls(fetchMock)).not.toContain(FREEZE);
     await clickTestId("freeze-open-threads-confirm");
     expect(listCalls(fetchMock)).toContain(FREEZE);
@@ -597,7 +597,7 @@ describe("RevisionActions — what the AI translation check found when freezing"
 
   it("leaves out a line whose number is zero, and tells only the suspicions when AI is off", async () => {
     await askToFreeze(makeAiState([], { is_on: false, check: CHECK }));
-    expect(readTestId("freeze-ai-suspects")).toBe("Suspect pairs: 2");
+    expect(readTestId("freeze-ai-suspects")).toBe("Places to look at again: 2");
     expect(hasTestId("freeze-ai-unseen")).toBe(false);
   });
 
@@ -610,7 +610,7 @@ describe("RevisionActions — what the AI translation check found when freezing"
   it("says it could not read the numbers, as it does for the comments, and still lets the person freeze", async () => {
     const { fetchMock, handlers } = await askToFreeze(null);
     expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.ai-unread-title"]);
-    expect(readTestId("freeze-ai-unread")).toBe("Could not read the numbers of the AI translation check. You can still confirm the revision.");
+    expect(readTestId("freeze-ai-unread")).toBe("Could not read the numbers of the translation check. You can still confirm the revision.");
     expect(listCalls(fetchMock)).not.toContain(FREEZE);
     await clickTestId("freeze-open-threads-confirm");
     expect(listCalls(fetchMock)).toContain(FREEZE);

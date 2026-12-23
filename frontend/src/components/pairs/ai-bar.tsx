@@ -96,7 +96,7 @@ export function AiBar({ state, stateError, run, view, settleFailure, dismissFail
                 {t("pairs.ai.to-confirm", { n: draftCount })}
               </Button>
               <Link href={draftsHref} data-testid="pairs-open-drafts" className={buttonClass("accent", "sm")}>
-                <Icon name="ai" />
+                <Icon name="translate" />
                 {t("report.open-drafts")}
               </Link>
             </span>
