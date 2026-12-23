@@ -64,6 +64,14 @@ describe("ReportHelpPanel", () => {
     expect([findTestId("report-fix-b-aaaa").dataset.state, onChanged.mock.calls.length]).toEqual(["solved", 1]);
   });
 
+  it("still names the clause once the correction has taken the problem off the report", async () => {
+    await mount({ [ASK]: () => json(200, HELP) });
+    await ask();
+    const again = await renderUi(<ReportHelpPanel documentId="3" revisionId={revision} report={{ groups: [] } as unknown as RevisionReport} writable={["en"]} onChanged={vi.fn()} />);
+    const card = again.querySelector<HTMLElement>('[data-testid="report-fix-b-aaaa"]');
+    expect([card?.dataset.state, card?.textContent?.includes("4.1.2 Wetting")]).toEqual(["solved", true]);
+  });
+
   it("says when the text changed in the meantime, and writes nothing more", async () => {
     await mount({ [ASK]: () => json(200, HELP), [SAVE]: () => json(200, { rows: [], changed: ["b-aaaa"], state: {} }) });
     await ask();
@@ -99,7 +107,7 @@ describe("ReportHelpPanel", () => {
   it("still has the answer after a visit to the editor", async () => {
     const { fetchMock } = await mount({ [ASK]: () => json(200, HELP) });
     await ask();
-    await renderUi(<ReportHelpPanel documentId="3" revisionId={revision} report={REPORT} writable={["en"]} onChanged={vi.fn()} />);
-    expect([listCalls(fetchMock).length, hasTestId("report-help-summary")]).toEqual([1, true]);
+    const again = await renderUi(<ReportHelpPanel documentId="3" revisionId={revision} report={REPORT} writable={["en"]} onChanged={vi.fn()} />);
+    expect([listCalls(fetchMock).length, again.querySelector('[data-testid="report-help-summary"]') !== null]).toEqual([1, true]);
   });
 });

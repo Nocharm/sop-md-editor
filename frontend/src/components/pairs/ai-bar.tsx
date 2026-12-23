@@ -70,10 +70,13 @@ export function AiBar({ state, stateError, run, view, settleFailure, dismissFail
   const isStateUnread = state === null && Boolean(stateError);
   const isEmpty = !hasPlan && draftCount === 0 && run === null && changedIds.length === 0 && settleFailure === null && dismissFailure === null && !isStateUnread && !hasSummary;
 
+  const hasButtons = hasPlan || draftCount > 0;
+  const label = isEmpty ? null : <span className="text-xs font-semibold text-ink-3">{t("pairs.ai.label")}</span>;
+
   return (
     <div data-testid="pairs-ai" role="group" aria-label={t("pairs.ai.label")} className={isEmpty ? "" : "flex flex-col gap-1 border-b border-line py-1.5 pr-3 pl-4 text-sm"}>
       <div className="flex flex-wrap items-center gap-2">
-        {isEmpty ? null : <span className="text-xs font-semibold text-ink-3">{t("pairs.ai.label")}</span>}
+        {hasButtons ? label : null}
         {plans.map(({ lang, plan }) =>
           plan ? (
             <Button key={lang} size="sm" data-testid={`pairs-ai-draft-${lang}`} disabled={isRunning} onClick={() => onStart(plan)}>
@@ -101,6 +104,7 @@ export function AiBar({ state, stateError, run, view, settleFailure, dismissFail
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {hasButtons ? null : label}
         <p role="status" data-testid="pairs-ai-progress">
           {run ? describeRun(run, state, t) : null}
         </p>
