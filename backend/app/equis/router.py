@@ -13,6 +13,8 @@ from app.settings import settings
 
 router = APIRouter(prefix="/api/equis", tags=["equis"])
 
+FIRST_REV = "1.0"  # EQUIS에 없는 번호 — 처음 만드는 문서로 본다(설계 S21)
+
 
 @router.get("/lookup", response_model=EquisLookupOut)
 async def look_up_number(number: str = Query(), fresh: bool = Query(False), _: str = Depends(get_current_user)) -> EquisLookupOut | None:
@@ -25,5 +27,8 @@ async def look_up_number(number: str = Query(), fresh: bool = Query(False), _: s
     info = build_equis_info(wanted, {wanted: await lookup_now(wanted, fresh=fresh)})
     if info is None:
         return None
-    next_rev = suggest_next_rev(info.current.version) if info.current is not None else ""
+    if info.state == "not_found":
+        next_rev = FIRST_REV
+    else:
+        next_rev = suggest_next_rev(info.current.version) if info.current is not None else ""
     return EquisLookupOut(**info.model_dump(), next_rev=next_rev or None)

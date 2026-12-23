@@ -76,15 +76,15 @@ def test_a_two_language_word_file_becomes_one_document_with_two_paired_sources(c
     assert [(icon["count"], icon["choice"]) for icon in view["icons"]] == [(2, None)] and view["images_pending"] == 0
     assert view["checks"]["ko"]["block"] == view["checks"]["en"]["block"] == 0
 
-    ids = create_document(client, view, title="합성 저울 사용", dept="QA")
+    ids = create_document(client, view, title="합성 저울 사용", dept="QA", doc_no="SOP-QA-7101-A")
 
     sources = {lang: get_source(client, ids, "qa.member", lang) for lang in ("ko", "en")}
     trees = {lang: build_doc_tree(parse_document(item["source"]), steps="clause") for lang, item in sources.items()}
     assert {item["author_login"] for item in sources.values()} == {"qa.member"} and all(item["version"] == 1 for item in sources.values())
-    assert trees["ko"]["meta"] == {"doc_no": "SOP-QA-7101", "title": "합성 저울 사용", "type": "SOP", "lang": "ko", "rev": "3.0", "dept": "QA"}
+    assert trees["ko"]["meta"] == {"doc_no": "SOP-QA-7101-A", "title": "합성 저울 사용", "type": "SOP", "lang": "ko", "rev": "3.0", "dept": "QA"}
     assert [block.id for block in parse_document(sources["ko"]["source"]).blocks] == [block.id for block in parse_document(sources["en"]["source"]).blocks]
     document = client.get(f"/api/documents/{ids.document_id}", headers=as_user("prod.member")).json()
-    assert (document["doc_no"], document["title"], document["kind"], document["created_by"]) == ("SOP-QA-7101", "합성 저울 사용", "SOP", "qa.member")
+    assert (document["doc_no"], document["title"], document["kind"], document["created_by"]) == ("SOP-QA-7101-A", "합성 저울 사용", "SOP", "qa.member")
     assert [snapshot["reason"] for snapshot in list_snapshots(client, ids)] == ["created"]
     [event] = list_events(client, ids)
     assert (event["kind"], event["payload"]) == ("import", {"import_id": view["id"], "layout": "sets_ko_en", "langs": ["en", "ko"]})
@@ -173,7 +173,7 @@ def test_the_head_a_person_types_reaches_the_source_whole(client: TestClient) ->
 
 def test_the_language_shown_in_the_list_is_the_one_picked(client: TestClient) -> None:
     view = read_import(client, build_two_language_docx())
-    body = build_create_body(view, created_lang="en")
+    body = build_create_body(view, created_lang="en", doc_no="SOP-QA-7101-B")
     body["head"]["en"]["title"], body["head"]["ko"]["title"] = "Balance use", "저울 사용"
 
     created = call(client, "POST", f"/{view['id']}/document", json=body).json()
@@ -336,7 +336,7 @@ def test_looking_while_the_document_is_being_made_answers_with_the_document(clie
             seen, gone = [await service.load_import(viewer, view["id"], "qa.member") for view in (made, thrown)]
             previewed = await service.load_import(reader, made["id"], "qa.member")
             await service.create_document(
-                other, import_id=made["id"], actor="qa.member", kind="SOP", dept_code=None, created_lang="ko", layout=made["layout"], head={}
+                other, import_id=made["id"], actor="qa.member", kind="SOP", dept_code=None, created_lang="ko", layout=made["layout"], head={"ko": {"doc_no": "SOP-QA-7101-C"}}
             )
             await service.delete_import(other, import_id=thrown["id"], actor="qa.member")
             shown = await load_import_out(viewer, seen)

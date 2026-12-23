@@ -1,4 +1,5 @@
 // 들여오기 미리보기 화면 시험 — 배치 바꾸기 · 보고 누르기 · 아이콘 네 갈래 · 바꿀 그림(그리개는 가짜) · 만들기 · 답이 끊긴 때 · 버리기 · 수만 복사. 서버는 가짜 API 표다.
+import { act } from "react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -350,6 +351,23 @@ describe("ImportScreen — create and discard", () => {
     expect(body.head.ko).toEqual({ doc_no: "SOP-QA-0001", title: "고친 제목", rev: "3", dept: "Quality Assurance" });
     expect(Object.keys(body.head).sort()).toEqual(["en", "ko"]);
     expect(router.push).toHaveBeenCalledWith("/documents/5/revisions/6");
+  });
+
+  it("does not make a second document with the number, and says where the first one is", async () => {
+    const owner = { id: 9, doc_no: "SOP-QA-0001", title: "Older", kind: "SOP", dept_code: null, revision: { id: 9, seq: 1, state: "published", rev: "2", authors: [], updated_at: "2026-12-01T01:00:00+09:00" } };
+    const { routes } = fill(makeImportView());
+    stubApi({ ...routes, "GET /api/documents/by-number?doc_no=SOP-QA-0001": () => json(200, owner), "GET /api/documents/by-number?doc_no=SOP-QA-0002": () => json(200, null) });
+    await renderUi(<ImportScreen importId={1} />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+    await settle();
+    expect(readTestId("number-taken")).toContain("OlderPublished");
+    expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(true);
+
+    await changeValue("import-meta-ko-doc_no", "SOP-QA-0002");
+    expect(hasTestId("number-taken")).toBe(false);
+    expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("guesses the type from what was read and shows where each value was read from", async () => {

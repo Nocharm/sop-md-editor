@@ -112,6 +112,8 @@ def build_create_body(view: Mapping[str, Any], *, created_lang: str | None = Non
 
 
 def post_document(client: TestClient, view: Mapping[str, Any], login_id: str = "qa.member", **options: Any) -> httpx2.Response:
+    """문서 번호는 부를 때마다 새것 — 시험들이 DB를 나눠 쓰고, 이미 있는 번호로는 만들 수 없다. 읽은 번호 그대로 만들려면 doc_no를 준다."""
+    options = {"doc_no": f"SOP-IMP-{next(_seeds):05d}", **options}
     return call(client, "POST", f"/{view['id']}/document", login_id, json=build_create_body(view, **options))
 
 
@@ -126,9 +128,9 @@ def refuse_code(response: httpx2.Response) -> tuple[int, dict[str, Any]]:
 
 
 def make_imported(client: TestClient, data: bytes | None = None, login_id: str = "qa.member", **options: Any) -> tuple[dict[str, Any], DocIds]:
-    """들여와 만든 문서 하나 — 얼릴 수 있게 문서 번호는 하나뿐이다(DB를 나눠 쓴다). options는 만들기 본문의 것(번호 밖의 머리 칸 · created_lang …)."""
+    """들여와 만든 문서 하나. options는 만들기 본문의 것(머리 칸 · created_lang …)."""
     view = read_import(client, data or build_two_language_docx(), login_id)
-    return view, create_document(client, view, login_id=login_id, **{"doc_no": f"SOP-IMP-{next(_seeds):05d}", **options})
+    return view, create_document(client, view, login_id=login_id, **options)
 
 
 def get_revision(client: TestClient, ids: DocIds, login_id: str = "qa.member") -> dict[str, Any]:

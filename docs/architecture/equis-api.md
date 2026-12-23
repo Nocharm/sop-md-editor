@@ -3,7 +3,7 @@
 backend(`app/equis/`)와 화면이 함께 보는 계약. 결정은 설계 §15 S5 — 문서 번호로 문서 정보(제목 · 부서 · 버전 · 상태 · 날짜)만 읽고, 내용은 가져오지 않으며, EQUIS에 쓰지 않는다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
 
 - **화면을 여는 것은 묻는 일이 아니다.** 문서 목록 · 문서 · 판의 응답은 서버가 받아 둔 결과만 싣는다 — EQUIS가 느리거나 죽어도 목록 · 저장 · 확정 · 발행은 그대로다. 새 결과는 서버의 고리(5분마다)와 사람이 부르는 `GET /api/equis/lookup`이 가져온다.
-- **읽는 곳은 EQUIS가 아니라 사내 데이터 창고(EDW)의 사본이다** — EQUIS 화면보다 늦을 수 있고, `fresh=true`로 물어도 그보다 새것은 오지 않는다. 방금 승인된 문서는 창고에 실린 뒤에야 바뀐다(싣는 주기는 회사에서 확인한다).
+- **읽는 곳은 EQUIS가 아니라 사내 데이터 창고(EDW)의 사본이다** — EQUIS 화면보다 늦을 수 있고, `fresh=true`로 물어도 그보다 새것은 오지 않는다. 방금 승인된 문서는 창고에 실린 뒤에야 바뀐다 — **이틀까지 걸릴 수 있다**(사용자 확인 2026-12-24). 화면은 기다리는 자리마다 그렇게 알린다.
 - **EQUIS가 답하지 않는 것은 오류가 아니다** — 200과 `state: "unavailable"`, 앞에 받은 값이 있으면 그것까지.
 - 판정(현행 · 다음 · 폐기 · 이 판이 어느 버전인가)은 모두 서버(`app/equis/rules.py`)가 하고 화면은 온 값을 그린다. 버전과 상태 글자는 EQUIS가 적은 그대로다("5.0" · "In Review") — 옮기지 않는다.
 - 시각은 ISO 8601(KST), 날짜는 `YYYY-MM-DD`(EQUIS의 `_KST` 칸에 적힌 날짜 그대로).
@@ -24,7 +24,7 @@ interface EquisInfo {
   checked_at: string | null;   // EQUIS가 마지막으로 답한 때
 }
 
-// GET /api/equis/lookup의 답 — 현행 다음 개정의 번호 제안("4.0" → "5.0")까지. 현행이 없으면 null
+// GET /api/equis/lookup의 답 — 처음 Rev.로 쓸 번호의 제안까지: 현행 다음 개정("4.0" → "5.0"), EQUIS에 없는 번호면 "1.0", 그 밖은 null
 type EquisLookup = EquisInfo & { next_rev: string | null };
 
 interface EquisMatch {
@@ -38,6 +38,7 @@ interface EquisMatch {
 // 문서 API의 응답에 더한 칸(GET /api/documents · /api/documents/{id} · /api/revisions/{id}, 판을 바꾸는 요청의 답도)
 // DocumentRowOut.equis · DocumentOut.equis · RevisionOut.equis: EquisInfo | null — 조회가 꺼졌거나 문서에 물을 번호가 없으면 null
 // RevisionOut.equis_match: EquisMatch | null
+// GET /api/me: is_equis_on(조회가 켜졌나 — 꺼진 서버에서는 조회 단추가 없다) · equis_url(EQUIS 첫 화면 — 링크 앞부분이 없으면 null)
 ```
 
 - `state`

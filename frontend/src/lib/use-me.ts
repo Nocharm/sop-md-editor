@@ -12,6 +12,8 @@ export interface Me {
   department: string;
   is_sysadmin: boolean;
   auth_mode: "dev" | "keycloak";
+  is_equis_on?: boolean; // EQUIS 조회가 켜진 서버인가
+  equis_url?: string | null; // EQUIS 첫 화면
 }
 
 interface MeState {

@@ -91,6 +91,7 @@ describe("tokens.css contrast (WCAG 4.5:1 for text)", () => {
   it.each([
     ["--danger-ink", "--diff-del-bg"],
     ["--status-published-ink", "--diff-ins-bg"],
+    ["--danger-ink", "--danger-bg"],
   ])("%s on %s is at least 4.5:1", (ink, background) => {
     expect(measureContrast(root[ink], root[background])).toBeGreaterThanOrEqual(4.5);
   });

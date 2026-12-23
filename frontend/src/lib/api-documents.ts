@@ -38,7 +38,7 @@ export interface EquisInfo {
   checked_at: string | null;
 }
 
-/** 번호로 물은 답 — 현행 다음 개정의 번호 제안까지(현행이 없으면 null) */
+/** 번호로 물은 답 — 처음 Rev.로 쓸 번호의 제안까지: 현행 다음 개정, EQUIS에 없는 번호면 1.0, 그 밖은 null */
 export interface EquisLookup extends EquisInfo {
   next_rev: string | null;
 }
@@ -250,6 +250,11 @@ export function listDocuments(params: { q?: string; kind?: string } = {}): Promi
   const queryText = query.toString(); // URLSearchParams.size는 새 API라 오래된 브라우저에서 질의를 조용히 버린다
   const suffix = queryText ? `?${queryText}` : "";
   return apiFetch<DocumentRow[]>(`/api/documents${suffix}`);
+}
+
+/** 이 번호를 쓰는 문서 — 앞뒤 빈칸 · 대소문자는 서버가 접어 본다. 없으면 null */
+export function getDocumentByNumber(docNo: string): Promise<DocumentRow | null> {
+  return apiFetch<DocumentRow | null>(`/api/documents/by-number?${new URLSearchParams({ doc_no: docNo }).toString()}`);
 }
 
 export function listTodos(): Promise<Todo[]> {

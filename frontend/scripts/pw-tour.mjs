@@ -652,6 +652,7 @@ async function tourStart() {
   await openDialog();
   await byId(page, "new-doc-kind-SOP").click();
   await byId(page, "new-doc-no").fill("SOP-QA-0052"); // EQUIS에는 있고 이 앱에는 없는 번호
+  await byId(page, "new-doc-look-up").click(); // 누를 때만 EQUIS에 묻는다
   await byId(page, "new-doc-equis-use").click(); // 제목 · 부서 · Rev.가 채워진다
   await byId(page, "new-doc-equis-rev").waitFor();
   await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-no"), byId(page, "new-doc-equis"), byId(page, "new-doc-preview")], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), byId(page, "new-doc-preview")] });

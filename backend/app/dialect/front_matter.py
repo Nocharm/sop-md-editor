@@ -22,6 +22,13 @@ def read_front_matter(text: str) -> tuple[dict[str, str], Issue | None]:
 
 
 FENCE_LINE = "---"
+_HEAD_RE = re.compile(r"---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
+
+
+def read_head(source: str) -> dict[str, str]:
+    """원문 맨 위 머리의 칸들 — 글 전체를 해석하지 않고 머리만 읽는다. 머리가 없거나 못 읽으면 빈 것."""
+    found = _HEAD_RE.match(source)
+    return read_front_matter(found[1])[0] if found else {}
 
 
 def set_front_matter_value(source: str, key: str, value: str) -> str:

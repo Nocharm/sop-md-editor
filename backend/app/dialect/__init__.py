@@ -2,7 +2,7 @@
 
 from app.dialect.check import check_dialect
 from app.dialect.draft_marks import restore_draft_marks
-from app.dialect.front_matter import read_front_matter, set_front_matter_value
+from app.dialect.front_matter import read_front_matter, read_head, set_front_matter_value
 from app.dialect.html import render_html
 from app.dialect.inline_icons import ICON_KEY_PATTERN
 from app.dialect.labels import CONTAINER_LABELS
@@ -81,6 +81,7 @@ __all__ = [
     "normalize_source",
     "parse_document",
     "read_front_matter",
+    "read_head",
     "read_table_grid",
     "remove_draft_marks",
     "render_html",

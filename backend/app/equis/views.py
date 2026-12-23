@@ -47,6 +47,12 @@ def build_equis_match(doc_no: str | None, rev: str | None, lookups: Mapping[str,
     return EquisMatchOut(state=found.state, version=fact.version, status=fact.status, approved_on=fact.approved_on, effective_on=fact.effective_on)
 
 
+def build_home_url() -> str | None:
+    """EQUIS의 첫 화면 — 아직 등록하지 않은 문서는 문서 링크가 없어 여기서 연다. 링크 앞부분이 없으면 None."""
+    base = settings.read_equis_doc_url_base()
+    return f"{base}/ui/" if base else None
+
+
 def _build_document_url(facts: DocFacts) -> str | None:
     base = settings.read_equis_doc_url_base()
     return f"{base}/ui/#doc_info/{quote(facts.doc_id, safe='')}" if base else None
