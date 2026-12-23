@@ -279,7 +279,7 @@ async function makeArt() {
 
 // ---------- 찍기 ----------
 
-const BUSY_WORDS = ["불러오는 중", "그리는 중", "읽는 중입니다", "저장 중", "저장 안 됨", "만드는 중", "처리 중", "바꾸는 중", "올리는 중", "받는 중"];
+const BUSY_WORDS = ["불러오는 중", "그리는 중", "읽는 중입니다", "저장 중", "저장 안 됨", "만드는 중", "처리 중", "변환 중", "업로드 중", "업로드하는 중", "다운로드 중"];
 const SETTLE_MS = 350; // 마지막 그림 · 굴림이 자리 잡는 시간
 
 // 화면에 남은 읽는 중 표시 · 덜 그린 그림 — 없으면 빈 글
@@ -691,7 +691,7 @@ async function tourCompare() {
   await byId(page, "import-check-toggle").click();
   await byId(page, "import-check-list").waitFor();
   const items = page.locator('[data-testid^="import-check-mark-"]');
-  const must = Number(/(\d+)개 가운데/.exec(await byId(page, "import-check-progress").innerText())[1]);
+  const must = Number(/(\d+)개 중/.exec(await byId(page, "import-check-progress").innerText())[1]);
   await byId(page, "import-check-go-3").click();
   for (let index = 0; index < must - 2; index += 1) await items.nth(index).check();
   await page.waitForTimeout(900);
@@ -777,7 +777,7 @@ async function tourWrite() {
   // 검사 알약 → 번호 다시 매기기
   await showLine(page, "## 5.3 세척", 6);
   await openChecks(page);
-  await shoot(page, "write-check", { marks: [byId(page, "check-pill"), findCheck(page, "차례가 맞지 않는 번호"), byId(page, "renumber-run")], part: [byId(page, "renumber-run"), byId(page, "check-panel"), byId(page, "check-pill")] });
+  await shoot(page, "write-check", { marks: [byId(page, "check-pill"), findCheck(page, "순서가 맞지 않는 번호"), byId(page, "renumber-run")], part: [byId(page, "renumber-run"), byId(page, "check-panel"), byId(page, "check-pill")] });
   await page.keyboard.press("Escape");
   await byId(page, "renumber-run").click();
   await waitSaved(page);
@@ -861,7 +861,7 @@ async function showPairRow(page, index, gap = 220) {
 }
 
 async function waitAiRun(page) {
-  await page.waitForFunction(() => /끝났습니다/.test(document.querySelector('[data-testid="pairs-ai-progress"]')?.textContent ?? ""), undefined, { timeout: 60_000 });
+  await page.waitForFunction(() => /완료/.test(document.querySelector('[data-testid="pairs-ai-progress"]')?.textContent ?? ""), undefined, { timeout: 60_000 });
   assert(unknownTexts.size === 0, "the tour's translations lack: " + [...unknownTexts].join(" | "));
   assert((await byId(page, "pairs-ai-failed").count()) === 0 && (await byId(page, "pairs-ai-error").count()) === 0, "an AI run left something undone");
 }
@@ -881,7 +881,7 @@ async function tourLangs() {
   await byId(page, "editor-source").locator(".cm-scroller").evaluate((element) => (element.scrollTop += 2)); // 한 번 굴리면 미리보기가 따라온다
   await shoot(page, "langs-switch", { marks: [byId(page, "lang-tabs"), findLine(page, "within 30 minutes"), byId(page, "preview-pane").getByText("within 30 minutes").first()], part: [byId(page, "lang-tabs"), ...panes] });
   await openChecks(page);
-  await shoot(page, "langs-missing", { marks: [byId(page, "check-pill"), findCheck(page, "이 언어에 없는 블록"), byId(page, "check-panel").locator('[data-testid^="check-fix-"]').first()], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
+  await shoot(page, "langs-missing", { marks: [byId(page, "check-pill"), findCheck(page, "에만 있는 문단입니다"), byId(page, "check-panel").locator('[data-testid^="check-fix-"]').first()], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
   await page.keyboard.press("Escape");
   await openPairs(page);
   const isNumberRow = async () => /맞지 않는 숫자/.test((await page.locator('[data-testid^="pairs-row-"][data-selected="true"]').allInnerTexts()).join(" "));
@@ -1061,7 +1061,7 @@ async function tourReview() {
   await showLine(page, "## 5.3 세척", 6);
   await shoot(page, "review-accepted", { marks: [findLine(page, "80 ℃ 세척액을"), byId(page, "review-action-unaccept-" + suggestion)], part: [byId(page, "editor-source"), byId(page, "review-panel")] });
 
-  // 의견은 글로 고치고 "반영함"
+  // 의견은 글로 고치고 "반영 완료"
   await putCursor(page, "기준에 들 때까지 헹군다");
   await pasteText(page, "\n\n세 번 헹궈도 기준에 들지 않으면 품질 부서에 알린다.");
   await waitSaved(page);
@@ -1070,7 +1070,7 @@ async function tourReview() {
   await byId(page, "review-action-apply-" + comment).click();
   await waitAttribute(page, "review-card-" + comment, "data-state", "resolved");
 
-  // 영어에는 "따라 고칠 것"이 열린다
+  // 영어에는 "함께 수정할 항목"이 열린다
   await openEditor(page, story.revId, "en");
   await showLine(page, "## 5.3 Cleaning", 6);
   await byId(page, "editor-side-threads").click();
@@ -1200,10 +1200,10 @@ async function tourPublish() {
   await page.goto(BASE_URL + "/documents/" + story.docId);
   await byId(page, "revision-list").waitFor();
   await shoot(page, "revisions", { marks: [byId(page, "revision-row-" + story.nextRevId), byId(page, "revision-row-" + story.revId)], part: [byId(page, "revision-list")] });
-  // 앞 판과의 비교 — 화면에 있는 길은 기록의 "만듦"(새 판을 열 때 베낀 앞 판의 글) 줄뿐이다
+  // 앞 판과의 비교 — 화면에 있는 길은 이력의 "생성"(새 판을 열 때 베낀 앞 판의 글) 줄뿐이다
   await openEditor(page, story.nextRevId);
   await byId(page, "history-toggle").click();
-  const opened = page.locator('[data-testid^="history-snapshot-"]', { hasText: "만듦" }).last();
+  const opened = page.locator('[data-testid^="history-snapshot-"]', { hasText: "생성" }).last();
   await opened.waitFor();
   const toCompare = opened.locator('[data-testid^="history-compare-"]');
   await shoot(page, "next-history", { marks: [byId(page, "history-toggle"), toCompare], part: [byId(page, "history-toggle"), byId(page, "history-panel")] });
@@ -1274,7 +1274,6 @@ async function tourAdmin() {
   await byId(page, "ai-test-result-0").getByText("ok").waitFor();
   await waitCalm(page);
   await shoot(page, "admin-ai", { marks: [byId(page, "ai-test-run-0"), byId(page, "ai-copy")], part: [byId(page, "admin-ai")] });
-  await shoot(page, "found-ai-note", { part: [page.getByText("회사에서 복사해 이 저장소로")], pad: { left: 24, top: 60, right: -120, bottom: 46 } });
 }
 
 // ---------- 차례 ----------

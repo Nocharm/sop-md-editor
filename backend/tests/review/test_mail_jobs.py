@@ -136,8 +136,8 @@ def test_a_request_goes_to_each_reviewer_and_marks_requested_at(client: TestClie
     first = mails[0]
     assert (first.state, first.to_address) == ("queued", f"{first.to_login}@mail.test")
     assert first.dedupe_key is None
-    assert first.subject.startswith("[SOP] 검토 부탁 · Review request: 원료 칭량")
-    assert "품질담당 님이 검토를 부탁했습니다." in first.body and "6.2절 위주로 봐 주세요." in first.body
+    assert first.subject.startswith("[SOP] 검토 요청 · Review request: 원료 칭량")
+    assert "품질담당 님이 검토를 요청했습니다." in first.body and "6.2절 위주로 봐 주세요." in first.body
     assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}/review\n" in first.body  # lang 없이
     assert "QA Member asked you to review this document." in first.body
     assert all(requested is not None for requested in read_requested(client, opened["id"]).values())
@@ -217,7 +217,7 @@ def test_the_digest_waits_for_the_window_and_goes_once(client: TestClient, mail_
     (mail,) = list_mails(client, ids, kind="review_digest")
     assert mail.to_login == AUTHOR
     assert mail.subject.startswith("[SOP] 새 의견 1 (1 new): 원료 칭량")
-    assert '생산담당 — "섞는다": 닦는 방법을 적어 주세요' in mail.body
+    assert '생산담당 - "섞는다": 닦는 방법을 적어 주세요' in mail.body
     assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}?lang=ko" in mail.body  # 작성자는 편집 화면
     assert "1 new comment" in mail.body
     assert all(notice.sent_at is not None for notice in list_notices(client))
@@ -267,7 +267,7 @@ def test_a_reviewer_is_linked_to_the_review_screen(client: TestClient, mail_on: 
 
     (mail,) = list_mails(client, ids, kind="review_digest", to=REVIEWER)
     assert mail.subject.startswith("[SOP] 답글 1 (1 reply): ")
-    assert "품질담당 — 답글: 적겠습니다" in mail.body
+    assert "품질담당 - 답글: 적겠습니다" in mail.body
     assert f"/documents/{ids.document_id}/revisions/{ids.revision_id}/review?lang=ko" in mail.body
 
 
@@ -552,7 +552,7 @@ def test_a_due_date_pulled_in_after_its_time_is_told_at_once_and_only_once(clien
         run_job(client, mail_jobs.send_review_due_mails)
 
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 마감 변경, ") and "마감이 바뀌었습니다" in mail.body
+    assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 마감 변경, ") and "마감이 변경되었습니다" in mail.body
 
 
 def test_a_due_date_changed_before_its_time_waits_for_the_loop(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -612,6 +612,6 @@ def test_an_undo_task_is_mailed_apart_from_a_follow_up(client: TestClient, mail_
     run_job(client, mail_jobs.send_review_digests)
 
     (mail,) = list_mails(client, ids, kind="review_digest", to=OTHER)
-    assert "따라 고칠 것 1 · 되돌릴 일 1 (1 follow-up, 1 to undo)" in mail.subject
-    assert "품질담당 — 따라 고칠 것:" in mail.body and '품질담당 — 되돌릴 일(이미 따라 고쳤으면 되돌리세요): "±0.5%" → "±0.3%"' in mail.body
+    assert "함께 수정할 항목 1 · 되돌릴 항목 1 (1 follow-up, 1 to undo)" in mail.subject
+    assert "품질담당 - 함께 수정할 항목:" in mail.body and '품질담당 - 되돌릴 항목(이미 수정했다면 되돌리세요): "±0.5%" → "±0.3%"' in mail.body
     assert "1 follow-up and 1 to undo" in mail.body

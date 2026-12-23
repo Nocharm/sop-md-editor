@@ -65,7 +65,7 @@ class DigestLine:
     suggestion_text: str | None
     body: str | None  # 그 알림의 글(새 의견 · 답글의 글, 거절 · 닫음의 까닭) — 없으면 None
     is_applied: bool = False
-    is_undone: bool = False  # 따라 고칠 것 가운데 "이미 따라 고쳤으면 되돌리세요"(원래 의견의 받기가 취소됨)
+    is_undone: bool = False  # 따라 고칠 것 가운데 "이미 수정했다면 되돌리세요"(원래 의견의 받기가 취소됨)
 
 
 @dataclass(frozen=True)
@@ -107,9 +107,9 @@ def build_doc_label(doc: DocInfo) -> str:
 
 def build_request_mail(*, doc: DocInfo, asker: PersonNames, due_on: date, message: str, link: str | None) -> MailText:
     """검토 부탁 — 작성자가 쓴 글은 있을 때만, 그대로 한 번."""
-    subject = f"[SOP] 검토 부탁 · Review request: {build_doc_label(doc)} · {due_on:%m-%d}"
+    subject = f"[SOP] 검토 요청 · Review request: {build_doc_label(doc)} · {due_on:%m-%d}"
     note = _MESSAGE_CONTROL_RE.sub(" ", message.replace("\r\n", "\n").replace("\r", "\n")).strip()
-    korean = [f"{asker.get_ko()} 님이 검토를 부탁했습니다.", ""]
+    korean = [f"{asker.get_ko()} 님이 검토를 요청했습니다.", ""]
     if note:
         korean += [note, ""]
     korean.append(f"마감: {format_date_ko(due_on)}")
@@ -126,11 +126,11 @@ def build_due_mail(*, doc: DocInfo, due_on: date, is_due_today: bool, link: str 
     label = build_doc_label(doc)
     if is_changed:
         subject = f"[SOP] 마감 변경, {when_ko}까지 검토 · Due date changed, review due {when_en}: {label}"
-        first_ko = f"검토 마감이 바뀌었습니다. 새 마감은 {when_ko}이고 아직 '검토 끝'을 누르지 않았습니다."
+        first_ko = f"검토 마감이 변경되었습니다. 새 마감은 {when_ko}이며, 아직 '검토 완료'를 누르지 않았습니다."
         first_en = f"The review due date has changed. It is now due {when_en}, and you have not marked it as done yet."
     else:
         subject = f"[SOP] {when_ko}까지 검토 · Review due {when_en}: {label}"
-        first_ko = f"검토 마감이 {when_ko}입니다. 아직 '검토 끝'을 누르지 않았습니다."
+        first_ko = f"검토 마감이 {when_ko}입니다. 아직 '검토 완료'를 누르지 않았습니다."
         first_en = f"The review is due {when_en}. You have not marked it as done yet."
     korean = [first_ko, "", f"마감: {format_date_ko(due_on)}"]
     english = [first_en, f"Due: {format_date_en(due_on)}"]
@@ -168,27 +168,27 @@ def build_digest_mail(docs: Sequence[DigestDoc]) -> MailText:
 
 
 def describe_digest_line(line: DigestLine) -> str:
-    """'이서준 — 고침 제안: "±0.5%" → "±0.3%"' 꼴 한 줄 — 고른 글 · 제안 · 글은 80자에서 자른다."""
+    """'이서준 - 수정 제안: "±0.5%" → "±0.3%"' 꼴 한 줄 — 고른 글 · 제안 · 글은 80자에서 자른다."""
     who = line.actor.get_ko()
     body = clip(line.body) if line.body else ""
     target = _describe_target(line)
     kind = line.notice_kind
     if kind == "new":
         if line.thread_kind == "suggestion":
-            return f"{who} — 고침 제안: {target}" + (f" ({body})" if body else "")
-        return f"{who} — {target}: {body}" if body else f"{who} — {target}"
+            return f"{who} - 수정 제안: {target}" + (f" ({body})" if body else "")
+        return f"{who} - {target}: {body}" if body else f"{who} - {target}"
     if kind == "reply":
-        return f"{who} — 답글: {body}" if body else f"{who} — 답글"
+        return f"{who} - 답글: {body}" if body else f"{who} - 답글"
     if kind == "accepted":
-        return f"{who} — 받음: {target}"
+        return f"{who} - 반영: {target}"
     if kind in ("rejected", "resolved"):
-        label = "거절" if kind == "rejected" else ("반영함" if line.is_applied else "닫음")
-        return f"{who} — {label}: {body or target}"
+        label = "거절" if kind == "rejected" else ("반영 완료" if line.is_applied else "닫음")
+        return f"{who} - {label}: {body or target}"
     if kind == "reopened":
-        return f"{who} — 다시 엶: {target}"
+        return f"{who} - 다시 열림: {target}"
     if line.is_undone:
-        return f"{who} — 되돌릴 일(이미 따라 고쳤으면 되돌리세요): {target}"
-    return f"{who} — 따라 고칠 것: {target}"
+        return f"{who} - 되돌릴 항목(이미 수정했다면 되돌리세요): {target}"
+    return f"{who} - 함께 수정할 항목: {target}"
 
 
 def _describe_target(line: DigestLine) -> str:
@@ -209,7 +209,7 @@ def _pick_count_key(line: DigestLine) -> str:
 
 
 def _build_digest_subject(docs: Sequence[DigestDoc], counts: Counter[str]) -> str:
-    labels = (("new", "새 의견"), ("reply", "답글"), ("status", "처리"), ("follow_up", "따라 고칠 것"), (UNDO_KEY, "되돌릴 일"))
+    labels = (("new", "새 의견"), ("reply", "답글"), ("status", "처리"), ("follow_up", "함께 수정할 항목"), (UNDO_KEY, "되돌릴 항목"))
     summary = " · ".join(f"{label} {counts[key]}" for key, label in labels if counts[key])
     short_en = ", ".join(
         phrase

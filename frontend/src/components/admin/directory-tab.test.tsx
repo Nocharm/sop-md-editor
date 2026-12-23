@@ -59,7 +59,7 @@ describe("DirectoryTab", () => {
     await renderUi(<DirectoryTab />);
     expect(readTestId("directory-orphans-empty")).toBe("No orphan departments.");
     expect(readTestId("directory-runs-empty")).toBe("No syncs yet.");
-    expect(readTestId("directory-enabled")).toContain("HR_SYNC_ENABLED");
+    expect(readTestId("directory-enabled")).toContain("change only when you press Sync now");
     expect(findTestId("directory-enabled").getAttribute("data-enabled")).toBe("false");
   });
 

@@ -75,7 +75,7 @@ def test_test_mail_goes_to_the_calling_admin_and_is_delivered(client: TestClient
     (mail,) = fake_smtp.read_mails()
     text = mail.get_content()
     assert mail["To"] == "dev.admin@mail.test"
-    assert "시험 메일" in text and "test mail" in text and "http://app.test:4000/" in text
+    assert "테스트 메일" in text and "test mail" in text and "http://app.test:4000/" in text
     row = client.get("/api/admin/mail", headers=ADMIN).json()["mails"][0]
     assert (row["id"], row["kind"], row["to_login"], row["state"]) == (response.json()["id"], "test", "dev.admin", "sent")
 

@@ -585,7 +585,7 @@ describe("RevisionActions — what the AI translation check found when freezing"
   it("says it could not read the numbers, as it does for the comments, and still lets the person freeze", async () => {
     const { fetchMock, handlers } = await askToFreeze(null);
     expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.ai-unread-title"]);
-    expect(readTestId("freeze-ai-unread")).toBe("Could not read the numbers of the AI translation check. You can still freeze.");
+    expect(readTestId("freeze-ai-unread")).toBe("Could not read the numbers of the AI translation check. You can still confirm the revision.");
     expect(listCalls(fetchMock)).not.toContain(FREEZE);
     await clickTestId("freeze-open-threads-confirm");
     expect(listCalls(fetchMock)).toContain(FREEZE);
