@@ -49,7 +49,7 @@ async function mountSide(imported: Partial<RevisionImport> = {}, routes: Paramet
     const original = useOriginalPrint(full, kind, setKind, onChanged);
     return (
       <>
-        <OriginalTabs original={original} isActive onPick={setKind} />
+        <OriginalTabs hasFile original={original} isActive onPick={setKind} />
         <OriginalActions imported={full} original={original} />
         <OriginalSide importId={full.import_id} original={original} lang="ko" isActive cursorBlockId={null} readBlocks={() => []} onSelectLine={() => {}} beside={null} />
       </>
