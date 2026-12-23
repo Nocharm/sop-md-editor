@@ -8,7 +8,7 @@ import { findMailLabelKey } from "@/lib/admin-model";
 import { describeApiError } from "@/lib/api";
 import { listMails, retryMail, sendTestMail, type MailRow } from "@/lib/api-admin";
 import { formatDateTime } from "@/lib/documents-model";
-import { useLang, useT, type Translate } from "@/lib/i18n";
+import { useT, type Translate } from "@/lib/i18n";
 import { useIntervalWhile } from "@/lib/use-interval";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
@@ -33,7 +33,6 @@ function isStillSending(row: MailRow): boolean {
 
 export function MailTab() {
   const t = useT();
-  const [lang] = useLang();
   const mail = useKeptResource("admin-mail", () => listMails());
   const [watchedId, setWatchedId] = useState<number | null>(null);
   const [busy, setBusy] = useState<"test" | number | null>(null);
@@ -143,7 +142,7 @@ export function MailTab() {
                         <td className="min-w-40 py-1.5 pr-3 [overflow-wrap:anywhere]">{row.subject}</td>
                         <td className={`py-1.5 pr-3 whitespace-nowrap ${STATE_CLASS[row.state] ?? "text-ink-2"}`}>{labelOf(t, "row", row.state)}</td>
                         <td className="py-1.5 pr-3 tabular-nums">{row.attempts}</td>
-                        <td className="py-1.5 pr-3 text-xs whitespace-nowrap text-ink-2">{formatDateTime(row.created_at, lang)}</td>
+                        <td className="py-1.5 pr-3 text-xs whitespace-nowrap text-ink-2">{formatDateTime(row.created_at)}</td>
                         <td className="min-w-32 py-1.5 pr-3 text-xs text-ink-3 [overflow-wrap:anywhere]">{row.last_error}</td>
                         <td className="py-1.5">
                           {row.can_retry ? (

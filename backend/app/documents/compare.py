@@ -19,7 +19,7 @@ from app.dialect.flowchart.draw import FlowDrawing
 from app.dialect.flowchart.svg import FlowMarks, render_svg
 from app.dialect.flowchart.types import BoxKind, Flowchart
 from app.dialect.flowchart.view import FlowchartView, read_flowchart_block
-from app.documents.models import Lang, Revision, RevisionSource
+from app.documents.models import Lang, Revision, RevisionSource, SourceSnapshot
 from app.documents.service import load_revision, load_snapshot, load_source
 from app.errors import raise_rule
 from app.ids import is_row_id
@@ -67,9 +67,15 @@ class BlockDiff:
 
 @dataclass(frozen=True)
 class CompareText:
-    document_id: int
-    label: str
+    revision: Revision
+    snapshot: SourceSnapshot | None  # 저장 기록의 글이면
     source: str
+
+    @property
+    def label(self) -> str:
+        """화면 언어와 상관없는 이름표 — 원문 머리 Rev., 없으면 판 차례. 저장 기록이면 그 version까지."""
+        rev = f"Rev. {self.revision.rev_label}" if self.revision.rev_label else f"Rev. — (#{self.revision.seq})"
+        return rev if self.snapshot is None else f"{rev} · v{self.snapshot.version}"
 
 
 @dataclass(frozen=True)
@@ -91,7 +97,7 @@ async def load_compare_text(session: AsyncSession, ref: str, lang: Lang) -> Comp
             raise_rule(404, "revision_not_found")
         revision = await load_revision(session, ref_id)
         source = await load_source(session, revision.id, lang)
-        return CompareText(revision.document_id, _format_revision_label(revision), source.source)
+        return CompareText(revision, None, source.source)
     if not is_known_id:
         raise_rule(404, "snapshot_not_found")
     snapshot = await load_snapshot(session, ref_id)
@@ -99,12 +105,7 @@ async def load_compare_text(session: AsyncSession, ref: str, lang: Lang) -> Comp
     if owner.lang != lang:
         raise_rule(404, "snapshot_not_found")
     revision = await load_revision(session, owner.revision_id)
-    return CompareText(revision.document_id, f"{_format_revision_label(revision)} · v{snapshot.version}", snapshot.source)
-
-
-def _format_revision_label(revision: Revision) -> str:
-    """화면 언어와 상관없는 이름표 — 원문 머리 Rev.(없으면 —)와 판 차례."""
-    return f"Rev. {revision.rev_label or '—'} (#{revision.seq})"
+    return CompareText(revision, snapshot, snapshot.source)
 
 
 def compare_documents(old: ParsedDocument, new: ParsedDocument, *, icons: Mapping[str, IconView]) -> list[BlockDiff]:

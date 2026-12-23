@@ -11,7 +11,7 @@ import { buildRunCountArgs, isPreviewStale, isSampleCapped, needsSyncConfirm, pa
 import { describeApiError } from "@/lib/api";
 import { runHrSync, previewHrSync, type HrSyncCounts, type HrSyncPreview, type HrSyncResult } from "@/lib/api-admin";
 import { formatDateTime } from "@/lib/documents-model";
-import { useLang, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 import { useDirectorySync } from "@/lib/use-directory-sync";
 
 const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
@@ -95,12 +95,11 @@ function SampleList({ id, title, items, total }: { id: string; title: string; it
 
 function PreviewTile({ preview, previewedAt }: { preview: HrSyncPreview; previewedAt: string }) {
   const t = useT();
-  const [lang] = useLang();
   return (
     <section data-testid="directory-preview" className={TILE_CLASS}>
       <h3 className="text-sm font-semibold">{t("admin.directory.preview-title")}</h3>
       <p data-testid="directory-preview-at" className="text-xs text-ink-3">
-        {t("admin.directory.preview-at", { at: formatDateTime(previewedAt, lang) })}
+        {t("admin.directory.preview-at", { at: formatDateTime(previewedAt) })}
       </p>
       {preview.would_abort ? (
         <p data-testid="directory-preview-abort" role="alert" className="text-sm text-warn">
@@ -121,12 +120,11 @@ function PreviewTile({ preview, previewedAt }: { preview: HrSyncPreview; preview
 
 function ResultTile({ result }: { result: HrSyncResult }) {
   const t = useT();
-  const [lang] = useLang();
   return (
     <section data-testid="directory-result" data-aborted={result.aborted_reason ? "true" : "false"} className={TILE_CLASS}>
       <h3 className="text-sm font-semibold">{t("admin.directory.result-title")}</h3>
       <p data-testid="directory-result-at" className="text-xs text-ink-3">
-        {t("admin.directory.result-at", { at: formatDateTime(result.ran_at, lang) })}
+        {t("admin.directory.result-at", { at: formatDateTime(result.ran_at) })}
       </p>
       {result.aborted_reason ? (
         <p data-testid="directory-result-abort" role="alert" className="text-sm text-warn">
@@ -142,7 +140,6 @@ function ResultTile({ result }: { result: HrSyncResult }) {
 
 export function DirectoryTab() {
   const t = useT();
-  const [lang] = useLang();
   const { status, runs, orphans, reloadAll } = useDirectorySync();
   const [previewState, setPreviewState] = useState<{ data: HrSyncPreview; at: string } | null>(null);
   const [result, setResult] = useState<HrSyncResult | null>(null);
@@ -212,14 +209,14 @@ export function DirectoryTab() {
             {t(info.enabled ? "admin.directory.enabled-on" : "admin.directory.enabled-off")}
           </p>
           <p className="text-xs text-ink-3">
-            <span data-testid="directory-next-run">{t("admin.directory.next-run", { at: info.next_run_at ? formatDateTime(info.next_run_at, lang) : none })}</span>
+            <span data-testid="directory-next-run">{t("admin.directory.next-run", { at: info.next_run_at ? formatDateTime(info.next_run_at) : none })}</span>
             {" · "}
             <span data-testid="directory-last-success">
-              {t("admin.directory.last-success", { at: info.last_success_at ? formatDateTime(info.last_success_at, lang) : none })}
+              {t("admin.directory.last-success", { at: info.last_success_at ? formatDateTime(info.last_success_at) : none })}
             </span>
             {" · "}
             <span data-testid="directory-last-failure">
-              {t("admin.directory.last-failure", { at: info.last_failure ? formatDateTime(info.last_failure.at, lang) : none })}
+              {t("admin.directory.last-failure", { at: info.last_failure ? formatDateTime(info.last_failure.at) : none })}
               {info.last_failure ? (
                 <>
                   {" - "}
@@ -270,7 +267,7 @@ export function DirectoryTab() {
             <tbody className="divide-y divide-line">
               {runs.data.map((run, index) => (
                 <tr key={run.id} data-testid={`directory-run-${index}`} data-run-id={run.id} data-trigger={run.trigger} data-outcome={run.outcome} className="align-top">
-                  <td className="whitespace-nowrap py-1.5 pr-3 text-ink-2">{formatDateTime(run.ran_at, lang)}</td>
+                  <td className="whitespace-nowrap py-1.5 pr-3 text-ink-2">{formatDateTime(run.ran_at)}</td>
                   <td className="py-1.5 pr-3">{t(`admin.directory.trigger.${run.trigger}`)}</td>
                   <td className={`py-1.5 pr-3 ${run.outcome === "failure" ? "text-danger" : ""}`}>{t(`admin.directory.outcome.${run.outcome}`)}</td>
                   <td className="py-1.5 pr-3 text-xs text-ink-2">{t("admin.directory.run-counts", buildRunCountArgs(run))}</td>

@@ -12,7 +12,7 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { listDocKinds, listDocuments } from "@/lib/api-documents";
 import { describeApiError } from "@/lib/api";
 import { filterDocuments, filterDocumentsByKind, formatDateTime } from "@/lib/documents-model";
-import { useLang, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 import { useApiResource } from "@/lib/use-api-resource";
 
 import { NewDocumentModal } from "./new-document-modal";
@@ -22,7 +22,6 @@ const CELL = "px-3 py-2.5 align-middle";
 
 export function DocumentList() {
   const t = useT();
-  const [lang] = useLang();
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState(""); // "" = 모든 종류
   const [isCreating, setIsCreating] = useState(false);
@@ -113,7 +112,7 @@ export function DocumentList() {
                       </span>
                     ))}
                   </td>
-                  <td className={`${CELL} text-xs whitespace-nowrap text-ink-3`}>{formatDateTime(row.revision.updated_at, lang)}</td>
+                  <td className={`${CELL} text-xs whitespace-nowrap text-ink-3`}>{formatDateTime(row.revision.updated_at)}</td>
                 </tr>
               ))}
             </tbody>

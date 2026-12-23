@@ -1173,14 +1173,13 @@ async function tourPublish() {
   // 다음 판
   await page.reload();
   await byId(page, "revision-action-open_next").click();
+  await byId(page, "next-revision-rev").waitFor();
+  await shoot(page, "next-rev", { marks: [byId(page, "next-revision-rev"), byId(page, "next-revision-confirm")], part: [byId(page, "next-revision")] });
+  await byId(page, "next-revision-confirm").click();
   await page.waitForURL((url) => /\/revisions\/\d+/.test(url.pathname) && !url.pathname.endsWith("/" + story.revId));
   story.nextRevId = Number(/revisions\/(\d+)/.exec(page.url())[1]);
-  await page.goto(BASE_URL + "/documents/" + story.docId);
-  await byId(page, "revision-list").waitFor();
-  await shoot(page, "found-same-rev", { marks: [byId(page, "revision-row-" + story.nextRevId), byId(page, "revision-row-" + story.revId)], part: [byId(page, "revision-list")] });
   await openEditor(page, story.nextRevId);
-  await shoot(page, "next", { marks: [byId(page, "revision-state"), findLine(page, 'Rev."5.0"')], part: [byId(page, "editor-header"), byId(page, "editor-source")], pad: { bottom: -330 } });
-  await replaceWord(page, 'Rev."5.0"', "5.0", "6.0");
+  await shoot(page, "next", { marks: [byId(page, "revision-state"), findLine(page, 'Rev."6.0"')], part: [byId(page, "editor-header"), byId(page, "editor-source")], pad: { bottom: -330 } });
   await replaceWord(page, "80 ℃ 세척액을 20분", "20", "30");
   await replaceWord(page, "20분보다 짧으면", "20", "30");
   await waitSaved(page);
@@ -1199,13 +1198,11 @@ async function tourPublish() {
   await page.goto(BASE_URL + "/documents/" + story.docId);
   await byId(page, "revision-list").waitFor();
   await shoot(page, "revisions", { marks: [byId(page, "revision-row-" + story.nextRevId), byId(page, "revision-row-" + story.revId)], part: [byId(page, "revision-list")] });
-  // 앞 판과의 비교 — 화면에 있는 길은 기록의 "만듦"(새 판을 열 때 베낀 앞 판의 글) 줄뿐이다
+  // 앞 판과의 비교 — 편집 화면의 ⋯ · 판 목록 · 기록에서
   await openEditor(page, story.nextRevId);
-  await byId(page, "history-toggle").click();
-  const opened = page.locator('[data-testid^="history-snapshot-"]', { hasText: "만듦" }).last();
-  await opened.waitFor();
-  const toCompare = opened.locator('[data-testid^="history-compare-"]');
-  await shoot(page, "next-history", { marks: [byId(page, "history-toggle"), toCompare], part: [byId(page, "history-toggle"), byId(page, "history-panel")] });
+  await byId(page, "revision-more").click();
+  const toCompare = byId(page, "compare-previous-menu");
+  await shoot(page, "next-compare", { marks: [byId(page, "revision-more"), toCompare], part: [byId(page, "revision-more"), byId(page, "revision-more-menu")], pad: { left: 330, bottom: 40 } });
   await toCompare.click();
   await byId(page, "compare-old-label").waitFor();
   const changed = page.locator('[data-testid^="compare-block-"][data-status="changed"]', { hasText: "세척액을" }).first();

@@ -57,6 +57,13 @@ export interface RevisionImport {
 /** 다시 들여오면 — 확정 전 초안의 원문을 바꾼다(replace) · 발행된 판 다음의 새 판 초안을 연다(next) */
 export type ReimportMode = "replace" | "next";
 
+/** 바로 앞 판 — "이전 개정과 비교"가 갈 곳. 비교는 두 판에 다 있는 언어로만 된다 */
+export interface PreviousRevision {
+  id: number;
+  rev: string | null;
+  langs: DocLang[];
+}
+
 export interface RevisionDetail {
   id: number;
   document: { id: number; doc_no: string | null; title: string; kind: string };
@@ -73,6 +80,8 @@ export interface RevisionDetail {
   addable_langs: DocLang[]; // 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다(영어 → 한국어 차례)
   review: RevisionReviewSummary; // 지금 검토 차수(초안은 여닫을 수 있는 사람에게만)와 언어마다 열린 의견 수
   imported: RevisionImport | null; // 들여온 판이 아니면 null — 다음 판은 앞 판의 글을 베낀 것이라 null이다(원래 Word는 발행 때 지운다)
+  previous: PreviousRevision | null; // 첫 판이면 null
+  next_rev: string | null; // 다음 판을 열 수 있을 때만 — 서버가 제안하는 번호(제안할 수 없으면 빈 글)
   reimport: ReimportMode | null; // 서버 판정 — 이 사람이 지금 Word를 다시 들여올 수 있으면 무엇이 되나. 앱에서 고쳐 발행한 판(imported가 null)에도 있다
 }
 
@@ -114,6 +123,7 @@ export interface Snapshot {
   version: number;
   reason: string;
   saved_by: string;
+  saved_by_name: string; // 직원 표에 없으면 빈 글
   saved_at: string;
 }
 

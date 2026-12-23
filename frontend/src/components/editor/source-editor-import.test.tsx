@@ -64,6 +64,8 @@ function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: makeImported(),
+    previous: null,
+    next_rev: null,
     reimport: "replace",
     ...extra,
   };
@@ -235,7 +237,7 @@ describe("SourceEditor — a draft that came from Word", () => {
   });
 
   it("does not offer it when the server does not", async () => {
-    await mountEditor({ revision: makeRevision({ imported: makeImported({ actions: ["confirm"] }), reimport: null }), routes: { "GET /api/revisions/7/review": () => json(200, { rounds: [], actions: ["open_round"], open_counts: {}, is_mail_on: true, review_url: null }) } });
+    await mountEditor({ revision: makeRevision({ imported: makeImported({ actions: ["confirm"] }), previous: null, next_rev: null, reimport: null }), routes: { "GET /api/revisions/7/review": () => json(200, { rounds: [], actions: ["open_round"], open_counts: {}, is_mail_on: true, review_url: null }) } });
     await clickTestId("revision-more");
     expect(hasTestId("round-open-menu")).toBe(true);
     expect(hasTestId("reimport-menu")).toBe(false);

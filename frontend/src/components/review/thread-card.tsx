@@ -196,7 +196,7 @@ export function ThreadCard({
           {taskKey !== null ? t(taskKey) : displayPersonNameForLang(thread.created_by, lang)}
         </span>
         {isFollowUp || !department ? null : <span className="[overflow-wrap:anywhere]">{department}</span>}
-        <time dateTime={thread.created_at} title={formatDateTime(thread.created_at, lang)}>
+        <time dateTime={thread.created_at} title={formatDateTime(thread.created_at)}>
           {formatThreadTime(thread.created_at, lang, today)}
         </time>
         {kind === "suggestion" ? <span className={TAG_CLASS}>{t("review.suggestion")}</span> : null}

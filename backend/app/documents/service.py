@@ -1,6 +1,6 @@
 """문서 서비스 — 만들기(뼈대에서 · Word에서 — 넣는 일은 add_document 한 곳) · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
@@ -229,6 +229,40 @@ async def load_source_meta(session: AsyncSession, source: RevisionSource) -> Sou
 
 async def load_author_name(session: AsyncSession, login_id: str) -> str:
     return _format_name(await session.get(Employee, login_id))
+
+
+async def load_person_names(session: AsyncSession, login_ids: Iterable[str]) -> dict[str, str]:
+    """로그인 id → 이름 — 기록 · 아이콘 목록처럼 id가 여러 줄에 되풀이되는 곳. 직원 표에 없는 사람(HR 동기화 전 · 시드)은 들지 않는다."""
+    wanted = set(login_ids)
+    if not wanted:
+        return {}
+    employees = await session.scalars(select(Employee).where(Employee.login_id.in_(wanted)))
+    return {employee.login_id: name for employee in employees if (name := _format_name(employee))}
+
+
+@dataclass(frozen=True)
+class PreviousRevision:
+    """바로 앞 판 — 화면의 "이전 개정과 비교"가 갈 곳."""
+
+    id: int
+    rev: str | None
+    langs: tuple[Lang, ...]
+
+
+async def load_previous_revisions(session: AsyncSession, revisions: Sequence[Revision]) -> dict[int, PreviousRevision]:
+    """판 id → 바로 앞 판. 첫 판은 들지 않는다. 판이 몇이든 질의는 하나다."""
+    query = (
+        select(Revision.document_id, Revision.seq, Revision.id, Revision.rev_label, RevisionSource.lang)
+        .join(RevisionSource, RevisionSource.revision_id == Revision.id)
+        .where(Revision.document_id.in_({revision.document_id for revision in revisions}))
+        .order_by(RevisionSource.lang)
+    )
+    found: dict[tuple[int, int], PreviousRevision] = {}
+    for document_id, seq, revision_id, rev, lang in await session.execute(query):
+        langs = found[(document_id, seq)].langs if (document_id, seq) in found else ()
+        found[(document_id, seq)] = PreviousRevision(revision_id, rev, (*langs, lang))
+    previous = {revision.id: found.get((revision.document_id, revision.seq - 1)) for revision in revisions}
+    return {revision_id: one for revision_id, one in previous.items() if one is not None}
 
 
 async def save_source(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, source: str, base_version: int) -> SaveResult:

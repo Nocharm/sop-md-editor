@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.dialect import ParsedDocument
-from app.documents.lifecycle import add_next_revision
+from app.documents.lifecycle import add_next_revision, suggest_next_rev, write_rev
 from app.documents.models import Document, Revision, RevisionSource
 from app.documents.service import SourceMeta, add_snapshot, load_document, load_revision, load_revision_views, lock_revision, record_event, write_source
 from app.errors import raise_rule
@@ -203,10 +203,13 @@ async def load_target(session: AsyncSession, row: WordImport) -> Target:
     rule_set = await get_active_rule_set(session, document.kind) if mode == "next" else await get_rule_set(session, revision.rule_set_id)
     if rule_set is None:
         raise_rule(422, "kind_unknown", kind=document.kind)
+    sources: dict[str, str] = dict((await session.execute(query)).tuples().all())
+    if mode == "next" and (next_rev := suggest_next_rev(revision.rev_label)):  # 새 판이 물려받을 머리 — add_next_revision이 붙이는 번호와 같다
+        sources = {lang: write_rev(source, next_rev) for lang, source in sources.items()}
     return Target(
         revision=revision, document=document, mode=mode,
         refusal=find_reimport_refusal(situation, login_id=row.created_by, sysadmin=is_sysadmin(row.created_by)), edited_revs=edited_revs,
-        metas=view.sources, sources=dict((await session.execute(query)).tuples().all()), rule_set=rule_set,
+        metas=view.sources, sources=sources, rule_set=rule_set,
         asset_files=dict((await session.execute(select(Asset.id, Asset.sha256).where(Asset.document_id == document.id))).tuples().all()),
     )  # fmt: skip
 

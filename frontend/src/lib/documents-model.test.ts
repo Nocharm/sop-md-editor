@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentRow, RevisionSummary } from "./api-documents";
-import { buildCreateInput, displayPersonName, displayPersonNameForLang, filterDocuments, filterDocumentsByKind, formatRevisionLabel, formatTime } from "./documents-model";
+import { buildCreateInput, displayPersonName, displayPersonNameForLang, filterDocuments, filterDocumentsByKind, formatDateTime, formatRecentTime, formatRevisionLabel, formatTime } from "./documents-model";
 import { MESSAGES } from "./i18n-messages";
 
 const translate = (key: string, args?: Record<string, string | number>) => {
@@ -91,6 +91,18 @@ describe("filterDocumentsByKind", () => {
 
   it("keeps only the rows that match both the search and the kind", () => {
     expect(filterDocumentsByKind(filterDocuments(rows, "cleaning"), "WI").map((row) => row.id)).toEqual([2]);
+  });
+});
+
+describe("formatDateTime · formatRecentTime", () => {
+  it("writes one form for every screen, in Seoul time", () => {
+    expect(formatDateTime("2026-12-21T04:05:00Z")).toBe("2026-12-21 13:05");
+    expect(formatDateTime("2026-12-20T15:00:00Z")).toBe("2026-12-21 00:00");
+  });
+
+  it("leaves the date out for today only", () => {
+    expect(formatRecentTime("2026-12-21T04:05:00Z", "2026-12-21")).toBe("13:05");
+    expect(formatRecentTime("2026-12-21T04:05:00Z", "2026-12-22")).toBe("2026-12-21 13:05");
   });
 });
 

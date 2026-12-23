@@ -41,15 +41,23 @@ export interface BlockDiff {
   new_marks: FlowNote[] | null;
 }
 
+export interface CompareSide {
+  label: string; // 화면 언어와 상관없는 이름표("Rev. 5.0")
+  revision_id: number;
+  snapshot: { version: number; reason: string; saved_at: string } | null; // 저장 기록의 글이면
+}
+
 export interface CompareResult {
-  old: { label: string };
-  new: { label: string };
+  document: { id: number; doc_no: string | null; title: string; kind: string };
+  old: CompareSide;
+  new: CompareSide;
   blocks: BlockDiff[];
 }
 
 export interface RevisionEvent {
   kind: string;
   actor: string;
+  actor_name: string; // 직원 표에 없으면 빈 글
   at: string;
   payload: Record<string, unknown>;
 }
@@ -75,8 +83,8 @@ export function publishRevision(revisionId: number, dates: PublishDates): Promis
   return apiFetch<RevisionDetail>(`/api/revisions/${revisionId}/publish`, postJson(dates));
 }
 
-export function openNextRevision(documentId: number): Promise<RevisionDetail> {
-  return apiFetch<RevisionDetail>(`/api/documents/${documentId}/revisions`, postJson());
+export function openNextRevision(documentId: number, rev: string): Promise<RevisionDetail> {
+  return apiFetch<RevisionDetail>(`/api/documents/${documentId}/revisions`, postJson({ rev }));
 }
 
 /** oldRef · newRef는 `rev-<판 id>`(그 판의 지금 원문) 또는 `snap-<기록 id>` */

@@ -48,7 +48,7 @@ def test_snapshots_coalesce(client: TestClient, monkeypatch: pytest.MonkeyPatch,
     snapshots = list_snapshots(client, ids)
     last, before_last = len(minutes) + 1, len(minutes)  # version은 만들 때 1, 저장마다 1씩
     assert seen == counts
-    assert set(snapshots[0]) == {"id", "version", "reason", "saved_by", "saved_at"}
+    assert set(snapshots[0]) == {"id", "version", "reason", "saved_by", "saved_by_name", "saved_at"}
     assert [(s["reason"], s["version"], s["saved_by"]) for s in snapshots] == [
         ("created", 1, "qa.member"),
         ("autosave", last, "qa.member"),
@@ -68,8 +68,8 @@ def test_restore_snapshot(client: TestClient) -> None:
     assert get_source(client, ids, "qa.member")["source"] == first
     restore = next(s for s in list_snapshots(client, ids) if s["reason"] == "restore")
     detail = client.get(f"/api/snapshots/{restore['id']}", headers=as_user("prod.member")).json()
-    assert set(detail) == {"id", "version", "reason", "saved_by", "saved_at", "source"}
-    assert (detail["source"], detail["version"], detail["saved_by"]) == (edited, 2, "qa.member")
+    assert set(detail) == {"id", "version", "reason", "saved_by", "saved_by_name", "saved_at", "source"}
+    assert (detail["source"], detail["version"], detail["saved_by"], detail["saved_by_name"]) == (edited, 2, "qa.member", "품질담당")
     assert {"kind": "restore", "actor": "qa.member", "payload": {"snapshot_id": created["id"]}} in [
         {key: event[key] for key in ("kind", "actor", "payload")} for event in list_events(client, ids)
     ]

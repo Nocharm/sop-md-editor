@@ -44,15 +44,22 @@ const BLOCKS: BlockDiff[] = [
 ];
 
 async function mountCompare() {
-  stubApi({ [COMPARE]: () => json(200, { old: { label: "Rev. 1 (#1) · v3" }, new: { label: "Rev. 1 (#1)" }, blocks: BLOCKS }) });
+  stubApi({ [COMPARE]: () => json(200, {
+      document: { id: 3, doc_no: "SOP-1", title: "Weighing", kind: "SOP" },
+      old: { label: "Rev. 1", revision_id: 7, snapshot: { version: 3, reason: "autosave", saved_at: "2026-12-21T12:30:00+09:00" } },
+      new: { label: "Rev. 1", revision_id: 7, snapshot: null },
+      blocks: BLOCKS,
+    }) });
   await renderUi(<ComparePage />);
 }
 
 describe("ComparePage", () => {
   it("names both sides and folds the same blocks around the changes", async () => {
     await mountCompare();
-    expect(readTestId("compare-old-label")).toBe("Rev. 1 (#1) · v3");
-    expect(readTestId("compare-new-label")).toBe("Rev. 1 (#1)");
+    expect(readTestId("compare-old-label")).toBe("Rev. 1, saved 2026-12-21 12:30");
+    expect(readTestId("compare-new-label")).toBe("Rev. 1");
+    expect(readTestId("compare-sides")).toBe("Rev. 1, saved 2026-12-21 12:30 → Rev. 1");
+    expect(findTestId("compare-document").getAttribute("href")).toBe("/documents/3");
     expect(hasTestId("compare-block-0")).toBe(true);
     expect(readTestId("compare-folded-1")).toBe(MESSAGES.en["compare.folded"].replace("{count}", "2"));
     expect(hasTestId("compare-block-3")).toBe(true);

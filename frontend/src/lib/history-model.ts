@@ -26,6 +26,9 @@ export function describeEvent({ kind, payload }: RevisionEvent, t: Translate): E
     const { open_thread_ids: ids } = payload;
     if (Array.isArray(ids) && ids.length > 0) return { ...NO_DETAIL, text: t("history.event.open-threads", { n: ids.length }) };
   }
+  if (kind === "publish" && typeof payload.approved_on === "string" && typeof payload.effective_on === "string") {
+    return { ...NO_DETAIL, text: t("revision.dates", { approved: payload.approved_on, effective: payload.effective_on }) };
+  }
   if (kind === "import" && (payload.mode === "replace" || payload.mode === "next")) return { ...NO_DETAIL, text: t(`history.event.import.${payload.mode}`) };
   // 지금 글과 다른 Word의 글로 되돌렸을 때만 import_id가 있다 — 들여오기 전의 글이면 null
   if (kind === "restore" && "import_id" in payload) return { ...NO_DETAIL, text: t(payload.import_id === null ? "history.event.restore.before-import" : "history.event.restore.import") };
