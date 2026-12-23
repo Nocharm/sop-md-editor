@@ -37,12 +37,12 @@ describe("UploadStep — the PDF of the printed original", () => {
   it("goes up after the Word file was read, from the bytes read when it was chosen, its name in a header", async () => {
     const fetchMock = stubApi({ [READ]: () => json(201, makeImportView()), [PUT]: () => json(200, { name: "종이.pdf", size: 10 }) });
     await renderUi(<UploadStep />);
-    expect(readTestId("import-print")).toContain(MESSAGES.en["print.hint"]);
+    expect(readTestId("import-print")).toContain(MESSAGES.en["imports.upload.print-hint"]);
     await pick("import-file-input", [word()]);
     const paper = pdf();
     const read = vi.spyOn(paper, "arrayBuffer");
     await pick("import-print-input", [paper]);
-    expect([read.mock.calls.length, readTestId("import-print-file")]).toEqual([1, "종이.pdf (10 B)"]);
+    expect([read.mock.calls.length, readTestId("import-print-file")]).toEqual([1, "종이.pdf10 B"]);
     await clickTestId("import-read");
     expect(listCalls(fetchMock)).toEqual([READ, PUT]);
     const sent = fetchMock.mock.calls[1][1];
@@ -54,9 +54,9 @@ describe("UploadStep — the PDF of the printed original", () => {
     stubApi({});
     await renderUi(<UploadStep />);
     await drop([pdf("a.pdf"), word()]);
-    expect([readTestId("import-file"), readTestId("import-print-file"), hasTestId("import-one-file")]).toEqual(["sop.docx (4 B)", "a.pdf (10 B)", false]);
+    expect([readTestId("import-file"), readTestId("import-print-file"), hasTestId("import-one-file")]).toEqual(["sop.docx4 B", "a.pdf10 B", false]);
     await drop([pdf("b.pdf")]);
-    expect([readTestId("import-file"), readTestId("import-print-file")]).toEqual(["sop.docx (4 B)", "b.pdf (10 B)"]);
+    expect([readTestId("import-file"), readTestId("import-print-file")]).toEqual(["sop.docx4 B", "b.pdf10 B"]);
     await clickTestId("import-print-remove");
     expect(hasTestId("import-print-file")).toBe(false);
   });

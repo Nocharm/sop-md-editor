@@ -2,6 +2,7 @@
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MESSAGES } from "@/lib/i18n-messages";
 import { changeSelect, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 
 import { NewDocumentScreen } from "./new-document-screen";
@@ -57,10 +58,13 @@ describe("NewDocumentScreen", () => {
     await renderUi(<NewDocumentScreen />);
     expect(["new-doc-kind-SOP", "new-doc-lang-en", "new-doc-mode-blank"].map((id) => findTestId(id).getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
     expect(findTestId<HTMLSelectElement>("new-doc-dept").value).toBe("PR1"); // 내 부서
-    expect(readTestId("new-doc-preview")).toContain("1PurposeSay what it defines.2ScopeWrite here.");
+    for (const text of ["1PurposeSay what it defines.", "2ScopeWrite here."]) expect(readTestId("new-doc-preview")).toContain(text);
+    // 종이에서 짚는 셋 — 머리글 · 번호 · 안내 글
+    for (const key of ["head", "numbers", "guide"]) expect(readTestId("new-doc-preview")).toContain(MESSAGES.en[`new-doc.callout.${key}`]);
 
     await clickTestId("new-doc-kind-WI");
     expect(readTestId("new-doc-preview")).toContain("1InstructionWrite here."); // 적힌 번호는 떼고, 안내를 정하지 않은 장은 서버의 짧은 안내
+    expect(readTestId("new-doc-preview")).not.toContain(MESSAGES.en["new-doc.callout.numbers"]); // 장이 하나면 번호를 짚을 틈이 없다
   });
 
   it("asks EQUIS only when told to, fills in what it knows and starts with the Rev. after the one in use", async () => {

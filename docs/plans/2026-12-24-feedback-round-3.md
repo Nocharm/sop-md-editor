@@ -19,7 +19,7 @@
 - [ ] 8. `feat/table-widths` — 표는 늘 글의 폭 가득, 열마다 최소 폭, 내용에 맞춘 비율, 줄표 길이나 끌기로 정함(S28)
 - [ ] 9. `feat/usage` — 누가 언제 어떤 기능을 썼는지 남기고 관리 화면의 대시보드로(S29)
 - [ ] 10. `feat/settings` — 왼쪽 막대의 톱니와 설정 화면(S30)
-- [ ] 11. `feat/new-document-pictures` — 새 문서 오른쪽의 그림(S31)
+- [x] 11. `feat/new-document-pictures` — 새 문서 오른쪽의 그림(S31)
 - [ ] 12. `feat/check-dashboard` — 나란히 보기 맨 위의 번역 점검 대시보드(S32)
 - [ ] 13. `feat/admin-visible` — 관리 화면의 표준 정보를 칩 · 그림 · 막대로(S33)
 - [ ] 14. `feat/visible-info` — 문서 목록 · 문서 화면 · 편집 화면 · 점검 보고서(S33)

@@ -5,9 +5,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { IconTile } from "@/components/ui/icon-tile";
+import type { IconName } from "@/components/ui/icons";
+import { Tag } from "@/components/ui/tag";
 import { describeApiError } from "@/lib/api";
 import { uploadImport, uploadReimport } from "@/lib/api-imports";
 import { putPrint } from "@/lib/api-original";
@@ -29,13 +32,47 @@ import { useAbortOnUnmount } from "@/lib/use-abort-on-unmount";
 import { useIntervalWhile } from "@/lib/use-interval";
 import { keepPrintFailure } from "@/lib/use-print-failure";
 
+interface FileBoxProps {
+  icon: IconName;
+  isPicked: boolean;
+  isOver: boolean;
+  testId?: string;
+  label?: string;
+  children: ReactNode;
+}
+
+/** 파일 하나의 자리 — 놓는 곳은 두 자리를 감싼 칸 하나라(어느 자리에 놓아도 종류로 나뉜다) 여기서는 그리기만 한다 */
+function FileBox({ icon, isPicked, isOver, testId, label, children }: FileBoxProps) {
+  return (
+    <div
+      data-testid={testId}
+      role={label ? "group" : undefined}
+      aria-label={label}
+      className={`flex min-h-41 flex-col items-center justify-center gap-2.5 rounded-md border border-dashed px-4 py-5 text-center ${isOver ? "border-accent bg-accent-soft" : isPicked ? "border-accent/50 bg-surface" : "border-ink-4 bg-surface"}`}
+    >
+      <IconTile name={icon} tone={isPicked ? "accent" : "plain"} />
+      {children}
+    </div>
+  );
+}
+
+function PickedName({ testId, name, size }: { testId: string; name: string; size: number }) {
+  return (
+    <span data-testid={testId} className="flex max-w-full flex-col gap-0.5">
+      <b className="font-semibold [overflow-wrap:anywhere]">{name}</b>
+      <span className="text-xs text-ink-3">{formatFileSize(size)}</span>
+    </span>
+  );
+}
+
 interface UploadStepProps {
   initialFile?: PickedFile | null;
   isFromEditor?: boolean; // 편집기에 놓은 파일 — 이 문서는 바뀌지 않는다고 알린다
   revisionId?: number; // 이 판에 다시 들여온다 — 없으면 새 문서를 만들 읽기
+  onCancel?: () => void; // 화면(새 문서)에서만 — 창에는 닫기가 있다
 }
 
-export function UploadStep({ initialFile = null, isFromEditor = false, revisionId }: UploadStepProps) {
+export function UploadStep({ initialFile = null, isFromEditor = false, revisionId, onCancel }: UploadStepProps) {
   const t = useT();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -138,77 +175,87 @@ export function UploadStep({ initialFile = null, isFromEditor = false, revisionI
         }}
         onDragLeave={() => setIsOver(false)}
         onDrop={handleDrop}
-        className={`flex flex-col items-start gap-2 rounded-md border border-dashed p-4 ${isOver ? "border-accent bg-accent-soft" : "border-line-2 bg-surface"}`}
+        className="grid gap-3 sm:grid-cols-2"
       >
-        <p className="text-ink-2">{t("imports.upload.hint", { max: MAX_IMPORT_MB })}</p>
-        <p data-testid="import-doc-note" className="text-xs text-ink-3">
-          {t("imports.upload.doc-note")}
-        </p>
-        <input
-          ref={inputRef}
-          type="file"
-          hidden
-          accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          data-testid="import-file-input"
-          onChange={(event) => {
-            handleFiles(Array.from(event.target.files ?? []));
-            event.target.value = ""; // 같은 파일을 다시 골라도 바뀜이 오게 — 이미 읽기를 시작한 뒤라 지워도 바이트는 남는다
-          }}
-        />
-        <Button data-testid="import-choose" disabled={isReading} onClick={() => inputRef.current?.click()}>
-          {picked ? t("imports.upload.choose-other") : t("imports.upload.choose")}
-        </Button>
+        <FileBox icon="word" isPicked={picked !== null && problem === null} isOver={isOver}>
+          {picked ? (
+            <PickedName testId="import-file" name={picked.name} size={picked.size} />
+          ) : (
+            <span className="flex flex-col gap-0.5">
+              <b className="font-semibold">{t("imports.upload.word")}</b>
+              <span className="text-xs text-ink-3">{t("imports.upload.hint")}</span>
+            </span>
+          )}
+          {problem ? (
+            <p data-testid="import-file-problem" role="alert" className="text-danger">
+              {describeFileProblem(problem, t)}
+            </p>
+          ) : null}
+          <input
+            ref={inputRef}
+            type="file"
+            hidden
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            data-testid="import-file-input"
+            onChange={(event) => {
+              handleFiles(Array.from(event.target.files ?? []));
+              event.target.value = ""; // 같은 파일을 다시 골라도 바뀜이 오게 — 이미 읽기를 시작한 뒤라 지워도 바이트는 남는다
+            }}
+          />
+          <Button size="sm" data-testid="import-choose" disabled={isReading} onClick={() => inputRef.current?.click()}>
+            {picked ? t("imports.upload.choose-other") : t("imports.upload.choose")}
+          </Button>
+        </FileBox>
+        <FileBox icon="pdf" isPicked={print !== null} isOver={isOver} testId="import-print" label={t("imports.upload.print")}>
+          {print ? (
+            <PickedName testId="import-print-file" name={print.name} size={print.size} />
+          ) : (
+            <span className="flex flex-col gap-0.5">
+              <b className="font-semibold">
+                {t("imports.upload.print")} <span className="font-normal text-ink-3">({t("new-doc.optional")})</span>
+              </b>
+              <span className="text-xs text-ink-3">{t("imports.upload.print-hint")}</span>
+            </span>
+          )}
+          {printProblem ? (
+            <p data-testid="import-print-problem" role="alert" className="text-danger">
+              {describePrintProblem(printProblem, t)}
+            </p>
+          ) : null}
+          <input
+            ref={printInputRef}
+            type="file"
+            hidden
+            accept={PDF_ACCEPT}
+            data-testid="import-print-input"
+            onChange={(event) => {
+              choosePrint(Array.from(event.target.files ?? []));
+              event.target.value = "";
+            }}
+          />
+          <span className="flex items-center gap-1">
+            <Button size="sm" data-testid="import-print-choose" disabled={isReading} onClick={() => printInputRef.current?.click()}>
+              {t(print ? "imports.upload.print-other" : "print.choose")}
+            </Button>
+            {print ? (
+              <Button size="sm" variant="ghost" data-testid="import-print-remove" disabled={isReading} onClick={() => setPrint(null)}>
+                {t("imports.upload.print-remove")}
+              </Button>
+            ) : null}
+          </span>
+        </FileBox>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <Tag icon="lock">{t("imports.upload.kept")}</Tag>
+        <Tag testId="import-doc-note" title={t("imports.upload.doc-note")}>
+          {t("imports.upload.limits", { max: MAX_IMPORT_MB })}
+        </Tag>
       </div>
       {dropNote ? (
         <p data-testid="import-one-file" role="status" className="text-warn">
           {t("imports.upload.one-file")}
         </p>
       ) : null}
-      {picked ? (
-        <p data-testid="import-file" className="[overflow-wrap:anywhere]">
-          {picked.name} <span className="text-ink-3">({formatFileSize(picked.size)})</span>
-        </p>
-      ) : null}
-      {problem ? (
-        <p data-testid="import-file-problem" role="alert" className="text-danger">
-          {describeFileProblem(problem, t)}
-        </p>
-      ) : null}
-      <div data-testid="import-print" role="group" aria-label={t("imports.upload.print")} className="flex flex-col items-start gap-1.5">
-        <p className="font-medium">{t("imports.upload.print")}</p>
-        <p className="text-xs text-ink-3">{t("print.hint")}</p>
-        <input
-          ref={printInputRef}
-          type="file"
-          hidden
-          accept={PDF_ACCEPT}
-          data-testid="import-print-input"
-          onChange={(event) => {
-            choosePrint(Array.from(event.target.files ?? []));
-            event.target.value = "";
-          }}
-        />
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Button size="sm" data-testid="import-print-choose" disabled={isReading} onClick={() => printInputRef.current?.click()}>
-            {t(print ? "imports.upload.print-other" : "print.choose")}
-          </Button>
-          {print ? (
-            <>
-              <span data-testid="import-print-file" className="[overflow-wrap:anywhere]">
-                {print.name} <span className="text-ink-3">({formatFileSize(print.size)})</span>
-              </span>
-              <Button size="sm" variant="ghost" data-testid="import-print-remove" disabled={isReading} onClick={() => setPrint(null)}>
-                {t("imports.upload.print-remove")}
-              </Button>
-            </>
-          ) : null}
-        </div>
-        {printProblem ? (
-          <p data-testid="import-print-problem" role="alert" className="text-danger">
-            {describePrintProblem(printProblem, t)}
-          </p>
-        ) : null}
-      </div>
       {error ? (
         <p data-testid="import-read-error" role="alert" className="text-danger">
           {describeReadError(error)}
@@ -233,9 +280,14 @@ export function UploadStep({ initialFile = null, isFromEditor = false, revisionI
           </Button>
         </div>
       ) : null}
-      <div className="flex gap-2">
+      <div className={`flex items-center gap-3 ${onCancel ? "mt-3 border-t border-line pt-5" : "justify-end"}`}>
+        {onCancel ? (
+          <Button data-testid="import-cancel" onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
+        ) : null}
         {/* 읽는 동안에도 자리를 지킨다(꺼진 채) — 두 번 눌러도 둘째가 멈추기에 걸리지 않는다 */}
-        <Button variant="primary" data-testid="import-read" disabled={!picked || problem !== null || isReading} onClick={handleRead}>
+        <Button variant="primary" data-testid="import-read" disabled={!picked || problem !== null || isReading} onClick={handleRead} className={onCancel ? "ml-auto h-11 px-5 text-[15px]" : ""}>
           {t("imports.upload.read")}
         </Button>
       </div>
