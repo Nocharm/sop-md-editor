@@ -299,7 +299,7 @@ def test_a_dropped_icon_leaves_the_text_and_a_line_in_the_report(client: TestCli
     ids = create_document(client, view)
 
     [item] = [item for item in dropped["report"] if item["code"] == "icon_dropped"]
-    assert item == {"code": "icon_dropped", "level": "note", "lang": None, "block_id": None, "line": None, "text": "", "count": 2}
+    assert item == {"code": "icon_dropped", "level": "note", "lang": None, "block_id": None, "line": None, "text": "", "count": 2, "block_state": None}
     assert read_source(client, ids) == "# 1 목적\n\n두 명이 작업한다.\n\n밸브를 연다.\n\n끝났다."
     assert item in call(client, "GET", f"/{view['id']}").json()["report"]
 

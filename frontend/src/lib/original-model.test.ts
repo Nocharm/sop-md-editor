@@ -20,6 +20,13 @@ describe("findPlace", () => {
     expect(findPlace(MARKS, "en", ids, "b-new")).toEqual({ paragraph: 2, blockId: "b-1" });
   });
 
+  it("still finds the shared paragraphs after one language went back to an earlier Word file, and the one above for what only the later file had", () => {
+    // 국문만 앞 Word로 되돌렸다 — 표는 앞 Word의 것이다. 영문의 b-1 · b-2는 물려받은 표지고 b-later는 뒤 Word에서 새로 생겼다
+    const english = ["b-1", "b-2", "b-later"];
+    expect(findPlace(MARKS, "en", english, "b-2")).toEqual({ paragraph: 4, blockId: "b-2" });
+    expect(findPlace(MARKS, "en", english, "b-later")).toEqual({ paragraph: 4, blockId: "b-2" });
+  });
+
   it("finds nothing above the first imported block, for a block it does not see, or without any marks", () => {
     expect(findPlace(MARKS, "ko", ids, "b-top")).toBeNull();
     expect(findPlace(MARKS, "ko", ids, "b-gone")).toBeNull();

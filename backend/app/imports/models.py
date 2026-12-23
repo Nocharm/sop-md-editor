@@ -1,12 +1,13 @@
 """들여오기 표 — word_imports(올린 Word와 읽은 초안) · word_import_images(초안이 쓰는 그림).
 
-원문 · 그림 · 고름은 만들기 전까지만 있다 — 만들면 문서와 자산이 참이라 비운다. 남는 것은 파일 이름 · 해시 · 머리 칸 · 보고 · 수, 그리고 원래 Word다.
+원문 · 그림 · 고름은 만들기 전까지만 있다 — 만들면 문서와 자산이 참이라 비운다. 남는 것은 파일 이름 · 해시 · 머리 칸 · 보고 · 수, 그리고 원래 Word다. 한 판에 여럿이면
+(다시 들여오기) 마지막에 넣은 하나가 지금 것이고(IS_CURRENT), 나머지는 갈음된 것이라 보고와 이름만 남는다.
 """
 
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, LargeBinary, String
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, and_
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.clock import now
@@ -45,8 +46,15 @@ class WordImport(Base):
     revision_id: Mapped[int | None] = mapped_column(ForeignKey(Revision.id, ondelete="CASCADE"), index=True, default=None)
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)  # 그 판에 넣은 때(만들기 · 적용) — 읽기 여럿을 올린 차례와 다르게 넣을 수 있다
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)  # 그 뒤 다른 읽기로 그 판의 글을 바꾼 때
     confirmed_by: Mapped[str | None] = mapped_column(String(100), default=None)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+# 판의 지금 들여오기 — 그 판의 글이 온 Word. 넣은 차례로 정한다: id는 올린 차례라, 먼저 올린 것을 나중에 넣으면 남의 보고 · 파일로 확정하게 된다
+IS_CURRENT = and_(WordImport.applied_at.is_not(None), WordImport.superseded_at.is_(None))
+Index("ix_word_imports_current", WordImport.revision_id, unique=True, sqlite_where=IS_CURRENT, postgresql_where=IS_CURRENT)  # 판마다 하나 — 둘이면 어느 쪽을 대조한 것인지 모른다
 
 
 class WordImportImage(Base):

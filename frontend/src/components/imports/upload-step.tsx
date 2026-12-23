@@ -1,4 +1,4 @@
-// 새 문서 창의 "Word에서" — 파일 끌어 놓기 · 고르기, 올리기 앞 검사(.doc · 25 MB), 읽는 동안(줄 서기까지 90초)의 안내와 멈춤. 읽기가 끝나면 미리보기 화면(/import/<id>)으로 간다.
+// Word 올리기 — 새 문서 창의 "Word에서"와 다시 들여오기 창(revisionId)이 함께 쓴다. 파일 끌어 놓기 · 고르기, 올리기 앞 검사(.doc · 25 MB), 읽는 동안(줄 서기까지 90초)의 안내와 멈춤. 읽기가 끝나면 미리보기 화면(/import/<id>)으로 간다.
 // 고르거나 놓는 순간 바이트 읽기를 시작한다(pickFile) — 회사 PC의 문서 보안(DRM)은 파일을 늦게 읽으면 거절한다(sop-archivist에서 겪음). 올리기는 그 바이트로 한다.
 // 부품이 사라지면(탭을 옮김 · 창을 닫음) 요청을 끊고, 끊긴 요청의 답은 화면을 옮기지 않는다.
 "use client";
@@ -8,7 +8,7 @@ import { useRef, useState, type DragEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
-import { uploadImport } from "@/lib/api-imports";
+import { uploadImport, uploadReimport } from "@/lib/api-imports";
 import { useT } from "@/lib/i18n";
 import { checkImportFile, describeFileProblem, formatFileSize, MAX_IMPORT_MB } from "@/lib/import-model";
 import { buildUploadFile, pickFile, PickedFileReadError, type PickedFile } from "@/lib/picked-file";
@@ -19,9 +19,10 @@ import { useIntervalWhile } from "@/lib/use-interval";
 interface UploadStepProps {
   initialFile?: PickedFile | null;
   isFromEditor?: boolean; // 편집기에 놓은 파일 — 이 문서는 바뀌지 않는다고 알린다
+  revisionId?: number; // 이 판에 다시 들여온다 — 없으면 새 문서를 만들 읽기
 }
 
-export function UploadStep({ initialFile = null, isFromEditor = false }: UploadStepProps) {
+export function UploadStep({ initialFile = null, isFromEditor = false, revisionId }: UploadStepProps) {
   const t = useT();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -62,7 +63,8 @@ export function UploadStep({ initialFile = null, isFromEditor = false }: UploadS
     setError(null);
     setIsStopped(false);
     try {
-      const view = await uploadImport(await buildUploadFile(picked), controller.signal);
+      const file = await buildUploadFile(picked);
+      const view = await (revisionId === undefined ? uploadImport(file, controller.signal) : uploadReimport(revisionId, file, controller.signal));
       if (controller.signal.aborted) return; // 끊은 뒤에 온 답 — 떠난 사람의 화면을 옮기지 않는다
       router.push(`/import/${view.id}`);
     } catch (caught) {

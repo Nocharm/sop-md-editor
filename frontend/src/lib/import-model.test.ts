@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { makeImportView } from "@/test-utils/import-fixtures";
 
+import { interpolateMessage } from "./i18n";
+import { MESSAGES, type Lang, type Translate } from "./i18n-messages";
 import {
   buildCountsText,
   buildCreateBody,
@@ -14,6 +16,7 @@ import {
   guessKind,
   applyHeadEdit,
   collectPendingIconChoices,
+  describeReportItem,
   isHeadLinked,
   isSameIconChoice,
   setHeadLinked,
@@ -51,6 +54,20 @@ describe("sortReport", () => {
   it("puts must-check items first and keeps the server order inside each level", () => {
     const sorted = sortReport(makeImportView().report);
     expect(sorted.map((item) => item.code)).toEqual(["text_lost", "symbol_unknown", "toc_dropped", "comments_dropped"]);
+  });
+});
+
+describe("describeReportItem", () => {
+  const speak = (lang: Lang): Translate => (key, args) => interpolateMessage(MESSAGES[lang][key] ?? key, args);
+
+  it("names the language that was not put in", () => {
+    const item = { code: "lang_left_out", level: "note", lang: "en", block_id: null, line: null, text: "", count: 1 } as const;
+    expect(describeReportItem(item, speak("ko"))).toBe("이번 Word의 영문은 넣지 않았습니다.");
+    expect(describeReportItem({ ...item, lang: "ko" }, speak("en"))).toBe("The Korean text of this Word file was not put in.");
+  });
+
+  it("shows a code it does not know as it is", () => {
+    expect(describeReportItem({ ...makeImportView().report[0], code: "made_up" }, speak("en"))).toBe("made_up");
   });
 });
 

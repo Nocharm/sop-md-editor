@@ -47,6 +47,7 @@ export interface AutosaveOptions {
   onStatus: (status: AutosaveStatus) => void;
   onSaved?: (source: string) => void; // 서버가 받은 글(보낸 그대로) — 남긴 글이 이제 서버에 있는지 본다
   onLeave?: (source: string) => () => void; // 서버에 없는 글을 둔 채 닫힌다 — 남겨 두고, 그 글이 서버에 들어가면 부를 것(남긴 것 지우기)을 돌려준다
+  onAccepted?: (version: number) => void; // 서버가 이 편집기의 글을 이 version으로 가졌다 — 닫힌 뒤에 온 마지막 저장의 답에도 부른다
 }
 
 /** 서버가 원문을 쓴 답(의견 받기 · 받기 취소) — edits는 보낸 version의 저장된 글 기준 */
@@ -95,7 +96,7 @@ function isSameStatus(a: AutosaveStatus, b: AutosaveStatus): boolean {
  * 편집기 하나의 자동 저장 — 한 번에 요청 하나. stop()은 떠날 때 부른다: 저장 안 된 글을 남기고 한 번 보낸 뒤(보내는 중이면 그 답 뒤에 남은 글을),
  * 그 뒤로는 상태를 알리지 않는다. 시험을 위해 React 밖에 둔다.
  */
-export function startAutosave({ view, baseVersion, save, onStatus, onSaved, onLeave }: AutosaveOptions): AutosaveController {
+export function startAutosave({ view, baseVersion, save, onStatus, onSaved, onLeave, onAccepted }: AutosaveOptions): AutosaveController {
   let status = buildInitialStatus(baseVersion);
   let version = baseVersion;
   let inFlight: InFlight | null = null;
@@ -176,6 +177,7 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved, onLe
   function handleSaved(flight: InFlight, result: SaveSourceResult): void {
     inFlight = null;
     version = result.version; // 서버는 받았다 — 표지를 얹지 못해도 다음 저장은 새 version 위에
+    onAccepted?.(version);
     hasUnsaved = !flight.changesSinceSend.empty; // 보낸 뒤 친 글만 남았다
     try {
       placeSaved(flight, result);
@@ -283,9 +285,12 @@ export function startAutosave({ view, baseVersion, save, onStatus, onSaved, onLe
       const conflict = new ApiError(409, "version_conflict", { current_version: version }, "the text the server wrote could not be placed");
       reportFailure({ type: "conflict", currentVersion: version }, conflict);
       if (isStopped) endLeaving();
-    } else if (isStopped) {
-      sendRestAfterStop(flight, changes);
     } else {
+      onAccepted?.(version);
+      if (isStopped) {
+        sendRestAfterStop(flight, changes);
+        return;
+      }
       report({ type: "saved", version }, { savedAt: answer.saved_at, currentVersion: null, failure: null });
       sendRest();
     }
@@ -356,6 +361,7 @@ export interface UseAutosaveOptions {
   canWrite: boolean; // 서버 판정(SourceView.can_write) — 거짓이면 처음부터 읽기 전용
   onSaved?: (source: string) => void; // 저장이 받아들여질 때마다 보낸 글로
   onLeave?: AutosaveOptions["onLeave"]; // 서버에 없는 글을 둔 채 화면을 떠날 때
+  onAccepted?: AutosaveOptions["onAccepted"]; // 서버가 이 글을 이 version으로 가졌다 — 화면을 떠난 뒤에도
   onNotDraft?: () => void; // 판이 이미 초안이 아니라 저장 · 받기가 거절됐다 — 화면의 판이 낡았다
 }
 
@@ -373,7 +379,7 @@ export interface UseAutosaveResult {
   failure: unknown;
 }
 
-export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, onSaved, onLeave, onNotDraft }: UseAutosaveOptions): UseAutosaveResult {
+export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, onSaved, onLeave, onAccepted, onNotDraft }: UseAutosaveOptions): UseAutosaveResult {
   const [status, setStatus] = useState<AutosaveStatus>(() => buildInitialStatus(initialVersion));
   const [serverWrites, setServerWrites] = useState(0); // 답을 기다리는 받기 수 — 잇달아 누르면 둘 이상
   const controllerRef = useRef<AutosaveController | null>(null);
@@ -381,6 +387,7 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
   // 부르는 쪽의 최신 처리기를 부른다 — 바뀔 때마다 제어기를 다시 만들지 않게
   const handleSaved = useEffectEvent((source: string) => onSaved?.(source));
   const handleLeave = useEffectEvent((source: string) => onLeave?.(source) ?? (() => {}));
+  const handleAccepted = useEffectEvent((version: number) => onAccepted?.(version));
   const handleStatus = useEffectEvent((next: AutosaveStatus) => {
     setStatus(next);
     if (isStateRefusal(next.failure)) onNotDraft?.(); // 읽기 전용은 끝 상태라 한 번만 온다
@@ -395,6 +402,7 @@ export function useAutosave({ revisionId, lang, view, initialVersion, canWrite, 
       onStatus: (next) => handleStatus(next),
       onSaved: (source) => handleSaved(source),
       onLeave: (source) => handleLeave(source),
+      onAccepted: (version) => handleAccepted(version),
     });
     controllerRef.current = controller;
     return () => {

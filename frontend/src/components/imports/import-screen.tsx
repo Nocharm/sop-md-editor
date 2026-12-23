@@ -1,4 +1,5 @@
-// 미리보기 화면(/import/<id>) — 읽은 Word를 배치 · 언어 탭 · 미리보기 · 보고 · 모르는 아이콘 · 바꿀 그림 · 머리 칸으로 보이고, 만들기 · 버리기를 한다.
+// 미리보기 화면(/import/<id>) — 읽은 Word를 배치 · 언어 탭 · 미리보기 · 보고 · 모르는 아이콘 · 바꿀 그림 · 머리 칸으로 보이고, 만들기 · 버리기를 한다. 이미 있는 판에 다시 들여올 읽기면
+// (view.target) 머리 칸을 고르는 대신 무엇이 바뀌고 지켜지는지를 보이고, 만들기 자리에 "적용"이 선다.
 // 판정(배치 · 보고 · 검사 수 · 만들 수 있는지)은 서버가 보낸 칸이다. 주소만 알면 못 끝낸 들여오기로 돌아올 수 있다(목록은 두지 않는다).
 "use client";
 
@@ -10,7 +11,21 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { describeApiError, ApiError } from "@/lib/api";
 import { listDepartments, listDocKinds, type DocLang } from "@/lib/api-documents";
-import { buildImportImagePath, changeImportLayout, createImportDocument, deleteImport, getImport, putImportIcons, type IconChoice, type ImportLayout, type ImportView, type ReportItem } from "@/lib/api-imports";
+import {
+  applyImport,
+  buildImportImagePath,
+  changeImportLayout,
+  createImportDocument,
+  deleteImport,
+  getImport,
+  putImportIcons,
+  type IconChoice,
+  type ImportLayout,
+  type ImportView,
+  type NewLangChoice,
+  type ReimportTarget,
+  type ReportItem,
+} from "@/lib/api-imports";
 import { copyText } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
@@ -42,13 +57,18 @@ import { IconChoices } from "./icon-choices";
 import { ImageList } from "./image-list";
 import { ImportPreview } from "./import-preview";
 import { MetaForm } from "./meta-form";
+import { NewLanguageDialog } from "./new-language-dialog";
+import { ReimportPanel } from "./reimport-panel";
 import { ReportList } from "./report-list";
 
 const LAYOUT_FIELD_CLASS = "h-8 w-full rounded-md border border-line-2 bg-surface px-2 text-sm";
 const LANG_TAB_CLASS =
   "inline-flex h-7 items-center px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-soft-ink";
 
-type Busy = "layout" | "create" | "discard" | null;
+type Busy = "layout" | "create" | "apply" | "discard" | null;
+
+// 화면이 본 것과 서버가 다르다고 거절했다 — 다시 읽어 지금 것을 보인다(다른 탭에서 바꿨거나, 이미 만들었거나, 그 사이 원문이 바뀌고 판이 확정 · 발행되고 작성자가 바뀌었다)
+const STALE_CODES: ReadonlySet<string> = new Set(["import_used", "import_not_found", "import_changed", "import_new_lang", "version_conflict", "import_not_allowed_now", "not_allowed"]);
 
 export function ImportScreen({ importId }: { importId: number }) {
   const t = useT();
@@ -69,6 +89,7 @@ export function ImportScreen({ importId }: { importId: number }) {
   const [iconErrors, setIconErrors] = useState<Record<string, unknown>>({});
   const [fieldError, setFieldError] = useState<CreateError | null>(null);
   const [isDiscardAsked, setIsDiscardAsked] = useState(false);
+  const [isNewLangAsked, setIsNewLangAsked] = useState(false); // 지금 판에 없는 언어도 든 Word — 더하면 뺄 수 없어, 적용을 누르면 먼저 고른다
   const [copyState, setCopyState] = useState<{ text: string; ok: boolean } | null>(null);
 
   const showView = (next: ImportView) => kept.update(() => next);
@@ -82,7 +103,7 @@ export function ImportScreen({ importId }: { importId: number }) {
       return;
     }
     setActionError(error);
-    if (error instanceof ApiError && (error.code === "import_used" || error.code === "import_not_found" || error.code === "import_changed")) kept.reload(); // 다른 탭에서 바뀌었거나 이미 만들었다 — 다시 읽어 보인다
+    if (error instanceof ApiError && error.code !== null && STALE_CODES.has(error.code)) kept.reload();
   }
 
   function startAction(next: Busy) {
@@ -149,35 +170,32 @@ export function ImportScreen({ importId }: { importId: number }) {
   const kind = view ? (edits.kind ?? guessKind(view, kindNames)) : "";
   const deptCode = view ? (edits.deptCode ?? guessDeptCode(view, departments.data ?? [])) : "";
   const currentLang: DocLang = view ? (view.langs.includes(selectedLang) ? selectedLang : (view.langs[0] ?? "ko")) : selectedLang;
+  const target = view?.target ?? null; // 다시 들여올 읽기 — 머리 칸은 지금 판의 것이 지켜지니 고르지 않는다
 
-  async function handleCreate() {
-    if (!view) return;
-    const built = buildCreateBody(view, edits, kind, deptCode);
-    if ("error" in built) {
-      setFieldError(built.error);
-      return;
-    }
-    setFieldError(null);
-    startAction("create");
+  // 적용하지 않은 아이콘 고름을 먼저 보낸다 — 안 그러면 만든 문서에 고른 것이 빠진다. 거절이면 까닭을 보이고 false
+  async function sendPendingIcons(shown: ImportView): Promise<boolean> {
+    const pending = collectPendingIconChoices(shown.icons, store.draft.icons);
+    if (Object.keys(pending).length === 0) return true;
     try {
-      // 적용하지 않은 아이콘 고름을 먼저 보낸다 — 안 그러면 만든 문서에 고른 것이 빠진다. 거절이면 만들지 않고 까닭을 보인다
-      const pending = collectPendingIconChoices(view.icons, store.draft.icons);
-      if (Object.keys(pending).length > 0) {
-        try {
-          await sendIconChoices(pending);
-        } catch (error) {
-          if (!isAnswerLost(error)) setIconErrors(Object.fromEntries(Object.keys(pending).map((sha) => [sha, error])));
-          handleActionError(error);
-          setBusy(null);
-          return;
-        }
-      }
-      const created = await createImportDocument(importId, built.body);
-      store.forget(); // 만들었다 — 친 것은 이제 문서 안에 있다
-      router.push(`/documents/${created.document_id}/revisions/${created.revision_id}`); // 떠나는 화면 — 바쁜 채로 둬 두 번 누르지 못하게
+      await sendIconChoices(pending);
+      return true;
+    } catch (error) {
+      if (!isAnswerLost(error)) setIconErrors(Object.fromEntries(Object.keys(pending).map((sha) => [sha, error])));
+      handleActionError(error);
+      setBusy(null);
+      return false;
+    }
+  }
+
+  // 만들거나 적용하고 그 판으로 간다 — 떠나는 화면이라 바쁜 채로 둬 두 번 누르지 못하게. 답이 끊겼으면 한 번 다시 읽어 이미 됐는지 본다
+  async function finish(send: () => Promise<{ document_id: number; revision_id: number }>) {
+    if (!view || !(await sendPendingIcons(view))) return;
+    try {
+      const made = await send();
+      store.forget(); // 친 것은 이제 문서 안에 있다
+      router.push(`/documents/${made.document_id}/revisions/${made.revision_id}`);
     } catch (error) {
       if (isAnswerLost(error)) {
-        // 만들어졌는지 모른다 — 한 번 다시 읽어 만들어졌으면 그 판으로 간다
         const fresh = await getImport(importId).catch(() => null);
         if (fresh?.document_id != null && fresh.revision_id != null) {
           router.push(`/documents/${fresh.document_id}/revisions/${fresh.revision_id}`);
@@ -190,13 +208,33 @@ export function ImportScreen({ importId }: { importId: number }) {
     }
   }
 
+  async function handleCreate() {
+    if (!view) return;
+    const built = buildCreateBody(view, edits, kind, deptCode);
+    if ("error" in built) {
+      setFieldError(built.error);
+      return;
+    }
+    setFieldError(null);
+    startAction("create");
+    await finish(() => createImportDocument(importId, built.body));
+  }
+
+  // 갈래 · version은 누른 화면이 보인 것을 보낸다(아이콘을 보낸 답이 새 화면이라도) — 그 사이 달라졌으면 서버가 거절하고 지금 것을 다시 보인다
+  async function handleApply(shown: ImportView, into: ReimportTarget, newLang?: NewLangChoice) {
+    setIsNewLangAsked(false);
+    startAction("apply");
+    const versions = Object.fromEntries(into.sources.map(({ lang, version }) => [lang, version]));
+    await finish(() => applyImport(importId, { versions, layout: shown.layout, mode: into.mode, new_lang: newLang }));
+  }
+
   async function handleDiscard() {
     startAction("discard");
     setIsDiscardAsked(false);
     try {
       await deleteImport(importId);
       store.forget();
-      router.push("/");
+      router.push(target ? `/documents/${target.document_id}/revisions/${target.revision_id}` : "/");
     } catch (error) {
       handleActionError(error);
       setBusy(null);
@@ -215,14 +253,17 @@ export function ImportScreen({ importId }: { importId: number }) {
   const previewKey = view
     ? `import-preview-${importId}-${currentLang}-${view.layout}-${view.icons.map((icon) => JSON.stringify(icon.choice)).join("")}-${images.skippedCount}`
     : "";
-  const crumbs = [{ label: t("imports.page.back"), href: "/", testId: "import-back" }];
+  const crumbs = [
+    { label: t("imports.page.back"), href: "/", testId: "import-back" },
+    ...(target ? [{ label: target.doc_no ?? target.title, href: `/documents/${target.document_id}/revisions/${target.revision_id}`, testId: "import-back-revision" }] : []),
+  ];
 
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-4">
       <PageHeader
         testId="import-header"
         crumbs={crumbs}
-        title={t("imports.title")}
+        title={t(target ? "imports.reimport.title" : "imports.title")}
         meta={view ? <span data-testid="import-file-name" className="[overflow-wrap:anywhere]">{t("imports.page.meta", { name: view.file_name, size: formatFileSize(view.size) })}</span> : null}
       />
       {view?.state === "read" ? (
@@ -286,7 +327,7 @@ export function ImportScreen({ importId }: { importId: number }) {
               <ImportPreview key={previewKey} importId={importId} lang={currentLang} previewKey={previewKey} focus={focus} reloadPaths={reloadPaths} />
             )}
             <ul data-testid="import-checks" className="flex flex-col gap-0.5 text-xs text-ink-3">
-              {view.langs.map((lang) => {
+              {[...view.langs, ...(target?.kept_langs ?? [])].map((lang) => {
                 const checks = view.checks[lang];
                 return checks ? (
                   <li key={lang} data-testid={`import-checks-${lang}`}>
@@ -297,6 +338,7 @@ export function ImportScreen({ importId }: { importId: number }) {
             </ul>
           </div>
           <div className="flex min-w-0 flex-col gap-5">
+            {target ? <ReimportPanel target={target} langs={view.langs} /> : null}
             <section data-testid="import-layout" className="flex flex-col gap-1.5">
               <label htmlFor="import-layout-select" className="text-sm font-semibold">
                 {t("imports.layout.title")}
@@ -342,32 +384,57 @@ export function ImportScreen({ importId }: { importId: number }) {
                 </ul>
               </section>
             ) : null}
-            <MetaForm
-              view={view}
-              edits={edits}
-              kind={kind}
-              deptCode={deptCode}
-              createdLang={pickCreatedLang(view, edits.createdLang)}
-              kinds={kindNames}
-              departments={departments.data ?? []}
-              error={fieldError}
-              isLinked={isHeadLinked(view, edits)}
-              listError={listError}
-              onLinked={(next) => store.update((previous) => ({ ...previous, edits: setHeadLinked(view, previous.edits, next) }))}
-              onEditHead={(lang: DocLang, field: HeadField, value: string) => store.update((previous) => ({ ...previous, edits: applyHeadEdit(view, previous.edits, lang, field, value) }))}
-              onKind={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, kind: next } }))}
-              onDeptCode={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, deptCode: next } }))}
-              onCreatedLang={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, createdLang: next } }))}
-            />
+            {target ? null : (
+              <MetaForm
+                view={view}
+                edits={edits}
+                kind={kind}
+                deptCode={deptCode}
+                createdLang={pickCreatedLang(view, edits.createdLang)}
+                kinds={kindNames}
+                departments={departments.data ?? []}
+                error={fieldError}
+                isLinked={isHeadLinked(view, edits)}
+                listError={listError}
+                onLinked={(next) => store.update((previous) => ({ ...previous, edits: setHeadLinked(view, previous.edits, next) }))}
+                onEditHead={(lang: DocLang, field: HeadField, value: string) => store.update((previous) => ({ ...previous, edits: applyHeadEdit(view, previous.edits, lang, field, value) }))}
+                onKind={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, kind: next } }))}
+                onDeptCode={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, deptCode: next } }))}
+                onCreatedLang={(next) => store.update((previous) => ({ ...previous, edits: { ...previous.edits, createdLang: next } }))}
+              />
+            )}
             {view.images_pending > 0 ? (
               <p data-testid="import-create-waiting" className="text-xs text-warn">
                 {t("imports.create.waiting")}
               </p>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="primary" data-testid="import-create" disabled={busy !== null || view.images_pending > 0 || listError !== null} aria-busy={busy === "create"} onClick={() => void handleCreate()}>
-                {busy === "create" ? t("imports.create.busy") : t("imports.create")}
-              </Button>
+              {target ? (
+                <Button
+                  variant="primary"
+                  data-testid="import-apply"
+                  disabled={busy !== null || view.images_pending > 0 || target.refusal !== null}
+                  aria-busy={busy === "apply"}
+                  onClick={() => {
+                    if (target.added_langs.length > 0) setIsNewLangAsked(true);
+                    else void handleApply(view, target);
+                  }}
+                >
+                  {busy === "apply" ? t("imports.reimport.applying") : t("imports.reimport.apply")}
+                </Button>
+              ) : (
+                <Button variant="primary" data-testid="import-create" disabled={busy !== null || view.images_pending > 0 || listError !== null} aria-busy={busy === "create"} onClick={() => void handleCreate()}>
+                  {busy === "create" ? t("imports.create.busy") : t("imports.create")}
+                </Button>
+              )}
+              {target && isNewLangAsked && target.added_langs[0] && target.sources[0] ? (
+                <NewLanguageDialog
+                  added={target.added_langs[0]}
+                  current={target.sources[0].lang}
+                  onChoose={(choice) => void handleApply(view, target, choice)}
+                  onClose={() => setIsNewLangAsked(false)}
+                />
+              ) : null}
               {isDiscardAsked ? (
                 <span data-testid="import-discard-ask" className="flex flex-wrap items-center gap-2 text-xs">
                   {t("imports.discard.ask")}

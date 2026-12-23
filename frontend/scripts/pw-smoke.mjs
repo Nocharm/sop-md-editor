@@ -2042,6 +2042,11 @@ async function expectPreviewPicturesDrawn(page, emfAssetId) {
   );
 }
 
+// the icon list of the menu comes from its own request
+async function waitIconListed(page) {
+  await page.waitForFunction((key) => Array.from(document.querySelectorAll('[data-testid="import-icon-0-pick"] option')).some((option) => option.value === key), IMPORT_ICON_KEY, { timeout: TIMEOUT_MS });
+}
+
 async function readImportView(context, importId) {
   return readApi(context, "dev.admin", "/api/imports/" + importId);
 }
@@ -2102,7 +2107,7 @@ async function step23WordImport() {
   await byId(page, "import-icon-0").waitFor();
   assert((await byId(page, "import-icon-0").getAttribute("data-from-alias")) === "false", "the icon is already linked before anybody linked it");
   await byId(page, "import-icon-0-link").check();
-  await page.waitForFunction((key) => Array.from(document.querySelectorAll('[data-testid="import-icon-0-pick"] option')).some((option) => option.value === key), IMPORT_ICON_KEY, { timeout: TIMEOUT_MS });
+  await waitIconListed(page);
   await byId(page, "import-icon-0-pick").selectOption(IMPORT_ICON_KEY);
   await byId(page, "import-icon-0-apply").click();
   await byId(page, "import-icon-0-saved").waitFor();
@@ -2147,6 +2152,7 @@ async function step24WordImportAlias() {
   assert((await card.getAttribute("data-from-alias")) === "true", "the icon is not shown as linked before");
   assert((await byId(page, "import-icon-0-linked-key").innerText()).trim() === IMPORT_ICON_KEY, "the icon is linked to " + (await byId(page, "import-icon-0-linked-key").innerText()));
   assert(/Linked before/.test(await byId(page, "import-icon-0-alias-note").innerText()), "the card does not say it was linked before");
+  await waitIconListed(page); // a menu whose list has not come yet shows no value
   assert((await byId(page, "import-icon-0-pick").inputValue()) === IMPORT_ICON_KEY, "the icon is not preselected");
   const view = await readImportView(context, importId);
   assert(view.icons.length === 1 && view.icons[0].from_alias === true && view.icons[0].sha256 === wordImport.iconSha && JSON.stringify(view.icons[0].choice) === JSON.stringify({ action: "link", key: IMPORT_ICON_KEY }), "the server's icon list is " + JSON.stringify(view.icons));
@@ -2189,6 +2195,13 @@ async function waitPickedInside(page, expectedText) {
   throw new Error("the picked paragraph is not shown inside the original frame (" + last + ")");
 }
 
+// "Check finished" → the question about the unmarked items → "Finish anyway"
+async function finishImportCheck(page) {
+  await byId(page, "import-check-finish").click();
+  await byId(page, "import-check-ask").waitFor();
+  await byId(page, "import-check-confirm").click();
+}
+
 async function readActiveLine(page) {
   return byId(page, "editor-source").locator(".cm-activeLine").first().innerText();
 }
@@ -2199,11 +2212,11 @@ async function waitActiveLine(page, text) {
 
 // the original Word beside the source: the cursor's paragraph is picked, a press on another paragraph moves the cursor, the freeze waits for "Check finished"
 async function step25WordOriginal() {
-  const context = wordImport.context;
-  assert(context && wordImport.revId > 0, "step 23 has not made the imported document");
+  assert(wordImport.revId > 0, "step 23 has not made the imported document");
+  const context = await openUser("dev.admin"); // a new browser: nothing of this document has been opened here yet
   const page = await context.newPage();
   state.page = page;
-  await page.goto(BASE_URL + "/documents/" + wordImport.docId + "/revisions/" + wordImport.revId);
+  await page.goto(BASE_URL + "/documents/" + wordImport.docId + "/revisions/" + wordImport.revId + "?lang=ko");
   await byId(page, "editor-source").waitFor();
   await byId(page, "imported-chip").waitFor();
   await byId(page, "editor-side-original").click();
@@ -2235,24 +2248,24 @@ async function step25WordOriginal() {
   if ((await byId(page, "import-check-toggle").getAttribute("aria-expanded")) !== "true") await byId(page, "import-check-toggle").click();
   await byId(page, "import-check-list").waitFor();
 
-  // finishing without having marked the items asks once; "Keep looking" goes back, "Finish anyway" finishes (a source changed in the meantime is opened with its own button, then again)
+  // finishing without having marked the items asks once; "Keep looking" goes back
   await byId(page, "import-check-finish").click();
   await byId(page, "import-check-ask").waitFor();
   assert(/You have not marked \d+ item/.test(await byId(page, "import-check-ask").innerText()), "the question is " + (await byId(page, "import-check-ask").innerText()));
   await byId(page, "import-check-cancel").click();
   await byId(page, "import-check-ask").waitFor({ state: "detached" });
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await byId(page, "import-check-finish").click();
-    if ((await byId(page, "import-check-ask").count()) > 0 || (await byId(page, "import-check-ask").waitFor({ timeout: 1_500 }).then(() => true, () => false))) await byId(page, "import-check-confirm").click();
-    const result = await page.waitForFunction(() => {
-      if (!document.querySelector('[data-testid="imported-chip"]')) return "done";
-      return document.querySelector('[data-testid="import-check-open-changed"]') ? "changed" : false;
-    }, undefined, { timeout: SAVE_TIMEOUT_MS });
-    if ((await result.jsonValue()) === "done") break;
-    await byId(page, "import-check-open-changed").click(); // the text of the other language changed since this screen saw it: look at it, then finish again
-    await byId(page, "editor-source").waitFor();
-    if ((await byId(page, "import-check").count()) === 0) break;
-  }
+
+  // only Korean was opened in this browser: "Finish anyway" is refused until the English text has been opened too
+  await finishImportCheck(page);
+  await byId(page, "import-check-open-unseen").waitFor({ timeout: SAVE_TIMEOUT_MS });
+  assert(/English/.test(await byId(page, "import-check-failure").innerText()), "the refusal is " + (await byId(page, "import-check-failure").innerText()));
+  assert((await readApi(context, "dev.admin", "/api/revisions/" + wordImport.revId)).imported.is_confirmed === false, "a language nobody opened was taken as compared");
+  await shoot(page, "25c-language-not-opened");
+  await byId(page, "import-check-open-unseen").click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get("lang") === "en", undefined, { timeout: TIMEOUT_MS });
+  await byId(page, "import-check-list").waitFor(); // the list stays open across the languages
+  await waitAttribute(page, "lang-tab-en", "aria-current", "page");
+  await finishImportCheck(page);
   await byId(page, "imported-chip").waitFor({ state: "detached" });
   const revision = await readApi(context, "dev.admin", "/api/revisions/" + wordImport.revId);
   assert(revision.imported && revision.imported.is_confirmed === true && revision.imported.confirmed_by, "the revision's import state is " + JSON.stringify(revision.imported));

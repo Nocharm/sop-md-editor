@@ -41,6 +41,7 @@ const REVISION: RevisionDetail = {
   addable_langs: [],
   review: { round: null, open_counts: {} },
   imported: null,
+  reimport: null,
 };
 
 const ROWS: PairRow[] = [

@@ -45,7 +45,8 @@ from app.documents.schemas import (
 )
 from app.errors import raise_rule
 from app.ids import PathId
-from app.imports.summary import load_import_outs
+from app.imports.current import find_unchecked_revisions
+from app.imports.summary import load_import_summaries
 from app.media.icons import load_icon_views
 from app.review.context import ReviewSummary, load_review_summaries
 from app.sysadmin import is_sysadmin
@@ -73,6 +74,8 @@ async def get_documents(
     _: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentRowOut]:
+    rows = await service.list_documents(session, q=q, kind=kind)
+    unchecked = await find_unchecked_revisions(session, [row.revision.id for row in rows if row.revision.state == "draft"])
     return [
         DocumentRowOut(
             id=row.document.id,
@@ -87,9 +90,10 @@ async def get_documents(
                 rev=row.revision.rev_label,
                 authors=[AuthorOut(lang=meta.lang, login_id=meta.author_login, name=meta.author_name) for meta in row.sources],
                 updated_at=row.updated_at,
+                is_imported_draft=row.revision.id in unchecked,
             ),
         )
-        for row in await service.list_documents(session, q=q, kind=kind)
+        for row in rows
     ]
 
 
@@ -117,14 +121,14 @@ async def open_next_revision(
     document_id: PathId, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
     revision = await lifecycle.open_next_revision(session, document_id=document_id, actor=actor)
-    return await _load_revision_out(session, revision, actor)
+    return await load_revision_out(session, revision, actor)
 
 
 @router.get("/revisions/{revision_id}", response_model=RevisionOut)
 async def get_revision(
     revision_id: PathId, login_id: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
-    return await _load_revision_out(session, await service.load_revision(session, revision_id), login_id)
+    return await load_revision_out(session, await service.load_revision(session, revision_id), login_id)
 
 
 @router.post("/revisions/{revision_id}/freeze", response_model=RevisionOut)
@@ -133,7 +137,7 @@ async def freeze_revision(
 ) -> RevisionOut:
     """막는 검사가 있으면 409 checks_blocking {issues: [{lang, code, line, args}]} — 화면은 언어 · 줄 · 문구를 그린다."""
     revision = await lifecycle.freeze_revision(session, revision_id=revision_id, actor=actor)
-    return await _load_revision_out(session, revision, actor)
+    return await load_revision_out(session, revision, actor)
 
 
 @router.post("/revisions/{revision_id}/unfreeze", response_model=RevisionOut)
@@ -141,7 +145,7 @@ async def unfreeze_revision(
     revision_id: PathId, body: UnfreezeIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
     revision = await lifecycle.unfreeze_revision(session, revision_id=revision_id, actor=actor, reason=body.reason)
-    return await _load_revision_out(session, revision, actor)
+    return await load_revision_out(session, revision, actor)
 
 
 @router.post("/revisions/{revision_id}/publish", response_model=RevisionOut)
@@ -151,7 +155,7 @@ async def publish_revision(
     revision = await lifecycle.publish_revision(
         session, revision_id=revision_id, actor=actor, approved_on=body.approved_on, effective_on=body.effective_on
     )
-    return await _load_revision_out(session, revision, actor)
+    return await load_revision_out(session, revision, actor)
 
 
 @router.get("/compare", response_model=CompareOut)
@@ -266,7 +270,8 @@ async def get_events(
     ]
 
 
-async def _load_revision_out(session: AsyncSession, revision: Revision, login_id: str) -> RevisionOut:
+async def load_revision_out(session: AsyncSession, revision: Revision, login_id: str) -> RevisionOut:
+    """판 하나의 응답 — 판을 바꾸는 다른 라우터(들여오기 확정)도 이것으로 답한다."""
     document = await service.load_document(session, revision.document_id)
     views = await service.load_revision_views(session, document, [revision])
     [out] = await _load_revision_outs(session, views, login_id=login_id, latest_seq=await lifecycle.load_latest_seq(session, document.id))
@@ -278,7 +283,8 @@ async def _load_revision_outs(
 ) -> list[RevisionOut]:
     sysadmin = is_sysadmin(login_id)
     reviews = await load_review_summaries(session, views, login_id=login_id)
-    imports = await load_import_outs(session, views, login_id=login_id)
+    open_round_ids = {revision_id for revision_id, summary in reviews.items() if summary.round is not None and summary.round.state == "open"}  # 열린 차수는 누구에게나 보인다
+    imports = await load_import_summaries(session, views, login_id=login_id, latest_seq=latest_seq, open_round_ids=open_round_ids)
     return [
         RevisionOut(
             id=view.revision.id,
@@ -297,7 +303,8 @@ async def _load_revision_outs(
             ),
             addable_langs=lifecycle.list_addable_langs(view.revision, view.sources, login_id=login_id, sysadmin=sysadmin),
             review=_build_review_out(reviews[view.revision.id]),
-            imported=imports.get(view.revision.id),
+            imported=imports[view.revision.id].imported,
+            reimport=imports[view.revision.id].reimport,
         )
         for view in views
     ]

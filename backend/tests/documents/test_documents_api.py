@@ -65,7 +65,7 @@ def test_list_row_shape_and_filters(client: TestClient) -> None:
     row = rows[0]
     assert set(row) == {"id", "doc_no", "title", "kind", "dept_code", "revision"}
     assert (row["title"], row["kind"], row["doc_no"], row["dept_code"]) == ("Line clearance 7f3", "WI", None, None)
-    assert set(row["revision"]) == {"id", "seq", "state", "rev", "authors", "updated_at"}
+    assert set(row["revision"]) == {"id", "seq", "state", "rev", "authors", "updated_at", "is_imported_draft"}
     assert (row["revision"]["id"], row["revision"]["seq"], row["revision"]["rev"]) == (ids.revision_id, 1, None)
     assert row["revision"]["authors"] == [{"lang": "en", "login_id": "qa.member", "name": "품질담당"}]
     assert ids.document_id not in {r["id"] for r in by_kind} and all(r["kind"] == "SOP" for r in by_kind)

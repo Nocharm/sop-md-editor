@@ -10,7 +10,7 @@ from app.documents.compare import DiffStatus, FlowNoteKind, FlowNotePart, Word
 from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
 from app.ids import BodyId
-from app.imports.access import ImportAction
+from app.imports.access import ImportAction, ReimportMode
 from app.text_input import MAX_SOURCE_CHARS, StoredText
 
 MAX_REASON_CHARS = 500  # 얼림 풀기 사유 — 사건 payload에 그대로 남는다
@@ -48,6 +48,7 @@ class RevisionSummaryOut(BaseModel):
     rev: str | None
     authors: list[AuthorOut]
     updated_at: datetime
+    is_imported_draft: bool  # Word에서 들여와 아직 원래 문서와 대조하지 않은 초안
 
 
 class DocumentRowOut(BaseModel):
@@ -105,7 +106,7 @@ class RevisionImportOut(BaseModel):
     confirmed_by: PersonOut | None
     confirmed_at: datetime | None
     must_count: int  # 꼭 볼 것의 수
-    has_file: bool  # 원래 Word가 남아 있다
+    has_file: bool  # 이 글이 온 원래 Word가 남아 있다
     actions: list[ImportAction]  # 서버 판정(app/imports/access.py) — 화면은 이것만 보고 단추를 그린다
 
 
@@ -125,6 +126,7 @@ class RevisionOut(BaseModel):
     addable_langs: list[Lang]  # 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다
     review: RevisionReviewOut
     imported: RevisionImportOut | None  # Word에서 들여온 판이면
+    reimport: ReimportMode | None  # 서버 판정 — 이 사람이 지금 Word를 다시 들여올 수 있으면 무엇이 되나. 앱에서 고쳐 발행한 판에도 있다(imported는 None)
 
 
 class DocumentOut(BaseModel):

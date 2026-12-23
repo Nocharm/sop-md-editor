@@ -2,12 +2,14 @@
 // 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
+// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 서고, ⋯에서 Word를 다시 들여오거나(reimport-modal) 원래 Word를 지운다(delete-original-dialog) — D66 · D67. 이 편집기가 연 언어의 version은
+// 본 것으로 적힌다(use-import-checks) — 대조는 본 글로만 끝난다.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
 import type { ChangeSpec, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useImperativeHandle, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 
 import { NewDocumentModal } from "@/components/documents/new-document-modal";
@@ -47,8 +49,12 @@ import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
 import { usePreview } from "@/lib/use-preview";
+import { useSeenVersion } from "@/lib/use-import-checks";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
+import { DeleteOriginalDialog } from "@/components/imports/delete-original-dialog";
+import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
+import { ReimportModal } from "@/components/imports/reimport-modal";
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { RevisionActions, type RevisionMenuItem } from "@/components/revisions/revision-actions";
@@ -181,6 +187,14 @@ function findLineStart(text: string, line: number): number {
   return pos;
 }
 
+/** 들여온 초안의 확인 목록(D66) — 판 화면이 든다: 언어를 바꿔 편집기가 새로 떠도 펼친 채 누른 줄에서 이어 간다 */
+export interface ImportCheckState {
+  isOpen: boolean;
+  setOpen: (isOpen: boolean) => void;
+  currentId: string | null; // 마지막으로 누른 줄
+  setCurrentId: (id: string) => void;
+}
+
 export interface EditorHeader {
   crumbs: PageHeaderProps["crumbs"];
   title: ReactNode;
@@ -195,6 +209,7 @@ interface SourceEditorProps {
   initialTop?: number; // px — 열 때 그 줄을 편집기 위에서 이만큼 아래에(언어를 바꿔 같은 높이로 올 때), 없으면 가운데
   requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
   sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
+  importCheck?: ImportCheckState; // 들여온 초안의 확인 목록 — 없으면 스스로 든다
   onReload: () => void; // 원문을 서버에서 다시 읽는다(충돌 · 되돌리기)
   onSaved?: (source: string) => void; // 저장이 받아들여진 글 — 판 화면이 머리(문서 번호 · 제목 · Rev.)를 맞춘다
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
@@ -214,6 +229,7 @@ export function SourceEditor({
   initialTop,
   requestedThreadId = null,
   sideWork,
+  importCheck,
   onReload,
   onSaved,
   onRevisionChanged,
@@ -242,6 +258,16 @@ export function SourceEditor({
   const [roundDialog, setRoundDialog] = useState<{ round: RoundView | null } | null>(null); // 연 때의 차수(null이면 새로) — 뒤에서 다시 읽어도 쓰던 창이 바뀌지 않게
   const [isSwitching, setIsSwitching] = useState(false); // 언어를 바꾸거나 더하는 중 — 옮기면 이 편집기는 내려간다
   const [switchFailure, setSwitchFailure] = useState<SwitchFailure | null>(null);
+  const [ownCheckOpen, setOwnCheckOpen] = useState(false);
+  const [ownCheckId, setOwnCheckId] = useState<string | null>(null);
+  const check: ImportCheckState = importCheck ?? { isOpen: ownCheckOpen, setOpen: setOwnCheckOpen, currentId: ownCheckId, setCurrentId: setOwnCheckId };
+  const checkBarRef = useRef<HTMLElement>(null);
+  const { imported } = revision;
+  const isAwaitingCheck = imported !== null && !imported.is_confirmed && revisionState === "draft"; // 대조를 끝내야 얼린다(D66)
+  const seenVersion = useSeenVersion(isAwaitingCheck ? imported.import_id : null, source.lang, source.version);
+  const [isReimporting, setIsReimporting] = useState(false); // 다시 들여오기 창을 열었다
+  const [isDeletingOriginal, setIsDeletingOriginal] = useState(false); // 원래 Word를 지울지 묻는 중
+  const [reimportFailure, setReimportFailure] = useState<SwitchFailure | null>(null);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
   const keptFlows = useKeptFlows(revisionId, source.lang);
@@ -253,6 +279,7 @@ export function SourceEditor({
     canWrite: source.can_write,
     onSaved: handleSaved,
     onLeave: keptText.leave,
+    onAccepted: seenVersion.accept,
     onNotDraft: onRevisionChanged,
   });
   const isThreadsShown = isSideShown && side.tab === "threads";
@@ -303,6 +330,12 @@ export function SourceEditor({
   function reopenSource() {
     setIsRestoring(true);
     onReload();
+  }
+
+  // 되돌린 글이 앞 Word의 것이면 판의 들여오기(확인 목록 · 원래 Word · 확정)도 그것으로 돌아간다 — 판도 다시 읽는다
+  function handleRestored() {
+    reopenSource();
+    if (imported) onRevisionChanged();
   }
 
   function handleSaved(savedText: string) {
@@ -418,8 +451,50 @@ export function SourceEditor({
     });
   }
 
+  // 확인 목록의 줄 — 이 언어면 그 블록으로(미리보기가 아직 없으면 서버가 준 줄로), 다른 언어면 친 글을 저장하고 그 원문을 그 줄에서 연다. 원래 Word 칸은 커서를 따라온다
+  function handleGoToCheck(place: { lang: DocLang; line: number }, id: string) {
+    check.setCurrentId(id);
+    if (place.lang !== source.lang) {
+      void runSwitch(async () => onOpenSource(place.lang, place.line));
+      return;
+    }
+    if (!view) return;
+    const pos = preview.findLinePos(place.line) ?? view.state.doc.line(Math.min(place.line + 1, view.state.doc.lines)).from;
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    view.focus();
+  }
+
+  // 보지 않은 글 — 다른 언어면(아직 안 열었거나 그 뒤 바뀌었다) 탭처럼 옮겨 가고, 이 언어면(다른 창에서 고쳤다) 저장된 글로 다시 연다
+  function handleOpenUnseen(lang: DocLang) {
+    if (lang === source.lang) onReload();
+    else handleSelectTab(lang);
+  }
+
+  // 대조는 이 사람이 편집 화면에서 연 글로만 끝난다 — 열어 본 적 없는 언어는 0으로 보내 서버가 그 언어로 거절한다. 본 뒤에 남이 고쳤거나 새로 더한 언어도 같다
+  async function prepareImportConfirm(): Promise<ConfirmPreparation> {
+    const saved = await autosave.flush();
+    if (!saved.ok) return saved;
+    const seen = seenVersion.read();
+    const versions = Object.fromEntries(revision.sources.map(({ lang }) => [lang, seen[lang] ?? 0]));
+    return { ok: true, versions: { ...versions, [source.lang]: autosave.readVersion() ?? source.version } };
+  }
+
+  // 다시 들여오면 원문이 통째로 바뀐다 — 친 글을 먼저 저장해 앞 글과 함께 저장 기록에 남긴다
+  async function handleReimport() {
+    setReimportFailure(null);
+    const saved = await autosave.flush();
+    if (!saved.ok) setReimportFailure({ error: saved.failure });
+    else setIsReimporting(true);
+  }
+
   // 막힘 목록의 줄 — 이 언어면 지금 원문의 그 줄로, 다른 언어면 그 원문을 그 줄에서 열도록 부른 쪽에 맡긴다
   function handleSelectBlocker(blocker: FreezeBlocker) {
+    if (blocker.code === "import_not_confirmed") {
+      if (!isAwaitingCheck) onRevisionChanged(); // 화면이 아는 판이 낡았다
+      flushSync(() => check.setOpen(true));
+      checkBarRef.current?.focus();
+      return;
+    }
     if (blocker.lang !== source.lang) {
       onOpenSource(blocker.lang, blocker.line);
       return;
@@ -538,9 +613,11 @@ export function SourceEditor({
     }
   }
 
-  const menuItems: RevisionMenuItem[] = overview?.actions.includes("open_round")
-    ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }]
-    : [];
+  const menuItems: RevisionMenuItem[] = [
+    ...(overview?.actions.includes("open_round") ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }] : []),
+    ...(revision.reimport ? [{ testId: "reimport-menu", label: t("imports.reimport.menu"), onSelect: () => void handleReimport() }] : []),
+    ...(imported?.actions.includes("delete_file") ? [{ testId: "original-delete-menu", label: t("imports.original.delete"), onSelect: () => setIsDeletingOriginal(true) }] : []),
+  ];
 
   return (
     // 창 높이에 맞춘 틀 — 머리 · 도구 줄 · 띠를 뺀 나머지가 두 칸이고, 두 칸 아래는 검사 알약 자리만큼 비운다(알약이 미리보기 끝 줄을 덮지 않게)
@@ -596,6 +673,26 @@ export function SourceEditor({
         }
       />
       {revisionState === "published" ? <PublishedBanner /> : null}
+      {reimportFailure ? (
+        <p data-testid="reimport-save-failed" role="alert" className="text-sm text-danger">
+          {t("revision.action.save-failed", { reason: describeApiError(reimportFailure.error, t) })}
+        </p>
+      ) : null}
+      {imported && isAwaitingCheck ? (
+        <ImportCheckBar
+          ref={checkBarRef}
+          imported={imported}
+          lang={source.lang}
+          blocks={preview.isLoaded ? preview.blocks : null}
+          isOpen={check.isOpen}
+          onToggle={check.setOpen}
+          currentId={check.currentId}
+          onGo={handleGoToCheck}
+          onOpenUnseen={handleOpenUnseen}
+          prepareConfirm={prepareImportConfirm}
+          onChanged={onRevisionChanged}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2">
         <InsertToolbar
           disabled={isLocked || !view}
@@ -642,7 +739,7 @@ export function SourceEditor({
           lang={source.lang}
           canRestore={source.can_write}
           prepareRestore={prepareRestore}
-          onRestored={reopenSource}
+          onRestored={handleRestored}
           refreshKey={`${revisionState}-${source.version}`}
         />
       ) : null}
@@ -682,6 +779,10 @@ export function SourceEditor({
         />
       </div>
       {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
+      {isReimporting && revision.reimport ? <ReimportModal revisionId={revisionId} mode={revision.reimport} onClose={() => setIsReimporting(false)} /> : null}
+      {isDeletingOriginal && imported?.actions.includes("delete_file") ? (
+        <DeleteOriginalDialog importId={imported.import_id} isAwaitingCheck={isAwaitingCheck} onChanged={onRevisionChanged} onClose={() => setIsDeletingOriginal(false)} />
+      ) : null}
       <CheckPill
         checks={preview.checks}
         canFix={!isLocked}

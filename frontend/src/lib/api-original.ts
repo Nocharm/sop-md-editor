@@ -15,6 +15,11 @@ export async function fetchOriginalMarks(importId: number, lang: DocLang): Promi
   return (await apiFetch<{ marks: Record<string, number> }>(`/api/imports/${importId}/marks?lang=${lang}`, NO_STORE)).marks;
 }
 
+/** 이 판에 넣은 원래 Word를 모두 지운다(갈음된 것까지) — 되돌릴 수 없다. 보고 · 이름은 남는다 */
+export function deleteOriginalFile(importId: number): Promise<void> {
+  return apiFetch<void>(`/api/imports/${importId}/file`, { method: "DELETE" });
+}
+
 export function fetchOriginalFile(importId: number): Promise<{ blob: Blob; fileName: string | null }> {
   return apiFetchBlob(`/api/imports/${importId}/file`, NO_STORE);
 }

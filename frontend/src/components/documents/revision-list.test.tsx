@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DocumentDetail, RevisionDetail } from "@/lib/api-documents";
 import type { Me } from "@/lib/use-me";
 import { clickTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { makeAiState } from "@/test-utils/pair-fixtures";
 import { makeThread } from "@/test-utils/review-fixtures";
 
 import { RevisionList } from "./revision-list";
@@ -27,6 +28,7 @@ function makeRevision(id: number, state: RevisionDetail["state"], actions: Revis
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: null,
+    reimport: null,
   };
 }
 
@@ -61,6 +63,28 @@ describe("RevisionList — revision buttons", () => {
     await mountList([makeRevision(2, "published", ["open_next"]), makeRevision(1, "published")], AUTHOR);
     expect(hasTestId("revision-action-open_next-2")).toBe(true);
     expect(hasTestId("revision-action-open_next-1")).toBe(false);
+  });
+});
+
+describe("RevisionList — imported from Word", () => {
+  const IMPORTED = { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 1, has_file: true, actions: ["confirm" as const] };
+
+  it("marks only a draft that still has to be compared with the original", async () => {
+    await mountList([{ ...makeRevision(3, "draft"), imported: IMPORTED }, { ...makeRevision(2, "frozen"), imported: IMPORTED }, { ...makeRevision(1, "draft"), imported: { ...IMPORTED, is_confirmed: true } }], AUTHOR);
+    expect([3, 2, 1].map((id) => hasTestId(`revision-imported-${id}`))).toEqual([true, false, false]);
+  });
+
+  it("goes to what must be checked when freezing is refused for it", async () => {
+    stubApi({
+      "GET /api/revisions/1/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
+      "GET /api/ai/revisions/1": () => json(200, makeAiState()), // 얼리기 앞에 읽는 번역 확인의 수 — 알릴 것이 없다
+      "POST /api/revisions/1/freeze": () => json(409, { detail: { code: "checks_blocking", issues: [{ lang: "en", code: "import_not_confirmed", line: 0, args: {} }] } }),
+    });
+    const onOpenSource = vi.fn();
+    await renderUi(<RevisionList document={makeDocument([{ ...makeRevision(1, "draft", ["freeze"]), imported: IMPORTED }])} me={AUTHOR} onChanged={vi.fn()} onOpenedNext={vi.fn()} onOpenSource={onOpenSource} />);
+    await clickTestId("revision-action-freeze-1");
+    await clickTestId("freeze-blocked-item-0");
+    expect(onOpenSource).toHaveBeenCalledWith(1, { lang: "en", code: "import_not_confirmed", line: 0, args: {} });
   });
 });
 

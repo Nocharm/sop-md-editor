@@ -119,19 +119,21 @@ def test_messages_fill_only_args_the_code_sends() -> None:
 
 
 def test_word_report_codes_have_messages() -> None:
-    """Word 들여오기 보고의 코드(읽기의 audit.REPORT_LEVELS · 고름의 compose.CHOICE_REPORT_LEVELS)마다 import.<code> 문구가 en · ko에 있고, 끼우는 값은 ReportItem의 text · count뿐이다."""
+    """Word 들여오기 보고의 코드(읽기의 audit.REPORT_LEVELS · 고름의 compose.CHOICE_REPORT_LEVELS · 다시 들여오기의 reimport.REIMPORT_REPORT_LEVELS)마다 import.<code> 문구가
+    en · ko에 있고, 끼우는 값은 ReportItem의 text · count와 그 언어의 이름(lang)뿐이다."""
     from app.imports.compose import CHOICE_REPORT_LEVELS
+    from app.imports.reimport import REIMPORT_REPORT_LEVELS
     from app.word.audit import REPORT_LEVELS
 
-    codes = {**REPORT_LEVELS, **CHOICE_REPORT_LEVELS}
+    codes = {**REPORT_LEVELS, **CHOICE_REPORT_LEVELS, **REIMPORT_REPORT_LEVELS}
 
     problems: list[str] = []
     for lang, table in MESSAGE_TABLES.items():
         messages = read_messages(table)
         problems += [f"add import.{code} ({lang}) to {MESSAGES_PATH}" for code in codes if f"import.{code}" not in messages]
         for key in (f"import.{code}" for code in codes):
-            extra = set(_PLACEHOLDER_RE.findall(messages.get(key, ""))) - {"text", "count"}
-            problems += [f"{lang} {key} shows {{{name}}} but a report line carries only text and count" for name in sorted(extra)]
+            extra = set(_PLACEHOLDER_RE.findall(messages.get(key, ""))) - {"text", "count", "lang"}
+            problems += [f"{lang} {key} shows {{{name}}} but a report line carries only text, count and the name of its language" for name in sorted(extra)]
     assert not problems, "\n".join(problems)
 
 
