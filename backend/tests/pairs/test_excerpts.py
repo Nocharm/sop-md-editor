@@ -98,6 +98,12 @@ def test_a_typed_number_is_marked_only_where_it_was_found() -> None:
     assert show(en, ko, "b-h001", "typed_numbers", lang="ko") == {"en": ("5.1 Material", []), "ko": ("5.1 원료", ["5.1"])}
 
 
+def test_a_typed_number_is_not_one_of_the_numbers_that_differ() -> None:
+    found = show("## 5.1 Dry for 30 minutes {#b-h001}\n", "## 20분 말리기 {#b-h001}\n", "b-h001", "pair_numbers")
+
+    assert found == {"en": ("5.1 Dry for 30 minutes", ["30"]), "ko": ("20분 말리기", ["20"])}
+
+
 @pytest.mark.parametrize(
     ("words", "marked"),
     [
