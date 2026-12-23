@@ -262,7 +262,7 @@ describe("SourceEditor — saving", () => {
     });
     expect(JSON.parse(String(findCall(fetchMock, SAVE)?.body))).toEqual({ source: "가!\n", base_version: 1 });
     expect(view.state.doc.toString()).toBe("가! {#b-aaaa}\n");
-    expect(readTestId("editor-save-status")).toBe("Saved 2026-12-21 13:05");
+    expect(findTestId("editor-save-status").title).toBe("Saved 2026-12-21 13:05");
   });
 
   it("starts read-only for someone who is not the author and says why", async () => {
@@ -402,7 +402,7 @@ describe("SourceEditor — PDF", () => {
       saved.push({ download: this.download, href: this.href });
     });
     await mount();
-    expect(readTestId("pdf-download")).toBe(MESSAGES.en["editor.pdf.download-draft"]);
+    expect([readTestId("pdf-download"), findTestId("pdf-download").getAttribute("aria-label")]).toEqual(["PDF", MESSAGES.en["editor.pdf.download-draft"]]);
 
     await clickTestId("pdf-download");
     expect(host.querySelector<HTMLButtonElement>('[data-testid="pdf-download"]')?.disabled).toBe(true);
@@ -619,7 +619,6 @@ describe("SourceEditor — links inside the document", () => {
     const view = await mount({ ...SOURCE, source: SOURCE_WITH_STEP.replace("순환한다", "순환") });
     await typeAt(view, stepEnd - 2, "한다");
     await act(async () => view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf("를 본다") } }));
-    await clickTestId("insert-more");
     await clickTestId("insert-link");
     expect(findCall(fetchMock, SAVE)).toBeDefined();
     expect(host.querySelector('[data-testid="doc-link-option-b-step"]')).toBeNull(); // 창은 기다리지 않고 열리고, 새 미리보기가 오면 목록이 따라온다
@@ -646,7 +645,6 @@ describe("SourceEditor — links inside the document", () => {
     stubApi({ [PREVIEW]: answerPreview });
     const view = await mount({ ...SOURCE, source: SAVED });
     await act(async () => view.dispatch({ selection: { anchor: AT - 2, head: AT } }));
-    await clickTestId("insert-more");
     await clickTestId("insert-link");
     await clickTestId("doc-link-option-b-step");
     expect(view.state.doc.toString()).toBe(SAVED.replace("단계", "[단계](#b-step)"));

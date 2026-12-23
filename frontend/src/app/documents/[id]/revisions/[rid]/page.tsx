@@ -176,13 +176,12 @@ export default function RevisionEditorPage() {
         meta: (
           <>
             <span className={revision.document.doc_no ? "font-mono text-xs [overflow-wrap:anywhere]" : ""}>{revision.document.doc_no ?? t("docs.no-number")}</span>
-            <span aria-hidden="true">·</span>
-            <span>{formatRevisionLabel(revision, t)}</span>
+            <span className="text-ink-2">{formatRevisionLabel(revision, t)}</span>
+            {/* 눈에는 켜진 언어 탭이 말한다 */}
             {lang ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span data-testid="editor-lang">{t(`lang.${lang}`)}</span>
-              </>
+              <span data-testid="editor-lang" className="sr-only">
+                {t(`lang.${lang}`)}
+              </span>
             ) : null}
             <StatusChip state={revision.state} testId="revision-state" />
             {revision.imported && !revision.imported.is_confirmed && revision.state === "draft" ? <ImportedChip /> : null}

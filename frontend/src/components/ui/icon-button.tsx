@@ -10,7 +10,7 @@ type IconButtonSize = "md" | "sm" | "xs";
 const SIZE_CLASS: Record<IconButtonSize, string> = { md: "size-8.5", sm: "size-7", xs: "size-6" };
 
 export function iconButtonClass(size: IconButtonSize = "sm"): string {
-  return `inline-flex shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 ${SIZE_CLASS[size]}`;
+  return `inline-flex shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink ${SIZE_CLASS[size]}`;
 }
 
 interface IconButtonLook {

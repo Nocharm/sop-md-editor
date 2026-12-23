@@ -181,7 +181,7 @@ describe("CheckPill — AI suspicions", () => {
     await mountPill([makeIssue("why_outside_list", "warn", 0), SUSPECT, { ...SUSPECT, line: 8 }]);
     expect(readTestId("check-count-block")).toBe("Blocking 0");
     expect(readTestId("check-count-warn")).toBe("Warnings 1");
-    expect(readTestId("check-count-suspect")).toBe("? Look again 2");
+    expect(readTestId("check-count-suspect")).toBe("Look again 2");
     expect(findTestId("check-pill").getAttribute("data-severity")).toBe("warn");
   });
 

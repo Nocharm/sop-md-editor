@@ -16,10 +16,10 @@ interface PdfButtonProps {
   revisionId: number;
   isDraft: boolean; // 초안 PDF에는 서버가 DRAFT 물자국을 찍는다 — 단추에도 알린다
   flush?: () => Promise<FlushResult>; // 서버는 저장된 글로 조판한다 — 받기 앞에서 친 글을 먼저 보낸다
-  isIcon?: boolean; // 목록의 줄 — 아이콘만
+  look?: "full" | "short" | "icon"; // short는 "PDF"만(편집 화면의 머리), icon은 목록의 줄 — 온전한 이름은 툴팁과 aria-label에
 }
 
-export function PdfButton({ revisionId, isDraft, flush, isIcon = false }: PdfButtonProps) {
+export function PdfButton({ revisionId, isDraft, flush, look = "full" }: PdfButtonProps) {
   const t = useT();
   const saveFile = useFileSave();
   const [isBusy, setIsBusy] = useState(false);
@@ -47,12 +47,12 @@ export function PdfButton({ revisionId, isDraft, flush, isIcon = false }: PdfBut
   if (isBusy) label = t("editor.pdf.busy");
   return (
     <>
-      {isIcon ? (
+      {look === "icon" ? (
         <IconButton icon="pdf" label={label} data-testid={`pdf-download-${revisionId}`} disabled={isBusy} aria-busy={isBusy} onClick={handleClick} />
       ) : (
-        <Button data-testid="pdf-download" disabled={isBusy} aria-busy={isBusy} onClick={handleClick}>
+        <Button data-testid="pdf-download" disabled={isBusy} aria-busy={isBusy} aria-label={label} title={look === "short" ? label : undefined} onClick={handleClick}>
           <Icon name="download" />
-          {label}
+          {look === "short" && !isBusy ? t("editor.pdf.short") : label}
         </Button>
       )}
       {failure ? (

@@ -1,9 +1,10 @@
-// 저장 상태 한 줄 — Saved hh:mm · Saving… · Unsaved · Offline — retrying · Not saved — 까닭(거절 · 로그인 끝) · Read only.
+// 저장 상태 한 줄 — 저장됐으면 체크와 때만("저장됨"은 읽는 기계와 툴팁에), 나머지는 그림과 말로: Saving… · Unsaved · Offline — retrying · Not saved — 까닭(거절 · 로그인 끝) · Read only.
 "use client";
 
+import { Icon, type IconName } from "@/components/ui/icons";
 import { describeApiError } from "@/lib/api";
 import { shouldRetrySave, type SaveState } from "@/lib/autosave-model";
-import { formatRecentTime } from "@/lib/documents-model";
+import { describeListTime, formatDateTime } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { useKstToday } from "@/lib/use-kst-today";
 
@@ -18,6 +19,8 @@ const LABEL_KEYS: Record<SaveState, string> = {
   auth: "editor.status.refused",
 };
 
+const STATE_ICONS: Partial<Record<SaveState, IconName>> = { idle: "check", dirty: "edit", saving: "refresh", "saving-dirty": "refresh", conflict: "warning", error: "warning", auth: "warning", readonly: "lock" };
+
 interface SaveStatusProps {
   state: SaveState;
   savedAt: string | null; // 이 화면에서 저장한 때
@@ -27,14 +30,22 @@ interface SaveStatusProps {
 
 export function SaveStatus({ state, savedAt, sourceUpdatedAt, failure }: SaveStatusProps) {
   const t = useT();
-  const time = formatRecentTime(savedAt ?? sourceUpdatedAt, useKstToday());
+  const today = useKstToday();
+  const at = savedAt ?? sourceUpdatedAt;
   const tone = state === "error" || state === "conflict" || state === "auth" ? "text-warn" : "text-ink-3";
   const isRefused = state === "auth" || (state === "error" && !shouldRetrySave(failure));
+  const icon = STATE_ICONS[state];
   return (
-    <span data-testid="editor-save-status" data-state={state} role="status" className={`text-xs ${tone}`}>
-      {isRefused
-        ? t("editor.status.refused", { reason: describeApiError(failure, t) })
-        : t(LABEL_KEYS[state], { time })}
+    <span data-testid="editor-save-status" data-state={state} role="status" title={state === "idle" ? `${t("editor.status.saved")} ${formatDateTime(at)}` : undefined} className={`inline-flex items-center gap-1 text-xs tabular-nums ${tone}`}>
+      {icon ? <Icon name={icon} className={`size-3.5 ${state === "saving" || state === "saving-dirty" ? "animate-spin" : ""}`} /> : null}
+      {state === "idle" ? (
+        <span>
+          <span className="sr-only">{t("editor.status.saved")} </span>
+          {describeListTime(at, today, t)}
+        </span>
+      ) : (
+        <span>{isRefused ? t("editor.status.refused", { reason: describeApiError(failure, t) }) : t(LABEL_KEYS[state])}</span>
+      )}
     </span>
   );
 }
