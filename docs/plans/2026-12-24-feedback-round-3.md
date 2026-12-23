@@ -7,7 +7,7 @@
 - [x] 1. `feat/unique-doc-no` — 문서 번호 중복 거절 · 조회 단추 · EQUIS에 없는 번호(S20 · S21)
 - [x] 2. `feat/guide-default` — 비운 안내 글은 "여기에 작성하세요.", 관리 화면에서 칸으로 고침(S22)
 - [x] 3. `fix/original-tabs` — Word · PDF 탭, 아이콘, PDF가 없으면 끄고 올리기 단추(S23)
-- [ ] 4. `feat/pair-links` — 한쪽 언어에만 있는 링크(S24)
+- [x] 4. `feat/pair-links` — 한쪽 언어에만 있는 링크(S24)
 - [ ] 5. `fix/row-actions-on-hover` — 줄의 단추는 올릴 때만(S25)
 - [ ] 6. `fix/no-ai-word` — 화면에서 AI라는 말을 뺌(S26)
 - [ ] 7. `feat/equis-open` — 이틀 늦을 수 있다는 안내와 EQUIS 열기(S27)

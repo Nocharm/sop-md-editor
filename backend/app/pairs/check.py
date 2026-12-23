@@ -31,6 +31,7 @@ from app.dialect.link_labels import index_labels, iter_links, rewrite_label_numb
 from app.dialect.numbers import StepNumbers, number_clauses
 from app.dialect.positions import read_visible_text
 from app.pairs.flowcharts import check_flowchart_shape, format_flowchart_names, read_pair_chart
+from app.pairs.links import build_link_fix, find_missing_links, format_link_names
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
 from app.pairs.units import UnitGroups, compare_unit_groups, format_unit_values, read_unit_groups
 from app.pairs.wrong_lang import has_untranslated_row, is_mostly_wrong_lang, is_wrong_lang_text
@@ -97,6 +98,7 @@ class PairBlock:
     texts: Mapping[str, _Text] = field(default_factory=dict)  # 짝 열쇠 → 글 — 열쇠는 흐름도만 상자 · 화살표 이름(list_labels), 그 밖은 빈 글 하나. 코드 · 읽지 못한 흐름도는 견줄 글이 없다
     icons: tuple[str, ...] = ()
     links: tuple[str | None, ...] = ()  # 링크로 읽힌 주소의 차례(문서 안 링크는 #표지) — 정의가 없는 참조식 링크는 글자라 여기 없다
+    link_names: tuple[str, ...] = ()  # links와 같은 차례의 이름표 — 보이는 그대로
     table: _TableShape | None = None
     chart: Flowchart | None = None  # 읽은 흐름도 — 모양을 견준다
     plain: str = ""  # 화면에 보이는 글에서 적어 둔 조항 번호를 뺀 것 — 표는 칸 사이 탭 · 줄 사이 줄바꿈, 흐름도는 글마다 한 줄, 코드와 못 그린 흐름도는 원문 글
@@ -611,6 +613,10 @@ def _check_pair(block: PairBlock, partner: PairBlock, mine: PairSide, *, is_in_o
         issues.append(Issue("pair_heading_number", "block", line, args, block_id, (build_number_edit(mine.parsed, block.ref, is_unnumbered=partner.ref.is_unnumbered),)))
     if block.icons != partner.icons:
         issues.append(Issue("pair_icons", "block", line, {"mine": _join(block.icons), "other": _join(partner.icons)}, block_id))
+    if missing := find_missing_links(block.links, partner.links, partner.link_names):
+        start, end = find_block_range(mine.parsed, block.ref)
+        fix = build_link_fix(mine.parsed.source[start:end], start, missing, mine.numbers)
+        issues.append(Issue("pair_links", "warn", line, {"links": format_link_names(missing)}, block_id, fix))
     if not is_in_order:
         issues.append(Issue("pair_order", "block", line, block_id=block_id))
     issues.extend(_check_texts(block, partner, mine.lang))
@@ -765,11 +771,21 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
         texts={"": _Text(" ".join(text.split()), text, ref.line_start, tuple(rows))},
         icons=tuple(icons),
         links=tuple(links),
+        link_names=tuple(_iter_link_names([cell for row in node["rows"] for cell in row["cells"]] if kind == "table" else node["c"])) if links else (),
         table=table,
         plain=" ".join(text.split()) if is_same_plain else _read_plain(node, typed),
         addressed=_read_plain(rewrite_label_numbers(node, lambda _, target: f"#{target}"), typed) if has_links else None,
         asked=_read_plain(show_numbers_only(node), typed) if has_links else None,
     )
+
+
+def _iter_link_names(nodes: Sequence[Node]) -> Iterator[str]:
+    """링크의 이름표를 _read_inlines가 주소를 읽는 차례로."""
+    for node in nodes:
+        if node.get("t") == "link":
+            yield " ".join(read_visible_text({"t": "para", "c": node["c"]}).split())
+        if "c" in node:
+            yield from _iter_link_names(node["c"])
 
 
 def _read_plain(node: Node, typed: str) -> str:

@@ -10,6 +10,7 @@ from app.ai.check_replies import find_word_span
 from app.dialect.link_labels import rewrite_label_numbers
 from app.dialect.positions import read_visible_text
 from app.pairs.check import Node, PairBlock, PairSide, _read_plain
+from app.pairs.links import find_missing_links
 from app.pairs.numbers import match_numbers, read_numbers
 from app.pairs.units import compare_unit_groups, read_unit_groups, read_unit_spans
 
@@ -60,7 +61,7 @@ def find_text_gaps(code: str, ours: str, theirs: str) -> tuple[list[Span], list[
 def read_excerpts(
     sides: Mapping[str, PairSide], block_id: str, code: str = "", *, lang: str | None = None, words: Mapping[str, str] | None = None
 ) -> dict[str, Excerpt]:
-    """그 문단이 있는 언어마다 보일 글. code는 항목의 검사 코드 — pair_numbers는 짝을 못 찾은 수, pair_units는 단위가 다른 값, typed_numbers는 lang 쪽의 적어 둔 번호를 칠하고, words(번역 점검)는
+    """그 문단이 있는 언어마다 보일 글. code는 항목의 검사 코드 — pair_numbers는 짝을 못 찾은 수, pair_units는 단위가 다른 값, typed_numbers는 lang 쪽의 적어 둔 번호, pair_links는 다른 언어에 없는 링크를 칠하고, words(번역 점검)는
     모델이 말한 낱말을 언어마다 칠한다. 그 밖의 코드는 칠하지 않는다."""
     blocks = {name: side.blocks[block_id] for name, side in sides.items() if block_id in side.blocks}
     parts = {name: list_parts(sides[name], block) for name, block in blocks.items()}
@@ -70,6 +71,9 @@ def read_excerpts(
     elif code in _GAP_FINDERS and len(blocks) == 2:
         first, second = blocks
         marks[first], marks[second] = _find_gaps(blocks[first], blocks[second], parts[first], parts[second], _GAP_FINDERS[code])
+    elif code == "pair_links" and len(blocks) == 2:
+        first, second = blocks
+        marks[first], marks[second] = (_find_link_names(parts[name], blocks[name], blocks[other]) for name, other in ((first, second), (second, first)))
     elif code == "typed_numbers" and lang in blocks and blocks[lang].typed:
         marks[lang] = {parts[lang][0].name: [(0, len(blocks[lang].typed))]}
     return _build_excerpts(blocks, parts, marks, MAX_EXCERPT_CHARS)
@@ -174,6 +178,16 @@ def _find_unit_gaps(ours: str, theirs: str) -> tuple[list[Span], list[Span]]:
 def _find_values(text: str, values: Sequence[str]) -> list[Span]:
     """"30 min"처럼 부른 값이 적힌 곳 — 여러 번 나오면 어느 것이 틀렸는지는 모르니 모두."""
     return [(span.start, span.end) for span in read_unit_spans(text) if f"{span.value} {span.label}" in values]
+
+
+def _find_link_names(parts: Sequence[TextPart], block: PairBlock, partner: PairBlock) -> Marks:
+    """partner에 없는 링크의 이름표가 선 곳 — 같은 이름이 여럿이면 첫 자리."""
+    marks: Marks = {}
+    for _, name in find_missing_links(partner.links, block.links, block.link_names):
+        spot = next(((part, at) for part in parts if (at := part.text.find(name)) >= 0), None)
+        if spot is not None and (span := (spot[1], spot[1] + len(name))) not in marks.setdefault(spot[0].name, []):
+            marks[spot[0].name] = sorted([*marks[spot[0].name], span])
+    return marks
 
 
 _GAP_FINDERS: dict[str, FindGaps] = {"pair_numbers": _find_number_gaps, "pair_units": _find_unit_gaps}

@@ -32,7 +32,7 @@ MAX_WORD_PAIRS = 6  # 낱말 하나를 보려고 싣는 짝의 수
 # 모델에 알리는 문제의 이름 — 없는 코드는 밑줄을 뗀 코드 그대로
 PROBLEM_NAMES = {
     "pair_numbers": "numbers differ", "pair_units": "units differ", "pair_same_text": "not translated yet", "pair_wrong_lang": "not translated yet",
-    "pair_header_lang": "title or department not translated", "pair_front_matter": "document header differs between the languages", "pair_order": "paragraphs in another order",
+    "pair_header_lang": "title or department not translated", "pair_front_matter": "document header differs between the languages", "pair_order": "paragraphs in another order", "pair_links": "links that only one language has",
     "ai_draft": "AI draft that nobody confirmed", "ai_suspect": "the meaning may differ", "section_missing": "chapter of the template is missing",
     "section_extra": "chapter that is not in the template", "typed_numbers": "clause numbers typed by hand", "import_not_confirmed": "imported draft not compared with the Word file",
     "link_target_missing": "link to a paragraph that is not in the document", "freeze_doc_no": "no document number", "freeze_rev": "no revision number", "rev_not_changed": "same revision number as before",
