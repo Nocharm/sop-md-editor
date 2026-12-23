@@ -382,6 +382,11 @@ describe("OriginalPane — beside the preview", () => {
     doc.documentElement.scrollTop = PURPOSE * ROW_HEIGHT;
     await scroll(doc);
     expect(preview.scrollTop).toBe(0);
+    for (const [top, expected] of [[STEP * ROW_HEIGHT, 80], [0, 0]]) {
+      doc.documentElement.scrollTop = top; // 손으로 이어 굴려 맨 위까지
+      await scroll(doc);
+      expect(preview.scrollTop).toBe(expected);
+    }
   });
 
   it("stands still for a moment after a press, while the other side brings the paragraph into view", async () => {

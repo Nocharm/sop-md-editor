@@ -23,7 +23,7 @@ _BY_ATTRIBUTE = frozenset({W_SPACING})  # 속성마다 따로 이어받는 것 �
 _BY_CHILD = frozenset({x.w("pBdr"), x.W_TABS})  # 안의 요소마다 따로 이어받는 것(변마다 · 탭 자리마다)
 _SIDES = {"top": ("top",), "left": ("left", "start"), "bottom": ("bottom",), "right": ("right", "end")}
 _INSIDE = {"top": "insideH", "bottom": "insideH", "left": "insideV", "right": "insideV"}
-CELL_MARGINS = {"top": 0, "left": 108, "bottom": 0, "right": 108}  # twip — 아무것도 적지 않은 표에 Word가 두는 칸 안 여백
+_CELL_MARGINS = {"top": 0, "left": 108, "bottom": 0, "right": 108}  # twip — 아무것도 적지 않은 표에 Word가 두는 칸 안 여백
 _BANDS = ("band1Vert", "band2Vert", "band1Horz", "band2Horz")
 _LOOK_BITS = {"firstRow": 0x20, "lastRow": 0x40, "firstColumn": 0x80, "lastColumn": 0x100, "noHBand": 0x200, "noVBand": 0x400}
 _GRID_SLACK = 0.1  # 칸이 적은 폭과 격자의 폭이 이만큼(몫) 달라도 같은 것으로 — Word는 둘을 따로 반올림한다
@@ -228,12 +228,12 @@ def read_grid(rows: Sequence[Sequence[Element]], starts: Sequence[int]) -> list[
             own = _pick(cell.find(x.W_TC_PR), _CELL_TAGS).get(W_TC_BORDERS) if end is None else None
             bottom = end.bottom if end is not None else own.find(x.w("bottom")) if own is not None else None
             spots.append(CellSpot(cell, column, span, end.last_row if end is not None else number, bottom))
-        below = {spot.column: spot for spot in spots if is_continued(spot.element)}
+        below = {spot.column: spot for spot in spots if _is_continued(spot.element)}
         grid.append(spots)
     return grid[::-1]
 
 
-def is_continued(cell: Element) -> bool:
+def _is_continued(cell: Element) -> bool:
     """세로로 묶인 칸의 둘째부터인가."""
     merge = cell.find(f"{x.W_TC_PR}/{x.W_V_MERGE}")
     return merge is not None and merge.get(x.W_VAL, "continue") != "restart"
@@ -377,7 +377,7 @@ class TableLook:
 
     def _merge_margins(self, styles: Sequence[Properties], exception: Properties, own: Properties) -> dict[str, int]:
         """칸 안쪽 여백(twip) — 그리개의 기본(1 px)은 글이 선에 붙어 보인다."""
-        found: dict[str, int] = dict(CELL_MARGINS)
+        found: dict[str, int] = dict(_CELL_MARGINS)
         for margins in (*(given.get(W_TBL_CELL_MAR) for given in (*styles, self._own, exception)), own.get(W_TC_MAR)):
             for side, names in _SIDES.items() if margins is not None else ():
                 for item in (margins.find(x.w(name)) for name in names):

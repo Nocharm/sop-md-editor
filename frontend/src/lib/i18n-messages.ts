@@ -631,7 +631,7 @@ const EN: Record<string, string> = {
   "original.view": "How to show the original",
   "original.view.word": "Word view",
   "original.view.print": "Print (PDF)",
-  "original.compare": "Compare side by side",
+  "original.compare": "Compare full width",
   "original.compare-end": "Back to editing",
   "print.hint": "In Word, use Save As > PDF and upload that file as well, to compare with the paper exactly as it prints.",
   "print.drop": "Drop the PDF here, or choose it. Up to {max} MB.",

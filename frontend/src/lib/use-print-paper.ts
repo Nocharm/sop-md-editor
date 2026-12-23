@@ -9,7 +9,7 @@ import { CSS_PER_POINT, findNearPages, findPageAt, layOutPages, pickScale, type 
 import { releaseCanvas, type PrintDocument } from "./print-render";
 import { computeReveal, type Box } from "./reveal-model";
 
-export const HAND_PAUSE_MS = 1000; // 사람이 이 칸을 굴리거나 누른 뒤 이만큼은 커서를 따라가지 않는다 — use-original-frame과 같게
+const HAND_PAUSE_MS = 1000; // 사람이 이 칸을 굴리거나 누른 뒤 이만큼은 커서를 따라가지 않는다 — use-original-frame과 같게
 
 /** 칸의 폭을 읽는 함수 — 숨은 동안(폭 0)에는 마지막에 본 폭을 준다. 0을 주면 배율이 100 %로 튀어 보던 곳을 잃는다 */
 function createRoomReader(): (scroller: HTMLElement | null) => number {

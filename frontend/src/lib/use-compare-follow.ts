@@ -45,7 +45,7 @@ export interface CompareFollowOptions {
 /** 돌려주는 함수는 원본을 누른 때 부른다 — 이어서 오는 굴림이 누른 글을 옮기지 않게 */
 export function useCompareFollow({ preview, scroller, events, moveOriginal, findTop, markKey }: CompareFollowOptions): () => void {
   const quietUntil = useRef(-Infinity);
-  const placed = useRef({ original: -1, preview: -1 }); // 우리가 세운 자리
+  const placed = useRef({ original: Number.NaN, preview: Number.NaN }); // 우리가 세운 자리 — 없으면 NaN(어느 자리와도 같지 않다)
   const measured = useRef<{ at: number; anchors: LineAnchor[] }>({ at: -Infinity, anchors: [] });
 
   const readAnchors = useEffectEvent((beside: HTMLElement): LineAnchor[] => {
@@ -59,13 +59,13 @@ export function useCompareFollow({ preview, scroller, events, moveOriginal, find
     const top = findFollowTop(readAnchors(beside), "preview", readSpot(beside), own.clientHeight);
     if (top === null) return;
     moveOriginal(top);
-    placed.current = { original: own.scrollTop, preview: -1 };
+    placed.current = { original: own.scrollTop, preview: Number.NaN };
   });
 
   const followOriginal = useEffectEvent((beside: HTMLElement, own: Element) => {
     if (Math.abs(own.scrollTop - placed.current.original) <= ECHO_PX || performance.now() < quietUntil.current) return;
     const top = findFollowTop(readAnchors(beside), "original", readSpot(own), beside.clientHeight);
-    if (top !== null) placed.current = { original: -1, preview: moveTo(beside, top) };
+    if (top !== null) placed.current = { original: Number.NaN, preview: moveTo(beside, top) };
   });
 
   useEffect(() => {

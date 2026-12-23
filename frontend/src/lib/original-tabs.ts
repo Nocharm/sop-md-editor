@@ -35,7 +35,7 @@ export function findStop({ interval, stops }: TabRule, at: number): TabStop {
 }
 
 /** 탭의 폭 — after는 탭 뒤로 이어진 글의 폭(다음 탭까지). 오른쪽 맞춤은 그 글이 자리에서 끝나게, 가운데 맞춤은 걸치게 */
-export function measureTab(stop: TabStop, at: number, after: number): number {
+function measureTab(stop: TabStop, at: number, after: number): number {
   const share = { l: 0, c: 0.5, r: 1, d: 1 }[stop.kind]; // 소수점 맞춤은 오른쪽 맞춤으로 — 수의 끝은 가지런하다
   return Math.max(stop.at - at - after * share, 0);
 }

@@ -31,6 +31,7 @@ export interface PrintDocument {
   close: () => void;
 }
 
+const MAX_PAGES = 3_000; // Word 문서로는 나올 수 없는 수 — 빈 쪽 수십만 장을 압축해 담은 파일 하나가 보는 사람의 탭을 멈추지 않게
 const READ_AT_ONCE = 4; // 글을 함께 읽는 종이 수 — 늘리면 일꾼이 하나라 빨라지지 않고 그리기가 밀린다
 const NO_ANNOTATIONS = 0; // pdf.js AnnotationMode.DISABLE — 메모 · 양식 · 도장은 종이에 그리지 않는다
 
@@ -114,7 +115,7 @@ export function releaseCanvas(canvas: HTMLCanvasElement): void {
 async function openPages(task: PDFDocumentLoadingTask): Promise<{ document: PDFDocumentProxy; pages: PDFPageProxy[] }> {
   try {
     const document = await task.promise;
-    return { document, pages: await Promise.all(Array.from({ length: document.numPages }, (_, index) => document.getPage(index + 1))) };
+    return { document, pages: await Promise.all(Array.from({ length: Math.min(document.numPages, MAX_PAGES) }, (_, index) => document.getPage(index + 1))) };
   } catch (error) {
     throw new UnreadablePrintError(describeProblem(error));
   }

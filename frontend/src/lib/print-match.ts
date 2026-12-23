@@ -243,8 +243,10 @@ interface Origin {
 
 /** 아직 쓰지 않은 글에서 piece가 통째로 있는 자리 가운데 near에 가장 가까운 것 — 없으면 -1 */
 function findNearest(alignment: Alignment, origins: readonly Origin[], piece: string, { from, to, near }: { from: number; to: number; near: number }): number {
+  const room = alignment.b.slice(from, to); // 그 사이만 — 없는 글을 문서 끝까지 찾지 않게
   let found = -1;
-  for (let at = alignment.b.indexOf(piece, from); at !== -1 && at + piece.length <= to; at = alignment.b.indexOf(piece, at + 1)) {
+  for (let index = room.indexOf(piece); index !== -1; index = room.indexOf(piece, index + 1)) {
+    const at = from + index;
     const end = at + piece.length;
     const isWhole = origins[at - 1]?.item !== origins[at].item && origins[end]?.item !== origins[end - 1].item;
     if (!isWhole && piece.length < MIN_INNER_LETTERS) continue;
