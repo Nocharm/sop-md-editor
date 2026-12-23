@@ -1852,6 +1852,13 @@ async function step28AiConfirm() {
   assert(afterEnter === left - 1, "one Enter confirmed " + (left - afterEnter) + " rows");
   await shoot(page, "28a-one-enter");
 
+  // the same with the mouse: the button stands where the chip stood, and the press reaches it
+  await byId(page, "pairs-row-" + second.index).hover();
+  await byId(page, "pairs-confirm-" + second.index + "-en").click();
+  await byId(page, "pairs-draft-" + second.index + "-en").waitFor({ state: "detached" });
+  const afterClick = await waitServerDrafts(page, left - 2);
+  assert(afterClick === left - 2, "one press of the button confirmed " + (afterEnter - afterClick) + " rows");
+
   // the chapters: each chapter title row has "Confirm chapter (n)", the question names how many, one yes confirms those and no others
   for (let round = 0; round < 8; round += 1) {
     const buttons = page.locator('[data-testid="pairs-table"] [data-testid^="pairs-chapter-"]');
