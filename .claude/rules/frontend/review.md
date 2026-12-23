@@ -20,7 +20,7 @@ paths:
 - `review.css`(미리보기 위 검토 표시 — `::highlight(review-open | review-selected)` · 고른 문단 테두리 `[data-review-current]`(AI 초안이면 그 점선을 남기고 안쪽 그림자로) · 흐름도의 상자 · 화살표 글은 상자 테두리의 색과 굵기로 `[data-review-open | picked | current]` · 고르는 중인 흐름도 전체는 그림의 테두리, 문서 모양이 아니라 얹는 표시라 `preview.css`와 따로)
 - `src/lib/api-review.ts` — 계약 `docs/architecture/review-api.md`의 꼴과 길 전부(차수 · 의견 · 글 · 받기 · 나에게 온 것 — 받기와 차수 만들기는 편집 화면이 쓴다. `acceptThread(의견, version, 제안 글)`의 제안 글은 누른 카드가 보이던 `suggestion_text` 그대로).
 - `block-text.ts`
-  - 블록 글(순수 DOM, 서버 `app/dialect/positions.py` `read_visible_text`와 같은 규칙 — 두 쪽 시험이 `backend/tests/review/block_text_cases.json`을 같이 본다): `readBlockText` · `buildAnchorFromRange`(고른 범위 → 닻, 문맥은 32글자, 앞 문단 맨 끝에서 끌기 시작했으면 골라져 보이는 다음 블록) · `findBlockRange`
+  - 블록 글(순수 DOM, 서버 `app/dialect/positions.py` `read_visible_text`와 같은 규칙 — 두 쪽 시험이 `backend/tests/review/block_text_cases.json`을 같이 본다): `readBlockText` · `buildAnchorFromRange`(고른 범위 → 닻, 문맥은 32글자, 앞 문단 맨 끝에서 끌기 시작했으면 골라져 보이는 다음 블록) · `findBlockAt`(그 자리의 블록 — 조항 번호는 블록 글 밖에 그려져, 번호에서 끌거나 누른 것은 곁의 글로 본다) · `findBlockRange`
   - `findMarkRange`(그 자리의 글이 고른 글과 같을 때만 — 칸 경계 · 줄바꿈은 빈칸으로 봄) · `isPointInRange` · `readTopBlock`(언어를 바꿀 때 읽던 블록과 높이). 그린 흐름도는 `<g>`마다 한 줄이고 닻은 상자 하나를 넘지 않는다(여럿을 끌면 첫 상자까지 — 서버가 걸친 것을 거절한다), 자리를 재고 표시하고 굴릴 때는 글이 아니라 그 상자(`findFlowText`)로.
   - 그림째 고른 범위는 글 없는 닻(`quote: ""`, 흐름도 전체)이고 `findFlowPart`가 닻에서 그 상자나 그림을 찾는다.
 - `review-model.ts` — 카드 거르기(`keepIds`는 거르기에 걸려도 남긴다) · `placeThread` · `diffWords`(낱말 비교) · `toTextMark`(칠할 글 — 받은 제안의 자리에는 넣은 글) · `ComposeDraft`(다시 고르면 쓰던 글을 이어받는 `buildDraft`) · `ThreadRequest`(카드가 부르는 쪽에 부탁하는 일) · `CardWork`(카드 하나에서 하던 일 — 쓰던 답글 · 고치던 글 · 보내는 중 · 안 된 까닭, 되면 `clearSentWork`가 함께 간 글만 비움) · `buildReviewHref`(언어 · 의견까지) · 마감 · 때 · 이름.

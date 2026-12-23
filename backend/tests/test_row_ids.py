@@ -34,7 +34,6 @@ ID_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/revisions/{id}/events", None),
     ("GET", "/api/snapshots/{id}", None),
     ("POST", "/api/revisions/{id}/preview", {"lang": "ko", "source": "x"}),
-    ("POST", "/api/revisions/{id}/renumber", {"lang": "ko", "source": "x"}),
     ("GET", "/api/revisions/{id}/pdf", None),
     ("GET", "/api/revisions/{id}/review", None),
     ("POST", "/api/revisions/{id}/review/rounds", {"reviewers": [], "due_on": None, "message": "", "send": False}),

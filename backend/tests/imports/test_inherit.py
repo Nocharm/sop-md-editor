@@ -29,7 +29,7 @@ def write(blocks: list[tuple[str, str]], head: str = HEAD) -> str:
 
 
 def inherit(new: dict[str, str], old: dict[str, str], **files: dict[str, str]):  # noqa: ANN202
-    sides = {name: {lang: build_pair_side(lang, text) for lang, text in texts.items()} for name, texts in (("new", new), ("old", old))}
+    sides = {name: {lang: build_pair_side(lang, text, steps="clause") for lang, text in texts.items()} for name, texts in (("new", new), ("old", old))}
     found = inherit_ids(sides["new"], sides["old"], new_files=files.get("new_files", {}), old_files=files.get("old_files", {}), make_id=make_id)
     return found, {lang: rename_blocks(side.parsed, lang, found) for lang, side in sides["new"].items()}
 
@@ -40,13 +40,13 @@ def list_ids(text: str) -> list[str | None]:
 
 def find_missing(ko: str, en: str) -> list[tuple[str, str | None]]:
     """짝 검사가 "번역 없음"으로 막는 블록 — (언어, 표지)."""
-    sides = [build_pair_side("ko", ko), build_pair_side("en", en)]
+    sides = [build_pair_side("ko", ko, steps="clause"), build_pair_side("en", en, steps="clause")]
     return [(mine.lang, issue.block_id) for mine, other in (sides, sides[::-1]) for issue in check_pairs(mine, other) if issue.code == "pair_missing"]
 
 
 def test_the_same_text_keeps_its_marker_wherever_it_moved_and_the_text_itself_never_changes() -> None:
-    old = write([("# 1 목적", "b-aaaa"), ("저울을 닦는다.", "b-bbbb"), ("전원을 켠다.", "b-cccc"), ("| 가 | 나 |\n|---|---|\n| 1 | 2 |", "b-dddd")])
-    new = write([("# 2 목적", "b-n001"), ("전원을 켠다.", "b-n002"), ("| 가 | 나 |\n|---|---|\n| 1 | 2 |", "b-n003"), ("저울을 닦는다.", "b-n004"), ("새 글.", "b-n005")])
+    old = write([("# 목적", "b-aaaa"), ("저울을 닦는다.", "b-bbbb"), ("전원을 켠다.", "b-cccc"), ("| 가 | 나 |\n|---|---|\n| 1 | 2 |", "b-dddd")])
+    new = write([("# 목적", "b-n001"), ("전원을 켠다.", "b-n002"), ("| 가 | 나 |\n|---|---|\n| 1 | 2 |", "b-n003"), ("저울을 닦는다.", "b-n004"), ("새 글.", "b-n005")])
 
     _, renamed = inherit({"ko": new}, {"ko": old})
 
@@ -57,8 +57,8 @@ def test_the_same_text_keeps_its_marker_wherever_it_moved_and_the_text_itself_ne
 
 def test_repeated_sentences_are_told_apart_by_where_they_stand() -> None:
     """"확인한다."가 여럿이면 자리로 정한다 — 가운데 하나가 빠졌을 때 남은 것들이 제 표지를 지킨다."""
-    old = [("# 1 준비", "b-h001"), ("확인한다.", "b-c001"), ("# 2 칭량", "b-h002"), ("확인한다.", "b-c002"), ("# 3 정리", "b-h003"), ("확인한다.", "b-c003")]
-    new = [("# 1 준비", "b-n001"), ("확인한다.", "b-n002"), ("# 2 칭량", "b-n003"), ("# 3 정리", "b-n004"), ("확인한다.", "b-n005")]
+    old = [("# 준비", "b-h001"), ("확인한다.", "b-c001"), ("# 칭량", "b-h002"), ("확인한다.", "b-c002"), ("# 정리", "b-h003"), ("확인한다.", "b-c003")]
+    new = [("# 준비", "b-n001"), ("확인한다.", "b-n002"), ("# 칭량", "b-n003"), ("# 정리", "b-n004"), ("확인한다.", "b-n005")]
 
     _, renamed = inherit({"ko": write(new)}, {"ko": write(old)})
 
@@ -141,8 +141,8 @@ def test_the_new_english_that_took_the_place_of_the_old_one_is_the_one_without_a
 
 
 def test_repeated_sentences_move_with_the_section_they_belong_to() -> None:
-    old = [("# 1 저울", "b-h001"), ("해당 없음.", "b-o001"), ("# 2 오븐", "b-h002"), ("해당 없음.", "b-o002"), ("# 3 펌프", "b-h003"), ("해당 없음.", "b-o003")]
-    new = [("# 1 오븐", "b-n001"), ("해당 없음.", "b-n002"), ("# 2 펌프", "b-n003"), ("해당 없음.", "b-n004"), ("# 3 저울", "b-n005"), ("해당 없음.", "b-n006")]
+    old = [("# 저울", "b-h001"), ("해당 없음.", "b-o001"), ("# 오븐", "b-h002"), ("해당 없음.", "b-o002"), ("# 펌프", "b-h003"), ("해당 없음.", "b-o003")]
+    new = [("# 오븐", "b-n001"), ("해당 없음.", "b-n002"), ("# 펌프", "b-n003"), ("해당 없음.", "b-n004"), ("# 저울", "b-n005"), ("해당 없음.", "b-n006")]
 
     _, renamed = inherit({"ko": write(new)}, {"ko": write(old)})
 
@@ -160,8 +160,8 @@ def test_a_pair_that_repeats_in_both_languages_never_takes_the_marker_of_another
 
 
 def test_one_more_copy_of_a_repeated_sentence_does_not_push_the_others_out() -> None:
-    old = [("확인한다.", "b-c001"), ("기록한다.", "b-r001"), ("확인한다.", "b-c002"), ("# 1 끝", "b-h001"), ("기록한다.", "b-r002")]
-    new = [("기록한다.", "b-n000"), ("확인한다.", "b-n001"), ("기록한다.", "b-n002"), ("확인한다.", "b-n003"), ("# 1 끝", "b-n004"), ("기록한다.", "b-n005")]
+    old = [("확인한다.", "b-c001"), ("기록한다.", "b-r001"), ("확인한다.", "b-c002"), ("# 끝", "b-h001"), ("기록한다.", "b-r002")]
+    new = [("기록한다.", "b-n000"), ("확인한다.", "b-n001"), ("기록한다.", "b-n002"), ("확인한다.", "b-n003"), ("# 끝", "b-n004"), ("기록한다.", "b-n005")]
 
     _, renamed = inherit({"ko": write(new)}, {"ko": write(old)})
 
@@ -222,12 +222,12 @@ def test_an_empty_table_is_the_same_one_only_when_its_shape_is() -> None:
 
 def test_the_document_head_stays_word_for_word_and_the_body_comes_from_word() -> None:
     old = parse_document(HEAD.replace('rev: "3"', 'rev: "4"\nowner: "품질"') + "옛 글. {#b-aaaa}\n")
-    word = parse_document('---\ntitle: "다른 제목"\nrev: "2"\n---\n\n# 1 목적 {#b-aaaa}\n')
+    word = parse_document('---\ntitle: "다른 제목"\nrev: "2"\n---\n\n# 목적 {#b-aaaa}\n')
 
     kept = keep_head(word.source, word, old)
     without_head = keep_head(word.source, word, parse_document("머리가 없는 글.\n"))
 
-    assert kept == '---\ndoc_no: "SOP-1"\ntitle: "가"\nlang: ko\nrev: "4"\nowner: "품질"\n---\n\n# 1 목적 {#b-aaaa}\n'
+    assert kept == '---\ndoc_no: "SOP-1"\ntitle: "가"\nlang: ko\nrev: "4"\nowner: "품질"\n---\n\n# 목적 {#b-aaaa}\n'
     assert without_head == word.source
 
 
@@ -289,8 +289,8 @@ def test_random_reimports_leave_every_unchanged_pair_as_it_was(seed: int, is_mov
 
     found, renamed = inherit(new, old)
 
-    before = {lang: build_pair_side(lang, text) for lang, text in old.items()}
-    after = {lang: build_pair_side(lang, text) for lang, text in renamed.items()}
+    before = {lang: build_pair_side(lang, text, steps="clause") for lang, text in old.items()}
+    after = {lang: build_pair_side(lang, text, steps="clause") for lang, text in renamed.items()}
     old_pairs = Counter((before["ko"].blocks[block_id].plain, before["en"].blocks[block_id].plain) for block_id in before["ko"].blocks)
     for texts in {survivor.texts for survivor in survivors}:
         named = [(found.get_name("ko", survivor.ko_id), found.get_name("en", survivor.en_id), survivor.old_id) for survivor in survivors if survivor.texts == texts]
@@ -315,9 +315,9 @@ def test_without_a_moved_section_no_copy_of_a_repeated_pair_loses_its_marker(see
 
     found, renamed = inherit(new, old)
 
-    after = build_pair_side("ko", renamed["ko"]).blocks
-    before = {lang: build_pair_side(lang, text).blocks for lang, text in old.items()}
-    english = build_pair_side("en", renamed["en"]).blocks
+    after = build_pair_side("ko", renamed["ko"], steps="clause").blocks
+    before = {lang: build_pair_side(lang, text, steps="clause").blocks for lang, text in old.items()}
+    english = build_pair_side("en", renamed["en"], steps="clause").blocks
     for texts, needed in Counter(survivor.texts for survivor in survivors).items():
         holders = [block_id for block_id, block in after.items() if block_id in before["ko"] and block_id in english and (block.plain, english[block_id].plain) == texts]
         assert sum((before["ko"][block_id].plain, before["en"][block_id].plain) == texts for block_id in holders) >= needed
@@ -326,7 +326,7 @@ def test_without_a_moved_section_no_copy_of_a_repeated_pair_loses_its_marker(see
 def test_a_document_of_the_same_sentence_ten_thousand_times_ends_quickly() -> None:
     old = write([("확인한다.", f"b-o{index:05d}") for index in range(10_000)])
     new = write([("확인한다.", f"b-n{index:05d}") for index in range(10_000) if index % 7])
-    sides: dict[str, dict[str, PairSide]] = {"new": {"ko": build_pair_side("ko", new)}, "old": {"ko": build_pair_side("ko", old)}}
+    sides: dict[str, dict[str, PairSide]] = {"new": {"ko": build_pair_side("ko", new, steps="clause")}, "old": {"ko": build_pair_side("ko", old, steps="clause")}}
 
     started = time.perf_counter()
     found = inherit_ids(sides["new"], sides["old"], new_files={}, old_files={}, make_id=make_id)

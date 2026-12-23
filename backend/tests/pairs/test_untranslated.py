@@ -48,7 +48,7 @@ def test_the_hash_is_of_the_words_with_the_cells_kept_apart() -> None:
     def read(body: str) -> str:
         return make_side("ko", body).blocks["b-p001"].text_hash
 
-    assert read("## 1.1 저울 {#b-p001}\n") == read("### 4.2.1. **저울** {#b-p001 .ai-draft}\n") == read("저울 {#b-p001}\n")
+    assert read("## 저울 {#b-p001}\n") == read("### **저울** {#b-p001 .ai-draft}\n") == read("저울 {#b-p001}\n")
     assert read("둘째  줄 {#b-p001}\n") == read("둘째\n줄 {#b-p001}\n")
     table = "{#b-p001}\n| %s |\n|---|---|\n| 1 | 2 |\n"
     assert read(table % "가 | 나") == read(table % "가    |    나") != read(table % "가 나 | ")  # a word moved to the next cell is another text

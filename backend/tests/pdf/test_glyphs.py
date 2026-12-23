@@ -131,6 +131,6 @@ def test_glyph_check_skips_spaces_controls_and_selectors() -> None:
 def test_collect_checks_includes_glyphs() -> None:
     parsed = parse_document("# 개요\n\n음표 𝄞\n")
 
-    issues = collect_checks(parsed, build_doc_tree(parsed), lang="ko", kind="SOP", rules=RULES, icons={}, asset_ids=set())
+    issues = collect_checks(parsed, build_doc_tree(parsed, steps="clause"), lang="ko", kind="SOP", rules=RULES, icons={}, asset_ids=set())
 
     assert ("glyph_missing", "block", 2) in [(i.code, i.severity, i.line) for i in issues]

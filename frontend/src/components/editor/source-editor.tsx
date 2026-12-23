@@ -1,4 +1,4 @@
-// 원문 편집 화면 — 화면 머리(메타 줄에 차수 칩 · 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 번호 다시 매기기 · 오른쪽 칸 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게 · 의견을 단 글 칠하기) · 오른쪽 칸(editor-side — 서버 미리보기 | 의견), 오른쪽 아래 검사 알약.
+// 원문 편집 화면 — 화면 머리(메타 줄에 차수 칩 · 언어 탭, 저장 상태 · 기록 · PDF · 판 주 단추와 ⋯), 넣기 막대(+ Insert · 오른쪽 칸 켜고 끄기), 왼쪽 CodeMirror 원문(마크다운 강조 · 블록 표지 흐리게 · 의견을 단 글 칠하기) · 오른쪽 칸(editor-side — 서버 미리보기 | 의견), 오른쪽 아래 검사 알약.
 // 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
@@ -23,7 +23,7 @@ import { addSource, type DocLang, type RevisionDetail, type SourceView } from "@
 import { getPairLine } from "@/lib/api-pairs";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
-import { createRenumberEdits, type Issue } from "@/lib/api-preview";
+import type { Issue } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { editorSetup } from "@/lib/cm-history";
@@ -87,7 +87,6 @@ const EDITOR_THEME = EditorView.theme({
 
 // 사람이 단추로 얹는 서버 고침 — input이 아니라 줄 끝 표지 옮기기(cm-markers)가 건드리지 않고, 타자와 한 되돌리기로 묶이지 않는다
 const CHECK_FIX_EVENT = "check.fix";
-const RENUMBER_EVENT = "check.renumber";
 
 const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon"]); // 창을 거쳐 넣는다
 
@@ -127,8 +126,6 @@ function CodeMirrorPane({ initial, initialSelection, initialTop, readOnly, viewR
     />
   );
 }
-
-type RenumberNote = { type: "none" } | { type: "stale" } | { type: "failed"; error: unknown }; // stale = 기다리는 사이 친 글에 닿은 고침을 버렸다
 
 interface SwitchFailure {
   error: unknown; // 저장 거절 · 짝 줄 · 더하기 실패의 까닭
@@ -249,8 +246,6 @@ export function SourceEditor({
   const { id: revisionId, state: revisionState } = revision;
   const documentId = revision.document.id;
   const [view, setView] = useState<EditorView | null>(null);
-  const [isRenumbering, setIsRenumbering] = useState(false);
-  const [renumberNote, setRenumberNote] = useState<RenumberNote | null>(null);
   const [dialog, setDialog] = useState<InsertDialog | null>(null);
   const [insertNote, setInsertNote] = useState<PasteNote | null>(null);
   const [droppedWord, setDroppedWord] = useState<PickedFile | null>(null); // 편집기에 놓은 Word 파일 — 새 문서 창(Word에서)을 권한다
@@ -600,25 +595,6 @@ export function SourceEditor({
     applyEdits(preview.mapEdits(issue.fix), CHECK_FIX_EVENT);
   }
 
-  async function handleRenumber() {
-    const tracker = preview.trackEdits();
-    if (!tracker) return;
-    setIsRenumbering(true);
-    setRenumberNote(null);
-    try {
-      const { edits } = await createRenumberEdits(revisionId, source.lang, tracker.source);
-      const mapped = tracker.mapEdits(edits);
-      if (edits.length === 0) setRenumberNote({ type: "none" });
-      else if (mapped.length < edits.length) setRenumberNote({ type: "stale" }); // 번호가 반만 고쳐졌다 — 한 번 더 누르면 지금 글로 다시 계산한다
-      applyEdits(mapped, RENUMBER_EVENT);
-    } catch (error) {
-      setRenumberNote({ type: "failed", error });
-    } finally {
-      tracker.stop();
-      setIsRenumbering(false);
-    }
-  }
-
   const compareHref = buildPreviousCompareHref(revision, source.lang);
   const menuItems: RevisionMenuItem[] = [
     ...(compareHref ? [{ testId: "compare-previous-menu", label: t("compare.previous", { rev: revision.previous?.rev ?? "-" }), href: compareHref }] : []),
@@ -725,16 +701,6 @@ export function SourceEditor({
         />
         {opening.note ? <OpenNoteLine note={opening.note} /> : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {renumberNote ? (
-            <span data-testid="renumber-note" role="status" className={`text-xs ${renumberNote.type === "failed" ? "text-danger" : "text-ink-3"}`}>
-              {renumberNote.type === "failed"
-                ? t("editor.renumber.failed", { reason: describeApiError(renumberNote.error, t) })
-                : t(renumberNote.type === "stale" ? "editor.renumber.stale" : "editor.renumber.none")}
-            </span>
-          ) : null}
-          <Button data-testid="renumber-run" disabled={isLocked || isRenumbering || !view} aria-busy={isRenumbering} onClick={handleRenumber}>
-            {t("editor.renumber")}
-          </Button>
           {/* 끄면 오른쪽 칸을 숨기기만 한다 — 미리보기 계산 · 검사 · 표 자리는 계속 돌고, 쓰던 의견도 남는다 */}
           <Button data-testid="preview-toggle" aria-pressed={isSideShown} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsSideShown((isShown) => !isShown)}>
             {t("review.side-toggle")}

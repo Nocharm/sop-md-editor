@@ -21,7 +21,7 @@ class PairCell(NamedTuple):
 
     line: int
     html: str  # 미리보기 HTML(목록 · 인용 · 상자 안이면 감싸개째)
-    text_hash: str  # 조항 번호를 뺀 블록 글의 해시 — 화면이 본 글을 확인 · 버리기에 돌려보낸다
+    text_hash: str  # 적어 둔 조항 번호를 뺀 블록 글의 해시 — 화면이 본 글을 확인 · 버리기에 돌려보낸다
     is_draft: bool = False  # AI가 쓰고 사람이 아직 확인하지 않음
     can_draft: bool = False  # 번역하지 않은 블록이고 이 사람이 쓸 수 있다
 
@@ -62,7 +62,7 @@ def build_pair_rows(
     """머리 행 + 짝 블록 행. 차례는 영어 차례이고 한국어에만 있는 블록은 한국어에서 바로 앞 짝 블록의 행 뒤에(짝 블록이 앞에 없으면 머리 행 뒤). draftable은 언어마다 AI 초안을
     받을 수 있는 블록(app.ai.targets), verdicts는 저장된 번역 확인 결과(해시 열쇠), only가 있으면 그 표지의 행만 — **짝 보기 전체와 AI가 바꾼 몇 행이 같은 함수에서 나온다.**"""
     sides = {PRIMARY_LANG: en, SECONDARY_LANG: ko}
-    html = {lang: render_blocks_html(side.parsed, icons=icons[lang], only=only) for lang, side in sides.items()}
+    html = {lang: render_blocks_html(side.parsed, side.tree, icons=icons[lang], only=only) for lang, side in sides.items()}
     issues = _group_issues(en, ko)
     rows = [_build_front_matter_row(en, ko, issues)] if only is None or FRONT_MATTER_ID in only else []
     chapter: str | None = None

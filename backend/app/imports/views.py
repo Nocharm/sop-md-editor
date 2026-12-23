@@ -137,7 +137,7 @@ async def _load_plan(session: AsyncSession, row: WordImport, draft: Draft, compo
     if row.revision_id is None:  # 새 문서 — 규칙은 읽은 종류의 활성 묶음
         kind = read_head(row, next(iter(composed.sources))).get("type", "")
         rule_set = await get_active_rule_set(session, kind)
-        rules = parse_rules(rule_set.rules) if rule_set is not None else RuleSet(kind, (), "warn", (), "warn", "warn")
+        rules = parse_rules(rule_set.rules) if rule_set is not None else RuleSet(kind, (), "warn", (), "warn", "warn", "clause")
         return _Plan(composed.sources, {}, composed.report, kind, rules, frozenset(draft.pictures), None)
     target = await load_target(session, row)
     heads = {lang: read_head(row, lang) for lang in composed.sources}
@@ -173,7 +173,7 @@ def _build_preview(plan: _Plan, ctx: SourceContext) -> PreviewOut:
 
 def _iter_sides(plan: _Plan) -> Iterator[tuple[str, PairSide]]:
     """생길 판의 원문 모두 — 이번 Word의 것은 해석해서, 그대로 두는 것은 지금 해석 그대로."""
-    yield from ((lang, build_pair_side(lang, source)) for lang, source in plan.sources.items())
+    yield from ((lang, build_pair_side(lang, source, steps=plan.rules.numbering_steps)) for lang, source in plan.sources.items())
     yield from plan.others.items()
 
 

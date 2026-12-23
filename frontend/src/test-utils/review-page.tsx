@@ -60,7 +60,7 @@ export function makeRevision(langs: DocLang[] = ["ko"], state: RevisionDetail["s
 }
 
 export function makeSource(version: number, extra: Partial<SourceView> = {}): SourceView {
-  return { lang: "ko", source: "## 6.2 원료 칭량 {#b-head}\n", version, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", can_write: false, ...extra };
+  return { lang: "ko", source: "## 원료 칭량 {#b-head}\n", version, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", can_write: false, ...extra };
 }
 
 export function makeOverview(extra: Partial<ReviewOverview> = {}): ReviewOverview {
@@ -80,7 +80,7 @@ export function stubPage(routes: Routes = {}) {
     [OVERVIEW]: () => json(200, makeOverview()),
     [THREADS]: () => json(200, makeThreads([SUGGESTION, COMMENT])),
     [SOURCE]: () => json(200, makeSource(3)),
-    [PREVIEW]: () => json(200, { html: HTML, checks: [], blocks: [] }),
+    [PREVIEW]: () => json(200, { html: HTML, checks: [], numbers: [], targets: [], blocks: [] }),
     ...routes,
   });
 }
@@ -91,7 +91,7 @@ export function stubTwoLangs(routes: Routes = {}) {
     [REVISION]: () => json(200, makeRevision(["en", "ko"])),
     "GET /api/revisions/5/sources/en": () => json(200, makeSource(1, { lang: "en" })),
     "GET /api/revisions/5/review/threads?lang=en": () => json(200, { versions: { en: 1 }, threads: [] }),
-    [PREVIEW]: (init) => json(200, { html: String(init?.body).includes('"lang":"en"') ? EN_HTML : HTML, checks: [], blocks: [] }),
+    [PREVIEW]: (init) => json(200, { html: String(init?.body).includes('"lang":"en"') ? EN_HTML : HTML, checks: [], numbers: [], targets: [], blocks: [] }),
     ...routes,
   });
 }

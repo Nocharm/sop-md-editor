@@ -14,8 +14,8 @@ def mark_every_marker(body: str) -> str:
 
 
 def test_the_pair_missing_fix_copies_a_draft_block_without_its_mark() -> None:
-    ko = make_side("ko", "# 1 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n")
-    en = make_side("en", "# 1 Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002 .ai-draft}\n\n{#b-t001 .ai-draft}\n| a |\n|---|\n| 1 |\n")
+    ko = make_side("ko", "# 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n")
+    en = make_side("en", "# Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002 .ai-draft}\n\n{#b-t001 .ai-draft}\n| a |\n|---|\n| 1 |\n")
 
     issues = [issue for issue in check_pairs(ko, en) if issue.code == "pair_missing"]
     inserts = [build_missing_insert(ko, en, str(issue.block_id)) for issue in issues]
@@ -33,12 +33,12 @@ def test_the_pair_missing_fix_copies_a_draft_block_without_its_mark() -> None:
 
 @pytest.mark.parametrize(
     "block_id, text, kind",
-    [("b-p002", "둘째 단계. {#b-p002}", "paragraph"), ("b-t001", "{#b-t001}\n| 가 |\n|---|\n| 1 |", "table"), ("b-h002", "## 1.1 안전 {#b-h002}", "heading")],
+    [("b-p002", "둘째 단계. {#b-p002}", "paragraph"), ("b-t001", "{#b-t001}\n| 가 |\n|---|\n| 1 |", "table"), ("b-h002", "## 안전 {#b-h002}", "heading")],
 )
 def test_a_translated_draft_block_goes_into_the_place_of_its_twin(block_id: str, text: str, kind: str) -> None:
-    ko = make_side("ko", "# 1 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\n# 2 범위 {#b-h009}\n")
+    ko = make_side("ko", "# 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\n# 범위 {#b-h009}\n")
     en = make_side(
-        "en", "# 1 Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002}\n\n{#b-t001}\n| a |\n|---|\n| 1 |\n\n## 1.1 Safety {#b-h002}\n\n# 2 Scope {#b-h009}\n"
+        "en", "# Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002}\n\n{#b-t001}\n| a |\n|---|\n| 1 |\n\n## Safety {#b-h002}\n\n# Scope {#b-h009}\n"
     )
     anchor = {"b-p002": "b-p001", "b-t001": "b-p001", "b-h002": "b-p001"}[block_id]
 
@@ -56,9 +56,9 @@ def test_a_translated_draft_block_goes_into_the_place_of_its_twin(block_id: str,
     assert out.startswith(FRONT_KO)
 
 
-@pytest.mark.parametrize("text", ["## 1.1 안전 {#b-h002} ##", "안전 {#b-h002}\n----", "여러 줄\n제목 {#b-h002}\n==="])
+@pytest.mark.parametrize("text", ["## 안전 {#b-h002} ##", "안전 {#b-h002}\n----", "여러 줄\n제목 {#b-h002}\n==="])
 def test_a_draft_heading_goes_in_however_its_twin_is_written(text: str) -> None:
-    ko, en = make_side("ko", "# 1 목적 {#b-h001}\n"), make_side("en", "# 1 Purpose {#b-h001}\n\n" + text + "\n")
+    ko, en = make_side("ko", "# 목적 {#b-h001}\n"), make_side("en", "# Purpose {#b-h001}\n\n" + text + "\n")
 
     insert = build_missing_insert(ko, en, "b-h002", text=text, is_draft=True)
     out = apply_edits(ko.parsed.source, [TextEdit(insert.pos, insert.pos, insert.text)])
@@ -78,7 +78,7 @@ def test_a_missing_insert_needs_a_block_of_the_other_side_and_starts_the_source_
 
 
 def test_a_mark_in_the_text_given_to_a_missing_insert_is_not_doubled_and_a_plain_one_stays_plain() -> None:
-    ko, en = make_side("ko", "# 1 목적 {#b-h001}\n"), make_side("en", "# 1 Purpose {#b-h001}\n\nStep. {#b-p001}\n")
+    ko, en = make_side("ko", "# 목적 {#b-h001}\n"), make_side("en", "# Purpose {#b-h001}\n\nStep. {#b-p001}\n")
 
     marked = build_missing_insert(ko, en, "b-p001", "b-h001", text="단계. {#b-p001 .ai-draft}", is_draft=True)
     plain = build_missing_insert(ko, en, "b-p001", "b-h001", text="단계. {#b-p001 .ai-draft}", is_draft=False)
@@ -99,7 +99,7 @@ def test_a_mark_changes_nothing_the_pair_check_says() -> None:
     assert check_bodies(ko_body, marked_en) == expected
     assert check_bodies(mark_every_marker(ko_body), en_body) == expected
     ko = make_side("ko", mark_every_marker(KO_BODY))
-    assert check_pairs(ko, make_side("en", EN_BODY)) == [] and build_doc_tree(ko.parsed)["blocks"][0].get("draft") is True
+    assert check_pairs(ko, make_side("en", EN_BODY)) == [] and build_doc_tree(ko.parsed, steps="clause")["blocks"][0].get("draft") is True
 
 
 def test_a_flowchart_shape_fix_leaves_the_marker_line_of_either_side_alone() -> None:
@@ -115,4 +115,4 @@ def test_a_flowchart_shape_fix_leaves_the_marker_line_of_either_side_alone() -> 
     assert fixes and out != ko.parsed.source
     assert ".ai-draft" not in out and out.count("{#b-flow}") == 1  # the other language's mark is not copied with its shape
     assert [block.is_draft for block in parse_document(out).blocks] == [False]
-    assert not [issue for issue in check_pairs(build_pair_side("ko", out), en) if issue.code in ("pair_flowchart_boxes", "pair_flowchart_arrows", "pair_flowchart_layout")]
+    assert not [issue for issue in check_pairs(build_pair_side("ko", out, steps="clause"), en) if issue.code in ("pair_flowchart_boxes", "pair_flowchart_arrows", "pair_flowchart_layout")]

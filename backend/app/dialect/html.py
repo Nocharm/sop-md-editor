@@ -12,7 +12,9 @@ SPAN_TAGS = {"strong": "strong", "em": "em", "strike": "s"}
 
 
 def render_html(tree: DocTree, *, icons: Mapping[str, IconView], asset_ids: AbstractSet[str] | None = None) -> str:
-    """asset_ids가 None이면 모든 그림이 있다고 본다. 모든 글 · 속성은 이스케이프하고 원시 HTML은 글로 보인다."""
+    """asset_ids가 None이면 모든 그림이 있다고 본다. 모든 글 · 속성은 이스케이프하고 원시 HTML은 글로 보인다. 번호를 달지 않은 나무(build_doc_tree(steps=None))는 그리지 않는다."""
+    if tree["steps"] is None:
+        raise ValueError("a tree built without clause numbers cannot be drawn")
     out: list[str] = []
     _HtmlWriter(out, icons, asset_ids).write_blocks(tree["blocks"])
     return "".join(out)
@@ -20,6 +22,11 @@ def render_html(tree: DocTree, *, icons: Mapping[str, IconView], asset_ids: Abst
 
 def _escape(value: object) -> str:
     return escape(str(value), quote=True)
+
+
+def _format_depth(block: Node) -> str:
+    """든 절의 깊이 — 맨 위 블록에만 있고(안에 든 블록은 바깥을 따라간다) preview.css가 이것으로 들여 쓴다."""
+    return f' data-depth="{_escape(block["depth"])}"' if "depth" in block else ""
 
 
 def _format_block_attrs(block: Node) -> str:
@@ -46,11 +53,10 @@ class _HtmlWriter:
         attrs = _format_block_attrs(block)
         out = self.out
         if kind == "heading":
-            attrs += ' class="md-sentence"' if block.get("sentence") else ""  # 문장 조항은 보통 굵기(D54)
-            out.append(f"<h{block['level']}{attrs}>")
-            self.write_inlines(block["c"])
-            out.append(f"</h{block['level']}>")
-        elif kind == "para":
+            self.write_heading(block, attrs)
+            return
+        attrs = _format_depth(block) + attrs
+        if kind == "para":
             out.append(f"<p{attrs}>")
             self.write_inlines(block["c"])
             out.append("</p>")
@@ -83,15 +89,41 @@ class _HtmlWriter:
         elif kind == "raw":
             out.append(f'<div class="md-raw"{attrs}>{_escape(block["v"])}</div>')
 
+    def write_heading(self, block: Node, attrs: str) -> None:
+        """번호는 표지(data-block-id)가 달린 요소 밖에 둔다 — 의견의 닻이 그 요소 안의 글자를 센다."""
+        attrs += ' class="md-sentence"' if block.get("sentence") else ""  # 문장 조항은 보통 굵기(D54)
+        number = block.get("number")
+        if number is not None:
+            self.out.append(f'<div class="md-clause"{_format_depth(block)}><span class="md-number">{_escape(number)}</span>')
+        self.out.append(f"<h{block['level']}{attrs}>")
+        self.write_inlines(block["c"])
+        self.out.append(f"</h{block['level']}>")
+        if number is not None:
+            self.out.append("</div>")
+
     def write_list(self, block: Node, attrs: str) -> None:
+        if block.get("steps"):
+            self.write_steps(block, attrs)
+            return
         tag = "ol" if block["ordered"] else "ul"
         start = f' start="{_escape(block["start"])}"' if block["ordered"] and block["start"] != 1 else ""
         self.out.append(f"<{tag}{attrs}{start}>")
         for item in block["items"]:
-            self.out.append(f'<li data-line="{_escape(item["line"])}">')
+            continued = ' class="md-continued"' if item.get("continued") else ""  # 항목의 첫 블록이 아닌 것만 떼어 그린다 — 번호 · 점을 되풀이하지 않게(documents/compare.py)
+            self.out.append(f'<li{continued} data-line="{_escape(item["line"])}">')
             self.write_blocks(item["blocks"])
             self.out.append("</li>")
         self.out.append(f"</{tag}>")
+
+    def write_steps(self, block: Node, attrs: str) -> None:
+        """조항 번호를 잇는 목록 — 번호는 브라우저가 세지 않고 나무의 것을 그린다."""
+        self.out.append(f'<ol class="md-steps"{attrs}>')
+        for item in block["items"]:
+            number = "" if item.get("continued") else _escape(item["number"])  # 빈 번호도 자리는 지킨다 — 글이 같은 세로줄에 선다
+            self.out.append(f'<li data-line="{_escape(item["line"])}"><span class="md-number">{number}</span><div class="md-step">')
+            self.write_blocks(item["blocks"])
+            self.out.append("</div></li>")
+        self.out.append("</ol>")
 
     def write_table(self, block: Node, attrs: str) -> None:
         """덮인 칸이 빠진 줄에서 칸마다 열을 다시 센다(위 줄 rowspan이 차지한 자리를 건너뛴다) — 열 맞춤을 붙이려고."""

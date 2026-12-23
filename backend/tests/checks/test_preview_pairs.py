@@ -9,7 +9,7 @@ from tests.documents.test_languages import post_source, save_text
 
 KO_SRC = (
     '---\ndoc_no: ""\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: ""\ndept: ""\n---\n\n'
-    "# 1 목적\n\n칭량은 한다.\n"
+    "# 목적\n\n칭량은 한다.\n"
 )
 
 
@@ -79,9 +79,9 @@ def test_partner_parse_is_cached_by_version(client: TestClient, monkeypatch) -> 
     calls: list[str] = []
     real = partner.build_pair_side
 
-    def counting(lang: str, source: str):  # noqa: ANN202
+    def counting(lang: str, source: str, *, steps: str):  # noqa: ANN202
         calls.append(lang)
-        return real(lang, source)
+        return real(lang, source, steps=steps)
 
     monkeypatch.setattr(partner, "build_pair_side", counting)
 

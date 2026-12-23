@@ -8,7 +8,7 @@ from app.review import SourceChange, apply_suggestion, build_review_source, carr
 from tests.review import pick
 
 PLAIN = (
-    "# 1 목적 {#b-h001}\n\n칭량은 ±0.5% 이내로 한다.\n둘째 줄 {#b-p001}\n\n{#b-t001}\n| 구분 | 값 |\n|---|---|\n| 온도 | 2–8 ℃ |\n\n"
+    "# 목적 {#b-h001}\n\n칭량은 ±0.5% 이내로 한다.\n둘째 줄 {#b-p001}\n\n{#b-t001}\n| 구분 | 값 |\n|---|---|\n| 온도 | 2–8 ℃ |\n\n"
     '{#b-f001}\n```mermaid\nflowchart TD\n    n1["확인"] --> n2["기록"]\n```\n'
 )
 MARKED = PLAIN.replace("{#b-h001}", "{#b-h001 .ai-draft}").replace("{#b-p001}", "{#b-p001 .ai-draft}").replace("{#b-t001}", "{#b-t001 .ai-draft}").replace("{#b-f001}", "{#b-f001 .ai-draft}")
@@ -32,7 +32,7 @@ def test_blocks_read_the_same_text_with_and_without_the_mark() -> None:
     "block_id, quote, suggestion, expect_in",
     [
         ("b-p001", "이내로", "이하로", "이하로 한다.\n둘째 줄 {#b-p001 .ai-draft}"),
-        ("b-h001", "목적", "범위", "# 1 범위 {#b-h001 .ai-draft}"),
+        ("b-h001", "목적", "범위", "# 범위 {#b-h001 .ai-draft}"),
         ("b-t001", "2–8 ℃", "5 ℃", "| 온도 | 5 ℃ |"),
         ("b-f001", "기록", "서명", '"서명"'),
     ],

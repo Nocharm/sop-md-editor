@@ -4,6 +4,12 @@
 // 코드 글꼴 — 한글은 본문 글꼴로 이어 찍는다(fallback: false라 목록에 없으면 빈 네모)
 #let code-fonts = ("DejaVu Sans Mono", "Pretendard", "NanumGothic", "Noto Sans KR") // 덮는 글자 표 하나로 본문 · 코드를 함께 본다 — fonts/의 글꼴은 모두 여기에도
 #let rule-stroke = 0.5pt + luma(60%)
+// 들여쓰기(S12) — 화면(preview.css)과 같은 규칙이고 한 걸음이 여기서는 5 mm다. flowchart_print.py의 INDENT_PT · MAX_INDENT_PT와 같은 값
+#let indent-step = 5mm
+#let max-indent = 5 * indent-step // 6단계 제목 아래의 글 — 더 깊은 단계는 더 들이지 않아 글이 폭을 잃지 않는다
+#let number-gap = 0.5em // 번호와 글 사이
+// 깊이 d인 절의 내용이 시작하는 자리 — 제목은 한 걸음 앞에서, 1단계와 2단계 제목은 왼쪽 끝에서 시작한다. 첫 제목 앞(0)의 글은 들이지 않는다
+#let get-indent(depth) = if depth == 0 { 0pt } else { indent-step * calc.max(calc.min(depth, 6) - 1, 1) }
 // 겹친 목록의 점 — Typst 기본의 ‣(U+2023)는 저장소 글꼴에 없어 빈 네모로 찍힌다
 #let list-markers = ([•], [◦], [–])
 
@@ -99,56 +105,114 @@
   }
 }
 
-// 인라인 노드들의 첫 글 — 굵게 · 기울임으로 싼 것까지
-#let read-first-text(nodes) = {
-  let node = nodes.at(0, default: none)
-  if node == none { "" } else if node.t in ("text", "raw") { node.v } else if "c" in node { read-first-text(node.c) } else { "" }
+// 제목 — 번호는 자료의 글 그대로 찍고(numbering이라 PDF 책갈피에도 실린다), 줄이 넘치면 번호가 아니라 글에 맞춘다. 문장으로 된 조항(sentence, D54)은 번호까지 보통 굵기
+#let render-heading(b, files) = {
+  let body = render-inlines(b.c, files)
+  let weight = if b.at("sentence", default: false) { (weight: "regular") } else { (:) }
+  let number = b.at("number", default: none)
+  if number == none { // 목록 · 인용 · 상자 안의 제목
+    heading(level: b.level, text(..weight, body))
+  } else {
+    show heading: it => block(sticky: true, width: 100%, inset: (left: get-indent(b.depth) - indent-step), {
+      set text(..weight)
+      grid(columns: (auto, 1fr), column-gutter: number-gap, number, it.body)
+    })
+    heading(level: b.level, numbering: (..) => number, body)
+  }
 }
 
-// 표 위의 제목("표 2. …" · "Table 2. …") — 그림의 제목과 달리 보통 문단이라, 붙여 두지 않으면 앞 쪽 끝에 제목만 남고 표는 다음 쪽에 찍힌다
-#let is-table-title(blocks, i) = {
-  let following = blocks.at(i + 1, default: none)
-  following != none and following.t == "table" and read-first-text(blocks.at(i).c).contains(regex("^\\s*(표|[Tt]able|TABLE)\\s*\\d"))
+// 조항 번호를 잇는 목록 — 번호는 자료의 글 그대로 찍는다(enum은 제 번호를 센다). 안쪽 목록은 바깥 글이 아니라 바깥 번호에서 한 걸음 들인 자리에 놓으므로 글과 같은 칸에 두지
+// 않는다. indent는 이 목록이 놓인 자리(max-indent를 넘지 않게)
+#let render-steps(b, files, indent, render) = {
+  let cells = ()
+  for item in b.items {
+    let number = item.number
+    let run = ()
+    for part in item.blocks + (none,) {
+      let is-steps = part != none and part.at("steps", default: false)
+      if part != none and not is-steps {
+        run.push(part)
+        continue
+      }
+      if run.len() > 0 or number != none and (is-steps or part == none) {
+        cells += (number, render(run, files))
+        (number, run) = (none, ())
+      }
+      if is-steps {
+        let inner = calc.min(indent + indent-step, max-indent)
+        cells.push(grid.cell(colspan: 2, pad(left: inner - indent, render-steps(part, files, inner, render))))
+      }
+    }
+  }
+  grid(columns: (auto, 1fr), column-gutter: number-gap, row-gutter: 0.8em, ..cells)
+}
+
+// 들인 자리(폭 room)에 다 들어가지 않는 표 · 그림 · 흐름도인가 — 표는 줄을 나누지 않고 다 놓은 폭으로 본다(Typst는 모자란 폭을 칸마다 똑같이 깎아 낱말이 옆 칸에 겹친다)
+#let is-wide(b, files, body, room) = if b.t == "table" { measure(body).width > room } else if b.t == "flowchart" { b.w != none and b.w * 1pt > room } else {
+  let file = find-file(files, "asset", b.asset)
+  file != none and file.width != none and file.width * 1mm > room
+}
+
+// 블록 하나를 절을 따라 들인 자리에 놓는다 — 넓은 표 · 그림 · 흐름도는 왼쪽 끝부터라 깊은 절에서도 폭을 잃지 않는다. title은 바로 위의 표 제목: 표와 같은 자리에서 시작하고,
+// 붙여 두지 않으면(sticky) 앞 쪽 끝에 제목만 남고 표는 다음 쪽에 찍힌다
+#let place-block(b, files, indent, body, title: none) = {
+  let place(left) = {
+    if title != none { block(sticky: true, inset: (left: left), par(title)) }
+    if left == 0pt { body } else { pad(left: left, body) }
+  }
+  if indent == 0pt or b.t not in ("table", "figure", "flowchart") { place(indent) } else {
+    layout(size => place(if is-wide(b, files, body, size.width - indent) { 0pt } else { indent }))
+  }
 }
 
 #let render-blocks(blocks, files) = {
-  for (i, b) in blocks.enumerate() {
+  let title = none
+  for b in blocks {
     let t = b.t
+    let indent = get-indent(b.at("depth", default: 0)) // 맨 위 블록만 깊이가 있다 — 안에 든 블록은 바깥을 따라간다
     if t == "heading" {
-      // 문장으로 된 조항(sentence, D54)은 보통 굵기 — 제목의 굵기는 글자 쪽에서 이기도록 본문을 text(weight)로 싼다
-      heading(level: b.level, if b.at("sentence", default: false) { text(weight: "regular", render-inlines(b.c, files)) } else { render-inlines(b.c, files) })
-    } else if t == "para" {
-      if is-table-title(blocks, i) { block(sticky: true, par(render-inlines(b.c, files))) } else { par(render-inlines(b.c, files)) }
-    } else if t == "figure" {
-      let file = find-file(files, "asset", b.asset)
-      let missing = if b.asset == none { "image" } else { b.asset }
-      let body = if file == none {
-        block(stroke: rule-stroke, inset: 6pt, "[" + missing + "]")
-      } else {
-        render-picture(file)
-      }
-      figure(body, kind: image, numbering: none, caption: if b.c.len() > 0 { render-inlines(b.c, files) })
-    } else if t == "list" {
-      let items = b.items.map(item => render-blocks(item.blocks, files))
-      if b.ordered { enum(start: b.start, ..items) } else { list(marker: list-markers, ..items) }
-    } else if t == "quote" {
-      // quote 요소는 안에서 show 규칙을 쓴다 — 겹친 인용이 깊으면 Typst 한도에 걸려 block으로 그린다
-      block(stroke: (left: 1pt + luma(75%)), inset: (left: 8pt, y: 2pt), render-blocks(b.blocks, files))
-    } else if t == "box" {
-      block(stroke: (left: 2pt + luma(60%)), inset: 6pt, width: 100%, {
-        par(strong(b.label))
-        render-blocks(b.blocks, files)
+      render-heading(b, files)
+    } else if b.at("table_title", default: false) {
+      title = render-inlines(b.c, files) // 바로 뒤의 표가 함께 놓는다
+    } else {
+      place-block(b, files, indent, title: title, {
+        if t == "para" {
+          par(render-inlines(b.c, files))
+        } else if t == "figure" {
+          let file = find-file(files, "asset", b.asset)
+          let missing = if b.asset == none { "image" } else { b.asset }
+          let body = if file == none {
+            block(stroke: rule-stroke, inset: 6pt, "[" + missing + "]")
+          } else {
+            render-picture(file)
+          }
+          figure(body, kind: image, numbering: none, caption: if b.c.len() > 0 { render-inlines(b.c, files) })
+        } else if t == "list" and b.at("steps", default: false) {
+          render-steps(b, files, indent, render-blocks)
+        } else if t == "list" {
+          let items = b.items.map(item => render-blocks(item.blocks, files))
+          if b.ordered { enum(start: b.start, ..items) } else { list(marker: list-markers, ..items) }
+        } else if t == "quote" {
+          // quote 요소는 안에서 show 규칙을 쓴다 — 겹친 인용이 깊으면 Typst 한도에 걸려 block으로 그린다
+          block(stroke: (left: 1pt + luma(75%)), inset: (left: 8pt, y: 2pt), render-blocks(b.blocks, files))
+        } else if t == "box" {
+          block(stroke: (left: 2pt + luma(60%)), inset: 6pt, width: 100%, {
+            par(strong(b.label))
+            render-blocks(b.blocks, files)
+          })
+        } else if t == "table" {
+          render-table(b, files)
+        } else if t == "flowchart" {
+          render-flowchart(b)
+        } else if t == "code" {
+          render-code(b.v, block: true)
+        } else if t == "hr" {
+          line(length: 100%, stroke: rule-stroke)
+        } else if t == "raw" {
+          par(b.v)
+        }
       })
-    } else if t == "table" {
-      render-table(b, files)
-    } else if t == "flowchart" {
-      render-flowchart(b)
-    } else if t == "code" {
-      render-code(b.v, block: true)
-    } else if t == "hr" {
-      line(length: 100%, stroke: rule-stroke)
-    } else if t == "raw" {
-      par(b.v)
+      title = none
     }
   }
 }

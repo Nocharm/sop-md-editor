@@ -21,12 +21,13 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Generic, Literal, TypeVar
 
 from app.child_process import ChildPipes, add_system_environment, open_pipes
+from app.dialect.numbers import StepNumbers
 from app.word import wire
 from app.word.child import DEFAULT_TARGET, VIEW_TARGET
 from app.word.draft import ImportDraft
@@ -82,6 +83,7 @@ def run_word_worker_sync(
     file_name: str = "",
     layout: str | None = None,
     icons: dict[str, str] | None = None,
+    steps: Mapping[str, StepNumbers] | None = None,
     timeout_s: float = WORKER_TIMEOUT_SECONDS,
     memory_mib: int = WORKER_MEMORY_MIB,
     max_meta_bytes: int = MAX_META_BYTES,
@@ -93,7 +95,8 @@ def run_word_worker_sync(
     `_target` · `_child_module`은 시험이 못된 자식을 끼우는 길이다 — 서비스 코드는 쓰지 않는다.
     """
     limits = limits or WordLimits()
-    config = {"reply": wire.REPLY_DRAFT, "target": list(_target), "max_meta_bytes": max_meta_bytes, "file_name": file_name, "layout": layout, "icons": icons or {}}
+    options = {"file_name": file_name, "layout": layout, "icons": icons or {}, "steps": dict(steps or {})}
+    config = {"reply": wire.REPLY_DRAFT, "target": list(_target), "max_meta_bytes": max_meta_bytes, **options}
     return _run_child(
         data, limits, config, timeout_s=timeout_s, memory_mib=memory_mib, child_module=_child_module,
         receive=lambda pipes, deadline: _receive_draft(pipes, deadline, limits, max_meta_bytes),

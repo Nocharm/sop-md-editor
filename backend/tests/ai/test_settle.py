@@ -55,8 +55,8 @@ def test_confirming_takes_the_mark_away_and_nothing_else_with_ai_off(client: Tes
 
 
 def test_a_chapter_is_confirmed_in_one_request_and_a_blocked_check_is_gone(client: TestClient) -> None:
-    ko = "# 1 목적 {#b-h001}\n\n저울을 켠다. {#b-p001}\n\n# 2 절차 {#b-h002}\n\n저울을 끈다. {#b-p002}\n\n기록한다. {#b-p003}\n"
-    en = "# 1 Purpose {#b-h001}\n\nTurn on. {#b-p001 .ai-draft}\n\n# 2 Procedures {#b-h002}\n\nTurn off. {#b-p002 .ai-draft}\n\nRecord. {#b-p003 .ai-draft}\n"
+    ko = "# 목적 {#b-h001}\n\n저울을 켠다. {#b-p001}\n\n# 절차 {#b-h002}\n\n저울을 끈다. {#b-p002}\n\n기록한다. {#b-p003}\n"
+    en = "# Purpose {#b-h001}\n\nTurn on. {#b-p001 .ai-draft}\n\n# Procedures {#b-h002}\n\nTurn off. {#b-p002 .ai-draft}\n\nRecord. {#b-p003 .ai-draft}\n"
     ids = make_revision(client, ko, en)
 
     chapter = [row for row in get_pair_rows(client, ids).values() if row["chapter"] == "b-h002" and row["en"]["is_draft"]]
@@ -67,7 +67,7 @@ def test_a_chapter_is_confirmed_in_one_request_and_a_blocked_check_is_gone(clien
 
 
 def test_the_chapter_of_a_row_is_the_first_level_title_above_it(client: TestClient) -> None:
-    ko = "머리말 {#b-p000}\n\n# 1 목적 {#b-h001}\n\n## 1.1 안전 {#b-h011}\n\n글 {#b-p001}\n\n# 2 범위 {#b-h002}\n\n글 {#b-p002}\n"
+    ko = "머리말 {#b-p000}\n\n# 목적 {#b-h001}\n\n## 안전 {#b-h011}\n\n글 {#b-p001}\n\n# 범위 {#b-h002}\n\n글 {#b-p002}\n"
     ids = make_revision(client, ko)
 
     chapters = {block_id: row["chapter"] for block_id, row in get_pair_rows(client, ids).items()}
@@ -123,8 +123,9 @@ def test_the_hash_is_of_the_words(client: TestClient, change: tuple[str, str]) -
 
 
 def test_the_hash_does_not_follow_the_clause_number(client: TestClient) -> None:
-    body = "## %s 안전 {#b-h001}\n\n%s 일곱 마디 {#b-p001}\n\n%s 원료 {#b-p002}\n"
-    first, second = (make_revision(client, body % numbers) for numbers in (("1.1", "1.1.1.1.1.1.1", "5.1"), ("2.3", "2.3.1.1.1.1.4", "5.2")))
+    body = "## 안전 {#b-h001}\n\n1. 단계 {#b-p001}\n\n5.1 원료 {#b-p002}\n"
+    moved = "# 앞 장\n\n## 1.1 안전 {#b-h001}\n\n4. 단계 {#b-p001}\n\n5.2 원료 {#b-p002}\n"  # one chapter more above, a number still typed, another list marker
+    first, second = make_revision(client, body), make_revision(client, moved)
 
     ours, theirs = (read_hashes(client, ids, "b-h001", "b-p001", "b-p002", lang="ko") for ids in (first, second))
 

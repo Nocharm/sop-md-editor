@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { frontMatterExtension, readHead } from "./cm-front-matter";
 
-const HEAD = '---\ndoc_no: "SOP-1"\ntitle: ""\nother: x\n---\n\n# 1 목적\n';
+const HEAD = '---\ndoc_no: "SOP-1"\ntitle: ""\nother: x\n---\n\n# 목적\n';
 let view: EditorView | null = null;
 
 function open(doc: string, anchor = 0): EditorView {

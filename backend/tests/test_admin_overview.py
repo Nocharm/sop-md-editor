@@ -16,7 +16,6 @@ from app.backups import ALIVE_FILE, JOB_DB_BACKUP
 from app.batch_runs import record_batch_run
 from app.db import SessionLocal
 from app.mail.models import MailOutbox
-from app.media.models import Icon
 from app.models import BatchJobRun
 from app.settings import settings
 from tests.documents import as_user, run_async
@@ -31,7 +30,7 @@ ADMIN = as_user("dev.admin")
 def clean_rows(client: TestClient, sysadmin: None) -> Iterator[None]:
     async def wipe() -> None:
         async with SessionLocal() as session:
-            for table in (BatchJobRun, MailOutbox, Icon):
+            for table in (BatchJobRun, MailOutbox):
                 await session.execute(delete(table))
             await session.commit()
 
@@ -59,18 +58,20 @@ def test_only_an_administrator_sees_it(client: TestClient) -> None:
 def test_a_server_with_nothing_switched_on_has_nothing_to_look_at(client: TestClient, equis_off: None, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 -- 고정물
     monkeypatch.setattr(settings, "app_backup_dir", "")
     overview = read_overview(client)
-    areas = ("icons", "templates", "backups", "directory", "mail", "ai", "equis")
+    areas = ("templates", "backups", "directory", "mail", "ai", "equis")
     assert {area: overview[area]["state"] for area in areas} == {
-        "icons": "ok", "templates": "ok", "backups": "off", "directory": "off", "mail": "off", "ai": "off", "equis": "off",
+        "templates": "ok", "backups": "off", "directory": "off", "mail": "off", "ai": "off", "equis": "off",
     }  # fmt: skip
     assert {"kind": "SOP", "version": 1} in overview["templates"]["kinds"]
 
 
 def test_a_provisional_icon_waits_for_a_decision(client: TestClient) -> None:
-    assert post_icon(client, "gloves").status_code == 201
-    assert read_overview(client)["icons"] == {"state": "attention", "provisional": 1, "official": 0}
-    assert client.post("/api/admin/icons/gloves/promote", headers=ADMIN).status_code == 200
-    assert read_overview(client)["icons"] == {"state": "ok", "provisional": 0, "official": 1}
+    before = read_overview(client)["icons"]  # 같은 작업자의 DB에 앞 시험의 아이콘이 남아 있을 수 있다
+    assert post_icon(client, "overview-gloves").status_code == 201
+    waiting = read_overview(client)["icons"]
+    assert waiting == {"state": "attention", "provisional": before["provisional"] + 1, "official": before["official"]}
+    assert client.post("/api/admin/icons/overview-gloves/promote", headers=ADMIN).status_code == 200
+    assert read_overview(client)["icons"] == {**before, "official": before["official"] + 1}
 
 
 @pytest.mark.parametrize(("alive_age", "dump_age", "is_failed", "expected"), [(0, 3600, False, ("ok", None)), (600, 3600, False, ("attention", "stale")), (0, 40 * 3600, False, ("attention", "old")), (0, 3600, True, ("attention", "failed")), (None, 3600, False, ("off", None))])  # fmt: skip

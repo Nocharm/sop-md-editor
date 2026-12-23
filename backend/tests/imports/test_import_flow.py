@@ -79,7 +79,7 @@ def test_a_two_language_word_file_becomes_one_document_with_two_paired_sources(c
     ids = create_document(client, view, title="합성 저울 사용", dept="QA")
 
     sources = {lang: get_source(client, ids, "qa.member", lang) for lang in ("ko", "en")}
-    trees = {lang: build_doc_tree(parse_document(item["source"])) for lang, item in sources.items()}
+    trees = {lang: build_doc_tree(parse_document(item["source"]), steps="clause") for lang, item in sources.items()}
     assert {item["author_login"] for item in sources.values()} == {"qa.member"} and all(item["version"] == 1 for item in sources.values())
     assert trees["ko"]["meta"] == {"doc_no": "SOP-QA-7101", "title": "합성 저울 사용", "type": "SOP", "lang": "ko", "rev": "3.0", "dept": "QA"}
     assert [block.id for block in parse_document(sources["ko"]["source"]).blocks] == [block.id for block in parse_document(sources["en"]["source"]).blocks]
@@ -122,7 +122,7 @@ def test_the_preview_is_what_gets_created_and_points_at_the_imports_own_pictures
 
     preview = get_preview(client, view["id"], "ko")
 
-    assert set(preview) == {"html", "checks", "blocks"}
+    assert set(preview) == {"html", "checks", "blocks", "numbers", "targets"}
     asset_id = icon["url"].rsplit("/", 1)[1]
     assert f'<img class="md-icon" data-icon-key="w-{icon["sha256"][:12]}" data-asset-id="{asset_id}" data-icon-status="provisional"' in preview["html"]
     assert '<img class="md-img" data-asset-id="a-' in preview["html"] and "md-missing" not in preview["html"] and 'data-line="' in preview["html"]
@@ -141,7 +141,7 @@ def test_every_shape_of_real_documents_goes_from_the_file_to_the_pdf(client: Tes
 
     ids = create_document(client, view)
 
-    own = {"section_missing", "front_matter_missing", "number_skip_level", "number_out_of_order", "number_duplicate", "pair_missing"}  # 그 문서가 규칙과 다른 것
+    own = {"section_missing", "front_matter_missing", "heading_skip_level", "pair_missing"}  # 그 문서가 규칙과 다른 것 — 적어 둔 번호(typed_numbers)는 읽는 쪽이 남기지 않는다
     blocked = {code for lang in view["langs"] for code, severity in list_preview_checks(client, ids, lang) if severity == "block"}
     pdf = client.get(f"/api/revisions/{ids.revision_id}/pdf", headers=as_user("prod.member"))
     assert blocked <= own and (pdf.status_code, pdf.content[:5]) == (200, b"%PDF-"), blocked
@@ -189,7 +189,7 @@ def test_the_same_picture_in_two_documents_gets_its_own_asset_in_each(client: Te
 
     documents = [create_document(client, view) for view in views]
 
-    ids = [find_media(build_doc_tree(parse_document(get_source(client, item, "qa.member")["source"])))[1] for item in documents]
+    ids = [find_media(build_doc_tree(parse_document(get_source(client, item, "qa.member")["source"]), steps="clause"))[1] for item in documents]
     assert len(ids[0]) == len(ids[1]) == 1 and ids[0] != ids[1]
     assets = load_rows(client, select(Asset).where(Asset.document_id.in_([item.document_id for item in documents])).order_by(Asset.document_id))
     assert [({asset.id}, asset.data == picture, asset.sha256, asset.width_mm, asset.media_type) for asset in assets] == [

@@ -20,7 +20,7 @@ def empty_cache() -> None:
 def load(client: TestClient, ids: DocIds) -> dict[str, StoredSide]:
     async def work() -> dict[str, StoredSide]:
         async with SessionLocal() as session:
-            return await load_both_sides(session, ids.revision_id)
+            return await load_both_sides(session, ids.revision_id, steps="clause")
 
     return run_async(client, work)
 
@@ -49,7 +49,7 @@ def test_the_preview_and_the_pair_view_share_what_was_parsed(client: TestClient)
 
     async def work() -> object:
         async with SessionLocal() as session:
-            return await load_partner_side(session, ids.revision_id, "ko")
+            return await load_partner_side(session, ids.revision_id, "ko", steps="clause")
 
     assert run_async(client, work) is stored["en"].side
 

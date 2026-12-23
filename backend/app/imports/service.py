@@ -21,8 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.dialect import ICON_KEY_PATTERN, ParsedDocument, apply_edits, build_doc_tree, ensure_block_ids, parse_document, set_front_matter_value
+from app.dialect.numbers import StepNumbers
 from app.documents.models import Document, Lang, Revision
-from app.documents.service import add_document, load_new_document_refs, lock_revision, record_event
+from app.documents.service import add_document, load_document, load_new_document_refs, load_revision, lock_revision, record_event
 from app.errors import raise_rule
 from app.imports.access import list_import_actions
 from app.imports.compose import Composed, Draft, Picture, compose_import
@@ -37,6 +38,9 @@ from app.media.models import Icon
 from app.pdf.build import FILE_EXTENSIONS
 from app.pdf.service import find_media
 from app.sysadmin import is_sysadmin
+from app.templates.models import TemplateRuleSet
+from app.templates.rules import parse_rules
+from app.templates.service import get_active_rule_set, get_rule_set, list_kinds
 from app.text_input import MAX_SOURCE_CHARS
 from app.word.audit import MUST
 from app.word.blocks import WHY_ICON_KEY
@@ -59,10 +63,10 @@ async def read_upload(session: AsyncSession, *, actor: str, file: UploadFile, re
     async with take_turn():
         data = await file.read(MAX_FILE_BYTES + 1)
         file_name = clean_filename(file.filename or "", DEFAULT_FILE_NAME)
-        icons = await load_icon_files(session)
+        icons, steps = await load_icon_files(session), await _load_step_numbers(session, revision_id)
         await session.commit()  # 읽는 동안(1분까지) DB 연결을 쥐지 않는다
         columns, images = await _check_draft(
-            await read_word(data, file_name=file_name, layout=None, icons=icons.keys), aliases=icons.aliases, stored=frozenset()
+            await read_word(data, file_name=file_name, layout=None, icons=icons.keys, steps=steps), aliases=icons.aliases, stored=frozenset()
         )
         row = WordImport(
             file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), size=len(data), data=data, state="read", choices={}, created_by=actor,
@@ -80,7 +84,7 @@ async def change_layout(session: AsyncSession, *, import_id: int, actor: str, la
     await _load_draft_row(session, import_id, actor)
     await session.commit()  # 줄 서고 읽는 동안 DB 연결을 쥐지 않는다
     async with take_turn():
-        query = select(WordImport.data, WordImport.file_name, WordImport.choices).where(WordImport.id == import_id)
+        query = select(WordImport.data, WordImport.file_name, WordImport.choices, WordImport.revision_id).where(WordImport.id == import_id)
         found = (await session.execute(query)).tuples().one_or_none()
         if found is None or found[0] is None:  # 줄 서 있는 동안 버렸다
             raise_rule(404, "import_not_found")
@@ -88,14 +92,37 @@ async def change_layout(session: AsyncSession, *, import_id: int, actor: str, la
         # 사람이 이미 고른 아이콘은 그 사이 사전에 들어왔어도 아는 것으로 주지 않는다 — 고른 것(빼기 등)이 묻히지 않게
         known = {sha256: key for sha256, key in icons.keys.items() if sha256 not in found[2]}
         stored = frozenset(await session.scalars(select(WordImportImage.asset_id).where(WordImportImage.import_id == import_id)))
+        steps = await _load_step_numbers(session, found[3])
         await session.commit()
-        columns, images = await _check_draft(await read_word(found[0], file_name=found[1], layout=layout, icons=known), aliases=icons.aliases, stored=stored)
+        columns, images = await _check_draft(
+            await read_word(found[0], file_name=found[1], layout=layout, icons=known, steps=steps), aliases=icons.aliases, stored=stored
+        )
         row = await lock_draft_row(session, import_id, actor)
         for name, value in columns.items():
             setattr(row, name, value)
         await _store_images(session, import_id, images)
         await session.commit()
     return row
+
+
+async def _load_step_numbers(session: AsyncSession, revision_id: int | None) -> dict[str, StepNumbers]:
+    """문서 종류 → 번호 목록의 번호 — 읽는 쪽이 Word와 달라질 번호를 알리는 데 쓴다. 새 문서의 종류는 읽어 봐야 알아 모두 주고, 다시 들여올 읽기는 무엇으로 읽히든 그 문서가 쓸
+    규칙이다."""
+    kinds = [kind for kind, _ in await list_kinds(session)]
+    if revision_id is None:
+        rule_sets = {kind: await get_active_rule_set(session, kind) for kind in kinds}
+    else:
+        revision = await load_revision(session, revision_id)
+        rule_sets = dict.fromkeys(kinds, await load_target_rule_set(session, revision, (await load_document(session, revision.document_id)).kind))
+    return {kind: parse_rules(row.rules).numbering_steps for kind, row in rule_sets.items() if row is not None}
+
+
+async def load_target_rule_set(session: AsyncSession, revision: Revision, kind: str) -> TemplateRuleSet:
+    """그 판에 다시 들여온 글이 쓸 규칙 — 발행된 판이면 새 판이 생기니 지금 활성 묶음이다."""
+    rule_set = await get_active_rule_set(session, kind) if revision.state == "published" else await get_rule_set(session, revision.rule_set_id)
+    if rule_set is None:
+        raise_rule(422, "kind_unknown", kind=kind)
+    return rule_set
 
 
 async def _check_draft(draft: ImportDraft, *, aliases: Mapping[str, str], stored: AbstractSet[str]) -> tuple[dict[str, Any], list[CheckedImage]]:
@@ -342,7 +369,7 @@ def finish_source(source: str, head: Mapping[str, str]) -> FinalSource:
     parsed = parse_document(source)
     if edits := ensure_block_ids(parsed):
         parsed = parse_document(apply_edits(parsed.source, edits))
-    icon_keys, asset_ids = find_media(build_doc_tree(parsed))
+    icon_keys, asset_ids = find_media(build_doc_tree(parsed, steps=None))
     return FinalSource(parsed.source, parsed, icon_keys, asset_ids)
 
 

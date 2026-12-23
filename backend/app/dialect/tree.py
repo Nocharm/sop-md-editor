@@ -1,7 +1,7 @@
 """문서 나무(D6) — 토큰을 JSON 나무로. 미리보기 HTML(Python)과 PDF(Typst)가 같은 나무를 그린다."""
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from markdown_it.token import Token
@@ -9,6 +9,7 @@ from markdown_it.token import Token
 from app.dialect.flowchart.fence import FenceLines
 from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.labels import get_container_label
+from app.dialect.numbers import NumberedLine, StepNumbers, index_numbers
 from app.dialect.tables import BR_RE, is_headless
 from app.dialect.types import DocTree, ParsedDocument, TableGrid
 
@@ -20,10 +21,17 @@ FLOWCHART_LANG = "mermaid"
 Node = dict[str, Any]
 
 
-def build_doc_tree(parsed: ParsedDocument) -> DocTree:
+def build_doc_tree(parsed: ParsedDocument, *, steps: StepNumbers | None) -> DocTree:
+    """steps는 그 판의 규칙(RuleSet.numbering_steps) — 기본값이 없어 부르는 곳마다 정한다. None이면 번호를 달지 않는다: 글과 모양만 읽는 곳이 쓰고, 그런 나무는 그리지 못한다."""
     meta = dict(parsed.front_matter)
     lang = meta.get("lang", "")
-    return {"meta": meta, "lang": lang, "blocks": _TreeReader(parsed.tokens, lang).read_blocks(None)}
+    numbers = index_numbers(parsed.tokens, steps=steps) if steps is not None else {}
+    blocks = _TreeReader(parsed.tokens, lang, numbers).read_blocks(None)
+    section = 0
+    for block in blocks:  # 맨 위 블록마다 든 절의 깊이 — 화면과 PDF의 들여쓰기가 이것 하나를 쓴다(S12)
+        section = block["level"] if block["t"] == "heading" else section
+        block["depth"] = section
+    return {"meta": meta, "lang": lang, "steps": steps, "blocks": blocks}
 
 
 def read_fence_lang(token: Token) -> str:
@@ -48,8 +56,8 @@ def read_fence_lines(token: Token) -> FenceLines:
 
 
 def read_block_node(parsed: ParsedDocument, index: int) -> Node | None:
-    """parsed.tokens[index]에서 시작하는 블록 하나의 노드 — build_doc_tree의 그 노드와 같다(검토 의견은 긴 문서에서 몇 블록만 본다)."""
-    reader = _TreeReader(parsed.tokens, parsed.front_matter.get("lang", ""))
+    """parsed.tokens[index]에서 시작하는 블록 하나의 노드 — 번호 · 깊이만 빼고 build_doc_tree의 그 노드와 같다(검토 의견은 긴 문서에서 몇 블록만 본다)."""
+    reader = _TreeReader(parsed.tokens, parsed.front_matter.get("lang", ""), {})
     reader.pos = index
     return reader.read_block(parsed.tokens[index])
 
@@ -65,10 +73,11 @@ def is_figure(children: Sequence[Token]) -> bool:
 
 
 class _TreeReader:
-    def __init__(self, tokens: Sequence[Token], lang: str) -> None:
+    def __init__(self, tokens: Sequence[Token], lang: str, numbers: Mapping[int, NumberedLine]) -> None:
         self.tokens = tokens
         self.pos = 0
         self.lang = lang
+        self.numbers = numbers  # 여는 토큰의 자리 → 번호
 
     def read_blocks(self, close: str | None) -> list[Node]:
         blocks: list[Node] = []
@@ -78,8 +87,11 @@ class _TreeReader:
                 self.pos += 1
                 break
             block = self.read_block(token)
-            if block is not None:
-                blocks.append(block)
+            if block is None:
+                continue
+            if block["t"] == "table" and blocks and _is_table_title(blocks[-1]):
+                blocks[-1]["table_title"] = True
+            blocks.append(block)
         return blocks
 
     def read_block(self, token: Token) -> Node | None:
@@ -88,10 +100,13 @@ class _TreeReader:
         block_id = token.attrs.get("id")
         if kind in ("heading_open", "paragraph_open"):
             inline = self.tokens[self.pos + 1]
+            number = self.numbers.get(self.pos)
             self.pos += 3
             if kind == "heading_open":
                 nodes = _read_inlines(inline.children)
                 heading: Node = {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": nodes}
+                if number is not None:  # 목록 · 인용 · 상자 안의 제목에는 번호가 없다
+                    heading["number"] = number.label
                 if _is_sentence_title(_read_plain_text(nodes)):
                     heading["sentence"] = True  # 있을 때만 — 그리개가 보통 굵기로 그린다(D54). 목차 · 번호 · 짝 검사는 지금처럼 제목으로 본다
                 return _mark_draft(heading, token)
@@ -125,13 +140,21 @@ class _TreeReader:
         ordered = token.type == "ordered_list_open"
         self.pos += 1
         items: list[Node] = []
+        continues = False
         while self.tokens[self.pos].type == "list_item_open":
             item = self.tokens[self.pos]
+            number = self.numbers.get(self.pos)
             self.pos += 1
-            items.append({"line": item.map[0] if item.map else line, "blocks": self.read_blocks("list_item_close")})
+            node: Node = {"line": item.map[0] if item.map else line, "blocks": self.read_blocks("list_item_close")}
+            if number is not None:
+                node["number"], continues = number.label, True
+            items.append(node)
         self.pos += 1
         start = int(token.attrs.get("start", 1)) if ordered else None
-        return {"t": "list", "line": line, "ordered": ordered, "start": start, "items": items}
+        block: Node = {"t": "list", "line": line, "ordered": ordered, "start": start, "items": items}
+        if continues:  # 조항 번호를 잇는 목록 — 항목마다 number가 있고, 사람이 적은 표시(start)는 쓰이지 않는다
+            block["steps"] = True
+        return block
 
     def read_table(self, token: Token, line: int, block_id: object) -> Node:
         """칸 인라인은 markdown-it 칸 토큰에서, 병합은 격자에서 — 덮인 칸은 버린다."""
@@ -158,8 +181,8 @@ class _TreeReader:
         return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": 0 if headless else grid.header_rows, "rows": rows}
 
 
-# 번호 + 글 + 끝맺음. 번호 꼴은 app/templates/numbering.py CLAUSE_NUMBER_RE와 같다(템플릿이 방언을 들이므로 여기서 다시 쓴다)
-SENTENCE_TITLE_RE = re.compile(r"^\d+(?:\.\d+)*\.?\s+\S.*[.。?？]$", re.DOTALL)
+SENTENCE_ENDS = (".", "。", "?", "？")
+TABLE_TITLE_RE = re.compile(r"\s*(?:표|[Tt]able|TABLE)\s*\d")
 
 
 # 줄임말의 마침표는 문장 끝이 아니다 — "4.2 Weighing, sieving, etc." · "3.1 Form No."
@@ -167,9 +190,14 @@ ABBREVIATION_END_RE = re.compile(r"(?<![A-Za-z])(?:etc|rev|ltd|inc|co|corp|nos?|
 
 
 def _is_sentence_title(text: str) -> bool:
-    """번호가 있고 마침표 · 물음표로 끝나는 제목 — "5.1.1 Weigh the sample." 같은 문장 조항. 번호만 있는 "1." 이나 번호 없는 제목, 줄임말로 끝나는 제목은 아니다."""
+    """마침표 · 물음표로 끝나는 제목 — "Weigh the sample." 같은 문장 조항(D54). 글자 없이 부호 · 숫자뿐이거나 줄임말로 끝나는 제목은 아니다."""
     title = text.strip()
-    return SENTENCE_TITLE_RE.match(title) is not None and ABBREVIATION_END_RE.search(title) is None
+    return title.endswith(SENTENCE_ENDS) and any(map(str.isalpha, title)) and ABBREVIATION_END_RE.search(title) is None
+
+
+def _is_table_title(block: Node) -> bool:
+    """표 바로 위의 제목 문단("표 2. …" · "Table 2. …") — PDF가 표와 붙여 두고, 문서 안 링크가 그 표의 이름으로 쓴다."""
+    return block["t"] == "para" and TABLE_TITLE_RE.match(_read_plain_text(block["c"])) is not None
 
 
 def _read_plain_text(nodes: Sequence[Node]) -> str:

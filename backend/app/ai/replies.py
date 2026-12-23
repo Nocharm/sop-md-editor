@@ -73,7 +73,7 @@ def read_items(data: Mapping[str, Any], keys: AbstractSet[str]) -> dict[str, str
 
 
 def clean_reply(reply: str, sent: Segment) -> str:
-    """앞뒤 빈칸을 떼고, 모델이 되붙인 조항 번호를 뗀다 — 번호는 보내지 않았고 서버가 제자리에 둔다. 상자 글은 마크다운이 아니라 참조("&lt;")가 글자 그대로 보이니 푼다."""
+    """앞뒤 빈칸을 떼고, 모델이 제목 앞에 붙인 조항 번호를 뗀다 — 번호는 보내지 않았고 앱이 센다. 상자 글은 마크다운이 아니라 참조("&lt;")가 글자 그대로 보이니 푼다."""
     text = reply.strip()
     if sent.kind == "label" and decode_references(sent.text) == sent.text:
         text = decode_references(text).strip()

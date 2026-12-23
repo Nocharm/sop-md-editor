@@ -21,7 +21,6 @@ from app.pairs.check import (
     PairSide,
     build_missing_block,
     build_missing_inserts,
-    build_pair_side,
     check_pairs,
     find_block_range,
     list_insert_anchors,
@@ -153,7 +152,7 @@ def _read_look(block: PairBlock) -> tuple[object, ...]:
 
 
 def _apply(mine: PairSide, edits: Sequence[TextEdit]) -> PairSide:
-    return build_pair_side(mine.lang, apply_edits(mine.parsed.source, edits))
+    return mine.reparse(apply_edits(mine.parsed.source, edits))
 
 
 def _place(mine: PairSide, other: PairSide, draft: Draft, anchors: Mapping[str, str | None]) -> list[TextEdit] | MissingBlock | None:

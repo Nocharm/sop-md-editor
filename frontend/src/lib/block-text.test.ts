@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { FLOW_HTML, FLOW_TEXT } from "@/test-utils/review-page";
 
-import { buildAnchorFromRange, findBlock, findBlockRange, findFlowText, findMarkRange, findMarkTarget, isPointInRange, listFlowTexts, readBlockText, readTopBlock } from "./block-text";
+import { buildAnchorFromRange, findBlock, findBlockAt, findBlockRange, findFlowText, findMarkRange, findMarkTarget, isPointInRange, listFlowTexts, readBlockText, readTopBlock } from "./block-text";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -270,5 +270,37 @@ describe("isPointInRange", () => {
     expect(isPointInRange(range, 120, 5)).toBe(true);
     expect(isPointInRange(range, 20, 25)).toBe(true);
     expect(isPointInRange(range, 20, 5)).toBe(false);
+  });
+});
+
+describe("counted numbers beside the text", () => {
+  const NUMBERED =
+    '<div class="md-clause" data-depth="3"><span class="md-number">5.3.1</span><h3 data-line="0" data-block-id="b-h001">세척액 순환</h3></div>' +
+    '<ol class="md-steps" data-depth="3" data-line="2"><li data-line="2"><span class="md-number">5.3.1.1</span><div class="md-step"><p data-line="2" data-block-id="b-p001">밸브를 연다</p>' +
+    '<ol class="md-steps" data-line="4"><li data-line="4"><span class="md-number">5.3.1.1.1</span><div class="md-step"><p data-line="4" data-block-id="b-p002">천천히</p></div></li></ol></div></li></ol>';
+
+  function selectFrom(root: Element, number: number, blockId: string, end: number): Range {
+    const range = document.createRange();
+    range.setStart(root.querySelectorAll(".md-number")[number].firstChild as Text, 1);
+    range.setEnd(findBlock(root, blockId)?.firstChild as Text, end);
+    return range;
+  }
+
+  it("are not in the text a comment counts", () => {
+    const root = mount(NUMBERED);
+    expect(["b-h001", "b-p001", "b-p002"].map((id) => readBlockText(findBlock(root, id) as Element))).toEqual(["세척액 순환", "밸브를 연다", "천천히"]);
+  });
+
+  it("start a pick at the text they stand beside", () => {
+    const root = mount(NUMBERED);
+    expect(buildAnchorFromRange(root, selectFrom(root, 0, "b-h001", 3))).toEqual({ block_id: "b-h001", quote: "세척액", prefix: "", suffix: " 순환", start: 0 });
+    expect(buildAnchorFromRange(root, selectFrom(root, 1, "b-p001", 3))).toMatchObject({ block_id: "b-p001", quote: "밸브를", start: 0 });
+    expect(buildAnchorFromRange(root, selectFrom(root, 2, "b-p002", 3))).toMatchObject({ block_id: "b-p002", quote: "천천히" });
+  });
+
+  it("belong to the block they stand beside when pressed", () => {
+    const root = mount(NUMBERED);
+    expect([...root.querySelectorAll(".md-number")].map((number) => findBlockAt(number)?.dataset.blockId)).toEqual(["b-h001", "b-p001", "b-p002"]);
+    expect(findBlockAt(root.querySelector("ol"))).toBeNull();
   });
 });

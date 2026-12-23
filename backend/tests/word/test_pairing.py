@@ -124,7 +124,7 @@ def test_a_clause_in_one_language_only_stays_unpaired() -> None:
         ("2.2 청소", ""),
         ("저울판을 마른 천으로 닦는다.", ""),
         ("쓴 천을 지정된 통에 버린다.", ""),
-        ("2.3 칭량", "2.3 Weighing"),
+        ("2.3 칭량", "2.2 Weighing"),  # 영문에는 2.2가 없어 앞당겨 센다 — 짝은 Word의 번호로 맺었다
         ("시료를 저울판에 올린다.", "Place the sample on the pan."),
         ("3 기록", "3 Records"),
         ("기록은 5년 동안 보관한다.", "Keep the record for five years."),
@@ -240,7 +240,7 @@ Applies to all laboratories.
 """)
 
     assert draft.layout == "interleaved"
-    assert read_pairs(draft)[-2:] == [("", "9 Document Change History"), ("개정 내용을 표에 적고 품질 부서의 확인을 받는다.", "")]
+    assert read_pairs(draft)[-2:] == [("", "3 Document Change History"), ("개정 내용을 표에 적고 품질 부서의 확인을 받는다.", "")]
     assert [text for _, text, _ in list_checks(draft)] == ["9 Document Change History"]
 
 
@@ -534,7 +534,7 @@ This procedure describes how to use the balance.
 Lift it in pairs.
 """)
 
-    assert read_pairs(draft)[2:] == [("부록 A. 정리 방법", ""), ("작업대를 비운다.", ""), ("부록 B. 드는 방법", "Appendix B. How to lift"), ("두 사람이 함께 든다.", "Lift it in pairs.")]
+    assert read_pairs(draft)[2:] == [("2 부록 A. 정리 방법", ""), ("작업대를 비운다.", ""), ("3 부록 B. 드는 방법", "2 Appendix B. How to lift"), ("두 사람이 함께 든다.", "Lift it in pairs.")]
     assert [(text, count) for _, text, count in list_checks(draft)] == [("부록 A. 정리 방법", 2)]
 
 
@@ -805,5 +805,5 @@ def test_each_language_reads_well_alone() -> None:
     """번역이 빠져도 원문 하나하나는 온전하다 — 짝이 비면 다른 쪽에만 있을 뿐이다."""
     draft = convert_doc("sets_ko_en_missing")
 
-    assert [line for line in read_body(draft, "ko").splitlines() if line.startswith("#")] == ["# 1 목적", "# 2 절차", "## 2.1 준비", "## 2.2 청소", "## 2.3 칭량", "# 3 기록"]
-    assert "2.2" not in get_source(draft, "en")
+    assert [line for line in read_body(draft, "ko").splitlines() if line.startswith("#")] == ["# 목적", "# 절차", "## 준비", "## 청소", "## 칭량", "# 기록"]
+    assert [line for line in read_body(draft, "en").splitlines() if line.startswith("#")] == ["# Purpose", "# Procedure", "## Preparation", "## Weighing", "# Records", "# Attachments"]

@@ -11,7 +11,7 @@ import { ApiError, describeApiError } from "@/lib/api";
 import { getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { createPreview } from "@/lib/api-preview";
 import { createThread, getReviewOverview, listThreads, setRoundDone, type AnchorInput, type ThreadAction, type ThreadView } from "@/lib/api-review";
-import { findBlock, findFlowText, findMarkRange, findMarkTarget, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
+import { findBlock, findBlockAt, findFlowText, findMarkRange, findMarkTarget, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
 import { useT } from "@/lib/i18n";
 import { pickOtherLang } from "@/lib/lang-switch-model";
 import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type PickedText } from "@/lib/picked-text";
@@ -174,7 +174,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     const { target, clientX, clientY } = event;
     if (!pane || !(target instanceof Element) || target.closest("a, [data-selection-tool]")) return;
     if (window.getSelection()?.isCollapsed === false) return; // 글을 고르는 중
-    const blockId = target.closest<HTMLElement>("[data-block-id]")?.dataset.blockId ?? null;
+    const blockId = findBlockAt(target)?.dataset.blockId ?? null;
     const flowText = findFlowText(target);
     setFocusBlockId(blockId);
     const hits = (threadList ?? []).filter((thread) => {

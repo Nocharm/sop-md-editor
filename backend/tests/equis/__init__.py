@@ -108,7 +108,7 @@ def build_query(number: str) -> str:
 def make_document(client: TestClient, number: str, rev: str = "5.0", login_id: str = "qa.member") -> DocIds:
     """머리에 문서 번호와 Rev.가 적힌 문서 하나."""
     ids = post_doc(client, login_id)
-    source = f'---\ndoc_no: "{number}"\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: "{rev}"\ndept: ""\n---\n\n# 1 목적\n\n원료를 칭량한다.\n'
+    source = f'---\ndoc_no: "{number}"\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: "{rev}"\ndept: ""\n---\n\n# 목적\n\n원료를 칭량한다.\n'
     assert put_source(client, ids, login_id, source, base=1).status_code == 200
     return ids
 

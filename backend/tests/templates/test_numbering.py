@@ -1,80 +1,87 @@
-"""Clause number tests — reading, checking and renumbering (headings and depth-seven paragraphs)."""
+"""Clause number checks — numbers a person typed into headings, and headings that skip a level; each comes with a fix."""
+
+import pytest
 
 from app.dialect import apply_edits, parse_document
-from app.templates.numbering import check_numbering, read_clause_number, renumber_clauses
+from app.dialect.numbers import number_clauses
+from app.templates.numbering import check_numbering, split_typed_number
 
 
-def flags(src: str) -> list[tuple[str, int, dict]]:
-    return [(i.code, i.line, dict(i.args)) for i in check_numbering(parse_document(src), severity="block")]
+def run_check(source: str) -> list[tuple[str, int, dict]]:
+    return [(issue.code, issue.line, dict(issue.args)) for issue in check_numbering(parse_document(source), severity="block")]
 
 
-def test_read_clause_number() -> None:
-    assert read_clause_number("1.2.3. 제목") == ((1, 2, 3), True, 6)
-    assert read_clause_number("10 Scope") == ((10,), False, 2)
-    assert read_clause_number("1.2제목") is None and read_clause_number("목적") is None and read_clause_number("1.") is None
+def fix(source: str, code: str) -> str:
+    [issue, *_] = [issue for issue in check_numbering(parse_document(source), severity="block") if issue.code == code]
+    return apply_edits(source, list(issue.fix))
 
 
-def test_numbering_flags() -> None:
-    src = "# 1 A\n\n## 1.1 B\n\n## 1.3 C\n\n## 1.3 D\n\n# 3 E\n"
-
-    assert flags(src) == [
-        ("number_out_of_order", 4, {"expected": "1.2", "found": "1.3"}),
-        ("number_duplicate", 6, {"found": "1.3"}),
-        ("number_out_of_order", 8, {"expected": "2", "found": "3"}),
-    ]
-
-
-def test_numbering_skip_level_and_level_mismatch() -> None:
-    src = "# 1 A\n\n### 1.1.1 B\n\n## 1.1.1 C\n"
-
-    assert flags(src) == [
-        ("number_skip_level", 2, {"found": "1.1.1"}),
-        ("number_level_mismatch", 4, {"level": 2, "depth": 3}),
-        ("number_duplicate", 4, {"found": "1.1.1"}),
-    ]
-
-
-def test_numbering_ignores_unnumbered_and_list_items() -> None:
-    src = "# 1 A\n\n# 목적\n\n- 1.1.1.1.1.1.9 목록 안\n\n1.2 짧은 번호 문단\n\n# 2 B\n"
-
-    assert flags(src) == []  # 번호 없는 제목 · 목록 항목 · 7마디 밑 문단은 세지 않는다
+@pytest.mark.parametrize(
+    ("text", "level", "expected"),
+    [
+        ("5.3 세척", 2, ("5.3", "세척")),
+        ("5.3. 세척", 2, ("5.3", "세척")),
+        ("5  절차", 1, ("5", "절차")),
+        ("5.3 세척", 1, ("", "5.3 세척")),  # a chapter with a two-part number — not the number of this heading
+        ("3 way valve", 2, ("", "3 way valve")),
+        ("2.5 mL 시린지", 2, ("", "2.5 mL 시린지")),  # a value with its unit, as the Word reader sees it
+        ("0.2 단계", 2, ("", "0.2 단계")),
+        ("2026 계획", 1, ("", "2026 계획")),
+        ("5.3세척", 2, ("", "5.3세척")),
+        ("5.3", 2, ("", "5.3")),
+        ("목적", 1, ("", "목적")),
+    ],
+)
+def test_a_typed_number_has_as_many_parts_as_the_level(text: str, level: int, expected: tuple[str, str]) -> None:
+    assert split_typed_number(text, level) == expected
 
 
-def test_renumber_fixes_and_keeps_markers() -> None:
-    src = "# 1 A {#b-a001}\n\n## 1.1 B {#b-a002}\n\n## 1.3. C {#b-a003}\n\n# 3 E {#b-a004}\n"
+def test_typed_numbers_are_one_issue_and_one_fix_for_the_whole_document() -> None:
+    source = "# 목적 {#b-a001}\n\n## 1.1 배경 {#b-a002}\n\n## 3 way valve {#b-a003}\n\n### **1.1.1 세부** {#b-a004}\n\n### **1.1.2** 끝 {#b-a005}\n\n# 2. 절차 ## {#b-a006}\n"
 
-    assert apply_edits(src, renumber_clauses(parse_document(src))) == (
-        "# 1 A {#b-a001}\n\n## 1.1 B {#b-a002}\n\n## 1.2. C {#b-a003}\n\n# 2 E {#b-a004}\n"
+    assert run_check(source) == [("typed_numbers", 2, {"count": 4, "first": "1.1"})]
+    assert fix(source, "typed_numbers") == (
+        "# 목적 {#b-a001}\n\n## 배경 {#b-a002}\n\n## 3 way valve {#b-a003}\n\n### **세부** {#b-a004}\n\n### 끝 {#b-a005}\n\n# 절차 ## {#b-a006}\n"
     )
 
 
-def test_renumber_is_idempotent_and_clean_text_has_no_edits() -> None:
-    src = "# 1 A\n\n## 1.1 B\n\n# 2 C\n"
-
-    assert renumber_clauses(parse_document(src)) == []
-    fixed = apply_edits("# 2 A\n\n## 2.4 B\n\n# 9 C\n", renumber_clauses(parse_document("# 2 A\n\n## 2.4 B\n\n# 9 C\n")))
-    assert fixed == src and renumber_clauses(parse_document(fixed)) == []
+def test_text_that_is_not_a_counted_heading_keeps_its_number() -> None:
+    assert run_check("# A\n\n1.1 번호로 시작하는 문단\n\n- ## 1.1 목록 안\n\n> # 1 인용\n\n1. 1.1.1 단계\n") == []
 
 
-def test_numbered_paragraph_depth_seven() -> None:
-    src = "###### 1.1.1.1.1.1 F\n\n1.1.1.1.1.1.1 a\n\n1.1.1.1.1.1.3 b\n"
-    issues = check_numbering(parse_document(src), severity="warn")
-
-    assert [(i.code, i.line, dict(i.args)) for i in issues if i.code != "number_skip_level"] == [
-        ("number_out_of_order", 4, {"expected": "1.1.1.1.1.1.2", "found": "1.1.1.1.1.1.3"})
-    ]
+def test_a_typed_number_goes_from_an_underlined_title_too() -> None:
+    assert fix("1 목적\n===\n\n1.1 배경\n---\n", "typed_numbers") == "목적\n===\n\n배경\n---\n"
 
 
-def test_renumber_leaves_skipped_depth_paragraph_alone() -> None:
-    src = "# 1 A\n\n1.1.1.1.1.1.1 x\n\n## 1.1 Y\n"
+def test_a_skipped_level_lifts_the_run_below_it() -> None:
+    source = "# A\n\n### B {#b-b001}\n\n#### C\n\n### D\n\n## E\n\n### F\n\n# G\n"
 
-    assert apply_edits(src, renumber_clauses(parse_document(src))) == src
-    assert renumber_clauses(parse_document(src)) == []
+    [issue] = check_numbering(parse_document(source), severity="warn")
+
+    assert (issue.code, issue.severity, issue.line, dict(issue.args), issue.block_id) == ("heading_skip_level", "warn", 2, {"level": 3, "expected": 2}, "b-b001")
+    fixed = apply_edits(source, list(issue.fix))
+    assert fixed == "# A\n\n## B {#b-b001}\n\n### C\n\n## D\n\n## E\n\n### F\n\n# G\n"  # E already stood where it belongs, so it and what follows stay
+    assert run_check(fixed) == []
 
 
-def test_renumber_depth_seven_paragraphs_under_full_chain() -> None:
-    src = "# 1 A\n\n## 1.1 B\n\n### 1.1.1 C\n\n#### 1.1.1.1 D\n\n##### 1.1.1.1.1 E\n\n###### 1.1.1.1.1.1 F\n\n1.1.1.1.1.1.1 a\n\n1.1.1.1.1.1.3 b\n"
-    fixed = apply_edits(src, renumber_clauses(parse_document(src)))
+def test_a_shallower_heading_in_the_run_never_becomes_a_new_chapter() -> None:
+    assert fix("# A\n\n#### B\n\n### C\n\n#### D\n\n# E\n\n### F\n", "heading_skip_level") == "# A\n\n## B\n\n## C\n\n### D\n\n# E\n\n### F\n"
 
-    assert fixed.endswith("1.1.1.1.1.1.1 a\n\n1.1.1.1.1.1.2 b\n")
-    assert renumber_clauses(parse_document(fixed)) == [] and check_numbering(parse_document(fixed), severity="block") == []
+
+def test_the_first_heading_counts_from_level_one() -> None:
+    assert run_check("### A\n\n#### B\n\n## C\n") == [("heading_skip_level", 0, {"level": 3, "expected": 1})]
+    assert fix("### A\n\n#### B\n\n## C\n", "heading_skip_level") == "# A\n\n## B\n\n# C\n"
+    assert fix("제목\n---\n\n### B\n", "heading_skip_level") == "제목\n===\n\n## B\n"
+
+
+def test_every_skipped_level_can_be_fixed_one_by_one() -> None:
+    source = "## A\n\n##### B\n\n###### C\n\n### D\n\n###### E\n\n# F\n\n### G\n"
+
+    for _ in range(10):
+        issues = check_numbering(parse_document(source), severity="block")
+        if not issues:
+            break
+        source = apply_edits(source, list(issues[0].fix))
+
+    assert run_check(source) == []
+    assert [number.label for number in number_clauses(parse_document(source))][-1].count(".") == 1

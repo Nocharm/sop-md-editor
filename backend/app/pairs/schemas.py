@@ -15,7 +15,7 @@ from app.review.schemas import PersonOut
 class PairSideOut(BaseModel):
     line: int
     html: str
-    hash: str  # 그 블록 글(조항 번호를 뺀)의 해시
+    hash: str  # 그 블록 글(적어 둔 조항 번호를 뺀)의 해시
     is_draft: bool
     can_draft: bool
 

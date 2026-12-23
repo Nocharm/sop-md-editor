@@ -35,9 +35,7 @@ describe("describeCheck", () => {
     expect(describeCheck(makeIssue("icon_merged", "warn", 0, { key: "old-key", into: "new-key" }), t)).toBe(
       "The icon old-key was merged into new-key. Use new-key instead.",
     );
-    expect(describeCheck(makeIssue("number_level_mismatch", "block", 0, { level: 2, depth: 3 }), t)).toBe(
-      "This heading is level 2 but its number has 3 parts.",
-    );
+    expect(describeCheck(makeIssue("heading_skip_level", "block", 0, { level: 4, expected: 3 }), t)).toBe("This heading skips a level (level 4). Raise it to level 3.");
   });
 
   it("says names the server sends as codes in the language of the screen, and leaves texts alone", () => {

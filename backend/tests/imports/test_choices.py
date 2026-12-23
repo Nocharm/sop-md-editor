@@ -275,7 +275,7 @@ def test_an_icon_kept_as_a_picture_is_printed_small(client: TestClient) -> None:
 
     [asset] = list_assets(client, ids.document_id)
     assert (asset.data, asset.width_mm) == (picture, service.ICON_WIDTH_MM)
-    assert read_source(client, ids) == f"# 1 목적\n\n![](asset:{asset.id}) 두 명이 작업한다.\n\n밸브를 연다.\n\n![](asset:{asset.id})\n\n끝났다."
+    assert read_source(client, ids) == f"# 목적\n\n![](asset:{asset.id}) 두 명이 작업한다.\n\n밸브를 연다.\n\n![](asset:{asset.id})\n\n끝났다."
     assert load_row(client, Icon, f"w-{view['icons'][0]['sha256'][:12]}") is None
 
 
@@ -300,7 +300,7 @@ def test_a_dropped_icon_leaves_the_text_and_a_line_in_the_report(client: TestCli
 
     [item] = [item for item in dropped["report"] if item["code"] == "icon_dropped"]
     assert item == {"code": "icon_dropped", "level": "note", "lang": None, "block_id": None, "line": None, "text": "", "count": 2, "block_state": None}
-    assert read_source(client, ids) == "# 1 목적\n\n두 명이 작업한다.\n\n밸브를 연다.\n\n끝났다."
+    assert read_source(client, ids) == "# 목적\n\n두 명이 작업한다.\n\n밸브를 연다.\n\n끝났다."
     assert item in call(client, "GET", f"/{view['id']}").json()["report"]
 
 
@@ -338,7 +338,7 @@ def test_icon_choices_are_refused_like_the_icon_dictionary_does(client: TestClie
 # --- Why ---
 
 
-WHY_STEPS = "# 1 목적\n\n1. 켠다.\n\n   :::why\n   예열이 필요하다.\n   :::\n\n2. 끈다.\n\n   :::why\n   식혀야 한다.\n   :::"
+WHY_STEPS = "# 목적\n\n1. 켠다.\n\n   :::why\n   예열이 필요하다.\n   :::\n\n2. 끈다.\n\n   :::why\n   식혀야 한다.\n   :::"
 
 
 def make_step_file(picture: bytes) -> bytes:
@@ -440,7 +440,7 @@ def test_a_small_jpeg_can_become_an_icon(client: TestClient) -> None:
 
     ids = create_document(client, view)
 
-    [key] = find_media(build_doc_tree(parse_document(get_source(client, ids, "qa.member")["source"])))[0]
+    [key] = find_media(build_doc_tree(parse_document(get_source(client, ids, "qa.member")["source"]), steps="clause"))[0]
     response = client.get(f"/api/icons/{key}/image", headers=as_user("prod.member"))
     assert (response.content, response.headers["content-type"]) == (jpeg, "image/jpeg")
 
@@ -479,11 +479,11 @@ def test_a_picture_given_up_leaves_its_place_and_its_caption(client: TestClient)
     assert [(image["asset_id"], image["needs_png"]) for image in after["images"]] == [(first, False), (second, True)] and after["images_pending"] == 1
     [item] = [item for item in after["report"] if item["code"] == "image_unusable"]
     assert (item["level"], item["lang"], item["count"]) == ("must", "ko", 1) and item["line"] is not None
-    assert f'<p data-line="{item["line"]}" data-block-id="{item["block_id"]}">〔그림을 넣으세요〕 그림 1. 합성 도면</p>' in get_preview(client, view["id"])["html"]
+    assert f'<p data-depth="1" data-line="{item["line"]}" data-block-id="{item["block_id"]}">〔그림을 넣으세요〕 그림 1. 합성 도면</p>' in get_preview(client, view["id"])["html"]
     done = call(client, "DELETE", f"/{view['id']}/images/{second}").json()
     assert done["images_pending"] == 0
     ids = create_document(client, view)
-    assert read_source(client, ids) == "# 1 목적\n\n〔그림을 넣으세요〕 그림 1. 합성 도면\n\n〔그림을 넣으세요〕" and list_assets(client, ids.document_id) == []
+    assert read_source(client, ids) == "# 목적\n\n〔그림을 넣으세요〕 그림 1. 합성 도면\n\n〔그림을 넣으세요〕" and list_assets(client, ids.document_id) == []
 
 
 def test_giving_up_never_takes_away_a_picture_that_is_already_there(client: TestClient) -> None:
@@ -576,7 +576,7 @@ def test_a_choice_for_the_original_leaves_the_icon_once_made_from_it_alone(clien
 
     choose_icons(client, view["id"], {view["icons"][0]["sha256"]: {"action": "drop"}})
 
-    assert read_source(client, create_document(client, view)) == f"# 1 목적\n\n원래 그림\n\n:icon[{key}] 바꾼 그림"
+    assert read_source(client, create_document(client, view)) == f"# 목적\n\n원래 그림\n\n:icon[{key}] 바꾼 그림"
 
 
 def list_redrawn(view: dict) -> list[tuple[str, str, int]]:  # type: ignore[type-arg]
@@ -640,7 +640,7 @@ def test_pictures_the_pdf_cannot_draw_are_reported_instead_of_refusing_the_file(
     [item] = [item for item in view["report"] if item["code"] == "image_unusable"]
     assert view["images_pending"] == 0 and [image["needs_png"] for image in view["images"]] == [False] and item["level"] == "must"
     ids = create_document(client, view)
-    assert read_source(client, ids).startswith("# 1 목적\n\n〔그림을 넣으세요〕\n\n가운데 글이다.\n\n![](asset:a-")
+    assert read_source(client, ids).startswith("# 목적\n\n〔그림을 넣으세요〕\n\n가운데 글이다.\n\n![](asset:a-")
     assert client.get(f"/api/revisions/{ids.revision_id}/pdf", headers=as_user("qa.member")).status_code == 200
 
 

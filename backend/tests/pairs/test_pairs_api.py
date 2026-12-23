@@ -7,7 +7,7 @@ from tests.documents.test_languages import post_source, save_text
 
 KO_SRC = (
     '---\ndoc_no: ""\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: ""\ndept: ""\n---\n\n'
-    "# 1 목적\n\n칭량은 한다.\n"
+    "# 목적\n\n칭량은 한다.\n"
 )
 
 

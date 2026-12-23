@@ -16,6 +16,7 @@ from typing import NoReturn
 
 from fastapi import HTTPException
 
+from app.dialect.numbers import StepNumbers
 from app.errors import raise_rule
 from app.media.images import MAX_ASSET_BYTES, find_image_problems, sniff_image
 from app.word import types as word
@@ -64,9 +65,9 @@ async def take_turn() -> AsyncIterator[None]:
         _turn.release()
 
 
-async def read_word(data: bytes, *, file_name: str, layout: str | None, icons: Mapping[str, str]) -> ImportDraft:
-    """Word 바이트 → 초안(take_turn 안에서). 받지 못하면 까닭을 거절로 낸다. 걸린 시간은 counts의 read.ms에."""
-    outcome, duration_ms = await _run_alone(lambda: run_word_worker_sync(data, file_name=file_name, layout=layout, icons=dict(icons)))
+async def read_word(data: bytes, *, file_name: str, layout: str | None, icons: Mapping[str, str], steps: Mapping[str, StepNumbers]) -> ImportDraft:
+    """Word 바이트 → 초안(take_turn 안에서). steps는 문서 종류 → 그 규칙의 번호 목록 번호. 받지 못하면 까닭을 거절로 낸다. 걸린 시간은 counts의 read.ms에."""
+    outcome, duration_ms = await _run_alone(lambda: run_word_worker_sync(data, file_name=file_name, layout=layout, icons=dict(icons), steps=steps))
     draft = outcome.value
     if draft is None or not _is_usable(draft):
         failed = outcome if draft is None else replace(outcome, code=worker.PARSE_ERROR, error_class="UnexpectedDraft")

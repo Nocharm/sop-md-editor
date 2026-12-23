@@ -75,7 +75,7 @@ def test_document_shape_stays_the_same(name: str) -> None:
         def walk(blocks):
             return [(b["t"], b.get("id"), walk(b.get("blocks", [])), [walk(i["blocks"]) for i in b.get("items", [])]) for b in blocks]
 
-        return walk(build_doc_tree(parse_document(text))["blocks"])
+        return walk(build_doc_tree(parse_document(text), steps="clause")["blocks"])
 
     assert shape(after) == shape(source)
 

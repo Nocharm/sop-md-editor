@@ -554,10 +554,11 @@ def inherit_marks(row: Row) -> None:
         if icons and target.pieces and all(piece.kind == "text" for piece in [*rest, *target.pieces]):
             target.pieces = [*icons, *([Piece("text", " ")] if read_plain(rest).startswith(" ") else []), *target.pieces]
         if source.parts and not target.parts and target.kind in ("heading", "para"):
-            target.kind, target.parts, target.level = "heading", source.parts, min(len(source.parts), MAX_HEADING_DEPTH)
+            target.kind, target.parts, target.level, target.label = "heading", source.parts, min(len(source.parts), MAX_HEADING_DEPTH), source.label
             target.is_auto_numbered = True
         elif source.marker and not target.marker and source.kind == target.kind == "para":
-            target.marker, target.value, target.depth, target.list_key, target.scope = source.marker, source.value, source.depth, source.list_key, source.scope
+            target.marker, target.value, target.label = source.marker, source.value, source.label
+            target.depth, target.list_key, target.scope = source.depth, source.list_key, source.scope
             target.is_auto_numbered = True
 
 

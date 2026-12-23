@@ -2,7 +2,7 @@
   {
     "name": "paragraph",
     "source": "칭량은 ±0.5% 이내로 한다. {#b-p001}\n\n표지가 없는 문단\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">칭량은 ±0.5% 이내로 한다.</p><p data-line=\"2\">표지가 없는 문단</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\">칭량은 ±0.5% 이내로 한다.</p><p data-depth=\"0\" data-line=\"2\">표지가 없는 문단</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -13,7 +13,7 @@
   {
     "name": "inline formatting",
     "source": "**칭량**은 *반드시* ~~두 번~~ `한  번` 확인하고 **굵은 *기울임* 글**을 쓴다. {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\"><strong>칭량</strong>은 <em>반드시</em> <s>두 번</s> <code>한  번</code> 확인하고 <strong>굵은 <em>기울임</em> 글</strong>을 쓴다.</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\"><strong>칭량</strong>은 <em>반드시</em> <s>두 번</s> <code>한  번</code> 확인하고 <strong>굵은 <em>기울임</em> 글</strong>을 쓴다.</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -24,7 +24,7 @@
   {
     "name": "links",
     "source": "[SOP-QA-001](https://example.com/a?b=1&c=2 \"제목\")을 따른다. [b](b)b <https://example.com/x> [상대 주소](foo.html) [참조][ref] {#b-p001}\n\n[ref]: https://example.com/ref\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\"><a href=\"https://example.com/a?b=1&amp;c=2\" rel=\"noopener noreferrer\" target=\"_blank\">SOP-QA-001</a>을 따른다. bb <a href=\"https://example.com/x\" rel=\"noopener noreferrer\" target=\"_blank\">https://example.com/x</a> 상대 주소 <a href=\"https://example.com/ref\" rel=\"noopener noreferrer\" target=\"_blank\">참조</a></p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\"><a href=\"https://example.com/a?b=1&amp;c=2\" rel=\"noopener noreferrer\" target=\"_blank\">SOP-QA-001</a>을 따른다. bb <a href=\"https://example.com/x\" rel=\"noopener noreferrer\" target=\"_blank\">https://example.com/x</a> 상대 주소 <a href=\"https://example.com/ref\" rel=\"noopener noreferrer\" target=\"_blank\">참조</a></p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -35,7 +35,7 @@
   {
     "name": "icons",
     "source": ":icon[goggles] 보안경과 :icon[gloves] 장갑을 착용한다. `:icon[code]` {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\"><img class=\"md-icon\" data-icon-key=\"goggles\" data-icon-status=\"official\" alt=\"보안경\"> 보안경과 <span class=\"md-icon-missing\" data-icon-key=\"gloves\">:icon[gloves]</span> 장갑을 착용한다. <code>:icon[code]</code></p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\"><img class=\"md-icon\" data-icon-key=\"goggles\" data-icon-status=\"official\" alt=\"보안경\"> 보안경과 <span class=\"md-icon-missing\" data-icon-key=\"gloves\">:icon[gloves]</span> 장갑을 착용한다. <code>:icon[code]</code></p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -46,7 +46,7 @@
   {
     "name": "inline images",
     "source": "앞 ![사진](asset:a-abcd1234) 가운데 ![빠진 사진](asset:a-zzzzzzzz) 뒤 ![바깥 주소](https://example.com/x.png) 끝 {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">앞 <img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"사진\"> 가운데 <span class=\"md-missing\" data-asset-id=\"a-zzzzzzzz\">빠진 사진</span> 뒤 <span class=\"md-missing\">바깥 주소</span> 끝</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\">앞 <img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"사진\"> 가운데 <span class=\"md-missing\" data-asset-id=\"a-zzzzzzzz\">빠진 사진</span> 뒤 <span class=\"md-missing\">바깥 주소</span> 끝</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -57,7 +57,7 @@
   {
     "name": "figures",
     "source": "![저울 *앞면* 사진](asset:a-abcd1234) {#b-f001}\n\n![빠진 그림의 캡션](asset:a-zzzzzzzz) {#b-f002}\n\n![](asset:a-abcd1234) {#b-f003}\n",
-    "html": "<figure class=\"md-figure\" data-line=\"0\" data-block-id=\"b-f001\"><img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"저울 앞면 사진\"><figcaption>저울 <em>앞면</em> 사진</figcaption></figure><figure class=\"md-figure\" data-line=\"2\" data-block-id=\"b-f002\"><span class=\"md-missing\" data-asset-id=\"a-zzzzzzzz\">빠진 그림의 캡션</span><figcaption>빠진 그림의 캡션</figcaption></figure><figure class=\"md-figure\" data-line=\"4\" data-block-id=\"b-f003\"><img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"\"></figure>",
+    "html": "<figure class=\"md-figure\" data-depth=\"0\" data-line=\"0\" data-block-id=\"b-f001\"><img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"저울 앞면 사진\"><figcaption>저울 <em>앞면</em> 사진</figcaption></figure><figure class=\"md-figure\" data-depth=\"0\" data-line=\"2\" data-block-id=\"b-f002\"><span class=\"md-missing\" data-asset-id=\"a-zzzzzzzz\">빠진 그림의 캡션</span><figcaption>빠진 그림의 캡션</figcaption></figure><figure class=\"md-figure\" data-depth=\"0\" data-line=\"4\" data-block-id=\"b-f003\"><img class=\"md-img\" data-asset-id=\"a-abcd1234\" alt=\"\"></figure>",
     "blocks": [
       {
         "id": "b-f001",
@@ -76,7 +76,7 @@
   {
     "name": "raw html",
     "source": "줄 <b>굵은</b> 글<br>표 밖 {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">줄 <span class=\"md-raw\">&lt;b&gt;</span>굵은<span class=\"md-raw\">&lt;/b&gt;</span> 글<span class=\"md-raw\">&lt;br&gt;</span>표 밖</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\">줄 <span class=\"md-raw\">&lt;b&gt;</span>굵은<span class=\"md-raw\">&lt;/b&gt;</span> 글<span class=\"md-raw\">&lt;br&gt;</span>표 밖</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -87,7 +87,7 @@
   {
     "name": "line breaks",
     "source": "첫 줄\n둘째 줄  \n빈칸 둘 뒤\\\n역슬래시 뒤 {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">첫 줄\n둘째 줄<br>빈칸 둘 뒤<br>역슬래시 뒤</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\">첫 줄\n둘째 줄<br>빈칸 둘 뒤<br>역슬래시 뒤</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -98,7 +98,7 @@
   {
     "name": "lists",
     "source": "1. **1** kg을 단다. {#b-l001}\n2. 둘째 단계\n   이어진 줄 {#b-l002}\n\n   - 속 항목 {#b-l003}\n",
-    "html": "<ol data-line=\"0\"><li data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-l001\"><strong>1</strong> kg을 단다.</p></li><li data-line=\"1\"><p data-line=\"1\" data-block-id=\"b-l002\">둘째 단계\n이어진 줄</p><ul data-line=\"4\"><li data-line=\"4\"><p data-line=\"4\" data-block-id=\"b-l003\">속 항목</p></li></ul></li></ol>",
+    "html": "<ol class=\"md-steps\" data-depth=\"0\" data-line=\"0\"><li data-line=\"0\"><span class=\"md-number\">1</span><div class=\"md-step\"><p data-line=\"0\" data-block-id=\"b-l001\"><strong>1</strong> kg을 단다.</p></div></li><li data-line=\"1\"><span class=\"md-number\">2</span><div class=\"md-step\"><p data-line=\"1\" data-block-id=\"b-l002\">둘째 단계\n이어진 줄</p><ul data-line=\"4\"><li data-line=\"4\"><p data-line=\"4\" data-block-id=\"b-l003\">속 항목</p></li></ul></div></li></ol>",
     "blocks": [
       {
         "id": "b-l001",
@@ -117,7 +117,7 @@
   {
     "name": "quote",
     "source": "> 인용 첫 줄\n> 둘째 줄 {#b-q001}\n>\n> - 인용 속 항목 {#b-q002}\n",
-    "html": "<blockquote data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-q001\">인용 첫 줄\n둘째 줄</p><ul data-line=\"3\"><li data-line=\"3\"><p data-line=\"3\" data-block-id=\"b-q002\">인용 속 항목</p></li></ul></blockquote>",
+    "html": "<blockquote data-depth=\"0\" data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-q001\">인용 첫 줄\n둘째 줄</p><ul data-line=\"3\"><li data-line=\"3\"><p data-line=\"3\" data-block-id=\"b-q002\">인용 속 항목</p></li></ul></blockquote>",
     "blocks": [
       {
         "id": "b-q001",
@@ -132,7 +132,7 @@
   {
     "name": "boxes",
     "source": "1. 저울을 켠다. {#b-s001}\n\n   ::: why\n   예열이 필요하다. {#b-w001}\n   :::\n\n::: note\n참고 글 {#b-n001}\n:::\n",
-    "html": "<ol data-line=\"0\"><li data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-s001\">저울을 켠다.</p><div class=\"md-box md-box-why\" data-line=\"2\"><div class=\"md-box-label\">Why</div><p data-line=\"3\" data-block-id=\"b-w001\">예열이 필요하다.</p></div></li></ol><div class=\"md-box md-box-note\" data-line=\"6\"><div class=\"md-box-label\">Note</div><p data-line=\"7\" data-block-id=\"b-n001\">참고 글</p></div>",
+    "html": "<ol class=\"md-steps\" data-depth=\"0\" data-line=\"0\"><li data-line=\"0\"><span class=\"md-number\">1</span><div class=\"md-step\"><p data-line=\"0\" data-block-id=\"b-s001\">저울을 켠다.</p><div class=\"md-box md-box-why\" data-line=\"2\"><div class=\"md-box-label\">Why</div><p data-line=\"3\" data-block-id=\"b-w001\">예열이 필요하다.</p></div></div></li></ol><div class=\"md-box md-box-note\" data-depth=\"0\" data-line=\"6\"><div class=\"md-box-label\">Note</div><p data-line=\"7\" data-block-id=\"b-n001\">참고 글</p></div>",
     "blocks": [
       {
         "id": "b-s001",
@@ -150,16 +150,16 @@
   },
   {
     "name": "headings",
-    "source": "# 1 목적 {#b-h001}\n\n## 6.2 원료 **칭량** {#b-h002} ##\n\n밑줄 제목 {#b-h003}\n=====\n",
-    "html": "<h1 data-line=\"0\" data-block-id=\"b-h001\">1 목적</h1><h2 data-line=\"2\" data-block-id=\"b-h002\">6.2 원료 <strong>칭량</strong></h2><h1 data-line=\"4\" data-block-id=\"b-h003\">밑줄 제목</h1>",
+    "source": "# 목적 {#b-h001}\n\n## 원료 **칭량** {#b-h002} ##\n\n밑줄 제목 {#b-h003}\n=====\n",
+    "html": "<div class=\"md-clause\" data-depth=\"1\"><span class=\"md-number\">1</span><h1 data-line=\"0\" data-block-id=\"b-h001\">목적</h1></div><div class=\"md-clause\" data-depth=\"2\"><span class=\"md-number\">1.1</span><h2 data-line=\"2\" data-block-id=\"b-h002\">원료 <strong>칭량</strong></h2></div><div class=\"md-clause\" data-depth=\"1\"><span class=\"md-number\">2</span><h1 data-line=\"4\" data-block-id=\"b-h003\">밑줄 제목</h1></div>",
     "blocks": [
       {
         "id": "b-h001",
-        "text": "1 목적"
+        "text": "목적"
       },
       {
         "id": "b-h002",
-        "text": "6.2 원료 칭량"
+        "text": "원료 칭량"
       },
       {
         "id": "b-h003",
@@ -170,7 +170,7 @@
   {
     "name": "table",
     "source": "{#b-t001}\n| 구분 | 기준 | 비고 |\n|:---|---:|---|\n| **세척** | 정제수로<br>3회 | A \\| B |\n| 건조 |  | `x\\|y` :icon[goggles] |\n| 모자란 줄 |\n",
-    "html": "<table class=\"md-table\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th style=\"text-align:left\">구분</th><th style=\"text-align:right\">기준</th><th>비고</th></tr></thead><tbody><tr data-line=\"3\"><td style=\"text-align:left\"><strong>세척</strong></td><td style=\"text-align:right\">정제수로<br>3회</td><td>A | B</td></tr><tr data-line=\"4\"><td style=\"text-align:left\">건조</td><td style=\"text-align:right\"></td><td><code>x|y</code> <img class=\"md-icon\" data-icon-key=\"goggles\" data-icon-status=\"official\" alt=\"보안경\"></td></tr><tr data-line=\"5\"><td style=\"text-align:left\">모자란 줄</td><td style=\"text-align:right\"></td><td></td></tr></tbody></table>",
+    "html": "<table class=\"md-table\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th style=\"text-align:left\">구분</th><th style=\"text-align:right\">기준</th><th>비고</th></tr></thead><tbody><tr data-line=\"3\"><td style=\"text-align:left\"><strong>세척</strong></td><td style=\"text-align:right\">정제수로<br>3회</td><td>A | B</td></tr><tr data-line=\"4\"><td style=\"text-align:left\">건조</td><td style=\"text-align:right\"></td><td><code>x|y</code> <img class=\"md-icon\" data-icon-key=\"goggles\" data-icon-status=\"official\" alt=\"보안경\"></td></tr><tr data-line=\"5\"><td style=\"text-align:left\">모자란 줄</td><td style=\"text-align:right\"></td><td></td></tr></tbody></table>",
     "blocks": [
       {
         "id": "b-t001",
@@ -181,7 +181,7 @@
   {
     "name": "merged table",
     "source": "{#b-t001}\n| 단계 | 값 || 비고 |\n|---|---|---|---|\n| 세척 | 3회 | 30분 | 확인 |\n| ^^ | 5회 | 60분 | ^^ |\n| 끝 | ^^ | ^^ | x |\n",
-    "html": "<table class=\"md-table\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th>단계</th><th colspan=\"2\">값</th><th>비고</th></tr></thead><tbody><tr data-line=\"3\"><td rowspan=\"2\">세척</td><td>3회</td><td>30분</td><td rowspan=\"2\">확인</td></tr><tr data-line=\"4\"><td rowspan=\"2\">5회</td><td rowspan=\"2\">60분</td></tr><tr data-line=\"5\"><td>끝</td><td>x</td></tr></tbody></table>",
+    "html": "<table class=\"md-table\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th>단계</th><th colspan=\"2\">값</th><th>비고</th></tr></thead><tbody><tr data-line=\"3\"><td rowspan=\"2\">세척</td><td>3회</td><td>30분</td><td rowspan=\"2\">확인</td></tr><tr data-line=\"4\"><td rowspan=\"2\">5회</td><td rowspan=\"2\">60분</td></tr><tr data-line=\"5\"><td>끝</td><td>x</td></tr></tbody></table>",
     "blocks": [
       {
         "id": "b-t001",
@@ -192,7 +192,7 @@
   {
     "name": "table rows covered as a whole",
     "source": "{#b-t001}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n| ^^ | ^^ |\n| 3 | 4 |\n",
-    "html": "<table class=\"md-table\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th>가</th><th>나</th></tr></thead><tbody><tr data-line=\"3\"><td rowspan=\"2\">1</td><td rowspan=\"2\">2</td></tr><tr data-line=\"4\"></tr><tr data-line=\"5\"><td>3</td><td>4</td></tr></tbody></table>",
+    "html": "<table class=\"md-table\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-t001\"><thead><tr data-line=\"1\"><th>가</th><th>나</th></tr></thead><tbody><tr data-line=\"3\"><td rowspan=\"2\">1</td><td rowspan=\"2\">2</td></tr><tr data-line=\"4\"></tr><tr data-line=\"5\"><td>3</td><td>4</td></tr></tbody></table>",
     "blocks": [
       {
         "id": "b-t001",
@@ -203,7 +203,7 @@
   {
     "name": "fences",
     "source": "{#b-c001}\n```mermaid\nflowchart TD\n  A[칭량 & 확인] --> B\n```\n\n1. 단계 {#b-l001}\n\n   {#b-c002}\n   ```text\n\n   앞 빈 줄 뒤\n     들여쓴 줄\n   ```\n",
-    "html": "<figure class=\"md-flow-figure\" data-line=\"1\" data-block-id=\"b-c001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 66\" width=\"129\" height=\"92\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><g class=\"md-flow-box\" data-box-id=\"A\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">칭량 &amp; 확인</text></g><g class=\"md-flow-box\" data-box-id=\"B\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">B</text></g></svg></figure><ol data-line=\"6\"><li data-line=\"6\"><p data-line=\"6\" data-block-id=\"b-l001\">단계</p><pre class=\"md-code\" data-line=\"9\" data-block-id=\"b-c002\">\n앞 빈 줄 뒤\n  들여쓴 줄</pre></li></ol>",
+    "html": "<figure class=\"md-flow-figure\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-c001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 66\" width=\"129\" height=\"92\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><g class=\"md-flow-box\" data-box-id=\"A\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">칭량 &amp; 확인</text></g><g class=\"md-flow-box\" data-box-id=\"B\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">B</text></g></svg></figure><ol class=\"md-steps\" data-depth=\"0\" data-line=\"6\"><li data-line=\"6\"><span class=\"md-number\">1</span><div class=\"md-step\"><p data-line=\"6\" data-block-id=\"b-l001\">단계</p><pre class=\"md-code\" data-line=\"9\" data-block-id=\"b-c002\">\n앞 빈 줄 뒤\n  들여쓴 줄</pre></div></li></ol>",
     "blocks": [
       {
         "id": "b-c001",
@@ -226,7 +226,7 @@
   {
     "name": "escapes and entities",
     "source": "\\*별표\\* A&amp;B &lt;0.5 \\[별첨 1\\] C:\\\\temp 앞&#10;뒤 {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">*별표* A&amp;B &lt;0.5 [별첨 1] C:\\temp 앞\n뒤</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\">*별표* A&amp;B &lt;0.5 [별첨 1] C:\\temp 앞\n뒤</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -237,7 +237,7 @@
   {
     "name": "emoji and wide spaces",
     "source": "😀 확인 👩‍🔬 𝄞 끝　전각 붙임 {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">😀 확인 👩‍🔬 𝄞 끝　전각 붙임</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\">😀 확인 👩‍🔬 𝄞 끝　전각 붙임</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -248,7 +248,7 @@
   {
     "name": "repeated marker",
     "source": "먼저 나온 블록 {#b-p001}\n\n붙여 넣은 사본 {#b-p001}\n",
-    "html": "<p data-line=\"0\" data-block-id=\"b-p001\">먼저 나온 블록</p><p data-line=\"2\" data-block-id=\"b-p001\">붙여 넣은 사본</p>",
+    "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\">먼저 나온 블록</p><p data-depth=\"0\" data-line=\"2\" data-block-id=\"b-p001\">붙여 넣은 사본</p>",
     "blocks": [
       {
         "id": "b-p001",
@@ -259,7 +259,7 @@
   {
     "name": "flowchart",
     "source": "{#b-f001}\n```mermaid\nflowchart TD\n    %% grid n1:1,1 n2:2,1 n3:3,1 n4:4,1 n5:4,2\n    n1([\"시작\"])\n    n2[\"칭량실의 온도가 20~25℃, 상대습도가 60% 이하인지 확인하고 기록지에 적는다\"]\n    n3{\"기준에<br>적합한가?\"}\n    n4[\"확인\"]\n    n5[\"확인\"]\n    n1 --> n2\n    n2 --> n3\n    n3 -->|\"예\"| n4\n    n3 -->|\"아니오\"| n5\n    n5 --> n2\n```\n",
-    "html": "<figure class=\"md-flow-figure\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 283.86 191.58\" width=\"397\" height=\"268\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M61 24L61 36.5\"/><path d=\"M61 42L58.2 36.5L63.8 36.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M61 88L61 100.5\"/><path d=\"M61 106L58.2 100.5L63.8 100.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M61 146.08L61 162.08\"/><path d=\"M61 167.58L58.2 162.08L63.8 162.08Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M120 126.04L213.86 126.04L213.86 162.08\"/><path d=\"M213.86 167.58L211.06 162.08L216.66 162.08Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M272.86 178.58L281.86 178.58L281.86 65L125.5 65\"/><path d=\"M120 65L125.5 62.2L125.5 67.8Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"118\" height=\"22\" rx=\"11\"/><text x=\"61\" y=\"16.15\" text-anchor=\"middle\">시작</text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"118\" height=\"46\" rx=\"0\"/><text x=\"61\" y=\"56.15\" text-anchor=\"middle\">칭량실의 온도가 20~25℃, </text><text x=\"61\" y=\"68.15\" text-anchor=\"middle\">상대습도가 60% 이하인지 </text><text x=\"61\" y=\"80.15\" text-anchor=\"middle\">확인하고 기록지에 적는다</text></g><g class=\"md-flow-box\" data-box-id=\"n3\"><path fill=\"#fff\" stroke=\"currentColor\" d=\"M61 106L120 126.04L61 146.08L2 126.04Z\"/><text x=\"61\" y=\"123.19\" text-anchor=\"middle\">기준에\n</text><text x=\"61\" y=\"135.19\" text-anchor=\"middle\">적합한가?</text></g><g class=\"md-flow-box\" data-box-id=\"n4\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"167.58\" width=\"118\" height=\"22\" rx=\"0\"/><text x=\"61\" y=\"181.73\" text-anchor=\"middle\">확인</text></g><g class=\"md-flow-box\" data-box-id=\"n5\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"154.86\" y=\"167.58\" width=\"118\" height=\"22\" rx=\"0\"/><text x=\"213.86\" y=\"181.73\" text-anchor=\"middle\">확인</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"63\" y=\"147.08\" width=\"9.79\" height=\"12\"/><text x=\"64\" y=\"156.23\">예</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"122\" y=\"113.04\" width=\"25.36\" height=\"12\"/><text x=\"123\" y=\"122.19\">아니오</text></g></svg></figure>",
+    "html": "<figure class=\"md-flow-figure\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 283.86 191.58\" width=\"397\" height=\"268\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M61 24L61 36.5\"/><path d=\"M61 42L58.2 36.5L63.8 36.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M61 88L61 100.5\"/><path d=\"M61 106L58.2 100.5L63.8 100.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M61 146.08L61 162.08\"/><path d=\"M61 167.58L58.2 162.08L63.8 162.08Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M120 126.04L213.86 126.04L213.86 162.08\"/><path d=\"M213.86 167.58L211.06 162.08L216.66 162.08Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M272.86 178.58L281.86 178.58L281.86 65L125.5 65\"/><path d=\"M120 65L125.5 62.2L125.5 67.8Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"118\" height=\"22\" rx=\"11\"/><text x=\"61\" y=\"16.15\" text-anchor=\"middle\">시작</text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"118\" height=\"46\" rx=\"0\"/><text x=\"61\" y=\"56.15\" text-anchor=\"middle\">칭량실의 온도가 20~25℃, </text><text x=\"61\" y=\"68.15\" text-anchor=\"middle\">상대습도가 60% 이하인지 </text><text x=\"61\" y=\"80.15\" text-anchor=\"middle\">확인하고 기록지에 적는다</text></g><g class=\"md-flow-box\" data-box-id=\"n3\"><path fill=\"#fff\" stroke=\"currentColor\" d=\"M61 106L120 126.04L61 146.08L2 126.04Z\"/><text x=\"61\" y=\"123.19\" text-anchor=\"middle\">기준에\n</text><text x=\"61\" y=\"135.19\" text-anchor=\"middle\">적합한가?</text></g><g class=\"md-flow-box\" data-box-id=\"n4\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"167.58\" width=\"118\" height=\"22\" rx=\"0\"/><text x=\"61\" y=\"181.73\" text-anchor=\"middle\">확인</text></g><g class=\"md-flow-box\" data-box-id=\"n5\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"154.86\" y=\"167.58\" width=\"118\" height=\"22\" rx=\"0\"/><text x=\"213.86\" y=\"181.73\" text-anchor=\"middle\">확인</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"63\" y=\"147.08\" width=\"9.79\" height=\"12\"/><text x=\"64\" y=\"156.23\">예</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"122\" y=\"113.04\" width=\"25.36\" height=\"12\"/><text x=\"123\" y=\"122.19\">아니오</text></g></svg></figure>",
     "blocks": [
       {
         "id": "b-f001",
@@ -279,7 +279,7 @@
   {
     "name": "flowchart escapes",
     "source": "{#b-f001}\n```mermaid\nflowchart LR\n    a[\"#quot;가#quot; #35;3; #lt;b#gt; A&B pH < 7 (±2℃) | ; --> C:#92;new\"]\n    b[\"😀 확인 👩‍🔬<br/>둘째  줄 <br> 셋째 줄\"]\n    a -->|\" 앞뒤 빈칸 \"| b\n    b -->|\"예<br>아니오\"| a\n```\n",
-    "html": "<figure class=\"md-flow-figure\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 224.9 75\" width=\"315\" height=\"105\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M90 50L129.4 50\"/><path d=\"M134.9 50L129.4 52.8L129.4 47.2Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M178.9 27L178.9 18L46 18L46 21.5\"/><path d=\"M46 27L43.2 21.5L48.8 21.5Z\"/><g class=\"md-flow-box\" data-box-id=\"a\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"27\" width=\"88\" height=\"46\" rx=\"0\"/><text x=\"46\" y=\"41.15\" text-anchor=\"middle\">&quot;가&quot; #3; &lt;b&gt; A&amp;B </text><text x=\"46\" y=\"53.15\" text-anchor=\"middle\">pH &lt; 7 (±2℃) | </text><text x=\"46\" y=\"65.15\" text-anchor=\"middle\">; --&gt; C:\\new</text></g><g class=\"md-flow-box\" data-box-id=\"b\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"134.9\" y=\"27\" width=\"88\" height=\"46\" rx=\"0\"/><text x=\"178.9\" y=\"41.15\" text-anchor=\"middle\">😀 확인 👩‍🔬\n</text><text x=\"178.9\" y=\"53.15\" text-anchor=\"middle\">둘째  줄\n</text><text x=\"178.9\" y=\"65.15\" text-anchor=\"middle\">셋째 줄</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"92\" y=\"37\" width=\"35.4\" height=\"12\"/><text x=\"93\" y=\"46.15\">앞뒤 빈칸</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"180.9\" y=\"2\" width=\"25.36\" height=\"24\"/><text x=\"181.9\" y=\"11.15\">예\n</text><text x=\"181.9\" y=\"23.15\">아니오</text></g></svg></figure>",
+    "html": "<figure class=\"md-flow-figure\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 224.9 75\" width=\"315\" height=\"105\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M90 50L129.4 50\"/><path d=\"M134.9 50L129.4 52.8L129.4 47.2Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M178.9 27L178.9 18L46 18L46 21.5\"/><path d=\"M46 27L43.2 21.5L48.8 21.5Z\"/><g class=\"md-flow-box\" data-box-id=\"a\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"27\" width=\"88\" height=\"46\" rx=\"0\"/><text x=\"46\" y=\"41.15\" text-anchor=\"middle\">&quot;가&quot; #3; &lt;b&gt; A&amp;B </text><text x=\"46\" y=\"53.15\" text-anchor=\"middle\">pH &lt; 7 (±2℃) | </text><text x=\"46\" y=\"65.15\" text-anchor=\"middle\">; --&gt; C:\\new</text></g><g class=\"md-flow-box\" data-box-id=\"b\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"134.9\" y=\"27\" width=\"88\" height=\"46\" rx=\"0\"/><text x=\"178.9\" y=\"41.15\" text-anchor=\"middle\">😀 확인 👩‍🔬\n</text><text x=\"178.9\" y=\"53.15\" text-anchor=\"middle\">둘째  줄\n</text><text x=\"178.9\" y=\"65.15\" text-anchor=\"middle\">셋째 줄</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"92\" y=\"37\" width=\"35.4\" height=\"12\"/><text x=\"93\" y=\"46.15\">앞뒤 빈칸</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"180.9\" y=\"2\" width=\"25.36\" height=\"24\"/><text x=\"181.9\" y=\"11.15\">예\n</text><text x=\"181.9\" y=\"23.15\">아니오</text></g></svg></figure>",
     "blocks": [
       {
         "id": "b-f001",
@@ -296,7 +296,7 @@
   {
     "name": "flowchart written by hand",
     "source": "{#b-f001}\n```mermaid\ngraph TB\n    B{맞는가?} --> C\n    C & D -->|나눠 쓴 글| E[마지막 상자]\n    A -- 따로 적은 글 --> B --> D[칭량 & 확인];\n    A([\"먼저 쓰였지만 뒤에 적은 글\"])\n    A[\"다시 적은 글\"]\n```\n",
-    "html": "<figure class=\"md-flow-figure\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 206 170.5\" width=\"288\" height=\"239\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 81.5L46 97.5\"/><path d=\"M46 103L43.2 97.5L48.8 97.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 125L46 141\"/><path d=\"M46 146.5L43.2 141L48.8 141Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M160 74.5L160 157.5L95.5 157.5\"/><path d=\"M90 157.5L95.5 154.7L95.5 160.3Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 40\"/><path d=\"M46 45.5L43.2 40L48.8 40Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M90 63.5L110.5 63.5\"/><path d=\"M116 63.5L110.5 66.3L110.5 60.7Z\"/><g class=\"md-flow-box\" data-box-id=\"B\"><path fill=\"#fff\" stroke=\"currentColor\" d=\"M46 45.5L90 63.5L46 81.5L2 63.5Z\"/><text x=\"46\" y=\"66.65\" text-anchor=\"middle\">맞는가?</text></g><g class=\"md-flow-box\" data-box-id=\"C\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"103\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"117.15\" text-anchor=\"middle\">C</text></g><g class=\"md-flow-box\" data-box-id=\"D\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"116\" y=\"52.5\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"160\" y=\"66.65\" text-anchor=\"middle\">칭량 &amp; 확인</text></g><g class=\"md-flow-box\" data-box-id=\"E\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"146.5\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"160.65\" text-anchor=\"middle\">마지막 상자</text></g><g class=\"md-flow-box\" data-box-id=\"A\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">다시 적은 글</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"48\" y=\"126\" width=\"37.66\" height=\"12\"/><text x=\"49\" y=\"135.15\">나눠 쓴 글</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"162\" y=\"75.5\" width=\"37.66\" height=\"12\"/><text x=\"163\" y=\"84.65\">나눠 쓴 글</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"48\" y=\"25\" width=\"45.44\" height=\"12\"/><text x=\"49\" y=\"34.15\">따로 적은 글</text></g></svg></figure>",
+    "html": "<figure class=\"md-flow-figure\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 206 170.5\" width=\"288\" height=\"239\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 81.5L46 97.5\"/><path d=\"M46 103L43.2 97.5L48.8 97.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 125L46 141\"/><path d=\"M46 146.5L43.2 141L48.8 141Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M160 74.5L160 157.5L95.5 157.5\"/><path d=\"M90 157.5L95.5 154.7L95.5 160.3Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 40\"/><path d=\"M46 45.5L43.2 40L48.8 40Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M90 63.5L110.5 63.5\"/><path d=\"M116 63.5L110.5 66.3L110.5 60.7Z\"/><g class=\"md-flow-box\" data-box-id=\"B\"><path fill=\"#fff\" stroke=\"currentColor\" d=\"M46 45.5L90 63.5L46 81.5L2 63.5Z\"/><text x=\"46\" y=\"66.65\" text-anchor=\"middle\">맞는가?</text></g><g class=\"md-flow-box\" data-box-id=\"C\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"103\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"117.15\" text-anchor=\"middle\">C</text></g><g class=\"md-flow-box\" data-box-id=\"D\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"116\" y=\"52.5\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"160\" y=\"66.65\" text-anchor=\"middle\">칭량 &amp; 확인</text></g><g class=\"md-flow-box\" data-box-id=\"E\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"146.5\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"160.65\" text-anchor=\"middle\">마지막 상자</text></g><g class=\"md-flow-box\" data-box-id=\"A\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">다시 적은 글</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"48\" y=\"126\" width=\"37.66\" height=\"12\"/><text x=\"49\" y=\"135.15\">나눠 쓴 글</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"162\" y=\"75.5\" width=\"37.66\" height=\"12\"/><text x=\"163\" y=\"84.65\">나눠 쓴 글</text></g><g class=\"md-flow-label\"><rect fill=\"#fff\" x=\"48\" y=\"25\" width=\"45.44\" height=\"12\"/><text x=\"49\" y=\"34.15\">따로 적은 글</text></g></svg></figure>",
     "blocks": [
       {
         "id": "b-f001",
@@ -317,7 +317,7 @@
   {
     "name": "flowchart in a list, a quote and a box",
     "source": "1. 단계 {#b-l001}\n\n   {#b-f001}\n   ```mermaid\n   flowchart TD\n\n       n1[\"목록 안\"] --> n2[\"둘째\"]\n   ```\n\n> {#b-f002}\n> ```mermaid\n> flowchart TD\n>     n1[\"인용 안\"]\n> ```\n\n::: note\n{#b-f003}\n```mermaid\nflowchart TD\n    n1[\"상자 안\"]\n```\n:::\n",
-    "html": "<ol data-line=\"0\"><li data-line=\"0\"><p data-line=\"0\" data-block-id=\"b-l001\">단계</p><figure class=\"md-flow-figure\" data-line=\"3\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 66\" width=\"129\" height=\"92\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">목록 안</text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">둘째</text></g></svg></figure></li></ol><blockquote data-line=\"9\"><figure class=\"md-flow-figure\" data-line=\"10\" data-block-id=\"b-f002\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 26\" width=\"129\" height=\"36\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">인용 안</text></g></svg></figure></blockquote><div class=\"md-box md-box-note\" data-line=\"15\"><div class=\"md-box-label\">Note</div><figure class=\"md-flow-figure\" data-line=\"17\" data-block-id=\"b-f003\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 26\" width=\"129\" height=\"36\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">상자 안</text></g></svg></figure></div>",
+    "html": "<ol class=\"md-steps\" data-depth=\"0\" data-line=\"0\"><li data-line=\"0\"><span class=\"md-number\">1</span><div class=\"md-step\"><p data-line=\"0\" data-block-id=\"b-l001\">단계</p><figure class=\"md-flow-figure\" data-line=\"3\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 66\" width=\"129\" height=\"92\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">목록 안</text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">둘째</text></g></svg></figure></div></li></ol><blockquote data-depth=\"0\" data-line=\"9\"><figure class=\"md-flow-figure\" data-line=\"10\" data-block-id=\"b-f002\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 26\" width=\"129\" height=\"36\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">인용 안</text></g></svg></figure></blockquote><div class=\"md-box md-box-note\" data-depth=\"0\" data-line=\"15\"><div class=\"md-box-label\">Note</div><figure class=\"md-flow-figure\" data-line=\"17\" data-block-id=\"b-f003\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 26\" width=\"129\" height=\"36\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">상자 안</text></g></svg></figure></div>",
     "blocks": [
       {
         "id": "b-l001",
@@ -350,7 +350,7 @@
   {
     "name": "flowchart with empty texts and lines that are not read",
     "source": "{#b-f001}\n```mermaid\nflowchart TD\n    n1[\" \"]\n    n2[\"둘\"]\n    n3[\"<br>셋\"]\n    subgraph 묶음\n    n1 -.-> n2\n    n2 -->|\" \"| n3\n    end\n    style n1 fill:#fff\n```\n",
-    "html": "<figure class=\"md-flow-figure\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 118\" width=\"129\" height=\"165\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 64L46 76.5\"/><path d=\"M46 82L43.2 76.5L48.8 76.5Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\"></text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">둘</text></g><g class=\"md-flow-box\" data-box-id=\"n3\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"82\" width=\"88\" height=\"34\" rx=\"0\"/><text x=\"46\" y=\"96.15\" text-anchor=\"middle\">\n</text><text x=\"46\" y=\"108.15\" text-anchor=\"middle\">셋</text></g></svg></figure>",
+    "html": "<figure class=\"md-flow-figure\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-f001\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 118\" width=\"129\" height=\"165\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 64L46 76.5\"/><path d=\"M46 82L43.2 76.5L48.8 76.5Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\"></text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">둘</text></g><g class=\"md-flow-box\" data-box-id=\"n3\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"82\" width=\"88\" height=\"34\" rx=\"0\"/><text x=\"46\" y=\"96.15\" text-anchor=\"middle\">\n</text><text x=\"46\" y=\"108.15\" text-anchor=\"middle\">셋</text></g></svg></figure>",
     "blocks": [
       {
         "id": "b-f001",
@@ -366,7 +366,7 @@
   {
     "name": "flowchart that cannot be drawn",
     "source": "{#b-f001}\n```mermaid\n\nflowchat TD\n    n1[\"시작\"] --> n2[\"끝\"]\n```\n\n{#b-f002}\n```mermaid\nflowchart TD\n    %% 상자가 없다\n```\n",
-    "html": "<pre class=\"md-flowchart\" data-line=\"1\" data-block-id=\"b-f001\">\nflowchat TD\n    n1[&quot;시작&quot;] --&gt; n2[&quot;끝&quot;]</pre><pre class=\"md-flowchart\" data-line=\"8\" data-block-id=\"b-f002\">flowchart TD\n    %% 상자가 없다</pre>",
+    "html": "<pre class=\"md-flowchart\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-f001\">\nflowchat TD\n    n1[&quot;시작&quot;] --&gt; n2[&quot;끝&quot;]</pre><pre class=\"md-flowchart\" data-depth=\"0\" data-line=\"8\" data-block-id=\"b-f002\">flowchart TD\n    %% 상자가 없다</pre>",
     "blocks": [
       {
         "id": "b-f001",
@@ -381,7 +381,7 @@
   {
     "name": "table without a head",
     "source": "{#b-t001}\n|     |     |     |\n| --- | --- | --- |\n| 구분 | 값 || \n| ^^ | 가 | 나 |\n| ^^ | x | y |\n\n뒤 문단 {#b-p001}\n",
-    "html": "<table class=\"md-table\" data-line=\"1\" data-block-id=\"b-t001\"><tbody><tr data-line=\"3\"><td rowspan=\"3\">구분</td><td colspan=\"2\">값</td></tr><tr data-line=\"4\"><td>가</td><td>나</td></tr><tr data-line=\"5\"><td>x</td><td>y</td></tr></tbody></table><p data-line=\"7\" data-block-id=\"b-p001\">뒤 문단</p>",
+    "html": "<table class=\"md-table\" data-depth=\"0\" data-line=\"1\" data-block-id=\"b-t001\"><tbody><tr data-line=\"3\"><td rowspan=\"3\">구분</td><td colspan=\"2\">값</td></tr><tr data-line=\"4\"><td>가</td><td>나</td></tr><tr data-line=\"5\"><td>x</td><td>y</td></tr></tbody></table><p data-depth=\"0\" data-line=\"7\" data-block-id=\"b-p001\">뒤 문단</p>",
     "blocks": [
       {
         "id": "b-t001",
@@ -395,27 +395,27 @@
   },
   {
     "name": "sentence title",
-    "source": "## 5.1.1 시료를 칭량한다. {#b-h001}\n\n## 5.1.2 목적 {#b-h002}\n",
-    "html": "<h2 data-line=\"0\" data-block-id=\"b-h001\" class=\"md-sentence\">5.1.1 시료를 칭량한다.</h2><h2 data-line=\"2\" data-block-id=\"b-h002\">5.1.2 목적</h2>",
+    "source": "## 시료를 칭량한다. {#b-h001}\n\n## 목적 {#b-h002}\n",
+    "html": "<div class=\"md-clause\" data-depth=\"2\"><span class=\"md-number\">1.1</span><h2 data-line=\"0\" data-block-id=\"b-h001\" class=\"md-sentence\">시료를 칭량한다.</h2></div><div class=\"md-clause\" data-depth=\"2\"><span class=\"md-number\">1.2</span><h2 data-line=\"2\" data-block-id=\"b-h002\">목적</h2></div>",
     "blocks": [
       {
         "id": "b-h001",
-        "text": "5.1.1 시료를 칭량한다."
+        "text": "시료를 칭량한다."
       },
       {
         "id": "b-h002",
-        "text": "5.1.2 목적"
+        "text": "목적"
       }
     ]
   },
   {
     "name": "ai draft marks",
-    "source": "# 1 목적 {#b-h001 .ai-draft}\n\n칭량은 ±0.5% 이내로 **한다**.\n둘째 줄 {#b-p001 .ai-draft}\n\n{#b-t001 .ai-draft}\n| 구분 | 값 |\n|---|---|\n| 온도 | 2–8 ℃ |\n\n다른 클래스 {#b-p002 .other}\n\n확인한 문단 {#b-p003}\n\n{#b-f001 .ai-draft}\n```mermaid\nflowchart TD\n    n1[\"확인\"] --> n2[\"기록\"]\n```\n",
-    "html": "<h1 data-line=\"0\" data-block-id=\"b-h001\" data-ai-draft=\"true\">1 목적</h1><p data-line=\"2\" data-block-id=\"b-p001\" data-ai-draft=\"true\">칭량은 ±0.5% 이내로 <strong>한다</strong>.\n둘째 줄</p><table class=\"md-table\" data-line=\"6\" data-block-id=\"b-t001\" data-ai-draft=\"true\"><thead><tr data-line=\"6\"><th>구분</th><th>값</th></tr></thead><tbody><tr data-line=\"8\"><td>온도</td><td>2–8 ℃</td></tr></tbody></table><p data-line=\"10\">다른 클래스 {#b-p002 .other}</p><p data-line=\"12\" data-block-id=\"b-p003\">확인한 문단</p><figure class=\"md-flow-figure\" data-line=\"15\" data-block-id=\"b-f001\" data-ai-draft=\"true\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 66\" width=\"129\" height=\"92\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">확인</text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">기록</text></g></svg></figure>",
+    "source": "# 목적 {#b-h001 .ai-draft}\n\n칭량은 ±0.5% 이내로 **한다**.\n둘째 줄 {#b-p001 .ai-draft}\n\n{#b-t001 .ai-draft}\n| 구분 | 값 |\n|---|---|\n| 온도 | 2–8 ℃ |\n\n다른 클래스 {#b-p002 .other}\n\n확인한 문단 {#b-p003}\n\n{#b-f001 .ai-draft}\n```mermaid\nflowchart TD\n    n1[\"확인\"] --> n2[\"기록\"]\n```\n",
+    "html": "<div class=\"md-clause\" data-depth=\"1\"><span class=\"md-number\">1</span><h1 data-line=\"0\" data-block-id=\"b-h001\" data-ai-draft=\"true\">목적</h1></div><p data-depth=\"1\" data-line=\"2\" data-block-id=\"b-p001\" data-ai-draft=\"true\">칭량은 ±0.5% 이내로 <strong>한다</strong>.\n둘째 줄</p><table class=\"md-table\" data-depth=\"1\" data-line=\"6\" data-block-id=\"b-t001\" data-ai-draft=\"true\"><thead><tr data-line=\"6\"><th>구분</th><th>값</th></tr></thead><tbody><tr data-line=\"8\"><td>온도</td><td>2–8 ℃</td></tr></tbody></table><p data-depth=\"1\" data-line=\"10\">다른 클래스 {#b-p002 .other}</p><p data-depth=\"1\" data-line=\"12\" data-block-id=\"b-p003\">확인한 문단</p><figure class=\"md-flow-figure\" data-depth=\"1\" data-line=\"15\" data-block-id=\"b-f001\" data-ai-draft=\"true\"><svg class=\"md-flow\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 92 66\" width=\"129\" height=\"92\" font-family=\"Pretendard, NanumGothic, Noto Sans KR\" font-size=\"9\" fill=\"currentColor\" stroke-width=\"0.7\"><path class=\"md-flow-line\" fill=\"none\" stroke=\"currentColor\" d=\"M46 24L46 36.5\"/><path d=\"M46 42L43.2 36.5L48.8 36.5Z\"/><g class=\"md-flow-box\" data-box-id=\"n1\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"2\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"16.15\" text-anchor=\"middle\">확인</text></g><g class=\"md-flow-box\" data-box-id=\"n2\"><rect fill=\"#fff\" stroke=\"currentColor\" x=\"2\" y=\"42\" width=\"88\" height=\"22\" rx=\"0\"/><text x=\"46\" y=\"56.15\" text-anchor=\"middle\">기록</text></g></svg></figure>",
     "blocks": [
       {
         "id": "b-h001",
-        "text": "1 목적"
+        "text": "목적"
       },
       {
         "id": "b-p001",
@@ -436,6 +436,37 @@
           "확인",
           "기록"
         ]
+      }
+    ]
+  },
+  {
+    "name": "counted numbers",
+    "source": "### 세척액 순환 {#b-h001}\n\n1. 밸브를 연다. {#b-p001}\n\n   ::: why\n   압력을 낮춘다. {#b-p002}\n   :::\n\n   1. 천천히 연다. {#b-p003}\n\n{#b-t001}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n1. 닫는다. {#b-p004}\n",
+    "html": "<div class=\"md-clause\" data-depth=\"3\"><span class=\"md-number\">1.1.1</span><h3 data-line=\"0\" data-block-id=\"b-h001\">세척액 순환</h3></div><ol class=\"md-steps\" data-depth=\"3\" data-line=\"2\"><li data-line=\"2\"><span class=\"md-number\">1.1.1.1</span><div class=\"md-step\"><p data-line=\"2\" data-block-id=\"b-p001\">밸브를 연다.</p><div class=\"md-box md-box-why\" data-line=\"4\"><div class=\"md-box-label\">Why</div><p data-line=\"5\" data-block-id=\"b-p002\">압력을 낮춘다.</p></div><ol class=\"md-steps\" data-line=\"8\"><li data-line=\"8\"><span class=\"md-number\">1.1.1.1.1</span><div class=\"md-step\"><p data-line=\"8\" data-block-id=\"b-p003\">천천히 연다.</p></div></li></ol></div></li></ol><table class=\"md-table\" data-depth=\"3\" data-line=\"11\" data-block-id=\"b-t001\"><thead><tr data-line=\"11\"><th>가</th><th>나</th></tr></thead><tbody><tr data-line=\"13\"><td>1</td><td>2</td></tr></tbody></table><ol class=\"md-steps\" data-depth=\"3\" data-line=\"15\"><li data-line=\"15\"><span class=\"md-number\">1.1.1.2</span><div class=\"md-step\"><p data-line=\"15\" data-block-id=\"b-p004\">닫는다.</p></div></li></ol>",
+    "blocks": [
+      {
+        "id": "b-h001",
+        "text": "세척액 순환"
+      },
+      {
+        "id": "b-p001",
+        "text": "밸브를 연다."
+      },
+      {
+        "id": "b-p002",
+        "text": "압력을 낮춘다."
+      },
+      {
+        "id": "b-p003",
+        "text": "천천히 연다."
+      },
+      {
+        "id": "b-t001",
+        "text": "가\t나\n1\t2"
+      },
+      {
+        "id": "b-p004",
+        "text": "닫는다."
       }
     ]
   }

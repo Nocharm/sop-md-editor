@@ -17,6 +17,7 @@ from app.ids import PathId
 from app.pairs.partner import load_both_sides
 from app.pairs.rows import find_pair_line
 from app.pairs.schemas import PairsOut
+from app.templates.service import load_rules
 
 router = APIRouter(prefix="/api", tags=["pairs"])
 
@@ -37,8 +38,9 @@ async def get_pair_line(
 ) -> PairLineOut:
     if source_lang == target_lang:
         raise_rule(422, "pair_same_lang")
-    await documents.load_revision(session, revision_id)
-    stored = await load_both_sides(session, revision_id)
+    revision = await documents.load_revision(session, revision_id)
+    rules = await load_rules(session, revision.rule_set_id)
+    stored = await load_both_sides(session, revision_id, steps=rules.numbering_steps)
     if not stored:
         raise_rule(409, "pairs_need_two_langs")
     found_line, is_found = await run_in_threadpool(find_pair_line, stored[source_lang].side, stored[target_lang].side, line)

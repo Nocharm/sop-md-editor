@@ -1,18 +1,19 @@
 """바꾸기 — Word 하나를 방언 원문 초안으로. 격리 자식이 부르는 함수는 convert_word 하나다(5단계 W2 · W3).
 
-차례: 나무 읽기 → 머리 칸 → 블록 → 언어 배치와 번역 짝 → 언어마다 원문 쓰기와 되읽기 → 누락 대조(두 원문을 합쳐 한 번) → 보고.
+차례: 나무 읽기 → 머리 칸 → 블록 → 언어 배치와 번역 짝 → 언어마다 원문 쓰기와 되읽기 → 누락 대조(두 원문을 합쳐 한 번) → 번호 대조 → 보고.
 같은 입력이면 같은 초안이다 — 블록 표지를 뽑는 함수만 밖에서 넣는다. 번역 짝은 두 원문에서 같은 표지를 쓰므로, 안에서 자리를 말할 때는 "언어:표지"로 적는다.
 """
 
 import itertools
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from app.dialect import new_block_id
+from app.dialect.numbers import StepNumbers
 from app.word.audit import build_report, count_shown_objects, find_lost, list_units, list_word_texts, merge_units, rewrite_split_lines
 from app.word.bilingual import split_line
-from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is_bare_text, nest_between_items, open_whys
+from app.word.blocks import WHY_ICON_KEY, Block, Body, Dropped, build_blocks, is_bare_text, nest_between_items, nest_deep_clauses, open_whys
 from app.word.clauses import format_parts, is_sentence
 from app.word.draft import DraftField, DraftIcon, DraftImage, DraftSource, ImportDraft
 from app.word.languages import COLUMNS, INTERLEAVED, SETS_KO_EN, Layout, split_languages
@@ -20,11 +21,11 @@ from app.word.markdown import Written, write_source
 from app.word.meta import MAX_TITLE_LINE_CHARS, TITLE_JOINER, cut_doc_no, list_head_texts, read_head
 from app.word.pairing import Row, iter_lines, list_open_clauses, read_block_plain
 from app.word.reader import read_word
+from app.word.renumbered import list_number_notes, list_renumbered_clauses
 from app.word.text import Finding, InlineReader, Piece, detect_lang, make_pieces, read_node_text, read_plain, squash_text
 from app.word.types import TOO_DEEP, TOO_LARGE, Node, Paragraph, Run, Table, WordLimits, WordRejected, WordTree
 
 EMU_PER_MM = 36_000
-MAX_SAMPLES = 5  # 번호 모양을 바꾼 곳의 보기로 싣는 수
 _TITLE_KINDS = ("heading", "para")
 
 
@@ -35,13 +36,15 @@ def convert_word(
     file_name: str = "",
     layout: str | None = None,
     icons: Mapping[str, str] | None = None,
+    steps: Mapping[str, StepNumbers] | None = None,
     make_id: Callable[[], str] = new_block_id,
 ) -> ImportDraft:
-    """docx 바이트 → 초안. 받지 않는 파일은 WordRejected. layout은 사람이 고른 언어 배치(languages.LAYOUTS, 없으면 글로 정한다), icons는 아는 아이콘(sha256 → 사전 열쇠)."""
+    """docx 바이트 → 초안. 받지 않는 파일은 WordRejected. layout은 사람이 고른 언어 배치(languages.LAYOUTS, 없으면 글로 정한다), icons는 아는 아이콘(sha256 → 사전 열쇠),
+    steps는 문서 종류 → 번호 목록의 번호(templates.RuleSet.numbering_steps — 종류는 읽어 봐야 안다). Word와 달라질 번호를 알리는 데만 쓴다."""
     limits = limits or WordLimits()
     tree = read_word(data, limits)
     try:
-        return build_draft(tree, limits, file_name=file_name, layout=layout, icons=icons or {}, make_id=make_id)
+        return build_draft(tree, limits, file_name=file_name, layout=layout, icons=icons or {}, steps=steps or {}, make_id=make_id)
     except RecursionError as error:
         raise WordRejected(TOO_DEEP, "recursion") from error
 
@@ -61,18 +64,19 @@ class _Output:
 
 
 def build_draft(
-    tree: WordTree, limits: WordLimits, *, file_name: str, layout: str | None, icons: Mapping[str, str], make_id: Callable[[], str]
+    tree: WordTree, limits: WordLimits, *, file_name: str, layout: str | None, icons: Mapping[str, str], steps: Mapping[str, StepNumbers], make_id: Callable[[], str]
 ) -> ImportDraft:
     reader = InlineReader(tree, icons)
     head = read_head(tree, file_name)
     body, found, rows = _read_rows(tree, reader, head, layout)
     head, rows = _take_second_title(head, body, found, rows)
     meta = _split_head(head, found.langs)
-    output = _write_sources(rows, _draw_ids(len(rows), make_id), meta, found.langs, limits)
+    kind = next(field.value for field in meta if field.name == "type")
+    output = _write_sources(rows, _draw_ids(len(rows), make_id), meta, found.langs, limits, steps=steps.get(kind, "clause"))
     objects, notes = reader.count_objects(tree.body)
     findings = [
         *_list_block_findings(output, found), *_find_lost_texts(tree, reader, body, output, notes), *_find_lost_objects(objects, body, output), *_list_pair_findings(output, found),
-        *(("", finding) for finding in [*body.findings, *_list_document_findings(tree, body)]),
+        *_list_renumbered(output), *(("", finding) for finding in [*body.findings, *_list_document_findings(tree, body), *_list_number_notes(output)]),
     ]
     # 문서 차례 — 문서 전체의 것은 맨 뒤, 틀리면 나머지가 모두 틀리는 배치는 맨 앞
     order = {block_id: index for index, block_id in enumerate(output.ids)}
@@ -149,14 +153,14 @@ def _draw_ids(count: int, make_id: Callable[[], str]) -> list[str]:
     return list(ids)
 
 
-def _write_sources(rows: list[Row], ids: list[str], meta: Sequence[DraftField], langs: Sequence[str], limits: WordLimits) -> _Output:
+def _write_sources(rows: list[Row], ids: list[str], meta: Sequence[DraftField], langs: Sequence[str], limits: WordLimits, *, steps: StepNumbers) -> _Output:
     blocks: dict[str, Block] = {}
     written: dict[str, Written] = {}
     for lang in langs:
         items = [(block_id, block) for block_id, row in zip(ids, rows, strict=True) if (block := row.get(lang)) is not None]
-        nest_between_items([block for _, block in items])
-        open_whys([block for _, block in items])
-        written[lang] = write_source({field.name: field.value for field in meta if field.lang == lang}, items, lang)
+        for arrange in (nest_between_items, nest_deep_clauses, open_whys):
+            arrange([block for _, block in items])
+        written[lang] = write_source({field.name: field.value for field in meta if field.lang == lang}, items, lang, steps=steps)
         if len(written[lang].source) > limits.max_source_chars:
             raise WordRejected(TOO_LARGE, "source", limits.max_source_chars)
         blocks.update((f"{lang}:{block_id}", block) for block_id, block in items)
@@ -190,7 +194,7 @@ def _list_block_findings(output: _Output, found: Layout) -> Iterator[tuple[str, 
 
 def _find_lost_texts(tree: WordTree, reader: InlineReader, body: Body, output: _Output, notes: Sequence[str]) -> Iterator[tuple[str, Finding]]:
     """누락 대조 — 두 원문을 합친 글에 Word의 글이 모두 있는지. 한 번 더 넣은 사본의 글은 한 벌을 더 찾는다 — 한 원문에서만 사라져도 알게. notes는 본문의 각주 글."""
-    units = merge_units({lang: list_units(item.tree) for lang, item in output.written.items()}, {place: block.order for place, block in output.blocks.items()})
+    units = merge_units({lang: list_units(item.tree, item.numbers) for lang, item in output.written.items()}, {place: block.order for place, block in output.blocks.items()})
     copies = dict(_iter_copied_lines(output))
     texts = [*list_word_texts(tree, reader), *(item.number for item in body.dropped if item.number), *itertools.chain.from_iterable(copies.values())]
     rewrites = rewrite_split_lines(texts, dict(_iter_split_lines(body, output.rows))) if len(output.written) > 1 else {}
@@ -270,6 +274,23 @@ def _list_pair_findings(output: _Output, found: Layout) -> Iterator[tuple[str, F
         yield "", Finding("copied_to_both", next(filter(None, map(read_block_plain, copied)), ""), len(copied))
 
 
+def _list_renumbered(output: _Output) -> Iterator[tuple[str, Finding]]:
+    """앱이 센 번호가 Word와 달라진 조항 — 두 언어가 같게 달라졌어도 원문마다 알린다. 하나로 합치면 그 언어를 넣지 않을 때(imports.leave_out) 남는 언어의 것까지 사라진다."""
+    for lang, item in output.written.items():
+        for block_id, finding in list_renumbered_clauses(_iter_side(output, lang, item.numbers), item.shown):
+            yield f"{lang}:{block_id}", finding
+
+
+def _list_number_notes(output: _Output) -> Iterator[Finding]:
+    sides = ((lang, output.written[lang].shown) for lang in sorted(output.written, reverse=True))
+    return list_number_notes((block, shown[block_id]) for lang, shown in sides for block_id, block in _iter_side(output, lang, shown))
+
+
+def _iter_side(output: _Output, lang: str, picked: Container[str]) -> Iterator[tuple[str, Block]]:
+    """그 원문의 블록 가운데 picked에 든 것 — (표지, 블록), 원문 차례."""
+    return ((block_id, block) for block_id, row in output.iter_rows() if block_id in picked and (block := row.get(lang)) is not None)
+
+
 def _list_document_findings(tree: WordTree, body: Body) -> Iterator[Finding]:
     """블록에 붙지 않는 알림 — 앱이 다시 만들거나 방언에 없는 것(D68)."""
     counts = tree.counts
@@ -285,7 +306,6 @@ def _list_document_findings(tree: WordTree, body: Body) -> Iterator[Finding]:
         ("hidden_object_dropped", "", counts.hidden_objects),
         ("format_dropped", " · ".join(f"{name} {number}" for name, number in formats.items() if number), sum(formats.values())),
         ("tracked_accepted", "", tree.revisions.get_total()),
-        ("number_restyled", " · ".join(list(dict.fromkeys(body.restyled))[:MAX_SAMPLES]), len(body.restyled)),
     ):
         if count:
             yield Finding(code, text, count)
@@ -353,7 +373,7 @@ def _build_counts(
             counts["pair.weak"] += row.is_weak
             counts["pair.both_sets"] += any(block is not None and block.is_copy for block in (row.en, row.ko)) and not row.is_shared
     for block in body.blocks:
-        counts[f"block.{'item' if block.marker else block.kind}"] += 1
+        counts[f"block.{'item' if block.marker and not block.parts else block.kind}"] += 1  # 단계로 쓴 깊은 조항도 조항이다
         counts[f"lang.{block.lang or 'none'}"] += 1
         if block.flow is not None:  # 도형 흐름도 초안 — 짐작 · 못 이음 수는 글 없이 규칙을 맞출 재료다
             for name, number in zip(("box", "arrow", "guessed", "loose"), block.flow_stats, strict=True):

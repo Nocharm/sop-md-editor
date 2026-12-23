@@ -127,7 +127,7 @@
     }
   },
   "skeleton": {
-    "en": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 1 Purpose\n\n# 2 Scope\n\n# 3 Responsibilities\n\n# 4 Procedures\n",
-    "ko": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 1 목적\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n"
+    "en": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# Purpose\n\n# Scope\n\n# Responsibilities\n\n# Procedures\n",
+    "ko": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 목적\n\n# 적용 범위\n\n# 책임\n\n# 절차\n"
   }
 }

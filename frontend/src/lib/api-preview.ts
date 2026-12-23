@@ -1,4 +1,4 @@
-// 미리보기 · 번호 다시 매기기 · 표 격자 · PDF · 그림 API 호출과 응답 꼴 — backend app/checks/router.py(PreviewOut · IssueOut · RenumberOut · ParseTableOut) · app/pdf/router.py · app/media/router.py 그대로.
+// 미리보기 · 표 격자 · PDF · 그림 API 호출과 응답 꼴 — backend app/checks/router.py(PreviewOut · IssueOut · ParseTableOut) · app/pdf/router.py · app/media/router.py 그대로.
 // 글 위치(TextEdit)와 줄(0부터)은 보낸 글(줄바꿈 \n) 기준 UTF-16 — CodeMirror 글과 같아 바꾸지 않는다.
 import { apiFetch, apiFetchBlob } from "./api";
 import type { DocLang, TextEdit } from "./api-documents";
@@ -23,14 +23,29 @@ export interface BlockInfo {
   line_end: number; // 제외(markdown-it map)
 }
 
+/** 번호가 붙는 줄 — 번호는 원문에 없고 서버가 센다 */
+export interface NumberedLine {
+  line: number;
+  label: string; // "5.3.1"
+  depth: number;
+  kind: "heading" | "step";
+}
+
+/** 문서 안 링크가 가리킬 수 있는 곳 — 문서 차례 */
+export interface LinkTarget {
+  id: string; // 블록 표지
+  kind: "heading" | "step" | "table" | "figure" | "flowchart";
+  label: string; // 조항 번호, 없으면 ""
+  text: string; // 제목 · 단계의 글, 표의 제목, 그림의 캡션 — 80자까지
+  line: number;
+}
+
 export interface PreviewOut {
   html: string;
   checks: Issue[];
   blocks: BlockInfo[];
-}
-
-export interface RenumberOut {
-  edits: TextEdit[];
+  numbers: NumberedLine[];
+  targets: LinkTarget[];
 }
 
 export interface ParseTableOut {
@@ -45,10 +60,6 @@ function buildSourceInit(lang: DocLang, source: string, signal?: AbortSignal): R
 /** 저장하지 않는다 — 지금 편집기의 글을 판의 규칙 묶음으로 그리고 검사한다 */
 export function createPreview(revisionId: number, lang: DocLang, source: string, signal?: AbortSignal): Promise<PreviewOut> {
   return apiFetch<PreviewOut>(`/api/revisions/${revisionId}/preview`, buildSourceInit(lang, source, signal));
-}
-
-export function createRenumberEdits(revisionId: number, lang: DocLang, source: string): Promise<RenumberOut> {
-  return apiFetch<RenumberOut>(`/api/revisions/${revisionId}/renumber`, buildSourceInit(lang, source));
 }
 
 /** 맨 위 표 하나(앞의 표지 줄은 된다)를 격자로 — 목록 · 인용 · 상자 안 표 · 들여쓴 표 · 표 밖 글은 422 not_a_table(글로 고친다) */

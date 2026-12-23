@@ -227,7 +227,7 @@ def test_the_converted_document_keeps_every_box_text_and_reports_the_draft() -> 
 
 def test_the_audit_counts_flowchart_box_texts_as_source_texts() -> None:
     draft = convert(shapes.build_shapes()["SHAPE_4_flowcharts.docx"], file_name="s.docx")
-    units = list_units(build_doc_tree(parse_document(draft.sources[0].text)))
+    units = list_units(build_doc_tree(parse_document(draft.sources[0].text), steps="clause"), {})
 
     assert find_lost(["장비 상태 확인", "아니오"], units) == []
     assert [text for text, _ in find_lost(["없는 상자"], units)] == ["없는 상자"]
@@ -327,7 +327,7 @@ def test_a_chart_only_flowchart_still_makes_the_heading_a_heading() -> None:
 
     source = convert_body(body).sources[0].text
 
-    assert "# 1 칭량 흐름" in source and "mermaid" in source and "# 첨부 1 서식" in source  # 흐름도만 든 줄이 제목 · 번호 줄을 목록으로 바꾸거나 지우지 않는다
+    assert "# 칭량 흐름" in source and "mermaid" in source and "# 첨부 1 서식" in source  # 흐름도만 든 줄이 제목 · 번호 줄을 목록으로 바꾸거나 지우지 않는다
 
 
 def test_a_text_box_in_between_does_not_push_yes_and_no_onto_other_arrows() -> None:

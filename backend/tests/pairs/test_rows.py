@@ -5,8 +5,8 @@ from tests.pairs import make_side
 
 BODY_LINE = 9  # the front matter takes lines 0-8 (8 header lines and a blank line), the body starts on line 9
 
-EN = "# 1 Purpose {#b-h001}\n\nFirst step.\nSecond line of it. {#b-p001}\n\nSecond step. {#b-p002}\n"
-KO = "# 1 목적 {#b-h001}\n\n첫 단계.\n그 둘째 줄. {#b-p001}\n\n둘째 단계. {#b-p002}\n"
+EN = "# Purpose {#b-h001}\n\nFirst step.\nSecond line of it. {#b-p001}\n\nSecond step. {#b-p002}\n"
+KO = "# 목적 {#b-h001}\n\n첫 단계.\n그 둘째 줄. {#b-p001}\n\n둘째 단계. {#b-p002}\n"
 
 
 def test_find_pair_line_on_a_block() -> None:
@@ -44,8 +44,8 @@ def test_find_pair_line_without_blocks() -> None:
 
 
 def test_pair_rows_order() -> None:
-    en = make_side("en", "# 1 A {#b-h001}\n\nOne. {#b-p001}\n\nTwo. {#b-p002}\n")
-    ko = make_side("ko", "# 1 가 {#b-h001}\n\n둘. {#b-p002}\n\n셋. {#b-p003}\n")
+    en = make_side("en", "# A {#b-h001}\n\nOne. {#b-p001}\n\nTwo. {#b-p002}\n")
+    ko = make_side("ko", "# 가 {#b-h001}\n\n둘. {#b-p002}\n\n셋. {#b-p003}\n")
 
     rows = build_pair_rows(en, ko, icons={"en": {}, "ko": {}})
 
@@ -106,8 +106,8 @@ def test_pair_rows_carry_both_sides_issues() -> None:
 
 
 def test_pair_rows_tell_the_chapter_the_draft_mark_and_what_can_be_drafted() -> None:
-    en = make_side("en", "Intro. {#b-p000}\n\n# 1 Purpose {#b-h001}\n\n## 1.1 Safety {#b-h011}\n\nOne. {#b-p001 .ai-draft}\n\n# 2 Scope {#b-h002}\n\n둘. {#b-p002}\n")
-    ko = make_side("ko", "머리말. {#b-p000}\n\n# 1 목적 {#b-h001}\n\n## 1.1 안전 {#b-h011}\n\n하나. {#b-p001}\n\n한국어만. {#b-p009}\n\n# 2 범위 {#b-h002}\n\n둘. {#b-p002}\n")
+    en = make_side("en", "Intro. {#b-p000}\n\n# Purpose {#b-h001}\n\n## Safety {#b-h011}\n\nOne. {#b-p001 .ai-draft}\n\n# Scope {#b-h002}\n\n둘. {#b-p002}\n")
+    ko = make_side("ko", "머리말. {#b-p000}\n\n# 목적 {#b-h001}\n\n## 안전 {#b-h011}\n\n하나. {#b-p001}\n\n한국어만. {#b-p009}\n\n# 범위 {#b-h002}\n\n둘. {#b-p002}\n")
 
     rows = {row.block_id: row for row in build_pair_rows(en, ko, icons={"en": {}, "ko": {}}, draftable={"en": {"b-p002", "b-p009"}})}
 

@@ -12,7 +12,8 @@ from app.ai.replies import SOFT_PROBLEMS, check_reply, clean_reply
 from app.ai.targets import DraftTarget, list_targets
 from app.dialect import TextEdit, build_doc_tree, check_dialect, parse_document
 from app.dialect.flowchart.view import read_flowchart_text
-from app.pairs import MissingBlock, PairSide, build_pair_side, check_pairs
+from app.dialect.numbers import StepNumbers
+from app.pairs import MissingBlock, PairSide, build_pair_side, check, check_pairs
 from tests.ai import pretend
 from tests.ai.test_segments import RICH_KO
 from tests.ai.test_targets import RULES
@@ -55,7 +56,7 @@ def test_a_rich_document_is_drafted_whole_from_a_copy_an_empty_source_and_a_half
     assert not re.search("[가-힣]", plan.side.parsed.source.removeprefix(FRONT_EN))
     marked = {block_id for block_id, block in plan.side.blocks.items() if block.ref.is_draft}
     assert marked == set(other.blocks) - {"b-0001"}  # the chapter name is the template's, nobody has to confirm it
-    assert "# 1 Purpose {#b-0001}\n" in plan.side.parsed.source
+    assert "# Purpose {#b-0001}\n" in plan.side.parsed.source
 
 
 def test_drafts_bring_the_box_they_are_in_and_share_it_even_when_one_of_them_is_refused() -> None:
@@ -209,23 +210,23 @@ def test_hostile_box_texts_stay_texts() -> None:
 
 
 def test_blocks_without_a_word_of_ai_carry_no_mark() -> None:
-    ko = "# 1 목적 {#b-h001}\n\n![](asset:a-abcd1234) {#b-g001}\n\n10 mg {#b-p001}\n\n저울 {#b-p002}\n"
+    ko = "# 목적 {#b-h001}\n\n![](asset:a-abcd1234) {#b-g001}\n\n10 mg {#b-p001}\n\n저울 {#b-p002}\n"
     mine, other = make_side("en", ""), make_side("ko", ko)
 
     side = insert_all(mine, other).side
 
     assert side.parsed.source.removeprefix(FRONT_EN).split("\n\n")[:4] == [
-        "# 1 Purpose {#b-h001}", "![](asset:a-abcd1234) {#b-g001}", "10 mg {#b-p001}", "word {#b-p002 .ai-draft}"
+        "# Purpose {#b-h001}", "![](asset:a-abcd1234) {#b-g001}", "10 mg {#b-p001}", "word {#b-p002 .ai-draft}"
     ]
 
 
 def test_underlined_and_closed_titles_are_marked_too() -> None:
-    ko = "## 1.1 안전 {#b-h001} ##\n\n준비물 {#b-h002}\n---\n\n끝 {#b-p001}\n"
+    ko = "## 안전 {#b-h001} ##\n\n준비물 {#b-h002}\n---\n\n끝 {#b-p001}\n"
 
     for start in ("", ko):
         side = insert_all(make_side("en", start), make_side("ko", ko)).side
         assert side.parsed.source.removeprefix(FRONT_EN).rstrip("\n") == (
-            "## 1.1 word {#b-h001 .ai-draft} ##\n\nword {#b-h002 .ai-draft}\n---\n\nword {#b-p001 .ai-draft}"
+            "## word {#b-h001 .ai-draft} ##\n\nword {#b-h002 .ai-draft}\n---\n\nword {#b-p001 .ai-draft}"
         )
 
 
@@ -233,7 +234,7 @@ def test_the_chapter_name_is_the_one_the_check_would_put_there() -> None:
     from app.dialect import apply_edits
     from app.templates.rules import check_template
 
-    ko = "# 1 목적 {#b-h001}\n\n# 2. 적용 범위 {#b-h002} ##\n\n책임 {#b-h003}\n===\n"
+    ko = "# 목적 {#b-h001}\n\n# 적용 범위 {#b-h002} ##\n\n책임 {#b-h003}\n===\n"
     mine, other = make_side("en", ko), make_side("ko", ko)
 
     fixes = [edit for issue in check_template(mine.parsed, RULES, lang="en", kind="SOP") if issue.code == "section_extra" for edit in issue.fix]
@@ -294,7 +295,7 @@ def test_missing_blocks_of_one_place_keep_the_order_of_the_other_language_whiche
         side = plan_insert(side, other, [translate(targets[block_id]) for block_id in batch]).side
 
     assert list(side.blocks) == list(other.blocks)
-    lists = [node for node in build_doc_tree(side.parsed)["blocks"] if node["t"] == "list"]
+    lists = [node for node in build_doc_tree(side.parsed, steps="clause")["blocks"] if node["t"] == "list"]
     assert [len(node["items"]) for node in lists] == [5]
 
 
@@ -311,7 +312,7 @@ def test_random_sources_only_change_in_the_blocks_that_were_drafted(seed: int) -
             en = mark_blocks("\n".join(lines))
         except ValueError:
             continue
-        mine, other = build_pair_side("en", en), build_pair_side("ko", ko)
+        mine, other = build_pair_side("en", en, steps="clause"), build_pair_side("ko", ko, steps="clause")
         drafts = [translate(target) for target in find_targets(mine, other).values()]
         usable = [d for d in drafts if all(check_reply(d.target.segments[n], text, "en") in {None, *SOFT_PROBLEMS} for n, text in d.texts.items())]
 
@@ -441,13 +442,13 @@ CHART = '{#b-f001%s}\n```mermaid\nflowchart TD\n    n1["%s"]\n    n2%s\n    n1 -
 def count_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """계획이 원문을 다시 해석할 때마다 하나씩."""
     parses: list[str] = []
-    real = insert.build_pair_side
+    real = check.build_pair_side
 
-    def build(lang: str, source: str) -> PairSide:
+    def build(lang: str, source: str, *, steps: StepNumbers) -> PairSide:
         parses.append(lang)
-        return real(lang, source)
+        return real(lang, source, steps=steps)
 
-    monkeypatch.setattr(insert, "build_pair_side", build)
+    monkeypatch.setattr(check, "build_pair_side", build)
     return parses
 
 

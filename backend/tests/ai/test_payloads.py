@@ -29,7 +29,7 @@ def build_payload(ko: str, en: str, *, is_retry: bool = False) -> dict:
 
 def test_the_prompt_names_exactly_the_fields_that_are_sent() -> None:
     listed = PROMPT.split("The data object has these fields:")[1].split("## How to answer")[0]
-    payload = build_payload(RICH_KO, "# 1 Purpose {#b-0001}\n", is_retry=True)
+    payload = build_payload(RICH_KO, "# Purpose {#b-0001}\n", is_retry=True)
 
     names = {name for line in listed.splitlines() if line.startswith("- ") for name in re.findall(r"`(\w+)`", line.split(":")[0])}
     assert names == set(payload)

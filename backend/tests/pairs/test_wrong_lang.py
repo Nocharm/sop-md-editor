@@ -6,7 +6,7 @@ from app.pairs import check_pairs
 from app.pairs.wrong_lang import is_wrong_lang_text
 from tests.pairs import FRONT_EN, FRONT_KO, check_bodies, list_found, make_side
 
-KO_BODY = "# 1 목적 {#b-h001}\n\n원료를 천천히 칭량한다. {#b-p001}\n\n저울을 확인한다. {#b-p002}\n"
+KO_BODY = "# 목적 {#b-h001}\n\n원료를 천천히 칭량한다. {#b-p001}\n\n저울을 확인한다. {#b-p002}\n"
 
 
 def test_the_hole_after_a_copy_edit_the_original_language_and_the_copy_warns() -> None:
@@ -88,12 +88,12 @@ def test_a_mixed_paragraph_with_a_hangul_word_on_the_english_side_warns() -> Non
 
 
 def test_header_title_and_dept_are_checked_with_the_field() -> None:
-    en = make_side("en", "").parsed.source.replace('title: "Weighing"', 'title: "원료 칭량 절차"').replace('dept: "QA"', 'dept: "품질 보증"') + "# 1 Purpose {#b-h001}\n"
-    ko = FRONT_KO.replace('title: "원료 칭량"', 'title: "Weigh the raw materials"') + "# 1 목적 {#b-h001}\n"
+    en = make_side("en", "").parsed.source.replace('title: "Weighing"', 'title: "원료 칭량 절차"').replace('dept: "QA"', 'dept: "품질 보증"') + "# Purpose {#b-h001}\n"
+    ko = FRONT_KO.replace('title: "원료 칭량"', 'title: "Weigh the raw materials"') + "# 목적 {#b-h001}\n"
     from app.pairs import build_pair_side
 
-    from_en = list_found(check_pairs(build_pair_side("en", en), build_pair_side("ko", ko)))
-    from_ko = list_found(check_pairs(build_pair_side("ko", ko), build_pair_side("en", en)))
+    from_en = list_found(check_pairs(build_pair_side("en", en, steps="clause"), build_pair_side("ko", ko, steps="clause")))
+    from_ko = list_found(check_pairs(build_pair_side("ko", ko, steps="clause"), build_pair_side("en", en, steps="clause")))
 
     assert from_en == [("pair_header_lang", "warn", {"field": "title"}), ("pair_header_lang", "warn", {"field": "dept"})]
     assert from_ko == [("pair_header_lang", "warn", {"field": "title"})]  # dept "품질보증"은 한국어 쪽에서는 맞는 언어
@@ -103,8 +103,8 @@ def test_header_copied_untranslated_warns_even_with_the_same_value() -> None:
     """사본 직후 — 영어 머리 title · dept가 한국어 그대로여도 낸다(머리에는 pair_same_text가 없다)."""
     from app.pairs import build_pair_side
 
-    en = build_pair_side("en", FRONT_KO.replace("lang: ko", "lang: en") + "# 1 Purpose {#b-h001}\n")
-    ko = build_pair_side("ko", FRONT_KO + "# 1 목적 {#b-h001}\n")
+    en = build_pair_side("en", FRONT_KO.replace("lang: ko", "lang: en") + "# Purpose {#b-h001}\n", steps="clause")
+    ko = build_pair_side("ko", FRONT_KO + "# 목적 {#b-h001}\n", steps="clause")
 
     assert list_found(check_pairs(en, ko)) == [("pair_header_lang", "warn", {"field": "title"}), ("pair_header_lang", "warn", {"field": "dept"})]
     assert list_found(check_pairs(ko, en)) == []
@@ -116,16 +116,16 @@ def test_header_with_a_name_or_code_stays_quiet_even_when_the_same() -> None:
     front_en = FRONT_EN.replace('title: "Weighing"', 'title: "SOP-QA-001 GMP"')
     front_ko = FRONT_KO.replace('title: "원료 칭량"', 'title: "SOP-QA-001 GMP"')
 
-    assert check_pairs(build_pair_side("en", front_en + "x\n"), build_pair_side("ko", front_ko + "x\n")) == []
+    assert check_pairs(build_pair_side("en", front_en + "x\n", steps="clause"), build_pair_side("ko", front_ko + "x\n", steps="clause")) == []
 
 
 def test_header_is_not_read_when_a_header_is_broken() -> None:
     from app.pairs import build_pair_side
 
     broken = "---\ntitle: [\n---\n\n본문\n"
-    en = build_pair_side("en", FRONT_EN.replace('title: "Weighing"', 'title: "칭량 절차"') + "x\n")
+    en = build_pair_side("en", FRONT_EN.replace('title: "Weighing"', 'title: "칭량 절차"') + "x\n", steps="clause")
 
-    assert [i.code for i in check_pairs(en, build_pair_side("ko", broken)) if i.code == "pair_header_lang"] == []
+    assert [i.code for i in check_pairs(en, build_pair_side("ko", broken, steps="clause")) if i.code == "pair_header_lang"] == []
 
 
 def test_a_one_letter_hangul_text_is_untranslated_only_without_latin_letters() -> None:

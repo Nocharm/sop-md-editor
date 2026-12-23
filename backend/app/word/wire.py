@@ -19,7 +19,7 @@ RESPONSE_HEAD = struct.Struct(">4sBII")  # 표지 · 상태 · 머리 JSON 길�
 RESPONSE_MAGIC = b"SMWR"
 STATUS_OK, STATUS_REJECTED, STATUS_FAILED = 0, 1, 2
 REPLY_DRAFT, REPLY_VIEW = "draft", "view"  # 부모가 바라는 답 — 초안 | 보기용 사본
-MAX_CONFIG_BYTES = 4 * 1024 * 1024  # 부모가 자식에게 보내는 설정 JSON(한도 · 파일 이름 · 아는 아이콘)
+MAX_CONFIG_BYTES = 4 * 1024 * 1024  # 부모가 자식에게 보내는 설정 JSON(한도 · 파일 이름 · 아는 아이콘 · 종류마다의 번호 규칙)
 
 MAX_BLOBS = 2048  # 그림 덩이 수 — zip 항목 수 한도(2000)와 같은 크기
 LANGS = ("ko", "en")  # 머리 칸 · 보고 줄이 가리키는 원문

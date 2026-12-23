@@ -6,8 +6,8 @@ from app.pairs.rows import build_pair_rows
 from app.pairs.verdicts import MAX_PAIR_CHARS, PairVerdict, count_checks, find_exclusion, list_check_pairs, list_suspect_issues, pick_suspect
 from tests.pairs import make_side
 
-KO = "# 1 목적 {#b-h001}\n\n원료를 30분 안에 칭량한다. {#b-p001}\n\n같은 글 {#b-p002}\n"
-EN = "# 1 Purpose {#b-h001}\n\nWeigh within 30 hours. {#b-p001}\n\n같은 글 {#b-p002}\n"
+KO = "# 목적 {#b-h001}\n\n원료를 30분 안에 칭량한다. {#b-p001}\n\n같은 글 {#b-p002}\n"
+EN = "# Purpose {#b-h001}\n\nWeigh within 30 hours. {#b-p001}\n\n같은 글 {#b-p002}\n"
 MEANING = PairVerdict(7, "meaning", "30 hours", "30분", "The time limit differs.", "기한이 다릅니다.")
 
 
@@ -98,8 +98,8 @@ def test_a_pair_with_one_side_empty_is_asked_and_one_too_long_is_not() -> None:
 
 
 def test_every_pair_that_is_not_asked_is_counted_by_its_reason() -> None:
-    ko = "# 1 목적 {#b-h001}\n\n같다 {#b-p001}\n\n초안 {#b-p002 .ai-draft}\n\n# 가 {#b-p003}\n\n한국어에만 {#b-p005}\n\n" + "가" * MAX_PAIR_CHARS + " {#b-p006}\n"
-    en = "# 1 Purpose {#b-h001}\n\n같다 {#b-p001}\n\nDraft {#b-p002}\n\nA paragraph {#b-p003}\n\nOnly English {#b-p004}\n\nlong {#b-p006}\n"
+    ko = "# 목적 {#b-h001}\n\n같다 {#b-p001}\n\n초안 {#b-p002 .ai-draft}\n\n# 가 {#b-p003}\n\n한국어에만 {#b-p005}\n\n" + "가" * MAX_PAIR_CHARS + " {#b-p006}\n"
+    en = "# Purpose {#b-h001}\n\n같다 {#b-p001}\n\nDraft {#b-p002}\n\nA paragraph {#b-p003}\n\nOnly English {#b-p004}\n\nlong {#b-p006}\n"
     en_side, ko_side = make_side("en", en), make_side("ko", ko)
 
     counts = count_checks(en_side, ko_side, list_check_pairs(en_side, ko_side), {})

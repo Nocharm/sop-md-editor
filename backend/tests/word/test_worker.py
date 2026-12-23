@@ -110,10 +110,12 @@ def test_korean_names_and_a_foreign_working_directory_reach_the_child(tmp_path: 
     monkeypatch.setenv("LANG", "C")  # 로케일이 UTF-8이 아니어도(컨테이너 기본) 한글이 깨지지 않는다
     monkeypatch.delenv("LC_ALL", raising=False)
 
-    outcome = worker.run_word_worker_sync(b"abc", file_name="한글 SOP ✓.docx", layout="ko_only", icons={"가나": "w-1"}, _target=(TARGETS, "echo_name"))
+    outcome = worker.run_word_worker_sync(
+        b"abc", file_name="한글 SOP ✓.docx", layout="ko_only", icons={"가나": "w-1"}, steps={"SOP": "plain"}, _target=(TARGETS, "echo_name")
+    )
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
-    assert outcome.value.counts == ((f"한글 SOP ✓.docx|ko_only|{['가나']}|3", 1),)  # type: ignore[union-attr]
+    assert outcome.value.counts == ((f"한글 SOP ✓.docx|ko_only|{['가나']}|{({'SOP': 'plain'})}|3", 1),)  # type: ignore[union-attr]
 
 
 def test_children_at_the_same_time_each_answer_their_own_request() -> None:
@@ -122,7 +124,7 @@ def test_children_at_the_same_time_each_answer_their_own_request() -> None:
         return outcome.value.counts[0][0]  # type: ignore[no-any-return]
 
     with ThreadPoolExecutor(6) as threads:
-        assert list(threads.map(ask, range(12))) == [f"문서 {number}|ko_only|[]|{200_000 + number}" for number in range(12)]
+        assert list(threads.map(ask, range(12))) == [f"문서 {number}|ko_only|[]|{{}}|{200_000 + number}" for number in range(12)]
 
 
 def test_async_wrapper_runs_in_a_thread() -> None:

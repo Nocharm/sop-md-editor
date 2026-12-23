@@ -30,9 +30,10 @@ REPORTS = {
         ("step_head_dropped", "en", "b-0019", "Activity | Description", 1), ("step_head_dropped", "ko", "b-0019", "단위 업무 | 세부 업무 내용", 1),
         ("step_head_dropped", "en", "b-0033", "Activity | Description", 1), ("step_head_dropped", "ko", "b-0033", "단위 업무 | 세부 업무 내용", 1),
         ("copied_to_both", "", "", COVER_TEXT, 1), ("toc_dropped", "", "", "1. 목적 2", 6), ("header_footer_dropped", "", "", "Standard Operating Procedure SOP-QA-7001 Ver. 31.0", 2),
+        ("number_added", "", "", "Appendix 1. 장비 사양", 2),
     ],
     "SHAPE_2_auto_number_interleaved": [
-        ("pair_check", "ko", "b-0020", "3.2 점검", 1), ("copied_to_both", "", "", COVER_TEXT, 5), ("number_restyled", "", "", "1) · 2) · 3)", 3),  # 칸마다 "로터 Rotor"인 표를 가른 것은 짐작이다
+        ("pair_check", "ko", "b-0020", "3.2 점검", 1), ("copied_to_both", "", "", COVER_TEXT, 5), ("number_restyled", "", "", "1) → 3.1.1.1.1", 3),  # 칸마다 "로터 Rotor"인 표를 가른 것은 짐작이다
     ],
     "SHAPE_3_ko_en_two_columns": [
         ("copied_to_both", "", "", "용어 Term 뜻 Definition 영점 Zero 표시가 0인 상태 The display shows 0", 1), ("head_line_dropped", "", "", "SOP-QA-7003 저울 사용 / Balance use", 1),
@@ -46,10 +47,10 @@ REPORTS = {
     "SHAPE_5_format_traps": [
         ("value_not_clause", "ko", "b-0012", "2.5 mL 보다 적게 남은 시료를 고른다.", 1), ("value_not_clause", "ko", "b-0013", "0.5 M 염화칼륨 용액은 전극 보관에 쓴다.", 1),
         ("nested_table_moved", "ko", "b-0022", "단계 | 내용 | 기준", 1), ("letter_list_plain", "ko", "b-0028", "a.", 2), ("hidden_dropped", "", "", "보이지 않는 글", 8),
-        ("tracked_accepted", "", "", "", 2),
+        ("tracked_accepted", "", "", "", 2), ("number_restyled", "", "", "1. → 1.1", 2),
     ],
     "SHAPE_6_page_frame": [("head_line_dropped", "", "", "SOP-QA-7006 틀 표 문서", 1)],
-    "SHAPE_7_appendix_auto_numbers": [],
+    "SHAPE_7_appendix_auto_numbers": [("number_restyled", "", "", "1. → 3.1", 1), ("number_added", "", "", "Appendix 1. 장비 사양 (Equipment Specification)", 1)],
 }
 
 
@@ -100,7 +101,7 @@ def _fraction(over: str, under: str) -> str:
         (f.tracked_paragraph(f.run("노즐을 ") + f.inserted("매일") + f.deleted("매주") + f.run(" 닦는다.")), "노즐을 매일 닦는다.", ["tracked_accepted"]),
         (para("성명: ", f.run("            ", '<w:u w:val="single"/>'), " (서명)"), "성명: \\_\\_\\_\\_ (서명)", ["format_dropped"]),
         (para("온도 ", _fraction("1", "2"), " 배, ", _fraction("a+b", "c")), "온도 1/2 배, 〔a+b/c〕", ["equation_plain"] * 2),
-        (f.numbered("목적", CLAUSE) + f.numbered("준비", CLAUSE, 1) + f.numbered("장갑", PAREN), "# 1 목적\n\n## 1.1 준비\n\n1. 장갑", ["number_restyled"]),
+        (f.numbered("목적", CLAUSE) + f.numbered("준비", CLAUSE, 1) + f.numbered("장갑", PAREN), "# 목적\n\n## 준비\n\n1. 장갑", ["number_restyled"]),
     ],
     ids=["scripts", "script without a unicode form", "symbols", "checkboxes", "checkbox chars", "unknown symbol", "hidden", "hidden picture", "strike beside a double strike turned off", "tracked", "blank to fill in", "fractions", "auto numbers"],
 )

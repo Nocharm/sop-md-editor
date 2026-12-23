@@ -632,7 +632,7 @@ async function tourStart() {
   [story.blankDocId, story.blankRevId] = /documents\/(\d+)\/revisions\/(\d+)/.exec(page.url()).slice(1).map(Number);
   await byId(page, "editor-source").waitFor();
   await byId(page, "preview-pane").getByText("절차").first().waitFor();
-  await shoot(page, "start-skeleton", { marks: [findLine(page, "문서 번호"), findLine(page, "# 1 목적")], part: [byId(page, "editor-source")] });
+  await shoot(page, "start-skeleton", { marks: [findLine(page, "문서 번호"), findLine(page, "# 목적")], part: [byId(page, "editor-source")] });
 
   // Word에서
   await page.goto(BASE_URL + "/");
@@ -680,11 +680,11 @@ async function tourCompare() {
   await byId(page, "editor-side-original").click();
   await byId(page, "original-frame").waitFor();
   await waitAttribute(page, "original-pane", "aria-busy", "false");
-  await putCursor(page, "5.1.2 필터 설치", "Home");
-  await showLine(page, "5.1.1 장비 상태 확인", 60);
+  await putCursor(page, "### 필터 설치", "Home");
+  await showLine(page, "### 장비 상태 확인", 60);
   await page.waitForTimeout(1200); // 원래 Word가 커서를 따라간다
   const picked = page.frameLocator('[data-testid="original-frame"]').locator(".original-picked").first();
-  await shoot(page, "compare", { marks: [byId(page, "editor-side-original"), findLine(page, "5.1.2 필터 설치"), picked], part: [byId(page, "editor-side-original"), byId(page, "editor-source"), byId(page, "original-frame")] });
+  await shoot(page, "compare", { marks: [byId(page, "editor-side-original"), findLine(page, "### 필터 설치"), picked], part: [byId(page, "editor-side-original"), byId(page, "editor-source"), byId(page, "original-frame")] });
   await byId(page, "import-check-toggle").click();
   await byId(page, "import-check-list").waitFor();
   const items = page.locator('[data-testid^="import-check-mark-"]');
@@ -698,7 +698,9 @@ async function tourCompare() {
   await byId(page, "imported-chip").waitFor({ state: "detached" });
 }
 
-const NEW_CLAUSE = ["", "", "### 5.3.1 세척액 순환", "", "1. 배출 밸브에 잠금 표지를 건다.", "2. 세척액을 20분 동안 순환한다.", "3. 배출 밸브를 열어 세척액을 뺀다.", "", "### 5.3.4 헹굼 판정", "", "헹굼수가 표 2의 기준에 들 때까지 헹군다."].join("\n");
+const NEW_SECTION = /^## 세척(?!액)/; // 새 조항의 줄 — 그 아래 "### 세척액 순환"이 아니라
+const NEW_SECTION_EN = /^## Cleaning/;
+const NEW_CLAUSE = ["", "", "### 세척액 순환", "", "1. 배출 밸브에 잠금 표지를 건다.", "2. 세척액을 20분 동안 순환한다.", "3. 배출 밸브를 열어 세척액을 뺀다.", "", "### 헹굼 판정", "", "헹굼수가 표 2의 기준에 들 때까지 헹군다."].join("\n");
 const NEW_TABLE = [["항목", "기준", "기록"], ["전도도", "1.3 μS/cm 이하", "FRM-00075"], ["TOC", "500 ppb 이하", ""]];
 
 async function tourWrite() {
@@ -711,7 +713,7 @@ async function tourWrite() {
   // 새 조항
   await putCursor(page, "시간과 이름을 적는다");
   await byId(page, "insert-heading").selectOption("2");
-  await page.keyboard.type("5.3 세척");
+  await page.keyboard.type("세척");
   await page.keyboard.press("End");
   await pasteText(page, NEW_CLAUSE);
   await waitSaved(page);
@@ -770,15 +772,23 @@ async function tourWrite() {
   for (let step = 0; step < 3; step += 1) await page.keyboard.press("Backspace");
   await waitSaved(page);
 
-  // 검사 알약 → 번호 다시 매기기
-  await showLine(page, "## 5.3 세척", 6);
-  await openChecks(page);
-  await shoot(page, "write-check", { marks: [byId(page, "check-pill"), findCheck(page, "순서가 맞지 않는 번호"), byId(page, "renumber-run")], part: [byId(page, "renumber-run"), byId(page, "check-panel"), byId(page, "check-pill")] });
-  await page.keyboard.press("Escape");
-  await byId(page, "renumber-run").click();
+  // 검사 알약 — 번호를 직접 쓰면 알려 주고 한 번에 지운다(번호는 앱이 센다)
+  for (const [title, number] of [["### 세척액 순환", "5.3.1 "], ["### 헹굼 판정", "5.3.2 "]]) {
+    await putCursor(page, title, "Home");
+    for (let step = 0; step < 4; step += 1) await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(number);
+  }
   await waitSaved(page);
+  await showLine(page, NEW_SECTION, 6);
+  await openChecks(page);
+  const typed = findCheck(page, "직접 쓴 번호");
+  const fix = byId(page, (await typed.getAttribute("data-testid")).replace("check-item-", "check-fix-"));
+  await shoot(page, "write-check", { marks: [byId(page, "check-pill"), typed, fix], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
+  await fix.click();
+  await waitSaved(page);
+  await page.keyboard.press("Escape");
   await putCursor(page, "세척액을 20분 동안", "Home");
-  await showLine(page, "## 5.3 세척", 6);
+  await showLine(page, NEW_SECTION, 6);
   await shoot(page, "write", { marks: [findLine(page, "세척액을 20분 동안"), byId(page, "preview-pane").getByText("세척액을 20분 동안").first(), byId(page, "insert-toolbar")], part: [byId(page, "insert-toolbar"), byId(page, "editor-source"), byId(page, "preview-pane")], pad: { bottom: -70 } });
 }
 
@@ -861,7 +871,7 @@ async function waitAiRun(page) {
 async function tourLangs() {
   const page = await openAs(AUTHOR);
   await openEditor(page);
-  await showLine(page, "5.1.2 필터 설치", 120);
+  await showLine(page, "### 필터 설치", 120);
   await putCursor(page, "20분 안에 설치한다");
   await waitCalm(page);
   await page.keyboard.press("Alt+KeyL");
@@ -895,7 +905,7 @@ async function tourLangs() {
 async function tourAi() {
   const page = await openAs(AUTHOR);
   await openPairs(page);
-  const first = await findPairRow(page, "5.3 세척");
+  const first = await findPairRow(page, /5\.3\s*세척(?!액)/); // 번호는 앱이 센 것이라 제목과 따로 그린다
   await showPairRow(page, first, 240);
   await shoot(page, "ai-make", { marks: [byId(page, "pairs-ai-draft-en"), byId(page, "pairs-missing-" + first + "-en"), byId(page, "pairs-make-" + first)], part: [byId(page, "pairs-ai"), byId(page, "pairs-row-" + (first + 2))] });
   await byId(page, "pairs-ai-draft-en").click();
@@ -1034,16 +1044,16 @@ async function tourReview() {
   const suggestion = threads.find((thread) => thread.kind === "suggestion").id;
   const comment = threads.find((thread) => thread.kind === "comment").id;
   await openEditor(page);
-  await showLine(page, "## 5.3 세척", 6);
+  await showLine(page, NEW_SECTION, 6);
   await byId(page, "editor-side-threads").click();
   await byId(page, "review-card-" + suggestion).click();
   await page.waitForTimeout(500);
-  await showLine(page, "## 5.3 세척", 6);
+  await showLine(page, NEW_SECTION, 6);
   await shoot(page, "review-author", { marks: [byId(page, "review-card-" + suggestion), byId(page, "review-action-accept-" + suggestion), findLine(page, "세척액을 20분 동안")], part: [byId(page, "editor-source"), byId(page, "review-panel")] });
   await byId(page, "review-action-accept-" + suggestion).click();
   await waitAttribute(page, "review-card-" + suggestion, "data-state", "accepted");
   await waitCalm(page);
-  await showLine(page, "## 5.3 세척", 6);
+  await showLine(page, NEW_SECTION, 6);
   await shoot(page, "review-accepted", { marks: [findLine(page, "80 ℃ 세척액을"), byId(page, "review-action-unaccept-" + suggestion)], part: [byId(page, "editor-source"), byId(page, "review-panel")] });
 
   // 의견은 글로 고치고 "반영 완료"
@@ -1057,13 +1067,13 @@ async function tourReview() {
 
   // 영어에는 "함께 수정할 항목"이 열린다
   await openEditor(page, story.revId, "en");
-  await showLine(page, "## 5.3 Cleaning", 6);
+  await showLine(page, NEW_SECTION_EN, 6);
   await byId(page, "editor-side-threads").click();
   const follow = page.locator('article[data-kind="follow_up"]', { hasText: "80 ℃" }).first();
   await follow.waitFor();
   await follow.click();
   await page.waitForTimeout(500);
-  await showLine(page, "## 5.3 Cleaning", 6);
+  await showLine(page, NEW_SECTION_EN, 6);
   await shoot(page, "review-follow", { marks: [follow, findLine(page, "Circulate the cleaning solution for")], part: [byId(page, "editor-source"), byId(page, "review-panel")] });
 }
 
@@ -1127,7 +1137,7 @@ async function tourFreeze() {
   assert(outcome === "frozen", "the freeze ended " + outcome + ": " + (await byId(page, "freeze-blocked").allInnerTexts()).join(" "));
   await byId(page, "editor-source").waitFor();
   await waitAttribute(page, "editor-save-status", "data-state", "readonly");
-  await showLine(page, "## 5.3 세척", 6);
+  await showLine(page, NEW_SECTION, 6);
   await shoot(page, "frozen", { marks: [byId(page, "revision-state"), byId(page, "pdf-download"), byId(page, "revision-action-publish")], part: [byId(page, "editor-header"), byId(page, "editor-readonly-reason")] });
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), byId(page, "pdf-download").click()]);
   extras.pdfName = download.suggestedFilename();
@@ -1148,7 +1158,7 @@ async function tourPublish() {
   await byId(page, "published-banner").waitFor();
   await waitAttribute(page, "revision-state", "data-state", "published");
   await byId(page, "editor-source").waitFor();
-  await showLine(page, "## 5.3 세척", 6);
+  await showLine(page, NEW_SECTION, 6);
   await shoot(page, "published", { marks: [byId(page, "published-banner"), byId(page, "revision-action-open_next")], part: [byId(page, "editor-header"), byId(page, "published-banner")] });
   await byId(page, "history-toggle").click();
   await byId(page, "history-panel").waitFor();

@@ -59,7 +59,7 @@ def _run(config: dict[str, object], limits: WordLimits, data: bytes, reply: "_Re
         else:
             reply.send(wire.STATUS_OK, wire.encode_view(view), [view])
         return
-    draft = target(data, limits, file_name=config["file_name"], layout=config["layout"], icons=config["icons"])
+    draft = target(data, limits, file_name=config["file_name"], layout=config["layout"], icons=config["icons"], steps=config["steps"])
     meta, blobs = wire.encode_draft(draft)
     max_meta = int(config["max_meta_bytes"])  # type: ignore[call-overload]
     if len(meta) > max_meta:

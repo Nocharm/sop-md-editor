@@ -1,4 +1,4 @@
-"""미리보기 · 번호 다시 매기기 · 표 격자 API — 저장하지 않는다. 읽을 수 있는 누구나(로그인), 모든 글 위치는 요청 글 기준 UTF-16."""
+"""미리보기 · 표 격자 API — 저장하지 않는다. 읽을 수 있는 누구나(로그인), 모든 글 위치는 요청 글 기준 UTF-16."""
 
 from typing import Annotated, Literal
 
@@ -28,7 +28,6 @@ from app.documents.models import Lang
 from app.documents.schemas import TextEditOut
 from app.errors import raise_rule
 from app.ids import PathId
-from app.templates.numbering import renumber_clauses
 from app.text_input import MAX_SOURCE_CHARS, StoredText
 
 router = APIRouter(prefix="/api", tags=["checks"])
@@ -64,14 +63,31 @@ class PreviewIn(BaseModel):
     source: Annotated[StoredText, Field(max_length=MAX_SOURCE_CHARS)]
 
 
+class NumberOut(BaseModel):
+    """번호가 붙는 줄 하나 — 원문에는 번호가 없어 편집기가 이것을 그린다."""
+
+    line: int
+    label: str  # "5.3.1"
+    depth: int
+    kind: Literal["heading", "step"]
+
+
+class TargetOut(BaseModel):
+    """문서 안 링크가 가리킬 수 있는 곳 하나."""
+
+    id: str
+    kind: Literal["heading", "step", "table", "figure", "flowchart"]
+    label: str  # 조항 번호, 없으면 ""
+    text: str
+    line: int
+
+
 class PreviewOut(BaseModel):
     html: str
     checks: list[IssueOut]
     blocks: list[BlockOut]
-
-
-class RenumberOut(BaseModel):
-    edits: list[TextEditOut]
+    numbers: list[NumberOut]
+    targets: list[TargetOut]
 
 
 class GridCellOut(BaseModel):
@@ -126,14 +142,6 @@ async def create_preview(
     return await run_in_threadpool(build_preview_out, body.source, ctx)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
 
 
-@router.post("/revisions/{revision_id}/renumber", response_model=RenumberOut)
-async def create_renumber_edits(
-    revision_id: PathId, body: PreviewIn, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
-) -> RenumberOut:
-    await documents.load_revision(session, revision_id)
-    return RenumberOut(edits=await run_in_threadpool(_build_renumber_edits, body.source))
-
-
 @router.post("/dialect/tables/parse", response_model=ParseTableOut)
 async def parse_table(body: ParseTableIn, _: str = Depends(get_current_user)) -> ParseTableOut:
     """최상위 표 하나(앞의 표지 줄은 된다)를 격자로 — 표가 아니거나 표 밖 글 · 머리 칸 · 인용 · 목록 · 상자 안 표 · 들여쓴 표면 422 not_a_table.
@@ -149,11 +157,6 @@ async def format_tables(body: FormatTablesIn, _: str = Depends(get_current_user)
     if total > MAX_SOURCE_CHARS:
         raise_rule(422, "grid_invalid", reason="the cell text is over the source limit")
     return FormatTablesOut(markdown=await run_in_threadpool(_build_format_markdown, body.grids))
-
-
-def _build_renumber_edits(source: str) -> list[TextEditOut]:
-    parsed = parse_document(source)
-    return _convert_edits(parsed.source, renumber_clauses(parsed))
 
 
 def _build_parse_table_out(markdown: str) -> ParseTableOut:
@@ -202,6 +205,8 @@ def build_preview_out(source: str, ctx: SourceContext) -> PreviewOut:
         html=result.html,
         checks=build_issue_outs(result.issues, result.source),
         blocks=[BlockOut(id=b.id, kind=b.kind, line_start=b.line_start, line_end=b.line_end) for b in result.blocks],
+        numbers=[NumberOut(line=n.line, label=n.label, depth=n.depth, kind=n.kind) for n in result.numbers],
+        targets=[TargetOut(id=t.id, kind=t.kind, label=t.label, text=t.text, line=t.line) for t in result.targets],
     )
 
 

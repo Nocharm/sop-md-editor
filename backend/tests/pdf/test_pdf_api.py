@@ -30,7 +30,7 @@ def make_two_language_draft(client: TestClient, ko_body: str = "원료 칭량\n"
 
 def test_pdf_draft_header_and_watermark(client: TestClient) -> None:
     ids = post_doc(client, "qa.member")
-    save_and_read(client, ids, FRONT + "# 1 목적\n\n원료 칭량 절차를 정한다.\n")
+    save_and_read(client, ids, FRONT + "# 목적\n\n원료 칭량 절차를 정한다.\n")
 
     r = get_pdf(client, ids.revision_id)
 

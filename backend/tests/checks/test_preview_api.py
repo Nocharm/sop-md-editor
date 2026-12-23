@@ -1,4 +1,4 @@
-"""Preview, renumber and table grid API tests — nothing is saved, every position is UTF-16."""
+"""Preview and table grid API tests — nothing is saved, every position is UTF-16."""
 
 import time
 from typing import Any
@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.checks import post_json, post_preview
-from tests.documents import SRC, DocIds, apply_utf16_edits, as_user, post_doc
+from tests.documents import DocIds, apply_utf16_edits, as_user, post_doc
 from tests.media import post_icon
 from tests.synthetic import build_long_source
 
@@ -29,7 +29,7 @@ def format_tables(client: TestClient, grids: list[dict[str, Any]]) -> Any:  # no
 def test_preview_api(client: TestClient) -> None:
     ids = new_revision(client)
 
-    response = post_preview(client, ids, "# 1 목적 {#b-aaaa}\n\n본문 <b>x</b> {#b-bbbb}\n")
+    response = post_preview(client, ids, "# 목적 {#b-aaaa}\n\n본문 <b>x</b> {#b-bbbb}\n")
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -100,25 +100,95 @@ def test_preview_long_document_fast(client: TestClient) -> None:
     assert len(response.json()["blocks"]) > 100
 
 
-def test_renumber_api_utf16(client: TestClient) -> None:
+NUMBERED = """앞 문단 {#b-p000}
+
+# 절차 {#b-h001}
+
+## 세척 {#b-h002}
+
+표 1. 조건 {#b-p001}
+
+{#b-t001}
+| 온도 | 시간 |
+|---|---|
+| 60 ℃ | 30분 |
+
+1. 밸브를 연다. {#b-p002}
+
+   ::: why
+   압력을 낮춘다. {#b-p003}
+   :::
+
+   1. 천천히 연다. {#b-p004}
+2. ![밸브](asset:a-abcd1234) {#b-g001}
+
+{#b-t002}
+| 가 | 나 |
+|---|---|
+| 1 | 2 |
+
+![배치도](asset:a-abcd1234) {#b-g002}
+
+{#b-f001}
+```mermaid
+flowchart TD
+    n1["시작"]
+    n2["끝"]
+    n1 --> n2
+```
+
+표지 없는 새 제목
+---
+"""
+
+
+def test_the_preview_says_every_number_and_every_place_a_link_can_point_to(client: TestClient) -> None:
     ids = new_revision(client)
-    source = "😀 앞 문단\n\n# 3 목적\n\n## 3.5 범위\n"
 
-    response = post_json(client, f"/api/revisions/{ids.revision_id}/renumber", {"lang": "ko", "source": source})
+    body = post_preview(client, ids, NUMBERED).json()
 
-    assert response.status_code == 200, response.text
-    edits = response.json()["edits"]
-    assert edits and all(set(edit) == {"start", "end", "text"} for edit in edits)
-    assert edits[0]["start"] == len("😀 앞 문단\n\n# ".encode("utf-16-le")) // 2  # 이모지는 UTF-16으로 둘
-    assert apply_utf16_edits(source, edits) == "😀 앞 문단\n\n# 1 목적\n\n## 1.1 범위\n"
+    assert body["numbers"] == [
+        {"line": 2, "label": "1", "depth": 1, "kind": "heading"},
+        {"line": 4, "label": "1.1", "depth": 2, "kind": "heading"},
+        {"line": 13, "label": "1.1.1", "depth": 3, "kind": "step"},
+        {"line": 19, "label": "1.1.1.1", "depth": 4, "kind": "step"},
+        {"line": 20, "label": "1.1.2", "depth": 3, "kind": "step"},
+        {"line": 37, "label": "1.2", "depth": 2, "kind": "heading"},
+    ]
+    assert body["targets"] == [
+        {"id": "b-h001", "kind": "heading", "label": "1", "text": "절차", "line": 2},
+        {"id": "b-h002", "kind": "heading", "label": "1.1", "text": "세척", "line": 4},
+        {"id": "b-t001", "kind": "table", "label": "", "text": "표 1. 조건", "line": 9},
+        {"id": "b-p002", "kind": "step", "label": "1.1.1", "text": "밸브를 연다.", "line": 13},
+        {"id": "b-p004", "kind": "step", "label": "1.1.1.1", "text": "천천히 연다.", "line": 19},
+        {"id": "b-g001", "kind": "step", "label": "1.1.2", "text": "밸브", "line": 20},
+        {"id": "b-t002", "kind": "table", "label": "", "text": "가 · 나", "line": 23},
+        {"id": "b-g002", "kind": "figure", "label": "", "text": "배치도", "line": 27},
+        {"id": "b-f001", "kind": "flowchart", "label": "", "text": "시작 · 끝", "line": 30},
+    ]
 
 
-def test_renumber_api_nothing_to_do(client: TestClient) -> None:
+def test_the_text_of_a_target_is_one_short_line(client: TestClient) -> None:
     ids = new_revision(client)
 
-    response = post_json(client, f"/api/revisions/{ids.revision_id}/renumber", {"lang": "ko", "source": SRC})
+    [target] = post_preview(client, ids, f"1. {'가나 ' * 60}\n   둘째 줄 {{#b-p001}}\n").json()["targets"]
 
-    assert (response.status_code, response.json()) == (200, {"edits": []})
+    assert len(target["text"]) == 80 and target["text"].endswith("…") and "\n" not in target["text"]
+
+
+def test_the_rules_of_the_revision_say_how_steps_are_numbered(client: TestClient, sysadmin: None) -> None:
+    ids = new_revision(client)
+    rules = client.get("/api/templates/SOP", headers=as_user("qa.member")).json()
+    plain = {**rules["rules"], "numbering": {"severity": "warn", "steps": "plain"}}
+    created = client.post("/api/admin/templates/SOP/versions", headers=as_user("dev.admin"), json={"rules": plain, "skeleton": rules["skeleton"]})
+    later = new_revision(client)
+
+    old, new = (post_preview(client, revision, "# 절차\n\n1. 켠다. {#b-p001}\n").json() for revision in (ids, later))
+    client.post("/api/admin/templates/SOP/versions", headers=as_user("dev.admin"), json={"rules": rules["rules"], "skeleton": rules["skeleton"]})
+
+    assert created.status_code == 201, created.text
+    assert [number["label"] for number in old["numbers"]] == ["1", "1.1"] and ">1.1</span>" in old["html"]  # the revision keeps the rules it was opened with
+    assert [number["label"] for number in new["numbers"]] == ["1"] and "<ol data-depth" in new["html"] and new["targets"] == []  # a plain 1 is not a clause a link can name
 
 
 def test_tables_api_round_trip(client: TestClient) -> None:

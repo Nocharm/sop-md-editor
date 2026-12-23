@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from typing import Any, get_args
 
 from app.dialect import Issue, ParsedDocument, RuleSeverity, TextEdit
-from app.templates.numbering import check_numbering, read_clause_number
+from app.dialect.numbers import StepNumbers
+from app.templates.numbering import check_numbering, split_typed_number
 
 LANGS = ("en", "ko")
 MAX_GUIDE_CHARS = 200  # 장 안내 글 — 빈 장에 흐리게 보이는 한두 문장
@@ -39,6 +40,7 @@ class RuleSet:
     sections: tuple[SectionRule, ...]
     sections_severity: RuleSeverity
     numbering_severity: RuleSeverity
+    numbering_steps: StepNumbers  # 번호 목록이 조항 번호를 잇는지(S10) — 나무를 만드는 곳마다 이것을 넘긴다
 
 
 def parse_rules(raw: Mapping[str, Any]) -> RuleSet:
@@ -72,13 +74,15 @@ def parse_rules(raw: Mapping[str, Any]) -> RuleSet:
         if not isinstance(item.get("required"), bool):
             raise RuleError(f"{path}.required", "must be true or false")
         rules.append(SectionRule(key, {lang: names[lang] for lang in LANGS}, item["required"], _read_guide(item, path)))
+    numbering = _read_object(raw, "numbering")
     return RuleSet(
         kind=kind,
         front_matter_required=tuple(required),
         front_matter_severity=_read_severity(front_matter, "front_matter"),
         sections=tuple(rules),
         sections_severity=_read_severity(sections, "sections"),
-        numbering_severity=_read_severity(_read_object(raw, "numbering"), "numbering"),
+        numbering_severity=_read_severity(numbering, "numbering"),
+        numbering_steps=_read_steps(numbering),
     )
 
 
@@ -120,6 +124,14 @@ def _read_guide(item: Mapping[str, Any], path: str) -> dict[str, str]:
     return {lang: text.strip() for lang, text in guide.items() if text.strip()}
 
 
+def _read_steps(numbering: Mapping[str, Any]) -> StepNumbers:
+    """번호 목록의 번호 — 없으면 조항 번호를 잇는다."""
+    value = numbering.get("steps", "clause")
+    if value not in get_args(StepNumbers):
+        raise RuleError("numbering.steps", "must be clause or plain")
+    return value
+
+
 def _read_severity(section: Mapping[str, Any], path: str) -> RuleSeverity:
     value = section.get("severity")
     if value not in get_args(RuleSeverity):
@@ -158,16 +170,15 @@ def find_section_name(rules: RuleSet, name: str, lang: str) -> str | None:
     return rule.names[lang] if rule is not None else None
 
 
-def _build_rename_fix(parsed: ParsedDocument, line: int, content: str, number: tuple[Any, ...] | None, new_name: str) -> tuple[TextEdit, ...]:
-    """제목 줄에서 장 이름 글자만 바꾸는 고침 — 표지 · 번호 · 앞 `#`은 그대로. 이름을 줄에서 그대로 못 찾으면(여러 줄 setext 제목 · 줄 끝 `#`만 다른 꼴 …) 고침을 달지 않는다."""
+def _build_rename_fix(parsed: ParsedDocument, line: int, content: str, rest: str, new_name: str) -> tuple[TextEdit, ...]:
+    """제목 줄에서 장 이름 글자만 바꾸는 고침 — 표지 · 앞 `#`과 사람이 적은 번호는 그대로(rest는 content에서 번호를 뗀 글). 이름을 줄에서 그대로 못 찾으면(여러 줄 setext 제목 ·
+    줄 끝 `#`만 다른 꼴 …) 고침을 달지 않는다."""
     text = parsed.lines[line]
     start = text.find(content)
     if start < 0:
         return ()
-    offset = number[2] if number else 0
-    rest = content[offset:]
     name = rest.strip()
-    begin = start + offset + len(rest) - len(rest.lstrip())
+    begin = start + len(content) - len(rest.lstrip())
     if not name or text[begin : begin + len(name)] != name:
         return ()
     base = parsed.line_starts[line] + begin
@@ -211,9 +222,9 @@ def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[I
     for index, token in enumerate(tokens):
         if token.type != "heading_open" or token.tag != "h1" or not token.map:
             continue
-        name = tokens[index + 1].content
-        number = read_clause_number(name)
-        name = name[number[2] :].strip() if number else name.strip()
+        content = tokens[index + 1].content
+        rest = split_typed_number(content, 1)[1]
+        name = rest.strip()
         position = order.get(_fold_name(name))
         if position is None and english.get(_fold_name(name), -1) not in found:  # 국문 이름의 장이 이미 있으면 영어 이름은 남은 사본이다
             position = english.get(_fold_name(name))
@@ -222,7 +233,7 @@ def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[I
             position = both
         if position is None:
             renamed = (foreign.get(_fold_name(name)) or (None if both is None else rules.sections[both])) if lang in LANGS else None
-            fix = _build_rename_fix(parsed, token.map[0], tokens[index + 1].content, number, renamed.names[lang]) if renamed else ()
+            fix = _build_rename_fix(parsed, token.map[0], content, rest, renamed.names[lang]) if renamed else ()
             issues.append(Issue("section_extra", "warn", token.map[0], {"name": name}, None, fix))
             continue
         found.add(position)

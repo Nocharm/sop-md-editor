@@ -33,7 +33,7 @@ from tests.documents import (
 from tests.pdf import freeze_revision, read_pdf_pages, read_pdf_text
 
 _DOC_NUMBERS = itertools.count(1)
-FM_REV_3 = '---\ndoc_no: "SOP-QA-001"\ntitle: "칭량"\ntype: SOP\nlang: ko\nrev: "3"\n---\n\n# 1 목적\n'
+FM_REV_3 = '---\ndoc_no: "SOP-QA-001"\ntitle: "칭량"\ntype: SOP\nlang: ko\nrev: "3"\n---\n\n# 목적\n'
 
 
 def make_doc_no() -> str:
@@ -45,8 +45,8 @@ def build_clean_source(doc_no: str, *, rev: str = "1", body: str = "칭량은 ±
     """SOP 기본 규칙(장 넷 · 머리 칸 · 번호)을 모두 지키는 원문 — 막는 검사가 없다."""
     return (
         f'---\ndoc_no: "{doc_no}"\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: "{rev}"\ndept: ""\n---\n\n'
-        "# 1 목적\n\n원료 칭량 절차를 정한다.\n\n# 2 적용 범위\n\n원료 칭량에 적용한다.\n\n"
-        "# 3 책임\n\n품질 담당자가 확인한다.\n\n# 4 절차\n\n" + body
+        "# 목적\n\n원료 칭량 절차를 정한다.\n\n# 적용 범위\n\n원료 칭량에 적용한다.\n\n"
+        "# 책임\n\n품질 담당자가 확인한다.\n\n# 절차\n\n" + body
     )
 
 
@@ -104,8 +104,8 @@ def freeze_and_publish(client: TestClient, ids: DocIds) -> None:
 
 def test_freeze_blocked_lists_issues(client: TestClient) -> None:
     ids = post_doc(client, "qa.member")
-    source = build_clean_source(make_doc_no(), rev="").replace("# 2 적용 범위\n\n원료 칭량에 적용한다.\n\n", "")
-    save_and_read(client, ids, source + "\n# 5 기타\n\n덧붙인 장.\n")
+    source = build_clean_source(make_doc_no(), rev="").replace("# 적용 범위\n\n원료 칭량에 적용한다.\n\n", "")
+    save_and_read(client, ids, source + "\n# 기타\n\n덧붙인 장.\n")
 
     r = post_freeze(client, ids.revision_id, "qa.member")
 

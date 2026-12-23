@@ -31,11 +31,11 @@ TABLE_FENCE_SRC = (
 
 
 def test_parse_reads_trailing_markers() -> None:
-    p = parse_document("## 6.2 원료 칭량 {#b-x7k2}\n\n칭량은 ±0.5% 이내로 한다. {#b-q81m}\n")
+    p = parse_document("## 원료 칭량 {#b-x7k2}\n\n칭량은 ±0.5% 이내로 한다. {#b-q81m}\n")
 
     assert [(b.kind, b.id, b.line_start) for b in p.blocks] == [("heading", "b-x7k2", 0), ("paragraph", "b-q81m", 2)]
-    assert build_doc_tree(p)["blocks"][0]["c"] == [{"t": "text", "v": "6.2 원료 칭량"}]
-    assert p.blocks[0].marker == (len("## 6.2 원료 칭량"), len("## 6.2 원료 칭량 {#b-x7k2}"))
+    assert build_doc_tree(p, steps="clause")["blocks"][0]["c"] == [{"t": "text", "v": "원료 칭량"}]
+    assert p.blocks[0].marker == (len("## 원료 칭량"), len("## 원료 칭량 {#b-x7k2}"))
     assert p.strays == ()
 
 
@@ -49,7 +49,7 @@ def test_parse_reads_marker_line_before_table_and_fence() -> None:
 
 
 def test_parse_keeps_line_marker_text_out_of_the_tree() -> None:
-    tree = build_doc_tree(parse_document(TABLE_FENCE_SRC))
+    tree = build_doc_tree(parse_document(TABLE_FENCE_SRC), steps="clause")
 
     assert "{#b-" not in str(tree)
     assert tree["blocks"][1]["items"][0]["blocks"][1] == {  # 상자가 없어 못 그린 흐름도 — 원문(v)만 있고 그림 칸은 비어 있다
@@ -60,7 +60,7 @@ def test_parse_reads_setext_heading_and_atx_closing_sequence() -> None:
     p = parse_document("제목 {#b-set1}\n=====\n\n## 닫힘 {#b-atx1} ##\n")
 
     assert [(b.kind, b.id, b.line_start, b.line_end) for b in p.blocks] == [("heading", "b-set1", 0, 2), ("heading", "b-atx1", 3, 4)]
-    assert [b["c"] for b in build_doc_tree(p)["blocks"]] == [[{"t": "text", "v": "제목"}], [{"t": "text", "v": "닫힘"}]]
+    assert [b["c"] for b in build_doc_tree(p, steps="clause")["blocks"]] == [[{"t": "text", "v": "제목"}], [{"t": "text", "v": "닫힘"}]]
 
 
 def test_parse_finds_strays() -> None:
@@ -70,14 +70,14 @@ def test_parse_finds_strays() -> None:
     assert [(s.id, s.line, src[s.span[0]:s.span[1]]) for s in p.strays] == [
         ("b-aaaa", 0, " {#b-aaaa}"), ("b-cccc", 3, "{#b-cccc}\n")]
     assert [b.id for b in p.blocks] == ["b-bbbb", None]
-    assert build_doc_tree(p)["blocks"][0]["c"] == [{"t": "text", "v": "앞"}, {"t": "soft"}, {"t": "text", "v": "뒤"}]
+    assert build_doc_tree(p, steps="clause")["blocks"][0]["c"] == [{"t": "text", "v": "앞"}, {"t": "soft"}, {"t": "text", "v": "뒤"}]
 
 
 def test_parse_keeps_marker_lines_inside_a_fence_as_code() -> None:
     p = parse_document("```text\n{#b-aaaa}\n```\n")
 
     assert p.strays == () and [(b.kind, b.id) for b in p.blocks] == [("fence", None)]
-    assert build_doc_tree(p)["blocks"][0]["v"] == "{#b-aaaa}"
+    assert build_doc_tree(p, steps="clause")["blocks"][0]["v"] == "{#b-aaaa}"
 
 
 def test_front_matter_keeps_strings() -> None:
@@ -97,7 +97,7 @@ def test_read_front_matter_rejects_non_string_maps() -> None:
 def test_parse_splits_icon_tokens() -> None:
     p = parse_document("보안경 :icon[goggles]을 쓴다 `:icon[code]`\n")
 
-    assert build_doc_tree(p)["blocks"][0]["c"] == [
+    assert build_doc_tree(p, steps="clause")["blocks"][0]["c"] == [
         {"t": "text", "v": "보안경 "}, {"t": "icon", "key": "goggles"}, {"t": "text", "v": "을 쓴다 "},
         {"t": "code", "v": ":icon[code]"}]
 

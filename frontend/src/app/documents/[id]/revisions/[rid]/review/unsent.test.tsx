@@ -414,7 +414,7 @@ describe("picking the text again", () => {
     stubPage({
       [SOURCE]: () => json(200, makeSource(version)),
       [THREADS]: () => json(200, makeThreads(list, version)),
-      [PREVIEW]: () => json(200, { html: version === 3 ? HTML : HTML.replace("0.5%", "0.6%"), checks: [], blocks: [] }),
+      [PREVIEW]: () => json(200, { html: version === 3 ? HTML : HTML.replace("0.5%", "0.6%"), checks: [], numbers: [], targets: [], blocks: [] }),
       [CREATE]: (init) => {
         version = 4; // 작성자가 그 사이 저장했다
         if (!String(init?.body).includes('"quote":"0.6%"')) return json(422, { detail: { code: "review_anchor_not_found" } });

@@ -25,8 +25,8 @@ from app.pairs.verdicts import CheckCounts, CheckPair, HashKey, PairVerdict, cou
 from app.review.schemas import PersonOut
 from app.review.views import load_people
 from app.sysadmin import is_sysadmin
-from app.templates.rules import RuleSet, parse_rules
-from app.templates.service import get_rule_set
+from app.templates.rules import RuleSet
+from app.templates.service import load_rules
 
 Icons = Mapping[str, Mapping[str, IconView]]  # 언어 → 아이콘 사전
 
@@ -83,15 +83,15 @@ class PairView:
 
 async def load_pair_view(session: AsyncSession, revision: Revision, login_id: str) -> PairView | None:
     """판의 두 언어 — 한 언어뿐이면 None. 원문을 쓰는 쪽은 판을 잠근 뒤에 부른다(저장된 글과 version을 그때 다시 읽는다)."""
-    stored = await load_both_sides(session, revision.id)
+    rules = await load_rules(session, revision.rule_set_id)
+    stored = await load_both_sides(session, revision.id, steps=rules.numbering_steps)
     if not stored:
         return None
     document = await load_document(session, revision.document_id)
-    rule_set = await get_rule_set(session, revision.rule_set_id)
     access = build_access(revision, stored, login_id=login_id, sysadmin=is_sysadmin(login_id))
     verdicts = await load_verdicts(session, revision.document_id, en_hashes={block.text_hash for block in stored["en"].side.blocks.values()})
     people = await load_people(session, [verdict.dismissed_by for verdict in verdicts.values()])
-    return PairView(revision, document.kind, document.created_lang, parse_rules(rule_set.rules), stored, access, revision.document_id, verdicts, people)
+    return PairView(revision, document.kind, document.created_lang, rules, stored, access, revision.document_id, verdicts, people)
 
 
 async def load_icons(session: AsyncSession) -> Icons:

@@ -80,7 +80,7 @@ def test_a_decimal_kept_as_text_is_on_the_list_to_check() -> None:
 def test_chapters_written_as_one_point_zero_are_still_chapters() -> None:
     body = body_of(lines("1.0 목적", "정한다.", "2.0 범위", "쓴다.", "3.0 절차", "3.1 준비", "5.0 mL를 취한다.", "4.0 기록", "적는다."))
 
-    assert body == ["# 1 목적", "정한다.", "# 2 범위", "쓴다.", "# 3 절차", "## 3.1 준비", "5.0 mL를 취한다.", "# 4 기록", "적는다."]
+    assert body == ["# 목적", "정한다.", "# 범위", "쓴다.", "# 절차", "## 준비", "5.0 mL를 취한다.", "# 기록", "적는다."]
 
 
 def test_auto_numbers_like_one_point_zero_are_chapters() -> None:
@@ -91,7 +91,7 @@ def test_auto_numbers_like_one_point_zero_are_chapters() -> None:
         numbering=numbering,
     )
 
-    assert body == ["# 1 Purpose", "Defines it.", "# 2 Procedure", "## 2.1 Preparation", "Wear gloves.", "# 3 Records", "Write."]
+    assert body == ["# Purpose", "Defines it.", "# Procedure", "## Preparation", "Wear gloves.", "# Records", "Write."]
 
 
 # --- 2. 보통 값 표 ---
@@ -150,37 +150,37 @@ def test_numbers_of_an_opened_table_become_a_numbered_list() -> None:
 
     body = read_body(convert(h1("7. 절차") + table(2, row("순서", "내용"), row(auto(51), "밸브를 연다."), row(auto(51), cell(f.p("아래 값") + nested))), numbering=NUMBERS))
 
-    assert body == "# 7 절차\n\n1. 밸브를 연다.\n2. 아래 값\n\n   | 탱크 | 용량 |\n   | ---- | ---- |\n   | A    | 3 L  |"
+    assert body == "# 절차\n\n1. 밸브를 연다.\n2. 아래 값\n\n   | 탱크 | 용량 |\n   | ---- | ---- |\n   | A    | 3 L  |"
 
 
 def test_letters_of_a_work_instruction_may_come_from_word() -> None:
     steps = (row(auto(61), "수평을 맞춘다."), row(auto(61), "문을 닫는다."))
 
-    assert body_of(table(2, row(cell("Chapter 1. 준비", span=2)), *steps), numbering=NUMBERS, **WI) == ["# 1 준비", "1. 수평을 맞춘다.\n2. 문을 닫는다."]
+    assert body_of(table(2, row(cell("Chapter 1. 준비", span=2)), *steps), numbering=NUMBERS, **WI) == ["# 준비", "1. 수평을 맞춘다.\n2. 문을 닫는다."]
 
 
 def test_a_letter_beside_one_bullet_or_drawn_in_a_shape_loses_nothing() -> None:
     chapter = row(cell("Chapter 1. 준비", span=2))
     shape = cell(para(f.make_canvas_run(f.make_flow_shape_xml("rect", (0, 0, 100000, 100000), "B"))))
 
-    assert body_of(table(2, chapter, row("A", cell(bl("연다."))), row("B", "닫는다.")), **WI) == ["# 1 준비", "1. 연다.\n2. 닫는다."]
-    assert body_of(table(2, chapter, row("A", "연다."), row(shape, "닫는다.")), **WI) == ["# 1 준비", "1. 연다.", "〔도형: B〕", "닫는다."]
+    assert body_of(table(2, chapter, row("A", cell(bl("연다."))), row("B", "닫는다.")), **WI) == ["# 준비", "1. 연다.\n2. 닫는다."]
+    assert body_of(table(2, chapter, row("A", "연다."), row(shape, "닫는다.")), **WI) == ["# 준비", "1. 연다.", "〔도형: B〕", "닫는다."]
 
 
 def test_captions_numbered_by_word_keep_their_number() -> None:
     body = body_of(h1("1. 밸브") + para(PHOTO) + f.numbered("배출 밸브", 41, 0, "Caption") + f.p("그림 1의 밸브를 연다."), numbering=NUMBERS)
 
-    assert body == ["# 1 밸브", SHOWN_PHOTO.replace("[]", "[그림 1. 배출 밸브]"), "그림 1의 밸브를 연다."]
+    assert body == ["# 밸브", SHOWN_PHOTO.replace("[]", "[그림 1. 배출 밸브]"), "그림 1의 밸브를 연다."]
 
 
 def test_a_picture_with_a_letter_keeps_the_letter() -> None:
     picture = f'<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{ALPHA}"/></w:numPr></w:pPr>{PHOTO}</w:p>'
 
-    assert body_of(h1("1. 순서") + f.numbered("전원을 켠다.", ALPHA) + picture + f.numbered("끈다.", ALPHA)) == ["# 1 순서", "a. 전원을 켠다.", "b.", SHOWN_PHOTO, "c. 끈다."]
+    assert body_of(h1("1. 순서") + f.numbered("전원을 켠다.", ALPHA) + picture + f.numbered("끈다.", ALPHA)) == ["# 순서", "a. 전원을 켠다.", "b.", SHOWN_PHOTO, "c. 끈다."]
 
 
 def test_a_number_with_nothing_after_it_is_still_there() -> None:
-    assert body_of(h1("1. 순서") + f.numbered("켠다.", PAREN) + f.numbered("", PAREN) + f.numbered("끈다.", PAREN)) == ["# 1 순서", "1. 켠다.\n2. —\n3. 끈다."]
+    assert body_of(h1("1. 순서") + f.numbered("켠다.", PAREN) + f.numbered("", PAREN) + f.numbered("끈다.", PAREN)) == ["# 순서", "1. 켠다.\n2. —\n3. 끈다."]
 
 
 # --- 4. 그림 · 아이콘 · 각주 ---
@@ -196,13 +196,13 @@ def test_a_table_of_icons_is_not_an_empty_table() -> None:
 @pytest.mark.parametrize(
     ("xml", "options", "expected"),
     [
-        (STEPS + table(2, row(cell(para("7.1.1", icon("icon_safety.png"))), "밸브를 연다."), row("7.1.2", "끈다.")), {}, [f"### 7.1.1 {SAFETY}밸브를 연다.", "### 7.1.2 끈다."]),
-        (STEPS + table(2, row(cell(f.p("7.1.1") + para(icon("icon_key.png"))), "밸브를 닫는다."), row("7.1.2", "끈다.")), {}, ["### 7.1.1 밸브를 닫는다.", KEY, "### 7.1.2 끈다."]),
+        (STEPS + table(2, row(cell(para("7.1.1", icon("icon_safety.png"))), "밸브를 연다."), row("7.1.2", "끈다.")), {}, [f"### {SAFETY}밸브를 연다.", "### 끈다."]),
+        (STEPS + table(2, row(cell(f.p("7.1.1") + para(icon("icon_key.png"))), "밸브를 닫는다."), row("7.1.2", "끈다.")), {}, ["### 밸브를 닫는다.", KEY, "### 끈다."]),
         (table(2, row(cell("Chapter 1. 준비", span=2)), row(cell(para("A", icon("icon_safety.png"))), "산을 넣는다."), row("B", "닫는다.")), WI, [f"1. {SAFETY}산을 넣는다.\n2. 닫는다."]),
         (table(2, row(cell("Chapter 1. 준비", span=2)), row(cell(f.p("A") + para(PHOTO)), "산을 넣는다."), row("B", "닫는다.")), WI, ["1. 산을 넣는다.", f"   {SHOWN_PHOTO}", "2. 닫는다."]),
-        (h1("5. 절차") + table(3, row("5.1", cell(para(icon("icon_safety.png"))), "산 취급")), {}, [f"## 5.1 {SAFETY}산 취급"]),
-        (STEPS + table(2, row(cell(para(icon("icon_safety.png"), "단계")), "내용"), row("7.1.1 준비", "연다.")), {}, [f"{SAFETY}**단계**", "내용", "### 7.1.1 준비", "연다."]),
-        (para(icon("icon_safety.png"), "SOP-QA-0101 저울 사용") + h1("1. 목적"), {}, [f"{SAFETY}SOP-QA-0101 저울 사용", "# 1 목적"]),
+        (h1("5. 절차") + table(3, row("5.1", cell(para(icon("icon_safety.png"))), "산 취급")), {}, [f"## {SAFETY}산 취급"]),
+        (STEPS + table(2, row(cell(para(icon("icon_safety.png"), "단계")), "내용"), row("7.1.1 준비", "연다.")), {}, [f"{SAFETY}**단계**", "내용", "### 준비", "연다."]),
+        (para(icon("icon_safety.png"), "SOP-QA-0101 저울 사용") + h1("1. 목적"), {}, [f"{SAFETY}SOP-QA-0101 저울 사용", "# 목적"]),
     ],
     ids=["step number", "below the step number", "letter", "picture by the letter", "band", "head row", "title line"],
 )
@@ -215,15 +215,15 @@ def test_a_table_with_only_a_chart_is_not_an_empty_table() -> None:
 
     draft = convert(h1("1. 결과") + table(1, row(cell(chart))) + f.p("뒤"))
 
-    assert read_body(draft).split("\n\n") == ["# 1 결과", "〔그림을 넣으세요〕", "뒤"]
+    assert read_body(draft).split("\n\n") == ["# 결과", "〔그림을 넣으세요〕", "뒤"]
     assert [code for code, _ in musts(draft)] == ["graphic_lost"]
 
 
 @pytest.mark.parametrize(
     ("xml", "expected"),
     [
-        (STEPS + table(2, row("단계", cell(para("내용", NOTE))), row("7.1.1 준비", "연다.")), ["**단계**", "내용 (0.5 bar 이하)", "### 7.1.1 준비", "연다."]),
-        (h1("5. 절차") + table(3, row(cell(para("5.1", NOTE)), "", "산 취급")), ["## 5.1 (0.5 bar 이하) 산 취급"]),
+        (STEPS + table(2, row("단계", cell(para("내용", NOTE))), row("7.1.1 준비", "연다.")), ["**단계**", "내용 (0.5 bar 이하)", "### 준비", "연다."]),
+        (h1("5. 절차") + table(3, row(cell(para("5.1", NOTE)), "", "산 취급")), ["## (0.5 bar 이하) 산 취급"]),
         (h1("5. 절차") + para(NOTE, "시료를 넣는다."), ["(0.5 bar 이하) 시료를 넣는다."]),
     ],
     ids=["head row", "band number", "start of a line"],
@@ -261,13 +261,13 @@ def test_objects_lost_on_the_way_are_counted_and_reported(monkeypatch: pytest.Mo
 def test_an_attachment_line_inside_a_section_does_not_end_the_body() -> None:
     body = body_of(h1("5. 절차") + h2("5.1 준비") + f.p("Attachment 1 세척 기록지") + h2("5.2 세척") + f.p("닦는다.") + h1("6. 기록") + f.p("적는다."))
 
-    assert body == ["# 5 절차", "## 5.1 준비", "Attachment 1 세척 기록지", "## 5.2 세척", "닦는다.", "# 6 기록", "적는다."]
+    assert body == ["# 절차", "## 준비", "Attachment 1 세척 기록지", "## 세척", "닦는다.", "# 기록", "적는다."]
 
 
 def test_a_list_of_attachments_is_not_a_row_of_chapters() -> None:
     body = body_of(lines("1. 목적", "정한다.", "2. 첨부", "첨부 1. 세척 기록지", "첨부 2. 점검표", "3. 개정 이력", "아래와 같다.", "4. 관련 문서", "SOP-QA-0002"))
 
-    assert body == ["# 1 목적", "정한다.", "# 2 첨부", "첨부 1. 세척 기록지", "첨부 2. 점검표", "# 3 개정 이력", "아래와 같다.", "# 4 관련 문서", "SOP-QA-0002"]
+    assert body == ["# 목적", "정한다.", "# 첨부", "첨부 1. 세척 기록지", "첨부 2. 점검표", "# 개정 이력", "아래와 같다.", "# 관련 문서", "SOP-QA-0002"]
 
 
 def test_an_attachment_line_inside_a_step_does_not_close_the_steps_after_it() -> None:
@@ -276,7 +276,7 @@ def test_an_attachment_line_inside_a_step_does_not_close_the_steps_after_it() ->
 
     body = body_of(band("5", "절차") + band("5.1", "준비") + steps + band("5.2", "배출") + band("6", "기록"))
 
-    assert body == ["# 5 절차", "## 5.1 준비", "### 5.1.1 확인", "첨부 1 세척 기록지", "- 본다.", "### 5.1.2 설치", "- 끼운다.", "## 5.2 배출", "# 6 기록"]
+    assert body == ["# 절차", "## 준비", "### 확인", "첨부 1 세척 기록지", "- 본다.", "### 설치", "- 끼운다.", "## 배출", "# 기록"]
 
 
 def test_a_row_named_attachment_is_a_name() -> None:
@@ -284,13 +284,13 @@ def test_a_row_named_attachment_is_a_name() -> None:
 
     body = body_of(STEPS + table(2, row("구분", "내용"), row("작업", cell(f.p("아래 탱크") + nested)), row("첨부", "세척 기록지")) + h2("7.2 건조") + f.p("말린다."))
 
-    assert body[-4:] == ["**첨부**", "세척 기록지", "## 7.2 건조", "말린다."]
+    assert body[-4:] == ["**첨부**", "세척 기록지", "## 건조", "말린다."]
 
 
 def test_a_real_appendix_keeps_its_own_numbers_out_of_the_body() -> None:
     body = body_of(lines("1. 목적", "정한다.", "2. 절차", "섞는다.", "부록 1 점검표", "아래를 본다.", "1. 수평", "2. 라벨", "3. 전원"))
 
-    assert body == ["# 1 목적", "정한다.", "# 2 절차", "섞는다.", "# 부록 1 점검표", "아래를 본다.", "1. 수평\n2. 라벨\n3. 전원"]
+    assert body == ["# 목적", "정한다.", "# 절차", "섞는다.", "# 부록 1 점검표", "아래를 본다.", "1. 수평\n2. 라벨\n3. 전원"]
 
 
 def test_a_number_that_goes_on_both_in_the_appendix_and_in_the_body_is_reported() -> None:
@@ -324,9 +324,11 @@ def test_a_list_as_long_as_its_chapter_number_does_not_swallow_the_chapters_afte
             for step in range(1, count + 1) if number == at else ():
                 parts += [f.numbered(f"작업 {step}", 31) if is_auto else f.p(f"{step}. 작업 {step}"), *([f.p("설명이 붙는다.")] if has_gap else [])]
 
-        heads = [line for line in read_body(convert("".join(parts), numbering=numbering)).split("\n") if line.startswith("#")]
+        draft = convert("".join(parts), numbering=numbering)
 
-        assert heads == [f"# {number} {name}" for number, name in enumerate(CHAPTERS, start=1)], count
+        heads = [line for line in read_body(draft).split("\n") if line.startswith("#")]
+        assert heads == [f"# {name}" for name in CHAPTERS], count
+        assert "clause_renumbered" not in list_codes(draft), count  # 장마다 Word의 번호로 읽었다 — 다르게 읽었으면 센 번호와 어긋난다
 
 
 def test_a_number_that_could_open_the_next_chapter_is_reported_when_it_stays_a_list() -> None:
@@ -339,7 +341,7 @@ def test_a_number_that_could_open_the_next_chapter_is_reported_when_it_stays_a_l
 def test_chapters_whose_titles_are_sentences_follow_the_chapter_before_them() -> None:
     body = body_of(lines("1. 목적", "정한다.", "2. 작업자는 보호구를 착용한다.", "장갑 등.", "3. 세척한다.", "닦는다."))
 
-    assert body == ["# 1 목적", "정한다.", "# 2 작업자는 보호구를 착용한다.", "장갑 등.", "# 3 세척한다.", "닦는다."]
+    assert body == ["# 목적", "정한다.", "# 작업자는 보호구를 착용한다.", "장갑 등.", "# 세척한다.", "닦는다."]
 
 
 # --- 7. 푸는 표의 줄 · 열 ---
@@ -386,7 +388,7 @@ def test_a_table_whose_rows_or_columns_carry_meaning_stays_a_table(rows: list[st
     ids=["auto", "styled auto", "band", "typed"],
 )
 def test_the_first_clause_may_have_the_name_of_the_document(first: str) -> None:
-    assert body_of(first + f.p("본문"), file_name="SOP-QA-0101 저울 점검.docx") == ["# 1 저울 점검", "본문"]
+    assert body_of(first + f.p("본문"), file_name="SOP-QA-0101 저울 점검.docx") == ["# 저울 점검", "본문"]
 
 
 def test_a_list_item_may_have_the_name_of_the_document() -> None:
@@ -417,7 +419,7 @@ def test_dotted_lines_of_the_body_are_not_a_table_of_contents(make) -> None:  # 
 
 
 def test_a_dotted_line_before_the_first_clause_is_kept_unless_it_names_a_clause() -> None:
-    assert body_of(f.p("개정 번호 ........ 12") + h1("1. 목적")) == ["개정 번호 ........ 12", "# 1 목적"]
+    assert body_of(f.p("개정 번호 ........ 12") + h1("1. 목적")) == ["개정 번호 ........ 12", "# 목적"]
 
 
 # --- 10. 첨자 ---
@@ -427,7 +429,7 @@ def test_scripts_survive_in_titles_and_dropped_rows() -> None:
     draft = convert(para("균수 10", sup("6"), " CFU 시험", ppr='<w:pStyle w:val="Title"/>') + h1("1. 목적"))
 
     assert {field.name: field.value for field in draft.meta}["title"] == "균수 10⁶ CFU 시험"
-    assert read_body(draft) == "# 1 목적"
+    assert read_body(draft) == "# 목적"
 
 
 def test_a_script_written_as_a_plain_number_is_lost_text(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -454,7 +456,7 @@ def _list_struck(draft: ImportDraft) -> str:
     from app.dialect import build_doc_tree, parse_document
     from app.dialect.positions import iter_visible_runs
 
-    blocks = build_doc_tree(parse_document(draft.sources[0].text))["blocks"]
+    blocks = build_doc_tree(parse_document(draft.sources[0].text), steps="clause")["blocks"]
     return "".join(text for block in blocks if "c" in block for text, marks in iter_visible_runs(block) if any(name == "strike" for name, _ in marks))
 
 
@@ -532,14 +534,14 @@ def test_the_cover_table_may_run_down_or_across(rows: list[tuple[str, ...]], exp
 def test_one_row_with_a_number_and_a_word_is_a_table() -> None:
     body = body_of(h1("1. 목적") + h1("2. 결과") + table(2, row("3", "부적합 건수")) + h1("3. 기록"))
 
-    assert [line for line in body if line.startswith("#")] == ["# 1 목적", "# 2 결과", "# 3 기록"]
+    assert [line for line in body if line.startswith("#")] == ["# 목적", "# 결과", "# 기록"]
     assert list_shown(convert(h1("1. 시약") + table(3, row("2.0", "", "염화나트륨 (g)"))).sources[0].text)[1:] == ["2.0", "", "염화나트륨 (g)"]
 
 
 @pytest.mark.parametrize("text", ["- 80도 이하에서 보관한다.", "- 20 이하로 유지한다.", "- 5회 헹군다."])
 def test_a_dash_before_a_number_is_never_taken_off(text: str) -> None:
     assert list_shown(convert(h1("1. 보관") + f.p(text)).sources[0].text)[1] == text
-    assert list_shown(convert(STEPS + table(2, row("7.1.1", text))).sources[0].text)[-1] == f"7.1.1 {text}"
+    assert list_shown(convert(STEPS + table(2, row("7.1.1", text))).sources[0].text)[-1] == f"1.1.1 {text}"
 
 
 def test_lists_that_look_the_same_stay_on_one_level() -> None:
@@ -582,7 +584,7 @@ def test_what_is_struck_or_pictured_deep_in_a_footnote_is_not_lost_quietly() -> 
 def test_a_number_of_thousands_of_digits_does_not_stop_the_conversion() -> None:
     draft = convert(table(3, row("Language", "Chapter", "Description"), row("국문", "1" * 5000, "준비")) + h1("1. 목적"))
 
-    assert read_body(draft) == "# 1 목적"
+    assert read_body(draft) == "# 목적"
 
 
 def test_the_line_after_the_last_item_belongs_to_it_like_the_others() -> None:
@@ -596,7 +598,7 @@ def test_the_line_after_the_last_item_belongs_to_it_like_the_others() -> None:
 def test_a_title_in_the_paragraph_below_its_number_is_its_title() -> None:
     steps = table(2, row(cell(f.p("7.1.1") + f.p("세척")), "닦는다."), row(cell(para("7.1.2", icon("icon_key.png"))), cell(bl("말린다.") + bl("둔다."))))
 
-    assert body_of(STEPS + steps)[2:] == ["### 7.1.1 세척", "닦는다.", f"### 7.1.2 {KEY}—", "- 말린다.\n- 둔다."]
+    assert body_of(STEPS + steps)[2:] == ["### 세척", "닦는다.", f"### {KEY}—", "- 말린다.\n- 둔다."]
 
 
 def test_a_why_mark_turned_into_a_box_is_not_a_lost_icon() -> None:
@@ -616,18 +618,18 @@ def test_contents_with_dotted_lines_name_unnumbered_headings_too() -> None:
 
 
 def test_a_title_on_the_line_after_its_number_is_its_title() -> None:
-    assert body_of(para("1.1", "<w:r><w:br/></w:r>", "준비", ppr='<w:pStyle w:val="Heading2"/>') + f.p("본문")) == ["## 1.1 준비", "본문"]
+    assert body_of(para("1.1", "<w:r><w:br/></w:r>", "준비", ppr='<w:pStyle w:val="Heading2"/>') + f.p("본문")) == ["## 준비", "본문"]
 
 
 def test_an_item_on_the_line_after_its_number_is_that_item() -> None:
-    assert body_of(h1("1. 순서") + para("2)", "<w:r><w:br/></w:r>", "압력을 본다.")) == ["# 1 순서", "2. 압력을 본다."]
+    assert body_of(h1("1. 순서") + para("2)", "<w:r><w:br/></w:r>", "압력을 본다.")) == ["# 순서", "2. 압력을 본다."]
 
 
 def test_a_step_table_of_one_row_is_not_a_band() -> None:
     steps = table(2, row("7.1.1", cell(bl("밸브를 연다.") + bl("압력을 본다."))))
 
-    assert body_of(STEPS + steps)[2:] == ["### 7.1.1 —", "- 밸브를 연다.\n- 압력을 본다."]
-    assert body_of(STEPS + table(2, row("7.1.1", cell(f.p("세척") + f.p("Cleaning")))))[2:] == ["### 7.1.1 세척 Cleaning"]
+    assert body_of(STEPS + steps)[2:] == ["### —", "- 밸브를 연다.\n- 압력을 본다."]
+    assert body_of(STEPS + table(2, row("7.1.1", cell(f.p("세척") + f.p("Cleaning")))))[2:] == ["### 세척 Cleaning"]
 
 
 def test_a_heading_that_starts_with_a_value_is_not_a_numbered_item() -> None:
@@ -641,7 +643,7 @@ def test_a_heading_that_starts_with_a_value_is_not_a_numbered_item() -> None:
     ("line", "shown", "code"),
     [
         ("2.2 배로 희석한다.", "2.2 배로 희석한다.", "value_not_clause"), ("2.2배로 희석한다.", "2.2배로 희석한다.", "value_not_clause"),
-        ("2.2 배 희석액", "## 2.2 배 희석액", "chapter_unsure"), ("2.2 세척", "## 2.2 세척", None),
+        ("2.2 배 희석액", "## 배 희석액", "chapter_unsure"), ("2.2 세척", "## 세척", None),
     ],
 )
 def test_a_value_that_happens_to_follow_the_last_clause_is_not_taken_quietly(line: str, shown: str, code: str | None) -> None:
@@ -654,7 +656,7 @@ def test_a_value_that_happens_to_follow_the_last_clause_is_not_taken_quietly(lin
 def test_a_head_row_with_a_value_in_it_is_kept() -> None:
     steps = table(2, row("단계", "내용 (0.5 bar 이하)"), row("7.1.1 준비", "연다."))
 
-    assert body_of(STEPS + steps)[2:] == ["**단계**", "내용 (0.5 bar 이하)", "### 7.1.1 준비", "연다."]
+    assert body_of(STEPS + steps)[2:] == ["**단계**", "내용 (0.5 bar 이하)", "### 준비", "연다."]
 
 
 def test_a_picture_in_a_merged_head_is_shown_once() -> None:
@@ -667,7 +669,7 @@ def test_a_picture_in_a_merged_head_is_shown_once() -> None:
 def test_a_struck_number_cannot_stay_struck_and_is_reported() -> None:
     draft = convert(STEPS + table(2, row(cell(para(struck("7.1.1"))), "닦는다."), row("7.1.2", "말린다.")))
 
-    assert musts(draft) == [("strike_lost", "7.1.1")]
+    assert musts(draft) == [("clause_renumbered", "7 → 1"), ("strike_lost", "7.1.1")]
 
 
 def test_every_column_table_of_a_work_instruction_is_judged_by_shape() -> None:

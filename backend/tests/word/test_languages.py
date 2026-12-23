@@ -7,7 +7,7 @@ import pytest
 
 from app.word.draft import ImportDraft
 from tests.word import docx_factory as f
-from tests.word.converting import convert, convert_body, get_source, list_codes, list_issues, list_shown, read_outline, read_pairs
+from tests.word.converting import convert, convert_body, get_source, list_codes, list_issues, list_shown, read_outline, read_pairs, read_word_numbers
 from tests.word.number_cases import CASES, build_case
 from tests.word.pair_docs import DOCS, build_doc, convert_doc
 from tests.word.sentence_pairs import draw_clauses, write_sets
@@ -57,7 +57,7 @@ def test_english_titles_tables_and_abbreviations_do_not_make_a_second_language()
     draft = convert_doc("korean_with_english")
 
     shown = list_shown(get_source(draft, "ko"))
-    assert [text for text in ("1 Purpose", "QA: Quality Assurance", "Temperature", "9 Document Change History") if text not in shown] == []
+    assert [text for text in ("1 Purpose", "QA: Quality Assurance", "Temperature", "4 Document Change History") if text not in shown] == []
     assert get_source(convert_doc("korean_with_both_titles")).count(" (") == 3  # 제목에 덧붙인 영어는 그대로 둔다
 
 
@@ -189,15 +189,15 @@ def test_the_cover_the_history_and_the_last_table_are_in_both_sources() -> None:
     assert pairs[0] == ("Document No. | Ver. | Title | SOP-QA-0101 | 2.0 | 저울 사용", "Document No. | Ver. | Title | SOP-QA-0101 | 2.0 | Balance use")  # 두 언어로 적은 칸은 제 언어만
     assert pairs[1] == ("Rev | Change | 01 | New document",) * 2
     assert pairs[2] == ("1 목적", "1 Purpose")
-    assert pairs[-2:] == [("Document Relationships",) * 2, ("Form | FRM-QA-0001 | SOP | SOP-QA-0004",) * 2]
-    assert [(item.code, item.level, item.count) for item in draft.report] == [("copied_to_both", "note", 4)]
+    assert pairs[-2:] == [("3 Document Relationships",) * 2, ("Form | FRM-QA-0001 | SOP | SOP-QA-0004",) * 2]
+    assert [(item.code, item.level, item.count) for item in draft.report] == [("copied_to_both", "note", 4), ("number_added", "note", 1)]
 
 
 def test_each_set_keeps_its_own_part_titles() -> None:
     """WI 템플릿 — 표지 셋은 함께, "Process Flow" · "Instruction"은 세트마다 하나씩, 끝의 관계 표는 함께."""
-    draft = convert(build_case(CASES["tobe_wi"]))
+    draft, numbers = read_word_numbers(build_case(CASES["tobe_wi"]))
 
-    outlines = [read_outline(get_source(draft, lang)) for lang in ("ko", "en")]
+    outlines = [read_outline(get_source(draft, lang), numbers[lang]) for lang in ("ko", "en")]
     assert [outline[:4] for outline in outlines] == [["# Document Information", "# Process Flow", "# Instruction", "1 준비"], ["# Document Information", "# Process Flow", "# Instruction", "1 Preparation"]]
     assert [outline[-2:] for outline in outlines] == [["# Appendix 1. 점검표", "# Document Relationships"], ["# Appendix 1. Checklist", "# Document Relationships"]]
     assert dict(draft.counts)["pair.shared"] == 5
@@ -276,7 +276,7 @@ def test_a_korean_appendix_behind_the_english_set_belongs_to_the_korean_source()
     draft = convert_body("".join(f.p(line, "Heading1" if line[0].isdigit() else "") for line in body) + f.p("부록 1. 개정 이력", "Heading1") + f.p("처음 만든 문서이다."))
 
     assert draft.layout == "sets_ko_en"
-    assert read_pairs(draft)[-2:] == [("부록 1. 개정 이력", ""), ("처음 만든 문서이다.", "")]
+    assert read_pairs(draft)[-2:] == [("3 부록 1. 개정 이력", ""), ("처음 만든 문서이다.", "")]
 
 
 def test_two_sets_that_do_not_translate_each_other_are_a_guess() -> None:

@@ -114,7 +114,7 @@ def test_parsed_table_issues_point_at_source_lines() -> None:
 def test_tree_table_drops_covered_cells() -> None:
     src = "| 구분 | 값 || 비고 |\n|---|---|---|---|\n| a | x || c |\n| ^^ | y | z | d |\n"
 
-    table = build_doc_tree(parse_document(src))["blocks"][0]
+    table = build_doc_tree(parse_document(src), steps="clause")["blocks"][0]
 
     assert [[(cell["c"], cell["cs"], cell["rs"]) for cell in row["cells"]] for row in table["rows"]] == [
         [([{"t": "text", "v": "구분"}], 1, 1), ([{"t": "text", "v": "값"}], 2, 1), ([{"t": "text", "v": "비고"}], 1, 1)],
@@ -125,6 +125,6 @@ def test_tree_table_drops_covered_cells() -> None:
 
 
 def test_tree_table_in_a_list_item_starting_on_the_marker_line() -> None:
-    table = build_doc_tree(parse_document("- | a || b |\n  |---|---|---|\n  | 1 | 2 | 3 |\n"))["blocks"][0]["items"][0]["blocks"][0]
+    table = build_doc_tree(parse_document("- | a || b |\n  |---|---|---|\n  | 1 | 2 | 3 |\n"), steps="clause")["blocks"][0]["items"][0]["blocks"][0]
 
     assert [len(row["cells"]) for row in table["rows"]] == [2, 3] and table["rows"][0]["cells"][0]["cs"] == 2

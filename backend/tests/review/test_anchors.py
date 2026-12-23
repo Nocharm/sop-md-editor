@@ -104,7 +104,7 @@ def test_block_text_is_what_the_screen_collects_from_the_html() -> None:
 
     for source in sources:
         review, screen = build_review_source(source), ScreenReader()
-        screen.feed(render_html(build_doc_tree(review.parsed), icons={}))
+        screen.feed(render_html(build_doc_tree(review.parsed, steps="clause"), icons={}))
         screen.close()
         for block_id, text in dict(reversed(screen.blocks)).items():  # 같은 표지가 둘이면 먼저 나온 것
             assert review.get_block(block_id).text == text, source
@@ -459,7 +459,7 @@ SUGGESTIONS = [
     pytest.param("> 첫 줄\n> 둘째 줄 {#b-p001}", "줄 둘째", "줄둘째", "> 첫 줄둘째 줄 {#b-p001}", id="remove a line break in a quote"),
     pytest.param("1. 단계 {#b-s001}\n\n   ::: why\n   예열이 필요하다. {#b-p001}\n   :::", "예열이", "예열과 안정이", "1. 단계 {#b-s001}\n\n   ::: why\n   예열과 안정이 필요하다. {#b-p001}\n   :::", id="why box"),
     pytest.param("::: note\n참고 글 {#b-p001}\n:::", "글", "문서", "::: note\n참고 문서 {#b-p001}\n:::", id="note box"),
-    pytest.param("## 6.2 원료 칭량 {#b-p001}", "6.2 원료 칭량", "6.3 원료 계량", "## 6.3 원료 계량 {#b-p001}", id="numbered heading"),
+    pytest.param("## 원료 칭량 {#b-p001}", "원료 칭량", "원료 계량", "## 원료 계량 {#b-p001}", id="heading"),
     pytest.param("## 원료 칭량 {#b-p001} ##", "칭량", "계량", "## 원료 계량 {#b-p001} ##", id="heading with a closing sequence"),
     pytest.param("원료 칭량 {#b-p001}\n=====", "칭량", "계량", "원료 계량 {#b-p001}\n=====", id="setext heading"),
     pytest.param("![저울 사진](asset:a-abcd1234) {#b-p001}", "사진", "그림", "![저울 그림](asset:a-abcd1234) {#b-p001}", id="figure caption"),

@@ -3,6 +3,7 @@
    Tailwind preflight가 제목 크기 · 목록 점 · 표 테두리를 지우므로 여기서 다시 준다. 인쇄 꼴(PDF)과 같은 모양을 노리지 않는다 — 읽기 쉬운 화면용. */
 
 .md-doc {
+  --doc-indent: 19.6px; /* 들여쓰기 한 걸음 — 글자 크기의 1.4배. 제목은 글자가 커서 em으로 적으면 자리가 어긋난다 */
   color: var(--doc-ink);
   font-size: 14px;
   line-height: 1.65;
@@ -47,6 +48,43 @@
   font-size: 1em;
 }
 
+/* 번호가 붙은 제목(S9) — 번호는 서버가 센 글이고 제목 요소 밖에 있다. 줄이 넘치면 번호가 아니라 글에 맞춘다. 글자 크기 · 굵기는 바깥이 정해 번호와 글이 같다 */
+.md-doc .md-clause {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 0.5em;
+  margin: 1.1em 0 0.45em;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.md-doc .md-clause:has(> h1) {
+  font-size: 1.45em;
+}
+
+.md-doc .md-clause:has(> h2) {
+  font-size: 1.25em;
+}
+
+.md-doc .md-clause:has(> h3) {
+  font-size: 1.1em;
+}
+
+.md-doc .md-clause:has(> .md-sentence) {
+  font-weight: 400;
+}
+
+.md-doc .md-clause > :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+  font-size: inherit;
+}
+
+.md-doc .md-number {
+  overflow-wrap: normal;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .md-doc > :first-child {
   margin-top: 0; /* 첫 블록의 위 여백은 칸 여백과 겹친다 */
 }
@@ -69,13 +107,59 @@
   list-style: decimal;
 }
 
-/* 문단 하나만 그리는 화면(나란히 보기 · 비교)은 그 문단까지의 바깥 목록을 껍데기로 남긴다 — 제 글이 없는 점은 찍지 않는다(번호는 어느 단계인지 알려 주니 둔다) */
-.md-doc ul > li:has(> :is(ul, ol):first-child) {
+/* 문단 하나만 그리는 화면(나란히 보기 · 비교)은 그 문단까지의 바깥 목록을 껍데기로 남긴다 — 항목의 첫 문단이 아니면 점 · 번호를 되풀이하지 않는다(서버가 단다) */
+.md-doc li.md-continued {
   list-style: none;
 }
 
 .md-doc li > p {
   margin: 0.2em 0;
+}
+
+/* 조항 번호를 잇는 목록(S10) — 번호와 글이 두 칸이고, 한 목록의 글은 모두 같은 세로줄에서 시작한다(subgrid를 모르는 브라우저는 항목마다 제 번호 폭).
+   안쪽 목록은 바깥 글이 아니라 바깥 번호에서 한 걸음 들인다 — 그래서 md-step은 상자를 만들지 않고 안의 블록들이 li의 칸에 바로 놓인다 */
+.md-doc .md-steps {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 0.5em;
+  row-gap: 0.3em;
+  padding-left: 0;
+  list-style: none;
+}
+
+.md-doc .md-steps > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: subgrid;
+  column-gap: 0.5em;
+}
+
+.md-doc .md-step {
+  display: contents;
+}
+
+.md-doc .md-step > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.md-doc .md-step > p {
+  margin: 0.2em 0;
+}
+
+.md-doc .md-step > :first-child {
+  margin-top: 0; /* 번호와 같은 줄에 */
+}
+
+.md-doc .md-step > .md-steps {
+  grid-column: 1 / -1;
+  margin: 0.2em 0 0.2em var(--doc-indent);
+}
+
+/* 항목의 첫 문단이 아닌 칸 — 번호 자리를 비워 둬 앞 행의 글과 비슷한 자리에 선다 */
+.md-doc .md-number:empty {
+  min-width: 2.6em;
 }
 
 .md-doc blockquote {
@@ -271,4 +355,44 @@
 .md-doc .md-meta th {
   color: var(--doc-ink-2);
   font-weight: 500;
+}
+
+/* 절을 따라 들여쓰기(S12) — 깊이(data-depth)는 맨 위 블록에만 있고 인쇄 꼴(backend app/pdf/styles/lib.typ)과 같은 규칙이다: 1 · 2단계 제목은 왼쪽 끝, 그 아래로 한 걸음씩, 절의 내용은
+   제목에서 한 걸음 더. 문단 하나만 그리는 칸에는 깊이가 없어 바깥 들여쓰기도 없다. 위의 margin들을 이기게 맨 끝에 둔다 */
+.md-doc > [data-depth] {
+  --doc-depth: 0; /* 첫 제목 앞의 글 */
+  margin-left: calc(var(--doc-depth) * var(--doc-indent));
+}
+
+.md-doc > :is([data-depth="1"], [data-depth="2"]) {
+  --doc-depth: 1;
+}
+
+.md-doc > [data-depth="3"] {
+  --doc-depth: 2;
+}
+
+.md-doc > [data-depth="4"] {
+  --doc-depth: 3;
+}
+
+.md-doc > [data-depth="5"] {
+  --doc-depth: 4;
+}
+
+.md-doc > [data-depth="6"] {
+  --doc-depth: 5;
+}
+
+.md-doc > .md-clause[data-depth] {
+  margin-left: calc((var(--doc-depth) - 1) * var(--doc-indent));
+}
+
+/* 6단계 제목 아래의 글보다 더 들이지 않는다 — 더 깊은 단계는 번호만 길어진다 */
+.md-doc [data-depth="6"] .md-steps,
+.md-doc [data-depth="5"] .md-steps .md-steps,
+.md-doc [data-depth="4"] .md-steps .md-steps .md-steps,
+.md-doc [data-depth="3"] .md-steps .md-steps .md-steps .md-steps,
+.md-doc :is([data-depth="1"], [data-depth="2"]) .md-steps .md-steps .md-steps .md-steps .md-steps {
+  margin-left: 0;
 }

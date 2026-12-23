@@ -17,6 +17,7 @@ from app.ai.llm import AiDisconnected
 from app.db import SessionLocal, engine
 from app.dialect import DRAFT_MARK, parse_document
 from app.documents import service
+from app.pairs import check
 from app.settings import settings
 from tests.ai import FakeModel, pretend, read_calls
 from tests.ai.test_fake_server import fake_ai, set_mode
@@ -175,7 +176,7 @@ def test_missing_blocks_go_in_at_the_place_of_their_pair(client: TestClient, mod
 
 
 def test_a_document_made_in_english_is_drafted_into_korean(client: TestClient, model: FakeModel) -> None:
-    en = "# 1 Purpose {#b-h001}\n\nWeigh the raw material for 30 min. {#b-p001}\n\n{#b-t001}\n| Balance | HPLC |\n|---|---|\n| Milli-Q | 5 mL |\n"
+    en = "# Purpose {#b-h001}\n\nWeigh the raw material for 30 min. {#b-p001}\n\n{#b-t001}\n| Balance | HPLC |\n|---|---|\n| Milli-Q | 5 mL |\n"
     ids = make_revision(client, en=en, ko=en, created_lang="en")
     model.translate = lambda item: item["text"] if item["text"] == "Milli-Q" else {"Balance": "저울"}.get(item["text"], "원료를 30분 동안 칭량한다.")
 
@@ -184,17 +185,17 @@ def test_a_document_made_in_english_is_drafted_into_korean(client: TestClient, m
 
     assert list_failed(response) == {} and model.asked == [["Weigh the raw material for 30 min.", "Balance", "Milli-Q"]]  # "HPLC" and "5 mL" are the same in both
     assert read_body(client, ids, "ko") == (
-        "# 1 목적 {#b-h001}\n\n원료를 30분 동안 칭량한다. {#b-p001 .ai-draft}\n\n{#b-t001 .ai-draft}\n| 저울 | HPLC |\n|---|---|\n| Milli-Q | 5 mL |\n"
+        "# 목적 {#b-h001}\n\n원료를 30분 동안 칭량한다. {#b-p001 .ai-draft}\n\n{#b-t001 .ai-draft}\n| 저울 | HPLC |\n|---|---|\n| Milli-Q | 5 mL |\n"
     )
 
 
 def test_chapter_names_and_wordless_blocks_need_no_model(client: TestClient, model: FakeModel) -> None:
-    ids = make_revision(client, "# 1 목적 {#b-h001}\n\n10 mg {#b-p001}\n", "")
+    ids = make_revision(client, "# 목적 {#b-h001}\n\n10 mg {#b-p001}\n", "")
 
     response = post_draft(client, ids, ["b-h001", "b-p001"])
 
     assert (list_failed(response), model.payloads, run_async(client, read_calls)) == ({}, [], [])
-    assert read_body(client, ids).split("\n\n")[:2] == ["# 1 Purpose {#b-h001}", "10 mg {#b-p001}"]
+    assert read_body(client, ids).split("\n\n")[:2] == ["# Purpose {#b-h001}", "10 mg {#b-p001}"]
 
 
 def test_one_run_leaves_one_snapshot_of_the_text_before_it(client: TestClient, model: FakeModel) -> None:
@@ -560,8 +561,7 @@ def test_the_source_is_planned_before_it_is_locked(client: TestClient, model: Fa
 
         monkeypatch.setattr(owner, name, call)
 
-    spy(insert, "build_pair_side", "parse")  # tenths of a second each in a long document — everyone else's save would wait for them
-    spy(drafts, "build_pair_side", "parse")
+    spy(check, "build_pair_side", "parse")  # tenths of a second each in a long document — everyone else's save would wait for them
     spy(drafts, "lock_source", "lock")
     spy(drafts, "write_source", "write")
 
@@ -856,7 +856,7 @@ def test_drafts_through_the_real_client_and_the_fake_company_model(client: TestC
     monkeypatch.setattr(settings, "ai_base_url", f"{base}/v1")
     monkeypatch.setattr(settings, "ai_model", "fake")
     monkeypatch.setattr(llm, "RETRY_PAUSE_SECONDS", 0.01)
-    ko = "# 1 목적 {#b-h001}\n\n30분 동안 :icon[goggles] 보안경을 착용한다. {#b-p001}\n\n{#b-t001}\n| 원료 | 칭량 |\n|---|---|\n| 5 mg | 30분 안에 |\n\n전원을 끈다. {#b-p002}\n"
+    ko = "# 목적 {#b-h001}\n\n30분 동안 :icon[goggles] 보안경을 착용한다. {#b-p001}\n\n{#b-t001}\n| 원료 | 칭량 |\n|---|---|\n| 5 mg | 30분 안에 |\n\n전원을 끈다. {#b-p002}\n"
     ids = make_revision(client, ko)
 
     fenced = post_draft(client, ids, ["b-h001", "b-p001"])  # thinking, a code fence and chatter around the answer
@@ -868,7 +868,7 @@ def test_drafts_through_the_real_client_and_the_fake_company_model(client: TestC
     assert (list_failed(fenced), list_failed(numberless)) == ({}, {}) and read_code(down) == (503, "ai_unavailable")
     assert {issue["code"] for issue in numberless.json()["rows"][0]["issues"]} == {"pair_numbers"}
     assert read_body(client, ids) == (
-        "# 1 Purpose {#b-h001}\n\n30 minutes for :icon[goggles] safety goggles을 Wear. {#b-p001 .ai-draft}\n\n"
+        "# Purpose {#b-h001}\n\n30 minutes for :icon[goggles] safety goggles을 Wear. {#b-p001 .ai-draft}\n\n"
         "{#b-t001 .ai-draft}\n| raw material | weighing |\n|---|---|\n| 5 mg |  minutes within |\n\n전원을 끈다. {#b-p002}\n".replace("|  minutes", "| minutes")
     )
 

@@ -127,7 +127,7 @@ def test_text_that_is_gone_must_be_picked_again(client: TestClient) -> None:
     """검토자가 고르는 사이 작성자가 저장했다."""
     ids = make_review(client)
     washing, table, mixing = select_text(client, ids, "3회", "b-p002"), {**WHOLE_TABLE, "block_id": "b-gone"}, select_text(client, ids, "5분")
-    save_and_read(client, ids, REVIEW_SOURCE.replace("3회", "4회").replace("# 1 목적", "앞에 넣은 문단\n\n# 1 목적"))
+    save_and_read(client, ids, REVIEW_SOURCE.replace("3회", "4회").replace("# 목적", "앞에 넣은 문단\n\n# 목적"))
 
     refused = [post_thread(client, ids, anchor, body="x") for anchor in (washing, table, {**mixing, "start": 9_999})]
     kept = post_thread(client, ids, mixing, body="아직 있는 글")

@@ -14,7 +14,7 @@ RULES = parse_rules({
 
 
 def tree_of(src: str) -> dict:
-    return build_doc_tree(parse_document(src))
+    return build_doc_tree(parse_document(src), steps="clause")
 
 
 def test_icon_checks() -> None:
@@ -59,7 +59,7 @@ def test_collect_orders_and_combines() -> None:
     icons = {"tmp": IconView("tmp", "tmp", "provisional", "임시")}
     parsed = parse_document(src)
 
-    issues = collect_checks(parsed, build_doc_tree(parsed), lang="ko", kind="SOP", rules=RULES, icons=icons, asset_ids=set())
+    issues = collect_checks(parsed, build_doc_tree(parsed, steps="clause"), lang="ko", kind="SOP", rules=RULES, icons=icons, asset_ids=set())
 
     assert [(i.code, i.severity, i.line) for i in issues] == [
         ("raw_html", "block", 0),

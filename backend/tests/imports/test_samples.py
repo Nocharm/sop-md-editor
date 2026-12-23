@@ -4,13 +4,14 @@
 """
 
 import itertools
-import re
 import struct
 from collections import Counter
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.dialect import parse_document
+from app.dialect.numbers import number_clauses
 from scripts import make_import_samples as samples
 from tests.imports import call, choose_icons, create_document, read_import, refuse_code, upload
 from tests.imports.test_choices import read_source
@@ -103,12 +104,13 @@ def test_a_linked_icon_comes_back_picked_and_the_wi_reads_chapter_and_letters(cl
     wi = upload_sample(client, samples.WI_NAME)
 
     assert kinds == {"ko": [], "en": []}
-    assert ko.count(":icon[imp-samples-goggles]") == 1 and re.search(r"^### 5\.1\.1 ", ko, re.M) and "# 1 목적" in ko
+    assert ko.count(":icon[imp-samples-goggles]") == 1 and "# 목적" in ko
+    assert "5.1.1" in {line.label for line in number_clauses(parse_document(ko)) if line.kind == "heading"}  # 단계 표의 행이 조항이 됐다 — 번호는 원문이 아니라 앱이 센다
     assert [(entry["document_id"]) for entry in again["same_file"]] == [ids.document_id]  # 같은 파일을 두 번 올리면 알린다(바이트가 같아서)
     assert [(icon["choice"], icon["from_alias"]) for icon in wi["icons"]] == [({"action": "link", "key": "imp-samples-goggles"}, True)]
     wi_ids = create_document(client, wi)
     text = read_source(client, wi_ids)
-    assert text.startswith("# 1 준비") and ":icon[imp-samples-goggles]" in text and "\n   1. 움직이지 않으면 관리자에게 알린다." in text and "\n2. 문을 닫는다." in text
+    assert text.startswith("# 준비") and ":icon[imp-samples-goggles]" in text and "\n   1. 움직이지 않으면 관리자에게 알린다." in text and "\n2. 문을 닫는다." in text
 
 
 def test_each_refused_file_has_its_own_code(client: TestClient) -> None:
