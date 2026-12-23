@@ -23,7 +23,8 @@
    줄바꿈이 빈칸이 되어 와도 된다.
 5. 받기 취소 — revert_suggestion(review, applied)가 SourceChange면 얹고, None이면 그 사이 바뀐 것이다.
 6. 받기 · 받기 취소 뒤 — 같은 블록의 다른 닻(받은 의견이면 applied.anchor)은 carry_anchor(review, change, 닻)로 새 글에 옮겨 저장한다. 받은 글에 덮여
-   낡았으면 covered_at이 나온다 — 그 제안의 받기를 취소한 뒤 restore_anchor(change, 닻, covered_at)에 주면 제자리로 돌아온다."""
+   낡았으면 covered_at이 나온다 — 그 제안의 받기를 취소한 뒤 restore_anchor(change, 닻, covered_at)에 주면 제자리로 돌아온다.
+7. 저장이 문서 안 링크의 이름표를 새 번호로 바꾼 뒤(5.3.9 → 5.3.10) — 그 블록의 닻은 follow_label_numbers(바꾸기 전 블록, 뒤 블록, 닻)로 옮겨 저장한다."""
 
 import re
 from collections import Counter
@@ -52,6 +53,7 @@ _MARKUP_RE = re.compile(r"[\\`*_\[\]<&~|^]|(?<=\{)#")  # 줄 가운데서도 문
 _LEADING_MARKUP_RE = re.compile(r"\A(\s*\d*)([#>+\-=:.)])")  # 줄 앞에서만 문법이 되는 글자 — 제목 · 인용 · 목록(- · 1. · 1)) · 밑줄 제목 · 상자
 _BREAK_RE = re.compile(r"[\t\n]")  # 블록 글의 칸 사이 · 줄바꿈
 _SENTENCE_END_RE = re.compile(r"""[.!?。…]["'”’)\]]*(?=\s)""")  # 소수점 · 조항 번호의 점은 뒤에 빈칸이 없다
+_LABEL_NUMBER_RE = re.compile(r"\d+(?:\.\d+)*")
 _JOINTS = frozenset(".,-−–/:_~^×")  # 뒤에 글자나 숫자가 오면 앞뒤를 한 수 · 한 이름으로 잇는다 — 2.5 · 10,000 · 2–8 · SOP-QA-001
 _SIGNS = frozenset("-−–+±~<>≤≥=≈")  # 수 바로 앞에 붙어 다른 값을 만든다
 
@@ -299,6 +301,42 @@ def restore_anchor(change: SourceChange, anchor: Anchor, covered_at: int, *, del
         return anchor
     is_same = _read_attached_at(block.text, start, end, deleted) == _read_attached(anchor.quote or deleted, anchor.prefix, anchor.suffix)
     return build_anchor(block, start, end) if is_same else anchor
+
+
+def follow_label_numbers(before: ReviewBlock, after: ReviewBlock, anchor: Anchor) -> Anchor:
+    """링크 이름표의 번호만 바뀐 블록에서 닻을 새 글로 다시 만든다 — 어디가 바뀌었는지는 이때만 안다. 두면 문맥으로 다시 찾아야 해서 "3회"처럼 짧은 글은 옆의 번호가 한 글자
+    늘었을 뿐인데 낡는다. 번호를 고른 의견은 그 링크를 두고 한 말이라 새 번호를 따라간다. 지금도 못 찾는 닻은 그대로 둔다."""
+    changes = _find_number_changes(before.text, after.text)
+    found = _find_in_block(before, anchor) if changes else None
+    if found is None:
+        return anchor
+    start, end = _shift_edge(changes, found[0], is_end=False), _shift_edge(changes, found[1], is_end=True)
+    return build_anchor(after, start, end) if after.find_part(start, end) is not None else anchor
+
+
+def follow_suggestion_numbers(suggestion: str, old_quote: str, new_quote: str) -> str:
+    """고른 글의 번호가 바뀌었을 때(follow_label_numbers) 제안 글에 그대로 옮겨 적은 그 번호도 함께 — 두면 검토자가 옛 번호로 고치자는 것으로 보인다."""
+    for low, high, number in _find_number_changes(old_quote, new_quote):
+        suggestion = re.sub(rf"(?<![\d.]){re.escape(old_quote[low:high])}(?!\.?\d)", number, suggestion, count=1)
+    return suggestion
+
+
+def _find_number_changes(old: str, new: str) -> list[Target]:
+    """두 글에서 다른 번호들 — 번호 말고 다른 데가 있으면 빈 목록(이름표를 따라 바꾼 것이 아니다)."""
+    olds, news = list(_LABEL_NUMBER_RE.finditer(old)), _LABEL_NUMBER_RE.findall(new)
+    if _LABEL_NUMBER_RE.split(old) != _LABEL_NUMBER_RE.split(new):
+        return []
+    return [(found.start(), found.end(), number) for found, number in zip(olds, news, strict=True) if found.group() != number]
+
+
+def _shift_edge(changes: Sequence[Target], at: int, *, is_end: bool) -> int:
+    shift = 0
+    for low, high, new in changes:
+        if low < at < high:  # 번호의 일부만 골랐다 — 번호째로 넓힌다
+            at = high if is_end else low
+        if high <= at:
+            shift += len(new) - (high - low)
+    return at + shift
 
 
 def is_same_suggestion(quote: str, suggestion: str) -> bool:

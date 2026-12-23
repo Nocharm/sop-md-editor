@@ -173,11 +173,10 @@ class _HtmlWriter:
             elif kind == "code":
                 out.append(f"<code>{_escape(node['v'])}</code>")
             elif kind == "link":
-                if node["href"] is not None:
-                    out.append(f'<a href="{_escape(node["href"])}" rel="noopener noreferrer" target="_blank">')
+                opening = _open_link(node)
+                out.append(opening)
                 self.write_inlines(node["c"])
-                if node["href"] is not None:
-                    out.append("</a>")
+                out.append("</a>" if opening else "")
             elif kind == "icon":
                 self.write_icon(node["key"])
             elif kind == "img":
@@ -206,6 +205,14 @@ class _HtmlWriter:
             self.out.append(f'<span class="md-missing" data-asset-id="{_escape(asset)}">{_escape(alt)}</span>')
         else:
             self.out.append(f'<img class="md-img" data-asset-id="{_escape(asset)}" alt="{_escape(alt)}">')
+
+
+def _open_link(link: Node) -> str:
+    """바깥 링크는 새 창으로, 문서 안 링크는 그 표지의 블록으로(화면이 data-ref를 보고 옮긴다). 열 수 없는 주소와 사라진 곳은 글만 — 빈 글."""
+    if "ref" in link and not link.get("missing"):
+        target = _escape(link["ref"])
+        return f'<a class="md-ref" href="#{target}" data-ref="{target}">'
+    return "" if link["href"] is None else f'<a href="{_escape(link["href"])}" rel="noopener noreferrer" target="_blank">'
 
 
 def _read_plain(nodes: Sequence[Node]) -> str:

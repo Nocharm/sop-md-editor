@@ -12,14 +12,16 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dialect import BlockRef, DocTree, IconView, ParsedDocument, build_doc_tree, render_html
+from app.dialect import BlockRef, DocTree, IconView, ParsedDocument, TextEdit, apply_edits, build_doc_tree, render_html
 from app.dialect.flowchart.change import diff_flowchart, list_arrow_keys
 from app.dialect.flowchart.check import name_box, shorten_label
 from app.dialect.flowchart.draw import FlowDrawing
 from app.dialect.flowchart.svg import FlowMarks, render_svg
 from app.dialect.flowchart.types import BoxKind, Flowchart
 from app.dialect.flowchart.view import FlowchartView, read_flowchart_block
-from app.dialect.numbers import StepNumbers
+from app.dialect.link_labels import index_labels
+from app.dialect.links import follow_labels
+from app.dialect.numbers import StepNumbers, number_clauses
 from app.documents.models import Lang, Revision, RevisionSource, SourceSnapshot
 from app.documents.service import load_revision, load_snapshot, load_source
 from app.errors import raise_rule
@@ -86,7 +88,8 @@ class CompareText:
 class _Side:
     block_id: str | None
     source: str
-    key: tuple[object, ...]  # 두 쪽이 같은 블록인지 — 원문에서 목록에 적힌 번호와 들여쓰기를 뺀 것
+    followed: str  # 견줄 원문 — 문서 안 링크의 이름표는 두 쪽 모두 새 글이 센 번호로
+    key: tuple[object, ...]  # 두 쪽이 같은 블록인지 — 견줄 원문에서 목록에 적힌 번호와 들여쓰기를 뺀 것
     html: str
     block: BlockRef
     flow: FlowchartView | None  # 그릴 수 있는 흐름도 블록이면 그 그림 한 벌 — 비교 표시를 새로 써 넣는 데 쓴다
@@ -118,11 +121,12 @@ def compare_documents(
 ) -> list[BlockDiff]:
     """표지로 짝짓고(표지 없는 블록은 added · removed), 새 글 차례로 늘어놓되 지운 블록은 옛 글에서 바로 앞 짝 블록(뒤에 붙은
     더한 블록들) 뒤에. 원문이 다르면 changed + 낱말 비교, 같은데 짝 차례가 거꾸로면(가장 긴 차례 밖) moved. 맨 앞은 문서 머리. **위에 조항이 늘어 번호만 밀린 블록은 바뀐 것이
-    아니다** — 미리보기에는 쪽마다 그 판의 번호가 보인다."""
+    아니다** — 미리보기에는 쪽마다 그 판의 번호가 보인다. 그 번호를 적은 링크 이름표([5.3.2](#b-…))도 같다."""
     old_renderer = _BlockRenderer(build_doc_tree(old, steps=old_steps), icons)
     new_renderer = _BlockRenderer(build_doc_tree(new, steps=new_steps), icons)
-    old_sides = _read_sides(old_renderer, old)
-    new_sides = _read_sides(new_renderer, new)
+    numbers = index_labels(number_clauses(new, steps=new_steps))
+    old_sides = _read_sides(old_renderer, old, numbers)
+    new_sides = _read_sides(new_renderer, new, numbers)
     old_index: dict[str, int] = {}
     for index, side in enumerate(old_sides):
         if side.block_id is not None:
@@ -220,12 +224,17 @@ class _BlockRenderer:
         return tuple(container["ordered"] for container, _ in found[1] if container["t"] == "list") if found is not None else ()
 
 
-def _read_sides(renderer: _BlockRenderer, parsed: ParsedDocument) -> list[_Side]:
+def _read_sides(renderer: _BlockRenderer, parsed: ParsedDocument, numbers: Mapping[str, str]) -> list[_Side]:
+    """numbers는 표지 → 새 글에서 센 번호."""
+    labels = follow_labels(parsed, numbers)
+    starts = [edit.start for edit in labels]
     sides: list[_Side] = []
     for block in parsed.blocks:
         source, lists = _read_block_source(parsed, block), renderer.read_lists(block)
-        key = (lists, _fold_list_heads(source)) if lists else (lists, source)
-        sides.append(_Side(block.id, source, key, renderer.render(block), block, renderer.read_flow(block)))
+        first, stop = (bisect.bisect_left(starts, parsed.line_starts[line] if line < len(parsed.lines) else len(parsed.source)) for line in (block.line_start, block.line_end))
+        followed = _read_block_source(parsed, block, labels[first:stop]) if first < stop else source
+        key = (lists, _fold_list_heads(followed)) if lists else (lists, followed)
+        sides.append(_Side(block.id, source, followed, key, renderer.render(block), block, renderer.read_flow(block)))
     return sides
 
 
@@ -238,14 +247,13 @@ def _fold_list_heads(source: str) -> str:
     return "\n".join([">" * quotes + first[head.end() if head is not None else 0 :], *(line.lstrip(" \t") for line in rest)])
 
 
-def _read_block_source(parsed: ParsedDocument, block: BlockRef) -> str:
-    """블록의 원문 줄 — 제목 · 문단 끝 표지는 잘라 낸다(표 · 울타리 표지 줄은 블록 줄 밖에 있다)."""
+def _read_block_source(parsed: ParsedDocument, block: BlockRef, edits: Sequence[TextEdit] = ()) -> str:
+    """블록의 원문 줄 — 제목 · 문단 끝 표지는 잘라 낸다(표 · 울타리 표지 줄은 블록 줄 밖에 있다). edits는 이 블록 안의 고침 — 얹어서 낸다."""
     start = parsed.line_starts[block.line_start]
     last = block.line_end - 1
     end = parsed.line_starts[last] + len(parsed.lines[last])
-    if block.marker is not None and start <= block.marker[0] < end:
-        return parsed.source[start : block.marker[0]] + parsed.source[block.marker[1] : end]
-    return parsed.source[start:end]
+    cuts = [TextEdit(*block.marker, "")] if block.marker is not None and start <= block.marker[0] < end else []
+    return apply_edits(parsed.source[start:end], [TextEdit(edit.start - start, edit.end - start, edit.text) for edit in (*cuts, *edits)])
 
 
 def _compare_front_matter(old: ParsedDocument, new: ParsedDocument) -> BlockDiff:
@@ -275,7 +283,7 @@ def render_front_matter_html(meta: Mapping[str, str]) -> str:
 
 def _compare_pair(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, *, is_in_order: bool) -> BlockDiff:
     if old.key != new.key:
-        words = _compare_words(_align_list_head(old, new), new.source)
+        words = _compare_words(_align_list_head(old, new), new.followed)
         if old.flow is None or new.flow is None:  # 한쪽만 그릴 수 있거나 둘 다 못 그리면 글 비교만
             return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, words)
         return _compare_flowcharts(old, new, old_renderer, new_renderer, words)
@@ -286,9 +294,9 @@ def _compare_pair(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_rend
 def _align_list_head(old: _Side, new: _Side) -> str:
     """낱말 비교에 쓸 옛 글 — 같은 꼴의 목록 안이면 적힌 번호만 새 글의 것으로. 밀린 번호를 바뀐 낱말로 칠하지 않는다."""
     if not old.key[0] or old.key[0] != new.key[0]:
-        return old.source
-    old_head, new_head = LIST_HEAD_RE.match(old.source), LIST_HEAD_RE.match(new.source)
-    return (new_head.group() if new_head else "") + old.source[old_head.end() if old_head else 0 :]
+        return old.followed
+    old_head, new_head = LIST_HEAD_RE.match(old.followed), LIST_HEAD_RE.match(new.followed)
+    return (new_head.group() if new_head else "") + old.followed[old_head.end() if old_head else 0 :]
 
 
 def _compare_flowcharts(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, words: list[Word]) -> BlockDiff:

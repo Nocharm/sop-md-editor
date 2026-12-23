@@ -11,6 +11,7 @@ RuleSeverity = Literal["block", "warn"]  # 관리자 규칙 JSON이 고를 수 �
 BlockKind = Literal["heading", "paragraph", "table", "fence"]
 Align = Literal["", "left", "center", "right"]
 DocTree = dict[str, Any]  # JSON 나무(D6) — 미리보기 HTML(Python)과 PDF(Typst)가 같은 값을 그린다
+BLOCK_ID_PATTERN = r"b-[a-z0-9]{4,12}"  # 블록 표지 — 읽을 때 4–12자, 만들 때는 markers.NEW_ID_LENGTH자. 표지({#b-…}) · 링크 주소(#b-…) · 흐름도의 click이 같은 것을 읽는다
 
 
 @dataclass(frozen=True)

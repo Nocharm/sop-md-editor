@@ -4,15 +4,16 @@ HTML · 표지를 넣지 못하고, 문서 안의 "이전 지시를 무시하고
 
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import Any, Literal
 
 from markdown_it.common.utils import normalizeReference
 from markdown_it.token import Token
 
-from app.ai.segments import Segment, read_shown, strip_opaque
+from app.ai.segments import NUMBER_LINK_RE, Segment, read_shown, strip_opaque
 from app.dialect import parse_document
 from app.dialect.flowchart.mermaid import decode_references, escape_label
 from app.dialect.flowchart.types import MAX_LABEL_CHARS
@@ -52,7 +53,7 @@ _BLANK_LETTERS = frozenset(map(chr, (0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0)))  
 @dataclass(frozen=True)
 class _Marks:
     icons: tuple[str, ...]  # 열쇠의 차례 — 두 언어가 같아야 한다(pair_icons)
-    links: tuple[tuple[str, bool], ...]  # 링크 · 그림의 (주소, 제목이 있나 — 어디에도 보이지 않는 글이다) — 말의 차례가 언어마다 달라 차례는 보지 않는다
+    links: tuple[tuple[str, bool], ...]  # 링크 · 그림의 (주소, 제목이 있나 — 어디에도 보이지 않는 글이다), 번호가 이름표인 문서 안 링크는 이름표째 — 말의 차례가 언어마다 달라 차례는 보지 않는다
     codes: tuple[str, ...]
     has_html: bool
     has_loose: bool  # 굵게 · 지움 · 코드 표시가 글자로 남음
@@ -157,7 +158,7 @@ def describe_problem(problem: Problem, sent: Segment, text: str | None, to_lang:
         "long": "The earlier answer was far longer than the original. Give only the translation.",
         "marks": "The earlier answer added something the original does not have (a list or heading mark, HTML, code, unmatched asterisks, or an invisible character), or changed the text in backticks.",
         "icons": "The earlier answer changed, dropped, added or reordered an :icon[...].",
-        "links": "The earlier answer changed, dropped or added the address or the title of a link or an image.",
+        "links": "The earlier answer changed, dropped or added the address or the title of a link or an image, or changed the number in a link such as [5.3.2](#b-...).",
     }[problem]
 
 
@@ -222,11 +223,13 @@ def _read_marks(text: str, sent: Segment) -> _Marks:
     links: list[tuple[str, bool]] = []
     codes: list[str] = []
     has_html = has_loose = False
-    for token in _walk(parse_document(source).tokens):
+    tokens = _walk(parse_document(source).tokens)
+    for at, token in enumerate(tokens):
         if token.type == "icon":
             icons.append(token.meta["key"])
         elif token.type in ("link_open", "image"):
-            links.append((str(token.attrs.get("href" if token.type == "link_open" else "src")), bool(token.attrs.get("title"))))
+            address = _read_link(tokens, at) if token.type == "link_open" else str(token.attrs.get("src"))
+            links.append((address, bool(token.attrs.get("title"))))
         elif token.type == "code_inline":
             codes.append(token.content)
         elif token.type == "html_inline":
@@ -234,6 +237,14 @@ def _read_marks(text: str, sent: Segment) -> _Marks:
         elif token.type == "text":
             has_loose = has_loose or any(mark in token.content for mark in _LOOSE_MARKS)
     return _Marks(tuple(icons), tuple(sorted(links)), tuple(sorted(codes)), has_html, has_loose)
+
+
+def _read_link(tokens: Sequence[Token], at: int) -> str:
+    """링크 하나 — 주소, 번호가 이름표인 문서 안 링크는 [번호](주소) 통째로. 아이콘처럼 그대로 돌려줘야 하는 것이라 이름표를 고쳐 쓴 답도 다른 링크다."""
+    address = str(tokens[at].attrs.get("href"))
+    label = "".join(token.content for token in takewhile(lambda token: token.type != "link_close", tokens[at + 1 :])) if address.startswith("#") else ""
+    whole = f"[{label}]({address})"
+    return whole if NUMBER_LINK_RE.fullmatch(whole) else address
 
 
 def _define_links(text: str, references: Mapping[str, str]) -> str:

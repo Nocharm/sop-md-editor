@@ -45,6 +45,17 @@ class SourceSpan:
 
 
 @dataclass(frozen=True)
+class TracedLink:
+    """원문의 링크 하나 — [이름표](주소), 참조식이면 [이름표][이름]."""
+
+    address: str
+    spans: tuple[SourceSpan, ...]  # 이름표의 글 조각
+    start: int  # "["의 자리
+    label_end: int  # 이름표를 닫는 "]"의 자리
+    end: int
+
+
+@dataclass(frozen=True)
 class TracedText:
     """이어 읽는 글 한 덩이 — 제목 · 문단 · 캡션 · 울타리 · 표 칸 · 흐름도의 상자나 화살표 글."""
 
@@ -52,6 +63,7 @@ class TracedText:
     spans: tuple[SourceSpan, ...]
     start: int  # 덩이가 원문에서 차지하는 범위 — 맨 앞뒤의 표시까지, 빈 표 칸은 칸의 빈칸 전체
     end: int
+    links: tuple[TracedLink, ...] = ()  # 나무에 링크로 놓인 것(<주소>는 빼고), 그 차례대로
 
 
 @dataclass(frozen=True)
@@ -117,7 +129,9 @@ def _iter_inline_runs(nodes: Sequence[Node], marks: Marks) -> Iterator[tuple[str
 
 
 def _read_address(link: Node) -> str | None:
-    """링크의 주소 — 주소가 곧 글인 링크(<https://…>)는 글을 고치면 주소도 따라가니 주소를 적지 않는다."""
+    """링크의 주소(문서 안 링크는 #표지) — 주소가 곧 글인 링크(<https://…>)는 글을 고치면 주소도 따라가니 주소를 적지 않는다."""
+    if "ref" in link:
+        return f"#{link['ref']}"
     href, shown = link["href"], _join_runs(link["c"])
     is_own = href is not None and (":" in shown or "@" in shown) and href in (normalizeLink(shown), normalizeLink(f"mailto:{shown}"))
     return "" if is_own else href
@@ -156,23 +170,33 @@ def _trace_paragraph(parsed: ParsedDocument, opened: Token, inline: Token) -> Tr
     lines = [_cut_line_tail(line, is_atx=is_atx) for line in parsed.lines[first : first + len(texts)]]
     spots = _map_lines(parsed, first, lines, texts)
     if opened.type == "paragraph_open" and is_figure(children):
-        spans, start, end = _trace_caption(content, children[0])
+        spans, links, start, end = _trace_caption(content, children[0])
     else:
-        spans, start, end = _InlineTracer(content).trace(children), 0, len(content)
+        tracer = _InlineTracer(content)
+        spans, links, start, end = tracer.trace(children), tracer.traced_links, 0, len(content)
     if start == end:  # 글이 없는 제목 · 캡션
         at = spots.starts[start] if start < len(spots.starts) else parsed.line_starts[first] + len(lines[0])
         return TracedText("", (), at, at)
-    return TracedText("", _place(spans, spots), spots.starts[start], spots.get_end(end - 1))
+    return TracedText("", _place(spans, spots), spots.starts[start], spots.get_end(end - 1), _place_links(links, spots))
 
 
-def _trace_caption(content: str, token: Token) -> tuple[list[SourceSpan], int, int]:
+def _trace_caption(content: str, token: Token) -> tuple[list[SourceSpan], list[TracedLink], int, int]:
     """캡션은 그림의 이름표([ ] 안)다 — 따로 걸어 제자리로 옮긴다."""
     label_end, end = _InlineTracer(content).find_link_end(is_image=True)
     if end != len(content):
         raise _TraceMismatch
     start = len("![")
-    spans = _InlineTracer(content[start:label_end]).trace(token.children or [])
-    return [replace(span, start=span.start + start, end=span.end + start) for span in spans], start, label_end
+    tracer = _InlineTracer(content[start:label_end])
+    spans = _shift_spans(tracer.trace(token.children or []), start)
+    links = [
+        replace(link, spans=tuple(_shift_spans(link.spans, start)), start=link.start + start, label_end=link.label_end + start, end=link.end + start)
+        for link in tracer.traced_links
+    ]
+    return spans, links, start, label_end
+
+
+def _shift_spans(spans: Sequence[SourceSpan], by: int) -> list[SourceSpan]:
+    return [replace(span, start=span.start + by, end=span.end + by) for span in spans]
 
 
 def _trace_fence(parsed: ParsedDocument, token: Token) -> TracedText:
@@ -272,8 +296,9 @@ def _trace_cell(lead: str, base: int, piece: str, inline: Token) -> TracedText:
     if not inline.content:
         return TracedText(lead, (), base, base + len(piece))
     spots = _map_cell(base, piece, inline.content)
-    spans = _InlineTracer(inline.content, in_cell=True).trace(inline.children or [])
-    return TracedText(lead, _place(spans, spots), spots.starts[0], spots.get_end(len(inline.content) - 1))
+    tracer = _InlineTracer(inline.content, in_cell=True)
+    spans = tracer.trace(inline.children or [])
+    return TracedText(lead, _place(spans, spots), spots.starts[0], spots.get_end(len(inline.content) - 1), _place_links(tracer.traced_links, spots))
 
 
 def _map_cell(base: int, piece: str, content: str) -> _Spots:
@@ -356,6 +381,12 @@ def _place(spans: Sequence[SourceSpan], spots: _Spots) -> tuple[SourceSpan, ...]
     return tuple(placed)
 
 
+def _place_links(links: Sequence[TracedLink], spots: _Spots) -> tuple[TracedLink, ...]:
+    return tuple(
+        replace(link, spans=_place(link.spans, spots), start=spots.starts[link.start], label_end=spots.starts[link.label_end], end=spots.get_end(link.end - 1)) for link in links
+    )
+
+
 class _InlineTracer:
     """인라인 원문 하나를 토큰 차례로 걷는다 — pos는 다음에 읽을 자리, limit은 지금 겹(링크 이름표 안이면 그 끝)의 끝. 조각의 위치는 이 원문 안이다."""
 
@@ -365,7 +396,8 @@ class _InlineTracer:
         self.pos = 0
         self.limit = len(content)
         self.spans: list[SourceSpan] = []
-        self.links: list[tuple[int, int, int]] = []  # 열린 링크의 (이름표 끝, 링크 끝, 바깥 limit)
+        self.links: list[tuple[TracedLink, int, int]] = []  # 열린 링크(조각은 아직 비었다)와 이름표의 첫 조각 차례, 바깥 limit
+        self.traced_links: list[TracedLink] = []
         self.state: StateInline | None = None
 
     def trace(self, children: Sequence[Token]) -> list[SourceSpan]:
@@ -398,13 +430,15 @@ class _InlineTracer:
             self.read_break(_HARD_BREAK_RE, "\n")
         elif kind == "link_open":
             label_end, end = self.find_link_end(is_image=False)
-            self.links.append((label_end, end, self.limit))
+            opened = TracedLink(str(token.attrs.get("href", "")), (), self.pos, label_end, end)
+            self.links.append((opened, len(self.spans), self.limit))
             self.pos, self.limit = self.pos + 1, label_end
         elif kind == "link_close":
-            label_end, end, limit = self.links.pop()
-            if self.pos != label_end:
+            opened, first, limit = self.links.pop()
+            if self.pos != opened.label_end:
                 raise _TraceMismatch
-            self.pos, self.limit = end, limit
+            self.traced_links.append(replace(opened, spans=tuple(self.spans[first:])))
+            self.pos, self.limit = opened.end, limit
         elif kind == "image":
             self.pos = self.find_link_end(is_image=True)[1]
         elif kind == "html_inline":

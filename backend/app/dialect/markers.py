@@ -9,9 +9,8 @@ from typing import NamedTuple
 from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 
-from app.dialect.types import BlockKind, BlockRef, ParsedDocument, StrayMarker, TextEdit
+from app.dialect.types import BLOCK_ID_PATTERN, BlockKind, BlockRef, ParsedDocument, StrayMarker, TextEdit
 
-BLOCK_ID_PATTERN = r"b-[a-z0-9]{4,12}"  # 읽을 때 4–12자 — 만들 때는 NEW_ID_LENGTH자
 DRAFT_MARK = " .ai-draft"  # 표지 안의 "AI 초안" 표시(D73) — attrs 꼴의 클래스라 pandoc · mdit attrs도 읽는다. 사람이 확인하면 이 글자만 지운다
 _MARKER_BODY = r"\{#(" + BLOCK_ID_PATTERN + r")(" + re.escape(DRAFT_MARK) + r")?\}"  # 1 = id, 2 = 표시(있을 때만) — 표시는 글자 그대로라 선형
 MARKER_LINE_RE = re.compile(r"^([ \t>]*)" + _MARKER_BODY + r"[ \t]*$")

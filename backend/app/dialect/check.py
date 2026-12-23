@@ -1,16 +1,21 @@
-"""방언 검사 — 방언 밖 문법(D5) · 번호 목록 밖 Why · 잘못 쓴 아이콘, 그리고 파싱 중에 난 문서 머리 · 표 병합 이슈.
+"""방언 검사 — 방언 밖 문법(D5) · 번호 목록 밖 Why · 잘못 쓴 아이콘 · 갈 곳이 없는 문서 안 링크, 그리고 파싱 중에 난 문서 머리 · 표 병합 이슈.
 표지 중복 · 외톨이 표지는 저장이 고치므로 내지 않는다."""
 
 from collections.abc import Sequence
 
 from markdown_it.token import Token
 
+from app.dialect.link_labels import read_link_target
+from app.dialect.links import build_unlink_fix, list_links
 from app.dialect.markers import find_draft_marks
 from app.dialect.tables import BR_RE
 from app.dialect.tree import is_flowchart_fence, read_asset_id, read_fence_lang
 from app.dialect.types import Issue, ParsedDocument, TextEdit
 
 CELL_OPENS = ("th_open", "td_open")
+LEFT_LINK_MARK = "(#b-"  # 링크로 읽히지 않은 문서 안 링크가 글에 남기는 것 — 괄호를 닫지 않았거나 "[5.3.2] (#b-…)"처럼 띄어 썼다
+MAX_LABEL_CHARS = 40  # 문구에 보이는 이름표의 길이
+EMPTY_LABEL = "—"
 
 
 def check_dialect(parsed: ParsedDocument) -> list[Issue]:
@@ -38,7 +43,23 @@ def check_dialect(parsed: ParsedDocument) -> list[Issue]:
         if token.nesting == 1:
             open_types.append(kind)
     issues.extend(_check_drafts(parsed))
+    issues.extend(_check_links(parsed))
     return sorted(issues, key=lambda issue: issue.line)
+
+
+def _check_links(parsed: ParsedDocument) -> list[Issue]:
+    """가리킨 블록이 이 문서에 없는 링크 — 인쇄하면 눌리지 않고 번호도 더는 따라가지 않는다. 고침은 링크만 걷고 글을 남긴다."""
+    ids = {block.id for block in parsed.blocks}
+    return [
+        Issue("link_target_missing", "block", link.line, {"label": _shorten_label(link.label)}, link.block_id, build_unlink_fix(parsed, link))
+        for link in list_links(parsed)
+        if link.target is None or link.target not in ids
+    ]
+
+
+def _shorten_label(label: str) -> str:
+    text = " ".join(label.split())
+    return (text if len(text) <= MAX_LABEL_CHARS else text[:MAX_LABEL_CHARS].rstrip() + "…") or EMPTY_LABEL
 
 
 def _check_drafts(parsed: ParsedDocument) -> list[Issue]:
@@ -51,20 +72,25 @@ def _check_drafts(parsed: ParsedDocument) -> list[Issue]:
 
 
 def _check_inline(children: Sequence[Token], line: int, *, in_cell: bool) -> list[Issue]:
-    """원시 HTML · 잘못 쓴 아이콘은 블록마다 하나, 자산이 아닌 그림은 그림마다 하나."""
+    """원시 HTML · 잘못 쓴 아이콘 · 글로 남은 문서 안 링크는 블록마다 하나, 자산이 아닌 그림은 그림마다 하나."""
     issues: list[Issue] = []
-    has_raw = has_bad_icon = False
+    has_raw = has_bad_icon = has_bad_link = False
     for child in _walk(children):
         if child.type == "html_inline" and not (in_cell and BR_RE.fullmatch(child.content)):
             has_raw = True
         elif child.type == "image" and read_asset_id(child.attrs.get("src")) is None:
             issues.append(Issue("image_not_asset", "block", line, {"src": str(child.attrs.get("src", ""))}))
-        elif child.type == "text" and ":icon[" in child.content:
-            has_bad_icon = True
+        elif child.type == "text":
+            has_bad_icon = has_bad_icon or ":icon[" in child.content
+            has_bad_link = has_bad_link or LEFT_LINK_MARK in child.content
+        elif child.type == "link_open" and read_link_target(f"#{child.attrs.get('href')}") is not None:  # "#"을 빠뜨린 주소 — 나무는 열 수 없는 주소로 보고 글만 그린다
+            has_bad_link = True
     if has_raw:
         issues.insert(0, Issue("raw_html", "block", line))
     if has_bad_icon:
         issues.append(Issue("icon_malformed", "warn", line))
+    if has_bad_link:
+        issues.append(Issue("link_malformed", "warn", line))
     return issues
 
 

@@ -15,7 +15,8 @@ from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.check import shorten_label, sketch_box
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.types import Flowchart
-from app.dialect.numbers import StepNumbers
+from app.dialect.link_labels import index_labels, iter_links, rewrite_label_numbers, show_numbers_only
+from app.dialect.numbers import StepNumbers, number_clauses
 from app.dialect.positions import read_visible_text
 from app.pairs.flowcharts import check_flowchart_shape, format_flowchart_names, read_pair_chart
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
@@ -57,7 +58,7 @@ class _Text:
     바뀐 것을 놓친다."""
 
     text: str  # 공백을 모은 글(인라인 글 · 표는 모든 칸)
-    counted: str  # 수 · 단위를 읽는 글 — 공백은 그대로. 조항 번호는 앱이 세는 것이라 글에 없고, 제목에 적어 둔 것은 뺀다
+    counted: str  # 수 · 단위를 읽는 글 — 공백은 그대로. 조항 번호는 앱이 세는 것이라 글에 없고, 제목에 적어 둔 것과 링크 이름표의 번호는 뺀다
     line: int
     rows: tuple[str, ...] = ()  # 표의 줄마다 글 — 번역 안 된 줄이 있는지(pair_wrong_lang)
     name: str = ""  # 흐름도 글의 이름 — 문구에 보인다([격리] · "아니오")
@@ -83,16 +84,23 @@ class PairBlock:
     typed: str = ""  # 사람이 제목에 적어 둔 번호 — 검사 typed_numbers가 지우라고 알린다
     texts: Mapping[str, _Text] = field(default_factory=dict)  # 짝 열쇠 → 글 — 열쇠는 흐름도만 상자 · 화살표 이름(list_labels), 그 밖은 빈 글 하나. 코드 · 읽지 못한 흐름도는 견줄 글이 없다
     icons: tuple[str, ...] = ()
-    links: tuple[str, ...] = ()  # 링크로 읽힌 주소의 차례 — 정의가 없는 참조식 링크는 글자라 여기 없다
+    links: tuple[str | None, ...] = ()  # 링크로 읽힌 주소의 차례(문서 안 링크는 #표지) — 정의가 없는 참조식 링크는 글자라 여기 없다
     table: _TableShape | None = None
     chart: Flowchart | None = None  # 읽은 흐름도 — 모양을 견준다
     plain: str = ""  # 화면에 보이는 글에서 적어 둔 조항 번호를 뺀 것 — 표는 칸 사이 탭 · 줄 사이 줄바꿈, 흐름도는 글마다 한 줄, 코드와 못 그린 흐름도는 원문 글
+    unnumbered: str | None = None  # 링크 이름표의 번호 자리에 가리킨 표지를 둔 plain — 그런 이름표가 없으면 None(plain과 같다)
+    asked: str | None = None  # AI가 번역을 점검할 때 보일 plain — 링크는 이름표가 아니라 가리킨 조항의 번호로. 그런 링크가 없으면 None
+
+    @property
+    def steady(self) -> str:
+        """앱이 센 번호가 하나도 들지 않은 블록 글 — 위에 조항이 늘어 링크 이름표의 번호만 밀린 것은 글이 바뀐 것이 아니고, 두 언어의 번호가 잠시 어긋나 있어도 같은 글은 같다."""
+        return self.plain if self.unnumbered is None else self.unnumbered
 
     @cached_property
     def text_hash(self) -> str:
         """블록 글의 해시 — 초안 확인 · 버리기가 "화면에서 본 그 글인지"를, 번역 확인(A6)이 "그 뒤로 바뀌지 않았는지"를 이것으로 본다. 조항 번호가 들지
         않아 위에 조항이 늘거나 적어 둔 번호를 지워도 그대로다."""
-        return hashlib.sha256(self.plain.encode()).hexdigest()[:TEXT_HASH_CHARS]
+        return hashlib.sha256(self.steady.encode()).hexdigest()[:TEXT_HASH_CHARS]
 
 
 @dataclass(frozen=True)
@@ -144,11 +152,16 @@ class PairSide:
         return blocks
 
     @cached_property
+    def numbers(self) -> dict[str, str]:
+        """표지 → 앱이 센 번호 — 문서 안 링크가 가리킨 조항의 번호를 물을 때."""
+        return index_labels(number_clauses(self.parsed, steps=self.tree["steps"]))
+
+    @cached_property
     def outline(self) -> dict[str, tuple[Any, ...]]:
         """표지 → 그 블록에서 보이는 것과 둘러싼 겹의 종류 — 원문 한 곳을 고친 뒤 다른 블록이 그대로인지 견준다. 줄 번호는 넣지 않는다(위에서 글이 늘면 밀린다)."""
         return {
             block_id: (
-                block.kind, block.level, block.typed, block.plain, block.icons, block.table, block.ref.is_draft, block.links,
+                block.kind, block.level, block.typed, block.steady, block.icons, block.table, block.ref.is_draft, block.links,
                 tuple(layer.kind for layer in self._layers.get(block.ref.line_start, ())),
             )
             for block_id, block in self.blocks.items()
@@ -697,13 +710,15 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
         return PairBlock(ref, kind, plain=node["v"])
     if kind == "flowchart":
         return _read_flowchart(ref, node)
+    has_links = next(iter_links([node]), None) is not None
+    compared = rewrite_label_numbers(node, lambda _: "") if has_links else node  # 두 언어의 이름표는 같은 곳의 번호를 따라간다 — 견줄 것은 나머지 글이다
     texts: list[str] = []
     icons: list[str] = []
-    links: list[str] = []
+    links: list[str | None] = []
     table = None
     rows: list[str] = []
     if kind == "table":
-        for row in node["rows"]:
+        for row in compared["rows"]:
             first = len(texts)
             for cell in row["cells"]:
                 _read_inlines(cell["c"], texts, icons, links)
@@ -712,9 +727,10 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
         spans = tuple(tuple((cell["cs"], cell["rs"]) for cell in row["cells"]) for row in node["rows"])
         table = _TableShape((len(node["rows"]), len(node["aligns"]), node["header_rows"]), spans)
     else:
-        _read_inlines(node["c"], texts, icons, links)
+        _read_inlines(compared["c"], texts, icons, links)
     text = "".join(texts).strip()
     typed, text = split_typed_number(text, node["level"]) if kind == "heading" else ("", text)
+    is_same_plain = kind != "table" and not has_links
     return PairBlock(
         ref=ref,
         kind=kind,
@@ -725,8 +741,20 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
         icons=tuple(icons),
         links=tuple(links),
         table=table,
-        plain=_CELL_EDGE_RE.sub(r"\1", _SPACES_RE.sub(" ", read_visible_text(node))).strip(" ") if kind == "table" else " ".join(text.split()),
+        plain=" ".join(text.split()) if is_same_plain else _read_plain(node, typed),
+        unnumbered=_read_plain(rewrite_label_numbers(node, lambda target: f"#{target}"), typed) if has_links else None,
+        asked=_read_plain(show_numbers_only(node), typed) if has_links else None,
     )
+
+
+def _read_plain(node: Node, typed: str) -> str:
+    """화면에 보이는 글 — 제목에 적어 둔 번호(typed)는 뺀다."""
+    if node["t"] == "table":
+        return _CELL_EDGE_RE.sub(r"\1", _SPACES_RE.sub(" ", read_visible_text(node))).strip(" ")
+    texts: list[str] = []
+    _read_inlines(node["c"], texts, [], [])
+    text = "".join(texts).strip()
+    return " ".join((split_typed_number(text, node["level"])[1] if typed else text).split())
 
 
 def _read_flowchart(ref: BlockRef, node: Node) -> PairBlock:
@@ -744,7 +772,7 @@ def _read_flowchart(ref: BlockRef, node: Node) -> PairBlock:
     return PairBlock(ref, node["t"], texts=texts, chart=chart, plain=plain)
 
 
-def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str], links: list[str]) -> None:
+def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str], links: list[str | None]) -> None:
     """인라인 글(text · code · raw의 v, soft · br은 공백)과 아이콘 키 · 링크 주소를 차례대로 — 그림 alt · 링크 주소는 글이 아니다."""
     for node in nodes:
         kind = node["t"]
@@ -755,6 +783,6 @@ def _read_inlines(nodes: Sequence[Node], texts: list[str], icons: list[str], lin
         elif kind == "icon":
             icons.append(node["key"])
         elif kind == "link":
-            links.append(node["href"])
+            links.append(f"#{node['ref']}" if "ref" in node else node["href"])
         if "c" in node:
             _read_inlines(node["c"], texts, icons, links)

@@ -82,10 +82,11 @@ def list_check_pairs(en: PairSide, ko: PairSide) -> dict[str, CheckPair]:
 
 
 def format_check_text(block: PairBlock) -> str:
-    """모델에 보낼 블록 글 — 표 · 흐름도는 칸 사이 " | ", 줄 사이 " / ", 그 밖은 한 줄로."""
+    """모델에 보낼 블록 글 — 표 · 흐름도는 칸 사이 " | ", 줄 사이 " / ", 그 밖은 한 줄로. 문서 안 링크는 두 언어 모두 가리킨 조항의 번호로 보인다."""
+    text = block.plain if block.asked is None else block.asked
     if block.kind in SEPARATED_KINDS:
-        return block.plain.replace("\t", " | ").replace("\n", " / ")
-    return " ".join(block.plain.split())
+        return text.replace("\t", " | ").replace("\n", " / ")
+    return " ".join(text.split())
 
 
 def pick_suspect(block: PairBlock | None, partner: PairBlock | None, verdicts: Mapping[HashKey, PairVerdict], *, lang: str) -> PairVerdict | None:

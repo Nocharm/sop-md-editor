@@ -33,6 +33,21 @@
     ]
   },
   {
+    "name": "links inside the document",
+    "source": "## 세척 {#b-h001}\n\n[1.1](#b-h001)의 [세척 **단계**](#b-h001)와 [사라진 곳](#b-gone)을 따른다. {#b-p001}\n",
+    "html": "<div class=\"md-clause\" data-depth=\"2\"><span class=\"md-number\">1.1</span><h2 data-line=\"0\" data-block-id=\"b-h001\">세척</h2></div><p data-depth=\"2\" data-line=\"2\" data-block-id=\"b-p001\"><a class=\"md-ref\" href=\"#b-h001\" data-ref=\"b-h001\">1.1</a>의 <a class=\"md-ref\" href=\"#b-h001\" data-ref=\"b-h001\">세척 <strong>단계</strong></a>와 사라진 곳을 따른다.</p>",
+    "blocks": [
+      {
+        "id": "b-h001",
+        "text": "세척"
+      },
+      {
+        "id": "b-p001",
+        "text": "1.1의 세척 단계와 사라진 곳을 따른다."
+      }
+    ]
+  },
+  {
     "name": "icons",
     "source": ":icon[goggles] 보안경과 :icon[gloves] 장갑을 착용한다. `:icon[code]` {#b-p001}\n",
     "html": "<p data-depth=\"0\" data-line=\"0\" data-block-id=\"b-p001\"><img class=\"md-icon\" data-icon-key=\"goggles\" data-icon-status=\"official\" alt=\"보안경\"> 보안경과 <span class=\"md-icon-missing\" data-icon-key=\"gloves\">:icon[gloves]</span> 장갑을 착용한다. <code>:icon[code]</code></p>",
