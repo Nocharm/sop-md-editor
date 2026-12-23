@@ -1,17 +1,18 @@
 """그림 값 검사 도우미 — 상자 가로지름 · 다른 화살표와 겹침 · 글 넘침(글꼴 파일로 다시 잼) · 글과 상자/선 겹침. 시제품 tools/check_geometry.py를 옮겼다."""
 
+import math
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
 
-from app.dialect.flowchart.draw import FlowDrawing
+from app.dialect.flowchart.draw import DrawnBox, FlowDrawing
 from app.dialect.flowchart.types import Arrow
 
 FONT_DIR = Path(__file__).resolve().parents[3] / "app" / "pdf" / "fonts"
 FONT_FILES = ("Pretendard-Regular.otf", "NanumGothic-Regular.ttf", "NotoSansKR-Variable.ttf")  # PDF 글꼴 차례 — 앞 글꼴에 없는 글자는 다음 글꼴
-SHAPE_FAULTS = ("line through box", "text over box", "text over diamond", "boxes overlap", "slanted", "out of picture", "no shaft before head", "label text over")  # 아무렇게나 이은 것에도 0이어야 하는 것
+SHAPE_FAULTS = ("line through box", "text over box", "text over diamond", "boxes overlap", "slanted", "out of picture", "no shaft before head", "label text over", "link mark outside", "link mark on text")  # 아무렇게나 이은 것에도 0이어야 하는 것
 
 
 @lru_cache(maxsize=1)
@@ -73,6 +74,7 @@ def check_drawing(d: FlowDrawing, arrows: tuple[Arrow, ...]) -> Counter[str]:
             if n != m:
                 _count_segment_pair(bad, arrows, d, (n, p, q), (m, s, t))
     for b in d.boxes:
+        bad.update(_check_link_mark(b, d.size))
         cy = b.y + b.h / 2
         for line in b.lines:
             w = measure_real_width(line.v.rstrip(), d.size)
@@ -131,6 +133,34 @@ def _count_wrong_fork_labels(arrows: tuple[Arrow, ...], d: FlowDrawing) -> int:
         wanted = turns if all(turns) else [turns[0] or -turns[1], turns[1] or -turns[0]]
         count += sum(1 for side, want in zip(sides, wanted, strict=True) if side != want)
     return count
+
+
+def _check_link_mark(box: DrawnBox, size: float) -> Counter[str]:
+    """링크 표시(↗)의 흠 — 상자의 도형 밖으로 나갔거나 글 줄에 닿았는지. 표시는 링크가 있는 상자에만 있어야 한다."""
+    bad: Counter[str] = Counter()
+    points = [point for line in box.mark for point in line]
+    if bool(points) != (box.link is not None) or not all(is_inside_shape(box, point, gap=1.0) for point in points):
+        bad["link mark outside"] += 1
+    if points:
+        xs, ys = [x for x, _ in points], [y for _, y in points]
+        mark = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+        for line in box.lines:
+            width = measure_real_width(line.v.rstrip(), size)
+            if hits_rect(mark, (line.x - width / 2, line.y - 0.76 * size, width, 0.98 * size), 0.0):
+                bad["link mark on text"] += 1
+    return bad
+
+
+def is_inside_shape(box: DrawnBox, point: tuple[float, float], *, gap: float) -> bool:
+    """도형 안쪽으로 gap만큼 들어온 자리인가 — 네모 · 둥근 네모 · 마름모."""
+    dx, dy = abs(point[0] - box.x - box.w / 2), abs(point[1] - box.y - box.h / 2)
+    half_w, half_h = box.w / 2, box.h / 2
+    if box.kind == "decision":
+        return (half_w * half_h - dx * half_h - dy * half_w) / math.hypot(half_w, half_h) >= gap
+    radius = min(half_h, 14) if box.kind == "terminal" else 0
+    if dx > half_w - radius and dy > half_h - radius:
+        return math.hypot(dx - half_w + radius, dy - half_h + radius) <= radius - gap
+    return dx <= half_w - gap and dy <= half_h - gap
 
 
 def _count_segment_pair(bad: Counter[str], arrows: tuple[Arrow, ...], d: FlowDrawing, first: tuple, second: tuple) -> None:

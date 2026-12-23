@@ -5,6 +5,7 @@ The file is checked in; this test fails when the drawing changed without rewriti
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 from app.dialect.flowchart.draw import draw_flowchart
@@ -29,6 +30,8 @@ def build_samples() -> dict[str, str]:
     assert chart is not None
     marks = FlowMarks(boxes={chart.boxes[0].id: "added", chart.boxes[1].id: "changed", chart.boxes[2].id: "removed"}, arrows={0: "changed"})
     samples["marked"] = render_svg(draw_flowchart(chart), marks)
+    linked = replace(chart, boxes=tuple(replace(box, link=f"b-a1b{n}") for n, box in enumerate(chart.boxes)))
+    samples["linked"] = render_svg(draw_flowchart(linked))
     return samples
 
 

@@ -158,3 +158,41 @@ def test_many_links_are_followed_in_linear_time() -> None:
     small, large = min(measure(300) for _ in range(3)), min(measure(2_400) for _ in range(3))
 
     assert large < max(small, 0.002) * 8 * 4
+
+
+# --- 흐름도 상자의 링크 -----------------------------------------------------------------------------------
+
+CHART = '```mermaid\nflowchart TD\n    n1["세척"] --> n2["건조"]\n    click n1 href "#b-b001"\n    click n2 href "#b-gone"\n```\n'
+
+
+def test_a_box_that_leads_nowhere_blocks_and_the_fix_takes_the_line_out() -> None:
+    source = HEAD + "{#b-w001}\n" + CHART
+    [issue] = check_dialect(parse_document(source))
+
+    assert (issue.code, issue.severity, issue.line, issue.block_id) == ("link_target_missing", "block", 9, "b-w001")
+    assert issue.args == {"label": "건조", "box": "건조", "id": "n2"}
+    assert list_dead(source) == [("건조", 9, "b-w001", source.replace('    click n2 href "#b-gone"\n', ""))]
+
+
+@pytest.mark.parametrize(
+    ("source", "fixed"),
+    [
+        ("".join(f"> {line}\n" for line in CHART.splitlines()), "".join(f"> {line}\n" for line in CHART.splitlines() if "gone" not in line)),
+        ("1. 단계\n\n" + "".join(f"   {line}\n" for line in CHART.splitlines()), "1. 단계\n\n" + "".join(f"   {line}\n" for line in CHART.splitlines() if "gone" not in line)),
+        (CHART.replace('    click n2 href "#b-gone"\n', "").replace('"#b-b001"', '"#b-b001"; click n2 href "#b-gone"; n2 --> n1'), CHART.replace('    click n2 href "#b-gone"\n', "").replace('"#b-b001"', '"#b-b001"; ; n2 --> n1')),
+        (CHART.removesuffix("\n```\n"), CHART.removesuffix('    click n2 href "#b-gone"\n```\n')),
+    ],
+    ids=["in a quote", "in a list", "with other statements on its line", "in a fence that is not closed"],
+)
+def test_the_fix_of_a_box_touches_only_its_own_statement(source: str, fixed: str) -> None:
+    [(box, _, _, changed)] = list_dead(HEAD + source)
+
+    assert (box, changed) == ("건조", HEAD + fixed) and list_dead(changed) == []
+
+
+def test_a_linked_box_of_the_tree_knows_its_target_and_its_place() -> None:
+    [node] = [block for block in build_doc_tree(parse_document(HEAD + CHART), steps="clause")["blocks"] if block["t"] == "flowchart"]
+
+    assert [box.get("ref") for box in node["boxes"]] == ["b-b001", "b-gone"]
+    assert all(0 <= box["x"] <= box["x"] + box["w"] <= node["w"] and 0 <= box["y"] <= box["y"] + box["h"] <= node["h"] for box in node["boxes"])
+    assert 'data-box-id="n1" data-ref="b-b001"' in draw(HEAD + CHART)

@@ -161,6 +161,13 @@ describe("sanitizePreviewHtml — flowchart figure", () => {
     expect(root.querySelector("text")?.getAttributeNames()).toEqual([]);
   });
 
+  it("keeps the target of a linked box only when it is a block marker", () => {
+    const out = parseHtml(sanitizePreviewHtml('<svg><g data-ref="b-a1b2"></g><g data-ref="javascript:x"></g><g data-ref="b-A1B2"></g></svg><p data-ref="b-a1b2">글</p>'));
+
+    expect(Array.from(out.querySelectorAll("g"), (node) => node.getAttribute("data-ref"))).toEqual(["b-a1b2", null, null]);
+    expect(out.querySelector("p")?.hasAttribute("data-ref")).toBe(false);
+  });
+
   it("drops a link inside the drawing even when its address is a plain https one, and keeps body links", () => {
     const out = parseHtml(
       sanitizePreviewHtml('<p><a href="https://example.com/ok">링크</a></p><svg viewBox="0 0 10 10"><a href="https://example.com/evil"><text x="1" y="2">x</text></a><rect x="1" y="1" width="2" height="2"/></svg>'),

@@ -219,6 +219,13 @@ def _trace_fence(parsed: ParsedDocument, token: Token) -> TracedText:
     return TracedText("", _place(spans, spots), spots.starts[0], spots.get_end(len(spots.starts) - 1))
 
 
+def find_fence_place(parsed: ParsedDocument, token: Token, start: int, end: int) -> tuple[int, int]:
+    """울타리 안 글의 [start, end)가 온 원문 자리 — 목록 · 인용 안의 울타리는 줄마다 머리가 떼어져 있다."""
+    first, texts = _get_first_line(token) + 1, read_fence_text(token).split("\n")
+    spots = _map_lines(parsed, first, parsed.lines[first : first + len(texts)], texts)
+    return spots.starts[start], spots.get_end(end - 1)
+
+
 def _trace_flowchart(parsed: ParsedDocument, token: Token, chart: Flowchart) -> list[TracedText]:
     """그린 흐름도 — 상자 · 화살표 글마다 덩이 하나. 차례는 그림의 것이라 원문 자리가 뒤로 갈 수 있다(상자는 처음 나온 차례, 글은 마지막에 적은 것)."""
     first, content = _get_first_line(token) + 1, read_fence_text(token)

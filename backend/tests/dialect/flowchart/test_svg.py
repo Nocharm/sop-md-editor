@@ -71,6 +71,17 @@ def test_svg_is_deterministic_and_has_no_active_content() -> None:
     assert 'fill="url' not in svg
 
 
+def test_a_linked_box_names_its_target_and_has_a_mark_of_straight_lines() -> None:
+    chart = Flowchart("TD", (Box("A", "process", "세척", link="b-a1b2"), Box("B", "decision", "끝?")), (Arrow("A", "B"),))
+    svg = render_svg(draw_flowchart(chart))
+
+    linked, plain = [group for group in ET.fromstring(svg).iter(f"{NS}g") if group.get("data-box-id")]
+    marks = [path.get("d") or "" for path in linked.iter(f"{NS}path") if path.get("class") == "md-flow-link"]
+    assert linked.get("data-ref") == "b-a1b2" and plain.get("data-ref") is None
+    assert len(marks) == 1 and re.fullmatch(r"[ML\d. ]+", marks[0]) and marks[0].count("M") == 2
+    assert parse_texts(svg) == ["세척", "끝?"] and not list(plain.iter(f"{NS}rect")) and "md-flow-link" not in ET.tostring(plain, encoding="unicode")
+
+
 def test_without_marks_nothing_is_marked() -> None:
     drawing = draw_flowchart(read(CASES["3-loop-back"]))
     svg = render_svg(drawing)

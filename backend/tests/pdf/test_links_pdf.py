@@ -85,3 +85,28 @@ def test_the_pdf_of_a_revision_is_clickable_in_both_languages(client: TestClient
     data = client.get(f"/api/revisions/{ids.revision_id}/pdf", headers=as_user("qa.member")).content
 
     assert [(link.page, link.text, link.target_page) for link in read_links(data)] == [(0, "1", 0), (1, "1", 1)]
+
+LINKED_CHART = '{#b-w001}\n```mermaid\nflowchart TD\n    n1(["시작"]) --> n2{"끝?"}\n    n2 -->|"예"| n3["격리"]\n    n2 -->|"아니오"| n1\n    click n1 href "#b-c001"\n    click n3 href "#b-p001"\n```\n'
+
+
+def test_a_linked_box_of_a_flowchart_can_be_clicked() -> None:
+    data = print_pdf(FRONT_EN + "# Prepare {#b-c001}\n\nText {#b-p001}\n\n" + FILLER + LINKED_CHART, FRONT + "# 준비 {#b-c001}\n\n글 {#b-p001}\n\n" + FILLER + LINKED_CHART)
+
+    assert read_links(data) == [
+        PdfLink(1, "시작", 0, "Prepare"), PdfLink(1, "격리", 0, "Text"),
+        PdfLink(3, "시작", 2, "준비"), PdfLink(3, "격리", 2, "글"),
+    ]  # fmt: skip
+
+
+def test_boxes_of_a_flowchart_shrunk_to_the_page_stay_under_the_pointer() -> None:
+    """긴 흐름도는 통째로 줄어 찍힌다 — 눌리는 칸도 같은 배율로 따라간다."""
+    boxes = "\n".join(f'    n{k}["상자{k}"] --> n{k + 1}["상자{k + 1}"]' for k in range(1, 40))
+    data = print_pdf(FRONT + "# 준비 {#b-c001}\n\n```mermaid\nflowchart TD\n" + boxes + '\n    click n2 href "#b-c001"\n    click n39 href "#b-c001"\n```\n')
+
+    assert [(link.text, link.target_text) for link in read_links(data)] == [("상자2", "준비"), ("상자39", "준비")]
+
+
+def test_a_box_that_leads_nowhere_does_not_stop_the_print() -> None:
+    data = print_pdf(FRONT + "# 준비 {#b-c001}\n\n" + LINKED_CHART)  # b-p001이 없다
+
+    assert [link.text for link in read_links(data)] == ["시작"]

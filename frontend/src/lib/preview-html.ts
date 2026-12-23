@@ -9,7 +9,7 @@ const ALLOWED_TAGS = [
 ];
 // 주소가 아닌 속성 — DOMPurify는 허용한 속성 값도 주소 규칙(ALLOWED_URI_REGEXP)으로 보므로 따로 알린다. start는 서버가 번호 목록에 쓴다
 const PLAIN_ATTR = ["data-line", "data-depth", "data-block-id", "data-ai-draft", "data-icon-key", "data-icon-status", "data-asset-id", "colspan", "rowspan", "rel", "target", "start"];
-// 흐름도 그림(서버가 그린 SVG, D42) — 태그 다섯과 속성 열네 개만. image · use · foreignObject · style · a · script는 없고, 속성은 SVG 안에서만, 값 꼴까지 본다
+// 흐름도 그림(서버가 그린 SVG, D42) — 태그 다섯과 속성 열다섯 개만. image · use · foreignObject · style · a · script는 없고, 속성은 SVG 안에서만, 값 꼴까지 본다
 const SVG_TAGS = ["svg", "g", "path", "rect", "text"];
 const NUMBER = "-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?"; // Python `:g`가 아주 크거나 작은 수에 지수 꼴을 쓴다
 const NUMBER_RE = new RegExp(`^${NUMBER}$`);
@@ -28,6 +28,7 @@ const SVG_ATTR_RES: Record<string, RegExp> = {
   "text-anchor": /^(?:start|middle|end)$/,
   "font-family": /^[\p{L}\p{N} ,'-]+$/u,
   "data-box-id": /^[\w-]{1,64}$/,
+  "data-ref": /^b-[a-z0-9]{4,12}$/, // 링크가 있는 상자 — 누르면 갈 블록의 표지(서버 types.py BLOCK_ID_PATTERN)
 };
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ALLOWED_ATTR = [...PLAIN_ATTR, ...Object.keys(SVG_ATTR_RES), "class", "style", "alt", "href"]; // src는 없다 — 그림은 useMediaBlobs가 인증 헤더로 받아 꽂는다

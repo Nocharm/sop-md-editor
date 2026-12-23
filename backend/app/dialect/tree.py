@@ -224,6 +224,10 @@ def _read_flowchart(token: Token, line: int, block_id: object) -> Node:
         node["w"], node["h"] = drawing.w, drawing.h
     if chart is not None:
         node["boxes"] = [{"id": box.id, "kind": box.kind, "text": box.text, "line": first + box.line} for box in chart.boxes]
+        for at, box in enumerate(chart.boxes):
+            if box.link is not None and drawing is not None:  # 그림은 통째로 한 장이라, PDF는 이 자리에 눌리는 칸을 얹는다
+                drawn = drawing.boxes[at]
+                node["boxes"][at] |= {"ref": box.link, "x": drawn.x, "y": drawn.y, "w": drawn.w, "h": drawn.h}
         node["arrows"] = [{"source": arrow.source, "target": arrow.target, "text": arrow.text, "line": first + arrow.line} for arrow in chart.arrows]
     return node
 

@@ -138,7 +138,7 @@ export function setDirection(graph: FlowGraph, direction: FlowDirection): FlowGr
 }
 
 export function createBox(id: string, kind: FlowKind, text = ""): FlowBox {
-  return { id, kind, text, row: null, col: null };
+  return { id, kind, text, row: null, col: null, link: null };
 }
 
 /** 새 흐름도 — 시작 → 처리 → 끝 */

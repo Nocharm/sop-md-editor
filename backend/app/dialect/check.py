@@ -5,8 +5,9 @@ from collections.abc import Sequence
 
 from markdown_it.token import Token
 
+from app.dialect.flowchart.check import name_box
 from app.dialect.link_labels import read_link_target
-from app.dialect.links import build_unlink_fix, list_links
+from app.dialect.links import build_unlink_fix, find_box_link, iter_linked_boxes, list_links
 from app.dialect.markers import find_draft_marks
 from app.dialect.tables import BR_RE
 from app.dialect.tree import is_flowchart_fence, read_asset_id, read_fence_lang
@@ -48,13 +49,20 @@ def check_dialect(parsed: ParsedDocument) -> list[Issue]:
 
 
 def _check_links(parsed: ParsedDocument) -> list[Issue]:
-    """가리킨 블록이 이 문서에 없는 링크 — 인쇄하면 눌리지 않고 번호도 더는 따라가지 않는다. 고침은 링크만 걷고 글을 남긴다."""
+    """가리킨 블록이 이 문서에 없는 링크 — 인쇄하면 눌리지 않고 번호도 더는 따라가지 않는다. 고침은 링크만 걷고 글을 남긴다. 흐름도 상자의 링크도 같다: args의 box는 그 상자의
+    글, id는 그 상자(다른 흐름도 검사처럼)."""
     ids = {block.id for block in parsed.blocks}
-    return [
+    issues = [
         Issue("link_target_missing", "block", link.line, {"label": _shorten_label(link.label)}, link.block_id, build_unlink_fix(parsed, link))
         for link in list_links(parsed)
         if link.target is None or link.target not in ids
     ]
+    for token, box in iter_linked_boxes(parsed):
+        if box.link not in ids:
+            line, fix = find_box_link(parsed, token, box)
+            name, block_id = name_box(box), token.attrs.get("id")
+            issues.append(Issue("link_target_missing", "block", line, {"label": name, "box": name, "id": box.id}, None if block_id is None else str(block_id), fix))
+    return issues
 
 
 def _shorten_label(label: str) -> str:

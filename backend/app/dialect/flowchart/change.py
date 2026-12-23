@@ -13,12 +13,13 @@ _PLACEHOLDER_ID_RE = re.compile(r"[A-Za-z][0-9]*")  # n4 · A — 그리기 창�
 
 
 def align_flowchart(mine: Flowchart, other: Flowchart) -> Flowchart:
-    """other의 모양(방향 · 상자 · 종류 · 화살표 · 자리)에 mine의 글 — 같은 것으로 볼 수 있는 상자 · 화살표에만 물려주고 나머지는 other의 글로(번역할 것). %% 줄은
-    mine 것. other에 글이 없어도 mine의 같은 상자 · 화살표에 글이 있으면 그 글을 둔다(글은 이쪽 것이 먼저). 물려주지 못한 글은 사라진다(list_lost_texts)."""
+    """other의 모양(방향 · 상자 · 종류 · 화살표 · 자리 · 링크)에 mine의 글 — 같은 것으로 볼 수 있는 상자 · 화살표에만 물려주고 나머지는 other의 글로(번역할 것). %% 줄은
+    mine 것. other에 글이나 링크가 없어도 mine의 같은 상자 · 화살표에 있으면 그것을 둔다(글은 이쪽 것이 먼저). 물려주지 못한 글은 사라진다(list_lost_texts)."""
     same = _find_same_boxes(mine, other)
     texts = {box.id: get_written_text(box) for box in mine.boxes if box.id in same}
+    links = {box.id: box.link for box in mine.boxes if box.id in same}
     ours, matched = index_arrows(mine), _match_arrows(mine, other, same)
-    boxes = tuple(replace(box, text=texts.get(box.id) or box.text) for box in other.boxes)
+    boxes = tuple(replace(box, text=texts.get(box.id) or box.text, link=box.link or links.get(box.id)) for box in other.boxes)
     arrows = tuple(
         replace(arrow, text=(get_written_text(ours[matched[key]]) if key in matched else "") or arrow.text) for key, arrow in index_arrows(other).items()
     )
@@ -153,7 +154,7 @@ def list_arrow_keys(arrows: Sequence[Arrow]) -> list[ArrowKey]:
 
 @dataclass(frozen=True)
 class FlowchartDiff:
-    """한쪽 그림에 표시할 것 — boxes는 상자 id, arrows는 그쪽 화살표 차례. 옛 그림에는 지운 것, 새 그림에는 더한 것, 글 · 종류가 바뀐 것은 둘 다."""
+    """한쪽 그림에 표시할 것 — boxes는 상자 id, arrows는 그쪽 화살표 차례. 옛 그림에는 지운 것, 새 그림에는 더한 것, 글 · 종류 · 링크가 바뀐 것은 둘 다."""
 
     only: frozenset[str]
     changed: frozenset[str]
@@ -163,11 +164,11 @@ class FlowchartDiff:
 
 def diff_flowchart(side: Flowchart, against: Flowchart) -> FlowchartDiff:
     """side 쪽 그림의 표시. 자리 · 방향만 다르면 모두 비어 있다."""
-    theirs = {box.id: (box.kind, box.text) for box in against.boxes}
+    theirs = {box.id: (box.kind, box.text, box.link) for box in against.boxes}
     only_arrows, changed_arrows = _pair_arrows(side, against)
     return FlowchartDiff(
         frozenset(box.id for box in side.boxes if box.id not in theirs),
-        frozenset(box.id for box in side.boxes if box.id in theirs and theirs[box.id] != (box.kind, box.text)),
+        frozenset(box.id for box in side.boxes if box.id in theirs and theirs[box.id] != (box.kind, box.text, box.link)),
         only_arrows,
         changed_arrows,
     )

@@ -151,10 +151,10 @@ def show_numbers_only(node: Node) -> Node:
 
 
 def iter_links(nodes: Sequence[Node]) -> Iterator[Node]:
-    """블록 노드나 인라인 노드들 안의 문서 안 링크, 문서 차례 — 목록 · 인용 · 상자 안까지."""
+    """블록 노드나 인라인 노드들 안의 문서 안 링크와 링크가 있는 흐름도 상자, 문서 차례 — 목록 · 인용 · 상자 안까지."""
     for node in nodes:
         if "ref" in node:
             yield node
-        for name in ("c", "rows", "cells", "blocks", "items"):
+        for name in ("c", "rows", "cells", "blocks", "items", "boxes"):
             if name in node:
                 yield from iter_links(node[name])

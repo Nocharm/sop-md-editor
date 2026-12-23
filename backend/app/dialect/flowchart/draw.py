@@ -1,5 +1,6 @@
 """그림 값 — 칸과 길에 글 크기를 입혀 좌표로. 미리보기 SVG와 PDF(Typst)가 이 값 하나를 그린다(단위 pt, 왼쪽 위가 0)."""
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,6 +26,9 @@ MARGIN = 2.0  # 그림 가장자리 — 선 두께가 잘리지 않게
 LABEL_WIDTH = 62.0
 LABEL_GAP = 3.0
 HEAD_LENGTH, HEAD_HALF = 5.5, 2.8
+LINK_SIZE, LINK_GAP = 4.6, 2.2  # 링크가 있는 상자의 작은 화살표(↗) — 한 변과 상자 선까지의 틈. 둘을 합쳐도 PAD_X 안이라 글에 닿지 않는다
+LINK_ROOM = 4.0  # 모서리가 둥근 시작/끝 상자는 화살표가 안으로 들어온 만큼 글의 폭을 양쪽에서 더 줄인다
+LINK_BARB = 0.62  # 화살촉 두 변의 길이 / LINK_SIZE
 
 Drawing = dict[str, Any]  # 그리는 동안의 값 — 끝나면 아래 frozen 자료형으로 굳힌다
 Point = tuple[float, float]
@@ -50,6 +54,8 @@ class DrawnBox:
     w: float
     h: float
     lines: tuple[FlowLine, ...]
+    link: str | None = None  # 누르면 갈 블록의 표지
+    mark: tuple[tuple[Point, ...], ...] = ()  # 링크가 있다는 표시 — 오른쪽 위의 작은 화살표를 이루는 꺾은선들, 링크가 없으면 빈 것
 
 
 @dataclass(frozen=True)
@@ -114,7 +120,8 @@ def _freeze_drawing(drawing: Drawing) -> FlowDrawing:
         return None if label is None else DrawnLabel(label["x"], label["y"], label["w"], label["h"], freeze_lines(label["lines"]))
 
     boxes = tuple(
-        DrawnBox(b["id"], b["kind"], b["row"], b["col"], b["x"], b["y"], b["w"], b["h"], freeze_lines(b["lines"])) for b in drawing["boxes"]
+        DrawnBox(b["id"], b["kind"], b["row"], b["col"], b["x"], b["y"], b["w"], b["h"], freeze_lines(b["lines"]), b["link"], _draw_link_mark(b) if b["link"] else ())
+        for b in drawing["boxes"]
     )
     arrows = tuple(
         DrawnArrow(tuple((x, y) for x, y in a["points"]), tuple((x, y) for x, y in a["head"]), freeze_label(a["label"])) for a in drawing["arrows"]
@@ -207,7 +214,7 @@ class _Drawer:
 
     def _measure_box(self, box: Box, width: float) -> tuple[float, float, list[str]]:
         if box.kind != "decision":
-            lines = wrap_text(box.text, width - 2 * PAD_X)
+            lines = wrap_text(box.text, width - 2 * PAD_X - (2 * LINK_ROOM if box.link and box.kind == "terminal" else 0))
             return width, max(MIN_BOX_HEIGHT, len(lines) * LINE_HEIGHT + 2 * PAD_Y), lines
         best: tuple[tuple[int, float], list[str]] | None = None
         for ratio in DIAMOND_RATIOS:
@@ -255,7 +262,7 @@ class _Drawer:
         row, column = self.cells[box.id]
         return {
             "id": box.id, "kind": box.kind, "row": row, "col": column, "x": _round_pt(x - width / 2), "y": _round_pt(y - height / 2), "w": _round_pt(width), "h": _round_pt(height),
-            "lines": _place_lines(lines, x, y - len(lines) * LINE_HEIGHT / 2),
+            "lines": _place_lines(lines, x, y - len(lines) * LINE_HEIGHT / 2), "link": box.link,
         }
 
     def _find_points(self, n: int) -> list[Point]:
@@ -342,6 +349,27 @@ class _Drawer:
             placed[n] = {"x": _round_pt(left - 1), "y": _round_pt(top), "w": _round_pt(width + 2), "h": _round_pt(height), "lines": _place_lines(texts, left, top)}
             blocks.append((left, top, width, height))
         return placed
+
+
+def _draw_link_mark(box: Drawing) -> tuple[tuple[Point, ...], ...]:
+    """링크가 있는 상자의 화살표(↗) — 곧은 선 둘. 상자 안의 오른쪽 위, 글이 오지 않는 자리에 놓는다."""
+    x, y, w, h = box["x"], box["y"], box["w"], box["h"]
+    right, top = x + w - LINK_GAP, y + LINK_GAP
+    if box["kind"] == "terminal":  # 둥근 모서리 안으로 — 모서리 원의 45도 자리에서 LINK_GAP만큼 안쪽
+        radius = get_corner_radius(h)
+        inset = radius - (radius - LINK_GAP) / math.sqrt(2)
+        right, top = x + w - inset, y + inset
+    elif box["kind"] == "decision":  # 글 네모 위의 세모 안에서 오른쪽 빗변에 붙인다
+        top = y + h / 2 - len(box["lines"]) * LINE_HEIGHT / 2 - LINK_SIZE
+        right = x + w / 2 + (top - y) * w / h - LINK_GAP * math.hypot(w, h) / h  # 빗변까지 수직으로 LINK_GAP
+    left, bottom, barb = right - LINK_SIZE, top + LINK_SIZE, LINK_SIZE * LINK_BARB
+    lines = (((left, bottom), (right, top)), ((right - barb, top), (right, top), (right, top + barb)))
+    return tuple(tuple((_round_pt(px), _round_pt(py)) for px, py in line) for line in lines)
+
+
+def get_corner_radius(height: float) -> float:
+    """시작/끝 상자의 둥근 모서리 — 그리는 쪽(svg.py)과 표시를 놓는 쪽이 같은 값을 쓴다."""
+    return min(height / 2, 14)
 
 
 def _measure_common_length(a: list[Point], b: list[Point]) -> float:

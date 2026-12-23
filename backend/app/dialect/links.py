@@ -1,4 +1,4 @@
-"""원문의 문서 안 링크(S13) — 어느 링크가 어디를 가리키는지, 이름표의 번호를 원문에서 바꾸는 고침(저장이 얹는다), 링크만 걷고 글을 남기는 고침(검사가 낸다).
+"""원문의 문서 안 링크(S13) — 어느 링크 · 흐름도 상자가 어디를 가리키는지, 이름표의 번호를 원문에서 바꾸는 고침(저장이 얹는다), 링크만 걷고 글을 남기는 고침(검사가 낸다).
 어떤 번호를 보일지는 link_labels.py 한 곳이 정한다. 순수 — stdlib · app.dialect만."""
 
 import re
@@ -8,10 +8,11 @@ from dataclasses import dataclass
 
 from markdown_it.token import Token
 
+from app.dialect.flowchart.types import Box
 from app.dialect.link_labels import Node, find_number_spot, index_labels, read_link_target
 from app.dialect.numbers import StepNumbers, number_clauses
-from app.dialect.positions import SourceSpan, TracedLink, read_visible_text, trace_block
-from app.dialect.tree import is_figure, read_inlines
+from app.dialect.positions import SourceSpan, TracedLink, find_fence_place, read_visible_text, trace_block
+from app.dialect.tree import is_figure, is_flowchart_fence, read_fence_text, read_inlines
 from app.dialect.types import ParsedDocument, TextEdit
 
 _LEAF_OPENS = ("heading_open", "paragraph_open", "table_open")  # 인라인 글을 갖는 표지 블록의 토큰
@@ -147,3 +148,23 @@ def build_unlink_fix(parsed: ParsedDocument, link: DocLink) -> tuple[TextEdit, .
     if _LINE_HEAD_RE.fullmatch(source, parsed.line_starts[line], start) and (mark := _LINE_MARK_RE.match(left)) and mark.end() <= label_end - start - 1:
         edits.insert(1, TextEdit(start + 1 + mark.end(), start + 1 + mark.end(), "\\"))
     return tuple(edits)
+
+
+def iter_linked_boxes(parsed: ParsedDocument) -> Iterator[tuple[Token, Box]]:
+    """링크가 있는 흐름도 상자 — (울타리 토큰, 상자), 문서 차례."""
+    for token in parsed.tokens:
+        chart = token.meta["flowchart"].chart if is_flowchart_fence(token) and "flowchart" in token.meta else None
+        for box in chart.boxes if chart is not None else ():
+            if box.link is not None:
+                yield token, box
+
+
+def find_box_link(parsed: ParsedDocument, token: Token, box: Box) -> tuple[int, tuple[TextEdit, ...]]:
+    """상자의 링크를 적은 줄과, 그 링크만 걷는 고침 — 혼자 쓰는 줄이면 줄째 지운다."""
+    assert box.link_span is not None  # 원문에서 읽은 링크에는 늘 자리가 있다 — 타입 좁히기
+    (start, end), content = box.link_span, read_fence_text(token)
+    line = _get_line(token) + 1 + content.count("\n", 0, start)
+    if content.split("\n")[content.count("\n", 0, start)].strip() != content[start:end]:
+        return line, (TextEdit(*find_fence_place(parsed, token, start, end), ""),)
+    after = parsed.line_starts[line + 1] if line + 1 < len(parsed.lines) else len(parsed.source)
+    return line, (TextEdit(parsed.line_starts[line], after, ""),)

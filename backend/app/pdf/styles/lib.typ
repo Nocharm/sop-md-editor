@@ -97,7 +97,7 @@
 #let flow-gap = 12pt // 그림 위아래 여백 — 새 쪽 맨 위에서도 들어가게 쪽 높이에서 뺀다
 #let flow-room = 48pt // 그림 앞 제목 셋까지 그림과 한 쪽에 놓이게 쪽 높이에서 더 빼는 몫 — 제목은 다음 블록과 붙어 다니고 그림은 쪽을 못 쪼개 제목만 홀로 쪽에 남지 않게(flowchart_print.py ROOM_PT와 같은 값)
 // 흐름도 — 서버가 그린 SVG를 그대로 끼운다(미리보기와 같은 그림, D42). 못 그린 것(읽지 못함 · 한도)은 원문을 상자에 그대로
-#let render-flowchart(b) = {
+#let render-flowchart(b, env) = {
   if b.svg == none {
     block(stroke: rule-stroke, inset: 6pt, width: 100%, {
       par(strong("[flowchart]"))
@@ -108,7 +108,14 @@
     // 자리가 모자라면 그림이 다음 쪽 맨 위로 넘어간다(첫 쪽을 비우지 않는다). 식은 app/pdf/flowchart_print.py `calc_print_scale`와 같다
     layout(size => {
       let s = calc.min(1, size.width / (b.w * 1pt), (size.height - 2 * flow-gap - flow-room) / (b.h * 1pt))
-      align(center, block(above: flow-gap, below: flow-gap, breakable: false, image(bytes(b.svg), format: "svg", width: b.w * s * 1pt)))
+      align(center, block(above: flow-gap, below: flow-gap, breakable: false, {
+        image(bytes(b.svg), format: "svg", width: b.w * s * 1pt)
+        for flow-box in b.boxes { // 그림은 한 장이라 눌리지 않는다 — 링크가 있는 상자마다 빈 칸을 얹어 누르게 한다
+          if "ref" in flow-box and flow-box.ref in env.targets {
+            place(top + left, dx: flow-box.x * s * 1pt, dy: flow-box.y * s * 1pt, link(name-anchor(env, flow-box.ref), box(width: flow-box.w * s * 1pt, height: flow-box.h * s * 1pt)))
+          }
+        }
+      }))
     })
   }
 }
@@ -214,7 +221,7 @@
           render-table(b, env)
         } else if t == "flowchart" {
           put-anchor(b, env)
-          render-flowchart(b)
+          render-flowchart(b, env)
         } else if t == "code" {
           put-anchor(b, env)
           render-code(b.v, block: true)
