@@ -1,7 +1,7 @@
 """스모크와 시연이 올릴 합성 Word 다섯 — SOP(국문 세트 뒤 영문 세트) · WI · 거절 셋(옛 .doc 머리 · 글 없는 docx · 26 MiB 넘는 파일).
 
 저장소 안에서만 쓴다: docx 짓기는 시험의 `tests/word/docx_factory.py` · `shapes.py`를 그대로 불러 쓰고(두 벌 두지 않는다), 배포 이미지에는 tests · scripts가 없다(.dockerignore).
-결과는 매번 바이트가 같다 — zip 시각과 그림 번호를 고정해서, 같은 파일을 두 번 올리면 "이미 들여온 파일" 안내가 뜨는 것도 스모크가 볼 수 있다.
+같은 PC에서는 매번 바이트가 같다 — zip 시각 · 그림 번호 · 만든 운영체제를 고정한다(압축은 zlib 빌드를 따르니 PC를 건너서는 다를 수 있고, 견주는 곳도 없다).
 
 backend/ 에서(합성 자료만, 표준 라이브러리 + 시험 도우미):
     bash:        .venv/bin/python -m scripts.make_import_samples --out ../.dev/smoke/import-samples
@@ -39,7 +39,7 @@ def _emf_record(kind: int, *values: int) -> bytes:
 
 
 def _emf_text(text: str, x: int, y: int) -> bytes:
-    """EMR_EXTTEXTOUTW — 글자 기록(필드 자리는 스모크 앞에서 쓰던 make_emf.mjs와 같다)."""
+    """EMR_EXTTEXTOUTW — 글자 기록(필드 차례는 [MS-EMF]의 그 기록)."""
     chars = text.encode("utf-16-le")
     body = bytearray(68 + len(chars))
     struct.pack_into("<i", body, 0, 0)
@@ -83,6 +83,7 @@ def _freeze_zip(data: bytes) -> bytes:
         for info in source.infolist():
             entry = zipfile.ZipInfo(info.filename, FIXED_ZIP_TIME)
             entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.create_system = 3  # Unix — 기본값은 돌린 PC의 것이라 Windows에서 바이트가 달라진다
             entry.external_attr = 0o600 << 16
             target.writestr(entry, source.read(info))
     return out.getvalue()

@@ -1491,7 +1491,7 @@ async function step22FlowchartFreezeCompare() {
   await shoot(page, "22b-flow-compare-marks");
 }
 
-// ---------- the AI steps (phase 6, steps 27-30) — 23-26 stay free for the Word steps of phase 5 ----------
+// ---------- the AI steps (phase 6, steps 27-30) ----------
 // They follow one new document of dev.admin (the author of both languages) and need the fake company AI (backend/scripts/fake_ai_server.py, port 9789) and a backend
 // started with AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake. The icon goggles comes from steps 2 and 8 (an unknown icon would block the freeze).
 // The document is written with the words the fake AI knows (its word table), so every draft goes in: an unknown Korean word is kept and the draft is refused as "language".
@@ -2116,7 +2116,7 @@ async function step23WordImport() {
   assert(JSON.stringify(linked.icons[0].choice) === JSON.stringify({ action: "link", key: IMPORT_ICON_KEY }) && linked.icons[0].from_alias === false, "the server holds the icon choice " + JSON.stringify(linked.icons[0]));
   await shoot(page, "23b-import-icon-linked");
 
-  // make it: the editor opens on the Korean source, with the draft chip, both language tabs and no pair blocking
+  // make it: the editor opens with the draft chip, both language tabs and no pair blocking
   await byId(page, "import-create").click();
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/, { timeout: SAVE_TIMEOUT_MS });
   const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
@@ -2245,13 +2245,13 @@ async function step25WordOriginal() {
   await byId(page, "freeze-blocked-item-" + waiting).click();
   await byId(page, "freeze-blocked").waitFor({ state: "detached" });
   await byId(page, "import-check").waitFor();
-  if ((await byId(page, "import-check-toggle").getAttribute("aria-expanded")) !== "true") await byId(page, "import-check-toggle").click();
+  assert((await byId(page, "import-check-toggle").getAttribute("aria-expanded")) === "true", "pressing the blocking entry did not open the check list"); // the folded line is there anyway — the list is what the entry promises
   await byId(page, "import-check-list").waitFor();
 
   // finishing without having marked the items asks once; "Keep looking" goes back
   await byId(page, "import-check-finish").click();
   await byId(page, "import-check-ask").waitFor();
-  assert(/You have not marked \d+ item/.test(await byId(page, "import-check-ask").innerText()), "the question is " + (await byId(page, "import-check-ask").innerText()));
+  assert((await byId(page, "import-check-ask").innerText()).includes("You have not marked " + IMPORT_MUST_AFTER_PNG + " item"), "the question is " + (await byId(page, "import-check-ask").innerText()));
   await byId(page, "import-check-cancel").click();
   await byId(page, "import-check-ask").waitFor({ state: "detached" });
 
@@ -2270,12 +2270,9 @@ async function step25WordOriginal() {
   const revision = await readApi(context, "dev.admin", "/api/revisions/" + wordImport.revId);
   assert(revision.imported && revision.imported.is_confirmed === true && revision.imported.confirmed_by, "the revision's import state is " + JSON.stringify(revision.imported));
 
-  // now nothing in the freeze names the import: it either freezes or is blocked by something else
+  // the import was the only thing in the way: the freeze goes through
   const freeze = await context.request.post(BASE_URL + "/api/revisions/" + wordImport.revId + "/freeze", { headers: { "X-Dev-User": "dev.admin" } });
-  if (freeze.ok()) return;
-  const detail = (await freeze.json()).detail;
-  const issues = detail?.issues ?? [];
-  assert(freeze.status() === 409 && detail.code === "checks_blocking" && !issues.some((issue) => issue.code === "import_not_confirmed"), "the freeze answered " + freeze.status() + " " + JSON.stringify(detail).slice(0, 300));
+  assert(freeze.ok(), "the compared draft does not freeze: " + freeze.status() + " " + (await freeze.text()).slice(0, 300));
 }
 
 // three files the server refuses: each has its own words (the API code and the screen), and the new-document window stays usable
