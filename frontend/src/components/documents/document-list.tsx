@@ -4,14 +4,16 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { PdfButton } from "@/components/editor/pdf-button";
+import { ImportedChip } from "@/components/imports/imported-chip";
 import { PageHeader } from "@/components/page-header";
 import { Button, buttonClass } from "@/components/ui/button";
+import { IconLink } from "@/components/ui/icon-button";
 import { Icon } from "@/components/ui/icons";
-import { ImportedChip } from "@/components/imports/imported-chip";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { StatusChip } from "@/components/ui/status-chip";
-import { listDepartments, listDocKinds, listDocuments, type Department, type DocumentRow } from "@/lib/api-documents";
+import { listDepartments, listDocKinds, listDocuments, type Department, type DocumentRow, type RevisionState } from "@/lib/api-documents";
 import { describeApiError } from "@/lib/api";
 import {
   countByState,
@@ -38,6 +40,25 @@ const SORTS = ["updated", "number", "title"] as const satisfies readonly Documen
 const HEAD = "px-4 py-2.5 text-left text-xs font-semibold whitespace-nowrap text-ink-2";
 const CELL = "px-4 py-3 align-middle";
 
+/** 줄에 올리면 오른쪽 끝에 뜨는 단추 — 문서 화면을 거치지 않고 글로, 두 언어 나란히, PDF, EQUIS. 마우스가 없는 화면에서는 글을 덮으니 내지 않는다(문서 화면에 모두 있다) */
+function RowActions({ row, isMine }: { row: DocumentRow; isMine: boolean }) {
+  const t = useT();
+  const { revision } = row;
+  const href = `/documents/${row.id}/revisions/${revision.id}`;
+  const canWrite = isMine && revision.state === "draft";
+  return (
+    <span className="reveal reveal-over absolute top-1/2 right-3 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-line-2 bg-surface p-1 shadow-md">
+      <Link href={href} data-testid={`docs-open-text-${row.id}`} className={buttonClass(canWrite ? "primary" : "ghost", "sm")}>
+        <Icon name={canWrite ? "edit" : "document"} className="size-3.5" />
+        {canWrite ? t("next-step.write.open") : t("docs.open-text")}
+      </Link>
+      {revision.authors.length > 1 ? <IconLink icon="compare" label={t("docs.open-pairs")} href={`${href}/pairs`} data-testid={`docs-open-pairs-${row.id}`} /> : null}
+      <PdfButton revisionId={revision.id} isDraft={revision.state === "draft"} isIcon />
+      {row.equis?.url ? <IconLink icon="external" label={t("equis.open")} href={row.equis.url} target="_blank" rel="noreferrer" data-testid={`docs-open-equis-${row.id}`} /> : null}
+    </span>
+  );
+}
+
 interface RowProps {
   row: DocumentRow;
   departments: readonly Department[];
@@ -48,33 +69,46 @@ function Row({ row, departments, hasEquis }: RowProps) {
   const t = useT();
   const [lang] = useLang();
   const today = useKstToday();
+  const loginId = useLoginId();
   const { revision } = row;
   const deptName = pickDepartmentName(departments.find((each) => each.dept_code === row.dept_code), lang);
   const authors = [...new Set(revision.authors.map((author) => author.name || author.login_id))];
   return (
     // 줄 전체가 고리 — 제목 고리의 ::after가 줄을 덮는다(표 안에 a로 tr을 감쌀 수 없어서)
-    <tr className="relative border-t border-line hover:bg-hover focus-within:bg-hover">
+    <tr className="reveal-row relative border-t border-line hover:bg-hover focus-within:bg-hover">
       <td className={`${CELL} min-w-72`}>
-        <Link
-          href={`/documents/${row.id}`}
-          data-testid={`docs-row-${row.id}`}
-          className="text-[15px] font-semibold tracking-tight [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-['']"
-        >
-          {row.title}
-        </Link>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
-          <span className={row.doc_no ? "font-mono text-ink-2 [overflow-wrap:anywhere]" : ""}>{row.doc_no ?? t("docs.no-number")}</span>
-          {deptName ? <span>{deptName}</span> : null}
-          <span className="inline-flex gap-1">
-            {revision.authors.map((author) => (
-              <span key={author.lang} className="rounded-md border border-line-2 px-1 text-[10.5px] leading-4 font-semibold text-ink-3">
-                {author.lang.toUpperCase()}
+        <span className="flex items-center gap-3">
+          <span title={row.kind === "SOP" || row.kind === "WI" ? t(`docs.kind-hint.${row.kind}`) : undefined} className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-sunken text-xs font-semibold text-ink-2 uppercase">
+            {row.kind.slice(0, 4)}
+          </span>
+          <span className="min-w-0">
+            <Link
+              href={`/documents/${row.id}`}
+              data-testid={`docs-row-${row.id}`}
+              className="text-[15px] font-semibold tracking-tight [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-['']"
+            >
+              {row.title}
+            </Link>
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
+              <span className={row.doc_no ? "font-mono text-ink-2 [overflow-wrap:anywhere]" : ""}>{row.doc_no ?? t("docs.no-number")}</span>
+              {deptName ? (
+                <span className="inline-flex items-center gap-1 text-ink-2">
+                  <Icon name="building" className="size-3 text-ink-3" />
+                  {deptName}
+                </span>
+              ) : null}
+              <span className="inline-flex gap-1">
+                {revision.authors.map((author) => (
+                  <span key={author.lang} className="rounded-md border border-line-2 px-1 text-[10.5px] leading-4 font-semibold text-ink-2">
+                    {author.lang.toUpperCase()}
+                  </span>
+                ))}
               </span>
-            ))}
+            </span>
           </span>
         </span>
       </td>
-      <td className={`${CELL} text-[15px] font-medium whitespace-nowrap tabular-nums`}>{revision.rev || <span className="text-ink-4">-</span>}</td>
+      <td className={`${CELL} text-[15px] font-semibold whitespace-nowrap tabular-nums`}>{revision.rev || <span className="text-ink-4">-</span>}</td>
       <td className={CELL}>
         <span className="flex flex-wrap gap-1">
           <StatusChip state={revision.state} testId={`docs-state-${row.id}`} />
@@ -95,8 +129,21 @@ function Row({ row, departments, hasEquis }: RowProps) {
       </td>
       <td className={`${CELL} whitespace-nowrap text-ink-2 tabular-nums`} title={formatDateTime(revision.updated_at)}>
         {describeListTime(revision.updated_at, today, t)}
+        <RowActions row={row} isMine={revision.authors.some((author) => author.login_id === loginId)} />
       </td>
     </tr>
+  );
+}
+
+const STATE_DOTS: Record<RevisionState, string> = { draft: "bg-status-draft-ink", frozen: "bg-status-frozen-ink", published: "bg-status-published-ink" };
+
+function StateLabel({ state }: { state: RevisionState }) {
+  const t = useT();
+  return (
+    <>
+      <span aria-hidden="true" className={`size-1.5 rounded-full ${STATE_DOTS[state]}`} />
+      {t(`revision.state.${state}`)}
+    </>
   );
 }
 
@@ -168,7 +215,7 @@ export function DocumentList() {
               label={t("docs.state-filter")}
               value={state}
               onChange={setState}
-              items={STATES.map((each) => ({ value: each, label: each === "all" ? t("docs.state-all") : t(`revision.state.${each}`), count: counts[each], testId: `docs-state-filter-${each}` }))}
+              items={STATES.map((each) => ({ value: each, label: each === "all" ? t("docs.state-all") : <StateLabel state={each} />, count: counts[each], testId: `docs-state-filter-${each}` }))}
             />
             <Select
               data-testid="docs-kind-filter"

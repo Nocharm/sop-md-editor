@@ -1,6 +1,6 @@
 // 정보 칩 — 상태 · 종류 · 번호 · 날짜 같은 표준 정보를 글 사이에서 눈에 띄게(설계 S26). 색은 뜻으로 고른다: ok(맞음 · 됨) · warn(볼 것) · bad(막힘) · accent(지금 · 진행 중) · off(없음 · 꺼짐) · plain(그 밖의 정보).
 // 색만으로 말하지 않게 글이나 아이콘이 늘 함께 있다. 판의 상태(Draft · Confirmed · Published)는 StatusChip이다.
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 
 import { Icon, type IconName } from "./icons";
 
@@ -20,18 +20,15 @@ export function tagClass(tone: TagTone = "plain"): string {
   return `inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 text-xs font-medium whitespace-nowrap ${TONE_CLASS[tone]}`;
 }
 
-interface TagProps {
+interface TagProps extends ComponentProps<"span"> {
   tone?: TagTone;
   icon?: IconName;
   testId?: string;
-  title?: string;
-  className?: string;
-  children: ReactNode;
 }
 
-export function Tag({ tone = "plain", icon, testId, title, className = "", children }: TagProps) {
+export function Tag({ tone = "plain", icon, testId, className = "", children, ...rest }: TagProps) {
   return (
-    <span data-testid={testId} data-tone={tone} title={title} className={`${tagClass(tone)} ${className}`}>
+    <span data-testid={testId} data-tone={tone} className={`${tagClass(tone)} ${className}`} {...rest}>
       {icon ? <Icon name={icon} className="size-3" /> : null}
       {children}
     </span>

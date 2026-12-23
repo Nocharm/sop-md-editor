@@ -32,6 +32,7 @@
   --color-rail: var(--rail);
   --color-rail-line: var(--rail-line);
   --color-warn: var(--warn-ink);
+  --color-warn-mark: var(--warn-mark);
   --color-danger: var(--danger-ink);
   --color-danger-bg: var(--danger-bg);
   --color-danger-line: var(--danger-line);
