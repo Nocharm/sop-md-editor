@@ -87,7 +87,7 @@ function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
 async function mountEditor({ source, revision, routes = {}, props, ...given }: MountOptions = {}) {
   const server: ServerState = { version: 1, threads: [], overview: makeOverview({ rounds: [makeRound()], actions: ["comment"] }), ...given };
   const fetchMock = stubApi({
-    [PREVIEW]: () => json(200, { html: HTML, checks: [], numbers: [], targets: [], blocks: BLOCKS }),
+    [PREVIEW]: () => json(200, { html: HTML, checks: [], numbers: [], targets: [], guides: [], blocks: BLOCKS }),
     [REVIEW]: () => json(200, server.overview),
     [THREADS]: () => json(200, { versions: { ko: server.version }, threads: server.threads }),
     [SAVE]: () => {
@@ -668,7 +668,7 @@ describe("SourceEditor — leaving a comment", () => {
   });
 
   it("takes no more text than the server does", async () => {
-    await mountEditor({ routes: { [PREVIEW]: () => json(200, { html: `<p data-line="0" data-block-id="b-aaaa">${"가".repeat(2001)}</p>`, checks: [], numbers: [], targets: [], blocks: BLOCKS }) } });
+    await mountEditor({ routes: { [PREVIEW]: () => json(200, { html: `<p data-line="0" data-block-id="b-aaaa">${"가".repeat(2001)}</p>`, checks: [], numbers: [], targets: [], guides: [], blocks: BLOCKS }) } });
     await pickInPreview("b-aaaa", 0, 2001);
     expect(readTestId("review-toolbar")).toBe(MESSAGES.en["review.toolbar.too-long"]);
     await pickInPreview("b-aaaa", 0, 2000);
@@ -734,7 +734,7 @@ describe("SourceEditor — leaving a comment", () => {
     const { view, fetchMock } = await mountEditor({
       routes: {
         [NEW_THREAD]: () => json(201, ANSWER),
-        [PREVIEW]: (init) => json(200, { html: HTML, checks: [], numbers: [], targets: [], blocks: String(init?.body).includes("앞 문단") ? moved : BLOCKS }),
+        [PREVIEW]: (init) => json(200, { html: HTML, checks: [], numbers: [], targets: [], guides: [], blocks: String(init?.body).includes("앞 문단") ? moved : BLOCKS }),
       },
     });
     await clickTestId("editor-side-threads");

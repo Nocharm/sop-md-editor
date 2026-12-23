@@ -20,14 +20,14 @@ afterEach(() => {
 });
 
 describe("blockMarkerExtension", () => {
-  it("marks block markers only and makes each one atomic", () => {
+  it("hides block markers only and makes each one atomic", () => {
     const doc = "# 제목 {#b-aaaa}\n\n본문 {#b-bbbb1234}\n\n{#b-ABCD} {#b-toolongtoolong} {#x-aaaa}\n";
     const parent = document.createElement("div");
     document.body.append(parent);
     const view = new EditorView({ parent, state: EditorState.create({ doc, extensions: [blockMarkerExtension()] }) });
 
-    const marked = [...view.contentDOM.querySelectorAll(".cm-block-marker")].map((node) => node.textContent);
-    expect(marked).toEqual(["{#b-aaaa}", "{#b-bbbb1234}"]);
+    const lines = [...view.contentDOM.querySelectorAll(".cm-line")].map((node) => node.textContent);
+    expect(lines).toEqual(["# 제목 ", "", "본문 ", "", "{#b-ABCD} {#b-toolongtoolong} {#x-aaaa}", ""]); // 표지가 아닌 글은 사람이 봐야 고친다
 
     const first = doc.indexOf("{#b-aaaa}");
     const second = doc.indexOf("{#b-bbbb1234}");

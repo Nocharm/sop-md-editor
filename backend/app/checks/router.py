@@ -82,12 +82,20 @@ class TargetOut(BaseModel):
     line: int
 
 
+class GuideOut(BaseModel):
+    """아직 비어 있는 장 — 템플릿의 안내 글을 그 제목 아래에 흐리게 보인다. 원문 · HTML · PDF에는 없다."""
+
+    line: int  # 제목 줄
+    text: str
+
+
 class PreviewOut(BaseModel):
     html: str
     checks: list[IssueOut]
     blocks: list[BlockOut]
     numbers: list[NumberOut]
     targets: list[TargetOut]
+    guides: list[GuideOut]
 
 
 class GridCellOut(BaseModel):
@@ -207,6 +215,7 @@ def build_preview_out(source: str, ctx: SourceContext) -> PreviewOut:
         blocks=[BlockOut(id=b.id, kind=b.kind, line_start=b.line_start, line_end=b.line_end) for b in result.blocks],
         numbers=[NumberOut(line=n.line, label=n.label, depth=n.depth, kind=n.kind) for n in result.numbers],
         targets=[TargetOut(id=t.id, kind=t.kind, label=t.label, text=t.text, line=t.line) for t in result.targets],
+        guides=[GuideOut(line=line, text=text) for line, text in result.guides],
     )
 
 

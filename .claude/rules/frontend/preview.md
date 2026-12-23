@@ -11,7 +11,7 @@ paths:
 
 경로는 `frontend/` 기준.
 
-- `src/lib/api-preview.ts` — 미리보기(`numbers` 줄마다 서버가 센 조항 번호 · `targets` 링크가 가리킬 문단 — 화면은 번호를 세지 않는다) · 표 격자(`parseTable` · `formatTables`) · 판 PDF 한 파일(`fetchRevisionPdf(판 id)` — 언어 없음, 두 언어면 영어 → 한국어 세트) API와 `Issue` · `BlockInfo` · `PreviewOut`, 그림 주소.
+- `src/lib/api-preview.ts` — 미리보기(`numbers` 줄마다 서버가 센 조항 번호 · `targets` 링크가 가리킬 문단 · `guides` 빈 장의 안내 글 — 화면은 번호를 세지 않는다) · 표 격자(`parseTable` · `formatTables`) · 판 PDF 한 파일(`fetchRevisionPdf(판 id)` — 언어 없음, 두 언어면 영어 → 한국어 세트) API와 `Issue` · `BlockInfo` · `PreviewOut`, 그림 주소.
 - `use-preview.ts` — `startPreview`(열면 바로 · 그 뒤 `PREVIEW_DELAY_MS` 조용하면 보냄, 요청마다 번호 · 새 요청이 옛 요청을 끊음, 보인 미리보기 글 이후 친 글을 따라가 `mapEdits` · `findLinePos` · `readBlocks`, 다른 요청(표 · 흐름도 창)은 `trackEdits` — `mapRange`는 안쪽이 고쳐졌으면 null, 첫 미리보기 전에 블록을 물어야 하면 `waitForShown`) · `usePreview`.
 - `preview-html.ts` — `sanitizePreviewHtml`(DOMPurify 전용 인스턴스 — 서버가 내는 태그 · 속성만, href는 http · https · mailto, style은 글 맞춤만, 클래스는 `md-`만, src 없음, 흐름도 SVG는 태그 다섯 · 속성 열네 개를 SVG 안에서만 값 꼴까지 보고 — 견본은 backend `tests/dialect/flowchart/svg_samples.json`을 두 쪽이 함께 읽는다).
 - `use-media-blobs.ts` — 그림 저장소(`createMediaLoader` — 인증 헤더로 받아 PNG · JPEG는 object URL, SVG · 그 밖은 data: URL(blob:은 앱 origin을 물려받아 새 탭에서 연 SVG의 스크립트가 앱에서 돈다), 주소마다 한 번, 떠날 때 object URL만 놓음, dispose 뒤에도 다시 씀) · `useMediaLoader`(편집 화면 하나에 하나 — 미리보기 · 원문 아이콘 그림 · 아이콘 고르기가 함께) · `useMediaBlobs` · `useMediaUrl` · `useIconPreviewRefresh`.

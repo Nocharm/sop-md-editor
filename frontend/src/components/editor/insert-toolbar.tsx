@@ -1,4 +1,4 @@
-// 넣기 막대 — 자주 쓰는 것(제목(1–6) · 번호 목록 · 점 목록 · Why · 표 · 아이콘)은 밖에, 나머지(참고 · 주의 · 흐름도 · 그림 · 가로줄)는 "+ Insert" 메뉴 안에(설계 개편 6.6), 그리고 붙여넣기 · 넣기 알림 한 줄.
+// 넣기 막대 — 자주 쓰는 것(제목(1–6) · 번호 목록 · 점 목록 · Why · 표 · 아이콘 · 흐름도)은 그림과 함께 밖에, 나머지(그림 · 참고 · 주의 · 가로줄)는 "+ Insert" 메뉴 안에(설계 개편 6.6 · S11). 붙여넣기 · 넣기 알림 한 줄은 따로(InsertNote).
 // 같은 항목을 원문 줄 첫머리 / 메뉴로도 고른다(cm-slash-menu). 그림은 작성자에게만 — 올리기는 서버가 다시 본다.
 "use client";
 
@@ -13,16 +13,15 @@ import { describeInsertItem, INSERT_ITEMS, type InsertItem, type InsertKind } fr
 
 const HEADING_ITEMS = INSERT_ITEMS.filter((item) => item.kind === "heading");
 const HEADING_SAMPLES = ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.1.1"]; // 그 단계의 번호가 몇 마디인지
-const OUTSIDE_KINDS: ReadonlySet<InsertKind> = new Set(["numbered", "bullet", "why", "table", "icon"]); // 제목 select와 함께 밖에 — 나머지는 메뉴 안
+const OUTSIDE_KINDS: ReadonlySet<InsertKind> = new Set(["numbered", "bullet", "why", "table", "icon", "flowchart"]); // 제목 select와 함께 밖에 — 나머지는 메뉴 안
 
 interface InsertToolbarProps {
   disabled: boolean;
   canInsertImages: boolean;
-  note: PasteNote | null;
   onInsert: (item: InsertItem) => void;
 }
 
-export function InsertToolbar({ disabled, canInsertImages, note, onInsert }: InsertToolbarProps) {
+export function InsertToolbar({ disabled, canInsertImages, onInsert }: InsertToolbarProps) {
   const t = useT();
   const items = INSERT_ITEMS.filter((item) => item.kind !== "heading" && (canInsertImages || item.kind !== "image"));
   const outside = items.filter((item) => OUTSIDE_KINDS.has(item.kind));
@@ -34,53 +33,52 @@ export function InsertToolbar({ disabled, canInsertImages, note, onInsert }: Ins
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <div role="group" aria-label={t("insert.toolbar")} data-testid="insert-toolbar" className="flex flex-wrap items-center gap-1">
-        {/* 고른 뒤 늘 처음 값으로 — 같은 단계를 잇달아 넣을 수 있게 */}
-        <Select
-          icon="heading"
-          data-testid="insert-heading"
-          aria-label={t("insert.heading")}
-          value=""
-          disabled={disabled}
-          onChange={handleHeading}
-          options={[{ value: "", label: t("insert.heading"), isDisabled: true }, ...HEADING_ITEMS.map((item) => ({ value: String(item.level), label: describeInsertItem(item, t), hint: HEADING_SAMPLES[(item.level ?? 1) - 1] }))]}
-        />
-        {outside.map((item) => (
-          <Button key={item.id} data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)}>
-            {describeInsertItem(item, t)}
+    <div role="group" aria-label={t("insert.toolbar")} data-testid="insert-toolbar" className="flex flex-wrap items-center gap-1">
+      {/* 고른 뒤 늘 처음 값으로 — 같은 단계를 잇달아 넣을 수 있게 */}
+      <Select
+        icon="heading"
+        data-testid="insert-heading"
+        aria-label={t("insert.heading")}
+        value=""
+        disabled={disabled}
+        onChange={handleHeading}
+        options={[{ value: "", label: t("insert.heading"), isDisabled: true }, ...HEADING_ITEMS.map((item) => ({ value: String(item.level), label: describeInsertItem(item, t), hint: HEADING_SAMPLES[(item.level ?? 1) - 1] }))]}
+      />
+      {outside.map((item) => (
+        <Button key={item.id} data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)}>
+          <Icon name={item.icon} />
+          {describeInsertItem(item, t)}
+        </Button>
+      ))}
+      <Menu
+        testId="insert-more-menu"
+        label={t("insert.more")}
+        trigger={(props) => (
+          <Button {...props} data-testid="insert-more" disabled={disabled} className="gap-1">
+            <Icon name="plus" />
+            {t("insert.toolbar")}
+            <Icon name="chevron-down" />
           </Button>
-        ))}
-        <Menu
-          testId="insert-more-menu"
-          label={t("insert.more")}
-          trigger={(props) => (
-            <Button {...props} data-testid="insert-more" disabled={disabled} className="gap-1">
-              <Icon name="plus" />
-              {t("insert.toolbar")}
-              <Icon name="chevron-down" />
-            </Button>
-          )}
-        >
-          {(close) =>
-            folded.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`insert-${item.kind}`}
-                onClick={() => {
-                  close();
-                  onInsert(item);
-                }}
-                className="flex w-full items-center rounded-md px-3 py-1.5 text-left text-sm hover:bg-hover"
-              >
-                {describeInsertItem(item, t)}
-              </button>
-            ))
-          }
-        </Menu>
-      </div>
-      {note ? <InsertNote note={note} /> : null}
+        )}
+      >
+        {(close) =>
+          folded.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`insert-${item.kind}`}
+              onClick={() => {
+                close();
+                onInsert(item);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm hover:bg-hover"
+            >
+              <Icon name={item.icon} className="text-ink-3" />
+              {describeInsertItem(item, t)}
+            </button>
+          ))
+        }
+      </Menu>
     </div>
   );
 }
@@ -89,7 +87,8 @@ interface InsertNoteProps {
   note: PasteNote;
 }
 
-function InsertNote({ note }: InsertNoteProps) {
+/** 붙여넣기 · 넣기가 남긴 알림 — 막대를 숨긴 읽기 전용 판에서도 보인다 */
+export function InsertNote({ note }: InsertNoteProps) {
   const t = useT();
   if (note.kind === "dropped-images") {
     return (

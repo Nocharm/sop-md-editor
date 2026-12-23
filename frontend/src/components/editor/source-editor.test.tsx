@@ -27,7 +27,7 @@ const SOURCE: SourceView = {
   can_write: true,
 };
 
-const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], numbers: [], targets: [], blocks: [] };
+const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], numbers: [], targets: [], guides: [], blocks: [] };
 const HEADER = { crumbs: [], title: "Gloves", meta: null }; // 판 화면이 지어 넘기는 머리
 const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
@@ -457,12 +457,11 @@ describe("SourceEditor — inserting", () => {
     expect(view.state.doc.toString()).toBe("1. 칭량한다");
   });
 
-  it("gives someone who is not the author no picture button and no working insert buttons", async () => {
+  it("shows someone who is not the author the reason in place of the insert toolbar", async () => {
     stubApi({});
     await mount({ ...SOURCE, can_write: false });
-    await clickTestId("insert-more");
-    expect(host.querySelector('[data-testid="insert-image"]')).toBeNull();
-    expect(findTestId<HTMLButtonElement>("insert-why").disabled).toBe(true);
+    expect(host.querySelector('[data-testid="insert-toolbar"]')).toBeNull();
+    expect(findTestId("editor-readonly-reason").textContent).not.toBe("");
   });
 
   it("converts pasted formatted text and says how many pictures were left out", async () => {

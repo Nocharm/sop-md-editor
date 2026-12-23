@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from app.dialect import apply_edits, parse_document
-from app.templates.rules import RuleError, build_skeleton, check_template, find_section_name, parse_rules, parse_skeleton
+from app.templates.rules import RuleError, build_skeleton, check_template, find_section_name, list_guides, parse_rules, parse_skeleton
 from app.templates.service import DEFAULTS_DIR
 
 SOP_DEFAULT = json.loads((DEFAULTS_DIR / "sop.json").read_text(encoding="utf-8"))
@@ -66,6 +66,17 @@ def test_section_guide_is_optional_and_blank_ones_are_dropped() -> None:
     assert rules.sections[0].guide == {"ko": "목적을 쓰세요."}
     del raw["sections"]["items"][0]["guide"]
     assert parse_rules(raw).sections[0].guide == {}
+
+
+def test_list_guides_gives_the_guide_of_chapters_that_are_still_empty() -> None:
+    raw = changed(["sections", "items", 0, "guide"], {"ko": "목적을 쓰세요.", "en": "Say why."})
+    rules = parse_rules(raw)
+    [first, second] = [rule.names for rule in rules.sections[:2]]
+    empty = f"# {first['ko']}\n\n# {second['ko']}\n\n글\n"
+    assert list_guides(parse_document(empty), rules, "ko") == [(0, "목적을 쓰세요.")]
+    assert list_guides(parse_document(f"# {first['en']}\n"), rules, "en") == [(0, "Say why.")]
+    for content in ("글", "## 하위 제목", "- 항목", "| a |\n| - |"):
+        assert list_guides(parse_document(f"# {first['ko']}\n\n{content}\n"), rules, "ko") == []
 
 
 def test_parse_skeleton_needs_both_languages() -> None:

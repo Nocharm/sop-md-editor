@@ -23,7 +23,7 @@ function defer<T>(): Deferred<T> {
 }
 
 function makePreview(html: string, checks: PreviewOut["checks"] = []): PreviewOut {
-  return { html, checks, numbers: [], targets: [], blocks: [] };
+  return { html, checks, numbers: [], targets: [], guides: [], blocks: [] };
 }
 
 function setUp(doc = "가\n") {

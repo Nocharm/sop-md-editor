@@ -129,7 +129,7 @@ interface RevisionImport {
 | `GET /api/imports/{id}` | | `ImportView` | |
 | `DELETE /api/imports/{id}` | | 204 — 만들기 전에 버림 | `import_used` 409(이미 만듦) |
 | `PUT /api/imports/{id}/layout` | `{layout}` | `ImportView` — 그 배치로 다시 읽는다. 고른 아이콘 · 올린 PNG는 파일이 같으니 남는다 | `import_used` 409 + 읽기의 422 · 503 |
-| `GET /api/imports/{id}/preview?lang=` | | 미리보기 답과 같은 꼴(`html` · `checks` · `blocks` · `numbers` · `targets`) — 그림 · 아이콘 주소는 들여오기의 것 | `source_not_found` 404(그 언어의 원문이 없음) · `import_used` 409(만든 뒤에는 그 판의 미리보기를 쓴다) |
+| `GET /api/imports/{id}/preview?lang=` | | 미리보기 답과 같은 꼴(`html` · `checks` · `blocks` · `numbers` · `targets` · `guides`) — 그림 · 아이콘 주소는 들여오기의 것 | `source_not_found` 404(그 언어의 원문이 없음) · `import_used` 409(만든 뒤에는 그 판의 미리보기를 쓴다) |
 | `GET /api/imports/{id}/images/{asset_id}` | | 그림 바이트(바꾼 PNG가 있으면 그것). PNG · JPEG가 아닌 원래 바이트는 `application/octet-stream` + `attachment` | `asset_not_found` 404(만든 뒤에도 — 그림은 문서의 자산이 됐다) |
 | `PUT /api/imports/{id}/images/{asset_id}` | PNG 바이트 | `ImportView` | `image_invalid` 422 · `file_too_large` 413(지금의 그림 올리기와 같은 검사) · `asset_not_found` 404 · `import_used` 409 |
 | `DELETE /api/imports/{id}/images/{asset_id}` | | `ImportView` — 브라우저가 이 그림을 PNG로 바꾸지 못했다고 알린다(W6). 그 자리를 "그림을 넣으세요" 문단으로 두고 꼭 볼 것 `image_unusable`을 더하며, 그 그림은 `needs_png`에서 빠진다. **이미 PNG가 있거나 바꿀 필요가 없는 그림이면 아무것도 바꾸지 않고** 지금의 `ImportView`를 준다 | `asset_not_found` 404 · `import_used` 409 |

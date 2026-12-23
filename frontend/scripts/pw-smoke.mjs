@@ -1187,7 +1187,6 @@ async function step18FlowchartDraw() {
   // the cursor at the end of a heading line, then the + Insert menu: a new drawing starts as start -> process -> end
   await byId(page, "editor-source").locator(".cm-line", { hasText: "목적" }).first().click();
   await page.keyboard.press("End");
-  await byId(page, "insert-more").click();
   await byId(page, "insert-flowchart").click();
   await byId(page, "flow-dialog").waitFor();
   await waitFlowBoxes(page, ["n1", "n2", "n3"]);

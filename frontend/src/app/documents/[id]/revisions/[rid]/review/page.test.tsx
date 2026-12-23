@@ -147,7 +147,7 @@ describe("ReviewPage — leaving a comment", () => {
     stubPage({
       [SOURCE]: () => json(200, makeSource(version)),
       [THREADS]: () => json(200, makeThreads([SUGGESTION, COMMENT], version)),
-      [PREVIEW]: () => json(200, { html: version === 3 ? HTML : HTML.replace("0.5%", "0.6%"), checks: [], numbers: [], targets: [], blocks: [] }),
+      [PREVIEW]: () => json(200, { html: version === 3 ? HTML : HTML.replace("0.5%", "0.6%"), checks: [], numbers: [], targets: [], guides: [], blocks: [] }),
       [CREATE]: () => {
         version = 4; // 작성자가 그 사이 저장했다
         return json(422, { detail: { code: "review_anchor_not_found" } });
@@ -366,7 +366,7 @@ describe("ReviewPage — text and cards point at each other", () => {
     vi.stubGlobal("Highlight", FakeHighlight);
     vi.stubGlobal("CSS", { highlights: registry });
     const accepted: ThreadView = { ...SUGGESTION, state: "accepted", closed_by: WRITER, closed_at: "2026-12-22T14:30:00+09:00" };
-    stubPage({ [THREADS]: () => json(200, makeThreads([accepted])), [PREVIEW]: () => json(200, { html: HTML.replace("0.5%", "0.3%"), checks: [], numbers: [], targets: [], blocks: [] }) });
+    stubPage({ [THREADS]: () => json(200, makeThreads([accepted])), [PREVIEW]: () => json(200, { html: HTML.replace("0.5%", "0.3%"), checks: [], numbers: [], targets: [], guides: [], blocks: [] }) });
     navigation.query = "lang=ko&thread=2";
     await renderUi(<ReviewPage />);
     expect([...(registry.get("review-selected") ?? [])].map(String)).toEqual(["0.3%"]);
@@ -395,7 +395,7 @@ describe("ReviewPage — text and cards point at each other", () => {
 });
 
 describe("ReviewPage — a flowchart", () => {
-  const preview = () => json(200, { html: HTML + FLOW_HTML, checks: [], numbers: [], targets: [], blocks: [] });
+  const preview = () => json(200, { html: HTML + FLOW_HTML, checks: [], numbers: [], targets: [], guides: [], blocks: [] });
   const ON_BOX = makeThread(4, { anchor: makeAnchor(15, 2, { block_id: "b-flow", block_line: 8 }), quote: "확인" }); // 똑같은 상자 둘 가운데 둘째
   const boxOf = (index: number) => findTestId("review-doc").querySelectorAll<SVGElement>("g")[index];
 
