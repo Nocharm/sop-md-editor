@@ -59,6 +59,7 @@
 }
 
 body {
+  accent-color: var(--primary); /* 체크 칸 · 고르는 동그라미 — 브라우저의 파랑 대신 */
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-ui);
