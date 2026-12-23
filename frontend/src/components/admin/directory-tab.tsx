@@ -104,11 +104,7 @@ function ResultCard({ result }: { result: HrSyncResult }) {
         icon={isStopped ? "warning" : "check"}
         tone={isStopped ? "warn" : "ok"}
         title={t("admin.directory.result-title")}
-        tag={
-          <span role="status">
-            <Tag tone={isStopped ? "warn" : "ok"}>{t(isStopped ? "admin.directory.result-stopped" : "admin.directory.result-applied")}</Tag>
-          </span>
-        }
+        tag={<Tag tone={isStopped ? "warn" : "ok"}>{t(isStopped ? "admin.directory.result-stopped" : "admin.directory.result-applied")}</Tag>}
         at={result.ran_at}
         changes={result}
       >
@@ -179,6 +175,7 @@ export function DirectoryTab() {
           <>
             <span role="status" className="text-sm text-ink-3">
               {busy ? <span data-testid="directory-busy">{t("admin.directory.working")}</span> : null}
+              {result ? <span className="sr-only">{t(result.aborted_reason === null ? "admin.directory.result-applied" : "admin.directory.result-stopped")}</span> : null}
             </span>
             <Button data-testid="directory-preview-run" disabled={!canAct} onClick={handlePreview}>
               <Icon name="eye" />

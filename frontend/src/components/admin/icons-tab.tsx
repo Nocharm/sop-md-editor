@@ -10,7 +10,7 @@ import { describeApiError } from "@/lib/api";
 import { listIconUses, promoteIcon } from "@/lib/api-admin";
 import { listIcons, type IconEntry } from "@/lib/api-media";
 import { useT } from "@/lib/i18n";
-import { useApiResource } from "@/lib/use-api-resource";
+import { useKeptResource } from "@/lib/use-kept-resource";
 import { useMediaLoader } from "@/lib/use-media-blobs";
 
 import { AreaHeader } from "./area-header";
@@ -22,8 +22,8 @@ const STATUS_FILTERS = ["all", "provisional", "official", "merged"] as const sat
 export function IconsTab() {
   const t = useT();
   const loader = useMediaLoader();
-  const { data, error, isLoading, reload } = useApiResource("admin-icons", listIcons);
-  const uses = useApiResource("admin-icon-uses", listIconUses); // 원문을 모두 훑어 늦게 온다 — 목록은 기다리지 않고, 못 읽으면 문서 수만 빠진다
+  const { data, error, isLoading, reload } = useKeptResource("admin-icons", listIcons);
+  const uses = useKeptResource("admin-icon-uses", listIconUses); // 원문을 모두 훑어 늦게 온다 — 목록은 기다리지 않고, 못 읽으면 문서 수만 빠진다
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<IconStatusFilter>("all");
   const [merging, setMerging] = useState<IconEntry | null>(null);

@@ -33,7 +33,7 @@ interface AreaCardProps {
   isBlank?: boolean; // 보일 사실이 없다 — 켜지 않은 칸
   picture: ReactNode;
   foot?: ReactNode;
-  action?: ReactNode; // 올렸을 때 아랫줄 끝에 — 자리는 늘 잡혀 있다
+  action?: ReactNode; // 올렸을 때 오른쪽 아래에 뜬다(줄이 좁아 자리를 잡아 두지 않는다). 마우스가 없는 화면에서는 아랫줄 끝에 선다
 }
 
 function AreaCard({ area, state, flag, chip, isBlank = state === "off", picture, foot, action }: AreaCardProps) {
@@ -55,9 +55,9 @@ function AreaCard({ area, state, flag, chip, isBlank = state === "off", picture,
         {chip === undefined ? <StateTag state={state} flag={flag} /> : chip}
       </header>
       <div className="flex h-9 items-center justify-between gap-3">{isBlank ? <p className="text-sm text-ink-3">{t("admin.overview.is-off")}</p> : picture}</div>
-      <footer className="flex h-7 min-w-0 items-center gap-1.5 text-[13px] text-ink-2 tabular-nums">
+      <footer className="flex h-7 min-w-0 items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-2 tabular-nums">
         {isBlank ? null : foot}
-        {action ? <span className="reveal relative z-10 ml-auto">{action}</span> : null}
+        {action ? <span className="reveal relative z-10 ml-auto shrink-0 [@media(hover:hover)]:absolute [@media(hover:hover)]:right-2.5 [@media(hover:hover)]:bottom-2">{action}</span> : null}
       </footer>
     </section>
   );
@@ -160,10 +160,10 @@ export function TemplatesCard({ data }: CardProps<"templates">) {
             <Link key={kind} href={buildAdminHref("templates", { kind })} data-testid={`admin-open-templates-${index}`} aria-label={t("admin.template.title", { kind })} className="relative z-10 flex h-9 min-w-0 items-center gap-2 rounded-md border border-line-2 px-2 hover:border-ink-3">
               <b className="truncate text-xs font-semibold">{kind}</b>
               <span aria-hidden="true" className="flex flex-1 flex-col gap-1">
-                {["w-full", "w-2/3", "w-5/6"].map((width) => (
+                {["w-9", "w-6", "w-7.5"].map((width) => (
                   <span key={width} className="flex items-center gap-1">
-                    <span className="size-[3px] rounded-full bg-ink-3" />
-                    <span className={`h-[3px] max-w-9 rounded-full bg-line-2 ${width}`} />
+                    <span className="size-[3px] shrink-0 rounded-full bg-ink-3" />
+                    <span className={`h-[3px] rounded-full bg-line-2 ${width}`} />
                   </span>
                 ))}
               </span>
@@ -200,7 +200,7 @@ export function BackupsCard({ data, flag, action }: CardProps<"backups">) {
       foot={
         <>
           <Moment at={data.last_at} />
-          {data.last_size === null ? null : <span className="text-ink-3">{formatBytes(data.last_size)}</span>}
+          {data.last_size === null ? null : <span className="min-w-0 truncate text-ink-3">{formatBytes(data.last_size)}</span>}
         </>
       }
       action={action}
@@ -222,7 +222,8 @@ export function DirectoryCard({ data, flag }: CardProps<"directory">) {
         <>
           <Moment at={data.last_success_at} />
           {changes === null ? null : (
-            <span className="ml-auto inline-flex gap-1">
+            // 좁으면 뒤의 칩이 다음 줄로 넘어가 통째로 빠진다 — 수가 잘려 다른 수로 읽히지 않게
+            <span className="ml-auto flex h-5.5 min-w-0 flex-wrap justify-end gap-1 overflow-hidden">
               {changes.added > 0 ? <ChangeTag tone="ok" text={`+${changes.added}`} hint={t("admin.directory.change.added", { n: changes.added })} /> : null}
               {changes.left > 0 ? <ChangeTag tone="bad" text={`−${changes.left}`} hint={t("admin.directory.change.left", { n: changes.left })} /> : null}
               {changes.updated > 0 ? <Tag tone="off">{t("admin.directory.change.updated", { n: changes.updated })}</Tag> : null}
@@ -234,7 +235,7 @@ export function DirectoryCard({ data, flag }: CardProps<"directory">) {
   );
 }
 
-export function DirectoryFigures({ employees, departments }: { employees: number; departments: number }) {
+function DirectoryFigures({ employees, departments }: { employees: number; departments: number }) {
   const t = useT();
   return (
     <span className="flex items-baseline gap-4">

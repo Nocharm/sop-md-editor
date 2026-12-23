@@ -184,17 +184,21 @@ export function BackupsTab() {
       {isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
       {list ? (
         <>
-          <BackupFacts list={list} />
+          <div>
+            <BackupFacts list={list} />
+            <div role="status">
+              {list.pending ? (
+                <div data-testid="backups-pending" data-stage={list.pending.stage} className="mt-4">
+                  <Notice tone="accent">{t(`admin.backups.pending.${list.pending.stage}`, { age: formatAge(list.pending.age_seconds, lang) })}</Notice>
+                </div>
+              ) : null}
+            </div>
+          </div>
           {list.state === "ready" ? null : (
             <Notice tone={list.state === "stale" ? "bad" : "plain"} testId="backups-why">
               {t(`admin.backups.state.${list.state}`)}
             </Notice>
           )}
-          {list.pending ? (
-            <div data-testid="backups-pending" data-stage={list.pending.stage} role="status">
-              <Notice tone="accent">{t(`admin.backups.pending.${list.pending.stage}`, { age: formatAge(list.pending.age_seconds, lang) })}</Notice>
-            </div>
-          ) : null}
           {list.failed ? (
             <Notice tone="bad" testId="backups-failed">
               {t("admin.backups.failed", { at: formatDateTime(list.failed.at) })}

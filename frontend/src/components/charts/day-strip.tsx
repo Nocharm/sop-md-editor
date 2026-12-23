@@ -37,7 +37,7 @@ interface StateStripProps {
 export function StateStrip({ days, label }: StateStripProps) {
   const last = days.findLastIndex((day) => day.state === "ok");
   return (
-    <span role="img" aria-label={label} className="flex h-5.5 items-end gap-1">
+    <span role="img" aria-label={label} className="flex h-5.5 items-end gap-[3px]">
       {days.map(({ state, title }, index) => (
         <span key={index} data-state={state} title={title} className={`w-[11px] rounded-[3px] ${index === last ? "h-5.5 bg-status-published-ink" : STATE_CLASS[state]}`} />
       ))}

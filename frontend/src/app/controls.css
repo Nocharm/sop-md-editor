@@ -172,7 +172,11 @@
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
-  white-space: nowrap;
+  /* 긴 이름표(아이콘 타일의 설명)는 접는다 — 끝 타일에서도 화면 밖으로 나가 가로 스크롤을 만들지 않게 */
+  width: max-content;
+  max-width: 16rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
   pointer-events: none;
   animation: tip-in 0.12s 0.25s both;
 }

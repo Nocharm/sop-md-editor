@@ -120,7 +120,7 @@ describe("AiTab models", () => {
     const failed = { ...makeData().models[0], name: "model-b", state: "failed" as const, median_ms: null, last_failed_at: "2026-12-22T10:00:00+09:00" };
     stubApi({ [LIST]: () => json(200, makeData({ models: [...makeData().models, failed, makeUnused("model-c")] })) });
     await renderUi(<AiTab />);
-    expect([0, 1, 2].map((index) => [readTestId(`ai-model-state-${index}`), readTestId(`ai-model-time-${index}`)])).toEqual([["응답함", "1.2초"], ["실패", "-"], ["부른 적 없음", "-"]]);
+    expect([0, 1, 2].map((index) => [readTestId(`ai-model-state-${index}`), readTestId(`ai-model-time-${index}`)])).toEqual([["응답함", "1.2초"], ["실패", "-"], ["사용 전", "-"]]);
     expect(readTestId("ai-model-failed-1")).toContain("timeout - 제한 시간(AI_TIMEOUT_SECONDS) 안에 응답이 없었습니다.");
     expect(readTestId("ai-model-0")).toContain("사내에서만");
     expect(readTestId("ai-state")).toBe("켜짐사람이 버튼을 누를 때만 부릅니다.");

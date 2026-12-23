@@ -74,7 +74,7 @@ describe("AdminPage — overview", () => {
     expect(readPicture("mail")).toBe("Mails sent each day for 7 days: 1 · 2 · 0 · 3 · 2 · 0 · 4");
     expect(readTestId("admin-card-ai")).toContain("0.4 s to answer");
     expect(readTestId("admin-card-ai")).toContain("in-house");
-    expect(readTestId("admin-card-equis")).toContain("In use 4On its way 1Not in EQUIS 2");
+    expect(readTestId("admin-card-equis")).toContain("In use 4On its way 1Not there 2");
   });
 
   it("shows no picture of what is not set up, but still the people of a server without the sync", async () => {

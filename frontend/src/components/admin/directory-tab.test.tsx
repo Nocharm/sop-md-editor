@@ -219,15 +219,17 @@ describe("DirectoryTab", () => {
         : json(409, { detail: { code: "hr_sync_too_soon", seconds: 240 } })),
     });
     await renderUi(<DirectoryTab />);
+    const said = findTestId("admin-directory").querySelector('[role="status"]'); // 답이 오기 전부터 있는 자리라야 읽어 준다
+    expect(said?.textContent).toBe("");
     await clickTestId("directory-sync-run");
     await clickTestId("directory-confirm-run");
     expect(readTestId("directory-result-created")).toBe("+8");
     expect(findTestId("directory-result-at").title).toBe("2026-12-22 10:00");
-    expect(findTestId("directory-result").querySelector('[role="status"]')).not.toBeNull();
+    expect(said?.textContent).toBe("Applied");
     await clickTestId("directory-sync-run");
     await clickTestId("directory-confirm-run");
     expect(readTestId("directory-action-error")).toContain("240 seconds");
-    expect(hasTestId("directory-result")).toBe(false);
+    expect([hasTestId("directory-result"), said?.textContent]).toEqual([false, ""]);
   });
 
   it("says the sample is capped only when the total is more than the list", async () => {

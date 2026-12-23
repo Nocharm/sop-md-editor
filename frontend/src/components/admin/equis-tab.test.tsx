@@ -25,7 +25,7 @@ describe("EquisTab", () => {
   it("looks one number up and says what came back", async () => {
     const fetchMock = stubApi({ [STATE]: () => json(200, ON), [TEST]: () => json(200, { ok: true, reason: null, ms: 120, state: "not_found" }) });
     await renderUi(<EquisTab />);
-    expect(["current", "in_progress", "not_found", "pending"].map((name) => readTestId(`equis-count-${name}`))).toEqual(["In use 4", "On its way 1", "Not in EQUIS 2", "Not asked yet 1"]);
+    expect(["current", "in_progress", "not_found", "pending"].map((name) => readTestId(`equis-count-${name}`))).toEqual(["In use 4", "On its way 1", "Not there 2", "Not asked yet 1"]);
     expect([hasTestId("equis-count-retired"), hasTestId("equis-count-unavailable"), hasTestId("equis-last-failure")]).toEqual([false, false, false]); // 드문 것은 있을 때만
     await changeValue("equis-test-number", " SOP-QA-0001 ");
     await clickTestId("equis-test-run");

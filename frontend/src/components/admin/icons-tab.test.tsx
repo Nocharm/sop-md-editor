@@ -84,6 +84,7 @@ describe("IconsTab decisions", () => {
     await clickTestId("icon-promote-lockout");
     expect(listCalls(fetchMock)).toContain("POST /api/admin/icons/lockout/promote");
     expect([findTestId("admin-icon-lockout").dataset.status, hasTestId("icon-promote-lockout"), readCount("provisional")]).toEqual(["official", false, "Provisional0"]);
+    expect(findTestId("admin-icon-lockout").contains(document.activeElement)).toBe(true); // 누른 단추가 사라져도 포커스는 그 타일에 남는다
   });
 
   it("says why it could not, and keeps the tiles", async () => {

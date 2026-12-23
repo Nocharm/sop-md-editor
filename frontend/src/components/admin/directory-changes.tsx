@@ -66,7 +66,16 @@ function CountGroup({ prefix, icon, title, counts, boxes, scanned, asides = [] }
   );
 }
 
-function NameChips({ testId, title, names, total, direction }: { testId: string; title: string; names: readonly string[]; total: number; direction: "plus" | "minus" }) {
+interface NameChipsProps {
+  testId: string;
+  title: string;
+  names: readonly string[];
+  total: number;
+  direction: "plus" | "minus";
+  moreKey?: string; // "n명 더 보기" — 부서면 "n개"
+}
+
+function NameChips({ testId, title, names, total, direction, moreKey = "usage.persons.more" }: NameChipsProps) {
   const t = useT();
   const [isOpen, setIsOpen] = useState(false);
   if (names.length === 0) return null;
@@ -81,7 +90,7 @@ function NameChips({ testId, title, names, total, direction }: { testId: string;
       ))}
       {hidden > 0 ? (
         <Button size="sm" variant="ghost" aria-expanded={isOpen} data-testid={`${testId}-more`} onClick={() => setIsOpen((open) => !open)}>
-          {isOpen ? t("admin.less") : t("admin.more", { n: hidden })}
+          {isOpen ? t("admin.less") : t(moreKey, { n: hidden })}
         </Button>
       ) : null}
       {isSampleCapped(names, total) ? <span className="text-xs text-ink-3">{t("admin.directory.sample.capped", { n: names.length })}</span> : null}
@@ -121,7 +130,7 @@ export function ChangesCard({ prefix, icon, tone, title, tag, at, changes, child
         <NameChips testId={`${prefix}-names-create`} title={t("admin.directory.names.create")} names={changes.create_login_ids} total={changes.created} direction="plus" />
         <NameChips testId={`${prefix}-names-deactivate`} title={t("admin.directory.names.deactivate")} names={changes.deactivate_login_ids} total={changes.deactivated} direction="minus" />
         <NameChips testId={`${prefix}-names-reactivate`} title={t("admin.directory.names.reactivate")} names={changes.reactivate_login_ids} total={changes.reactivated} direction="plus" />
-        <NameChips testId={`${prefix}-names-delete-dept`} title={t("admin.directory.names.delete-dept")} names={changes.delete_dept_codes} total={changes.departments_deleted} direction="minus" />
+        <NameChips testId={`${prefix}-names-delete-dept`} title={t("admin.directory.names.delete-dept")} names={changes.delete_dept_codes} total={changes.departments_deleted} direction="minus" moreKey="admin.more" />
       </div>
     </div>
   );

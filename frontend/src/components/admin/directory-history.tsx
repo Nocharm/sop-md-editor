@@ -112,7 +112,7 @@ export function DirectoryOrphans({ departments }: { departments: readonly Orphan
   const count = departments.reduce((sum, department) => sum + department.documents.length, 0);
   return (
     <section className="flex flex-col gap-2.5 rounded-md border border-line bg-surface px-4 py-2.5">
-      <header className="flex items-center gap-2.5">
+      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <IconTile name="building" tone={count > 0 ? "warn" : "ok"} />
         <h2 className="text-base font-semibold tracking-tight">{t("admin.directory.orphans-title")}</h2>
         {count > 0 ? (
