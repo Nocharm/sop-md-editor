@@ -26,7 +26,7 @@ export function ConflictBanner({ currentVersion, onReload, readText }: ConflictB
 
   return (
     <div data-testid="editor-conflict" role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-line-2 bg-surface px-3 py-2 text-sm">
-      <span className="flex-1 text-danger">{t("editor.conflict.message", { version: currentVersion ?? "—" })}</span>
+      <span className="flex-1 text-danger">{t("editor.conflict.message", { version: currentVersion ?? "-" })}</span>
       <CopyTextButton testId="editor-conflict-copy" readText={readText} />
       <Button variant="primary" data-testid="editor-conflict-reload" onClick={() => setIsConfirming(true)}>
         {t("editor.conflict.reload")}

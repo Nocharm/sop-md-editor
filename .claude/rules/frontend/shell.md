@@ -25,7 +25,7 @@ paths:
 
 ## 틀과 공용 부품
 
-- `src/app/` — `layout.tsx`(글꼴 변수 둘 · `Providers` · 왼쪽 막대 `Rail` + `main`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 판 목록 — 다시 읽다 끊겨도 목록을 둔다)
+- `src/app/` — `layout.tsx`(글꼴 변수 둘 · `Providers` · 왼쪽 막대 `Rail` + `main`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 단계 줄 · 지금 할 일 + 개정 이력 — 다시 읽다 끊겨도 그대로 둔다)
 - `src/components/` — `providers.tsx`
 - `rail.tsx`(왼쪽 막대 56px — 앱 표시 · 문서 · 관리(관리자만), 아래 "나" 메뉴에 이름 · 버전 · 화면 언어 · 포인트 색 견본 여섯(`rail-accent-<id>`, 견본은 자기 `data-accent`로 칠함) · dev 사용자(화면이 정말 떠날 때 바뀐다 — 쓰던 글이 있어 머물면 그대로), 아이콘 항목은 보이는 툴팁 + aria-label, 지금 화면은 `aria-current` + accent-soft, `rail-*` testid)
 - `page-header.tsx`(`PageHeader` — 경로 · 큰 제목 · 메타 줄 · 단추 자리, 긴 제목은 감싸고 단추 줄은 자리가 모자라면 내려간다)
@@ -44,4 +44,4 @@ paths:
 ## 문서 목록 — `src/components/documents/`
 
 - 새 문서는 창이 아니라 화면이다(`app/documents/new` → `new-document-screen`, 설계 S8) — 빈 문서와 Word 두 갈래, 종류 · 언어 · 내 부서는 미리 골라 둔다. 번호 아래 `number-lookup`이 치고 0.5초 멈추면 EQUIS와 이 앱의 문서를 찾고(꺼졌거나 번호 꼴이 아니면 말없이 없다), "채우기"를 누른 때만 제목 · 부서와 처음 Rev.(서버의 `next_rev`)를 가져온다. 오른쪽 `start-preview`는 템플릿의 뼈대와 안내 글로 그린 보기일 뿐 — 원문은 서버가 만든다. 편집기에 놓은 Word는 `word-drop-modal`.
-- `src/components/documents/` — `todo-cards`(내 할 일 S7 — 무엇이 할 일인지와 차례는 서버 `GET /api/me/todos`(backend `app/routers/todos.py`) 한 곳, 화면은 말과 갈 곳만. 셋이 넘으면 접는다) · `document-list`(표 — 문서(제목 · 번호 · 부서 · 언어) · Rev. · 상태 칩 · EQUIS 현행본 · 작성자 · 수정, 제목 고리 `docs-row-<id>`의 `::after`가 행 전체를 덮음(EQUIS 고리만 그 위). 상태마다의 수는 다른 거르기를 지난 줄로 센다 — 누르면 보일 수와 같게. EQUIS 칸은 `row.equis`가 하나라도 있을 때만 — 조회가 꺼진 서버면 모두 null) · `revision-list` · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).
+- `src/components/documents/` — `todo-cards`(내 할 일 S7 — 무엇이 할 일인지와 차례는 서버 `GET /api/me/todos`(backend `app/routers/todos.py`) 한 곳, 화면은 말과 갈 곳만. 셋이 넘으면 접는다) · `document-list`(표 — 문서(제목 · 번호 · 부서 · 언어) · Rev. · 상태 칩 · EQUIS 현행본 · 작성자 · 수정, 제목 고리 `docs-row-<id>`의 `::after`가 행 전체를 덮음(EQUIS 고리만 그 위). 상태마다의 수는 다른 거르기를 지난 줄로 센다 — 누르면 보일 수와 같게. EQUIS 칸은 `row.equis`가 하나라도 있을 때만 — 조회가 꺼진 서버면 모두 null) · `document-progress`(마지막 판의 단계 줄과 지금 할 일 카드 — 판 단추는 이 화면에 여기 한 벌) · `revision-list`(개정 이력 — 언제 무엇이 됐는지, EQUIS의 어느 버전인지, 비교 · 열기 · 작성자) · `author-change-modal`(`docs-*` · `new-doc-*` · `revision-*` · `author-change-*` testid).

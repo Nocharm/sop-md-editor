@@ -42,7 +42,7 @@ export function listStartChapters(template: TemplateView, lang: DocLang): StartC
 }
 
 export function formatRevisionLabel(rev: Pick<RevisionSummary, "rev">, t: Translate): string {
-  return t("revision.label", { rev: rev.rev ?? "—" }); // 상태는 옆의 StatusChip이 보인다
+  return t("revision.label", { rev: rev.rev ?? "-" }); // 상태는 옆의 StatusChip이 보인다
 }
 
 export function filterDocuments(rows: DocumentRow[], query: string): DocumentRow[] {

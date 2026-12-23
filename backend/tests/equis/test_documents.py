@@ -83,7 +83,7 @@ def test_a_stored_answer_is_on_the_list_the_document_and_the_revision(client: Te
         "current": {"version": "4.0", "status": "Effective", "approved_on": "2025-02-20", "effective_on": "2025-03-02"},
         "next": {"version": "5.0", "status": "Authorized"}, "retired": None, "url": f"{DOC_URL_BASE}/ui/#doc_info/900001",
     }  # fmt: skip
-    assert document["revisions"][0]["equis_match"] == {"state": "in_progress", "approved_on": "2026-12-23", "effective_on": None}
+    assert document["revisions"][0]["equis_match"] == {"state": "in_progress", "version": "5.0", "status": "Authorized", "approved_on": "2026-12-23", "effective_on": None}
 
 
 def test_each_revision_is_matched_by_its_own_rev(client: TestClient, equis: FakeEquis) -> None:
@@ -104,8 +104,8 @@ def test_each_revision_is_matched_by_its_own_rev(client: TestClient, equis: Fake
     equis.rows = [make_effective(number, "4.0", DOC_DOCUMENT_STATUS="Superseded"), make_effective(number, "5.0", "2026-12-23", "2027-01-04")]
     look_up(client, number)
 
-    assert before == [("5.0", None), ("4.0", {"state": "current", "approved_on": "2025-02-20", "effective_on": "2025-03-02"})]
-    assert list_matches() == [("5.0", {"state": "current", "approved_on": "2026-12-23", "effective_on": "2027-01-04"}), ("4.0", None)]
+    assert before == [("5.0", None), ("4.0", {"state": "current", "version": "4.0", "status": "Effective", "approved_on": "2025-02-20", "effective_on": "2025-03-02"})]
+    assert list_matches() == [("5.0", {"state": "current", "version": "5.0", "status": "Effective", "approved_on": "2026-12-23", "effective_on": "2027-01-04"}), ("4.0", None)]
     assert get_revision(client, opened["id"])["equis_match"] == list_matches()[0][1]
 
 
@@ -120,7 +120,7 @@ def test_a_failed_refresh_still_matches_by_the_facts_we_have(client: TestClient,
     revision = get_revision(client, ids.revision_id)
 
     assert (revision["equis"]["state"], revision["equis"]["current"]["version"]) == ("unavailable", "4.0")
-    assert revision["equis_match"] == {"state": "current", "approved_on": "2025-02-20", "effective_on": "2025-03-02"}
+    assert revision["equis_match"] == {"state": "current", "version": "4.0", "status": "Effective", "approved_on": "2025-02-20", "effective_on": "2025-03-02"}
 
 
 @pytest.mark.parametrize("number", ["", "문서-003"])

@@ -41,7 +41,10 @@ def build_equis_match(doc_no: str | None, rev: str | None, lookups: Mapping[str,
     lookup = lookups.get(read_number(doc_no) or "")
     facts = load_facts(lookup.facts) if lookup is not None else None
     found = match_rev(facts, rev) if facts is not None else None
-    return EquisMatchOut(state=found.state, approved_on=found.fact.approved_on, effective_on=found.fact.effective_on) if found is not None else None
+    if found is None:
+        return None
+    fact = found.fact
+    return EquisMatchOut(state=found.state, version=fact.version, status=fact.status, approved_on=fact.approved_on, effective_on=fact.effective_on)
 
 
 def _build_document_url(facts: DocFacts) -> str | None:

@@ -59,6 +59,7 @@ import { DeleteOriginalDialog } from "@/components/imports/delete-original-dialo
 import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
 import { ReimportModal } from "@/components/imports/reimport-modal";
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
+import { NextStepCard } from "@/components/revisions/next-step-card";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { RevisionActions, type RevisionMenuItem } from "@/components/revisions/revision-actions";
 
@@ -620,11 +621,31 @@ export function SourceEditor({
 
   const compareHref = buildPreviousCompareHref(revision, source.lang);
   const menuItems: RevisionMenuItem[] = [
-    ...(compareHref ? [{ testId: "compare-previous-menu", label: t("compare.previous", { rev: revision.previous?.rev ?? "—" }), href: compareHref }] : []),
+    ...(compareHref ? [{ testId: "compare-previous-menu", label: t("compare.previous", { rev: revision.previous?.rev ?? "-" }), href: compareHref }] : []),
     ...(overview?.actions.includes("open_round") ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }] : []),
     ...(revision.reimport ? [{ testId: "reimport-menu", label: t("imports.reimport.menu"), onSelect: () => void handleReimport() }] : []),
     ...(imported?.actions.includes("delete_file") ? [{ testId: "original-delete-menu", label: t("imports.original.delete"), onSelect: () => setIsDeletingOriginal(true) }] : []),
   ];
+
+  // 확정된 판은 고칠 것이 없고 EQUIS로 갈 차례다 — 판 단추를 머리 대신 지금 할 일 카드에 둔다(설계 S18)
+  const isStepShown = revisionState === "frozen";
+  const revisionButtons = (
+    <>
+      <PdfButton revisionId={revisionId} isDraft={revisionState === "draft"} flush={autosave.flush} />
+      <RevisionActions
+        revision={revision}
+        flush={autosave.flush}
+        onChanged={onRevisionChanged}
+        onOpenedNext={onOpenedNext}
+        onSelectBlocker={handleSelectBlocker}
+        onFreezing={setIsFreezing}
+        onBusy={setIsRevisionBusy}
+        isBlocked={isSwitching}
+        onViewThreads={handleViewThreads}
+        menuItems={menuItems}
+      />
+    </>
+  );
 
   return (
     // 창 높이에 맞춘 틀 — 머리 · 도구 줄 · 띠를 뺀 나머지가 두 칸이고, 두 칸 아래는 검사 알약 자리만큼 비운다(알약이 미리보기 끝 줄을 덮지 않게)
@@ -663,23 +684,15 @@ export function SourceEditor({
             <Button data-testid="history-toggle" variant="ghost" aria-pressed={isHistoryOpen} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsHistoryOpen((isOpen) => !isOpen)}>
               {t("history.toggle")}
             </Button>
-            <PdfButton revisionId={revisionId} isDraft={revisionState === "draft"} flush={autosave.flush} />
-            <RevisionActions
-              variant="split"
-              revision={revision}
-              flush={autosave.flush}
-              onChanged={onRevisionChanged}
-              onOpenedNext={onOpenedNext}
-              onSelectBlocker={handleSelectBlocker}
-              onFreezing={setIsFreezing}
-              onBusy={setIsRevisionBusy}
-              isBlocked={isSwitching}
-              onViewThreads={handleViewThreads}
-              menuItems={menuItems}
-            />
+            {isStepShown ? null : revisionButtons}
           </>
         }
       />
+      {isStepShown ? (
+        <NextStepCard revision={revision} onChecked={onRevisionChanged}>
+          {revisionButtons}
+        </NextStepCard>
+      ) : null}
       {revisionState === "published" ? <PublishedBanner revision={revision} /> : null}
       {reimportFailure ? (
         <p data-testid="reimport-save-failed" role="alert" className="text-sm text-danger">

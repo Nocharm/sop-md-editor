@@ -9,6 +9,7 @@ from app.dialect.flowchart.types import BoxKind
 from app.documents.compare import DiffStatus, FlowNoteKind, FlowNotePart, Word
 from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
+from app.documents.steps import StepKey, StepState
 from app.equis.schemas import EquisInfoOut, EquisMatchOut
 from app.ids import BodyId
 from app.imports.access import ImportAction, ReimportMode
@@ -102,6 +103,7 @@ class ActiveRoundOut(BaseModel):
 class RevisionReviewOut(BaseModel):
     round: ActiveRoundOut | None  # 지금 검토 차수 — 초안은 여닫을 수 있는 사람(판의 작성자 · 관리자)에게만
     open_counts: dict[str, int]  # 판에 있는 언어마다 열린 의견 수
+    closed_no: int | None  # 끝난 검토 차수 가운데 가장 새 것의 번호
 
 
 class RevisionImportOut(BaseModel):
@@ -112,6 +114,11 @@ class RevisionImportOut(BaseModel):
     must_count: int  # 꼭 볼 것의 수
     has_file: bool  # 이 글이 온 원래 Word가 남아 있다
     actions: list[ImportAction]  # 서버 판정(app/imports/access.py) — 화면은 이것만 보고 단추를 그린다
+
+
+class StepOut(BaseModel):
+    key: StepKey
+    state: StepState
 
 
 class PreviousRevisionOut(BaseModel):
@@ -137,6 +144,7 @@ class RevisionOut(BaseModel):
     effective_on: date | None
     sources: list[SourceMetaOut]
     actions: list[RevisionAction]  # 서버 판정(list_revision_actions) — 화면은 이것만 보고 판 단추를 그린다
+    steps: list[StepOut]  # 서버 판정(steps.list_steps) — 작성에서 발행까지 다섯 단계, 늘 같은 차례. 지금 할 단계(now)는 많아야 하나
     addable_langs: list[Lang]  # 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다
     review: RevisionReviewOut
     imported: RevisionImportOut | None  # Word에서 들여온 판이면

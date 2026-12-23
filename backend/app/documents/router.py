@@ -44,9 +44,12 @@ from app.documents.schemas import (
     SnapshotOut,
     SourceMetaOut,
     SourceOut,
+    StepOut,
     TextEditOut,
     UnfreezeIn,
 )
+from app.documents.steps import list_steps
+from app.equis.schemas import EquisMatchOut
 from app.equis.service import load_lookups
 from app.equis.views import build_equis_info, build_equis_match
 from app.errors import raise_rule
@@ -306,10 +309,11 @@ async def _load_revision_outs(
 ) -> list[RevisionOut]:
     sysadmin = is_sysadmin(login_id)
     reviews = await load_review_summaries(session, views, login_id=login_id)
-    open_round_ids = {revision_id for revision_id, summary in reviews.items() if summary.round is not None and summary.round.state == "open"}  # 열린 차수는 누구에게나 보인다
+    open_round_ids = {revision_id for revision_id, summary in reviews.items() if summary.is_open}
     imports = await load_import_summaries(session, views, login_id=login_id, latest_seq=latest_seq, open_round_ids=open_round_ids)
     previous = await service.load_previous_revisions(session, [view.revision for view in views])
     lookups = await load_lookups(session, {view.document.doc_no for view in views})
+    matches = {view.revision.id: build_equis_match(view.document.doc_no, view.revision.rev_label, lookups) for view in views}
     return [
         RevisionOut(
             id=view.revision.id,
@@ -326,6 +330,7 @@ async def _load_revision_outs(
             actions=lifecycle.list_revision_actions(
                 view.revision, view.sources, login_id=login_id, sysadmin=sysadmin, is_latest=view.revision.seq == latest_seq
             ),
+            steps=_build_step_outs(view.revision, reviews[view.revision.id], matches[view.revision.id]),
             addable_langs=lifecycle.list_addable_langs(view.revision, view.sources, login_id=login_id, sysadmin=sysadmin),
             review=_build_review_out(reviews[view.revision.id]),
             imported=imports[view.revision.id].imported,
@@ -333,7 +338,7 @@ async def _load_revision_outs(
             next_rev=lifecycle.suggest_next_rev(view.revision.rev_label) if view.revision.state == "published" and view.revision.seq == latest_seq else None,
             reimport=imports[view.revision.id].reimport,
             equis=build_equis_info(view.document.doc_no, lookups),
-            equis_match=build_equis_match(view.document.doc_no, view.revision.rev_label, lookups),
+            equis_match=matches[view.revision.id],
         )
         for view in views
     ]
@@ -348,7 +353,15 @@ def _build_review_out(summary: ReviewSummary) -> RevisionReviewOut:
     return RevisionReviewOut(
         round=ActiveRoundOut(no=active.no, state=active.state, due_on=active.due_on) if active is not None else None,
         open_counts=dict(summary.open_counts),
+        closed_no=summary.closed_no,
     )
+
+
+def _build_step_outs(revision: Revision, review: ReviewSummary, match: EquisMatchOut | None) -> list[StepOut]:
+    steps = list_steps(
+        revision.state, is_review_open=review.is_open, has_closed_round=review.closed_no is not None, is_approved=match is not None and match.state == "current"
+    )
+    return [StepOut(key=key, state=state) for key, state in steps]
 
 
 def _build_block_diff_outs(old: str, new: str, icons: Mapping[str, IconView]) -> list[BlockDiffOut]:

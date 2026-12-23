@@ -76,7 +76,7 @@ export function ReimportPanel({ target, langs }: ReimportPanelProps) {
                 <th scope="row" className="py-1 pr-2 text-left font-normal">
                   {t(`imports.meta.field.${name}`)} <span className="text-ink-3">{lang.toUpperCase()}</span>
                 </th>
-                <td className="py-1 pr-2 [overflow-wrap:anywhere]">{kept || "—"}</td>
+                <td className="py-1 pr-2 [overflow-wrap:anywhere]">{kept || "-"}</td>
                 <td className="py-1 text-ink-3 [overflow-wrap:anywhere]">{word}</td>
               </tr>
             ))}

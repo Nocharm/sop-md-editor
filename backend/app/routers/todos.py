@@ -14,6 +14,7 @@ from app.clock import as_kst
 from app.db import get_session
 from app.documents.models import Document, Lang, Revision, RevisionSource
 from app.documents.schemas import DocumentRefOut, PersonOut
+from app.documents.steps import find_current_step
 from app.equis.service import load_lookups
 from app.equis.views import build_equis_match
 from app.imports.models import IS_CURRENT, WordImport
@@ -114,7 +115,7 @@ async def _list_registrations(session: AsyncSession, frozen: list[tuple[Document
     found = []
     for document, revision in frozen:
         match = build_equis_match(document.doc_no, revision.rev_label, lookups)
-        kind: TodoKind = "publish" if match is not None and match.state == "current" else "register"
+        kind: TodoKind = "publish" if find_current_step(revision.state, is_approved=match is not None and match.state == "current") == "publish" else "register"
         found.append(_build(kind, document, revision, at=None if revision.frozen_at is None else as_kst(revision.frozen_at)))
     return sorted(found, key=lambda todo: (todo.at is None, todo.at))
 

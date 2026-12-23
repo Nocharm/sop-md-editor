@@ -175,7 +175,7 @@ export default function RevisionEditorPage() {
         title: revision.document.title,
         meta: (
           <>
-            <span className="font-mono text-xs [overflow-wrap:anywhere]">{revision.document.doc_no ?? t("docs.no-number")}</span>
+            <span className={revision.document.doc_no ? "font-mono text-xs [overflow-wrap:anywhere]" : ""}>{revision.document.doc_no ?? t("docs.no-number")}</span>
             <span aria-hidden="true">·</span>
             <span>{formatRevisionLabel(revision, t)}</span>
             {lang ? (

@@ -79,7 +79,7 @@ export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepare
           {t("history.snapshots")}
           {previous ? (
             <Link href={previous.href} data-testid="history-compare-previous" className="font-normal text-accent hover:underline">
-              {t("compare.previous", { rev: previous.rev ?? "—" })}
+              {t("compare.previous", { rev: previous.rev ?? "-" })}
             </Link>
           ) : null}
         </h2>

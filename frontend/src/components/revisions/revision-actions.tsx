@@ -1,4 +1,4 @@
-// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기). 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이나 저장하지 못해 남긴 글(다른 언어의 것도)이 있으면 묻고(D38), 원문을 잠근 채 한 번 더 저장한 뒤 얼리고, 막는 검사는 막힘 창으로 보인다. 누른 때부터 답까지는 부르는 쪽에 알려 언어를 옮기지 못하게 한다.
+// 판 단추 — 서버 RevisionOut.actions에 있는 것만 그린다(얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기): 다음 걸음 하나는 단추로, 나머지는 ⋯ 메뉴로. 얼리기는 친 글을 먼저 저장하고, 안 닫힌 의견이나 저장하지 못해 남긴 글(다른 언어의 것도)이 있으면 묻고(D38), 원문을 잠근 채 한 번 더 저장한 뒤 얼리고, 막는 검사는 막힘 창으로 보인다. 누른 때부터 답까지는 부르는 쪽에 알려 언어를 옮기지 못하게 한다.
 "use client";
 
 import { useState } from "react";
@@ -45,7 +45,7 @@ export interface RevisionMenuItem {
 }
 
 interface RevisionActionsProps {
-  revision: Pick<RevisionDetail, "id" | "document" | "actions" | "rev" | "next_rev">;
+  revision: Pick<RevisionDetail, "id" | "document" | "actions" | "rev" | "next_rev" | "equis" | "equis_match">;
   flush?: () => Promise<FlushResult>; // 얼리기 앞에서 친 글을 서버에 — 없으면(편집기 밖) 보낼 글이 없다
   onChanged: () => void; // 판 상태가 바뀌었다(답을 받지 못했거나, 다른 상태라고 거절했으면 화면이 낡았다) — 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
@@ -54,9 +54,8 @@ interface RevisionActionsProps {
   onBusy?: (isBusy: boolean) => void; // 누른 때부터 답까지 — 그 사이 다른 언어로 옮기면 잠금은 떠난 편집기에만 있어, 거기 친 글이 얼린 판에 막힌다
   isBlocked?: boolean; // 부르는 쪽이 다른 언어로 옮기는 중 — 시작하지 않는다
   onViewThreads?: (open: readonly ThreadView[]) => void; // 얼리기 앞의 "의견 보기" — 안 닫힌 의견(두 언어)으로 간다
-  menuItems?: readonly RevisionMenuItem[]; // split에서만
-  testIdSuffix?: string; // 한 화면에 판이 여럿일 때 단추 이름을 가른다
-  variant?: "inline" | "split"; // inline: 받은 단추를 늘어놓음(판 목록), split: 주 단추 하나 + 나머지는 ⋯ 메뉴(편집 화면 머리)
+  menuItems?: readonly RevisionMenuItem[]; // ⋯ 메뉴에 더하는 것
+  primaryVariant?: "primary" | "secondary"; // 앞에 놓는 단추의 모양 — 판 단추보다 먼저 할 일이 따로 있으면(문서 화면의 "이어 쓰기") secondary
 }
 
 const AI_NOTICE_WAIT_MS = 5000; // AI의 수는 알리기만 하는 것 — 이보다 오래 얼림을 붙들지 않는다
@@ -74,8 +73,7 @@ export function RevisionActions({
   isBlocked = false,
   onViewThreads,
   menuItems = NO_ITEMS,
-  testIdSuffix,
-  variant = "inline",
+  primaryVariant = "primary",
 }: RevisionActionsProps) {
   const t = useT();
   const loginId = useLoginId();
@@ -194,53 +192,30 @@ export function RevisionActions({
     onViewThreads?.(open);
   }
 
-  const suffix = testIdSuffix ? `-${testIdSuffix}` : "";
   let noteText: string | null = null;
   if (note?.type === "save-failed") noteText = t("revision.action.save-failed", { reason: describeApiError(note.failure, t) });
   else if (note) noteText = describeApiError(note.error, t);
 
-  const placed = variant === "split" ? pickPrimaryAction(revision.actions) : null;
+  const { primary, rest } = pickPrimaryAction(revision.actions);
   const folded: RevisionMenuItem[] = [
-    ...(placed?.rest ?? []).map((action) => ({ testId: `revision-action-${action}${suffix}`, label: t(`revision.action.${action}`), onSelect: () => handleClick(action) })),
+    ...rest.map((action) => ({ testId: `revision-action-${action}`, label: t(`revision.action.${action}`), onSelect: () => handleClick(action) })),
     ...menuItems,
   ];
 
   return (
     <>
-      {placed === null
-        ? revision.actions.map((action) => (
-            <Button
-              key={action}
-              variant={action === "publish" || action === "open_next" ? "primary" : "secondary"}
-              data-testid={`revision-action-${action}${suffix}`}
-              disabled={isDisabled}
-              aria-busy={isBusy}
-              onClick={() => handleClick(action)}
-            >
-              {t(`revision.action.${action}`)}
-            </Button>
-          ))
-        : null}
-      {placed?.primary ? (
-        <Button
-          variant="primary"
-          data-testid={`revision-action-${placed.primary}${suffix}`}
-          disabled={isDisabled}
-          aria-busy={isBusy}
-          onClick={() => {
-            if (placed.primary) handleClick(placed.primary);
-          }}
-        >
-          {t(`revision.action.${placed.primary}`)}
+      {primary ? (
+        <Button variant={primaryVariant} data-testid={`revision-action-${primary}`} disabled={isDisabled} aria-busy={isBusy} onClick={() => handleClick(primary)}>
+          {t(`revision.action.${primary}`)}
         </Button>
       ) : null}
-      {placed && folded.length > 0 ? (
+      {folded.length > 0 ? (
         <Menu
-          testId={`revision-more-menu${suffix}`}
+          testId="revision-more-menu"
           label={t("revision.more")}
           align="end"
           trigger={(props) => (
-            <Button {...props} data-testid={`revision-more${suffix}`} aria-label={t("revision.more")} disabled={isDisabled} className="w-8 px-0">
+            <Button {...props} data-testid="revision-more" aria-label={t("revision.more")} disabled={isDisabled} className="w-8.5 px-0">
               <Icon name="more" />
             </Button>
           )}
@@ -271,7 +246,7 @@ export function RevisionActions({
         </Menu>
       ) : null}
       {noteText ? (
-        <span data-testid={`revision-action-note${suffix}`} role="alert" className="text-xs text-danger">
+        <span data-testid="revision-action-note" role="alert" className="text-xs text-danger">
           {noteText}
         </span>
       ) : null}
@@ -290,7 +265,7 @@ export function RevisionActions({
       ) : null}
       {dialog?.type === "unfreeze" ? <UnfreezeDialog revisionId={revision.id} onDone={handleDone} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
       {dialog?.type === "open_next" ? <NextRevisionDialog revision={revision} onOpened={onOpenedNext} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
-      {dialog?.type === "publish" ? <PublishDialog revisionId={revision.id} onDone={handleDone} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
+      {dialog?.type === "publish" ? <PublishDialog revision={revision} onDone={handleDone} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
     </>
   );
 }
