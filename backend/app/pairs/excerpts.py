@@ -2,7 +2,7 @@
 그것이 글의 어디인지만 찾는다. 표는 첫 칸들이 아니라 어긋난 칸이 든 줄을 보인다. 순수 — DB 없음."""
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import accumulate
 
@@ -49,6 +49,11 @@ def find_number_marks(text: str) -> list[Span]:
     return marks
 
 
+def find_text_gaps(code: str, ours: str, theirs: str) -> tuple[list[Span], list[Span]]:
+    """맞댄 두 글에서 그 검사(pair_numbers · pair_units)가 말하는 자리."""
+    return _GAP_FINDERS[code](ours, theirs)
+
+
 def read_excerpts(
     sides: Mapping[str, PairSide], block_id: str, code: str = "", *, lang: str | None = None, words: Mapping[str, str] | None = None
 ) -> dict[str, Excerpt]:
@@ -64,9 +69,27 @@ def read_excerpts(
         marks[first], marks[second] = _find_gaps(blocks[first], blocks[second], parts[first], parts[second], _GAP_FINDERS[code])
     elif code == "typed_numbers" and lang in blocks and blocks[lang].typed:
         marks[lang] = {parts[lang][0].name: [(0, len(blocks[lang].typed))]}
+    return _build_excerpts(blocks, parts, marks, MAX_EXCERPT_CHARS)
+
+
+def read_value_excerpts(sides: Mapping[str, PairSide], block_id: str, values: Collection[tuple[str, str | None]], *, limit: int) -> dict[str, Excerpt]:
+    """그 값((수, 단위 묶음) — read_unit_spans의 꼴)이 선 곳을 언어마다 — 표는 그 값이 든 줄을 두 언어 모두."""
+    blocks = {name: side.blocks[block_id] for name, side in sides.items() if block_id in side.blocks}
+    parts = {name: list_parts(sides[name], block) for name, block in blocks.items()}
+    marks: dict[str, Marks] = {name: {} for name in blocks}
+    for name, found in parts.items():
+        for part in found:
+            spans = [(span.start, span.end) for span in read_unit_spans(part.text) if (span.value, span.label) in values]
+            if spans:
+                marks[name][part.name] = spans
+    return _build_excerpts(blocks, parts, marks, limit)
+
+
+def _build_excerpts(blocks: Mapping[str, PairBlock], parts: Mapping[str, Sequence[TextPart]], marks: Mapping[str, Marks], limit: int) -> dict[str, Excerpt]:
+    """두 언어의 모양이 같으면 어느 쪽이든 칠한 토막을 함께 보인다."""
     is_paired = len(blocks) == 2 and are_paired(*blocks.values())
     every = {name for found in marks.values() for name in found}
-    return {name: _build_excerpt(block.ref.line_start, parts[name], marks[name], every if is_paired else set(marks[name])) for name, block in blocks.items()}
+    return {lang: _build_excerpt(block.ref.line_start, parts[lang], marks[lang], every if is_paired else set(marks[lang]), limit) for lang, block in blocks.items()}
 
 
 def list_parts(side: PairSide, block: PairBlock) -> list[TextPart]:
@@ -146,17 +169,17 @@ def _find_word(parts: Sequence[TextPart], word: str) -> Marks:
     return {}
 
 
-def _build_excerpt(line: int, parts: Sequence[TextPart], marks: Marks, shown: set[str]) -> Excerpt:
+def _build_excerpt(line: int, parts: Sequence[TextPart], marks: Marks, shown: set[str], limit: int) -> Excerpt:
     """shown은 어긋난 토막(두 언어 어느 쪽이든) — 있으면 그 토막이 든 줄을, 그것이 상한을 넘으면 그 토막만. 빈 칸은 보이지 않는다."""
     rows = {part.row for part in parts if part.name in shown}
     chosen = [part for part in parts if part.text and (part.row in rows or not rows)]
-    text, spans = _join_parts(chosen, marks)
-    if len(text) > MAX_EXCERPT_CHARS and rows:
-        text, spans = _join_parts([part for part in chosen if part.name in shown], marks)
-    return Excerpt(line, *_cut_text(text, spans))
+    text, spans = _join_parts(chosen, marks, limit)
+    if len(text) > limit and rows:
+        text, spans = _join_parts([part for part in chosen if part.name in shown], marks, limit)
+    return Excerpt(line, *_cut_text(text, spans, limit))
 
 
-def _join_parts(parts: Sequence[TextPart], marks: Marks) -> tuple[str, list[Span]]:
+def _join_parts(parts: Sequence[TextPart], marks: Marks, limit: int) -> tuple[str, list[Span]]:
     pieces: list[str] = []
     spans: list[Span] = []
     size = 0
@@ -167,21 +190,21 @@ def _join_parts(parts: Sequence[TextPart], marks: Marks) -> tuple[str, list[Span
         spans.extend((size + start, size + end) for start, end in sorted(marks.get(part.name, ())))
         pieces.append(part.text)
         size += len(part.text)
-        if size > MAX_EXCERPT_CHARS and not marks:  # 칠할 곳이 없으면 앞머리만 쓴다 — 큰 표를 다 잇지 않는다
+        if size > limit and not marks:  # 칠할 곳이 없으면 앞머리만 쓴다 — 큰 표를 다 잇지 않는다
             break
     return "".join(pieces), spans
 
 
-def _cut_text(text: str, spans: Sequence[Span]) -> tuple[str, tuple[Span, ...]]:
+def _cut_text(text: str, spans: Sequence[Span], limit: int) -> tuple[str, tuple[Span, ...]]:
     """상한까지 — 첫 번째 칠할 곳이 그 뒤에 있으면 그 앞에서부터 보인다. 자른 쪽에는 줄임표."""
-    if len(text) <= MAX_EXCERPT_CHARS:
+    if len(text) <= limit:
         return text, tuple(spans)
     start = 0
-    if spans and spans[0][1] >= MAX_EXCERPT_CHARS:
-        start = max(0, spans[0][0] - LEAD_CHARS)
+    if spans and spans[0][1] >= limit:
+        start = max(0, spans[0][0] - min(LEAD_CHARS, limit // 2))
         start = text.find(" ", start, spans[0][0]) + 1 or start  # 낱말 가운데서 시작하지 않게
     lead = "…" if start else ""
-    body = text[start : start + MAX_EXCERPT_CHARS - len(lead)]
+    body = text[start : start + limit - len(lead)]
     is_cut = start + len(body) < len(text)
     end = start + len(body) - is_cut
     shift = len(lead) - start

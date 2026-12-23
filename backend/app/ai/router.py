@@ -1,4 +1,4 @@
-"""AI API(6단계, 계약 docs/architecture/ai-api.md) — 상태 · 초안 만들기 · 초안 확인과 버리기 · 번역 확인과 "문제없음". 읽기는 로그인한 누구나(D10), 쓰기는 access 판정대로."""
+"""AI API(6단계, 계약 docs/architecture/ai-api.md) — 상태 · 초안 만들기 · 초안 확인과 버리기 · 번역 확인과 "문제없음" · 점검 보고서의 도움. 읽기는 로그인한 누구나(D10), 쓰기는 access 판정대로."""
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.drafts import create_drafts, settle_drafts
 from app.ai.llm import AiBusy, AiDisconnected, AiOff, AiUnavailable
 from app.ai.pair_checks import create_checks, set_dismissed
-from app.ai.schemas import AiRunOut, AiStateOut, CheckIn, DismissedOut, DismissIn, DraftFailureOut, DraftIn, SettledDraftsOut, SettleDraftsIn
+from app.ai.report_help import create_report_help
+from app.ai.schemas import AiRunOut, AiStateOut, CheckIn, DismissedOut, DismissIn, DraftFailureOut, DraftIn, ReportHelpOut, SettledDraftsOut, SettleDraftsIn
 from app.ai.views import build_state, load_answer, load_pair_view
 from app.auth import get_current_user
 from app.db import get_session
@@ -64,6 +65,21 @@ async def create_ai_checks(revision_id: PathId, body: CheckIn, request: Request,
         return Response(status_code=CLIENT_CLOSED)
     rows, state = await load_answer(outcome.view, outcome.rows)
     return AiRunOut(rows=rows, failed=[DraftFailureOut(block_id=block_id, reason=reason) for block_id, reason in outcome.failed.items()], state=state)
+
+
+@router.post("/ai/revisions/{revision_id}/report", response_model=ReportHelpOut)
+async def create_ai_report_help(revision_id: PathId, request: Request, login_id: str = Depends(get_current_user)) -> ReportHelpOut | Response:
+    """점검 보고서의 요약 · 수정안 · 갈린 용어 — 제안만 하고 아무것도 쓰지 않는다."""
+    try:
+        return await create_report_help(revision_id=revision_id, actor=login_id, is_disconnected=request.is_disconnected)
+    except AiOff:
+        raise_rule(409, "ai_off")
+    except AiBusy:
+        raise_rule(503, "ai_busy")
+    except AiUnavailable as exc:
+        raise_rule(503, "ai_unavailable", reason=exc.reason)
+    except AiDisconnected:
+        return Response(status_code=CLIENT_CLOSED)
 
 
 @router.patch("/ai/pair-checks/{check_id}", response_model=DismissedOut)

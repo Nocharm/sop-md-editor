@@ -86,3 +86,39 @@ class SettledDraftsOut(BaseModel):
     rows: list[PairRowOut]
     changed: list[str]
     state: AiStateOut
+
+
+class BothLangsOut(BaseModel):
+    ko: str
+    en: str
+
+
+class ReportFixOut(BaseModel):
+    """한 문단의 수정안 — 앱이 얹어 보고 알린 문제가 사라진 것만. texts를 그대로 조각 고치기(PUT …/pieces)에 보낼 수 있다."""
+
+    block_id: str
+    lang: Lang
+    hash: str
+    partner_hash: str
+    note: BothLangsOut
+    before: list[str]
+    texts: list[str]
+
+
+class TermPlaceOut(BaseModel):
+    block_id: str
+    en: str
+    number: str  # 든 조항의 번호
+
+
+class ReportTermOut(BaseModel):
+    ko: str
+    en: list[str]
+    places: list[TermPlaceOut]
+
+
+class ReportHelpOut(BaseModel):
+    summary: BothLangsOut | None
+    fixes: list[ReportFixOut]
+    terms: list[ReportTermOut]
+    failed: Literal["timeout", "refused", "bad_reply"] | None  # 물음 하나를 못 받은 까닭 — 나머지는 들어 있다
