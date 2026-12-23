@@ -100,7 +100,7 @@ def test_pair_rows_carry_both_sides_issues() -> None:
 
     by_id = {row.block_id: row for row in rows}
     missing = [(lang, issue) for lang, issue in by_id["b-p002"].issues if issue.code == "pair_missing"]
-    assert [lang for lang, _ in missing] == ["ko"] and missing[0][1].args == {"lang": "en"}
+    assert [lang for lang, _ in missing] == ["ko"] and missing[0][1].args == {"lang": "en", "text": "Only in English."}
     assert missing[0][1].line >= BODY_LINE
     assert sorted(lang for lang, issue in by_id["b-p001"].issues if issue.code == "pair_numbers") == ["en", "ko"]
 

@@ -43,7 +43,7 @@ def test_pair_missing_only_on_the_side_without_the_block() -> None:
 
     [issue] = check_pairs(ko, en)
 
-    assert (issue.code, issue.severity, issue.block_id, dict(issue.args)) == ("pair_missing", "block", "b-p003", {"lang": "en"})
+    assert (issue.code, issue.severity, issue.block_id, dict(issue.args)) == ("pair_missing", "block", "b-p003", {"lang": "en", "text": "One more step."})
     assert len(issue.fix) == 1 and issue.fix[0].start == issue.fix[0].end
     assert check_pairs(en, ko) == []
 
@@ -197,6 +197,107 @@ def test_pair_missing_fix_keeps_box_boundaries(en_source: str, ko_source: str) -
         alone = parse_document(apply_edits(ko.parsed.source, issue.fix))
         assert issue.line == next(block.line_start for block in alone.blocks if block.id == issue.block_id)
         assert find_insert_spot(ko, en, str(issue.block_id)) == (issue.fix[0].start, issue.line)
+
+
+# (en, ko) — ko에 없는 블록이 en에서는 ko에 없는 상자 안에 있다
+NEW_BOX_PAIRS = [
+    pytest.param(
+        "1. Step one {#b-st01}\n\n   ::: why\n   Because it matters {#b-wy01}\n   :::\n\n2. Step two {#b-st02}\n",
+        "1. 첫 단계 {#b-st01}\n\n2. 둘째 단계 {#b-st02}\n",
+        ["b-wy01"],
+        id="a-why-box-in-a-step",
+    ),
+    pytest.param(
+        "1. Step one {#b-st01}\n\n2. Step two {#b-st02}\n\n   ::: why\n   Because it matters {#b-wy01}\n\n   And it is quick {#b-wy02}\n   :::\n\n3. Step three {#b-st03}\n",
+        "1. 첫 단계 {#b-st01}\n3. 셋째 단계 {#b-st03}\n",
+        ["b-st02", "b-wy01"],
+        id="a-step-and-its-why-box-of-two-paragraphs",
+    ),
+    pytest.param(
+        "Intro {#b-intr}\n\n::: note\n- a {#b-li01}\n- b {#b-li02}\n\n{#b-tb01}\n| x |\n|---|\n| 1 |\n:::\n\nEnd {#b-end1}\n",
+        "들어가며 {#b-intr}\n\n끝 {#b-end1}\n",
+        ["b-li01"],
+        id="a-note-with-a-list-and-a-table",
+    ),
+    pytest.param("> Intro {#b-intr}\n>\n> ::: warning\n> Hot {#b-in01}\n> :::\n", "> 들어가며 {#b-intr}\n", ["b-in01"], id="a-warning-in-a-quote"),
+    pytest.param("::: note\nFirst {#b-in01}\n:::\n\nAfter {#b-af01}\n", "뒤 {#b-af01}\n", ["b-in01"], id="a-box-at-the-top"),
+    pytest.param("::: note\nOnly {#b-in01}\n:::\n", "", ["b-in01"], id="a-box-into-an-empty-source"),
+]
+
+
+@pytest.mark.parametrize(("en_source", "ko_source", "with_fix"), NEW_BOX_PAIRS)
+def test_pair_missing_fix_brings_the_box_the_block_is_in(en_source: str, ko_source: str, with_fix: list[str]) -> None:
+    en, ko = make_side("en", en_source), make_side("ko", ko_source)
+
+    missing = [issue for issue in check_pairs(ko, en) if issue.code == "pair_missing"]
+    fixed = build_pair_side("ko", apply_edits(ko.parsed.source, [edit for issue in missing for edit in issue.fix]))
+
+    assert [issue.block_id for issue in missing if issue.fix] == with_fix  # 한 상자는 고침 하나가 통째로 넣는다
+    assert read_shape(fixed.tree["blocks"]) == read_shape(en.tree["blocks"])
+    assert not [issue.code for issue in check_pairs(fixed, en) + check_pairs(en, fixed) if issue.severity == "block"]
+    first = next(issue for issue in missing if issue.fix and ko.parsed.source.count(":::") == 0 and any(":::" in edit.text for edit in issue.fix))
+    alone = parse_document(apply_edits(ko.parsed.source, first.fix))
+    assert first.line == next(block.line_start for block in alone.blocks if block.id == first.block_id)
+
+
+def test_a_block_joins_the_box_its_neighbour_already_has() -> None:
+    en = make_side("en", "1. Step {#b-st01}\n\n   ::: why\n   One {#b-wy01}\n\n   Two {#b-wy02}\n   :::\n")
+    ko = make_side("ko", "1. 단계 {#b-st01}\n\n   ::: why\n   하나 {#b-wy01}\n   :::\n")
+
+    [issue] = check_pairs(ko, en)
+    fixed = apply_edits(ko.parsed.source, issue.fix)
+
+    assert issue.block_id == "b-wy02" and fixed.count("::: why") == 1
+    assert read_shape(build_pair_side("ko", fixed).tree["blocks"]) == read_shape(en.tree["blocks"])
+
+
+# (있는 쪽, 없는 쪽) — 같은 블록들인데 한쪽에만 상자가 있다
+LOST_BOX_PAIRS = [
+    pytest.param(
+        "1. Step {#b-st01}\n\n   ::: why\n   One {#b-wy01}\n\n   Two {#b-wy02}\n   :::\n\n2. Next {#b-st02}\n",
+        "1. 단계 {#b-st01}\n\n   하나 {#b-wy01}\n\n   둘 {#b-wy02}\n\n2. 다음 {#b-st02}\n",
+        id="two-paragraphs-of-a-step",
+    ),
+    pytest.param(
+        "Intro {#b-intr}\n\n::: note\n1. a {#b-li01}\n2. b {#b-li02}\n:::\n\nEnd {#b-end1}\n",
+        "들어가며 {#b-intr}\n\n1. 가 {#b-li01}\n2. 나 {#b-li02}\n\n끝 {#b-end1}\n",
+        id="a-whole-list",
+    ),
+    pytest.param(
+        "> ::: warning\n> {#b-tb01}\n> | a |\n> |---|\n> | 1 |\n> :::\n",
+        "> {#b-tb01}\n> | 가 |\n> |---|\n> | 1 |\n",
+        id="a-table-in-a-quote",
+    ),
+]
+
+
+@pytest.mark.parametrize(("boxed", "plain"), LOST_BOX_PAIRS)
+def test_pair_box_blocks_a_box_only_one_language_has_and_puts_it_around_the_same_blocks(boxed: str, plain: str) -> None:
+    en, ko = make_side("en", boxed), make_side("ko", plain)
+
+    found = [issue for issue in check_pairs(ko, en) if issue.code == "pair_box"]
+    fixed = build_pair_side("ko", apply_edits(ko.parsed.source, [edit for issue in found for edit in issue.fix]))
+
+    assert {issue.severity for issue in found} == {"block"} and [bool(issue.fix) for issue in found] == [True] + [False] * (len(found) - 1)
+    assert found[0].args["mine"] == "—" and found[0].args["other"] in {"why", "note", "warning"}
+    assert read_shape(fixed.tree["blocks"]) == read_shape(en.tree["blocks"])
+    assert not [issue for issue in check_pairs(fixed, en) if issue.code == "pair_box"]
+    assert [bool(issue.fix) for issue in check_pairs(en, ko) if issue.code == "pair_box"] == [False] * len(found)  # 상자가 있는 쪽은 알리기만 한다
+
+
+@pytest.mark.parametrize(
+    ("boxed", "plain"),
+    [
+        pytest.param("::: note\nOne {#b-in01}\n\nTwo {#b-in02}\n:::\n", "하나 {#b-in01}\n\n끼운 글 {#b-xx01}\n\n둘 {#b-in02}\n", id="another-block-in-between"),
+        pytest.param("::: note\nOne {#b-in01}\n\nTwo {#b-in02}\n:::\n", "하나 {#b-in01}\n", id="part-of-the-box-is-missing"),
+        pytest.param("::: note\n1. a {#b-li01}\n:::\n\n2. b {#b-li02}\n", "1. 가 {#b-li01}\n2. 나 {#b-li02}\n", id="the-list-goes-on-outside-the-box"),
+        pytest.param("::: why\nText {#b-in01}\n:::\n", "::: note\n글 {#b-in01}\n:::\n", id="another-kind-of-box"),
+    ],
+)
+def test_pair_box_only_tells_when_it_cannot_put_the_box_back(boxed: str, plain: str) -> None:
+    found = [issue for issue in check_pairs(make_side("ko", plain), make_side("en", boxed)) if issue.code == "pair_box"]
+
+    assert found and not any(issue.fix for issue in found)
 
 
 def test_pair_missing_fix_copies_a_table_with_its_marker_line() -> None:

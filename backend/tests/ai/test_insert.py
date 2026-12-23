@@ -12,7 +12,7 @@ from app.ai.replies import SOFT_PROBLEMS, check_reply, clean_reply
 from app.ai.targets import DraftTarget, list_targets
 from app.dialect import TextEdit, build_doc_tree, check_dialect, parse_document
 from app.dialect.flowchart.view import read_flowchart_text
-from app.pairs import PairSide, build_pair_side, check_pairs
+from app.pairs import MissingBlock, PairSide, build_pair_side, check_pairs
 from tests.ai import pretend
 from tests.ai.test_segments import RICH_KO
 from tests.ai.test_targets import RULES
@@ -56,6 +56,23 @@ def test_a_rich_document_is_drafted_whole_from_a_copy_an_empty_source_and_a_half
     marked = {block_id for block_id, block in plan.side.blocks.items() if block.ref.is_draft}
     assert marked == set(other.blocks) - {"b-0001"}  # the chapter name is the template's, nobody has to confirm it
     assert "# 1 Purpose {#b-0001}\n" in plan.side.parsed.source
+
+
+def test_drafts_bring_the_box_they_are_in_and_share_it_even_when_one_of_them_is_refused() -> None:
+    step = "1. 저울을 켠다. {#b-0001}\n"
+    box = "\n   ::: why\n   안정되는 데 시간이 걸린다. {#b-0002}\n\n   전원을 끄지 않는다. {#b-0003}\n   :::\n"
+    mine, other = make_side("en", "1. Turn on the scale. {#b-0001}\n\n2. Weigh. {#b-0004}\n"), make_side("ko", step + box + "\n2. 칭량한다. {#b-0004}\n")
+    targets = find_targets(mine, other)
+
+    both = plan_insert(mine, other, [translate(targets["b-0002"]), translate(targets["b-0003"])])
+    one = plan_insert(mine, other, [translate(targets["b-0002"]), translate(targets["b-0003"], "[word](https://word.example)")])  # a link the other language does not have
+    later = plan_insert(one.side, other, [translate(find_targets(one.side, other)["b-0003"])])
+
+    drafted = "\n   ::: why\n   word word word word. {#b-0002 .ai-draft}\n\n   word word word. {#b-0003 .ai-draft}\n   :::\n"
+    assert both.refused == () and drafted in both.side.parsed.source and list_blocking(both.side, other) == []
+    assert both.side.parsed.source.count(":::") == 2
+    assert (one.inserted, one.refused) == (("b-0002",), ("b-0003",)) and one.side.parsed.source.count(":::") == 2
+    assert later.side.parsed.source.count(":::") == 2 and list_blocking(later.side, other) == []  # the paragraph that comes later goes into the same box
 
 
 def test_only_the_words_of_a_copy_change() -> None:
@@ -379,11 +396,10 @@ def test_a_block_whose_edits_cannot_be_put_in_does_not_take_the_others_with_it(m
     drafts = [translate(target) for target in find_targets(mine, other).values()]
     real = insert._place_draft
 
-    def place(mine: PairSide, other: PairSide, draft: Draft, anchors: dict[str, str | None]) -> list[TextEdit]:
-        edits = real(mine, other, draft, anchors)
+    def place(mine: PairSide, other: PairSide, draft: Draft, anchors: dict[str, str | None]) -> list[TextEdit] | MissingBlock:
         if draft.block_id == "b-0002":
             raise ValueError("a block text must end with its marker")
-        return [*edits, TextEdit(0, 5, ""), TextEdit(3, 8, "")] if draft.block_id == "b-0005" else edits
+        return [TextEdit(0, 5, ""), TextEdit(3, 8, "")] if draft.block_id == "b-0005" else real(mine, other, draft, anchors)
 
     monkeypatch.setattr(insert, "_place_draft", place)
 

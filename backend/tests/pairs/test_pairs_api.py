@@ -44,7 +44,7 @@ def test_get_pairs_reports_issues_per_language(client: TestClient) -> None:
 
     missing = [issue for row in rows for issue in row["issues"] if issue["code"] == "pair_missing"]
     assert len(missing) == 1 and missing[0]["lang"] == "ko" and missing[0]["severity"] == "block"
-    assert missing[0]["args"] == {"lang": "en"}
+    assert missing[0]["args"] == {"lang": "en", "text": "An extra paragraph."}
 
 
 def test_get_pairs_needs_two_languages(client: TestClient) -> None:

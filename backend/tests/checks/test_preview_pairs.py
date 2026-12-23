@@ -34,7 +34,7 @@ def test_preview_lists_pair_issues_against_the_saved_partner(client: TestClient)
 
     missing = [check for check in response.json()["checks"] if check["code"] == "pair_missing"]
     assert len(missing) == 1 and missing[0]["severity"] == "block" and missing[0]["block_id"] is not None
-    assert missing[0]["args"] == {"lang": "en"} and len(missing[0]["fix"]) == 1
+    assert missing[0]["args"] == {"lang": "en", "text": "An extra paragraph."} and len(missing[0]["fix"]) == 1
     fixed = apply_utf16_edits(ko, missing[0]["fix"])
     assert "pair_missing" not in read_codes(post_preview(client, ids, fixed, lang="ko"))
 
