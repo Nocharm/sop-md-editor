@@ -16,7 +16,6 @@ import { WordDropModal } from "@/components/documents/word-drop-modal";
 import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { RoundChip } from "@/components/review/round-chip";
 import { RoundDialog } from "@/components/review/round-dialog";
-import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Icon } from "@/components/ui/icons";
 import { StateMark } from "@/components/ui/state-mark";

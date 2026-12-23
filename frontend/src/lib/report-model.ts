@@ -1,6 +1,6 @@
 // 점검 보고서의 모양(설계 S16) — 무엇이 남았는지 · 수 · 차례는 서버(app/checks/report.py)가 정하고, 여기는 한 장만 거르기 · 글을 칠할 조각으로 나누기 · 어느 이름과 자리를 보일지만.
 import type { DocLang } from "./api-documents";
-import type { ReportGroup, ReportItem, ReportText, RevisionReport } from "./api-report";
+import type { ReportChapter, ReportGroup, ReportItem, ReportText, RevisionReport } from "./api-report";
 import { readCheckArg } from "./check-model";
 import type { Lang, Translate } from "./i18n-messages";
 import { buildImportCheckHref, buildPairsHref, buildSourceHref } from "./lang-switch-model";
@@ -22,6 +22,36 @@ export function pickChapter(groups: readonly ReportGroup[], chapter: ChapterPick
     const items = group.items.filter((item) => item.chapter === chapter);
     return items.length > 0 ? [{ ...group, items, count: items.length }] : [];
   });
+}
+
+/** 그 장에서 볼 것 모두 */
+export function countChapter({ block, warn, suspect }: Pick<ReportChapter, "block" | "warn" | "suspect">): number {
+  return block + warn + suspect;
+}
+
+// 글만 보면 무엇이 문제인지 아는 것 — 까닭을 되풀이하지 않는다. 나머지는 글 아래에 까닭을 적는다
+const PLAIN_CODES: ReadonlySet<string> = new Set(["section_extra", "section_order", "heading_skip_level", "typed_numbers", "icon_provisional", "pair_header_lang"]);
+
+export function needsReason(code: string): boolean {
+  return !PLAIN_CODES.has(code);
+}
+
+/** 한 언어의 것 한 줄 — 두 언어의 같은 문단이 같은 까닭으로 걸렸으면 한 줄에 나란히. byLang이 null이면 어느 언어의 것도 아니다(문서 번호 · 원본 대조) */
+export interface SingleRow {
+  key: string;
+  first: ReportItem;
+  byLang: Partial<Record<DocLang, ReportItem>> | null;
+}
+
+export function joinSingles(items: readonly ReportItem[]): SingleRow[] {
+  const rows: SingleRow[] = [];
+  items.forEach((item, index) => {
+    const { lang, block_id: blockId } = item;
+    const same = lang === null || blockId === null ? undefined : rows.find((row) => row.byLang !== null && row.first.block_id === blockId && row.byLang[lang] === undefined);
+    if (same?.byLang && lang !== null) same.byLang[lang] = item;
+    else rows.push({ key: String(index), first: item, byLang: lang === null ? null : { [lang]: item } });
+  });
+  return rows;
 }
 
 export interface TextPart {

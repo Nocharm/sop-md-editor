@@ -1,4 +1,4 @@
-// 점검 보고서의 AI 도움 — 눌러야 묻고(1~2분), 어디부터 할지 한두 문장과 수정안 · 두 가지로 옮긴 용어를 보인다. 제안만 한다: 넣는 것은 사람이 "적용"을 눌러야 하고, 그 글은 확인 전 초안이 아니라 사람이 쓴 글로 저장된다.
+// 점검 보고서의 수정 추천 — 눌러야 묻고(1~2분), 어디부터 할지 한두 문장과 수정안 · 두 가지로 옮긴 용어를 보인다. 제안만 한다: 넣는 것은 사람이 "적용"을 눌러야 하고, 그 글은 확인 전 초안이 아니라 사람이 쓴 글로 저장된다.
 // 수정안은 앱이 얹어 보고 문제가 사라진 것만 온다. 그사이 글이 바뀌었으면 서버가 쓰지 않고, 다른 길로 이미 고친 것은 "해결됨"으로 접힌다.
 "use client";
 
@@ -7,7 +7,10 @@ import { useRef, useState } from "react";
 
 import { DiffText } from "@/components/diff-text";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { IconTile } from "@/components/ui/icon-tile";
 import { Icon } from "@/components/ui/icons";
+import { Tag } from "@/components/ui/tag";
 import { describeAiError } from "@/lib/ai-run-model";
 import { askReportHelp, type ReportFix } from "@/lib/api-ai";
 import type { DocLang } from "@/lib/api-documents";
@@ -94,11 +97,12 @@ export function ReportHelpPanel({ documentId, revisionId, report, writable, onCh
   }
 
   return (
-    <aside data-testid="report-help" aria-label={t("report.help.title")} className="flex flex-col gap-4 rounded-md border border-line bg-surface px-5 py-4.5 print:hidden">
-      <h2 className="flex items-center gap-2 text-base font-semibold">
-        <Icon name="hint" className="text-accent" />
+    <aside data-testid="report-help" aria-label={t("report.help.title")} className="flex flex-col gap-3.5 rounded-md border border-line bg-surface px-4 py-3.5 print:hidden">
+      <h2 className="flex items-center gap-2.5 text-base font-semibold">
+        <IconTile name="hint" tone="accent" />
         {t("report.help.title")}
-        <span className="ml-auto text-xs font-normal text-ink-3">{t("report.help.in-house")}</span>
+        {help && !isAsking && help.fixes.length + help.terms.length > 0 ? <Tag tone="accent" className="tabular-nums">{help.fixes.length + help.terms.length}</Tag> : null}
+        {help && !isAsking ? <IconButton icon="refresh" label={t("report.help.ask-again")} tipSide="left" data-testid="report-help-again" onClick={handleAsk} className="ml-auto" /> : null}
       </h2>
       {failure ? (
         <p role="alert" data-testid="report-help-error" className="text-sm text-danger">
@@ -163,13 +167,12 @@ export function ReportHelpPanel({ documentId, revisionId, report, writable, onCh
           ) : (
             <p className="text-sm text-ink-3">{t("report.help.nothing")}</p>
           )}
-          <Button size="sm" variant="ghost" data-testid="report-help-again" onClick={handleAsk} className="self-start">
-            <Icon name="refresh" />
-            {t("report.help.again")}
-          </Button>
         </>
       )}
-      <p className="text-xs text-ink-3">{t("report.help.note")}</p>
+      <p className="flex items-center gap-1.5 text-xs text-ink-3">
+        <Icon name="person" className="size-3.5" />
+        {t("report.help.note")}
+      </p>
     </aside>
   );
 }
@@ -195,7 +198,9 @@ function FixCard({ fix, report, asked, state, pairsHref, canApply, onApply }: Fi
     <li data-testid={`report-fix-${fix.block_id}`} data-state={isSolved ? "solved" : (state ?? "open")} className="flex flex-col gap-2 rounded-md border border-line px-4 py-3 text-sm">
       <h3 className="flex items-start gap-2 font-semibold">
         <span className="min-w-0 flex-1">{place ? `${place.number} ${place.name}`.trim() : t("report.help.fix")}</span>
-        <span className="shrink-0 text-xs font-normal text-ink-3">{t("report.help.side", { lang: t(`lang.${fix.lang}`) })}</span>
+        <Tag title={t("report.help.side", { lang: t(`lang.${fix.lang}`) })} className="shrink-0 uppercase">
+          {fix.lang}
+        </Tag>
       </h3>
       {isSolved ? (
         <p role="status" className="flex items-center gap-1.5 text-status-published-ink">
@@ -217,7 +222,8 @@ function FixCard({ fix, report, asked, state, pairsHref, canApply, onApply }: Fi
           ) : null}
           <span className="flex items-center gap-3">
             {canApply && state !== "changed" ? (
-              <Button size="sm" data-testid={`report-fix-apply-${fix.block_id}`} disabled={state === "saving"} onClick={onApply}>
+              <Button size="sm" variant="primary" data-testid={`report-fix-apply-${fix.block_id}`} disabled={state === "saving"} onClick={onApply}>
+                <Icon name="check" className="size-3.5" />
                 {t("report.help.apply")}
               </Button>
             ) : null}

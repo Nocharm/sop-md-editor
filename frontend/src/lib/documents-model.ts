@@ -30,6 +30,11 @@ export function findDeptCode(departments: readonly Department[], name: string): 
   return wanted === "" ? "" : (departments.find((dept) => [dept.name, dept.name_ko].some((each) => each.trim().toLowerCase() === wanted))?.dept_code ?? "");
 }
 
+/** 좁은 칸의 제목 — 끝의 괄호에 든 다른 언어의 이름("목적 (Purpose)")을 뗀다 */
+export function dropOtherName(name: string): string {
+  return name.trim().replace(/\s*\([^()]*\)$/, "") || name.trim();
+}
+
 /** 화면 언어의 부서 이름 — 그 언어의 이름이 없으면 다른 언어의 것 */
 export function pickDepartmentName(department: Pick<Department, "name" | "name_ko"> | undefined, lang: "en" | "ko"): string | null {
   if (!department) return null;
