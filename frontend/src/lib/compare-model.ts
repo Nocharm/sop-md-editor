@@ -1,5 +1,5 @@
 // 비교 화면의 순수 판단 — 같은 블록 접기 · 낱말을 쪽별로 가르기 · 비교 주소. 블록 비교 자체는 서버(app/documents/compare.py)가 한다.
-import type { DocLang } from "./api-documents";
+import type { DocLang, RevisionDetail } from "./api-documents";
 import type { BlockDiff, Word } from "./api-revisions";
 
 export type FoldedRun = { folded: number };
@@ -50,4 +50,13 @@ export function pickWordsForSide(words: readonly Word[], side: "old" | "new"): W
 
 export function buildCompareHref(documentId: number, lang: DocLang, oldRef: string, newRef: string): string {
   return `/documents/${documentId}/compare?lang=${lang}&old=${oldRef}&new=${newRef}`;
+}
+
+/** 바로 앞 판과의 비교 — 두 판에 다 있는 언어 가운데 바라는 것을 먼저. 앞 판이 없거나 겹치는 언어가 없으면 null */
+export function buildPreviousCompareHref(revision: Pick<RevisionDetail, "id" | "document" | "sources" | "previous">, wanted: DocLang): string | null {
+  const { previous } = revision;
+  if (!previous) return null;
+  const shared = revision.sources.map(({ lang }) => lang).filter((lang) => previous.langs.includes(lang));
+  const lang = shared.find((each) => each === wanted) ?? shared.at(0);
+  return lang === undefined ? null : buildCompareHref(revision.document.id, lang, `rev-${previous.id}`, `rev-${revision.id}`);
 }

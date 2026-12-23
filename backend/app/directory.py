@@ -1,7 +1,7 @@
 """Employee and department reads — search for the people picker (by department too), rows for a set of login ids, department list."""
 # 출처: sop-archivist backend/app/routers/directory.py (2026-12-21 복사 후 수정)
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 
 from sqlalchemy import Select, String, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,3 +47,19 @@ async def get_active_employee(session: AsyncSession, login_id: str) -> Employee 
 
 async def list_departments(session: AsyncSession) -> list[Department]:
     return list((await session.scalars(select(Department).order_by(Department.dept_code))).all())
+
+
+def format_person_name(employee: Employee | None) -> str:
+    """사람 이름 한 칸 — 한국어 이름, 없으면 영어 이름. 직원 표에 없는 사람(HR 동기화 전)은 빈 글."""
+    if employee is None:
+        return ""
+    return employee.korean_name or employee.name
+
+
+async def load_person_names(session: AsyncSession, login_ids: Iterable[str]) -> dict[str, str]:
+    """로그인 id → 이름 — 기록 · 아이콘 · 템플릿처럼 id가 여러 줄에 되풀이되는 목록. 직원 표에 없는 사람(HR 동기화 전 · 시드)은 들지 않는다."""
+    wanted = set(login_ids)
+    if not wanted:
+        return {}
+    employees = await session.scalars(select(Employee).where(Employee.login_id.in_(wanted)))
+    return {employee.login_id: name for employee in employees if (name := format_person_name(employee))}

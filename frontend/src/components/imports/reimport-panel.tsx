@@ -5,7 +5,7 @@
 import type { DocLang, SourceMeta } from "@/lib/api-documents";
 import type { ImportView, ReimportTarget } from "@/lib/api-imports";
 import { displayPersonName, formatDateTime } from "@/lib/documents-model";
-import { useLang, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 
 interface ReimportPanelProps {
   target: ReimportTarget;
@@ -14,12 +14,11 @@ interface ReimportPanelProps {
 
 export function ReimportPanel({ target, langs }: ReimportPanelProps) {
   const t = useT();
-  const [uiLang] = useLang();
   const current = new Map(target.sources.map((source) => [source.lang, source]));
 
   function describeSource(lang: DocLang, source: SourceMeta): string {
     const name = displayPersonName({ korean_name: "", name: source.author_name, login_id: source.author_login });
-    return t("imports.reimport.source", { lang: t(`lang.${lang}`), version: source.version, name, when: formatDateTime(source.updated_at, uiLang) });
+    return t("imports.reimport.source", { lang: t(`lang.${lang}`), version: source.version, name, when: formatDateTime(source.updated_at) });
   }
 
   return (
@@ -50,7 +49,7 @@ export function ReimportPanel({ target, langs }: ReimportPanelProps) {
         {target.kept_langs.map((lang) => (
           <li key={lang} data-testid={`reimport-source-${lang}`} data-change="kept" className="text-warn">
             {t("imports.reimport.kept", { lang: t(`lang.${lang}`) })}
-            {target.broken_pairs > 0 ? ` — ${t("imports.reimport.broken-pairs", { count: target.broken_pairs })}` : null}
+            {target.broken_pairs > 0 ? ` · ${t("imports.reimport.broken-pairs", { count: target.broken_pairs })}` : null}
           </li>
         ))}
       </ul>

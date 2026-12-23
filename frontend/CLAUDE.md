@@ -9,6 +9,7 @@ Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/
 - **effect · 타이머는 `src/lib/use-*.ts` 공용 훅에만**(ESLint가 막는다, 시험 파일 제외). 파생값은 렌더 중에, 동작은 이벤트 처리기에서.
 - **`crypto.randomUUID` · `crypto.subtle` · `navigator.clipboard`를 직접 쓰지 않는다** — 서버는 평문 HTTP다. `genId()` · `copyText()`(폴백은 열린 창 안에서 — 창 밖은 inert라 복사가 실패한다).
 - 맨 `fetch(`는 `api.ts` · `auth-mode.ts`에만.
+- **화면의 한국어는 설계 §15.1 낱말표대로**(얼림 → 확정, 판 → 개정, 짝 보기 → 나란히 보기 …). 상태 이름은 두 언어 모두 영어(Draft · Confirmed · Published). 문서와 코드의 옛 말을 화면에 옮기지 않는다.
 - **문구는 en · ko 한 쌍**(`i18n-messages.test.ts`가 키 · {변수} 집합을 본다). 새 `raise_rule` 코드는 `rule.<code>`, 새 `Issue` 코드는 `check.<code>`를 같은 커밋에서(backend `tests/test_invariants.py`가 두 언어 문구와 {변수}를 본다).
 - **사람이 쓴 글을 잃지 않는다** — 저장하지 못한 글 · 보내지 않은 의견 · 그리던 흐름도는 사람마다의 열쇠로 이 탭에 남기고, 창을 닫을 때 묻는 것은 인증 층의 `useTabTextWarning` 한 곳이다. 남기는 글의 종류를 더하면 그곳에도(`editor.md` "탭에 남기는 글").
 - 포트 **3787**, `/api`는 `BACKEND_URL`(기본 :8787)로 프록시.

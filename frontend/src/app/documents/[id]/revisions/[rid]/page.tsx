@@ -1,4 +1,4 @@
-// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 첫 원문) · ?line(0부터) · ?top(그 줄을 편집기 위에서 px, D26) · ?thread=<의견 id>(의견 칸을 열고 그 카드를 고른다) · ?import=check(들여온 초안의 확인 목록을 펼친 채). 머리의 경로 · 제목 · 메타는 여기서 짓고, 언어 탭 · 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
+// 판 하나의 원문 편집 화면 — ?lang=ko|en(없거나 그 언어 원문이 없으면 화면 언어, 그것도 없으면 첫 원문 — 검토 화면과 같다) · ?line(0부터) · ?top(그 줄을 편집기 위에서 px, D26) · ?thread=<의견 id>(의견 칸을 열고 그 카드를 고른다) · ?import=check(들여온 초안의 확인 목록을 펼친 채). 머리의 경로 · 제목 · 메타는 여기서 짓고, 언어 탭 · 머리 단추 · 원문 · 미리보기 · 검사 알약은 SourceEditor가 그린다(원문을 읽는 동안은 단추 없는 머리).
 // 언어를 더하면 판을 직접 다시 받아(getRevision) 그 판으로 그린 뒤 새 언어로 옮긴다 — 낡은 판에는 새 원문이 없어 첫 원문으로 떨어진다. 머리 칸(문서 번호 · 제목 · Rev.)이 바뀐 글이 저장되면 같은 길로 머리만 새로 그린다.
 "use client";
 
@@ -14,7 +14,7 @@ import { ApiError, describeApiError } from "@/lib/api";
 import { getRevision, getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { readFrontMatterText } from "@/lib/front-matter";
-import { useT } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n";
 import { buildPairsHref, buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
 import { waitForLastSaves } from "@/lib/last-saves";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
@@ -64,7 +64,7 @@ function RevisionSource({ revision, header, lang, onServerText, ...editorProps }
     return (
       <>
         <PageHeader testId="editor-header" {...header} />
-        {revision.state === "published" ? <PublishedBanner /> : null}
+        {revision.state === "published" ? <PublishedBanner revision={revision} /> : null}
         {errorLine ?? (
           <p data-testid="editor-loading" className="text-ink-3">
             {t("common.loading")}
@@ -91,6 +91,7 @@ function RevisionSource({ revision, header, lang, onServerText, ...editorProps }
 
 export default function RevisionEditorPage() {
   const t = useT();
+  const [uiLang] = useLang();
   const params = useParams<{ id: string; rid: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -105,10 +106,10 @@ export default function RevisionEditorPage() {
   const { data, error, isLoading, reload } = kept;
   const revision = data?.revision ?? null;
   const shownHeads = useRef<Partial<Record<DocLang, string | null>>>({}); // 언어마다 지금 머리가 따르는 원문의 머리 칸 — 따라가지 못했으면 null
-  const [firstLang, setFirstLang] = useState<DocLang | null>(null); // 주소가 언어를 정하지 않으면 처음 연 언어에 머문다 — 다시 읽은 판의 첫 원문은 그 사이 달라졌을 수 있다(남이 언어를 더함)
+  const [firstLang, setFirstLang] = useState<DocLang | null>(null); // 주소가 언어를 정하지 않으면 처음 연 언어에 머문다 — 그 사이 화면 언어를 바꾸거나 남이 언어를 더해도 쓰던 글이 바뀌지 않게
   const requested = searchParams.get("lang");
   const langs = revision?.sources.map((source) => source.lang) ?? [];
-  const lang = langs.find((each) => each === requested) ?? langs.find((each) => each === firstLang) ?? langs.at(0);
+  const lang = langs.find((each) => each === requested) ?? langs.find((each) => each === firstLang) ?? langs.find((each) => each === uiLang) ?? langs.at(0);
   if (firstLang === null && lang !== undefined) setFirstLang(lang);
   const requestedLine = searchParams.get("line"); // 0부터 — 얼림 막힘 목록이 다른 언어 원문의 그 줄로 보낼 때
   const initialLine = requestedLine !== null && /^\d+$/.test(requestedLine) ? Number(requestedLine) : undefined;

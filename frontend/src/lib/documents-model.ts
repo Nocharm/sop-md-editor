@@ -36,13 +36,18 @@ export function filterDocumentsByKind(rows: readonly DocumentRow[], kind: string
   return kind === null ? [...rows] : rows.filter((row) => row.kind === kind);
 }
 
-/** 날짜 표시 — 서버는 KST로 보내지만 브라우저 시간대와 무관하게 Asia/Seoul로 못박는다 */
-export function formatDateTime(iso: string, lang: "en" | "ko"): string {
-  return new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-GB", {
-    timeZone: "Asia/Seoul",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(iso));
+// 숫자로만(en-CA는 YYYY-MM-DD) — 화면 언어를 따르면 "오후 2:33"과 저장 상태의 "14:33"이 한 화면에 섞인다
+const DATE_TIME = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** 때를 적는 꼴 하나 — 2026-12-23 14:33. 서버는 KST로 보내지만 브라우저 시간대와 무관하게 Asia/Seoul로 못박는다 */
+export function formatDateTime(iso: string): string {
+  return DATE_TIME.format(new Date(iso)).replace(", ", " ");
+}
+
+/** 저장 상태의 때 — 오늘(KST)이면 시각만, 다른 날이면 날짜까지 */
+export function formatRecentTime(iso: string, today: string): string {
+  const text = formatDateTime(iso);
+  return text.startsWith(today) ? text.slice(today.length + 1) : text;
 }
 
 /** 시각만(24시간) — 저장 상태 "Saved 13:05"처럼 같은 날 안의 표시에 쓴다. 날짜와 같이 Asia/Seoul로 못박는다 */

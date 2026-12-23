@@ -200,7 +200,7 @@ def test_after_publishing_anyone_opens_the_next_draft_from_a_new_word(client: Te
     assert applied.status_code == 200, applied.text
     nxt = DocIds(ids.document_id, applied.json()["revision_id"])
     revision = get_revision(client, nxt, "prod.member")
-    assert (nxt.revision_id != ids.revision_id, revision["seq"], revision["state"], revision["rev"]) == (True, 2, "draft", "3.0")
+    assert (nxt.revision_id != ids.revision_id, revision["seq"], revision["state"], revision["rev"]) == (True, 2, "draft", "4.0")  # 번호는 Word의 것이 아니라 다음 개정의 것
     assert {meta["lang"]: (meta["version"], meta["author_login"]) for meta in revision["sources"]} == {"en": (2, "prod.member"), "ko": (2, "prod.member")}
     assert (revision["imported"]["actions"], revision["reimport"]) == (["confirm", "delete_file"], "replace")
     assert (get_revision(client, ids)["imported"]["actions"], get_revision(client, ids)["reimport"]) == ([], None)
@@ -209,7 +209,8 @@ def test_after_publishing_anyone_opens_the_next_draft_from_a_new_word(client: Te
     compared = client.get(f"/api/compare?lang=ko&old=rev-{ids.revision_id}&new=rev-{nxt.revision_id}", headers=as_user("qa.member")).json()["blocks"]
     status = {block["block_id"]: block["status"] for block in compared}
     assert {status[old_blocks[text]] for text in old_blocks if text in read_blocks(client, nxt)} == {"same"}
-    assert sorted(set(status.values())) == ["added", "removed", "same"]
+    assert sorted(set(status.values())) == ["added", "changed", "removed", "same"]
+    assert [block["block_id"] for block in compared if block["status"] == "changed"] == ["front-matter"]  # 문서 머리의 Rev.만
     # 새 판도 대조해야 얼리고, 원래 Word는 그 판을 발행할 때 지운다
     set_rev(client, nxt, "4", "prod.member")
     assert [issue["code"] for issue in post_freeze(client, nxt.revision_id, "prod.member").json()["detail"]["issues"]] == ["import_not_confirmed"]
@@ -388,7 +389,7 @@ def test_a_document_edited_in_the_app_since_can_still_take_a_word_file_and_says_
     assert applied.status_code == 200, applied.text
     third = DocIds(ids.document_id, applied.json()["revision_id"])
     revision = get_revision(client, third)
-    assert (revision["seq"], revision["rev"], revision["imported"]["import_id"]) == (3, "4", reading["id"])
+    assert (revision["seq"], revision["rev"], revision["imported"]["import_id"]) == (3, "5", reading["id"])
     assert "시험실에 있는" not in get_source(client, third, "qa.member")["source"]  # 앱에서 고친 것은 판 비교로 본다
     compared = client.get(f"/api/compare?lang=ko&old=rev-{edited.revision_id}&new=rev-{third.revision_id}", headers=as_user("qa.member")).json()["blocks"]
     [back] = [block for block in compared if "시험실에 있는" in (block["old_source"] or "")]

@@ -38,6 +38,8 @@ function makeDocument(state: RevisionDetail["state"]): DocumentDetail {
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: null,
+    previous: null,
+    next_rev: null,
     reimport: null,
   };
   return { id: 3, doc_no: "SOP-001", title: "Gloves", kind: "SOP", dept_code: null, created_by: "writer.one", created_at: "2026-12-01T09:00:00+09:00", revisions: [revision] };

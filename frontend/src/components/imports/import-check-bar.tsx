@@ -117,8 +117,8 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
       );
     }
     return (
-      // 창 높이의 삼분의 일까지 — 두 칸이 견줄 만큼 남는다. 넘으면 목록 안에서 굴린다
-      <ul data-testid="import-check-list" className="max-h-[30vh] divide-y divide-line overflow-auto">
+      // 노트북 높이(850px)에서는 네 줄, 높은 화면에서는 창의 삼분의 일까지 — 아래 두 칸이 견줄 만큼 남는다. 넘으면 목록 안에서 굴린다
+      <ul data-testid="import-check-list" className="max-h-[clamp(7rem,calc(100dvh-46rem),30vh)] divide-y divide-line overflow-auto">
         {listCheckItems(data.report, lang, blocks).map((entry, index) => (
           <CheckRow key={entry.id} entry={entry} index={index} isSeen={checks.seen.marks.has(entry.id)} isCurrent={entry.id === currentId} onSeen={(isSeen) => checks.set(entry.id, isSeen)} onGo={onGo} />
         ))}

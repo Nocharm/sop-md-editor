@@ -27,7 +27,7 @@ export function PairSuspectNote({ blockId, index, suspect, canDismiss, isClosing
     return (
       <p data-testid={`pairs-suspect-${index}`} data-state="dismissed" className="mx-3 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
         <span>
-          {t("pairs.suspect.dismissed", { who: displayPersonNameForLang(closer, lang), when: closedAt ? formatDateTime(closedAt, lang) : "" })}
+          {t("pairs.suspect.dismissed", { who: displayPersonNameForLang(closer, lang), when: closedAt ? formatDateTime(closedAt) : "" })}
         </span>
         {canDismiss ? (
           <Button size="sm" variant="ghost" data-testid={`pairs-suspect-undo-${index}`} tabIndex={canTab ? 0 : -1} disabled={isClosing} onClick={() => onRequest({ type: "dismiss", blockId, checkId: suspect.id, isDismissed: false })}>

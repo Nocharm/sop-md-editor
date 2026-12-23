@@ -1,7 +1,7 @@
 // 줄 첫머리 / 메뉴 — 넣기 막대와 같은 항목을 글자로 걸러 고른다. 상자 · ↑↓ Enter Esc는 basicSetup에 든 CodeMirror 자동 완성이 그린다.
 // 고르면 "/…"를 지우고 막대와 같은 넣기를 한 거래로(되돌리기 한 번) 한다. 표 · 흐름도 · 그림 · 아이콘은 부르는 쪽이 창을 연다.
 import { ChangeSet, EditorState, type Extension } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 
 import { buildInsertion, filterInsertItems, readInsertContext, type InsertItem, type InsertKind } from "./insert-model";
 
@@ -70,6 +70,16 @@ export function dispatchInsertion(view: EditorView, kind: InsertKind, { level, p
   return true;
 }
 
+// 자동 완성의 기본 꼴(파란 바탕 · 기운 글자)이 앱의 메뉴와 따로 논다 — components/ui/menu.tsx와 같은 꼴로
+const menuTheme = EditorView.theme({
+  ".cm-tooltip.cm-tooltip-autocomplete": { border: "1px solid var(--line-2)", borderRadius: "var(--radius)", backgroundColor: "var(--surface)", boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { minWidth: "15rem", maxHeight: "24rem", padding: "4px", fontFamily: "var(--font-ui)", fontSize: "13px" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1.5rem", padding: "5px 8px", borderRadius: "3px", color: "var(--ink)", lineHeight: "1.4" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" },
+  ".cm-completionIcon": { display: "none" },
+  ".cm-completionDetail": { marginLeft: "0", color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: "11px", fontStyle: "normal" },
+});
+
 export function slashMenuExtension({ readItems, readLabel, onPick }: SlashMenuOptions): Extension {
   function complete(context: SlashContext): SlashResult | null {
     if (context.state.readOnly) return null;
@@ -89,5 +99,5 @@ export function slashMenuExtension({ readItems, readLabel, onPick }: SlashMenuOp
       })),
     };
   }
-  return EditorState.languageData.of(() => [{ autocomplete: complete }]);
+  return [EditorState.languageData.of(() => [{ autocomplete: complete }]), menuTheme];
 }

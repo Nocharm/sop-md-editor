@@ -26,7 +26,7 @@ from app.dialect import (
     set_front_matter_value,
     split_glued_markers,
 )
-from app.directory import get_active_employee
+from app.directory import format_person_name, get_active_employee
 from app.documents.models import (
     Document,
     EventKind,
@@ -223,12 +223,37 @@ async def load_revision_views(session: AsyncSession, document: Document, revisio
 async def load_source_meta(session: AsyncSession, source: RevisionSource) -> SourceMeta:
     employee = await session.get(Employee, source.author_login)
     return SourceMeta(
-        source.lang, source.version, source.author_login, _format_name(employee), source.updated_at, source.updated_by
+        source.lang, source.version, source.author_login, format_person_name(employee), source.updated_at, source.updated_by
     )
 
 
 async def load_author_name(session: AsyncSession, login_id: str) -> str:
-    return _format_name(await session.get(Employee, login_id))
+    return format_person_name(await session.get(Employee, login_id))
+
+
+@dataclass(frozen=True)
+class PreviousRevision:
+    """바로 앞 판 — 화면의 "이전 개정과 비교"가 갈 곳."""
+
+    id: int
+    rev: str | None
+    langs: tuple[Lang, ...]
+
+
+async def load_previous_revisions(session: AsyncSession, revisions: Sequence[Revision]) -> dict[int, PreviousRevision]:
+    """판 id → 바로 앞 판. 첫 판은 들지 않는다. 판이 몇이든 질의는 하나다."""
+    query = (
+        select(Revision.document_id, Revision.seq, Revision.id, Revision.rev_label, RevisionSource.lang)
+        .join(RevisionSource, RevisionSource.revision_id == Revision.id)
+        .where(Revision.document_id.in_({revision.document_id for revision in revisions}))
+        .order_by(RevisionSource.lang)
+    )
+    found: dict[tuple[int, int], PreviousRevision] = {}
+    for document_id, seq, revision_id, rev, lang in await session.execute(query):
+        langs = found[(document_id, seq)].langs if (document_id, seq) in found else ()
+        found[(document_id, seq)] = PreviousRevision(revision_id, rev, (*langs, lang))
+    previous = {revision.id: found.get((revision.document_id, revision.seq - 1)) for revision in revisions}
+    return {revision_id: one for revision_id, one in previous.items() if one is not None}
 
 
 async def save_source(session: AsyncSession, *, revision_id: int, lang: Lang, actor: str, source: str, base_version: int) -> SaveResult:
@@ -479,15 +504,8 @@ async def _load_source_metas(session: AsyncSession, revision_ids: Sequence[int])
     )
     metas: dict[int, list[SourceMeta]] = {}
     for revision_id, lang, version, author_login, updated_at, updated_by, employee in await session.execute(query):
-        metas.setdefault(revision_id, []).append(SourceMeta(lang, version, author_login, _format_name(employee), updated_at, updated_by))
+        metas.setdefault(revision_id, []).append(SourceMeta(lang, version, author_login, format_person_name(employee), updated_at, updated_by))
     return {revision_id: tuple(found) for revision_id, found in metas.items()}
-
-
-def _format_name(employee: Employee | None) -> str:
-    """사람 이름 한 칸 — 한국어 이름, 없으면 영어 이름. 직원 표에 없는 사람(HR 동기화 전)은 빈 글."""
-    if employee is None:
-        return ""
-    return employee.korean_name or employee.name
 
 
 def _get_department_name(department: Department, lang: Lang) -> str:

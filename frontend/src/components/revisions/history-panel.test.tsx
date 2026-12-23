@@ -41,6 +41,19 @@ describe("HistoryPanel — lists", () => {
     expect(findTestId("history-compare-12").getAttribute("href")).toBe("/documents/3/compare?lang=ko&old=snap-12&new=rev-7");
   });
 
+  it("says names instead of login ids when the server knows them, the dates of a publish, and links to the revision before", async () => {
+    const at = "2026-12-22T10:00:00+09:00";
+    stubHistory({
+      [SNAPSHOTS]: () => json(200, [{ id: 16, version: 4, reason: "autosave", saved_by: "writer.one", saved_by_name: "김작성", saved_at: at }]),
+      [EVENTS]: () => json(200, [{ kind: "publish", actor: "writer.one", actor_name: "김작성", at, payload: { approved_on: "2026-12-23", effective_on: "2027-01-04" } }]),
+    });
+    await mountPanel({ previous: { rev: "5.0", href: "/documents/3/compare?lang=ko&old=rev-6&new=rev-7" } });
+    expect(readTestId("history-snapshot-16")).toContain("김작성 · 2026-12-22 10:00");
+    expect(readTestId("history-event-0")).toContain("Approved 2026-12-23 · Effective 2027-01-04");
+    expect(readTestId("history-event-0")).not.toContain("writer.one");
+    expect(findTestId("history-compare-previous").getAttribute("href")).toContain("old=rev-6");
+  });
+
   it("lists the events with who did it, and the reason of an unfreeze", async () => {
     stubHistory();
     await mountPanel();

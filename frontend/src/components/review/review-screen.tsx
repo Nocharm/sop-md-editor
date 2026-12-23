@@ -268,7 +268,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           if (round) void handleDone(round.id, isDone);
         }}
       />
-      {revision.state === "published" ? <PublishedBanner /> : null}
+      {revision.state === "published" ? <PublishedBanner revision={revision} /> : null}
       {overview.error ? (
         <p data-testid="review-overview-error" role="alert" className="text-sm text-danger">
           {describeApiError(overview.error, t)}

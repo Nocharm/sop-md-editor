@@ -9,9 +9,11 @@ import { PreviewHtml } from "@/components/preview-html";
 import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
-import { compareSources, type BlockDiff, type BlockStatus, type FlowNote, type FlowNoteKind } from "@/lib/api-revisions";
+import { compareSources, type BlockDiff, type BlockStatus, type CompareSide, type FlowNote, type FlowNoteKind } from "@/lib/api-revisions";
 import { groupUnchanged, isFolded, locateGroups, pickWordsForSide } from "@/lib/compare-model";
-import { useT } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/documents-model";
+import { useT, type Translate } from "@/lib/i18n";
+import { waitForLastSaves } from "@/lib/last-saves";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useMediaBlobs, useMediaLoader, type MediaLoader } from "@/lib/use-media-blobs";
 
@@ -109,6 +111,17 @@ function Cell({ block, side, mode, testId }: CellProps) {
   );
 }
 
+/** 어느 글인지 — 판이면 "Rev. 5.0", 저장 기록이면 그 판과 저장한 때 */
+function describeSide(side: CompareSide, t: Translate): string {
+  return side.snapshot ? t("compare.snapshot", { label: side.label, at: formatDateTime(side.snapshot.saved_at) }) : side.label;
+}
+
+/** 비교할 판의 글이 방금 떠난 편집기에서 아직 저장되는 중일 수 있다 */
+async function waitForRevision(ref: string): Promise<void> {
+  const found = /^rev-(\d+)$/.exec(ref);
+  if (found) await waitForLastSaves(Number(found[1]));
+}
+
 interface CompareViewProps {
   documentId: string;
   lang: DocLang;
@@ -120,7 +133,10 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
   const t = useT();
   const [mode, setMode] = useState<CompareMode>("source");
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
-  const { data, error } = useApiResource(`compare-${lang}-${oldRef}-${newRef}`, () => compareSources(lang, oldRef, newRef));
+  const { data, error } = useApiResource(`compare-${lang}-${oldRef}-${newRef}`, async () => {
+    await Promise.all([waitForRevision(oldRef), waitForRevision(newRef)]);
+    return compareSources(lang, oldRef, newRef);
+  });
   const mediaLoader: MediaLoader = useMediaLoader();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useMediaBlobs(mediaLoader, root, mode === "preview" && data ? `${data.blocks.length}-${opened.size}` : "");
@@ -138,10 +154,21 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
       <PageHeader
         crumbs={[
           { label: t("rail.documents"), href: "/" },
-          { label: t("compare.back"), href: backHref, testId: "compare-back" },
+          ...(data ? [{ label: data.document.doc_no ?? data.document.title, href: `/documents/${documentId}`, testId: "compare-document" }] : []),
+          { label: data && newRevision ? data.new.label : t("compare.back"), href: backHref, testId: "compare-back" },
         ]}
-        title={t("compare.title")}
-        meta={<span>{t(`lang.${lang}`)}</span>}
+        title={data ? data.document.title : t("compare.title")}
+        meta={
+          <>
+            {data ? (
+              <>
+                <span data-testid="compare-sides">{t("compare.sides", { old: describeSide(data.old, t), new: describeSide(data.new, t) })}</span>
+                <span aria-hidden="true">·</span>
+              </>
+            ) : null}
+            <span>{t(`lang.${lang}`)}</span>
+          </>
+        }
         actions={
           <span className="flex items-center gap-2 text-sm text-ink-3">
             {t("compare.mode")}
@@ -169,11 +196,11 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
           <div className="grid grid-cols-2 border-b border-line text-sm font-medium">
             <p className="px-3 py-2">
               <span className="mr-2 text-xs font-normal text-ink-3">{t("compare.old")}</span>
-              <span data-testid="compare-old-label">{data.old.label}</span>
+              <span data-testid="compare-old-label">{describeSide(data.old, t)}</span>
             </p>
             <p className="px-3 py-2">
               <span className="mr-2 text-xs font-normal text-ink-3">{t("compare.new")}</span>
-              <span data-testid="compare-new-label">{data.new.label}</span>
+              <span data-testid="compare-new-label">{describeSide(data.new, t)}</span>
             </p>
           </div>
           {data.blocks.length === 0 ? (

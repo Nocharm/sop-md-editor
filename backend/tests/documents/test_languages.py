@@ -145,5 +145,5 @@ def test_open_next_copies_both_languages(client: TestClient) -> None:
     new_ids = type(ids)(ids.document_id, response.json()["id"])
     for lang in ("ko", "en"):
         copy = get_source(client, new_ids, "prod.member", lang)
-        assert copy["source"] == get_source(client, ids, "prod.member", lang)["source"]
+        assert copy["source"] == get_source(client, ids, "prod.member", lang)["source"].replace('rev: "1"', 'rev: "2"')  # 두 언어의 번호가 함께 오른다
         assert copy["author_login"] == "prod.member"

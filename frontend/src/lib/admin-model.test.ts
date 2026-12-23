@@ -22,7 +22,7 @@ import type { HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
 import type { IconEntry } from "./api-media";
 
 function makeIcon(key: string, status: IconEntry["status"], overrides: Partial<IconEntry> = {}): IconEntry {
-  return { key, name_ko: `${key}-ko`, name_en: `${key}-en`, status, merged_into: null, created_by: "gd.hong", ...overrides };
+  return { key, name_ko: `${key}-ko`, name_en: `${key}-en`, status, merged_into: null, created_by: "gd.hong", created_by_name: "", ...overrides };
 }
 
 const ICONS: IconEntry[] = [
@@ -82,7 +82,7 @@ describe("parseRulesJson", () => {
 
 describe("groupRuleSetsByKind", () => {
   function makeSet(id: number, kind: string, version: number): RuleSetEntry {
-    return { id, kind, version, rules: {}, skeleton: {}, created_by: "dev.admin", created_at: "2026-12-21T09:00:00+09:00" };
+    return { id, kind, version, rules: {}, skeleton: {}, created_by: "dev.admin", created_by_name: "", created_at: "2026-12-21T09:00:00+09:00" };
   }
 
   it("groups by kind in first-seen order with the newest version first", () => {
@@ -94,7 +94,7 @@ describe("groupRuleSetsByKind", () => {
 
 describe("getNextVersion", () => {
   it("is the newest version plus one, whichever version is on screen", () => {
-    const sets = [1, 3, 2].map((version) => ({ id: version, kind: "SOP", version, rules: {}, skeleton: {}, created_by: "dev.admin", created_at: "2026-12-21T09:00:00+09:00" }));
+    const sets = [1, 3, 2].map((version) => ({ id: version, kind: "SOP", version, rules: {}, skeleton: {}, created_by: "dev.admin", created_by_name: "", created_at: "2026-12-21T09:00:00+09:00" }));
     expect(getNextVersion(sets)).toBe(4);
   });
 });

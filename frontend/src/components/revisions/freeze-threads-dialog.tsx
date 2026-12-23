@@ -28,8 +28,8 @@ function describeThread(thread: ThreadView, lang: Lang, t: Translate): string {
   const taskKey = getTaskKey(thread);
   const who = taskKey !== null ? t(taskKey) : displayPersonNameForLang(thread.created_by, lang);
   const quote = thread.quote || thread.origin?.quote; // 따라 고칠 것 · 되돌릴 일은 문단 전체라, 다른 언어의 글로 알아보게
-  if (quote) return `${who} — “${toSingleLine(quote)}”`;
-  return `${who} — ${t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")}`;
+  if (quote) return `${who}: “${toSingleLine(quote)}”`;
+  return `${who}: ${t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")}`;
 }
 
 export function FreezeThreadsDialog({ threads, error, keptLangs, ai, isAiUnread, onView, onConfirm, onClose }: FreezeThreadsDialogProps) {

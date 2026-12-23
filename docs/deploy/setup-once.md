@@ -196,7 +196,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
 
 ## A9. AI 켜기
 
-번역 초안 · 번역 확인(6단계)은 사내 AI 모델을 **사람이 누를 때만** 부른다. 모델은 sop-archivist가 쓰는 것과 같은 OpenAI 호환 게이트웨이이고, 앱은 `http.client`로 `POST <AI_BASE_URL>/chat/completions`를 직접 부른다(외부 모델 · SDK · MCP 없음). AI를 켜지 않아도 저장 · 검토 · PDF · 얼림은 그대로 돈다.
+번역 초안 · 번역 점검(6단계)은 사내 AI 모델을 **사람이 누를 때만** 부른다. 모델은 sop-archivist가 쓰는 것과 같은 OpenAI 호환 게이트웨이이고, 앱은 `http.client`로 `POST <AI_BASE_URL>/chat/completions`를 직접 부른다(외부 모델 · SDK · MCP 없음). AI를 켜지 않아도 저장 · 검토 · PDF · 확정은 그대로 돈다.
 
 1. **물어 둘 것** — sop-archivist와 **같은 모델 · 같은 토큰**을 나눠 써도 되는지, 그 GPU에서 이 앱의 동시 수(기본 2)를 더 써도 되는지(저쪽 `AI_MAX_CONCURRENCY`는 4 — 두 앱이 함께 돌면 모델 쪽에는 최대 6이 동시에 간다. 모델이 느려지면 이 앱의 `AI_MAX_CONCURRENCY`를 1로 내린다). 게이트웨이가 https이고 사설 CA면 이 앱에는 CA 칸이 아직 없다(필요하면 알린다).
 2. **줄 넣기** — 서버 `.env`에 sop-archivist의 AI 줄을 그대로 옮긴다(값은 서버에서만, 이 문서와 저장소에는 쓰지 않는다):
@@ -249,7 +249,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    fsutil file createnew edge-check.docx 25000000
    ```
    엣지를 거친 주소의 새 문서 창 → `Word에서`로 이 파일을 읽는다. **"Word 파일(.docx)이 아닙니다."면 통과**(파일이 backend까지 갔다), "파일이 너무 큽니다."나 답이 오지 않았다는 말이면 엣지가 자르는 것이다. 다 본 뒤 파일을 지운다.
-2. **메모리** — backend 컨테이너는 1G(`docker-compose.yml`)이고 자식은 가상 메모리 1024 MiB까지다. 리눅스 컨테이너에서 잰 자식의 최대 가상 메모리(2026-12-23, arm64 · 합성 문서): 보통 문서 39 MiB · 문단 2,480개 64 MiB · `document.xml` 9.5 MB(한도 24 MiB) 169 MiB, 원래 Word 칸의 사본은 226 MiB. 실문서로는 아직 못 쟀다. **배포 뒤 큰 문서 하나를 올리며** 서버에서(배포 폴더가 아니어도 된다 — 읽기만 한다):
+2. **메모리** — backend 컨테이너는 1G(`docker-compose.yml`)이고 자식은 가상 메모리 1024 MiB까지다. 리눅스 컨테이너에서 잰 자식의 최대 가상 메모리(2026-12-23, arm64 · 합성 문서): 보통 문서 39 MiB · 문단 2,480개 64 MiB · `document.xml` 9.5 MB(한도 24 MiB) 169 MiB, 원본 Word 칸의 사본은 226 MiB. 실문서로는 아직 못 쟀다. **배포 뒤 큰 문서 하나를 올리며** 서버에서(배포 폴더가 아니어도 된다 — 읽기만 한다):
    ```bash
    P=sop-md-editor-dev     # 개발 스택. 운영은 sop-md-editor
    C=$(docker ps -q --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=backend"); echo "${C:?no backend container}"
@@ -258,4 +258,4 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    docker exec "$C" sh -c 'for i in $(seq 1 300); do grep -H "^\(VmPeak\|VmHWM\)" /proc/[0-9]*/status 2>/dev/null; sleep 0.2; done' | grep -v "^/proc/1/" | sort -u
    ```
    볼 것: `VmPeak`가 1024 MiB(1048576 kB) 아래인지 — 닿으면 자식이 `MemoryError`로 죽고 화면에 `import_too_large`(content) · `import_unreadable`이 뜬다. 그때는 `WORKER_MEMORY_MIB`(`backend/app/word/worker.py`)와 compose `memory`를 함께 올린다. 실문서의 수는 `수만 복사`(글 · 파일 이름 없음)로 이 저장소에 가져온다.
-3. **합성 Word로 한 번** — 로컬 스모크 23~26이 쓰는 파일(`backend/scripts/make_import_samples.py`가 만든 `SYNTHETIC_*.docx`)을 개발 스택에 올려 보면 실문서 없이도 배선(올리기 · 그림 바꾸기 · 원래 Word 칸 · 거절 문구)을 본다. 이 파일들은 합성이라 어느 서버에 올려도 된다(DB에는 문서 하나가 남는다 — 개발 스택에서만).
+3. **합성 Word로 한 번** — 로컬 스모크 23~26이 쓰는 파일(`backend/scripts/make_import_samples.py`가 만든 `SYNTHETIC_*.docx`)을 개발 스택에 올려 보면 실문서 없이도 배선(올리기 · 그림 바꾸기 · 원본 Word 칸 · 거절 문구)을 본다. 이 파일들은 합성이라 어느 서버에 올려도 된다(DB에는 문서 하나가 남는다 — 개발 스택에서만).

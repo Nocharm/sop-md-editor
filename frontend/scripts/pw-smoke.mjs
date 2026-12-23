@@ -412,6 +412,9 @@ async function step7FreezePublishNextCompare() {
   await shoot(page, "7b-published");
 
   await byId(page, "revision-action-open_next").click();
+  await byId(page, "next-revision-rev").waitFor();
+  assert((await byId(page, "next-revision-rev").inputValue()) === "2", "the next Rev. is not offered as 2");
+  await byId(page, "next-revision-confirm").click();
   await page.waitForURL((url) => /\/revisions\/\d+/.test(url.pathname) && !url.pathname.endsWith("/revisions/" + state.rev1));
   state.rev2 = Number(/\/revisions\/(\d+)/.exec(page.url())[1]);
   await waitAttribute(page, "revision-state", "data-state", "draft");
@@ -423,7 +426,7 @@ async function step7FreezePublishNextCompare() {
   await folded.first().waitFor();
   const visibleBefore = await page.locator('[data-testid^="compare-block-"]').count();
   const statuses = await page.locator('[data-testid^="compare-block-"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-status")));
-  assert(statuses.every((status) => status === "same"), "revision 1 and its copy differ: " + statuses.join(","));
+  assert(statuses[0] === "changed" && statuses.slice(1).every((status) => status === "same"), "revision 1 and its copy differ in more than the Rev.: " + statuses.join(","));
   await folded.first().click();
   await page.waitForFunction((before) => document.querySelectorAll('[data-testid^="compare-block-"]').length > before, visibleBefore);
 }
@@ -1445,6 +1448,7 @@ async function step22FlowchartFreezeCompare() {
   await byId(page, "publish-confirm").click();
   await waitAttribute(page, "revision-state", "data-state", "published");
   await byId(page, "revision-action-open_next").click();
+  await byId(page, "next-revision-confirm").click();
   await page.waitForURL((url) => /\/revisions\/\d+/.test(url.pathname) && !url.pathname.endsWith("/revisions/" + flow.revId));
   flow.rev2 = Number(/\/revisions\/(\d+)/.exec(page.url())[1]);
   await waitAttribute(page, "revision-state", "data-state", "draft");

@@ -27,7 +27,7 @@ import {
   type ReportItem,
 } from "@/lib/api-imports";
 import { formatDateTime } from "@/lib/documents-model";
-import { useLang, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 import {
   buildCreateBody,
   applyHeadEdit,
@@ -71,7 +71,6 @@ const STALE_CODES: ReadonlySet<string> = new Set(["import_used", "import_not_fou
 
 export function ImportScreen({ importId }: { importId: number }) {
   const t = useT();
-  const [uiLang] = useLang();
   const router = useRouter();
   const kept = useKeptResource(`import-${importId}`, () => getImport(importId));
   useRereadUntilReached(kept); // 읽다 끊겨도 닿을 때까지 — 3단계의 isAnswerLost 방식
@@ -370,7 +369,7 @@ export function ImportScreen({ importId }: { importId: number }) {
                         {same.doc_no ? `${same.doc_no} ` : ""}
                         {same.title}
                       </Link>{" "}
-                      <span className="text-ink-3">{formatDateTime(same.created_at, uiLang)}</span>
+                      <span className="text-ink-3">{formatDateTime(same.created_at)}</span>
                     </li>
                   ))}
                 </ul>

@@ -9,7 +9,7 @@ import { ApiError, describeApiError } from "@/lib/api";
 import { createRuleSetVersion, listRuleSets, type RuleSetEntry } from "@/lib/api-admin";
 import { getNextVersion, groupRuleSetsByKind, parseRulesJson } from "@/lib/admin-model";
 import { formatDateTime } from "@/lib/documents-model";
-import { useLang, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 import { useApiResource } from "@/lib/use-api-resource";
 
 const TEXTAREA_CLASS = "h-56 w-full rounded-md border border-line-2 bg-surface p-2 font-mono text-xs";
@@ -108,7 +108,6 @@ function NewVersionModal({ base, nextVersion, onClose, onSaved }: NewVersionModa
 
 export function TemplatesTab() {
   const t = useT();
-  const [lang] = useLang();
   const { data, error, isLoading, reload } = useApiResource("admin-templates", listRuleSets);
   const [selected, setSelected] = useState<Record<string, number>>({}); // 종류 → 보는 판 번호(없으면 가장 새 판)
   const [editingKind, setEditingKind] = useState<string | null>(null);
@@ -147,7 +146,7 @@ export function TemplatesTab() {
               </Button>
             </div>
             <p className="text-xs text-ink-3">
-              {t("admin.templates.made", { name: current.created_by, at: formatDateTime(current.created_at, lang) })}
+              {t("admin.templates.made", { name: current.created_by === "seed" ? t("admin.templates.seed") : current.created_by_name || current.created_by, at: formatDateTime(current.created_at) })}
             </p>
             <h3 className="text-sm font-medium">{t("admin.templates.rules")}</h3>
             <pre data-testid={`admin-rules-${group.kind}`} className={PRE_CLASS}>{JSON.stringify(current.rules, null, 2)}</pre>

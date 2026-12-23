@@ -18,6 +18,11 @@ paths:
 - `src/styles/tokens.css` — 색 · 글꼴 · 모서리 토큰(라이트, 모노 아연). 원시 값은 이 파일에만, 색은 모두 `#rrggbb`(`tokens.test.ts`가 읽어 글 · 견본 · 칩 · 주 단추 대비 4.5:1을 잰다). 포인트 색 견본은 `[data-accent="…"]` 덩이(`:root` = indigo), 상태 칩 `status-*`, 주 단추 `primary`(검정), 미리보기 문서 `doc-*`(회색만), 검토 표시 `review-mark*`(노랑 — 문서 글 대비를 시험이 잰다), 고침 제안 카드의 지움 · 더함 낱말 바탕 `diff-del-bg` · `diff-ins-bg`(옅은 바탕 — 글 대비를 시험이 잰다), 모서리 `--radius` 하나.
 - `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard · 원문 칸 JetBrains Mono(latin), 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
 
+## 때와 이름
+
+- 때를 적는 꼴은 하나다 — `documents-model.ts` `formatDateTime`(`2026-12-23 14:33`, 화면 언어와 상관없이), 저장 상태는 `formatRecentTime`(오늘이면 시각만). 화면 언어의 긴 꼴("오후 2:33")과 섞지 않는다.
+- 사람은 이름으로 — 서버가 `*_name`을 준다(직원 표에 없으면 빈 글이고 그때만 로그인 id).
+
 ## 틀과 공용 부품
 
 - `src/app/` — `layout.tsx`(글꼴 변수 둘 · `Providers` · 왼쪽 막대 `Rail` + `main`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 판 목록 — 다시 읽다 끊겨도 목록을 둔다)
@@ -28,6 +33,8 @@ paths:
 - `ui/modal.tsx`(네이티브 `<dialog>`, `size` md · wide · full(창을 꽉 채움 — 흐름도), 거두기 전에 ref 정리에서 `close()` — 열린 채 빠지면 브라우저가 연 단추로 포커스를 돌리지 않는다. 창을 닫고 다른 곳(원문)에 포커스를 주려면 `flushSync`로 창을 먼저 거둔다 — 열린 동안 바깥은 inert)
 - `ui/menu.tsx`(`Menu` — 연 단추 + 떠 있는 판 `role="dialog"`, 바깥 누름 · Escape · Tab으로 판 밖에 나가면 닫고, 포커스가 판 안이었으면(Escape · 항목이 `close`) 연 단추로)
 - `ui/icons.tsx`(`Icon` — 가는 선 인라인 SVG, aria-hidden)
+- `ui/file-picker.tsx`(`FilePicker` — 브라우저의 파일 칸은 글자처럼 보여 단추 `<testid>-choose`로 그린다, 파일 칸 `<testid>`은 숨은 채 — 시험은 거기에 파일을 넣는다)
+- `ui/state-mark.tsx`(`StateMark` — 고칠 수 없는 화면의 비스듬한 큰 글자. 사용자 요청 2026-12-23: BPM의 읽기 전용 캔버스와 같게, 상태 글자는 두 언어 모두 영어)
 - `ui/status-chip.tsx`(`StatusChip` — 판 상태 칩, 색은 `status-*`).
 - `src/lib/use-dismiss.ts` — `useDismiss`(열린 동안 바깥 `pointerdown` · Escape면 까닭과 함께 닫기, 다른 부품이 먼저 쓴 Escape는 둔다) · `isFocusInside` · `useRefocusingClose`(항목이 닫을 때 연 단추로 포커스 — ref를 부를 때만 읽어 `children(close)`로 넘길 수 있다).
 - `src/lib/accent.ts` — 포인트 색(설계 개편 6.2): `ACCENT_IDS`(tokens.css `[data-accent]` 덩이와 같음) · `normalizeAccent` · `readAccent`(저장소가 던지면 기본) · `writeAccent`(저장 실패해도 `<html data-accent>`는 바꿈) · `ACCENT_BOOT_SCRIPT`(루트 레이아웃 `<head>` 한 줄 — 첫 그림 전에 칠함). React를 들이지 않는다(서버 레이아웃이 읽음) — 훅은 `use-accent.ts` `useAccent`.

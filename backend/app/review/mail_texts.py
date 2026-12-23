@@ -182,7 +182,7 @@ def describe_digest_line(line: DigestLine) -> str:
     if kind == "accepted":
         return f"{who} - 반영: {target}"
     if kind in ("rejected", "resolved"):
-        label = "거절" if kind == "rejected" else ("반영 완료" if line.is_applied else "닫음")
+        label = "거절" if kind == "rejected" else ("직접 반영" if line.is_applied else "닫음")
         return f"{who} - {label}: {body or target}"
     if kind == "reopened":
         return f"{who} - 다시 열림: {target}"

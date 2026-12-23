@@ -69,6 +69,11 @@
   list-style: decimal;
 }
 
+/* 문단 하나만 그리는 화면(나란히 보기 · 비교)은 그 문단까지의 바깥 목록을 껍데기로 남긴다 — 제 글이 없는 점은 찍지 않는다(번호는 어느 단계인지 알려 주니 둔다) */
+.md-doc ul > li:has(> :is(ul, ol):first-child) {
+  list-style: none;
+}
+
 .md-doc li > p {
   margin: 0.2em 0;
 }

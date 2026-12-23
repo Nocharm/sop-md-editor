@@ -137,6 +137,7 @@ describe("findIconChoices", () => {
     status,
     merged_into: mergedInto,
     created_by: "writer.one",
+  created_by_name: "",
   });
   const icons = [
     icon("gloves", "provisional", ["장갑", "Gloves"]),

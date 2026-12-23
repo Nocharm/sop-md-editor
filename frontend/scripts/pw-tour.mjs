@@ -634,7 +634,7 @@ async function tourStart() {
   [story.blankDocId, story.blankRevId] = /documents\/(\d+)\/revisions\/(\d+)/.exec(page.url()).slice(1).map(Number);
   await byId(page, "editor-source").waitFor();
   await byId(page, "preview-pane").getByText("절차").first().waitFor();
-  await shoot(page, "start-skeleton", { marks: [findLine(page, "doc_no"), findLine(page, "# 1 목적")], part: [byId(page, "editor-source")] });
+  await shoot(page, "start-skeleton", { marks: [findLine(page, "문서 번호"), findLine(page, "# 1 목적")], part: [byId(page, "editor-source")] });
 
   // Word에서
   await page.goto(BASE_URL + "/");
@@ -733,7 +733,7 @@ async function tourWrite() {
   await byId(page, "icon-register-name-ko").fill(ICONS[NEW_ICON][0]);
   await byId(page, "icon-register-name-en").fill(ICONS[NEW_ICON][1]);
   await byId(page, "icon-register-file").setInputFiles(join(ART, NEW_ICON + ".svg"));
-  await shoot(page, "write-register", { marks: [byId(page, "icon-register-file"), byId(page, "icon-register-submit")], part: [byId(page, "icon-register")] });
+  await shoot(page, "write-register", { marks: [byId(page, "icon-register-file-choose"), byId(page, "icon-register-submit")], part: [byId(page, "icon-register")] });
   await byId(page, "icon-register-submit").click();
   await byId(page, "icon-register").waitFor({ state: "detached" });
   await page.keyboard.type(" ");
@@ -828,7 +828,6 @@ async function tourFlow() {
     const answers = joinBoxes([await measure(byId(page, "flow-arrow-0")), await measure(byId(page, "flow-arrow-1"))]);
   const adders = joinBoxes([await measure(byId(page, "flow-add-process")), await measure(byId(page, "flow-add-terminal"))]);
   await shoot(page, "flow-draw", { marks: [adders, byId(page, "flow-box-n4"), answers, byId(page, "flow-apply")], part: [adders, byId(page, "flow-canvas"), byId(page, "flow-apply")] });
-  await shoot(page, "found-attribution", { part: [page.locator(".react-flow__attribution")], pad: { left: 340, top: 120, right: 10, bottom: 10 } });
   await byId(page, "flow-apply").click();
   await byId(page, "flow-dialog").waitFor({ state: "detached" });
   await page.setViewportSize(VIEWPORT);
@@ -881,7 +880,7 @@ async function tourLangs() {
   await byId(page, "editor-source").locator(".cm-scroller").evaluate((element) => (element.scrollTop += 2)); // 한 번 굴리면 미리보기가 따라온다
   await shoot(page, "langs-switch", { marks: [byId(page, "lang-tabs"), findLine(page, "within 30 minutes"), byId(page, "preview-pane").getByText("within 30 minutes").first()], part: [byId(page, "lang-tabs"), ...panes] });
   await openChecks(page);
-  await shoot(page, "langs-missing", { marks: [byId(page, "check-pill"), findCheck(page, "에만 있는 문단입니다"), byId(page, "check-panel").locator('[data-testid^="check-fix-"]').first()], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
+  await shoot(page, "langs-missing", { marks: [byId(page, "check-pill"), findCheck(page, "한국어에만 있는 문단"), byId(page, "check-panel").locator('[data-testid^="check-fix-"]').first()], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
   await page.keyboard.press("Escape");
   await openPairs(page);
   const isNumberRow = async () => /맞지 않는 숫자/.test((await page.locator('[data-testid^="pairs-row-"][data-selected="true"]').allInnerTexts()).join(" "));
@@ -1174,14 +1173,13 @@ async function tourPublish() {
   // 다음 판
   await page.reload();
   await byId(page, "revision-action-open_next").click();
+  await byId(page, "next-revision-rev").waitFor();
+  await shoot(page, "next-rev", { marks: [byId(page, "next-revision-rev"), byId(page, "next-revision-confirm")], part: [byId(page, "next-revision")] });
+  await byId(page, "next-revision-confirm").click();
   await page.waitForURL((url) => /\/revisions\/\d+/.test(url.pathname) && !url.pathname.endsWith("/" + story.revId));
   story.nextRevId = Number(/revisions\/(\d+)/.exec(page.url())[1]);
-  await page.goto(BASE_URL + "/documents/" + story.docId);
-  await byId(page, "revision-list").waitFor();
-  await shoot(page, "found-same-rev", { marks: [byId(page, "revision-row-" + story.nextRevId), byId(page, "revision-row-" + story.revId)], part: [byId(page, "revision-list")] });
   await openEditor(page, story.nextRevId);
-  await shoot(page, "next", { marks: [byId(page, "revision-state"), findLine(page, "rev: ")], part: [byId(page, "editor-header"), byId(page, "editor-source")], pad: { bottom: -330 } });
-  await replaceWord(page, 'rev: "5.0"', "5.0", "6.0");
+  await shoot(page, "next", { marks: [byId(page, "revision-state"), findLine(page, 'Rev."6.0"')], part: [byId(page, "editor-header"), byId(page, "editor-source")], pad: { bottom: -330 } });
   await replaceWord(page, "80 ℃ 세척액을 20분", "20", "30");
   await replaceWord(page, "20분보다 짧으면", "20", "30");
   await waitSaved(page);
@@ -1200,13 +1198,11 @@ async function tourPublish() {
   await page.goto(BASE_URL + "/documents/" + story.docId);
   await byId(page, "revision-list").waitFor();
   await shoot(page, "revisions", { marks: [byId(page, "revision-row-" + story.nextRevId), byId(page, "revision-row-" + story.revId)], part: [byId(page, "revision-list")] });
-  // 앞 판과의 비교 — 화면에 있는 길은 이력의 "생성"(새 판을 열 때 베낀 앞 판의 글) 줄뿐이다
+  // 앞 개정과의 비교 — 편집 화면의 ⋯ · 개정 목록 · 이력에서
   await openEditor(page, story.nextRevId);
-  await byId(page, "history-toggle").click();
-  const opened = page.locator('[data-testid^="history-snapshot-"]', { hasText: "생성" }).last();
-  await opened.waitFor();
-  const toCompare = opened.locator('[data-testid^="history-compare-"]');
-  await shoot(page, "next-history", { marks: [byId(page, "history-toggle"), toCompare], part: [byId(page, "history-toggle"), byId(page, "history-panel")] });
+  await byId(page, "revision-more").click();
+  const toCompare = byId(page, "compare-previous-menu");
+  await shoot(page, "next-compare", { marks: [byId(page, "revision-more"), toCompare], part: [byId(page, "revision-more"), byId(page, "revision-more-menu")], pad: { left: 330, bottom: 40 } });
   await toCompare.click();
   await byId(page, "compare-old-label").waitFor();
   const changed = page.locator('[data-testid^="compare-block-"][data-status="changed"]', { hasText: "세척액을" }).first();

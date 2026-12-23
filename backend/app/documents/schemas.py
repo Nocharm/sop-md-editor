@@ -110,6 +110,16 @@ class RevisionImportOut(BaseModel):
     actions: list[ImportAction]  # 서버 판정(app/imports/access.py) — 화면은 이것만 보고 단추를 그린다
 
 
+class PreviousRevisionOut(BaseModel):
+    id: int
+    rev: str | None
+    langs: list[Lang]  # 그 판에 있는 언어 — 비교는 두 판에 다 있는 언어로만 된다
+
+
+class NextRevisionIn(BaseModel):
+    rev: Annotated[StoredText, Field(max_length=50)] | None = None  # 비우면 서버의 제안(RevisionOut.next_rev)으로
+
+
 class RevisionOut(BaseModel):
     id: int
     document: DocumentRefOut
@@ -126,6 +136,8 @@ class RevisionOut(BaseModel):
     addable_langs: list[Lang]  # 서버 판정(list_addable_langs) — 화면은 이것만 보고 "+ 언어"를 그린다
     review: RevisionReviewOut
     imported: RevisionImportOut | None  # Word에서 들여온 판이면
+    previous: PreviousRevisionOut | None  # 바로 앞 판 — 첫 판이면 null
+    next_rev: str | None  # 다음 판을 열 수 있을 때만, 서버가 제안하는 번호(제안할 수 없으면 빈 글)
     reimport: ReimportMode | None  # 서버 판정 — 이 사람이 지금 Word를 다시 들여올 수 있으면 무엇이 되나. 앱에서 고쳐 발행한 판에도 있다(imported는 None)
 
 
@@ -180,6 +192,7 @@ class SnapshotOut(BaseModel):
     version: int
     reason: str
     saved_by: str
+    saved_by_name: str  # 직원 표에 없으면 빈 글
     saved_at: datetime
 
 
@@ -201,8 +214,16 @@ class PublishIn(BaseModel):
     effective_on: date
 
 
+class CompareSnapshotOut(BaseModel):
+    version: int
+    reason: str
+    saved_at: datetime
+
+
 class CompareSideOut(BaseModel):
     label: str
+    revision_id: int
+    snapshot: CompareSnapshotOut | None  # 저장 기록의 글이면 — 그 판의 지금 글이면 null
 
 
 class FlowNoteOut(BaseModel):
@@ -226,6 +247,7 @@ class BlockDiffOut(BaseModel):
 
 
 class CompareOut(BaseModel):
+    document: DocumentRefOut
     old: CompareSideOut
     new: CompareSideOut
     blocks: list[BlockDiffOut]
@@ -234,5 +256,6 @@ class CompareOut(BaseModel):
 class EventOut(BaseModel):
     kind: str
     actor: str
+    actor_name: str  # 직원 표에 없으면 빈 글
     at: datetime
     payload: dict[str, Any]

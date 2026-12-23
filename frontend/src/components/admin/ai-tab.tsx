@@ -154,12 +154,12 @@ export function AiTab() {
                       <tr key={model.name} data-testid={`ai-model-${index}`} className="align-top">
                         <td className="min-w-40 py-1.5 pr-3 font-mono text-xs [overflow-wrap:anywhere]">{model.name}</td>
                         <td data-testid={`ai-model-ok-${index}`} className="py-1.5 pr-3 text-xs whitespace-nowrap text-ink-2">
-                          {model.last_ok_at ? formatDateTime(model.last_ok_at, lang) : t("admin.ai.never")}
+                          {model.last_ok_at ? formatDateTime(model.last_ok_at) : t("admin.ai.never")}
                         </td>
                         <td data-testid={`ai-model-failed-${index}`} className="min-w-36 py-1.5 pr-3 text-xs text-ink-2">
                           {model.last_failed_at ? (
                             <span className="flex flex-col gap-0.5">
-                              <span className="whitespace-nowrap">{formatDateTime(model.last_failed_at, lang)}</span>
+                              <span className="whitespace-nowrap">{formatDateTime(model.last_failed_at)}</span>
                               {model.last_code ? (
                                 <span className="font-mono text-warn [overflow-wrap:anywhere]" title={labelOf(t, "code", model.last_code)}>
                                   {model.last_code}

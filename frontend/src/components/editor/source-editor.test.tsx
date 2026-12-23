@@ -100,6 +100,8 @@ function makeRevision(actions: RevisionAction[] = [], extra: Partial<RevisionDet
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: null,
+    previous: null,
+    next_rev: null,
     reimport: null,
     ...extra,
   };
@@ -258,7 +260,7 @@ describe("SourceEditor — saving", () => {
     });
     expect(JSON.parse(String(findCall(fetchMock, SAVE)?.body))).toEqual({ source: "가!\n", base_version: 1 });
     expect(view.state.doc.toString()).toBe("가! {#b-aaaa}\n");
-    expect(readTestId("editor-save-status")).toBe("Saved 13:05");
+    expect(readTestId("editor-save-status")).toBe("Saved 2026-12-21 13:05");
   });
 
   it("starts read-only for someone who is not the author and says why", async () => {

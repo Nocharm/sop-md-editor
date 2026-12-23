@@ -19,7 +19,7 @@ const SEND = "POST /api/review/rounds/31/send";
 const LINK = "http://server.test/documents/3/revisions/7/review";
 
 function makeEmployee(loginId: string, name: string, department: string): Employee {
-  return { login_id: loginId, name, korean_name: "", department };
+  return { login_id: loginId, name, korean_name: "", department, korean_dept: "" };
 }
 
 const LEE = makeEmployee("qc.lee", "Seojun Lee", "QC");

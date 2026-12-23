@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
+from app.directory import load_person_names
 from app.dialect import IconView, normalize_source, parse_document, to_utf16_edits
 from app.documents import compare, lifecycle, service
 from app.documents.models import Document, Revision, SourceSnapshot
@@ -21,6 +22,7 @@ from app.documents.schemas import (
     ChangeAuthorIn,
     CompareOut,
     CompareSideOut,
+    CompareSnapshotOut,
     CreatedDocumentOut,
     CreateDocumentIn,
     DocumentOut,
@@ -28,6 +30,8 @@ from app.documents.schemas import (
     DocumentRowOut,
     EventOut,
     FlowNoteOut,
+    NextRevisionIn,
+    PreviousRevisionOut,
     PublishIn,
     RestoreSnapshotIn,
     RevisionOut,
@@ -118,9 +122,10 @@ async def get_document(
 
 @router.post("/documents/{document_id}/revisions", response_model=RevisionOut, status_code=201)
 async def open_next_revision(
-    document_id: PathId, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+    document_id: PathId, body: NextRevisionIn | None = None, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> RevisionOut:
-    revision = await lifecycle.open_next_revision(session, document_id=document_id, actor=actor)
+    """앞 판의 글을 이어받은 초안 — Rev.는 사람이 적은 것(비우면 제안), 앞 판과 같으면 422 next_rev_same."""
+    revision = await lifecycle.open_next_revision(session, document_id=document_id, actor=actor, rev=body.rev if body is not None else None)
     return await load_revision_out(session, revision, actor)
 
 
@@ -169,11 +174,21 @@ async def get_compare(
     """두 글(판의 지금 원문 · 저장 기록)을 블록 단위로 — 같은 문서끼리만(아니면 422 compare_other_document)."""
     old_text = await compare.load_compare_text(session, old, lang)
     new_text = await compare.load_compare_text(session, new, lang)
-    if old_text.document_id != new_text.document_id:
+    if old_text.revision.document_id != new_text.revision.document_id:
         raise_rule(422, "compare_other_document")
     icons = await load_icon_views(session, lang)
     blocks = await run_in_threadpool(_build_block_diff_outs, old_text.source, new_text.source, icons)  # 해석 · 비교 · 블록 HTML을 스레드에서 — 긴 문서가 다른 요청을 막지 않게
-    return CompareOut(old=CompareSideOut(label=old_text.label), new=CompareSideOut(label=new_text.label), blocks=blocks)
+    document = await service.load_document(session, new_text.revision.document_id)
+    return CompareOut(document=_build_document_ref(document), old=_build_compare_side(old_text), new=_build_compare_side(new_text), blocks=blocks)
+
+
+def _build_compare_side(text: compare.CompareText) -> CompareSideOut:
+    snapshot = text.snapshot
+    return CompareSideOut(
+        label=text.label,
+        revision_id=text.revision.id,
+        snapshot=CompareSnapshotOut(version=snapshot.version, reason=snapshot.reason, saved_at=snapshot.saved_at) if snapshot is not None else None,
+    )
 
 
 @router.get("/revisions/{revision_id}/sources/{lang}", response_model=SourceOut)
@@ -233,7 +248,9 @@ async def change_author(
 async def get_snapshots(
     revision_id: PathId, lang: service.Lang, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> list[SnapshotOut]:
-    return [_build_snapshot_out(snapshot) for snapshot in await service.list_snapshots(session, revision_id=revision_id, lang=lang)]
+    snapshots = await service.list_snapshots(session, revision_id=revision_id, lang=lang)
+    names = await load_person_names(session, (snapshot.saved_by for snapshot in snapshots))
+    return [_build_snapshot_out(snapshot, names) for snapshot in snapshots]
 
 
 @router.get("/snapshots/{snapshot_id}", response_model=SnapshotDetailOut)
@@ -241,7 +258,8 @@ async def get_snapshot(
     snapshot_id: PathId, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> SnapshotDetailOut:
     snapshot = await service.load_snapshot(session, snapshot_id)
-    return SnapshotDetailOut(**_build_snapshot_out(snapshot).model_dump(), source=snapshot.source)
+    names = await load_person_names(session, [snapshot.saved_by])
+    return SnapshotDetailOut(**_build_snapshot_out(snapshot, names).model_dump(), source=snapshot.source)
 
 
 @router.post("/revisions/{revision_id}/sources/{lang}/restore", response_model=SaveSourceOut)
@@ -264,10 +282,9 @@ async def restore_snapshot(
 async def get_events(
     revision_id: PathId, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> list[EventOut]:
-    return [
-        EventOut(kind=event.kind, actor=event.actor, at=event.at, payload=event.payload)
-        for event in await service.list_events(session, revision_id)
-    ]
+    events = await service.list_events(session, revision_id)
+    names = await load_person_names(session, (event.actor for event in events))
+    return [EventOut(kind=event.kind, actor=event.actor, actor_name=names.get(event.actor, ""), at=event.at, payload=event.payload) for event in events]
 
 
 async def load_revision_out(session: AsyncSession, revision: Revision, login_id: str) -> RevisionOut:
@@ -285,6 +302,7 @@ async def _load_revision_outs(
     reviews = await load_review_summaries(session, views, login_id=login_id)
     open_round_ids = {revision_id for revision_id, summary in reviews.items() if summary.round is not None and summary.round.state == "open"}  # 열린 차수는 누구에게나 보인다
     imports = await load_import_summaries(session, views, login_id=login_id, latest_seq=latest_seq, open_round_ids=open_round_ids)
+    previous = await service.load_previous_revisions(session, [view.revision for view in views])
     return [
         RevisionOut(
             id=view.revision.id,
@@ -304,10 +322,16 @@ async def _load_revision_outs(
             addable_langs=lifecycle.list_addable_langs(view.revision, view.sources, login_id=login_id, sysadmin=sysadmin),
             review=_build_review_out(reviews[view.revision.id]),
             imported=imports[view.revision.id].imported,
+            previous=_build_previous_out(previous.get(view.revision.id)),
+            next_rev=lifecycle.suggest_next_rev(view.revision.rev_label) if view.revision.state == "published" and view.revision.seq == latest_seq else None,
             reimport=imports[view.revision.id].reimport,
         )
         for view in views
     ]
+
+
+def _build_previous_out(previous: service.PreviousRevision | None) -> PreviousRevisionOut | None:
+    return PreviousRevisionOut(id=previous.id, rev=previous.rev, langs=list(previous.langs)) if previous is not None else None
 
 
 def _build_review_out(summary: ReviewSummary) -> RevisionReviewOut:
@@ -355,8 +379,11 @@ def _convert_source_meta(meta: service.SourceMeta) -> SourceMetaOut:
     )
 
 
-def _build_snapshot_out(snapshot: SourceSnapshot) -> SnapshotOut:
-    return SnapshotOut(id=snapshot.id, version=snapshot.version, reason=snapshot.reason, saved_by=snapshot.saved_by, saved_at=snapshot.saved_at)
+def _build_snapshot_out(snapshot: SourceSnapshot, names: Mapping[str, str]) -> SnapshotOut:
+    return SnapshotOut(
+        id=snapshot.id, version=snapshot.version, reason=snapshot.reason,
+        saved_by=snapshot.saved_by, saved_by_name=names.get(snapshot.saved_by, ""), saved_at=snapshot.saved_at,
+    )  # fmt: skip
 
 
 def _build_save_out(base_text: str, result: service.SaveResult) -> SaveSourceOut:

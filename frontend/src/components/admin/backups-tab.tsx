@@ -78,13 +78,13 @@ export function BackupsTab() {
           ) : null}
           {list.failed ? (
             <p data-testid="backups-failed" role="alert" className="text-sm text-danger">
-              {t("admin.backups.failed", { at: formatDateTime(list.failed.at, lang) })}
+              {t("admin.backups.failed", { at: formatDateTime(list.failed.at) })}
             </p>
           ) : null}
           <p data-testid="backups-last-runs" className="text-xs text-ink-3">
-            {t("admin.backups.last-success", { at: lastSuccess ? formatDateTime(lastSuccess, lang) : t("admin.backups.none") })}
+            {t("admin.backups.last-success", { at: lastSuccess ? formatDateTime(lastSuccess) : t("admin.backups.none") })}
             {" · "}
-            {t("admin.backups.last-failure", { at: lastFailure ? formatDateTime(lastFailure, lang) : t("admin.backups.none") })}
+            {t("admin.backups.last-failure", { at: lastFailure ? formatDateTime(lastFailure) : t("admin.backups.none") })}
           </p>
           {list.files.length === 0 ? (
             <p data-testid="backups-empty" className="text-ink-3">{t("admin.backups.empty")}</p>
@@ -97,7 +97,7 @@ export function BackupsTab() {
                     {formatBytes(file.size)}
                   </span>
                   <span data-testid={`backups-time-${file.name}`} className="text-xs text-ink-3">
-                    {formatDateTime(file.modified_at, lang)}
+                    {formatDateTime(file.modified_at)}
                   </span>
                   <Button
                     data-testid={`backups-download-${file.name}`}
