@@ -20,7 +20,7 @@ FLOW = '```mermaid\nflowchart TD\n    n1["Weigh"] --> n2["Record"]\n```\n'
 
 # what the review of the mark found (stored before, sent by an editor without marker keys, stored after) — each of these used to end with the AI text unmarked
 LOSING_EDITS = {
-    "Backspace behind the text took the marker": (AI + "\n" + HUMAN, "Weigh the material within ±0.5%. \n\n" + HUMAN, "Weigh the material within ±0.5%. {#b-new1 .ai-draft} \n\n" + HUMAN),
+    "Backspace behind the text took the marker": (AI + "\n" + HUMAN, "Weigh the material within ±0.5%. \n\n" + HUMAN, "Weigh the material within ±0.5%. {#b-new1 .ai-draft}\n\n" + HUMAN),
     "words added, then Enter and a new paragraph in front of the marker": (
         AI + "\n" + HUMAN,
         "Weigh the material within ±0.5%. Record it.\n\nMy own paragraph.{#b-aaaa .ai-draft}\n\n" + HUMAN,
@@ -34,12 +34,12 @@ LOSING_EDITS = {
     "a split in the middle": (
         "Weigh the material. Record the weight. {#b-aaaa .ai-draft}\n",
         "Weigh the material. \n\nRecord the weight. {#b-aaaa .ai-draft}\n",
-        "Weigh the material. {#b-new1 .ai-draft} \n\nRecord the weight. {#b-aaaa .ai-draft}\n",
+        "Weigh the material. {#b-new1 .ai-draft}\n\nRecord the weight. {#b-aaaa .ai-draft}\n",
     ),
     "a blank line between the marker line and its table": (TABLE, "{#b-tttt .ai-draft}\n\n" + ROWS, "\n{#b-new1 .ai-draft}\n" + ROWS),
     "a caption between the marker line and its table": (TABLE, "{#b-tttt .ai-draft}\nTable 1. Limits\n" + ROWS, "\nTable 1. Limits {#b-new1}\n{#b-new2 .ai-draft}\n" + ROWS),
     "a caption on the marker line itself": (TABLE, "{#b-tttt .ai-draft}Table 1. Limits\n" + ROWS, "Table 1. Limits {#b-new1 .ai-draft}\n{#b-new2 .ai-draft}\n" + ROWS),
-    "the insert toolbar on the marker line": (TABLE, "{#b-tttt .ai-draft}\n\n## \n\n" + ROWS, "\n## {#b-new1} \n\n{#b-new2 .ai-draft}\n" + ROWS),
+    "the insert toolbar on the marker line": (TABLE, "{#b-tttt .ai-draft}\n\n## \n\n" + ROWS, "\n## {#b-new1}\n\n{#b-new2 .ai-draft}\n" + ROWS),
     "Backspace at the start of the table": (HUMAN + "\n" + TABLE, HUMAN + "\n{#b-tttt .ai-draft}" + ROWS, HUMAN + "\n" + TABLE),
     "Backspace at the start of a flowchart": (
         "{#b-ffff .ai-draft}\n" + FLOW + "\n" + AI,
@@ -55,7 +55,7 @@ LOSING_EDITS = {
     "a list started on the next line, saved before its first word": (
         "Weigh the material. {#b-aaaa .ai-draft}\n",
         "Weigh the material. {#b-aaaa .ai-draft}\n1. \n",  # an empty item cannot interrupt a paragraph: the number reads as its last line until the save puts a marker there
-        "Weigh the material. {#b-new2 .ai-draft}\n1. {#b-new1 .ai-draft} \n",
+        "Weigh the material. {#b-new2 .ai-draft}\n1. {#b-new1 .ai-draft}\n",
     ),
     "the text alone wrapped in a box": (AI, "::: note\nWeigh the material within ±0.5%.\n:::\n {#b-aaaa .ai-draft}\n", "::: note\nWeigh the material within ±0.5%. {#b-new1 .ai-draft}\n:::\n"),
     "a table pasted in front of the marker": (

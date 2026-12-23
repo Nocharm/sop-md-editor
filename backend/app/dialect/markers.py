@@ -323,11 +323,11 @@ def _build_insert(parsed: ParsedDocument, block: BlockRef, new_id: str) -> TextE
         return TextEdit(at, at, (head.group() if head else "") + marker + "\n")
     is_setext = block.kind == "heading" and block.line_end - block.line_start > 1  # ATX 제목은 늘 한 줄
     last = block.line_end - (2 if is_setext else 1)
-    line = parsed.lines[last].rstrip(" \t")
-    if block.kind == "heading" and not is_setext and (closing := ATX_CLOSING_RE.search(line)):
+    line = parsed.lines[last]
+    if block.kind == "heading" and not is_setext and (closing := ATX_CLOSING_RE.search(line.rstrip(" \t"))):
         line = line[: closing.start()]  # "## 제목 ##"의 닫는 #보다 앞에 — 뒤에 두면 #이 제목 글이 된다
-    at = parsed.line_starts[last] + len(line)
-    return TextEdit(at, at, " " + marker)
+    at = parsed.line_starts[last] + len(line)  # 끝의 빈칸 뒤에 — 앞에 두면, 빈칸까지 치고 멈춘 사람의 커서가 표지 너머에 남아 다음 낱말이 앞 낱말에 붙는다
+    return TextEdit(at, at, marker if line.endswith((" ", "\t")) else " " + marker)
 
 
 def _build_renew(parsed: ParsedDocument, block: BlockRef, new_id: str) -> TextEdit:

@@ -74,15 +74,15 @@
         "typed": "Weigh the material. \n\nRecord the weight. {#b-aaaa .ai-draft}\n",
         "id_edits": [
           {
-            "start": 19,
-            "end": 19,
-            "text": " {#b-new1 .ai-draft}"
+            "start": 20,
+            "end": 20,
+            "text": "{#b-new1 .ai-draft}"
           }
         ],
-        "saved": "Weigh the material. {#b-new1 .ai-draft} \n\nRecord the weight. {#b-aaaa .ai-draft}\n"
+        "saved": "Weigh the material. {#b-new1 .ai-draft}\n\nRecord the weight. {#b-aaaa .ai-draft}\n"
       },
       {
-        "typed": "Weigh the material. {#b-new1 .ai-draft} \nRecord the weight. {#b-aaaa .ai-draft}\n",
+        "typed": "Weigh the material. {#b-new1 .ai-draft}\nRecord the weight. {#b-aaaa .ai-draft}\n",
         "id_edits": [
           {
             "start": 19,
@@ -90,7 +90,7 @@
             "text": ""
           }
         ],
-        "saved": "Weigh the material. \nRecord the weight. {#b-aaaa .ai-draft}\n"
+        "saved": "Weigh the material.\nRecord the weight. {#b-aaaa .ai-draft}\n"
       }
     ]
   },
@@ -180,12 +180,12 @@
         "typed": "## \n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
         "id_edits": [
           {
-            "start": 2,
-            "end": 2,
-            "text": " {#b-new1}"
+            "start": 3,
+            "end": 3,
+            "text": "{#b-new1}"
           }
         ],
-        "saved": "## {#b-new1} \n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+        "saved": "## {#b-new1}\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
       }
     ]
   },
@@ -425,6 +425,28 @@
         "typed": "Human. {#b-bbbb}\n\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n",
         "id_edits": [],
         "saved": "Human. {#b-bbbb}\n\n{#b-tttt .ai-draft}\n| Item | Limit |\n|---|---|\n| Weight | 5 kg |\n"
+      }
+    ]
+  },
+  {
+    "name": "a pause behind a space, saved, then the next words",
+    "start": "Human. {#b-bbbb}\n\n",
+    "saves": [
+      {
+        "typed": "Human. {#b-bbbb}\n\nWeigh ",
+        "id_edits": [
+          {
+            "start": 24,
+            "end": 24,
+            "text": "{#b-new1}"
+          }
+        ],
+        "saved": "Human. {#b-bbbb}\n\nWeigh {#b-new1}"
+      },
+      {
+        "typed": "Human. {#b-bbbb}\n\nWeigh the material.{#b-new1}",
+        "id_edits": [],
+        "saved": "Human. {#b-bbbb}\n\nWeigh the material.{#b-new1}"
       }
     ]
   }
