@@ -3,7 +3,7 @@
 
 import asyncio
 import time
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
@@ -15,9 +15,12 @@ from app import clock
 from app.backups import (
     PENDING_OUTCOMES,
     BackupState,
+    DayState,
     PendingStage,
     as_kst,
     find_backup_file,
+    get_next_backup_at,
+    list_backup_days,
     list_backup_files,
     read_age_seconds,
     read_backup_state,
@@ -60,11 +63,18 @@ class BackupFailedOut(BaseModel):
     detail: str | None
 
 
+class BackupDayOut(BaseModel):
+    day: date
+    state: DayState
+
+
 class BackupListOut(BaseModel):
     """state가 ready일 때만 지금 백업을 받는다. failed: 가장 최근 결과가 실패일 때만."""
 
     state: BackupState
     files: list[BackupFileOut]
+    days: list[BackupDayOut]  # 최근 14일, 오래된 날부터 — 덤프가 하나도 없으면 빈 목록
+    next_at: datetime | None  # 자동으로 다음에 뜰 때 — ready가 아니면 null
     pending: BackupPendingOut | None
     failed: BackupFailedOut | None
 
@@ -89,12 +99,15 @@ async def list_backups(session: AsyncSession = Depends(get_session)) -> BackupLi
     files = await asyncio.to_thread(list_backup_files, folder)
     pending = await read_pending_request(session)
     failure = await read_last_failure(session)
+    now = clock.now()
     return BackupListOut(
         state=state,
         files=[BackupFileOut(name=item.name, size=item.size, modified_at=item.modified_at) for item in files],
+        days=[BackupDayOut(day=each.day, state=each.state) for each in list_backup_days(files, now)],
+        next_at=get_next_backup_at(files, now) if state == "ready" else None,
         pending=None
         if pending is None
-        else BackupPendingOut(stage=pending.stage, since=pending.since, age_seconds=read_age_seconds(pending.since, clock.now())),
+        else BackupPendingOut(stage=pending.stage, since=pending.since, age_seconds=read_age_seconds(pending.since, now)),
         failed=None if failure is None else BackupFailedOut(at=failure.at, detail=failure.detail),
     )
 

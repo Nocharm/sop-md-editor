@@ -24,6 +24,7 @@ COUNT_FIELDS = {
     "scanned", "skipped", "duplicates", "managed", "created", "updated", "deactivated", "reactivated",
     "departments_scanned", "departments_skipped", "departments_created", "departments_updated", "departments_deleted",
 }
+SAMPLE_FIELDS = {"create_login_ids", "deactivate_login_ids", "reactivate_login_ids", "delete_dept_codes"}
 
 
 def fill_feed(hr: FakeHr) -> None:
@@ -56,7 +57,20 @@ def test_status_without_the_webhook(client: TestClient, sysadmin: None, hr: Fake
 
     body = client.get("/api/admin/hr-sync", headers=ADMIN).json()
 
+    employees, departments = body.pop("employees"), body.pop("departments")
     assert body == {"configured": False, "enabled": False, "next_run_at": None, "last_success_at": None, "last_failure": None}
+    assert employees > 0 and departments > 0  # dev 시드
+
+
+def test_status_counts_the_people_in_the_app_without_those_who_left(client: TestClient, sysadmin: None, hr: FakeHr) -> None:
+    before = client.get("/api/admin/hr-sync", headers=ADMIN).json()
+    fill_feed(hr)
+    hr.employees[4]["status"] = "terminated"
+    client.post("/api/admin/hr-sync", headers=ADMIN)
+
+    after = client.get("/api/admin/hr-sync", headers=ADMIN).json()
+
+    assert (after["employees"] - before["employees"], after["departments"] - before["departments"]) == (4, 5)
 
 
 @pytest.mark.parametrize(("method", "path"), [("GET", "/api/admin/hr-sync/preview"), ("POST", "/api/admin/hr-sync")])
@@ -76,8 +90,9 @@ def test_sync_now_returns_the_summary(client: TestClient, sysadmin: None, hr: Fa
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == COUNT_FIELDS | {"trigger", "ran_at", "aborted_reason"}
+    assert set(body) == COUNT_FIELDS | SAMPLE_FIELDS | {"trigger", "ran_at", "aborted_reason"}
     assert (body["trigger"], body["aborted_reason"], body["created"], body["departments_created"]) == ("manual", None, 5, 5)
+    assert body["create_login_ids"] == [f"hr.r{index}" for index in range(5)]
     assert body["ran_at"].endswith("+09:00")
 
 
@@ -122,9 +137,7 @@ def test_preview_shape(client: TestClient, sysadmin: None, hr: FakeHr) -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == COUNT_FIELDS | {
-        "would_abort", "create_login_ids", "deactivate_login_ids", "reactivate_login_ids", "delete_dept_codes", "orphan_documents_after",
-    }
+    assert set(body) == COUNT_FIELDS | SAMPLE_FIELDS | {"would_abort", "orphan_documents_after"}
     assert (body["created"], body["create_login_ids"][:2], body["would_abort"]) == (5, ["hr.r0", "hr.r1"], None)
     assert isinstance(body["orphan_documents_after"], int)
 

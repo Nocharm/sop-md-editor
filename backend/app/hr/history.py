@@ -23,6 +23,11 @@ async def prune_hr_sync_runs(session: AsyncSession) -> None:
         await session.execute(delete(HrSyncRun).where(HrSyncRun.id < cutoff))
 
 
+async def find_last_applied_run(session: AsyncSession) -> HrSyncRun | None:
+    """마지막으로 적용한 회차 — 멈추거나 실패한 회차는 아무것도 바꾸지 않았다."""
+    return await session.scalar(select(HrSyncRun).where(HrSyncRun.outcome == "success").order_by(HrSyncRun.id.desc()).limit(1))
+
+
 async def list_hr_sync_runs(session: AsyncSession, limit: int) -> Sequence[HrSyncRun]:
     """최근 회차부터 — id 차례(같은 초에 둘이 돌아도 차례가 흔들리지 않게)."""
     return (await session.scalars(select(HrSyncRun).order_by(HrSyncRun.id.desc()).limit(limit))).all()

@@ -1,9 +1,9 @@
-// keycloak-login 단위 시험 — OIDC 설정(콜백 주소 · 평문 HTTP에서 PKCE 끄기 · 윈도우 앱 다리가 있을 때만 사용자 저장소와 오프라인 범위)과 로그인 뒤 돌아갈 경로 거르기.
+// keycloak-login 단위 시험 — OIDC 설정(콜백 주소 · 평문 HTTP에서 PKCE 끄기 · 윈도우 앱 다리가 있을 때만 사용자 저장소와 오프라인 범위) · 로그아웃 · 로그인 뒤 돌아갈 경로 거르기.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthModeInfo } from "./auth-mode";
 import type { DesktopBridge } from "./desktop-bridge";
-import { buildOidcSettings, sanitizeReturnPath } from "./keycloak-login";
+import { buildOidcSettings, sanitizeReturnPath, signOutOfKeycloak } from "./keycloak-login";
 
 const INFO: AuthModeInfo = {
   mode: "keycloak",
@@ -24,8 +24,35 @@ function createBridge(): DesktopBridge {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(window, "smdeDesktop");
+});
+
+describe("signOutOfKeycloak", () => {
+  const BACK = [{ post_logout_redirect_uri: "http://<server-ip>:4787/login" }]; // 서버 문서가 등록하라고 한 주소 안
+
+  it("ends the session at Keycloak and comes back to <origin>/login", async () => {
+    const auth = { revokeTokens: vi.fn(async () => {}), signoutRedirect: vi.fn(async () => {}) };
+    await signOutOfKeycloak(auth, "http://<server-ip>:4787", null);
+    expect(auth.signoutRedirect.mock.calls).toEqual([BACK]);
+    expect(auth.revokeTokens).not.toHaveBeenCalled();
+  });
+
+  it("takes the offline token of the Windows app back first, and leaves even when that fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const calls: string[] = [];
+    const auth = {
+      revokeTokens: vi.fn(async (types?: string[]) => {
+        calls.push(`revoke ${String(types)}`);
+        throw new TypeError("no answer");
+      }),
+      signoutRedirect: vi.fn(async () => void calls.push("leave")),
+    };
+    await signOutOfKeycloak(auth, "http://<server-ip>:4787", createBridge());
+    expect(calls).toEqual(["revoke refresh_token", "leave"]);
+    expect(auth.signoutRedirect.mock.calls).toEqual([BACK]);
+  });
 });
 
 describe("buildOidcSettings", () => {

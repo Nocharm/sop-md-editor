@@ -101,7 +101,7 @@
 스텝 넷(P1 백업 사이드카 · P2 Backups 탭 · P3 HR 동기화 · P4 직원 동기화 탭)의 검토가 알린 것은 모두 고쳤다. 아래는 맥에서 볼 수 없었거나 실제 피드를 보고 정할 것. 회사에서 할 첫 확인 차례는 `docs/deploy/setup-once.md` A6 · A7.
 
 - 지키는 문은 비활성 수 · 부서 지움 수만 센다 — 되살림(떠난 사람을 한꺼번에 재직으로)과 상위 부서 바뀜은 세지 않는다. status 칸이 빠진 행은 저장값을 지키지만, 피드가 status를 틀리게 채워 보내면 그대로 들어간다. 실제 피드를 몇 번 본 뒤 필요하면 `find_abort_reason`에 되살림 · 상위 바뀜 상한 (`backend/app/hr/plan.py:221`).
-- 앱 기동이 밤 고리를 띄우는지(`HR_SYNC_ENABLED`일 때만 `run_hr_sync_loop`)는 시험이 없다 — 다음 실행 계산 · 실패 회차 기록은 `tests/hr/test_scheduler.py`가 본다. 켠 뒤 관리 화면의 "다음 실행"과 이튿날 기록 맨 위 "정기(밤)" 줄로 본다 (`backend/app/main.py:38`).
+- 앱 기동이 밤 고리를 띄우는지(`HR_SYNC_ENABLED`일 때만 `run_hr_sync_loop`)는 시험이 없다 — 다음 실행 계산 · 실패 회차 기록은 `tests/hr/test_scheduler.py`가 본다. 켠 뒤 관리 → 직원 동기화의 자동 동기화 카드("다음 …")와 이튿날 최근 동기화 맨 위 "정기" 줄로 본다 (`backend/app/main.py:38`).
 - keycloak 로그인 때 한 사람 동기화는 단위 시험(`tests/hr/test_me.py`)으로만 봤다 — 로컬 가짜 HR 확인은 dev 인증이라 그 길을 타지 않는다.
 - 실제 n8n 피드의 꼴(부서 `level` · `parentDeptCode`가 null인지 빠지는지 · status 값)은 sop-archivist 클라이언트를 따라 가정했다 — 첫 미리 보기의 건너뜀 · 고침 수로 본다.
 - 맥 Docker Desktop에서는 두 번째 배포 때 proxy를 다시 만들며 `nginx/default.conf` bind mount가 "no such file"로 실패했다 — 원래 흐름의 맥 쪽 버릇으로 보고 리눅스 서버 첫 배포에서 본다(첫 배포 판정 · 배포 전 덤프 · 사이드카 다시 만들기는 확인됨).

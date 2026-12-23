@@ -147,6 +147,16 @@ export async function apiFetchBlob(path: string, init?: RequestInit): Promise<{ 
   return { blob: await response.blob(), fileName: readDispositionFileName(response.headers.get("Content-Disposition")) };
 }
 
+/** 같은 서버의 공개 글 파일 하나(윈도우 앱의 업데이트 목록) — API가 아니라 인증을 싣지 않는다. 없거나 닿지 못하면 null: 있으면 더 보일 뿐인 것에만 쓴다 */
+export async function fetchPublicText(path: string): Promise<string | null> {
+  try {
+    const response = await fetch(path, { cache: "no-store" });
+    return response.ok ? await response.text() : null;
+  } catch {
+    return null;
+  }
+}
+
 function hasMessage(key: string): boolean {
   return key in MESSAGES.en;
 }

@@ -658,6 +658,10 @@ async function tourHome() {
   await byId(page, "rail-me").click();
   await byId(page, "rail-me-menu").waitFor();
   await shoot(page, "home-me", { marks: [byId(page, "rail-me"), byId(page, "rail-me-menu")], part: [byId(page, "rail-me"), byId(page, "rail-me-menu")] });
+  // 화면 언어와 포인트 색은 설정에 있다
+  await byId(page, "rail-me-settings").click();
+  await byId(page, "settings-mail-due").waitFor(); // 서버의 설정이 온 뒤 — 그 앞에는 고르는 것이 없다
+  await shoot(page, "home-settings", { marks: [byId(page, "rail-settings"), byId(page, "settings-lang-ko"), byId(page, "settings-accent-indigo"), byId(page, "settings-look")], part: [byId(page, "settings-header"), byId(page, "settings-screen"), byId(page, "settings-look")] });
 }
 
 async function tourStart() {
@@ -1438,13 +1442,10 @@ async function tourAdmin() {
   await page.goto(BASE_URL + "/admin");
   await byId(page, "admin-overview").waitFor();
   await waitCalm(page);
-  await page.setViewportSize({ width: NARROW.width, height: 960 }); // 카드 일곱이 다 보이게
   await shoot(page, "admin-home", { marks: [byId(page, "admin-attention"), byId(page, "admin-card-templates"), byId(page, "admin-card-equis")], part: [byId(page, "admin-attention"), byId(page, "admin-overview")] });
-  await page.setViewportSize(NARROW);
   await openTab("icons");
-  await byId(page, "admin-icons-status").selectOption("all");
-  await byId(page, "admin-icon-" + NEW_ICON).waitFor();
-  await shoot(page, "admin-icons", { marks: [byId(page, "icon-promote-" + NEW_ICON), byId(page, "icon-merge-" + NEW_ICON)], part: [byId(page, "admin-icon-" + NEW_ICON)], pad: { left: 0, top: 60, right: 0, bottom: 160 } });
+  await byId(page, "admin-icon-" + NEW_ICON).hover({ position: { x: 26, y: 20 } }); // 정하는 단추는 타일에 올렸을 때 키 자리에 선다 — 단추가 아니라 그림 위에 둔다
+  await shoot(page, "admin-icons", { marks: [byId(page, "icon-promote-" + NEW_ICON), byId(page, "icon-merge-" + NEW_ICON)], part: [byId(page, "admin-icons-list")], keepMouse: true });
   await byId(page, "icon-promote-" + NEW_ICON).click();
   await byId(page, "icon-promote-" + NEW_ICON).waitFor({ state: "detached" });
   await openTab("templates");
@@ -1459,7 +1460,8 @@ async function tourAdmin() {
   seedBackups();
   await openTab("backups");
   await waitAttribute(page, "backups-state", "data-state", "ready");
-  await shoot(page, "admin-backups", { marks: [byId(page, "backups-run"), page.locator('[data-testid^="backups-download-"]').first()], part: [byId(page, "admin-backups")] });
+  await page.locator('[data-testid^="backups-row-"]').first().hover(); // 다운로드는 줄에 올렸을 때 보인다
+  await shoot(page, "admin-backups", { marks: [byId(page, "backups-run"), page.locator('[data-testid^="backups-download-"]').first()], part: [byId(page, "admin-backups")], keepMouse: true });
   await openTab("directory");
   await byId(page, "directory-preview-run").click();
   await byId(page, "directory-preview-created").waitFor();

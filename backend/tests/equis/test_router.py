@@ -148,7 +148,7 @@ def test_the_admin_status_shape(client: TestClient, sysadmin: None, equis: FakeE
     assert set(after) == {"is_enabled", "missing", "problems", "last_success_at", "last_failure", "counts"}
     assert (after["is_enabled"], after["missing"], after["problems"], after["last_failure"]) == (True, [], [], None)
     assert before["last_success_at"] is None and after["last_success_at"].endswith("+09:00")
-    assert set(after["counts"]) == {"found", "not_found", "unavailable", "pending"}
+    assert set(after["counts"]) == {"found", "not_found", "unavailable", "pending", "current", "in_progress", "retired"}
     assert (after["counts"]["not_found"] - before["counts"]["not_found"], after["counts"]["pending"] - before["counts"]["pending"]) == (1, -1)
 
 

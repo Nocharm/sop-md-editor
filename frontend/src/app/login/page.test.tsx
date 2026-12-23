@@ -21,7 +21,7 @@ vi.mock("react-oidc-context", () => ({ useAuth: () => mocks.auth }));
 installDomHarness();
 
 /** What react-oidc-context keeps in auth.error when a navigator fails — source names the call */
-function makeAuthError(source: "signinSilent" | "signinCallback" | "signinRedirect"): ErrorContext {
+function makeAuthError(source: "signinSilent" | "signinCallback" | "signinRedirect" | "signoutRedirect"): ErrorContext {
   if (source === "signinCallback") return Object.assign(new Error("invalid_grant"), { source });
   return Object.assign(new Error("Sign-in failed"), { source, args: undefined });
 }
@@ -55,6 +55,12 @@ describe("LoginPage (keycloak)", () => {
     mocks.auth.signinRedirect.mockRejectedValueOnce(new TypeError("blocked"));
     await clickTestId("login-keycloak");
     expect(readTestId("login-error")).toBe(MESSAGES.en["login.failed"]);
+  });
+
+  it("says that the company sign-in may still be open when the sign-out could not reach Keycloak — that is no failed sign-in", async () => {
+    await renderLogin(makeAuthError("signoutRedirect"));
+    expect(readTestId("login-sign-out-incomplete")).toBe(MESSAGES.en["login.sign-out-incomplete"]);
+    expect(hasTestId("login-error")).toBe(false);
   });
 
   it("shows no failure line before any sign-in", async () => {

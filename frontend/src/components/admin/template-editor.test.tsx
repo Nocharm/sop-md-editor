@@ -82,6 +82,18 @@ describe("TemplateEditor — preview", () => {
 });
 
 describe("TemplateEditor — form", () => {
+  it("says which version is open, whether it is the one in use, and that something is not saved yet", async () => {
+    await mount();
+    const readMeta = () => findTestId("admin-template-made-SOP").parentElement?.textContent;
+    expect(readMeta()).toMatch(/^v2In useCame with the app · /);
+    await clickTestId("template-chapter-required-1");
+    expect(readMeta()).toMatch(/^v2In useNot saved/);
+    await changeSelect("template-version", "1");
+    expect(readMeta()).toMatch(/^v1Older versionNot saved/); // 옛 버전을 저장하면 그것이 새 버전이 된다
+    await clickTestId("template-reset");
+    expect(readMeta()).toMatch(/^v2In useCame/);
+  });
+
   it("starts from the version in use with nothing to save, though the old skeleton has typed numbers", async () => {
     await mount();
     expect(findTestId<HTMLInputElement>("template-chapter-name-0-ko").value).toBe("목적");

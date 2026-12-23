@@ -38,7 +38,7 @@ interface EquisMatch {
 // 문서 API의 응답에 더한 칸(GET /api/documents · /api/documents/{id} · /api/revisions/{id}, 판을 바꾸는 요청의 답도)
 // DocumentRowOut.equis · DocumentOut.equis · RevisionOut.equis: EquisInfo | null — 조회가 꺼졌거나 문서에 물을 번호가 없으면 null
 // RevisionOut.equis_match: EquisMatch | null
-// GET /api/me: is_equis_on(조회가 켜졌나 — 꺼진 서버에서는 조회 단추가 없다) · equis_url(EQUIS 첫 화면 — 링크 앞부분이 없으면 null)
+// GET /api/me(me-api.md): is_equis_on(조회가 켜졌나 — 꺼진 서버에서는 조회 단추가 없다) · equis_url(EQUIS 첫 화면 — 링크 앞부분이 없으면 null)
 ```
 
 - `state`
@@ -75,7 +75,10 @@ interface EquisAdmin {
   problems: string[];                                     // 채워졌지만 쓸 수 없는 설정 — bad_query_url · bad_table(꺼짐) · bad_doc_url(링크만 없음)
   last_success_at: string | null;
   last_failure: { at: string; reason: string } | null;    // 가장 최근 결과가 실패일 때만
-  counts: { found: number; not_found: number; unavailable: number; pending: number };   // 문서들이 쓰는 번호를 상태마다
+  counts: {                                               // 문서들이 쓰는 번호를 상태마다
+    found: number; not_found: number; unavailable: number; pending: number;
+    current: number; in_progress: number; retired: number;   // found 가운데 — 현행이 있으면서 다음 버전이 올라가는 번호는 current와 in_progress 둘 다에 든다
+  };
 }
 
 interface EquisTest {

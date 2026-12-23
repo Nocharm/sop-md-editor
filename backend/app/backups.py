@@ -8,8 +8,9 @@
 import os
 import re
 import stat
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -24,16 +25,19 @@ from app.models import BatchJobRun
 
 JOB_DB_BACKUP = "db_backup"
 # 목록 · 받기에 내보내는 이름 — 사이드카 PREFIX와 같다. 늘 fullmatch로 쓴다($는 끝 줄바꿈 앞도 맞는다). pre-restore-* · *.tmp · .alive는 밖. 경로 구분자가 못 들어가 받기가 폴더를 벗어나지 않는다
-BACKUP_NAME_RE = re.compile(r"^sop-md-editor_\d{8}-\d{6}\.dump$")
+BACKUP_NAME_RE = re.compile(r"^sop-md-editor_(\d{8})-\d{6}\.dump$")
 # 사이드카가 5초마다 .alive를 갱신한다 — 이만큼(초) 그대로면 멈춘 것으로 본다. 덤프 실패 뒤 60초 쉬는 동안도 이보다 짧다
 STALE_AFTER_SECONDS = 120
 ALIVE_FILE = ".alive-sop-md-editor"  # 앱 이름을 붙인다 — 한 NAS 폴더를 두 앱이 나눠도 서로의 표지를 보지 않게
 REQUESTED = "requested"  # batch_job_runs.outcome — 지금 백업 요청, 사이드카가 집기 전
 RUNNING = "running"  # 사이드카가 집어 덤프를 뜨는 동안 — 끝나면(성공 · 실패) 사이드카가 지운다
 PENDING_OUTCOMES = (REQUESTED, RUNNING)  # 실행 결과가 아니라 batch-runs 목록에서 뺀다
+BACKUP_TIME = time(6)  # KST — 사이드카 BACKUP_TIME의 기본값과 같다(compose가 바꾸지 않는다)
+SHOWN_DAYS = 14  # 화면의 띠에 보일 날 수 — 사이드카가 기본으로 보관하는 날 수와 같다
 
 BackupState = Literal["off", "no_sidecar", "stale", "ready"]
 PendingStage = Literal["waiting", "running"]
+DayState = Literal["made", "missing", "none"]
 
 
 @dataclass(frozen=True)
@@ -53,6 +57,12 @@ class BackupFile:
     name: str
     size: int
     modified_at: datetime
+
+
+@dataclass(frozen=True)
+class BackupDay:
+    day: date
+    state: DayState  # none — 빠진 것이 아니다: 첫 덤프보다 앞선 날, 아직 뜰 수 있는 오늘
 
 
 def read_backup_state(backup_dir: str, now_ts: float) -> BackupState:
@@ -90,6 +100,32 @@ def list_backup_files(backup_dir: str) -> list[BackupFile]:
             continue
         files.append(BackupFile(path.name, info.st_size, datetime.fromtimestamp(info.st_mtime, tz=clock.KST)))
     return sorted(files, key=lambda item: item.name, reverse=True)
+
+
+def _read_dump_day(name: str) -> date | None:
+    """이름에 적힌 날(KST) — 고친 때는 폴더를 옮기면 바뀐다. 이름 꼴은 맞아도 없는 날짜면 None."""
+    found = BACKUP_NAME_RE.fullmatch(name)
+    try:
+        return date.fromisoformat(found[1]) if found else None
+    except ValueError:
+        return None
+
+
+def list_backup_days(files: Sequence[BackupFile], now: datetime) -> list[BackupDay]:
+    """최근 SHOWN_DAYS일에 덤프가 있었나, 오래된 날부터. 덤프가 하나도 없으면 빈 목록 — 막 띄운 서버가 두 주를 거른 것으로 보이지 않게."""
+    made = {day for item in files if (day := _read_dump_day(item.name)) is not None}
+    if not made:
+        return []
+    today = now.date()
+    first = min(made)
+    days = [today - timedelta(days=back) for back in reversed(range(SHOWN_DAYS))]
+    return [BackupDay(day, "made" if day in made else "none" if day < first or day == today else "missing") for day in days]
+
+
+def get_next_backup_at(files: Sequence[BackupFile], now: datetime) -> datetime:
+    """사이드카가 다음에 뜰 때 — BACKUP_TIME이 지났고 오늘 것이 없으면 뜬다. 지금 백업으로 뜬 것도 오늘 것이다."""
+    has_today = any(_read_dump_day(item.name) == now.date() for item in files)
+    return datetime.combine(now.date() + timedelta(days=int(has_today)), BACKUP_TIME, tzinfo=clock.KST)
 
 
 def find_backup_file(backup_dir: str, name: str) -> Path | None:

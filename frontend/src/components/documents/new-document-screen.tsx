@@ -1,5 +1,5 @@
 // 새 문서 화면(/documents/new) — 빈 문서와 Word 두 갈래, 문서 정보, 오른쪽에 만들면 보일 모습(설계 S8). 만들면 그 판의 편집 화면으로, Word는 읽은 뒤 미리보기 화면으로 간다.
-// 종류와 언어는 미리 골라 둔다 — 첫 종류, 화면 언어(D21의 "기본값 없음"을 S8이 바꿨다: 처음 온 사람이 빈 칸에서 멈추지 않게). 부서는 내 부서.
+// 종류 · 언어 · 부서는 미리 골라 둔다 — 설정에서 고른 것(S30), 고르지 않았으면 SOP · 화면 언어 · 내 부서(D21의 "기본값 없음"을 S8이 바꿨다: 처음 온 사람이 빈 칸에서 멈추지 않게).
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -13,7 +13,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import { createDocument, listDepartments, listDocKinds, type DocLang, type EquisLookup } from "@/lib/api-documents";
-import { buildCreateInput, findDeptCode, MAX_TITLE_LENGTH, pickDepartmentName, type CreateInputError } from "@/lib/documents-model";
+import { buildCreateInput, findDeptCode, MAX_TITLE_LENGTH, pickDepartmentName, pickStartDept, pickStartKind, type CreateInputError } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { pickFile, type PickedFile } from "@/lib/picked-file";
 import { useApiResource } from "@/lib/use-api-resource";
@@ -97,16 +97,17 @@ export function NewDocumentScreen() {
   const [pickedLang, setPickedLang] = useState<DocLang | null>(null);
   const [docNo, setDocNo] = useState("");
   const [title, setTitle] = useState("");
-  const [pickedDept, setPickedDept] = useState<string | null>(null); // null = 아직 고르지 않음(내 부서), "" = 부서 없음
+  const [pickedDept, setPickedDept] = useState<string | null>(null); // null = 아직 고르지 않음, "" = 부서 없음
   const [answer, setAnswer] = useState<EquisLookup | null>(null); // EQUIS가 지금 번호로 준 답 — 번호를 고치면 버린다
   const [isUsed, setIsUsed] = useState(false); // 채우기로 가져왔다
   const [fieldError, setFieldError] = useState<CreateInputError | null>(null);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const kind = pickedKind ?? kinds.data?.find((entry) => entry.kind === "SOP")?.kind ?? kinds.data?.[0]?.kind ?? "";
-  const lang = pickedLang ?? uiLang;
-  const deptCode = pickedDept ?? findDeptCode(departments.data ?? [], me?.department ?? "");
+  const preferences = me?.preferences;
+  const kind = pickedKind ?? pickStartKind(kinds.data ?? [], preferences?.new_doc_kind);
+  const lang = pickedLang ?? preferences?.new_doc_lang ?? uiLang;
+  const deptCode = pickedDept ?? pickStartDept(departments.data ?? [], preferences?.new_doc_dept, me?.department ?? "");
   const owner = useNumberOwner(docNo);
   const rev = answer && (isUsed || answer.state === "not_found") ? (answer.next_rev ?? "") : ""; // EQUIS에 없는 번호면 처음 만드는 문서라 누르지 않아도 1.0
   const loadError = kinds.error ?? departments.error;

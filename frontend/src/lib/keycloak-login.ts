@@ -1,6 +1,7 @@
-// Keycloak OIDC 설정과 로그인 뒤 돌아갈 경로 거르기 — AuthProvider(UserManager)와 /login 페이지가 같은 설정을 써야 토큰 교환이 맞는다.
+// Keycloak OIDC 설정 · 로그아웃 · 로그인 뒤 돌아갈 경로 거르기 — AuthProvider(UserManager)와 /login 페이지가 같은 설정을 써야 토큰 교환이 맞는다.
 // 출처: sop-archivist frontend/src/lib/keycloak-login.ts (2026-12-21 복사 후 수정 — origin을 인자로 받고, UserManager는 하나만 만든다)
 import { UserManager, type UserManagerSettings } from "oidc-client-ts";
+import type { AuthContextProps } from "react-oidc-context";
 
 import type { AuthModeInfo } from "./auth-mode";
 import { readDesktopBridge, type DesktopBridge } from "./desktop-bridge";
@@ -29,6 +30,22 @@ export function getUserManager(info: AuthModeInfo, origin: string): UserManager 
   const key = `${origin}|${info.keycloakIssuer}|${info.keycloakClientId}`;
   if (cachedManager?.key !== key) cachedManager = { key, manager: new UserManager(buildOidcSettings(info, origin)) };
   return cachedManager.manager;
+}
+
+/**
+ * Keycloak의 로그인까지 끝내고 이 앱의 /login으로 돌아온다 — 그 주소가 클라이언트의 Valid post logout redirect URIs에 있어야 한다(docs/deploy/setup-once.md A3).
+ * 이 탭에 저장된 로그인은 Keycloak에 닿지 못해도 지워진다. 그때는 던지지 않고 auth.error(source "signoutRedirect")로 남아 /login이 알린다
+ */
+export async function signOutOfKeycloak(auth: Pick<AuthContextProps, "revokeTokens" | "signoutRedirect">, origin: string, desktop: DesktopBridge | null = readDesktopBridge()): Promise<void> {
+  if (desktop !== null) {
+    // 윈도우 앱의 오프라인 토큰은 Keycloak의 세션이 끝나도 30일을 산다 — 앱 메뉴의 로그아웃(설계 W13)처럼 먼저 거둔다. 거두지 못해도 나가기는 한다
+    try {
+      await auth.revokeTokens(["refresh_token"]);
+    } catch (error) {
+      console.warn("auth: the offline token was not revoked", { error: error instanceof Error ? error.name : typeof error });
+    }
+  }
+  await auth.signoutRedirect({ post_logout_redirect_uri: `${origin}${LOGIN_PATH}` });
 }
 
 // 제어 문자(0~31 · 127)와 역슬래시 — 브라우저는 탭 · 줄바꿈을 지우고 \를 /로 읽어 "/<탭>/evil"이 //evil이 된다

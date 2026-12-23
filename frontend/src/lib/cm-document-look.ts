@@ -8,6 +8,7 @@ import { tags } from "@lezer/highlight";
 import { readHead } from "./cm-front-matter";
 import { readBlockMarker } from "./marker-model";
 import type { WidthsLabel } from "./table-widths";
+import { scaleText } from "./text-size";
 
 const HEADING_RE = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const TABLE_ROW_RE = /^[ \t>]*\|/;
@@ -277,14 +278,14 @@ const highlighting = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.contentSeparator], color: "var(--ink-4)", fontWeight: "400" }, // 문법 표시 — 있다는 것만 보이게
 ]);
 
-const STEP = "1.4rem"; // 들여쓰기 한 걸음
+const STEP = scaleText("1.4rem"); // 들여쓰기 한 걸음 — 글자와 함께 커진다
 const HEADING_SIZES = ["1.3em", "1.17em", "1.07em", "1em", "1em", "1em"];
 
 const theme = EditorView.theme({
   ".cm-scroller": { overflow: "auto", fontFamily: "var(--font-ui)", lineHeight: "1.75" },
-  ".cm-content": { fontSize: "15px", padding: "14px 0 40vh" }, // 마지막 줄도 화면 가운데에서 쓰게 아래를 비운다
+  ".cm-content": { fontSize: scaleText("15px"), padding: "14px 0 40vh" }, // 마지막 줄도 화면 가운데에서 쓰게 아래를 비운다
   ".cm-line": { paddingRight: "16px" },
-  ".cm-mono": { fontFamily: "var(--font-mono)", fontSize: "13px", lineHeight: "1.6" },
+  ".cm-mono": { fontFamily: "var(--font-mono)", fontSize: scaleText("13px"), lineHeight: "1.6" },
   ".cm-box-edge": { color: "var(--ink-4)" },
   ".cm-heading": { paddingTop: "0.45em", paddingBottom: "0.1em" },
   ...Object.fromEntries(HEADING_SIZES.map((fontSize, index) => [`.cm-heading-${index + 1}`, { fontSize }])),
@@ -293,13 +294,13 @@ const theme = EditorView.theme({
   ".cm-clause-heading": { fontWeight: "650" },
   ".cm-clause-step": { fontSize: "0.9em", fontWeight: "550" },
   ".cm-typed-widths": { color: "var(--accent)" },
-  ".cm-table-widths": { marginLeft: "12px", padding: "1px 7px", borderRadius: "4px", border: "1px solid var(--line)", backgroundColor: "var(--sunken)", color: "var(--ink-3)", fontFamily: "var(--font-ui)", fontSize: "11.5px", fontWeight: "550", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", userSelect: "none" },
+  ".cm-table-widths": { marginLeft: "12px", padding: "1px 7px", borderRadius: "4px", border: "1px solid var(--line)", backgroundColor: "var(--sunken)", color: "var(--ink-3)", fontFamily: "var(--font-ui)", fontSize: scaleText("11.5px"), fontWeight: "550", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", userSelect: "none" },
   ".cm-table-widths-typed": { borderColor: "color-mix(in srgb, var(--accent) 25%, transparent)", backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" },
-  ".cm-guide": { color: "var(--ink-3)", fontSize: "14px" },
+  ".cm-guide": { color: "var(--ink-3)", fontSize: scaleText("14px") },
   "div.cm-guide": { padding: `0 16px 0 calc(12px + ${STEP})` },
   "&.cm-focused": { outline: "none" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--accent) 5%, transparent)" }, // 비치게 — 고른 글의 바탕은 그 아래에 그려진다
-  ".cm-gutters": { backgroundColor: "transparent", borderRight: "none", color: "var(--ink-4)", fontSize: "11px" },
+  ".cm-gutters": { backgroundColor: "transparent", borderRight: "none", color: "var(--ink-4)", fontSize: scaleText("11px") },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink-2)" },
   ".cm-gutterElement": { display: "flex", alignItems: "center", justifyContent: "flex-end" },
 });

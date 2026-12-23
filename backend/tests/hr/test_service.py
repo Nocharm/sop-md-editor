@@ -15,7 +15,7 @@ from app.batch_runs import JOB_HR_SYNC, read_job_status
 from app.db import SessionLocal
 from app.hr import history, service
 from app.hr.client import HrSourceError
-from app.hr.service import HrSyncPreview, HrSyncRunning, HrSyncSummary, HrSyncTooSoon
+from app.hr.service import HrSyncPreview, HrSyncRunning, HrSyncSamples, HrSyncSummary, HrSyncTooSoon
 from app.models import Employee
 from app.settings import settings
 from tests.documents import run_async
@@ -471,8 +471,9 @@ def test_preview_counts_without_writing(client: TestClient, hr: FakeHr) -> None:
     assert len(run_async(client, read_runs)) == runs_before
     assert preview.would_abort is None
     assert (preview.counts.created, preview.counts.deactivated, preview.counts.departments_created) == (2, 1, 1)
-    assert (preview.create_login_ids, preview.deactivate_login_ids, preview.delete_dept_codes) == (["hr.new1", "hr.new2"], ["hr.t1"], ["HR-T-IT"])
+    assert (preview.samples.create_login_ids, preview.samples.deactivate_login_ids, preview.samples.delete_dept_codes) == (["hr.new1", "hr.new2"], ["hr.t1"], ["HR-T-IT"])
     assert service._state.last_full_start == last_start  # 미리 보기는 5분 간격을 세지 않는다
+    assert run_sync(client).samples == preview.samples  # 맞춘 뒤에도 같은 사람을 알린다
 
 
 def test_preview_tells_why_the_sync_would_stop(client: TestClient, hr: FakeHr) -> None:
@@ -483,16 +484,17 @@ def test_preview_tells_why_the_sync_would_stop(client: TestClient, hr: FakeHr) -
     preview = run_preview(client)
 
     assert preview.would_abort == "employees_deactivate_cap: 2 of 5 active managed employees (cap 20%)"
-    assert preview.deactivate_login_ids == ["hr.t4", "hr.t5"]
+    assert preview.samples.deactivate_login_ids == ["hr.t4", "hr.t5"]
+    assert run_sync(client).samples == HrSyncSamples()  # 멈춘 회차는 아무도 바꾸지 않았다
 
 
 def test_preview_samples_are_capped(client: TestClient, hr: FakeHr, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service, "PREVIEW_SAMPLE_MAX", 2)
+    monkeypatch.setattr(service, "SAMPLE_MAX", 2)
     fill_feed(hr)
 
     preview = run_preview(client)
 
-    assert preview.counts.created == 5 and preview.create_login_ids == ["hr.t1", "hr.t2"]
+    assert preview.counts.created == 5 and preview.samples.create_login_ids == ["hr.t1", "hr.t2"]
 
 
 def test_sync_one_creates_the_person_once_a_day(client: TestClient, hr: FakeHr) -> None:

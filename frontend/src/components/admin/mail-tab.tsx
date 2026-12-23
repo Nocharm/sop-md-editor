@@ -1,80 +1,196 @@
-// 관리 · Mail 탭 — 메일 켜짐 · 꺼짐 한 줄(꺼졌으면 빠진 env 이름 · 쓸 수 없는 설정), 나에게 시험 메일, 최근 50통 표, 실패 · 건너뜀 줄 다시 보내기. 시험 메일 · 다시 보낸 줄은 그 줄이 끝날 때까지 몇 초마다 다시 읽는다.
+// 관리 · 메일 — 위에 사실 넷(메일 서버 · 최근 7일 · 실패 · 마지막), 아래에 최근 메일마다 한 줄(종류 · 받는 사람 · 문서 · 결과). 실패한 줄은 올렸을 때 다시 보낸다.
+// 첫 시도를 끝내지 않은 줄이 있는 동안만 몇 초마다 다시 읽는다. 받는 주소와 본문은 서버가 보내지 않는다.
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
+import { MiniBars } from "@/components/charts/mini-bars";
 import { Button } from "@/components/ui/button";
-import { findMailLabelKey } from "@/lib/admin-model";
+import { Icon } from "@/components/ui/icons";
+import { Tag } from "@/components/ui/tag";
+import { findMailLabelKey, getMailKindLook, getMailStateLook, isStillSending } from "@/lib/admin-model";
 import { describeApiError } from "@/lib/api";
-import { listMails, retryMail, sendTestMail, type MailRow } from "@/lib/api-admin";
-import { formatDateTime } from "@/lib/documents-model";
-import { useT, type Translate } from "@/lib/i18n";
+import { listMails, MAIL_LIST_LIMIT, retryMail, sendTestMail, type MailList, type MailRow } from "@/lib/api-admin";
+import { displayPersonNameForLang } from "@/lib/documents-model";
+import { useLang, useT, type Translate } from "@/lib/i18n";
+import { displayDepartmentForLang } from "@/lib/review-model";
 import { useIntervalWhile } from "@/lib/use-interval";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
-const MAIL_POLL_MS = 3000; // 보낸 줄이 sent · failed가 될 때까지 다시 읽는 간격
-const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
-const STATE_CLASS: Record<string, string> = {
-  sent: "text-status-published-ink",
-  failed: "text-danger",
-  skipped: "text-warn",
-};
+import { AreaHeader } from "./area-header";
+import { FactCard, FactGrid, OnTag, SettingsNotice, ShortTime } from "./facts";
+
+const MAIL_POLL_MS = 3000; // 보내는 중인 줄이 끝날 때까지 다시 읽는 간격
+const HEAD = "px-4 py-2 text-left text-xs font-semibold whitespace-nowrap text-ink-2";
+const CELL = "px-4 py-1.5 align-middle";
 
 /** 모르는 이름은 서버가 준 글자 그대로 */
-function labelOf(t: Translate, group: "kind" | "row" | "problem", value: string): string {
+function labelOf(t: Translate, group: "kind" | "row" | "problem", value: string, args?: Record<string, number>): string {
   const key = findMailLabelKey(group, value);
-  return key ? t(key) : value;
+  return key ? t(key, args) : value;
 }
 
-/** 첫 시도가 아직 끝나지 않은 줄 — 실패해 다시 시도를 기다리는 줄은 last_error가 있어 몇 분 뒤라 계속 다시 읽지 않는다 */
-function isStillSending(row: MailRow): boolean {
-  return row.state === "queued" && row.last_error === null;
+function MailFacts({ data }: { data: MailList }) {
+  const t = useT();
+  const { week } = data;
+  return (
+    <FactGrid>
+      <FactCard icon="link" tone={data.configured ? "ok" : "plain"} label={t("admin.mail.fact.server")}>
+        <span data-testid="mail-state" data-configured={String(data.configured)}>
+          <OnTag isOn={data.configured} />
+        </span>
+      </FactCard>
+      <FactCard icon="mail" label={t("admin.overview.week")}>
+        <span data-testid="mail-week">{t("admin.n.mails", { n: week.sent })}</span>
+        <MiniBars values={week.daily} label={t("admin.mail.daily", { values: week.daily.join(" · ") })} />
+      </FactCard>
+      <FactCard icon="close" tone={week.failed > 0 ? "bad" : "plain"} label={t("admin.mail.fact.failed")}>
+        <span data-testid="mail-failed" className={week.failed > 0 ? "text-danger" : ""}>
+          {week.failed}
+        </span>
+      </FactCard>
+      <FactCard icon="clock" label={t("admin.mail.fact.last")}>
+        <ShortTime at={week.last_sent_at} testId="mail-last" />
+      </FactCard>
+    </FactGrid>
+  );
+}
+
+function MailResult({ row, maxAttempts }: { row: MailRow; maxAttempts: number }) {
+  const t = useT();
+  const look = getMailStateLook(row);
+  const reasonKey = row.last_error === null ? null : findMailLabelKey("reason", row.last_error);
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <Tag tone={look.tone} icon={look.icon}>
+        {labelOf(t, "row", look.state, { n: row.attempts, max: maxAttempts })}
+      </Tag>
+      {row.last_error === null ? null : <span className={`text-xs text-ink-3 [overflow-wrap:anywhere] ${reasonKey ? "" : "font-mono"}`}>{reasonKey ? t(reasonKey) : row.last_error}</span>}
+    </span>
+  );
+}
+
+function MailDocument({ row }: { row: MailRow }) {
+  if (row.kind === "test") return <span className="text-ink-4">-</span>;
+  if (row.document === null) return <span className="[overflow-wrap:anywhere]">{row.about}</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <Link href={`/documents/${row.document.id}`} data-testid={`mail-document-${row.id}`} className="[overflow-wrap:anywhere] hover:underline">
+        {row.document.title}
+      </Link>
+      <Tag className="font-mono">{row.document.doc_no}</Tag>
+    </span>
+  );
+}
+
+interface MailRowsProps {
+  data: MailList;
+  canAct: boolean;
+  onRetry: (id: number) => void;
+}
+
+function MailRows({ data, canAct, onRetry }: MailRowsProps) {
+  const t = useT();
+  const [lang] = useLang();
+  return (
+    <div className="overflow-x-auto rounded-md border border-line bg-surface">
+      <table data-testid="mail-table" className="w-full text-sm">
+        <thead className="bg-sunken">
+          <tr>
+            {["kind", "to", "document", "state"].map((name) => (
+              <th key={name} scope="col" className={HEAD}>
+                {t(`admin.mail.col.${name}`)}
+              </th>
+            ))}
+            <th scope="col" className={HEAD}>
+              <span className="sr-only">{t("admin.mail.col.action")}</span>
+            </th>
+            <th scope="col" className={`${HEAD} text-right`}>{t("admin.mail.col.time")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.mails.map((row) => {
+            const kind = getMailKindLook(row.kind);
+            return (
+              <tr key={row.id} data-testid={`mail-row-${row.id}`} data-state={row.state} data-kind={row.kind} className="reveal-row h-10 border-t border-line hover:bg-hover">
+                <td className={CELL}>
+                  <Tag tone={kind.tone} icon={kind.icon}>
+                    {labelOf(t, "kind", row.kind)}
+                  </Tag>
+                </td>
+                <td className={`${CELL} whitespace-nowrap`}>
+                  <span className="font-semibold">{displayPersonNameForLang(row.to, lang)}</span>
+                  <span className="ml-1.5 text-xs text-ink-3">{displayDepartmentForLang(row.to, lang)}</span>
+                </td>
+                <td className={`${CELL} min-w-60`} title={row.subject}>
+                  <MailDocument row={row} />
+                </td>
+                <td className={`${CELL} min-w-40`}>
+                  <MailResult row={row} maxAttempts={data.max_attempts} />
+                </td>
+                <td className={`${CELL} text-right`}>
+                  {row.can_retry ? (
+                    <Button size="sm" data-testid={`mail-retry-${row.id}`} aria-label={t("admin.mail.retry-aria", { id: row.id })} disabled={!canAct} onClick={() => onRetry(row.id)} className="reveal">
+                      <Icon name="refresh" className="size-3.5" />
+                      {t("admin.mail.retry")}
+                    </Button>
+                  ) : null}
+                </td>
+                <td className={`${CELL} text-right whitespace-nowrap text-ink-2 tabular-nums`}>
+                  <ShortTime at={row.created_at} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 export function MailTab() {
   const t = useT();
   const mail = useKeptResource("admin-mail", () => listMails());
-  const [watchedId, setWatchedId] = useState<number | null>(null);
-  const [busy, setBusy] = useState<"test" | number | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
 
-  const data = mail.data;
-  const watched = watchedId === null ? null : (data?.mails.find((row) => row.id === watchedId) ?? null);
-  const isWaiting = watchedId !== null && (watched === null || isStillSending(watched)); // 줄이 목록에 아직 없는 동안도 기다린다
+  const { data } = mail;
+  const isWaiting = data !== null && data.configured && data.mails.some(isStillSending); // 꺼진 서버에 남은 줄은 아무도 보내지 않는다
   useIntervalWhile(isWaiting, MAIL_POLL_MS, () => {
     if (!mail.isFetching) mail.reload(); // 읽는 중에 다시 부르면 그 답을 버린다 — 3초보다 느린 답이 영영 안 보이지 않게
   });
 
-  async function handleTest() {
+  async function handleAction(run: () => Promise<unknown>) {
     setActionError(null);
-    setBusy("test");
+    setIsBusy(true);
     try {
-      setWatchedId((await sendTestMail()).id);
+      await run();
     } catch (caught) {
       setActionError(caught);
     }
-    setBusy(null);
-    mail.reload();
-  }
-
-  async function handleRetry(id: number) {
-    setActionError(null);
-    setBusy(id);
-    try {
-      await retryMail(id);
-      setWatchedId(id);
-    } catch (caught) {
-      setActionError(caught);
-    }
-    setBusy(null);
+    setIsBusy(false);
     mail.reload();
   }
 
   const shownError = actionError ?? mail.error;
-  const canAct = data?.configured === true && busy === null;
-
+  const canAct = data?.configured === true && !isBusy;
   return (
-    <div data-testid="admin-mail" className="flex flex-col gap-3">
+    <div data-testid="admin-mail" className="flex flex-col gap-4">
+      <AreaHeader
+        area="mail"
+        actions={
+          <>
+            <span role="status" className="text-sm text-ink-3">
+              {isWaiting ? <span data-testid="mail-waiting">{t("admin.mail.waiting")}</span> : null}
+            </span>
+            <Button data-testid="mail-test-run" disabled={!canAct} onClick={() => void handleAction(sendTestMail)}>
+              <Icon name="mail" />
+              {t("admin.mail.test-run")}
+            </Button>
+          </>
+        }
+      />
       {shownError ? (
         <p data-testid="mail-error" role="alert" className="text-danger">
           {describeApiError(shownError, t)}
@@ -83,81 +199,16 @@ export function MailTab() {
       {mail.isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
       {data ? (
         <>
-          <section data-testid="mail-status" className={TILE_CLASS}>
-            <p data-testid="mail-state" data-configured={String(data.configured)} className={`text-sm ${data.configured ? "text-ink-2" : "text-warn"}`}>
-              {t(data.configured ? "admin.mail.status.on" : "admin.mail.status.off")}
+          <MailFacts data={data} />
+          <SettingsNotice testId="mail" text={data.configured ? undefined : t("admin.mail.off")} missing={data.missing} problems={data.problems.map((code) => ({ code, text: labelOf(t, "problem", code) }))} />
+          {data.mails.length === 0 ? (
+            <p data-testid="mail-empty" className="rounded-md border border-line px-4 py-10 text-center text-ink-2">
+              {t("admin.mail.empty")}
             </p>
-            {data.missing.length > 0 ? (
-              <p data-testid="mail-missing" className="font-mono text-xs break-words text-ink-2">
-                {t("admin.mail.missing", { names: data.missing.join(", ") })}
-              </p>
-            ) : null}
-            {data.problems.length > 0 ? (
-              <ul className="flex flex-col gap-0.5 text-sm text-warn">
-                {data.problems.map((code) => (
-                  <li key={code} data-testid={`mail-problem-${code}`}>
-                    {labelOf(t, "problem", code)}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button data-testid="mail-test-run" disabled={!canAct} onClick={handleTest}>
-                {t("admin.mail.test-run")}
-              </Button>
-              <span role="status" className="text-xs text-ink-3">
-                {isWaiting ? <span data-testid="mail-waiting">{t("admin.mail.waiting")}</span> : null}
-              </span>
-            </div>
-          </section>
-
-          <section className={TILE_CLASS}>
-            <h3 className="text-sm font-semibold">{t("admin.mail.recent-title")}</h3>
-            {data.mails.length === 0 ? (
-              <p data-testid="mail-empty" className="text-ink-3">
-                {t("admin.mail.empty")}
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table data-testid="mail-table" className="w-full text-left text-sm">
-                  <thead className="text-xs whitespace-nowrap text-ink-3">
-                    <tr>
-                      <th className="py-1 pr-3 font-medium">{t("admin.mail.col.kind")}</th>
-                      <th className="py-1 pr-3 font-medium">{t("admin.mail.col.to")}</th>
-                      <th className="py-1 pr-3 font-medium">{t("admin.mail.col.subject")}</th>
-                      <th className="py-1 pr-3 font-medium">{t("admin.mail.col.state")}</th>
-                      <th className="py-1 pr-3 font-medium">{t("admin.mail.col.attempts")}</th>
-                      <th className="py-1 pr-3 font-medium">{t("admin.mail.col.time")}</th>
-                      <th className="py-1 pr-3 font-medium">{t("admin.mail.col.reason")}</th>
-                      <th className="py-1">
-                        <span className="sr-only">{t("admin.mail.col.action")}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {data.mails.map((row) => (
-                      <tr key={row.id} data-testid={`mail-row-${row.id}`} data-state={row.state} data-kind={row.kind} className="align-top">
-                        <td className="py-1.5 pr-3 whitespace-nowrap">{labelOf(t, "kind", row.kind)}</td>
-                        <td className="min-w-36 py-1.5 pr-3 font-mono text-xs [overflow-wrap:anywhere]">{row.to_login}</td>
-                        <td className="min-w-40 py-1.5 pr-3 [overflow-wrap:anywhere]">{row.subject}</td>
-                        <td className={`py-1.5 pr-3 whitespace-nowrap ${STATE_CLASS[row.state] ?? "text-ink-2"}`}>{labelOf(t, "row", row.state)}</td>
-                        <td className="py-1.5 pr-3 tabular-nums">{row.attempts}</td>
-                        <td className="py-1.5 pr-3 text-xs whitespace-nowrap text-ink-2">{formatDateTime(row.created_at)}</td>
-                        <td className="min-w-32 py-1.5 pr-3 text-xs text-ink-3 [overflow-wrap:anywhere]">{row.last_error}</td>
-                        <td className="py-1.5">
-                          {row.can_retry ? (
-                            <Button data-testid={`mail-retry-${row.id}`} size="sm" aria-label={t("admin.mail.retry-aria", { id: row.id })} disabled={!canAct} onClick={() => void handleRetry(row.id)}>
-                              {t("admin.mail.retry")}
-                            </Button>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          ) : (
+            <MailRows data={data} canAct={canAct} onRetry={(id) => void handleAction(() => retryMail(id))} />
+          )}
+          {data.mails.length >= MAIL_LIST_LIMIT ? <p className="text-xs text-ink-3">{t("admin.mail.limit", { n: data.mails.length })}</p> : null}
         </>
       ) : null}
     </div>

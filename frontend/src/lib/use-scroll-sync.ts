@@ -1,11 +1,13 @@
 // 원문 ↔ 미리보기 굴림 따라가기 — 한쪽을 굴리면 다른 쪽을 같은 원문 줄로, 따라 굴린 쪽의 메아리 굴림은 잠깐 듣지 않는다.
 // 맨 윗줄만 맞추면 사이에 큰 그림이 있을 때 쓰고 있는 문단이 미리보기 아래로 밀려난다 — 커서를 옮기거나 글을 고친 뒤와 미리보기가 새로 그려진 뒤에는 커서가 든 글이 보이는지까지 본다.
+// 커서를 따라가는 것은 사람이 끌 수 있다(설정, S30) — 그래도 굴림은 함께 가고, 누른 곳으로 가는 것(미리보기의 링크 · 검사 항목 · 원본의 문단)은 청한 것이라 보인다.
 // 굴림 · 창 크기 · 커서 듣기와 rAF는 이 파일에만 둔다(ESLint).
-import { Compartment, StateEffect } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { Compartment, StateEffect, Transaction } from "@codemirror/state";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { useEffect } from "react";
 
 import { findPreviewTop, findRevealTop, findSourceLine, normalizeAnchors, type LineAnchor } from "./scroll-sync-model";
+import type { TextSize } from "./text-size";
 
 type Side = "source" | "preview";
 
@@ -53,7 +55,12 @@ function readCursor(view: EditorView): { line: number; top: number } | null {
   return { line: line.number - 1 + (line.length > 0 ? (head - line.from) / (line.length + 1) : 0), top };
 }
 
-function startScrollSync(view: EditorView, root: HTMLElement): () => void {
+/** 앱이 옮긴 커서인가 — 사람이 글쇠 · 마우스로 옮기거나 친 것에는 CodeMirror가 userEvent를 적는다 */
+function isAskedJump(update: ViewUpdate): boolean {
+  return update.transactions.every((transaction) => transaction.annotation(Transaction.userEvent) === undefined);
+}
+
+function startScrollSync(view: EditorView, root: HTMLElement, isCursorFollowed: boolean): () => void {
   const scroller = view.scrollDOM;
   let anchors: LineAnchor[] | null = null; // 미리보기가 다시 그려지거나 크기가 바뀌면 다시 잰다
   let ignoredSide: Side | null = null;
@@ -104,7 +111,7 @@ function startScrollSync(view: EditorView, root: HTMLElement): () => void {
   // 새로 그린 미리보기를 원문에 맞춘다 — 다른 언어로 막 옮겨 왔을 때(미리보기는 맨 위에 있다)와 글을 고칠 때마다
   function align(): void {
     followTopLine();
-    revealCursor();
+    if (isCursorFollowed) revealCursor();
   }
 
   function handleSourceScroll(): void {
@@ -127,7 +134,7 @@ function startScrollSync(view: EditorView, root: HTMLElement): () => void {
   window.addEventListener("resize", clearAnchors);
   const listener = new Compartment();
   const watcher = EditorView.updateListener.of((update) => {
-    if (!update.selectionSet) return; // 친 글은 새 미리보기가 온 뒤 align이 맞춘다
+    if (!update.selectionSet || !(isCursorFollowed || isAskedJump(update))) return; // 친 글은 새 미리보기가 온 뒤 align이 맞춘다
     cursorMovedAt = performance.now();
     revealCursor();
   });
@@ -143,10 +150,15 @@ function startScrollSync(view: EditorView, root: HTMLElement): () => void {
   };
 }
 
-/** html이 바뀌면(미리보기를 다시 그리면) 잰 자리를 버리고 다시 맞춘다 */
-export function useScrollSync(view: EditorView | null, previewRoot: HTMLElement | null, html: string): void {
+interface ScrollSyncOptions {
+  isCursorFollowed: boolean;
+  textSize: TextSize; // 바뀌면 두 칸의 높이가 모두 달라진다
+}
+
+/** html이나 글자 크기가 바뀌면 잰 자리를 버리고 다시 맞춘다 */
+export function useScrollSync(view: EditorView | null, previewRoot: HTMLElement | null, html: string, { isCursorFollowed, textSize }: ScrollSyncOptions): void {
   useEffect(() => {
     if (!view || !previewRoot || !html) return;
-    return startScrollSync(view, previewRoot);
-  }, [view, previewRoot, html]);
+    return startScrollSync(view, previewRoot, isCursorFollowed);
+  }, [view, previewRoot, html, isCursorFollowed, textSize]);
 }

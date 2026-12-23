@@ -65,7 +65,7 @@ describe("UsageTab numbers", () => {
     stub();
     await renderUi(<UsageTab />);
     expect(readTestId("usage-tile-people")).toContain("23");
-    expect(["people", "documents", "confirmed"].map((name) => [readTestId(`usage-change-${name}`)?.split(" ")[0], findTestId(`usage-change-${name}`).dataset.tone])).toEqual([["+5", "ok"], ["0", "off"], ["-2", "plain"]]);
+    expect(["people", "documents", "confirmed"].map((name) => [readTestId(`usage-change-${name}`)?.split(" ")[0], findTestId(`usage-change-${name}`).dataset.tone])).toEqual([["+5", "ok"], ["±0", "off"], ["-2", "plain"]]);
     expect(readTestId("usage-change-people")).toContain("Previous 30 days: 18");
     expect(hasTestId("usage-change-pdfs")).toBe(false);
     expect(findTestId("usage-tile-people").querySelector("svg[role=img]")?.getAttribute("aria-label")).toBe("Over 7 days, every 3 days: 4 · 9 · 12");

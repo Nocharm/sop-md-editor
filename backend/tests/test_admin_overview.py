@@ -13,13 +13,14 @@ from sqlalchemy import delete
 
 from app import clock
 from app.backups import ALIVE_FILE, JOB_DB_BACKUP
+from app.ai.models import AiCall
 from app.batch_runs import record_batch_run
 from app.db import SessionLocal
 from app.mail.models import MailOutbox
-from app.models import BatchJobRun
+from app.models import BatchJobRun, HrSyncRun
 from app.settings import settings
 from tests.documents import as_user, run_async
-from tests.equis import FakeEquis, make_document, make_effective, make_number
+from tests.equis import FakeEquis, make_document, make_effective, make_number, make_raw
 from tests.equis.conftest import equis, equis_off, webhook  # noqa: F401 -- 고정물
 from tests.media import post_icon
 from tests.usage import FakeClock, add_use
@@ -32,7 +33,7 @@ ADMIN = as_user("dev.admin")
 def clean_rows(client: TestClient, sysadmin: None) -> Iterator[None]:
     async def wipe() -> None:
         async with SessionLocal() as session:
-            for table in (BatchJobRun, MailOutbox):
+            for table in (AiCall, BatchJobRun, HrSyncRun, MailOutbox):
                 await session.execute(delete(table))
             await session.commit()
 
@@ -80,9 +81,21 @@ def test_a_provisional_icon_waits_for_a_decision(client: TestClient) -> None:
     before = read_overview(client)["icons"]  # 같은 작업자의 DB에 앞 시험의 아이콘이 남아 있을 수 있다
     assert post_icon(client, "overview-gloves").status_code == 201
     waiting = read_overview(client)["icons"]
-    assert waiting == {"state": "attention", "provisional": before["provisional"] + 1, "official": before["official"]}
+    assert (waiting["state"], waiting["provisional"], waiting["official"]) == ("attention", before["provisional"] + 1, before["official"])
     assert client.post("/api/admin/icons/overview-gloves/promote", headers=ADMIN).status_code == 200
-    assert read_overview(client)["icons"] == {**before, "official": before["official"] + 1}
+    decided = read_overview(client)["icons"]
+    assert (decided["state"], decided["provisional"], decided["official"]) == (before["state"], before["provisional"], before["official"] + 1)
+
+
+def test_the_icons_shown_start_with_those_that_wait(client: TestClient) -> None:
+    for key in ("0-overview-a", "0-overview-b", "0-overview-c", "0-overview-old"):
+        assert post_icon(client, key, lang_names=("이름", "Name")).status_code == 201
+    for path, body in (("0-overview-a/promote", None), ("0-overview-old/merge", {"into": "0-overview-a"})):
+        assert client.post(f"/api/admin/icons/{path}", json=body, headers=ADMIN).status_code == 200
+    samples = read_overview(client)["icons"]["samples"]
+    assert len(samples) <= 5 and [each["key"] for each in samples][:2] == ["0-overview-b", "0-overview-c"]
+    assert samples[0] == {"key": "0-overview-b", "name_ko": "이름", "name_en": "Name", "status": "provisional"}
+    assert "merged" not in {each["status"] for each in samples}
 
 
 @pytest.mark.parametrize(("alive_age", "dump_age", "is_failed", "expected"), [(0, 3600, False, ("ok", None)), (600, 3600, False, ("attention", "stale")), (0, 40 * 3600, False, ("attention", "old")), (0, 3600, True, ("attention", "failed")), (None, 3600, False, ("off", None))])  # fmt: skip
@@ -106,6 +119,7 @@ def test_backups_are_looked_at_when_one_was_missed(
         run_async(client, fail)
     backups = read_overview(client)["backups"]
     assert ((backups["state"], backups["reason"]), backups["last_size"]) == (expected, 10)
+    assert backups["days"] == client.get("/api/admin/backups", headers=ADMIN).json()["days"] and len(backups["days"]) == 14
 
 
 def test_mail_counts_the_last_week_and_points_to_failures(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,17 +129,42 @@ def test_mail_counts_the_last_week_and_points_to_failures(client: TestClient, mo
         return MailOutbox(kind="test", to_login="qa.member", subject="s", body="b", state=state, created_at=clock.now() - timedelta(days=days_ago))
 
     run_async(client, lambda: _add(make_mail("sent"), make_mail("sent", 6), make_mail("failed", 9)))
-    assert read_overview(client)["mail"] == {"state": "ok", "sent": 2, "failed": 0}
+    assert read_overview(client)["mail"] == {"state": "ok", "sent": 2, "failed": 0, "daily": [1, 0, 0, 0, 0, 0, 1]}
     run_async(client, lambda: _add(make_mail("failed")))
-    assert read_overview(client)["mail"] == {"state": "attention", "sent": 2, "failed": 1}
+    assert read_overview(client)["mail"] == {"state": "attention", "sent": 2, "failed": 1, "daily": [1, 0, 0, 0, 0, 0, 1]}
+
+
+def test_the_directory_tells_what_the_last_applied_sync_changed(client: TestClient) -> None:
+    before = read_overview(client)["directory"]
+    status = client.get("/api/admin/hr-sync", headers=ADMIN).json()
+    assert (before["changes"], before["employees"], before["departments"]) == (None, status["employees"], status["departments"])
+    run_async(client, lambda: _add(HrSyncRun(trigger="schedule", outcome="success", created=3, reactivated=1, updated=5, deactivated=2), HrSyncRun(trigger="manual", outcome="failure", detail="employees_empty")))
+    assert read_overview(client)["directory"]["changes"] == {"added": 4, "updated": 5, "left": 2}  # 멈춘 회차는 아무것도 바꾸지 않았다
+
+
+def test_translation_shows_the_model_that_answered_last(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in (("ai_enabled", True), ("ai_endpoints", '[{"name": "one", "base_url": "http://127.0.0.1:1/v1", "model": "model-a"}, {"name": "two", "base_url": "http://127.0.0.1:2/v1", "model": "model-b"}]')):
+        monkeypatch.setattr(settings, name, value)
+
+    def make_call(model: str, code: str, ms: int, days_ago: int) -> AiCall:
+        return AiCall(login_id="a", feature="draft", model=model, code=code, duration_ms=ms, created_at=clock.now() - timedelta(days=days_ago))
+
+    untouched = read_overview(client)["ai"]
+    assert (untouched["state"], untouched["model"], untouched["median_ms"], untouched["daily"]) == ("ok", "model-a", None, [0] * 7)
+    run_async(client, lambda: _add(make_call("model-a", "ok", 100, 2), make_call("model-b", "ok", 400, 1), make_call("model-a", "timeout", 9000, 1)))
+    shown = read_overview(client)["ai"]
+    assert (shown["model"], shown["median_ms"], shown["daily"], shown["calls"]) == ("model-b", 400, [0, 0, 0, 0, 1, 2, 0], 3)
 
 
 def test_equis_is_looked_at_while_its_last_answer_is_a_failure(client: TestClient, equis: FakeEquis) -> None:  # noqa: F811 -- 고정물
     number = make_number()
     make_document(client, number)
-    equis.rows = [make_effective(number)]
+    before = read_overview(client)["equis"]
+    equis.rows = [make_effective(number), make_raw(number, "5.0", "In Review")]
     assert client.get("/api/equis/lookup", params={"number": number, "fresh": "true"}, headers=ADMIN).json()["state"] == "found"
-    assert (read_overview(client)["equis"]["state"], read_overview(client)["equis"]["reason"]) == ("ok", None)
+    found = read_overview(client)["equis"]
+    assert (found["state"], found["reason"]) == ("ok", None)
+    assert [found[name] - before[name] for name in ("current", "in_progress", "not_found")] == [1, 1, 0]
     equis.error = ConnectionRefusedError()
     client.get("/api/equis/lookup", params={"number": number, "fresh": "true"}, headers=ADMIN)
     assert (read_overview(client)["equis"]["state"], read_overview(client)["equis"]["reason"]) == ("attention", "failed")

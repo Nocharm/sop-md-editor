@@ -53,7 +53,7 @@ FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POST
 
 권한은 `APP_SYSADMINS`(시스템 관리자)뿐이다. 화면은 Admin → Backups이다(상태 · 덤프 목록 · 받기 · Back up now).
 
-- `GET /api/admin/backups` — `{state, files, pending, failed}`. state는 `off`(`APP_BACKUP_DIR` 비어 있음 — 로컬 기본) · `no_sidecar`(`.alive-sop-md-editor` 없음 — 개발 스택 · 로컬) · `stale`(`.alive-sop-md-editor`가 2분 넘게 그대로) · `ready`. files는 정해진 이름 꼴의 덤프만 최신순(`pre-restore-*` · `.tmp`는 목록 · 받기 모두 밖).
+- `GET /api/admin/backups` — `{state, files, days, next_at, pending, failed}`. days는 최근 14일에 덤프가 있었는지(made · missing · none — 첫 덤프보다 앞선 날과 아직 뜰 수 있는 오늘은 none), next_at은 자동으로 다음에 뜰 때(state가 `ready`일 때만). state는 `off`(`APP_BACKUP_DIR` 비어 있음 — 로컬 기본) · `no_sidecar`(`.alive-sop-md-editor` 없음 — 개발 스택 · 로컬) · `stale`(`.alive-sop-md-editor`가 2분 넘게 그대로) · `ready`. files는 정해진 이름 꼴의 덤프만 최신순(`pre-restore-*` · `.tmp`는 목록 · 받기 모두 밖).
 - `POST /api/admin/backups/run` — **Back up now**. state가 `ready`일 때만(아니면 409 `backup_unavailable`) `batch_job_runs`에 `('db_backup', 'requested', 요청자)` 줄을 쓴다. 사이드카가 5초마다 그 줄을 `running`으로 바꾸며 집어 덤프하고 끝나면 지운다. 두 번 눌러도 줄은 하나다. 같은 이름 꼴이라 **보존 일수 뒤 함께 지워진다** — 오래 둘 덤프는 받아 둔다.
 - `GET /api/admin/backups/{name}` — 덤프 받기. 이름 꼴(`sop-md-editor_YYYYMMDD-HHMMSS.dump`)이 아니면 404(경로를 못 벗어난다).
 - `GET /api/admin/batch-runs` — 작업별 최근 성공 · 실패(요청 · 뜨는 중 줄은 뺀다).

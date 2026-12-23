@@ -10,6 +10,8 @@
 
   --radius: 4px; /* 단추 · 입력 · 칩 · 상자 · 창 모두(설계 V9) — rounded-full만 예외 */
 
+  --text-scale: 1; /* 글자 크기(설계 §15 S30) — 쓰는 칸과 미리보기의 글자 · 들여쓰기에만 곱한다 */
+
   --bg: #ffffff;
   --surface: #ffffff;
   --sunken: #f7f7f8; /* 미리보기 바탕 · 코드 · 입력 칸 안 */
@@ -64,6 +66,15 @@
   --status-published-bg: #e8f5ee;
   --status-published-ink: #166534;
   --status-published-line: #b9e1c8;
+}
+
+/* 글자 크기 — <html data-text-size="…">로 고른다. 쓰는 칸의 글자가 13px · 15px · 17px이 된다 */
+[data-text-size="small"] {
+  --text-scale: 0.867;
+}
+
+[data-text-size="large"] {
+  --text-scale: 1.133;
 }
 
 /* 포인트 색 견본 여섯(설계 6.2) — <html data-accent="…">로 고른다. :root는 남보라(기본) */

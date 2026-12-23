@@ -5,14 +5,17 @@ import logging
 import random
 import threading
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import clock, main
 from app.ai import client as ai_client
 from app.ai.client import AiCallError
-from app.ai import llm
+from app.ai import llm, usage
+from app.ai.models import AiCall
+from app.db import SessionLocal
 from app.settings import settings
 from scripts.fake_ai_server import build_server
 from tests.documents import as_user, run_async
@@ -53,7 +56,7 @@ def test_non_admins_get_403_on_both_routes(client: TestClient, sysadmin: None) -
 def test_the_status_while_off_is_empty_not_an_error(client: TestClient, sysadmin: None) -> None:
     data = client.get("/api/admin/ai", headers=ADMIN).json()
 
-    assert data == {"is_on": False, "problems": [], "models": [], "days": 30, "uses": []}
+    assert data == {"is_on": False, "is_private_only": True, "problems": [], "models": [], "days": 30, "uses": []}
 
 
 def test_the_test_button_while_off_says_off(client: TestClient, sysadmin: None) -> None:
@@ -91,7 +94,8 @@ def test_a_good_test_reports_ok_and_the_status_then_shows_the_model_and_usage(cl
     assert (tested["ok"], tested["code"], tested["model"]) == (True, "ok", "fake") and isinstance(tested["latency_ms"], int)
     assert status["is_on"] is True and status["problems"] == [] and status["days"] == 30
     [model] = status["models"]
-    assert (model["name"], model["last_failed_at"], model["last_code"]) == ("fake", None, None) and model["last_ok_at"] is not None
+    assert (model["name"], model["state"], model["last_failed_at"], model["last_code"]) == ("fake", "ok", None, None) and model["last_ok_at"] is not None
+    assert model["median_ms"] == run_async(client, read_calls)[0].duration_ms
     [use] = status["uses"]
     assert (use["feature"], use["calls"], use["items"], use["failed"]) == ("test", 1, 1, {}) and use["tokens"] > 0 and use["median_ms"] is not None
     assert [(row.feature, row.login_id, row.code) for row in run_async(client, read_calls)] == [("test", "dev.admin", "ok")]
@@ -116,8 +120,32 @@ def test_a_down_model_shows_the_failure_code_once_without_retrying(client: TestC
 
     assert (tested["ok"], tested["code"]) == (False, "refused")
     [model] = status["models"]
-    assert (model["last_ok_at"], model["last_code"]) == (None, "server_error") and model["last_failed_at"] is not None
+    assert (model["state"], model["last_ok_at"], model["median_ms"], model["last_code"]) == ("failed", None, None, "server_error") and model["last_failed_at"] is not None
     assert status["uses"][0]["failed"] == {"server_error": 1}
+
+
+def test_a_model_is_judged_by_its_latest_result_and_timed_by_its_answers(client: TestClient, sysadmin: None, fake_ai: Callable[[str], object], monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_ai("normal")
+    monkeypatch.setattr(settings, "ai_allow_public_address", True)
+
+    def read_status() -> tuple[bool, dict]:
+        status = client.get("/api/admin/ai", headers=ADMIN).json()
+        return status["is_private_only"], status["models"][0]
+
+    async def add(*calls: tuple[str, int, int]) -> None:
+        async with SessionLocal() as session:
+            session.add_all(AiCall(login_id="a", feature="draft", model="fake", code=code, duration_ms=ms, created_at=clock.now() - timedelta(days=days)) for code, ms, days in calls)
+            await session.commit()
+
+    is_private_only, unused = read_status()
+    run_async(client, lambda: add(("ok", 200, 3), ("ok", 400, 2), ("ok", 9000, 1), ("ok", 5, 40), ("timeout", 60000, 0)))  # 40일 앞의 것은 세지 않는다
+    _, failed = read_status()
+    run_async(client, lambda: add(("ok", 400, 0)))
+    _, answered = read_status()
+
+    assert (is_private_only, unused["state"], unused["median_ms"]) == (False, "unused", None)
+    assert [(model["state"], model["median_ms"], model["last_code"]) for model in (failed, answered)] == [("failed", 400, "timeout"), ("ok", 400, "timeout")]
+    assert run_async(client, lambda: usage.read_daily_calls(7)) == [0, 0, 0, 1, 1, 1, 2]
 
 
 def test_a_slow_model_times_out(client: TestClient, sysadmin: None, fake_ai: Callable[[str], object], monkeypatch: pytest.MonkeyPatch) -> None:

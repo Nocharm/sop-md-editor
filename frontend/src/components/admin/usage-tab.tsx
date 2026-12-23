@@ -8,7 +8,6 @@ import { BarList } from "@/components/charts/bar-list";
 import { ChartCard } from "@/components/charts/chart-card";
 import { ColumnChart } from "@/components/charts/column-chart";
 import { Sparkline } from "@/components/charts/sparkline";
-import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icons";
 import { Segmented } from "@/components/ui/segmented";
@@ -24,6 +23,7 @@ import { buildDayColumns, describeDay, displayDepartment, formatChange, getChang
 import { useApiResource } from "@/lib/use-api-resource";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
+import { AreaHeader } from "./area-header";
 import { UsagePersons } from "./usage-persons";
 
 const PERIODS: readonly UsageDays[] = [7, 30, 90];
@@ -227,10 +227,8 @@ export function UsageTab() {
 
   return (
     <div data-testid="admin-usage" className="flex flex-col gap-4">
-      <PageHeader
-        testId="admin-header"
-        crumbs={[{ label: t("admin.title"), href: "/admin", testId: "admin-back" }, { label: t("admin.tab.usage") }]}
-        title={t("admin.tab.usage")}
+      <AreaHeader
+        area="usage"
         actions={
           <>
             <Segmented
