@@ -2323,8 +2323,8 @@ async function waitPaperMarked(page) {
 // the PDF of the original: attached in the pane, drawn, followed and pressed like the Word view — then compared large beside the preview
 async function checkPaperOfOriginal(page, other) {
   const source = byId(page, "editor-source").locator(".cm-line");
-  await byId(page, "original-view-print").click();
-  await byId(page, "print-dropzone").waitFor();
+  assert(await byId(page, "editor-side-print").isDisabled(), "the PDF tab can be pressed without a PDF");
+  await byId(page, "print-choose").waitFor();
   await byId(page, "print-file-input").setInputFiles(join(IMPORT_SAMPLE_DIR, IMPORT_FILES.print));
   await waitPaperDrawn(page, 1);
   await waitAttribute(page, "print-pane", "data-traced", "true", SAVE_TIMEOUT_MS);
@@ -2359,7 +2359,7 @@ async function checkPaperOfOriginal(page, other) {
   await byId(page, "original-compare").click();
   await byId(page, "editor-source").locator(".cm-content").waitFor({ state: "visible" });
   assert(!(await byId(page, "insert-heading").isDisabled()) && (await page.locator("[data-compared]").count()) === 0, "the editor did not come back as it was");
-  await byId(page, "original-view-word").click();
+  await byId(page, "editor-side-word").click();
   await byId(page, "original-frame").waitFor({ state: "visible" });
 }
 
@@ -2371,7 +2371,7 @@ async function step25WordOriginal() {
   await page.goto(BASE_URL + "/documents/" + wordImport.docId + "/revisions/" + wordImport.revId + "?lang=ko");
   await byId(page, "editor-source").waitFor();
   await byId(page, "imported-chip").waitFor();
-  await byId(page, "editor-side-original").click();
+  await byId(page, "editor-side-word").click();
   await byId(page, "original-frame").waitFor();
   await waitAttribute(page, "original-pane", "aria-busy", "false");
 

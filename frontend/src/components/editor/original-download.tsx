@@ -4,6 +4,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 import { describeApiError } from "@/lib/api";
 import { fetchOriginalFile } from "@/lib/api-original";
 import { useT } from "@/lib/i18n";
@@ -39,8 +40,8 @@ export function OriginalDownload({ importId }: OriginalDownloadProps) {
           {t("original.download-failed", { reason: describeApiError(failure, t) })}
         </span>
       ) : null}
-      <Button size="sm" data-testid="original-download" disabled={isBusy} aria-busy={isBusy} onClick={() => void handleClick()}>
-        {t(isBusy ? "original.download-busy" : "original.download")}
+      <Button size="sm" variant="ghost" className="px-1.5!" data-testid="original-download" disabled={isBusy} aria-busy={isBusy} aria-label={t("original.download")} title={t(isBusy ? "original.download-busy" : "original.download")} onClick={() => void handleClick()}>
+        <Icon name="download" />
       </Button>
     </>
   );

@@ -708,14 +708,14 @@ async function tourCompare() {
   const page = await openAs(AUTHOR);
   await openEditor(page, story.revId, "en"); // 대조는 두 언어를 다 연 사람만 끝낸다
   await openEditor(page);
-  await byId(page, "editor-side-original").click();
+  await byId(page, "editor-side-print").click();
   await waitAttribute(page, "print-pane", "data-traced", "true"); // 출력물에서 문단의 자리를 다 찾았다
   await putCursor(page, "### 필터 설치", "Home");
   await showLine(page, "### 장비 상태 확인", 60);
   const onPaper = byId(page, "print-mark").first();
   await onPaper.waitFor();
   await page.waitForTimeout(1200); // 종이가 커서를 따라간다
-  await shoot(page, "compare", { marks: [byId(page, "editor-side-original"), findLine(page, "### 필터 설치"), onPaper], part: [byId(page, "editor-side-original"), byId(page, "editor-source"), byId(page, "print-pane")] });
+  await shoot(page, "compare", { marks: [byId(page, "editor-side-print"), findLine(page, "### 필터 설치"), onPaper], part: [byId(page, "editor-side-print"), byId(page, "editor-source"), byId(page, "print-pane")] });
   // 크게 대조 — 출력물과 미리보기를 화면 폭 전체로
   await byId(page, "original-compare").click();
   await byId(page, "preview-pane").getByText("필터 설치").first().waitFor();
@@ -723,7 +723,7 @@ async function tourCompare() {
   await shoot(page, "compare-large", { marks: [byId(page, "original-compare"), onPaper, byId(page, "preview-pane").getByText("필터 설치").first()], part: [byId(page, "original-compare"), byId(page, "print-pane"), byId(page, "preview-pane")] });
   await byId(page, "original-compare").click();
   // 출력물이 없을 때의 Word 보기
-  await byId(page, "original-view-word").click();
+  await byId(page, "editor-side-word").click();
   await byId(page, "original-frame").waitFor();
   await waitAttribute(page, "original-pane", "aria-busy", "false");
   await putCursor(page, "### 필터 설치", "End");
@@ -731,8 +731,8 @@ async function tourCompare() {
   const picked = page.frameLocator('[data-testid="original-frame"]').locator(".original-picked").first();
   await picked.waitFor();
   await page.waitForTimeout(1200);
-  await shoot(page, "compare-word", { marks: [byId(page, "original-view-word"), picked], part: [byId(page, "editor-side-original"), byId(page, "original-frame")] });
-  await byId(page, "original-view-print").click();
+  await shoot(page, "compare-word", { marks: [byId(page, "editor-side-word"), picked], part: [byId(page, "editor-side-word"), byId(page, "original-frame")] });
+  await byId(page, "editor-side-print").click();
   await byId(page, "import-check-toggle").click();
   await byId(page, "import-check-list").waitFor();
   const items = page.locator('[data-testid^="import-check-mark-"]');
