@@ -11,6 +11,7 @@ paths:
 
 - **문서 정보만 읽는다** — 문서 내용은 가져오지 않고 EQUIS에 쓰지 않는다. 옛 번호(Legacy)를 따라가지 않는다(sop-archivist v1은 따라갔다 — 여기서는 작성자가 지금 번호를 적는다).
 - **화면은 받아 둔 줄만 읽는다.** 묻는 길은 `service.lookup_now` 하나이고(고리 · 조회 API · 관리자 시험이 함께 쓴다) 문서의 저장 · 확정 · 발행 · 목록은 `load_lookups`(질의 하나)만 부른다. 이 길에 웹훅을 부르는 것을 더하지 않는다.
+- 관리 화면의 수(`service.read_status`)에서 current · in_progress · retired는 found를 다시 가른 것이고, 현행이 있으면서 다음 버전이 올라가는 번호는 둘 다에 든다.
 - **판정은 `rules.py` 한 곳**(순수): 물을 수 있는 번호 `read_number`, 현행 · 다음 · 폐기 `build_facts`, Rev. 대조 `is_same_version` · `match_rev`. 다시 물을 때는 `refresh.is_due`, 켜짐은 `Settings.is_equis_configured`.
 - 실제 표의 함정 — sop-archivist가 표를 보고 적어 둔 것이라 시험의 합성 행과 가짜 서버도 이 모양이다:
   - 표는 EQUIS가 아니라 데이터 창고(EDW)의 사본이라 EQUIS보다 늦다. 다시 묻는 간격을 줄여도 더 새것이 오지 않는다.

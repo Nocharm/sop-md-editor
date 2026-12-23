@@ -14,6 +14,8 @@ from app.review.mail_texts import (
     build_due_mail,
     build_request_mail,
     flatten,
+    read_label_number,
+    read_subject_label,
 )
 
 DOC = DocInfo("칭량 SOP", "SOP-QA-001", "4")
@@ -72,6 +74,25 @@ def test_the_doc_label_drops_what_is_empty() -> None:
     assert build_doc_label(DocInfo("칭량 SOP", None, "Rev. 4")) == "칭량 SOP (Rev. 4)"  # 이미 Rev.로 시작하면 다시 붙이지 않는다
     assert build_doc_label(DocInfo("", "SOP-1", "2")) == "(제목 없음) (SOP-1 Rev. 2)"
     assert build_request_mail(doc=DocInfo("칭량 SOP"), asker=ASKER, due_on=date(2026, 12, 30), message="", link=None).subject == "[SOP] 검토 요청 · Review request: 칭량 SOP · 12-30"
+
+
+def test_every_subject_can_be_read_back_to_its_document() -> None:
+    """메일 줄에는 문서가 적혀 있지 않아 관리 화면이 제목에서 읽는다 — 짓는 꼴을 바꾸면 여기서 드러난다."""
+    due_on = date(2026, 12, 30)
+    for title, doc_no, rev, number in (("칭량: 원료 (고체)", "SOP-REV-001", "4", "SOP-REV-001"), ("칭량 SOP", "SOP-QA-001", None, "SOP-QA-001"), ("칭량 SOP", None, "Rev. 4", None), ("칭량 SOP", None, None, None)):
+        doc = DocInfo(title, doc_no, rev)
+        digest = build_digest_mail([DigestDoc(doc, LINK, [make_line("new", "이서준", body="봐 주세요")])])
+        mails = [
+            build_request_mail(doc=doc, asker=ASKER, due_on=due_on, message="", link=None),
+            *(build_due_mail(doc=doc, due_on=due_on, is_due_today=today, link=None, is_changed=changed) for today in (True, False) for changed in (True, False)),
+            digest,
+        ]
+        labels = {read_subject_label(mail.subject) for mail in mails}
+        assert labels == {build_doc_label(doc)}
+        assert {read_label_number(label) for label in labels} == {number}
+    several = build_digest_mail([DigestDoc(DOC, LINK, [make_line("new", "이서준")]), DigestDoc(DocInfo("다른 문서"), LINK, [make_line("reply", "이서준")])])
+    assert read_subject_label(several.subject) == "문서 2개 · 2 documents" and read_label_number("문서 2개 · 2 documents") is None
+    assert read_subject_label("[SOP MD Editor] 메일 테스트 / Mail test") == "[SOP MD Editor] 메일 테스트 / Mail test"  # 문서 이야기가 아닌 제목은 그대로
 
 
 def test_a_subject_loses_line_breaks_and_control_characters() -> None:

@@ -1,21 +1,27 @@
 """아이콘 사전 서비스 — 올리기(provisional) · official로 올리기 · 합치기 · 방언이 읽는 IconView · Word 속 그림 파일로 찾기(D62)."""
 
+import asyncio
 import hashlib
 import re
-from collections.abc import Mapping
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.dialect import ICON_KEY_PATTERN
+from app.dialect.inline_icons import ICON_RE
 from app.dialect.types import IconView
+from app.documents.models import Revision, RevisionSource
 from app.errors import raise_rule
 from app.media.images import ICON_TYPES, MAX_ICON_BYTES, ensure_printable_image, sniff_image
 from app.media.models import Icon, IconAlias
+
+SCANNED_AT_ONCE = 20  # 한 번에 읽는 원문 — 늘리면 그만큼의 글이 한꺼번에 메모리에 선다
 
 
 async def load_icon(session: AsyncSession, key: str) -> Icon:
@@ -27,6 +33,43 @@ async def load_icon(session: AsyncSession, key: str) -> Icon:
 
 async def list_icons(session: AsyncSession) -> list[Icon]:
     return list((await session.execute(select(Icon).order_by(Icon.key))).scalars())
+
+
+@dataclass(frozen=True)
+class IconSample:
+    key: str
+    name_ko: str
+    name_en: str
+    status: str
+
+
+async def list_icon_samples(session: AsyncSession, limit: int) -> list[IconSample]:
+    """사전의 앞 몇 개, 정하기를 기다리는 임시 아이콘부터 — 그림 바이트 없이 읽는다. 합쳐진 것은 뺀다."""
+    query = select(Icon.key, Icon.name_ko, Icon.name_en, Icon.status).where(Icon.status != "merged").order_by(Icon.status != "provisional", Icon.key).limit(limit)
+    return [IconSample(*row) for row in (await session.execute(query)).tuples()]
+
+
+async def count_icon_documents(session: AsyncSession) -> dict[str, int]:
+    """아이콘 열쇠마다 그것을 쓰는 문서 수 — 문서마다 마지막 판의 원문(두 언어)을 읽는다. 합쳐진 옛 열쇠도 원문에 적힌 그대로 센다.
+
+    원문은 크다 — 아이콘이 든 것만 조금씩 읽고, 훑는 것은 스레드에서."""
+    latest = select(Revision.document_id, func.max(Revision.seq).label("seq")).group_by(Revision.document_id).subquery()
+    query = (
+        select(Revision.document_id, RevisionSource.source)
+        .join(latest, and_(latest.c.document_id == Revision.document_id, latest.c.seq == Revision.seq))
+        .join(RevisionSource, RevisionSource.revision_id == Revision.id)
+        .where(RevisionSource.source.contains(":icon["))
+    )
+    users: dict[str, set[int]] = defaultdict(set)
+    async for rows in (await session.stream(query)).partitions(SCANNED_AT_ONCE):
+        for document_id, keys in await asyncio.to_thread(_find_icon_keys, [(row.document_id, row.source) for row in rows]):
+            for key in keys:
+                users[key].add(document_id)
+    return {key: len(documents) for key, documents in users.items()}
+
+
+def _find_icon_keys(sources: Iterable[tuple[int, str]]) -> list[tuple[int, set[str]]]:
+    return [(document_id, set(ICON_RE.findall(source))) for document_id, source in sources]
 
 
 async def register_icon(session: AsyncSession, *, actor: str, key: str, name_ko: str, name_en: str, data: bytes) -> Icon:

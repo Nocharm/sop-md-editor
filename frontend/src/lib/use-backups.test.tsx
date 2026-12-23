@@ -29,6 +29,8 @@ function makeView(isPending: boolean): BackupsView {
   const list: BackupList = {
     state: "ready",
     files: [],
+    days: [],
+    next_at: null,
     pending: isPending ? { stage: "running", since: "2026-12-22T06:00:00+09:00", age_seconds: 5 } : null,
     failed: null,
   };

@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildRunCountArgs,
+  countIcons,
+  describeBackupDays,
   filterIcons,
-  findBatchRunAt,
   findMailLabelKey,
   formatAge,
   formatBytes,
@@ -12,9 +13,12 @@ import {
   groupRuleSetsByKind,
   isPreviewStale,
   isSampleCapped,
+  listBackupRows,
   listMergeTargets,
   needsSyncConfirm,
+  orderIcons,
   parseHrReason,
+  splitDayTime,
 } from "./admin-model";
 import { MESSAGES } from "./i18n-messages";
 import type { HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
@@ -45,6 +49,13 @@ describe("filterIcons", () => {
     expect(filterIcons(ICONS, { q: "장갑", status: "all" }).map((icon) => icon.key)).toEqual(["gloves"]);
     expect(filterIcons(ICONS, { q: "mj.kim", status: "all" }).map((icon) => icon.key)).toEqual(["gloves"]);
     expect(filterIcons(ICONS, { q: "goggles", status: "provisional" })).toEqual([]);
+  });
+});
+
+describe("countIcons / orderIcons", () => {
+  it("counts each status and puts the provisional first, the merged last, keeping the order within", () => {
+    expect(countIcons(ICONS)).toEqual({ all: 4, provisional: 2, official: 1, merged: 1 });
+    expect(orderIcons([...ICONS].reverse()).map((icon) => icon.key)).toEqual(["hat", "gloves", "goggles", "old-goggles"]);
   });
 });
 
@@ -105,11 +116,38 @@ describe("formatAge", () => {
   });
 });
 
-describe("findBatchRunAt", () => {
-  it("returns the time of the job's outcome or null", () => {
-    const runs = [{ job: "db_backup", outcome: "success", ran_at: "2026-12-22T06:00:00+09:00", detail: null }];
-    expect(findBatchRunAt(runs, "db_backup", "success")).toBe("2026-12-22T06:00:00+09:00");
-    expect(findBatchRunAt(runs, "db_backup", "failure")).toBeNull();
+describe("listBackupRows", () => {
+  const makeFile = (day: number) => ({ name: `${day}.dump`, size: day, modified_at: `2026-12-${day}T06:00:10+09:00` });
+  const makeRun = (job: string, outcome: string, day: number) => ({ job, outcome, ran_at: `2026-12-${day}T06:00:00+09:00`, detail: `${outcome} ${day}` });
+  const describeRows = (...args: Parameters<typeof listBackupRows>) => listBackupRows(...args).map((row) => row.file?.name ?? row.detail);
+
+  it("puts the last failure where it happened among the files, newest first", () => {
+    const runs = [makeRun("hr_sync", "failure", 23), makeRun("db_backup", "failure", 21), makeRun("db_backup", "success", 23)];
+    expect(describeRows([makeFile(23), makeFile(22), makeFile(20)], runs)).toEqual(["23.dump", "22.dump", "failure 21", "20.dump"]);
+  });
+
+  it("leaves out a failure older than every file that is kept, but shows it when there is no file at all", () => {
+    expect(describeRows([makeFile(23)], [makeRun("db_backup", "failure", 21)])).toEqual(["23.dump"]);
+    expect(describeRows([], [makeRun("db_backup", "failure", 21)])).toEqual(["failure 21"]);
+    expect(describeRows([], [])).toEqual([]);
+  });
+});
+
+describe("describeBackupDays / splitDayTime", () => {
+  const speak = (lang: "en" | "ko") => (key: string, args: Record<string, string | number> = {}) => MESSAGES[lang][key].replace(/\{(\w+)\}/g, (_, name: string) => String(args[name]));
+
+  it("says how many days were backed up and names the days that were missed", () => {
+    const days = [{ day: "2026-12-21", state: "none" as const }, { day: "2026-12-22", state: "missing" as const }, { day: "2026-12-23", state: "made" as const }];
+    expect(describeBackupDays(days, "ko", speak("ko"))).toEqual({
+      days: [{ state: "none", title: "12-21 월 · 해당 없음" }, { state: "bad", title: "12-22 화 · 백업 없음" }, { state: "ok", title: "12-23 수 · 백업됨" }],
+      label: "최근 3일 가운데 1일 백업 · 빠진 날 12-22",
+    });
+    expect(describeBackupDays(days.slice(2), "en", speak("en")).label).toBe("Backed up on 1 of the last 1 days");
+  });
+
+  it("names today and yesterday, and the day of the week before that", () => {
+    const split = (day: number) => splitDayTime(`2026-12-${day}T06:00:00+09:00`, "2026-12-24", "ko", speak("ko"));
+    expect([split(24), split(23), split(22)]).toEqual([{ day: "오늘", time: "06:00" }, { day: "어제", time: "06:00" }, { day: "12-22 화", time: "06:00" }]);
   });
 });
 
@@ -206,7 +244,8 @@ describe("findMailLabelKey", () => {
   it("has a message for every kind, state and settings problem the backend can send", () => {
     const names = {
       kind: ["test", "review_request", "review_digest", "review_due"], // backend app/mail/models.py MailKind
-      row: ["queued", "sent", "failed", "skipped"], // MailState
+      row: ["queued", "sent", "failed", "skipped", "retrying"], // MailState와, 다시 시도를 기다리는 queued
+      reason: ["mail_off", "bad_address", "no_address", "expired", "attempts_exhausted"], // MailOutbox.last_error의 짧은 코드 — 예외 이름은 그대로 보인다
       problem: ["bad_security", "plaintext_auth_not_allowed", "password_missing", "ca_file_unreadable", "mail_from_invalid"], // settings.list_mail_problems
     } as const;
     for (const [group, values] of Object.entries(names)) {

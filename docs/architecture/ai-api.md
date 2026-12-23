@@ -93,7 +93,7 @@ interface PairRowAi {
 | `POST /api/ai/revisions/{id}/report` | | `ReportHelp` — 아무것도 쓰지 않는다 | `ai_off` 409 · `ai_busy` 503 · `ai_unavailable {reason}` 503(물은 것이 모두 안 됐을 때만) · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_allowed` 403 |
 | `PATCH /api/ai/pair-checks/{id}` | `{dismissed: boolean}` — `suspect.id` | `{rows: PairRow[], state: AiState}` — 그 의심이 선 행 모두 | `pair_check_not_found` 404(없거나 의심이 아닌 줄) · `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_allowed` 403. **AI가 꺼져도 된다** |
 | `POST /api/revisions/{id}/sources/{lang}/drafts` | `{action: "confirm" \| "discard", blocks: {block_id, hash, partner_hash}[]}` — 화면에서 나란히 본 두 글의 해시(행의 두 칸에 있다), 2,000개까지. `partner_hash`는 다른 언어의 칸, 그 칸이 `null`이면 `null` — **빠뜨리면 422** | `{rows: PairRow[], changed: string[], state: AiState}` — 그사이 바뀐 블록은 건너뛰고 `changed`에. rows는 보낸 블록 모두의 지금 행(건너뛴 것도, 지워진 블록은 빠진다) | `pairs_need_two_langs` 409 · `revision_not_draft` 409 · `not_author` 403. **AI가 꺼져도 된다** |
-| `GET /api/admin/ai` | | `{is_on, problems: string[], models: {name, last_ok_at, last_failed_at, last_code}[], days: 30, uses: {feature, calls, items, failed: {[reason]: number}, median_ms, tokens}[]}` | `not_admin` 403 |
+| `GET /api/admin/ai` | | `{is_on, is_private_only: boolean, problems: string[], models: {name, state: "ok" \| "failed" \| "unused", median_ms, last_ok_at, last_failed_at, last_code}[], days: 30, uses: {feature, calls, items, failed: {[reason]: number}, median_ms, tokens}[]}` | `not_admin` 403 |
 | `POST /api/admin/ai/test` | `{model: string \| null}` | `{ok, code, model, latency_ms}` | `not_admin` 403 |
 
 ## 남은 일 · 행의 AI 칸

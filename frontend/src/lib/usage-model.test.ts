@@ -58,5 +58,5 @@ describe("people and departments", () => {
 it("compares only when there is something to compare with", () => {
   expect(getChange({ count: 5, before: null, series: [] })).toBeNull();
   expect([getChange({ count: 5, before: 2, series: [] }), getChange({ count: 2, before: 5, series: [] })].map((change) => formatChange(change ?? 0))).toEqual(["+3", "-3"]);
-  expect(formatChange(0)).toBe("0");
+  expect(formatChange(0)).toBe("±0"); // 숫자 0만 있으면 무엇이 없다는 것인지 모른다
 });

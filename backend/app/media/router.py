@@ -87,6 +87,12 @@ async def get_icon_image(key: str, _: str = Depends(get_current_user), session: 
     return _build_image_response(media_type, data)
 
 
+@router.get("/admin/icons/uses", response_model=dict[str, int])
+async def get_icon_uses(_: str = Depends(require_sysadmin), session: AsyncSession = Depends(get_session)) -> dict[str, int]:
+    """아이콘 열쇠 → 그것을 쓰는 문서 수. 쓰는 문서가 없는 열쇠는 들지 않는다. 원문을 모두 훑으니 목록과 따로 읽는다."""
+    return await icons.count_icon_documents(session)
+
+
 @router.post("/admin/icons/{key}/promote", response_model=IconOut)
 async def promote_icon(key: str, admin: str = Depends(require_sysadmin), session: AsyncSession = Depends(get_session)) -> IconOut:
     return await _load_icon_out(session, await icons.promote_icon(session, actor=admin, key=key))

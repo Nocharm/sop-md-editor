@@ -250,7 +250,20 @@ def test_the_status_counts_the_numbers_of_documents(client: TestClient, equis: F
 
     after = run_async(client, load_status).counts
 
-    assert {state: after[state] - before[state] for state in after} == {"found": 1, "not_found": 1, "unavailable": 1, "pending": 1}
+    assert {state: after[state] - before[state] for state in after} == {"found": 1, "not_found": 1, "unavailable": 1, "pending": 1, "current": 1, "in_progress": 0, "retired": 0}
+
+
+def test_the_found_numbers_are_told_apart_by_where_they_stand(client: TestClient, equis: FakeEquis) -> None:
+    before = run_async(client, load_status).counts
+    in_use, first, both, retired = (make_number() for _ in range(4))
+    equis.rows = [make_effective(in_use), make_raw(first, "0.1", "In Review"), make_effective(both), make_raw(both, "5.0", "In Review"), make_raw(retired, "4.0", "Obsolete")]
+    for number in (in_use, first, both, retired):
+        make_document(client, number)
+        look_up(client, number)
+
+    after = run_async(client, load_status).counts
+
+    assert {state: after[state] - before[state] for state in ("found", "current", "in_progress", "retired")} == {"found": 4, "current": 2, "in_progress": 2, "retired": 1}  # 현행 위에 다음 버전이 올라가는 문서는 둘 다에 든다
 
 
 def test_the_last_failure_is_shown_only_while_it_is_the_latest_result(client: TestClient, equis: FakeEquis) -> None:

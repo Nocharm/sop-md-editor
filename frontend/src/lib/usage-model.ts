@@ -53,7 +53,7 @@ export function getChange({ count, before }: UsageTile): number | null {
 }
 
 export function formatChange(change: number): string {
-  return change > 0 ? `+${change}` : String(change);
+  return change > 0 ? `+${change}` : change === 0 ? "±0" : String(change);
 }
 
 /** 이름(두 언어)이나 로그인 id에 찾는 말이 든 사람 */

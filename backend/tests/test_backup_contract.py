@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SIDECAR = (ROOT / "scripts" / "db-backup.sh").read_text(encoding="utf-8")
 DEPLOY = (ROOT / "ci" / "deploy.sh").read_text(encoding="utf-8")
 SMOKE = (ROOT / "frontend" / "scripts" / "pw-smoke.mjs").read_text(encoding="utf-8")
+COMPOSE = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
 PREFIX = "sop-md-editor_"
 
 
@@ -30,6 +31,13 @@ def test_heartbeat_file_name_is_the_same_in_the_sidecar_and_backend() -> None:
     assert match.group(1) == backups.ALIVE_FILE == ".alive-sop-md-editor"
     # 스모크 12단계가 사이드카 대신 놓는 표지도 같은 이름이어야 상태가 ready다
     assert f'"{backups.ALIVE_FILE}"' in SMOKE
+
+
+def test_the_daily_time_and_the_days_kept_are_the_defaults_of_the_sidecar() -> None:
+    # 화면의 "다음"과 띠의 길이가 이것이다 — compose는 BACKUP_TIME을 넘기지 않는다
+    assert f'BACKUP_TIME="${{BACKUP_TIME:-{backups.BACKUP_TIME:%H:%M}}}"' in SIDECAR
+    assert f'RETENTION_DAYS="${{BACKUP_RETENTION_DAYS:-{backups.SHOWN_DAYS}}}"' in SIDECAR
+    assert "BACKUP_TIME" not in COMPOSE
 
 
 def test_outcome_words_are_the_same_in_the_sidecar_and_backend() -> None:

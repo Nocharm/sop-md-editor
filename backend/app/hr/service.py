@@ -59,7 +59,7 @@ OUTCOME_FAILURE = "failure"
 MANUAL_MIN_INTERVAL_SECONDS = 300  # 관리자 지금 맞추기는 마지막 시작(누가 시작했든) 뒤 5분 — 연타가 n8n · 사내 HR DB를 두드리지 않게
 SINGLE_BACKOFF_SECONDS = 600  # 한 사람 맞추기가 HR 실패를 보면 10분 쉰다 — n8n이 죽었을 때 로그인마다 10초씩 늦지 않게
 SINGLE_DAY_ENTRIES_MAX = 10_000  # 하루 한 번 기록의 상한(사람 수) — 넘으면 어제 것부터 비운다(전 직원 약 6,000명)
-PREVIEW_SAMPLE_MAX = 50  # 미리 보기에 싣는 loginId · 부서 코드 표본 — 수는 따로 온다
+SAMPLE_MAX = 50  # 미리 보기 · 결과에 싣는 loginId · 부서 코드 표본 — 수는 따로 온다
 SINGLE_DRAIN_SECONDS = HR_SINGLE_TIMEOUT_SECONDS + WAIT_MARGIN_SECONDS + 1.0  # 전부 맞추기가 도는 한 사람 맞추기를 기다리는 상한 — 묻기 기한 + 틈 + 쓰기 1초
 SINGLE_DRAIN_POLL_SECONDS = 0.05
 
@@ -96,11 +96,22 @@ class HrSyncCounts:
 
 
 @dataclass(frozen=True)
+class HrSyncSamples:
+    """누가 · 어느 부서가 — 저마다 처음 SAMPLE_MAX개(수는 counts가 참). 멈춘 회차면 비어 있다."""
+
+    create_login_ids: list[str] = field(default_factory=list)
+    deactivate_login_ids: list[str] = field(default_factory=list)
+    reactivate_login_ids: list[str] = field(default_factory=list)
+    delete_dept_codes: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class HrSyncSummary:
     trigger: str
     ran_at: datetime
     aborted_reason: str | None  # 지키는 문의 까닭 — None이면 적용했다
     counts: HrSyncCounts
+    samples: HrSyncSamples = field(default_factory=HrSyncSamples)
 
 
 @dataclass(frozen=True)
@@ -109,10 +120,7 @@ class HrSyncPreview:
 
     counts: HrSyncCounts
     would_abort: str | None
-    create_login_ids: list[str]
-    deactivate_login_ids: list[str]
-    reactivate_login_ids: list[str]
-    delete_dept_codes: list[str]
+    samples: HrSyncSamples
     orphan_documents_after: int  # 적용했다면 없는 부서를 가리킬 문서 수(지금 고아 포함)
 
 
@@ -154,6 +162,15 @@ def _build_counts(employee_plan: EmployeePlan, department_plan: DepartmentPlan, 
 
 
 EMPTY_COUNTS = HrSyncCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+
+
+def _build_samples(employee_plan: EmployeePlan, department_plan: DepartmentPlan) -> HrSyncSamples:
+    return HrSyncSamples(
+        create_login_ids=sorted(employee_plan.creates)[:SAMPLE_MAX],
+        deactivate_login_ids=employee_plan.deactivated[:SAMPLE_MAX],
+        reactivate_login_ids=employee_plan.reactivated[:SAMPLE_MAX],
+        delete_dept_codes=department_plan.deletes[:SAMPLE_MAX],
+    )
 
 
 def _build_changes(plan: EmployeePlan) -> list[dict[str, str]]:
@@ -257,7 +274,7 @@ async def _sync_feeds(
         await session.commit()
         return summary
     await _apply_plans(session, employees, departments, employee_plan, department_plan)
-    summary = HrSyncSummary(trigger, ran_at, None, _build_counts(employee_plan, department_plan, applied=True))
+    summary = HrSyncSummary(trigger, ran_at, None, _build_counts(employee_plan, department_plan, applied=True), _build_samples(employee_plan, department_plan))
     await _record_run(session, summary, OUTCOME_SUCCESS, None, _build_changes(employee_plan))
     await session.commit()
     return summary
@@ -322,10 +339,7 @@ async def build_sync_preview(session: AsyncSession) -> HrSyncPreview:
     return HrSyncPreview(
         counts=_build_counts(employee_plan, department_plan, applied=True),
         would_abort=reason,
-        create_login_ids=sorted(employee_plan.creates)[:PREVIEW_SAMPLE_MAX],
-        deactivate_login_ids=employee_plan.deactivated[:PREVIEW_SAMPLE_MAX],
-        reactivate_login_ids=employee_plan.reactivated[:PREVIEW_SAMPLE_MAX],
-        delete_dept_codes=department_plan.deletes[:PREVIEW_SAMPLE_MAX],
+        samples=_build_samples(employee_plan, department_plan),
         orphan_documents_after=orphan_documents_after,
     )
 
