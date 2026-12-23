@@ -8,13 +8,13 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from itertools import accumulate
+from itertools import accumulate, islice
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
 from app.word.numbering import INDENT_GROUPS, MAX_STYLE_LAYERS
 
-Properties = dict[str, Element]  # 요소 이름 → 겹친 서식. 겹칠 것이 없던 것은 받은 요소 그대로라, 사본에는 view_format을 거쳐서만 넣는다
+Properties = dict[str, Element]  # 요소 이름 → 서식. 값은 아직 거르지 않은 것이라, 사본에는 view_format을 거쳐서만 넣는다
 Look = tuple["StyleLayer", ...]  # 표 스타일이 그 칸의 글에 주는 것 — 낮은 것부터
 
 W_SPACING, W_TBL_BORDERS, W_TC_BORDERS, W_TBL_CELL_MAR, W_TC_MAR, W_SHD, W_VALIGN = (x.w(name) for name in ("spacing", "tblBorders", "tcBorders", "tblCellMar", "tcMar", "shd", "vAlign"))
@@ -30,14 +30,29 @@ _GRID_SLACK = 0.1  # 칸이 적은 폭과 격자의 폭이 이만큼(몫) 달라
 WORD_FONT, WORD_SIZE = "Times New Roman", 20  # 글꼴과 크기(반 pt)를 아무 데도 적지 않은 문서에서 Word가 쓰는 것
 
 
-@dataclass(frozen=True)
-class StyleLayer:
-    """스타일 하나(나 표 스타일의 한 부분)가 주는 서식 — 적지 않은 것은 None."""
+def _name(*names: str) -> frozenset[str]:
+    return frozenset(map(x.w, names))
 
-    ppr: Element | None = None
-    rpr: Element | None = None
-    table: Element | None = None
-    cell: Element | None = None
+
+# 스타일에서 골라 두는 것 — 칸과 문단마다 다시 보는 것이라 여기 없는 요소와 속성은 처음에 버린다. 그러지 않으면 요소 백만 개짜리 스타일 하나를 칸 십만 개가 저마다 다시 훑는다
+_PARAGRAPH_TAGS = _name("jc", "textAlignment", "ind", "spacing", "shd", "pBdr", "bidi", "wordWrap", "tabs", "contextualSpacing", "snapToGrid")
+_RUN_TAGS = _name("rFonts", "b", "i", "caps", "smallCaps", "color", "sz", "u", "shd", "bdr", "highlight", "em")
+_TABLE_TAGS = _name("tblBorders", "tblCellMar", "shd", "jc", "tblW", "tblInd", "tblCellSpacing", "tblStyleRowBandSize", "tblStyleColBandSize")
+_CELL_TAGS = _name("tcBorders", "tcMar", "shd", "vAlign")
+_OWN_CELL_TAGS = _name("tcW", "gridSpan", "vMerge", "textDirection")  # 칸이 직접 적은 것만 뜻이 있는 것
+_SIDED_TAGS = _name("pBdr", "tblBorders", "tcBorders", "tblCellMar", "tcMar")
+_SIDE_TAGS = _name("top", "left", "start", "bottom", "right", "end", "insideH", "insideV")
+_MAX_ATTRIBUTES, _MAX_TAB_STOPS, _MAX_COLUMNS = 32, 64, 200  # Word가 쓰는 것을 넉넉히 담는 수 — 탭 자리는 문단 하나에 64개까지, 표는 63열까지다
+
+
+@dataclass(frozen=True, eq=False)
+class StyleLayer:
+    """스타일 하나(나 표 스타일의 한 부분)가 주는 서식 — 아는 것만."""
+
+    paragraph: Properties = field(default_factory=dict)
+    run: Properties = field(default_factory=dict)
+    table: Properties = field(default_factory=dict)
+    cell: Properties = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -92,6 +107,20 @@ def read_number(element: Element | None, name: str = "val", default: int = 0) ->
     return x.parse_int(value) if value is not None else default
 
 
+def _pick(holder: Element | None, tags: frozenset[str]) -> Properties:
+    """아는 서식만 새 요소로 — 안에 든 것도 아는 것만."""
+    return {child.tag: _trim(child) for child in (holder if holder is not None else ()) if child.tag in tags}
+
+
+def _trim(item: Element) -> Element:
+    made = Element(item.tag, dict(islice(item.attrib.items(), _MAX_ATTRIBUTES)))
+    if item.tag in _SIDED_TAGS:
+        made.extend({child.tag: _trim(child) for child in item if child.tag in _SIDE_TAGS}.values())
+    elif item.tag == x.W_TABS:
+        made.extend(_trim(child) for child in islice(item, _MAX_TAB_STOPS))
+    return made
+
+
 class StyleSheet:
     """문서의 스타일 — root가 None이면(스타일 없는 문서 · 덜 꾸민 사본) 아무것도 주지 않는다."""
 
@@ -111,7 +140,7 @@ class StyleSheet:
                 self._defaults[kind] = style_id
         defaults = root.find(x.w("docDefaults")) if root is not None else None
         ppr, rpr = (defaults.find(f"{x.w(name)}/{tag}") if defaults is not None else None for name, tag in (("pPrDefault", x.W_PPR), ("rPrDefault", x.W_RPR)))
-        self._document = StyleLayer(ppr, rpr)
+        self._document = StyleLayer(_pick(ppr, _PARAGRAPH_TAGS), _pick(rpr, _RUN_TAGS))
 
     def list_chain(self, style_id: str | None, kind: str) -> list[_SheetStyle]:
         """조상부터 자기까지 — 없는 스타일이면 그 종류의 기본 스타일(Word와 같다)."""
@@ -129,14 +158,18 @@ class StyleSheet:
         key = (style.get(x.W_VAL) if style is not None else None, look)
         if key not in self._bases:
             layers = [self._document, *look, *(item.whole for item in self.list_chain(key[0], "paragraph"))]
-            self._bases[key] = ParagraphLook(self.merge(layer.ppr for layer in layers), self.merge(layer.rpr for layer in layers))
+            self._bases[key] = ParagraphLook(self.merge(layer.paragraph for layer in layers), self.merge(layer.run for layer in layers))
         base = self._bases[key]
-        return ParagraphLook(self.merge([p_pr], base.props), base.run) if p_pr is not None else base
+        return ParagraphLook(self.merge([_pick(p_pr, _PARAGRAPH_TAGS)], base.props), base.run) if p_pr is not None else base
 
-    def merge(self, layers: Iterable[Element | None], base: Mapping[str, Element] | None = None) -> Properties:
+    def merge_letters(self, layers: Iterable[Element]) -> Properties:
+        """run의 서식 층(w:rPr, 낮은 것부터)이 정하는 글꼴과 크기."""
+        return self.merge(_pick(layer, _name("rFonts", "sz")) for layer in layers)
+
+    def merge(self, layers: Iterable[Properties], base: Properties | None = None) -> Properties:
         """낮은 층부터 겹친 것 — 뒤의 것이 이긴다."""
         found: Properties = dict(base or {})
-        for child in (child for layer in layers if layer is not None for child in layer):
+        for child in (child for layer in layers for child in layer.values()):
             known = found.get(child.tag)
             if child.tag == x.W_RFONTS:
                 fonts = self.fonts.resolve(child)
@@ -154,7 +187,8 @@ class StyleSheet:
 
 
 def _read_layer(style: Element) -> StyleLayer:
-    return StyleLayer(style.find(x.W_PPR), style.find(x.W_RPR), style.find(x.W_TBL_PR), style.find(x.W_TC_PR))
+    holders = ((x.W_PPR, _PARAGRAPH_TAGS), (x.W_RPR, _RUN_TAGS), (x.W_TBL_PR, _TABLE_TAGS), (x.W_TC_PR, _CELL_TAGS))
+    return StyleLayer(*(_pick(style.find(holder), tags) for holder, tags in holders))
 
 
 def merge_indents(layers: Iterable[Mapping[str, str]]) -> dict[str, str]:
@@ -178,31 +212,29 @@ class CellSpot:
     column: int
     span: int
     last_row: int  # 세로로 묶인 칸이면 묶음의 끝 행
-    last: Element  # 그 끝 행의 칸 — 묶인 칸의 아랫변은 이것이 정한다
+    bottom: Element | None  # 그 끝 행의 칸이 적은 아랫변 — 묶인 칸의 아랫변은 이것이다
 
 
 def read_grid(rows: Sequence[Sequence[Element]], starts: Sequence[int]) -> list[list[CellSpot]]:
     """행마다의 칸들 → 격자의 자리. starts는 행이 앞에 비워 둔 열 수(w:gridBefore)."""
-    placed: list[list[tuple[Element, int, int]]] = []
-    for cells, start in zip(rows, starts, strict=True):
+    grid: list[list[CellSpot]] = []
+    below: dict[int, CellSpot] = {}  # 바로 아래 행에서 위 칸에 이어지는 칸 — 열마다
+    for number in reversed(range(len(rows))):  # 아래부터 봐야 묶음의 끝을 한 번에 안다
+        cells = rows[number]
         spans = [max(x.read_int(cell.find(f"{x.W_TC_PR}/{x.W_GRID_SPAN}"), 1), 1) for cell in cells]
-        placed.append(list(zip(cells, accumulate([start, *spans[:-1]]), spans, strict=True)) if cells else [])
-    continued = [{column: cell for cell, column, _ in row if _is_continued(cell)} for row in placed]
-
-    def find_last(row: int, cell: Element, column: int) -> tuple[int, Element]:
-        while row + 1 < len(continued) and column in continued[row + 1]:
-            row, cell = row + 1, continued[row + 1][column]
-        return row, cell
-
-    grid = []
-    for number, row in enumerate(placed):
-        is_merged = {column: cell.find(f"{x.W_TC_PR}/{x.W_V_MERGE}") is not None for cell, column, _ in row}
-        ends = {column: find_last(number, cell, column) if is_merged[column] else (number, cell) for cell, column, _ in row}
-        grid.append([CellSpot(cell, column, span, *ends[column]) for cell, column, span in row])
-    return grid
+        spots = []
+        for cell, column, span in zip(cells, accumulate([starts[number], *spans[:-1]]), spans, strict=False):
+            end = below.get(column) if cell.find(f"{x.W_TC_PR}/{x.W_V_MERGE}") is not None else None
+            own = _pick(cell.find(x.W_TC_PR), _CELL_TAGS).get(W_TC_BORDERS) if end is None else None
+            bottom = end.bottom if end is not None else own.find(x.w("bottom")) if own is not None else None
+            spots.append(CellSpot(cell, column, span, end.last_row if end is not None else number, bottom))
+        below = {spot.column: spot for spot in spots if is_continued(spot.element)}
+        grid.append(spots)
+    return grid[::-1]
 
 
-def _is_continued(cell: Element) -> bool:
+def is_continued(cell: Element) -> bool:
+    """세로로 묶인 칸의 둘째부터인가."""
     merge = cell.find(f"{x.W_TC_PR}/{x.W_V_MERGE}")
     return merge is not None and merge.get(x.W_VAL, "continue") != "restart"
 
@@ -211,18 +243,19 @@ class TableLook:
     """표 하나의 모양 — 칸마다 네 변 · 바탕 · 안쪽 여백 · 세로 자리와, 그 칸의 글에 표 스타일이 주는 것."""
 
     def __init__(self, sheet: StyleSheet, table: Element, grid: Sequence[Sequence[CellSpot]]) -> None:
-        self._sheet = sheet
-        self._props = table.find(x.W_TBL_PR)
+        props = table.find(x.W_TBL_PR)
+        self._own = _pick(props, _TABLE_TAGS)  # 표에 직접 준 것
         self._grid = grid
-        style = self._props.find(x.W_TBL_STYLE) if self._props is not None else None
+        style = props.find(x.W_TBL_STYLE) if props is not None else None
         self._styles = sheet.list_chain(style.get(x.W_VAL) if style is not None else None, "table")
-        self._flags = _read_flags(self._props)
-        sizes = [sheet.merge(style.whole.table for style in self._styles).get(x.w(f"tblStyle{name}BandSize")) for name in ("Row", "Col")]
-        self._row_band, self._column_band = (max(x.read_int(size, 1), 1) for size in sizes)
+        self._flags = _read_flags(props)
+        self._merged = sheet.merge([*(style.whole.table for style in self._styles), self._own])
+        self._row_band, self._column_band = (max(x.read_int(self._merged.get(x.w(f"tblStyle{name}BandSize")), 1), 1) for name in ("Row", "Col"))
         self._width = max((spot.column + spot.span for row in grid for spot in row), default=0)
         self._looks: dict[tuple[str, ...], Look] = {}  # 같은 부분의 칸은 같은 것을 — 문단의 서식을 이것으로 외워 둔다
         self._columns = [read_number(column, "w") for column in table.findall(f"{x.W_TBL_GRID}/{x.W_GRID_COL}")]
-        self._margins = self._merge_margins([(None, style.whole) for style in self._styles], None, None)
+        self.has_grid = 0 < len(self._columns) <= _MAX_COLUMNS
+        self._margins = self._merge_margins([style.whole.table for style in self._styles], {}, {})
 
     def list_parts(self, row: int, spot: CellSpot) -> tuple[str, ...]:
         """그 칸에 걸리는 표 스타일의 부분 — 낮은 것부터. 띠는 머리 행 · 열 다음부터 센다."""
@@ -242,29 +275,34 @@ class TableLook:
         parts = self.list_parts(row, spot)
         if parts not in self._looks:
             layers = [*(style.whole for style in self._styles), *(style.parts[part] for part in parts for style in self._styles if part in style.parts)]
-            self._looks[parts] = tuple(layer for layer in layers if layer.ppr is not None or layer.rpr is not None)
+            self._looks[parts] = tuple(layer for layer in layers if layer.paragraph or layer.run)
         return self._looks[parts]
 
-    def read_cell(self, row: int, spot: CellSpot, exception: Element | None) -> Element:
-        """칸의 서식(w:tcPr) — 스타일과 표가 준 것까지 이 칸의 것으로. exception은 그 행만 다르게 적은 표 서식(w:tblPrEx)."""
-        own = spot.element.find(x.W_TC_PR)
-        layers = self._list_layers(row, spot)
+    def read_exception(self, row: Element) -> Properties:
+        """그 행만 다르게 적은 표 서식(w:tblPrEx) — 없으면 빈 것."""
+        return _pick(row.find(x.W_TBL_PR_EX), _TABLE_TAGS)
+
+    def read_cell(self, row: int, spot: CellSpot, exception: Properties, *, opens_part: bool = False) -> Element:
+        """칸의 서식(w:tcPr) — 스타일과 표가 준 것까지 이 칸의 것으로. opens_part면 쪽이 나뉜 뒤 첫 행이라, 위 쪽에서 이어지던 칸이 여기서 새 묶음을 연다."""
+        holder = spot.element.find(x.W_TC_PR)
+        own, layers = _pick(holder, _CELL_TAGS), self._list_layers(row, spot)
         made = Element(x.W_TC_PR)
-        made.extend(child for child in (own if own is not None else ()) if child.tag not in (W_TC_BORDERS, W_TC_MAR, W_SHD, W_VALIGN))
-        lines = self._read_borders(row, spot, layers, exception)
+        made.extend(_pick(holder, _OWN_CELL_TAGS).values())
+        merge = made.find(x.W_V_MERGE)
+        if opens_part and merge is not None:
+            merge.set(x.W_VAL, "restart")
+        lines = self._read_borders(row, spot, layers, exception, own)
         made.extend([_write_sides(W_TC_BORDERS, lines)] if lines else [])
-        margins = self._merge_margins(layers, exception, own)
+        margins = self._merge_margins([layer.table for _, layer in layers], exception, own)
         made.extend([_write_margins(W_TC_MAR, margins)] if margins != self._margins else [])  # 표의 것과 같으면 적지 않는다 — 칸이 만 개인 문서에서 사본이 배로 커진다
         cells = [layer.cell for _, layer in layers]
-        for tag, holders in ((W_SHD, [*cells, self._props, exception, own]), (W_VALIGN, [*cells, own])):
-            found = [item for holder in holders if holder is not None and (item := holder.find(tag)) is not None]
-            made.extend(found[-1:])
+        for tag, holders in ((W_SHD, [*cells, self._own, exception, own]), (W_VALIGN, [*cells, own])):
+            made.extend([item for each in holders if (item := each.get(tag)) is not None][-1:])
         return made
 
     def read_table(self, *, is_old: bool) -> Element:
         """표의 서식(w:tblPr) — 폭 · 자리와 칸 안의 여백. 선은 칸마다 적는다. 격자를 믿을 수 있으면 열 폭을 그대로 지키게 한다(그리개는 글 길이에 맞춰 열을 다시 나눈다)."""
-        found = self._sheet.merge([*(style.whole.table for style in self._styles), self._props])
-        widths = self.read_widths()
+        found, widths = self._merged, self._read_widths()
         made = Element(x.W_TBL_PR)
         if widths is not None:
             made.append(Element(W_TBL_W, {x.W_W: str(sum(widths)), x.W_TYPE: "dxa"}))
@@ -280,9 +318,9 @@ class TableLook:
         made.append(_write_margins(W_TBL_CELL_MAR, self._margins))
         return made
 
-    def read_widths(self) -> list[int] | None:
+    def _read_widths(self) -> list[int] | None:
         """격자의 열 폭(twip) — Word가 마지막에 짠 그대로다. 칸들이 적은 폭과 어긋나면(다른 프로그램이 지은 문서) 믿지 않는다."""
-        if len(self._columns) < self._width or not self._columns or min(self._columns) <= 0:
+        if not self.has_grid or len(self._columns) < self._width or min(self._columns) <= 0:
             return None
         for spot in (spot for row in self._grid for spot in row):
             width = spot.element.find(f"{x.W_TC_PR}/{W_TC_W}")
@@ -293,16 +331,16 @@ class TableLook:
 
     def _read_indent(self, *, is_old: bool) -> int:
         """표의 왼쪽 변이 글의 왼쪽 끝에서 떨어진 거리(twip) — 옛 방식(is_old, Word 2010까지)은 변이 아니라 칸 안의 글을 그 자리에 맞춘다."""
-        holders = [*(style.whole.table for style in self._styles), self._props]
-        found = [item for holder in holders if holder is not None and (item := holder.find(W_TBL_IND)) is not None and item.get(x.W_TYPE, "dxa") == "dxa"]
-        return (read_number(found[-1], "w") if found else 0) - (self._margins["left"] if is_old else 0)
+        indent = self._merged.get(W_TBL_IND)
+        own = read_number(indent, "w") if indent is not None and indent.get(x.W_TYPE, "dxa") == "dxa" else 0
+        return own - (self._margins["left"] if is_old else 0)
 
     def _list_layers(self, row: int, spot: CellSpot) -> list[tuple[str | None, StyleLayer]]:
         """표 스타일이 칸에 주는 층들 — (부분의 이름, 표 전체면 None)."""
         whole: list[tuple[str | None, StyleLayer]] = [(None, style.whole) for style in self._styles]
         return [*whole, *((part, style.parts[part]) for part in self.list_parts(row, spot) for style in self._styles if part in style.parts)]
 
-    def _read_borders(self, row: int, spot: CellSpot, layers: Sequence[tuple[str | None, StyleLayer]], exception: Element | None) -> dict[str, Element]:
+    def _read_borders(self, row: int, spot: CellSpot, layers: Sequence[tuple[str | None, StyleLayer]], exception: Properties, own: Properties) -> dict[str, Element]:
         """칸의 네 변의 선 — 안쪽 변은 이웃과 나눠 쓰니 안쪽 선(insideH · insideV)이다. 선이 없는 변은 없다."""
         lines: dict[str, Element] = {}
 
@@ -315,14 +353,12 @@ class TableLook:
         table_edges = self._find_edges(None, row, spot)
         for part, layer in layers:
             edges = self._find_edges(part, row, spot)
-            for holder, tag in ((layer.table, W_TBL_BORDERS), (layer.cell, W_TC_BORDERS)):
-                lay(holder.find(tag) if holder is not None else None, edges)
-        for holder in (self._props, exception):
-            lay(holder.find(W_TBL_BORDERS) if holder is not None else None, table_edges)
-        own = {name: cell.find(f"{x.W_TC_PR}/{W_TC_BORDERS}") for name, cell in (("own", spot.element), ("last", spot.last))}
-        lay(own["own"], dict.fromkeys(_SIDES, True))
-        below = own["last"].find(x.w("bottom")) if own["last"] is not None else None
-        return {**lines, **({"bottom": below} if below is not None else {})}
+            lay(layer.table.get(W_TBL_BORDERS), edges)
+            lay(layer.cell.get(W_TC_BORDERS), edges)
+        for given in (self._own, exception):
+            lay(given.get(W_TBL_BORDERS), table_edges)
+        lay(own.get(W_TC_BORDERS), dict.fromkeys(_SIDES, True))
+        return {**lines, **({"bottom": spot.bottom} if spot.bottom is not None else {})}
 
     def _find_edges(self, part: str | None, row: int, spot: CellSpot) -> dict[str, bool]:
         """그 부분(표 전체면 None)의 바깥 변인가 — 띠 하나 · 머리 행 하나도 저마다 바깥이 있다."""
@@ -339,13 +375,12 @@ class TableLook:
             return {**edges, "left": at == 0, "right": at + spot.span >= self._column_band or edges["right"]}
         return edges if part is None else dict.fromkeys(edges, True)
 
-    def _merge_margins(self, layers: Sequence[tuple[str | None, StyleLayer]], exception: Element | None, own: Element | None) -> dict[str, int]:
+    def _merge_margins(self, styles: Sequence[Properties], exception: Properties, own: Properties) -> dict[str, int]:
         """칸 안쪽 여백(twip) — 그리개의 기본(1 px)은 글이 선에 붙어 보인다."""
         found: dict[str, int] = dict(CELL_MARGINS)
-        holders = [(layer.table, W_TBL_CELL_MAR) for _, layer in layers] + [(self._props, W_TBL_CELL_MAR), (exception, W_TBL_CELL_MAR), (own, W_TC_MAR)]
-        for margins in (holder.find(tag) for holder, tag in holders if holder is not None):
-            for side, names in _SIDES.items():
-                for item in (margins.find(x.w(name)) for name in names) if margins is not None else ():
+        for margins in (*(given.get(W_TBL_CELL_MAR) for given in (*styles, self._own, exception)), own.get(W_TC_MAR)):
+            for side, names in _SIDES.items() if margins is not None else ():
+                for item in (margins.find(x.w(name)) for name in names):
                     if item is not None and item.get(x.W_TYPE, "dxa") == "dxa":
                         found[side] = read_number(item, "w")
         return found

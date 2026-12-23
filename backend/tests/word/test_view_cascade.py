@@ -17,7 +17,7 @@ from app.word.view_lines import find_factor, measure_factor, write_line
 from app.word.view_paragraph import TAB_STYLE
 from tests.word import docx_factory as f
 from tests.word.shapes import cell, para, row, table
-from tests.word.test_view_copy import add_relationships, build, list_marked, read_dressed, read_drawn
+from tests.word.test_view_copy import add_relationships, build, list_marked, read_dressed, read_drawn, read_root
 
 SEEN = "<w:r><w:lastRenderedPageBreak/></w:r>"
 DEFAULTS = (
@@ -239,6 +239,38 @@ def test_a_table_that_starts_a_page_leaves_no_empty_one() -> None:
     assert describe_parts(view_root(inner)) == [["안쪽 표 "]]  # 표 안의 표는 나누지 않는다
 
 
+def test_a_small_file_cannot_multiply_its_copy_by_turning_pages() -> None:
+    """표를 나눌 자리는 파일이 정한다 — 큰 머리 행은 되풀이하지 않고, 작은 것도 문서 하나의 한도까지만 다시 적는다. 떨어지면 머리 없이 나누고, 끝내는 나누지 않고 잇는다."""
+    turns = [row(cell(para(SEEN, str(number)))) for number in range(100)]
+
+    def split(*heads: str, spare: int | None = None, **limits: int) -> tuple[list[bool], int]:
+        """(나눈 표마다 머리로 시작하는가, 사본의 요소 수) — 행의 글은 하나도 빠지거나 두 번 나오지 않는다."""
+        lines = [f"<w:tr><w:trPr><w:tblHeader/></w:trPr>{head}</w:tr>" for head in heads]
+        data = build(table(1, *lines, row("첫"), *turns))
+        if spare is not None:
+            limits["max_xml_elements"] = sum(1 for _ in read_root(data).iter()) + spare
+        root = read_root(build_view_copy(data, WordLimits(**limits)))
+        parts = [part for part in describe_parts(root) if part != "|"]
+        assert [line for part in parts for line in part if line.isdigit()] == [str(number) for number in range(100)]
+        return [part[0].startswith("머리") for part in parts], sum(1 for _ in root.iter())
+
+    assert split(cell("머리"))[0] == [True] * 101
+    for large in ([cell("머리" + "가" * 2_000)], [cell("머리" + f.p("") * 200)], [cell(f"머리 {number}") for number in range(6)]):
+        assert split(*large)[0] == [True, *[False] * 100]
+    assert split(cell("머리"), max_source_chars=20)[0] == [*[True] * 11, *[False] * 90]  # 글자의 몫이 먼저 떨어졌다 — 머리 없이 나눈다
+    (flags, size), (_, whole) = split(cell("머리"), spare=500), split(cell("머리"), spare=0)
+    assert all(flags[:-1]) and 10 < len(flags) < 40 and size - whole <= 500  # 요소의 몫이 떨어졌다 — 그 뒤는 한 표로 잇는다
+
+
+def test_a_cell_that_goes_on_after_the_page_turned_stays_one_cell() -> None:
+    """세로로 묶인 칸이 쪽을 넘으면 다음 쪽의 첫 행에서 새 묶음을 연다 — 그대로 두면 그리개가 빈칸을 줄마다 따로 그린다."""
+    rows = [row(cell("묶음", vm="r"), "가"), row(cell("", vm="c"), cell(para(SEEN, "나"))), row(cell("", vm="c"), "다")]
+    root = view_root(table(2, *rows))
+
+    assert describe_parts(root) == [["묶음 가"], "|", [" 나", " 다"]]
+    assert [merge.get(x.W_VAL) for merge in root.iter(x.W_V_MERGE)] == ["restart", "restart", None]
+
+
 def test_a_note_in_the_head_row_is_pointed_at_once() -> None:
     noted = '<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc>' + para("머리", '<w:r><w:footnoteReference w:id="1"/></w:r>') + "</w:tc></w:tr>"
     root = view_root(table(1, noted, row("가"), row(cell(para(SEEN, "나")))), footnotes=[f.p("각주")])
@@ -314,6 +346,19 @@ def test_a_tab_set_to_the_margins_finds_the_middle_and_the_end_of_the_line() -> 
     section = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:left="1440" w:right="1440"/></w:sectPr>'
 
     assert read_stops(para("가운데", positional, "글", ppr=section)) == [f"{TAB_STYLE}-720-4513cn-9026rn"]
+
+
+def test_one_style_is_not_read_again_for_every_cell() -> None:
+    """요소 수만 개짜리 표 스타일과 행 수만 개를 묶은 칸 — 칸마다 스타일이나 묶음을 다시 훑으면 몇 분이 걸린다."""
+    junk = "".join(f'<w:x{number} w:val="{number}"/>' for number in range(30_000))
+    styles = style("table", "Heavy", f"<w:pPr>{junk}</w:pPr><w:tblPr><w:tblBorders>{junk}{LINES}</w:tblBorders></w:tblPr>")
+    rows = [row(cell("묶음" if number == 0 else "", vm="r" if number == 0 else "c"), f"{number * 7}") for number in range(12_000)]
+    data = build(grid('<w:tblStyle w:val="Heavy"/>', *rows), styles=styles)
+    started = time.perf_counter()
+
+    build_view_copy(data)
+
+    assert time.perf_counter() - started < 20
 
 
 def test_two_hundred_pages_of_styled_tables_are_quick() -> None:

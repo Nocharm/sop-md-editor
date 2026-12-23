@@ -7,6 +7,7 @@ Word의 "한 줄"은 글자 크기가 아니라 글꼴이 정한 높이다(맑�
 import math
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 from xml.etree.ElementTree import Element
 
 from app.word import ooxml as x
@@ -24,6 +25,7 @@ _FACTORS = {
 }
 
 
+@lru_cache(maxsize=256)
 def find_factor(font: str) -> float:
     """그 글꼴의 한 줄 높이(글자 크기의 몇 배)."""
     return _FACTORS.get(font.strip().lower()) or (_EAST_ASIAN_FACTOR if EAST_ASIAN_RE.search(font) else _LATIN_FACTOR)

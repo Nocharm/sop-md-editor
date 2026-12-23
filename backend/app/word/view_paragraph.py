@@ -137,7 +137,7 @@ class ParagraphWriter:
         return merge_indents([list_indent, *([own.attrib] if own is not None else [])])
 
     def _read_letters(self, rpr: Element | None, fonts: Mapping[str, str]) -> _Letters:
-        found = self._sheet.merge(list_format_layers(rpr, self._styles))
+        found = self._sheet.merge_letters(list_format_layers(rpr, self._styles))
         named = {**fonts, **(found[x.W_RFONTS].attrib if x.W_RFONTS in found else {})}
         latin = named[x.w("ascii")]
         return _Letters(read_number(found.get(W_SZ)) or None, latin, named.get(x.w("eastAsia"), latin))

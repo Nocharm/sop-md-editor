@@ -198,6 +198,37 @@ class _Line:
 
 
 @dataclass(frozen=True)
+class _Weight:
+    """요소와 글자의 수."""
+
+    elements: int
+    chars: int
+
+    def add(self, other: "_Weight") -> "_Weight":
+        return _Weight(self.elements + other.elements, self.chars + other.chars)
+
+    def fits(self, limit: "_Weight") -> bool:
+        return self.elements <= limit.elements and self.chars <= limit.chars
+
+
+@dataclass
+class _Spare:
+    """나눈 표에 다시 적는 것(표의 틀 · 머리 행)에 남은 몫 — 표를 나눌 자리는 파일이 정하니, 세지 않으면 큰 머리 행과 수만 번의 쪽 나눔을 함께 담은 작은 파일이 사본을 제 몇백 배로 불린다.
+    몫은 받은 문서와 합쳐 문서 하나의 한도(WordLimits)까지다. 떨어지면 머리 행 없이 나누고, 그것도 안 되면 그 뒤는 나누지 않는다 — 글은 빠지지 않는다."""
+
+    left: _Weight
+
+    def take(self, weight: _Weight) -> bool:
+        if not weight.fits(self.left):
+            return False
+        self.left = _Weight(self.left.elements - weight.elements, self.left.chars - weight.chars)
+        return True
+
+
+_MAX_HEAD_ROWS, _MAX_HEADS = 5, _Weight(1_000, 2_000)  # 이보다 큰 머리 행은 되풀이하지 않는다 — 회사 양식의 머리는 많아야 세 줄이다
+
+
+@dataclass(frozen=True)
 class _NoteRule:
     """각주 번호를 매기는 법 — 구역이 적지 않은 것은 문서 설정을, 그것도 없으면 Word의 기본을 따른다."""
 
@@ -242,6 +273,7 @@ class _ViewWriter:
         self.section_index = 0  # 지금 쓰는 구역
         self.last_of_page = _find_sections_before_a_page(self.sections)
         self.is_new_page = True  # 지금 쪽에 아직 아무것도 놓지 않았다
+        self.spare = _Spare(_Weight(max(limits.max_xml_elements - sum(1 for _ in self.word.document.root.iter()), 0), limits.max_source_chars))
 
     def write(self) -> bytes:
         body = self.word.document.root.find(x.W_BODY)
@@ -322,28 +354,32 @@ class _ViewWriter:
         starts = [x.read_int(row.find(f"{x.W_TR_PR}/{x.W_GRID_BEFORE}"), 0) for row in rows]
         grid = read_grid([[cell for cell, _path in x.iter_tagged(row, "", x.CELL_TAGS)] for row in rows], starts)
         look = TableLook(self.sheet, table, grid)
+        props = self.formats.copy(look.read_table(is_old=self.is_old_layout))
+        frame = [*([props] if props is not None else []), *(self.formats.pick(table, x.W_TBL_GRID) if look.has_grid else [])]
+        turn = _write_host([_write_page_break()])  # 쪽을 넘기는 감춘 문단 — 표의 틀과 함께 나눌 때마다 같은 것을 쓴다
+        frame_weight, heads_weight = _weigh([*frame, turn]), _Weight(0, 0)
         out: list[Element] = []
         shown: list[Element] = []  # 지금 쪽의 행들
         heads: list[Element] = []  # 쪽마다 다시 적을 머리 행 — 표 맨 앞에 이어진 것만
+        can_repeat = True
         for number, (row, spots) in enumerate(zip(rows, grid, strict=True)):
-            if place == _BODY and self._starts_page(row) and not (self.is_new_page and not shown):
-                out.extend([self._write_table_part(table, look, shown)] if shown else [])
-                out.append(_write_host([_write_page_break()]))
-                shown = [_copy_as_repeat(head) for head in heads]
-            shown.append(self._write_row(row, number, spots, look, _go_inside(place)))
-            if number == len(heads) and x.is_on(row.find(f"{x.W_TR_PR}/{x.W_TBL_HEADER}")):
-                heads.append(shown[-1])
-        return [*out, *([self._write_table_part(table, look, shown)] if shown else [])]
+            is_cut = place == _BODY and self._starts_page(row) and not (self.is_new_page and not shown) and self.spare.take(frame_weight)
+            if is_cut:
+                out.extend([_make(x.W_TBL, children=[*frame, *shown])] if shown else [])
+                out.append(turn)
+                shown = list(heads) if heads and self.spare.take(heads_weight) else []
+            shown.append(self._write_row(row, number, spots, look, _go_inside(place), opens_part=is_cut))
+            if can_repeat and number == len(heads) and x.is_on(row.find(f"{x.W_TR_PR}/{x.W_TBL_HEADER}")):
+                heads_weight = heads_weight.add(_weigh(shown[-1:]))
+                can_repeat = number < _MAX_HEAD_ROWS and heads_weight.fits(_MAX_HEADS)
+                heads = [*heads, _copy_as_repeat(shown[-1])] if can_repeat else []
+        return [*out, *([_make(x.W_TBL, children=[*frame, *shown])] if shown else [])]
 
-    def _write_table_part(self, table: Element, look: TableLook, rows: Sequence[Element]) -> Element:
-        props = self.formats.copy(look.read_table(is_old=self.is_old_layout))
-        return _make(x.W_TBL, children=[*([props] if props is not None else []), *self.formats.pick(table, x.W_TBL_GRID), *rows])
-
-    def _write_row(self, row: Element, number: int, spots: Sequence[CellSpot], look: TableLook, place: str) -> Element:
-        exception = row.find(x.W_TBL_PR_EX)
+    def _write_row(self, row: Element, number: int, spots: Sequence[CellSpot], look: TableLook, place: str, *, opens_part: bool) -> Element:
+        exception = look.read_exception(row)
         cells = []
         for spot in spots:
-            props = self.formats.copy(look.read_cell(number, spot, exception))
+            props = self.formats.copy(look.read_cell(number, spot, exception, opens_part=opens_part))
             cells.append(_make(x.W_TC, children=[*([props] if props is not None else []), *self._write_blocks(spot.element, place, look.get_look(number, spot))]))
         return _make(x.W_TR, children=[*self.formats.pick(row, x.W_TR_PR), *cells])
 
@@ -618,6 +654,14 @@ def _write_page_margins(margins: Element | None) -> Element:
     values |= {x.w(side): str(abs(x.parse_int(values[x.w(side)]))) for side in ("top", "bottom")}
     values[x.w("left")] = str(x.parse_int(values[x.w("left")]) + x.parse_int(values.get(x.w("gutter"))))
     return _make(x.W_PG_MAR, values)
+
+
+def _weigh(parts: Iterable[Element]) -> _Weight:
+    elements = chars = 0
+    for node in (node for part in parts for node in part.iter()):
+        elements += 1
+        chars += len(node.text or "")
+    return _Weight(elements, chars)
 
 
 def _copy_as_repeat(row: Element) -> Element:
