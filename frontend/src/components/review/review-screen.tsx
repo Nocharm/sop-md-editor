@@ -7,6 +7,7 @@ import { useMemo, useState, type MouseEvent } from "react";
 import { PreviewHtml } from "@/components/preview-html";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 import { ApiError, describeApiError } from "@/lib/api";
 import { getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
 import { createPreview } from "@/lib/api-preview";
@@ -283,9 +284,10 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
         </p>
       ) : null}
       {guide ? (
-        <p data-testid={canPick ? "review-guide" : "review-readonly-reason"} className="text-sm text-ink-3">
-          {guide}
-        </p>
+        <div className="flex items-start gap-1.5 text-sm text-ink-3">
+          <Icon name={canPick ? "hint" : "lock"} className="mt-0.5" />
+          <p data-testid={canPick ? "review-guide" : "review-readonly-reason"}>{guide}</p>
+        </div>
       ) : null}
       {isChanged ? (
         <div data-testid="review-stale-bar" role="status" className="flex flex-wrap items-center gap-2 border-l-2 border-warn bg-sunken px-3 py-1.5 text-sm">

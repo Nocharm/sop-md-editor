@@ -6,6 +6,7 @@ import Link from "next/link";
 import { LangTabs } from "@/components/editor/lang-tabs";
 import { PageHeader } from "@/components/page-header";
 import { Button, buttonClass } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 import { StatusChip } from "@/components/ui/status-chip";
 import { describeApiError } from "@/lib/api";
 import type { DocLang, RevisionDetail } from "@/lib/api-documents";
@@ -55,9 +56,8 @@ export function ReviewHeader({
       title={revision.document.title}
       meta={
         <>
-          <span className="font-mono text-xs [overflow-wrap:anywhere]">{docNo}</span>
-          <span aria-hidden="true">·</span>
-          <span>{formatRevisionLabel(revision, t)}</span>
+          <span className="font-mono text-xs [overflow-wrap:anywhere] text-ink-2">{docNo}</span>
+          <span className="text-ink-2">{formatRevisionLabel(revision, t)}</span>
           <StatusChip state={revision.state} testId="revision-state" />
           {round ? <RoundChip round={round} /> : null}
           <LangTabs
@@ -82,21 +82,25 @@ export function ReviewHeader({
           ) : null}
           {editorHref !== null ? (
             <Link href={editorHref} data-testid="review-open-editor" className={buttonClass()}>
+              <Icon name="edit" />
               {t("review.open-editor")}
             </Link>
           ) : null}
           {canComment ? (
             <Button data-testid="review-general-add" disabled={isPosting} onClick={onAddGeneral}>
+              <Icon name="chat" />
               {t("review.general")}
             </Button>
           ) : null}
           {round?.actions.includes("done") ? (
             <Button variant="primary" data-testid="review-done" disabled={isDoneBusy} onClick={() => onDone(true)}>
+              <Icon name="check" />
               {t("review.done")}
             </Button>
           ) : null}
           {round?.actions.includes("undo_done") ? (
             <Button data-testid="review-undo-done" disabled={isDoneBusy} onClick={() => onDone(false)}>
+              <Icon name="undo" />
               {t("review.undo-done")}
             </Button>
           ) : null}

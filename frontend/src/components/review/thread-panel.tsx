@@ -1,11 +1,13 @@
-// 의견 칸 — 열린 수 · 거르기(열린 것/모두 · 사람 · 이 문단만)와 카드 목록. 자료 · 고른 카드 · 처리기 · 카드마다 하던 일(쓰던 답글 · 고치던 글 · 보내는 중 · 안 된 까닭)은 부르는 쪽(검토 화면 · 편집 화면)이 주고, 여기서는 거르기만 든다.
+// 의견 칸 — 거르기 한 줄(열린 것/모두와 그 수 · 사람 · 이 문단만)과 카드 목록. 자료 · 고른 카드 · 처리기 · 카드마다 하던 일(쓰던 답글 · 고치던 글 · 보내는 중 · 안 된 까닭)은 부르는 쪽(검토 화면 · 편집 화면)이 주고, 여기서는 거르기만 든다.
 // 고른 카드와 하던 일이 있는 카드는 거르기에 걸려도 남기고, 그 사이 지워진 의견에 쓰던 글은 목록 위에 까닭과 함께 남긴다. 밖에서 고르면(미리보기의 칠한 글 · 주소의 ?thread) 그 카드로 굴린다.
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { IconTile } from "@/components/ui/icon-tile";
 import { Select } from "@/components/ui/select";
+import { Tag } from "@/components/ui/tag";
 import { describeApiError } from "@/lib/api";
 import type { ThreadAction, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang } from "@/lib/documents-model";
@@ -28,7 +30,6 @@ import type { CardWorkStore } from "@/lib/use-unsent-work";
 
 import { ThreadCard } from "./thread-card";
 import { UnsentNote } from "./unsent-note";
-
 
 interface ThreadPanelProps {
   threads: readonly ThreadView[] | null; // null = 아직 못 읽음
@@ -74,6 +75,7 @@ export function ThreadPanel({
   const people = useMemo(() => listThreadPeople(threads ?? []), [threads]);
   const shownPerson = people.some((person) => person.login_id === personId) ? personId : null; // 그 사람의 의견이 모두 지워졌으면 모두로
   const isBlockFiltered = isBlockOnly && focusBlockId !== null;
+  const shownCount = scope === "open" ? countOpen(threads ?? []) : (threads ?? []).length;
   const workEntries = Object.entries(works).map(([id, entry]) => ({ id: Number(id), entry }));
   const keepIds = new Set(workEntries.flatMap(({ id, entry }) => (isCardInUse(entry) ? [id] : [])));
   if (selectedId !== null) keepIds.add(selectedId);
@@ -101,37 +103,32 @@ export function ThreadPanel({
   return (
     <section data-testid="review-panel" aria-label={t("review.panel")} className="flex h-full min-h-0 min-w-0 flex-col rounded-md border border-line bg-surface">
       {top}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 border-b border-line px-3 py-2">
-        <h2 className="text-sm font-semibold">
-          {t("review.open-comments")} <span data-testid="review-count">{countOpen(threads ?? [])}</span>
-        </h2>
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-line py-1.5 pr-2 pl-1">
         <Select
           size="sm"
+          look="ghost"
           data-testid="review-filter-state"
           aria-label={t("review.filter.state")}
           value={scope}
           onChange={(value) => setScope(value === "all" ? "all" : "open")}
           options={[{ value: "open", label: t("review.filter.open") }, { value: "all", label: t("review.filter.all") }]}
+          className="font-semibold"
         />
+        <Tag tone={shownCount > 0 ? "accent" : "off"} testId="review-count" className="tabular-nums">
+          {shownCount}
+        </Tag>
         <Select
           size="sm"
+          look="ghost"
           icon="person"
           data-testid="review-filter-person"
           aria-label={t("review.filter.person")}
           value={shownPerson ?? ""}
           onChange={(value) => setPersonId(value || null)}
           options={[{ value: "", label: t("review.filter.everyone") }, ...people.map((person) => ({ value: person.login_id, label: displayPersonNameForLang(person, lang), hint: displayDepartmentForLang(person, lang) || undefined }))]}
+          className="ml-auto max-w-40"
         />
-        <Button
-          size="sm"
-          data-testid="review-filter-block"
-          aria-pressed={isBlockFiltered}
-          disabled={focusBlockId === null}
-          className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink"
-          onClick={() => setIsBlockOnly((isOnly) => !isOnly)}
-        >
-          {t("review.filter.block")}
-        </Button>
+        <IconButton icon="filter" label={t("review.filter.block")} tipSide="left" data-testid="review-filter-block" aria-pressed={isBlockFiltered} disabled={focusBlockId === null} onClick={() => setIsBlockOnly((isOnly) => !isOnly)} />
       </div>
       <div ref={setList} className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2">
         {composer ? <div className="rounded-md border border-ink bg-surface px-3 py-2.5">{composer}</div> : null}
@@ -151,9 +148,10 @@ export function ThreadPanel({
           </p>
         ) : null}
         {emptyText ? (
-          <p data-testid="review-empty" className="px-1 py-2 text-sm text-ink-3">
-            {emptyText}
-          </p>
+          <div className="flex items-center gap-2.5 px-1 py-2 text-sm text-ink-3">
+            <IconTile name="chat" size="sm" />
+            <p data-testid="review-empty">{emptyText}</p>
+          </div>
         ) : null}
         {visible.map((thread) => (
           <ThreadCard
