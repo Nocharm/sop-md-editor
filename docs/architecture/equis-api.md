@@ -24,6 +24,9 @@ interface EquisInfo {
   checked_at: string | null;   // EQUIS가 마지막으로 답한 때
 }
 
+// GET /api/equis/lookup의 답 — 현행 다음 개정의 번호 제안("4.0" → "5.0")까지. 현행이 없으면 null
+type EquisLookup = EquisInfo & { next_rev: string | null };
+
 interface EquisMatch {
   state: "current" | "in_progress";
   approved_on: string | null;
@@ -58,7 +61,7 @@ interface EquisMatch {
 
 | 길 | 본문 · 질의 | 답 | 거절 |
 |---|---|---|---|
-| `GET /api/equis/lookup` | `number`(필수) · `fresh`(기본 false) | `EquisInfo` — 10분 안의 결과가 있으면 그것(실패도), 없으면 EQUIS에 묻고 기다린다(최대 10초쯤). `fresh=true`면 늘 묻는다(사람이 "다시 확인"을 누를 때). 같은 번호를 이미 묻고 있으면 그 답을 함께 기다린다. 문서에 없는 번호도 된다(새 문서 창) | `equis_not_configured` 503(조회가 꺼짐) · `equis_number_invalid` 422(문서 번호 꼴이 아님) |
+| `GET /api/equis/lookup` | `number`(필수) · `fresh`(기본 false) | `EquisLookup` — 10분 안의 결과가 있으면 그것(실패도), 없으면 EQUIS에 묻고 기다린다(최대 10초쯤). `fresh=true`면 늘 묻는다(사람이 "다시 확인"을 누를 때). 같은 번호를 이미 묻고 있으면 그 답을 함께 기다린다. 문서에 없는 번호도 된다(새 문서 창) | `equis_not_configured` 503(조회가 꺼짐) · `equis_number_invalid` 422(문서 번호 꼴이 아님) |
 | `GET /api/admin/equis` | | `EquisAdmin` | `not_admin` 403 |
 | `POST /api/admin/equis/test` | `{number?: string \| null}`(본문 없이도) — 비우면 번호가 있는 가장 새 문서의 것 | `EquisTest` — 받아 둔 것을 쓰지 않고 한 번 조회한다. 결과는 여느 조회처럼 남는다 | `not_admin` 403 · `equis_not_configured` 503 · `equis_number_invalid` 422 · `equis_no_number` 422(번호가 있는 문서가 없음) |
 

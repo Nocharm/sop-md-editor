@@ -68,7 +68,7 @@ async def create_document(
     body: CreateDocumentIn, actor: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
 ) -> CreatedDocumentOut:
     document, revision = await service.create_document(
-        session, actor=actor, kind=body.kind, lang=body.lang, title=body.title, dept_code=body.dept_code
+        session, actor=actor, kind=body.kind, lang=body.lang, title=body.title, dept_code=body.dept_code, doc_no=body.doc_no.strip(), rev=body.rev.strip()
     )
     return CreatedDocumentOut(document_id=document.id, revision_id=revision.id)
 

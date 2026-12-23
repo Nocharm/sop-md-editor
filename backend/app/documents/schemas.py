@@ -29,6 +29,8 @@ class CreateDocumentIn(BaseModel):
     lang: Lang  # 기본값 없음(D21) — 만드는 사람이 고른다
     title: Annotated[StoredText, Field(min_length=1, max_length=300)]
     dept_code: Annotated[StoredText, Field(max_length=100)] | None = None
+    doc_no: Annotated[StoredText, Field(max_length=100)] = ""  # 비우면 번호 없이 시작한다 — 확정할 때는 둘 다 있어야 한다
+    rev: Annotated[StoredText, Field(max_length=50)] = ""
 
 
 class CreatedDocumentOut(BaseModel):

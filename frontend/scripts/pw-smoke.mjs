@@ -160,6 +160,20 @@ async function selectHeading(page, level, text) {
   await page.keyboard.type(text);
 }
 
+/** The form of a blank SOP in Korean. The smoke reads the English screen, so English is the language that is picked already */
+async function submitBlankSop(page, title) {
+  await byId(page, "new-doc-kind-SOP").click();
+  await byId(page, "new-doc-lang-ko").click();
+  await byId(page, "new-doc-title").fill(title);
+  await byId(page, "new-doc-submit").click();
+}
+
+/** From the document list: New document → blank */
+async function createBlankSop(page, title) {
+  await byId(page, "new-doc-open").click();
+  await submitBlankSop(page, title);
+}
+
 // ---------- steps ----------
 
 async function step1NewDocument() {
@@ -168,13 +182,7 @@ async function step1NewDocument() {
   const page = await context.newPage();
   state.page = page;
   await page.goto(BASE_URL + "/");
-  await byId(page, "new-doc-open").click();
-  await byId(page, "new-doc-modal").waitFor();
-  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
-  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
-  await byId(page, "new-doc-lang-ko").check();
-  await byId(page, "new-doc-title").fill(DOC_TITLE);
-  await byId(page, "new-doc-submit").click();
+  await createBlankSop(page, DOC_TITLE);
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
   assert(found, "no document / revision id in " + page.url());
@@ -803,13 +811,7 @@ async function step14ReviewRound() {
   review.adminPage = page;
   state.page = page;
   await page.goto(BASE_URL + "/");
-  await byId(page, "new-doc-open").click();
-  await byId(page, "new-doc-modal").waitFor();
-  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
-  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
-  await byId(page, "new-doc-lang-ko").check();
-  await byId(page, "new-doc-title").fill(REVIEW_TITLE);
-  await byId(page, "new-doc-submit").click();
+  await createBlankSop(page, REVIEW_TITLE);
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
   assert(found, "no document / revision id in " + page.url());
@@ -1141,13 +1143,7 @@ async function step18FlowchartDraw() {
   flow.page = page;
   state.page = page;
   await page.goto(BASE_URL + "/");
-  await byId(page, "new-doc-open").click();
-  await byId(page, "new-doc-modal").waitFor();
-  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
-  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
-  await byId(page, "new-doc-lang-ko").check();
-  await byId(page, "new-doc-title").fill(FLOW_TITLE);
-  await byId(page, "new-doc-submit").click();
+  await createBlankSop(page, FLOW_TITLE);
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
   assert(found, "no document / revision id in " + page.url());
@@ -1682,13 +1678,7 @@ async function step27AiDraft() {
   ai.page = page;
   state.page = page;
   await page.goto(BASE_URL + "/");
-  await byId(page, "new-doc-open").click();
-  await byId(page, "new-doc-modal").waitFor();
-  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
-  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
-  await byId(page, "new-doc-lang-ko").check();
-  await byId(page, "new-doc-title").fill(AI_TITLE);
-  await byId(page, "new-doc-submit").click();
+  await createBlankSop(page, AI_TITLE);
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   const found = /\/documents\/(\d+)\/revisions\/(\d+)/.exec(page.url());
   assert(found, "no document / revision id in " + page.url());
@@ -1995,7 +1985,6 @@ function makeImportSamples() {
 async function openWordTab(page) {
   await page.goto(BASE_URL + "/");
   await byId(page, "new-doc-open").click();
-  await byId(page, "new-doc-modal").waitFor();
   await byId(page, "new-doc-mode-word").click();
   await byId(page, "import-dropzone").waitFor();
 }
@@ -2321,14 +2310,9 @@ async function step26WordImportRefused() {
   assert(new Set(words).size === 3, "the three refusals do not have their own words: " + JSON.stringify(words));
   await shoot(page, "26b-refused-too-large");
 
-  // the window is still there: change to a blank document and make one
-  await byId(page, "new-doc-modal").waitFor();
+  // the screen is still there: change to a blank document and make one
   await byId(page, "new-doc-mode-blank").click();
-  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
-  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
-  await byId(page, "new-doc-lang-ko").check();
-  await byId(page, "new-doc-title").fill("Refused " + RUN_TAG);
-  await byId(page, "new-doc-submit").click();
+  await submitBlankSop(page, "Refused " + RUN_TAG);
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   await byId(page, "editor-source").waitFor();
 }

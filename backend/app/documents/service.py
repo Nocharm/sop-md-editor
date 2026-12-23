@@ -1,5 +1,6 @@
 """문서 서비스 — 만들기(뼈대에서 · Word에서 — 넣는 일은 add_document 한 곳) · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -109,12 +110,16 @@ def can_write_source(revision: Revision, source: HasAuthor, login_id: str) -> bo
 
 
 async def create_document(
-    session: AsyncSession, *, actor: str, kind: str, lang: Lang, title: str, dept_code: str | None
+    session: AsyncSession, *, actor: str, kind: str, lang: Lang, title: str, dept_code: str | None, doc_no: str = "", rev: str = ""
 ) -> tuple[Document, Revision]:
     """활성 규칙의 뼈대로 판 1(draft)과 원문 하나를 만든다 — 표지를 달아 두어 첫 저장의 고침이 없다."""
     rule_set, department = await load_new_document_refs(session, kind=kind, dept_code=dept_code)
     dept_name = _get_department_name(department, lang) if department is not None else ""
-    parsed = parse_document(build_skeleton(rule_set.skeleton[lang], title=title, lang=lang, kind=kind, dept=dept_name))
+    skeleton = build_skeleton(rule_set.skeleton[lang], title=title, lang=lang, kind=kind, dept=dept_name)
+    for key, value in (("doc_no", doc_no), ("rev", rev)):
+        if value:  # 뼈대에는 빈 칸으로 있다 — YAML 큰따옴표 글로 넣어 001이 수로 읽히거나 따옴표가 머리를 깨지 않게
+            skeleton = set_front_matter_value(skeleton, key, json.dumps(value, ensure_ascii=False))
+    parsed = parse_document(skeleton)
     text = apply_edits(parsed.source, ensure_block_ids(parsed))
     document, revision = await add_document(
         session, actor=actor, rule_set=rule_set, dept_code=dept_code, title=title, created_lang=lang,

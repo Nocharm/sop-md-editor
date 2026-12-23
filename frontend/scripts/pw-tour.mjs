@@ -618,17 +618,15 @@ async function tourStart() {
   await byId(page, "docs-list").waitFor();
   const openDialog = async () => {
     await byId(page, "new-doc-open").click();
-    await byId(page, "new-doc-modal").waitFor();
+    await byId(page, "new-doc-header").waitFor();
   };
   // 빈 문서
   await openDialog();
-  await page.waitForFunction(() => (document.querySelector('[data-testid="new-doc-kind"]')?.options.length ?? 0) > 1);
-  await byId(page, "new-doc-kind").selectOption({ label: "SOP" });
-  await byId(page, "new-doc-lang-ko").check();
+  await byId(page, "new-doc-kind-SOP").click();
   await byId(page, "new-doc-title").fill("세척액 조제");
   await page.waitForFunction(() => [...(document.querySelector('[data-testid="new-doc-dept"]')?.options ?? [])].some((option) => option.value === "TEAM-QA1"));
   await byId(page, "new-doc-dept").selectOption("TEAM-QA1");
-  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-kind"), byId(page, "new-doc-submit")], part: [byId(page, "new-doc-modal")] });
+  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-no"), byId(page, "new-doc-preview")], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), byId(page, "new-doc-preview")] });
   await byId(page, "new-doc-submit").click();
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   [story.blankDocId, story.blankRevId] = /documents\/(\d+)\/revisions\/(\d+)/.exec(page.url()).slice(1).map(Number);
@@ -643,7 +641,7 @@ async function tourStart() {
   await byId(page, "import-dropzone").waitFor();
   await byId(page, "import-file-input").setInputFiles(join(ART, WORD_NAME));
   await byId(page, "import-file").waitFor();
-  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-dropzone"), byId(page, "import-read")], part: [byId(page, "new-doc-modal")] });
+  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-dropzone"), byId(page, "import-read")], part: [byId(page, "new-doc-mode-word"), byId(page, "import-read")] });
   await byId(page, "import-read").click();
   await page.waitForURL(/\/import\/\d+$/, { timeout: SAVE_TIMEOUT_MS });
   story.importId = Number(/import\/(\d+)$/.exec(page.url())[1]);
