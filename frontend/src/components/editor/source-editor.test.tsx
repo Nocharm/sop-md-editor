@@ -458,6 +458,19 @@ describe("SourceEditor — inserting", () => {
     expect(view.state.doc.toString()).toBe("1. 칭량한다");
   });
 
+  it("takes the number off the heading under the cursor, and starts a new heading without one elsewhere", async () => {
+    stubApi({});
+    const view = await mount({ ...SOURCE, source: "# 부록 {#b-aaaa}\n\n본문 {#b-bbbb}" });
+    await changeValue("insert-heading", "unnumbered");
+    expect(view.state.doc.line(1).text).toBe("# 부록 {#b-aaaa .no-number}");
+    expect(findTestId("editor-source").querySelector(".cm-no-number-tag")?.textContent).toBe("No number");
+    await changeValue("insert-heading", "unnumbered");
+    expect(view.state.doc.line(1).text).toBe("# 부록 {#b-aaaa}");
+    await act(async () => view.dispatch({ selection: { anchor: view.state.doc.length } }));
+    await changeValue("insert-heading", "unnumbered");
+    expect(view.state.doc.toString()).toMatch(/\n\n# \{#b-[a-z0-9]+ \.no-number\}$/);
+  });
+
   it("shows someone who is not the author the reason in place of the insert toolbar", async () => {
     stubApi({});
     await mount({ ...SOURCE, can_write: false });

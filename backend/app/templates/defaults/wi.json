@@ -18,7 +18,7 @@
     }
   },
   "skeleton": {
-    "en": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# Instruction\n",
-    "ko": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 작업 지시\n"
+    "en": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# Instruction {#b-instr .no-number}\n",
+    "ko": "---\ndoc_no: \"\"\ntitle: {title}\ntype: {kind}\nlang: {lang}\nrev: \"\"\ndept: {dept}\n---\n\n# 작업 지시 {#b-instr .no-number}\n"
   }
 }

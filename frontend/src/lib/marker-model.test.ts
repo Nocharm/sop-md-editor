@@ -2,7 +2,7 @@
 import { Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 
-import { MARKER_RE, readTextMarker, renewCopiedIds } from "./marker-model";
+import { MARKER_RE, readTextMarker, renewCopiedIds, toggleNoNumber } from "./marker-model";
 
 const readMarkers = (text: string) => text.match(MARKER_RE) ?? [];
 const NO_NUMBER = ["{#b-aaaa .no-number}", "{#b-aaaa .no-number .ai-draft}", "{#b-aaaa .ai-draft .no-number}"];
@@ -27,5 +27,25 @@ describe("a heading without a number", () => {
     const doc = Text.of([`# 작업 지시 ${marker}`, "", ""]);
     const pasted = renewCopiedIds(doc, { from: doc.length, to: doc.length, text: `# 작업 지시 ${marker}` }, () => "bbbb");
     expect(pasted).toBe(`# 작업 지시 ${marker.replace("b-aaaa", "b-bbbb")}`);
+  });
+});
+
+describe("toggleNoNumber", () => {
+  function toggle(text: string): string | null {
+    const doc = Text.of([text]);
+    const change = toggleNoNumber(doc.line(1), () => "new1");
+    return change && doc.replace(change.from, change.to, Text.of([change.insert])).toString();
+  }
+
+  it("switches the number of a heading off and on inside its marker", () => {
+    expect(toggle("# 부록 {#b-aaaa}")).toBe("# 부록 {#b-aaaa .no-number}");
+    expect(toggle("# 부록 {#b-aaaa .no-number}")).toBe("# 부록 {#b-aaaa}");
+    expect(toggle("## Part {#b-aaaa .ai-draft}")).toBe("## Part {#b-aaaa .no-number .ai-draft}");
+    expect(toggle("## Part {#b-aaaa .no-number .ai-draft}")).toBe("## Part {#b-aaaa .ai-draft}");
+  });
+
+  it("gives a heading that was never saved a marker of its own, and leaves other lines alone", () => {
+    expect([toggle("# 부록"), toggle("# ")]).toEqual(["# 부록 {#b-new1 .no-number}", "# {#b-new1 .no-number}"]);
+    expect([toggle("본문 {#b-aaaa}"), toggle("#부록"), toggle("")]).toEqual([null, null, null]);
   });
 });

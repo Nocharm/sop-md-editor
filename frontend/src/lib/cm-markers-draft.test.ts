@@ -186,8 +186,8 @@ afterEach(() => {
 describe("draft markers", () => {
   it("shows a draft marker as a tag and hides the plain one", () => {
     const view = mountEditor("Weigh. {#b-aaaa .ai-draft}\n\n본문 {#b-bbbb}\n\n{#b-cccc .other}\n");
-    expect([...view.contentDOM.querySelectorAll(".cm-draft-tag")].map((node) => node.textContent)).toEqual(["AI draft"]);
-    expect([...view.contentDOM.querySelectorAll(".cm-line")].map((node) => node.textContent)).toEqual(["Weigh. AI draft", "", "본문 ", "", "{#b-cccc .other}", ""]);
+    expect([...view.contentDOM.querySelectorAll(".cm-draft-tag")].map((node) => node.textContent)).toEqual(["draft"]);
+    expect([...view.contentDOM.querySelectorAll(".cm-line")].map((node) => node.textContent)).toEqual(["Weigh. draft", "", "본문 ", "", "{#b-cccc .other}", ""]);
     view.destroy();
   });
 
