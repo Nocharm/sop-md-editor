@@ -87,14 +87,16 @@ class _WindowsPopen(subprocess.Popen):  # type: ignore[type-arg]
 
 def main() -> None:
     os.environ.setdefault("SYSTEMROOT", "C:/Windows")
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{Path(sys.argv[1], 'windows.db').as_posix()}"  # 앱을 들이기 전에 — 시험 작업자의 DB를 함께 쓰지 않는다
     become_windows()
 
     import asyncio
 
     from fastapi import HTTPException
+    from fastapi.testclient import TestClient
 
     from app import child_process
-    from app.db import run_migrations
+    from app.main import app
     from app.media.images import ensure_printable_image
     from app.pdf.build import build_pdf
     from app.word.worker import run_view_worker_sync, run_word_worker_sync
@@ -109,13 +111,15 @@ def main() -> None:
             return str(refused.detail["reason"])  # type: ignore[index]
         return None
 
-    run_migrations(f"sqlite+aiosqlite:///{Path(sys.argv[1], 'windows.db')}")
     picture = make_png(40, 40)
     pdf = build_pdf([tree_of(FRONT + "# 1 목적\n\n원료를 칭량한다.\n\n![저울](asset:a-1)\n")], kind="SOP", draft=False, files={"asset:a-1": ("png", picture)})
     word = build_shapes()["SHAPE_1_band_step_ko_then_en.docx"]
     read, view = run_word_worker_sync(word), run_view_worker_sync(word)
+    with TestClient(app) as client:  # 기동 — Alembic · 설정 · 템플릿처럼 뜰 때 읽는 파일을 모두 지난다
+        health = client.get("/api/health").status_code
+        upload = client.post("/api/imports", headers={"X-Dev-User": "qa.member"}, files={"file": ("a.docx", word)}).status_code
     print(json.dumps({
-        "windows way": child_process.IS_WINDOWS, "good picture": check_picture(picture), "broken picture": check_picture(picture[:60]),
+        "app": [health, upload], "windows way": child_process.IS_WINDOWS, "good picture": check_picture(picture), "broken picture": check_picture(picture[:60]),
         "pdf": "원료를 칭량한다" in read_pdf_text(pdf),
         "word": [read.outcome, read.code, [source.lang for source in read.value.sources] if read.value else None],
         "view": [view.outcome, view.code, view.value is not None],

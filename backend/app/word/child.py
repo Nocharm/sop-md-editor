@@ -124,7 +124,7 @@ def _silence() -> None:
     devnull = os.open(os.devnull, os.O_WRONLY)
     os.dup2(devnull, 1)
     os.dup2(devnull, 2)
-    sys.stdout = sys.stderr = open(os.devnull, "w")  # noqa: SIM115 -- 자식이 끝날 때까지 쓴다
+    sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 -- 자식이 끝날 때까지 쓴다
     logging.disable(logging.CRITICAL)
     warnings.simplefilter("ignore")
 
