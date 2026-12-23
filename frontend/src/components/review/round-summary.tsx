@@ -1,12 +1,15 @@
-// 차수 요약 — 의견 칸 맨 위에 지금 차수(번호 · 마감 · 검토자와 "끝")와 서버 actions의 단추(고치기 · 보내기 · 닫기 · 버리기), 차수가 없으면 "검토 부탁". 두세 줄을 넘지 않게 사람이 많으면 접는다.
+// 차수 요약 — 의견 칸 맨 위에 지금 차수(번호 · 마감 · 검토자 칩 — 끝낸 사람은 초록 체크)와 서버 actions의 단추(고치기 · 보내기 · 닫기 · 버리기), 차수가 없으면 "검토 부탁". 두세 줄을 넘지 않게 사람이 많으면 접는다.
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { Icon } from "@/components/ui/icons";
+import { Tag } from "@/components/ui/tag";
 import { describeApiError } from "@/lib/api";
 import { closeRound, discardRound, sendRound, type ActiveRound, type ReviewAction, type RoundView } from "@/lib/api-review";
-import { displayPersonNameForLang } from "@/lib/documents-model";
+import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 
 import { RoundChip } from "./round-chip";
@@ -72,24 +75,46 @@ export function RoundSummary({ round, actions, error, isMailOn, onEdit, onChange
   return (
     <section data-testid="round-summary" aria-label={t("review.title")} className="flex flex-col gap-1.5 border-b border-line bg-sunken px-3 py-2 text-xs text-ink-2">
       {round ? (
-        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-          <RoundChip round={round} testId="round-summary-chip" />
-          {people.length === 0 ? <span>{t("review.no-reviewers")}</span> : null}
-          {shownPeople.map(({ person, done_at: doneAt }, index) => (
-            <Fragment key={person.login_id}>
-              {index > 0 ? <span aria-hidden="true">·</span> : null}
-              <span data-testid={`round-person-${person.login_id}`} data-done={doneAt ? "true" : "false"} className="[overflow-wrap:anywhere]">
+        <div className="flex items-start gap-1.5">
+          <div className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-1">
+            <RoundChip round={round} testId="round-summary-chip" />
+            {people.length === 0 ? <span className="ml-1">{t("review.no-reviewers")}</span> : null}
+            {shownPeople.map(({ person, done_at: doneAt }) => (
+              <Tag
+                key={person.login_id}
+                tone={doneAt ? "ok" : "plain"}
+                icon={doneAt ? "check" : "clock"}
+                testId={`round-person-${person.login_id}`}
+                data-done={doneAt ? "true" : "false"}
+                title={doneAt ? `${t("review.done-mark")} · ${formatDateTime(doneAt)}` : t("review.not-done-mark")}
+              >
                 {displayPersonNameForLang(person, lang)}
-                {doneAt ? <span className="font-medium text-status-published-ink"> {t("review.done-mark")}</span> : null}
-              </span>
-            </Fragment>
-          ))}
-          {people.length > FOLDED_PEOPLE ? (
-            <button type="button" data-testid="round-people-toggle" aria-expanded={isExpanded} onClick={() => setIsExpanded((isOpen) => !isOpen)} className={LINK_CLASS}>
-              {isFolded ? t("review.more-people", { n: people.length - shownPeople.length }) : t("review.fewer-people")}
-            </button>
-          ) : null}
-        </p>
+                {doneAt ? <span className="sr-only"> {t("review.done-mark")}</span> : null}
+              </Tag>
+            ))}
+            {people.length > FOLDED_PEOPLE ? (
+              <button type="button" data-testid="round-people-toggle" aria-expanded={isExpanded} onClick={() => setIsExpanded((isOpen) => !isOpen)} className={LINK_CLASS}>
+                {isFolded ? t("review.more-people", { n: people.length - shownPeople.length }) : t("review.fewer-people")}
+              </button>
+            ) : null}
+          </div>
+          {confirming ? null : (
+            <div className="flex shrink-0 items-center gap-1">
+              {round.actions.includes("send") ? (
+                <Button size="sm" variant="primary" data-testid="round-send" disabled={isBusy} aria-busy={isBusy} onClick={() => (isMailOn ? void run(() => sendRound(round.id)) : onEdit())}>
+                  {t("review.round-send")}
+                </Button>
+              ) : null}
+              {round.actions.includes("edit") ? <IconButton icon="edit" label={t("review.round-edit")} tipSide="left" data-testid="round-edit" disabled={isBusy} onClick={onEdit} /> : null}
+              {round.actions.includes("close") ? (
+                <Button size="sm" data-testid="round-close" disabled={isBusy} onClick={() => setConfirming("close")}>
+                  {t("review.round-close")}
+                </Button>
+              ) : null}
+              {round.actions.includes("discard") ? <IconButton icon="trash" label={t("review.round-discard")} tipSide="left" data-testid="round-discard" disabled={isBusy} onClick={() => setConfirming("discard")} /> : null}
+            </div>
+          )}
+        </div>
       ) : null}
       {round && confirming ? (
         <p className="flex flex-wrap items-center gap-1.5">
@@ -102,31 +127,11 @@ export function RoundSummary({ round, actions, error, isMailOn, onEdit, onChange
           </Button>
         </p>
       ) : null}
-      {round && !confirming && round.actions.some((action) => ["edit", "send", "close", "discard"].includes(action)) ? (
-        <div className="flex flex-wrap gap-1.5">
-          {round.actions.includes("send") ? (
-            <Button size="sm" variant="primary" data-testid="round-send" disabled={isBusy} aria-busy={isBusy} onClick={() => (isMailOn ? void run(() => sendRound(round.id)) : onEdit())}>
-              {t("review.round-send")}
-            </Button>
-          ) : null}
-          {round.actions.includes("edit") ? (
-            <Button size="sm" data-testid="round-edit" disabled={isBusy} onClick={onEdit}>
-              {t("review.round-edit")}
-            </Button>
-          ) : null}
-          {(["close", "discard"] as const).map((action) =>
-            round.actions.includes(action) ? (
-              <Button key={action} size="sm" data-testid={`round-${action}`} disabled={isBusy} onClick={() => setConfirming(action)}>
-                {t(`review.round-${action}`)}
-              </Button>
-            ) : null,
-          )}
-        </div>
-      ) : null}
       {!round && actions.includes("open_round") ? (
         <p className="flex flex-wrap items-center gap-2">
           <span>{t("review.no-round")}</span>
-          <Button size="sm" data-testid="round-open" onClick={onEdit}>
+          <Button size="sm" data-testid="round-open" onClick={onEdit} className="ml-auto">
+            <Icon name="people" className="size-3.5" />
             {t("review.ask")}
           </Button>
         </p>

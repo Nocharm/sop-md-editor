@@ -8,6 +8,9 @@ import { useMemo, useRef, type FormEvent, type MouseEvent, type RefObject } from
 
 import { DiffText } from "@/components/diff-text";
 import { Button, buttonClass } from "@/components/ui/button";
+import { IconTile, type TileTone } from "@/components/ui/icon-tile";
+import { Icon, type IconName } from "@/components/ui/icons";
+import { Tag } from "@/components/ui/tag";
 import type { ThreadAction, ThreadMessage, ThreadOrigin, ThreadView } from "@/lib/api-review";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT, type Translate } from "@/lib/i18n";
@@ -30,8 +33,16 @@ import { useKstToday } from "@/lib/use-kst-today";
 import { MessageItem } from "./message-item";
 import { UnsentNote } from "./unsent-note";
 
-const TAG_CLASS = "inline-flex h-5 items-center rounded-md border border-line-2 bg-surface px-1.5 text-xs whitespace-nowrap text-ink-2";
 const NONE: readonly ThreadAction[] = [];
+const ACTION_ICONS: Partial<Record<string, IconName>> = { accept: "check", reject: "close", apply: "edit", reopen: "undo", unaccept: "undo" };
+
+/** 카드 머리의 그림 — 열린 것은 무엇인지(의견 · 수정 제안 · 함께 수정할 항목), 닫힌 것은 어떻게 끝났는지 */
+function pickLook(thread: ThreadView, taskKey: string | null): { name: IconName; tone: TileTone } {
+  if (thread.state === "rejected") return { name: "close", tone: "plain" };
+  if (thread.state !== "open") return { name: "check", tone: thread.state === "accepted" || thread.is_applied ? "ok" : "plain" };
+  if (taskKey !== null) return { name: taskKey === "review.undo-task" ? "undo" : "compare", tone: "warn" };
+  return { name: thread.kind === "suggestion" ? "edit" : "chat", tone: "accent" };
+}
 
 interface ThreadCardProps {
   thread: ThreadView;
@@ -159,6 +170,34 @@ export function ThreadCard({
   ) : (
     quote || t(thread.anchor.state === "general" ? "review.general" : "review.whole-paragraph")
   );
+  const closing =
+    thread.closed_by && thread.closed_at
+      ? t(describeClosing(thread), { name: displayPersonNameForLang(thread.closed_by, lang), when: formatThreadTime(thread.closed_at, lang, today) })
+      : null;
+  const actionButtons =
+    buttons.length > 0 || canOpenElsewhere ? (
+      <>
+        {buttons.map(({ name, request }) => (
+          <Button
+            key={name}
+            size="sm"
+            variant={name === "accept" ? "primary" : "secondary"}
+            data-testid={`review-action-${name}-${id}`}
+            disabled={isBusy}
+            onClick={() => void sendRequest(request, cardRef)}
+          >
+            {ACTION_ICONS[name] ? <Icon name={ACTION_ICONS[name]} className="size-3.5" /> : null}
+            {t(`review.action.${name}`)}
+          </Button>
+        ))}
+        {canOpenElsewhere && openHref !== null ? (
+          <Link href={openHref} data-testid={`review-open-in-editor-${id}`} className={buttonClass("secondary", "sm")}>
+            <Icon name="edit" className="size-3.5" />
+            {t("review.open-in-editor")}
+          </Link>
+        ) : null}
+      </>
+    ) : null;
   const placeName = isFollowUp ? "origin" : kind === "suggestion" ? "suggestion" : "quote";
 
   return (
@@ -171,18 +210,20 @@ export function ThreadCard({
       data-state={thread.state}
       data-anchor={thread.anchor.state}
       data-selected={isSelected ? "true" : "false"}
+      data-picked={isSelected ? "true" : "false"} // 고른 카드의 단추는 올리지 않아도 보인다(controls.css .reveal)
       onClick={handleCardClick}
-      className={`flex min-w-0 flex-col gap-1.5 rounded-md border px-3 py-2.5 text-sm ${thread.state === "open" ? "bg-surface" : "bg-sunken"} ${isSelected ? "border-accent ring-1 ring-accent" : "border-line-2"}`}
+      className={`reveal-row flex min-w-0 flex-col gap-1.5 rounded-md border px-3 py-2.5 text-sm ${thread.state === "open" ? "bg-surface" : "bg-sunken"} ${isSelected ? "border-accent ring-1 ring-accent" : "border-line-2"}`}
     >
-      <header className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-xs text-ink-3">
-        <span className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">
+      <header className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-3">
+        <IconTile {...pickLook(thread, taskKey)} size="sm" />
+        <span className="ml-0.5 text-sm font-semibold text-ink [overflow-wrap:anywhere]">
           {taskKey !== null ? t(taskKey) : displayPersonNameForLang(thread.created_by, lang)}
         </span>
         {isFollowUp || !department ? null : <span className="[overflow-wrap:anywhere]">{department}</span>}
-        <time dateTime={thread.created_at} title={formatDateTime(thread.created_at)}>
+        {kind === "suggestion" ? <Tag>{t("review.suggestion")}</Tag> : null}
+        <time dateTime={thread.created_at} title={formatDateTime(thread.created_at)} className="ml-auto tabular-nums">
           {formatThreadTime(thread.created_at, lang, today)}
         </time>
-        {kind === "suggestion" ? <span className={TAG_CLASS}>{t("review.suggestion")}</span> : null}
       </header>
       {place ? (
         // 글쇠로 고르는 단추. 이미 고른 카드에서 눌러도 문서의 그 글로 다시 굴린다
@@ -224,10 +265,14 @@ export function ThreadCard({
           onDiscard={() => onWork({ edit: null })}
         />
       ) : null}
-      {thread.closed_by && thread.closed_at ? (
-        <p data-testid={`review-card-closed-${id}`} className="text-xs text-ink-3 [overflow-wrap:anywhere]">
-          {t(describeClosing(thread), { name: displayPersonNameForLang(thread.closed_by, lang), when: formatThreadTime(thread.closed_at, lang, today) })}
-        </p>
+      {closing ? (
+        // 닫힌 카드는 누가 닫았는지와 단추(다시 열기 · 반영 취소)를 한 줄에 — 단추는 올렸을 때만
+        <div className="flex min-h-7 items-center gap-2">
+          <p data-testid={`review-card-closed-${id}`} className="min-w-0 flex-1 text-xs text-ink-3 [overflow-wrap:anywhere]">
+            {closing}
+          </p>
+          {actionButtons ? <div className="reveal flex shrink-0 gap-1.5">{actionButtons}</div> : null}
+        </div>
       ) : null}
       {isReplyShown ? (
         <form onSubmit={handleReply} className="flex flex-col items-start gap-1.5">
@@ -256,27 +301,7 @@ export function ThreadCard({
           )}
         </form>
       ) : null}
-      {buttons.length > 0 || canOpenElsewhere ? (
-        <div className="flex flex-wrap gap-1.5">
-          {buttons.map(({ name, request }) => (
-            <Button
-              key={name}
-              size="sm"
-              variant={name === "accept" ? "primary" : "secondary"}
-              data-testid={`review-action-${name}-${id}`}
-              disabled={isBusy}
-              onClick={() => void sendRequest(request, cardRef)}
-            >
-              {t(`review.action.${name}`)}
-            </Button>
-          ))}
-          {canOpenElsewhere && openHref !== null ? (
-            <Link href={openHref} data-testid={`review-open-in-editor-${id}`} className={buttonClass("secondary", "sm")}>
-              {t("review.open-in-editor")}
-            </Link>
-          ) : null}
-        </div>
-      ) : null}
+      {!closing && actionButtons ? <div className="flex flex-wrap gap-1.5">{actionButtons}</div> : null}
       {error ? (
         <p data-testid={`review-card-error-${id}`} role="alert" className="text-xs text-danger">
           {describeReviewError(error, t)}
