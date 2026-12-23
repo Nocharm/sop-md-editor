@@ -29,13 +29,13 @@ def test_empty_boxes_are_counted_once() -> None:
     issues = by_code(check_flowchart(chart))
     assert list(issues) == ["flowchart_box_empty"]
     [issue] = issues["flowchart_box_empty"]
-    assert (issue.severity, issue.args, issue.line) == ("warn", {"count": 2}, 1)
+    assert (issue.severity, issue.args, issue.line) == ("warn", {"count": 2, "id": "B"}, 1)
 
 
 def test_unlinked_boxes() -> None:
     chart = read('flowchart TD\n    A["시작"] --> B["끝"]\n    C["외톨이 상자"]\n    D')
     issues = by_code(check_flowchart(chart))["flowchart_unlinked"]
-    assert [(i.severity, i.args["box"], i.line) for i in issues] == [("warn", "외톨이 상자", 2), ("warn", "D", 3)]
+    assert [(i.severity, i.args["box"], i.args["id"], i.line) for i in issues] == [("warn", "외톨이 상자", "C", 2), ("warn", "D", "D", 3)]
 
 
 def test_one_box_alone_is_not_unlinked() -> None:

@@ -194,7 +194,7 @@ describe("FlowDialog — editing", () => {
     expect(readFlowCanvas().boxId).toBe("n4");
     await act(async () => readFlowCanvas().onConnect("n5", "n1"));
     expect(readArrows().slice(3)).toEqual(["격리>다시?", "다시?>시작"]);
-    expect(document.activeElement).toBe(findTestId("flow-arrow-text-0")); // 판단의 답은 바로 적게
+    expect(readFlowCanvas()).toMatchObject({ boxId: "n5", arrowIndex: 4 }); // 고른 화살표 곁에 답 도구가 뜬다
   });
 
   it("deletes a box with its arrows and shows the whole chart again", async () => {
@@ -740,7 +740,7 @@ describe("FlowDialog — closing", () => {
     expect(leave()).toBe(false);
     await clickTestId("flow-add-process");
     expect(leave()).toBe(true);
-    await clickTestId("flow-dialog-close");
+    await clickTestId("flow-cancel");
     await clickTestId("flow-leave");
     expect(handlers.onClose).toHaveBeenCalledTimes(1);
   });

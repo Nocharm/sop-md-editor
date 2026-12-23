@@ -50,7 +50,7 @@ interface FlowDrawing {
 }
 ```
 
-`issues`는 미리보기 검사와 같은 꼴(`Issue` — 문구 `check.<code>`), 줄은 보낸 `markdown` 기준.
+`issues`는 미리보기 검사와 같은 꼴(`Issue` — 문구 `check.<code>`), 줄은 보낸 `markdown` 기준. `flowchart_branch` · `flowchart_unlinked` · `flowchart_box_empty`는 `args.id`에 그 상자(여럿이면 첫 상자)를 싣는다 — 그리기 창이 그리로 데려간다.
 
 ## 길
 

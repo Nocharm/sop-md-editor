@@ -28,7 +28,15 @@ async function mountCanvas(initial: Partial<FlowCanvasProps> = {}) {
     onConnect: vi.fn(),
     onDeleteBox: vi.fn(),
     onDeleteArrow: vi.fn(),
-    onEditText: vi.fn(),
+    onWrite: vi.fn(),
+    onTypeBox: vi.fn(),
+    onChangeKind: vi.fn(),
+    onAddBeside: vi.fn(),
+    onAddAt: vi.fn(),
+    onConnectNew: vi.fn(),
+    onRewire: vi.fn(),
+    onTypeArrow: vi.fn(),
+    onInsertOnArrow: vi.fn(),
   };
   function Host() {
     const [patch, setPatch] = useState<Partial<FlowCanvasProps>>(initial);
@@ -43,6 +51,9 @@ async function mountCanvas(initial: Partial<FlowCanvasProps> = {}) {
         isPending={false}
         boxId={null}
         arrowIndex={null}
+        answers={["예", "아니오"]}
+        issues={[]}
+        writingId={null}
         {...calls}
         {...patch}
       />
@@ -148,7 +159,7 @@ describe("FlowCanvas — what the server drew", () => {
 
   it("says so when there is no box, and while the first drawing is on its way", async () => {
     await mountCanvas({ graph: { ...GRAPH, boxes: [], arrows: [] }, drawn: { graph: GRAPH, drawing: null } });
-    expect(findTestId("flow-canvas-note").textContent).toBe("There are no boxes. Add one above.");
+    expect(findTestId("flow-canvas-note").textContent).toBe("There are no boxes. Drag one here from the left.");
     await act(async () => update({ graph: GRAPH, drawn: null, isPending: true }));
     expect(findTestId("flow-canvas-note").textContent).toBe("Drawing…");
     await act(async () => update({ drawn: DRAWN, isPending: false }));
@@ -172,9 +183,10 @@ describe("FlowCanvas — without a mouse", () => {
     for (const key of ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) expect(await press(box, key), key).toBe(true);
     expect(calls.onStep.mock.calls).toEqual([["n4", "up"], ["n4", "down"], ["n4", "left"], ["n4", "right"]]);
     await press(box, "Enter");
+    await press(box, "F2");
     await press(box, "Delete");
     await press(box, "Backspace");
-    expect(calls.onEditText.mock.calls).toEqual([["n4"]]);
+    expect(calls.onWrite.mock.calls).toEqual([["n4"], ["n4"]]);
     expect(calls.onDeleteBox.mock.calls).toEqual([["n4"], ["n4"]]);
     expect(await press(box, "ArrowUp", { ctrlKey: true })).toBe(false);
     expect(await press(box, "a")).toBe(false);
@@ -182,9 +194,7 @@ describe("FlowCanvas — without a mouse", () => {
 
   it("deletes the chosen line only from the drawing itself, not from its zoom buttons", async () => {
     const calls = await mountCanvas({ boxId: "n2", arrowIndex: 2 });
-    const zoomIn = findTestId("flow-canvas").querySelector(".react-flow__controls-zoomin");
-    expect(zoomIn?.getAttribute("aria-label")).toBe("Zoom in");
-    if (zoomIn) await press(zoomIn, "Delete");
+    await press(findTestId("flow-zoom-in"), "Delete");
     expect(calls.onDeleteArrow).not.toHaveBeenCalled();
     await press(findTestId("flow-canvas"), "Delete");
     expect(calls.onDeleteArrow.mock.calls).toEqual([[2]]);
@@ -283,11 +293,77 @@ describe("FlowCanvas — connecting", () => {
     expect(calls.onMove).not.toHaveBeenCalled();
   });
 
-  it("does nothing when dropped on the empty ground or on the box it came from", async () => {
+  it("makes a new box where it is dropped on the empty ground, and nothing on the box it came from", async () => {
     const calls = await mountCanvas();
-    await connect("n4", "right", [90, 133], [400, 400]);
+    await connect("n4", "right", [90, 133], [400, 133]);
     await connect("n4", "right", [90, 133], [50, 133]);
     expect(calls.onConnect).not.toHaveBeenCalled();
+    expect(calls.onConnectNew.mock.calls).toEqual([["n4", { row: 4, col: 2, isNewRow: false, isNewCol: true }]]);
+  });
+
+  it("adds a box on the side whose + is clicked — but has none where an arrow comes in or leaves with its answer", async () => {
+    const calls = await mountCanvas({ boxId: "n4" });
+    await click(findTestId("flow-handle-n4-right"));
+    expect(calls.onAddBeside.mock.calls).toEqual([["n4", "right"]]);
+    expect(calls.onSelectBox).not.toHaveBeenCalled(); // 상자를 고르는 누름이 아니다
+    expect([hasTestId("flow-handle-n1-bottom"), hasTestId("flow-handle-n1-top")]).toEqual([true, true]);
+    const entered = [...document.querySelectorAll('[data-testid^="flow-handle-n2-"]')].length;
+    expect(entered).toBeLessThan(4);
+  });
+});
+
+describe("FlowCanvas — writing on the drawing", () => {
+  function type(field: Element, value: string) {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field) as object, "value")?.set?.call(field, value);
+    return act(async () => field.dispatchEvent(new Event("input", { bubbles: true })));
+  }
+
+  it("has the text of the box ready to write over, and is done with Enter — the box keeps the focus", async () => {
+    const calls = await mountCanvas({ boxId: "n4", writingId: "n4" });
+    const writer = findTestId<HTMLTextAreaElement>("flow-box-writer");
+    expect([document.activeElement, writer.value]).toEqual([writer, "격리"]);
+    await type(writer, "격리 보관");
+    expect(calls.onTypeBox.mock.calls).toEqual([["n4", "격리 보관"]]);
+    expect(await press(writer, "ArrowUp")).toBe(false); // 글 안에서 움직이는 글쇠다 — 상자를 옮기지 않는다
+    expect(await press(writer, "Enter", { shiftKey: true })).toBe(false);
+    expect(calls.onWrite).not.toHaveBeenCalled();
+    await press(writer, "Enter");
+    expect(calls.onWrite.mock.calls).toEqual([[null]]);
+    expect(document.activeElement).toBe(findTestId("flow-box-n4"));
+  });
+
+  it("gives back the first text with Escape, without closing the window", async () => {
+    const calls = await mountCanvas({ boxId: "n4", writingId: "n4" });
+    const writer = findTestId<HTMLTextAreaElement>("flow-box-writer");
+    await type(writer, "다른 글");
+    expect(await press(writer, "Escape")).toBe(true);
+    expect(calls.onTypeBox.mock.calls.at(-1)).toEqual(["n4", "격리"]);
+    expect(calls.onWrite.mock.calls).toEqual([[null]]);
+  });
+
+  it("offers the answers on an arrow out of a decision, and takes any other text", async () => {
+    const calls = await mountCanvas({ boxId: "n2", arrowIndex: 1 });
+    expect(findTestId("flow-answer-0").getAttribute("aria-pressed")).toBe("true");
+    expect(hasTestId("flow-box-tools")).toBe(false); // 화살표를 골랐으면 상자의 도구는 거둔다
+    await click(findTestId("flow-answer-1"));
+    await type(findTestId("flow-arrow-tools-text"), "조건부");
+    expect(calls.onTypeArrow.mock.calls).toEqual([[1, "아니오"], [1, "조건부"]]);
+    await click(findTestId("flow-arrow-tools-insert"));
+    await click(findTestId("flow-arrow-tools-delete"));
+    expect([calls.onInsertOnArrow.mock.calls, calls.onDeleteArrow.mock.calls]).toEqual([[[1]], [[1]]]);
+    await act(async () => update({ boxId: "n1", arrowIndex: 0 }));
+    expect(hasTestId("flow-answer-0")).toBe(false); // 처리 · 시작에서 나가는 화살표에는 답이 없다
+  });
+});
+
+describe("FlowCanvas — what is missing", () => {
+  it("counts the ends and takes the person to the box the server found", async () => {
+    const issue = { code: "flowchart_unlinked", severity: "warn" as const, line: 0, args: { box: "격리", id: "n4" }, block_id: null, fix: [] };
+    const calls = await mountCanvas({ issues: [issue] });
+    expect(["starts", "ends", "branch", "unlinked"].map((key) => findTestId(`flow-check-${key}`).dataset.ok)).toEqual(["true", "true", "true", "false"]);
+    expect(hasTestId("flow-check-empty")).toBe(false);
+    await click(findTestId("flow-check-unlinked").querySelector("button") as Element);
+    expect(calls.onSelectBox.mock.calls).toEqual([["n4"]]);
   });
 });
 
@@ -300,11 +376,18 @@ describe("FlowCanvas — clicking", () => {
     expect(calls.onSelectBox.mock.calls).toEqual([["n1"], [null]]);
     expect(calls.onSelectArrow.mock.calls).toEqual([[2]]);
     await act(async () => findTestId("flow-box-n1").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
-    expect(calls.onEditText.mock.calls).toEqual([["n1"]]);
+    expect(calls.onWrite.mock.calls).toEqual([["n1"]]);
   });
 
-  it("has a dot to connect from on each side of a box", async () => {
+  it("makes a box where the empty ground is clicked twice", async () => {
+    const calls = await mountCanvas();
+    const ground = findTestId("flow-canvas").querySelector(".react-flow__pane") as Element;
+    await act(async () => ground.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2, ...toScreen([300, 93]) })));
+    expect(calls.onAddAt.mock.calls).toEqual([["process", { row: 3, col: 2, isNewRow: false, isNewCol: true }]]);
+  });
+
+  it("has a + to connect from on each free side of a box", async () => {
     await mountCanvas();
-    for (const side of ["top", "right", "bottom", "left"]) expect(hasTestId(`flow-handle-n1-${side}`), side).toBe(true);
+    for (const side of ["top", "right", "bottom", "left"]) expect(hasTestId(`flow-handle-n1-${side}`), side).toBe(true); // 시작 상자로는 아무것도 들어오지 않는다
   });
 });

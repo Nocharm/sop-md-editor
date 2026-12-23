@@ -18,10 +18,11 @@ let root: Root;
 let sent: { text: string; signal: AbortSignal | null | undefined; answer: (response: Response) => void }[];
 let state: FlowDrawingState;
 let show: (graph: FlowGraph) => void;
+let isTyping = true; // 글을 치는 중 — 거짓이면 상자 · 화살표를 고친 것
 
 function Host({ initial }: { initial: FlowDrawing | null }) {
   const [graph, setGraph] = useState(START);
-  const drawing = useFlowDrawing(graph, initial);
+  const drawing = useFlowDrawing(graph, initial && { drawing: initial, issues: [] }, isTyping);
   useLayoutEffect(() => {
     show = setGraph;
     state = drawing;
@@ -54,6 +55,7 @@ const readText = () => state.drawn?.drawing?.boxes[0].lines[0].v;
 const drawnAnswer = (graph: FlowGraph) => json(200, { drawing: drawGraph(graph), issues: [] });
 
 beforeEach(() => {
+  isTyping = true;
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   sent = [];
@@ -95,6 +97,14 @@ describe("useFlowDrawing", () => {
     expect(sent.map(({ text }) => text)).toEqual(["시작함"]);
     await answer(0, drawnAnswer(typeText("시작함")));
     expect([state.isPending, readText()]).toEqual([false, "시작함"]);
+  });
+
+  it("asks at once for a box or an arrow that was added", async () => {
+    await mount(drawGraph(START));
+    isTyping = false;
+    await edit(typeText("새 상자"));
+    await pass(0);
+    expect(sent.map(({ text }) => text)).toEqual(["새 상자"]);
   });
 
   it("cuts the request of an older edit and drops its late answer", async () => {

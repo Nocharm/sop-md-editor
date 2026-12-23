@@ -24,6 +24,9 @@ export interface DrawnFlow {
 }
 
 export type StepDirection = "up" | "down" | "left" | "right";
+export type FlowSide = "top" | "right" | "bottom" | "left"; // 상자의 변 — 그쪽의 + 단추
+
+const SIDE_STEPS: Record<FlowSide, FlowCell> = { top: { row: -1, col: 0 }, right: { row: 0, col: 1 }, bottom: { row: 1, col: 0 }, left: { row: 0, col: -1 } };
 
 const STEPS: Record<StepDirection, FlowCell> = {
   up: { row: -1, col: 0 },
@@ -156,6 +159,41 @@ export function addBox(graph: FlowGraph, box: FlowBox): FlowGraph {
   return { ...graph, boxes: [...graph.boxes, box] };
 }
 
+// 새 상자를 그 칸에 — 다른 상자가 있는 칸이면 그 아래에 행을 새로 끼운다(자리를 빼앗거나 겹치지 않게)
+function placeNewCell(cells: Cells, id: string, spot: DropSpot): Map<string, FlowCell> {
+  const isTaken = !spot.isNewRow && !spot.isNewCol && [...cells.values()].some(({ row, col }) => row === spot.row && col === spot.col);
+  return placeCell(cells, id, isTaken ? { row: spot.row + 1, col: spot.col, isNewRow: true, isNewCol: false } : spot);
+}
+
+/** 고른 칸에 새 상자를 — 팔레트에서 끌어 놓거나 빈 곳을 두 번 눌렀다. 하나라도 자리를 정하면 모든 상자의 칸을 적는다(D45) */
+export function addBoxAt(graph: FlowGraph, drawn: DrawnFlow | null, box: FlowBox, spot: DropSpot): FlowGraph {
+  const cells = readCells(graph, drawn);
+  const next = addBox(graph, box);
+  if (cells.size < graph.boxes.length) return next; // 아직 그려지지 않은 상자가 있어 칸을 모른다 — 자리는 서버가
+  return writeCells(next, placeNewCell(cells, box.id, spot));
+}
+
+/** 상자에서 끈 선을 빈 곳에 놓았다 — 거기에 새 상자를 만들어 잇는다 */
+export function addBranchAt(graph: FlowGraph, drawn: DrawnFlow | null, source: string, box: FlowBox, spot: DropSpot): FlowGraph {
+  const cells = readCells(graph, drawn);
+  const next: FlowGraph = { ...graph, boxes: insertBoxAfter(graph.boxes, source, box), arrows: [...graph.arrows, { source, target: box.id, text: "" }] };
+  if (cells.size < graph.boxes.length) return next;
+  return writeCells(next, placeNewCell(cells, box.id, spot));
+}
+
+/** 상자 곁의 + — 흐름이 가는 쪽이면 다음 상자(addNextBox), 다른 쪽이면 그쪽 칸에 새 갈래로. 그 칸이 찼으면 행 · 열을 새로 끼운다 */
+export function addBoxBeside(graph: FlowGraph, drawn: DrawnFlow | null, id: string, side: FlowSide, box: FlowBox): FlowGraph {
+  if (side === (graph.direction === "TD" ? "bottom" : "right")) return addNextBox(graph, drawn, id, box);
+  const cells = readCells(graph, drawn);
+  const from = cells.get(id);
+  const step = SIDE_STEPS[side];
+  const [row, col] = [(from?.row ?? 0) + step.row, (from?.col ?? 0) + step.col];
+  const isFree = row >= 1 && col >= 1 && ![...cells.values()].some((cell) => cell.row === row && cell.col === col);
+  // 뒤로(위 · 왼쪽) 끼우면 이 상자의 자리에 새 행 · 열이 생기고 이 상자가 밀린다
+  const [newRow, newCol] = [step.row < 0 ? row + 1 : row, step.col < 0 ? col + 1 : col];
+  return addBranchAt(graph, drawn, id, box, isFree ? { row, col, isNewRow: false, isNewCol: false } : { row: newRow, col: newCol, isNewRow: step.row !== 0, isNewCol: step.col !== 0 });
+}
+
 // 적힌 차례도 앞 상자 바로 뒤로 — 원문을 위에서 읽을 때 흐름대로 읽힌다
 function insertBoxAfter(boxes: readonly FlowBox[], id: string, box: FlowBox): FlowBox[] {
   const at = boxes.findIndex((other) => other.id === id) + 1;
@@ -248,6 +286,26 @@ export function updateArrow(graph: FlowGraph, index: number, patch: Partial<Pick
   const after = { ...before, ...patch };
   if (after.target === before.target && after.text === before.text) return graph;
   return { ...graph, arrows: graph.arrows.map((arrow, at) => (at === index ? after : arrow)) };
+}
+
+/** 선 끝을 다른 상자로 — 자기 자신이나, 글 없는 같은 화살표가 이미 있는 둘로는 옮기지 않는다 */
+export function rewireArrow(graph: FlowGraph, index: number, end: "source" | "target", id: string): FlowGraph {
+  const before = graph.arrows[index];
+  if (!before || before[end] === id || !graph.boxes.some((box) => box.id === id)) return graph;
+  const after = { ...before, [end]: id };
+  const isDouble = after.text.trim() === "" && graph.arrows.some((arrow, at) => at !== index && arrow.source === after.source && arrow.target === after.target && arrow.text.trim() === "");
+  if (after.source === after.target || isDouble) return graph;
+  return { ...graph, arrows: graph.arrows.map((arrow, at) => (at === index ? after : arrow)) };
+}
+
+/** 시작 · 끝 상자의 수 — 화살표가 들어오지 않는 시작/끝 상자가 시작, 나가지 않는 것이 끝이다 */
+export function countEnds(graph: FlowGraph): { starts: number; ends: number } {
+  const terminals = graph.boxes.filter(({ kind }) => kind === "terminal");
+  const [sources, targets] = [new Set(graph.arrows.map(({ source }) => source)), new Set(graph.arrows.map(({ target }) => target))];
+  return {
+    starts: terminals.filter(({ id }) => sources.has(id) && !targets.has(id)).length,
+    ends: terminals.filter(({ id }) => targets.has(id) && !sources.has(id)).length,
+  };
 }
 
 export function deleteArrow(graph: FlowGraph, index: number): FlowGraph {

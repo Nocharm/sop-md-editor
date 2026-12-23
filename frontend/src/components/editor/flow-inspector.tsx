@@ -1,4 +1,4 @@
-// 흐름도 오른쪽 칸 — 고른 상자의 종류 · 글 · 나가는 화살표(글 · 도착 상자 · 사이에 끼우기 · 지우기) · 다음 상자 · 잇기 · 지우기. 아무것도 안 골랐으면 상자 목록(적힌 차례) · 방향 · 쓰는 법.
+// 흐름도 오른쪽 칸 — 고른 상자의 종류 · 글 · 나가는 화살표(글 · 도착 상자 · 사이에 끼우기 · 지우기) · 다음 상자 · 잇기 · 지우기. 아무것도 안 골랐으면 상자 목록(적힌 차례) · 방향.
 // 그림을 끌지 않고 이 칸만으로도 다 그릴 수 있다. 칸은 받은 그래프를 보이고 고침을 부탁하기만 한다 — 그래프와 되돌리기는 flow-dialog가 든다.
 "use client";
 
@@ -14,7 +14,6 @@ import { useT, type Translate } from "@/lib/i18n";
 const DIRECTIONS: readonly FlowDirection[] = ["TD", "LR"];
 const FIELD_CLASS = "w-full min-w-0 rounded-md border border-line-2 bg-surface px-2";
 const ICON_BUTTON_CLASS = "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-hover";
-const HELP_KEYS = ["flow.help.drag", "flow.help.connect", "flow.help.keyboard"] as const;
 
 export interface FlowInspectorHandle {
   focusText: (options?: { isReplacing: boolean }) => void; // 고른 상자의 글 칸 — isReplacing이면 글을 모두 골라 바로 갈아 쓰게
@@ -76,7 +75,7 @@ export function FlowInspector({ handleRef, graph, boxId, arrowIndex, onSelectBox
       aria-label={t(box ? "flow.inspector" : "flow.box-list")}
       data-testid="flow-inspector"
       onKeyDown={handleKeyDown}
-      className="flex min-h-0 min-w-0 flex-col gap-3.5 overflow-auto rounded-md border border-line p-3 text-sm"
+      className="flex min-h-0 min-w-0 flex-col gap-3.5 overflow-auto border-l border-line bg-surface p-4 text-sm"
     >
       {box ? (
         <PickedBox key={box.id} graph={graph} box={box} arrowIndex={arrowIndex} {...actions} />
@@ -276,11 +275,6 @@ function WholeChart({ graph, onSelectBox, onDirection }: WholeChartProps) {
           options={DIRECTIONS.map((direction) => ({ value: direction, label: t(`flow.direction.${direction}`) }))}
         />
       </Field>
-      <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-ink-3">
-        {HELP_KEYS.map((key) => (
-          <li key={key}>{t(key)}</li>
-        ))}
-      </ul>
     </>
   );
 }
