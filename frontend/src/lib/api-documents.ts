@@ -209,6 +209,7 @@ export interface TemplateView {
   version: number;
   rules: { sections?: { items?: { key: string; names: Record<DocLang, string>; required: boolean; guide?: Partial<Record<DocLang, string>> }[] } };
   skeleton: Record<DocLang, string>;
+  default_guide?: Record<DocLang, string>; // 안내를 비운 장에 보이는 글
 }
 
 export interface CreatedDocument {

@@ -18,6 +18,7 @@ const TEMPLATE = {
   version: 1,
   rules: { sections: { items: [{ key: "purpose", names: { en: "Purpose", ko: "목적" }, required: true, guide: { en: "Say what it defines." } }] } },
   skeleton: { en: "---\ntype: SOP\n---\n\n# Purpose\n\n# Scope\n", ko: "# 목적\n" },
+  default_guide: { en: "Write here.", ko: "여기에 작성하세요." },
 };
 const EQUIS = {
   number: "SOP-QA-0044", state: "found", title: "Calibration", department: "QA Team 1", current: { version: "3.0", status: "Effective", approved_on: null, effective_on: null },
@@ -28,7 +29,7 @@ const ROUTES = {
   "GET /api/doc-kinds": () => json(200, [{ kind: "SOP", version: 1 }, { kind: "WI", version: 1 }]),
   "GET /api/directory/departments": () => json(200, [{ dept_code: "QA1", name: "QA Team 1", name_ko: "품질보증1팀" }, { dept_code: "PR1", name: "Production Team 1", name_ko: "생산1팀" }]),
   "GET /api/templates/SOP": () => json(200, TEMPLATE),
-  "GET /api/templates/WI": () => json(200, { kind: "WI", version: 1, rules: {}, skeleton: { en: "# 1 Instruction\n", ko: "" } }),
+  "GET /api/templates/WI": () => json(200, { kind: "WI", version: 1, rules: {}, skeleton: { en: "# 1 Instruction\n", ko: "" }, default_guide: TEMPLATE.default_guide }),
 };
 
 const OWNER = { id: 5, doc_no: "SOP-QA-0045", title: "Cleaning", kind: "SOP", dept_code: null, revision: { id: 5, seq: 1, state: "draft", rev: null, authors: [{ lang: "ko", login_id: "qa.member", name: "QA Member" }], updated_at: "2026-12-22T12:00:00+09:00" } };
@@ -56,10 +57,10 @@ describe("NewDocumentScreen", () => {
     await renderUi(<NewDocumentScreen />);
     expect(["new-doc-kind-SOP", "new-doc-lang-en", "new-doc-mode-blank"].map((id) => findTestId(id).getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
     expect(findTestId<HTMLSelectElement>("new-doc-dept").value).toBe("PR1"); // 내 부서
-    expect(readTestId("new-doc-preview")).toContain("1PurposeSay what it defines.2Scope");
+    expect(readTestId("new-doc-preview")).toContain("1PurposeSay what it defines.2ScopeWrite here.");
 
     await clickTestId("new-doc-kind-WI");
-    expect(readTestId("new-doc-preview")).toContain("1InstructionWrite the steps"); // 적힌 번호는 떼고, 안내가 없는 WI는 앱의 안내
+    expect(readTestId("new-doc-preview")).toContain("1InstructionWrite here."); // 적힌 번호는 떼고, 안내를 정하지 않은 장은 서버의 짧은 안내
   });
 
   it("asks EQUIS only when told to, fills in what it knows and starts with the Rev. after the one in use", async () => {

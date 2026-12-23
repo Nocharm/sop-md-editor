@@ -13,6 +13,7 @@ from app.templates.numbering import check_numbering, split_typed_number
 LANGS = ("en", "ko")
 MAX_SKELETON_CHARS = 100_000  # 새 문서가 시작하는 글 — 장 이름과 몇 문단이면 되고, 미리보기가 칠 때마다 이만큼을 읽는다
 MAX_GUIDE_CHARS = 200  # 장 안내 글 — 빈 장에 흐리게 보이는 한두 문장
+DEFAULT_GUIDE = {"en": "Write here.", "ko": "여기에 작성하세요."}  # 안내를 정하지 않은 장
 _SKELETON_FIELD_RE = re.compile(r"\{(title|dept|kind|lang)\}")
 _HANGUL_RE = re.compile("[가-힣ㄱ-ㅎㅏ-ㅣ]")
 _NAME_JOINER_RE = re.compile(r"[()\[\]（）/|·,]+")  # 두 언어의 장 이름을 함께 쓸 때 사이에 끼는 부호 — "목적 (Purpose)" · "Purpose / 목적"
@@ -257,14 +258,15 @@ def _match_chapters(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[_
 
 
 def list_guides(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[tuple[int, str]]:
-    """아직 비어 있는 장의 제목 줄과 그 장의 안내 글 — 편집기가 제목 아래에 흐리게 보인다. 글이나 하위 제목이 하나라도 생기면 빠진다."""
+    """아직 비어 있는 장의 제목 줄과 그 장의 안내 글 — 편집기가 제목 아래에 흐리게 보인다. 글이나 하위 제목이 하나라도 생기면 빠진다.
+    템플릿에 안내가 없는 장도, 템플릿에 없는 장도 DEFAULT_GUIDE로 어디에 쓰는지는 보인다(설계 S22)."""
     tokens = parsed.tokens
     guides: list[tuple[int, str]] = []
     for chapter in _match_chapters(parsed, rules, lang):
         guide = rules.sections[chapter.position].guide.get(lang) if chapter.position is not None else None
         after = tokens[chapter.index + 3] if chapter.index + 3 < len(tokens) else None  # 제목은 여는 · 글 · 닫는 토큰 셋
-        if guide and (after is None or (after.type == "heading_open" and after.tag == "h1")):
-            guides.append((chapter.line, guide))
+        if after is None or (after.type == "heading_open" and after.tag == "h1"):
+            guides.append((chapter.line, guide or DEFAULT_GUIDE[lang]))
     return guides
 
 

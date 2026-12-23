@@ -20,7 +20,7 @@ export function StartPreview({ kind, lang, docNo, title, rev }: StartPreviewProp
   const t = useT();
   const { data } = useApiResource(`template-${kind}`, async () => (kind ? getTemplate(kind) : null)); // 못 읽으면 이 칸만 빈다 — 만들기는 그대로 된다
   const chapters = data ? listStartChapters(data, lang) : [];
-  const fallback = kind === "WI" ? t("new-doc.guide.WI") : "";
+  const fallback = data?.default_guide?.[lang] ?? "";
   return (
     <section aria-label={t("new-doc.preview")} data-testid="new-doc-preview" className="flex flex-col gap-2.5">
       <h2 className="text-base font-semibold">{t("new-doc.preview")}</h2>

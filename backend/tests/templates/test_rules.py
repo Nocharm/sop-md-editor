@@ -70,11 +70,14 @@ def test_section_guide_is_optional_and_blank_ones_are_dropped() -> None:
 
 def test_list_guides_gives_the_guide_of_chapters_that_are_still_empty() -> None:
     raw = changed(["sections", "items", 0, "guide"], {"ko": "목적을 쓰세요.", "en": "Say why."})
+    raw["sections"]["items"][1].pop("guide", None)
     rules = parse_rules(raw)
     [first, second] = [rule.names for rule in rules.sections[:2]]
     empty = f"# {first['ko']}\n\n# {second['ko']}\n\n글\n"
     assert list_guides(parse_document(empty), rules, "ko") == [(0, "목적을 쓰세요.")]
     assert list_guides(parse_document(f"# {first['en']}\n"), rules, "en") == [(0, "Say why.")]
+    assert list_guides(parse_document(f"# {second['ko']}\n\n# 템플릿에 없는 장\n"), rules, "ko") == [(0, "여기에 작성하세요."), (2, "여기에 작성하세요.")]
+    assert list_guides(parse_document(f"# {second['en']}\n"), rules, "en") == [(0, "Write here.")]
     for content in ("글", "## 하위 제목", "- 항목", "| a |\n| - |"):
         assert list_guides(parse_document(f"# {first['ko']}\n\n{content}\n"), rules, "ko") == []
 

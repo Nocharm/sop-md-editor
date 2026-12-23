@@ -187,10 +187,16 @@ export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEd
             className="h-[40rem] w-full rounded-md border border-line-2 bg-surface p-3 font-mono text-xs leading-relaxed"
           />
         ) : (
-          <TemplateChapters form={form} onChange={setForm} />
+          <TemplateChapters form={form} defaultGuide={base.default_guide ?? {}} onChange={setForm} />
         )}
         <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-6">
           <TemplatePreview kind={kind} content={read.ok ? read.content : null} />
+          {mode === "form" && base.default_guide ? (
+            <p className="flex items-start gap-1.5 text-xs text-ink-2">
+              <Icon name="hint" className="mt-0.5 size-3.5 text-accent" />
+              {t("admin.template.guide-note", base.default_guide)}
+            </p>
+          ) : null}
           {mode === "form" ? <TemplateOptions form={form} onChange={setForm} /> : null}
           <p className="text-sm text-ink-2">{t("admin.template.note")}</p>
         </aside>

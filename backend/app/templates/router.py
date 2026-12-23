@@ -14,7 +14,7 @@ from app.directory import load_person_names
 from app.errors import raise_rule
 from app.sysadmin import require_sysadmin
 from app.templates.models import TemplateRuleSet
-from app.templates.rules import RuleError
+from app.templates.rules import DEFAULT_GUIDE, RuleError
 from app.templates.service import KIND_PATTERN, create_rule_set_version, get_active_rule_set, list_kinds, list_rule_sets
 
 router = APIRouter(prefix="/api", tags=["templates"])
@@ -34,6 +34,7 @@ class RuleSetOut(BaseModel):
     created_by: str  # 로그인 id 또는 "seed"(앱이 처음 넣은 것)
     created_by_name: str  # 직원 표에 없으면 빈 글
     created_at: datetime
+    default_guide: dict[str, str] = DEFAULT_GUIDE  # 안내를 비운 장에 보이는 글 — 화면이 같은 글을 따로 두지 않게
 
 
 class RuleSetIn(BaseModel):
