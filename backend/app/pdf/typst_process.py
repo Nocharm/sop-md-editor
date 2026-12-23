@@ -3,12 +3,11 @@
 Typst는 푼 그림을 최근 조판 여럿까지 쥐고 있다: 화면 캡처 20장씩 든 서로 다른 문서를 앱 안에서 차례로 조판하면 열한 문서에 1.4 GiB가 남아 backend 한도(1G)를 넘었다
 (2026-12-23 실측, typst 0.15.2). 자식을 띄우는 값은 조판마다 25 ms쯤이다(맥). 블로킹 — 부르는 쪽이 build.typst_slots 안에서 스레드로 돌린다.
 **자식은 올린 그림을 푸는 프로세스라 믿지 않는다**: 답은 한도까지만 받고, 남긴 파일은 보통 파일인지와 크기를 보고 읽으며, 끝나면 묶음째 죽인다(app/word/worker.py와 같은 경계).
+파이프를 기다리고 끝내는 법은 운영 체제마다 달라 app/child_process.py가 한다(윈도우 개발 PC에서는 묶음이 아니라 그 자식만).
 """
 
 import math
 import os
-import select
-import signal
 import stat
 import subprocess
 import sys
@@ -16,6 +15,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
+from app.child_process import ChildPipes, add_system_environment, open_left_file, open_pipes
 from app.pdf import FONT_DIR
 from app.pdf.typst_child import DONE
 
@@ -81,10 +81,12 @@ def _run_child(root: Path, names: Sequence[str], keep_output: bool, deadline: fl
         str(root), str(FONT_DIR), "1" if keep_output else "0", str(seconds), str(memory_mib), str(MAX_PDF_MIB), *names,
     ]
     process = subprocess.Popen(  # noqa: S603 -- 인자는 우리 인터프리터 · 고정 코드 · 우리가 만든 임시 폴더의 파일 이름뿐이다
-        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=_CHILD_ENV, cwd=root, start_new_session=True, close_fds=True, bufsize=0
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env=add_system_environment(_CHILD_ENV), cwd=root, start_new_session=True, close_fds=True, bufsize=0,
     )
+    pipes = open_pipes(process)
     try:
-        answers, ending = _receive_answers(process, names, deadline)
+        answers, ending = _receive_answers(pipes, names, deadline)
         if ending == _CLOSED:
             try:
                 ending = KILLED if process.wait(timeout=_EXIT_GRACE_SECONDS) < 0 else CRASHED
@@ -92,15 +94,11 @@ def _run_child(root: Path, names: Sequence[str], keep_output: bool, deadline: fl
                 ending = CRASHED
         return answers, ending
     finally:
-        _stop_group(process)
+        pipes.stop()
 
 
-def _receive_answers(process: subprocess.Popen[bytes], names: Sequence[str], deadline: float) -> tuple[list[str], str | None]:
+def _receive_answers(pipes: ChildPipes, names: Sequence[str], deadline: float) -> tuple[list[str], str | None]:
     """글감 수만큼의 줄을 받는다 — 다 받으면 자식이 끝나기를(손자가 파이프를 놓기를) 기다리지 않는다. 예외 이름이 아닌 줄이나 한도를 넘는 답은 약속 밖이라 CRASHED."""
-    assert process.stdout is not None  # noqa: S101 -- PIPE로 띄웠다
-    fd = process.stdout.fileno()
-    poller = select.poll()  # select()는 기술자 번호가 1024를 넘으면 ValueError다
-    poller.register(fd, select.POLLIN)
     answers: list[str] = []
     rest = b""
     received = 0
@@ -108,9 +106,9 @@ def _receive_answers(process: subprocess.Popen[bytes], names: Sequence[str], dea
         left = deadline - time.monotonic()
         if left <= 0:
             return answers, TIMEOUT
-        if not poller.poll(math.ceil(left * 1000)):
+        chunk = pipes.read(4096, left)
+        if chunk is None:
             continue
-        chunk = os.read(fd, 4096)
         received += len(chunk)
         if not chunk:
             return answers, _CLOSED
@@ -125,21 +123,10 @@ def _receive_answers(process: subprocess.Popen[bytes], names: Sequence[str], dea
     return answers, None
 
 
-def _stop_group(process: subprocess.Popen[bytes]) -> None:
-    """묶음째 죽이고 거둔다 — 어떤 길로 끝나든(성공 포함) 손자가 남지 않게."""
-    try:
-        os.killpg(process.pid, signal.SIGKILL)  # start_new_session이라 묶음 번호 = 자식 pid
-    except (ProcessLookupError, PermissionError):
-        pass  # 묶음이 이미 비었다(맥은 거두지 않은 자식만 남은 묶음에 EPERM)
-    process.wait()
-    if process.stdout is not None:
-        process.stdout.close()
-
-
 def _read_pdf(path: Path) -> bytes:
     """자식이 남긴 파일 — 링크 · 파이프 · 너무 큰 파일이면 앱이 매달리거나 메모리를 잃는다."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = open_left_file(path)
     except OSError:
         raise TypstFailed(CRASHED) from None
     with os.fdopen(fd, "rb") as output:

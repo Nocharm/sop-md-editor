@@ -29,6 +29,7 @@ ALLOWED_CALLS = {
 }
 ALLOWED_IMPORTS = {  # (파일, 모듈) — 동적 import는 자식이 부를 함수를 찾는 한 곳뿐이다. 피클은 어디서도 쓰지 않는다(경계는 JSON · 그림 덩이)
     ("child.py", "importlib"),
+    ("worker.py", "app.child_process"),  # 부모 쪽 — 파이프를 기다리고 끝내는 법은 조판 자식과 나눠 쓴다(그 모듈도 표준 라이브러리만)
 }
 ONLY_IN_PACKAGE = ("xml.parsers", "xml.parsers.expat")
 
@@ -46,7 +47,7 @@ def find_violations(source: str, filename: str) -> list[str]:
                 found.append(f"{filename}: imports {name} — XML은 package.parse_xml 하나만 읽는다(DTD 거절 앞 훑기)")
             elif top in ("pickle", "importlib") and (filename, top) not in ALLOWED_IMPORTS:
                 found.append(f"{filename}: imports {name} — 피클 · 동적 import는 worker.py의 허용 목록 풀기만")
-            elif top not in sys.stdlib_module_names and not name.startswith(ALLOWED_APP_PREFIXES):
+            elif top not in sys.stdlib_module_names and not name.startswith(ALLOWED_APP_PREFIXES) and (filename, name) not in ALLOWED_IMPORTS:
                 found.append(f"{filename}: imports {name} — app/word는 stdlib · app.word · app.dialect만 들인다")
             if filename != "package.py" and name in ONLY_IN_PACKAGE:
                 found.append(f"{filename}: imports {name} — expat은 package.py의 훑기만")
@@ -74,7 +75,7 @@ def find_violations(source: str, filename: str) -> list[str]:
 
 
 def test_app_word_follows_its_source_rules() -> None:
-    problems = [v for path in sorted(ROOT.glob("*.py")) for v in find_violations(path.read_text(encoding="utf-8"), path.name)]
+    problems = [v for path in [*sorted(ROOT.glob("*.py")), ROOT.parent / "child_process.py"] for v in find_violations(path.read_text(encoding="utf-8"), path.name)]
 
     assert problems == []
 

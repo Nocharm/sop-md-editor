@@ -1,16 +1,24 @@
-"""격리 읽기 — 피클 없이 JSON · 그림 덩이만 건너오는지, 기한이 어떤 자식에게도 통하는지, 환경 · 출력 · 프로세스 정리."""
+"""격리 읽기 — 피클 없이 JSON · 그림 덩이만 건너오는지, 기한이 어떤 자식에게도 통하는지, 환경 · 출력 · 프로세스 정리. 모두 서버의 길과 윈도우 개발 PC의 길로 두 번 돈다(child_way)."""
 
 import asyncio
 import inspect
 import logging
 import os
 import re
+import signal
+import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
+from app import child_process
 from app.word import convert as convert_module
 from app.word import worker
 from app.word.draft import ImportDraft
@@ -18,6 +26,8 @@ from app.word.types import WordLimits
 from app.word.view_copy import build_view_copy
 from tests.word import worker_targets as targets
 from tests.word.shapes import build_shapes
+
+pytestmark = pytest.mark.usefixtures("child_way")
 
 TARGETS = "tests.word.worker_targets"
 CHILDREN = "tests.word.worker_children"
@@ -41,6 +51,15 @@ def is_gone(pid: int, seconds: float = 5) -> bool:
             return True
         time.sleep(0.05)
     return False
+
+
+def is_cleaned_up(child_way: str, *pids: int) -> bool:
+    """자식과 손자가 모두 갔는지 — 윈도우에는 묶음이 없어 손자는 남고(우리 자식은 손자를 만들지 않는다), 시험이 치운다."""
+    if child_way == "posix":
+        return all(is_gone(pid) for pid in pids)
+    *_, grandchild = pids
+    os.kill(grandchild, signal.SIGTERM)
+    return os.name == "nt" or all(is_gone(pid) for pid in pids[:-1])  # 진짜 윈도우의 os.kill(pid, 0)은 살아 있는지 묻는 것이 아니라 Ctrl+C를 보낸다
 
 
 def normalize_ids(text: str) -> str:
@@ -95,6 +114,15 @@ def test_korean_names_and_a_foreign_working_directory_reach_the_child(tmp_path: 
 
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
     assert outcome.value.counts == ((f"한글 SOP ✓.docx|ko_only|{['가나']}|3", 1),)  # type: ignore[union-attr]
+
+
+def test_children_at_the_same_time_each_answer_their_own_request() -> None:
+    def ask(number: int) -> str:
+        outcome = run("echo_name", bytes(200_000 + number), file_name=f"문서 {number}", layout="ko_only")
+        return outcome.value.counts[0][0]  # type: ignore[no-any-return]
+
+    with ThreadPoolExecutor(6) as threads:
+        assert list(threads.map(ask, range(12))) == [f"문서 {number}|ko_only|[]|{200_000 + number}" for number in range(12)]
 
 
 def test_async_wrapper_runs_in_a_thread() -> None:
@@ -171,9 +199,11 @@ def test_memory_limit_turns_a_huge_allocation_into_out_of_memory() -> None:
 SECRETS = {"SMDE_FAKE_DB_PASSWORD": "hunter2", "SMTP_PASSWORD": "hunter3", "KEYCLOAK_CLIENT_SECRET": "hunter4", "N8N_HR_TOKEN": "hunter5"}
 
 
-def test_the_child_starts_with_a_clean_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_child_starts_with_a_clean_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, child_way: str) -> None:
     for name, value in SECRETS.items():
         monkeypatch.setenv(name, value)
+    if os.name != "nt":
+        monkeypatch.setenv("SYSTEMROOT", "C:/Windows")
     monkeypatch.chdir(tmp_path)
 
     outcome = run("dump_environment")
@@ -182,7 +212,8 @@ def test_the_child_starts_with_a_clean_environment(tmp_path: Path, monkeypatch: 
     seen = outcome.value.sources[0].text
     assert not any(secret in seen for secret in SECRETS.values()) and not any(name in seen for name in SECRETS)
     names = set(re.search(r"os.environ=(.*)", seen).group(1).split(","))  # type: ignore[union-attr]
-    assert names <= set(worker.CHILD_ENV_KEEP) | set(worker.CHILD_ENV_FIXED) | {"__CF_USER_TEXT_ENCODING"}  # 마지막은 맥 런타임이 스스로 더한다
+    system = {"SYSTEMROOT"} if child_way == "windows" else set()  # 없으면 윈도우의 파이썬이 뜨지 못한다
+    assert system <= names <= set(worker.CHILD_ENV_KEEP) | set(worker.CHILD_ENV_FIXED) | system | {"__CF_USER_TEXT_ENCODING"}  # 마지막은 맥 런타임이 스스로 더한다
     assert "flags=1" in seen  # sys.flags.isolated — -I: 현재 폴더 · PYTHONPATH · 사용자 사이트를 sys.path에 넣지 않는다
     assert f"cwd={Path(worker._backend_root())}" in seen and str(tmp_path) not in seen.split("path0=")[1]
 
@@ -207,6 +238,14 @@ def test_a_child_that_dies_before_reading_a_big_file_does_not_hang_the_parent() 
 
     assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
     assert time.monotonic() - started < 12
+
+
+def test_a_dead_child_whose_heir_holds_the_request_is_crashed_without_waiting() -> None:
+    started = time.monotonic()
+    outcome = run_child("", BIG, module="tests.word.worker_heir_child", timeout_s=30)
+
+    assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
+    assert time.monotonic() - started < 10
 
 
 def test_a_child_that_never_reads_the_file_is_killed_at_the_deadline() -> None:
@@ -234,7 +273,7 @@ def test_a_child_that_exits_without_answering_is_crashed_not_timed_out() -> None
     assert time.monotonic() - started < 10
 
 
-def test_a_grandchild_holding_the_pipe_does_not_delay_a_finished_answer(tmp_path: Path) -> None:
+def test_a_grandchild_holding_the_pipe_does_not_delay_a_finished_answer(tmp_path: Path, child_way: str) -> None:
     pids = tmp_path / "pids.txt"
     started = time.monotonic()
 
@@ -243,10 +282,10 @@ def test_a_grandchild_holding_the_pipe_does_not_delay_a_finished_answer(tmp_path
     assert (outcome.outcome, outcome.error_class) == ("ok", None)
     assert time.monotonic() - started < 10  # EOF를 기다리지 않는다 — 손자가 파이프를 쥐고 있다
     child_pid, grandchild_pid = map(int, pids.read_text(encoding="utf-8").split())
-    assert is_gone(grandchild_pid) and is_gone(child_pid)  # 묶음째 죽였다
+    assert is_cleaned_up(child_way, child_pid, grandchild_pid)  # 묶음째 죽였다
 
 
-def test_a_grandchild_holding_the_pipe_does_not_hide_a_dead_child(tmp_path: Path) -> None:
+def test_a_grandchild_holding_the_pipe_does_not_hide_a_dead_child(tmp_path: Path, child_way: str) -> None:
     pids = tmp_path / "pids.txt"
     started = time.monotonic()
 
@@ -254,10 +293,10 @@ def test_a_grandchild_holding_the_pipe_does_not_hide_a_dead_child(tmp_path: Path
 
     assert (outcome.outcome, outcome.code) == ("failed", worker.CRASHED)
     assert time.monotonic() - started < 10
-    assert is_gone(int(pids.read_text(encoding="utf-8").split()[1]))
+    assert is_cleaned_up(child_way, *map(int, pids.read_text(encoding="utf-8").split()))
 
 
-def test_a_hung_child_with_a_grandchild_is_killed_as_a_group_at_the_deadline(tmp_path: Path) -> None:
+def test_a_hung_child_with_a_grandchild_is_killed_as_a_group_at_the_deadline(tmp_path: Path, child_way: str) -> None:
     pids = tmp_path / "pids.txt"
     started = time.monotonic()
 
@@ -266,7 +305,7 @@ def test_a_hung_child_with_a_grandchild_is_killed_as_a_group_at_the_deadline(tmp
     assert (outcome.outcome, outcome.code) == ("failed", worker.TIMEOUT)
     assert time.monotonic() - started < 12
     child_pid, grandchild_pid = map(int, pids.read_text(encoding="utf-8").split())
-    assert is_gone(grandchild_pid) and is_gone(child_pid)
+    assert is_cleaned_up(child_way, child_pid, grandchild_pid)
 
 
 # --- 답을 믿지 않는다 ---
@@ -434,19 +473,24 @@ def test_a_view_reply_is_not_taken_for_a_draft() -> None:
 # --- 기다림의 부품 ---
 
 
+@contextmanager
+def open_fake_pipes(reader: int, *, exit_code: int | None = None) -> Iterator[child_process.ChildPipes]:
+    """띄운 자식 대신 파이프 하나 — _read_exact가 보는 것만 갖췄다."""
+    stdout = os.fdopen(reader, "rb", buffering=0)
+    pipes = child_process.open_pipes(cast("subprocess.Popen[bytes]", SimpleNamespace(stdin=None, stdout=stdout, poll=lambda: exit_code)))
+    yield pipes
+    if isinstance(pipes, child_process.WindowsPipes):
+        pipes._reader.close()  # 파이프는 읽는 스레드가 닫는다
+    else:
+        stdout.close()
+
+
 def test_reading_one_byte_at_a_time_does_not_cost_an_object_per_byte() -> None:
     import threading
     import tracemalloc
 
     size = 300_000
     reader, writer = os.pipe()
-    os.set_blocking(reader, False)
-
-    class Process:  # _read_exact가 보는 것만
-        stdout = os.fdopen(reader, "rb", buffering=0)
-
-        def poll(self) -> None:
-            return None
 
     def drip() -> None:
         for _ in range(size):
@@ -454,31 +498,24 @@ def test_reading_one_byte_at_a_time_does_not_cost_an_object_per_byte() -> None:
         os.close(writer)
 
     thread = threading.Thread(target=drip)
-    tracemalloc.start()
-    thread.start()
-    data = worker._read_exact(Process(), size, time.monotonic() + 60)  # type: ignore[arg-type]
-    peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
-    thread.join()
+    with open_fake_pipes(reader) as pipes:
+        tracemalloc.start()
+        thread.start()
+        data = worker._read_exact(pipes, size, time.monotonic() + 60)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        thread.join()
 
     assert data == b"x" * size
     assert peak < size * 8  # 목록에 모으면 조각마다 개체(약 34바이트)가 들어 30배쯤이다
 
 
-def test_waiting_works_for_descriptors_above_1024() -> None:
-    import resource
-
-    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-    if hard != resource.RLIM_INFINITY and hard < 1500:
-        pytest.skip("기술자 한도가 낮다")
-    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 2048), hard))
+def test_an_answer_left_by_a_child_that_is_already_gone_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """자식이 답을 쓰고 바로 갔다 — 갔다는 것을 먼저 알아채도 파이프에 남은 답을 버리고 crashed라 하지 않는다."""
+    monkeypatch.setattr(worker, "POLL_SECONDS", 0.0)
     reader, writer = os.pipe()
-    high = os.dup2(reader, 1500)
-    try:
-        assert worker._wait_for(high, worker.select.POLLIN, 0.01) is False
-        os.write(writer, b"x")
-        assert worker._wait_for(high, worker.select.POLLIN, 1) is True
-    finally:
-        for fd in (high, reader, writer):
-            os.close(fd)
-        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    os.write(writer, b"answer")
+
+    with open_fake_pipes(reader, exit_code=0) as pipes:
+        assert worker._read_exact(pipes, 6, time.monotonic() + 60) == b"answer"
+    os.close(writer)

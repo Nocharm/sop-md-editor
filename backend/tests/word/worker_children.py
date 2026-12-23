@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 import time
 
 from app.word import child, wire
@@ -30,8 +31,8 @@ def image(size: object) -> dict[str, object]:
 
 
 def grandchild(out: int, pid_file: str, *, answer: bool, then_exit: bool) -> None:
-    """응답 파이프의 쓰는 끝을 손자(sleep)가 쥔다 — 자식이 끝나도 부모의 EOF는 오지 않는다. 손자의 pid는 파일에 적는다."""
-    holder = subprocess.Popen(["sleep", "300"], pass_fds=(out,))  # noqa: S603, S607 -- 시험용
+    """응답 파이프의 쓰는 끝을 손자(잠만 잔다)가 쥔다 — 자식이 끝나도 부모의 EOF는 오지 않는다. 손자의 pid는 파일에 적는다."""
+    holder = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(300)"], stdout=out)  # noqa: S603 -- 시험용
     with open(pid_file, "w", encoding="utf-8") as handle:
         handle.write(f"{os.getpid()} {holder.pid}")
     if answer:

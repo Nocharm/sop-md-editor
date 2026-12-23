@@ -7,11 +7,11 @@
 import asyncio
 import json
 import shutil
-import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
+from app.child_process import open_work_folder
 from app.dialect import DocTree
 from app.pdf import STYLE_DIR
 from app.pdf.typst_process import TYPST_TIMEOUT_SECONDS, compile_pdf, run_typst
@@ -37,7 +37,7 @@ def find_unprintable_images(images: Sequence[tuple[str, bytes]], *, timeout_s: f
     """그림(종류, 바이트)마다 Typst가 그리지 못하면 까닭 이름, 그리면 None — 자식 하나가 차례로 그린다. 머리만 그림이고 몸이 깨진 파일(닫히지 않은 SVG 태그 · 잘린 PNG)을
     올릴 때 걸러 — 받아 두면 그 그림을 쓰는 문서의 PDF가 통째로 실패한다. 그림을 다 풀어 보니 화소 한도와 한 번에 볼 양은 부르는 쪽(media.images)이 먼저 본다.
     동기 함수 — 부르는 쪽이 typst_slots 안에서 스레드로 돌린다."""
-    with tempfile.TemporaryDirectory(prefix="sop-image-") as folder:
+    with open_work_folder("sop-image-") as folder:
         root = Path(folder)
         names = []
         for number, (media_type, data) in enumerate(images):
@@ -55,7 +55,7 @@ def build_pdf(
     files 열쇠는 "asset:<id>" · "icon:<원문 키>" → (확장자, 바이트), 모든 세트가 함께 쓴다. id · 키는 방언이 좁힌 글자(소문자 · 숫자 · -)라 파일 이름에 그대로 쓴다.
     widths는 같은 열쇠 → 찍을 폭(mm) — 없는 그림은 칸 폭의 80%."""
     main = get_print_form_path(kind)
-    with tempfile.TemporaryDirectory(prefix="sop-pdf-") as folder:
+    with open_work_folder("sop-pdf-") as folder:
         root = Path(folder)
         shutil.copyfile(STYLE_DIR / LIB_STYLE, root / LIB_STYLE)
         shutil.copyfile(main, root / main.name)

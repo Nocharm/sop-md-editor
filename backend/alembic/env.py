@@ -1,5 +1,12 @@
 """Alembic environment — async engine; URL from the run_migrations argument or settings."""
 # 출처: sop-archivist backend/alembic/env.py (2026-12-21 복사 후 수정)
+#
+# alembic.ini의 설명은 여기에 적는다 — Alembic은 그 파일을 PC의 로케일로 읽어, 한국어 윈도우(cp949)에서는 한글 주석 하나로 backend가 뜨지 못한다.
+# - 접속 URL은 ini에 두지 않는다: run_migrations(url) 인자 또는 settings.database_url(.env · compose 환경 변수). CLI는 backend/ 에서:
+#     .venv/bin/alembic upgrade head
+#     .venv/bin/alembic revision --autogenerate --rev-id 0002 -m "add xxx"   (리비전 id는 0002, 0003 ... 순번 문자열)
+# - %(here)s = ini가 있는 폴더 — cwd와 무관하게 같은 경로로 풀리고, 그 폴더(backend/)를 sys.path 앞에 두어 아래의 `from app...`이 된다.
+# - 로깅 설정은 CLI 실행에만 쓴다 — 앱 안에서 부르면 아래에서 건너뛴다.
 
 import asyncio
 from logging.config import fileConfig

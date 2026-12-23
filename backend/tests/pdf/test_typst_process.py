@@ -1,9 +1,10 @@
-"""Typst 자식 — 글감마다의 답, 죽거나 매달린 자식, 앱 안에서 Typst를 들이지 않는 것."""
+"""Typst 자식 — 글감마다의 답, 죽거나 매달린 자식, 앱 안에서 Typst를 들이지 않는 것. 모두 서버의 길과 윈도우 개발 PC의 길로 두 번 돈다(child_way)."""
 
 import ast
-import resource
+import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,16 @@ import pytest
 from app.pdf import typst_process
 from app.pdf.typst_process import CRASHED, KILLED, TIMEOUT, TypstFailed, compile_pdf, run_typst
 from tests.images import make_png
-from tests.word.test_worker import is_gone
+from tests.word.test_worker import is_cleaned_up
+
+pytestmark = pytest.mark.usefixtures("child_way")
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
+posix_only = pytest.mark.skipif(os.name == "nt", reason="윈도우에는 신호 · 이름 있는 파이프가 없고 링크는 관리자만 만든다")
 # 못된 자식 — 글감 이름대로 군다. 진짜 자식과 같은 자리에 인자를 받는다(폴더는 둘째, 이름은 여덟째부터)
 BAD_CHILD = """
 import os, signal, subprocess, sys, time
+sys.stdout.reconfigure(newline="\\n")
 for name in sys.argv[8:]:
     output = os.path.join(sys.argv[2], name + ".pdf")
     if name == "flood.typ":
@@ -24,7 +29,7 @@ for name in sys.argv[8:]:
             os.write(1, b"x" * 65536)
     if name == "fork.typ":
         with open(os.path.join(sys.argv[2], "pid"), "w") as file:
-            file.write(str(subprocess.Popen(["/bin/sleep", "30"]).pid))
+            file.write(str(subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(30)"], stdout=sys.stdout).pid))
     if name == "pipe.typ":
         os.mkfifo(output)
     if name == "link.typ":
@@ -52,6 +57,15 @@ def write_sources(root: Path, **texts: str) -> list[str]:
     return names
 
 
+def read_peak_mib() -> float:
+    """이 프로세스가 가장 많이 쓴 메모리 — 윈도우에는 resource가 없어 늘 0이다."""
+    if os.name == "nt":
+        return 0.0
+    import resource
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)  # 맥은 바이트, 리눅스는 KiB
+
+
 def test_each_source_gets_its_own_answer(tmp_path: Path) -> None:
     names = write_sources(tmp_path, first="하나", broken="#nothing-here", last="셋")
 
@@ -71,7 +85,17 @@ def test_a_failure_carries_no_text_of_the_document(tmp_path: Path) -> None:
     assert caught.value.__cause__ is None
 
 
-@pytest.mark.parametrize(("name", "reason"), [("kill.typ", KILLED), ("exit.typ", CRASHED), ("talk.typ", CRASHED)])
+def test_children_at_the_same_time_do_not_mix_their_answers(tmp_path: Path) -> None:
+    def compile_one(number: int) -> list[str | None]:
+        root = tmp_path / str(number)
+        root.mkdir()
+        return run_typst(root, write_sources(root, good=f"글 {number}", bad="#nothing-here", last="끝"), keep_output=number % 2 == 0)
+
+    with ThreadPoolExecutor(6) as threads:
+        assert list(threads.map(compile_one, range(12))) == [[None, "TypstError", None]] * 12
+
+
+@pytest.mark.parametrize(("name", "reason"), [pytest.param("kill.typ", KILLED, marks=posix_only), ("exit.typ", CRASHED), ("talk.typ", CRASHED)])
 def test_a_dead_child_costs_one_source_and_the_rest_go_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, reason: str) -> None:
     monkeypatch.setattr(typst_process, "_CHILD_CODE", BAD_CHILD)
 
@@ -90,7 +114,7 @@ def test_a_stuck_child_ends_at_the_deadline(tmp_path: Path, monkeypatch: pytest.
 
 def test_the_child_sees_none_of_our_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SMTP_PASSWORD", "x")
-    monkeypatch.setattr(typst_process, "_CHILD_CODE", "import os; print('SMTP_PASSWORD' in os.environ and 'leaked' or 'ok', flush=True)")
+    monkeypatch.setattr(typst_process, "_CHILD_CODE", "import os; os.write(1, (b'leaked' if 'SMTP_PASSWORD' in os.environ else b'ok') + bytes([10]))")
 
     assert run_typst(tmp_path, ["a.typ"], keep_output=False) == [None]
 
@@ -121,25 +145,24 @@ def test_a_picture_that_needs_too_much_memory_kills_only_the_child(tmp_path: Pat
 def test_a_child_that_never_stops_talking_is_cut_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """답을 끝없이 받으면 부모가 1초에 1 GiB씩 는다 — 자식은 올린 그림을 푸는 프로세스라 믿지 않는다."""
     monkeypatch.setattr(typst_process, "_CHILD_CODE", BAD_CHILD)
-    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    before = read_peak_mib()
 
     assert run_typst(tmp_path, ["flood.typ", "a.typ"], keep_output=False, timeout_s=20.0) == [CRASHED, None]
 
-    grown = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before
-    assert grown < (50 << 20 if sys.platform == "darwin" else 50 << 10)  # 맥은 바이트, 리눅스는 KiB
+    assert read_peak_mib() - before < 50
 
 
-def test_a_grandchild_holding_the_pipe_neither_delays_the_answer_nor_outlives_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_grandchild_holding_the_pipe_neither_delays_the_answer_nor_outlives_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, child_way: str) -> None:
     monkeypatch.setattr(typst_process, "_CHILD_CODE", BAD_CHILD)
     started = time.monotonic()
 
     assert run_typst(tmp_path, ["fork.typ"], keep_output=False, timeout_s=20.0) == [None]
 
     assert time.monotonic() - started < 5
-    assert is_gone(int((tmp_path / "pid").read_text(encoding="ascii")))
+    assert is_cleaned_up(child_way, int((tmp_path / "pid").read_text(encoding="ascii")))
 
 
-@pytest.mark.parametrize("name", ["pipe.typ", "link.typ", "sparse.typ", "a.typ"])
+@pytest.mark.parametrize("name", [pytest.param("pipe.typ", marks=posix_only), pytest.param("link.typ", marks=posix_only), "sparse.typ", "a.typ"])
 def test_only_a_plain_file_of_a_sane_size_is_taken_as_the_pdf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     """됐다고 답하고 다른 것을 남긴 자식 — 파이프를 열면 앱의 스레드가 영영 멈추고, 큰 파일은 통째로 읽힌다. a.typ은 아무것도 남기지 않는다."""
     monkeypatch.setattr(typst_process, "_CHILD_CODE", BAD_CHILD)
