@@ -1,4 +1,4 @@
-// Word 올리기에 함께 고르는 출력물 PDF 시험 — 제자리로 나누기, 고르는 순간 읽기, Word를 읽은 뒤에 올리기, 못 올려도 이어지고 까닭은 다음 화면이 한 번. Word 쪽은 new-document-modal.test가 본다.
+// Word 올리기에 함께 고르는 출력물 PDF 시험 — 제자리로 나누기, 고르는 순간 읽기, Word를 읽은 뒤에 올리기, 못 올려도 이어지고 까닭은 다음 화면이 한 번. Word 파일 쪽의 시험은 따로 있다.
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

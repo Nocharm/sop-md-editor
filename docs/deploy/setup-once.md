@@ -261,7 +261,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    docker exec "$C" sh -c 'for i in $(seq 1 300); do grep -H "^\(VmPeak\|VmHWM\)" /proc/[0-9]*/status 2>/dev/null; sleep 0.2; done' | grep -v "^/proc/1/" | sort -u
    ```
    볼 것: `VmPeak`가 1024 MiB(1048576 kB) 아래인지 — 닿으면 자식이 `MemoryError`로 죽고 화면에 `import_too_large`(content) · `import_unreadable`이 뜬다. 그때는 `WORKER_MEMORY_MIB`(`backend/app/word/worker.py`)와 compose `memory`를 함께 올린다. 실문서의 수는 `통계만 복사`(글 · 파일 이름 없음)로 이 저장소에 가져온다.
-3. **합성 Word로 한 번** — 로컬 스모크 23~26이 쓰는 파일(`backend/scripts/make_import_samples.py`가 만든 `SYNTHETIC_*.docx`)을 개발 스택에 올려 보면 실문서 없이도 배선(올리기 · 그림 바꾸기 · 원본 Word 칸 · 거절 문구)을 본다. 이 파일들은 합성이라 어느 서버에 올려도 된다(DB에는 문서 하나가 남는다 — 개발 스택에서만).
+3. **합성 Word로 한 번** — 로컬 스모크 23~26이 쓰는 파일(`backend/scripts/make_import_samples.py`가 만든 `SYNTHETIC_*.docx`와 SOP의 출력물 `.pdf`)을 개발 스택에 올려 보면 실문서 없이도 배선(올리기 · 그림 바꾸기 · 원본 Word 칸 · 출력물 PDF · 거절 문구)을 본다. 이 파일들은 합성이라 어느 서버에 올려도 된다(DB에는 문서 하나가 남는다 — 개발 스택에서만).
 
 ## A11. EQUIS 조회 켜기
 

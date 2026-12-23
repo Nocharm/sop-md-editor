@@ -4,7 +4,7 @@
 // Step 13 also needs the fake HR server (backend/scripts/fake_hr_server.py, port 9787) and the backend started with N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token (HR_SYNC_ENABLED stays off).
 // Steps 14-17 also need the fake SMTP server (backend/scripts/fake_smtp_server.py, port 9788, --out ./smoke-mail) and the backend started with SMTP_HOST=127.0.0.1 SMTP_PORT=9788 MAIL_FROM=sop@example.test MAIL_DOMAIN=example.test APP_PUBLIC_URL=http://localhost:3787 — step 14 reads the request mail from that folder (SMOKE_MAIL_DIR overrides the folder).
 // Steps 18-22 follow one new document (dev.admin writes, qa.member reviews) and need no extra setup: 18 draws, 19 moves boxes and prints, 20 pairs two languages, 21 reviews a box, 22 freezes, publishes and compares (the open round's follow-up makes 22 confirm the freeze warning).
-// Steps 23-26 need no extra setup: before step 23 (or 26) the script runs backend/scripts/make_import_samples.py with the python of backend/.venv (SMOKE_PYTHON overrides) into .dev/smoke/import-samples — five synthetic Word files, the same bytes every run. 23 imports the SOP and links its unknown icon to the goggles of steps 2 and 8, 24 imports a WI with the same icon, 25 follows 23's document (original Word pane, the freeze that waits for "Check finished"), 26 refuses three files. The numbers 6 and 7 (IMPORT_MUST_*) are pinned by backend/tests/imports/test_samples.py.
+// Steps 23-26 need no extra setup: before step 23 (or 26) the script runs backend/scripts/make_import_samples.py with the python of backend/.venv (SMOKE_PYTHON overrides) into .dev/smoke/import-samples — five synthetic Word files and the PDF of the SOP, the same bytes every run. 23 imports the SOP and links its unknown icon to the goggles of steps 2 and 8, 24 imports a WI with the same icon, 25 follows 23's document (original Word pane, its PDF, the two compared large, the freeze that waits for "Check finished"), 26 refuses three files. The numbers 6 and 7 (IMPORT_MUST_*) are pinned by backend/tests/imports/test_samples.py.
 // Steps 27-30 follow one new document (dev.admin writes both languages) and need the fake company AI (backend/scripts/fake_ai_server.py, port 9789, FAKE_AI_URL overrides) and the backend started with AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake — without them step 27 fails and says so. 28 and 29 continue 27; 30 turns the fake AI to 503 and back. 28 reads PDF text through backend/.venv (pypdf; SMOKE_PYTHON overrides). The icon goggles of steps 2 and 8 is used.
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1, SHOTS=1 keeps one picture per step and the flowchart PDFs in .dev/smoke/shots)
 import { spawnSync } from "node:child_process";
@@ -1965,6 +1965,7 @@ async function step30AiDown() {
 const IMPORT_SAMPLE_DIR = join(SHOT_DIR, "import-samples");
 const IMPORT_FILES = {
   sop: "SYNTHETIC_SOP-IMP-0101_tank-operation.docx",
+  print: "SYNTHETIC_SOP-IMP-0101_tank-operation.pdf", // the same document as Word would print it, six pages
   wi: "SYNTHETIC_WI-IMP-0201_balance-setup.docx",
   oldDoc: "SYNTHETIC_refused_old-doc.docx",
   empty: "SYNTHETIC_refused_no-text.docx",
@@ -2215,6 +2216,82 @@ async function waitActiveLine(page, text) {
 }
 
 // the original Word beside the source: the cursor's paragraph is picked, a press on another paragraph moves the cursor, the freeze waits for "Check finished"
+// the sheet is really painted: something dark stands on it, not only an empty canvas
+async function waitPaperDrawn(page, number) {
+  await page.waitForFunction(
+    (id) => {
+      const canvas = document.querySelector('[data-testid="' + id + '"] canvas');
+      if (!canvas || canvas.width === 0) return false;
+      const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      for (let at = 0; at < data.length; at += 4) if (data[at] + data[at + 1] + data[at + 2] < 200 && data[at + 3] > 200) return true;
+      return false;
+    },
+    "print-page-" + number,
+    { timeout: SAVE_TIMEOUT_MS },
+  );
+}
+
+// the mark on the paper stands in view, for the paragraph itself (data-near would be the one before it)
+async function waitPaperMarked(page) {
+  const handle = await page.waitForFunction(
+    () => {
+      const mark = document.querySelector('[data-testid="print-mark"]');
+      const pane = document.querySelector('[data-testid="print-scroller"]')?.getBoundingClientRect();
+      const sheet = mark?.closest('[data-testid^="print-page-"]');
+      if (!mark || !pane || !sheet || mark.hasAttribute("data-near")) return false;
+      const [box, paper] = [mark.getBoundingClientRect(), sheet.getBoundingClientRect()];
+      if (box.top < pane.top || box.bottom > pane.bottom) return false;
+      return { sheet: sheet.getAttribute("data-testid"), x: box.left - paper.left + 12, y: box.top - paper.top + box.height / 2 };
+    },
+    undefined,
+    { timeout: TIMEOUT_MS },
+  );
+  return handle.jsonValue();
+}
+
+// the PDF of the original: attached in the pane, drawn, followed and pressed like the Word view — then compared large beside the preview
+async function checkPaperOfOriginal(page, other) {
+  const source = byId(page, "editor-source").locator(".cm-line");
+  await byId(page, "original-view-print").click();
+  await byId(page, "print-dropzone").waitFor();
+  await byId(page, "print-file-input").setInputFiles(join(IMPORT_SAMPLE_DIR, IMPORT_FILES.print));
+  await waitPaperDrawn(page, 1);
+  await waitAttribute(page, "print-pane", "data-traced", "true", SAVE_TIMEOUT_MS);
+  assert((await byId(page, "print-misfit").count()) === 0 && (await byId(page, "print-trace-error").count()) === 0, "the paper is not taken for this document");
+  assert(/\/ 6$/.test(await byId(page, "print-page-count").innerText()), "the pages are counted as " + (await byId(page, "print-page-count").innerText()));
+
+  // the cursor -> its paragraph on the paper; a press on the paper -> the cursor
+  const heading = "장비 상태 확인"; // clause 5.1.1, by its words: the paper prints the number, the source text may leave it to the app
+  await source.filter({ hasText: heading }).first().click();
+  const clause = await waitPaperMarked(page);
+  assert(clause.sheet === "print-page-2", "clause 5.1.1 is marked on " + clause.sheet);
+  await waitPaperDrawn(page, 2);
+  await shoot(page, "25d-original-paper");
+  await source.filter({ hasText: other }).first().click();
+  await waitPaperMarked(page);
+  await byId(page, clause.sheet).click({ position: { x: clause.x, y: clause.y } });
+  await waitActiveLine(page, heading);
+
+  // large: the original where the source text was, the preview beside it; a press on either marks both, and they scroll together
+  await byId(page, "original-compare").click();
+  assert((await byId(page, "print-scroller").isVisible()) && (await byId(page, "preview-pane").isVisible()) && !(await byId(page, "editor-source").isVisible()), "the original and the preview do not stand side by side");
+  assert(await byId(page, "insert-heading").isDisabled(), "a heading can be inserted into text nobody sees");
+  await byId(page, "preview-pane").getByText(other).first().click();
+  await page.waitForFunction((text) => document.querySelector('[data-testid="preview-pane"] [data-compared]')?.textContent?.includes(text), other, { timeout: TIMEOUT_MS });
+  await waitPaperMarked(page);
+  await shoot(page, "25e-compare-large");
+  await page.waitForTimeout(700); // right after a press the two sides do not pull each other
+  const before = await byId(page, "preview-pane").evaluate((pane) => pane.scrollTop);
+  await byId(page, "print-scroller").hover();
+  await page.mouse.wheel(0, 900);
+  await page.waitForFunction((top) => Math.abs(document.querySelector('[data-testid="preview-pane"]').scrollTop - top) > 40, before, { timeout: TIMEOUT_MS });
+  await byId(page, "original-compare").click();
+  await byId(page, "editor-source").locator(".cm-content").waitFor({ state: "visible" });
+  assert(!(await byId(page, "insert-heading").isDisabled()) && (await page.locator("[data-compared]").count()) === 0, "the editor did not come back as it was");
+  await byId(page, "original-view-word").click();
+  await byId(page, "original-frame").waitFor({ state: "visible" });
+}
+
 async function step25WordOriginal() {
   assert(wordImport.revId > 0, "step 23 has not made the imported document");
   const context = await openUser("dev.admin"); // a new browser: nothing of this document has been opened here yet
@@ -2238,6 +2315,7 @@ async function step25WordOriginal() {
   await waitActiveLine(page, other);
   await waitPickedInside(page, other);
   assert((await readActiveLine(page)).includes(other), "the cursor is on " + JSON.stringify(await readActiveLine(page)));
+  await checkPaperOfOriginal(page, other);
 
   // the freeze stops at the unchecked import, and its entry opens the check list
   const outcome = await clickFreeze(page);

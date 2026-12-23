@@ -70,7 +70,7 @@ npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
 
 ```powershell
 .venv\Scripts\python -m pytest -q tests\test_windows.py tests\test_child_process.py      # 기동 · 그림 검사 · PDF · Word 읽기를 자식까지 — 모두 passed(건너뜀은 괜찮다)
-.venv\Scripts\python -m scripts.make_import_samples --out ..\.dev\smoke\import-samples   # 올려 볼 합성 Word
+.venv\Scripts\python -m scripts.make_import_samples --out ..\.dev\smoke\import-samples   # 올려 볼 합성 Word와 그 출력물 PDF
 ```
 
 그다음 backend · frontend를 띄우고 — 화면은 처음에 영어다, 왼쪽 아래 사람 단추에서 언어를 한국어로 바꾼다. ① `새 문서` → `빈 문서`로 만든 문서에 `그림`으로 PNG 하나를 넣는다: 미리보기에 보인다. ② `PDF 다운로드 (DRAFT)`: 받은 파일에 그 그림이 찍혀 있다. ③ `새 문서` → `Word에서 가져오기` → `SYNTHETIC_SOP-IMP-0101_tank-operation.docx` → `파일 읽기`: 언어 구성이 "두 세트: 국문 다음 영문"이다. 안 되면 앞의 시험이 찍은 실패 글을 가져온다 — 화면의 문구보다 까닭이 자세하다.
