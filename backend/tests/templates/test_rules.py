@@ -43,6 +43,9 @@ def changed(path: list[str | int], value: Any) -> dict[str, Any]:
         (changed(["sections", "items", 1, "key"], "purpose"), "sections.items[1].key"),
         (changed(["sections", "items", 0, "names"], {"en": "Purpose"}), "sections.items[0].names"),
         (changed(["sections", "items", 0, "required"], "yes"), "sections.items[0].required"),
+        (changed(["sections", "items", 0, "guide"], "목적을 쓰세요."), "sections.items[0].guide"),
+        (changed(["sections", "items", 0, "guide"], {"ko": "한 줄\n두 줄"}), "sections.items[0].guide"),
+        (changed(["sections", "items", 0, "guide"], {"fr": "Bonjour"}), "sections.items[0].guide"),
         (changed(["front_matter", "required"], "doc_no"), "front_matter.required"),
         (changed(["numbering"], {}), "numbering.severity"),
         (changed(["kind"], ""), "kind"),
@@ -53,6 +56,14 @@ def test_parse_rules_rejects(raw: dict[str, Any], path: str) -> None:
         parse_rules(raw)
 
     assert error.value.path == path
+
+
+def test_section_guide_is_optional_and_blank_ones_are_dropped() -> None:
+    raw = changed(["sections", "items", 0, "guide"], {"ko": " 목적을 쓰세요. ", "en": "  "})
+    rules = parse_rules(raw)
+    assert rules.sections[0].guide == {"ko": "목적을 쓰세요."}
+    del raw["sections"]["items"][0]["guide"]
+    assert parse_rules(raw).sections[0].guide == {}
 
 
 def test_parse_skeleton_needs_both_languages() -> None:

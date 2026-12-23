@@ -18,7 +18,11 @@
             "en": "Purpose",
             "ko": "목적"
           },
-          "required": true
+          "required": true,
+          "guide": {
+            "en": "Say in one or two sentences what this procedure defines.",
+            "ko": "이 절차로 무엇을 정하는지 한두 문장으로 쓰세요."
+          }
         },
         {
           "key": "scope",
@@ -26,7 +30,11 @@
             "en": "Scope",
             "ko": "적용 범위"
           },
-          "required": true
+          "required": true,
+          "guide": {
+            "en": "Say which departments, equipment and products this applies to.",
+            "ko": "어느 부서, 장비, 제품에 적용되는지 쓰세요."
+          }
         },
         {
           "key": "definitions",
@@ -34,7 +42,11 @@
             "en": "Definitions",
             "ko": "용어 정의"
           },
-          "required": false
+          "required": false,
+          "guide": {
+            "en": "Explain the terms and abbreviations that only this document uses.",
+            "ko": "이 문서에서만 쓰는 용어와 약어를 풀어 쓰세요."
+          }
         },
         {
           "key": "responsibilities",
@@ -42,7 +54,11 @@
             "en": "Responsibilities",
             "ko": "책임"
           },
-          "required": true
+          "required": true,
+          "guide": {
+            "en": "Say who does what. A table reads well here.",
+            "ko": "누가 무엇을 맡는지 쓰세요. 표로 쓰면 읽기 좋습니다."
+          }
         },
         {
           "key": "general_requirements",
@@ -50,7 +66,11 @@
             "en": "General Requirements",
             "ko": "일반 요구사항"
           },
-          "required": false
+          "required": false,
+          "guide": {
+            "en": "List what always applies before the work: safety, environment, training.",
+            "ko": "작업 전에 늘 지킬 것(안전, 환경, 자격)을 쓰세요."
+          }
         },
         {
           "key": "procedures",
@@ -58,7 +78,11 @@
             "en": "Procedures",
             "ko": "절차"
           },
-          "required": true
+          "required": true,
+          "guide": {
+            "en": "Write the steps in the order they are done. Numbers are added for you.",
+            "ko": "실제로 하는 순서대로 쓰세요. 번호는 자동으로 붙습니다."
+          }
         },
         {
           "key": "document_relationships",
@@ -66,7 +90,11 @@
             "en": "Document Relationships",
             "ko": "관련 문서"
           },
-          "required": false
+          "required": false,
+          "guide": {
+            "en": "List the numbers and titles of related SOPs, WIs and forms.",
+            "ko": "함께 보는 SOP, WI, 양식의 번호와 제목을 쓰세요."
+          }
         },
         {
           "key": "attachments",
@@ -74,7 +102,11 @@
             "en": "Attachments",
             "ko": "첨부"
           },
-          "required": false
+          "required": false,
+          "guide": {
+            "en": "List the forms and drawings that come with this document.",
+            "ko": "함께 붙이는 양식이나 도면을 쓰세요."
+          }
         },
         {
           "key": "appendices",
@@ -82,7 +114,11 @@
             "en": "Appendices",
             "ko": "부록"
           },
-          "required": false
+          "required": false,
+          "guide": {
+            "en": "Put long tables or pictures here.",
+            "ko": "본문에 넣기 긴 표나 그림을 여기에 두세요."
+          }
         }
       ]
     },
