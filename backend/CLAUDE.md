@@ -45,7 +45,7 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 - `app/db.py` — sqlite는 연결마다 `PRAGMA foreign_keys=ON`.
 - `app/auth.py` — dev는 `X-Dev-User`(없으면 `DEV_USER`), keycloak은 RS256 · issuer · `azp == KEYCLOAK_CLIENT_ID`(다른 앱 토큰 거절). 관리자 판정은 `app/sysadmin.py` 한 곳(403 `not_admin`).
 - `app/directory.py` — `dept_code`로 찾으면 그 부서와 아래 부서 사람까지(재귀 CTE의 UNION이 상위 부서 고리에서도 멈춘다). `app/dev_users.py`의 시드는 dev 모드만, 모두 `source="dev"`.
-- `app/routers/` — `me`(`/api/me` — keycloak + 자동 HR 맞추기면 먼저 `sync_one`, HR이 무엇으로 실패해도 응답은 그대로 — `HrSourceError`는 까닭, 그 밖 예외는 롤백 뒤 클래스 이름만 남긴다). `admin_jobs`는 `backups.md`.
+- `app/routers/` — `me`(`/api/me` — keycloak + 자동 HR 맞추기면 먼저 `sync_one`, HR이 무엇으로 실패해도 응답은 그대로 — `HrSourceError`는 까닭, 그 밖 예외는 롤백 뒤 클래스 이름만 남긴다). `admin_jobs`는 `backups.md`. `todos`(내 할 일 — 무엇이 할 일인지)와 `admin_overview`(관리 첫 화면 — 칸마다 볼 것이 있는지와 까닭)는 여러 모듈의 사실을 모아 정하는 곳이다: 사실은 그 모듈의 함수에서 읽고 다시 세지 않는다.
 
 @../rules/languages/python.md
 @../rules/backend/config.md

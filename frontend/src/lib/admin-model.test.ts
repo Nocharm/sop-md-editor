@@ -1,4 +1,4 @@
-// 관리 화면 모델 단위 시험 — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기.
+// 관리 화면 모델 단위 시험 — 아이콘 거르기 · 합치기 대상 · 종류별 판 묶기.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,7 +15,6 @@ import {
   listMergeTargets,
   needsSyncConfirm,
   parseHrReason,
-  parseRulesJson,
 } from "./admin-model";
 import { MESSAGES } from "./i18n-messages";
 import type { HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
@@ -58,25 +57,6 @@ describe("listMergeTargets", () => {
 
   it("is empty when there is no official icon", () => {
     expect(listMergeTargets([makeIcon("a", "provisional")], "a")).toEqual([]);
-  });
-});
-
-describe("parseRulesJson", () => {
-  it("returns the parsed value", () => {
-    expect(parseRulesJson('{"a": [1, 2]}')).toEqual({ ok: true, value: { a: [1, 2] } });
-  });
-
-  it("reports broken JSON without throwing", () => {
-    const result = parseRulesJson("{ not json");
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).not.toBe("");
-  });
-
-  it("rejects empty text and non-object JSON", () => {
-    expect(parseRulesJson("   ").ok).toBe(false);
-    expect(parseRulesJson("[1]").ok).toBe(false);
-    expect(parseRulesJson("3").ok).toBe(false);
-    expect(parseRulesJson("null").ok).toBe(false);
   });
 });
 

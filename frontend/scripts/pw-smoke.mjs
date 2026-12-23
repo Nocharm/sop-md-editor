@@ -444,7 +444,7 @@ async function step8AdminPromoteIcon() {
   const page = await context.newPage();
   state.page = page;
   await page.goto(BASE_URL + "/admin");
-  await byId(page, "admin-tab-icons").click();
+  await byId(page, "admin-open-icons").click();
   await byId(page, "icon-promote-goggles").click();
   await byId(page, "icon-promote-goggles").waitFor({ state: "detached" });
   await byId(page, "admin-icons-status").selectOption("official");
@@ -628,7 +628,7 @@ async function step12AdminBackups() {
   const page = await context.newPage();
   state.page = page;
   await page.goto(BASE_URL + "/admin");
-  await byId(page, "admin-tab-backups").click();
+  await byId(page, "admin-open-backups").click();
   await waitAttribute(page, "backups-state", "data-state", "ready");
   const row = byId(page, "backups-row-" + SMOKE_DUMP_NAME);
   await row.waitFor();
@@ -660,7 +660,7 @@ async function step13AdminDirectorySync() {
   const page = await context.newPage();
   state.page = page;
   await page.goto(BASE_URL + "/admin");
-  await byId(page, "admin-tab-directory").click();
+  await byId(page, "admin-open-directory").click();
   await waitAttribute(page, "directory-configured", "data-configured", "true"); // the backend got N8N_HR_URL and N8N_HR_TOKEN
   assert((await byId(page, "directory-enabled").getAttribute("data-enabled")) === "false", "HR_SYNC_ENABLED must stay off for the smoke");
 

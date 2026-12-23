@@ -33,7 +33,7 @@ from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
 from app.review import router as review_router
 from app.review.mail_jobs import run_review_mail_loop
-from app.routers import admin_jobs, auth, directory, me, todos
+from app.routers import admin_jobs, admin_overview, auth, directory, me, todos
 from app.settings import settings
 from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
@@ -88,6 +88,7 @@ app.include_router(me.router)
 app.include_router(todos.router)
 app.include_router(directory.router)
 app.include_router(admin_jobs.router)
+app.include_router(admin_overview.router)
 app.include_router(hr_router.router)
 app.include_router(mail_router.router)
 app.include_router(templates_router.router)
