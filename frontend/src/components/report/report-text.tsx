@@ -38,7 +38,7 @@ export function ReportCell({ href, text, value, label, testId }: ReportCellProps
         {text ? <MarkedText text={text} /> : value ? value : <span className="text-ink-3">{t("pairs.missing")}</span>}
         {text && value ? <span className="mt-0.5 block text-xs text-ink-3">{value}</span> : null}
       </span>
-      <Icon name={text || value ? "edit" : "arrow-right"} className="mt-0.5 text-ink-4 group-hover:text-ink-2 group-focus-visible:text-ink-2 print:hidden" />
+      <Icon name={text || value ? "edit" : "arrow-right"} className="reveal mt-0.5 size-3.5 text-ink-3 print:hidden" />
       <span className="sr-only">{label}</span>
     </Link>
   );

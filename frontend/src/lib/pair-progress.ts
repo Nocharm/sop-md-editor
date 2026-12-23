@@ -6,6 +6,7 @@ import type { TagTone } from "@/components/ui/tag";
 import type { AiState } from "./api-ai";
 import type { DocLang } from "./api-documents";
 import type { PairIssue, PairRow } from "./api-pairs";
+import { dropOtherName } from "./documents-model";
 import { LANG_ORDER } from "./lang-switch-model";
 import { hasDraft, hasOpenSuspect } from "./pairs-model";
 
@@ -67,7 +68,7 @@ function readHeading(row: PairRow, lang: DocLang): { number: string; name: strin
   const body = new DOMParser().parseFromString(html, "text/html").body;
   const number = body.querySelector(".md-number");
   number?.remove();
-  return { number: number?.textContent?.trim() ?? "", name: (body.textContent ?? "").trim().replace(/\s*\([^()]*\)$/, "") };
+  return { number: number?.textContent?.trim() ?? "", name: dropOtherName(body.textContent ?? "") };
 }
 
 /** 문서의 차례대로 — 장에 들지 않는 행(문서 정보)은 뺀다 */

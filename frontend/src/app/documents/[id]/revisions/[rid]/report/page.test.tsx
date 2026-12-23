@@ -1,7 +1,8 @@
-// 점검 보고서 화면 시험 — 머리의 한 줄과 수, 장을 눌러 거르기, 두 언어의 글과 칠한 곳 · 없는 번역, 처음 다섯만 보이고 더 보기, AI 초안 단추는 AI가 켜졌을 때만, "문제없음"으로 닫으면 다시 점검.
+// 점검 보고서 화면 시험 — 머리의 한 줄과 수, 장을 눌러 거르기, 두 언어의 글과 칠한 곳 · 없는 번역, 두 언어의 같은 일은 한 줄에, 처음 다섯만 보이고 더 보기, 번역 제안은 자동 번역이 켜졌을 때만, "문제없음"으로 닫으면 다시 점검.
 import { describe, expect, it, vi } from "vitest";
 
 import type { ReportItem, RevisionReport } from "@/lib/api-report";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 
 import ReportPage from "./page";
@@ -48,7 +49,7 @@ describe("ReportPage", () => {
     await mount();
     expect(findTestId("report-summary").dataset.headline).toBe("blocked");
     expect(findTestId("report-summary").textContent).toContain("Resolve 7 errors to confirm this revision");
-    expect(findTestId("report-summary").textContent).toContain("13 of 20 paragraphs are in both languages.");
+    expect(findTestId("report-summary").textContent).toContain("13 of 20 paragraphs are in both languages");
     expect([readTestId("report-count-block"), readTestId("report-count-warn"), readTestId("report-count-suspect")]).toEqual(["7", "1", "1"]);
     const cell = findTestId<HTMLAnchorElement>("report-cell-pair_numbers-0-en");
     expect([cell.querySelector("mark")?.textContent, cell.getAttribute("href")]).toEqual(["30", "/documents/3/revisions/7?lang=en&line=4"]);
@@ -66,15 +67,22 @@ describe("ReportPage", () => {
 
   it("narrows the groups to the chapter that was pressed, and back", async () => {
     await mount();
-    const press = async (id: string) => {
-      findTestId(`report-chapter-${id}`).querySelector<HTMLButtonElement>("button")?.click();
-      await settle();
-    };
-    expect(findTestId("report-chapter-b-ch01").querySelector("button")?.disabled).toBe(true); // 볼 것이 없는 장
-    await press("b-ch03");
-    expect([hasTestId("report-group-ai_suspect"), hasTestId("report-group-pair_missing"), readTestId("report-picked")?.startsWith("Showing only 3 Records")]).toEqual([true, false, true]);
-    await clickTestId("report-pick-clear");
+    expect(hasTestId("report-chapter-b-ch01")).toBe(false); // 볼 것이 없는 장
+    expect(readTestId("report-chapter-b-ch02")).toBe("2 Steps8");
+    await clickTestId("report-chapter-b-ch03");
+    expect([hasTestId("report-group-ai_suspect"), hasTestId("report-group-pair_missing"), findTestId("report-chapter-b-ch03").getAttribute("aria-pressed")]).toEqual([true, false, "true"]);
+    await clickTestId("report-chapter-b-ch03"); // 다시 누르면 모두
     expect(hasTestId("report-group-pair_missing")).toBe(true);
+  });
+
+  it("puts the same finding of both languages in one row, and says the reason where the text does not", async () => {
+    const extra = (lang: "en" | "ko") => makeItem({ lang, args: { name: "References" }, block_id: "b-ref" });
+    const noNumber = makeItem({ block_id: null, chapter: null, place: { number: "", names: {} }, en: null, ko: null });
+    const groups = [{ code: "freeze_doc_no", severity: "block" as const, count: 1, items: [noNumber] }, { code: "section_extra", severity: "warn" as const, count: 2, items: [extra("en"), extra("ko")] }];
+    await mount({ "GET /api/revisions/7/report": () => json(200, { ...REPORT, groups }) });
+    expect([hasTestId("report-item-section_extra-0"), hasTestId("report-item-section_extra-1")]).toEqual([true, false]);
+    expect([readTestId("report-fix-section_extra-0-en"), readTestId("report-fix-section_extra-0-ko")]).toEqual(["Within 30 minutes.Fix", "20분 안에.Fix"]);
+    expect(findTestId("report-fix-freeze_doc_no-0").textContent).toContain(MESSAGES.en["check.freeze_doc_no"]);
   });
 
   it.each([[true], [false]])("offers drafts only while AI is on (%s)", async (isOn) => {
