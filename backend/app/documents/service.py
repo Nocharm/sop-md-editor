@@ -148,7 +148,10 @@ async def add_document(
     sources: Mapping[Lang, str], front_matter: Mapping[str, str], event: EventKind, payload: Mapping[str, Any],
 ) -> tuple[Document, Revision]:  # fmt: skip
     """문서 · 판 1 · 언어마다 원문과 첫 기록 · 사건을 넣는다 — 표지까지 단 원문을 받고, 작성자는 모두 만든 사람. front_matter는 created_lang 원문의 머리.
-    commit은 부르는 쪽이 한다(들여오기는 그림 · 아이콘까지 한 트랜잭션)."""
+    이미 있는 문서 번호면 409 doc_no_taken(설계 S20). commit은 부르는 쪽이 한다(들여오기는 그림 · 아이콘까지 한 트랜잭션)."""
+    doc_no = front_matter.get("doc_no", "").strip()
+    if (owner := await find_number_owner(session, doc_no)) is not None:
+        raise_rule(409, "doc_no_taken", doc_no=doc_no, document_id=owner.id, title=owner.title)
     at = now()
     document = Document(kind=rule_set.kind, dept_code=dept_code, title=title, created_lang=created_lang, created_by=actor, created_at=at)
     session.add(document)
@@ -166,8 +169,20 @@ async def add_document(
     return document, revision
 
 
-async def list_documents(session: AsyncSession, *, q: str | None, kind: str | None) -> list[DocumentRow]:
-    """문서마다 마지막 판 하나 — 그 판 원문을 가장 늦게 고친 차례(내림차순). q는 문서 번호 · 제목에 대소문자 없이 포함."""
+async def find_number_owner(session: AsyncSession, doc_no: str, *, except_id: int | None = None) -> Document | None:
+    """이 번호를 이미 쓰는 문서(마지막 판 머리의 사본) — 앞뒤 빈칸과 대소문자를 접어 본다. 번호가 겹치는지는 여기 한 곳이 정한다: 만들기 · Word 가져오기 · 새 문서 화면 · 쓰는 중의 검사 · 확정.
+    표에 유일 제약을 두지 않는 것은 번호가 원문 머리에 있어 사람이 언제든 고치기 때문이다 — 저장을 거절해 글을 잃느니 검사가 알리고 확정이 막는다."""
+    wanted = doc_no.strip().lower()
+    if not wanted:
+        return None
+    query = select(Document).where(func.lower(func.trim(Document.doc_no)) == wanted).order_by(Document.id).limit(1)
+    if except_id is not None:
+        query = query.where(Document.id != except_id)
+    return (await session.execute(query)).scalar_one_or_none()
+
+
+async def list_documents(session: AsyncSession, *, q: str | None, kind: str | None, document_id: int | None = None) -> list[DocumentRow]:
+    """문서마다 마지막 판 하나 — 그 판 원문을 가장 늦게 고친 차례(내림차순). q는 문서 번호 · 제목에 대소문자 없이 포함, document_id면 그 문서 하나만."""
     latest = select(Revision.document_id, func.max(Revision.seq).label("seq")).group_by(Revision.document_id).subquery()
     touched = (
         select(RevisionSource.revision_id, func.max(RevisionSource.updated_at).label("updated_at"))
@@ -187,6 +202,8 @@ async def list_documents(session: AsyncSession, *, q: str | None, kind: str | No
         query = query.where(Document.doc_no.icontains(needle, autoescape=True) | Document.title.icontains(needle, autoescape=True))
     if kind:
         query = query.where(Document.kind == kind)
+    if document_id is not None:
+        query = query.where(Document.id == document_id)
     rows = (await session.execute(query)).all()
     metas = await _load_source_metas(session, [revision.id for _, revision, _ in rows])
     return [DocumentRow(document, revision, metas.get(revision.id, ()), updated_at) for document, revision, updated_at in rows]

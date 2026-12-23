@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.checks.collect import SourceContext, collect_checks, load_source_context
 from app.dialect import Issue, ParsedDocument
 from app.documents.models import Document, Revision
-from app.documents.service import load_document
+from app.documents.service import find_number_owner, load_document
 from app.imports.current import is_awaiting_check
 from app.pairs import PairSide, check_pairs
 
@@ -76,9 +76,5 @@ async def _load_previous_revision(session: AsyncSession, revision: Revision) -> 
 
 
 async def _load_taken_doc_nos(session: AsyncSession, document: Document, doc_nos: AbstractSet[str]) -> set[str]:
-    """다른 문서의 목록 사본(마지막 판 머리의 문서 번호) 가운데 이 원문들이 쓰는 번호."""
-    wanted = doc_nos - {""}
-    if not wanted:
-        return set()
-    query = select(Document.doc_no).where(Document.id != document.id, Document.doc_no.in_(wanted))
-    return {doc_no for doc_no in (await session.execute(query)).scalars() if doc_no is not None}
+    """이 원문들이 쓰는 번호 가운데 다른 문서의 것."""
+    return {doc_no for doc_no in doc_nos if await find_number_owner(session, doc_no, except_id=document.id) is not None}

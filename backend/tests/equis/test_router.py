@@ -65,7 +65,7 @@ def test_an_unknown_number_is_not_found_and_not_an_error(client: TestClient, equ
     response = get_info(client, number)
 
     assert response.status_code == 200 and set(response.json()) == INFO_FIELDS
-    empty = {"title": "", "department": "", "current": None, "next": None, "retired": None, "url": None}
+    empty = {"title": "", "department": "", "current": None, "next": None, "retired": None, "url": None, "next_rev": "1.0"}  # 처음 만드는 문서
     assert {key: response.json()[key] for key in ("number", "state", *empty)} == {"number": number, "state": "not_found", **empty}
 
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.db import get_session
 from app.directory import get_active_employee
+from app.equis.views import build_home_url
 from app.hr.client import HrSourceError
 from app.hr.service import sync_one
 from app.settings import settings
@@ -29,6 +30,8 @@ class MeOut(BaseModel):
     department: str
     is_sysadmin: bool
     auth_mode: Literal["keycloak", "dev"]
+    is_equis_on: bool  # EQUIS 조회가 켜졌나 — 꺼진 서버에서는 화면이 조회 단추를 내지 않는다
+    equis_url: str | None  # EQUIS 첫 화면
 
 
 @router.get("/api/me", response_model=MeOut)
@@ -54,4 +57,6 @@ async def get_me(
         department=employee.department if employee else "",
         is_sysadmin=is_sysadmin(login_id),
         auth_mode=settings.resolved_auth_mode(),
+        is_equis_on=settings.is_equis_configured(),
+        equis_url=build_home_url(),
     )

@@ -41,7 +41,7 @@ class EquisInfoOut(BaseModel):
 class EquisLookupOut(EquisInfoOut):
     """사람이 번호로 물은 답 — 새 문서 화면이 처음 Rev.로 쓸 번호까지."""
 
-    next_rev: str | None = None  # 현행 다음 개정의 번호 제안(documents.lifecycle.suggest_next_rev) — 현행이 없거나 제안할 수 없으면 null
+    next_rev: str | None = None  # 현행 다음 개정의 번호 제안(documents.lifecycle.suggest_next_rev), EQUIS에 없는 번호면 "1.0" — 그 밖에 제안할 수 없으면 null
 
 
 class EquisMatchOut(BaseModel):

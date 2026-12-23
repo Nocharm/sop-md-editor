@@ -83,7 +83,21 @@ async def get_documents(
     _: str = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentRowOut]:
-    rows = await service.list_documents(session, q=q, kind=kind)
+    return await _build_row_outs(session, await service.list_documents(session, q=q, kind=kind))
+
+
+@router.get("/documents/by-number", response_model=DocumentRowOut | None)
+async def get_document_by_number(
+    doc_no: Annotated[StoredText, Query(max_length=100)], _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> DocumentRowOut | None:
+    """이 번호를 쓰는 문서 — 새 문서를 만들기 전에 알리려고. 없으면 null(판정은 service.find_number_owner)."""
+    owner = await service.find_number_owner(session, doc_no)
+    if owner is None:
+        return None
+    return next(iter(await _build_row_outs(session, await service.list_documents(session, q=None, kind=None, document_id=owner.id))), None)
+
+
+async def _build_row_outs(session: AsyncSession, rows: list[service.DocumentRow]) -> list[DocumentRowOut]:
     unchecked = await find_unchecked_revisions(session, [row.revision.id for row in rows if row.revision.state == "draft"])
     lookups = await load_lookups(session, [row.document.doc_no for row in rows])  # 받아 둔 것만 — 목록은 EQUIS를 기다리지 않는다
     return [

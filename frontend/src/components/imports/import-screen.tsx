@@ -40,6 +40,7 @@ import {
   IMPORT_LAYOUTS,
   isHeadLinked,
   pickCreatedLang,
+  readHeadValue,
   setHeadLinked,
   type CreateError,
   type HeadField,
@@ -52,6 +53,7 @@ import type { ImportFocus } from "@/lib/use-import-focus";
 import { useImportDraft } from "@/lib/use-import-draft";
 import { useImportImages } from "@/lib/use-import-images";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
+import { useNumberOwner } from "@/lib/use-number-owner";
 import { usePrintFailure } from "@/lib/use-print-failure";
 
 import { CopyCounts } from "./copy-counts";
@@ -170,6 +172,7 @@ export function ImportScreen({ importId }: { importId: number }) {
   const kind = view ? (edits.kind ?? guessKind(view, kindNames)) : "";
   const deptCode = view ? (edits.deptCode ?? guessDeptCode(view, departments.data ?? [])) : "";
   const currentLang: DocLang = view ? (view.langs.includes(selectedLang) ? selectedLang : (view.langs[0] ?? "ko")) : selectedLang;
+  const owner = useNumberOwner(view && !view.target ? readHeadValue(view, edits, pickCreatedLang(view, edits.createdLang), "doc_no") : ""); // 서버가 보는 것도 목록에 보일 언어의 번호다
   const target = view?.target ?? null; // 다시 들여올 읽기 — 머리 칸은 지금 판의 것이 지켜지니 고르지 않는다
 
   // 적용하지 않은 아이콘 고름을 먼저 보낸다 — 안 그러면 만든 문서에 고른 것이 빠진다. 거절이면 까닭을 보이고 false
@@ -396,6 +399,7 @@ export function ImportScreen({ importId }: { importId: number }) {
                 kinds={kindNames}
                 departments={departments.data ?? []}
                 error={fieldError}
+                owner={owner}
                 isLinked={isHeadLinked(view, edits)}
                 listError={listError}
                 onLinked={(next) => store.update((previous) => ({ ...previous, edits: setHeadLinked(view, previous.edits, next) }))}
@@ -425,7 +429,7 @@ export function ImportScreen({ importId }: { importId: number }) {
                   {busy === "apply" ? t("imports.reimport.applying") : t("imports.reimport.apply")}
                 </Button>
               ) : (
-                <Button variant="primary" data-testid="import-create" disabled={busy !== null || view.images_pending > 0 || listError !== null} aria-busy={busy === "create"} onClick={() => void handleCreate()}>
+                <Button variant="primary" data-testid="import-create" disabled={busy !== null || view.images_pending > 0 || listError !== null || owner !== null} aria-busy={busy === "create"} onClick={() => void handleCreate()}>
                   {busy === "create" ? t("imports.create.busy") : t("imports.create")}
                 </Button>
               )}

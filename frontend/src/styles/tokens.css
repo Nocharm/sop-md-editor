@@ -34,6 +34,8 @@
 
   --warn-ink: #a24200;
   --danger-ink: #ae2322;
+  --danger-bg: #fdecec; /* 막힌 것을 알리는 칩 · 상자 */
+  --danger-line: #f3c5c5;
 
   /* 미리보기 안 문서 내용(설계 V4 · 6.3) — PDF처럼 흑백만. 포인트 · 상태 색을 쓰지 않는다(preview-css.test.ts) */
   --doc-ink: #111111;

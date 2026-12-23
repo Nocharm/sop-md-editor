@@ -1,5 +1,6 @@
 """미리보기 · 점검 보고서 · 표 격자 API — 저장하지 않는다. 읽을 수 있는 누구나(로그인), 모든 글 위치는 요청 글(보고서는 실은 글) 기준 UTF-16."""
 
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path
@@ -22,6 +23,7 @@ from app.dialect import (
     format_table,
     normalize_source,
     parse_document,
+    read_head,
     to_utf16_edits,
     validate_grid,
 )
@@ -163,7 +165,10 @@ async def create_preview(
 ) -> PreviewOut:
     revision = await documents.load_revision(session, revision_id)
     ctx = await load_source_context(session, revision, body.lang)
-    return await run_in_threadpool(build_preview_out, body.source, ctx)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
+    doc_no = read_head(body.source).get("doc_no", "").strip()
+    is_taken = revision.state == "draft" and await documents.find_number_owner(session, doc_no, except_id=revision.document_id) is not None
+    head_issues = [Issue("doc_no_taken", "block", 0, {"doc_no": doc_no})] if is_taken else []  # 확정이 막을 것을 쓰는 동안 알린다(설계 S20)
+    return await run_in_threadpool(build_preview_out, body.source, ctx, head_issues)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
 
 
 @router.post("/admin/templates/{kind}/preview", response_model=TemplatePreviewOut)
@@ -249,11 +254,11 @@ def _build_grid_out(grid: TableGrid) -> GridOut:
     )
 
 
-def build_preview_out(source: str, ctx: SourceContext) -> PreviewOut:
+def build_preview_out(source: str, ctx: SourceContext, head_issues: Sequence[Issue] = ()) -> PreviewOut:
     result = preview_source(source, ctx)
     return PreviewOut(
         html=result.html,
-        checks=build_issue_outs(result.issues, result.source),
+        checks=build_issue_outs([*head_issues, *result.issues], result.source),
         blocks=[BlockOut(id=b.id, kind=b.kind, line_start=b.line_start, line_end=b.line_end) for b in result.blocks],
         numbers=[NumberOut(line=n.line, label=n.label, depth=n.depth, kind=n.kind) for n in result.numbers],
         targets=[TargetOut(id=t.id, kind=t.kind, label=t.label, text=t.text, line=t.line) for t in result.targets],

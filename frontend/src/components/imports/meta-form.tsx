@@ -1,9 +1,10 @@
 // 머리 칸 — 언어마다 번호 · 제목 · Rev. · 적힌 부서(읽은 자리를 작은 글로), 종류 · 부서 · 목록에 보일 언어. 고친 것만 edits에 두고 안 고친 칸은 서버가 읽은 값을 그린다.
 "use client";
 
+import { NumberTaken } from "@/components/documents/number-notice";
 import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
-import type { DocLang, Department } from "@/lib/api-documents";
+import type { DocLang, Department, DocumentRow } from "@/lib/api-documents";
 import type { HeadName, ImportView } from "@/lib/api-imports";
 import { useLang, useT } from "@/lib/i18n";
 import { HEAD_FIELDS, readHeadValue, type CreateError, type HeadField, type MetaEdits } from "@/lib/import-model";
@@ -19,6 +20,7 @@ interface MetaFormProps {
   kinds: readonly string[];
   departments: readonly Department[];
   error: CreateError | null;
+  owner: DocumentRow | null; // 목록에 보일 언어의 번호를 이미 쓰는 문서 — 있으면 만들 수 없다
   isLinked: boolean; // 번호 · Rev.를 두 언어가 함께 고친다
   listError: unknown; // 종류 · 부서 목록을 못 읽은 까닭 — 있으면 만들 수 없다
   onLinked: (isLinked: boolean) => void;
@@ -28,7 +30,7 @@ interface MetaFormProps {
   onCreatedLang: (lang: DocLang) => void;
 }
 
-export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, departments, error, isLinked, listError, onLinked, onEditHead, onKind, onDeptCode, onCreatedLang }: MetaFormProps) {
+export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, departments, error, owner, isLinked, listError, onLinked, onEditHead, onKind, onDeptCode, onCreatedLang }: MetaFormProps) {
   const t = useT();
   const [uiLang] = useLang();
   return (
@@ -95,6 +97,7 @@ export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, depa
           })}
         </fieldset>
       ))}
+      {owner ? <NumberTaken owner={owner} note={t("imports.meta.taken")} /> : null}
       <p className="text-[11px] text-ink-3">{t("imports.meta.rev-note")}</p>
       {error ? (
         <p data-testid="import-meta-error" role="alert" className="text-xs text-danger">

@@ -18,14 +18,14 @@ import { useLang, useT } from "@/lib/i18n";
 import { pickFile, type PickedFile } from "@/lib/picked-file";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useMe } from "@/lib/use-me";
+import { useNumberOwner } from "@/lib/use-number-owner";
 
-import { NumberLookup } from "./number-lookup";
+import { NumberField } from "./number-field";
 import { StartPreview, WordSteps } from "./start-preview";
 
 const DOC_LANGS: readonly DocLang[] = ["ko", "en"];
 const FIELD_CLASS = "h-9 w-full rounded-md border border-line-2 bg-surface px-3 text-sm";
 const KIND_ICONS: Record<string, IconName> = { SOP: "document", WI: "list-numbered" };
-const MAX_NUMBER_LENGTH = 100; // backend CreateDocumentIn.doc_no max_length
 
 type StartMode = "blank" | "word";
 
@@ -99,7 +99,8 @@ export function NewDocumentScreen() {
   const [docNo, setDocNo] = useState("");
   const [title, setTitle] = useState("");
   const [pickedDept, setPickedDept] = useState<string | null>(null); // null = 아직 고르지 않음(내 부서), "" = 부서 없음
-  const [used, setUsed] = useState<EquisLookup | null>(null); // 채우기로 가져온 것 — 번호를 고치면 버린다
+  const [answer, setAnswer] = useState<EquisLookup | null>(null); // EQUIS가 지금 번호로 준 답 — 번호를 고치면 버린다
+  const [isUsed, setIsUsed] = useState(false); // 채우기로 가져왔다
   const [fieldError, setFieldError] = useState<CreateInputError | null>(null);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -107,19 +108,21 @@ export function NewDocumentScreen() {
   const kind = pickedKind ?? kinds.data?.find((entry) => entry.kind === "SOP")?.kind ?? kinds.data?.[0]?.kind ?? "";
   const lang = pickedLang ?? uiLang;
   const deptCode = pickedDept ?? findDeptCode(departments.data ?? [], me?.department ?? "");
-  const rev = used?.next_rev ?? "";
+  const owner = useNumberOwner(docNo);
+  const rev = answer && (isUsed || answer.state === "not_found") ? (answer.next_rev ?? "") : ""; // EQUIS에 없는 번호면 처음 만드는 문서라 누르지 않아도 1.0
   const loadError = kinds.error ?? departments.error;
 
   function handleNumber(value: string) {
     setDocNo(value);
-    setUsed(null);
+    setAnswer(null);
+    setIsUsed(false);
   }
 
   function handleUse(found: EquisLookup) {
     if (found.title) setTitle(found.title);
     const code = findDeptCode(departments.data ?? [], found.department);
     if (code) setPickedDept(code);
-    setUsed(found);
+    setIsUsed(true);
     setFieldError(null);
   }
 
@@ -209,10 +212,7 @@ export function NewDocumentScreen() {
                 <Segmented label={t("new-doc.lang")} value={lang} onChange={setPickedLang} items={DOC_LANGS.map((each) => ({ value: each, label: t(`lang.${each}`), testId: `new-doc-lang-${each}` }))} />
               </FormRow>
               <FormRow label={t("new-doc.doc-no")} htmlFor="new-doc-no" isOptional>
-                <input id="new-doc-no" data-testid="new-doc-no" value={docNo} maxLength={MAX_NUMBER_LENGTH} autoComplete="off" placeholder="SOP-QA-0001" onChange={(event) => handleNumber(event.target.value)} className={`${FIELD_CLASS} max-w-80 font-mono`} />
-                <div className="flex w-full flex-col gap-1.5">
-                  <NumberLookup number={docNo} isUsed={used !== null} onUse={handleUse} />
-                </div>
+                <NumberField id="new-doc-no" value={docNo} owner={owner} isUsed={isUsed} className={FIELD_CLASS} onChange={handleNumber} onAnswer={setAnswer} onUse={handleUse} />
               </FormRow>
               <FormRow label={t("new-doc.title-field")} htmlFor="new-doc-title">
                 <input
@@ -251,7 +251,7 @@ export function NewDocumentScreen() {
                   {t("common.cancel")}
                 </button>
                 <span className="ml-auto text-xs text-ink-3">{t("new-doc.later")}</span>
-                <Button type="submit" variant="primary" data-testid="new-doc-submit" disabled={isSubmitting || !kind} className="h-11 px-5 text-[15px]">
+                <Button type="submit" variant="primary" data-testid="new-doc-submit" disabled={isSubmitting || !kind || owner !== null} className="h-11 px-5 text-[15px]">
                   {t("new-doc.submit")}
                 </Button>
               </div>
