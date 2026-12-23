@@ -638,6 +638,10 @@ async function tourHome() {
   await byId(page, "rail-me").click();
   await byId(page, "rail-me-menu").waitFor();
   await shoot(page, "home-me", { marks: [byId(page, "rail-me"), byId(page, "rail-me-menu")], part: [byId(page, "rail-me"), byId(page, "rail-me-menu")] });
+  // 화면 언어와 포인트 색은 설정에 있다
+  await byId(page, "rail-me-settings").click();
+  await byId(page, "settings-mail-due").waitFor(); // 서버의 설정이 온 뒤 — 그 앞에는 고르는 것이 없다
+  await shoot(page, "home-settings", { marks: [byId(page, "rail-settings"), byId(page, "settings-lang-ko"), byId(page, "settings-accent-indigo"), byId(page, "settings-look")], part: [byId(page, "settings-header"), byId(page, "settings-screen"), byId(page, "settings-look")] });
 }
 
 async function tourStart() {

@@ -1,5 +1,5 @@
 // 문서 목록 화면의 순수 판정 — 만들기 입력 검증 · 판 이름표 · 찾기 · 사람 이름 표시(서버 판정은 여기서 되풀이하지 않는다).
-import type { CreateDocumentInput, Department, DocLang, DocumentRow, RevisionState, RevisionSummary, TemplateView } from "./api-documents";
+import type { CreateDocumentInput, Department, DocKind, DocLang, DocumentRow, RevisionState, RevisionSummary, TemplateView } from "./api-documents";
 import type { Translate } from "./i18n-messages";
 
 export const MAX_TITLE_LENGTH = 300; // backend CreateDocumentIn.title max_length
@@ -28,6 +28,17 @@ export function buildCreateInput(form: NewDocumentForm): { input: CreateDocument
 export function findDeptCode(departments: readonly Department[], name: string): string {
   const wanted = name.trim().toLowerCase();
   return wanted === "" ? "" : (departments.find((dept) => [dept.name, dept.name_ko].some((each) => each.trim().toLowerCase() === wanted))?.dept_code ?? "");
+}
+
+/** 새 문서에 먼저 골라 둘 종류 — 설정에서 고른 것이 목록에 있으면 그것, 아니면 SOP, 그것도 없으면 첫 종류 */
+export function pickStartKind(kinds: readonly DocKind[], preferred: string | null | undefined): string {
+  const has = (kind: string | null | undefined) => kinds.some((entry) => entry.kind === kind);
+  return [preferred, "SOP"].find(has) ?? kinds[0]?.kind ?? "";
+}
+
+/** 새 문서에 먼저 골라 둘 부서의 코드 — 설정에서 고른 것이 아직 있으면 그것, 아니면 내 부서, 그것도 없으면 빈 글 */
+export function pickStartDept(departments: readonly Department[], preferred: string | null | undefined, myDepartment: string): string {
+  return departments.find((dept) => dept.dept_code === preferred)?.dept_code ?? findDeptCode(departments, myDepartment);
 }
 
 /** 화면 언어의 부서 이름 — 그 언어의 이름이 없으면 다른 언어의 것 */

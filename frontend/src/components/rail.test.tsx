@@ -1,4 +1,4 @@
-// 왼쪽 막대 시험 — 관리 고리는 관리자만, "나" 메뉴(열기 · Escape로 닫고 연 단추로 포커스), dev 사용자 고르기는 dev 모드만(정말 떠날 때 바뀐다), 화면 언어, 이름, 지금 화면 표시.
+// 왼쪽 막대 시험 — 관리 고리는 관리자만, 설정으로 가는 두 길, "나" 메뉴(열기 · Escape로 닫고 연 단추로 포커스), dev 사용자 고르기는 dev 모드만(정말 떠날 때 바뀐다), 이름, 지금 화면 표시.
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,26 +31,22 @@ beforeEach(() => {
 });
 
 describe("Rail", () => {
-  it("offers the six accent swatches, the chosen one pressed", async () => {
+  it("leads to the settings by the gear and from the me menu, which closes behind", async () => {
     await mountRail(MEMBER);
+    expect(findTestId("rail-settings").getAttribute("href")).toBe("/settings");
     await clickTestId("rail-me");
-    for (const id of ["indigo", "green", "amber", "rose", "slate", "mono"]) {
-      const swatch = findTestId(`rail-accent-${id}`);
-      expect(swatch.getAttribute("aria-label")).toBeTruthy();
-      expect(swatch.getAttribute("aria-pressed")).toBe(id === "indigo" ? "true" : "false");
-    }
+    const link = findTestId("rail-me-settings");
+    expect(link.getAttribute("href")).toBe("/settings");
+    link.addEventListener("click", (event) => event.preventDefault()); // jsdom에는 갈 곳이 없다
+    await clickTestId("rail-me-settings");
+    expect(hasTestId("rail-me-menu")).toBe(false);
   });
 
-  it("switches the accent on <html> when a swatch is pressed", async () => {
-    await mountRail(MEMBER);
-    await clickTestId("rail-me");
-    await clickTestId("rail-accent-amber");
-    expect(document.documentElement.dataset.accent).toBe("amber");
-    expect(findTestId("rail-accent-amber").getAttribute("aria-pressed")).toBe("true");
-    expect(findTestId("rail-accent-indigo").getAttribute("aria-pressed")).toBe("false");
-    expect(window.localStorage.getItem("smde.accent")).toBe("amber");
+  it("marks the gear as the current page on /settings", async () => {
+    navigation.pathname = "/settings";
+    await mountRail({ ...MEMBER, is_sysadmin: true });
+    expect(["rail-settings", "rail-documents", "rail-admin"].map((id) => findTestId(id).getAttribute("aria-current"))).toEqual(["page", null, null]);
   });
-
 
   it("shows the admin link only to an administrator", async () => {
     await mountRail(MEMBER);
@@ -69,7 +65,7 @@ describe("Rail", () => {
     await clickTestId("rail-me");
     expect(hasTestId("rail-me-menu")).toBe(true);
     expect(findTestId("rail-me").getAttribute("aria-expanded")).toBe("true");
-    findTestId("rail-lang").focus();
+    findTestId("rail-dev-user").focus();
     await pressEscape();
     expect(hasTestId("rail-me-menu")).toBe(false);
     expect(document.activeElement).toBe(findTestId("rail-me"));
@@ -123,18 +119,6 @@ describe("Rail", () => {
     await choose("qa.lead");
     window.dispatchEvent(new Event("pagehide"));
     expect(readDevUser()).toBe("qa.lead");
-  });
-
-  it("switches the screen language and the html lang", async () => {
-    await mountRail(MEMBER);
-    await clickTestId("rail-me");
-    const select = findTestId<HTMLSelectElement>("rail-lang");
-    await act(async () => {
-      select.value = "ko";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(document.documentElement.lang).toBe("ko");
-    expect(window.localStorage.getItem("smde.lang")).toBe("ko");
   });
 
   it("names the person in the screen language, falling back to the login id", async () => {

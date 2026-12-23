@@ -15,6 +15,8 @@ import {
   formatRecentTime,
   formatRevisionLabel,
   formatTime,
+  pickStartDept,
+  pickStartKind,
   sortDocuments,
 } from "./documents-model";
 import { MESSAGES } from "./i18n-messages";
@@ -61,6 +63,22 @@ describe("buildCreateInput", () => {
   it("refuses a title over 300 characters but accepts exactly 300", () => {
     expect(buildCreateInput({ ...valid, title: "a".repeat(301) })).toEqual({ error: "title" });
     expect(buildCreateInput({ ...valid, title: "a".repeat(300) })).toHaveProperty("input");
+  });
+});
+
+describe("what a new document starts with", () => {
+  const kinds = ["FORM", "SOP", "WI"].map((kind) => ({ kind, version: 1 }));
+  const departments = [
+    { dept_code: "QA1", name: "QA Team 1", name_ko: "품질보증1팀" },
+    { dept_code: "PR1", name: "Production Team 1", name_ko: "생산1팀" },
+  ];
+
+  it("is the kind of the settings, then SOP, then the first one there is", () => {
+    expect([pickStartKind(kinds, "WI"), pickStartKind(kinds, null), pickStartKind(kinds, "GONE"), pickStartKind(kinds.slice(0, 1), undefined), pickStartKind([], "WI")]).toEqual(["WI", "SOP", "SOP", "FORM", ""]);
+  });
+
+  it("is the department of the settings while it exists, then my own, then none", () => {
+    expect([pickStartDept(departments, "PR1", "QA Team 1"), pickStartDept(departments, null, "품질보증1팀"), pickStartDept(departments, "GONE", "QA Team 1"), pickStartDept(departments, null, "")]).toEqual(["PR1", "QA1", "QA1", ""]);
   });
 });
 

@@ -131,7 +131,7 @@ $env:HEADED = "1"; $env:BASE_URL = "http://localhost:3787"; node frontend/script
 - 27~30단계는 AI를 쓴다 — **backend에 `AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake`와 가짜 AI 서버가 없으면 27단계가 그 까닭을 말하며 실패하고 멈춘다**(그 앞 26단계는 AI 없이 설정해도 그대로 돈다). 28~29는 27이 만든 문서를 잇고(27 → 28 → 29 → 30), 27은 2 · 8단계가 만든 아이콘 `goggles`(정식 — 없으면 얼림이 `icon_unknown`으로 막힌다)와 흐름도 해석 호출에 18단계의 dev.admin 연결을 쓴다. 문서는 가짜 AI가 아는 한글 낱말(`backend/scripts/fake_ai_server.py`의 `KO_TO_EN`)만으로 썼다 — 모르는 낱말이 남은 답은 `language`로 걸러져 초안이 안 들어간다. 같은 문서를 backend 시험(`backend/tests/ai/test_smoke_document.py`)도 같은 API로 돌리니, 문서 글을 고치면 그쪽도 함께. 가짜 AI는 배선 확인용이라 번역 품질의 근거가 아니다. 29단계의 의심은 가짜 AI의 규칙(숫자 · 단위가 다르면 meaning)이 낸 것이다. 30단계는 얼린 판으로 끝난다.
 - 23~26단계는 5단계 Word 들여오기다 — 새 설정은 없지만 **스모크가 단계 앞에서 `backend/.venv`의 파이썬으로 `python -m scripts.make_import_samples --out .dev/smoke/import-samples`를 한 번 돌려** 합성 Word 다섯(SOP · WI · 거절 셋)과 SOP의 출력물 PDF를 만든다. 파이썬은 `SMOKE_PYTHON`으로 바꾼다. 거절 파일 하나가 27 MB라 `.dev/smoke/`(git이 무시)에 남는다. 23은 2 · 8단계의 아이콘 `goggles`에 잇고, 24는 23이 남긴 별칭을 보고, 25는 23이 만든 문서를 잇는다(23 → 24 · 25 → 26 — 26만 앞 단계 없이 돌 수 있다). 23의 EMF는 브라우저(Web Worker의 `emf-converter`)가 진짜로 그려 PNG로 올리므로 시스템 Chrome이 그릴 수 있어야 하고, 25의 `원본 Word` 칸은 서버가 만든 보기용 사본을 docx-preview로, 출력물은 pdf.js로 그린다. AI 서버는 있어도 없어도 통과한다. 필수 확인의 수(6 · 7)는 `backend/tests/imports/test_samples.py`가 먼저 못 박은 수라, 합성 Word를 고치면 그 시험과 이 단계의 `IMPORT_MUST_*`를 함께 고친다.
 - 스크립트는 로그인 대신 dev 모드(`smde.devUser` · `X-Dev-User`)를 쓴다 — `AUTH_MODE=dev`가 아닌 서버에는 돌리지 않는다. 운영 · 개발 서버 DB에 돌리지 않는다(문서 · 아이콘이 남는다).
-- 화면 문구는 영어(`smde.lang=en`)로 맞춰 읽는다.
+- 화면 문구는 영어(`smde.lang=en`)로 맞춰 읽는다. 언어를 고른 적이 없는 사람이면 그 값이 그대로 그 사람의 설정이 된다 — 서버에 한국어를 고른 사람이 있는 DB로 돌리면 서버의 것이 이겨 글을 못 찾는다(그래서도 새 DB).
 
 ## pw-tour.mjs — 사용 흐름 화면 찍기
 
