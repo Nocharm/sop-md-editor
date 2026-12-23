@@ -5,7 +5,7 @@ import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { DocLang, TextEdit } from "./api-documents";
-import { createPreview, type BlockInfo, type ChapterGuide, type Issue, type NumberedLine, type PreviewOut } from "./api-preview";
+import { createPreview, type BlockInfo, type ChapterGuide, type Issue, type NumberedLine, type PreviewOut, type TableWidths } from "./api-preview";
 import { mapServerEdits } from "./editor-sync";
 import { buildLinkPlaces, type LinkPlaces } from "./link-model";
 
@@ -198,6 +198,7 @@ export interface UsePreviewResult {
   blocks: BlockInfo[];
   numbers: readonly NumberedLine[];
   guides: readonly ChapterGuide[];
+  tables: readonly TableWidths[]; // 표마다의 열 폭
   places: LinkPlaces; // 문서 안 링크가 갈 수 있는 곳 — 답마다 하나
   pending: boolean;
   error: unknown;
@@ -211,6 +212,7 @@ export interface UsePreviewResult {
 
 const NO_NUMBERS: readonly NumberedLine[] = []; // 답이 없는 동안에도 같은 것 — 번호를 놓는 효과가 그릴 때마다 돌지 않게
 export const NO_GUIDES: readonly ChapterGuide[] = [];
+const NO_TABLES: readonly TableWidths[] = [];
 
 export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePreviewResult {
   const [status, setStatus] = useState<PreviewStatus>(INITIAL_PREVIEW_STATUS);
@@ -237,6 +239,7 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
     blocks: status.result?.blocks ?? [],
     numbers: status.result?.numbers ?? NO_NUMBERS,
     guides: status.result?.guides ?? NO_GUIDES,
+    tables: status.result?.tables ?? NO_TABLES,
     places,
     pending: status.pending,
     error: status.error,

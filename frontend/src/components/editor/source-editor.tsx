@@ -294,8 +294,8 @@ export function SourceEditor({
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const isWritable = source.can_write && revisionState === "draft"; // 쓸 수 있는 판 — 저장이 거절돼 잠긴 것(isReadOnly)과는 다르다
-  useDocumentMarks({ view, numbers: preview.numbers, guides: isWritable ? preview.guides : NO_GUIDES, findLinePos: preview.findLinePos });
   const [uiLang] = useLang();
+  useDocumentMarks({ view, numbers: preview.numbers, guides: isWritable ? preview.guides : NO_GUIDES, tables: preview.tables, uiLang, findLinePos: preview.findLinePos });
   useDocLinks(view, preview.places, uiLang);
   const mediaLoader = useMediaLoader();
   const opening = useBlockOpening({

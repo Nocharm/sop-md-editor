@@ -544,6 +544,17 @@ describe("SourceEditor — inserting", () => {
     expect(view.state.doc.toString()).toBe("x\n\n| h |  |\n| --- | --- |");
   });
 
+  it.each([["en", "auto"], ["ko", "자동"]])("says the widths of a table beside its delimiter row (%s)", async (lang, automatic) => {
+    window.localStorage.setItem("smde.lang", lang);
+    const tables = [
+      { line: 1, shares: [20, 80], is_auto: false, min_share: 6 },
+      { line: 5, shares: [39, 61], is_auto: true, min_share: 6 },
+    ];
+    stubApi({ [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, tables }) });
+    await mount({ ...SOURCE, source: "| a | b |\n| --- | ------------ |\n| 1 | 2 |\n\n| c | d |\n|---|---|\n| 3 | 4 |\n" });
+    expect([...host.querySelectorAll(".cm-table-widths")].map((tag) => tag.textContent)).toEqual(["20 · 80%", automatic]);
+  });
+
   it("puts the focus back in the source after a dialog inserts", async () => {
     stubApi({ [TABLE_FORMAT]: () => json(200, { markdown: ["| h |  |\n| --- | --- |"] }) });
     await mount({ ...SOURCE, source: "x" });

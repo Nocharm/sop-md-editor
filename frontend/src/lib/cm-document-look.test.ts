@@ -75,6 +75,7 @@ describe("documentLookExtension", () => {
           { pos: at("닫는다"), label: "2.1.1", kind: "step" },
         ],
         guides: [{ pos: 0, text: "목적을 쓰세요." }],
+        tables: [],
       }),
     });
     expect(readTexts(".cm-line")).toEqual(["1# 목적", "목적을 쓰세요.", "2# 절차", "", "2.11. 칭량한다", "   2.1.11. 닫는다"]);
@@ -87,7 +88,7 @@ describe("documentLookExtension", () => {
       { pos: 0, text: "목적을 쓰세요." },
       { pos: 7, text: "순서대로 쓰세요." },
     ];
-    mounted.dispatch({ effects: setDocumentMarks.of({ numbers: [], guides }) });
+    mounted.dispatch({ effects: setDocumentMarks.of({ numbers: [], guides, tables: [] }) });
     expect(readTexts(".cm-line")).toEqual(["# 목적", "목적을 쓰세요.", "# 절차", "# 기록"]);
     expect(readTexts("div.cm-guide")).toEqual(["순서대로 쓰세요."]);
     mounted.dispatch({ changes: { from: 5, insert: "이" } });
@@ -96,8 +97,48 @@ describe("documentLookExtension", () => {
 
   it("keeps a number beside its heading while text is typed above it", () => {
     const mounted = mount("글\n# 절차");
-    mounted.dispatch({ effects: setDocumentMarks.of({ numbers: [{ pos: 2, label: "2", kind: "heading" }], guides: [] }) });
+    mounted.dispatch({ effects: setDocumentMarks.of({ numbers: [{ pos: 2, label: "2", kind: "heading" }], guides: [], tables: [] }) });
     mounted.dispatch({ changes: { from: 0, insert: "앞\n\n" } });
     expect(readTexts(".cm-line")).toEqual(["앞", "", "글", "2# 절차"]);
+  });
+});
+
+describe("the widths beside the delimiter row", () => {
+  const TYPED = "| 항목 | 기준 |\n| --- | ------------ |\n| 온도 | 60 ℃ |\n\n> | 가 | 나 |\n> |---|---|\n> | 1 | 2 |";
+  const at = (text: string) => TYPED.indexOf(text);
+  const typed = { pos: at("| --- |"), label: "20 · 80%", hint: "줄표 수가 폭", isAuto: false };
+  const fitted = { pos: at("> |---"), label: "자동", hint: "50 · 50%", isAuto: true };
+  const readRows = () => readTexts(".cm-line").filter((text) => text?.includes("--"));
+
+  function mountTables(): EditorView {
+    const mounted = mount(TYPED);
+    mounted.dispatch({ effects: setDocumentMarks.of({ numbers: [], guides: [], tables: [typed, fitted] }) });
+    return mounted;
+  }
+
+  it("stand at the end of the row, with the dashes of typed widths in colour, and leave the text alone", () => {
+    const mounted = mountTables();
+    expect(readRows()).toEqual(["| --- | ------------ |20 · 80%", "> |---|---|자동"]);
+    expect([...mounted.contentDOM.querySelectorAll<HTMLElement>(".cm-table-widths")].map(({ title, classList }) => [title, classList.contains("cm-table-widths-typed")])).toEqual([["줄표 수가 폭", true], ["50 · 50%", false]]);
+    expect(readTexts(".cm-typed-widths")).toEqual(["| --- | ------------ |20 · 80%"]);
+    expect(mounted.state.doc.toString()).toBe(TYPED);
+  });
+
+  it("follow the row while the answer for the text typed since is on its way", () => {
+    const mounted = mountTables();
+    mounted.dispatch({ changes: { from: 0, insert: "앞 문단\n\n" } });
+    const end = mounted.state.doc.toString().indexOf("------------") + 12;
+    mounted.dispatch({ changes: [{ from: end, insert: "---" }, { from: end + 2, insert: " " }] }); // 줄표를 더 치고 줄 끝에도 — 새 폭은 서버가 센다
+    expect(readRows()).toEqual(["| --- | --------------- | 20 · 80%", "> |---|---|자동"]);
+  });
+
+  it("go at once when the row is split or taken away, and never land on another line", () => {
+    const mounted = mountTables();
+    mounted.dispatch({ changes: { from: at("|\n| 온도") + 1, insert: "\n" } }); // 구분 줄 끝에서 Enter
+    expect(readRows()).toEqual(["| --- | ------------ |", "> |---|---|자동"]);
+    expect(readTexts(".cm-line")[2]).toBe("");
+    const row = mounted.state.doc.toString().indexOf("> |---");
+    mounted.dispatch({ changes: { from: row, to: row + "> |---|---|\n".length } });
+    expect(readTexts(".cm-table-widths")).toEqual([]);
   });
 });
