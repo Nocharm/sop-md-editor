@@ -311,6 +311,18 @@ async function step3Numbers() {
   await focusEditorEnd(page);
   await selectHeading(page, 2, "Last clause");
   await waitClauses(page, ["5 Records", "5.1 General rules", "5.2 Last clause"]);
+  // a link to a clause: its label is the number of the clause
+  await focusEditorEnd(page);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("See ");
+  await byId(page, "insert-more").click();
+  await byId(page, "insert-link").click();
+  await byId(page, "doc-link-search").fill("General");
+  await page.keyboard.press("Enter");
+  await byId(page, "doc-link-picker").waitFor({ state: "detached" });
+  const link = byId(page, "preview-pane").locator("a.md-ref");
+  await link.getByText("5.1", { exact: true }).waitFor();
   // a clause in the middle: the numbers after it move by themselves
   await (await findEditorLine(page, "General rules")).click();
   await page.keyboard.press("Home");
@@ -318,7 +330,10 @@ async function step3Numbers() {
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await waitClauses(page, ["5 Records", "5.1 New clause", "5.2 General rules", "5.3 Last clause"]);
+  await link.getByText("5.2", { exact: true }).waitFor(); // the link goes with its clause
   await shoot(page, "3a-numbers-moved");
+  await link.click();
+  await waitActiveLine(page, "General rules");
 
   // a number typed by hand: one check for the document, and its fix takes the number away
   await focusEditorEnd(page);
@@ -334,6 +349,7 @@ async function step3Numbers() {
   assert(!(await readEditorText(page)).includes("9.9"), "the typed number is still in the source");
   const saved = await readServerSource(state.qa, "qa.member", state.rev1);
   assert(!/^#+ \d/m.test(saved), "the saved source carries a clause number");
+  assert(/^See \[5\.2\]\(#b-[a-z0-9]+\)/m.test(saved), "the saved link does not carry the new number of its clause");
 }
 
 async function step4Conflict() {

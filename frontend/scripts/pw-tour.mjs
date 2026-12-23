@@ -161,7 +161,7 @@ const TRANSLATIONS = new Map([
   ["20분보다 짧으면 탱크 벽에 배지가 남는다.", "If it runs for less than 20 minutes, medium stays on the tank wall."],
   ["배출 밸브를 열어 세척액을 뺀다.", "Open the drain valve and drain the cleaning solution."],
   ["헹굼 판정", "Accept the rinse"],
-  ["헹굼수가 표 2의 기준에 들 때까지 헹군다.", "Rinse until the rinse water is within the limits in Table 2."],
+  ["헹굼수가 [표 2](#)의 기준에 들 때까지 헹군다.", "Rinse until the rinse water is within the limits in [Table 2](#)."], // 문서 안 링크의 주소는 뽑을 때마다 달라 비우고 견준다
   ["표 2. 헹굼수 기준", "Table 2. Limits for the rinse water"],
   ["항목", "Item"],
   ["기준", "Limit"],
@@ -193,6 +193,7 @@ const CORRECTIONS = [
 ];
 const HELP_SUMMARY = { ko: "5장 절차에 할 일이 몰려 있습니다. 5.1 준비에서 시간 하나가 다르고, 영어에 빠진 말이 하나 있습니다.", en: "Most of the work is in chapter 5, Procedures. In 5.1, Preparation, one time differs and one phrase is missing in English." };
 const SPLIT_TERM = { ko: "배지", en: ["media", "medium"] };
+const ADDRESS_RE = /\(#b-[a-z0-9]+\)/g;
 const DATA_RE = /<<<DATA (\w+)>>>\n([\s\S]*)\n<<<END DATA \1>>>/;
 const unknownTexts = new Set();
 let fakeAi = null;
@@ -218,9 +219,10 @@ function answerAi(data) {
   if (data.task === "terms") return { items: [SPLIT_TERM] };
   return {
     items: data.items.map(({ key, text }) => {
-      const found = TRANSLATIONS.get(text.trim());
+      const addresses = text.match(ADDRESS_RE) ?? [];
+      const found = TRANSLATIONS.get(text.trim().replace(ADDRESS_RE, "(#)"));
       if (found === undefined) unknownTexts.add(text);
-      return { key, text: found ?? text };
+      return { key, text: addresses.reduce((translated, address) => translated.replace("(#)", address), found ?? text) };
     }),
   };
 }
@@ -912,6 +914,47 @@ async function waitAiRun(page) {
   assert((await byId(page, "pairs-ai-failed").count()) === 0 && (await byId(page, "pairs-ai-error").count()) === 0, "an AI run left something undone");
 }
 
+// 문서 안 링크 — 글의 "표 2"와, 같은 표를 묻는 흐름도의 판단 상자에
+async function tourLinks() {
+  const page = await openAs(AUTHOR);
+  await openEditor(page);
+  const pick = async () => {
+    await byId(page, "doc-link-picker").waitFor();
+    await byId(page, "doc-link-search").fill("헹굼수");
+    await page.locator('[data-testid^="doc-link-option-"]', { hasText: "표 2" }).first().waitFor();
+  };
+  await dragWord(page, await showLine(page, "기준에 들 때까지 헹군다"), "표 2");
+  await byId(page, "insert-more").click();
+  await byId(page, "insert-link").click();
+  await pick();
+  const target = page.locator('[data-testid^="doc-link-option-"]', { hasText: "표 2" }).first();
+  await shoot(page, "link-pick", { marks: [byId(page, "doc-link-search"), target], part: [byId(page, "doc-link-picker")] });
+  await target.click();
+  await byId(page, "doc-link-picker").waitFor({ state: "detached" });
+  await waitSaved(page);
+  await showLine(page, "### 헹굼 판정", 40);
+  await shoot(page, "link-done", { marks: [byId(page, "editor-source").locator(".cm-doc-link", { hasText: "표 2" }).first(), byId(page, "preview-pane").locator("a.md-ref", { hasText: "표 2" }).first()], part: [byId(page, "editor-source"), byId(page, "preview-pane")], pad: { bottom: -250 } });
+
+  await page.setViewportSize({ width: VIEWPORT.width, height: 780 });
+  const drawing = byId(page, "preview-pane").locator("svg.md-flow").first();
+  await showLine(page, "flowchart TD", 60);
+  await drawing.waitFor();
+  const frame = await drawing.boundingBox();
+  await drawing.dblclick({ position: { x: frame.width - 4, y: 4 } });
+  await byId(page, "flow-dialog").waitFor();
+  await byId(page, "flow-box-n4").click();
+  await byId(page, "flow-tool-link").click();
+  await pick();
+  await page.keyboard.press("Enter");
+  await byId(page, "doc-link-picker").waitFor({ state: "detached" });
+  await waitAttribute(page, "flow-canvas", "aria-busy", "false");
+  await shoot(page, "link-flow", { marks: [byId(page, "flow-tool-link"), byId(page, "flow-link-mark-n4"), byId(page, "flow-box-link")], part: [byId(page, "flow-canvas"), byId(page, "flow-inspector")] });
+  await byId(page, "flow-apply").click();
+  await byId(page, "flow-dialog").waitFor({ state: "detached" });
+  await page.setViewportSize(VIEWPORT);
+  await waitSaved(page);
+}
+
 async function tourLangs() {
   const page = await openAs(AUTHOR);
   await openEditor(page);
@@ -1370,6 +1413,7 @@ const SCENES = [
   ["compare", tourCompare],
   ["write", tourWrite],
   ["flow", tourFlow],
+  ["links", tourLinks],
   ["langs", tourLangs],
   ["ai", tourAi],
   ["review", tourReview],
