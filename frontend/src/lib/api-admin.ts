@@ -261,6 +261,50 @@ export interface AiTestResult {
   latency_ms: number;
 }
 
+/** 관리 첫 화면(backend app/routers/admin_overview.py) — 칸마다 상태와 한 줄에 쓸 수. attention의 까닭은 reason, off는 이 서버에서 켜지 않은 것 */
+export type AreaState = "ok" | "attention" | "off";
+
+export interface AdminOverview {
+  at: string;
+  icons: { state: AreaState; provisional: number; official: number };
+  templates: { state: AreaState; kinds: { kind: string; version: number }[] };
+  backups: { state: AreaState; reason: "failed" | "stale" | "old" | null; last_at: string | null; last_size: number | null };
+  directory: { state: AreaState; reason: "failed" | "orphans" | null; employees: number; departments: number; orphans: number; last_success_at: string | null };
+  mail: { state: AreaState; sent: number; failed: number };
+  ai: { state: AreaState; reason: "settings" | "failed" | null; calls: number; last_ok_at: string | null };
+  equis: { state: AreaState; reason: "settings" | "failed" | null; found: number; last_success_at: string | null };
+}
+
+export function getAdminOverview(): Promise<AdminOverview> {
+  return apiFetch<AdminOverview>("/api/admin/overview");
+}
+
+/** EQUIS 조회의 설정과 형편(docs/architecture/equis-api.md) — 켜졌는지는 is_enabled로만 본다 */
+export interface EquisAdmin {
+  is_enabled: boolean;
+  missing: string[];
+  problems: string[];
+  last_success_at: string | null;
+  last_failure: { at: string; reason: string } | null;
+  counts: { found: number; not_found: number; unavailable: number; pending: number };
+}
+
+export interface EquisTest {
+  ok: boolean;
+  reason: string | null;
+  ms: number;
+  state: "found" | "not_found" | "unavailable";
+}
+
+export function getEquisAdmin(): Promise<EquisAdmin> {
+  return apiFetch<EquisAdmin>("/api/admin/equis");
+}
+
+/** 지금 한 번 조회한다 — 번호를 비우면 번호가 있는 가장 새 문서의 것 */
+export function testEquis(number: string): Promise<EquisTest> {
+  return apiFetch<EquisTest>("/api/admin/equis/test", { method: "POST", body: JSON.stringify({ number: number.trim() || null }) });
+}
+
 export function getAiAdmin(): Promise<AiAdmin> {
   return apiFetch<AiAdmin>("/api/admin/ai");
 }

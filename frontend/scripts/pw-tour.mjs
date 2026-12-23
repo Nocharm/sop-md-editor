@@ -1223,10 +1223,13 @@ async function tourAdmin() {
   const page = await openAs(ADMIN);
   await page.setViewportSize({ width: 920, height: 820 }); // 여섯 탭을 반 폭으로 나란히 놓아도 글자가 읽히게
   const openTab = async (name) => {
-    await byId(page, "admin-tab-" + name).click();
+    await page.goto(BASE_URL + "/admin?area=" + name);
     await waitCalm(page);
   };
   await page.goto(BASE_URL + "/admin");
+  await byId(page, "admin-overview").waitFor();
+  await waitCalm(page);
+  await shoot(page, "admin-home", { marks: [byId(page, "admin-attention"), byId(page, "admin-card-templates"), byId(page, "admin-card-equis")], part: [byId(page, "admin-attention"), byId(page, "admin-overview")] });
   await openTab("icons");
   await byId(page, "admin-icons-status").selectOption("all");
   await byId(page, "admin-icon-" + NEW_ICON).waitFor();
@@ -1235,7 +1238,7 @@ async function tourAdmin() {
   await byId(page, "icon-promote-" + NEW_ICON).waitFor({ state: "detached" });
   await openTab("templates");
   await byId(page, "admin-kind-SOP").waitFor();
-  await shoot(page, "admin-templates", { marks: [byId(page, "admin-new-version-SOP")], part: [byId(page, "admin-templates")] });
+  await shoot(page, "admin-templates", { marks: [byId(page, "template-mode-text"), byId(page, "template-chapter-move-0"), byId(page, "template-import")], part: [byId(page, "admin-templates")] });
   seedBackups();
   await openTab("backups");
   await waitAttribute(page, "backups-state", "data-state", "ready");

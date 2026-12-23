@@ -1,0 +1,214 @@
+// 관리 · 템플릿 — 종류 하나의 규칙과 뼈대를 양식이나 글(JSON)로 고쳐 새 버전으로 저장한다(설계 S19). 파일로 내보내고 가져오며, 옛 버전을 불러와 다시 저장할 수 있다. 오른쪽은 그대로 저장하면 새 문서가 어떻게 시작하는지다.
+"use client";
+
+import { useState } from "react";
+
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
+import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
+import { getNextVersion, type RuleSetGroup } from "@/lib/admin-model";
+import { ApiError, describeApiError } from "@/lib/api";
+import { createRuleSetVersion, type RuleSetEntry } from "@/lib/api-admin";
+import { formatDateTime } from "@/lib/documents-model";
+import { useT, type Translate } from "@/lib/i18n";
+import { FRONT_FIELDS, buildTemplateContent, findBadNames, readTemplateForm, readTemplateText, toggleFrontField, writeTemplateText, type ReadTemplate, type TemplateContent } from "@/lib/template-form-model";
+import { useFileSave } from "@/lib/use-file-save";
+
+import { TemplateChapters } from "./template-chapters";
+
+type EditorMode = "form" | "text";
+
+function describeReadFailure(read: Extract<ReadTemplate, { ok: false }>, t: Translate): string {
+  return read.reason === "json" ? t("admin.json-invalid", { message: read.detail }) : t("admin.template.bad-shape");
+}
+
+/** 양식을 거친 꼴 — 옛 뼈대의 번호를 떼는 것처럼 사람이 고치지 않은 차이를 "바뀐 것"으로 치지 않게 견줄 때 쓴다 */
+function normalize(content: TemplateContent): string {
+  return writeTemplateText(buildTemplateContent(readTemplateForm(content)));
+}
+
+interface TemplateEditorProps {
+  group: RuleSetGroup;
+  kinds: string[];
+  onPickKind: (kind: string) => void;
+  onSaved: () => void;
+}
+
+export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEditorProps) {
+  const t = useT();
+  const saveFile = useFileSave();
+  const { kind, versions } = group;
+  const [base, setBase] = useState<RuleSetEntry>(versions[0]); // 새 판이 앞 — 화면은 가장 새 판에서 시작한다
+  const [form, setForm] = useState(() => readTemplateForm(versions[0]));
+  const [mode, setMode] = useState<EditorMode>("form");
+  const [text, setText] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const read: ReadTemplate = mode === "text" ? readTemplateText(text) : { ok: true, content: buildTemplateContent(form), kind };
+  const isChanged = !read.ok || normalize(read.content) !== normalize(versions[0]); // 견줄 것은 지금 쓰는 판이다 — 옛 판을 불러왔으면 그것도 바뀐 것이다
+  const canSave = isChanged && !isSaving && (mode === "text" || findBadNames(form).size === 0);
+
+  function place(content: TemplateContent) {
+    setForm(readTemplateForm(content));
+    setText(writeTemplateText(content));
+    setProblem(null);
+  }
+
+  function handleMode(next: EditorMode) {
+    if (next === mode) return;
+    if (!read.ok) {
+      setProblem(describeReadFailure(read, t)); // 읽을 수 없는 글을 두고 양식으로 가면 고친 것이 사라진다
+      return;
+    }
+    if (next === "text") setText(writeTemplateText(read.content));
+    else setForm(readTemplateForm(read.content));
+    setProblem(null);
+    setMode(next);
+  }
+
+  function handleVersion(version: string) {
+    const picked = versions.find((each) => String(each.version) === version);
+    if (!picked) return;
+    setBase(picked);
+    place(picked);
+  }
+
+  async function handleImport(file: File | undefined) {
+    if (!file) return;
+    const found = readTemplateText(await file.text());
+    if (!found.ok) setProblem(describeReadFailure(found, t));
+    else if (found.kind !== null && found.kind !== kind) setProblem(t("admin.template.other-kind", { found: found.kind, kind }));
+    else place(found.content);
+  }
+
+  async function handleSave() {
+    if (!read.ok) {
+      setProblem(describeReadFailure(read, t));
+      return;
+    }
+    setProblem(null);
+    setIsSaving(true);
+    try {
+      await createRuleSetVersion(kind, read.content);
+      onSaved();
+    } catch (error) {
+      const detail = error instanceof ApiError && error.code === "rules_invalid" ? ` ${String(error.context.path ?? "")}: ${String(error.context.message ?? "")}` : "";
+      setProblem(describeApiError(error, t) + detail);
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div data-testid={`admin-kind-${kind}`} className="flex flex-col gap-4">
+      <PageHeader
+        testId="admin-header"
+        crumbs={[{ label: t("admin.title"), href: "/admin", testId: "admin-back" }, { label: t("admin.tab.templates") }]}
+        title={t("admin.template.title", { kind })}
+        meta={
+          <span data-testid={`admin-template-made-${kind}`}>
+            {t("admin.templates.version", { version: base.version })} · {t("admin.templates.made", { name: base.created_by === "seed" ? t("admin.templates.seed") : base.created_by_name || base.created_by, at: formatDateTime(base.created_at) })}
+          </span>
+        }
+        actions={
+          <>
+            <label className="inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-md border border-line-2 bg-surface px-3.5 text-sm hover:bg-hover focus-within:outline-2 focus-within:outline-accent">
+              <Icon name="upload" />
+              {t("admin.template.import")}
+              <input
+                type="file"
+                accept=".json,application/json"
+                data-testid="template-import"
+                className="sr-only"
+                onChange={(event) => {
+                  void handleImport(event.target.files?.[0]);
+                  event.target.value = ""; // 같은 파일을 고쳐 다시 골라도 읽게
+                }}
+              />
+            </label>
+            <Button
+              data-testid="template-export"
+              disabled={!read.ok}
+              onClick={() => {
+                if (read.ok) saveFile(new Blob([writeTemplateText(read.content) + "\n"], { type: "application/json" }), `${kind.toLowerCase()}-template-v${base.version}.json`);
+              }}
+            >
+              <Icon name="download" />
+              {t("admin.template.export")}
+            </Button>
+            {isChanged ? (
+              <Button
+                data-testid="template-reset"
+                onClick={() => {
+                  setBase(versions[0]);
+                  place(versions[0]);
+                }}
+              >
+                {t("admin.template.reset")}
+              </Button>
+            ) : null}
+            <Button variant="primary" data-testid="admin-template-save" disabled={!canSave} aria-busy={isSaving} onClick={handleSave}>
+              {t("admin.template.save", { version: getNextVersion(versions) })}
+            </Button>
+          </>
+        }
+      />
+      {problem ? (
+        <p data-testid="admin-template-error" role="alert" className="text-sm text-danger">
+          {problem}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        {kinds.length > 1 ? <Segmented label={t("admin.template.kind")} value={kind} onChange={onPickKind} items={kinds.map((each) => ({ value: each, label: each, testId: `template-kind-${each}` }))} /> : null}
+        <Segmented
+          label={t("admin.template.mode")}
+          value={mode}
+          onChange={handleMode}
+          items={(["form", "text"] as const).map((value) => ({ value, label: t(`admin.template.mode.${value}`), testId: `template-mode-${value}` }))}
+        />
+        <span className="flex-1" />
+        <Select
+          data-testid="template-version"
+          aria-label={t("admin.template.versions")}
+          value={String(base.version)}
+          onChange={handleVersion}
+          options={versions.map((each, index) => ({ value: String(each.version), label: t("admin.templates.version", { version: each.version }), hint: index === 0 ? t("admin.template.in-use") : formatDateTime(each.created_at).slice(0, 10) }))}
+        />
+      </div>
+      {mode === "text" ? (
+        <textarea
+          data-testid="template-text"
+          aria-label={t("admin.template.mode.text")}
+          value={text}
+          spellCheck={false}
+          onChange={(event) => setText(event.target.value)}
+          className="h-[34rem] w-full rounded-md border border-line-2 bg-surface p-3 font-mono text-xs leading-relaxed"
+        />
+      ) : (
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <TemplateChapters form={form} onChange={setForm} />
+          <aside className="flex flex-col gap-3">
+            <fieldset className="flex flex-col gap-2.5 rounded-md border border-line bg-surface px-4 py-3.5 text-sm">
+              <legend className="float-left mb-1 font-semibold">{t("admin.template.front")}</legend>
+              {FRONT_FIELDS.map((field) => (
+                <label key={field} className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    data-testid={`template-front-${field}`}
+                    checked={form.required.includes(field)}
+                    onChange={(event) => setForm(toggleFrontField(form, field, event.target.checked))}
+                    className="size-4 accent-primary"
+                  />
+                  {t(`admin.template.front.${field}`)}
+                </label>
+              ))}
+            </fieldset>
+            <p className="text-sm text-ink-2">{t("admin.template.note")}</p>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

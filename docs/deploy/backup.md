@@ -2,7 +2,7 @@
 
 운영 서버(사내 71번) Postgres의 자동 백업 정책과 복구 절차. 백업 주체는 compose의 `db-backup` 사이드카(`scripts/db-backup.sh`, `postgres:16-alpine` — db와 같은 이미지, 서버에 이미 있어 반입할 것이 없다). 서버 명령은 bash 기준이고 `docker compose` 명령은 **배포 폴더**에서 실행한다. 복구는 파이프라인이 아니라 사람이 손으로 하는 절차다. sop-archivist에서 돌고 있는 방식을 옮겼다(설계 `docs/specs/2026-12-22-pilot-prep-design.md` S10).
 
-> 최초 셋업(`BACKUP_DIR` · `BACKUP_RETENTION_DAYS`)은 [`setup-once.md`](setup-once.md) A2 · A6. 관리 화면 Admin → Backups 탭(상태 · 목록 · 받기 · 지금 백업)이 이 API를 그린다.
+> 최초 셋업(`BACKUP_DIR` · `BACKUP_RETENTION_DAYS`)은 [`setup-once.md`](setup-once.md) A2 · A6. 관리 화면 Admin → Backups(상태 · 목록 · 받기 · 지금 백업)이 이 API를 그린다.
 
 ## 1. 백업 정책
 
@@ -51,7 +51,7 @@ FAIL 로그가 반복되면 db 상태(`docker compose ps db`)와 `.env`의 `POST
 
 ## 2.5 지금 백업 · 받기 (관리자 API)
 
-권한은 `APP_SYSADMINS`(시스템 관리자)뿐이다. 화면은 Admin → Backups 탭이다(상태 · 덤프 목록 · 받기 · Back up now).
+권한은 `APP_SYSADMINS`(시스템 관리자)뿐이다. 화면은 Admin → Backups이다(상태 · 덤프 목록 · 받기 · Back up now).
 
 - `GET /api/admin/backups` — `{state, files, pending, failed}`. state는 `off`(`APP_BACKUP_DIR` 비어 있음 — 로컬 기본) · `no_sidecar`(`.alive-sop-md-editor` 없음 — 개발 스택 · 로컬) · `stale`(`.alive-sop-md-editor`가 2분 넘게 그대로) · `ready`. files는 정해진 이름 꼴의 덤프만 최신순(`pre-restore-*` · `.tmp`는 목록 · 받기 모두 밖).
 - `POST /api/admin/backups/run` — **Back up now**. state가 `ready`일 때만(아니면 409 `backup_unavailable`) `batch_job_runs`에 `('db_backup', 'requested', 요청자)` 줄을 쓴다. 사이드카가 5초마다 그 줄을 `running`으로 바꾸며 집어 덤프하고 끝나면 지운다. 두 번 눌러도 줄은 하나다. 같은 이름 꼴이라 **보존 일수 뒤 함께 지워진다** — 오래 둘 덤프는 받아 둔다.
@@ -106,7 +106,7 @@ docker compose --project-name sop-md-editor exec db sh -c 'psql -U "$POSTGRES_US
 
 서버 디스크에만 있는 백업은 서버를 잃으면 함께 사라진다. **오프서버 사본은 운영자의 일이다** — 이 저장소는 만들지 않는다.
 
-- **수동 사본**: 서버에서 읽어 다른 호스트에 넘긴다(받는 쪽은 소유자 전용으로). Admin → Backups 탭의 받기(또는 관리자 API `GET /api/admin/backups/{name}`)로 받아도 된다.
+- **수동 사본**: 서버에서 읽어 다른 호스트에 넘긴다(받는 쪽은 소유자 전용으로). Admin → Backups의 받기(또는 관리자 API `GET /api/admin/backups/{name}`)로 받아도 된다.
 
   ```bash
   sudo cat backups/sop-md-editor_YYYYMMDD-HHMMSS.dump | ssh <계정>@<다른 호스트> 'umask 077; cat > <보관 경로>/sop-md-editor_YYYYMMDD-HHMMSS.dump'

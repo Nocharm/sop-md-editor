@@ -1,4 +1,4 @@
-// 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 규칙 JSON 읽기 · 종류별 판 묶기 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자 · 메일 줄 이름 열쇠.
+// 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 종류별 판 묶기 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자 · 메일 줄 이름 열쇠.
 import type { BatchRun, HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
 import { MESSAGES, type Lang } from "./i18n-messages";
 import type { IconEntry, IconStatus } from "./api-media";
@@ -23,21 +23,6 @@ export function filterIcons(icons: IconEntry[], { q, status }: IconFilter): Icon
 /** 합칠 수 있는 대상 — 정식(official)만, 자기는 뺀다. 서버가 같은 것을 다시 본다 */
 export function listMergeTargets(icons: IconEntry[], key: string): IconEntry[] {
   return icons.filter((icon) => icon.status === "official" && icon.key !== key);
-}
-
-export type ParsedJson = { ok: true; value: Record<string, unknown> } | { ok: false; message: string };
-
-/** 글 상자의 JSON 읽기 — 규칙 · 뼈대는 둘 다 객체여야 한다(뜻은 서버가 본다) */
-export function parseRulesJson(text: string): ParsedJson {
-  if (!text.trim()) return { ok: false, message: "empty" };
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : "invalid JSON" };
-  }
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return { ok: false, message: "not an object" };
-  return { ok: true, value: value as Record<string, unknown> };
 }
 
 export interface RuleSetGroup {

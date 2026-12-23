@@ -1,48 +1,107 @@
-// 관리 화면 시험 — 탭을 옮겨도 Directory sync 탭의 상태(미리 보기)가 남고, Mail 탭이 열린다.
-import { describe, expect, it } from "vitest";
+// 관리 화면 시험 — 첫 화면의 상태와 확인할 것, 칸을 떠났다 와도 하던 것이 남는다, 관리자가 아니면 한 줄만.
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clickTestId, hasTestId, installDomHarness, json, renderUi, stubApi } from "@/test-utils/dom-harness";
+import type { AdminOverview } from "@/lib/api-admin";
+import { clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
 
 import AdminPage from "./page";
 
+const navigation = vi.hoisted(() => ({ query: "", replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(navigation.query), useRouter: () => navigation }));
+
 installDomHarness();
+
+beforeEach(() => {
+  navigation.query = "";
+});
 
 const ZERO = {
   scanned: 0, skipped: 0, duplicates: 0, managed: 0, created: 0, updated: 0, deactivated: 0, reactivated: 0,
   departments_scanned: 0, departments_skipped: 0, departments_created: 0, departments_updated: 0, departments_deleted: 0,
 };
+const OVERVIEW: AdminOverview = {
+  at: "2026-12-23T14:40:00+09:00",
+  icons: { state: "ok", provisional: 0, official: 9 },
+  templates: { state: "ok", kinds: [{ kind: "SOP", version: 2 }, { kind: "WI", version: 1 }] },
+  backups: { state: "ok", reason: null, last_at: "2025-12-20T06:00:00+09:00", last_size: 18874368 },
+  directory: { state: "off", reason: null, employees: 8, departments: 4, orphans: 0, last_success_at: null },
+  mail: { state: "ok", sent: 12, failed: 0 },
+  ai: { state: "ok", reason: null, calls: 240, last_ok_at: null },
+  equis: { state: "ok", reason: null, found: 5, last_success_at: null },
+};
 
-describe("AdminPage", () => {
-  it("keeps the Directory sync preview when the tab is left and come back to", async () => {
+function makeMe(isSysadmin: boolean) {
+  return () => json(200, { login_id: "dev.admin", name: "A", korean_name: "A", department: "X", is_sysadmin: isSysadmin, auth_mode: "dev" });
+}
+
+describe("AdminPage — overview", () => {
+  it("says one line about each area, and where each card leads", async () => {
+    stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/overview": () => json(200, OVERVIEW) });
+    await renderUi(<AdminPage />);
+    expect(readTestId("admin-card-backups")).toContain("2025-12-20 · 18.0 MB");
+    expect(readTestId("admin-card-directory")).toContain("Not set up on this server");
+    expect(findTestId("admin-open-templates-1").getAttribute("href")).toBe("/admin?area=templates&kind=WI");
+    expect(hasTestId("admin-attention")).toBe(false);
+  });
+
+  it("gathers what needs a look at the top, with the reason", async () => {
+    const overview: AdminOverview = { ...OVERVIEW, icons: { state: "attention", provisional: 3, official: 9 }, equis: { state: "attention", reason: "failed", found: 5, last_success_at: null } };
+    stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/overview": () => json(200, overview) });
+    await renderUi(<AdminPage />);
+    expect(readTestId("admin-attention")).toContain("To check: 2");
+    expect(readTestId("admin-attention-icons")).toContain("become official: 3");
+    expect(readTestId("admin-attention-equis")).toContain("The latest EQUIS lookup failed.");
+    expect(findTestId("admin-card-equis").dataset.state).toBe("attention");
+  });
+
+  it("shows one line to a person who is not an administrator, and asks nothing", async () => {
+    const fetchMock = stubApi({ "GET /api/me": makeMe(false) });
+    await renderUi(<AdminPage />);
+    expect(hasTestId("admin-forbidden")).toBe(true);
+    expect(fetchMock.mock.calls.every(([input]) => String(input).endsWith("/api/me"))).toBe(true);
+  });
+});
+
+describe("AdminPage — areas", () => {
+  it("keeps the Directory sync preview when the area is left and come back to", async () => {
     stubApi({
-      "GET /api/me": () => json(200, { login_id: "dev.admin", name: "A", korean_name: "A", department: "X", is_sysadmin: true, auth_mode: "dev" }),
-      "GET /api/admin/templates": () => json(200, []),
+      "GET /api/me": makeMe(true),
       "GET /api/icons": () => json(200, []),
-      "GET /api/admin/backups": () => json(200, { dir_configured: false, state: "off", files: [], pending: null }),
-      "GET /api/admin/batch-runs": () => json(200, []),
       "GET /api/admin/hr-sync": () => json(200, { configured: true, enabled: false, next_run_at: null, last_success_at: null, last_failure: null }),
       "GET /api/admin/hr-sync/runs?limit=20": () => json(200, []),
       "GET /api/admin/hr-sync/orphans": () => json(200, []),
       "GET /api/admin/hr-sync/preview": () => json(200, { ...ZERO, would_abort: null, create_login_ids: [], deactivate_login_ids: [], reactivate_login_ids: [], delete_dept_codes: [], orphan_documents_after: 0, created: 8 }),
     });
-    await renderUi(<AdminPage />);
-    expect(hasTestId("admin-directory")).toBe(false); // 안 가 본 탭은 그리지 않는다
-    await clickTestId("admin-tab-directory");
+    navigation.query = "area=directory";
+    /** 주소가 바뀌면 Next가 화면을 다시 그리는 것을 흉내 낸다 */
+    function Host() {
+      const [, setTurn] = useState(0);
+      return (
+        <>
+          <button data-testid="address-changed" onClick={() => setTurn((turn) => turn + 1)} />
+          <AdminPage />
+        </>
+      );
+    }
+    async function open(query: string) {
+      navigation.query = query;
+      await clickTestId("address-changed");
+    }
+    await renderUi(<Host />);
     await clickTestId("directory-preview-run");
     expect(hasTestId("directory-preview")).toBe(true);
-    await clickTestId("admin-tab-icons");
-    await clickTestId("admin-tab-directory");
+    await open("area=icons");
+    expect(hasTestId("admin-icons")).toBe(true);
+    await open("area=directory");
     expect(hasTestId("directory-preview")).toBe(true);
   });
 
-  it("opens the Mail tab", async () => {
-    stubApi({
-      "GET /api/me": () => json(200, { login_id: "dev.admin", name: "A", korean_name: "A", department: "X", is_sysadmin: true, auth_mode: "dev" }),
-      "GET /api/admin/templates": () => json(200, []),
-      "GET /api/admin/mail?limit=50": () => json(200, { configured: true, missing: [], problems: [], mails: [] }),
-    });
+  it("opens the area of the address", async () => {
+    stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/mail?limit=50": () => json(200, { configured: true, missing: [], problems: [], mails: [] }) });
+    navigation.query = "area=mail";
     await renderUi(<AdminPage />);
-    await clickTestId("admin-tab-mail");
     expect(hasTestId("mail-state")).toBe(true);
+    expect(findTestId("admin-back").getAttribute("href")).toBe("/admin");
   });
 });
