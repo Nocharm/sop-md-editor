@@ -508,12 +508,13 @@ async function step8AdminPromoteIcon() {
   state.page = page;
   await page.goto(BASE_URL + "/admin");
   await byId(page, "admin-open-icons").click();
+  const tile = byId(page, "admin-icon-goggles");
+  await tile.hover(); // the decision takes the place of the key while the tile is pointed at
   await byId(page, "icon-promote-goggles").click();
   await byId(page, "icon-promote-goggles").waitFor({ state: "detached" });
-  await byId(page, "admin-icons-status").selectOption("official");
-  const row = byId(page, "admin-icon-goggles");
-  await row.waitFor();
-  assert(/Official/.test(await row.innerText()), "goggles is not shown as Official: " + (await row.innerText()));
+  await byId(page, "admin-icons-status-official").click();
+  await tile.waitFor();
+  assert((await tile.getAttribute("data-status")) === "official", "goggles is not shown as official: " + (await tile.innerText())); // official is the normal state, so it has no chip
   const response = await context.request.get(BASE_URL + "/api/icons", { headers: { "X-Dev-User": "dev.admin" } });
   const icons = await response.json();
   assert(icons.find((icon) => icon.key === "goggles")?.status === "official", "the server does not list goggles as official");
@@ -698,8 +699,9 @@ async function step12AdminBackups() {
   // size and time are checked in their own spans — the row text also holds the file name, which contains 2026
   const sizeText = (await byId(page, "backups-size-" + SMOKE_DUMP_NAME).innerText()).trim();
   assert(sizeText === SMOKE_DUMP_BYTES.length + " B", "the dump row size is " + JSON.stringify(sizeText) + ", expected " + SMOKE_DUMP_BYTES.length + " B");
-  const timeText = (await byId(page, "backups-time-" + SMOKE_DUMP_NAME).innerText()).trim();
-  assert(/\d{4}/.test(timeText) && /\d{1,2}:\d{2}/.test(timeText), "the dump row time is " + JSON.stringify(timeText) + ", expected a date and a time");
+  const time = byId(page, "backups-time-" + SMOKE_DUMP_NAME); // "Today 06:00", the whole date in the tooltip
+  const [timeText, wholeTime] = [(await time.innerText()).trim(), await time.getAttribute("title")];
+  assert(/\d{2}:\d{2}$/.test(timeText) && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(wholeTime ?? ""), "the dump row time is " + JSON.stringify([timeText, wholeTime]) + ", expected a time and a whole date in the tooltip");
 
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: TIMEOUT_MS }), byId(page, "backups-download-" + SMOKE_DUMP_NAME).click()]);
   assert(download.suggestedFilename() === SMOKE_DUMP_NAME, "the downloaded file is named " + download.suggestedFilename());
@@ -731,8 +733,8 @@ async function step13AdminDirectorySync() {
   await byId(page, "directory-preview-created").waitFor();
   const previewPeople = (await byId(page, "directory-preview-created").innerText()).trim();
   const previewDepartments = (await byId(page, "directory-preview-departments_created").innerText()).trim();
-  assert(previewPeople === "8", "the preview shows " + previewPeople + " new people, expected 8 (fake HR normal scenario)");
-  assert(previewDepartments === "4", "the preview shows " + previewDepartments + " new departments, expected 4");
+  assert(previewPeople === "+8", "the preview shows " + previewPeople + " new people, expected +8 (fake HR normal scenario)");
+  assert(previewDepartments === "+4", "the preview shows " + previewDepartments + " new departments, expected +4");
 
   // the next orphans read after the click is the one the sync triggers (registered before the click so it cannot be missed)
   const orphansAfterSync = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === "/api/admin/hr-sync/orphans", { timeout: TIMEOUT_MS });
@@ -743,7 +745,7 @@ async function step13AdminDirectorySync() {
   await byId(page, "directory-result").waitFor();
   assert((await byId(page, "directory-result").getAttribute("data-aborted")) === "false", "the sync stopped: " + (await byId(page, "directory-result").innerText()));
   const created = (await byId(page, "directory-result-created").innerText()).trim();
-  assert(created === "8", "the sync created " + created + " people, expected 8");
+  assert(created === "+8", "the sync created " + created + " people, expected +8");
 
   const topRun = byId(page, "directory-run-0");
   await topRun.waitFor();

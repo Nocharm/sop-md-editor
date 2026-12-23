@@ -11,7 +11,7 @@
 5. read-only-other-user — prod.member는 읽기 전용 + 까닭
 6. pdf-draft — PDF 다운로드(`%PDF` · 파일 이름 `_DRAFT`)
 7. freeze-publish-next-compare — 얼림(막히면 머리 칸을 채우고 다시) → 읽기 전용 → 발행 → 참고용 띠 · 그림과 아이콘이 그대로 보임 → 다음 판 → 판 1과 비교(같음 접힘)
-8. admin-promote-icon — dev.admin이 아이콘 goggles를 정식 등록
+8. admin-promote-icon — dev.admin이 아이콘 goggles의 타일에 마우스를 올려 정식 등록 → "정식"으로 거르면 그 타일(`data-status` official)
 9. add-language — 7단계가 연 판 2(ko)에 `+ English` → `lang=en` · 영어 원문의 블록 표지 차례가 한국어와 같음 → 첫 장 제목에서 `Alt+L` → 한국어 편집기가 짝 줄(API `pair-line`과 같음)로, 글자는 들어가지 않음
 10. pair-view — 영어 문단에만 수 하나(` 30 min`) → 나란히 보기 → 확인할 행 수 ≥ 1 → `Next`로 숫자 다름 행까지 → 그 행 영어 칸 두 번 누름 → 영어 편집기가 그 줄로
 11. two-set-pdf — 두 언어 글에 이미 Rev. 2(7단계가 다음 개정을 열 때 넣은 번호) · 영어 장 이름 번역 · 영어에만 문단 하나 → 얼림이 한국어 `pair_missing` 하나로 막힘 → 그 줄 누름 → 한국어 검사 알약의 자동 수정 → 얼림 → PDF 이름 `_en-ko.pdf` · API로 받은 PDF가 `%PDF`
