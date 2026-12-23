@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import type { DocLang, DocumentDetail } from "@/lib/api-documents";
+import { buildPreviousCompareHref } from "@/lib/compare-model";
 import { displayPersonName, formatDateTime, formatRevisionLabel } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import type { ThreadView } from "@/lib/api-review";
@@ -14,6 +15,7 @@ import type { Me } from "@/lib/use-me";
 import { ImportedChip } from "@/components/imports/imported-chip";
 import { RoundChip } from "@/components/review/round-chip";
 import { RevisionActions } from "@/components/revisions/revision-actions";
+import { RevisionDates } from "@/components/revisions/revision-dates";
 import { StatusChip } from "@/components/ui/status-chip";
 
 import { AuthorChangeModal } from "./author-change-modal";
@@ -42,15 +44,22 @@ export function RevisionList({ document, me, onChanged, onOpenedNext, onOpenSour
       <ul data-testid="revision-list" className="flex flex-col gap-3">
         {document.revisions.map((revision) => {
           const latestUpdate = revision.sources.map((source) => source.updated_at).sort().at(-1);
+          const compareHref = buildPreviousCompareHref(revision, uiLang);
           return (
           <li key={revision.id} data-testid={`revision-row-${revision.id}`} className="rounded-md border border-line bg-surface p-4">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <span className="font-medium">{formatRevisionLabel(revision, t)}</span>
               <StatusChip state={revision.state} testId={`revision-state-${revision.id}`} />
               {revision.imported && !revision.imported.is_confirmed && revision.state === "draft" ? <ImportedChip testId={`revision-imported-${revision.id}`} /> : null}
               {revision.review.round ? <RoundChip round={revision.review.round} testId={`revision-round-${revision.id}`} /> : null}
-              {latestUpdate ? <span className="text-xs text-ink-3">{formatDateTime(latestUpdate, uiLang)}</span> : null}
+              {latestUpdate ? <span className="text-xs text-ink-3">{formatDateTime(latestUpdate)}</span> : null}
+              <RevisionDates revision={revision} testId={`revision-dates-${revision.id}`} />
               <span className="flex-1" />
+              {compareHref ? (
+                <Link href={compareHref} data-testid={`revision-compare-${revision.id}`} className="text-sm whitespace-nowrap text-accent hover:underline">
+                  {t("compare.previous", { rev: revision.previous?.rev ?? "—" })}
+                </Link>
+              ) : null}
               <RevisionActions
                 key={`${revision.state}-${revision.actions.join()}`} // 답이 끊긴 뒤 다시 읽어 상태가 바뀌었으면 그때의 까닭 · 창은 지난 일이다
                 revision={revision}

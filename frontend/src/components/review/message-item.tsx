@@ -58,7 +58,7 @@ export function MessageItem({ thread, message, isFirst, isFolded, isBusy, edit, 
       {isFirst ? null : (
         <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-ink-3">
           <span className="font-medium text-ink [overflow-wrap:anywhere]">{displayPersonNameForLang(message.author, lang)}</span>
-          <time dateTime={message.created_at} title={formatDateTime(message.created_at, lang)}>
+          <time dateTime={message.created_at} title={formatDateTime(message.created_at)}>
             {formatThreadTime(message.created_at, lang, today)}
           </time>
         </p>
@@ -66,7 +66,7 @@ export function MessageItem({ thread, message, isFirst, isFolded, isBusy, edit, 
       {message.body ? <p className={`text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${isFolded ? "line-clamp-6" : ""}`}>{message.body}</p> : null}
       {message.edited_at || message.actions.length > 0 ? (
         <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-3">
-          {message.edited_at ? <span title={formatDateTime(message.edited_at, lang)}>{t("review.edited")}</span> : null}
+          {message.edited_at ? <span title={formatDateTime(message.edited_at)}>{t("review.edited")}</span> : null}
           {isConfirming ? (
             <>
               <span>{t(isFirst ? "review.delete-thread-confirm" : "review.delete-confirm")}</span>

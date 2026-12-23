@@ -3,8 +3,9 @@
 
 import { describeApiError } from "@/lib/api";
 import { shouldRetrySave, type SaveState } from "@/lib/autosave-model";
-import { formatDateTime, formatTime } from "@/lib/documents-model";
-import { useLang, useT } from "@/lib/i18n";
+import { formatRecentTime } from "@/lib/documents-model";
+import { useT } from "@/lib/i18n";
+import { useKstToday } from "@/lib/use-kst-today";
 
 const LABEL_KEYS: Record<SaveState, string> = {
   idle: "editor.status.saved",
@@ -19,15 +20,14 @@ const LABEL_KEYS: Record<SaveState, string> = {
 
 interface SaveStatusProps {
   state: SaveState;
-  savedAt: string | null; // 이 화면에서 저장한 때 — 오늘이라 시각만
-  sourceUpdatedAt: string; // 열 때 원문의 마지막 저장 — 며칠 전일 수 있어 날짜까지
+  savedAt: string | null; // 이 화면에서 저장한 때
+  sourceUpdatedAt: string; // 열 때 원문의 마지막 저장
   failure: unknown; // 마지막 저장 실패 — 서버가 거절한 것이면 까닭을 보인다
 }
 
 export function SaveStatus({ state, savedAt, sourceUpdatedAt, failure }: SaveStatusProps) {
   const t = useT();
-  const [lang] = useLang();
-  const time = savedAt ? formatTime(savedAt, lang) : formatDateTime(sourceUpdatedAt, lang);
+  const time = formatRecentTime(savedAt ?? sourceUpdatedAt, useKstToday());
   const tone = state === "error" || state === "conflict" || state === "auth" ? "text-warn" : "text-ink-3";
   const isRefused = state === "auth" || (state === "error" && !shouldRetrySave(failure));
   return (

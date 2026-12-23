@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BlockDiff } from "./api-revisions";
-import { buildCompareHref, groupUnchanged, locateGroups, pickWordsForSide } from "./compare-model";
+import { buildCompareHref, groupUnchanged, locateGroups, pickWordsForSide, buildPreviousCompareHref } from "./compare-model";
 
 function makeBlock(status: BlockDiff["status"], id: string): BlockDiff {
   return { status, block_id: id, old_source: id, new_source: id, old_html: null, new_html: null, words: null, layout_only: false, old_marks: null, new_marks: null };
@@ -77,5 +77,20 @@ describe("pickWordsForSide", () => {
 describe("buildCompareHref", () => {
   it("puts the language and both sides in the query of the compare page", () => {
     expect(buildCompareHref(3, "ko", "snap-12", "rev-7")).toBe("/documents/3/compare?lang=ko&old=snap-12&new=rev-7");
+  });
+});
+
+describe("buildPreviousCompareHref", () => {
+  const revision = { id: 9, document: { id: 3, doc_no: null, title: "", kind: "SOP" }, sources: [{ lang: "en" as const }, { lang: "ko" as const }].map((meta) => ({ ...meta, version: 1, author_login: "", author_name: "", updated_at: "", updated_by: "" })) };
+
+  it("compares with the revision before it in the wanted language", () => {
+    const previous = { id: 7, rev: "5.0", langs: ["en" as const, "ko" as const] };
+    expect(buildPreviousCompareHref({ ...revision, previous }, "ko")).toBe("/documents/3/compare?lang=ko&old=rev-7&new=rev-9");
+  });
+
+  it("falls back to a language both have, and gives nothing without one or without an earlier revision", () => {
+    expect(buildPreviousCompareHref({ ...revision, previous: { id: 7, rev: "5.0", langs: ["en"] } }, "ko")).toBe("/documents/3/compare?lang=en&old=rev-7&new=rev-9");
+    expect(buildPreviousCompareHref({ ...revision, previous: { id: 7, rev: "5.0", langs: [] } }, "ko")).toBeNull();
+    expect(buildPreviousCompareHref({ ...revision, previous: null }, "ko")).toBeNull();
   });
 });

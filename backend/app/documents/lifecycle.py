@@ -1,6 +1,8 @@
 """판 흐름 — 얼림 · 얼림 풀기 · 발행 표시 · 다음 판 열기(D8), 그리고 누가 무엇을 할 수 있는지(판정 한 곳 — D10)."""
 
 import hashlib
+import json
+import re
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
@@ -14,7 +16,7 @@ from sqlalchemy.orm import defer
 
 from app.checks.collect import SourceContext, collect_checks, load_source_context
 from app.clock import now
-from app.dialect import DocTree, Issue, ParsedDocument, build_doc_tree, parse_document
+from app.dialect import DocTree, Issue, ParsedDocument, build_doc_tree, parse_document, set_front_matter_value
 from app.documents.models import Document, Revision, RevisionSource
 from app.documents.service import SourceMeta, add_snapshot, load_document, lock_revision, record_event
 from app.documents.service import list_addable_langs as list_addable_langs  # 판정은 service 한 곳(add_source가 쓴다) — 화면 쪽은 lifecycle로 부른다
@@ -27,6 +29,8 @@ from app.sysadmin import is_sysadmin
 from app.templates.service import get_active_rule_set
 
 RevisionAction = Literal["freeze", "unfreeze", "publish", "open_next"]
+_REV_RE = re.compile(r"(\D*)(\d{1,6})((?:\.\d{1,6})*)")  # 앞 글자(Ver. · v) · 첫 마디 · 나머지 마디
+MAX_REV_CHARS = 50  # revisions.rev_label의 폭
 
 
 @dataclass(frozen=True)
@@ -161,14 +165,28 @@ async def publish_revision(session: AsyncSession, *, revision_id: int, actor: st
     return revision
 
 
-async def open_next_revision(session: AsyncSession, *, document_id: int, actor: str) -> Revision:
-    """마지막 판이 발행됐을 때만 다음 판(draft)을 연다."""
-    revision = await add_next_revision(session, document_id=document_id, actor=actor)
+def suggest_next_rev(rev: str | None) -> str:
+    """다음 개정 번호의 제안 — 첫 마디를 하나 올리고 나머지 마디는 0으로(5.0 → 6.0, 4 → 5, Ver. 1.1 → Ver. 2.0). 그런 꼴이 아니면 빈 글이고 사람이 적는다."""
+    found = _REV_RE.fullmatch((rev or "").strip())
+    if found is None:
+        return ""
+    head, major, rest = found.groups()
+    return f"{head}{int(major) + 1}{'.0' * rest.count('.')}"[:MAX_REV_CHARS]
+
+
+def write_rev(source: str, rev: str) -> str:
+    """원문 머리의 Rev.만 — 다음 판은 앞 판의 글을 그대로 잇되 번호는 다르다."""
+    return set_front_matter_value(source, "rev", json.dumps(rev, ensure_ascii=False))
+
+
+async def open_next_revision(session: AsyncSession, *, document_id: int, actor: str, rev: str | None = None) -> Revision:
+    """마지막 판이 발행됐을 때만 다음 판(draft)을 연다. rev는 사람이 정한 번호 — 없으면 제안(suggest_next_rev)으로."""
+    revision = await add_next_revision(session, document_id=document_id, actor=actor, rev=rev)
     await session.commit()
     return revision
 
 
-async def add_next_revision(session: AsyncSession, *, document_id: int, actor: str) -> Revision:
+async def add_next_revision(session: AsyncSession, *, document_id: int, actor: str, rev: str | None = None) -> Revision:
     """다음 판(draft)을 넣는다 — 마지막 판이 발행됐을 때만. 규칙은 지금 활성 묶음, 원문은 언어마다 그대로(표지 그대로) 복사하고 작성자는 연 사람. commit은
     부르는 쪽 — 다시 들여오기(app/imports/reimport.py)는 이렇게 연 판의 원문을 같은 트랜잭션에서 Word의 것으로 바꾼다."""
     document = await load_document(session, document_id)
@@ -180,13 +198,17 @@ async def add_next_revision(session: AsyncSession, *, document_id: int, actor: s
     rule_set = await get_active_rule_set(session, document.kind)
     if rule_set is None:
         raise_rule(422, "kind_unknown", kind=document.kind)
+    latest_rev = (latest.rev_label or "").strip()
+    next_rev = (rev or "").strip() or suggest_next_rev(latest_rev)
+    if next_rev and next_rev == latest_rev:  # 같은 번호의 판이 둘이면 목록에서 가릴 수 없고, 얼릴 때에야 막힌다
+        raise_rule(422, "next_rev_same", rev=next_rev)
     at = now()
     revision = Revision(
         document_id=document.id,
         seq=latest.seq + 1,
         state="draft",
         rule_set_id=rule_set.id,
-        rev_label=latest.rev_label,  # 원문이 같으니 머리 Rev. 사본도 같다
+        rev_label=next_rev or latest.rev_label,  # 원문 머리 Rev.의 사본
         created_by=actor,
         created_at=at,
     )
@@ -194,8 +216,9 @@ async def add_next_revision(session: AsyncSession, *, document_id: int, actor: s
     await session.flush()
     for source in await _load_sources(session, latest.id, with_text=True):
         row = RevisionSource(
-            revision_id=revision.id, lang=source.lang, source=source.source, version=1, author_login=actor, updated_by=actor, updated_at=at
-        )
+            revision_id=revision.id, lang=source.lang, source=write_rev(source.source, next_rev) if next_rev else source.source,
+            version=1, author_login=actor, updated_by=actor, updated_at=at,
+        )  # fmt: skip
         session.add(row)
         await session.flush()
         add_snapshot(session, row, reason="created", actor=actor, at=at)

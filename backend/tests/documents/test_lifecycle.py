@@ -230,6 +230,7 @@ def test_freeze_extras_through_the_api(client: TestClient) -> None:
     freeze_and_publish(client, first)
     opened = post_next_revision(client, first.document_id, "qa.member").json()
     second = DocIds(first.document_id, opened["id"])
+    save_and_read(client, second, build_clean_source(doc_no, rev="1"))  # 이어받은 번호를 사람이 앞 판의 것으로 되돌렸다
 
     same_rev = post_freeze(client, second.revision_id, "qa.member")
     save_and_read(client, second, build_clean_source(doc_no, rev="2"))
@@ -308,13 +309,39 @@ def test_open_next_copies_sources(client: TestClient) -> None:
     [source] = body["sources"]
     assert (source["lang"], source["version"], source["author_login"]) == ("ko", 1, "prod.member")
     copied = get_source(client, nxt, "prod.member")
-    assert copied["source"] == get_source(client, ids, "prod.member")["source"] and copied["can_write"] is True
+    before = get_source(client, ids, "prod.member")["source"]
+    assert copied["source"] == before.replace('rev: "1"', 'rev: "2"') != before and copied["can_write"] is True  # 글은 그대로, 번호만 다음 것
+    assert body["rev"] == "2" and body["previous"] == {"id": ids.revision_id, "rev": "1", "langs": ["ko"]} and body["next_rev"] is None
     assert [snapshot["reason"] for snapshot in list_snapshots(client, nxt)] == ["created"]
     [created] = list_events(client, nxt)
     assert (created["kind"], created["actor"], created["payload"]) == ("created", "prod.member", {"from_revision": ids.revision_id})
     assert read_code(again) == (409, "revision_open")
     assert [row["revision"]["id"] for row in list_docs(client) if row["id"] == ids.document_id] == [nxt.revision_id]
     assert read_code(post_next_revision(client, 999999, "prod.member")) == (404, "document_not_found")
+
+
+@pytest.mark.parametrize(
+    ("rev", "suggested"),
+    [("5.0", "6.0"), ("4", "5"), ("Ver. 1.1", "Ver. 2.0"), ("v09", "v10"), ("1.2.3", "2.0.0"), (" 3 ", "4"), ("", ""), (None, ""), ("A", ""), ("2차", ""), ("1-2", "")],
+)
+def test_the_next_rev_raises_the_first_number(rev: str | None, suggested: str) -> None:
+    assert lifecycle.suggest_next_rev(rev) == suggested
+
+
+def test_open_next_takes_the_rev_a_person_chose_and_refuses_the_published_one(client: TestClient) -> None:
+    ids, _ = create_clean_revision(client)
+    freeze_and_publish(client, ids)
+    url = f"/api/documents/{ids.document_id}/revisions"
+
+    offered = get_revision(client, ids.revision_id, "qa.member")["next_rev"]
+    same = client.post(url, headers=as_user("qa.member"), json={"rev": " 1 "})
+    opened = client.post(url, headers=as_user("qa.member"), json={"rev": '1.1 "초안"'})
+
+    assert offered == "2"
+    assert read_code(same) == (422, "next_rev_same")
+    assert opened.status_code == 201 and opened.json()["rev"] == '1.1 "초안"'
+    source = get_source(client, DocIds(ids.document_id, opened.json()["id"]), "qa.member")["source"]
+    assert parse_document(source).front_matter["rev"] == '1.1 "초안"'
 
 
 def test_unfreeze_requires_reason(client: TestClient) -> None:

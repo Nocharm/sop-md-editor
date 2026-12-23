@@ -76,6 +76,8 @@ function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
     addable_langs: [],
     review: { round: null, open_counts: { ko: 9 } },
     imported: null,
+    previous: null,
+    next_rev: null,
     reimport: null,
     ...extra,
   };
@@ -337,7 +339,7 @@ describe("SourceEditor — accepting a suggestion", () => {
     const accepted = typed.replace("±0.5%", "±0.3%");
     expect(view.state.doc.toString()).toBe(accepted);
     expect(view.state.readOnly).toBe(false);
-    expect(readTestId("editor-save-status")).toBe("Saved 15:02");
+    expect(readTestId("editor-save-status")).toBe("Saved 2026-12-22 15:02");
     expect(findTestId("review-card-1").dataset.state).toBe("accepted");
     expect(hasTestId("review-action-unaccept-1")).toBe(true);
     expect(listMarks()).toEqual(["1:selected:±0.3%"]);
@@ -391,7 +393,7 @@ describe("SourceEditor — accepting a suggestion", () => {
     expect(readBody(fetchMock, UNACCEPT)).toEqual({ version: 1 });
     expect(view.state.doc.toString()).toBe(TEXT);
     expect(findTestId("review-card-1").dataset.state).toBe("open");
-    expect(readTestId("editor-save-status")).toBe("Saved 15:02");
+    expect(readTestId("editor-save-status")).toBe("Saved 2026-12-22 15:02");
   });
 
   it("says why when undoing would make the document too long, and leaves the source alone", async () => {

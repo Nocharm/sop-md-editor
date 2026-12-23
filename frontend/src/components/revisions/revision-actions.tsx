@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { flushSync } from "react-dom";
+import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
@@ -11,7 +12,7 @@ import { ApiError, describeApiError } from "@/lib/api";
 import type { DocLang, RevisionAction, RevisionDetail } from "@/lib/api-documents";
 import { getAiState } from "@/lib/api-ai";
 import { listThreads, type ThreadView } from "@/lib/api-review";
-import { freezeRevision, openNextRevision, readFreezeBlockers, type FreezeBlocker } from "@/lib/api-revisions";
+import { freezeRevision, readFreezeBlockers, type FreezeBlocker } from "@/lib/api-revisions";
 import { useT } from "@/lib/i18n";
 import { endWithin } from "@/lib/use-deadline";
 import { listKeptLangs } from "@/lib/kept-text";
@@ -23,6 +24,7 @@ import type { FlushResult } from "@/lib/use-autosave";
 
 import { FreezeBlockedDialog } from "./freeze-blocked-dialog";
 import { FreezeThreadsDialog } from "./freeze-threads-dialog";
+import { NextRevisionDialog } from "./next-revision-dialog";
 import { PublishDialog } from "./publish-dialog";
 import { UnfreezeDialog } from "./unfreeze-dialog";
 
@@ -31,17 +33,19 @@ type ActionDialog =
   | { type: "blocked"; blockers: FreezeBlocker[] }
   | { type: "open-threads"; threads: ThreadView[]; error: unknown; keptLangs: DocLang[]; ai: FreezeAiNotice | null; isAiUnread: boolean }
   | { type: "unfreeze" }
-  | { type: "publish" };
+  | { type: "publish" }
+  | { type: "open_next" };
 
 /** ⋯ 메뉴에 더하는 항목 — 판 상태를 바꾸지 않는 일(검토 부탁)이라 부르는 쪽이 서버 판정을 보고 넣는다 */
 export interface RevisionMenuItem {
   testId: string;
   label: string;
-  onSelect: () => void;
+  onSelect?: () => void;
+  href?: string; // 다른 화면으로 가는 항목 — 새 탭으로도 열 수 있게 고리로
 }
 
 interface RevisionActionsProps {
-  revision: Pick<RevisionDetail, "id" | "document" | "actions">;
+  revision: Pick<RevisionDetail, "id" | "document" | "actions" | "rev" | "next_rev">;
   flush?: () => Promise<FlushResult>; // 얼리기 앞에서 친 글을 서버에 — 없으면(편집기 밖) 보낼 글이 없다
   onChanged: () => void; // 판 상태가 바뀌었다(답을 받지 못했거나, 다른 상태라고 거절했으면 화면이 낡았다) — 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
@@ -57,6 +61,7 @@ interface RevisionActionsProps {
 
 const AI_NOTICE_WAIT_MS = 5000; // AI의 수는 알리기만 하는 것 — 이보다 오래 얼림을 붙들지 않는다
 const NO_ITEMS: readonly RevisionMenuItem[] = [];
+const MENU_ITEM_CLASS = "flex w-full items-center rounded-md px-3 py-1.5 text-left text-sm hover:bg-hover disabled:opacity-50";
 
 export function RevisionActions({
   revision,
@@ -167,19 +172,9 @@ export function RevisionActions({
     void runBusy(freeze);
   }
 
-  async function handleOpenNext() {
-    try {
-      const opened = await openNextRevision(revision.document.id);
-      onOpenedNext(opened.id);
-    } catch (error) {
-      handleFailure(error);
-    }
-  }
-
   function handleClick(action: RevisionAction) {
     setNote(null);
     if (action === "freeze") void runBusy(handleFreeze);
-    else if (action === "open_next") void runBusy(handleOpenNext);
     else setDialog({ type: action });
   }
 
@@ -251,21 +246,27 @@ export function RevisionActions({
           )}
         >
           {(close) =>
-            folded.map(({ testId, label, onSelect }) => (
-              <button
-                key={testId}
-                type="button"
-                data-testid={testId}
-                disabled={isDisabled}
-                onClick={() => {
-                  close();
-                  onSelect();
-                }}
-                className="flex w-full items-center rounded-md px-3 py-1.5 text-left text-sm hover:bg-hover disabled:opacity-50"
-              >
-                {label}
-              </button>
-            ))
+            folded.map(({ testId, label, onSelect, href }) =>
+              href ? (
+                <Link key={testId} href={href} data-testid={testId} className={MENU_ITEM_CLASS}>
+                  {label}
+                </Link>
+              ) : (
+                <button
+                  key={testId}
+                  type="button"
+                  data-testid={testId}
+                  disabled={isDisabled}
+                  onClick={() => {
+                    close();
+                    onSelect?.();
+                  }}
+                  className={MENU_ITEM_CLASS}
+                >
+                  {label}
+                </button>
+              ),
+            )
           }
         </Menu>
       ) : null}
@@ -288,6 +289,7 @@ export function RevisionActions({
         />
       ) : null}
       {dialog?.type === "unfreeze" ? <UnfreezeDialog revisionId={revision.id} onDone={handleDone} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
+      {dialog?.type === "open_next" ? <NextRevisionDialog revision={revision} onOpened={onOpenedNext} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
       {dialog?.type === "publish" ? <PublishDialog revisionId={revision.id} onDone={handleDone} onFailed={rereadIfBehind} onClose={() => setDialog(null)} /> : null}
     </>
   );

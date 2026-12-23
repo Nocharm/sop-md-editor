@@ -34,6 +34,7 @@ import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { describeCheck } from "@/lib/check-model";
+import { buildPreviousCompareHref } from "@/lib/compare-model";
 import type { PickedFile } from "@/lib/picked-file";
 import { formatMessage, useLang, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
@@ -617,7 +618,9 @@ export function SourceEditor({
     }
   }
 
+  const compareHref = buildPreviousCompareHref(revision, source.lang);
   const menuItems: RevisionMenuItem[] = [
+    ...(compareHref ? [{ testId: "compare-previous-menu", label: t("compare.previous", { rev: revision.previous?.rev ?? "—" }), href: compareHref }] : []),
     ...(overview?.actions.includes("open_round") ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }] : []),
     ...(revision.reimport ? [{ testId: "reimport-menu", label: t("imports.reimport.menu"), onSelect: () => void handleReimport() }] : []),
     ...(imported?.actions.includes("delete_file") ? [{ testId: "original-delete-menu", label: t("imports.original.delete"), onSelect: () => setIsDeletingOriginal(true) }] : []),
@@ -643,6 +646,7 @@ export function SourceEditor({
               addable={revision.addable_langs}
               current={source.lang}
               busy={isMoveBlocked}
+              openCounts={overview?.open_counts ?? revision.review.open_counts}
               onSelect={handleSelectTab}
               onAdd={handleAddLang}
             />
@@ -676,7 +680,7 @@ export function SourceEditor({
           </>
         }
       />
-      {revisionState === "published" ? <PublishedBanner /> : null}
+      {revisionState === "published" ? <PublishedBanner revision={revision} /> : null}
       {reimportFailure ? (
         <p data-testid="reimport-save-failed" role="alert" className="text-sm text-danger">
           {t("revision.action.save-failed", { reason: describeApiError(reimportFailure.error, t) })}
@@ -745,6 +749,7 @@ export function SourceEditor({
           prepareRestore={prepareRestore}
           onRestored={handleRestored}
           refreshKey={`${revisionState}-${source.version}`}
+          previous={compareHref ? { rev: revision.previous?.rev ?? null, href: compareHref } : null}
         />
       ) : null}
       <div

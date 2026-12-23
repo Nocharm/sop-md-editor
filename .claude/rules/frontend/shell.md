@@ -18,6 +18,11 @@ paths:
 - `src/styles/tokens.css` — 색 · 글꼴 · 모서리 토큰(라이트, 모노 아연). 원시 값은 이 파일에만, 색은 모두 `#rrggbb`(`tokens.test.ts`가 읽어 글 · 견본 · 칩 · 주 단추 대비 4.5:1을 잰다). 포인트 색 견본은 `[data-accent="…"]` 덩이(`:root` = indigo), 상태 칩 `status-*`, 주 단추 `primary`(검정), 미리보기 문서 `doc-*`(회색만), 검토 표시 `review-mark*`(노랑 — 문서 글 대비를 시험이 잰다), 고침 제안 카드의 지움 · 더함 낱말 바탕 `diff-del-bg` · `diff-ins-bg`(옅은 바탕 — 글 대비를 시험이 잰다), 모서리 `--radius` 하나.
 - `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard · 원문 칸 JetBrains Mono(latin), 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
 
+## 때와 이름
+
+- 때를 적는 꼴은 하나다 — `documents-model.ts` `formatDateTime`(`2026-12-23 14:33`, 화면 언어와 상관없이), 저장 상태는 `formatRecentTime`(오늘이면 시각만). 화면 언어의 긴 꼴("오후 2:33")과 섞지 않는다.
+- 사람은 이름으로 — 서버가 `*_name`을 준다(직원 표에 없으면 빈 글이고 그때만 로그인 id).
+
 ## 틀과 공용 부품
 
 - `src/app/` — `layout.tsx`(글꼴 변수 둘 · `Providers` · 왼쪽 막대 `Rail` + `main`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 판 목록 — 다시 읽다 끊겨도 목록을 둔다)

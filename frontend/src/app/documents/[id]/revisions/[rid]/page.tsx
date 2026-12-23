@@ -64,7 +64,7 @@ function RevisionSource({ revision, header, lang, onServerText, ...editorProps }
     return (
       <>
         <PageHeader testId="editor-header" {...header} />
-        {revision.state === "published" ? <PublishedBanner /> : null}
+        {revision.state === "published" ? <PublishedBanner revision={revision} /> : null}
         {errorLine ?? (
           <p data-testid="editor-loading" className="text-ink-3">
             {t("common.loading")}

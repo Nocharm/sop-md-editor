@@ -12,6 +12,7 @@ interface LangTabsProps {
   current: LangTabTarget;
   busy: boolean; // 바꾸는 중(두 번 옮기지 않게)이거나 판을 얼리는 중 — 모든 단추를 막는다
   hasPairs?: boolean; // 두 언어일 때 짝 보기 탭 — 검토 화면에는 없다
+  openCounts?: Partial<Record<DocLang, number>>; // 언어마다 열린 의견 — 지금 보지 않는 언어의 탭에 적는다(한국어에서 받은 고침이 영어의 할 일로 남는데 한국어 화면에서는 보이지 않는다)
   onSelect: (target: LangTabTarget) => void; // 지금 탭은 부르지 않는다
   onAdd: (lang: DocLang) => void;
 }
@@ -20,7 +21,7 @@ interface LangTabsProps {
 const TAB_CLASS =
   "inline-flex h-7 items-center px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover disabled:opacity-50 aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-soft-ink";
 
-export function LangTabs({ langs, addable, current, busy, hasPairs = true, onSelect, onAdd }: LangTabsProps) {
+export function LangTabs({ langs, addable, current, busy, hasPairs = true, openCounts = {}, onSelect, onAdd }: LangTabsProps) {
   const t = useT();
   const ordered = orderLangs(langs);
   const canSwitch = ordered.length > 1; // Alt+L · 짝 보기는 두 언어일 때만
@@ -48,6 +49,12 @@ export function LangTabs({ langs, addable, current, busy, hasPairs = true, onSel
             className={TAB_CLASS}
           >
             {tab === "pairs" ? t("lang-tabs.pairs") : t(`lang.${tab}`)}
+            {tab !== "pairs" && tab !== current && (openCounts[tab] ?? 0) > 0 ? (
+              <span data-testid={`lang-tab-open-${tab}`} title={t("lang-tabs.open-comments", { n: openCounts[tab] ?? 0 })} className="ml-1.5 rounded-full bg-accent-soft px-1.5 font-medium text-accent-soft-ink tabular-nums">
+                {openCounts[tab]}
+                <span className="sr-only"> {t("lang-tabs.open-comments", { n: openCounts[tab] ?? 0 })}</span>
+              </span>
+            ) : null}
           </button>
         ))}
       </div>

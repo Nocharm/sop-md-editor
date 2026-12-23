@@ -22,7 +22,7 @@ const OPEN_NEXT = "POST /api/documents/3/revisions";
 
 installDomHarness();
 
-function makeRevision(actions: RevisionAction[]): RevisionDetail {
+function makeRevision(actions: RevisionAction[], extra: Partial<RevisionDetail> = {}): RevisionDetail {
   return {
     id: 7,
     document: { id: 3, doc_no: null, title: "Gloves", kind: "SOP" },
@@ -39,7 +39,10 @@ function makeRevision(actions: RevisionAction[]): RevisionDetail {
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: null,
+    previous: null,
+    next_rev: null,
     reimport: null,
+    ...extra,
   };
 }
 
@@ -429,20 +432,33 @@ describe("RevisionActions — publish", () => {
 });
 
 describe("RevisionActions — next revision", () => {
-  it("opens the next revision and hands over its id", async () => {
-    stubApi({ [OPEN_NEXT]: () => json(201, { ...makeRevision([]), id: 8 }) });
-    const { handlers, view } = mountActions(["open_next"]);
+  it("asks for the new Rev. first, offering the one the server suggests, and hands over the new revision", async () => {
+    const fetchMock = stubApi({ [OPEN_NEXT]: () => json(201, { ...makeRevision([]), id: 8 }) });
+    const { handlers, view } = mountActions(["open_next"], { revision: makeRevision(["open_next"], { rev: "5.0", next_rev: "6.0" }) });
     await view;
     await clickTestId("revision-action-open_next");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(findTestId<HTMLInputElement>("next-revision-rev").value).toBe("6.0");
+    await changeValue("next-revision-rev", " 5.1 ");
+    await clickTestId("next-revision-confirm");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ rev: "5.1" });
     expect(handlers.onOpenedNext).toHaveBeenCalledWith(8);
+  });
+
+  it("does not start without a number", async () => {
+    stubApi({});
+    await mountActions(["open_next"], { revision: makeRevision(["open_next"], { rev: "A", next_rev: "" }) }).view;
+    await clickTestId("revision-action-open_next");
+    expect(findTestId<HTMLButtonElement>("next-revision-confirm").disabled).toBe(true);
   });
 
   it("says why when a revision is already open", async () => {
     stubApi({ [OPEN_NEXT]: () => json(409, { detail: { code: "revision_open" } }) });
-    const { handlers, view } = mountActions(["open_next"]);
+    const { handlers, view } = mountActions(["open_next"], { revision: makeRevision(["open_next"], { next_rev: "2" }) });
     await view;
     await clickTestId("revision-action-open_next");
-    expect(readTestId("revision-action-note")).toBe(MESSAGES.en["rule.revision_open"]);
+    await clickTestId("next-revision-confirm");
+    expect(readTestId("next-revision-error")).toBe(MESSAGES.en["rule.revision_open"]);
     expect(handlers.onOpenedNext).not.toHaveBeenCalled();
   });
 });
@@ -469,8 +485,17 @@ describe("RevisionActions — when the screen may be behind the server", () => {
         await clickTestId("publish-confirm");
       },
     ],
-    ["open_next", OPEN_NEXT, () => clickTestId("revision-action-open_next")],
+    [
+      "open_next",
+      OPEN_NEXT,
+      async () => {
+        await clickTestId("revision-action-open_next");
+        await changeValue("next-revision-rev", "2");
+        await clickTestId("next-revision-confirm");
+      },
+    ],
   ];
+  const CONFIRM: Partial<Record<RevisionAction, string>> = { unfreeze: "unfreeze-confirm", publish: "publish-confirm", open_next: "next-revision-confirm" };
 
   it.each(PRESS)("reads the revision again when only the answer was lost, for the server may have done it: %s", async (action, key, press) => {
     let presses = 0;
@@ -479,7 +504,8 @@ describe("RevisionActions — when the screen may be behind the server", () => {
     await view;
     await press();
     expect(handlers.onChanged).toHaveBeenCalledTimes(1);
-    if (action === "unfreeze" || action === "publish") await clickTestId(`${action}-confirm`); // 창은 쓴 것을 든 채 남는다
+    const confirm = CONFIRM[action];
+    if (confirm) await clickTestId(confirm); // 창은 쓴 것을 든 채 남는다
     else await press();
     expect(handlers.onChanged).toHaveBeenCalledTimes(2);
     expect(handlers.onOpenedNext).not.toHaveBeenCalled();

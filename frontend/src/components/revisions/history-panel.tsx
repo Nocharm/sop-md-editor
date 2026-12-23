@@ -13,7 +13,7 @@ import { buildCompareHref } from "@/lib/compare-model";
 import { formatDateTime } from "@/lib/documents-model";
 import { describeEvent } from "@/lib/history-model";
 import { MESSAGES } from "@/lib/i18n-messages";
-import { useLang, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 import { buildReviewHref } from "@/lib/review-model";
 import { useApiResource } from "@/lib/use-api-resource";
 
@@ -27,15 +27,15 @@ interface HistoryPanelProps {
   prepareRestore: () => Promise<RestorePreparation>; // 친 글을 먼저 저장하고 서버가 지금 가진 version을 돌려준다
   onRestored: () => void;
   refreshKey: string; // 바뀌면 목록을 다시 읽는다(저장 · 상태 바뀜 뒤)
+  previous?: { rev: string | null; href: string } | null; // 바로 앞 판과의 비교 — 앞 판이 없으면 없다
 }
 
 function readEventReason(event: RevisionEvent): string | null {
   return typeof event.payload.reason === "string" && event.payload.reason !== "" ? event.payload.reason : null;
 }
 
-export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepareRestore, onRestored, refreshKey }: HistoryPanelProps) {
+export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepareRestore, onRestored, refreshKey, previous = null }: HistoryPanelProps) {
   const t = useT();
-  const [uiLang] = useLang();
   const snapshots = useApiResource(`snapshots-${revisionId}-${lang}-${refreshKey}`, () => listSnapshots(revisionId, lang));
   const events = useApiResource(`events-${revisionId}-${refreshKey}`, () => listEvents(revisionId));
   const [target, setTarget] = useState<Snapshot | null>(null);
@@ -75,7 +75,14 @@ export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepare
   return (
     <section data-testid="history-panel" aria-label={t("history.title")} className="grid gap-4 rounded-md border border-line bg-surface p-3 text-sm lg:grid-cols-2">
       <div>
-        <h2 className="mb-1 font-semibold">{t("history.snapshots")}</h2>
+        <h2 className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">
+          {t("history.snapshots")}
+          {previous ? (
+            <Link href={previous.href} data-testid="history-compare-previous" className="font-normal text-accent hover:underline">
+              {t("compare.previous", { rev: previous.rev ?? "—" })}
+            </Link>
+          ) : null}
+        </h2>
         {snapshots.isLoading ? <p className="text-ink-3">{t("history.loading")}</p> : null}
         {snapshots.error ? <p className="text-danger">{describeApiError(snapshots.error, t)}</p> : null}
         {snapshots.data?.length === 0 ? <p className="text-ink-3">{t("history.empty")}</p> : null}
@@ -85,7 +92,7 @@ export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepare
               <span className="font-mono text-xs text-ink-3">{t("history.version", { version: snapshot.version })}</span>
               <span>{labelOf("history.reason", snapshot.reason)}</span>
               <span className="text-xs text-ink-3">
-                {snapshot.saved_by} · {formatDateTime(snapshot.saved_at, uiLang)}
+                {snapshot.saved_by_name || snapshot.saved_by} · {formatDateTime(snapshot.saved_at)}
               </span>
               <span className="flex-1" />
               <Link
@@ -120,7 +127,7 @@ export function HistoryPanel({ documentId, revisionId, lang, canRestore, prepare
                   {text ? ` · ${text}` : null}
                 </span>
                 <span className="ml-2 text-xs text-ink-3">
-                  {event.actor} · {formatDateTime(event.at, uiLang)}
+                  {event.actor_name || event.actor} · {formatDateTime(event.at)}
                 </span>
                 {thread ? (
                   <Link

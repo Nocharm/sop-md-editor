@@ -78,6 +78,8 @@ function makeEditor(text: string, source?: Partial<SourceView>) {
         addable_langs: [],
         review: { round: null, open_counts: {} },
         imported: null,
+        previous: null,
+        next_rev: null,
         reimport: null,
       }}
       header={{ crumbs: [], title: "칭량", meta: null }}

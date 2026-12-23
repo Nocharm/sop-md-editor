@@ -154,7 +154,9 @@ def test_compare_api_snapshot_vs_revision(client: TestClient) -> None:
 
     assert r.status_code == 200, r.text
     body = r.json()
-    assert (body["old"], body["new"]) == ({"label": "Rev. — (#1) · v1"}, {"label": "Rev. — (#1)"})
+    assert [(side["label"], side["revision_id"]) for side in (body["old"], body["new"])] == [("Rev. — (#1) · v1", ids.revision_id), ("Rev. — (#1)", ids.revision_id)]
+    assert (body["old"]["snapshot"]["version"], body["old"]["snapshot"]["reason"], body["new"]["snapshot"]) == (1, "created", None)
+    assert body["document"]["id"] == ids.document_id
     blocks = body["blocks"]
     assert all(set(block) == {"status", "block_id", "old_source", "new_source", "old_html", "new_html", "words", "layout_only", "old_marks", "new_marks"} for block in blocks)
     assert [block["status"] for block in blocks] == ["same", "changed", "same", "same", "same", "added"]

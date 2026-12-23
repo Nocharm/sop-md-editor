@@ -25,7 +25,7 @@ describe("revision lifecycle calls", () => {
     await freezeRevision(7);
     await unfreezeRevision(7, "typo");
     await publishRevision(7, { approved_on: "2026-12-01", effective_on: "2026-12-15" });
-    await openNextRevision(3);
+    await openNextRevision(3, "2.0");
     expect(fetchMock.mock.calls.map(([path, init]) => `${init?.method} ${String(path)}`)).toEqual([
       "POST /api/revisions/7/freeze",
       "POST /api/revisions/7/unfreeze",
@@ -34,6 +34,7 @@ describe("revision lifecycle calls", () => {
     ]);
     expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ reason: "typo" });
     expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({ approved_on: "2026-12-01", effective_on: "2026-12-15" });
+    expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body))).toEqual({ rev: "2.0" });
   });
 });
 
