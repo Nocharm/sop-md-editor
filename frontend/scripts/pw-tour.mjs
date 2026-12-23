@@ -1214,6 +1214,7 @@ async function answerFreeze(page) {
 
 async function tourFreeze() {
   const page = await openAs(AUTHOR);
+  await callApi(AUTHOR, "GET", "/api/equis/lookup?number=SOP-IMP-0101"); // 서버의 5분 고리를 기다리지 않고 — 카드가 "확인 중"으로 찍히지 않게
   await openEditor(page);
   assert((await pressFreeze(page)) === "ask", "the freeze did not ask about the follow-ups");
   await shoot(page, "freeze-ask", { marks: [byId(page, "freeze-open-threads-view"), byId(page, "freeze-open-threads-confirm")], part: [byId(page, "freeze-open-threads-dialog")] });
@@ -1368,7 +1369,9 @@ async function tourAdmin() {
   await page.goto(BASE_URL + "/admin");
   await byId(page, "admin-overview").waitFor();
   await waitCalm(page);
+  await page.setViewportSize({ width: NARROW.width, height: 960 }); // 카드 일곱이 다 보이게
   await shoot(page, "admin-home", { marks: [byId(page, "admin-attention"), byId(page, "admin-card-templates"), byId(page, "admin-card-equis")], part: [byId(page, "admin-attention"), byId(page, "admin-overview")] });
+  await page.setViewportSize(NARROW);
   await openTab("icons");
   await byId(page, "admin-icons-status").selectOption("all");
   await byId(page, "admin-icon-" + NEW_ICON).waitFor();
