@@ -1,93 +1,31 @@
-// 관리 · 아이콘 탭 — 상태 거르기(기본 provisional) · 행마다 그림 · 키 · 이름 둘 · 만든 사람 · 정식으로(promote) · 합치기(merge).
+// 관리 · 아이콘 — 사전을 촘촘한 타일로(정하기를 기다리는 임시부터). 머리에서 찾고 상태로 거른다. 정식 등록과 병합은 임시 타일에서 한다.
 "use client";
 
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
-import { Select } from "@/components/ui/select";
+import { Icon } from "@/components/ui/icons";
+import { Segmented } from "@/components/ui/segmented";
+import { countIcons, filterIcons, listMergeTargets, orderIcons, type IconStatusFilter } from "@/lib/admin-model";
 import { describeApiError } from "@/lib/api";
-import { mergeIcon, promoteIcon } from "@/lib/api-admin";
+import { listIconUses, promoteIcon } from "@/lib/api-admin";
 import { listIcons, type IconEntry } from "@/lib/api-media";
-import { buildIconImagePath } from "@/lib/api-preview";
-import { filterIcons, listMergeTargets, type IconStatusFilter } from "@/lib/admin-model";
 import { useT } from "@/lib/i18n";
 import { useApiResource } from "@/lib/use-api-resource";
-import { useMediaLoader, useMediaUrl, type MediaLoader } from "@/lib/use-media-blobs";
+import { useMediaLoader } from "@/lib/use-media-blobs";
 
 import { AreaHeader } from "./area-header";
+import { IconEntryTile } from "./icon-entry";
+import { IconMergeModal } from "./icon-merge-modal";
 
-const STATUS_FILTERS: IconStatusFilter[] = ["provisional", "official", "merged", "all"];
-const FIELD_CLASS = "h-8 rounded-md border border-line-2 bg-surface px-2 text-sm";
-
-function IconImage({ loader, iconKey }: { loader: MediaLoader; iconKey: string }) {
-  const url = useMediaUrl(loader, buildIconImagePath(iconKey));
-  // eslint-disable-next-line @next/next/no-img-element -- 인증 헤더로 받은 blob 주소라 next/image가 못 쓴다
-  return url ? <img src={url} alt="" className="size-8 object-contain" /> : <span className="inline-block size-8 rounded border border-dashed border-line-2" />;
-}
-
-interface MergeModalProps {
-  icon: IconEntry;
-  targets: IconEntry[];
-  onClose: () => void;
-  onMerged: () => void;
-}
-
-function MergeModal({ icon, targets, onClose, onMerged }: MergeModalProps) {
-  const t = useT();
-  const [into, setInto] = useState("");
-  const [error, setError] = useState<unknown>(null);
-  const [isSaving, setIsSaving] = useState(false);
-
-  async function handleConfirm() {
-    setError(null);
-    setIsSaving(true);
-    try {
-      await mergeIcon(icon.key, into);
-      onMerged();
-    } catch (caught) {
-      setError(caught);
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      title={t("admin.icons.merge-title", { key: icon.key })}
-      onClose={onClose}
-      testId="admin-merge-modal"
-      footer={
-        <>
-          <Button onClick={onClose} data-testid="admin-merge-cancel">{t("common.cancel")}</Button>
-          <Button variant="primary" onClick={handleConfirm} disabled={!into || isSaving} data-testid="admin-merge-confirm">
-            {t("common.confirm")}
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1 text-sm">
-          {t("admin.icons.merge-into")}
-          <Select
-            data-testid="admin-merge-target"
-            value={into}
-            onChange={setInto}
-            options={[{ value: "", label: t("admin.icons.merge-pick") }, ...targets.map((target) => ({ value: target.key, label: target.key, hint: `${target.name_ko} · ${target.name_en}` }))]}
-          />
-        </label>
-        <p data-testid="admin-merge-note" className="text-sm text-ink-2">{t("admin.icons.merge-note")}</p>
-        {error ? <p data-testid="admin-merge-error" role="alert" className="text-danger">{describeApiError(error, t)}</p> : null}
-      </div>
-    </Modal>
-  );
-}
+const STATUS_FILTERS = ["all", "provisional", "official", "merged"] as const satisfies readonly IconStatusFilter[];
 
 export function IconsTab() {
   const t = useT();
   const loader = useMediaLoader();
   const { data, error, isLoading, reload } = useApiResource("admin-icons", listIcons);
+  const uses = useApiResource("admin-icon-uses", listIconUses); // 원문을 모두 훑어 늦게 온다 — 목록은 기다리지 않고, 못 읽으면 문서 수만 빠진다
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<IconStatusFilter>("provisional");
+  const [status, setStatus] = useState<IconStatusFilter>("all");
   const [merging, setMerging] = useState<IconEntry | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -104,58 +42,62 @@ export function IconsTab() {
     setBusyKey(null);
   }
 
-  const rows = data ? filterIcons(data, { q, status }) : [];
+  const found = filterIcons(data ?? [], { q, status: "all" });
+  const counts = countIcons(found); // 찾기를 지난 것으로 센다 — 누르면 보일 수와 같게
+  const shown = orderIcons(filterIcons(found, { q: "", status }));
+  const shownError = actionError ?? error;
 
   return (
     <div data-testid="admin-icons" className="flex flex-col gap-4">
-      <AreaHeader area="icons" />
-      <div className="flex items-center gap-2">
-        <Select
-          data-testid="admin-icons-status"
-          aria-label={t("admin.icons.status")}
-          value={status}
-          onChange={(value) => setStatus(STATUS_FILTERS.find((each) => each === value) ?? "all")}
-          options={STATUS_FILTERS.map((value) => ({ value, label: t(`admin.icons.status.${value}`) }))}
-        />
-        <input
-          data-testid="admin-icons-search"
-          type="search"
-          value={q}
-          onChange={(event) => setQ(event.target.value)}
-          placeholder={t("admin.icons.search")}
-          aria-label={t("admin.icons.search")}
-          className={`${FIELD_CLASS} w-64`}
-        />
-      </div>
-      {error ? <p data-testid="admin-icons-error" className="text-danger">{describeApiError(error, t)}</p> : null}
-      {actionError ? <p data-testid="admin-icons-action-error" role="alert" className="text-danger">{describeApiError(actionError, t)}</p> : null}
+      <AreaHeader
+        area="icons"
+        actions={
+          <>
+            <span className="relative inline-flex">
+              <Icon name="search" className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+              <input
+                data-testid="admin-icons-search"
+                type="search"
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+                placeholder={t("admin.icons.search")}
+                aria-label={t("admin.icons.search")}
+                className="h-8.5 w-60 rounded-md border border-line-2 bg-surface pr-2 pl-8.5 text-sm"
+              />
+            </span>
+            <Segmented
+              label={t("admin.icons.status")}
+              value={status}
+              onChange={setStatus}
+              items={STATUS_FILTERS.filter((each) => each !== "merged" || counts.merged > 0 || status === "merged").map((each) => ({ value: each, label: t(`admin.icons.status.${each}`), count: counts[each], testId: `admin-icons-status-${each}` }))}
+            />
+          </>
+        }
+      />
+      {shownError ? (
+        <p data-testid="admin-icons-error" role="alert" className="text-danger">
+          {describeApiError(shownError, t)}
+        </p>
+      ) : null}
       {isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
-      {data && rows.length === 0 ? <p data-testid="admin-icons-empty" className="text-ink-3">{t("admin.icons.empty")}</p> : null}
-      {rows.length > 0 ? (
-        <ul data-testid="admin-icons-list" className="divide-y divide-line rounded-md border border-line bg-surface">
-          {rows.map((icon) => (
-            <li key={icon.key} data-testid={`admin-icon-${icon.key}`} className="flex items-center gap-3 px-4 py-2">
-              <IconImage loader={loader} iconKey={icon.key} />
-              <span className="font-mono text-sm">{icon.key}</span>
-              <span className="min-w-0 flex-1 truncate text-sm">{`${icon.name_en} / ${icon.name_ko}`}</span>
-              <span className="text-xs text-ink-3">{icon.created_by_name || icon.created_by}</span>
-              <span className="rounded border border-line-2 px-1.5 text-xs text-ink-2">{t(`admin.icons.status.${icon.status}`)}</span>
-              {icon.status === "provisional" ? (
-                <>
-                  <Button data-testid={`icon-promote-${icon.key}`} disabled={busyKey === icon.key} onClick={() => handlePromote(icon.key)}>
-                    {t("admin.icons.promote")}
-                  </Button>
-                  <Button data-testid={`icon-merge-${icon.key}`} onClick={() => setMerging(icon)}>
-                    {t("admin.icons.merge")}
-                  </Button>
-                </>
-              ) : null}
-            </li>
+      {data && shown.length === 0 ? <p data-testid="admin-icons-empty" className="rounded-md border border-line px-4 py-10 text-center text-ink-2">{t("admin.icons.empty")}</p> : null}
+      {shown.length > 0 ? (
+        <ul data-testid="admin-icons-list" className="grid grid-cols-[repeat(auto-fill,minmax(12.25rem,1fr))] gap-2">
+          {shown.map((icon) => (
+            <IconEntryTile
+              key={icon.key}
+              icon={icon}
+              uses={uses.data ? (uses.data[icon.key] ?? 0) : null}
+              loader={loader}
+              isBusy={busyKey === icon.key}
+              onPromote={() => void handlePromote(icon.key)}
+              onMerge={() => setMerging(icon)}
+            />
           ))}
         </ul>
       ) : null}
       {merging && data ? (
-        <MergeModal
+        <IconMergeModal
           icon={merging}
           targets={listMergeTargets(data, merging.key)}
           onClose={() => setMerging(null)}

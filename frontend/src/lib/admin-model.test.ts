@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildRunCountArgs,
+  countIcons,
   filterIcons,
   findBatchRunAt,
   findMailLabelKey,
@@ -14,6 +15,7 @@ import {
   isSampleCapped,
   listMergeTargets,
   needsSyncConfirm,
+  orderIcons,
   parseHrReason,
 } from "./admin-model";
 import { MESSAGES } from "./i18n-messages";
@@ -45,6 +47,13 @@ describe("filterIcons", () => {
     expect(filterIcons(ICONS, { q: "장갑", status: "all" }).map((icon) => icon.key)).toEqual(["gloves"]);
     expect(filterIcons(ICONS, { q: "mj.kim", status: "all" }).map((icon) => icon.key)).toEqual(["gloves"]);
     expect(filterIcons(ICONS, { q: "goggles", status: "provisional" })).toEqual([]);
+  });
+});
+
+describe("countIcons / orderIcons", () => {
+  it("counts each status and puts the provisional first, the merged last, keeping the order within", () => {
+    expect(countIcons(ICONS)).toEqual({ all: 4, provisional: 2, official: 1, merged: 1 });
+    expect(orderIcons([...ICONS].reverse()).map((icon) => icon.key)).toEqual(["hat", "gloves", "goggles", "old-goggles"]);
   });
 });
 

@@ -51,6 +51,20 @@ export function filterIcons(icons: IconEntry[], { q, status }: IconFilter): Icon
   });
 }
 
+/** 상태마다의 수 */
+export function countIcons(icons: readonly IconEntry[]): Record<IconStatusFilter, number> {
+  const counts: Record<IconStatusFilter, number> = { all: icons.length, provisional: 0, official: 0, merged: 0 };
+  for (const icon of icons) counts[icon.status] += 1;
+  return counts;
+}
+
+const STATUS_ORDER: Record<IconStatus, number> = { provisional: 0, official: 1, merged: 2 };
+
+/** 정하기를 기다리는 임시부터, 합쳐진 것은 끝에 — 같은 상태 안에서는 받은 차례(키 순) */
+export function orderIcons(icons: readonly IconEntry[]): IconEntry[] {
+  return [...icons].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
+}
+
 /** 합칠 수 있는 대상 — 정식(official)만, 자기는 뺀다. 서버가 같은 것을 다시 본다 */
 export function listMergeTargets(icons: IconEntry[], key: string): IconEntry[] {
   return icons.filter((icon) => icon.status === "official" && icon.key !== key);
