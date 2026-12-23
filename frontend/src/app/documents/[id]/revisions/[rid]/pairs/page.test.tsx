@@ -73,12 +73,35 @@ describe("PairsPage", () => {
     await renderUi(<PairsPage />);
 
     expect(findTestId("pairs-cell-1-en").textContent).toBe("Weigh the sample.");
-    expect(findTestId("pairs-cell-1-ko").textContent).toBe("시료를 답니다.");
+    expect(findTestId("pairs-cell-1-ko").querySelector(".md-doc")?.textContent).toBe("시료를 답니다.");
+    expect(findTestId("pairs-cell-1-ko").textContent).toContain("Same text"); // 무엇을 볼지는 칩이 말한다
     expect(findTestId("pairs-cell-1-en").parentElement).toBe(findTestId("pairs-cell-1-ko").parentElement);
     expect(hasTestId("pairs-cell-2-ko")).toBe(false);
     expect(findTestId("pairs-missing-2-ko").textContent).toBe("No translation");
     expect(findTestId("pairs-row-2").dataset.hasIssues).toBe("true");
     expect(findTestId("pairs-row-3").dataset.hasIssues).toBe("false");
+  });
+
+  it("says on top how far each chapter is, and leads from a reason or a chapter to its rows", async () => {
+    const heading = (id: string, number: string, name: string) => makeSide("", { html: `<div class="md-clause"><span class="md-number">${number}</span><h1 data-block-id="${id}">${name}</h1></div>` });
+    const rows = [
+      makePairRow("b-h1", { chapter: "b-h1", en: heading("b-h1", "1", "Purpose"), ko: heading("b-h1", "1", "목적") }),
+      makePairRow("b-1", { chapter: "b-h1" }),
+      makePairRow("b-h2", { chapter: "b-h2", en: heading("b-h2", "2", "Procedures"), ko: heading("b-h2", "2", "절차") }),
+      makePairRow("b-2", { chapter: "b-h2", issues: [{ lang: "en", code: "pair_numbers", severity: "warn", line: 4, args: { mine: "30", other: "20" } }] }),
+    ];
+    stubApi({ [REVISION_ROUTE]: () => json(200, REVISION), [PAIRS_ROUTE]: () => json(200, { rows }), [AI_ROUTE]: () => json(200, makeAiState()) });
+    await renderUi(<PairsPage />);
+    expect(["untranslated", "draft", "suspect", "differ"].map((kind) => findTestId(`pairs-look-${kind}`).dataset.count)).toEqual(["0", "0", "0", "1"]);
+    expect(readTestId("pairs-look-differ")).toContain("Numbers"); // 무엇이 다른지
+    expect([readTestId("pairs-chapter-bar-b-h1"), readTestId("pairs-chapter-bar-b-h2")]).toEqual(["1PurposeDone", "2Procedures1"]);
+    expect(findTestId("pairs-share").dataset.kind).toBe("translated"); // 점검할 짝이 없으면 두 언어에 다 있는 비율
+
+    await clickTestId("pairs-look-differ");
+    expect(findTestId("pairs-row-3").dataset.selected).toBe("true");
+    expect(readTestId("pairs-chip-3-number")).toBe("Numbers 30 ≠ 20");
+    await clickTestId("pairs-chapter-bar-b-h1");
+    expect(findTestId("pairs-row-0").dataset.selected).toBe("true");
   });
 
   it("counts the rows that need a look and steps through them", async () => {

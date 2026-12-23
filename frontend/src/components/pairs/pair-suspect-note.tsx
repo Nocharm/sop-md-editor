@@ -1,8 +1,9 @@
-// 짝 보기 행 아래의 AI 의심 한 줄 — 다른 낱말 둘을 나란히, 까닭 한 문장(화면 언어), "문제없음"(누가 · 언제가 닫은 뒤에 보이고 그 자리에서 되돌린다). 의심이 없는 짝에는 이 줄이 없다(D81).
-// 경고 · 막음과 색이 아니라 모양과 말로 가른다 — 점선 상자 · "?" 꼬리표 · "AI가 보기에"로 시작하는 말. 까닭 글은 글로만 그린다(서버가 HTML을 걷었어도 HTML로 넣지 않는다).
+// 나란히 보기 행 아래의 "다시 볼 곳" 한 줄 — 다른 낱말 둘을 나란히, 까닭 한 문장(화면 언어), "문제없음"(누가 · 언제가 닫은 뒤에 보이고 그 자리에서 되돌린다). 의심이 없는 짝에는 이 줄이 없다(D81).
+// 검사(칸의 칩)와는 자리와 눈 그림으로 갈린다. 까닭 글은 글로만 그린다(서버가 HTML을 걷었어도 HTML로 넣지 않는다).
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Tag } from "@/components/ui/tag";
 import type { PairSuspect } from "@/lib/api-pairs";
 import { displayPersonNameForLang, formatDateTime } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
@@ -45,12 +46,11 @@ export function PairSuspectNote({ blockId, index, suspect, canDismiss, isClosing
       data-testid={`pairs-suspect-${index}`}
       data-state="open"
       data-verdict={suspect.verdict}
-      className="mx-3 mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-sm border border-dashed border-ink-2 px-2 py-1 text-sm"
+      className="mx-3 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-status-draft-bg/50 px-2 py-1 text-sm"
     >
-      <span className="shrink-0 rounded-sm border border-dashed border-ink-2 px-1 text-xs font-semibold">
-        <span aria-hidden="true">? </span>
+      <Tag tone="warn" icon="eye">
         {t(`pairs.suspect.verdict.${suspect.verdict}`)}
-      </span>
+      </Tag>
       {words ? (
         <span data-testid={`pairs-suspect-words-${index}`} className="max-w-full min-w-0 font-medium [overflow-wrap:anywhere]">
           {words}

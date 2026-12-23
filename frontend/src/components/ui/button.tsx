@@ -13,7 +13,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 const SIZE_CLASS: Record<ButtonSize, string> = { md: "h-8.5 gap-1.5 px-3.5 text-sm", sm: "h-7 gap-1 px-2.5 text-xs" };
 
 export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSize = "md"): string {
-  return `inline-flex items-center justify-center rounded-md disabled:opacity-50 ${SIZE_CLASS[size]} ${VARIANT_CLASS[variant]}`;
+  return `inline-flex items-center justify-center rounded-md whitespace-nowrap disabled:opacity-50 ${SIZE_CLASS[size]} ${VARIANT_CLASS[variant]}`;
 }
 
 interface ButtonProps extends ComponentProps<"button"> {

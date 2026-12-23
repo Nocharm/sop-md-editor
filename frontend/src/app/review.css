@@ -5,6 +5,11 @@
   background-color: var(--review-mark);
 }
 
+/* 나란히 보기의 다른 낱말(lib/use-diff-highlights.ts) — 점검 보고서의 칠한 글과 같은 노랑 */
+::highlight(pairs-diff) {
+  background-color: var(--review-mark-strong);
+}
+
 ::highlight(review-selected) {
   background-color: var(--review-mark-strong);
 }

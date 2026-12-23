@@ -14,7 +14,7 @@ import { savePieces } from "./api-report";
 import { LAST_SAVE_WAIT_MS } from "./autosave-model";
 import { LANG_ORDER } from "./lang-switch-model";
 import { trackLastSave, waitForLastSaves } from "./last-saves";
-import { dropOldNotices, NO_NOTICES, placeReread, placeSettled, replaceRows, type DraftTarget, type ShownPairs } from "./pairs-model";
+import { dropOldNotices, NO_CONFIRMED, NO_NOTICES, placeReread, placeSettled, replaceRows, type DraftTarget, type ShownPairs } from "./pairs-model";
 import { useAiRun } from "./use-ai-run";
 import { endWithin, sleep } from "./use-deadline";
 import { useKeptResource, useRereadUntilReached, type KeptResource } from "./use-kept-resource";
@@ -57,7 +57,7 @@ function readEventClock(): number {
 async function readPairs(revisionId: number): Promise<ShownPairs> {
   await waitForLastSaves(revisionId); // 편집 화면에서 고치고 곧바로 돌아온 화면이 그 앞의 글을 보이지 않게, 이 판에 쓰고 있는 것을 먼저 기다린다
   const { rows } = await getPairs(revisionId);
-  return { rows, notices: NO_NOTICES, readAt: readEventClock() };
+  return { rows, notices: NO_NOTICES, confirmed: NO_CONFIRMED, readAt: readEventClock() };
 }
 
 function addAll(current: ReadonlySet<string>, blockIds: readonly string[]): ReadonlySet<string> {
@@ -112,7 +112,7 @@ export function usePairWork(revisionId: number): PairWork {
       const blocks = targets.map(({ block_id, hash, partner_hash }) => ({ block_id, hash, partner_hash }));
       const answer = await settleDrafts(revisionId, lang, action, blocks);
       const at = readEventClock();
-      pairs.patch((shown) => placeSettled(shown, targets, answer, at));
+      pairs.patch((shown) => placeSettled(shown, action, targets, answer, at));
       ai.patch(() => answer.state);
       const answered = new Set(answer.rows.map((row) => row.block_id));
       const hasGone = targets.some(({ block_id: blockId }) => !answered.has(blockId)); // 그사이 지워진 블록 — 그 행을 걷는다
@@ -129,7 +129,7 @@ export function usePairWork(revisionId: number): PairWork {
     try {
       const answer = await savePieces(revisionId, lang, blockId, { hash, partner_hash, texts: [...texts], confirm: true });
       const at = readEventClock();
-      pairs.patch((shown) => placeSettled(shown, [target], answer, at));
+      pairs.patch((shown) => placeSettled(shown, "confirm", [target], answer, at));
       ai.patch(() => answer.state);
       return !answer.changed.includes(blockId);
     } catch (error) {
@@ -145,7 +145,7 @@ export function usePairWork(revisionId: number): PairWork {
     try {
       const answer = await settleDrafts(revisionId, lang, "discard", [{ block_id: blockId, hash, partner_hash }]);
       const at = readEventClock();
-      pairs.patch((shown) => placeSettled(shown, [target], answer, at));
+      pairs.patch((shown) => placeSettled(shown, "discard", [target], answer, at));
       ai.patch(() => answer.state);
       const plan = buildDraftPlan(answer.state, lang, blockId);
       if (plan && !answer.changed.includes(blockId)) start(plan);

@@ -153,6 +153,7 @@ export interface RowWork {
   changed: ChangedReason | null; // 알림 — 서버가 건너뛴 것은 다른 탭에서 확인해 이제 초안이 아닌 행에도
   chapterDrafts: number; // 이 행이 장 제목이면 그 장에서 내가 확인할 초안 수
   ask: PairAsk | null;
+  confirmed: readonly DocLang[]; // 이 화면에서 방금 확인한 쪽 — 초안의 자리에 "확인함"을 남겨 글이 다시 흐르지 않게
   canDismiss: boolean; // 문제없음을 누르고 되돌릴 수 있다(서버 can_check) — AI가 꺼져도
   isClosing: boolean; // 이 행의 의심을 닫거나 되돌리는 답을 기다린다
 }
@@ -178,17 +179,22 @@ export interface PairViewInput {
   run: AiRun | null;
   settling: ReadonlySet<string>;
   notices: ReadonlyMap<string, RowNotice>;
+  confirmed?: ReadonlySet<string>; // buildSideKey
   ask: PairAsk | null;
   closing?: ReadonlySet<number>; // 닫거나 되돌리는 답을 기다리는 의심의 id
 }
 
 // 같은 뜻이면 늘 같은 배열 — 행에 넘겨도 답이 올 때마다 다시 그려지지 않는다
 const NO_CLOSING: ReadonlySet<number> = new Set();
+export const NO_CONFIRMED: ReadonlySet<string> = new Set();
 const LANG_SETS: readonly (readonly DocLang[])[] = [[], ["en"], ["ko"], ["en", "ko"]];
 
-function readWritable(state: AiState | null): readonly DocLang[] {
-  const langs = orderLangs((state?.drafts ?? []).map(({ lang }) => lang));
+function pickLangSet(langs: readonly DocLang[]): readonly DocLang[] {
   return LANG_SETS.find((set) => set.join() === langs.join()) ?? langs;
+}
+
+function readWritable(state: AiState | null): readonly DocLang[] {
+  return pickLangSet(orderLangs((state?.drafts ?? []).map(({ lang }) => lang)));
 }
 
 /** 장 제목은 저마다 제 장의 것이다(제목의 chapter가 앞 장이든 저 자신이든) */
@@ -206,17 +212,18 @@ function groupByChapter(rows: readonly PairRow[], writable: readonly DocLang[], 
   return groups;
 }
 
-function buildFailureKey(lang: DocLang | null, blockId: string): string {
+/** 한 문단의 한쪽 — 언어와 표지 */
+function buildSideKey(lang: DocLang | null, blockId: string): string {
   return `${lang ?? ""}:${blockId}`;
 }
 
 /** 화면이 그릴 AI 일 모두 — 서버가 보낸 것(행 · AiState)과 지금 돌리는 것 · 보내는 것에서 */
-export function buildPairView(rows: readonly PairRow[], { state, run, settling, notices, ask, closing = NO_CLOSING }: PairViewInput): PairView {
+export function buildPairView(rows: readonly PairRow[], { state, run, settling, notices, confirmed = NO_CONFIRMED, ask, closing = NO_CLOSING }: PairViewInput): PairView {
   const writable = readWritable(state);
   const chapters = groupByChapter(rows, writable, settling);
   const untranslated = new Map(state?.is_on ? state.drafts.map(({ lang, batches }) => [lang, new Set(batches.flat())]) : []); // AI가 꺼졌으면 만들 것이 없다
   const making = new Set(run?.target.kind === "draft" ? listWorkingBlocks(run) : []);
-  const reasons = new Map((run?.failed ?? []).map(({ lang, block_id: blockId, reason }) => [buildFailureKey(lang, blockId), reason]));
+  const reasons = new Map((run?.failed ?? []).map(({ lang, block_id: blockId, reason }) => [buildSideKey(lang, blockId), reason]));
 
   // 빈 칸은 can_draft를 적을 곳이 없다 — 서버가 번역 안 했다고 센 블록이면 만들 수 있다
   function canMake(row: PairRow, lang: DocLang): boolean {
@@ -238,11 +245,12 @@ export function buildPairView(rows: readonly PairRow[], { state, run, settling, 
     return {
       makeLang,
       makeState: isMaking ? "making" : isBlocked ? "blocked" : "ready",
-      failure: makeLang === null || isMaking ? null : (reasons.get(buildFailureKey(makeLang, blockId)) ?? null),
+      failure: makeLang === null || isMaking ? null : (reasons.get(buildSideKey(makeLang, blockId)) ?? null),
       isSettling: settling.has(blockId),
       changed: readNotice(row),
       chapterDrafts: chapters.get(blockId)?.length ?? 0,
       ask: ask?.blockId === blockId ? ask : null,
+      confirmed: pickLangSet(LANG_ORDER.filter((lang) => confirmed.has(buildSideKey(lang, blockId)) && !row[lang]?.is_draft)),
       canDismiss: state?.can_check === true,
       isClosing: row.suspect !== null && closing.has(row.suspect.id),
     };
@@ -289,6 +297,7 @@ export function replaceRows(rows: readonly PairRow[], answered: readonly PairRow
 /** 화면에 보이는 짝 행과 거기 단 알림 — 글과 알림이 함께 바뀌게 한 자료로 든다 */
 export interface ShownPairs extends PairsResult {
   notices: ReadonlyMap<string, RowNotice>;
+  confirmed: ReadonlySet<string>; // 이 화면에서 확인한 쪽(buildSideKey) — 떠나면 잊는다
   readAt: number; // 이 읽기의 답이 온 때 — 여기서 단 알림의 때
 }
 
@@ -316,15 +325,17 @@ export function placeReread(shown: ShownPairs, read: ShownPairs): ShownPairs {
     else if (reason !== null) notices.set(row.block_id, { reason, at: read.readAt });
     return row;
   });
-  return { ...read, rows, notices };
+  return { ...read, rows, notices, confirmed: shown.confirmed };
 }
 
-/** 확인 · 버리기의 답 — 된 것의 알림은 걷고 건너뛴 것에는 까닭을 단다 */
-export function placeSettled(shown: ShownPairs, targets: readonly DraftTarget[], answer: Pick<SettleDraftsResult, "rows" | "changed">, at: number): ShownPairs {
+/** 확인 · 버리기의 답 — 된 것의 알림은 걷고 건너뛴 것에는 까닭을 단다. 확인한 것은 그 자리에 적어 둔다 */
+export function placeSettled(shown: ShownPairs, action: DraftAction, targets: readonly DraftTarget[], answer: Pick<SettleDraftsResult, "rows" | "changed">, at: number): ShownPairs {
   const notices = new Map(shown.notices);
+  const done = action === "confirm" ? targets.filter(({ block_id: blockId }) => !answer.changed.includes(blockId)) : [];
+  const confirmed = new Set([...shown.confirmed, ...done.map(({ lang, block_id: blockId }) => buildSideKey(lang, blockId))]);
   for (const { block_id: blockId } of targets) notices.delete(blockId);
   for (const [blockId, reason] of explainChanged(targets, answer)) notices.set(blockId, { reason, at });
-  return { ...shown, rows: replaceRows(shown.rows, answer.rows), notices };
+  return { ...shown, rows: replaceRows(shown.rows, answer.rows), notices, confirmed };
 }
 
 /** 새 일을 시작할 때 — 이제 초안이 아니라 다시 누를 것이 없는 행의 알림을 걷는다. 초안의 알림은 사람이 거두거나 그 행의 답이 올 때까지 남는다 */

@@ -43,6 +43,8 @@ export interface AiRun {
   resting: RunBatch[]; // 서버에 자리가 없어 쉬는 묶음
   failed: RunFailure[];
   error: unknown; // 더 보내지 않게 된 까닭 — 함께 보낸 묶음의 답은 마저 받는다
+  startedAt: number | null; // 첫 묶음을 보낸 때와 마지막 답이 온 때(ms) — 남은 때를 어림하는 데만 쓴다. 적는 것은 use-ai-run
+  answeredAt: number | null;
 }
 
 /** blockId를 주면 그 블록 하나만. 그 언어를 쓸 수 없거나 보낼 것이 없으면 null */
@@ -79,6 +81,8 @@ export function createRun({ target, batches, total, left }: AiRunPlan, earlier: 
     resting: [],
     failed: earlier.filter(({ block_id: blockId, lang }) => lang !== readLang(target) || !planned.has(blockId)),
     error: null,
+    startedAt: null,
+    answeredAt: null,
   };
 }
 
@@ -162,6 +166,13 @@ export function stopRun(run: AiRun): AiRun {
 /** 끝낸 블록 수 — 남은 수가 준 만큼. 다른 탭이 더 끝냈어도 total까지 */
 export function countDone(run: AiRun): number {
   return Math.min(run.leftAtStart - run.left, run.total);
+}
+
+/** 남은 초의 어림 — 지금까지 하나에 걸린 때로. 답이 하나도 오지 않았거나 끝났으면 null */
+export function estimateSecondsLeft(run: AiRun): number | null {
+  const done = countDone(run);
+  if (run.status !== "running" || run.startedAt === null || run.answeredAt === null || done === 0 || done >= run.total) return null;
+  return ((run.answeredAt - run.startedAt) / 1000 / done) * (run.total - done);
 }
 
 /** 보낸 묶음이 모두 자리를 기다린다 — 움직이지 않는 까닭을 알릴 때 */

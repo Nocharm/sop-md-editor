@@ -45,7 +45,7 @@ export function startAiRun(
   const runId = genId();
   const abort = new AbortController(); // 함께 보낸 묶음을 한꺼번에 끊는다
   const timers = new Set<ReturnType<typeof setTimeout>>(); // 쉬는 묶음마다 하나
-  let run = createRun(plan, earlier);
+  let run: AiRun = { ...createRun(plan, earlier), startedAt: Date.now() };
 
   function clearTimers(): void {
     timers.forEach((timer) => clearTimeout(timer));
@@ -66,7 +66,7 @@ export function startAiRun(
     send(plan.target, blockIds, runId, abort.signal).then(
       (result) => {
         if (abort.signal.aborted) return; // 멈춘 사이 온 답 — 다시 읽으며 보인다
-        run = acceptAnswer(run, id, result);
+        run = { ...acceptAnswer(run, id, result), answeredAt: Date.now() };
         onAnswer(result);
         pump();
       },
