@@ -4,6 +4,7 @@
 import bisect
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -31,7 +32,7 @@ from app.dialect.link_labels import index_labels, iter_links, rewrite_label_numb
 from app.dialect.numbers import StepNumbers, number_clauses
 from app.dialect.positions import read_visible_text
 from app.pairs.flowcharts import check_flowchart_shape, format_flowchart_names, read_pair_chart
-from app.pairs.links import build_link_fix, find_missing_links, format_link_names
+from app.pairs.links import Link, build_link_fix, find_missing_links, format_link_names
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
 from app.pairs.units import UnitGroups, compare_unit_groups, format_unit_values, read_unit_groups
 from app.pairs.wrong_lang import has_untranslated_row, is_mostly_wrong_lang, is_wrong_lang_text
@@ -228,7 +229,7 @@ def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
     for block_id, block in ours.items():
         partner = theirs.get(block_id)
         if partner is not None:
-            issues.extend(_check_pair(block, partner, mine, is_in_order=block_id not in out_of_order))
+            issues.extend(_check_pair(block, partner, mine, other, is_in_order=block_id not in out_of_order))
     issues.extend(_check_boxes(mine, other))
     return sorted(issues, key=lambda issue: (issue.line, issue.severity != "block", issue.code))
 
@@ -589,7 +590,7 @@ def _find_in_order(values: Sequence[int]) -> set[int]:
     return kept
 
 
-def _check_pair(block: PairBlock, partner: PairBlock, mine: PairSide, *, is_in_order: bool) -> list[Issue]:
+def _check_pair(block: PairBlock, partner: PairBlock, mine: PairSide, other: PairSide, *, is_in_order: bool) -> list[Issue]:
     """같은 표지의 두 블록 — 종류가 다르면 제목 · 표 · 흐름도의 모양은 견주지 않는다(종류가 먼저 맞아야 한다)."""
     line, block_id = block.ref.line_start, block.ref.id
     issues: list[Issue] = []
@@ -613,14 +614,29 @@ def _check_pair(block: PairBlock, partner: PairBlock, mine: PairSide, *, is_in_o
         issues.append(Issue("pair_heading_number", "block", line, args, block_id, (build_number_edit(mine.parsed, block.ref, is_unnumbered=partner.ref.is_unnumbered),)))
     if block.icons != partner.icons:
         issues.append(Issue("pair_icons", "block", line, {"mine": _join(block.icons), "other": _join(partner.icons)}, block_id))
-    if missing := find_missing_links(block.links, partner.links, partner.link_names):
-        start, end = find_block_range(mine.parsed, block.ref)
-        fix = build_link_fix(mine.parsed.source[start:end], start, missing, mine.numbers)
+    missing, fix = _find_link_fix(mine, block, partner)
+    if missing:
         issues.append(Issue("pair_links", "warn", line, {"links": format_link_names(missing)}, block_id, fix))
     if not is_in_order:
         issues.append(Issue("pair_order", "block", line, block_id=block_id))
-    issues.extend(_check_texts(block, partner, mine.lang))
+    unlinked = _read_clause_numbers(mine, fix), _read_clause_numbers(other, _find_link_fix(other, partner, block)[1])
+    issues.extend(_check_texts(block, partner, mine.lang, unlinked))
     return issues
+
+
+def _find_link_fix(side: PairSide, block: PairBlock, partner: PairBlock) -> tuple[list[Link], tuple[TextEdit, ...]]:
+    """이쪽 블록에 없는 링크와, 걸 자리를 찾은 것의 고침."""
+    missing = find_missing_links(block.links, partner.links, partner.link_names)
+    if not missing:
+        return [], ()
+    start, end = find_block_range(side.parsed, block.ref)
+    return missing, build_link_fix(side.parsed.source[start:end], start, missing, side.numbers)
+
+
+def _read_clause_numbers(side: PairSide, fix: Sequence[TextEdit]) -> list[float]:
+    """링크가 될 자리에 글로 적힌 조항 번호의 수 — 다른 언어에서는 링크의 이름표라 세지 않는다. 여기서도 빼야 빠진 링크 하나를 다른 수(pair_numbers)로 또 알리지 않는다."""
+    texts = (side.parsed.source[edit.start : edit.end] for edit in fix)
+    return [number for text in texts if text in side.numbers.values() for number in extract_numbers(text)]
 
 
 def _name_numbering(block: PairBlock) -> str:
@@ -628,8 +644,9 @@ def _name_numbering(block: PairBlock) -> str:
     return "unnumbered" if block.ref.is_unnumbered else "numbered"
 
 
-def _check_texts(block: PairBlock, partner: PairBlock, lang: str) -> list[Issue]:
-    """글 검사(모두 경고) — 짝인 글끼리 견주고, 걸린 것은 코드마다 이슈 하나로 모은다(줄은 걸린 첫 글). 짝이 없는 흐름도 글은 모양 검사가 이미 알린다."""
+def _check_texts(block: PairBlock, partner: PairBlock, lang: str, unlinked: tuple[Sequence[float], Sequence[float]]) -> list[Issue]:
+    """글 검사(모두 경고) — 짝인 글끼리 견주고, 걸린 것은 코드마다 이슈 하나로 모은다(줄은 걸린 첫 글). 짝이 없는 흐름도 글은 모양 검사가 이미 알린다.
+    unlinked는 두 쪽에서 링크가 빠져 글로 남은 조항 번호의 수 — 어긋난 수로 치지 않는다."""
     block_id = block.ref.id
     issues: list[Issue] = []
     pairs = _pair_texts(block, partner)
@@ -637,8 +654,10 @@ def _check_texts(block: PairBlock, partner: PairBlock, lang: str) -> list[Issue]
     differing = [(ours, theirs) for ours, theirs in pairs if ours.text != theirs.text]
     numbers = _gather_gaps((ours.line, *find_unmatched_numbers(ours.numbers, theirs.numbers)) for ours, theirs in differing)
     if numbers is not None:
-        line, mine_left, other_left = numbers
-        issues.append(Issue("pair_numbers", "warn", line, {"mine": _format_numbers(mine_left), "other": _format_numbers(other_left)}, block_id))
+        line, *left = numbers
+        mine_left, other_left = (_subtract(values, known) for values, known in zip(left, unlinked, strict=True))
+        if mine_left or other_left:
+            issues.append(Issue("pair_numbers", "warn", line, {"mine": _format_numbers(mine_left), "other": _format_numbers(other_left)}, block_id))
     # 안 맞는 수가 따로 있어도 단위를 본다 — "1일 1회 30분" ↔ "once a day for 30 hours"
     units = _gather_gaps((ours.line, *compare_unit_groups(ours.units, theirs.units)) for ours, theirs in differing if ours.numbers and theirs.numbers)
     if units is not None:
@@ -677,6 +696,17 @@ def _gather_gaps(gaps: Iterable[tuple[int, Sequence[Value], Sequence[Value]]]) -
     if not found:
         return None
     return found[0][0], [value for _, mine, _ in found for value in mine], [value for _, _, other in found for value in other]
+
+
+def _subtract(values: Sequence[float], known: Sequence[float]) -> list[float]:
+    """values에서 known을 하나씩 뺀 것 — 남은 것의 차례는 그대로."""
+    left, kept = Counter(known), []
+    for value in values:
+        if left[value] > 0:
+            left[value] -= 1
+        else:
+            kept.append(value)
+    return kept
 
 
 def _should_translate(text: _Text) -> bool:

@@ -108,7 +108,7 @@ function BackupRows({ rows, busyName, onDownload }: BackupRowsProps) {
                     </td>
                     <td className={`${CELL} text-right`}>
                       <span className="reveal inline-flex items-center gap-3">
-                        <span className="font-mono text-xs text-ink-3">{file.name}</span>
+                        <span className="hidden font-mono text-xs whitespace-nowrap text-ink-3 xl:inline">{file.name}</span>
                         <Button size="sm" data-testid={`backups-download-${id}`} aria-label={t("admin.backups.download-file", { name: file.name })} aria-busy={busyName === file.name} disabled={busyName !== null} onClick={() => onDownload(file)}>
                           <Icon name="download" className="size-3.5" />
                           {t("admin.backups.download")}

@@ -6,6 +6,7 @@ import type { TagTone } from "@/components/ui/tag";
 import type { AiState } from "./api-ai";
 import type { DocLang } from "./api-documents";
 import type { PairIssue, PairRow } from "./api-pairs";
+import { NO_VALUE } from "./check-model";
 import { dropOtherName } from "./documents-model";
 import { LANG_ORDER } from "./lang-switch-model";
 import { hasDraft, hasOpenSuspect } from "./pairs-model";
@@ -142,7 +143,7 @@ export interface IssueChip {
 function readValues({ code, lang, args }: PairIssue): string | null {
   if (code !== "pair_numbers" && code !== "pair_units") return null;
   const [mine, other] = [String(args.mine ?? ""), String(args.other ?? "")];
-  return (lang === "en" ? [mine, other] : [other, mine]).map((value) => value || "-").join(" ≠ ");
+  return (lang === "en" ? [mine, other] : [other, mine]).map((value) => (value && value !== NO_VALUE ? value : "-")).join(" ≠ ");
 }
 
 /** 무엇이 다른지 갈래마다 칩 하나 — 빈 칸은 칸의 글이 말하고, 모르는 검사(서버가 먼저 올라간 때)는 고른 행의 목록에만 선다 */
