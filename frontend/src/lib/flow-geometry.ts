@@ -153,11 +153,11 @@ export function computeRevealView(view: FlowViewport, pane: PaneSize, box: FlowR
   return { ...view, x: view.x + computeShift(left, left + width, pane.width), y: view.y + computeShift(top, top + height, pane.height) };
 }
 
-/** 고른 상자의 도구가 설 쪽 — 다른 상자를 덮지 않고 칸 안에 다 들어가는 첫 쪽(덮인 상자는 누를 수 없다). 그런 쪽이 없으면 위, 위에 자리가 없으면 아래. 도구는 확대되지 않으니 화면의 px로 잰다 */
-export function findToolsSide(box: FlowRect, others: readonly FlowRect[], view: FlowViewport, pane: PaneSize): FlowSide {
+/** 고른 상자의 도구가 설 쪽 — 다른 상자도 화살표 글도 덮지 않고 칸 안에 다 들어가는 첫 쪽. 없으면 글은 덮어도 상자는 덮지 않는 쪽(덮인 상자는 누를 수 없다), 그것도 없으면 위(자리가 없으면 아래). 도구는
+ * 확대되지 않으니 화면의 px로 잰다 */
+export function findToolsSide(box: FlowRect, others: readonly FlowRect[], labels: readonly FlowRect[], view: FlowViewport, pane: PaneSize): FlowSide {
   const toScreen = ({ x, y, w, h }: FlowRect): FlowRect => ({ x: x * view.zoom + view.x, y: y * view.zoom + view.y, w: w * view.zoom, h: h * view.zoom });
   const { x, y, w, h } = toScreen(box);
-  const walls = others.map(toScreen);
   const [middleX, middleY] = [x + w / 2 - TOOLS_WIDTH / 2, y + h / 2 - TOOLS_HEIGHT / 2];
   const corners: Record<FlowSide, FlowPoint> = {
     top: [middleX, y - TOOLS_OFFSET - TOOLS_HEIGHT],
@@ -165,10 +165,11 @@ export function findToolsSide(box: FlowRect, others: readonly FlowRect[], view: 
     bottom: [middleX, y + h + TOOLS_OFFSET],
     left: [x - TOOLS_OFFSET - TOOLS_WIDTH, middleY],
   };
-  const isFree = (side: FlowSide) => {
+  const isFree = (side: FlowSide, walls: readonly FlowRect[]) => {
     const [left, top] = corners[side];
     if (left < 0 || top < 0 || left + TOOLS_WIDTH > pane.width || top + TOOLS_HEIGHT > pane.height) return false;
     return !walls.some((wall) => left < wall.x + wall.w && wall.x < left + TOOLS_WIDTH && top < wall.y + wall.h && wall.y < top + TOOLS_HEIGHT);
   };
-  return TOOLS_SIDES.find(isFree) ?? (corners.top[1] < 0 ? "bottom" : "top");
+  const [boxes, texts] = [others.map(toScreen), labels.map(toScreen)];
+  return TOOLS_SIDES.find((side) => isFree(side, [...boxes, ...texts])) ?? TOOLS_SIDES.find((side) => isFree(side, boxes)) ?? (corners.top[1] < 0 ? "bottom" : "top");
 }
