@@ -33,6 +33,7 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 | `app/checks/` · `app/templates/` · `app/media/` | `checks.md` · `templates.md` · `media.md` |
 | `app/hr/` · `app/mail/` · `app/backups.py` · `app/batch_runs.py` | `hr.md` · `mail.md` · `backups.md` |
 | `app/equis/` — 문서 번호로 EQUIS의 상태 · 날짜 읽기 | `equis.md` |
+| `app/usage/` — 누가 어떤 기능을 썼는지 세기 · 사용량 대시보드 · 멈춘 문서 | `usage.md` |
 | `app/child_process.py` · 두 자식의 부모와 본체 | `child-process.md` |
 | `alembic/` · `models.py` | `migrations.md` |
 | `tests/` · `scripts/` | `tests.md` |
@@ -41,10 +42,10 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 
 ## 공통 토대
 
-- `app/main.py` — FastAPI 앱(`/api` 아래), lifespan이 Alembic `upgrade head`를 스레드에서 돌리고 고리들을 띄웠다 내릴 때 끊는다(자동 HR 맞추기가 켜졌으면 밤 고리 `run_hr_sync_loop`, EQUIS 조회가 켜졌으면 `run_equis_refresh_loop`, 만들지 않은 Word 들여오기를 지우는 `run_import_cleanup_loop`는 늘), 422 본문은 type · loc · msg만, `GET /api/health`.
+- `app/main.py` — FastAPI 앱(`/api` 아래), lifespan이 Alembic `upgrade head`를 스레드에서 돌리고 고리들을 띄웠다 내릴 때 끊는다(자동 HR 맞추기가 켜졌으면 밤 고리 `run_hr_sync_loop`, EQUIS 조회가 켜졌으면 `run_equis_refresh_loop`, 만들지 않은 Word 들여오기를 지우는 `run_import_cleanup_loop`와 센 사용량을 1분마다 쓰는 `run_usage_loop`는 늘 — 사용량은 내릴 때 한 번 더 쓴다), 422 본문은 type · loc · msg만, `GET /api/health`.
 - `app/settings.py` — 설정이 틀려도 기동은 죽이지 않고 그 기능만 끈다: AI는 `app/ai/llm.py` `read_ai_config`, 메일은 `list_mail_problems`(짧은 코드만, 값은 안 낸다)와 `list_missing_mail_settings`(비어 있는 env **이름**), EQUIS는 `list_equis_problems` · `list_missing_equis_settings`. 새 env는 settings · `.env.example` · compose 세 곳.
 - `app/db.py` — sqlite는 연결마다 `PRAGMA foreign_keys=ON`.
-- `app/auth.py` — dev는 `X-Dev-User`(없으면 `DEV_USER`), keycloak은 RS256 · issuer · `azp == KEYCLOAK_CLIENT_ID`(다른 앱 토큰 거절). 관리자 판정은 `app/sysadmin.py` 한 곳(403 `not_admin`).
+- `app/auth.py` — dev는 `X-Dev-User`(없으면 `DEV_USER`), keycloak은 RS256 · issuer · `azp == KEYCLOAK_CLIENT_ID`(다른 앱 토큰 거절). 관리자 판정은 `app/sysadmin.py` 한 곳(403 `not_admin`). 정한 사람을 `request.state.login_id`에도 적어 둔다(사용량 세기가 답이 나간 뒤 읽는다).
 - `app/directory.py` — `dept_code`로 찾으면 그 부서와 아래 부서 사람까지(재귀 CTE의 UNION이 상위 부서 고리에서도 멈춘다). `app/dev_users.py`의 시드는 dev 모드만, 모두 `source="dev"`.
 - `app/routers/` — `me`(`/api/me` — keycloak + 자동 HR 맞추기면 먼저 `sync_one`, HR이 무엇으로 실패해도 응답은 그대로 — `HrSourceError`는 까닭, 그 밖 예외는 롤백 뒤 클래스 이름만 남긴다). `admin_jobs`는 `backups.md`. `todos`(내 할 일 — 무엇이 할 일인지)와 `admin_overview`(관리 첫 화면 — 칸마다 볼 것이 있는지와 까닭)는 여러 모듈의 사실을 모아 정하는 곳이다: 사실은 그 모듈의 함수에서 읽고 다시 세지 않는다.
 

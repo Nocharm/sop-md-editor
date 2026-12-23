@@ -4,6 +4,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { Sparkline } from "@/components/charts/sparkline";
 import { buttonClass } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { AREA_ICONS, buildAdminHref, type AdminArea } from "@/lib/admin-areas";
@@ -12,6 +13,7 @@ import { describeApiError } from "@/lib/api";
 import { getAdminOverview, type AdminOverview, type AreaState } from "@/lib/api-admin";
 import { describeListTime, formatDateTime } from "@/lib/documents-model";
 import { useT, type Translate } from "@/lib/i18n";
+import { formatChange } from "@/lib/usage-model";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useKstToday } from "@/lib/use-kst-today";
 
@@ -59,6 +61,12 @@ function AreaCard({ area, state, main, note, links }: AreaCardProps) {
   );
 }
 
+/** 직전 7일과 견준 한 줄 — 견줄 기록이 없으면(null) 이 칸이 무엇인지 */
+function describeUsageChange(change: number | null, t: Translate): string {
+  if (change === null) return t("admin.overview.usage.note");
+  return change === 0 ? t("admin.overview.usage.same") : t("admin.overview.usage.change", { change: formatChange(change) });
+}
+
 /** 볼 것이 있는 칸마다 한 문장 */
 function listAttention(overview: AdminOverview, t: Translate): { area: AdminArea; text: string }[] {
   const found: { area: AdminArea; text: string }[] = [];
@@ -98,13 +106,25 @@ export function AdminOverviewPanel() {
   if (error) return <p data-testid="admin-overview-error" className="text-danger">{describeApiError(error, t)}</p>;
   if (isLoading || !data) return <p className="text-ink-3">{t("common.loading")}</p>;
 
-  const { icons, templates, backups, directory, mail, ai, equis } = data;
+  const { usage, icons, templates, backups, directory, mail, ai, equis } = data;
   const when = (at: string | null) => (at ? describeListTime(at, today, t) : t("admin.overview.never"));
   const attention = listAttention(data, t);
   return (
     <div className="flex flex-col gap-4">
       {attention.length > 0 ? <AttentionBox items={attention} /> : null}
       <div data-testid="admin-overview" className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+        <AreaCard
+          area="usage"
+          state={usage.state}
+          main={
+            <span className="flex items-center justify-between gap-3">
+              {t("admin.overview.usage", { people: usage.people })}
+              <Sparkline values={usage.daily} label={t("admin.overview.usage.daily", { values: usage.daily.join(" · ") })} />
+            </span>
+          }
+          note={describeUsageChange(usage.change, t)}
+          links={[{ label: t("admin.overview.usage.open"), href: buildAdminHref("usage") }]}
+        />
         <AreaCard
           area="icons"
           state={icons.state}

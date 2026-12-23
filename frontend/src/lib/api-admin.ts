@@ -277,6 +277,7 @@ export type AreaState = "ok" | "attention" | "off";
 
 export interface AdminOverview {
   at: string;
+  usage: { state: AreaState; people: number; change: number | null; daily: number[] }; // 최근 7일에 쓴 사람 · 직전 7일과의 차이(견줄 기록이 없으면 null) · 최근 14일(오래된 날부터)
   icons: { state: AreaState; provisional: number; official: number };
   templates: { state: AreaState; kinds: { kind: string; version: number }[] };
   backups: { state: AreaState; reason: "failed" | "stale" | "old" | null; last_at: string | null; last_size: number | null };

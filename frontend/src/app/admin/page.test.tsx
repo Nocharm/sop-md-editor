@@ -22,6 +22,7 @@ const ZERO = {
 };
 const OVERVIEW: AdminOverview = {
   at: "2026-12-23T14:40:00+09:00",
+  usage: { state: "ok", people: 12, change: 3, daily: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] },
   icons: { state: "ok", provisional: 0, official: 9 },
   templates: { state: "ok", kinds: [{ kind: "SOP", version: 2 }, { kind: "WI", version: 1 }] },
   backups: { state: "ok", reason: null, last_at: "2025-12-20T06:00:00+09:00", last_size: 18874368 },
@@ -43,6 +44,25 @@ describe("AdminPage — overview", () => {
     expect(readTestId("admin-card-directory")).toContain("Not set up on this server");
     expect(findTestId("admin-open-templates-1").getAttribute("href")).toBe("/admin?area=templates&kind=WI");
     expect(hasTestId("admin-attention")).toBe(false);
+  });
+
+  it("starts with who used the app, and compares only with a week that was counted", async () => {
+    stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/overview": () => json(200, OVERVIEW) });
+    await renderUi(<AdminPage />);
+    expect(findTestId("admin-overview").firstElementChild).toBe(findTestId("admin-card-usage"));
+    expect(readTestId("admin-card-usage")).toContain("People in the last 7 days: 12");
+    expect(readTestId("admin-card-usage")).toContain("+3 against the 7 days before");
+    expect(findTestId("admin-open-usage").getAttribute("href")).toBe("/admin?area=usage");
+  });
+
+  it.each([
+    [null, "Who used the app, when, and which features."],
+    [0, "Same as the 7 days before"],
+    [-2, "-2 against the 7 days before"],
+  ])("says one line about a change of %s", async (change, line) => {
+    stubApi({ "GET /api/me": makeMe(true), "GET /api/admin/overview": () => json(200, { ...OVERVIEW, usage: { ...OVERVIEW.usage, change } }) });
+    await renderUi(<AdminPage />);
+    expect(readTestId("admin-card-usage")).toContain(line);
   });
 
   it("gathers what needs a look at the top, with the reason", async () => {

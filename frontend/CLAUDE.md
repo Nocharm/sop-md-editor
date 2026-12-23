@@ -31,7 +31,7 @@ Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/
 | 검토 화면 · 의견 칸 · 차수 창 | `review.md` |
 | 얼림 · 발행 · 기록 · 판 비교 | `revisions.md` |
 | Word 들여오기 · 대조 · 원본 Word 칸(Word · 출력물 PDF) · 크게 대조 | `word-import.md` |
-| 관리 화면 | `admin.md` |
+| 관리 화면 · 작은 그래프(`components/charts/`) | `admin.md` |
 | 브라우저 스모크 | `smoke.md` |
 
 화면을 더하거나 바꾸면 그 규칙 파일에 **코드만 봐서는 모를 것만** 적는다 — 까닭, 판정이 사는 곳, 같은 커밋에서 함께 움직일 곳. 부품 목록 · testid 목록은 코드에 있다.

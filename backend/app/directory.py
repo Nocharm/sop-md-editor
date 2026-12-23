@@ -13,7 +13,7 @@ async def find_employees(session: AsyncSession, q: str, limit: int, dept_code: s
     """재직자 검색 — login_id · name · korean_name에 대소문자 없이 포함(비우면 전체). dept_code가 있으면 그 부서와 아래 부서 사람만."""
     stmt = select(Employee).where(Employee.active.is_(True))
     if dept_code is not None:
-        stmt = stmt.where(Employee.dept_code.in_(_select_department_tree(dept_code)))
+        stmt = stmt.where(Employee.dept_code.in_(select_department_tree(dept_code)))
     needle = q.strip()
     if needle:
         # autoescape: q의 % _ 를 패턴이 아닌 글자로 취급한다
@@ -25,11 +25,16 @@ async def find_employees(session: AsyncSession, q: str, limit: int, dept_code: s
     return list((await session.scalars(stmt.order_by(Employee.login_id).limit(limit))).all())
 
 
-def _select_department_tree(dept_code: str) -> Select[tuple[str]]:
+def select_department_tree(dept_code: str) -> Select[tuple[str]]:
     """그 부서와 아래 부서의 코드. UNION(ALL이 아니라)이 이미 본 코드를 버려, 상위 부서가 고리를 이뤄도 멈춘다."""
     tree = select(literal(dept_code, String).label("code")).cte("department_tree", recursive=True)
     children = select(Department.dept_code).join(tree, Department.parent_dept_code == tree.c.code)
     return select(tree.union(children).c.code)
+
+
+def select_department_people(dept_code: str) -> Select[tuple[str]]:
+    """그 부서와 아래 부서 사람들의 로그인 id — 떠난 사람도."""
+    return select(Employee.login_id).where(Employee.dept_code.in_(select_department_tree(dept_code)))
 
 
 async def load_employees(session: AsyncSession, login_ids: Collection[str]) -> dict[str, Employee]:

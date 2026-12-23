@@ -33,6 +33,7 @@ export type IconName =
   | "database"
   | "translate" // 자동 번역 · 제안된 번역
   | "compare"
+  | "chart"
   | "word"
   | "pdf"
   | "template"
@@ -88,6 +89,7 @@ const PATHS: Record<IconName, string> = {
   database: "M8 6c2.9 0 5-.9 5-2s-2.1-2-5-2-5 .9-5 2 2.1 2 5 2zM3 4v8c0 1.1 2.1 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.1 2 5 2s5-.9 5-2",
   translate: "M2 3.75h6.5M5.25 2.25v1.5M7 3.75c-.6 2.6-2.3 4.4-4.75 5.4M3.6 5.9c.8 1.5 2 2.5 3.6 3.1M8.25 13.75l2.75-7 2.75 7M9.2 11.5h3.6",
   compare: "M2 3.25h5v9.5H2zM9 3.25h5v9.5H9z",
+  chart: "M2.25 13.75h11.5M4.25 10.75V8.5M8 10.75v-8M11.75 10.75V5.75",
   word: "M4 1.75h5.5L12.25 4.5v9.75H4zM5.75 7.5l1 4 1.25-3 1.25 3 1-4",
   pdf: "M4 1.75h5.5L12.25 4.5v9.75H4zM9.25 1.75V4.75h3M6 11.5v-4h1.1a1.2 1.2 0 0 1 0 2.4H6",
   template: "M2.5 2.75h11v2.5h-11zM2.5 7.75h4.5v5.5H2.5zM9.5 7.75h4v5.5h-4z",

@@ -22,12 +22,20 @@ from app.settings import settings
 from app.sysadmin import require_sysadmin
 from app.templates.router import DocKindOut
 from app.templates.service import list_kinds
+from app.usage.stats import read_week
 
 router = APIRouter(prefix="/api/admin", tags=["admin-overview"])
 
 AreaState = Literal["ok", "attention", "off"]  # off — 이 서버에서 켜지 않은 것(설정이 없다)
 MAIL_DAYS = 7
 BACKUP_IS_OLD_AFTER = timedelta(hours=30)  # 하루 한 번 뜨는 것이라 하루 반나절이 지나면 한 번을 거른 것이다
+
+
+class UsageAreaOut(BaseModel):
+    state: AreaState = "ok"
+    people: int  # 최근 7일에 쓴 사람
+    change: int | None  # 그 앞 7일과의 차이 — 견줄 기록이 없으면 null
+    daily: list[int]  # 최근 14일 동안 날마다 쓴 사람, 오래된 날부터
 
 
 class IconsAreaOut(BaseModel):
@@ -79,6 +87,7 @@ class EquisAreaOut(BaseModel):
 
 class AdminOverviewOut(BaseModel):
     at: datetime
+    usage: UsageAreaOut
     icons: IconsAreaOut
     templates: TemplatesAreaOut
     backups: BackupsAreaOut
@@ -92,6 +101,7 @@ class AdminOverviewOut(BaseModel):
 async def get_overview(login_id: str = Depends(require_sysadmin), session: AsyncSession = Depends(get_session)) -> AdminOverviewOut:
     return AdminOverviewOut(
         at=clock.now(),
+        usage=await _read_usage(session),
         icons=await _read_icons(session),
         templates=TemplatesAreaOut(kinds=[DocKindOut(kind=kind, version=version) for kind, version in await list_kinds(session)]),
         backups=await _read_backups(session),
@@ -100,6 +110,11 @@ async def get_overview(login_id: str = Depends(require_sysadmin), session: Async
         ai=await _read_ai(login_id),
         equis=await _read_equis(session),
     )
+
+
+async def _read_usage(session: AsyncSession) -> UsageAreaOut:
+    week = await read_week(session)
+    return UsageAreaOut(people=week.people, change=week.change, daily=week.daily)
 
 
 async def _read_icons(session: AsyncSession) -> IconsAreaOut:
