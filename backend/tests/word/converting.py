@@ -52,9 +52,9 @@ def get_source(draft: ImportDraft, lang: str = "") -> str:
 
 
 def read_body(draft: ImportDraft, lang: str = "") -> str:
-    """문서 머리를 뺀 원문 — 블록 표지는 뗀다."""
+    """문서 머리를 뺀 원문 — 블록 표지는 떼고, 번호 없음 표시만 " {.no-number}"로 남긴다."""
     body = get_source(draft, lang).split("---\n", 2)[2]
-    return re.sub(r"(?m)^ *\{#b-\w+\}\n| \{#b-\w+\}$", "", body).strip("\n")
+    return re.sub(r"(?m)^ *\{#b-\w+\}\n| \{#b-\w+( \.no-number)?\}$", lambda found: " {.no-number}" if found[1] else "", body).strip("\n")
 
 
 def read_pairs(draft: ImportDraft) -> list[tuple[str, str]]:

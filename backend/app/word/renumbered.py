@@ -14,6 +14,7 @@ from app.word.pairing import read_block_plain
 from app.word.text import Finding
 
 MAX_SAMPLES = 5  # 꼴이 바뀐 번호의 보기로 싣는 수
+NO_NUMBER = "—"  # 번호 없음 제목 아래라 번호를 잃은 조항 — "5.1.1 → —"
 _LOOK_RE = re.compile(r"\d+|[①-⑳]|[A-Z](?![a-z])")
 
 
@@ -27,21 +28,22 @@ class _Run:
 
 
 def list_renumbered_clauses(items: Iterable[tuple[str, Block]], shown: Mapping[str, str]) -> list[tuple[str, Finding]]:
-    """번호가 달라진 조항 — (뭉치의 첫 조항, 까닭). 한 곳에서 밀린 것은 한 줄이다: 앞 조항이 달라져 잇달아 밀린 조항도, 위 조항의 번호만 바뀌어 따라 달라진 조항도 그 줄에 센다."""
+    """번호가 달라지거나 없어진 조항 — (뭉치의 첫 조항, 까닭). 한 곳에서 밀린 것은 한 줄이다: 앞 조항이 달라져 잇달아 밀린 조항도, 위 조항의 번호만 바뀌어 따라 달라진 조항도 그 줄에
+    센다."""
     runs: list[_Run] = []
     owners: dict[tuple[int, ...], tuple[str, _Run | None]] = {}  # Word의 번호 → (앱이 센 번호, 그 조항이 든 뭉치)
     before: dict[tuple[int, ...], _Run | None] = {}  # 위 조항의 Word 번호 → 그 아래에서 바로 앞 조항이 연 뭉치
     for block_id, block in items:
-        if not block.parts or block_id not in shown:
+        if not block.parts:
             continue
-        parent, own = block.parts[:-1], shown[block_id].removesuffix(".")
+        parent, own = block.parts[:-1], shown.get(block_id, "").removesuffix(".")
         parent_shown, parent_run = owners.get(parent, ("", None))
         run = None
         if own != format_parts(block.parts):
-            follows = parent_run is not None and own == f"{parent_shown}.{block.parts[-1]}"
+            follows = parent_run is not None and own == (f"{parent_shown}.{block.parts[-1]}" if parent_shown else "")
             run = parent_run if follows else before.get(parent)
             if run is None:
-                run = _Run(block_id, f"{format_parts(block.parts)} → {own}")
+                run = _Run(block_id, f"{format_parts(block.parts)} → {own or NO_NUMBER}")
                 runs.append(run)
             run.count += 1
         owners[block.parts] = (own, run)

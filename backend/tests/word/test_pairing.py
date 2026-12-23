@@ -534,7 +534,7 @@ This procedure describes how to use the balance.
 Lift it in pairs.
 """)
 
-    assert read_pairs(draft)[2:] == [("2 부록 A. 정리 방법", ""), ("작업대를 비운다.", ""), ("3 부록 B. 드는 방법", "2 Appendix B. How to lift"), ("두 사람이 함께 든다.", "Lift it in pairs.")]
+    assert read_pairs(draft)[2:] == [("부록 A. 정리 방법", ""), ("작업대를 비운다.", ""), ("부록 B. 드는 방법", "Appendix B. How to lift"), ("두 사람이 함께 든다.", "Lift it in pairs.")]
     assert [(text, count) for _, text, count in list_checks(draft)] == [("부록 A. 정리 방법", 2)]
 
 

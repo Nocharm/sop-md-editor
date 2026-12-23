@@ -106,7 +106,7 @@ FRM-00074 Logbook {#b-0021}
 
 # 부록 (Appendices) {#b-0038}
 
-# Appendix 1. 장비 사양 {#b-0039}
+# Appendix 1. 장비 사양 {#b-0039 .no-number}
 
 {#b-0040}
 | 사양   | 값       |

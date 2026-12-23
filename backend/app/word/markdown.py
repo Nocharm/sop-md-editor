@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import unquote
 
-from app.dialect import DocTree, GridCell, TableGrid, build_doc_tree, check_dialect, format_table, parse_document, validate_grid
+from app.dialect import DocTree, GridCell, TableGrid, build_doc_tree, check_dialect, format_marker, format_table, parse_document, validate_grid
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.mermaid import format_flowchart
 from app.dialect.numbers import StepNumbers, number_clauses
@@ -46,7 +46,7 @@ class Written:
     tree: DocTree  # source를 되읽은 나무 — 누락 대조가 이것을 본다
     findings: tuple[tuple[str, Finding], ...]  # (블록 표지, 까닭) — 되읽어 다른 블록 · 병합을 옮기지 못한 표
     numbers: Mapping[str, str]  # 표지 → 원문에 적지 않은 Word의 조항 번호("5.3.4")
-    shown: Mapping[str, str]  # 표지 → 화면에 붙는 번호 — 조항이 이어지는 것은 센 번호("5.3.3"), 그 밖의 번호 목록은 원문의 표시("2.")
+    shown: Mapping[str, str]  # 표지 → 화면에 붙는 번호 — 조항이 이어지는 것은 센 번호("5.3.3"), 그 밖의 번호 목록은 원문의 표시("2."). 번호 없음 제목과 그 아래의 제목은 없다
 
 
 @dataclass(frozen=True)
@@ -322,10 +322,10 @@ class _SourceWriter:
             self._lines.extend([f"{lead}:::why"])
         rest = lead if not is_item else " " * self._stack[-1].indent
         if kind in ("table", "flowchart"):
-            self._lines.append(f"{lead}{{#{block_id}}}")
+            self._lines.append(lead + format_marker(block_id))
             self._lines.extend(lead + line for line in lines)
         else:
-            self._lines.append(f"{lead}{lines[0]} {{#{block_id}}}")
+            self._lines.append(f"{lead}{lines[0]} {format_marker(block_id, is_unnumbered=block.is_unnumbered)}")
             self._lines.extend(rest + line for line in lines[1:])
         if closes_why:
             self._lines.append(f"{lead}:::")

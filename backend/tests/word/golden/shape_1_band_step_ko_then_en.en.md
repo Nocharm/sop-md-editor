@@ -106,7 +106,7 @@ Table 1. Installation conditions {#b-0030}
 
 # Appendices {#b-0038}
 
-# Appendix 1. Equipment specification {#b-0039}
+# Appendix 1. Equipment specification {#b-0039 .no-number}
 
 {#b-0040}
 | Specification | Value    |

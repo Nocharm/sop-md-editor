@@ -160,14 +160,15 @@ def build_sop() -> bytes:
 
 
 def build_wi() -> bytes:
-    """국문 WI 하나 — Chapter 1 표 · 줄 글자 A · A-1 · B(A-1은 둘째 단 목록이 된다), 같은 모르는 아이콘."""
+    """국문 WI 하나 — 번호 없는 부분 제목 Instruction · Chapter 1 표 · 줄 글자 A · A-1 · B(A-1은 둘째 단 목록이 된다), 같은 모르는 아이콘."""
     _reset_picture_ids()
     chapter = table(
         2, row(cell("Chapter 1. 준비", span=2)), row(cell("Key Point", span=2)), row(cell("장갑을 낀다.", span=2)),
         row("A", cell(para(icon("icon_unknown.png"), " 수평을 맞춘다.") + f.p("기포를 본다."))), row("A-1", "움직이지 않으면 관리자에게 알린다."), row("B", "문을 닫는다."),
     )
     header = f.p(f"Work Instruction {WI_NO} Ver. 2.0")
-    return _build(f.p(f"{WI_NO} 합성 저울 설치") + chapter, {"icon_unknown.png": ICON}, headers=[header])
+    part = table(1, row("Instruction")) + f.p("")
+    return _build(f.p(f"{WI_NO} 합성 저울 설치") + part + chapter, {"icon_unknown.png": ICON}, headers=[header])
 
 
 def build_old_doc() -> bytes:
