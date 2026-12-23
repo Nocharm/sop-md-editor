@@ -84,7 +84,7 @@ export function EditorSide({
 }: EditorSideProps) {
   const t = useT();
   const { showTab, cards, compose } = side;
-  const tab = side.tab === "original" && !imported ? "preview" : side.tab;
+  const tab = side.tab === "original" && !imported?.has_file ? "preview" : side.tab;
   const { draft, isBusy: isPosting, error: postError } = compose;
   const [postedId, setPostedId] = useState<number | null>(null); // 방금 남긴 의견 — 쓰기 칸이 사라진 자리의 포커스를 그 카드로
   const isThreads = tab === "threads";
@@ -154,6 +154,7 @@ export function EditorSide({
           </button>
           {imported ? (
             <OriginalTabs
+              hasFile={imported.has_file}
               original={original}
               isActive={isOriginal}
               onPick={(kind) => {
@@ -239,25 +240,19 @@ export function EditorSide({
             onRequest={review.sendRequest}
           />
         </div>
-        {imported ? (
+        {imported?.has_file ? (
           <div className={`min-h-0 min-w-0 ${isOriginal ? "" : "invisible"} ${isComparing ? "order-first" : ""}`}>
-            {imported.has_file ? (
-              <OriginalSide
-                key={imported.import_id}
-                importId={imported.import_id}
-                original={original}
-                lang={lang}
-                isActive={isShown && isOriginal}
-                cursorBlockId={cursorBlockId}
-                readBlocks={preview.readBlocks}
-                onSelectLine={onSelectLine}
-                beside={isComparing ? previewRoot : null}
-              />
-            ) : (
-              <p data-testid="original-gone" className="text-sm text-ink-3">
-                {t("rule.import_file_gone")}
-              </p>
-            )}
+            <OriginalSide
+              key={imported.import_id}
+              importId={imported.import_id}
+              original={original}
+              lang={lang}
+              isActive={isShown && isOriginal}
+              cursorBlockId={cursorBlockId}
+              readBlocks={preview.readBlocks}
+              onSelectLine={onSelectLine}
+              beside={isComparing ? previewRoot : null}
+            />
           </div>
         ) : null}
       </div>
