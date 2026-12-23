@@ -1,4 +1,4 @@
-// Mail 탭 시험 — 켜짐 · 꺼짐(빠진 env · 설정 문제 · 단추 꺼짐), 표의 이름 · 색 · 다시 보내기 단추, 시험 메일이 sent가 될 때까지 다시 읽기, 다시 보내기, 서버 거절 문구.
+// 메일 칸 시험 — 켜짐 · 꺼짐(빠진 env · 설정 문제 · 단추 꺼짐), 최근 7일의 수, 줄마다의 사람 · 문서 · 결과 칩과 까닭, 시험 메일이 sent가 될 때까지 다시 읽기, 다시 보내기, 서버 거절 문구.
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,6 +61,57 @@ describe("MailTab", () => {
     expect(findTestId<HTMLButtonElement>("mail-test-run").disabled).toBe(true);
     expect(findTestId<HTMLButtonElement>("mail-retry-3").disabled).toBe(true);
     expect(readTestId("mail-row-3")).toContain("not_configured"); // the reason is shown as the server wrote it
+  });
+
+  it("shows the week in numbers and bars, and red only when something failed", async () => {
+    const week = { sent: 12, failed: 0, daily: [1, 2, 0, 3, 2, 0, 4], last_sent_at: "2025-12-22T22:53:00+09:00" };
+    const answers = [makeList({ week }), makeList({ week: { ...week, failed: 2 } })];
+    stubApi({ [LIST]: () => json(200, answers.shift()), "POST /api/admin/mail/test": () => json(202, { id: 1, state: "queued" }) });
+    await renderUi(<MailTab />);
+    expect([readTestId("mail-week"), readTestId("mail-failed"), findTestId("mail-last").title]).toEqual(["12 mails", "0", "2025-12-22 22:53"]);
+    expect(findTestId("admin-mail").querySelector("[role=img]")?.getAttribute("aria-label")).toBe("Mails sent each day for 7 days: 1 · 2 · 0 · 3 · 2 · 0 · 4");
+    expect(findTestId("mail-failed").className).not.toContain("text-danger");
+    await clickTestId("mail-test-run"); // 다시 읽는다
+    expect([readTestId("mail-failed"), findTestId("mail-failed").className]).toEqual(["2", "text-danger"]);
+  });
+
+  it("names the person and leads to the document; without one it says what the subject says", async () => {
+    const to = { login_id: "qa.member", name: "QA Member", korean_name: "품질담당", department: "QA Team 1", korean_dept: "품질보증1팀" };
+    stubApi({
+      [LIST]: () =>
+        json(200, makeList({ mails: [makeRow(4, { to, document: { id: 41, doc_no: "SOP-IMP-0101", title: "합성 탱크 운전" } }), makeRow(3, { about: "번호 없는 문서" }), makeRow(2, { kind: "test", about: "[SOP MD Editor] Mail test" }), makeRow(1, { kind: "brand_new" })] })),
+    });
+    await renderUi(<MailTab />);
+    expect(readTestId("mail-row-4")).toContain("Review requestQA MemberQA Team 1합성 탱크 운전SOP-IMP-0101Sent");
+    expect(findTestId("mail-document-4").getAttribute("href")).toBe("/documents/41");
+    expect(readTestId("mail-row-3")).toContain("qa.member번호 없는 문서");
+    expect(readTestId("mail-row-2")).toContain("qa.member-Sent"); // 시험 메일은 문서 이야기가 아니다
+    expect(readTestId("mail-row-1")).toContain("brand_new");
+  });
+
+  it("tells a first try from a later one, and gives the reason in words where it has them", async () => {
+    const rows = [
+      makeRow(5, { state: "queued", attempts: 2, last_error: "SMTPConnectError" }),
+      makeRow(4, { state: "failed", attempts: 5, last_error: "SMTPRecipientsRefused 550" }),
+      makeRow(3, { state: "skipped", attempts: 0, last_error: "mail_off" }),
+      makeRow(2, { state: "sent" }),
+    ];
+    stubApi({ [LIST]: () => json(200, makeList({ mails: rows })) });
+    await renderUi(<MailTab />);
+    const readResult = (id: number) => [...findTestId(`mail-row-${id}`).children][3];
+    expect([5, 4, 3, 2].map((id) => [readResult(id).textContent, readResult(id).querySelector<HTMLElement>("[data-tone]")?.dataset.tone])).toEqual([
+      ["Trying again 2/5SMTPConnectError", "warn"],
+      ["FailedSMTPRecipientsRefused 550", "bad"],
+      ["Not sentMail was off.", "off"],
+      ["Sent", "ok"],
+    ]);
+  });
+
+  it("does not wait for a line that nobody will send while mail is off", async () => {
+    const fetchMock = stubApi({ [LIST]: () => json(200, makeList({ configured: false, missing: ["SMTP_HOST"], mails: [makeRow(1, { state: "queued", attempts: 0 })] })) });
+    await renderUi(<MailTab />);
+    await advance(9000);
+    expect([listCalls(fetchMock).length, hasTestId("mail-waiting")]).toEqual([1, false]);
   });
 
   it("shows the empty state", async () => {
