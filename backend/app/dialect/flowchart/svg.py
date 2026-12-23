@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from html import escape
 
-from app.dialect.flowchart.draw import DrawnBox, FlowDrawing, FlowLine
+from app.dialect.flowchart.draw import DrawnBox, FlowDrawing, FlowLine, get_corner_radius
 
 FONT_FAMILIES = "Pretendard, NanumGothic, Noto Sans KR"
 SCALE = 1.4  # 화면 px / 그림 pt — 본문 14px ↔ PDF 10pt와 같은 비
@@ -39,9 +39,12 @@ def render_svg(drawing: FlowDrawing, marks: FlowMarks | None = None) -> str:
         head_class = f' class="md-flow-head{mark}"' if mark else ""
         out.append(f'<path class="{line_class}" fill="none" stroke="currentColor" d="M{_join(a.points)}"/><path{head_class} d="M{_join(a.head)}Z"/>')
     for b in d.boxes:
-        out.append(f'<g class="md-flow-box{_find_mark_class(box_marks.get(b.id))}" data-box-id="{escape(b.id)}">')
+        target = f' data-ref="{escape(b.link)}"' if b.link else ""  # 문서 안 링크(S13) — 화면이 이 상자를 누르면 그 블록으로 간다
+        out.append(f'<g class="md-flow-box{_find_mark_class(box_marks.get(b.id))}" data-box-id="{escape(b.id)}"{target}>')
         out.append(_write_shape(b))
         out.extend(_write_text(t, ' text-anchor="middle"') for t in b.lines)
+        if b.mark:
+            out.append(f'<path class="md-flow-link" fill="none" stroke="currentColor" d="M{"M".join(_join(line) for line in b.mark)}"/>')
         out.append("</g>")
     for n, a in enumerate(d.arrows):
         if label := a.label:
@@ -72,7 +75,7 @@ def _write_shape(box: DrawnBox) -> str:
     if box.kind == "decision":
         points = [(x + w / 2, y), (x + w, y + h / 2), (x + w / 2, y + h), (x, y + h / 2)]
         return f'<path fill="#fff" stroke="currentColor" d="M{_join(points)}Z"/>'
-    radius = min(h / 2, 14) if box.kind == "terminal" else 0
+    radius = get_corner_radius(h) if box.kind == "terminal" else 0
     return f'<rect fill="#fff" stroke="currentColor" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="{radius:g}"/>'
 
 

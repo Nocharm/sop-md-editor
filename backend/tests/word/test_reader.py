@@ -110,7 +110,7 @@ def test_hyperlinks_keep_the_outside_address_only_for_outside_links() -> None:
 
     runs = first(read_word(data).body).runs
 
-    assert runs == (Run("site", href="https://example.test/page?a=1"), Run(" 뒤안쪽"))  # 안쪽 책갈피 링크는 주소가 없어 앞 글과 합쳐진다
+    assert runs == (Run("site", href="https://example.test/page?a=1"), Run(" 뒤"), Run("안쪽", href="#top"))  # 안쪽 링크는 책갈피 이름으로 — 바깥 주소와 섞이지 않는다
 
 
 def test_hidden_text_is_kept_with_a_mark_and_counted() -> None:

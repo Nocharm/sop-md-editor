@@ -9,6 +9,7 @@ from markdown_it.token import Token
 from app.dialect.flowchart.fence import FenceLines
 from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.labels import get_container_label
+from app.dialect.link_labels import LinkTargets, index_labels, read_link_target
 from app.dialect.numbers import NumberedLine, StepNumbers, index_numbers
 from app.dialect.tables import BR_RE, is_headless
 from app.dialect.types import DocTree, ParsedDocument, TableGrid
@@ -21,12 +22,14 @@ FLOWCHART_LANG = "mermaid"
 Node = dict[str, Any]
 
 
-def build_doc_tree(parsed: ParsedDocument, *, steps: StepNumbers | None) -> DocTree:
-    """steps는 그 판의 규칙(RuleSet.numbering_steps) — 기본값이 없어 부르는 곳마다 정한다. None이면 번호를 달지 않는다: 글과 모양만 읽는 곳이 쓰고, 그런 나무는 그리지 못한다."""
+def build_doc_tree(parsed: ParsedDocument, *, steps: StepNumbers | None, follows_links: bool = True) -> DocTree:
+    """steps는 그 판의 규칙(RuleSet.numbering_steps) — 기본값이 없어 부르는 곳마다 정한다. None이면 번호를 달지 않는다: 글과 모양만 읽는 곳이 쓰고, 그런 나무는 그리지 못한다.
+    follows_links가 아니면 문서 안 링크의 이름표를 원문에 적힌 글 그대로 읽는다 — Word의 글과 견줄 때만 쓴다."""
     meta = dict(parsed.front_matter)
     lang = meta.get("lang", "")
     numbers = index_numbers(parsed.tokens, steps=steps) if steps is not None else {}
-    blocks = _TreeReader(parsed.tokens, lang, numbers).read_blocks(None)
+    links = LinkTargets({block.id for block in parsed.blocks if block.id is not None}, index_labels(numbers.values()))
+    blocks = _TreeReader(parsed.tokens, lang, numbers, links if follows_links else None).read_blocks(None)
     section = 0
     for block in blocks:  # 맨 위 블록마다 든 절의 깊이 — 화면과 PDF의 들여쓰기가 이것 하나를 쓴다(S12)
         section = block["level"] if block["t"] == "heading" else section
@@ -56,8 +59,8 @@ def read_fence_lines(token: Token) -> FenceLines:
 
 
 def read_block_node(parsed: ParsedDocument, index: int) -> Node | None:
-    """parsed.tokens[index]에서 시작하는 블록 하나의 노드 — 번호 · 깊이만 빼고 build_doc_tree의 그 노드와 같다(검토 의견은 긴 문서에서 몇 블록만 본다)."""
-    reader = _TreeReader(parsed.tokens, parsed.front_matter.get("lang", ""), {})
+    """parsed.tokens[index]에서 시작하는 블록 하나의 노드 — 번호 · 깊이와 문서 안 링크의 번호만 빼고 build_doc_tree의 그 노드와 같다(검토 의견은 긴 문서에서 몇 블록만 본다)."""
+    reader = _TreeReader(parsed.tokens, parsed.front_matter.get("lang", ""), {}, None)
     reader.pos = index
     return reader.read_block(parsed.tokens[index])
 
@@ -73,11 +76,12 @@ def is_figure(children: Sequence[Token]) -> bool:
 
 
 class _TreeReader:
-    def __init__(self, tokens: Sequence[Token], lang: str, numbers: Mapping[int, NumberedLine]) -> None:
+    def __init__(self, tokens: Sequence[Token], lang: str, numbers: Mapping[int, NumberedLine], links: LinkTargets | None) -> None:
         self.tokens = tokens
         self.pos = 0
         self.lang = lang
         self.numbers = numbers  # 여는 토큰의 자리 → 번호
+        self.links = links  # None이면 이름표를 원문에 적힌 그대로 둔다
 
     def read_blocks(self, close: str | None) -> list[Node]:
         blocks: list[Node] = []
@@ -103,14 +107,14 @@ class _TreeReader:
             number = self.numbers.get(self.pos)
             self.pos += 3
             if kind == "heading_open":
-                nodes = _read_inlines(inline.children)
+                nodes = read_inlines(inline.children, self.links)
                 heading: Node = {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": nodes}
                 if number is not None:  # 목록 · 인용 · 상자 안의 제목과 번호 없음 제목에는 없다
                     heading["number"] = number.label
                 if _is_sentence_title(_read_plain_text(nodes)):
                     heading["sentence"] = True  # 있을 때만 — 그리개가 보통 굵기로 그린다(D54). 목차 · 번호 · 짝 검사는 지금처럼 제목으로 본다
                 return _mark_draft(heading, token)
-            return _mark_draft(_read_paragraph(inline.children or [], line, block_id), token)
+            return _mark_draft(_read_paragraph(inline.children or [], line, block_id, self.links), token)
         if kind in ("bullet_list_open", "ordered_list_open"):
             return self.read_list(token, line)
         if kind == "blockquote_open":
@@ -173,7 +177,7 @@ class _TreeReader:
             elif part.type in ("th_open", "td_open"):
                 cell = grid.rows[r][c]
                 if not cell.covered:
-                    inlines = _read_inlines(self.tokens[self.pos + 1].children, in_cell=True)
+                    inlines = read_inlines(self.tokens[self.pos + 1].children, self.links, in_cell=True)
                     cells.append({"c": inlines, "cs": cell.colspan, "rs": cell.rowspan})
                 c += 1
             self.pos += 1
@@ -221,19 +225,24 @@ def _read_flowchart(token: Token, line: int, block_id: object) -> Node:
         node["w"], node["h"] = drawing.w, drawing.h
     if chart is not None:
         node["boxes"] = [{"id": box.id, "kind": box.kind, "text": box.text, "line": first + box.line} for box in chart.boxes]
+        for at, box in enumerate(chart.boxes):
+            if box.link is not None and drawing is not None:  # 그림은 통째로 한 장이라, PDF는 이 자리에 눌리는 칸을 얹는다
+                drawn = drawing.boxes[at]
+                node["boxes"][at] |= {"ref": box.link, "x": drawn.x, "y": drawn.y, "w": drawn.w, "h": drawn.h}
         node["arrows"] = [{"source": arrow.source, "target": arrow.target, "text": arrow.text, "line": first + arrow.line} for arrow in chart.arrows]
     return node
 
 
-def _read_paragraph(children: list[Token], line: int, block_id: object) -> Node:
+def _read_paragraph(children: list[Token], line: int, block_id: object, links: LinkTargets | None) -> Node:
     if is_figure(children):
         image = children[0]
         asset = read_asset_id(image.attrs.get("src"))
-        return {"t": "figure", "line": line, "id": block_id, "asset": asset, "c": _read_inlines(image.children)}
-    return {"t": "para", "line": line, "id": block_id, "c": _read_inlines(children)}
+        return {"t": "figure", "line": line, "id": block_id, "asset": asset, "c": read_inlines(image.children, links)}
+    return {"t": "para", "line": line, "id": block_id, "c": read_inlines(children, links)}
 
 
-def _read_inlines(children: Sequence[Token] | None, *, in_cell: bool = False) -> list[Node]:
+def read_inlines(children: Sequence[Token] | None, links: LinkTargets | None, *, in_cell: bool = False) -> list[Node]:
+    """인라인 토큰 → 노드. 문서 안 링크(ref)의 이름표는 links가 있으면 가리킨 곳의 지금 번호로 읽는다."""
     root: list[Node] = []
     stack = [root]
     for token in children or []:
@@ -260,10 +269,14 @@ def _read_inlines(children: Sequence[Token] | None, *, in_cell: bool = False) ->
             if kind == "link_open":
                 href = token.attrs.get("href")
                 node["href"] = href if isinstance(href, str) and SAFE_HREF_RE.match(href) else None
+                if (target := read_link_target(href)) is not None:
+                    node["ref"] = target
             out.append(node)
             stack.append(node["c"])
         elif kind.endswith("_close") and len(stack) > 1:
             stack.pop()
+            if links is not None and "ref" in stack[-1][-1]:  # 방금 닫은 것 — 이름표를 다 읽은 뒤라야 번호를 안다
+                links.settle(stack[-1][-1])
     return root
 
 

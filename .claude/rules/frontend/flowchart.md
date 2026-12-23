@@ -32,6 +32,8 @@ paths:
 - 꼴은 `@layer xyflow`(차례는 `globals.css` 맨 위). testid `flow-box-<id>`(`data-kind` · `data-row` · `data-col` · `data-picked`) · `flow-line-<graph.arrows 자리>` · `flow-drop-mark`. 오른쪽 `flow-inspector.tsx`(300px, 이 칸만으로 다 그릴 수 있다) — 고른 상자 `flow-box-kind-<kind>` · `flow-box-text` · 나가는 화살표 `flow-arrow-<i>`(그 상자에서 몇째, 0부터 — `flow-arrow-<text | target | insert | delete>-<i>`) · `flow-next-box` · `flow-connect-target` + `flow-connect` · `flow-box-delete`, 안 골랐으면 `flow-box-list`(`-<id>`) · `flow-direction`.
 - 훅: `use-undo-keys.ts`(창 안 Ctrl+Z — 글 칸에 친 글이 있으면 그 칸에 맡긴다) · `use-mount-focus.ts`(창이 열린 뒤 첫 포커스) · `use-flow-reveal.ts`(고른 상자를 보이는 곳으로). 시험에서는 그림 칸을 `src/test-utils/flow-canvas-stub.tsx`로 바꾸고(`vi.mock`), 진짜 React Flow는 `flow-canvas.test.tsx`만 쓴다.
 
+- **상자의 링크(S13)** — 상자 곁의 도구 `flow-tool-link`와 오른쪽 칸 `flow-box-link`(어디로 가는지) · `flow-box-link-remove`. 고르는 창은 원문과 같은 `link-picker.tsx`를 창 안에 연다 — 열린 동안 `use-undo-keys`는 쉰다(찾기 칸의 Ctrl+Z가 그림을 되돌리지 않게). 갈 수 있는 곳 `places`와 저장을 시키는 `onListPlaces`는 편집 화면이 준다. 상자의 작은 화살표 `mark`는 서버가 준 선 그대로 그린다.
+
 ## 창을 여는 길 셋
 
 - 넣기 메뉴 `insert-flowchart` · 줄 첫머리 `/flowchart`(둘은 커서가 흐름도 안이면 그것을, 아니면 새 흐름도) · 미리보기의 흐름도 두 번 누름(`preview-pane` `onOpenFlowchart` — 읽기 전용이면 null이라 여느 글처럼 낱말을 고른다. 의견을 남길 수 있을 때는 첫 누름이 상자나 흐름도 전체를 고르고 원문으로는 가지 않으며, 둘째 누름에 고르기를 거두고 연다).
@@ -41,7 +43,7 @@ paths:
 
 ## 그리던 흐름도 남기기
 
-- 그리기 창이 **고칠 때마다** 이 탭에 남긴다 — 로그인이 끝나거나 새로 고쳐도 같은 사람이 이어서 그린다. `src/lib/kept-flow.ts` — 열쇠 `smde.keptFlow.1.<로그인 id>.<판 id>.<언어>`(`tab-storage.ts`, 남기는 꼴을 바꾸면 번호를 올린다)에 흐름도마다 `KeptFlow`(그래프 + `FlowOrigin` = 블록 표지 · 그리기를 시작한 때의 블록 글, 새 흐름도면 둘 다 null).
+- 그리기 창이 **고칠 때마다** 이 탭에 남긴다 — 로그인이 끝나거나 새로 고쳐도 같은 사람이 이어서 그린다. `src/lib/kept-flow.ts` — 열쇠 `smde.keptFlow.2.<로그인 id>.<판 id>.<언어>`(`tab-storage.ts`, 남기는 꼴을 바꾸면 번호를 올린다)에 흐름도마다 `KeptFlow`(그래프 + `FlowOrigin` = 블록 표지 · 그리기를 시작한 때의 블록 글, 새 흐름도면 둘 다 null).
 - 적용했거나 버리거나 처음으로 되돌리면 지우고, 창을 띄운 채 화면을 떠나면 남는다. 그 흐름도를 열면(`findKeptFlow` — 표지로, 표지가 없었으면 글로) 창이 먼저 묻는다: `flow-kept`(`data-kind` same · changed = 그사이 원문이 바뀜 · gone = 원문에 없음) · `flow-kept-resume` · `flow-kept-discard`, 정하기 전에는 도구 줄과 그림이 `inert`이고 닫으면 그대로 남는다.
 - **changed는 그대로 적용하지 않는다** — 적용할 때 `flow-overwrite`(`-stay` · `-apply`)로 한 번 더 묻는다. 새 흐름도를 넣을 때는 원문에 없는 것(`findLooseFlow`)을 내놓는다. 편집 화면에는 남아 있다는 막대 `kept-flow-banner`(`editor-kept-flow` · `-copy` · `-discard`), 훅은 `use-kept-flows.ts` `useKeptFlows`.
 - **적용이 어떤 까닭으로든 실패하면 그린 것을 가지고 나갈 길이 있다**(`flow-notices.tsx` `FlowProblem`): `flow-copy`는 서버가 쓴 글이 있으면 그것, 없으면 `flow-outline.ts` `describeFlowchart`의 상자 · 화살표 목록(흐름도 문법의 사본이 아니다 — 문법은 서버만 쓴다). 401이면 창 안의 `flow-signin`(+ `flow-signin-note`)이 편집 화면의 다시 로그인과 같은 길로 가고, 이 탭에 남기지 못했으면 떠나지 않는다.

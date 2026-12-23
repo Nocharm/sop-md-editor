@@ -6,7 +6,7 @@ import bisect
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import TypeVar
 
@@ -30,6 +30,8 @@ from app.pairs.check import (
 from app.pdf.glyphs import check_glyphs
 
 MAX_REPARSES = 16  # 계획 하나에서 원문을 다시 해석하는 횟수 — 20만 자에서 한 번이 0.1~0.2초다. 탓인 블록 하나를 40개 가운데서 찾을 만큼이고, 넘으면 아직 못 정한 블록은 손대지 않고 돌려준다
+
+DEAD_LINK = "link_target_missing"  # 갈 곳이 없는 문서 안 링크의 검사 코드
 
 Item = TypeVar("Item")
 
@@ -143,9 +145,9 @@ class TextPlan:
 def plan_texts(
     mine: PairSide, other: PairSide, block_id: str, texts: Sequence[str], *, is_confirmed: bool = False, known: KnownProblems | None = None
 ) -> TextPlan | None:
-    """사람이 고친 글 조각을 제자리에 — texts는 read_segments의 차례대로 하나씩이고 달라진 것만 바꾼다. 다시 해석해 블록 밖이 그대로 · 이 블록의 종류와 모양과 조각이 그대로 · 새 막음이 없을
+    """사람이 고친 글 조각을 제자리에 — texts는 read_segments(keeps_labels)의 차례대로 하나씩이고 달라진 것만 바꾼다. 다시 해석해 블록 밖이 그대로 · 이 블록의 종류와 모양과 조각이 그대로 · 새 막음이 없을
     때만 쓴다. is_confirmed면 초안 표시도 함께 뗀다. 조각이 texts와 하나씩 맞지 않으면 None. 같은 원문에 여럿을 얹어 볼 때는 known(read_known_problems)을 한 번만 읽어 준다."""
-    spots = read_segments(mine, block_id)
+    spots = read_segments(mine, block_id, keeps_labels=True)
     if spots is None or len(spots) != len(texts):
         return None
     typed = [text.replace("\t", " ").strip() for text in texts]
@@ -169,7 +171,7 @@ def plan_texts(
 
 def _reads_back(after: PairSide, block_id: str, written: Sequence[str]) -> bool:
     """조각마다 쓴 글 그대로 다시 읽히나 — 친 글이 문법으로 읽혀 조각이 갈리거나 사라지면 화면에서 본 글과 저장된 글이 달라진다."""
-    spots = read_segments(after, block_id)
+    spots = read_segments(after, block_id, keeps_labels=True)
     return spots is not None and [spot.raw.strip() for spot in spots] == [text.strip() for text in written]
 
 
@@ -182,7 +184,8 @@ def _find_text_problem(before: PairSide, after: PairSide, other: PairSide, block
     new = {issue.code for issue in check_pairs(after, other) if issue.severity == "block" and (issue.code, issue.block_id) not in known.pair_issues}
     if new:
         return "icons" if new == {"pair_icons"} else "markup"
-    return "markup" if _count_blocking(after) - known.dialect_issues else None
+    blocked = {code for code, _ in _count_blocking(after) - known.dialect_issues}
+    return None if not blocked else "links" if blocked == {DEAD_LINK} else "markup"
 
 
 def _split(group: list[Item], are_guilty: Sequence[bool]) -> list[list[Item]]:
@@ -198,8 +201,8 @@ def _is_copy(mine: PairSide, other: PairSide, block_id: str) -> bool:
 
 
 def _read_look(block: PairBlock) -> tuple[object, ...]:
-    """사본이면 같아야 하는 것 — 보이는 글과 모양."""
-    return *_read_shape(block), block.plain, block.icons
+    """사본이면 같아야 하는 것 — 보이는 글(링크 이름표의 번호는 빼고 — 두 언어의 짜임이 다른 동안은 어긋난다)과 모양."""
+    return *_read_shape(block), block.steady, block.icons
 
 
 def _read_shape(block: PairBlock) -> tuple[object, ...]:
@@ -240,7 +243,11 @@ def _place_draft(mine: PairSide, other: PairSide, draft: Draft, anchors: Mapping
     target, block_id = draft.target, draft.block_id
     texts = {0: target.section_name} if target.section_name is not None else draft.texts
     if target.spots is None:
-        moved = [TextEdit(segment.start, segment.end, encode_text(texts[n], segment)) for n, segment in enumerate(target.segments) if n in texts]
+        moved = [
+            TextEdit(segment.start, segment.end, encode_text(texts[n], segment) if n in texts else segment.copy)
+            for n, segment in enumerate(target.segments)
+            if n in texts or segment.copy != segment.raw
+        ]
         text = rewrite_block_text(other.parsed, other.blocks[block_id].ref, moved)
         return build_missing_block(other, block_id, anchors[block_id], text=text, is_draft=draft.is_ai)
     edits = _build_text_edits(target.segments, target.spots, texts, target.kept)
@@ -253,15 +260,15 @@ def _place_draft(mine: PairSide, other: PairSide, draft: Draft, anchors: Mapping
 def _build_text_edits(
     segments: Sequence[Segment], spots: Sequence[Segment], texts: Mapping[int, str], kept: AbstractSet[int] = frozenset()
 ) -> list[TextEdit]:
-    """조각마다 이쪽 자리의 글을 — 옮긴 글이 없는 조각은 다른 언어의 글로 맞춘다(빈 칸의 "10 mg", 저쪽이 비운 칸의 옛 사본). kept는 사람이 쓴 글이라 그대로 둔다."""
+    """조각마다 이쪽 자리의 글을 — 옮긴 글이 없는 조각은 다른 언어의 글(copy)로 맞춘다(빈 칸의 "10 mg", 저쪽이 비운 칸의 옛 사본). kept는 사람이 쓴 글이라 그대로 둔다."""
     edits: list[TextEdit] = []
     for number, (segment, spot) in enumerate(zip(segments, spots, strict=True)):
         if number in kept:
             continue
         if number in texts:
             edits.append(TextEdit(spot.start, spot.end, encode_text(texts[number], spot)))
-        elif (segment.text or spot.text) and segment.raw != spot.raw:
-            edits.append(TextEdit(spot.start, spot.end, fit_cell(segment.raw, spot) if spot.kind == "cell" else segment.raw))
+        elif (segment.text or spot.text) and segment.copy != spot.raw:
+            edits.append(TextEdit(spot.start, spot.end, fit_cell(segment.copy, spot) if spot.kind == "cell" else segment.copy))
     return edits
 
 
@@ -272,7 +279,7 @@ def _build_discard_edits(mine: PairSide, other: PairSide, block_id: str) -> list
     if segments is None or spots is None:
         return None
     marks = [TextEdit(*mark, "") for mark in find_draft_marks(mine.parsed, mine.blocks[block_id].ref)]
-    edits = [*_build_text_edits(segments, spots, {}), *marks]
+    edits = [*_build_text_edits([replace(segment, copy=segment.raw) for segment in segments], spots, {}), *marks]  # 사본이니 링크의 이름표도 적힌 그대로
     return edits if _are_apart(edits) else None
 
 
@@ -321,9 +328,9 @@ def _find_suspects(before: PairSide, after: PairSide, changed: AbstractSet[str])
 
 
 def _find_newly_blocked(after: PairSide, drafted: AbstractSet[str], known: KnownProblems) -> set[str]:
-    """새로 생긴 막는 방언 검사(원시 HTML · 앱 밖 그림 · 표 병합 · 흐름도 문법)가 있는 블록. 번호 · 장 검사는 보지 않는다 — 번호는 다른 언어의 것이고 아직 안 넣은 블록 때문에
-    튀어 보일 수 있다. 어느 블록의 것인지 모르는 새 막음이면 모두."""
-    found = {block_id for _, block_id in _count_blocking(after) - known.dialect_issues}
+    """새로 생긴 막는 방언 검사(원시 HTML · 앱 밖 그림 · 표 병합 · 흐름도 문법)가 있는 블록. 번호 · 장 검사와 갈 곳이 없는 문서 안 링크는 보지 않는다 — 번호는 다른 언어의 것이고 아직
+    안 넣은 블록 때문에 튀어 보이거나 끊겨 보일 수 있다(주소는 답이 지켰는지 replies가 이미 봤다). 어느 블록의 것인지 모르는 새 막음이면 모두."""
+    found = {block_id for code, block_id in _count_blocking(after) - known.dialect_issues if code != DEAD_LINK}
     return set(drafted) if found - drafted else {block_id for block_id in found if block_id is not None}
 
 

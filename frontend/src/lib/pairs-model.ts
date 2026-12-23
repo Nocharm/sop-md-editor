@@ -9,6 +9,7 @@ import { LANG_ORDER, orderLangs } from "./lang-switch-model";
 export type PairRequest =
   | { type: "select"; blockId: string }
   | { type: "move"; blockId: string } // 글쇠로 옮겨 감 — 고르고 포커스 · 굴림까지
+  | { type: "follow"; blockId: string } // 글 안의 링크를 눌렀다 — 가리킨 문단의 행으로, 그 행이 없으면 그대로
   | { type: "open"; blockId: string; lang: DocLang } // 칸을 두 번 누름 — 그 언어 편집 화면의 그 자리로
   | { type: "make"; blockId: string; lang: DocLang }
   | { type: "confirm"; blockId: string; lang: DocLang | null; isMovingOn: boolean; pressedAt: number } // lang이 없으면 그 행의 초안 모두, pressedAt은 누른 사건의 timeStamp

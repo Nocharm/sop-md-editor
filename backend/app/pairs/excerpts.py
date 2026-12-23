@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from itertools import accumulate
 
 from app.ai.check_replies import find_word_span
+from app.dialect.link_labels import rewrite_label_numbers
 from app.dialect.positions import read_visible_text
-from app.pairs.check import PairBlock, PairSide
+from app.pairs.check import Node, PairBlock, PairSide, _read_plain
 from app.pairs.numbers import match_numbers, read_numbers
 from app.pairs.units import compare_unit_groups, read_unit_groups, read_unit_spans
 
@@ -16,6 +17,7 @@ MAX_EXCERPT_CHARS = 300  # 항목 하나에 언어마다 보이는 글 — 올�
 LEAD_CHARS = 60  # 칠할 곳이 상한 뒤에 있으면 그 앞을 이만큼 함께 보인다 — 무엇의 수인지 읽을 만큼
 CELL_JOINT, ROW_JOINT = " | ", " / "  # 표의 칸 · 줄 사이 — AI에 보내는 글(verdicts.format_check_text)과 같은 꼴
 _JOINT_RE = re.compile(r" [|/] ")
+_HIDDEN = "\0"  # 수로 치지 않을 글자의 자리 — 원문에 있을 수 없고 빈칸이 아니라, 낱말을 이어도 뒤의 자리가 밀리지 않는다
 
 Span = tuple[int, int]
 Marks = dict[str, list[Span]]  # 토막의 이름 → 칠할 자리
@@ -36,6 +38,7 @@ class TextPart:
     name: str  # 두 언어에서 짝을 짓는 이름 — 표는 보이는 칸의 차례, 흐름도는 상자 id · 화살표 이름
     row: int
     text: str
+    counted: str  # 수를 읽을 글 — text에서 링크 이름표의 조항 번호만 같은 길이의 빈칸으로. 짝 검사는 그것을 수로 치지 않는다
 
 
 def find_number_marks(text: str) -> list[Span]:
@@ -79,7 +82,7 @@ def read_value_excerpts(sides: Mapping[str, PairSide], block_id: str, values: Co
     marks: dict[str, Marks] = {name: {} for name in blocks}
     for name, found in parts.items():
         for part in found:
-            spans = [(span.start, span.end) for span in read_unit_spans(part.text) if (span.value, span.label) in values]
+            spans = [(span.start, span.end) for span in read_unit_spans(part.counted) if (span.value, span.label) in values]
             if spans:
                 marks[name][part.name] = spans
     return _build_excerpts(blocks, parts, marks, limit)
@@ -95,12 +98,23 @@ def _build_excerpts(blocks: Mapping[str, PairBlock], parts: Mapping[str, Sequenc
 def list_parts(side: PairSide, block: PairBlock) -> list[TextPart]:
     """문단의 토막마다 보이는 글(한 줄로)."""
     node = side.nodes.get(block.ref.line_start)
+    has_links = block.addressed is not None
     if block.table is not None and node is not None:
-        cells = [(row, cell) for row, cells in enumerate(node["rows"]) for cell in cells["cells"]]
-        return [TextPart(str(at), row, _join_words(read_visible_text({"t": "para", "c": cell["c"]}))) for at, (row, cell) in enumerate(cells)]
+        cells = [(row, {"t": "para", "c": cell["c"]}) for row, cells in enumerate(node["rows"]) for cell in cells["cells"]]
+        return [_build_part(str(at), row, read_visible_text(cell), read_visible_text(_hide_numbers(cell)) if has_links else None) for at, (row, cell) in enumerate(cells)]
     if block.chart is not None:
-        return [TextPart(name, at, text.text) for at, (name, text) in enumerate(block.texts.items()) if text.is_written]
-    return [TextPart("", 0, _join_words(f"{block.typed} {block.plain}"))]
+        return [_build_part(name, at, text.text) for at, (name, text) in enumerate(block.texts.items()) if text.is_written]
+    hidden = f"{block.typed} {_read_plain(_hide_numbers(node), block.typed)}" if has_links and node is not None else None
+    return [_build_part("", 0, f"{block.typed} {block.plain}", hidden)]
+
+
+def _build_part(name: str, row: int, text: str, hidden: str | None = None) -> TextPart:
+    shown = _join_words(text)
+    return TextPart(name, row, shown, shown if hidden is None else _join_words(hidden).replace(_HIDDEN, " "))
+
+
+def _hide_numbers(node: Node) -> Node:
+    return rewrite_label_numbers(node, lambda number, _: _HIDDEN * len(number))
 
 
 def _join_words(text: str) -> str:
@@ -117,16 +131,16 @@ def _find_gaps(block: PairBlock, partner: PairBlock, ours: Sequence[TextPart], t
     mine: Marks = {}
     other: Marks = {}
     if are_paired(block, partner):
-        partners = {part.name: _hide_typed_number(partner, part.text) for part in theirs}
+        partners = {part.name: _hide_typed_number(partner, part.counted) for part in theirs}
         for part in ours:
-            text = _hide_typed_number(block, part.text)
+            text = _hide_typed_number(block, part.counted)
             if part.name in partners and text != partners[part.name]:
                 left, right = find(text, partners[part.name])
                 mine.update({part.name: left} if left else {})
                 other.update({part.name: right} if right else {})
     if mine or other or block.chart is not None:
         return mine, other
-    left, right = find(*(_hide_typed_number(one, " ".join(part.text for part in parts)) for one, parts in ((block, ours), (partner, theirs))))
+    left, right = find(*(_hide_typed_number(one, " ".join(part.counted for part in parts)) for one, parts in ((block, ours), (partner, theirs))))
     return _split_spans(ours, left), _split_spans(theirs, right)
 
 

@@ -56,6 +56,16 @@ def test_the_korean_side_can_be_the_wrong_one() -> None:
     assert fixes is not None and [(fix.lang, fix.texts) for fix in fixes] == [("ko", ("필터를 30분 안에 설치한다.",))]
 
 
+def test_a_correction_leaves_the_link_and_its_words_alone() -> None:
+    en = EN.replace("Install the filter within 30 minutes.", "Install the filter as in [the preparation](#b-h001) within 30 minutes.")
+
+    kept, _ = take({"b-p002": say("en", "Install the filter as in [the preparation](#b-h001) within 20 minutes.")}, en=en)
+    moved, reasons = take({"b-p002": say("en", "Install the filter as in [the preparation](#b-h002) within 20 minutes.")}, en=en)
+
+    assert kept is not None and [fix.texts for fix in kept] == [("Install the filter as in [the preparation](#b-h001) within 20 minutes.",)]
+    assert moved == [] and reasons["links"] == 1
+
+
 def test_a_table_comes_whole_with_the_cell_that_changed() -> None:
     fixes, _ = take({"b-t001": say("en", "24 hours")})
 

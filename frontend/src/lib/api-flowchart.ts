@@ -12,6 +12,7 @@ export interface FlowBox {
   text: string; // 이스케이프를 푼 글, 줄바꿈은 "\n"
   row: number | null; // null = 자리를 적지 않음(서버가 놓는다)
   col: number | null;
+  link: string | null; // 누르면 갈 블록의 표지(b-xxxx) — 원문의 click 줄
 }
 
 export interface FlowArrow {
@@ -46,6 +47,8 @@ export interface FlowDrawnBox extends FlowRect {
   row: number; // 실제로 놓인 칸(자동 배치 포함)
   col: number;
   lines: FlowLine[];
+  link: string | null;
+  mark: FlowPoint[][]; // 링크가 있다는 표시(오른쪽 위의 작은 화살표)를 이루는 꺾은선들, 링크가 없으면 빈 것
 }
 
 export type FlowPoint = [number, number];

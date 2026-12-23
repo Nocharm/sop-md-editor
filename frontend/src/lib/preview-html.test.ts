@@ -63,6 +63,24 @@ describe("sanitizePreviewHtml", () => {
     expect(readAttrs(out, "a")).toEqual({ href: "https://example.com/a", rel: "noopener noreferrer", target: "_blank" });
   });
 
+  it("keeps a link inside the document, and that one form of address only", () => {
+    const link = '<a class="md-ref" href="#b-a1b2" data-ref="b-a1b2">5.3.2</a>';
+    expect(sanitizePreviewHtml(`<p>${link}</p>`)).toBe(`<p>${link}</p>`);
+
+    const others = [
+      '<a href="#b-a1b2">x</a>', // 어느 블록인지 화면이 모르는 주소
+      '<a href="#b-a1b2" data-ref="b-c3d4">x</a>',
+      '<a href="#top" data-ref="top">x</a>',
+      '<a href="#b-A1B2" data-ref="b-A1B2">x</a>',
+      '<a href="javascript:x#b-a1b2" data-ref="b-a1b2">x</a>',
+      '<a href="/api/me#b-a1b2" data-ref="b-a1b2">x</a>',
+      '<a data-ref="b-a1b2">x</a>',
+      '<p href="#b-a1b2" data-ref="b-a1b2">x</p>',
+    ];
+    for (const html of others) expect(sanitizePreviewHtml(html), html).toBe(html.startsWith("<p") ? "<p>x</p>" : "<a>x</a>");
+    expect(sanitizePreviewHtml('<a href="https://example.com" data-ref="b-a1b2">x</a>')).toBe('<a href="https://example.com">x</a>');
+  });
+
   it("makes a link that opens a new tab unable to reach this page", () => {
     const out = parseHtml(sanitizePreviewHtml('<a href="https://example.com" target="_blank" rel="opener">x</a>'));
     expect(readAttrs(out, "a").rel).toBe("noopener noreferrer");
@@ -160,6 +178,13 @@ describe("sanitizePreviewHtml — flowchart figure", () => {
     expect(root.querySelector("path")?.hasAttribute("fill")).toBe(false);
     expect(root.querySelector("g")?.hasAttribute("data-box-id")).toBe(false);
     expect(root.querySelector("text")?.getAttributeNames()).toEqual([]);
+  });
+
+  it("keeps the target of a linked box only when it is a block marker", () => {
+    const out = parseHtml(sanitizePreviewHtml('<svg><g data-ref="b-a1b2"></g><g data-ref="javascript:x"></g><g data-ref="b-A1B2"></g></svg><p data-ref="b-a1b2">글</p>'));
+
+    expect(Array.from(out.querySelectorAll("g"), (node) => node.getAttribute("data-ref"))).toEqual(["b-a1b2", null, null]);
+    expect(out.querySelector("p")?.hasAttribute("data-ref")).toBe(false);
   });
 
   it("drops a link inside the drawing even when its address is a plain https one, and keeps body links", () => {

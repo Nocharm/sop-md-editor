@@ -82,6 +82,14 @@ def test_a_table_comes_cell_by_cell(client: TestClient) -> None:
     assert pieces_of["en"][3]["marks"] == [[0, 4]]
 
 
+def test_a_link_comes_as_it_is_written_and_its_number_is_not_marked(client: TestClient) -> None:
+    ids = make_revision(client, KO, EN.replace("cleaning solution for", "solution of [clause 1.1](#b-h011), [1.1 Circulating](#b-h011) and [the table](#b-t001) for"))
+    [piece] = read_detail(client, ids, "b-p001")["pieces"]["en"]
+
+    assert piece["text"] == "Circulate the :icon[step-2] solution of [clause 1.1](#b-h011), [1.1 Circulating](#b-h011) and [the table](#b-t001) for 20 minutes."
+    assert [piece["text"][start:end] for start, end in piece["marks"]] == ["1.1", "20 minutes"]  # words of a person, and the value
+
+
 def test_a_side_without_the_paragraph_is_absent_and_one_that_cannot_be_taken_apart_is_null(client: TestClient) -> None:
     ids = make_revision(client, KO, EN)
 

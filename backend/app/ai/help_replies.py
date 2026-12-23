@@ -144,7 +144,7 @@ class _Trial:
     def try_fix(self, block_id: str, changes: Changes) -> Fix | None:
         """그 자리에 넣어 보고, 알린 문제가 사라졌고 그 행에 새 문제가 없을 때만."""
         mine, other = self.mine, self.other
-        segments = read_segments(mine, block_id) or ()
+        segments = read_segments(mine, block_id, keeps_labels=True) or ()
         texts = tuple(changes[segment.name][1] if segment.name in changes else segment.text for segment in segments)
         plan = plan_texts(mine, other, block_id, texts, known=self.known)
         if plan is None or plan.problem is not None:

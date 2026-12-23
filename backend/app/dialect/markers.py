@@ -9,9 +9,8 @@ from typing import NamedTuple
 from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 
-from app.dialect.types import BlockKind, BlockRef, ParsedDocument, StrayMarker, TextEdit
+from app.dialect.types import BLOCK_ID_PATTERN, BlockKind, BlockRef, ParsedDocument, StrayMarker, TextEdit
 
-BLOCK_ID_PATTERN = r"b-[a-z0-9]{4,12}"  # 읽을 때 4–12자 — 만들 때는 NEW_ID_LENGTH자
 DRAFT_MARK = " .ai-draft"  # 표지 안의 "AI 초안" 표시(D73) — attrs 꼴의 클래스라 pandoc · mdit attrs도 읽는다. 사람이 확인하면 이 글자만 지운다
 NO_NUMBER_MARK = " .no-number"  # 표지 안의 "번호 없음" 표시(S9) — 제목에서만 뜻이 있어, 다른 블록에 남은 것은 저장이 지운다
 # id 뒤의 표시는 이 둘뿐이고 저마다 한 번, 차례는 어느 쪽이 먼저든 된다. 다른 클래스가 든 것은 표지가 아니라 글이다 — 사람이 틀린 것을 본다

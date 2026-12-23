@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FlowPoint } from "@/lib/api-flowchart";
 import { findCenter } from "@/lib/flow-geometry";
-import { deleteBox, updateArrow, type DrawnFlow } from "@/lib/flow-model";
+import { deleteBox, updateArrow, updateBox, type DrawnFlow } from "@/lib/flow-model";
 import { findTestId, hasTestId, installDomHarness, renderUi, settle } from "@/test-utils/dom-harness";
 import { makeBox, makeDrawn, makeGraph, makeSampleGraph } from "@/test-utils/flow-fixtures";
 
@@ -31,6 +31,7 @@ async function mountCanvas(initial: Partial<FlowCanvasProps> = {}) {
     onWrite: vi.fn(),
     onTypeBox: vi.fn(),
     onChangeKind: vi.fn(),
+    onLink: vi.fn(),
     onAddBeside: vi.fn(),
     onAddAt: vi.fn(),
     onConnectNew: vi.fn(),
@@ -353,6 +354,25 @@ describe("FlowCanvas — writing on the drawing", () => {
     expect([calls.onInsertOnArrow.mock.calls, calls.onDeleteArrow.mock.calls]).toEqual([[[1]], [[1]]]);
     await act(async () => update({ boxId: "n1", arrowIndex: 0 }));
     expect(hasTestId("flow-answer-0")).toBe(false); // 처리 · 시작에서 나가는 화살표에는 답이 없다
+  });
+});
+
+describe("FlowCanvas — a link of a box", () => {
+  const LINKED = updateBox(GRAPH, "n4", { link: "b-wash" });
+
+  it("has a button for it among the tools of the picked box, pressed when there is one", async () => {
+    const calls = await mountCanvas({ graph: LINKED, drawn: makeDrawn(LINKED), boxId: "n1" });
+    expect(findTestId("flow-tool-link").getAttribute("aria-pressed")).toBe("false");
+    await click(findTestId("flow-tool-link"));
+    expect(calls.onLink.mock.calls).toEqual([["n1"]]);
+    await act(async () => update({ boxId: "n4" }));
+    expect(findTestId("flow-tool-link").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("draws the mark of the server inside the linked box only", async () => {
+    await mountCanvas({ graph: LINKED, drawn: makeDrawn(LINKED) });
+    expect(findTestId("flow-link-mark-n4").getAttribute("d")).toBe("M81 7L86 2M83 2L86 2L86 5"); // 상자 안의 자리로
+    expect(hasTestId("flow-link-mark-n1")).toBe(false);
   });
 });
 

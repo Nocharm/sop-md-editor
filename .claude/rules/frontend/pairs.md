@@ -26,7 +26,7 @@ paths:
 - `pair-table-row.tsx`(**행마다 memo** — props는 글 · 수 · 참거짓이거나 그대로인 객체만, 처리기는 `useStableHandler`로 늘 같은 함수. 행마다 격자 한 줄이라 두 칸 같은 높이, 내가 쓸 수 있는 언어가 있으면 단추 칸. testid `pairs-table` · `pairs-row-<i>`(`data-row-id` · `data-selected` · `data-has-issues`) · `pairs-cell-<i>-<en|ko>` · `pairs-missing-<i>-<lang>` · `pairs-draft-<i>-<lang>` · `pairs-issues-<i>`, 칸 두 번 누름 = 그 줄로 편집 화면. 칸 안의 `[data-ai-draft]` 미리보기 표시는 행의 꼬리표와 겹치지 않게 거둔다)
 - `lib/pairs-model.ts`(`listMismatchRows` · `stepMismatch`, 끝에서 돌지 않음 · `buildPairView` = 행마다의 AI 사정 `RowWork` · 장 묶음 · 못 만든 것 · `listRowDrafts` = 확인하거나 버릴 것과 그때의 두 해시 · `findNextDraft` · 행에 다는 알림 `RowNotice` — `placeSettled` = 답의 건너뛴 까닭 · `placeReread` = 다시 읽어 보니 글이 바뀐 초안 · `replaceRows`)
 - `lib/row-view.ts`(`isRowSeen` · `scrollToRow` — 창보다 긴 행은 첫머리로 · `revealRow`, 붙은 머리는 `data-pairs-head`).
-- `components/preview-html.tsx` `PreviewHtml`은 판 비교 · 짝 보기 · 검토 화면이 같이 쓰는 정화 + `md-doc` — `{__html}` 객체를 고정한다(React 19는 글이 같아도 새 객체면 `innerHTML`을 다시 써서, 부모가 다시 그릴 때마다 고른 글 · 칠한 글 · 채운 그림이 사라진다).
+- `components/preview-html.tsx` `PreviewHtml`은 판 비교 · 짝 보기 · 검토 화면이 같이 쓰는 정화 + `md-doc` — `{__html}` 객체를 고정한다(React 19는 글이 같아도 새 객체면 `innerHTML`을 다시 써서, 부모가 다시 그릴 때마다 고른 글 · 칠한 글 · 채운 그림이 사라진다). 문서 안 링크를 누르면 `onFollow`가 있으면 그것을, 없으면 제 글 안에서 그 블록을 찾는다 — 짝 보기는 부탁 `follow`로 그 행에 간다(행이 없으면 그대로).
 
 ## AI 실행
 

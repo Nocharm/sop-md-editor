@@ -11,6 +11,7 @@ import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
 import { compareSources, type BlockDiff, type BlockStatus, type CompareSide, type FlowNote, type FlowNoteKind } from "@/lib/api-revisions";
 import { groupUnchanged, isFolded, isFrontMatter, locateGroups, nameFieldKeys, pickWordsForSide } from "@/lib/compare-model";
+import { showBlock } from "@/lib/doc-links";
 import { formatDateTime } from "@/lib/documents-model";
 import { useT, type Translate } from "@/lib/i18n";
 import { waitForLastSaves } from "@/lib/last-saves";
@@ -65,14 +66,17 @@ function FlowNotes({ notes }: { notes: FlowNote[] }) {
   );
 }
 
+type FollowLink = (side: Side, blockId: string) => void; // 글 안의 링크를 눌렀다 — 같은 쪽의 그 블록으로
+
 interface CellProps {
   block: BlockDiff;
   side: Side;
   mode: CompareMode;
   testId: string;
+  onFollow: FollowLink;
 }
 
-function Cell({ block, side, mode, testId }: CellProps) {
+function Cell({ block, side, mode, testId, onFollow }: CellProps) {
   const source = side === "old" ? block.old_source : block.new_source;
   const html = side === "old" ? block.old_html : block.new_html;
   const notes = side === "old" ? block.old_marks : block.new_marks;
@@ -82,7 +86,7 @@ function Cell({ block, side, mode, testId }: CellProps) {
   if (mode === "preview") {
     content = html ? (
       <>
-        <PreviewHtml html={html} />
+        <PreviewHtml html={html} onFollow={(blockId) => onFollow(side, blockId)} />
         {notes && notes.length > 0 ? <FlowNotes notes={notes} /> : null}
       </>
     ) : null;
@@ -106,6 +110,7 @@ function Cell({ block, side, mode, testId }: CellProps) {
   return (
     <div
       data-testid={testId}
+      data-side={side}
       className={`min-w-0 whitespace-pre-wrap break-words px-3 py-2 ${mode === "source" ? "font-mono text-xs" : ""} ${source === null && html === null ? "bg-sunken" : ""}`}
     >
       {content}
@@ -146,6 +151,12 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
   const entries = useMemo(() => (data ? locateGroups(groupUnchanged(data.blocks)) : []), [data]);
   const newRevision = /^rev-(\d+)$/.exec(newRef);
   const backHref = newRevision ? `/documents/${documentId}/revisions/${newRevision[1]}?lang=${lang}` : `/documents/${documentId}`;
+
+  // 접혀 있거나 그쪽에 없는 블록이면 아무 일도 없다 — 표지는 정화가 꼴을 본 것(b-…)이라 선택자에 그대로 넣는다
+  function followLink(side: Side, blockId: string) {
+    const block = root?.querySelector(`[data-side="${side}"] [data-block-id="${blockId}"]`);
+    if (block) showBlock(block);
+  }
 
   function openFolded(start: number) {
     setOpened((previous) => new Set(previous).add(start));
@@ -227,10 +238,10 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
                 ];
               }
               return data.blocks.slice(start, start + item.folded).map((block, offset) => (
-                <BlockRow key={start + offset} index={start + offset} block={block} mode={mode} />
+                <BlockRow key={start + offset} index={start + offset} block={block} mode={mode} onFollow={followLink} />
               ));
             }
-            return [<BlockRow key={start} index={start} block={item} mode={mode} />];
+            return [<BlockRow key={start} index={start} block={item} mode={mode} onFollow={followLink} />];
           })}
         </div>
       ) : null}
@@ -238,7 +249,7 @@ function CompareView({ documentId, lang, oldRef, newRef }: CompareViewProps) {
   );
 }
 
-function BlockRow({ index, block, mode }: { index: number; block: BlockDiff; mode: CompareMode }) {
+function BlockRow({ index, block, mode, onFollow }: { index: number; block: BlockDiff; mode: CompareMode; onFollow: FollowLink }) {
   const t = useT();
   return (
     <div data-testid={`compare-block-${index}`} data-status={block.status} className={`border-b border-l-4 border-b-line last:border-b-0 ${STATUS_BAND[block.status]}`}>
@@ -250,8 +261,8 @@ function BlockRow({ index, block, mode }: { index: number; block: BlockDiff; mod
       ) : null}
       {mode === "preview" && ((block.old_marks?.length ?? 0) > 0 || (block.new_marks?.length ?? 0) > 0) ? <FlowLegend testId={`compare-flow-legend-${index}`} /> : null}
       <div className="grid grid-cols-2 divide-x divide-line">
-        <Cell block={block} side="old" mode={mode} testId={`compare-old-${index}`} />
-        <Cell block={block} side="new" mode={mode} testId={`compare-new-${index}`} />
+        <Cell block={block} side="old" mode={mode} testId={`compare-old-${index}`} onFollow={onFollow} />
+        <Cell block={block} side="new" mode={mode} testId={`compare-new-${index}`} onFollow={onFollow} />
       </div>
     </div>
   );

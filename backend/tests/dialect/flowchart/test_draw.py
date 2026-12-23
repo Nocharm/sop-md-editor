@@ -13,7 +13,7 @@ from app.dialect.flowchart.cells import place_boxes
 from app.dialect.flowchart.draw import DrawnArrow, DrawnBox, DrawnLabel, FlowDrawing, FlowLine, draw_flowchart, is_drawable
 from app.dialect.flowchart.mermaid import read_flowchart
 from app.dialect.flowchart.routes import ROUTE_POP_BUDGET, find_routes
-from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
+from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_ID_CHARS, MAX_LABEL_CHARS, Arrow, Box, BoxKind, Flowchart
 from tests.dialect.flowchart import count_calls
 from tests.dialect.flowchart.geometry import SHAPE_FAULTS, check_drawing, list_faults
 from tests.dialect.flowchart.mermaid_samples import CASES
@@ -163,6 +163,32 @@ def test_disconnected_pieces_and_isolated_boxes() -> None:
     drawing = draw_flowchart(chart)
     assert {box.id for box in drawing.boxes} == set("ABCDE")
     assert list_faults(check_drawing(drawing, chart.arrows)) == {}
+
+
+def test_a_linked_box_carries_a_mark_inside_its_shape_and_off_its_text() -> None:
+    """그린 표시는 상자의 오른쪽 위, 글을 가리지 않는다 — 상자 종류와 글 길이를 가리지 않고(geometry._check_link_mark)."""
+    rng = random.Random(14)
+    for k in range(60):
+        plain = make_structured(rng, rng.randint(3, 25))
+        chart = replace(plain, boxes=tuple(replace(box, link="b-a1b2" if rng.random() < 0.7 else None) for box in plain.boxes))
+        drawing = draw_flowchart(chart)
+        assert list_faults(check_drawing(drawing, chart.arrows)) == {}, k
+        for box in drawing.boxes:
+            points = [point for line in box.mark for point in line]
+            assert len(box.mark) == (2 if box.link else 0) and all(x > box.x + box.w / 2 and y < box.y + box.h / 2 for x, y in points), (k, box)
+        assert [(box.row, box.col) for box in drawing.boxes] == [(box.row, box.col) for box in draw_flowchart(plain).boxes]  # 링크를 달아도 칸은 그대로
+
+
+@pytest.mark.parametrize("kind", ["process", "decision", "terminal"])
+@pytest.mark.parametrize("text", ["", "가", "가나다라마바사아자차카타파하" * 12, "Quarantine the material and call QA " * 9])
+def test_the_mark_never_meets_the_text(kind: BoxKind, text: str) -> None:
+    boxes = (Box("n1", kind, text, link="b-a1b2"), *(Box(f"n{k}", "process", "옆") for k in range(2, 7)))  # 여섯 갈래면 상자가 가장 좁다
+    arrows = tuple(Arrow("n1", f"n{k}") for k in range(2, 7))
+
+    for direction in ("TD", "LR"):
+        drawing = draw_flowchart(Flowchart(direction, boxes, arrows))
+        faults = list_faults(check_drawing(drawing, arrows))
+        assert {kind: n for kind, n in faults.items() if kind in SHAPE_FAULTS} == {}
 
 
 def test_empty_text_and_single_box() -> None:

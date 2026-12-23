@@ -1,5 +1,6 @@
 // 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로. 글을 고르면 그 옆에 의견 도구(할 수 있을 때만), 흐름도를 두 번 누르면 그리기 창(고칠 수 있을 때만).
 // 흐름도는 한 번 누르면 상자 · 화살표 글이나(그림의 빈 곳이면) 흐름도 전체가 골라진다(의견을 남길 수 있을 때) — 두 번 누르면 고르기를 거두고 창을 연다.
+// 문서 안 링크를 누르면 가리킨 문단으로 — 그 문단을 누른 것처럼 원문의 커서가 가고 미리보기가 따라온다. 링크가 있는 상자는 의견을 남길 수 있는 동안에는 고르기가 먼저라, 고른 뒤 도구에서 간다.
 "use client";
 
 import type { EditorView } from "@codemirror/view";
@@ -8,7 +9,8 @@ import { useImperativeHandle, useMemo, useRef, useState, type MouseEvent, type R
 import { SelectionToolbar, TOOLBAR_SIZE } from "@/components/review/selection-toolbar";
 import { describeApiError } from "@/lib/api";
 import type { AnchorInput } from "@/lib/api-review";
-import { MAX_QUOTE_LENGTH } from "@/lib/block-text";
+import { findBlock, MAX_QUOTE_LENGTH } from "@/lib/block-text";
+import { flashBlock, readPressedLink } from "@/lib/doc-links";
 import { useT } from "@/lib/i18n";
 import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type PickedText } from "@/lib/picked-text";
 import { sanitizePreviewHtml } from "@/lib/preview-html";
@@ -98,15 +100,36 @@ export function PreviewPane({
     onOpenFlowchart(line);
   }
 
+  // 굴림은 원문이 맡는다 — 커서가 그 줄로 가면 미리보기가 따라온다(use-scroll-sync). 여기서도 굴리면 둘이 서로를 끌어 커서의 줄이 밀려난다
+  function followLink(blockId: string) {
+    const block = root && findBlock(root, blockId);
+    const line = Number(block?.dataset.line);
+    if (!block || !Number.isInteger(line)) return;
+    onSelectLine(line);
+    flashBlock(block);
+  }
+
   function handleClick(event: MouseEvent<HTMLDivElement>) {
+    const link = readPressedLink(event.target);
+    if (link && !link.isBox) event.preventDefault(); // 둘째 누름에도 — 주소에 #b-…가 붙지 않게
     if (event.detail > 1 && onOpenFlowchart && pressedFlowchart.current) return; // 곧 창이 열린다 — 커서를 또 옮기지 않는다
+    if (link && !(link.isBox && pick)) {
+      followLink(link.blockId);
+      return;
+    }
     const target = event.target;
-    if (!(target instanceof Element) || target.closest("a")) return; // 링크는 링크대로 연다
+    if (!(target instanceof Element) || target.closest("a")) return; // 바깥 링크는 링크대로 연다
     if (window.getSelection()?.isCollapsed === false) return; // 글을 골라 복사하는 중
     if (pick && selectFlowPart(target)) return; // 원문으로는 가지 않는다 — 편집기가 포커스를 가져가면 고른 것이 풀리고, 굴러서 둘째 누름이 빗나간다
     const block = target.closest<HTMLElement>("[data-line]") ?? target.closest(".md-clause")?.querySelector<HTMLElement>("[data-line]"); // 제목의 번호는 제목 요소 밖에 있다
     const line = Number(block?.dataset.line);
     if (Number.isInteger(line)) onSelectLine(line);
+  }
+
+  function handleFollow(blockId: string) {
+    document.getSelection()?.removeAllRanges();
+    setPicked(null);
+    followLink(blockId);
   }
 
   function handlePick(kind: ComposeDraft["kind"]) {
@@ -150,6 +173,8 @@ export function PreviewPane({
           isTooLong={Array.from(shown.anchor.quote).length > MAX_QUOTE_LENGTH}
           onComment={() => handlePick("comment")}
           onSuggest={() => handlePick("suggestion")}
+          linkTo={shown.linkTo}
+          onFollow={handleFollow}
           onClose={() => setPicked(null)}
         />
       ) : null}

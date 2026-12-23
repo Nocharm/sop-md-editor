@@ -2,7 +2,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CreateThreadInput, ThreadView } from "@/lib/api-review";
+import type { CreateThreadInput, ReviewOverview, ThreadView } from "@/lib/api-review";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle } from "@/test-utils/dom-harness";
 import { GENERAL_ANCHOR, makeAnchor, makeMessage, makeRound, makeThread, WRITER } from "@/test-utils/review-fixtures";
@@ -417,6 +417,30 @@ describe("ReviewPage — a flowchart", () => {
       suggestion_text: "점검",
       body: "",
     });
+  });
+
+  it("picks a linked box like any other and goes to its place from the tools, or at once for someone who cannot comment", async () => {
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      shown.push(this);
+    };
+    const linked = () => json(200, { html: HTML + FLOW_HTML.replace('data-box-id="n3"', 'data-box-id="n3" data-ref="b-bbbb"'), checks: [], numbers: [], targets: [], guides: [], blocks: [] });
+    const paragraph = () => findTestId("review-doc").querySelector('[data-block-id="b-bbbb"]');
+    let actions: ReviewOverview["actions"] = ["comment", "suggest"];
+    stubPage({ [PREVIEW]: linked, [OVERVIEW]: () => json(200, makeOverview({ actions })) });
+    await renderUi(<ReviewPage />);
+    await pressOn(boxOf(1).querySelector("text") as Element);
+    expect([hasTestId("review-toolbar-comment"), hasTestId("review-toolbar-follow")]).toEqual([true, false]);
+    await pressOn(boxOf(2).querySelector("text") as Element);
+    expect(hasTestId("review-toolbar-comment")).toBe(true);
+    await clickTestId("review-toolbar-follow");
+    expect([shown, hasTestId("review-toolbar")]).toEqual([[paragraph()], false]);
+
+    actions = [];
+    await returnToTab();
+    await pressOn(boxOf(2).querySelector("text") as Element);
+    expect(shown).toEqual([paragraph(), paragraph()]);
+    expect(hasTestId("review-toolbar")).toBe(false);
   });
 
   it("picks the text of an arrow, and all the lines of a box as one", async () => {

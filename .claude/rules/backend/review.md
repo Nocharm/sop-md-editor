@@ -24,6 +24,7 @@ paths:
   - `send_review_due_mails`(마감 전날 09:00 KST부터 마감일 끝까지, 열린 차수에서 `검토 끝`을 안 누른 검토자 · 09:00보다 늦게 부탁받은 사람은 뺌 · `dedupe_key review_due:<차수>:<login>:<마감일>` · 마감일 낮에 따라잡으면 "오늘까지") · `queue_changed_due_mails`(열린 차수의 마감을 당겨 알림 때가 이미 지났으면 안 끝낸 검토자에게 같은 dedupe_key로 바로 — `notices.notify_due_changed`가 `update_round`에서 부름) · 직원 행이 없는 사람은 떠난 사람이 아니라 보냄 · 3일 넘게 묵은 알림은 보내지 않고 닫음 · 되돌릴 일(`is_undone` 따라 고칠 것)은 따로 세고 "되돌릴 일(이미 따라 고쳤으면 되돌리세요)"로 적음 · 제목은 한국어 · 영어 짧게, 요청 · 마감 링크에는 lang 없음 · `purge_sent_notices`(보낸 지 30일) · `run_review_mail_loop` 60초 — lifespan이 메일이 설정됐을 때만 띄움, 한 바퀴의 예외는 클래스 이름만 남기고 넘어감
 - `views.py`(차수 응답 · 사람 칸은 직원 표 한 번)
 - `thread_views.py`(의견 응답 — 언어마다 원문을 한 번만 해석해 닻을 모두 푼다)
+- `stored_anchors.py`(의견 행 ↔ 닻 — 닻을 통째로 읽고 쓰는 것은 여기 하나라, `Anchor`에 칸을 더하면 `review_threads`에도 더한다. 저장이 링크 이름표의 번호를 바꾸면 `carry_over_labels`가 그 블록의 닻과, 제안에 옮겨 적은 그 번호를 함께 옮긴다. `documents.service`가 부르니 documents의 service · lifecycle을 들이지 않는다)
 
 ## 의견 닻
 

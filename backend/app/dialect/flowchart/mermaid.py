@@ -1,13 +1,15 @@
 """Mermaid flowchart 부분 집합 읽기 · 쓰기 — 진짜 Mermaid가 읽는 꼴만 쓴다(문법 근거: mermaid-js/mermaid packages/diagram-flowchart/grammar/flowchart.ebnf, v13).
 
-쓰는 꼴은 하나다: 머리 → 자리 줄(%% grid) → 상자마다 한 줄(글은 늘 "…") → 화살표마다 한 줄. 읽는 꼴은 조금 넓다: 화살표 안 상자 정의,
-이어 쓰기(A --> B --> C), "&", "-- 글 -->", ";". 다른 모양 · 다른 선은 처리 상자 · 보통 화살표로 읽고 이슈를 낸다(그림은 보이고 얼림은 막힌다).
+쓰는 꼴은 하나다: 머리 → 자리 줄(%% grid) → 상자마다 한 줄(글은 늘 "…") → 화살표마다 한 줄 → 링크가 있는 상자마다 한 줄(click n4 href "#b-xxxx").
+읽는 꼴은 조금 넓다: 화살표 안 상자 정의, 이어 쓰기(A --> B --> C), "&", "-- 글 -->", ";". 다른 모양 · 다른 선은 처리 상자 · 보통 화살표로 읽고 이슈를 낸다(그림은
+보이고 얼림은 막힌다). 문서 안의 표지가 아닌 주소로 가는 click은 읽지 못한 줄이다.
 이슈의 줄(line)은 울타리 안 줄(0부터)이다 — 문서 줄로 옮기는 것은 부르는 쪽(여는 울타리 줄 + 1 + line).
 """
 
 import html
 import re
 import unicodedata
+from dataclasses import replace
 
 from app.dialect.flowchart.types import (
     MAX_ARROWS,
@@ -24,7 +26,7 @@ from app.dialect.flowchart.types import (
     Flowchart,
     Span,
 )
-from app.dialect.types import Issue
+from app.dialect.types import BLOCK_ID_PATTERN, Issue
 
 ID = r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*"
 # Mermaid가 낱말로 읽는 것 — "end-1"도 "end"에서 끊겨 읽힌다(_는 낱말 글자라 "end_1"은 된다)
@@ -56,6 +58,9 @@ _LINK_ID_RE = re.compile(r'[^\s"\[\](){}|]+@(?=[^{"])')  # 선의 이름(e1@-->)
 _CLASS_RE = re.compile(rf":::{ID}")
 _JOIN_RE = re.compile(r"[ \t]+&[ \t]+")
 _TRAILING_RE = re.compile(r"[ \t]*(?=;|$)")
+# 상자의 링크(S13) — 진짜 Mermaid는 id와 href 뒤에 빈칸을 하나씩만 받고, 풍선 글 · 여는 창(_blank)이 뒤따를 수 있다. 우리는 문서 안의 표지로 가는 것만 읽는다
+_CLICK_RE = re.compile(rf'click[ \t]+(?P<box>{ID})[ \t](?:href[ \t])?"#(?P<block>{BLOCK_ID_PATTERN})"(?=;|$)')
+_BLOCK_ID_RE = re.compile(BLOCK_ID_PATTERN)
 # 여는 글 · 닫는 글 · 종류 · 부분 집합인지 — 긴 여는 글부터
 _SHAPES: tuple[tuple[str, tuple[str, ...], BoxKind, bool], ...] = (
     ("(((", (")))",), "terminal", False),
@@ -121,6 +126,7 @@ class _Reader:
         self.arrows: list[Arrow] = []
         self.cells: dict[str, Cell] = {}
         self.comments: list[str] = []
+        self.links: dict[str, tuple[str, Span]] = {}  # 상자 id → (가리킨 표지, 그 click 문장의 자리)
         self.issues: list[Issue] = []
         self.reported: set[int] = set()  # flowchart_syntax를 낸 줄 — 줄마다 하나, 이슈가 많아도 줄 수에 비례하게
         self.report_count = 0
@@ -165,7 +171,8 @@ class _Reader:
                 cells[box_id] = cell
             else:
                 self._report_at(self.grid_lines[box_id], f"%% grid {box_id}:{cell[0]},{cell[1]}")  # 없는 상자의 칸 — 버리되 알린다
-        chart = Flowchart(self.direction, tuple(self.boxes.values()), tuple(self.arrows), cells, tuple(self.comments))
+        boxes = tuple(replace(box, link=self.links[box.id][0], link_span=self.links[box.id][1]) if box.id in self.links else box for box in self.boxes.values())
+        chart = Flowchart(self.direction, boxes, tuple(self.arrows), cells, tuple(self.comments))
         try:
             format_flowchart(chart)
         except ValueError:  # 쓰는 꼴이 읽기 한도를 넘으면(이스케이프 · 들여쓰기가 늘림) 열어도 다시 쓸 수 없다 — 읽힌 그래프는 늘 쓸 수 있게
@@ -214,11 +221,19 @@ class _Reader:
             if line[pos] in "; \t":
                 pos += 1
                 continue
-            end = self._read_chain(line, pos)
+            click = _CLICK_RE.match(line, pos)
+            end = self._read_click(click, line) if click is not None else self._read_chain(line, pos)
             if end is None:
                 self._report(line)
                 return
             pos = end
+
+    def _read_click(self, found: re.Match[str], line: str) -> int:
+        """상자의 링크 — 여러 번 적으면 마지막 것(Mermaid와 같다). 상자보다 먼저 적은 것은 진짜 Mermaid가 버린다 — 상자가 뒤에 나오면 읽되 알린다."""
+        if found.group("box") not in self.boxes:
+            self._report(line)
+        self.links[found.group("box")] = (found.group("block"), (self.base + found.start(), self.base + found.end()))
+        return found.end()
 
     def _read_chain(self, line: str, pos: int) -> int | None:
         """상자 묶음 { 화살표 상자 묶음 } — 읽지 못하면 None(그 줄에서 앞서 읽은 것은 남는다)."""
@@ -472,7 +487,8 @@ def _escape_text(text: str, *, is_colon_coded: bool = False) -> str:
 
 
 def format_flowchart(chart: Flowchart) -> str:
-    """울타리 안 글(끝 줄바꿈 없이). 다시 읽으면 같은 그래프다. 다시 읽을 수 없는 그래프(한 줄이 아니거나 %%로 시작하지 않는 주석, 총 길이 MAX_FLOWCHART_CHARS 초과)는 ValueError."""
+    """울타리 안 글(끝 줄바꿈 없이). 다시 읽으면 같은 그래프다. 다시 읽을 수 없는 그래프(한 줄이 아니거나 %%로 시작하지 않는 주석, 표지가 아닌 링크, 총 길이 MAX_FLOWCHART_CHARS
+    초과)는 ValueError."""
     for comment in chart.comments:
         if not comment.startswith("%%") or comment.startswith("%%{") or "\n" in comment or "\r" in comment:  # 쓴 글이 다시 주석으로 읽히려면
             raise ValueError("flowchart comment must be one line starting with %%")
@@ -485,7 +501,17 @@ def format_flowchart(chart: Flowchart) -> str:
     for arrow in chart.arrows:
         label = f'|"{escape_label(arrow.text, arrow.source)}"|' if arrow.text else ""
         lines.append(f"    {arrow.source} -->{label} {arrow.target}")
+    for box in chart.boxes:
+        if box.link is not None:
+            if not is_box_link(box.link):
+                raise ValueError("flowchart link must be a block id")
+            lines.append(f'    click {box.id} href "#{box.link}"')
     written = "\n".join(lines)
     if len(written) > MAX_FLOWCHART_CHARS:  # 쓴 글이 읽기 한도를 넘으면 다음에 열 때 읽히지 않는다
         raise ValueError("flowchart text is over the character limit")
     return written
+
+
+def is_box_link(link: str) -> bool:
+    """상자의 링크로 적을 수 있는 것 — 블록 표지 하나."""
+    return _BLOCK_ID_RE.fullmatch(link) is not None

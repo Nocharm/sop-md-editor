@@ -750,7 +750,7 @@ def read_chart(review: ReviewSource) -> Flowchart:
     fence = next(token for token in review.parsed.tokens if token.type == "fence")
     chart, issues = read_flowchart(fence.content)
     assert chart is not None and issues == []
-    _, boxes, arrows = read_officially(fence.content)
+    _, boxes, arrows, _ = read_officially(fence.content)
     assert boxes == {box.id: (box.kind, box.text) for box in chart.boxes} and arrows == [(arrow.source, arrow.target, arrow.text) for arrow in chart.arrows], fence.content
     return chart
 

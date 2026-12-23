@@ -115,7 +115,7 @@ def _build_target(mine: PairSide, other: PairSide, block: PairBlock, block_id: s
     pairs = list(zip(spots, segments, strict=True))
     kept = frozenset(n for n, pair in enumerate(pairs) if block.kind in _MANY_TEXTS and not can_replace(*pair, mine.lang))
     asked = tuple(n for n in asked if n not in kept)
-    if not asked and all(n in kept or _read_written(spot) == _read_written(segment) for n, (spot, segment) in enumerate(pairs)):
+    if not asked and all(n in kept or _read_written(spot) == (segment.copy if segment.text else "") for n, (spot, segment) in enumerate(pairs)):
         return None  # 바꿀 것이 없다 — 두 언어가 같아도 되는 글이거나, 남은 칸이 모두 사람이 쓴 것이다
     return DraftTarget(block_id, segments, spots, asked, kept)
 

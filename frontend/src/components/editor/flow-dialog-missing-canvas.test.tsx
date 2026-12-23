@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { MESSAGES } from "@/lib/i18n-messages";
+import { NO_PLACES } from "@/lib/link-model";
 import { changeValue, clickTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { drawGraph, makeSampleGraph } from "@/test-utils/flow-fixtures";
 import { readBody } from "@/test-utils/review-page";
@@ -29,6 +30,8 @@ describe("FlowDialog — the drawing area cannot be loaded", () => {
         source={{ id: null, markdown: "old", parsed: { graph, drawing: drawGraph(graph), issues: [] } }}
         kept={null}
         keeper={{ keep: () => true, drop: () => undefined }}
+        places={NO_PLACES}
+        onListPlaces={() => undefined}
         onSignIn={null}
         onApply={onApply}
         onClose={() => undefined}

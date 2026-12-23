@@ -8,6 +8,7 @@ import type { Issue } from "@/lib/api-preview";
 import { updateArrow, updateBox } from "@/lib/flow-model";
 import { MESSAGES } from "@/lib/i18n-messages";
 import type { FlowOrigin, KeptFlow } from "@/lib/kept-flow";
+import { NO_PLACES, type LinkPlaces } from "@/lib/link-model";
 import { DRAW_DELAY_MS } from "@/lib/use-flow-drawing";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { readFlowCanvas } from "@/test-utils/flow-canvas-stub";
@@ -26,6 +27,13 @@ const BLOCK = "```mermaid\nflowchart TD\n    n1 --> n2\n```"; // 고치던 블�
 const WRITTEN = "```mermaid\n(the server wrote this)\n```";
 const ORIGIN = { id: "b-flow", markdown: BLOCK };
 const NEW_ORIGIN = { id: null, markdown: null };
+const PLACES: LinkPlaces = {
+  targets: [
+    { id: "b-wash", kind: "step", label: "5.3.2", text: "세척액 순환", line: 4 },
+    { id: "b-tabl", kind: "table", label: "", text: "표 1. 조건", line: 9 },
+  ],
+  ids: new Set(["b-wash", "b-tabl", "b-para"]),
+};
 
 type Routes = Parameters<typeof stubApi>[0];
 
@@ -57,7 +65,7 @@ async function mountDialog({ graph, issues = [], onApply = () => true, lang = "k
     ...routes,
   });
   const parsed: ParseFlowchartOut | null = graph ? { graph, drawing: drawGraph(graph), issues } : null;
-  const handlers = { onApply: vi.fn(onApply), onClose: vi.fn() };
+  const handlers = { onApply: vi.fn(onApply), onClose: vi.fn(), onListPlaces: vi.fn() };
   const store: { kept: KeptFlow | null } = { kept };
   const keeper = {
     keep: vi.fn((flow: KeptFlow) => {
@@ -68,7 +76,7 @@ async function mountDialog({ graph, issues = [], onApply = () => true, lang = "k
       if (store.kept?.origin.id === origin.id && store.kept.origin.markdown === origin.markdown) store.kept = null;
     }),
   };
-  await renderUi(<FlowDialog lang={lang} source={parsed && { ...ORIGIN, parsed }} kept={kept} keeper={keeper} onSignIn={onSignIn} {...handlers} />);
+  await renderUi(<FlowDialog lang={lang} source={parsed && { ...ORIGIN, parsed }} kept={kept} keeper={keeper} places={PLACES} onSignIn={onSignIn} {...handlers} />);
   await settle(); // 그림 칸 받기(next/dynamic)와 새 흐름도의 첫 그림 — 첫 그림은 기다리지 않고 청한다
   return { fetchMock, handlers, store };
 }
@@ -272,6 +280,64 @@ describe("FlowDialog — moving", () => {
     await waitForDrawing();
     await clickTestId("flow-apply");
     expect(readBodies(fetchMock, FORMAT)[0].graph.boxes.at(-1)).toMatchObject({ id: "n5", row: 4, col: 1 });
+  });
+});
+
+describe("FlowDialog — a link of a box", () => {
+  const readLink = (id: string) => readFlowCanvas().graph.boxes.find((box) => box.id === id)?.link;
+
+  it("is chosen from the same window as in the text, shows where it goes, and is one step to undo", async () => {
+    const { handlers } = await mountDialog({ graph: makeSampleGraph() });
+    await clickTestId("flow-box-n4");
+    expect(readTestId("flow-box-link")).toBe(MESSAGES.en["insert.link"]);
+    await clickTestId("flow-box-link");
+    expect(handlers.onListPlaces).toHaveBeenCalledTimes(1); // 방금 쓴 문단에도 표지가 붙게
+    await clickTestId("doc-link-option-b-wash");
+    expect(hasTestId("doc-link-picker")).toBe(false);
+    expect([readLink("n4"), readTestId("flow-box-link")]).toEqual(["b-wash", "5.3.2 세척액 순환"]);
+    expect(document.activeElement).toBe(findTestId("flow-box-link"));
+
+    await clickTestId("flow-undo");
+    expect([readLink("n4"), readTestId("flow-box-link")]).toEqual([null, MESSAGES.en["insert.link"]]);
+    await clickTestId("flow-redo");
+    expect(readLink("n4")).toBe("b-wash");
+  });
+
+  it("can be chosen from the tools over the box, changed, and taken off", async () => {
+    const { fetchMock } = await mountDialog({ graph: updateBox(makeSampleGraph(), "n4", { link: "b-tabl" }) });
+    await clickTestId("flow-box-n4");
+    expect(readTestId("flow-box-link")).toBe("표 1. 조건");
+    await act(async () => readFlowCanvas().onLink("n4"));
+    await clickTestId("doc-link-option-b-wash");
+    expect(readTestId("flow-box-link")).toBe("5.3.2 세척액 순환");
+    await clickTestId("flow-box-link-remove");
+    expect(readLink("n4")).toBeNull();
+    expect(document.activeElement).toBe(findTestId("flow-box-link"));
+    await clickTestId("flow-apply");
+    expect(readBodies(fetchMock, FORMAT)[0].graph.boxes.find(({ id }) => id === "n4")?.link).toBeNull();
+  });
+
+  it("tells a link to an ordinary paragraph from one that leads nowhere", async () => {
+    const graph = updateBox(updateBox(makeSampleGraph(), "n1", { link: "b-para" }), "n4", { link: "b-gone" });
+    await mountDialog({ graph });
+    await clickTestId("flow-box-n1");
+    expect(readTestId("flow-box-link")).toBe(MESSAGES.en["doc-link.paragraph"]);
+    await clickTestId("flow-box-n4");
+    expect(readTestId("flow-box-link")).toBe(MESSAGES.en["doc-link.missing"]);
+    expect(findTestId("flow-box-link").querySelector(".text-danger")).not.toBeNull();
+  });
+
+  it("keeps the drawing and its history to itself while the places are searched", async () => {
+    const { handlers } = await mountDialog({ graph: makeSampleGraph() });
+    await clickTestId("flow-box-n4");
+    await clickTestId("flow-box-kind-decision");
+    await clickTestId("flow-box-link");
+    expect(await pressUndo(findTestId("doc-link-search"))).toBe(false); // 찾기 칸의 되돌리기
+    expect(readFlowCanvas().graph.boxes.find(({ id }) => id === "n4")?.kind).toBe("decision");
+    await act(async () => findTestId("doc-link-picker").dispatchEvent(new Event("cancel", { cancelable: true })));
+    await settle();
+    expect(hasTestId("doc-link-picker")).toBe(false);
+    expect([hasTestId("flow-dialog"), hasTestId("flow-unsaved"), handlers.onClose.mock.calls.length]).toEqual([true, false, 0]); // 안쪽 창의 Esc는 그 창만 닫는다
   });
 });
 
@@ -586,7 +652,7 @@ describe("FlowDialog — what stays in the tab", () => {
       return (
         <>
           <button type="button" data-testid="go-elsewhere" onClick={() => setIsHere(false)} />
-          {isHere ? <FlowDialog lang="ko" source={null} kept={null} keeper={{ keep: () => true, drop }} onSignIn={null} onApply={onApply} onClose={() => undefined} /> : null}
+          {isHere ? <FlowDialog lang="ko" source={null} kept={null} keeper={{ keep: () => true, drop }} places={NO_PLACES} onListPlaces={() => undefined} onSignIn={null} onApply={onApply} onClose={() => undefined} /> : null}
         </>
       );
     }

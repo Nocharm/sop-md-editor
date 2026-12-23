@@ -1,5 +1,5 @@
 // 줄 첫머리 / 메뉴 — 넣기 막대와 같은 항목을 글자로 걸러 고른다. 상자 · ↑↓ Enter Esc는 basicSetup에 든 CodeMirror 자동 완성이 그린다.
-// 고르면 "/…"를 지우고 막대와 같은 넣기를 한 거래로(되돌리기 한 번) 한다. 표 · 흐름도 · 그림 · 아이콘은 부르는 쪽이 창을 연다.
+// 고르면 "/…"를 지우고 막대와 같은 넣기를 한 거래로(되돌리기 한 번) 한다. 표 · 흐름도 · 그림 · 아이콘 · 링크는 부르는 쪽이 창을 연다.
 import { ChangeSet, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
@@ -27,6 +27,7 @@ export interface InsertOptions {
   level?: number;
   payload?: string;
   at?: number; // 이 자리의 줄에 넣는다 — 없으면 지금 고른 범위
+  over?: { from: number; to: number }; // 이 범위를 갈음한다 — 고른 것보다 넓거나 좁게 바꿀 때
   remove?: { from: number; to: number }; // 넣기 전에 지울 글("/…") — 같은 거래에서
 }
 
@@ -57,12 +58,12 @@ export function readSlashQuery(textBefore: string): SlashQuery | null {
 }
 
 /** 넣기 하나를 한 거래로 얹는다. 읽기 전용이면 넣지 않고 false — CodeMirror readOnly는 사람의 입력만 막아서 여기서 본다 */
-export function dispatchInsertion(view: EditorView, kind: InsertKind, { level, payload, at, remove }: InsertOptions = {}): boolean {
+export function dispatchInsertion(view: EditorView, kind: InsertKind, { level, payload, at, over, remove }: InsertOptions = {}): boolean {
   if (view.state.readOnly) return false;
   const removal = ChangeSet.of(remove ? [{ from: remove.from, to: remove.to }] : [], view.state.doc.length);
   const state = removal.empty ? view.state : view.state.update({ changes: removal, filter: false }).state;
-  const main = state.selection.main;
-  const selection = at === undefined ? { from: main.from, to: main.to } : { from: removal.mapPos(at), to: removal.mapPos(at) };
+  const { from, to } = over ?? (at === undefined ? view.state.selection.main : { from: at, to: at });
+  const selection = { from: removal.mapPos(from), to: removal.mapPos(to) };
   const insertion = buildInsertion(kind, { ...readInsertContext(state.doc, selection), level, payload });
   view.dispatch({
     changes: removal.compose(ChangeSet.of(insertion.changes, state.doc.length)),

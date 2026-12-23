@@ -1,5 +1,6 @@
 // 흐름도의 그림과 상자 · 화살표 글 — 글쇠로도 고르게 하고(그림마다 Tab 한 번으로 들어와, 그대로 Enter · Space면 흐름도 전체, 화살표 키로 글에 옮겨 가 고르면 그 글) 골라 둔 것에 표시를 단다. 미리보기는 서버 HTML이라 속성은 그린 뒤에 여기서 붙인다.
 // 누르는 것은 화면의 처리기가 맡는다(picked-text.ts) — 두 번 누름과 칠한 글의 카드가 화면마다 다르다.
+// 고를 수 없는 때에는 링크가 있는 상자만 글쇠로 갈 수 있다 — Tab으로 서고 Enter면 누른 것과 같다(글의 링크처럼).
 "use client";
 
 import { useEffect, useLayoutEffect } from "react";
@@ -17,7 +18,7 @@ function setTabStop(stops: readonly SVGElement[], current: SVGElement): void {
 }
 
 interface FlowTextOptions {
-  canPick: boolean; // 거짓이면 그림은 그저 그림이다
+  canPick: boolean; // 거짓이면 그림은 그저 그림이다(링크가 있는 상자만 링크)
   label: string; // 그림의 이름 — 어떻게 고르는지까지(화면 읽기 프로그램)
   picked: AnchorInput | null; // 골라 둔 것 — 흐름도의 것이면 그 상자나 그림에 표시한다
 }
@@ -65,6 +66,26 @@ export function useFlowTexts(root: HTMLElement | null, html: string, { canPick, 
       for (const stop of drawings.flat()) for (const name of ["role", "aria-label", "tabindex"]) stop.removeAttribute(name);
     };
   }, [root, html, canPick, label]);
+
+  useEffect(() => {
+    if (!root || !html || canPick) return;
+    const boxes = [...root.querySelectorAll<SVGElement>(".md-flow-box[data-ref]")];
+    for (const box of boxes) {
+      box.setAttribute("role", "link");
+      box.setAttribute("tabindex", "0");
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      const box = boxes.find((each) => each === event.target);
+      if (!box || event.key !== "Enter" || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    }
+    root.addEventListener("keydown", handleKeyDown);
+    return () => {
+      root.removeEventListener("keydown", handleKeyDown);
+      for (const box of boxes) for (const name of ["role", "tabindex"]) box.removeAttribute(name);
+    };
+  }, [root, html, canPick]);
 
   const { block_id: blockId, start, quote } = picked ?? { block_id: null, start: 0, quote: "" };
   useLayoutEffect(() => {

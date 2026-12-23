@@ -32,12 +32,13 @@ def read_pair_chart(node: Node) -> Flowchart | None:
 
 
 def check_flowchart_shape(parsed: ParsedDocument, ref: BlockRef, mine: Flowchart, other: Flowchart) -> Issue | None:
-    """모양이 다르면 이슈 하나 — 상자, 상자가 같으면 화살표, 둘 다 같으면 배치. 고침은 셋이 같아(다른 쪽 모양 + 이쪽 글) 한 번 얹으면 다 맞는다.
+    """모양이 다르면 이슈 하나 — 상자, 상자가 같으면 화살표, 둘 다 같으면 상자의 링크, 그다음 배치. 고침은 넷이 같아(다른 쪽 모양 + 이쪽 글) 한 번 얹으면 다 맞는다.
     고침이 이쪽 글을 지우면(이쪽에만 있던 상자 · 갈 곳이 정해지지 않은 답 · 같은 상자로 볼 수 없는 상자) lost에 그 글을 적는다 — 화면이 보이고 물은 뒤에만
     얹는다. 지우지 않으면 빈 글."""
     boxes = _find_different({box.id: box for box in mine.boxes}, {box.id: box for box in other.boxes})
     arrows = _find_different(index_arrows(mine), index_arrows(other))
-    if not any(boxes) and not any(arrows) and _read_layout(mine) == _read_layout(other):
+    unlinked = _find_unlinked(mine, other)
+    if not any(boxes) and not any(arrows) and not unlinked and _read_layout(mine) == _read_layout(other):
         return None
     fix = _build_fix(parsed, ref, align_flowchart(mine, other))
     lost = _join_names(_name_parts(mine, list_lost_texts(mine, other)), SHOWN_LOST) if fix else ""
@@ -48,6 +49,9 @@ def check_flowchart_shape(parsed: ParsedDocument, ref: BlockRef, mine: Flowchart
     if any(arrows):
         shown = _name_sides((mine, arrows[0]), (other, arrows[1]), with_id=False)
         return Issue("pair_flowchart_arrows", "block", line, {"mine": shown[0], "other": shown[1], "lost": lost}, block_id, fix)
+    if unlinked:
+        names = format_flowchart_names([sketch_box(box) for box in unlinked])
+        return Issue("pair_flowchart_links", "warn", line + 1 + unlinked[0].line, {"boxes": names}, block_id, fix)
     return Issue("pair_flowchart_layout", "warn", line, block_id=block_id, fix=fix)
 
 
@@ -69,6 +73,13 @@ def _is_different(ours: Box | Arrow | None, theirs: Box | Arrow | None) -> bool:
     if isinstance(ours, Box) and isinstance(theirs, Box) and ours.kind != theirs.kind:
         return True
     return bool(get_written_text(theirs)) and not get_written_text(ours)
+
+
+def _find_unlinked(mine: Flowchart, other: Flowchart) -> list[Box]:
+    """다른 언어의 같은 상자에 있는 링크가 이쪽에 없거나 다른 곳을 가리키는 상자 — 두 언어가 같은 표지를 쓰니 링크는 같아야 한다. 글처럼 빠진 쪽에만 알린다: 이쪽에만
+    있는 링크를 여기서 알리면 고침이 방금 단 링크를 지운다."""
+    theirs = {box.id: box.link for box in other.boxes}
+    return [box for box in mine.boxes if theirs.get(box.id) is not None and box.link != theirs[box.id]]
 
 
 def _read_layout(chart: Flowchart) -> tuple[Direction, dict[str, Cell]]:

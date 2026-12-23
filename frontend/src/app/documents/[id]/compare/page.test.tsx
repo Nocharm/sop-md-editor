@@ -1,4 +1,5 @@
 // 비교 화면 시험 — 두 쪽 · 블록 상태 · 낱말 칠 · 같은 블록 접기와 펴기 · 보기 둘(원문 낱말 · 미리보기 HTML).
+import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { BlockDiff } from "@/lib/api-revisions";
@@ -43,12 +44,12 @@ const BLOCKS: BlockDiff[] = [
   makeBlock("changed", "b-0009", { layout_only: true }),
 ];
 
-async function mountCompare() {
+async function mountCompare(blocks: BlockDiff[] = BLOCKS) {
   stubApi({ [COMPARE]: () => json(200, {
       document: { id: 3, doc_no: "SOP-1", title: "Weighing", kind: "SOP" },
       old: { label: "Rev. 1", revision_id: 7, snapshot: { version: 3, reason: "autosave", saved_at: "2026-12-21T12:30:00+09:00" } },
       new: { label: "Rev. 1", revision_id: 7, snapshot: null },
-      blocks: BLOCKS,
+      blocks,
     }) });
   await renderUi(<ComparePage />);
 }
@@ -105,6 +106,26 @@ describe("ComparePage", () => {
     expect(legend.textContent).toContain(MESSAGES.en["compare.flow.legend"]);
     expect(Array.from(legend.querySelectorAll("line"), (line) => line.getAttribute("data-kind"))).toEqual(["added", "removed", "changed"]);
     expect(hasTestId("compare-flow-legend-4")).toBe(false);
+  });
+
+  it("follows a link to the block on the same side, and stays where that block is folded or not there", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolled.push(this);
+    };
+    const links = ["b-0005", "b-0002", "b-gone"].map((id) => `<a class="md-ref" href="#${id}" data-ref="${id}">1</a>`).join("");
+    await mountCompare(
+      BLOCKS.map((block) => {
+        if (block.block_id === "b-0006") return { ...block, new_html: `<p data-block-id="b-0006">${links}</p>` };
+        return { ...block, old_html: `<p data-block-id="${block.block_id}">old</p>`, new_html: `<p data-block-id="${block.block_id}">new</p>` };
+      }),
+    );
+    await clickTestId("compare-mode-preview");
+    const [shown, folded, gone] = findTestId("compare-new-5").querySelectorAll("a");
+    await act(async () => [folded, gone].forEach((link) => link.click()));
+    expect(scrolled).toEqual([]);
+    await act(async () => shown.click());
+    expect(scrolled).toEqual([findTestId("compare-new-4").querySelector("p")]);
   });
 
   it("says when only the layout of a flowchart changed", async () => {
