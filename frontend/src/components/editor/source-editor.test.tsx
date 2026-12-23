@@ -8,6 +8,7 @@ import { makeAiState } from "@/test-utils/pair-fixtures";
 import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import type { DocLang, RevisionAction, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
+import type { RevisionView } from "@/lib/lang-switch-model";
 import type { Issue, PreviewOut } from "@/lib/api-preview";
 import { I18nProvider } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
@@ -117,7 +118,7 @@ interface MountOptions {
   initialLine?: number;
   initialTop?: number;
   onOpenSource?: (lang: DocLang, line: number, top?: number) => void;
-  onOpenPairs?: (blockId?: string) => void;
+  onOpenView?: (view: RevisionView, blockId?: string) => void;
   onLanguageAdded?: (lang: DocLang, line: number, top?: number) => Promise<void>;
   onRevisionChanged?: () => void;
 }
@@ -137,8 +138,7 @@ async function mount(source: SourceView = SOURCE, onReload: () => void = () => {
           onRevisionChanged={options.onRevisionChanged ?? (() => {})}
           onOpenedNext={() => {}}
           onOpenSource={options.onOpenSource ?? (() => {})}
-          onOpenPairs={options.onOpenPairs ?? (() => {})}
-          onOpenReport={() => {}}
+          onOpenView={options.onOpenView ?? (() => {})}
           onOpenThread={() => {}}
           onLanguageAdded={options.onLanguageAdded ?? (async () => {})}
         />
@@ -965,31 +965,31 @@ describe("SourceEditor — language switch", () => {
 
   it("opens the side-by-side view after the typing is saved", async () => {
     const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED) });
-    const onOpenPairs = vi.fn();
-    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenPairs });
+    const onOpenView = vi.fn();
+    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenView });
     await typeAt(view, 0, "!");
 
     await clickTestId("lang-tab-pairs");
 
     expect(listCallKeys(fetchMock)).toEqual([SAVE]);
-    expect(onOpenPairs).toHaveBeenCalledTimes(1);
+    expect(onOpenView).toHaveBeenCalledTimes(1);
   });
 
   it("goes from the checks to an AI draft in the side-by-side view after the typing is saved — not when the revision has one language", async () => {
     const draft = makeIssue("ai_draft", "block", 0, { block_id: "b-x7k2" });
     const fetchMock = stubApi({ [SAVE]: () => json(200, SAVED), [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, checks: [draft] }) });
-    const onOpenPairs = vi.fn();
-    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenPairs });
+    const onOpenView = vi.fn();
+    const view = await mount(EIGHT_LINES, () => {}, { revision: TWO_LANGS, onOpenView });
     await typeAt(view, 0, "!");
     await clickTestId("check-pill");
-    await clickTestId("check-open-pairs");
+    await clickTestId("check-open-drafts");
     expect(listCallKeys(fetchMock)).toEqual([SAVE]);
-    expect(onOpenPairs).toHaveBeenCalledExactlyOnceWith("b-x7k2");
+    expect(onOpenView).toHaveBeenCalledExactlyOnceWith("drafts", "b-x7k2");
 
     await act(async () => root?.unmount());
     await mount(EIGHT_LINES, () => {}, { revision: ONE_LANG });
     await clickTestId("check-pill");
-    expect(host.querySelector('[data-testid="check-open-pairs"]')).toBeNull();
+    expect(host.querySelector('[data-testid="check-open-drafts"]')).toBeNull();
   });
 
   it("opens at the given top", async () => {

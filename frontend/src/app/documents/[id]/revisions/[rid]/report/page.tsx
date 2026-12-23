@@ -20,7 +20,7 @@ import { getRevision, type DocLang } from "@/lib/api-documents";
 import { getReport, type ReportGroup } from "@/lib/api-report";
 import { formatDateTime, formatRevisionLabel } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
-import { buildPairsHref, buildSourceHref } from "@/lib/lang-switch-model";
+import { buildDraftsHref, buildPairsHref, buildSourceHref } from "@/lib/lang-switch-model";
 import { pickChapter, pickName, type ChapterPick } from "@/lib/report-model";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useKeptResource } from "@/lib/use-kept-resource";
@@ -70,7 +70,8 @@ export default function ReportPage() {
     if (!first) return null;
     if (group.code === "ai_draft") {
       return (
-        <Link href={buildPairsHref(params.id, revisionId, first)} data-testid="report-open-drafts" className={buttonClass()}>
+        <Link href={buildDraftsHref(params.id, revisionId, first)} data-testid="report-open-drafts" className={buttonClass("accent")}>
+          <Icon name="ai" />
           {t("report.open-drafts")}
         </Link>
       );

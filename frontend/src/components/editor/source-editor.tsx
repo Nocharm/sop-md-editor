@@ -41,7 +41,7 @@ import type { PickedFile } from "@/lib/picked-file";
 import { formatMessage, useLang, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
-import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
+import { fitTop, pickOtherLang, type RevisionView } from "@/lib/lang-switch-model";
 import { isAnswerLost } from "@/lib/review-errors";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
@@ -218,8 +218,7 @@ interface SourceEditorProps {
   onRevisionChanged: () => void; // 판 상태가 바뀌었다(얼림 · 풀기 · 발행 · 언어 더하기 실패 · 초안이 아니라고 거절된 저장) — 판을 다시 읽는다
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
-  onOpenPairs: (blockId?: string) => void; // 짝 보기 화면으로 — blockId가 있으면 그 문단의 행으로
-  onOpenReport: () => void; // 점검 보고서로
+  onOpenView: (view: RevisionView, blockId?: string) => void; // 짝 보기 · 점검 보고서 · AI 초안 확인으로 — blockId가 있으면 그 문단으로
   onOpenThread: (lang: DocLang, threadId: number) => void; // 다른 언어 원문의 그 의견으로
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>; // 더한 언어로 — 판을 다시 읽은 뒤에 옮긴다(낡은 판에는 새 원문이 없다)
 }
@@ -239,8 +238,7 @@ export function SourceEditor({
   onRevisionChanged,
   onOpenedNext,
   onOpenSource,
-  onOpenPairs,
-  onOpenReport,
+  onOpenView,
   onOpenThread,
   onLanguageAdded,
 }: SourceEditorProps) {
@@ -432,7 +430,7 @@ export function SourceEditor({
   // 언어 탭 · Alt+L — 짝 보기는 저장 뒤 그 화면으로, 언어는 커서 줄의 짝 줄(서버)을 같은 높이로
   function handleSelectTab(target: LangTabTarget) {
     if (target === "pairs" || target === "report") {
-      void runSwitch(async () => (target === "pairs" ? onOpenPairs() : onOpenReport()));
+      void runSwitch(async () => onOpenView(target));
       return;
     }
     void runSwitch(async () => {
@@ -793,7 +791,7 @@ export function SourceEditor({
         canFix={!isLocked}
         onSelect={(issue) => moveCursorToLine(issue.line)}
         onFix={handleFix}
-        onOpenPairs={revision.sources.length > 1 ? (blockId) => void runSwitch(async () => onOpenPairs(blockId)) : null}
+        onOpenView={revision.sources.length > 1 ? (view, blockId) => void runSwitch(async () => onOpenView(view, blockId)) : null}
       />
       {roundDialog && overview ? (
         <RoundDialog

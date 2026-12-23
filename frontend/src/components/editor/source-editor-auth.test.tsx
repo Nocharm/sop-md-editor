@@ -59,7 +59,7 @@ function stubApi(routes: Parameters<typeof stubRoutes>[0]) {
   return stubRoutes({ ...makeQuietReview(7), ...routes });
 }
 
-const EDITOR = <SourceEditor revision={REVISION} source={SOURCE} header={{ crumbs: [], title: "Gloves", meta: null }} onReload={() => {}} onRevisionChanged={() => {}} onOpenedNext={() => {}} onOpenSource={() => {}} onOpenPairs={() => {}} onOpenReport={() => {}} onOpenThread={() => {}} onLanguageAdded={async () => {}} />;
+const EDITOR = <SourceEditor revision={REVISION} source={SOURCE} header={{ crumbs: [], title: "Gloves", meta: null }} onReload={() => {}} onRevisionChanged={() => {}} onOpenedNext={() => {}} onOpenSource={() => {}} onOpenView={() => {}} onOpenThread={() => {}} onLanguageAdded={async () => {}} />;
 
 function findEditor(): EditorView {
   const content = document.querySelector(".cm-content");

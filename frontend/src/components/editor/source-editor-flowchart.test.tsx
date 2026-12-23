@@ -89,8 +89,7 @@ function makeEditor(text: string, source?: Partial<SourceView>) {
       onRevisionChanged={() => {}}
       onOpenedNext={() => {}}
       onOpenSource={() => {}}
-      onOpenPairs={() => {}}
-      onOpenReport={() => {}}
+      onOpenView={() => {}}
       onOpenThread={() => {}}
       onLanguageAdded={async () => {}}
     />

@@ -18,7 +18,7 @@ import { getRevision, type DocLang } from "@/lib/api-documents";
 import { getPairLine, type PairRow } from "@/lib/api-pairs";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
-import { buildReportHref, buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
+import { buildDraftsHref, buildReportHref, buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
 import {
   buildPairView,
   countChanged,
@@ -282,6 +282,7 @@ export default function PairsPage() {
                 onStop={stopRun}
                 onGoTo={(blockId) => goTo(blockId, "center")}
                 onNextDraft={handleNextDraft}
+                draftsHref={buildDraftsHref(params.id, revisionId)}
               />
             }
             onRequest={handleRequest}

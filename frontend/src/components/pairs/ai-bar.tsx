@@ -1,8 +1,10 @@
-// 짝 보기의 AI 줄 — 언어마다 초안 만들기, 확인할 초안 수(누르면 다음 초안으로), 돌리는 동안의 진행 · 멈춤 · 못 만든 것, 알림이 달린 행의 수(누르면 그 첫 행으로), 안 된 까닭. 수와 할 수 있는 일은 서버가 보낸 AiState만 그린다.
+// 짝 보기의 AI 줄 — 언어마다 초안 만들기, 확인할 초안 수(누르면 다음 초안으로)와 한 문단씩 확인하는 화면으로 가는 단추, 돌리는 동안의 진행 · 멈춤 · 못 만든 것, 알림이 달린 행의 수(누르면 그 첫 행으로), 안 된 까닭. 수와 할 수 있는 일은 서버가 보낸 AiState만 그린다.
 // 진행은 role="status"에 둬 화면을 읽어 주는 프로그램이 답이 올 때마다 말한다 — 그 자리는 글이 비어도 늘 있어야 말로 전해진다. AI가 꺼졌으면 만들기만 없고 확인할 초안은 그대로다.
 "use client";
 
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+
+import { Button, buttonClass } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
 import { buildCheckPlan, buildDraftPlan, countDone, describeAiError, isWaitingForRoom, type AiRun, type AiRunPlan } from "@/lib/ai-run-model";
@@ -27,6 +29,7 @@ interface AiBarProps {
   onStop: () => void;
   onGoTo: (blockId: string) => void;
   onNextDraft: () => void;
+  draftsHref: string; // 한 문단씩 크게 확인하는 화면
 }
 
 /** 멈췄거나 못 하게 됐으면 얼마나 했는지 적지 않는다 — 끊긴 묶음이 들어갔을 수 있어 수가 틀릴 수 있다. 남은 수는 다시 읽은 만들기 단추에 있다 */
@@ -53,7 +56,7 @@ function describeCheckSummary(state: AiState, t: Translate): string {
   return t("pairs.ai.check-summary", { suspects, seen, unseen });
 }
 
-export function AiBar({ state, stateError, run, view, settleFailure, dismissFailure, onStart, onStop, onGoTo, onNextDraft }: AiBarProps) {
+export function AiBar({ state, stateError, run, view, settleFailure, dismissFailure, onStart, onStop, onGoTo, onNextDraft, draftsHref }: AiBarProps) {
   const t = useT();
   const { writable, draftCount, failures, changedIds } = view;
   const isRunning = run?.status === "running";
@@ -85,9 +88,15 @@ export function AiBar({ state, stateError, run, view, settleFailure, dismissFail
         ) : null}
         <span role="status" className="ml-auto">
           {draftCount > 0 ? (
-            <Button size="sm" variant="ghost" data-testid="pairs-ai-next" title={t("pairs.ai.next-hint")} onClick={onNextDraft}>
-              {t("pairs.ai.to-confirm", { n: draftCount })}
-            </Button>
+            <span className="flex items-center gap-1.5">
+              <Button size="sm" variant="ghost" data-testid="pairs-ai-next" title={t("pairs.ai.next-hint")} onClick={onNextDraft}>
+                {t("pairs.ai.to-confirm", { n: draftCount })}
+              </Button>
+              <Link href={draftsHref} data-testid="pairs-open-drafts" className={buttonClass("accent", "sm")}>
+                <Icon name="ai" />
+                {t("report.open-drafts")}
+              </Link>
+            </span>
           ) : null}
         </span>
       </div>

@@ -41,6 +41,20 @@ export function buildPairsHref(documentId: string, revisionId: number, blockId?:
   return blockId === undefined ? path : `${path}?${new URLSearchParams({ block: blockId }).toString()}`;
 }
 
+/** 판을 보는 다른 화면 — 편집 화면은 저장한 뒤 이리로 보낸다 */
+export type RevisionView = "pairs" | "report" | "drafts";
+
+export function buildViewHref(view: RevisionView, documentId: string, revisionId: number, blockId?: string): string {
+  if (view === "report") return buildReportHref(documentId, revisionId);
+  return view === "pairs" ? buildPairsHref(documentId, revisionId, blockId) : buildDraftsHref(documentId, revisionId, blockId);
+}
+
+/** AI 초안 확인 — blockId가 있으면 그 문단부터 */
+export function buildDraftsHref(documentId: number | string, revisionId: number, blockId?: string): string {
+  const path = `/documents/${documentId}/revisions/${revisionId}/drafts`;
+  return blockId === undefined ? path : `${path}?${new URLSearchParams({ block: blockId }).toString()}`;
+}
+
 /** 점검 보고서 — 이 개정을 확정하려면 남은 것 */
 export function buildReportHref(documentId: number | string, revisionId: number): string {
   return `/documents/${documentId}/revisions/${revisionId}/report`;
