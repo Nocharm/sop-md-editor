@@ -79,7 +79,7 @@ interface ImportView {
   document_id: number | null;            // created일 때 — 다시 들여올 읽기도 적용하기 전에는 null
   revision_id: number | null;
   has_file: boolean;                     // 원래 Word가 남아 있다
-  counts: Record<string, number>;        // 이름 → 수(글 없음) — "수만 복사"의 재료. read.ms는 읽는 데 걸린 시간
+  counts: Record<string, number>;        // 이름 → 수(글 없음) — "수만 복사"의 재료. read.ms는 읽는 데 걸린 시간. 화면은 아는 머리(pair · table · image …)만 싣는다 — 머리를 더하면 import-model.ts의 COUNT_NAME_PATTERN도
   target: ReimportTarget | null;         // 다시 들여올 읽기면(만들기 대신 apply) — 새 문서를 만들 읽기와 만든 뒤에는 null
 }
 

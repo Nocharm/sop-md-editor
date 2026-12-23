@@ -219,8 +219,8 @@ export function buildCreateBody(
 
 // ---- 수만 복사 ----
 
-// 서버가 보내는 고정 이름의 머리 — 그 밖의 이름(파일 이름이 새 낱말로 섞여 온 것까지)은 복사 글에 싣지 않는다
-const COUNT_NAME_PATTERN = /^(block|table|layout|flow|lang|report|read)\.[a-z][a-z0-9_]{0,40}$/;
+// 서버가 보내는 고정 이름의 머리 — 그 밖의 이름(파일 이름이 새 낱말로 섞여 온 것까지)은 복사 글에 싣지 않는다. 서버가 세는 머리가 여기 없으면 backend tests/test_invariants.py가 막는다
+const COUNT_NAME_PATTERN = /^(block|chars|flow|icon|image|lang|layout|pair|read|report|table)\.[a-z][a-z0-9_]{0,40}$/;
 const CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
 function isSafeCountName(name: string): boolean {
@@ -228,11 +228,12 @@ function isSafeCountName(name: string): boolean {
 }
 
 /**
- * "수만 복사" 글 — 배치 · 표 갈래와 그 밖의 수(counts) · 보고 코드별 수 · 검사 수 · 그림과 아이콘 수 · 시간만.
+ * "수만 복사" 글 — 배치 · 짝 · 표 갈래와 그 밖의 수(counts) · 보고 코드별 수 · 검사 수 · 그림과 아이콘 수 · 시간만.
  * 글 · 파일 이름 · 블록 id · 문서 제목은 싣지 않는다(실문서 정확도를 글 없이 이 저장소로 가져오는 길, D64).
+ * 문서로 만든 뒤에는 서버가 검사 · 그림 · 아이콘 목록을 비워 보낸다 — 0으로 적으면 틀린 수라 뺀다(읽을 때의 수는 counts의 image.* · icon.unknown에 남아 있다).
  */
 export function buildCountsText(view: ImportView, at: Date): string {
-  const lines = ["sop-md-editor word import counts", `at: ${at.toISOString()}`, `layout: ${view.layout}`, `layout_pinned: ${view.is_layout_pinned ? "yes" : "no"}`];
+  const lines = ["sop-md-editor word import counts", `at: ${at.toISOString()}`, `state: ${view.state}`, `layout: ${view.layout}`, `layout_pinned: ${view.is_layout_pinned ? "yes" : "no"}`];
   lines.push(`langs: ${view.langs.join(",")}`);
   for (const lang of view.langs) {
     const checks = view.checks[lang];
@@ -255,7 +256,7 @@ export function buildCountsText(view: ImportView, at: Date): string {
     const value = view.counts[name];
     if (isSafeCountName(name) && Number.isFinite(value)) lines.push(`counts.${name}: ${value}`);
   }
-  lines.push(`unknown_icons: ${view.icons.length}`, `images: ${view.images.length}`, `images_pending: ${view.images_pending}`);
+  if (view.state === "read") lines.push(`unknown_icons: ${view.icons.length}`, `images: ${view.images.length}`, `images_pending: ${view.images_pending}`);
   return `${lines.join("\n")}\n`;
 }
 

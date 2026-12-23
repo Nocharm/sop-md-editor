@@ -136,7 +136,7 @@ describe("buildCountsText", () => {
       { code: "Not A Code With Spaces: leaked text", level: "note", lang: null, block_id: null, line: null, text: "", count: 1 },
     ],
     head: { ko: { doc_no: { value: "DOC-9", origin: "cover" }, title: { value: "비밀 제목", origin: "title" }, type: { value: "SOP", origin: "" }, rev: { value: "1", origin: "" }, dept: { value: "QA", origin: "" } } },
-    counts: { "table.band": 2, "leaked free text": 5, "acme_batch_record.docx": 1, "read.ms": 120, "layout.ko_blocks": 7 },
+    counts: { "table.band": 2, "leaked free text": 5, "acme_batch_record.docx": 1, "read.ms": 120, "layout.ko_blocks": 7, "pair.matched": 39, "pair.only_ko": 2, "pair.weak": 1, "image.emf": 1, "icon.unknown": 1, "chars.lost": 0 },
   });
   const text = buildCountsText(view, new Date("2026-12-23T01:02:03.000Z"));
 
@@ -149,6 +149,21 @@ describe("buildCountsText", () => {
     expect(text).toContain("report.must.text_lost: items=2 count=3");
     expect(text).toContain("report.note.toc_dropped: items=1 count=1");
     expect(text).toContain("checks.ko: block=0 warn=2");
+  });
+
+  it("holds the pair, picture, icon and character counts — which language is missing and how sure the pairs are", () => {
+    for (const line of ["counts.pair.matched: 39", "counts.pair.only_ko: 2", "counts.pair.weak: 1", "counts.image.emf: 1", "counts.icon.unknown: 1", "counts.chars.lost: 0"]) {
+      expect(text.split("\n"), line).toContain(line);
+    }
+  });
+
+  it("leaves out the lists the server empties once the import became a document — a zero there would be wrong", () => {
+    expect(text).toContain("state: read");
+    expect(text).toContain("images_pending: 0");
+    const created = buildCountsText({ ...view, state: "created", checks: {}, icons: [], images: [] }, new Date("2026-12-23T01:02:03.000Z"));
+    expect(created).toContain("state: created");
+    expect(created).toContain("counts.image.emf: 1");
+    for (const name of ["unknown_icons:", "images:", "images_pending:", "checks."]) expect(created, name).not.toContain(name);
   });
 
   it("has no file name, no document text, no block id and no name that is not a plain code", () => {

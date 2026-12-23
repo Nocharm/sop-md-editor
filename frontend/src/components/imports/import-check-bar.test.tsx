@@ -1,5 +1,5 @@
 // 들여온 초안의 확인 띠 시험 — 진행 수, 누르면 그 자리로, 지워진 문단, 이 브라우저에만 남는 표시, 덜 본 채 끝낼 때의 물음, 저장하지 못했거나 서버가 거절했을 때, 끝낼 수 없는 사람.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RevisionImport } from "@/lib/api-documents";
 import type { ReportItem } from "@/lib/api-imports";
@@ -11,7 +11,11 @@ import { returnToTab } from "@/test-utils/review-page";
 
 import { ImportCheckBar } from "./import-check-bar";
 
+const copy = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/clipboard", () => ({ copyText: copy }));
+
 installDomHarness();
+beforeEach(() => copy.mockReset());
 
 const READ = "GET /api/imports/41";
 const CONFIRM = "POST /api/imports/41/confirm";
@@ -92,6 +96,26 @@ describe("ImportCheckBar — the list", () => {
   });
 });
 
+describe("ImportCheckBar — copy counts only", () => {
+  it("copies the numbers after the import became a document — also for someone who may not finish", async () => {
+    copy.mockResolvedValue(true);
+    await mountBar({ imported: { ...IMPORTED, actions: [] } });
+    await clickTestId("import-copy-counts");
+    expect(readTestId("import-copy-done")).toContain("Copied");
+    const text = String(copy.mock.calls[0][0]);
+    expect(text).toContain("state: created");
+    expect(text).toContain("report.must.symbol_unknown: items=1 count=2");
+    for (const secret of ["SECRET-customer-name", "synthetic lost sentence", "b-aaaa", "합성 절차서"]) expect(text, secret).not.toContain(secret);
+  });
+
+  it("shows the text to select when copying is not possible", async () => {
+    copy.mockResolvedValue(false);
+    await mountBar();
+    await clickTestId("import-copy-counts");
+    expect(findTestId<HTMLTextAreaElement>("import-copy-text").value).toContain("layout: sets_ko_en");
+  });
+});
+
 describe("ImportCheckBar — finishing", () => {
   it("asks how many were not marked, and finishes anyway only when told to", async () => {
     const { fetchMock, handlers } = await mountBar();
@@ -161,8 +185,9 @@ describe("ImportCheckBar — finishing", () => {
     expect(listCalls(fetchMock).filter((call) => call === READ)).toHaveLength(2);
   });
 
-  it("does not let anyone finish a list that could not be read", async () => {
+  it("does not let anyone finish a list that could not be read, and has no counts to copy", async () => {
     await mountBar({ routes: { [READ]: () => json(500, {}) } });
+    expect(hasTestId("import-copy-counts")).toBe(false);
     expect(readTestId("import-check-error")).toContain(MESSAGES.en["status.500"]);
     expect(findTestId<HTMLButtonElement>("import-check-finish").disabled).toBe(true);
   });
