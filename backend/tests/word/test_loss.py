@@ -207,7 +207,7 @@ def test_hyperlink_field_keeps_its_address_for_the_result_runs() -> None:
     tree = read_body(para(link, f.run(" · "), inner, f.run(" · "), simple))
 
     assert [(r.text, r.href) for r in inline_runs(tree)] == [  # type: ignore[union-attr]
-        ("규정 보기", "https://intra.example/sop"), (" · 안쪽 이동 · ", None), ("둘째", "https://intra.example/two"),  # 문서 안 이동(\\l)은 주소가 없다
+        ("규정 보기", "https://intra.example/sop"), (" · ", None), ("안쪽 이동", "#_Toc1"), (" · ", None), ("둘째", "https://intra.example/two"),  # 문서 안 이동(\\l)은 책갈피 이름
     ]
 
 
@@ -619,8 +619,8 @@ def test_the_hyperlink_address_is_read_once_per_field_not_per_result_run(monkeyp
     from app.word import reader as reader_module
 
     calls = []
-    real = reader_module._read_hyperlink_target
-    monkeypatch.setattr(reader_module, "_read_hyperlink_target", lambda code: calls.append(code) or real(code))
+    real = reader_module._read_field_link
+    monkeypatch.setattr(reader_module, "_read_field_link", lambda code: calls.append(code) or real(code))
     results = "".join(f.run(f"조각{n} ", "<w:b/>" if n % 2 else "") for n in range(200))
 
     tree = read_body(para(fc("begin"), instr(' HYPERLINK "https://intra.example/sop" '), fc("separate"), results, fc("end")))

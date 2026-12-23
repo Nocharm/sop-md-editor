@@ -24,11 +24,20 @@ paths:
 - `positions.py`(화면 글 `read_visible_text`(그린 흐름도는 상자 · 화살표 글)와 그 글 조각마다 온 원문 자리 `trace_block` — 토큰 차례로 인라인 원문을 다시 걷고, 링크 · 코드 · 이스케이프가 끝나는 곳은 파서의 그 규칙에 묻는다. 하나라도 어긋나면 None이라 그 블록은 제안을 못 받는다 — 인라인 문법을 더하면 여기도).
 - 검사 코드는 `Issue("<code>", …)` 첫 인자 글자 그대로.
 
+## 문서 안 링크 (S13)
+
+- `[5.3.2](#b-xxxx)` — 표지의 꼴은 `types.py` `BLOCK_ID_PATTERN` 하나를 표지 · 링크 주소 · 흐름도의 `click`이 함께 읽는다(화면의 두 정규식 `preview-html.ts` · `cm-doc-links.ts`도 같은 꼴).
+- **보일 번호는 `link_labels.py` 한 곳이 정한다.** 나무를 만들 때 이것으로 바꿔 미리보기 · PDF · 나란히 보기가 저장 전에도 낡은 번호를 보이지 않고, 저장은 같은 답을 원문에 적는다(`links.py` `follow_own_labels`). 번호로 시작하지 않는 이름표와 번호가 없는 곳(표 · 그림 · 번호 없는 제목)의 이름표는 사람의 글이라 두고, 값일 수 있는 수("2.5 mL" · "3 way valve")도 둔다 — 단위의 꼴은 `units.py` 하나를 Word 읽기(`word/clauses.py`)와 나눠 쓴다.
+- `build_doc_tree(…, follows_links=False)`는 Word의 글과 견줄 때만. `read_block_node`(블록 하나)는 문서의 번호를 몰라 이름표가 적힌 그대로다.
+- 원문 자리는 `positions.py` `TracedText.links`로만 — 링크는 정규식으로 찾지 않는다(코드 글 · 참조식 링크 · 표의 칸). 울타리 안의 자리는 `find_fence_place`.
+- `link_target_missing`(막음 — 표지가 아닌 `#…` 주소도, 고침은 링크만 걷고 글을 남긴다) · `link_malformed`(경고 — 링크로 읽히지 않고 글로 남은 것). 갈 곳이 없는 링크는 화면과 PDF에서 글로만 그린다.
+- **블록의 표지를 바꾸는 곳은 `retarget_links`도** — 다시 들여오기가 표지를 물려줄 때처럼, 그 표지로 가던 링크와 상자가 함께 옮아야 한다.
+
 ## 흐름도 — `app/dialect/flowchart/`
 
 흐름도(D42~D51, 순수 — stdlib · `app.dialect.types`만, `tests/dialect/flowchart/test_pure.py`가 import를 본다). 계약 `docs/architecture/flowchart-api.md`, 결정은 설계 §12.
 
-- `types.py`(`Flowchart` · `Box` · `Arrow` · 한도 상수)
+- `types.py`(`Flowchart` · `Box` · `Arrow` · 한도 상수) — 상자의 링크 `Box.link`는 `click n4 href "#b-xxxx"` 한 줄(S13). 표지로 가는 것만 읽고 나머지 click은 읽지 못한 줄이다. 두 언어가 같은 표지를 쓰니 링크는 짜임이지 글이 아니다: `align_flowchart`가 물려주고 `diff_flowchart`가 바뀜으로 본다. 상자의 **글에 적은 번호는 따라가지 않는다**.
 - `mermaid.py`
   - Mermaid 부분 집합 `read_flowchart(울타리 안 글) → (그래프 | None, Issue 목록)` — 읽지 못한 줄과 진짜 Mermaid가 다르게 읽을 줄(맨 앞의 `~~~` · `-- No-->` · `x-->` · `style`이 든 줄의 코드)은 줄마다 `flowchart_syntax`, 머리 · 상자가 없으면 `flowchart_empty`, 이슈의 줄은 **울타리 안 줄**
   - `format_flowchart`(쓰는 꼴 하나 — 한 줄이 아닌 주석 · 총 글자 한도 초과는 ValueError) · `escape_label`(글, 같은 줄 앞의 상자 id) · `unescape_label` · `trace_label`(푼 글 조각 ↔ 원문 자리) · `probe_flowchart`(그래프와 그런 곳의 수 — 검토의 제안이 늘리지 않는지 본다)

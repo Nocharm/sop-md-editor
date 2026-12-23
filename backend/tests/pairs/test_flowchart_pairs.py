@@ -21,7 +21,7 @@ from tests.pairs import FRONT_EN, list_found, make_side
 from tests.synthetic import build_flowchart
 
 FENCE_LINE = 10  # 머리(0~8) 다음의 표지 줄(9) 아래 — 흐름도의 여는 줄
-SHAPE_CODES = {"pair_flowchart_boxes", "pair_flowchart_arrows", "pair_flowchart_layout"}
+SHAPE_CODES = {"pair_flowchart_boxes", "pair_flowchart_arrows", "pair_flowchart_links", "pair_flowchart_layout"}
 KO = """flowchart TD
     n1(["시작"])
     n2["원료를 30분 섞는다"]
@@ -622,3 +622,33 @@ def test_every_flowchart_of_a_document_is_paired_by_its_marker() -> None:
     en = make_side("en", wrap(EN, "b-aaaa") + "\n" + wrap(EN, "b-bbbb"))
 
     assert [(issue.code, issue.block_id) for issue in check_pairs(ko, en)] == [("pair_numbers", "b-bbbb")]
+
+
+# --- 상자의 링크(S13) — 두 언어가 같은 표지를 쓴다 ---------------------------------------------------------
+
+
+def test_a_link_missing_in_one_language_is_told_there_and_the_fix_adds_it() -> None:
+    ko = KO + '\n    click n2 href "#b-aaa1"\n    click n4 href "#b-bbb1"'
+
+    from_ko, from_en = check_both(ko, EN)
+
+    assert from_ko == []  # 이쪽 고침은 방금 단 링크를 지울 것이라 알리지 않는다
+    assert from_en == [("pair_flowchart_links", "warn", {"boxes": "[Mix the material for 30 min], [Quarantine]"})]
+    ours, theirs = make_sides(ko, EN)
+    fixed = fix_shape(theirs, ours)
+    assert [(box.text, box.link) for box in read_chart(fixed).boxes][1:4] == [("Mix the material for 30 min", "b-aaa1"), ("Pass?", None), ("Quarantine", "b-bbb1")]
+    assert check_pairs(fixed, ours) == check_pairs(ours, fixed) == []
+
+
+def test_links_to_different_clauses_are_told_on_both_sides() -> None:
+    from_ko, from_en = check_both(KO + '\n    click n2 href "#b-aaa1"', EN + '\n    click n2 href "#b-bbb1"')
+
+    assert [code for code, _, _ in from_ko] == [code for code, _, _ in from_en] == ["pair_flowchart_links"]
+
+
+def test_the_fix_of_another_difference_keeps_a_link_only_here() -> None:
+    ours, theirs = make_sides(KO + '\n    click n2 href "#b-aaa1"', EN.replace('n4["Quarantine"]', 'n4{"Quarantine"}'))
+
+    fixed = fix_shape(ours, theirs)
+
+    assert {box.id: box.link for box in read_chart(fixed).boxes}["n2"] == "b-aaa1"

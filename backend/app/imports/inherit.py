@@ -2,7 +2,8 @@
 
 **글이 그대로인 짝은 표지도 짝도 의견도 그대로다.** 표지는 번역 짝마다 하나라, 두 글이 모두 그대로인 짝을 먼저 정한다 — "확인한다."처럼 되풀이되는 글은 한 언어만 보면 어느
 것인지 모르지만 다른 언어의 글이 가른다. 그다음 언어마다 글이 같은 블록을 찾는다. 글이 같다는 것은 화면에 보이는 글에서 조항 번호를 뺀 것이 같다는 뜻이다(PairBlock.plain) —
-장이 하나 늘어 번호가 밀린 문서도 물려받는다. 글이 없는 블록(그림 · 아이콘뿐)은 같은 그림 파일일 때만, 빈 표는 모양이 같을 때만.
+장이 하나 늘어 번호가 밀린 문서도 물려받는다. 문서 안 링크의 이름표는 번호 대신 가리킨 블록의 글로 견준다: 번호는 밀리고 표지는 새로 뽑혔어도 같은 곳을 가리킨 문단은 같은 문단이다. 글이
+없는 블록(그림 · 아이콘뿐)은 같은 그림 파일일 때만, 빈 표는 모양이 같을 때만.
 """
 
 import bisect
@@ -13,9 +14,12 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 from app.dialect import ParsedDocument, TextEdit, apply_edits, format_marker, new_block_id
+from app.dialect.links import retarget_links
+from app.dialect.types import BLOCK_ID_PATTERN
 from app.pairs import PairBlock, PairSide
 
 ASSET_NAME_RE = re.compile(r"\(asset:(a-[a-z0-9]{8})\)")
+_TARGET_RE = re.compile(rf"#({BLOCK_ID_PATTERN})")  # PairBlock.addressed에서 이름표의 번호가 있던 자리
 LANG_ORDER = ("ko", "en")  # 두 언어가 서로 다른 앞 블록을 가리키면 국문을 따른다
 MAX_ORDER_CELLS = 250_000  # 되풀이되는 글의 차례를 맞출 표의 칸 수 — 넘으면(같은 글이 수백 번 이어짐) 앞에서부터 짝짓는다. 늘리면 그런 문서에서 이벤트 루프 밖의 스레드가 오래 돈다
 
@@ -45,7 +49,7 @@ def inherit_ids(
     """언어 → 원문 둘에서 새 표지마다 물려받을 앞 표지. files는 원문의 그림 이름 → 그 파일의 sha256(모르는 그림은 견주지 않는다). 언어가 앞에도 새것에도 있어야 견준다 —
     그 밖의 언어의 블록은 짝인 언어를 따라간다."""
     shared = [lang for lang in LANG_ORDER if lang in new and lang in old]
-    rows = {lang: (_list_keys(new[lang], new_files), _list_keys(old[lang], old_files)) for lang in shared}
+    rows = {lang: _list_keys(new[lang], old[lang], new_files, old_files) for lang in shared}
     whole: Mapping[str, str] = {}
     copies: AbstractSet[str] = frozenset()  # 두 글이 모두 앞에 있던 짝인데 앞의 것이 모자란다 — 하나 더 는 것이라 물려받을 것이 없다. 한 언어의 글만 같은 남의 표지를 주지 않는다
     if len(shared) == 2:
@@ -141,10 +145,10 @@ def _redraw_clashes(new: Mapping[str, PairSide], old: Mapping[str, PairSide], na
 
 
 def rename_blocks(parsed: ParsedDocument, lang: str, inherited: Inherited) -> str:
-    """원문의 표지를 표대로 바꾼다 — 확인하지 않은 AI 초안과 같은 글이면 표시까지(표시는 얼림을 막는다). 번호 없음 표시는 새로 읽은 Word의 것을 지킨다: 앞 원문의 것을 물려받으면
-    읽을 때 견준 번호(clause_renumbered)와 달라진다. 블록의 글 · 줄 수는 그대로다."""
+    """원문의 표지를 표대로 바꾼다 — 그 표지로 가는 문서 안 링크도 함께, 확인하지 않은 AI 초안과 같은 글이면 표시까지(표시는 얼림을 막는다). 번호 없음 표시는 새로 읽은 Word의 것을
+    지킨다: 앞 원문의 것을 물려받으면 읽을 때 견준 번호(clause_renumbered)와 달라진다. 블록의 글 · 줄 수는 그대로다."""
     drafts = inherited.drafts.get(lang, frozenset())
-    edits: list[TextEdit] = []
+    edits: list[TextEdit] = retarget_links(parsed, inherited.names.get(lang, {}))
     for block in parsed.blocks:
         if block.id is None or block.marker is None:
             continue
@@ -178,9 +182,26 @@ def _find_head_end(parsed: ParsedDocument) -> int | None:
     return token.map[1] if token is not None and token.type == "front_matter" and token.map else None
 
 
-def _list_keys(side: PairSide, files: Mapping[str, str]) -> list[tuple[str, Key | None]]:
-    """표지가 있는 블록마다 견줄 것 — 견줄 수 없으면(글도 아는 그림도 없음) None."""
-    return [(block_id, _read_key(side.parsed, block, files)) for block_id, block in side.blocks.items()]
+def _list_keys(new: PairSide, old: PairSide, new_files: Mapping[str, str], old_files: Mapping[str, str]) -> tuple[Rows, Rows]:
+    """두 원문의 표지가 있는 블록마다 견줄 것 — 견줄 수 없으면(글도 아는 그림도 없음) None. 링크가 든 글은 가리킨 블록의 글로 견주되, 다른 쪽에 그런 글이 없으면 보이는 글 그대로다:
+    앞 원문에서는 그 번호가 링크가 아니었을 수 있다."""
+    mine, theirs = _list_linked_keys(new), _list_linked_keys(old)
+    known = set(mine.values()) & set(theirs.values())
+
+    def read(side: PairSide, linked: Mapping[str, Key], files: Mapping[str, str]) -> Rows:
+        return [(block_id, linked[block_id] if linked.get(block_id) in known else _read_key(side.parsed, block, files)) for block_id, block in side.blocks.items()]
+
+    return read(new, mine, new_files), read(old, theirs, old_files)
+
+
+def _list_linked_keys(side: PairSide) -> dict[str, Key]:
+    """링크가 든 블록마다 — 이름표의 번호 자리에 가리킨 블록의 글을 둔 글."""
+
+    def write(found: re.Match[str]) -> str:
+        target = side.blocks.get(found[1])
+        return f"#{target.plain if target is not None else ''}"
+
+    return {block_id: ("linked", _TARGET_RE.sub(write, block.addressed)) for block_id, block in side.blocks.items() if block.addressed is not None}
 
 
 def _read_key(parsed: ParsedDocument, block: PairBlock, files: Mapping[str, str]) -> Key | None:

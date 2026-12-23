@@ -112,6 +112,26 @@ describe("PairsPage", () => {
     expect(navigation.push).toHaveBeenLastCalledWith("/documents/9/revisions/5?lang=ko&line=11");
   });
 
+  it("goes to the row a link inside a paragraph leads to, and stays where there is none", async () => {
+    const linked = (id: string) => `<a class="md-ref" href="#${id}" data-ref="${id}">1</a>`;
+    const rows = ROWS.map((row) => (row.block_id === "b-p001" ? { ...row, en: makeSide("", { line: 5, html: `<p>${linked("b-p003")} ${linked("b-gone")}</p>` }) } : row));
+    stubApi({ [REVISION_ROUTE]: () => json(200, REVISION), [PAIRS_ROUTE]: () => json(200, { rows }), [AI_ROUTE]: () => json(200, makeAiState()) });
+    await renderUi(<PairsPage />);
+    const [found, gone] = findTestId("pairs-cell-1-en").querySelectorAll("a");
+    const press = async (link: Element) => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+      await act(async () => link.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+
+    expect(await press(found)).toBe(true);
+    expect([findTestId("pairs-row-1").dataset.selected, findTestId("pairs-row-3").dataset.selected]).toEqual(["false", "true"]);
+    expect(document.activeElement).toBe(findTestId("pairs-row-3"));
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(await press(gone)).toBe(true);
+    expect(findTestId("pairs-row-3").dataset.selected).toBe("true");
+  });
+
   it("moves a language tab to the selected row, or to line 0 with none", async () => {
     stubApi({ [REVISION_ROUTE]: () => json(200, REVISION), [PAIRS_ROUTE]: () => json(200, { rows: ROWS }), [AI_ROUTE]: () => json(200, makeAiState()) });
     await renderUi(<PairsPage />);

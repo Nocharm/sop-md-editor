@@ -30,7 +30,7 @@ paths:
 - `rail.tsx`(왼쪽 막대 56px — 앱 표시 · 문서 · 관리(관리자만), 아래 "나" 메뉴에 이름 · 버전 · 화면 언어 · 포인트 색 견본 여섯(`rail-accent-<id>`, 견본은 자기 `data-accent`로 칠함) · dev 사용자(화면이 정말 떠날 때 바뀐다 — 쓰던 글이 있어 머물면 그대로), 아이콘 항목은 보이는 툴팁 + aria-label, 지금 화면은 `aria-current` + accent-soft, `rail-*` testid)
 - `page-header.tsx`(`PageHeader` — 경로 · 큰 제목 · 메타 줄 · 단추 자리, 긴 제목은 감싸고 단추 줄은 자리가 모자라면 내려간다)
 - `ui/button.tsx`(primary = 검정 `primary` 토큰, `size` md · sm(카드 안), `ref`를 넘겨 `Menu` 연 단추로도 쓴다. 같은 모양의 고리는 `buttonClass`)
-- `ui/modal.tsx`(네이티브 `<dialog>`, `size` md · wide · full(창을 꽉 채움 — 흐름도), 거두기 전에 ref 정리에서 `close()` — 열린 채 빠지면 브라우저가 연 단추로 포커스를 돌리지 않는다. 창을 닫고 다른 곳(원문)에 포커스를 주려면 `flushSync`로 창을 먼저 거둔다 — 열린 동안 바깥은 inert)
+- `ui/modal.tsx`(네이티브 `<dialog>`, `size` md · wide · full(창을 꽉 채움 — 흐름도), 거두기 전에 ref 정리에서 `close()` — 열린 채 빠지면 브라우저가 연 단추로 포커스를 돌리지 않는다. 창을 닫고 다른 곳(원문)에 포커스를 주려면 `flushSync`로 창을 먼저 거둔다 — 열린 동안 바깥은 inert. 창 안에서 창을 열 수 있다(흐름도 창의 링크 고르기) — React가 안쪽 창의 `cancel`을 바깥으로 올려, `onCancel`은 제 것인지 먼저 본다)
 - `ui/menu.tsx`(`Menu` — 연 단추 + 떠 있는 판 `role="dialog"`, 바깥 누름 · Escape · Tab으로 판 밖에 나가면 닫고, 포커스가 판 안이었으면(Escape · 항목이 `close`) 연 단추로)
 - `ui/icons.tsx`(`Icon` — 가는 선 인라인 SVG, aria-hidden. 요소를 넣을 수 없는 곳은 `buildIconUrl`을 CSS 가면으로)
 - `ui/select.tsx`(`Select` — **고르는 칸은 모두 이것으로**. 진짜 `<select>`를 `app/controls.css`의 `appearance: base-select`로 그려 키보드 · 낭독 · 시험의 `selectOption`이 그대로다. 모르는 브라우저에서는 목록만 운영체제의 것. 항목 안에 요소를 넣지 않는다 — 옛 파서가 버린다: 아이콘은 `icon`, 흐린 설명은 `hint`)

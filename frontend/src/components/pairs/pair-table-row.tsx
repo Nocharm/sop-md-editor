@@ -82,7 +82,7 @@ export const PairTableRow = memo(function PairTableRow({ row, index, isSelected,
               onDoubleClick={() => onRequest({ type: "open", blockId, lang })}
               className={`${CELL_CLASS} ${column > 0 ? "border-l border-line" : ""} ${side ? "" : "bg-sunken text-sm text-ink-3"}`}
             >
-              {side ? <PreviewHtml html={side.html} /> : t("pairs.missing")}
+              {side ? <PreviewHtml html={side.html} onFollow={(linkedId) => onRequest({ type: "follow", blockId: linkedId })} /> : t("pairs.missing")}
               {side?.is_draft ? (
                 <span data-testid={`pairs-draft-${index}-${lang}`} title={t("pairs.ai.tag-hint")} className="shrink-0 rounded-sm border border-warn px-1 text-xs text-warn">
                   {t("pairs.ai.label")}

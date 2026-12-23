@@ -104,6 +104,16 @@ def test_the_piece_that_differs_is_sent_with_what_the_chapter_says_about_it() ->
     assert ask.evidence == ({"clause": "2.1 필터 설치 / Filter installation", "en": "Filter installation | 20 minutes", "ko": "필터 설치 | 20분"},)  # not 20 mL, not the other chapter
 
 
+def test_a_link_is_sent_as_it_is_written_and_its_number_is_no_value() -> None:
+    en = EN.replace("Install the filter within", "As in [the preparation](#b-h001) and [2.1 Filter installation](#b-h021), install it within")
+    ko = KO.replace("# 준비 {#b-h001}\n\n기준은 20분이다. {#b-p001}\n\n", "").replace("필터를 20분", "[1.1 필터 설치](#b-h021)처럼 20분")
+
+    ask = next(ask for ask in list_asks(ko, en) if ask.block_id == "b-p002")
+
+    assert ask.pieces["en"].text == "As in [the preparation](#b-h001) and [2.1 Filter installation](#b-h021), install it within 30 minutes."
+    assert ask.pieces["ko"].text == "[1.1 필터 설치](#b-h021)처럼 20분 안에 설치한다." and ask.differs == {"en": "30 minutes", "ko": "20분"}
+
+
 def test_a_table_is_asked_by_the_cell() -> None:
     ask = next(ask for ask in list_asks() if ask.block_id == "b-t001")
 

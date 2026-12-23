@@ -77,6 +77,13 @@ def test_a_box_whose_kind_changed_is_marked_changed() -> None:
     assert 'md-flow-box md-flow-changed" data-box-id="b"' in (diff.new_html or "")
 
 
+def test_a_box_whose_link_changed_is_marked_changed() -> None:
+    diff = compare_charts(BASE, BASE + '\n    click b href "#b-h001"')
+
+    assert diff.layout_only is False and [(note.kind, note.part, note.text) for note in diff.new_marks or ()] == [("changed", "box", "칭량한다")]
+    assert 'md-flow-box md-flow-changed" data-box-id="b" data-ref="b-h001"' in (diff.new_html or "") and "data-ref" not in (diff.old_html or "")
+
+
 def test_an_arrow_whose_text_changed_marks_the_line_head_and_label() -> None:
     diff = compare_charts(BASE, BASE.replace('|"예"|', '|"적합"|'))
 

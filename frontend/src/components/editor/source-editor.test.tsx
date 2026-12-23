@@ -1,4 +1,5 @@
 // 원문 편집 화면 이음 시험 — 진짜 React · CodeMirror(jsdom)에서 저장 · 읽기 전용 · 충돌, 미리보기 · 검사 칸 · 고침 · PDF 받기 · 언어 바꾸기 · 더하기를 fetch 스텁으로 본다.
+import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -9,7 +10,7 @@ import { makeQuietReview } from "@/test-utils/review-fixtures";
 
 import type { DocLang, RevisionAction, RevisionDetail, SourceMeta, SourceView } from "@/lib/api-documents";
 import type { RevisionView } from "@/lib/lang-switch-model";
-import type { Issue, PreviewOut } from "@/lib/api-preview";
+import type { Issue, LinkTarget, PreviewOut } from "@/lib/api-preview";
 import { I18nProvider } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { forgetKeptTexts } from "@/lib/kept-text";
@@ -592,6 +593,100 @@ describe("SourceEditor — inserting", () => {
     const body = findCall(fetchMock, "POST /api/icons")?.body;
     expect(body instanceof FormData ? [body.get("key"), body.get("name_ko"), body.get("name_en")] : null).toEqual(["mask", "마스크", "Mask"]);
     expect(view.state.doc.toString()).toBe(":icon[mask]");
+  });
+});
+
+describe("SourceEditor — links inside the document", () => {
+  const SOURCE_WITH_STEP = "# 절차 {#b-head}\n\n1. 순환한다\n\n앞의 단계를 본다 {#b-para}\n";
+  const SAVED = "# 절차 {#b-head}\n\n1. 순환한다 {#b-step}\n\n앞의 단계를 본다 {#b-para}\n";
+  const AT = SAVED.indexOf("를 본다");
+
+  /** 서버처럼 — 표지가 있는 것만 목록에 싣는다 */
+  function answerPreview(init: RequestInit | undefined): Response {
+    const { source } = JSON.parse(String(init?.body)) as { source: string };
+    const lines = source.split("\n");
+    const found = lines.flatMap((text, line) => {
+      const id = /\{#(b-\w+)\}/.exec(text)?.[1];
+      return id ? [{ id, line }] : [];
+    });
+    const targets = found.flatMap(({ id, line }): LinkTarget[] => (id === "b-head" ? [{ id, kind: "heading", label: "1", text: "절차", line }] : id === "b-step" ? [{ id, kind: "step", label: "1.1", text: "순환한다", line }] : []));
+    return json(200, { ...EMPTY_PREVIEW, targets, blocks: found.map(({ id, line }) => ({ id, kind: "paragraph", line_start: line, line_end: line + 1 })), html: found.map(({ id, line }) => `<p data-line="${line}" data-block-id="${id}"><a class="md-ref" href="#b-head" data-ref="b-head">1</a></p>`).join("") });
+  }
+
+  it("saves first, so that a step written just now can be chosen, and puts the link at the cursor", async () => {
+    const stepEnd = SAVED.indexOf(" {#b-step}");
+    const fetchMock = stubApi({ [PREVIEW]: answerPreview, [SAVE]: () => json(200, { version: 2, id_edits: [{ start: stepEnd, end: stepEnd, text: " {#b-step}" }], saved_at: "2026-12-23T13:05:00+09:00" }) });
+    const view = await mount({ ...SOURCE, source: SOURCE_WITH_STEP.replace("순환한다", "순환") });
+    await typeAt(view, stepEnd - 2, "한다");
+    await act(async () => view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf("를 본다") } }));
+    await clickTestId("insert-more");
+    await clickTestId("insert-link");
+    expect(findCall(fetchMock, SAVE)).toBeDefined();
+    expect(host.querySelector('[data-testid="doc-link-option-b-step"]')).toBeNull(); // 창은 기다리지 않고 열리고, 새 미리보기가 오면 목록이 따라온다
+    await vi.waitFor(
+      async () => {
+        await settle();
+        expect(host.querySelector('[data-testid="doc-link-option-b-step"]')).not.toBeNull();
+      },
+      { timeout: 2000 },
+    );
+    await changeValue("doc-link-search", "1.1");
+    await act(async () => {
+      findTestId("doc-link-search").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(view.state.doc.toString()).toBe(SAVED.replace("를 본다", "[1.1](#b-step)를 본다"));
+    expect(host.querySelector('[data-testid="doc-link-picker"]')).toBeNull();
+    expect(document.activeElement?.closest(".cm-editor")).not.toBeNull();
+    await pressUndo(view);
+    expect(view.state.doc.toString()).toBe(SAVED);
+  });
+
+  it("makes the picked text the label", async () => {
+    stubApi({ [PREVIEW]: answerPreview });
+    const view = await mount({ ...SOURCE, source: SAVED });
+    await act(async () => view.dispatch({ selection: { anchor: AT - 2, head: AT } }));
+    await clickTestId("insert-more");
+    await clickTestId("insert-link");
+    await clickTestId("doc-link-option-b-step");
+    expect(view.state.doc.toString()).toBe(SAVED.replace("단계", "[단계](#b-step)"));
+  });
+
+  it("opens with /link at the start of a line too, and takes those words away", async () => {
+    type Complete = (context: { state: EditorState; pos: number }) => { from: number; to: number; options: { detail: string; apply: (view: EditorView, option: unknown, from: number, to: number) => void }[] } | null;
+    const typed = "/링크";
+    stubApi({ [PREVIEW]: answerPreview, [SAVE]: () => json(200, { version: 2, id_edits: [], saved_at: "2026-12-23T13:05:00+09:00" }) });
+    const view = await mount({ ...SOURCE, source: `${SAVED}\n` });
+    await typeAt(view, view.state.doc.length, typed);
+    const pos = view.state.doc.length;
+    await act(async () => view.dispatch({ selection: { anchor: pos } }));
+    const found = view.state.languageDataAt<Complete>("autocomplete", pos).flatMap((complete) => complete({ state: view.state, pos }) ?? [])[0];
+    expect(found.options.map(({ detail }) => detail)).toEqual(["/link"]);
+    await act(async () => found.options[0].apply(view, found.options[0], found.from, found.to));
+    await clickTestId("doc-link-option-b-head");
+    expect(view.state.doc.toString()).toBe(`${SAVED}\n[1](#b-head)`);
+  });
+
+  it("goes to the place of a link with Ctrl held down, and of a link pressed in the preview", async () => {
+    stubApi({ [PREVIEW]: answerPreview });
+    const view = await mount({ ...SOURCE, source: SAVED.replace("앞의", "[1.1](#b-step) 앞의") });
+    await act(async () => {
+      view.contentDOM.querySelector(".cm-doc-link")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+    });
+    expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe("1. 순환한다 {#b-step}");
+    const link = host.querySelector<HTMLElement>('[data-testid="preview-pane"] p:last-child a');
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => link?.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(1);
+  });
+
+  it("says where a link goes when the mouse is over it, and paints one that goes nowhere", async () => {
+    stubApi({ [PREVIEW]: answerPreview });
+    const view = await mount({ ...SOURCE, source: SAVED.replace("앞의", "[1.1](#b-step) [5](#b-gone) 앞의") });
+    const links = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-doc-link")];
+    expect(links.map(({ title }) => title)).toEqual([MESSAGES.en["editor.link-hint"].replace("{place}", "1.1 순환한다"), MESSAGES.en["doc-link.missing"]]);
+    expect(links.map(({ className }) => className.includes("cm-doc-link-missing"))).toEqual([false, true]);
   });
 });
 

@@ -34,12 +34,12 @@ def _pick_source_lang(view: PairView, row: PairRowOut) -> str:
 
 def _read_pieces(side: PairSide, block_id: str) -> list[PairPieceOut] | None:
     """글 조각(원문 차례) — 조각으로 뗄 수 없는 문단(코드 · 읽지 못한 흐름도 · 굳은 줄바꿈)과 문서 머리는 None."""
-    segments = read_segments(side, block_id)
+    segments = read_segments(side, block_id, keeps_labels=True)
     if segments is None:
         return None
     pieces: list[PairPieceOut] = []
     for segment in segments:
         index = Utf16Index(segment.text)
-        marks = find_number_marks(blank_opaque(segment.text))  # 아이콘 열쇠 · 주소 속의 수는 칠하지 않는다
+        marks = find_number_marks(blank_opaque(segment.text, side.numbers))  # 아이콘 열쇠 · 주소 속의 수와 링크의 번호는 칠하지 않는다
         pieces.append(PairPieceOut(kind=segment.kind, text=segment.text, marks=[(index.to_utf16(start), index.to_utf16(end)) for start, end in marks]))
     return pieces

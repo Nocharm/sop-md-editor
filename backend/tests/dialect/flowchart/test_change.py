@@ -199,3 +199,30 @@ def test_diff_pairs_parallel_arrows_by_equal_text_first() -> None:
     assert diff_flowchart(yes_no, no_yes) == empty
     assert diff_flowchart(yes_no, without_yes).only_arrows == frozenset({1})  # 차례로 짝지었다면 "예"가 바뀐 것으로 · "아니오"가 지워진 것으로 보인다
     assert diff_flowchart(yes_no, without_yes).changed_arrows == frozenset()
+
+
+LINKED = '    click A href "#b-aaa1"\n    click C href "#b-ccc1"\n'
+
+
+def test_align_takes_the_other_links_and_keeps_mine_where_the_other_has_none() -> None:
+    mine = read(EN + '    click B href "#b-bbb1"\n    click C href "#b-old1"\n')
+    aligned = align_flowchart(mine, read(KO + LINKED))
+
+    assert {box.id: box.link for box in aligned.boxes} == {"A": "b-aaa1", "B": "b-bbb1", "D": None, "C": "b-ccc1"}
+    assert {box.id: box.text for box in aligned.boxes}["C"] == "Discharge"
+
+
+def test_a_link_goes_only_to_a_box_that_can_be_the_same() -> None:
+    """같은 번호를 다른 상자에 붙인 두 언어 — 글처럼 링크도 물려주지 않는다."""
+    mine = read('flowchart TD\n    A["Weigh"]\n    B["Sign"]\n    C["Date"]\n    A --> B\n    B --> C\n    click C href "#b-ccc1"\n')
+    other = read('flowchart TD\n    A["칭량"]\n    B["서명"]\n    C["격리"]\n    A --> B\n    A --> C\n')
+
+    assert [box.link for box in align_flowchart(mine, other).boxes] == [None, None, None]
+
+
+def test_diff_marks_a_box_whose_link_changed() -> None:
+    old, new = read(KO), read(KO + LINKED)
+    moved = read(KO + LINKED.replace("aaa1", "aaa2"))
+
+    assert diff_flowchart(new, old) == diff_flowchart(old, new) == FlowchartDiff(frozenset(), frozenset({"A", "C"}), frozenset(), frozenset())
+    assert diff_flowchart(moved, new).changed == {"A"}

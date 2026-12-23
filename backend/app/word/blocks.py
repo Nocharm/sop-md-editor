@@ -132,6 +132,7 @@ class Block:
     pair_row: int = 0  # 국문 | 영문 두 열 표의 행(문서 안 번호, 0이면 그런 표 밖) — 같은 행의 두 언어는 서로의 번역이다
     order: int = 0  # Word 안의 차례 — 언어로 갈라 줄이 뒤섞인 뒤에도 누락 대조가 원래 차례로 본다
     paragraph: int = 0  # 이 블록이 온 Word 문단(Paragraph.index) — 원래 Word를 옆에 볼 때 그리로 간다. 0이면 문단이 하나도 없는 표다
+    others: tuple[int, ...] = ()  # 이 블록에 합쳐진 다른 문단들 — 캡션 · 번호 칸 · 표의 칸. 거기 있던 책갈피는 이 블록을 가리킨다
     is_title: bool = False  # 문서 제목의 꼴(제목 스타일) — 세트가 둘인 문서의 둘째 제목은 본문 가운데 있다
     is_copy: bool = False  # Word에는 하나뿐인데 한 번 더 넣은 사본이다(W3이 적는다) — 다른 자리에서 사라진 같은 글을 가려 주지 않게
     findings: list[Finding] = field(default_factory=list)
@@ -185,6 +186,7 @@ class _Entry:
     pair_row: int = 0
     line: int = 0
     paragraph: int = 0  # 온 문단(Paragraph.index) — 여러 문단을 합쳤으면 글이 있는 첫 문단
+    others: list[int] = field(default_factory=list)  # 합쳐진 다른 문단들(Block.others)
 
 
 def build_blocks(tree: WordTree, reader: InlineReader, *, is_wi: bool, head_texts: Sequence[str], opens_columns: bool | None = None) -> Body:
@@ -425,6 +427,7 @@ class _Collector:
             if figure.captions and not _is_twin_caption(read_plain(figure.captions[0]), read_plain(caption.pieces)):
                 break
             _add_caption(figure, caption)
+            figure.others.append(node.index)
             taken = offset + 1
         return taken
 
@@ -457,7 +460,7 @@ class _Collector:
             is_number = cell is not title and read_plain(flat).startswith(mark.label)
             pieces = _join_pieces(pieces, _cut_number(flat, len(mark.label), findings) if is_number else flat)
         paragraph = _find_paragraph([*title.nodes, *(node for cell in grid.rows[0] for node in cell.nodes)])
-        entry = _Entry("line", pieces, lang, mark, scope=scope, findings=findings, inserted=inserted, line=next(self._lines), paragraph=paragraph)
+        entry = _Entry("line", pieces, lang, mark, scope=scope, findings=findings, inserted=inserted, line=next(self._lines), paragraph=paragraph, others=_list_paragraphs(grid.rows[0]))
         return _Entry("group", children=[entry], grid=grid, keys=[entry] if mark.kind == "clause" else [], lang=lang, scope=scope)
 
     def _read_flat(self, cell: Cell, findings: list[Finding], inserted: list[str]) -> list[Piece]:
@@ -597,6 +600,7 @@ class _Collector:
         title.pieces = _join_pieces(lead.pieces, title.pieces) or make_pieces(EMPTY_TITLE)
         title.findings[:0], title.inserted[:0] = lead.findings, lead.inserted
         title.mark, title.line, title.mates = mark, lead.line, []
+        title.others.extend([lead.paragraph, *lead.others])
         inside = [*others, *body[1:]]
         if mark.kind == "item" or len(mark.parts) == 1:
             for entry in inside:
@@ -646,7 +650,8 @@ class _Collector:
             findings.append(Finding("nested_table_moved", sample, len(lifted)))
         text = TableText(tuple(map(tuple, matrix)), grid.header_rows, grid.is_headerless)
         paragraph = _find_paragraph(node for cell in grid.cells for node in cell.nodes)
-        out = [_Entry("table", lang=lang or _pick_table_lang(grid), scope=scope, table=text, findings=findings, inserted=inserted, line=next(self._lines), paragraph=paragraph)]
+        others = _list_paragraphs(grid.cells)
+        out = [_Entry("table", lang=lang or _pick_table_lang(grid), scope=scope, table=text, findings=findings, inserted=inserted, line=next(self._lines), paragraph=paragraph, others=others)]
         for table in lifted:
             out.extend(self.read_table(table, lang, scope))
         return out
@@ -692,6 +697,11 @@ def _find_paragraph(nodes: Iterable[Node]) -> int:
     """여러 문단에서 온 덩이가 가리킬 문단 — 글이 있는 첫 문단, 없으면 첫 문단, 문단이 없으면 0. 안에 든 표는 따로 블록이 되므로 보지 않는다."""
     paragraphs = [node for node in nodes if isinstance(node, Paragraph)]
     return next((node.index for node in paragraphs if read_node_text(node) or read_number_label(node)), paragraphs[0].index if paragraphs else 0)
+
+
+def _list_paragraphs(cells: Iterable[Cell]) -> list[int]:
+    """칸들에 든 문단 — 안에 든 표의 것은 그 표의 블록이 갖는다."""
+    return [node.index for cell in cells for node in cell.nodes if isinstance(node, Paragraph)]
 
 
 def _read_style_level(node: Paragraph) -> int:
@@ -746,6 +756,7 @@ def _join_captions(entries: list[_Entry]) -> list[_Entry]:
         last = out[-1] if out else None
         if last is not None and last.kind == "figure" and entry.kind == "line" and entry.mark is None and _is_caption(read_plain(entry.pieces), is_styled=False):
             _add_caption(last, Part("line", entry.pieces, entry.findings, entry.inserted))
+            last.others.append(entry.paragraph)
         else:
             out.append(entry)
     return out
@@ -1082,7 +1093,7 @@ class _Assembler:
             return
         block.lang = block.lang or detect_lang(read_plain(block.pieces) or " ".join([*block.texts, *map(read_plain, block.captions)]))
         block.scope, block.findings, block.inserted, self.pending = entry.scope, findings, entry.inserted, []
-        block.pair_row, block.order, block.is_title, block.paragraph = entry.pair_row, len(self.blocks), entry.is_title, entry.paragraph
+        block.pair_row, block.order, block.is_title, block.paragraph, block.others = entry.pair_row, len(self.blocks), entry.is_title, entry.paragraph, tuple(entry.others)
         self.blocks.append(block)
 
 

@@ -189,6 +189,9 @@ export default function PairsPage() {
       case "move":
         goTo(request.blockId, "nearest");
         break;
+      case "follow":
+        if (findRow(request.blockId)) goTo(request.blockId, "center");
+        break;
       case "open":
         select(request.blockId);
         void openSource(findRow(request.blockId), request.lang, null);

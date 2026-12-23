@@ -24,7 +24,7 @@ MAX_SOURCE_CHARS = 500_000  # 언어 하나의 원문 글자 수(D19) — app.te
 MAX_PATH_CHARS = 500  # 문단 · 표의 xml 경로 길이 — 깊이 겹친 문서에서 문단마다 긴 글이 곱으로 불지 않게
 MAX_STYLE_NAME_CHARS = 100
 MAX_HREF_CHARS = 2048
-MAX_BOOKMARKS_PER_PARAGRAPH = 20
+MAX_BOOKMARKS_PER_PARAGRAPH = 200  # 목차를 다시 만들 때마다 제목에 책갈피가 쌓인다 — 줄이면 상호 참조가 가리키는 것이 잘린다
 MAX_BOOKMARK_CHARS = 100
 MAX_TITLE_CHARS = 500
 
@@ -85,7 +85,8 @@ class Run:
     vert: str = ""  # 첨자 — "" | "sup"(위) | "sub"(아래)
     font: str = ""  # 기호 글꼴 — "" | symbol | wingdings | wingdings2 | wingdings3 | webdings(글자가 사설 영역 코드일 수 있다)
     is_symbol: bool = False  # w:sym 글자(글자 코드는 font의 표로 푼다)
-    href: str | None = None  # 바깥 링크 주소(원문 그대로 · 열지 않는다) — 어떤 주소를 남길지는 W2가 정한다
+    href: str | None = None  # 바깥 링크 주소(원문 그대로 · 열지 않는다 — 어떤 주소를 남길지는 W2가 정한다)나, 문서 안의 책갈피("#이름"). 갈 곳을 적지 않는 쪽 번호 참조는 "#"
+    shows_number: bool = False  # 책갈피의 글이 아니라 그 문단의 번호를 보이는 상호 참조(REF \r · \n · \w) — 앱이 센 번호로 통째로 바꾼다
     hidden: bool = False  # 숨긴 글(w:vanish) — 지우지 않고 표시만 한다
     underline: bool = False
     colored: bool = False  # 검정이 아닌 글자색이나 형광펜

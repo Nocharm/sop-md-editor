@@ -9,7 +9,7 @@ export const ROW_STEP = 40; // 상자 높이 + 행 사이 18
 const MARGIN = 2;
 
 export function makeBox(id: string, extra: Partial<FlowBox> = {}): FlowBox {
-  return { id, kind: "process", text: id, row: null, col: null, ...extra };
+  return { id, kind: "process", text: id, row: null, col: null, link: null, ...extra };
 }
 
 export function makeArrow(source: string, target: string, text = ""): FlowArrow {
@@ -33,11 +33,13 @@ function findCells(graph: FlowGraph): Map<string, { row: number; col: number }> 
 export function drawGraph(graph: FlowGraph): FlowDrawing | null {
   if (graph.boxes.length === 0) return null;
   const cells = findCells(graph);
-  const boxes = graph.boxes.map(({ id, kind, text }) => {
+  const boxes = graph.boxes.map(({ id, kind, text, link }) => {
     const { row, col } = cells.get(id) ?? { row: 1, col: 1 };
     const x = MARGIN + (col - 1) * COLUMN_STEP;
     const y = MARGIN + (row - 1) * ROW_STEP;
-    return { id, kind, row, col, x, y, w: CELL_WIDTH, h: CELL_HEIGHT, lines: [{ v: text, x: x + CELL_WIDTH / 2, y: y + 14 }] };
+    const [right, top] = [x + CELL_WIDTH - 2, y + 2];
+    const mark = link === null ? [] : ([[[right - 5, top + 5], [right, top]], [[right - 3, top], [right, top], [right, top + 3]]] as [number, number][][]);
+    return { id, kind, row, col, x, y, w: CELL_WIDTH, h: CELL_HEIGHT, lines: [{ v: text, x: x + CELL_WIDTH / 2, y: y + 14 }], link, mark };
   });
   const centers = new Map(boxes.map(({ id, x, y }) => [id, [x + CELL_WIDTH / 2, y + CELL_HEIGHT / 2] as [number, number]]));
   const arrows = graph.arrows.map(({ source, target, text }) => {

@@ -35,7 +35,7 @@ PROBLEM_NAMES = {
     "pair_header_lang": "title or department not translated", "pair_front_matter": "document header differs between the languages", "pair_order": "paragraphs in another order",
     "ai_draft": "AI draft that nobody confirmed", "ai_suspect": "the meaning may differ", "section_missing": "chapter of the template is missing",
     "section_extra": "chapter that is not in the template", "typed_numbers": "clause numbers typed by hand", "import_not_confirmed": "imported draft not compared with the Word file",
-    "freeze_doc_no": "no document number", "freeze_rev": "no revision number", "rev_not_changed": "same revision number as before",
+    "link_target_missing": "link to a paragraph that is not in the document", "freeze_doc_no": "no document number", "freeze_rev": "no revision number", "rev_not_changed": "same revision number as before",
 }
 LANG_NAMES = {"en": "English", "ko": "Korean"}
 
@@ -107,7 +107,7 @@ def _read_asks(code: str, item: ReportItemOut, context: HelpContext) -> Iterable
         pairs = pairs if len(pairs) == 1 else [pair for pair in pairs if any(words.values()) and _has_words(pair, words)][:1]
         found = [(en, ko, words, {(span.value, span.label) for word in words.values() for span in read_unit_spans(word)}) for en, ko in pairs]
     else:
-        found = [(en, ko, differs, values) for en, ko in pairs for differs, values in [_read_gaps(code, en.text, ko.text)] if any(differs.values())]
+        found = [(en, ko, differs, values) for en, ko in pairs for differs, values in [_read_gaps(code, {"en": en.text, "ko": ko.text}, context.sides)] if any(differs.values())]
     for en, ko, differs, values in found:
         reason = item.suspect.note_en if item.suspect is not None else ""
         evidence = _find_evidence(context, item.block_id, values) if values else ()
@@ -116,7 +116,7 @@ def _read_asks(code: str, item: ReportItemOut, context: HelpContext) -> Iterable
 
 def _pair_pieces(sides: Mapping[str, PairSide], block_id: str) -> list[tuple[Segment, Segment]]:
     """두 언어의 같은 자리의 조각들 — 하나씩 맞지 않으면(모양이 다른 표) 빈 것."""
-    en, ko = (read_segments(sides[lang], block_id) if block_id in sides[lang].blocks else None for lang in ("en", "ko"))
+    en, ko = (read_segments(sides[lang], block_id, keeps_labels=True) if block_id in sides[lang].blocks else None for lang in ("en", "ko"))
     return list(zip(en, match_segments(ko, en), strict=True)) if en is not None and ko is not None and is_same_shape(en, ko) else []
 
 
@@ -125,9 +125,9 @@ def _has_words(pair: tuple[Segment, Segment], words: Mapping[str, str]) -> bool:
     return all(find_word_span(word, " ".join(texts[lang].split())) is not None for lang, word in words.items() if word)
 
 
-def _read_gaps(code: str, en: str, ko: str) -> tuple[dict[str, str], Values]:
-    """(언어 → 어긋난 말들, 그 값들). 아이콘 · 주소 속의 수는 글의 수가 아니다."""
-    texts = {"en": blank_opaque(en), "ko": blank_opaque(ko)}
+def _read_gaps(code: str, pieces: Mapping[str, str], sides: Mapping[str, PairSide]) -> tuple[dict[str, str], Values]:
+    """(언어 → 어긋난 말들, 그 값들). 아이콘 · 주소 속의 수와 링크의 조항 번호는 글의 수가 아니다."""
+    texts = {lang: blank_opaque(piece, sides[lang].numbers) for lang, piece in pieces.items()}
     differs: dict[str, str] = {}
     values: Values = set()
     for (lang, text), gaps in zip(texts.items(), find_text_gaps(code, texts["en"], texts["ko"]), strict=True):

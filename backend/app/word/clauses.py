@@ -11,6 +11,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
+from app.dialect.units import JOSA, UNIT_RE, WEAK_UNIT_RE, WEAK_UNITS
 from app.word.types import ListNumber
 
 MAX_HEADING_DEPTH = 6  # 방언의 제목 단계 수(D4) — 더 깊은 조항은 그 아래의 단계(번호 목록)
@@ -29,18 +30,15 @@ _BULLET_RE = re.compile(r"[•·▪◦‣ㆍ･]\s*|[-–—]\s+(?![\s\d])")  # 
 _AUTO_ITEM_RE = re.compile(r"\(?(\d{1,3})[.)]?|([①-⑳])")
 LINE_LETTER_RE = re.compile(r"([A-Z])(?:-(\d{1,3}))?")  # WI 줄 글자 — A · A-1
 
-_OPERATOR = r"[~±×xX*/=<>≤≥–-]\s*\d|\(\s*[±~]|\([wv]/[wv]\)"
-_UNIT_RE = re.compile(  # 뒤에 한글이 바로 붙어도 단위다("mL를")
-    r"(?:m[lLgmMVAS]|cm|nm|kg|ng|[µμu][LgmMS]|㎖|㎎|㎏|㎜|㎝|m?bar|psig?|[kM]?Pa|℃|℉|°\s?[CF]?|%|％|pp[mb]|CFU|EU(?=/)|cP|k[VW]|k?Hz|rpm|RPM|mins?|minutes?|secs?|seconds?"
-    r"|hours?|hrs?|days?|weeks?|months?|years?|times?|cycles?|Abs|m?mol)(?![A-Za-z])|" + _OPERATOR
-)
-_JOSA = r"을|를|로|으로|씩|간|마다|동안|이상|이하|미만|초과|이내|까지|부터|에서|보다|정도|당"
-_WEAK_UNITS = r"(?:[LgmVAWMNhs](?![A-Za-z])|배|회|분|초|시간|일|주|개월|년|개|명|도|톤|리터|그램|미터)"
-_WEAK_UNIT_RE = re.compile(rf"{_WEAK_UNITS}(?:(?![A-Za-z가-힣])|(?={_JOSA}))")  # "6.1 일 점검"은 제목이다
-_ATTACHED_UNIT_RE = re.compile(_WEAK_UNITS)  # 빈칸 없이 붙은 "7.5도에서" — "6.1일반사항"일 수도 있다
+_ATTACHED_UNIT_RE = re.compile(WEAK_UNITS)  # 빈칸 없이 붙은 "7.5도에서" — "6.1일반사항"일 수도 있다
 _AMOUNT_RE = re.compile(r"이상|이하|미만|초과|이내|정도|까지|부터|보다")  # "7.0 이상이어야 한다."
-_ATTACHED_JOSA_RE = re.compile(rf"(?:{_JOSA}|은|는|이|가|에|과|와|의|도)(?=\s|$|[.,)])")  # "7.0에 맞춘다."
-_MEASURE_RE = re.compile(rf"\d\s?(?:{_UNIT_RE.pattern}|{_WEAK_UNIT_RE.pattern})")
+_ATTACHED_JOSA_RE = re.compile(rf"(?:{JOSA}|은|는|이|가|에|과|와|의|도)(?=\s|$|[.,)])")  # "7.0에 맞춘다."
+_PARTICLES = r"(?:에서|에|의|을|를|은|는|이|가|과|와|도|만|까지|부터|으로)?(?![가-힣])"
+_BOUND_REFERENCE = rf"\s?[항절](?:에\s?따[라른르]|{_PARTICLES})|[을를]\s?(?:참조|참고)|에\s?따[라른르]|의\s?절차"  # "항목" · "절차" · "절반"은 아니다
+# 번호 뒤에 와서 그 번호를 이 문서의 조항을 가리킨 말로 만드는 것 — "5.3.2항에" · "5.3.2 참조" · "5.3.2에 따라". 참고 문서 · 참고치는 제목이나 값의 이름이다
+REFERENCE_RE = re.compile(rf"{_BOUND_REFERENCE}|\s?(?:참조|참고)(?!\s?(?:문서|문헌|자료|규격|규정|도서|값|치|용))")
+_BOUND_REFERENCE_RE = re.compile(_BOUND_REFERENCE)
+_MEASURE_RE = re.compile(rf"\d\s?(?:{UNIT_RE.pattern}|{WEAK_UNIT_RE.pattern})")
 _SENTENCE_END_RE = re.compile(r"(?:[.!?。]|다|세요|시오|것)[)\]\"'”’]*$")
 
 FIRST_SECTIONS = frozenset({
@@ -96,7 +94,7 @@ def is_sentence(text: str) -> bool:
 
 def is_unit(text: str) -> bool:
     """번호 옆 글이 제목이 아니라 단위인가 — "7.2 | kg"."""
-    return _UNIT_RE.match(text) is not None or _WEAK_UNIT_RE.fullmatch(text) is not None
+    return UNIT_RE.match(text) is not None or WEAK_UNIT_RE.fullmatch(text) is not None
 
 
 def has_measure(text: str) -> bool:
@@ -165,14 +163,14 @@ def _read_typed_mark(text: str, *, is_styled: bool) -> NumberMark | None:
 def _read_dotted_mark(text: str, found: re.Match[str]) -> NumberMark | None:
     label, rest = found.group().strip(), text[found.end() :]
     parts = read_parts(found.group(1)) or ()
-    if not parts or parts[0] > MAX_CHAPTER:
+    if not parts or parts[0] > MAX_CHAPTER or len(parts) > 1 and _BOUND_REFERENCE_RE.match(text, found.end(1)):  # "5.3.2항에 따라 세척한다." — 그 조항의 줄이 아니라 그 조항을 가리킨 글이다
         return None
     is_attached = len(parts) > 1 and not found.group()[-1].isspace()
     is_decimal = len(parts) > 1 and parts[-1] == 0
-    is_amount = _WEAK_UNIT_RE.match(rest) or _AMOUNT_RE.match(rest) or is_attached and _ATTACHED_JOSA_RE.match(rest)
-    if parts[0] == 0 or _UNIT_RE.match(rest) or is_decimal and (len(parts) > 2 or is_amount):
+    is_amount = WEAK_UNIT_RE.match(rest) or _AMOUNT_RE.match(rest) or is_attached and _ATTACHED_JOSA_RE.match(rest)
+    if parts[0] == 0 or UNIT_RE.match(rest) or is_decimal and (len(parts) > 2 or is_amount):
         return NumberMark("value", parts, label, found.end())
-    is_weak = _WEAK_UNIT_RE.match(rest) is not None or is_attached and _ATTACHED_UNIT_RE.match(rest) is not None
+    is_weak = WEAK_UNIT_RE.match(rest) is not None or is_attached and _ATTACHED_UNIT_RE.match(rest) is not None
     if is_weak and len(parts) > 1 and is_sentence(rest):  # "2.2 배로 희석한다."
         return NumberMark("value", parts, label, found.end())
     if is_decimal:  # "2.0 적용 범위" — 장을 n.0으로 적는 문서

@@ -18,5 +18,5 @@ paths:
   - `next-revision-dialog`(`next-revision-rev | confirm | cancel | error` — 새 Rev.를 먼저 정한다. 제안 `next_rev`와 같은 번호의 거절 `next_rev_same`은 서버) · `revision-dates`(승인일 · 시행일 — 발행 띠 · 판 목록 · 기록이 함께 쓴다)
   - **앞 판과의 비교**는 `compare-model.ts` `buildPreviousCompareHref`(서버 `previous`, 두 판에 다 있는 언어로만) 한 길 — 편집 화면 `⋯`의 `compare-previous-menu` · 판 목록 `revision-compare-<id>` · 기록 `history-compare-previous`.
   - `history-panel`(저장 기록 · 사건 — payload는 `lib/history-model.ts` `describeEvent`가 말로(차수 번호 · 언어 · 열린 채 남은 의견 수), 제안을 받은 사건은 그 의견으로 가는 `history-event-comment-<i>` · 지금과 비교 · `history-restore-<id>`, 되돌린 뒤 `onRestored` — 편집기가 다시 읽힐 때까지 읽기 전용으로).
-  - 비교 화면은 `app/documents/[id]/compare/page.tsx`(`compare-*` testid, 더함 색은 포인트 색이 아니라 `status-published-ink` — 사람마다 바뀌는 색이 지움 · 바뀜과 겹치지 않게).
+  - 비교 화면은 `app/documents/[id]/compare/page.tsx`(`compare-*` testid, 더함 색은 포인트 색이 아니라 `status-published-ink` — 사람마다 바뀌는 색이 지움 · 바뀜과 겹치지 않게). 문서 안 링크는 같은 쪽(`data-side`)의 그 블록으로만 가고, 접혀 있거나 그쪽에 없으면 아무 일도 없다.
 - `compare.css`(판 비교의 흐름도 표시 — 서버가 단 `md-flow-added · removed · changed`를 선 굵기 · 점선 · 색으로, 비교 화면에서만 얹는 표시라 `preview.css`에 두지 않는다 · 화살촉은 `fill`로)

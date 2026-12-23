@@ -16,6 +16,7 @@ from tests.pairs import FRONT_EN, make_side
 from tests.synthetic import MARKUP_PIECES, build_flowchart_source, build_random_source
 
 TABLE = "{#b-t001}\n| Item | Time |\n|---|---|\n| Mix | 10 min |\n| ^^ |  |\n"
+LINKED = "# One {#b-h001}\n\n## Wash {#b-h002}\n\nRinse as in [the washing step](#b-h002), see [1.1](#b-h002). {#b-p001}\n"
 CHART = '{#b-flow}\n```mermaid\nflowchart TD\n    n1["Weigh"]\n    n2{"Right?"}\n    n1 --> n2\n    n2 -->|"No"| n1\n```\n'
 
 
@@ -95,6 +96,19 @@ def test_icons_stay_the_same_as_in_the_other_language() -> None:
     assert get_problem("Wear goggles {#b-p001}\n", "b-p001", ["Wear them"], ko=en) is None  # and one that was there does not stop another change
 
 
+def test_a_link_keeps_the_words_a_person_gave_it() -> None:
+    [shown] = read_segments(make_side("en", LINKED), "b-p001", keeps_labels=True) or ()
+
+    assert shown.text == "Rinse as in [the washing step](#b-h002), see [1.1](#b-h002)."  # for a translation the first link would be [1.1](#b-h002) too
+    assert change(LINKED, "b-p001", [shown.text.replace("Rinse", "Rinse twice")])[1] == LINKED.replace("Rinse", "Rinse twice")
+
+
+def test_a_link_has_to_lead_somewhere() -> None:
+    assert get_problem(LINKED, "b-p001", ["Rinse as in [1.1](#b-gone)."]) == "links" and get_problem(LINKED, "b-p001", ["Rinse as in [1.1](#1.1)."]) == "links"
+    assert get_problem(LINKED, "b-p001", ["Rinse as in 1.1."]) is None and get_problem(LINKED, "b-p001", ["Rinse as in [the first chapter](#b-h001)."]) is None
+    assert get_problem(LINKED.replace("[1.1](#b-h002)", "[1.1](#b-gone)"), "b-p001", ["Rinse twice, see [1.1](#b-gone)."]) is None  # it was broken before
+
+
 def test_a_box_text_has_a_limit() -> None:
     assert get_problem(CHART, "b-flow", ["a" * (MAX_LABEL_CHARS + 1), "Right?", "No"]) == "too_long"
 
@@ -110,7 +124,7 @@ def test_a_draft_stays_a_draft_until_it_is_confirmed() -> None:
 def test_nothing_typed_is_nothing_to_write() -> None:
     mine = make_side("en", RICH_KO)
     for block_id in mine.blocks:
-        texts = [segment.text for segment in read_segments(mine, block_id) or ()]
+        texts = [segment.text for segment in read_segments(mine, block_id, keeps_labels=True) or ()]
         plan = plan_texts(mine, mine, block_id, [f" {text}\t" for text in texts], is_confirmed=False)
         assert plan is not None and plan.side is mine and plan.problem is None, block_id
 
@@ -129,7 +143,7 @@ def test_whatever_a_person_types_stays_inside_its_paragraph(seed: int) -> None:
         if source is None:
             continue
         mine, other = make_side("en", source), make_side("ko", source)
-        picked = [(block_id, segments) for block_id in mine.blocks if (segments := read_segments(mine, block_id))]
+        picked = [(block_id, segments) for block_id in mine.blocks if (segments := read_segments(mine, block_id, keeps_labels=True))]
         if not picked:
             continue
         tried += 1
@@ -158,7 +172,7 @@ def check_only_this_paragraph_changed(before: PairSide, after: PairSide, block_i
     assert {name: seen for name, seen in after.outline.items() if name != block_id} == {name: seen for name, seen in before.outline.items() if name != block_id}, source
     ours, theirs = before.blocks[block_id], after.blocks[block_id]
     assert (ours.kind, ours.level, ours.table, ours.ref.is_draft) == (theirs.kind, theirs.level, theirs.table, theirs.ref.is_draft), source
-    spots = read_segments(after, block_id)
+    spots = read_segments(after, block_id, keeps_labels=True)
     assert spots is not None and len(spots) == len(texts), source
     assert set(list_blocking(after, other)) <= {(issue.code, issue.block_id) for issue in check_pairs(before, other)}, source
     assert sum(issue.severity == "block" for issue in check_dialect(after.parsed)) <= sum(issue.severity == "block" for issue in check_dialect(before.parsed)), source

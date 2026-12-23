@@ -26,6 +26,8 @@ class Box:
     line: int = 0  # 울타리 안 줄(0부터)
     span: Span | None = None  # 날 글의 자리(울타리 안 글자 위치, 따옴표 안) — id만 적은 상자는 None
     id_span: Span | None = field(default=None, compare=False)  # id만 적은 상자에서 그 id가 처음 나온 자리 — 글이 곧 id라 검토가 여기를 가리킨다. 그래프가 같은지는 이것 없이 본다
+    link: str | None = None  # 누르면 갈 블록의 표지(b-xxxx) — click 줄(S13). 두 언어가 같은 표지를 쓰니 글이 달라도 링크는 같다
+    link_span: Span | None = field(default=None, compare=False)  # 그 click 문장의 자리 — 링크를 걷는 고침이 쓴다
 
 
 @dataclass(frozen=True)

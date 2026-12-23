@@ -7,12 +7,14 @@
 import asyncio
 import json
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from app.child_process import open_work_folder
 from app.dialect import DocTree
+from app.dialect.link_labels import iter_links
 from app.pdf import STYLE_DIR
 from app.pdf.typst_process import TYPST_TIMEOUT_SECONDS, compile_pdf, run_typst
 
@@ -48,6 +50,24 @@ def find_unprintable_images(images: Sequence[tuple[str, bytes]], *, timeout_s: f
         return run_typst(root, names, keep_output=False, timeout_s=timeout_s)
 
 
+def find_link_targets(tree: DocTree) -> dict[str, int]:
+    """문서 안 링크가 가리키는 블록 표지 → 그 블록의 줄 — 인쇄 꼴은 이 블록에만 이름을 달고, 여기 있는 곳으로만 잇는다. 같은 표지가 둘이면 처음 것."""
+    wanted = {link["ref"] for link in iter_links(tree["blocks"])}
+    targets: dict[str, int] = {}
+    for block in _iter_marked_blocks(tree["blocks"]) if wanted else ():
+        if block["id"] in wanted:
+            targets.setdefault(block["id"], block["line"])
+    return targets
+
+
+def _iter_marked_blocks(blocks: Sequence[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    for block in blocks:
+        if block.get("id") is not None:
+            yield block
+        for inner in (block.get("blocks", ()), *(item["blocks"] for item in block.get("items", ()))):
+            yield from _iter_marked_blocks(inner)
+
+
 def build_pdf(
     trees: Sequence[DocTree], *, kind: str, draft: bool, files: Mapping[str, tuple[str, bytes]], widths: Mapping[str, float] = MappingProxyType({})
 ) -> bytes:
@@ -66,6 +86,6 @@ def build_pdf(
             relative = f"{FILES_DIR}/{'icon-' if prefix == 'icon' else ''}{name}.{extension}"
             (root / relative).write_bytes(data)
             pictures[key] = {"path": relative, "width": widths.get(key)}
-        doc = {"sets": [{"tree": tree} for tree in trees], "draft": draft, "files": pictures}
+        doc = {"sets": [{"tree": tree, "targets": find_link_targets(tree)} for tree in trees], "draft": draft, "files": pictures}
         (root / "doc.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
         return compile_pdf(root, main.name)

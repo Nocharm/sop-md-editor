@@ -1,4 +1,4 @@
-// 넣기 막대 시험 — 밖에는 자주 쓰는 일곱, "+ Insert" 안에 넷(그림은 작성자만), 막히면 밖 단추와 메뉴 단추 모두 막힘.
+// 넣기 막대 시험 — 밖에는 자주 쓰는 일곱, "+ Insert" 안에 다섯(그림은 작성자만), 막히면 밖 단추와 메뉴 단추 모두 막힘.
 import { describe, expect, it, vi } from "vitest";
 
 import { clickTestId, findTestId, hasTestId, installDomHarness, renderUi } from "@/test-utils/dom-harness";
@@ -8,7 +8,7 @@ import { InsertToolbar } from "./insert-toolbar";
 installDomHarness();
 
 const OUTSIDE = ["insert-heading", "insert-numbered", "insert-bullet", "insert-why", "insert-table", "insert-icon", "insert-flowchart"];
-const INSIDE = ["insert-note", "insert-warning", "insert-image", "insert-hr"];
+const INSIDE = ["insert-note", "insert-warning", "insert-image", "insert-link", "insert-hr"];
 
 async function mountToolbar(options: { disabled?: boolean; canInsertImages?: boolean } = {}) {
   const onInsert = vi.fn();
@@ -23,7 +23,7 @@ describe("InsertToolbar", () => {
     for (const id of INSIDE) expect(hasTestId(id), id).toBe(false);
   });
 
-  it("opens the other four from the insert menu", async () => {
+  it("opens the other five from the insert menu", async () => {
     await mountToolbar();
     await clickTestId("insert-more");
     for (const id of INSIDE) expect(hasTestId(id), id).toBe(true);

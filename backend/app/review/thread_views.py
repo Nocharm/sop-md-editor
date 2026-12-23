@@ -18,7 +18,8 @@ from app.review.blocks import ReviewSource, build_review_source
 from app.review.context import ReviewContext, find_followed_ids, load_context, load_messages
 from app.review.models import ReviewMessage, ReviewThread
 from app.review.schemas import AppliedOut, MessageOut, ThreadAnchorOut, ThreadOriginOut, ThreadOut, ThreadsOut
-from app.review.threads import AppliedChange, is_too_long, load_thread, read_anchor, read_applied
+from app.review.stored_anchors import read_anchor, read_applied
+from app.review.threads import AppliedChange, is_too_long, load_thread
 from app.review.views import People, load_people, read_time
 
 _STATE_ORDER = {"general": 0, "ok": 1, "stale": 2}  # 문서 전체는 맨 앞, 낡은 것은 맨 뒤

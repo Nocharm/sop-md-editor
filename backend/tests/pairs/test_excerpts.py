@@ -104,6 +104,17 @@ def test_a_typed_number_is_not_one_of_the_numbers_that_differ() -> None:
     assert found == {"en": ("5.1 Dry for 30 minutes", ["30"]), "ko": ("20분 말리기", ["20"])}
 
 
+def test_the_clause_number_in_a_link_is_not_one_of_the_numbers_that_differ() -> None:
+    """한 언어에 장이 하나 덜 있는 동안 같은 링크의 번호가 다르다 — 짝 검사는 그것을 수로 치지 않는다."""
+    en, ko = "# A {#b-h001}\n\n# B {#b-h002}\n\n", "# 나 {#b-h002}\n\n"
+
+    line = show(en + "See [2 B](#b-h002), dry for 30 minutes. {#b-p001}\n", ko + "[1 나](#b-h002)를 보고 20분 말린다. {#b-p001}\n", "b-p001", "pair_numbers")
+    table = show(en + TABLE % ("Step", "Time", "", "[2](#b-h002)", "1 h", "", "Dry", "30 minutes", ""), ko + TABLE % ("단계", "시간", "", "[1](#b-h002)", "1시간", "", "건조", "20분", ""), "b-t001", "pair_numbers")
+
+    assert line == {"en": ("See 2 B, dry for 30 minutes.", ["30"]), "ko": ("1 나를 보고 20분 말린다.", ["20"])}
+    assert table == {"en": ("Dry | 30 minutes", ["30"]), "ko": ("건조 | 20분", ["20"])}
+
+
 @pytest.mark.parametrize(
     ("words", "marked"),
     [

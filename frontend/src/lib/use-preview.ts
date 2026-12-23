@@ -2,11 +2,12 @@
 // 타이머 · 편집기 듣기는 이 파일에만 둔다(ESLint — effect · 타이머는 공용 훅에만).
 import { ChangeSet, Compartment, StateEffect, type ChangeSpec, type Text } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { DocLang, TextEdit } from "./api-documents";
 import { createPreview, type BlockInfo, type ChapterGuide, type Issue, type NumberedLine, type PreviewOut } from "./api-preview";
 import { mapServerEdits } from "./editor-sync";
+import { buildLinkPlaces, type LinkPlaces } from "./link-model";
 
 export const PREVIEW_DELAY_MS = 400; // 마지막 타자 뒤 미리보기 요청 — 줄이면 서버 부하, 늘리면 늦게 보인다
 
@@ -197,6 +198,7 @@ export interface UsePreviewResult {
   blocks: BlockInfo[];
   numbers: readonly NumberedLine[];
   guides: readonly ChapterGuide[];
+  places: LinkPlaces; // 문서 안 링크가 갈 수 있는 곳 — 답마다 하나
   pending: boolean;
   error: unknown;
   isLoaded: boolean; // 첫 미리보기가 왔다 — 그전에만 "불러오는 중"
@@ -227,6 +229,7 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
       controller.stop();
     };
   }, [view, revisionId, lang]);
+  const places = useMemo(() => buildLinkPlaces(status.result), [status.result]);
 
   return {
     html: status.result?.html ?? "",
@@ -234,6 +237,7 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
     blocks: status.result?.blocks ?? [],
     numbers: status.result?.numbers ?? NO_NUMBERS,
     guides: status.result?.guides ?? NO_GUIDES,
+    places,
     pending: status.pending,
     error: status.error,
     isLoaded: status.result !== null,

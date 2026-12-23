@@ -19,7 +19,7 @@ from app.word.reader import read_word
 from app.word.text import iter_paragraphs, read_raw
 from app.word.types import Paragraph
 from scripts import make_import_samples as samples
-from tests.imports import call, choose_icons, create_document, read_import, refuse_code, upload
+from tests.imports import call, choose_icons, create_document, get_preview, read_import, refuse_code, upload
 from tests.imports import print_sample
 from tests.imports.test_choices import read_source
 from tests.imports.test_import_flow import list_preview_checks
@@ -47,11 +47,22 @@ def test_the_sop_is_two_sets_with_no_pair_blocking_and_one_picture_to_convert(cl
     assert {lang: (found["doc_no"]["value"], found["rev"]["value"], found["type"]["value"]) for lang, found in view["head"].items()} == {"en": (samples.SOP_NO, "4.0", "SOP"), "ko": (samples.SOP_NO, "4.0", "SOP")}
     assert (view["head"]["ko"]["title"]["value"], view["head"]["en"]["title"]["value"]) == ("합성 탱크 운전", "Operation of Synthetic Tank")
     assert [(entry["block"], entry["warn"]) for entry in (view["checks"]["ko"], view["checks"]["en"])] == [(0, 3), (0, 3)]  # 짝 막음 0
-    assert count_musts(view) == MUST_BEFORE_PNG and {item["code"] for item in view["report"]} == {"step_head_dropped", "head_line_dropped", "header_footer_dropped"}
+    assert count_musts(view) == MUST_BEFORE_PNG and {item["code"] for item in view["report"]} == {"step_head_dropped", "head_line_dropped", "header_footer_dropped", "reference_linked"}
     assert [(icon["count"], icon["choice"], icon["from_alias"]) for icon in view["icons"]] == [(2, None, False)]
     [emf] = view["images"]
     assert (emf["kind"], emf["needs_png"], view["images_pending"]) == ("emf", True, 1)
     assert (view["counts"]["pair.matched"], view["counts"]["table.band"], view["counts"]["table.steps"], view["counts"]["image.emf"]) == (39, 18, 4, 1)
+
+
+def test_the_four_links_of_the_sop_lead_to_the_same_clauses_in_both_languages(client: TestClient) -> None:
+    """상호 참조(5.1.1) · 하이퍼링크(표 1) · 손으로 적은 번호 둘 — Word에서 하던 대로 앱에서도 눌린다."""
+    view = upload_sample(client, samples.SOP_NAME)
+
+    links = {lang: re.findall(r'<a class="md-ref" href="#(b-\w+)" data-ref="\1">([^<]+)</a>', get_preview(client, view["id"], lang)["html"]) for lang in ("ko", "en")}
+
+    assert [label for _, label in links["ko"]] == ["5.2.2", "표 1", "5.1.2", "5.1.1"] and [label for _, label in links["en"]] == ["5.2.2", "Table 1", "5.1.2", "5.1.1"]
+    assert [target for target, _ in links["ko"]] == [target for target, _ in links["en"]]
+    assert [(item["level"], item["count"]) for item in view["report"] if item["code"] == "reference_linked"] == [("note", 4)]
 
 
 def test_the_emf_is_a_real_drawing_that_walks_to_its_end() -> None:

@@ -19,7 +19,7 @@ afterEach(() => {
 
 describe("kept flowcharts", () => {
   it("have one place per person, revision and language", () => {
-    expect(KEY).toBe("smde.keptFlow.1.qa.member.7.ko");
+    expect(KEY).toBe("smde.keptFlow.2.qa.member.7.ko");
   });
 
   it("keep the last drawing of each flowchart until it is dropped", () => {

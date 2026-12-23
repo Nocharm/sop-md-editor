@@ -3,7 +3,7 @@
 받기 · 받기 취소만 원문을 쓴다 — 저장과 같은 잠금 · 가드 · 쓰기(documents.service)를 그대로 지난다. 원문을 해석하는 일은 스레드에서 한다."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from os.path import commonprefix
 from typing import Literal, NoReturn
@@ -39,11 +39,9 @@ from app.review.blocks import ReviewSource, build_review_source
 from app.review.context import ReviewContext, find_followed_ids, load_context, load_messages
 from app.review.models import NoticeKind, ReviewMessage, ReviewThread, ThreadState
 from app.review.notices import record_notice
+from app.review.stored_anchors import read_anchor, read_applied, write_anchor
 from app.templates.service import load_rules
 from app.text_input import MAX_SOURCE_CHARS
-
-ANCHOR_FIELDS = tuple(field.name for field in fields(Anchor))  # 닻의 모든 칸 — review_threads에 같은 이름의 칸이 있다
-APPLIED_FIELDS = tuple(field.name for field in fields(AppliedSuggestion))  # review_threads.applied의 칸 — 그 옆에 "covered"(그 제안에 덮인 다른 의견)가 있다
 
 
 @dataclass(frozen=True)
@@ -215,7 +213,7 @@ async def unaccept_suggestion(session: AsyncSession, *, thread_id: int, actor: s
     _mark_open(thread)
     # 되돌린 글에서 닻을 새로 만든다 — 받아 둔 사이 옆 글이 바뀌었으면 처음 닻의 문맥으로는 못 찾을 수 있다
     start = change.target[0] + applied.replaced.index(thread.quote)  # 지운 제안이면 고른 글 옆의 빈칸도 함께 지웠다
-    _write_anchor(thread, build_anchor(change.block, start, start + len(thread.quote)))
+    write_anchor(thread, build_anchor(change.block, start, start + len(thread.quote)))
     await _undo_follow_ups(session, context, thread, actor, can_drop=True)
     await record_event(session, revision.id, "review_unaccept", actor, {"thread_id": thread.id, "lang": thread.lang, "version": result.version})
     await _notify(session, context, thread, actor=actor, kinds={thread.created_by: "reopened"})
@@ -231,28 +229,9 @@ async def load_thread(session: AsyncSession, thread_id: int) -> ReviewThread:
     return thread
 
 
-def read_anchor(thread: ReviewThread) -> Anchor:
-    """지금 원문에서 찾을 닻 — 받은 제안이면 넣은 글의 것."""
-    applied = read_applied(thread)
-    return applied.anchor if applied is not None else Anchor(**{name: getattr(thread, name) for name in ANCHOR_FIELDS})
-
-
-def read_applied(thread: ReviewThread) -> AppliedSuggestion | None:
-    stored = thread.applied
-    if stored is None:
-        return None
-    kept = {name: stored[name] for name in APPLIED_FIELDS if name in stored}  # 나중에 더한 칸은 앞서 받은 의견에 없다 — 기본값으로
-    return AppliedSuggestion(**{**kept, "anchor": Anchor(**stored["anchor"])})
-
-
 def is_too_long(before: int, after: int) -> bool:
     """고친 원문이 글자 수 한도를 넘는지 — 저장과 같은 한도라 넘겨 넣으면 그 뒤로는 작성자가 저장하지 못한다. 줄이는 고침은 언제나 된다."""
     return after > MAX_SOURCE_CHARS and after > before
-
-
-def _write_anchor(thread: ReviewThread, anchor: Anchor) -> None:
-    for name in ANCHOR_FIELDS:
-        setattr(thread, name, getattr(anchor, name))
 
 
 def _capture_anchor(source: str, picked: PickedText) -> Anchor | None:
@@ -272,7 +251,7 @@ def _build_thread(context: ReviewContext, *, lang: str, kind: str, anchor: Ancho
     active = context.access.active
     thread = ReviewThread(revision_id=context.revision.id, lang=lang, kind=kind, state="open", created_by=actor, created_at=now())
     thread.round_id = active.round.id if active is not None and active.round.state == "open" else None
-    _write_anchor(thread, anchor)
+    write_anchor(thread, anchor)
     return thread
 
 
@@ -379,10 +358,7 @@ async def _carry_anchors(
     for other, carried in zip(others, await run_in_threadpool(_carry_all, before, change, queries), strict=True):
         if carried.covered_at is not None:
             found[str(other.id)] = carried.covered_at
-        if other.applied is None:
-            _write_anchor(other, carried.anchor)
-        else:
-            other.applied = {**other.applied, "anchor": asdict(carried.anchor)}
+        write_anchor(other, carried.anchor)
     return found
 
 

@@ -29,7 +29,7 @@ def read_clean(source: str) -> Flowchart:
 def brief(chart: Flowchart) -> tuple:
     return (
         chart.direction,
-        [(b.id, b.kind, b.text) for b in chart.boxes],
+        [(b.id, b.kind, b.text, b.link) for b in chart.boxes],
         [(a.source, a.target, a.text) for a in chart.arrows],
         dict(chart.cells),
         chart.comments,
@@ -446,3 +446,54 @@ def test_references_that_decode_to_cr_survive_a_rewrite_as_one_fence() -> None:
         assert "\r" not in written
         assert read_clean(written).boxes[0].text == "a\nb"
         assert [block.kind for block in parse_document(format_flowchart_block(chart)).blocks] == ["fence"]
+
+
+# --- 상자의 링크(S13) -------------------------------------------------------------------------
+
+
+def test_a_link_of_a_box_is_read_and_written_after_the_arrows() -> None:
+    source = 'flowchart TD\n    n1["세척"]\n    n2["건조"]\n    n1 --> n2\n    click n2 href "#b-a1b2"\n    click n1 href "#b-c3d4"'
+    chart = read_clean(source)
+
+    assert [(box.id, box.link) for box in chart.boxes] == [("n1", "b-c3d4"), ("n2", "b-a1b2")]
+    assert [source[slice(*box.link_span)] for box in chart.boxes if box.link_span] == ['click n1 href "#b-c3d4"', 'click n2 href "#b-a1b2"']
+    assert format_flowchart(chart).split("\n")[-2:] == ['    click n1 href "#b-c3d4"', '    click n2 href "#b-a1b2"']  # 상자를 적은 차례로
+    assert brief(read_clean(format_flowchart(chart))) == brief(chart)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ['click A "#b-a1b2"', 'click  A href "#b-a1b2"', 'A --> C; click A href "#b-a1b2"; C --> B', 'click A href "#b-zzzz"\n    click A href "#b-a1b2"', 'click A href "#b-a1b2"\n    A["다시 적은 상자"]'],
+    ids=["without href", "wide gap after click", "between statements", "the last one wins", "box written again below"],
+)
+def test_wider_link_forms_read_cleanly(line: str) -> None:
+    chart = read_clean(f"flowchart TD\n    A --> B\n    {line}")
+
+    assert {box.id: box.link for box in chart.boxes}["A"] == "b-a1b2"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'click A href "https://a.example"', 'click A href "#top"', 'click A href "#b-1"', 'click A href "b-a1b2"', 'click A href "#b-a1b2" "풍선 글"', 'click A href "#b-a1b2" _blank',
+        'click A call go("#b-a1b2")', "click A go", 'click A,B href "#b-a1b2"', 'click A href  "#b-a1b2"', 'click A href "#b-a1b2" ; B --> A', 'click Z href "#b-a1b2"', "click",
+    ],
+)  # fmt: skip
+def test_other_click_lines_are_reported_and_leave_no_link(line: str) -> None:
+    chart, issues = read_flowchart(f"flowchart TD\n    A --> B\n    {line}")
+
+    assert chart is not None and [(issue.code, issue.severity, issue.line) for issue in issues] == [("flowchart_syntax", "block", 2)]
+    assert all(box.link is None for box in chart.boxes) and "click" not in format_flowchart(chart)
+
+
+def test_a_link_above_its_box_is_read_but_reported() -> None:
+    """진짜 Mermaid는 아직 없는 상자의 링크를 버린다 — 그리기 창에서 적용하면 제자리로 간다."""
+    chart, issues = read_flowchart('flowchart TD\n    click A href "#b-a1b2"\n    A --> B')
+
+    assert chart is not None and [(issue.code, issue.line) for issue in issues] == [("flowchart_syntax", 1)]
+    assert chart.boxes[0].link == "b-a1b2" and read_clean(format_flowchart(chart)).boxes[0].link == "b-a1b2"
+
+
+def test_a_link_that_is_not_a_block_is_never_written() -> None:
+    with pytest.raises(ValueError, match="block id"):
+        format_flowchart(Flowchart("TD", (Box("A", "process", "가", link='b-a1b2" _blank'),), ()))

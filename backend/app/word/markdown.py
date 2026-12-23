@@ -5,6 +5,7 @@
 살아 있는 글로, 산 글이 지운 글로 읽히면 뜻이 뒤집힌다). 굵게 · 기울임은 모양일 뿐이라 견주지 않는다.
 
 조항 번호는 원문에 적지 않는다(S9) — 앱이 센다. 적지 않은 Word의 번호는 Written.numbers로, 앱이 대신 보일 번호는 Written.shown으로 돌려준다: 누락 대조와 번호 대조가 본다.
+번호가 원문에 남는 곳은 문서 안 링크의 이름표뿐이다(S13). Word의 번호로 쓰고 되읽어 견준 뒤, 다 쓴 원문에서 센 번호로 이름표만 바꿔 한 번 더 쓴다 — 누락 대조는 바꾸기 전의 나무를 본다.
 """
 
 import itertools
@@ -19,17 +20,20 @@ from urllib.parse import unquote
 from app.dialect import DocTree, GridCell, TableGrid, build_doc_tree, check_dialect, format_marker, format_table, parse_document, validate_grid
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.mermaid import format_flowchart
+from app.dialect.link_labels import index_labels
 from app.dialect.numbers import StepNumbers, number_clauses
 from app.dialect.positions import iter_visible_runs, read_visible_text
 from app.dialect.tables import is_headless
 from app.word.blocks import Block, CellText, TableText
 from app.word.clauses import MAX_HEADING_DEPTH, format_parts
+from app.word.links import write_numbers
 from app.word.text import Finding, Piece, escape_all, escape_line_start, find_escapes, read_plain
 
 MAX_TABLE_PAD = 40  # 표 열을 맞추는 칸 수(D57) — 더 긴 칸은 맞추지 않는다. 늘리면 긴 칸이 든 표의 원문이 몇 배로 분다
 MAX_PASSES = 8  # 쓰고 되읽는 판 수 — 블록마다 다섯 단계라 보통 다섯 판 안에 끝난다. 다 쓰고도 다른 블록은 text_lost로 알린다
 # 블록을 쓰는 단계 — 서식 그대로 · 취소선만 · 취소선 끝의 부호를 밖으로(뺀 부호는 strike_lost) · 서식 없이 모두 이스케이프(링크만 남긴다) · 링크와 목록 표시도 글로
 FULL, STRIKE_ONLY, STRIKE_TRIMMED, PLAIN, FLAT = range(5)
+INNER_LINK = "](#b-"  # 원문에 적힌 문서 안 링크
 HEAD_JOINER = " / "  # 머리 행이 여럿인 표를 한 줄로 접을 때 · 캡션이 언어마다 있을 때
 PLACE_WORDS = {"ko": ("도형", "그림을 넣으세요"), "en": ("Drawing", "Insert the picture here")}  # 그림 · 도형이 있던 자리에 두는 글
 _MARKS = (("strike", "~~"), ("bold", "**"), ("italic", "*"))
@@ -43,7 +47,7 @@ Marks = tuple[tuple[str, bool, str], ...]  # 빈칸을 뺀 글을 (글, 취소�
 @dataclass(frozen=True)
 class Written:
     source: str
-    tree: DocTree  # source를 되읽은 나무 — 누락 대조가 이것을 본다
+    tree: DocTree  # source를 되읽은 나무 — 누락 대조가 이것을 본다. 링크 이름표의 번호만은 Word의 것이다(source에는 앱이 센 번호)
     findings: tuple[tuple[str, Finding], ...]  # (블록 표지, 까닭) — 되읽어 다른 블록 · 병합을 옮기지 못한 표
     numbers: Mapping[str, str]  # 표지 → 원문에 적지 않은 Word의 조항 번호("5.3.4")
     shown: Mapping[str, str]  # 표지 → 화면에 붙는 번호 — 조항이 이어지는 것은 센 번호("5.3.3"), 그 밖의 번호 목록은 원문의 표시("2."). 번호 없음 제목과 그 아래의 제목은 없다
@@ -68,7 +72,7 @@ def write_source(meta: Mapping[str, str], items: Sequence[tuple[str, Block]], la
         writer = _SourceWriter(lang, stages)
         source = _write_front_matter(meta, lang) + writer.write(items)
         parsed = parse_document(source)
-        tree = build_doc_tree(parsed, steps=steps)
+        tree = build_doc_tree(parsed, steps=steps, follows_links=False)
         broken = _find_broken(writer.readings, tree)
         for issue in check_dialect(parsed):
             if issue.severity == "block":
@@ -77,11 +81,15 @@ def write_source(meta: Mapping[str, str], items: Sequence[tuple[str, Block]], la
         if not worse:
             break
         stages.update(worse)
+    numbers = list(number_clauses(parsed, steps=steps))
+    if INNER_LINK in source:
+        labels = index_labels(numbers)
+        source = _write_front_matter(meta, lang) + _SourceWriter(lang, stages).write([(block_id, write_numbers(block, labels)) for block_id, block in items])
     texts = {block_id: writer.readings[block_id].text for block_id in sorted(broken) if block_id in writer.readings}
     lost = [(block_id, Finding("text_lost", text, len(text))) for block_id, text in texts.items() if text]
     lost.extend(("", Finding("text_lost", value, len(value))) for name, value in meta.items() if parsed.front_matter.get(name, "") != value)
     shown = {block_id: reading.marker for block_id, reading in writer.readings.items() if reading.marker not in ("", "-")}
-    shown.update((line.block_id, line.label) for line in number_clauses(parsed, steps=steps) if line.block_id is not None)
+    shown.update((line.block_id, line.label) for line in numbers if line.block_id is not None)
     return Written(source, tree, (*writer.findings, *lost), writer.numbers, shown)
 
 
@@ -193,9 +201,9 @@ def _write_prepared(pieces: Sequence[Piece], lang: str, stage: int) -> str:
         text = _write_marked(list(group), _MARKS)
         body = text.strip()
         if href and body:
-            address = _UNSAFE_URL_RE.sub(lambda found: f"%{ord(found.group()):02X}", href)
+            address = href if href.startswith("#") else f"<{_UNSAFE_URL_RE.sub(lambda found: f'%{ord(found.group()):02X}', href)}>"  # 문서 안 링크는 앱이 쓰는 꼴 그대로
             start = text.index(body)
-            text = f"{text[:start]}[{body}](<{address}>){text[start + len(body) :]}"
+            text = f"{text[:start]}[{body}]({address}){text[start + len(body) :]}"
         out.append(text)
     return "".join(out)
 
@@ -338,7 +346,8 @@ class _SourceWriter:
         self._runs.extend((self._read_shown([piece]), piece.strike, piece.href) for piece in kept)
         self._lost.extend(Finding("strike_lost", text) for text in _find_faded(pieces, kept))
         if stage == FLAT:
-            self._lost.extend(Finding("link_lost", href) for href in dict.fromkeys(piece.href for piece in pieces if piece.href))
+            links = {piece.href: piece.text for piece in reversed(pieces) if piece.href}
+            self._lost.extend(Finding("link_plain", text) if href.startswith("#") else Finding("link_lost", href) for href, text in reversed(links.items()))
         return _write_prepared(kept, self.lang, stage)
 
     def _open_item(self, block: Block) -> tuple[str, str]:

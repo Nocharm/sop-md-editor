@@ -86,6 +86,7 @@ export interface FlowCanvasProps {
   onWrite: (id: string | null) => void; // 그 자리에서 쓰기 시작 · 끝
   onTypeBox: (id: string, text: string) => void;
   onChangeKind: (id: string, kind: FlowKind) => void;
+  onLink: (id: string) => void; // 상자의 링크를 고르는 창을 연다
   onAddBeside: (id: string, side: FlowSide) => void;
   onAddAt: (kind: FlowKind, spot: DropSpot) => void; // 팔레트에서 끌어 놓았거나 빈 곳을 두 번 눌렀다
   onConnectNew: (source: string, spot: DropSpot) => void; // 선을 빈 곳에 놓았다 — 거기에 새 상자
@@ -220,7 +221,7 @@ function BoxShape({ kind, w, h, isPicked }: { kind: FlowKind; w: number; h: numb
   return <rect width={w} height={h} rx={kind === "terminal" ? Math.min(h / 2, 14) : 0} {...paint} />; // 모서리는 서버 그림(svg.py)과 같게
 }
 
-type NodeActions = Pick<FlowCanvasProps, "onWrite" | "onTypeBox" | "onChangeKind" | "onAddBeside" | "onDeleteBox">;
+type NodeActions = Pick<FlowCanvasProps, "onWrite" | "onTypeBox" | "onChangeKind" | "onLink" | "onAddBeside" | "onDeleteBox">;
 /** 상자 하나하나는 React Flow가 그린다 — 처리기를 자료(data)에 실으면 부를 때마다 모든 상자가 다시 그려져 따로 건넨다 */
 const Actions = createContext<NodeActions | null>(null);
 
@@ -238,6 +239,7 @@ function BoxNodeView({ data: { box, fontSize, isPicked, writing, busy } }: NodeP
               </text>
             ))
           : null}
+        {box.mark.length > 0 ? <path data-testid={`flow-link-mark-${box.id}`} d={box.mark.map((line) => toPath(line.map(([x, y]) => [x - box.x, y - box.y]))).join("")} fill="none" stroke="currentColor" strokeWidth={STROKE} /> : null}
       </svg>
       {writing === null ? null : <BoxWriter key={box.id} box={box} fontSize={fontSize} text={writing} />}
       {actions && writing === null
@@ -301,7 +303,7 @@ function BoxWriter({ box, fontSize, text }: { box: FlowDrawnBox; fontSize: numbe
   );
 }
 
-/** 고른 상자 곁의 도구 — 종류 셋 · 글 쓰기 · 지우기. 다른 상자를 덮지 않는 쪽에 뜬다(findToolsSide) */
+/** 고른 상자 곁의 도구 — 종류 셋 · 글 쓰기 · 문서 안 링크 · 지우기. 다른 상자를 덮지 않는 쪽에 뜬다(findToolsSide) */
 function BoxTools({ box, actions }: { box: FlowDrawnBox; actions: NodeActions }) {
   const t = useT();
   const view = useViewport();
@@ -321,6 +323,9 @@ function BoxTools({ box, actions }: { box: FlowDrawnBox; actions: NodeActions })
         <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-line-2" />
         <button type="button" data-testid="flow-tool-write" title={t("flow.tool-write")} aria-label={t("flow.tool-write")} onClick={() => actions.onWrite(box.id)} className={TOOL_CLASS}>
           <Icon name="edit" />
+        </button>
+        <button type="button" data-testid="flow-tool-link" title={t("insert.link")} aria-label={t("insert.link")} aria-pressed={box.link !== null} onClick={() => actions.onLink(box.id)} className={TOOL_CLASS}>
+          <Icon name="link" />
         </button>
         <button type="button" data-testid="flow-tool-delete" title={t("flow.box-delete")} aria-label={t("flow.box-delete")} onClick={() => actions.onDeleteBox(box.id)} className={TOOL_CLASS}>
           <Icon name="trash" />
@@ -371,13 +376,14 @@ function FlowSurface({
   onWrite,
   onTypeBox,
   onChangeKind,
+  onLink,
   onAddBeside,
   onDeleteBox,
 }: FlowSurfaceProps) {
   const t = useT();
   const [isRewiring, setIsRewiring] = useState(false); // 화살표 끝을 끄는 동안 — 그 곁의 도구를 거둔다
   const [aim, setAim] = useState<DropSpot | null>(null); // 팔레트에서 끌어 온 상자가 놓일 자리
-  const actions: NodeActions = { onWrite, onTypeBox, onChangeKind, onAddBeside, onDeleteBox };
+  const actions: NodeActions = { onWrite, onTypeBox, onChangeKind, onLink, onAddBeside, onDeleteBox };
   const [view, setView] = useState<ReactFlowInstance<BoxNode> | null>(null);
   const [startView] = useState(() => computeStartView(drawing, { width: pane.clientWidth, height: pane.clientHeight }));
   const [drag, setDrag] = useState<Drag | null>(null);

@@ -1,15 +1,17 @@
-// 흐름도 오른쪽 칸 — 고른 상자의 종류 · 글 · 나가는 화살표(글 · 도착 상자 · 사이에 끼우기 · 지우기) · 다음 상자 · 잇기 · 지우기. 아무것도 안 골랐으면 상자 목록(적힌 차례) · 방향.
+// 흐름도 오른쪽 칸 — 고른 상자의 종류 · 글 · 문서 안 링크 · 나가는 화살표(글 · 도착 상자 · 사이에 끼우기 · 지우기) · 다음 상자 · 잇기 · 지우기. 아무것도 안 골랐으면 상자 목록(적힌 차례) · 방향.
 // 그림을 끌지 않고 이 칸만으로도 다 그릴 수 있다. 칸은 받은 그래프를 보이고 고침을 부탁하기만 한다 — 그래프와 되돌리기는 flow-dialog가 든다.
 "use client";
 
 import { useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Select } from "@/components/ui/select";
 import type { FlowArrow, FlowBox, FlowDirection, FlowGraph } from "@/lib/api-flowchart";
-import { FLOW_KINDS, listOutgoing, MAX_FLOW_TEXT_LENGTH, type OutgoingArrow } from "@/lib/flow-model";
+import { FLOW_KINDS, listOutgoing, MAX_FLOW_TEXT_LENGTH, type BoxPatch, type OutgoingArrow } from "@/lib/flow-model";
 import { useT, type Translate } from "@/lib/i18n";
+import { describePlace, type LinkPlaces } from "@/lib/link-model";
 
 const DIRECTIONS: readonly FlowDirection[] = ["TD", "LR"];
 const FIELD_CLASS = "w-full min-w-0 rounded-md border border-line-2 bg-surface px-2";
@@ -18,11 +20,13 @@ const ICON_BUTTON_CLASS = "inline-flex size-7 shrink-0 items-center justify-cent
 export interface FlowInspectorHandle {
   focusText: (options?: { isReplacing: boolean }) => void; // 고른 상자의 글 칸 — isReplacing이면 글을 모두 골라 바로 갈아 쓰게
   focusArrow: (index: number) => void; // 그 화살표(graph.arrows의 자리)의 글 칸
+  focusLink: () => void; // 고른 상자의 링크 — 고르는 창을 닫은 뒤
 }
 
 interface InspectorActions {
   onSelectArrow: (index: number) => void;
-  onUpdateBox: (patch: Partial<Pick<FlowBox, "kind" | "text">>) => void;
+  onUpdateBox: (patch: BoxPatch) => void;
+  onLink: () => void; // 링크를 고르는 창을 연다
   onUpdateArrow: (index: number, patch: Partial<Pick<FlowArrow, "target" | "text">>) => void;
   onInsertOnArrow: (index: number) => void;
   onDeleteArrow: (index: number) => void;
@@ -34,6 +38,7 @@ interface InspectorActions {
 interface FlowInspectorProps extends InspectorActions {
   handleRef: Ref<FlowInspectorHandle>;
   graph: FlowGraph;
+  places: LinkPlaces; // 상자의 링크가 갈 수 있는 곳
   boxId: string | null;
   arrowIndex: number | null; // 고른 화살표 — 그 줄에 표시
   onSelectBox: (id: string) => void;
@@ -46,7 +51,7 @@ function describeBox({ id, text }: FlowBox, t: Translate): string {
   return text.split("\n").find((line) => line.trim() !== "")?.trim() ?? `${t("flow.no-text")} ${id}`;
 }
 
-export function FlowInspector({ handleRef, graph, boxId, arrowIndex, onSelectBox, onDirection, onReturn, ...actions }: FlowInspectorProps) {
+export function FlowInspector({ handleRef, graph, places, boxId, arrowIndex, onSelectBox, onDirection, onReturn, ...actions }: FlowInspectorProps) {
   const t = useT();
   const root = useRef<HTMLDivElement | null>(null);
   const box = graph.boxes.find(({ id }) => id === boxId);
@@ -59,6 +64,7 @@ export function FlowInspector({ handleRef, graph, boxId, arrowIndex, onSelectBox
     return {
       focusText: ({ isReplacing } = { isReplacing: false }) => focusField(root.current?.querySelector("textarea"), isReplacing),
       focusArrow: (index) => focusField(root.current?.querySelector<HTMLInputElement>(`[data-arrow="${index}"] input`), true),
+      focusLink: () => root.current?.querySelector<HTMLElement>(LINK_BUTTON)?.focus(),
     };
   }, []);
 
@@ -78,7 +84,7 @@ export function FlowInspector({ handleRef, graph, boxId, arrowIndex, onSelectBox
       className="flex min-h-0 min-w-0 flex-col gap-3.5 overflow-auto border-l border-line bg-surface p-4 text-sm"
     >
       {box ? (
-        <PickedBox key={box.id} graph={graph} box={box} arrowIndex={arrowIndex} {...actions} />
+        <PickedBox key={box.id} graph={graph} places={places} box={box} arrowIndex={arrowIndex} {...actions} />
       ) : (
         <WholeChart graph={graph} onSelectBox={onSelectBox} onDirection={onDirection} />
       )}
@@ -97,13 +103,64 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const LINK_BUTTON = "[data-box-link]"; // 링크를 고르는 단추 — 링크가 있든 없든 하나다
+
+interface BoxLinkProps {
+  box: FlowBox;
+  places: LinkPlaces;
+  onLink: () => void;
+  onRemove: () => void;
+}
+
+/** 상자의 문서 안 링크 — 없으면 다는 단추, 있으면 어디로 가는지(누르면 바꾼다)와 떼는 단추 */
+function BoxLink({ box, places, onLink, onRemove }: BoxLinkProps) {
+  const t = useT();
+  const root = useRef<HTMLDivElement | null>(null);
+  const place = box.link === null ? null : describePlace(places, box.link, t);
+
+  function handleRemove() {
+    flushSync(onRemove);
+    root.current?.querySelector<HTMLElement>(LINK_BUTTON)?.focus(); // 누른 단추가 사라진다
+  }
+
+  return (
+    <div ref={root} className="flex flex-col gap-1">
+      <p className={CAPTION_CLASS}>{t("flow.link")}</p>
+      {place === null ? (
+        <Button data-testid="flow-box-link" data-box-link="" className="gap-1.5" onClick={onLink}>
+          <Icon name="link" />
+          {t("insert.link")}
+        </Button>
+      ) : (
+        <div className="flex items-center gap-1 rounded-md border border-line-2 py-0.5 pr-0.5">
+          <button
+            type="button"
+            data-testid="flow-box-link"
+            data-box-link=""
+            title={`${place.text} - ${t("flow.link-change")}`}
+            onClick={onLink}
+            className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left hover:underline"
+          >
+            <Icon name="link" className="text-ink-3" />
+            <span className={`min-w-0 truncate ${place.isMissing ? "text-danger" : ""}`}>{place.text}</span>
+          </button>
+          <button type="button" data-testid="flow-box-link-remove" title={t("flow.link-remove")} aria-label={t("flow.link-remove")} onClick={handleRemove} className={ICON_BUTTON_CLASS}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface PickedBoxProps extends InspectorActions {
   graph: FlowGraph;
+  places: LinkPlaces;
   box: FlowBox;
   arrowIndex: number | null;
 }
 
-function PickedBox({ graph, box, arrowIndex, onUpdateBox, onAddNext, onConnect, onDeleteBox, ...arrowActions }: PickedBoxProps) {
+function PickedBox({ graph, places, box, arrowIndex, onUpdateBox, onLink, onAddNext, onConnect, onDeleteBox, ...arrowActions }: PickedBoxProps) {
   const t = useT();
   const [target, setTarget] = useState(""); // 이을 상자 — 고른 상자가 바뀌면(key) 처음으로
   const targetRef = useRef<HTMLSelectElement | null>(null);
@@ -149,6 +206,7 @@ function PickedBox({ graph, box, arrowIndex, onUpdateBox, onAddNext, onConnect, 
           className={`${FIELD_CLASS} field-sizing-content max-h-40 min-h-18 resize-none py-1.5 [overflow-wrap:anywhere]`}
         />
       </Field>
+      <BoxLink box={box} places={places} onLink={onLink} onRemove={() => onUpdateBox({ link: null })} />
       <div className="flex flex-col gap-1.5">
         <p className={CAPTION_CLASS}>{t("flow.arrows")}</p>
         {outgoing.length === 0 ? <p className="text-xs text-ink-3">{t("flow.arrows-none")}</p> : null}

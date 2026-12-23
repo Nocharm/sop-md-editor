@@ -64,8 +64,8 @@ def lex(text: str) -> list[tuple[str, str]]:
     return tokens
 
 
-def read_officially(text: str) -> tuple[str, dict[str, tuple[str, str]], list[tuple[str, str, str]]]:
-    """머리 → 문장들. 문장은 Chain 하나(node { Link node })."""
+def read_officially(text: str) -> tuple[str, dict[str, tuple[str, str]], list[tuple[str, str, str]], dict[str, str]]:
+    """머리 → 문장들. 문장은 Chain 하나(node { Link node })나, 풍선 글 · 여는 창이 없는 Click 하나(click id href "주소")."""
     body = "\n".join(line.strip() for line in text.split("\n") if not re.match(r"^[^\S\n]*%%(?!\{)[^\n]+", line)) + "\n"  # 주석은 렉서 앞에서 없어진다
     for word in ("style", "classDef"):  # 색을 적는 줄을 고치려는 손질 — 글에 든 낱말도 가리지 않는다
         body = re.sub(word + r".*:\S*#.*;", lambda found: found.group()[:-1], body)
@@ -99,6 +99,8 @@ def read_officially(text: str) -> tuple[str, dict[str, tuple[str, str]], list[tu
 
     boxes: dict[str, tuple[str, str]] = {}
     arrows: list[tuple[str, str, str]] = []
+    links: dict[str, str] = {}
+    known: set[str] = set()
 
     def read_node() -> str:
         nonlocal pos
@@ -114,6 +116,7 @@ def read_officially(text: str) -> tuple[str, dict[str, tuple[str, str]], list[tu
             end, kind = SHAPES[opener]
             boxes[name] = (kind, read_label(end))
         skip_spaces()
+        known.add(name)
         return name
 
     take("GRAPH")
@@ -121,6 +124,17 @@ def read_officially(text: str) -> tuple[str, dict[str, tuple[str, str]], list[tu
     while pos < len(tokens):
         if peek() in ("NEWLINE", "SPACE", "SEMI"):
             pos += 1
+            continue
+        if peek() == "CLICK":
+            box_id = take("CLICK")
+            if peek() == "HREF":
+                take("HREF")
+            address = take("STR")
+            if box_id not in known:  # 앞에 없는 상자의 링크는 버려진다
+                raise SyntaxError(f"click on an unknown box: {box_id}")
+            links[box_id] = address
+            if peek() not in ("NEWLINE", "SEMI", "END"):
+                raise SyntaxError(f"another click: {tokens[pos : pos + 3]}")
             continue
         before = read_node()
         while peek() in ("LINK", "START_LINK"):
@@ -142,12 +156,17 @@ def read_officially(text: str) -> tuple[str, dict[str, tuple[str, str]], list[tu
             before = after
         if peek() not in ("NEWLINE", "SEMI", "END"):
             raise SyntaxError(f"statement does not end: {tokens[pos : pos + 3]}")
-    return direction, boxes, arrows
+    return direction, boxes, arrows, links
 
 
 def is_read_the_same(chart: Flowchart) -> bool:
-    direction, boxes, arrows = read_officially(format_flowchart(chart))
-    return direction == chart.direction and boxes == {b.id: (b.kind, b.text) for b in chart.boxes} and arrows == [(a.source, a.target, a.text) for a in chart.arrows]
+    direction, boxes, arrows, links = read_officially(format_flowchart(chart))
+    return (
+        direction == chart.direction
+        and boxes == {b.id: (b.kind, b.text) for b in chart.boxes}
+        and arrows == [(a.source, a.target, a.text) for a in chart.arrows]
+        and links == {b.id: f"#{b.link}" for b in chart.boxes if b.link}
+    )
 
 
 def test_the_grammar_file_gives_all_lexer_rules() -> None:
@@ -167,7 +186,7 @@ def test_hard_labels_are_read_the_same() -> None:
         text = make_hard_text(rng)
         chart = Flowchart(
             rng.choice(("TD", "LR")),
-            (Box("n1", rng.choice(("process", "decision", "terminal")), text), Box("n2", "process", "나")),
+            (Box("n1", rng.choice(("process", "decision", "terminal")), text, link=rng.choice((None, "b-a1b2"))), Box("n2", "process", "나", link="b-end1")),
             (Arrow("n1", "n2", text), Arrow("n2", "n1")),
         )
         assert is_read_the_same(chart), (text, format_flowchart(chart))
@@ -200,8 +219,9 @@ def read_by_hand(line: str) -> tuple[list[str], bool]:
     assert chart is not None or issues
     boxes = {box.id: (box.kind, box.text) for box in chart.boxes if box.span is not None} if chart is not None else {}
     arrows = [(arrow.source, arrow.target, arrow.text) for arrow in chart.arrows] if chart is not None else []
+    links = {box.id: f"#{box.link}" for box in chart.boxes if box.link} if chart is not None else {}
     try:
-        is_same = read_officially(source)[1:] == (boxes, arrows)
+        is_same = read_officially(source)[1:] == (boxes, arrows, links)
     except SyntaxError:
         is_same = False
     return [issue.code for issue in issues], is_same
@@ -243,6 +263,30 @@ def test_a_text_written_by_hand_is_read_the_same_or_reported() -> None:
         assert issues or is_same, line
         silent += not issues
     assert silent > 5_000
+
+
+CLICK_LINES = ['a --> b\nclick {}', 'click {}\na --> b', "a --> b; click {}", "a --> b\nclick {}; b --> a", "style1 --> b\nclick {}"]
+# 자리마다 (맞는 것, 틀릴 수 있는 것들) — 상자 · 틈 · href · 주소 · 뒤에 붙은 것
+CLICK_SLOTS = [
+    ("a", ["b", "style1", "c", "end", "a,b", "가", ""]),
+    (" ", ["  ", "\t", ""]),
+    ("href ", ["", "href  ", "href\t", "href", "call ", "cb "]),
+    ('"#b-a1b2"', ['"#b-A1"', '"#b-a1"', '"https://a.example"', '"#a1;"', '"글"', "#b-a1b2", '"', '"#b-a1b2" "글"']),
+    ("", [" ", ";", " ;", " _blank", "_blank", '"글"', "%%", " --> b"]),
+]
+
+
+def test_a_click_line_written_by_hand_is_read_the_same_or_reported() -> None:
+    """문서 안의 표지로 가는 것만 읽는다 — 말없이 읽은 줄은 공식 문법도 같은 상자의 같은 주소로 읽는다."""
+    rng = random.Random(8)
+    silent = 0
+    for _ in range(6_000):
+        body = "".join(good if rng.random() < 0.75 else rng.choice(others) for good, others in CLICK_SLOTS)
+        line = rng.choice(CLICK_LINES).format(body)
+        issues, is_same = read_by_hand(line)
+        assert issues or is_same, line
+        silent += not issues
+    assert silent > 500
 
 
 def test_structured_flowcharts_are_read_the_same() -> None:

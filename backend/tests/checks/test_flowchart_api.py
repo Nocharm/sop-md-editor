@@ -491,8 +491,36 @@ def test_response_field_names_match_the_api_contract() -> None:
 
 def test_the_contract_lists_every_flowchart_invalid_reason() -> None:
     doc = (ROOT / "docs" / "architecture" / "flowchart-api.md").read_text(encoding="utf-8")
-    for reason in ("bad_id", "duplicate_id", "unknown_box", "bad_cell", "too_big", "bad_comment"):
+    for reason in ("bad_id", "duplicate_id", "unknown_box", "bad_cell", "bad_link", "too_big", "bad_comment"):
         assert f"`{reason}`" in doc
+
+
+def test_a_link_of_a_box_goes_through_parse_draw_and_format(client: TestClient) -> None:
+    linked = FENCE.replace("\n```", '\n    click n3 href "#b-a1b2"\n```')
+
+    parsed = parse(client, linked).json()
+    drawn = draw(client, parsed["graph"]).json()["drawing"]
+
+    assert [b["link"] for b in parsed["graph"]["boxes"]] == [None, None, "b-a1b2", None]
+    assert [(b["link"], len(b["mark"])) for b in drawn["boxes"]] == [(None, 0), (None, 0), ("b-a1b2", 2), (None, 0)] and drawn == parsed["drawing"]
+    assert format_graph(client, parsed["graph"], linked).json()["markdown"] == linked
+    parsed["graph"]["boxes"][2]["link"] = None
+    assert format_graph(client, parsed["graph"], linked).json()["markdown"] == FENCE
+
+
+def test_a_graph_without_links_from_an_older_screen_is_taken(client: TestClient) -> None:
+    graph = read_graph(client, FENCE)
+    for each in graph["boxes"]:
+        del each["link"]
+
+    assert format_graph(client, graph, None).json()["markdown"] == FENCE
+
+
+@pytest.mark.parametrize("link", ["", "#b-a1b2", "b-1", "https://a.example", 'b-a1b2" _blank'])
+def test_a_link_that_is_not_a_block_is_refused(client: TestClient, link: str) -> None:
+    graph = graph_of([{**box("n1"), "link": link}])
+
+    assert reason_of(draw(client, graph)) == reason_of(format_graph(client, graph, None)) == "bad_link"
 
 
 # --- 들여쓴 울타리(네 칸 이상) --------------------------------------------------------------------

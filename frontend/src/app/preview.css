@@ -179,6 +179,13 @@
   text-decoration: underline;
 }
 
+/* 문서 안 링크(S13) — 조항마다 있을 수 있어 바깥 링크보다 옅은 밑줄. PDF도 가는 회색 줄이다 */
+.md-doc .md-ref {
+  text-decoration-color: var(--doc-ink-2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
 .md-doc code {
   border-radius: 3px;
   background: var(--doc-sunken);
@@ -320,6 +327,11 @@
   height: auto;
   vertical-align: top;
   font-family: inherit;
+}
+
+/* 링크가 있는 상자 — 누르면 가리킨 문단으로 간다 */
+.md-doc .md-flow-box[data-ref] {
+  cursor: pointer;
 }
 
 /* 읽지 못한 흐름도와 막는 코드 블록은 글 그대로 */

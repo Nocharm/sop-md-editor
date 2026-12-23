@@ -1,4 +1,4 @@
-"""문서 서비스 — 만들기(뼈대에서 · Word에서 — 넣는 일은 add_document 한 곳) · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
+"""문서 서비스 — 만들기(뼈대에서 · Word에서 — 넣는 일은 add_document 한 곳) · 읽기 · 원문 저장(낙관적 동시성 · 표지 달기 · 링크 이름표의 번호 · 저장 기록) · 되돌리기 · 작성자 넘기기 · 판 사건."""
 
 import json
 from collections.abc import Mapping, Sequence
@@ -27,6 +27,8 @@ from app.dialect import (
     set_front_matter_value,
     split_glued_markers,
 )
+from app.dialect.links import follow_own_labels
+from app.dialect.numbers import StepNumbers
 from app.directory import format_person_name, get_active_employee
 from app.documents.models import (
     Document,
@@ -42,10 +44,11 @@ from app.errors import raise_rule
 from app.imports.current import follow_restored_text, lock_imports
 from app.models import Department, Employee
 from app.review.notices import move_author_notices
+from app.review.stored_anchors import carry_over_labels
 from app.sysadmin import is_sysadmin
 from app.templates.models import TemplateRuleSet
 from app.templates.rules import build_skeleton
-from app.templates.service import get_active_rule_set
+from app.templates.service import get_active_rule_set, load_rules
 
 PRINT_LANGS: tuple[Lang, ...] = ("en", "ko")  # 더할 수 있는 언어의 차례 — 영어 → 한국어(U13)
 SNAPSHOT_COALESCE = timedelta(minutes=10)  # 자동 저장 기록 하나가 덮는 창(D11, 기록을 처음 만든 때부터) — 늘리면 기록이 성기고, 줄이면 행이 는다
@@ -62,7 +65,7 @@ class HasAuthor(Protocol):
 class SaveResult:
     version: int
     source: str
-    id_edits: list[TextEdit]  # 서버가 단 표지와 되살린 초안 표시 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
+    id_edits: list[TextEdit]  # 서버가 단 표지 · 되살린 초안 표시 · 링크 이름표의 새 번호 — 저장한 글(줄바꿈을 바꾼 뒤) 기준 Python 글자 위치, API가 UTF-16으로 바꾼다
     saved_at: datetime
 
 
@@ -409,25 +412,48 @@ async def write_source(
     session: AsyncSession, *, revision: Revision, source: RevisionSource, actor: str, text: str, base_version: int, at: datetime,
     keeps_autosave: bool = False, is_other_text: bool = False,
 ) -> SaveResult:  # fmt: skip
-    """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지) · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에.
+    """저장 차례 4~7 — 표지 달기(source의 지금 글에 있던 초안의 표시까지)와 링크 이름표의 번호 · 조건부 UPDATE · 자동 저장 기록 · 목록 사본. 잠금과 가드는 부르는 쪽이 먼저, commit은 나중에.
     keeps_autosave면 창이 열린 자동 저장 기록(사람이 친 글)을 덮지 않고 새 기록을 연다 — 서버가 사람의 글을 바꾸거나 지우는 쓰기.
     is_other_text면 앞 글을 고친 것이 아니라 다른 글로 갈아 끼운 것이다(Word에서 다시 들여오기) — 초안 표시는 받은 글의 것만 두고(앞의 AI 초안과 비슷한 사람의 번역에 달지 않게),
     새 기록은 닫아 둔다(바로 뒤의 저장이 덮지 않아, 넣은 그대로로 되돌아갈 수 있다)."""
     # 해석 · 표지 달기는 50만 자면 0.25초쯤(확인 안 한 초안이 있으면 앞 글도 해석해 세 배) — 단일 워커의 이벤트 루프를 막지 않게 스레드에서(판 · 원문 잠금은 그대로 쥔다)
-    parsed, edits, final = await run_in_threadpool(_mark_blocks, text, "" if is_other_text else source.source)
+    steps = (await load_rules(session, revision.rule_set_id)).numbering_steps
+    stored = await run_in_threadpool(_build_stored_text, text, "" if is_other_text else source.source, steps)
     version = base_version + 1
     written = await session.execute(
         update(RevisionSource)
         .where(RevisionSource.id == source.id, RevisionSource.version == base_version)
-        .values(source=final, version=version, updated_by=actor, updated_at=at)
+        .values(source=stored.text, version=version, updated_by=actor, updated_at=at)
         .execution_options(synchronize_session="evaluate")
     )
     if written.rowcount == 0:
         current = (await session.execute(select(RevisionSource.version).where(RevisionSource.id == source.id))).scalar_one()
         raise_rule(409, "version_conflict", current_version=current)
-    await _record_autosave(session, source_id=source.id, version=version, text=final, actor=actor, at=at, is_new=keeps_autosave or is_other_text, is_closed=is_other_text)
-    await _copy_front_matter(session, revision, parsed.front_matter, lang=source.lang)
-    return SaveResult(version=version, source=final, id_edits=edits, saved_at=at)
+    if stored.has_new_numbers and not is_other_text:
+        await carry_over_labels(session, revision_id=revision.id, lang=source.lang, before=stored.parsed, text=stored.text)
+    await _record_autosave(session, source_id=source.id, version=version, text=stored.text, actor=actor, at=at, is_new=keeps_autosave or is_other_text, is_closed=is_other_text)
+    await _copy_front_matter(session, revision, stored.parsed.front_matter, lang=source.lang)
+    return SaveResult(version=version, source=stored.text, id_edits=stored.edits, saved_at=at)
+
+
+@dataclass(frozen=True)
+class _StoredText:
+    """저장할 글."""
+
+    parsed: ParsedDocument  # 받은 글을 해석한 것
+    edits: list[TextEdit]  # 받은 글 기준, 오름차순
+    text: str
+    has_new_numbers: bool  # 링크 이름표의 번호를 바꿨나 — 글자 수가 달라진 블록의 의견 닻을 옮겨야 한다
+
+
+def _build_stored_text(text: str, previous: str, steps: StepNumbers) -> _StoredText:
+    """표지를 달고(_mark_blocks), 문서 안 링크의 이름표를 가리킨 조항의 지금 번호로 바꾼다. 번호는 받은 글의 짜임에서 센다 — 표지는 짜임을 바꾸지 않는다."""
+    parsed, marks, final = _mark_blocks(text, previous)
+    labels = [edit for edit in follow_own_labels(parsed, steps=steps) if not any(mark.start < edit.end and edit.start < mark.end for mark in marks)]
+    if not labels:
+        return _StoredText(parsed, marks, final, has_new_numbers=False)
+    edits = sorted([*marks, *labels], key=lambda edit: (edit.start, edit.end))
+    return _StoredText(parsed, edits, apply_edits(parsed.source, edits), has_new_numbers=True)
 
 
 def _mark_blocks(text: str, previous: str = "") -> tuple[ParsedDocument, list[TextEdit], str]:

@@ -18,7 +18,7 @@ from app.dialect import ParsedDocument, normalize_source, parse_document
 from app.dialect.flowchart.check import check_flowchart
 from app.dialect.flowchart.draw import FlowDrawing, draw_flowchart
 from app.dialect.flowchart.fence import format_flowchart_block, measure_indent, split_fence_block
-from app.dialect.flowchart.mermaid import format_flowchart, read_flowchart
+from app.dialect.flowchart.mermaid import format_flowchart, is_box_link, read_flowchart
 from app.dialect.flowchart.types import MAX_ARROWS, MAX_BOXES, MAX_COMMENTS, MAX_FLOWCHART_CHARS, MAX_ID_CHARS, MAX_LABEL_CHARS, Arrow, Box, Flowchart
 from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.tree import is_flowchart_fence, read_fence_lines, read_fence_text
@@ -41,6 +41,7 @@ class FlowBoxModel(BaseModel):
     text: Annotated[StoredText, Field(max_length=MAX_FLOWCHART_CHARS)]
     row: int | None = None
     col: int | None = None
+    link: Annotated[str, Field(max_length=RAW_MAX_ID_CHARS)] | None = None  # 누르면 갈 블록의 표지
 
 
 class FlowArrowModel(BaseModel):
@@ -62,6 +63,7 @@ class FlowBoxOut(BaseModel):  # 응답 꼴 — 한도는 두지 않는다(읽은
     text: str
     row: int | None
     col: int | None
+    link: str | None
 
 
 class FlowArrowOut(BaseModel):
@@ -93,6 +95,8 @@ class FlowDrawnBoxModel(BaseModel):
     w: float
     h: float
     lines: list[FlowLineModel]
+    link: str | None
+    mark: list[list[tuple[float, float]]]
 
 
 class FlowLabelModel(BaseModel):
@@ -263,6 +267,8 @@ def _read_graph_in(graph: FlowGraphModel) -> Flowchart:
         seen.add(box.id)
         if (box.row is None) != (box.col is None) or any(v is not None and not MIN_CELL <= v <= MAX_CELL for v in (box.row, box.col)):
             raise_rule(422, "flowchart_invalid", reason="bad_cell")
+        if box.link is not None and not is_box_link(box.link):
+            raise_rule(422, "flowchart_invalid", reason="bad_link")
     if any(arrow.source not in seen or arrow.target not in seen for arrow in graph.arrows):
         raise_rule(422, "flowchart_invalid", reason="unknown_box")
     comments = tuple(_read_comment(comment) for comment in graph.comments)
@@ -272,7 +278,7 @@ def _read_graph_in(graph: FlowGraphModel) -> Flowchart:
         if box.row is not None and box.col is not None and (box.row, box.col) not in taken:
             taken.add((box.row, box.col))
             cells[box.id] = (box.row, box.col)
-    boxes = tuple(Box(box.id, box.kind, normalize_source(box.text)) for box in graph.boxes)
+    boxes = tuple(Box(box.id, box.kind, normalize_source(box.text), link=box.link) for box in graph.boxes)
     arrows = tuple(Arrow(arrow.source, arrow.target, normalize_source(arrow.text)) for arrow in graph.arrows)
     return Flowchart(graph.direction, boxes, arrows, cells, comments)
 
@@ -305,7 +311,7 @@ def _build_graph_out(chart: Flowchart | None) -> FlowGraphOut:
 
     return FlowGraphOut(
         direction=chart.direction,
-        boxes=[FlowBoxOut(id=b.id, kind=b.kind, text=b.text, row=place(b.id)[0], col=place(b.id)[1]) for b in chart.boxes],
+        boxes=[FlowBoxOut(id=b.id, kind=b.kind, text=b.text, row=place(b.id)[0], col=place(b.id)[1], link=b.link) for b in chart.boxes],
         arrows=[FlowArrowOut(source=a.source, target=a.target, text=a.text) for a in chart.arrows],
         comments=list(chart.comments),
     )
