@@ -54,8 +54,8 @@ describe("UploadStep", () => {
   it("says the limit and what to do with an old .doc, and keeps Read off without a file", async () => {
     stubApi({});
     await renderUi(<UploadStep />);
-    expect(readTestId("import-dropzone")).toContain("25 MB");
-    expect(readTestId("import-doc-note")).toContain(".docx");
+    expect(readTestId("import-doc-note")).toBe(".docx, up to 25 MB");
+    expect(findTestId("import-doc-note").title).toContain("save the file as .docx");
     expect((findTestId("import-read") as HTMLButtonElement).disabled).toBe(true);
   });
 

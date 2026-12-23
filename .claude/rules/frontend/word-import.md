@@ -26,7 +26,7 @@ paths:
 - `import-draft.ts`+`use-import-draft.ts`(미리보기에서 친 머리 칸 · 아이콘 고름을 들여오기마다 탭에 남김, 창을 닫을 때 묻고 다른 사람 것은 지움)
 - `use-import-images.ts`(needs_png 그림을 한 번에 하나 바꿔 올리는 일꾼 — 그림마다 15초 기한 · 기한을 넘긴 그림은 탭이 기억 · 바꾸기 실패와 올리기 실패를 가름 · 포기는 어느 상태에서든)
 - `use-import-focus.ts`(보고에서 누른 블록으로 굴림)
-- `cm-docx-drop.ts`(편집기에 놓은 .docx → 새 문서 창을 권함, 원문은 안 바뀜). 화면: `components/imports/`(`upload-step` — 새 문서 창의 Word에서 `import-*`, 출력물 PDF를 함께 고르면 Word를 읽은 뒤 올린다 — **못 올려도 들여오기는 이어지고** 까닭은 다음 화면이 한 번 말한다(`use-print-failure.ts`). Word 없이 놓은 PDF는 Word 자리로 보내 읽을 수 없는 까닭을 말한다 · `import-screen` — `app/import/[id]/page.tsx`의 본문, 못 끝낸 들여오기로는 주소로만 돌아온다 · `import-preview` · `report-list` · `icon-choices` · `image-list` · `meta-form`). 미리보기 그림은 `createMediaLoader({ assetPath })`로 들여오기의 그림 길에서 받고, 미리보기 · 아이콘 칸은 배치 · 아이콘 · 그림이 바뀌면 key로 새로 세운다(그림 저장소는 주소마다 한 번만 받는다).
+- `cm-docx-drop.ts`(편집기에 놓은 .docx → 새 문서 창을 권함, 원문은 안 바뀜). 화면: `components/imports/`(`upload-step` — 새 문서 화면과 다시 들여오기 창의 `import-*`, Word와 PDF의 자리 둘을 감싼 칸 하나가 놓는 곳이다. 출력물 PDF를 함께 고르면 Word를 읽은 뒤 올린다 — **못 올려도 들여오기는 이어지고** 까닭은 다음 화면이 한 번 말한다(`use-print-failure.ts`). Word 없이 놓은 PDF는 Word 자리로 보내 읽을 수 없는 까닭을 말한다 · `import-screen` — `app/import/[id]/page.tsx`의 본문, 못 끝낸 들여오기로는 주소로만 돌아온다 · `import-preview` · `report-list` · `icon-choices` · `image-list` · `meta-form`). 미리보기 그림은 `createMediaLoader({ assetPath })`로 들여오기의 그림 길에서 받고, 미리보기 · 아이콘 칸은 배치 · 아이콘 · 그림이 바뀌면 key로 새로 세운다(그림 저장소는 주소마다 한 번만 받는다).
 
 ## 들여온 초안의 확인 (D66)
 

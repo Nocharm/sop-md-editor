@@ -65,8 +65,7 @@ function FormRow({ label, htmlFor, isOptional = false, children }: FormRowProps)
   const t = useT();
   const text = (
     <>
-      {label}
-      {isOptional ? <span className="ml-1 text-xs text-ink-3">({t("new-doc.optional")})</span> : null}
+      {label} {isOptional ? <span className="text-xs text-ink-3">({t("new-doc.optional")})</span> : null}
     </>
   );
   const labelClass = "pt-2 text-sm text-ink-2";
@@ -157,7 +156,7 @@ export function NewDocumentScreen() {
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-6">
       <PageHeader testId="new-doc-header" crumbs={[{ label: t("docs.title"), href: "/" }, { label: t("docs.new") }]} title={t("docs.new")} />
-      <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_27rem]">
+      <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_31.5rem]">
         <div className="flex min-w-0 flex-col gap-7">
           <section aria-labelledby="new-doc-start" className="flex flex-col gap-2.5">
             <h2 id="new-doc-start" className="text-base font-semibold">
@@ -180,7 +179,7 @@ export function NewDocumentScreen() {
             </div>
           </section>
           {mode === "word" ? (
-            <UploadStep key={dropped?.name ?? ""} initialFile={dropped} />
+            <UploadStep key={dropped?.name ?? ""} initialFile={dropped} onCancel={() => router.push("/")} />
           ) : (
             <form
               className="flex flex-col gap-4"
@@ -250,8 +249,7 @@ export function NewDocumentScreen() {
                 <button type="button" data-testid="new-doc-cancel" onClick={() => router.push("/")} className={buttonClass()}>
                   {t("common.cancel")}
                 </button>
-                <span className="ml-auto text-xs text-ink-3">{t("new-doc.later")}</span>
-                <Button type="submit" variant="primary" data-testid="new-doc-submit" disabled={isSubmitting || !kind || owner !== null} className="h-11 px-5 text-[15px]">
+                <Button type="submit" variant="primary" data-testid="new-doc-submit" disabled={isSubmitting || !kind || owner !== null} className="ml-auto h-11 px-5 text-[15px]">
                   {t("new-doc.submit")}
                 </Button>
               </div>
