@@ -14,6 +14,8 @@ import { useLang, useT, type Translate } from "@/lib/i18n";
 import { useAbortOnLeave } from "@/lib/use-abort-on-leave";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
+import { AreaHeader } from "./area-header";
+
 const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
 const NUMBER_CELL = "py-1.5 pr-3 text-right tabular-nums whitespace-nowrap";
 
@@ -92,7 +94,8 @@ export function AiTab() {
   }
 
   return (
-    <div data-testid="admin-ai" className="flex flex-col gap-3">
+    <div data-testid="admin-ai" className="flex flex-col gap-4">
+      <AreaHeader area="ai" />
       {ai.error ? (
         <p data-testid="ai-error" role="alert" className="text-danger">
           {describeApiError(ai.error, t)}

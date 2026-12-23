@@ -1,6 +1,6 @@
 // AI 탭의 순수 계산 — 까닭 · 문제 이름의 문구 열쇠, 걸린 시간 표시, 그리고 "수만 복사"의 글(주소 · 사람 · 문서가 들어올 길이 없게 AiAdmin의 칸만 읽는다).
 import type { AiAdmin, AiUseRow } from "@/lib/api-admin";
-import { MESSAGES } from "@/lib/i18n-messages";
+import { MESSAGES, type Lang } from "@/lib/i18n-messages";
 
 type LabelGroup = "problem" | "code" | "test" | "feature";
 
@@ -22,10 +22,13 @@ export function findFailureHintKey(code: string): string | null {
   return hasMessage(reason) ? reason : null;
 }
 
-/** 걸린 시간 — 1초 밑은 ms, 그 위는 초 한 자리(시험은 4분까지 걸릴 수 있다) */
-export function formatLatency(ms: number | null): string {
-  if (ms === null) return "-";
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+/** 걸린 시간을 초 한 자리로 — 0.1초가 안 돼도 0으로 적지 않는다 */
+export function toSeconds(ms: number): string {
+  return Math.max(0.1, ms / 1000).toFixed(1);
+}
+
+export function formatLatency(ms: number | null, lang: Lang = "en"): string {
+  return ms === null ? "-" : `${toSeconds(ms)}${lang === "ko" ? "초" : " s"}`;
 }
 
 /** 까닭별 수를 많은 것부터(같으면 코드 순) — 화면과 복사 글이 같은 차례 */

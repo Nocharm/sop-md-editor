@@ -12,6 +12,8 @@ import { useT, type Translate } from "@/lib/i18n";
 import { useIntervalWhile } from "@/lib/use-interval";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
+import { AreaHeader } from "./area-header";
+
 const MAIL_POLL_MS = 3000; // 보낸 줄이 sent · failed가 될 때까지 다시 읽는 간격
 const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
 const STATE_CLASS: Record<string, string> = {
@@ -74,7 +76,8 @@ export function MailTab() {
   const canAct = data?.configured === true && busy === null;
 
   return (
-    <div data-testid="admin-mail" className="flex flex-col gap-3">
+    <div data-testid="admin-mail" className="flex flex-col gap-4">
+      <AreaHeader area="mail" />
       {shownError ? (
         <p data-testid="mail-error" role="alert" className="text-danger">
           {describeApiError(shownError, t)}
@@ -89,7 +92,7 @@ export function MailTab() {
             </p>
             {data.missing.length > 0 ? (
               <p data-testid="mail-missing" className="font-mono text-xs break-words text-ink-2">
-                {t("admin.mail.missing", { names: data.missing.join(", ") })}
+                {t("admin.missing", { names: data.missing.join(", ") })}
               </p>
             ) : null}
             {data.problems.length > 0 ? (

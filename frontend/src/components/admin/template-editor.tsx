@@ -3,7 +3,6 @@
 
 import { useState } from "react";
 
-import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Segmented } from "@/components/ui/segmented";
@@ -15,6 +14,7 @@ import { useT, type Translate } from "@/lib/i18n";
 import { FRONT_FIELDS, STEP_NUMBERS, buildTemplateContent, findBadNames, readTemplateForm, readTemplateText, toggleFrontField, writeTemplateText, type ReadTemplate, type TemplateContent, type TemplateForm } from "@/lib/template-form-model";
 import { useFileSave } from "@/lib/use-file-save";
 
+import { AreaHeader } from "./area-header";
 import { TemplateChapters } from "./template-chapters";
 import { TemplatePreview, describeRulesError } from "./template-preview";
 
@@ -102,9 +102,8 @@ export function TemplateEditor({ group, kinds, onPickKind, onSaved }: TemplateEd
 
   return (
     <div data-testid={`admin-kind-${kind}`} className="flex flex-col gap-4">
-      <PageHeader
-        testId="admin-header"
-        crumbs={[{ label: t("admin.title"), href: "/admin", testId: "admin-back" }, { label: t("admin.tab.templates") }]}
+      <AreaHeader
+        area="templates"
         title={t("admin.template.title", { kind })}
         meta={
           <span data-testid={`admin-template-made-${kind}`}>

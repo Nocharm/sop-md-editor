@@ -12,6 +12,8 @@ import { useLang, useT } from "@/lib/i18n";
 import { useBackups } from "@/lib/use-backups";
 import { useFileSave } from "@/lib/use-file-save";
 
+import { AreaHeader } from "./area-header";
+
 const JOB_DB_BACKUP = "db_backup"; // backend app/backups.py JOB_DB_BACKUP
 
 export function BackupsTab() {
@@ -56,7 +58,8 @@ export function BackupsTab() {
   const lastFailure = findBatchRunAt(runs, JOB_DB_BACKUP, "failure");
 
   return (
-    <div data-testid="admin-backups" className="flex flex-col gap-3">
+    <div data-testid="admin-backups" className="flex flex-col gap-4">
+      <AreaHeader area="backups" />
       {error ? <p data-testid="admin-backups-error" role="alert" className="text-danger">{describeApiError(error, t)}</p> : null}
       {actionError ? <p data-testid="admin-backups-action-error" role="alert" className="text-danger">{describeApiError(actionError, t)}</p> : null}
       {isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}

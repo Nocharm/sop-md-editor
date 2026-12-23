@@ -32,9 +32,10 @@ describe("findAiLabelKey / findFailureHintKey", () => {
 });
 
 describe("formatLatency", () => {
-  it("shows ms under a second, seconds above, a dash for none", () => {
-    expect(formatLatency(850)).toBe("850 ms");
-    expect(formatLatency(3200)).toBe("3.2 s");
+  it("counts in seconds in the words of the language, never zero, and shows a dash for none", () => {
+    expect(formatLatency(420)).toBe("0.4 s");
+    expect(formatLatency(3200, "ko")).toBe("3.2초");
+    expect(formatLatency(3, "ko")).toBe("0.1초");
     expect(formatLatency(null)).toBe("-");
   });
 });

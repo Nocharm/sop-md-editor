@@ -15,6 +15,8 @@ import { useT } from "@/lib/i18n";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useMediaLoader, useMediaUrl, type MediaLoader } from "@/lib/use-media-blobs";
 
+import { AreaHeader } from "./area-header";
+
 const STATUS_FILTERS: IconStatusFilter[] = ["provisional", "official", "merged", "all"];
 const FIELD_CLASS = "h-8 rounded-md border border-line-2 bg-surface px-2 text-sm";
 
@@ -105,7 +107,8 @@ export function IconsTab() {
   const rows = data ? filterIcons(data, { q, status }) : [];
 
   return (
-    <div data-testid="admin-icons" className="flex flex-col gap-3">
+    <div data-testid="admin-icons" className="flex flex-col gap-4">
+      <AreaHeader area="icons" />
       <div className="flex items-center gap-2">
         <Select
           data-testid="admin-icons-status"

@@ -1,7 +1,38 @@
-// 관리 화면 모델(순수) — 아이콘 거르기 · 합치기 대상 · 종류별 판 묶기 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자 · 메일 줄 이름 열쇠.
-import type { BatchRun, HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
-import { MESSAGES, type Lang } from "./i18n-messages";
+// 관리 화면 모델(순수) — 첫 화면의 볼 것 · 아이콘 거르기 · 합치기 대상 · 종류별 판 묶기 · 백업의 날 · HR 동기화 까닭 읽기 · 확인 판정 · 수 문구 인자 · 메일 줄 이름 열쇠.
+import type { StripState } from "@/components/charts/day-strip";
+
+import type { AdminArea } from "./admin-areas";
+import type { AdminOverview, AreaState, BackupDay, BatchRun, HrSyncCounts, HrSyncPreview, RuleSetEntry } from "./api-admin";
+import { MESSAGES, type Lang, type Translate } from "./i18n-messages";
 import type { IconEntry, IconStatus } from "./api-media";
+import { describeDay } from "./usage-model";
+
+/** 볼 것이 있는 칸 — 칩에 적을 짧은 까닭과 맨 위 줄의 글. bad는 멈추거나 실패한 것, warn은 사람이 정하거나 고치기를 기다리는 것 */
+export interface AreaFlag {
+  tone: "warn" | "bad";
+  chip: string;
+  text: string;
+}
+
+const WAITING_REASONS: ReadonlySet<string> = new Set(["provisional", "old", "orphans"]);
+
+/** 서버가 attention이라 한 칸마다. 까닭이 하나뿐인 아이콘 · 메일은 서버가 까닭을 따로 보내지 않는다 */
+export function readAreaFlags({ icons, backups, directory, mail, ai, equis }: AdminOverview, t: Translate): Partial<Record<AdminArea, AreaFlag>> {
+  const rows: [AdminArea, AreaState, string | null, number][] = [
+    ["icons", icons.state, "provisional", icons.provisional],
+    ["backups", backups.state, backups.reason, 0],
+    ["directory", directory.state, directory.reason, directory.orphans],
+    ["mail", mail.state, "failed", mail.failed],
+    ["ai", ai.state, ai.reason, 0],
+    ["equis", equis.state, equis.reason, 0],
+  ];
+  const flags: Partial<Record<AdminArea, AreaFlag>> = {};
+  for (const [area, state, reason, count] of rows) {
+    if (state !== "attention" || reason === null) continue;
+    flags[area] = { tone: WAITING_REASONS.has(reason) ? "warn" : "bad", chip: t(`admin.flag.${area}.${reason}`, { count }), text: t(`admin.attention.${area}.${reason}`, { count }) };
+  }
+  return flags;
+}
 
 export type IconStatusFilter = IconStatus | "all";
 
@@ -52,6 +83,19 @@ export function formatBytes(size: number): string {
     index += 1;
   }
   return `${value.toFixed(1)} ${units[index]}`;
+}
+
+const STRIP_STATES: Record<BackupDay["state"], StripState> = { made: "ok", missing: "bad", none: "none" };
+
+/** 백업 띠의 칸마다의 글과, 띠 전체를 말하는 글(빠진 날은 날짜까지) */
+export function describeBackupDays(days: readonly BackupDay[], lang: Lang, t: Translate): { days: { state: StripState; title: string }[]; label: string } {
+  const missed = days.filter(({ state }) => state === "missing").map(({ day }) => day.slice(5));
+  const made = days.filter(({ state }) => state === "made").length;
+  const label = t("admin.backups.strip", { days: days.length, made });
+  return {
+    days: days.map(({ day, state }) => ({ state: STRIP_STATES[state], title: `${describeDay(day, lang)} · ${t(`admin.backups.day.${state}`)}` })),
+    label: missed.length > 0 ? `${label} · ${t("admin.backups.strip.missing", { days: missed.join(", ") })}` : label,
+  };
 }
 
 /** 몇 초 전을 짧게 — 12 s · 3 min · 2 h 5 min (음수는 0) */

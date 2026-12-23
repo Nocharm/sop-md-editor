@@ -14,6 +14,8 @@ import { formatDateTime } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { useDirectorySync } from "@/lib/use-directory-sync";
 
+import { AreaHeader } from "./area-header";
+
 const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
 
 function ReasonText({ text }: { text: string | null }) {
@@ -188,7 +190,8 @@ export function DirectoryTab() {
   }
 
   return (
-    <div data-testid="admin-directory" className="flex flex-col gap-3">
+    <div data-testid="admin-directory" className="flex flex-col gap-4">
+      <AreaHeader area="directory" />
       {status.error ? (
         <p data-testid="directory-status-error" role="alert" className="text-danger">
           {describeApiError(status.error, t)}

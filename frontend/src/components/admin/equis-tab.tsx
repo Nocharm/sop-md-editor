@@ -1,17 +1,35 @@
-// 관리 · EQUIS 조회 — 켜짐 · 꺼짐과 빠진 설정, 마지막 성공 · 실패, 문서들이 쓰는 번호를 상태마다 센 수, 번호 하나로 지금 한 번 조회하는 시험. 주소 · 표 이름은 서버가 보내지 않는다.
+// 관리 · EQUIS 조회 — 켜짐과 마지막 조회, 문서들의 번호가 EQUIS의 어디에 있는지(칩마다의 수). 머리에서 번호 하나로 지금 한 번 조회해 본다. 주소 · 표 이름은 서버가 보내지 않는다.
 "use client";
 
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Icon, type IconName } from "@/components/ui/icons";
+import { Tag, type TagTone } from "@/components/ui/tag";
 import { describeApiError } from "@/lib/api";
-import { getEquisAdmin, testEquis, type EquisTest } from "@/lib/api-admin";
+import { getEquisAdmin, testEquis, type EquisAdmin, type EquisTest } from "@/lib/api-admin";
 import { formatDateTime } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
 import { useKeptResource } from "@/lib/use-kept-resource";
 
-const TILE_CLASS = "flex flex-col gap-2 rounded-md border border-line bg-surface p-4";
-const COUNTS = ["found", "not_found", "unavailable", "pending"] as const;
+import { AreaHeader } from "./area-header";
+import { FactCard, FactGrid, Notice, OnTag, SettingsNotice, ShortTime } from "./facts";
+
+interface CountLook {
+  name: keyof EquisAdmin["counts"];
+  tone: TagTone;
+  icon: IconName;
+  isRare?: boolean; // 0이면 보이지 않는다
+}
+
+const COUNTS: readonly CountLook[] = [
+  { name: "current", tone: "ok", icon: "check" },
+  { name: "in_progress", tone: "accent", icon: "clock" },
+  { name: "not_found", tone: "off", icon: "minus" },
+  { name: "retired", tone: "bad", icon: "warning", isRare: true },
+  { name: "unavailable", tone: "warn", icon: "warning", isRare: true },
+  { name: "pending", tone: "plain", icon: "clock", isRare: true },
+];
 
 export function EquisTab() {
   const t = useT();
@@ -36,77 +54,75 @@ export function EquisTab() {
   }
 
   return (
-    <div data-testid="admin-equis" className="flex flex-col gap-3">
+    <div data-testid="admin-equis" className="flex flex-col gap-4">
+      <AreaHeader
+        area="equis"
+        actions={
+          <>
+            <input
+              data-testid="equis-test-number"
+              value={number}
+              onChange={(event) => setNumber(event.target.value)}
+              placeholder={t("admin.equis.test-number")}
+              aria-label={t("admin.equis.test-number")}
+              className="h-8.5 w-72 rounded-md border border-line-2 bg-surface px-2.5 font-mono text-sm placeholder:font-sans"
+            />
+            <Button data-testid="equis-test-run" disabled={!data?.is_enabled || isTesting} aria-busy={isTesting} onClick={handleTest}>
+              <Icon name="refresh" />
+              {t("admin.equis.test-run")}
+            </Button>
+          </>
+        }
+      />
       {equis.error ? (
         <p data-testid="equis-error" role="alert" className="text-danger">
           {describeApiError(equis.error, t)}
         </p>
       ) : null}
+      <div role="status" className="empty:hidden">
+        {isTesting ? <p className="text-sm text-ink-3">{t("admin.equis.test-waiting")}</p> : null}
+        {result ? (
+          <Notice tone={result.ok ? "ok" : "bad"}>
+            <p data-testid="equis-test-result" data-ok={String(result.ok)}>
+              {t(result.ok ? `admin.equis.test.${result.state}` : "admin.equis.test.failed", { ms: result.ms, reason: result.reason ?? "" })}
+            </p>
+          </Notice>
+        ) : null}
+        {testError ? (
+          <Notice tone="bad" testId="equis-test-error">
+            {describeApiError(testError, t)}
+          </Notice>
+        ) : null}
+      </div>
       {equis.isLoading ? <p className="text-ink-3">{t("common.loading")}</p> : null}
       {data ? (
         <>
-          <section className={TILE_CLASS}>
-            <p data-testid="equis-state" data-on={String(data.is_enabled)} className={`text-sm ${data.is_enabled ? "text-ink-2" : "text-warn"}`}>
-              {t(data.is_enabled ? "admin.equis.status.on" : "admin.equis.status.off")}
-            </p>
-            {data.missing.length > 0 ? (
-              <p data-testid="equis-missing" className="font-mono text-xs break-words text-ink-2">
-                {t("admin.mail.missing", { names: data.missing.join(", ") })}
-              </p>
-            ) : null}
-            {data.problems.length > 0 ? (
-              <ul className="flex flex-col gap-0.5 text-sm text-warn">
-                {data.problems.map((code) => (
-                  <li key={code} data-testid={`equis-problem-${code}`}>
-                    {t(`admin.equis.problem.${code}`)}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-              {COUNTS.map((state) => (
-                <div key={state}>
-                  <dt className="text-xs text-ink-3">{t(`admin.equis.count.${state}`)}</dt>
-                  <dd data-testid={`equis-count-${state}`} className="text-lg font-semibold tabular-nums">
-                    {data.counts[state]}
-                  </dd>
-                </div>
+          <FactGrid>
+            <FactCard icon="link" tone={data.is_enabled ? "ok" : "plain"} label={t("admin.equis.fact.state")}>
+              <OnTag isOn={data.is_enabled} testId="equis-state" title={t("admin.equis.reads")} />
+            </FactCard>
+            <FactCard icon="clock" label={t("admin.equis.fact.last")}>
+              <ShortTime at={data.last_success_at} testId="equis-last" />
+            </FactCard>
+            <FactCard icon="document" label={t("admin.equis.fact.numbers")} className="col-span-2">
+              {COUNTS.filter(({ name, isRare }) => !isRare || data.counts[name] > 0).map(({ name, tone, icon }) => (
+                <Tag key={name} testId={`equis-count-${name}`} tone={tone} icon={icon}>
+                  {t(`admin.equis.count.${name}`, { n: data.counts[name] })}
+                </Tag>
               ))}
-            </dl>
-            <p className="text-xs text-ink-3">
-              {t("admin.equis.last-success", { at: data.last_success_at ? formatDateTime(data.last_success_at) : t("admin.overview.never") })}
-              {data.last_failure ? <span className="text-danger"> · {t("admin.equis.last-failure", { at: formatDateTime(data.last_failure.at), reason: data.last_failure.reason })}</span> : null}
-            </p>
-          </section>
-          <section className={TILE_CLASS}>
-            <h2 className="text-sm font-semibold">{t("admin.equis.test-title")}</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                data-testid="equis-test-number"
-                value={number}
-                onChange={(event) => setNumber(event.target.value)}
-                placeholder={t("admin.equis.test-number")}
-                aria-label={t("admin.equis.test-number")}
-                className="h-8.5 w-72 rounded-md border border-line-2 bg-surface px-2.5 font-mono text-sm placeholder:font-sans"
-              />
-              <Button data-testid="equis-test-run" disabled={!data.is_enabled || isTesting} aria-busy={isTesting} onClick={handleTest}>
-                {t("admin.equis.test-run")}
-              </Button>
-              <span role="status" className="text-sm">
-                {isTesting ? <span className="text-ink-3">{t("admin.equis.test-waiting")}</span> : null}
-                {result ? (
-                  <span data-testid="equis-test-result" data-ok={String(result.ok)} className={result.ok ? "text-status-published-ink" : "text-danger"}>
-                    {t(result.ok ? `admin.equis.test.${result.state}` : "admin.equis.test.failed", { ms: result.ms, reason: result.reason ?? "" })}
-                  </span>
-                ) : null}
-                {testError ? (
-                  <span data-testid="equis-test-error" className="text-danger">
-                    {describeApiError(testError, t)}
-                  </span>
-                ) : null}
-              </span>
-            </div>
-          </section>
+            </FactCard>
+          </FactGrid>
+          <SettingsNotice
+            testId="equis"
+            text={data.is_enabled ? undefined : t("admin.equis.off")}
+            missing={data.missing}
+            problems={data.problems.map((code) => ({ code, text: t(`admin.equis.problem.${code}`) }))}
+          />
+          {data.last_failure ? (
+            <Notice tone="bad" testId="equis-last-failure">
+              {t("admin.equis.last-failure", { at: formatDateTime(data.last_failure.at), reason: data.last_failure.reason })}
+            </Notice>
+          ) : null}
         </>
       ) : null}
     </div>

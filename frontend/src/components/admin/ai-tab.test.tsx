@@ -171,7 +171,7 @@ describe("AiTab test", () => {
     expect(result.getAttribute("data-state")).toBe("failed");
     expect(result.getAttribute("data-code")).toBe("refused");
     expect(result.textContent).toContain("token");
-    expect(result.textContent).toContain("40 ms");
+    expect(result.textContent).toContain("0.1 s");
   });
 
   it("shows a server refusal as text", async () => {
