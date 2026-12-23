@@ -1,6 +1,7 @@
 // 머리 칸 — 언어마다 번호 · 제목 · Rev. · 적힌 부서(읽은 자리를 작은 글로), 종류 · 부서 · 목록에 보일 언어. 고친 것만 edits에 두고 안 고친 칸은 서버가 읽은 값을 그린다.
 "use client";
 
+import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import type { DocLang, Department } from "@/lib/api-documents";
 import type { HeadName, ImportView } from "@/lib/api-imports";
@@ -48,25 +49,16 @@ export function MetaForm({ view, edits, kind, deptCode, createdLang, kinds, depa
       ) : null}
       <label className="flex flex-col gap-1 text-xs">
         {t("imports.meta.kind")}
-        <select data-testid="import-meta-kind" className={FIELD_CLASS} value={kind} onChange={(event) => onKind(event.target.value)}>
-          <option value="">{t("imports.meta.kind.placeholder")}</option>
-          {kinds.map((item) => (
-            <option key={item} value={item}>
-              {item.toUpperCase()}
-            </option>
-          ))}
-        </select>
+        <Select data-testid="import-meta-kind" value={kind} onChange={onKind} options={[{ value: "", label: t("imports.meta.kind.placeholder") }, ...kinds.map((item) => ({ value: item, label: item.toUpperCase() }))]} />
       </label>
       <label className="flex flex-col gap-1 text-xs">
         {t("imports.meta.dept-code")}
-        <select data-testid="import-meta-dept-code" className={FIELD_CLASS} value={deptCode} onChange={(event) => onDeptCode(event.target.value)}>
-          <option value="">{t("imports.meta.dept-none")}</option>
-          {departments.map((dept) => (
-            <option key={dept.dept_code} value={dept.dept_code}>
-              {uiLang === "ko" && dept.name_ko ? dept.name_ko : dept.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          data-testid="import-meta-dept-code"
+          value={deptCode}
+          onChange={onDeptCode}
+          options={[{ value: "", label: t("imports.meta.dept-none") }, ...departments.map((dept) => ({ value: dept.dept_code, label: uiLang === "ko" && dept.name_ko ? dept.name_ko : dept.name }))]}
+        />
       </label>
       {view.langs.length > 1 ? (
         <fieldset className="flex flex-col gap-1 text-xs">

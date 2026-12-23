@@ -34,7 +34,6 @@ describe("review API calls", () => {
     ["mark applied", () => review.resolveThread(7, { applied: true, body: "" }), "POST /api/review/threads/7/resolve", { applied: true }],
     ["close with a reason", () => review.resolveThread(7, { applied: false, body: "그대로 둠" }), "POST /api/review/threads/7/resolve", { applied: false, body: "그대로 둠" }],
     ["reopen", () => review.reopenThread(7), "POST /api/review/threads/7/reopen"],
-    ["my requests", () => review.listAssigned(), "GET /api/review/assigned"],
     ["people of a department", () => searchEmployees("", { deptCode: "QA 1", limit: 200 }), "GET /api/directory/employees?q=&dept_code=QA+1&limit=200"],
     ["people by name", () => searchEmployees("이 서준"), "GET /api/directory/employees?q=%EC%9D%B4+%EC%84%9C%EC%A4%80"],
   ])("%s", async (_, call, key, body) => {

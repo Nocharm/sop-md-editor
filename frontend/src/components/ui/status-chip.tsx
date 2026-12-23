@@ -16,7 +16,7 @@ interface StatusChipProps {
 export function StatusChip({ state, testId }: StatusChipProps) {
   const t = useT();
   return (
-    <span data-testid={testId} data-state={state} className={`inline-flex h-5 items-center rounded-md border px-1.5 text-xs font-medium whitespace-nowrap ${STATE_CLASS[state]}`}>
+    <span data-testid={testId} data-state={state} className={`inline-flex h-5.5 items-center gap-1.5 rounded-md border px-2 text-xs font-medium whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current ${STATE_CLASS[state]}`}>
       {t(`revision.state.${state}`)}
     </span>
   );

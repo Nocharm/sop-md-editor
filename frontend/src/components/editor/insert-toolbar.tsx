@@ -2,17 +2,17 @@
 // 같은 항목을 원문 줄 첫머리 / 메뉴로도 고른다(cm-slash-menu). 그림은 작성자에게만 — 올리기는 서버가 다시 본다.
 "use client";
 
-import type { ChangeEvent } from "react";
-
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
+import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import type { PasteNote } from "@/lib/cm-paste";
 import { useT } from "@/lib/i18n";
 import { describeInsertItem, INSERT_ITEMS, type InsertItem, type InsertKind } from "@/lib/insert-model";
 
 const HEADING_ITEMS = INSERT_ITEMS.filter((item) => item.kind === "heading");
+const HEADING_SAMPLES = ["1", "1.1", "1.1.1", "1.1.1.1", "1.1.1.1.1", "1.1.1.1.1.1"]; // 그 단계의 번호가 몇 마디인지
 const OUTSIDE_KINDS: ReadonlySet<InsertKind> = new Set(["numbered", "bullet", "why", "table", "icon"]); // 제목 select와 함께 밖에 — 나머지는 메뉴 안
 
 interface InsertToolbarProps {
@@ -28,8 +28,8 @@ export function InsertToolbar({ disabled, canInsertImages, note, onInsert }: Ins
   const outside = items.filter((item) => OUTSIDE_KINDS.has(item.kind));
   const folded = items.filter((item) => !OUTSIDE_KINDS.has(item.kind));
 
-  function handleHeading(event: ChangeEvent<HTMLSelectElement>) {
-    const item = HEADING_ITEMS.find((heading) => String(heading.level) === event.target.value);
+  function handleHeading(level: string) {
+    const item = HEADING_ITEMS.find((heading) => String(heading.level) === level);
     if (item) onInsert(item);
   }
 
@@ -37,23 +37,15 @@ export function InsertToolbar({ disabled, canInsertImages, note, onInsert }: Ins
     <div className="flex flex-wrap items-center gap-1">
       <div role="group" aria-label={t("insert.toolbar")} data-testid="insert-toolbar" className="flex flex-wrap items-center gap-1">
         {/* 고른 뒤 늘 처음 값으로 — 같은 단계를 잇달아 넣을 수 있게 */}
-        <select
+        <Select
+          icon="heading"
           data-testid="insert-heading"
+          aria-label={t("insert.heading")}
           value=""
           disabled={disabled}
           onChange={handleHeading}
-          aria-label={t("insert.heading")}
-          className="h-8 rounded-md border border-line-2 bg-surface px-2 text-sm disabled:opacity-50"
-        >
-          <option value="" disabled>
-            {t("insert.heading")}
-          </option>
-          {HEADING_ITEMS.map((item) => (
-            <option key={item.id} value={String(item.level)}>
-              {describeInsertItem(item, t)}
-            </option>
-          ))}
-        </select>
+          options={[{ value: "", label: t("insert.heading"), isDisabled: true }, ...HEADING_ITEMS.map((item) => ({ value: String(item.level), label: describeInsertItem(item, t), hint: HEADING_SAMPLES[(item.level ?? 1) - 1] }))]}
+        />
         {outside.map((item) => (
           <Button key={item.id} data-testid={`insert-${item.kind}`} disabled={disabled} onClick={() => onInsert(item)}>
             {describeInsertItem(item, t)}

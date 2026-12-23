@@ -1,0 +1,134 @@
+/* 고르는 칸(components/ui/select.tsx) — 진짜 <select>의 닫힌 칸과 펼친 목록. 색은 토큰만, 화살표와 체크는 가면(mask)이라 글자색을 따른다. */
+
+.ui-select {
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.25l4 4 4-4'/%3E%3C/svg%3E");
+  --checkmark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.25 3.25L13 5'/%3E%3C/svg%3E");
+  height: 34px;
+  padding-inline: 11px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.ui-select[data-size="sm"] {
+  height: 28px;
+  padding-inline: 9px 7px;
+  font-size: 12.5px;
+}
+.ui-select[data-icon] {
+  padding-inline-start: 33px;
+}
+.ui-select:hover:not(:disabled) {
+  background-color: var(--hover);
+}
+.ui-select:disabled {
+  color: var(--ink-3);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ui-select option[data-placeholder] {
+  display: none;
+}
+
+@supports (appearance: base-select) {
+  .ui-select,
+  .ui-select::picker(select) {
+    appearance: base-select;
+  }
+  .ui-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 0;
+    white-space: nowrap;
+  }
+  .ui-select::picker-icon {
+    content: "";
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-inline-start: auto;
+    background: var(--ink-3);
+    mask: var(--chevron) center / contain no-repeat;
+    transition: rotate 0.12s;
+  }
+  .ui-select:open::picker-icon {
+    rotate: 180deg;
+  }
+  .ui-select:open {
+    border-color: var(--accent);
+    background-color: var(--surface);
+  }
+  .ui-select::picker(select) {
+    min-width: anchor-size(width);
+    max-height: min(22rem, 60vh);
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow:
+      0 10px 28px rgb(9 9 11 / 0.14),
+      0 2px 6px rgb(9 9 11 / 0.06);
+  }
+  .ui-select option:not([data-placeholder]) {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 34px;
+    padding: 6px 10px;
+    border-radius: 3px;
+    font-size: 14px;
+    line-height: 20px;
+    cursor: pointer;
+  }
+  .ui-select[data-size="sm"] option {
+    min-height: 30px;
+    padding-block: 4px;
+    font-size: 13px;
+  }
+  .ui-select option:hover,
+  .ui-select option:focus-visible {
+    outline: none;
+    background: var(--hover);
+  }
+  .ui-select option:checked {
+    background: var(--accent-soft);
+    color: var(--accent-soft-ink);
+    font-weight: 600;
+  }
+  .ui-select option:disabled {
+    color: var(--ink-3);
+    cursor: default;
+  }
+  .ui-select option::checkmark {
+    content: "";
+    order: 1;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-inline-start: auto;
+    background: currentColor;
+    mask: var(--checkmark) center / contain no-repeat;
+  }
+  .ui-select option[data-icon]::before {
+    content: "";
+    flex: none;
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    mask: var(--option-icon) center / contain no-repeat;
+  }
+  .ui-select option[data-hint]::after {
+    content: attr(data-hint);
+    color: var(--ink-3);
+    font-size: 12.5px;
+    font-weight: 400;
+  }
+}

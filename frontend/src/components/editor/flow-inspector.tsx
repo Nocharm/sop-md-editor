@@ -6,6 +6,7 @@ import { useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNo
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
+import { Select } from "@/components/ui/select";
 import type { FlowArrow, FlowBox, FlowDirection, FlowGraph } from "@/lib/api-flowchart";
 import { FLOW_KINDS, listOutgoing, MAX_FLOW_TEXT_LENGTH, type OutgoingArrow } from "@/lib/flow-model";
 import { useT, type Translate } from "@/lib/i18n";
@@ -167,14 +168,7 @@ function PickedBox({ graph, box, arrowIndex, onUpdateBox, onAddNext, onConnect, 
       <div className="flex items-end gap-1.5">
         <div className="min-w-0 flex-1">
           <Field label={t("flow.connect-target")}>
-            <select ref={targetRef} data-testid="flow-connect-target" value={target} onChange={(event) => setTarget(event.target.value)} className={`${FIELD_CLASS} h-8`}>
-              <option value="">{t("flow.connect-choose")}</option>
-              {others.map((other) => (
-                <option key={other.id} value={other.id}>
-                  {describeBox(other, t)}
-                </option>
-              ))}
-            </select>
+            <Select ref={targetRef} data-testid="flow-connect-target" value={target} onChange={setTarget} options={[{ value: "", label: t("flow.connect-choose") }, ...others.map((other) => ({ value: other.id, label: describeBox(other, t), icon: `flow-${other.kind}` as const }))]} />
           </Field>
         </div>
         <Button data-testid="flow-connect" onClick={handleConnect}>
@@ -230,19 +224,15 @@ function ArrowRow({ item: { arrow, index }, position, graph, box, isPicked, onSe
       </div>
       <div className="flex items-center gap-1.5">
         <Icon name="arrow-right" className="text-ink-3" />
-        <select
+        <Select
+          size="sm"
+          className="flex-1"
           data-testid={`flow-arrow-target-${position}`}
           aria-label={t("flow.arrow-target")}
           value={arrow.target}
-          onChange={(event) => onUpdateArrow(index, { target: event.target.value })}
-          className={`${FIELD_CLASS} h-7`}
-        >
-          {targets.map((other) => (
-            <option key={other.id} value={other.id}>
-              {describeBox(other, t)}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => onUpdateArrow(index, { target: value })}
+          options={targets.map((other) => ({ value: other.id, label: describeBox(other, t), icon: `flow-${other.kind}` as const }))}
+        />
       </div>
     </li>
   );
@@ -276,21 +266,15 @@ function WholeChart({ graph, onSelectBox, onDirection }: WholeChartProps) {
         </ol>
       </div>
       <Field label={t("flow.direction")}>
-        <select
+        <Select
           data-testid="flow-direction"
           value={graph.direction}
-          onChange={(event) => {
-            const direction = DIRECTIONS.find((value) => value === event.target.value);
+          onChange={(value) => {
+            const direction = DIRECTIONS.find((each) => each === value);
             if (direction) onDirection(direction);
           }}
-          className={`${FIELD_CLASS} h-8`}
-        >
-          {DIRECTIONS.map((direction) => (
-            <option key={direction} value={direction}>
-              {t(`flow.direction.${direction}`)}
-            </option>
-          ))}
-        </select>
+          options={DIRECTIONS.map((direction) => ({ value: direction, label: t(`flow.direction.${direction}`) }))}
+        />
       </Field>
       <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-ink-3">
         {HELP_KEYS.map((key) => (

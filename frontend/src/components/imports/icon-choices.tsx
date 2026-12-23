@@ -3,6 +3,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import type { UnknownIcon } from "@/lib/api-imports";
 import { listIcons, type IconEntry } from "@/lib/api-media";
@@ -93,14 +94,12 @@ function IconCard({ icon, index, loader, catalog, draft: pendingDraft, error, on
       {draft.action === "link" ? (
         <label className="flex flex-col gap-1 text-xs">
           {t("imports.icons.pick")}
-          <select data-testid={`import-icon-${index}-pick`} className={FIELD_CLASS} value={draft.key} onChange={(event) => onDraft(icon.sha256, { action: "link", key: event.target.value })}>
-            <option value="">{t("imports.icons.pick")}</option>
-            {options.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.key} · {lang === "ko" ? entry.name_ko || entry.name_en : entry.name_en || entry.name_ko}
-              </option>
-            ))}
-          </select>
+          <Select
+            data-testid={`import-icon-${index}-pick`}
+            value={draft.key}
+            onChange={(key) => onDraft(icon.sha256, { action: "link", key })}
+            options={[{ value: "", label: t("imports.icons.pick") }, ...options.map((entry) => ({ value: entry.key, label: lang === "ko" ? entry.name_ko || entry.name_en : entry.name_en || entry.name_ko, hint: entry.key }))]}
+          />
         </label>
       ) : null}
       {draft.action === "new" ? (

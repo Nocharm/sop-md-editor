@@ -5,6 +5,7 @@
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import { listDepartments, searchEmployees, type Employee } from "@/lib/api-documents";
 import type { ReviewPerson } from "@/lib/api-review";
@@ -48,14 +49,14 @@ function DepartmentPeople({ pickedIds, onToggle }: DepartmentPeopleProps) {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <select data-testid="round-dept-select" aria-label={t("review.dept")} value={deptCode} onChange={(event) => setDeptCode(event.target.value)} className={FIELD_CLASS}>
-        <option value="">{t("review.dept-placeholder")}</option>
-        {(departments.data ?? []).map((dept) => (
-          <option key={dept.dept_code} value={dept.dept_code}>
-            {lang === "ko" && dept.name_ko ? dept.name_ko : dept.name}
-          </option>
-        ))}
-      </select>
+      <Select
+        icon="building"
+        data-testid="round-dept-select"
+        aria-label={t("review.dept")}
+        value={deptCode}
+        onChange={setDeptCode}
+        options={[{ value: "", label: t("review.dept-placeholder") }, ...(departments.data ?? []).map((dept) => ({ value: dept.dept_code, label: lang === "ko" && dept.name_ko ? dept.name_ko : dept.name }))]}
+      />
       {people.isLoading ? <p className="text-xs text-ink-3">{t("common.loading")}</p> : null}
       {deptCode && people.data?.length === 0 ? <p className="text-xs text-ink-3">{t("review.dept-none")}</p> : null}
       {people.data && people.data.length > 0 ? (

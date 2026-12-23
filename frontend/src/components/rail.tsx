@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
+import { Select } from "@/components/ui/select";
 import { ACCENT_IDS } from "@/lib/accent";
 import { useAccent } from "@/lib/use-accent";
 import { LOCAL_USERS, readDevUser, writeDevUser } from "@/lib/dev-auth";
@@ -14,7 +15,6 @@ import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { useMe } from "@/lib/use-me";
 
-const SELECT_CLASS = "h-8 w-full rounded-md border border-line-2 bg-surface px-2 text-sm text-ink";
 const ITEM_CLASS = "flex size-10 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink";
 const CURRENT_CLASS = "bg-accent-soft text-accent-soft-ink hover:bg-accent-soft hover:text-accent-soft-ink";
 
@@ -112,10 +112,7 @@ export function Rail() {
           </div>
           <label className="flex flex-col gap-1 text-xs text-ink-3">
             {t("rail.language")}
-            <select data-testid="rail-lang" className={SELECT_CLASS} value={lang} onChange={(event) => setLang(event.target.value === "ko" ? "ko" : "en")}>
-              <option value="en">{t("lang.en")}</option>
-              <option value="ko">{t("lang.ko")}</option>
-            </select>
+            <Select data-testid="rail-lang" value={lang} onChange={(value) => setLang(value === "ko" ? "ko" : "en")} options={[{ value: "en", label: t("lang.en") }, { value: "ko", label: t("lang.ko") }]} />
           </label>
           <div className="flex flex-col gap-1.5 text-xs text-ink-3">
             <span id="rail-accent-label">{t("rail.accent")}</span>
@@ -138,13 +135,7 @@ export function Rail() {
           {me?.auth_mode === "dev" ? (
             <label className="flex flex-col gap-1 text-xs text-ink-3">
               {t("rail.dev-user")}
-              <select data-testid="rail-dev-user" className={SELECT_CLASS} value={readDevUser()} onChange={(event) => handleDevUserChange(event.target.value)}>
-                {LOCAL_USERS.map((user) => (
-                  <option key={user.loginId} value={user.loginId}>
-                    {user.name}
-                  </option>
-                ))}
-              </select>
+              <Select icon="person" data-testid="rail-dev-user" value={readDevUser()} onChange={handleDevUserChange} options={LOCAL_USERS.map((user) => ({ value: user.loginId, label: user.name, hint: user.loginId }))} />
             </label>
           ) : null}
         </div>

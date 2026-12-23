@@ -9,6 +9,7 @@ import { useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { describeApiError, ApiError } from "@/lib/api";
 import { listDepartments, listDocKinds, type DocLang } from "@/lib/api-documents";
 import {
@@ -60,7 +61,6 @@ import { NewLanguageDialog } from "./new-language-dialog";
 import { ReimportPanel } from "./reimport-panel";
 import { ReportList } from "./report-list";
 
-const LAYOUT_FIELD_CLASS = "h-8 w-full rounded-md border border-line-2 bg-surface px-2 text-sm";
 const LANG_TAB_CLASS =
   "inline-flex h-7 items-center px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-soft-ink";
 
@@ -334,20 +334,14 @@ export function ImportScreen({ importId }: { importId: number }) {
               <label htmlFor="import-layout-select" className="text-sm font-semibold">
                 {t("imports.layout.title")}
               </label>
-              <select
+              <Select
                 id="import-layout-select"
                 data-testid="import-layout-select"
-                className={LAYOUT_FIELD_CLASS}
                 value={view.layout}
                 disabled={busy !== null}
-                onChange={(event) => void handleLayout(event.target.value as ImportLayout)}
-              >
-                {IMPORT_LAYOUTS.map((layout) => (
-                  <option key={layout} value={layout}>
-                    {t(`imports.layout.${layout}`)}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => void handleLayout(value as ImportLayout)}
+                options={IMPORT_LAYOUTS.map((layout) => ({ value: layout, label: t(`imports.layout.${layout}`) }))}
+              />
               <p data-testid="import-layout-origin" className="text-xs text-ink-3">
                 {view.is_layout_pinned ? t("imports.layout.pinned") : t("imports.layout.guessed")}
               </p>

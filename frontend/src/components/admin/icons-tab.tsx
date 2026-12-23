@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import { mergeIcon, promoteIcon } from "@/lib/api-admin";
 import { listIcons, type IconEntry } from "@/lib/api-media";
@@ -65,12 +66,12 @@ function MergeModal({ icon, targets, onClose, onMerged }: MergeModalProps) {
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-1 text-sm">
           {t("admin.icons.merge-into")}
-          <select data-testid="admin-merge-target" className={FIELD_CLASS} value={into} onChange={(event) => setInto(event.target.value)}>
-            <option value="">{t("admin.icons.merge-pick")}</option>
-            {targets.map((target) => (
-              <option key={target.key} value={target.key}>{`${target.key} — ${target.name_en} / ${target.name_ko}`}</option>
-            ))}
-          </select>
+          <Select
+            data-testid="admin-merge-target"
+            value={into}
+            onChange={setInto}
+            options={[{ value: "", label: t("admin.icons.merge-pick") }, ...targets.map((target) => ({ value: target.key, label: target.key, hint: `${target.name_ko} · ${target.name_en}` }))]}
+          />
         </label>
         <p data-testid="admin-merge-note" className="text-sm text-ink-2">{t("admin.icons.merge-note")}</p>
         {error ? <p data-testid="admin-merge-error" role="alert" className="text-danger">{describeApiError(error, t)}</p> : null}
@@ -106,17 +107,13 @@ export function IconsTab() {
   return (
     <div data-testid="admin-icons" className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <select
+        <Select
           data-testid="admin-icons-status"
           aria-label={t("admin.icons.status")}
-          className={FIELD_CLASS}
           value={status}
-          onChange={(event) => setStatus(event.target.value as IconStatusFilter)}
-        >
-          {STATUS_FILTERS.map((value) => (
-            <option key={value} value={value}>{t(`admin.icons.status.${value}`)}</option>
-          ))}
-        </select>
+          onChange={(value) => setStatus(STATUS_FILTERS.find((each) => each === value) ?? "all")}
+          options={STATUS_FILTERS.map((value) => ({ value, label: t(`admin.icons.status.${value}`) }))}
+        />
         <input
           data-testid="admin-icons-search"
           type="search"

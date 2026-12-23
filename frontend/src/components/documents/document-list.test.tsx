@@ -1,7 +1,9 @@
-// 문서 목록 시험 — 종류를 못 읽어도 목록은 보이고, 거르기에 "모든 종류"만 있는 까닭을 알린다.
+// 문서 목록 시험 — 거르기와 수, 내 할 일 카드의 말과 갈 곳, EQUIS 칸의 갈래, 종류를 못 읽어도 목록은 보이는 것.
+import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
+import type { DocumentRow, EquisInfo, Todo } from "@/lib/api-documents";
+import { changeSelect, changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
 
 import { DocumentList } from "./document-list";
 
@@ -9,36 +11,141 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 installDomHarness();
 
+function makeRow(id: number, changes: Partial<DocumentRow> = {}, revision: Partial<DocumentRow["revision"]> = {}): DocumentRow {
+  return {
+    id, doc_no: `SOP-QA-${id}`, title: `Document ${id}`, kind: "SOP", dept_code: null, equis: null,
+    revision: { id, seq: 1, state: "draft", rev: "1.0", authors: [{ lang: "ko", login_id: "qa.member", name: "QA Member" }], updated_at: "2026-12-22T12:00:00+09:00", is_imported_draft: false, ...revision },
+    ...changes,
+  };
+}
+
+function makeEquis(changes: Partial<EquisInfo>): EquisInfo {
+  return { number: "SOP-QA-1", state: "found", title: "", department: "", current: null, next: null, retired: null, url: null, checked_at: null, ...changes };
+}
+
+function makeTodo(changes: Partial<Todo>): Todo {
+  return {
+    kind: "review", document: { id: 7, doc_no: null, title: "Daily balance check", kind: "WI" }, revision_id: 70, rev: "1.0", langs: ["ko"], lang: null, thread_id: null,
+    count: 0, suggestions: 0, follow_ups: 0, person: null, due_on: null, at: null, ...changes,
+  };
+}
+
+const PERSON = { login_id: "prod.member", name: "Prod Member", korean_name: "생산담당", department: "", korean_dept: "" };
+
+async function renderList({ rows = [], todos = [], routes = {} }: { rows?: DocumentRow[]; todos?: Todo[]; routes?: Parameters<typeof stubApi>[0] } = {}) {
+  stubApi({
+    "GET /api/documents": () => json(200, rows),
+    "GET /api/doc-kinds": () => json(200, [{ kind: "SOP", version: 1 }, { kind: "WI", version: 1 }]),
+    "GET /api/me/todos": () => json(200, todos),
+    "GET /api/directory/departments": () => json(200, [{ dept_code: "QA1", name: "QA Team 1", name_ko: "품질보증1팀" }]),
+    ...routes,
+  });
+  await renderUi(<DocumentList />);
+}
+
+function listShown(): string[] {
+  return [...document.querySelectorAll('[data-testid^="docs-row-"]')].map((link) => link.textContent ?? "");
+}
+
 describe("DocumentList", () => {
   it("says so when the document kinds cannot be read, and still lists documents", async () => {
-    stubApi({
-      "GET /api/documents": () => json(200, []),
-      "GET /api/doc-kinds": () => json(500, { detail: "boom" }),
-      "GET /api/review/assigned": () => json(200, []),
-    });
-    await renderUi(<DocumentList />);
-    expect(hasTestId("docs-empty")).toBe(true);
+    await renderList({ rows: [makeRow(1)], routes: { "GET /api/doc-kinds": () => json(500, { detail: "boom" }) } });
+    expect(listShown()).toEqual(["Document 1"]);
     expect(readTestId("docs-kinds-error")).toContain("All kinds");
   });
 
+  it("invites to start when there is no document, without filters to try", async () => {
+    await renderList();
+    expect([hasTestId("docs-empty"), hasTestId("docs-kind-filter"), hasTestId("docs-kinds-error")]).toEqual([true, false, false]);
+  });
+
   it("marks a draft from Word that nobody has compared with the original yet", async () => {
-    const row = (id: number, isImported: boolean) => ({
-      id, doc_no: null, title: `Document ${id}`, kind: "SOP", dept_code: null,
-      revision: { id, seq: 1, state: "draft", rev: null, authors: [], updated_at: "2026-12-22T12:00:00+09:00", is_imported_draft: isImported },
-    });
-    stubApi({ "GET /api/documents": () => json(200, [row(1, true), row(2, false)]), "GET /api/doc-kinds": () => json(200, []), "GET /api/review/assigned": () => json(200, []) });
-    await renderUi(<DocumentList />);
+    await renderList({ rows: [makeRow(1, {}, { is_imported_draft: true }), makeRow(2)] });
     expect([1, 2].map((id) => hasTestId(`docs-imported-${id}`))).toEqual([true, false]);
   });
 
-  it("shows no kinds note when the kinds load", async () => {
-    stubApi({
-      "GET /api/documents": () => json(200, []),
-      "GET /api/doc-kinds": () => json(200, [{ kind: "SOP", version: 1 }]),
-      "GET /api/review/assigned": () => json(200, []),
+  it("counts each status after the other filters, so the number is what a press shows", async () => {
+    const mine = { authors: [{ lang: "ko" as const, login_id: "dev.admin", name: "Admin" }] }; // dev 모드의 기본 사용자
+    await renderList({ rows: [makeRow(1), makeRow(2, {}, { state: "frozen", ...mine }), makeRow(3, { kind: "WI" }, { state: "published" }), makeRow(4, {}, mine)] });
+    const readCounts = () => ["all", "draft", "frozen", "published"].map((state) => readTestId(`docs-state-filter-${state}`)?.replace(/\D/g, ""));
+    expect(readCounts()).toEqual(["4", "2", "1", "1"]);
+
+    await changeSelect("docs-kind-filter", "SOP");
+    await clickTestId("docs-mine");
+    expect(readCounts()).toEqual(["2", "1", "1", "0"]);
+    await clickTestId("docs-state-filter-frozen");
+    expect(listShown()).toEqual(["Document 2"]);
+
+    await changeValue("docs-search", "nothing like this");
+    expect(hasTestId("docs-no-match")).toBe(true);
+    await clickTestId("docs-clear");
+    expect(listShown()).toHaveLength(4);
+    expect(findTestId<HTMLInputElement>("docs-search").value).toBe("");
+  });
+
+  it("shows the EQUIS column only when the server asks EQUIS", async () => {
+    await renderList({ rows: [makeRow(1), makeRow(2)] });
+    expect(hasTestId("docs-equis-1")).toBe(false);
+  });
+
+  it("tells what EQUIS has: in use and on its way, not registered, not asked yet, no answer, retired", async () => {
+    await renderList({
+      rows: [
+        makeRow(1, { equis: makeEquis({ current: { version: "3.0", status: "Effective", approved_on: null, effective_on: "2025-03-02" }, next: { version: "4.0", status: "In Review" }, url: "https://equis.test/1" }) }),
+        makeRow(2, { equis: makeEquis({ current: { version: "2.0", status: "Effective", approved_on: null, effective_on: "2025-03-02" } }) }),
+        makeRow(3, { equis: makeEquis({ state: "not_found" }) }),
+        makeRow(4, { equis: makeEquis({ state: "pending" }) }),
+        makeRow(5, { equis: makeEquis({ state: "unavailable" }) }),
+        makeRow(6, { equis: makeEquis({ retired: { version: "5.0", status: "Obsolete", on: "2026-01-01" } }) }),
+        makeRow(7),
+      ],
     });
-    await renderUi(<DocumentList />);
-    expect(hasTestId("docs-empty")).toBe(true);
-    expect(hasTestId("docs-kinds-error")).toBe(false);
+    expect([1, 2, 3, 4, 5, 6, 7].map((id) => readTestId(`docs-equis-${id}`)?.replace(/\s+/g, " ").trim())).toEqual([
+      "3.0 Effective4.0 In Review", "2.0 EffectiveEffective 2025-03-02", "Not registered", "Checking", "No answer", "5.0 Obsolete2026-01-01", "-",
+    ]);
+    expect(findTestId("docs-equis-1").querySelector("a")?.getAttribute("href")).toBe("https://equis.test/1");
+  });
+
+  it("names the department in the language of the screen", async () => {
+    await renderList({ rows: [makeRow(1, { dept_code: "QA1" })] });
+    expect(findTestId("docs-list").textContent).toContain("QA Team 1");
+  });
+});
+
+describe("TodoCards", () => {
+  it("is not there when nothing waits", async () => {
+    await renderList({ rows: [makeRow(1)] });
+    expect(hasTestId("todos")).toBe(false);
+  });
+
+  it("keeps the order of the server, folds after three, and goes where each task is done", async () => {
+    await renderList({
+      todos: [
+        makeTodo({ person: PERSON, due_on: "2026-12-28" }),
+        makeTodo({ kind: "publish", revision_id: 71 }),
+        makeTodo({ kind: "threads", revision_id: 72, lang: "en", thread_id: 9, count: 4, suggestions: 2, follow_ups: 1, person: PERSON, at: "2026-12-22T09:30:00+09:00" }),
+        makeTodo({ kind: "import_check", revision_id: 73, count: 5 }),
+        makeTodo({ kind: "register", revision_id: 74, at: "2026-12-17T14:03:00+09:00" }),
+      ],
+    });
+    const listCards = () => [...document.querySelectorAll('[data-testid^="todo-"]')].map((link) => [link.getAttribute("data-testid"), link.getAttribute("href")]);
+    expect(listCards()).toEqual([
+      ["todo-review-70", "/documents/7/revisions/70/review?lang=ko"],
+      ["todo-publish-71", "/documents/7"],
+      ["todo-threads-72", "/documents/7/revisions/72?lang=en&thread=9"],
+    ]);
+    expect(findTestId("todo-threads-72").closest("li")?.textContent).toContain("Suggested changes 2 · Comments 1 · Follow-ups 1");
+
+    await act(async () => findTestId("todos-more").click());
+    expect(listCards().slice(3)).toEqual([
+      ["todo-import_check-73", "/documents/7/revisions/73?import=check"],
+      ["todo-register-74", "/documents/7"],
+    ]);
+  });
+
+  it("says when the tasks could not be read, and the list stays", async () => {
+    await renderList({ rows: [makeRow(1)], routes: { "GET /api/me/todos": () => json(500, { detail: "boom" }) } });
+    expect(hasTestId("todos-error")).toBe(true);
+    expect(listShown()).toEqual(["Document 1"]);
   });
 });
