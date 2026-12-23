@@ -83,6 +83,7 @@ export default function DraftsPage() {
   function confirmAll(targets: readonly DraftItem[]) {
     markFilled(targets);
     settle("confirm", targets.flatMap((item) => (item.target ? [item.target] : [])));
+    if (targets.some((item) => item.key === picked)) setPicked(null); // 보던 것도 확인됐다 — 남은 초안으로, 없으면 다 끝났다는 말로
   }
 
   async function confirmItem(item: DraftItem, pressedAt: number) {
