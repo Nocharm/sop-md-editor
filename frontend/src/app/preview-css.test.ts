@@ -6,17 +6,18 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const HOW_TO_FIX = "use the --doc-* tokens: the preview must look like the greyscale PDF — design V4";
-// 미리보기 위 편집 도움 표시(임시 아이콘 점선 · 빠진 그림 · 방언 밖 글)는 경고 · 막음 색을 그대로 쓴다 — 설계 6.3
-const ALLOWED_OUTSIDE_DOC = new Set(["--warn-ink", "--danger-ink"]);
+// 미리보기 위 편집 도움 표시(임시 아이콘 점선 · 빠진 그림 · 방언 밖 글)는 경고 · 막음 색을 그대로 쓴다 — 설계 6.3. --text-scale은 색이 아니라 글자 크기의 배율이다(S30)
+const ALLOWED_OUTSIDE_DOC = new Set(["--warn-ink", "--danger-ink", "--text-scale"]);
 
 const readCss = (name: string) => readFileSync(resolve(import.meta.dirname, name), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const previewCss = readCss("preview.css");
 const tokensCss = readFileSync(resolve(import.meta.dirname, "../styles/tokens.css"), "utf8");
 
 describe("preview.css stays greyscale", () => {
-  it("draws the flowchart without growing it and in the document font", () => {
+  it("draws the flowchart no larger than the text beside it and in the document font", () => {
     const rule = previewCss.match(/\.md-doc \.md-flow \{([^}]*)\}/)?.[1] ?? "";
-    expect(rule, "the figure must not grow past its own size (svg width/height) and must follow the document font").toMatch(/max-width:\s*100%/);
+    expect(rule, "the figure must not grow past its own size (svg width/height) times the text size, and must follow the document font").toMatch(/max-width:\s*100%/);
+    expect(rule).toMatch(/zoom:\s*var\(--text-scale\)/);
     expect(rule).toMatch(/height:\s*auto/);
     expect(rule).toMatch(/font-family:\s*inherit/);
     expect(rule).not.toMatch(/(?<![-\w])width:/);
@@ -34,7 +35,7 @@ describe("preview.css stays greyscale", () => {
     expect(previewCss.includes("--status-"), HOW_TO_FIX).toBe(false);
   });
 
-  it("reads only --doc-* tokens, apart from the warn and danger editing marks", () => {
+  it("reads only --doc-* tokens, apart from the warn and danger editing marks and the text size", () => {
     const used = [...previewCss.matchAll(/var\((--[\w-]+)/g)].map((found) => found[1]);
     const outside = used.filter((name) => !name.startsWith("--doc-") && name !== "--font-doc-mono" && !ALLOWED_OUTSIDE_DOC.has(name));
     expect(outside, HOW_TO_FIX).toEqual([]);
@@ -45,6 +46,16 @@ describe("preview.css stays greyscale", () => {
     expect(docColours.length).toBeGreaterThan(0);
     const tinted = docColours.filter(([, value]) => !/^#([0-9a-f]{2})\1\1$/i.test(value));
     expect(tinted, "--doc-* colours must be greys (#rrggbb with r = g = b) — design V4").toEqual([]);
+  });
+});
+
+describe("the text size of the settings (S30)", () => {
+  it("scales the text and the step of indentation, from which every other length is an em", () => {
+    const rule = previewCss.match(/(?:^|\})\s*\.md-doc \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("font-size: calc(14px * var(--text-scale));");
+    expect(rule).toContain("--doc-indent: calc(19.6px * var(--text-scale));");
+    const fixed = [...previewCss.matchAll(/font-size:\s*([^;]+);/g)].map((found) => found[1]).filter((size) => !/^(?:[\d.]+em|inherit|calc\(14px \* var\(--text-scale\)\))$/.test(size));
+    expect(fixed, "a fixed font size in the preview does not follow the text size of the settings").toEqual([]);
   });
 });
 

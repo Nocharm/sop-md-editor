@@ -5,8 +5,9 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { ACCENT_IDS } from "@/lib/accent";
+import { TEXT_SIZES } from "@/lib/text-size";
 
-const NON_COLOUR = /^--(font|radius)/; // 글꼴 · 모서리 토큰은 색이 아니다
+const NON_COLOUR = /^--(font|radius|text-scale)/; // 글꼴 · 모서리 · 글자 크기 토큰은 색이 아니다
 
 type Tokens = Record<string, string>;
 
@@ -56,6 +57,14 @@ describe("tokens.css colour values", () => {
         .map(([name, value]) => `${selector} ${name}: ${value}`),
     );
     expect(wrong, "tokens.css colour values must be #rrggbb so the contrast test can read them").toEqual([]);
+  });
+});
+
+describe("tokens.css text size", () => {
+  it("has a scale for every size, normal being the one without a block", () => {
+    const scales = TEXT_SIZES.map((size) => Number((size === "normal" ? root : blocks.get(`[data-text-size="${size}"]`))?.["--text-scale"]));
+    expect(scales).toEqual([...scales].sort((a, b) => a - b));
+    expect(scales[TEXT_SIZES.indexOf("normal")]).toBe(1);
   });
 });
 

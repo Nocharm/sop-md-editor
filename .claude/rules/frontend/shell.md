@@ -16,7 +16,7 @@ paths:
 
 ## 색 · 글꼴 · CSS
 
-- `src/styles/tokens.css` — 색 · 글꼴 · 모서리 토큰(라이트, 모노 아연). 원시 값은 이 파일에만, 색은 모두 `#rrggbb`(`tokens.test.ts`가 읽어 글 · 견본 · 칩 · 주 단추 대비 4.5:1을 잰다). 포인트 색 견본은 `[data-accent="…"]` 덩이(`:root` = indigo), 상태 칩 `status-*`, 주 단추 `primary`(검정), 미리보기 문서 `doc-*`(회색만), 검토 표시 `review-mark*`(노랑 — 문서 글 대비를 시험이 잰다), 고침 제안 카드의 지움 · 더함 낱말 바탕 `diff-del-bg` · `diff-ins-bg`(옅은 바탕 — 글 대비를 시험이 잰다), 원본의 종이가 놓인 책상 `desk`, 모서리 `--radius` 하나. 종이의 그림자는 `globals.css`의 `shadow-paper`이고 원본 Word 칸의 틀(`original-render.ts`)이 같은 값을 따로 적는다 — 틀은 다른 문서다.
+- `src/styles/tokens.css` — 색 · 글꼴 · 모서리 토큰(라이트, 모노 아연). 원시 값은 이 파일에만, 색은 모두 `#rrggbb`(`tokens.test.ts`가 읽어 글 · 견본 · 칩 · 주 단추 대비 4.5:1을 잰다). 포인트 색 견본은 `[data-accent="…"]` 덩이(`:root` = indigo), 글자 크기의 배율 `--text-scale`(`[data-text-size]` — 쓰는 칸과 미리보기에만 곱한다), 상태 칩 `status-*`, 주 단추 `primary`(검정), 미리보기 문서 `doc-*`(회색만), 검토 표시 `review-mark*`(노랑 — 문서 글 대비를 시험이 잰다), 고침 제안 카드의 지움 · 더함 낱말 바탕 `diff-del-bg` · `diff-ins-bg`(옅은 바탕 — 글 대비를 시험이 잰다), 원본의 종이가 놓인 책상 `desk`, 모서리 `--radius` 하나. 종이의 그림자는 `globals.css`의 `shadow-paper`이고 원본 Word 칸의 틀(`original-render.ts`)이 같은 값을 따로 적는다 — 틀은 다른 문서다.
 - `globals.css`(Tailwind + 토큰 이름 잇기) · `fonts.ts`(`next/font/local` Pretendard · 원문 칸 JetBrains Mono(latin), 파일 · 라이선스는 `fonts/`). 글꼴은 저장소에 — 서버 빌드는 외부에서 못 받는다.
 
 ## 때와 이름
@@ -48,6 +48,7 @@ paths:
 - 원본은 서버의 `me.preferences`(계약 `docs/architecture/me-api.md`)이고, 첫 그림에 쓰는 다섯(언어 · 색 · 글자 크기 · 줄 번호 · 커서 따라가기)만 이 브라우저에도 둔다. **그 다섯을 읽는 화면은 브라우저의 것**(`use-kept-choice.ts` · `useLang`), 나머지는 `me.preferences`. 바꾸는 길은 `me-store.ts` `changePreferences` 하나 — 브라우저의 것만 쓰면(`choice.write`) 다음에 서버의 답이 덮는다.
 - `me-store.ts` — 서버의 답이 이기되 아직 서버가 받지 않은 바꿈은 덮지 않는다. **브라우저의 것은 서버의 답이 왔을 때와 바꾼 칸만 쓴다** — 가진 것을 모두 쓰면 오래 열어 둔 탭이 다른 탭에서 바꾼 것을 되돌린다. 저장하지 못한 것은 다음에 바꿀 때 함께 가고, 거절(422)된 것은 서버의 값으로 돌아간다. 사람이 바뀌면 통째로 새로 연다. 물은 지 10분이 지나 다른 화면이 열리면 뒤에서 다시 묻는다 — 사용량의 "앱을 연 것"이 이 물음이라, 한 번만 묻게 줄이면 며칠 열어 둔 탭의 사람이 세어지지 않는다.
 - `kept-choice.ts`로 만든 고름 가운데 `attribute`가 있는 것은 `<html>`에 칠한다. 첫 그림 전에 칠하는 것은 `look-boot.ts`의 한 줄이다 — 칠하는 고름을 더하면 그 목록에도. 이 둘과 고름의 모듈에는 React를 들이지 않는다(서버 레이아웃이 읽는다).
+- **글자 크기는 쓰는 칸과 미리보기에만**(`.md-doc` 모두 — 검토 · 비교 · 나란히 보기도) — 편집기의 꼴(`cm-*.ts`)에 px를 적을 때는 `text-size.ts` `scaleText`로, `preview.css`에는 em으로. 앱의 나머지는 배율을 쓰지 않는다.
 - 칸을 더하면: backend `app/preferences.py` · `docs/architecture/me-api.md` · `api-me.ts` · 여기의 줄. 첫 그림에 필요한 것이면 브라우저의 사본도.
 
 ## 문서 목록 — `src/components/documents/`

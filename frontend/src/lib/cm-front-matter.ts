@@ -3,6 +3,8 @@
 import { EditorSelection, EditorState, Prec, StateEffect, type Extension, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 
+import { scaleText } from "./text-size";
+
 const MAX_LINES = 40; // 머리는 몇 줄뿐이다 — 닫는 줄이 없는 긴 글을 끝까지 훑지 않게
 const KEYS: ReadonlySet<string> = new Set(["doc_no", "title", "type", "lang", "rev", "dept"]); // 화면 말이 있는 칸 — front-matter.<이름> 문구
 const KEY_RE = /^([a-z_]+):[ \t]*/;
@@ -56,7 +58,7 @@ const headLine = Decoration.line({ class: "cm-front-matter" });
 const theme = EditorView.baseTheme({
   // 강조는 글자마다 클래스를 단다 — 줄 안의 것까지 눌러야 굵기와 밑줄이 걷힌다
   ".cm-front-matter, .cm-front-matter *": { fontWeight: "400 !important", textDecoration: "none !important" },
-  ".cm-front-key": { display: "inline-block", minWidth: "7em", paddingRight: "1em", color: "var(--ink-3)", fontFamily: "var(--font-ui)", fontSize: "13px" },
+  ".cm-front-key": { display: "inline-block", minWidth: "7em", paddingRight: "1em", color: "var(--ink-3)", fontFamily: "var(--font-ui)", fontSize: scaleText("13px") },
 });
 
 /** readLabel은 지금 화면 언어의 칸 이름 — 확장은 한 번 짜이므로 늘 최신을 읽는 함수로 받는다 */

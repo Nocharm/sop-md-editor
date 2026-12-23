@@ -16,6 +16,7 @@ import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type Picke
 import { sanitizePreviewHtml } from "@/lib/preview-html";
 import type { ComposeDraft } from "@/lib/review-model";
 import { useFlowTexts } from "@/lib/use-flow-texts";
+import { useIsCursorFollowed, useTextSize } from "@/lib/use-kept-choice";
 import { useMediaBlobs, type MediaLoader } from "@/lib/use-media-blobs";
 import { useScrollSync } from "@/lib/use-scroll-sync";
 import { useTextSelection } from "@/lib/use-text-selection";
@@ -68,7 +69,7 @@ export function PreviewPane({
   // 객체째 고정한다(components/preview-html.tsx와 같은 까닭) — 새 객체면 React가 innerHTML을 다시 써서, 저장 상태가 바뀌기만 해도 채운 그림과 고른 글이 사라진다
   const safeHtml = useMemo(() => ({ __html: sanitizePreviewHtml(html) }), [html]);
   useMediaBlobs(mediaLoader, root, safeHtml.__html);
-  useScrollSync(view, root, safeHtml.__html);
+  useScrollSync(view, root, safeHtml.__html, { isCursorFollowed: useIsCursorFollowed(), textSize: useTextSize() });
   useTextSelection(pick ? root : null, (range, pressed) => setPicked(range && root ? readPickedText(root, range, TOOLBAR_SIZE, pressed) : null));
   const shown = pick && !pick.isPaused ? picked : null;
   useFlowTexts(root, safeHtml.__html, { canPick: pick !== null, label: t("review.flow-texts"), picked: shown?.anchor ?? null });
