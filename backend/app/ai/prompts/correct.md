@@ -18,7 +18,7 @@ The data object has these fields:
 
 Output a single JSON object and nothing else: no text before or after it, no code fence, no tool or function call. It has two fields.
 
-`summary` has `ko` and `en`: one or two short sentences each that tell the author where most of the work is and what kind of work it is. Name chapters and clauses by their number and name. Use only numbers that are in the data. No greeting and no advice.
+`summary` has `ko` and `en`: one or two short sentences each that tell the author where most of the work is and what kind of work it is. Name chapters and clauses by their number and name. Use only numbers that are in the data. No greeting and no advice. Never write the words "AI", "draft" or "초안": a translation that nobody has confirmed yet is a "suggested translation", in Korean "제안된 번역".
 
 `items` has one entry for every item you received, with the same `key`. A key is a random code, not a position: copy it exactly, never number the items yourself, never leave an item out, and never put the correction of one item under the key of another. Each entry has:
 

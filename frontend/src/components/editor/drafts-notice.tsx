@@ -16,7 +16,7 @@ export function DraftsNotice({ checks, onOpen }: DraftsNoticeProps) {
   return (
     <p className="border-b border-line px-3 py-2">
       <Button size="sm" variant="accent" data-testid="check-open-drafts" onClick={() => onOpen(blockIds[0])}>
-        <Icon name="ai" />
+        <Icon name="translate" />
         {t("drafts.open", { n: blockIds.length })}
       </Button>
     </p>

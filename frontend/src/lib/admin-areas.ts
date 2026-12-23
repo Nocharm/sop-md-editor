@@ -4,7 +4,7 @@ import type { IconName } from "@/components/ui/icons";
 export const ADMIN_AREAS = ["icons", "templates", "backups", "directory", "mail", "ai", "equis"] as const;
 export type AdminArea = (typeof ADMIN_AREAS)[number];
 
-export const AREA_ICONS: Record<AdminArea, IconName> = { icons: "symbol", templates: "template", backups: "database", directory: "people", mail: "mail", ai: "ai", equis: "link" };
+export const AREA_ICONS: Record<AdminArea, IconName> = { icons: "symbol", templates: "template", backups: "database", directory: "people", mail: "mail", ai: "translate", equis: "link" };
 
 /** 모르는 이름이면 첫 화면이다 */
 export function parseAdminArea(value: string | null): AdminArea | null {

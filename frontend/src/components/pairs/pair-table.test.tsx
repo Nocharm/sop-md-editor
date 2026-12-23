@@ -165,7 +165,7 @@ describe("PairTable keys", () => {
 describe("PairTable for different people", () => {
   it("shows the AI mark but no button to someone who cannot write the language", async () => {
     await mountTable({ rows: [makeDraftRow("b-1"), makeCopiedRow("b-2", { en: makeSide("b-2 한국어") })], state: makeAiState([], { drafts: [] }) });
-    expect(findTestId("pairs-draft-0-en").textContent).toContain("AI");
+    expect(findTestId("pairs-draft-0-en").textContent).toContain("Suggested");
     expect(findTestId("pairs-table").querySelectorAll("button")).toHaveLength(0);
     expect(findTestId("pairs-cell-0-en").parentElement?.children).toHaveLength(2); // 빈 단추 칸이 글의 폭을 빼앗지 않는다
   });

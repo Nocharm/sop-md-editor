@@ -96,7 +96,7 @@ export function ReportHelpPanel({ documentId, revisionId, report, writable, onCh
   return (
     <aside data-testid="report-help" aria-label={t("report.help.title")} className="flex flex-col gap-4 rounded-md border border-line bg-surface px-5 py-4.5 print:hidden">
       <h2 className="flex items-center gap-2 text-base font-semibold">
-        <Icon name="ai" className="text-accent" />
+        <Icon name="hint" className="text-accent" />
         {t("report.help.title")}
         <span className="ml-auto text-xs font-normal text-ink-3">{t("report.help.in-house")}</span>
       </h2>

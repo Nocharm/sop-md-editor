@@ -73,7 +73,7 @@ export default function ReportPage() {
     if (group.code === "ai_draft") {
       return (
         <Link href={buildDraftsHref(params.id, revisionId, first)} data-testid="report-open-drafts" className={buttonClass("accent")}>
-          <Icon name="ai" />
+          <Icon name="translate" />
           {t("report.open-drafts")}
         </Link>
       );
@@ -81,7 +81,7 @@ export default function ReportPage() {
     if (!DRAFTABLE.has(group.code) || !ai.data?.is_on || ai.data.drafts.every((work) => work.blocks === 0)) return null;
     return (
       <Link href={buildPairsHref(params.id, revisionId, first)} data-testid={`report-make-drafts-${group.code}`} className={buttonClass("accent")}>
-        <Icon name="ai" />
+        <Icon name="translate" />
         {t("report.make-drafts")}
       </Link>
     );
