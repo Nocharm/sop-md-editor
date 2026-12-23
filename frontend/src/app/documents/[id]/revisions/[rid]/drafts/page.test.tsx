@@ -148,6 +148,7 @@ describe("DraftsPage", () => {
     const sent = await mount();
     await clickTestId("draft-chapter-all-b-ch01");
     expect(sent).toEqual([]);
+    await clickTestId("draft-item-en:b-bbbb"); // 하나를 골라 보던 중이어도
     await clickTestId("draft-chapter-yes-b-ch01");
     await settle();
     expect((sent[0].body.blocks as unknown[]).length).toBe(3);
