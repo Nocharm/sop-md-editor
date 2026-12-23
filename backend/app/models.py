@@ -1,6 +1,7 @@
 """SQLAlchemy declarative base — 제약 이름 규칙을 고정한다."""
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import JSON, Boolean, DateTime, Integer, MetaData, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -55,6 +56,20 @@ class Department(Base):
     name_ko: Mapped[str] = mapped_column(String(300), default="")
     # hr | dev — 리비전 0010이 그 전의 dev 시드 코드 행만 dev로 채웠다(나머지는 기본값 hr)
     source: Mapped[str] = mapped_column(String(10), default="hr", server_default="hr")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class UserPreference(Base):
+    """사람마다의 설정 한 줄(설계 §15 S30) — 한 번도 바꾸지 않은 사람은 줄이 없고 모두 기본값이다.
+
+    chosen은 그 사람이 고른 칸만 담는다. 어떤 칸이 있고 무엇이 맞는 값인지는 app/preferences.py가 정한다 — 칸마다 열을 두면 켬 · 끔이 하나 늘 때마다 리비전이 생긴다.
+    employees로 가는 FK가 없는 것은 직원 행이 아직 없는 사람(HR 동기화 전)도 설정을 바꾸기 때문이다.
+    """
+
+    __tablename__ = "user_preferences"
+
+    login_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    chosen: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 

@@ -38,7 +38,7 @@ interface EquisMatch {
 // 문서 API의 응답에 더한 칸(GET /api/documents · /api/documents/{id} · /api/revisions/{id}, 판을 바꾸는 요청의 답도)
 // DocumentRowOut.equis · DocumentOut.equis · RevisionOut.equis: EquisInfo | null — 조회가 꺼졌거나 문서에 물을 번호가 없으면 null
 // RevisionOut.equis_match: EquisMatch | null
-// GET /api/me: is_equis_on(조회가 켜졌나 — 꺼진 서버에서는 조회 단추가 없다) · equis_url(EQUIS 첫 화면 — 링크 앞부분이 없으면 null)
+// GET /api/me(me-api.md): is_equis_on(조회가 켜졌나 — 꺼진 서버에서는 조회 단추가 없다) · equis_url(EQUIS 첫 화면 — 링크 앞부분이 없으면 null)
 ```
 
 - `state`
