@@ -165,7 +165,7 @@ async def create_preview(
 ) -> PreviewOut:
     revision = await documents.load_revision(session, revision_id)
     ctx = await load_source_context(session, revision, body.lang)
-    doc_no = read_head(body.source).get("doc_no", "").strip()
+    doc_no = (await run_in_threadpool(read_head, body.source)).get("doc_no", "").strip()
     is_taken = revision.state == "draft" and await documents.find_number_owner(session, doc_no, except_id=revision.document_id) is not None
     head_issues = [Issue("doc_no_taken", "block", 0, {"doc_no": doc_no})] if is_taken else []  # 확정이 막을 것을 쓰는 동안 알린다(설계 S20)
     return await run_in_threadpool(build_preview_out, body.source, ctx, head_issues)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게

@@ -22,12 +22,13 @@ def read_front_matter(text: str) -> tuple[dict[str, str], Issue | None]:
 
 
 FENCE_LINE = "---"
+MAX_HEAD_CHARS = 20_000  # 이보다 긴 머리는 읽지 않는다 — 칸 여섯에 넉넉하고, YAML 해석은 글이 길수록 느리다
 _HEAD_RE = re.compile(r"---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
 
 
 def read_head(source: str) -> dict[str, str]:
-    """원문 맨 위 머리의 칸들 — 글 전체를 해석하지 않고 머리만 읽는다. 머리가 없거나 못 읽으면 빈 것."""
-    found = _HEAD_RE.match(source)
+    """원문 맨 위 머리의 칸들 — 글 전체를 해석하지 않고 머리만 읽는다. 머리가 없거나 너무 길거나 못 읽으면 빈 것."""
+    found = _HEAD_RE.match(source, 0, MAX_HEAD_CHARS)
     return read_front_matter(found[1])[0] if found else {}
 
 
