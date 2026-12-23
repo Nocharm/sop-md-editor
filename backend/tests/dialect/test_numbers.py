@@ -97,6 +97,51 @@ def test_the_same_numbers_with_the_list_and_without() -> None:
     assert plain["blocks"][0]["number"] == "1" and "number" not in plain["blocks"][1]["items"][0]
 
 
+# --- headings without a number ---
+
+
+def test_a_heading_without_a_number_takes_none_and_neither_does_what_is_below_it() -> None:
+    source = (
+        "# A\n\n# X {#b-0001 .no-number}\n\n1. x\n\n## Y\n\n1. y\n\n### Z\n\n# B\n\n## C\n\n1. c\n\n"
+        "## D {#b-0002 .ai-draft .no-number}\n\n1. d\n   1. e\n\n### F {#b-0003 .no-number}\n\n## G\n\n1. g\n"
+    )
+
+    assert count(source) == ["1 heading", "2 heading", "2.1 heading", "2.1.1 step", "2.2 heading", "2.2.1 step"]
+    assert count(source, "plain") == ["1 heading", "2 heading", "2.1 heading", "2.2 heading"]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_numbers_around_it_go_on_as_if_it_were_not_there(seed: int) -> None:
+    rng = random.Random(seed)
+    lines: list[str] = []
+    counted: list[str] = []  # the same document without those headings and everything below them
+    muted = 0
+    for index in range(200):
+        level, is_unnumbered = rng.choice((0, 0, 0, 1, 2, 2, 3, 4)), rng.random() < 0.2  # level 0 is a step
+        line = f"{'#' * level or '1.'} 글 {{#b-{index:04d}{' .no-number' if level and is_unnumbered else ''}}}"
+        if level and (muted == 0 or level <= muted):
+            muted = level if is_unnumbered else 0
+        lines.append(line)
+        counted += [line] if muted == 0 else []
+
+    def read(sources: list[str]) -> list[tuple[str | None, str]]:
+        return [(number.block_id, number.label) for number in number_clauses(parse_document("\n\n".join(sources)))]
+
+    assert 0 < len(counted) < len(lines) and read(lines) == read(counted)
+
+
+def test_a_heading_without_a_number_stands_where_its_level_stands() -> None:
+    source = "# A\n\n## X {#b-0001 .no-number}\n\n글\n\n1. a\n\n### Y\n"
+    tree = build_doc_tree(parse_document(source), steps="clause")
+
+    assert [(block["t"], block["depth"], block.get("number"), block.get("steps")) for block in tree["blocks"]] == [
+        ("heading", 1, "1", None), ("heading", 2, None, None), ("para", 2, None, None), ("list", 2, None, None), ("heading", 3, None, None),
+    ]  # fmt: skip
+    html = render_html(tree, icons={})
+    assert '<h2 data-depth="2" data-line="2" data-block-id="b-0001">X</h2>' in html and '<ol data-depth="2" data-line="6"><li data-line="6">' in html
+    assert "no-number" not in html
+
+
 def test_a_tree_without_numbers_cannot_be_drawn() -> None:
     tree = build_doc_tree(parse_document("# A\n"), steps=None)
 

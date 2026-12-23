@@ -46,6 +46,12 @@ def test_the_reply_example_of_the_prompt_is_read() -> None:
     assert read_items(example, {"k47", "r08"}) == {"k47": "Purpose", "r08": "Wear :icon[goggles] safety goggles for at least 30 minutes."}
 
 
+def test_a_title_without_a_number_is_named_by_its_words_alone() -> None:
+    side = make_side("ko", "# 작업 지시 {#b-h001 .no-number}\n\n읽는다. {#b-p001}\n\n# 준비 {#b-h002}\n\n켠다. {#b-p002}\n")
+
+    assert read_sections(side) == {"b-h001": "", "b-p001": "작업 지시", "b-h002": "", "b-p002": "1 준비"}
+
+
 @pytest.mark.parametrize("name", ["translate", "check"])
 def test_the_keys_of_the_examples_look_like_those_that_are_drawn(name: str) -> None:
     example = json.loads(load_prompt(name).strip().splitlines()[-1])

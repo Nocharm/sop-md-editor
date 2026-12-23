@@ -105,7 +105,7 @@ class _TreeReader:
             if kind == "heading_open":
                 nodes = _read_inlines(inline.children)
                 heading: Node = {"t": "heading", "level": int(token.tag[1:]), "line": line, "id": block_id, "c": nodes}
-                if number is not None:  # 목록 · 인용 · 상자 안의 제목에는 번호가 없다
+                if number is not None:  # 목록 · 인용 · 상자 안의 제목과 번호 없음 제목에는 없다
                     heading["number"] = number.label
                 if _is_sentence_title(_read_plain_text(nodes)):
                     heading["sentence"] = True  # 있을 때만 — 그리개가 보통 굵기로 그린다(D54). 목차 · 번호 · 짝 검사는 지금처럼 제목으로 본다

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from app.dialect import apply_edits, build_doc_tree, check_dialect, ensure_block_ids, parse_document, to_utf16_edits
+from app.imports.report import hash_block
 from app.pairs import build_pair_side, check_pairs, find_insert_spot, read_block_text
 from tests.documents import apply_utf16_edits
 from tests.pairs import FRONT_EN, FRONT_KO, check_bodies, list_found, make_side
@@ -326,6 +327,52 @@ def test_pair_kind_heading_and_table_checks() -> None:
     merged = "{#b-t001}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n| ^^ | 4 |\n"
     plain = "{#b-t001}\n| a | b |\n|---|---|\n| 1 | 2 |\n| x | 4 |\n"
     assert check_bodies(merged, plain) == [("pair_table_merge", "block", {})]
+
+
+def test_a_heading_numbered_in_one_language_only_is_a_difference_each_side_can_fix() -> None:
+    """한쪽 제목에만 번호가 없으면 그 뒤의 장 번호가 두 언어에서 모두 어긋난다."""
+    ko = make_side("ko", "# 작업 지시 {#b-h001 .no-number}\n\n# 준비 {#b-h002}\n")
+    en = make_side("en", "# Instruction {#b-h001 .ai-draft}\n\n# Preparation {#b-h002}\n")
+
+    [in_ko], [in_en] = check_pairs(ko, en), check_pairs(en, ko)
+
+    assert list_found([in_ko, in_en]) == [
+        ("pair_heading_number", "block", {"mine": "unnumbered", "other": "numbered"}), ("pair_heading_number", "block", {"mine": "numbered", "other": "unnumbered"}),
+    ]  # fmt: skip
+    counted, plain = apply_edits(ko.parsed.source, in_ko.fix), apply_edits(en.parsed.source, in_en.fix)
+    assert "# 작업 지시 {#b-h001}\n" in counted and "# Instruction {#b-h001 .no-number .ai-draft}\n" in plain  # 초안 표시는 그대로다
+    assert check_pairs(ko.reparse(counted), en) == check_pairs(en.reparse(plain), ko) == []
+
+
+def test_a_number_that_is_missing_because_of_the_title_above_is_told_there_only() -> None:
+    ko, en = "# 부록 {#b-h001 .no-number}\n\n## 표 {#b-h002%s}\n", "# Appendix {#b-h001%s}\n\n## Table {#b-h002}\n"
+
+    assert [(issue.code, issue.block_id) for issue in check_pairs(make_side("ko", ko % ""), make_side("en", en % ""))] == [("pair_heading_number", "b-h001")]
+    assert check_bodies(ko % " .no-number", en % " .no-number") == []  # 둘 다 이미 번호가 없다 — 보이는 차이가 없다
+    assert [code for code, *_ in check_bodies("# 부록 {#b-h001 .no-number}\n", "## Appendix {#b-h001}\n")] == ["pair_heading", "pair_heading_number"]
+
+
+def test_a_number_typed_where_the_app_counts_none_is_text() -> None:
+    ko, en = "# 부록 {#b-h001 .no-number}\n\n## 1.1 표 {#b-h002}\n", "# Appendix {#b-h001 .no-number}\n\n## 1.2 Table {#b-h002}\n"
+
+    assert check_bodies(ko, en) == [("pair_numbers", "warn", {"mine": "1.1", "other": "1.2"})]
+    assert make_side("ko", ko).blocks["b-h002"].plain == "1.1 표" and make_side("ko", ko.replace(" .no-number", "")).blocks["b-h002"].plain == "표"
+
+
+def test_switching_the_number_leaves_the_hash_of_the_text_alone() -> None:
+    """번호가 있는지는 글이 아니다 — 확인한 초안 · 번역 확인 결과 · 들여오기 확인 목록이 "글이 바뀌었다"가 되지 않게."""
+    numbered, plain = make_side("ko", "# 부록 {#b-h001}\n"), make_side("ko", "# 부록 {#b-h001 .no-number}\n")
+
+    assert numbered.blocks["b-h001"].text_hash == plain.blocks["b-h001"].text_hash
+    assert hash_block(numbered.parsed, numbered.parsed.blocks[0]) == hash_block(plain.parsed, plain.parsed.blocks[0])
+
+
+def test_pair_missing_fix_brings_the_heading_without_its_number() -> None:
+    ko, en = make_side("ko", "# 준비 {#b-h002}\n"), make_side("en", "# Instruction {#b-h001 .no-number .ai-draft}\n\n# Preparation {#b-h002}\n")
+
+    [issue] = check_pairs(ko, en)
+
+    assert "# Instruction {#b-h001 .no-number}\n\n# 준비 {#b-h002}\n" in apply_edits(ko.parsed.source, issue.fix)
 
 
 def test_pair_icons_numbers_same_text() -> None:

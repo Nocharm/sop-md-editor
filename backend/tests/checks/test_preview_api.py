@@ -168,6 +168,17 @@ def test_the_preview_says_every_number_and_every_place_a_link_can_point_to(clien
     ]
 
 
+def test_a_heading_without_a_number_can_be_pointed_to_by_its_name(client: TestClient) -> None:
+    ids = new_revision(client)
+
+    body = post_preview(client, ids, "# 작업 지시 {#b-h001 .no-number}\n\n1. 읽는다. {#b-p001}\n\n# 준비 {#b-h002}\n\n1. 켠다. {#b-p002}\n").json()
+
+    assert [(number["line"], number["label"]) for number in body["numbers"]] == [(4, "1"), (6, "1.1")]
+    assert [(target["id"], target["kind"], target["label"], target["text"]) for target in body["targets"]] == [
+        ("b-h001", "heading", "", "작업 지시"), ("b-h002", "heading", "1", "준비"), ("b-p002", "step", "1.1", "켠다."),
+    ]  # fmt: skip
+
+
 def test_the_text_of_a_target_is_one_short_line(client: TestClient) -> None:
     ids = new_revision(client)
 

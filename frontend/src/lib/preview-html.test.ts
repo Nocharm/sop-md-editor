@@ -46,7 +46,8 @@ describe("sanitizePreviewHtml", () => {
     const html =
       '<div class="md-clause" data-depth="3"><span class="md-number">5.3.1</span><h3 data-line="0" data-block-id="b-h001">순환</h3></div>' +
       '<ol class="md-steps" data-depth="3" data-line="2"><li data-line="2"><span class="md-number">5.3.1.1</span><div class="md-step"><p data-line="2">연다</p></div></li></ol>' +
-      '<ul data-depth="3" data-line="4"><li class="md-continued" data-line="4"><p data-line="5">뒤</p></li></ul>';
+      '<ul data-depth="3" data-line="4"><li class="md-continued" data-line="4"><p data-line="5">뒤</p></li></ul>' +
+      '<h1 data-depth="1" data-line="7" data-block-id="b-h002">부록</h1>'; // 번호 없는 제목은 감싸개가 없다
     expect(sanitizePreviewHtml(html)).toBe(html);
   });
 

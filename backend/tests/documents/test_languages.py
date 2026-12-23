@@ -9,7 +9,7 @@ from app.db import SessionLocal
 from app.dialect import parse_document
 from app.documents.models import Document
 from tests.documents.test_lifecycle import post_next_revision
-from tests.documents import SRC, as_user, get_source, list_docs, list_events, list_snapshots, post_doc, put_source, run_async
+from tests.documents import SRC, apply_utf16_edits, as_user, get_source, list_docs, list_events, list_snapshots, post_doc, put_source, run_async
 
 TABLE_SRC = (
     '---\ndoc_no: "SOP-LG-1"\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: "1"\ndept: ""\n---\n\n'
@@ -54,6 +54,21 @@ def test_add_language_copies_the_source_with_its_markers(client: TestClient) -> 
     assert [s["reason"] for s in en_snapshots] == ["created"]
     last = list_events(client, ids)[0]
     assert (last["kind"], last["payload"]) == ("language", {"lang": "en", "from_lang": "ko"})
+
+
+def test_a_heading_stays_without_a_number_through_a_save_a_paste_and_the_second_language(client: TestClient) -> None:
+    ids = post_doc(client, "qa.member")
+    head = TABLE_SRC.split("\n\n")[0]
+    sent = f"{head}\n\n# 작업 지시 {{#b-h001 .no-number}}\n\n# 작업 지시 {{#b-h001 .no-number}}\n\n제목이던 글 {{#b-p001 .no-number}}\n"
+
+    saved = put_source(client, ids, "qa.member", sent, base=get_source(client, ids, "qa.member")["version"]).json()
+    ko = get_source(client, ids, "qa.member")["source"]
+    post_source(client, ids.revision_id, "qa.member", "en")
+
+    [pasted] = [block.id for block in parse_document(ko).blocks if block.id not in ("b-h001", "b-p001")]
+    assert ko == f"{head}\n\n# 작업 지시 {{#b-h001 .no-number}}\n\n# 작업 지시 {{#{pasted} .no-number}}\n\n제목이던 글 {{#b-p001}}\n"
+    assert apply_utf16_edits(sent, saved["id_edits"]) == ko  # the editor puts the same edits on what it sent
+    assert get_source(client, ids, "qa.member", "en")["source"] == ko.replace("lang: ko", "lang: en", 1)
 
 
 def test_add_language_rules(client: TestClient, sysadmin: None) -> None:
