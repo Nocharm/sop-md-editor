@@ -133,10 +133,24 @@ describe("startPreview", () => {
     expect(editor.controller.findLinePos(99)).toBe(10);
   });
 
+  it("reads a line of the shown preview as it is now, beside what was sent", async () => {
+    const editor = setUp("a\n|---|\nc\n");
+    editor.requests[0].answer.resolve(makePreview("<p>a</p>"));
+    await vi.advanceTimersByTimeAsync(0);
+    editor.type(2, "\n"); // 줄 머리의 Enter — 새 빈 줄이 아니라 밀려난 줄이다
+    expect(editor.controller.readLine(1)).toEqual({ line: 2, from: 3, to: 8, text: "|---|", sentText: "|---|" });
+    const tracker = editor.controller.trackEdits();
+    editor.type(8, "-|");
+    expect(editor.controller.readLine(1)).toEqual({ line: 2, from: 3, to: 10, text: "|---|-|", sentText: "|---|" });
+    expect(tracker.readLine(2)).toEqual({ line: 2, from: 3, to: 10, text: "|---|-|", sentText: "|---|" });
+    tracker.stop();
+  });
+
   it("has nothing to map before the first preview arrives", () => {
     const editor = setUp();
     expect(editor.controller.mapEdits([{ start: 0, end: 1, text: "x" }])).toEqual([]);
     expect(editor.controller.findLinePos(0)).toBeNull();
+    expect(editor.controller.readLine(0)).toBeNull();
   });
 
   it("tracks the text of another request (a table or a flowchart window) until it is stopped", () => {

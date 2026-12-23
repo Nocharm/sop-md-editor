@@ -1,6 +1,6 @@
 // 서버 미리보기 — 조용해지면 지금 글을 보내 HTML · 검사 · 블록을 받고, 보인 미리보기(또는 다른 요청)의 글 이후 친 글을 따라가 서버 고침 · 줄을 지금 글로 옮긴다.
 // 타이머 · 편집기 듣기는 이 파일에만 둔다(ESLint — effect · 타이머는 공용 훅에만).
-import { ChangeSet, Compartment, StateEffect, type ChangeSpec, type Text } from "@codemirror/state";
+import { ChangeSet, Compartment, StateEffect, type ChangeSpec, type Line, type Text } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -17,11 +17,21 @@ export interface PreviewStatus {
   error: unknown; // 마지막 요청의 실패, 다음 답이 오면 null
 }
 
+/** 서버에 보낸 글의 줄 하나가 지금 있는 곳 */
+export interface LineNow {
+  line: number; // 지금 글에서 몇째 줄(0부터)
+  from: number;
+  to: number;
+  text: string;
+  sentText: string; // 보낸 때의 그 줄 — text와 다르면 그사이 고쳤다
+}
+
 /** 서버에 보낸 글 하나와 그 뒤의 고침 — 서버가 그 글 기준으로 준 위치를 지금 글로 옮긴다 */
 export interface EditTracker {
   readonly source: string; // 따라가기를 시작한 때의 글 — 이것을 서버에 보낸다
   mapRange: (from: number, to: number) => { from: number; to: number } | null; // 범위 안쪽을 고쳤으면 null, 양 끝에 붙은 글(표 위 표지 줄 등)은 범위 밖
   findLinePos: (line: number) => number;
+  readLine: (line: number) => LineNow;
   stop: () => void;
 }
 
@@ -34,6 +44,7 @@ export interface PreviewOptions {
 export interface PreviewController {
   mapEdits: (edits: readonly TextEdit[]) => ChangeSpec[]; // 보인 미리보기 글 기준 고침 → 지금 글(친 글과 닿는 고침은 버린다)
   findLinePos: (line: number) => number | null; // 보인 미리보기 글의 줄 → 지금 글의 그 줄 머리, 보인 것이 없으면 null
+  readLine: (line: number) => LineNow | null; // 보인 미리보기 글의 줄이 지금은 어떤 글인지, 보인 것이 없으면 null
   readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — 렌더 밖(편집기 확장 · 창)에서 최신을 읽는다
   trackEdits: () => EditTracker;
   /** 보인 것이 있으면 참 — 첫 미리보기 전이면 그것이 올 때까지. 받지 못하면 까닭을 던지고(다시 부르면 다시 청한다), 편집기가 내려가면 거짓 */
@@ -57,9 +68,18 @@ function mapTrackedEdits(tracked: TrackedText, edits: readonly TextEdit[]): Chan
   return mapServerEdits(edits, tracked.doc.length, tracked.changes);
 }
 
+function getSentLine(tracked: TrackedText, line: number): Line {
+  return tracked.doc.line(Math.min(Math.max(Math.floor(line), 0) + 1, tracked.doc.lines));
+}
+
 function findTrackedLinePos(tracked: TrackedText, line: number): number {
-  const number = Math.min(Math.max(Math.floor(line), 0) + 1, tracked.doc.lines);
-  return tracked.changes.mapPos(tracked.doc.line(number).from, -1); // 줄 머리에 친 글은 그 줄 안 — 머리는 친 글 앞
+  return tracked.changes.mapPos(getSentLine(tracked, line).from, -1); // 줄 머리에 친 글은 그 줄 안 — 머리는 친 글 앞
+}
+
+function readTrackedLine(tracked: TrackedText, doc: Text, line: number): LineNow {
+  const sent = getSentLine(tracked, line);
+  const now = doc.lineAt(tracked.changes.mapPos(sent.from, 1)); // 줄 머리에서 Enter를 쳤으면 새 빈 줄이 아니라 밀려난 그 줄
+  return { line: now.number - 1, from: now.from, to: now.to, text: now.text, sentText: sent.text };
 }
 
 // 양 끝에 붙은 글(표 위에 단 표지 줄 등)은 범위 밖으로 두고, 안쪽이 고쳐졌으면 null
@@ -157,6 +177,7 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
   return {
     mapEdits: (edits) => (shown === null ? [] : mapTrackedEdits(shown, edits)),
     findLinePos: (line) => (shown === null ? null : findTrackedLinePos(shown, line)),
+    readLine: (line) => (shown === null ? null : readTrackedLine(shown, view.state.doc, line)),
     readBlocks: () => status.result?.blocks ?? [],
     trackEdits() {
       const text = trackNow();
@@ -164,6 +185,7 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
         source: text.doc.toString(),
         mapRange: (from, to) => mapTrackedRange(text, from, to),
         findLinePos: (line) => findTrackedLinePos(text, line),
+        readLine: (line) => readTrackedLine(text, view.state.doc, line),
         stop: () => tracked.delete(text),
       };
     },
@@ -205,6 +227,7 @@ export interface UsePreviewResult {
   isLoaded: boolean; // 첫 미리보기가 왔다 — 그전에만 "불러오는 중"
   mapEdits: (edits: readonly TextEdit[]) => ChangeSpec[];
   findLinePos: (line: number) => number | null;
+  readLine: PreviewController["readLine"];
   readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — blocks와 같되 낡은 렌더의 함수에서도 최신
   trackEdits: () => EditTracker | null; // 편집기가 없으면 null
   waitForShown: PreviewController["waitForShown"]; // 편집기가 없으면 거짓
@@ -246,6 +269,7 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
     isLoaded: status.result !== null,
     mapEdits: (edits) => controllerRef.current?.mapEdits(edits) ?? [],
     findLinePos: (line) => controllerRef.current?.findLinePos(line) ?? null,
+    readLine: (line) => controllerRef.current?.readLine(line) ?? null,
     readBlocks: () => controllerRef.current?.readBlocks() ?? [],
     trackEdits: () => controllerRef.current?.trackEdits() ?? null,
     waitForShown: () => controllerRef.current?.waitForShown() ?? Promise.resolve(false),

@@ -36,6 +36,7 @@ const PREVIEW = "POST /api/revisions/7/preview";
 const PDF = "GET /api/revisions/7/pdf"; // 판의 PDF 한 파일 — 언어 질의 없음
 const TABLE_PARSE = "POST /api/dialect/tables/parse";
 const TABLE_FORMAT = "POST /api/dialect/tables/format";
+const DELIMITER = "POST /api/dialect/tables/delimiter";
 const ICONS = "GET /api/icons";
 const ASSETS = "POST /api/documents/3/assets";
 const ICON_IMAGE_RE = /^GET \/api\/icons\/[^/]+\/image$/; // 원문의 :icon[키] 옆 작은 그림
@@ -553,6 +554,113 @@ describe("SourceEditor — inserting", () => {
     stubApi({ [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, tables }) });
     await mount({ ...SOURCE, source: "| a | b |\n| --- | ------------ |\n| 1 | 2 |\n\n| c | d |\n|---|---|\n| 3 | 4 |\n" });
     expect([...host.querySelectorAll(".cm-table-widths")].map((tag) => tag.textContent)).toEqual(["20 · 80%", automatic]);
+  });
+
+  describe("the widths of a table moved in the preview", () => {
+    const LINE = "   | --- | --- |"; // 목록 안의 표 — 줄 머리째 보낸다
+    const STEP = `1. 준비\n\n   | a | b |\n${LINE}\n   | 1 | 2 |\n`;
+    const WRITTEN = "   | ------ | ---- |";
+    const HTML = '<table class="md-table" data-line="2"><colgroup><col style="width:50%"><col style="width:50%"></colgroup><tbody><tr><td>1</td><td>2</td></tr></tbody></table>';
+    const TABLES = [{ line: 3, shares: [50, 50], is_auto: true, min_share: 6 }];
+
+    function stubTable(answerDelimiter: Route, extra: Record<string, Route> = {}) {
+      return stubApi({ [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, html: HTML, tables: TABLES }), [DELIMITER]: answerDelimiter, ...extra });
+    }
+
+    function listSent(fetchMock: ReturnType<typeof stubApi>): unknown[] {
+      return fetchMock.mock.calls.filter(([input]) => String(input) === DELIMITER.split(" ")[1]).map(([, init]) => JSON.parse(String(init?.body)));
+    }
+
+    /** 표의 경계를 %만큼 끌어 놓는다 — 표의 폭은 500 px로 갈음해 1%가 5 px */
+    async function dragBorder(percent: number) {
+      const border = findTestId("table-border-3-1");
+      for (const [type, clientX] of [["pointerdown", 0], ["pointermove", percent * 5], ["pointerup", percent * 5]] as const) {
+        await act(async () => border.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX })));
+      }
+      await settle();
+    }
+
+    beforeEach(() => {
+      HTMLElement.prototype.setPointerCapture = vi.fn(); // jsdom에 없다
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 90));
+    });
+
+    it("rewrites the one delimiter line as a step of its own to undo, and leaves the cursor where it was", async () => {
+      const fetchMock = stubTable(() => json(200, { line: WRITTEN }));
+      const view = await mount({ ...SOURCE, source: STEP });
+      await typeAt(view, 5, "물");
+      await act(async () => view.dispatch({ selection: { anchor: 6 } }));
+      const typed = view.state.doc.toString();
+      await dragBorder(10);
+      expect(listSent(fetchMock)).toEqual([{ line: LINE, shares: [60, 40] }]);
+      expect(view.state.doc.toString()).toBe(typed.replace(LINE, WRITTEN));
+      expect(view.state.selection.main.head).toBe(6);
+      expect(document.activeElement).toBe(view.contentDOM); // 바로 되돌릴 수 있게
+      await pressUndo(view);
+      expect(view.state.doc.toString()).toBe(typed);
+    });
+
+    it("follows the line when text is typed above it meanwhile, and writes nothing when the line itself changed", async () => {
+      const answers: ((response: Response) => void)[] = [];
+      stubTable(() => new Promise<Response>((resolve) => answers.push(resolve)));
+      const view = await mount({ ...SOURCE, source: STEP });
+      await dragBorder(10);
+      await typeAt(view, 0, "앞\n\n");
+      answers[0](json(200, { line: WRITTEN }));
+      await settle();
+      expect(view.state.doc.toString()).toBe(`앞\n\n${STEP.replace(LINE, WRITTEN)}`);
+
+      await dragBorder(20);
+      const end = view.state.doc.toString().indexOf(WRITTEN) + WRITTEN.length;
+      await typeAt(view, end, " ");
+      const typed = view.state.doc.toString();
+      answers[1](json(200, { line: LINE }));
+      await settle();
+      expect(view.state.doc.toString()).toBe(typed);
+    });
+
+    it("does not ask for a line that was changed after the preview", async () => {
+      const fetchMock = stubTable(() => json(200, { line: WRITTEN }));
+      const view = await mount({ ...SOURCE, source: STEP });
+      await typeAt(view, STEP.indexOf(LINE) + LINE.length - 2, "-");
+      await dragBorder(10);
+      expect(listSent(fetchMock)).toEqual([]);
+    });
+
+    it("takes the next move before the new preview, and sends it when the one before it is in", async () => {
+      const answers: ((response: Response) => void)[] = [];
+      const fetchMock = stubTable(() => new Promise<Response>((resolve) => answers.push(resolve)));
+      const view = await mount({ ...SOURCE, source: STEP });
+      await dragBorder(10);
+      await dragBorder(-3);
+      expect(listSent(fetchMock)).toEqual([{ line: LINE, shares: [60, 40] }]);
+      answers[0](json(200, { line: WRITTEN }));
+      await settle();
+      expect(listSent(fetchMock)[1]).toEqual({ line: WRITTEN, shares: [57, 43] });
+      answers[1](json(200, { line: "   | ---- | --- |" }));
+      await settle();
+      expect(view.state.doc.toString()).toBe(STEP.replace(LINE, "   | ---- | --- |"));
+    });
+
+    it("says why when the server did not write it, until the next move", async () => {
+      let status = 503;
+      stubTable(() => json(status, status === 200 ? { line: WRITTEN } : {}));
+      const view = await mount({ ...SOURCE, source: STEP });
+      await dragBorder(10);
+      expect(readTestId("table-widths-failed")).toContain("Could not change the column widths");
+      expect(view.state.doc.toString()).toBe(STEP);
+      status = 200;
+      await dragBorder(10);
+      expect(readTestId("table-widths-failed")).toBeNull();
+      expect(view.state.doc.toString()).toBe(STEP.replace(LINE, WRITTEN));
+    });
+
+    it("has no border to move in a source that cannot be written", async () => {
+      stubTable(() => json(200, { line: WRITTEN }));
+      await mount({ ...SOURCE, source: STEP, can_write: false });
+      expect(host.querySelector(".md-table")).not.toBeNull();
+      expect(host.querySelector('[role="separator"]')).toBeNull();
+    });
   });
 
   it("puts the focus back in the source after a dialog inserts", async () => {

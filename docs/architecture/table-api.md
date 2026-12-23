@@ -1,6 +1,6 @@
 # 표 API 계약
 
-표의 열 폭(설계 §6.2 · §15 S28)과 표 격자 창(`frontend/src/components/editor/table-grid-dialog.tsx`)이 쓰는 것. 화면은 `frontend/src/lib/api-preview.ts` · `table-grid-model.ts`, backend는 `app/checks/router.py`이고 폭과 격자의 규칙은 순수 모듈 `app/dialect/tables.py` 하나다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
+표의 열 폭(설계 §6.2 · §15 S28)과 표 격자 창(`frontend/src/components/editor/table-grid-dialog.tsx`)이 쓰는 것. 화면은 `frontend/src/lib/api-preview.ts` · `table-grid-model.ts`(열 경계 끌기는 `components/editor/table-borders.tsx`), backend는 `app/checks/router.py`이고 폭과 격자의 규칙은 순수 모듈 `app/dialect/tables.py` 하나다. 꼴을 바꾸면 이 문서와 두 쪽을 같은 커밋에서.
 
 - 로그인한 누구나, 저장하지 않는다. 줄은 0부터.
 - 폭은 모두 서버가 정한다. 화면은 받은 %를 그리고, 끌어 고친 %를 보내 줄표로 받는다 — 줄표를 스스로 세거나 짓지 않는다.

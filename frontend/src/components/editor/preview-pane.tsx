@@ -1,6 +1,7 @@
 // 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로. 글을 고르면 그 옆에 의견 도구(할 수 있을 때만), 흐름도를 두 번 누르면 그리기 창(고칠 수 있을 때만).
 // 흐름도는 한 번 누르면 상자 · 화살표 글이나(그림의 빈 곳이면) 흐름도 전체가 골라진다(의견을 남길 수 있을 때) — 두 번 누르면 고르기를 거두고 창을 연다.
 // 문서 안 링크를 누르면 가리킨 문단으로 — 그 문단을 누른 것처럼 원문의 커서가 가고 미리보기가 따라온다. 링크가 있는 상자는 의견을 남길 수 있는 동안에는 고르기가 먼저라, 고른 뒤 도구에서 간다.
+// 고칠 수 있으면 표의 열 경계를 끌어 폭을 정한다(table-borders).
 "use client";
 
 import type { EditorView } from "@codemirror/view";
@@ -8,6 +9,7 @@ import { useImperativeHandle, useMemo, useRef, useState, type MouseEvent, type R
 
 import { SelectionToolbar, TOOLBAR_SIZE } from "@/components/review/selection-toolbar";
 import { describeApiError } from "@/lib/api";
+import type { TableWidths } from "@/lib/api-preview";
 import type { AnchorInput } from "@/lib/api-review";
 import { findBlock, MAX_QUOTE_LENGTH } from "@/lib/block-text";
 import { flashBlock, readPressedLink } from "@/lib/doc-links";
@@ -19,6 +21,8 @@ import { useFlowTexts } from "@/lib/use-flow-texts";
 import { useMediaBlobs, type MediaLoader } from "@/lib/use-media-blobs";
 import { useScrollSync } from "@/lib/use-scroll-sync";
 import { useTextSelection } from "@/lib/use-text-selection";
+
+import { TableBorders, type ResizeTable } from "./table-borders";
 
 const FLOWCHART_SELECTOR = ".md-flow-figure, .md-flowchart"; // 그린 흐름도 · 그리지 못해 글로 보이는 흐름도(backend app/dialect/html.py)
 
@@ -42,6 +46,8 @@ interface PreviewPaneProps {
   mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
   onOpenFlowchart?: ((line: number) => void) | null; // 두 번 누른 흐름도의 줄 — 없으면(읽기 전용) 두 번 누름은 여느 글처럼 낱말을 고른다
+  tables?: readonly TableWidths[]; // html과 같은 답의 것
+  onResizeTable?: ResizeTable | null; // 없으면(읽기 전용) 열 경계에 손잡이가 없다
   rootRef?: Ref<HTMLDivElement | null>; // 굴림 칸 — 크게 대조가 원본과 굴림을 맞추고 문단을 표시한다
 }
 
@@ -57,6 +63,8 @@ export function PreviewPane({
   mediaLoader,
   onSelectLine,
   onOpenFlowchart = null,
+  tables = [],
+  onResizeTable = null,
   rootRef,
 }: PreviewPaneProps) {
   const t = useT();
@@ -159,8 +167,11 @@ export function PreviewPane({
           {t("editor.preview.loading")}
         </p>
       ) : (
-        // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
-        <div className="md-doc" onMouseDown={handleMouseDown} onClick={handleClick} onDoubleClick={handleDoubleClick} dangerouslySetInnerHTML={safeHtml} />
+        <div className="relative">
+          {/* 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다 */}
+          <div className="peer/doc md-doc" onMouseDown={handleMouseDown} onClick={handleClick} onDoubleClick={handleDoubleClick} dangerouslySetInnerHTML={safeHtml} />
+          {onResizeTable ? <TableBorders pane={root} tables={tables} isStale={pending} onResize={onResizeTable} /> : null}
+        </div>
       )}
       {pick && shown ? (
         <SelectionToolbar

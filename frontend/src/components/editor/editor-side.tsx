@@ -29,6 +29,7 @@ import type { SideWork } from "@/lib/use-side-work";
 
 import { OriginalSide } from "./original-side";
 import { PreviewPane } from "./preview-pane";
+import type { ResizeTable } from "./table-borders";
 
 const TAB_CLASS =
   "inline-flex h-7 items-center gap-1 px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover aria-pressed:bg-accent-soft aria-pressed:font-medium aria-pressed:text-accent-soft-ink";
@@ -57,6 +58,7 @@ interface EditorSideProps {
   flush: () => Promise<FlushResult>;
   onSelectLine: (line: number) => void; // 미리보기의 블록 → 원문 그 줄
   onOpenFlowchart: ((line: number) => void) | null; // 두 번 누른 흐름도 → 그리기 창, null이면 고칠 수 없다
+  onResizeTable: ResizeTable | null; // 미리보기에서 옮긴 열 경계 → 원문의 구분 줄, null이면 고칠 수 없다
   onEditRound: () => void; // 차수 창을 연다
   onRevisionChanged: () => void; // 원본의 출력물을 올리거나 지웠다 — 판을 다시 읽는다
 }
@@ -76,6 +78,7 @@ export function EditorSide({
   flush,
   onSelectLine,
   onOpenFlowchart,
+  onResizeTable,
   onEditRound,
   onRevisionChanged,
 }: EditorSideProps) {
@@ -197,6 +200,8 @@ export function EditorSide({
             view={view}
             onSelectLine={onSelectLine}
             onOpenFlowchart={onOpenFlowchart}
+            tables={preview.tables}
+            onResizeTable={onResizeTable}
           />
         </div>
         <div className={isThreads ? "min-h-0 min-w-0" : "hidden"}>

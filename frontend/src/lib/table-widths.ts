@@ -12,6 +12,12 @@ function formatShares(shares: readonly number[]): string {
   return `${shares.join(" · ")}%`;
 }
 
+/** 경계 하나를 step(%)만큼 옮긴 폭 — 왼쪽 열(column)과 바로 오른쪽 열이 주고받고, 둘 다 min보다 좁아지지 않는다 */
+export function moveBorder(shares: readonly number[], column: number, step: number, min: number): number[] {
+  const moved = Math.max(min - shares[column], Math.min(step, shares[column + 1] - min));
+  return shares.map((share, index) => (index === column ? share + moved : index === column + 1 ? share - moved : share));
+}
+
 /** 편집 칸의 구분 줄 끝에 붙는 꼬리표 — 자동이면 지금 폭은 올려 둘 때만 */
 export function describeWidths({ shares, is_auto: isAuto }: TableWidths, t: Translate): WidthsLabel {
   const hint = t("table-widths.hint");

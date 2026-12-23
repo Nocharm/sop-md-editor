@@ -24,7 +24,7 @@ import { addSource, type DocLang, type RevisionDetail, type SourceView } from "@
 import { getPairLine } from "@/lib/api-pairs";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
-import type { Issue, LinkTarget } from "@/lib/api-preview";
+import type { Issue, LinkTarget, TableWidths } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
 import { docLinkExtension, insertDocLink } from "@/lib/cm-doc-links";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
@@ -61,6 +61,7 @@ import { useDocumentMarks } from "@/lib/use-document-marks";
 import { NO_GUIDES, usePreview } from "@/lib/use-preview";
 import { useSeenVersion } from "@/lib/use-import-checks";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
+import { useTableWidths } from "@/lib/use-table-widths";
 
 import { DeleteOriginalDialog } from "@/components/imports/delete-original-dialog";
 import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
@@ -297,6 +298,7 @@ export function SourceEditor({
   const [uiLang] = useLang();
   useDocumentMarks({ view, numbers: preview.numbers, guides: isWritable ? preview.guides : NO_GUIDES, tables: preview.tables, uiLang, findLinePos: preview.findLinePos });
   useDocLinks(view, preview.places, uiLang);
+  const tableWidths = useTableWidths({ preview, applyEdits });
   const mediaLoader = useMediaLoader();
   const opening = useBlockOpening({
     preview,
@@ -641,6 +643,12 @@ export function SourceEditor({
     applyEdits(preview.mapEdits(issue.fix), CHECK_FIX_EVENT);
   }
 
+  // 끌었으면 포커스를 원문으로 — 되돌리기(Ctrl+Z)가 바로 듣는다. 커서는 옮기지 않는다: 이어서 치는 글이 구분 줄에 들어간다. 글쇠로 옮겼으면 이어 옮기게 경계에 둔다
+  function handleResizeTable(table: TableWidths, shares: readonly number[] | null, isByKeys: boolean): Promise<boolean> {
+    if (!isByKeys) view?.focus();
+    return tableWidths.write(table, shares);
+  }
+
   const compareHref = buildPreviousCompareHref(revision, source.lang);
   const menuItems: RevisionMenuItem[] = [
     ...(compareHref ? [{ testId: "compare-previous-menu", label: t("compare.previous", { rev: revision.previous?.rev ?? "-" }), href: compareHref }] : []),
@@ -762,6 +770,11 @@ export function SourceEditor({
         )}
         {shownNote ? <InsertNote note={shownNote} /> : null}
         {opening.note ? <OpenNoteLine note={opening.note} /> : null}
+        {tableWidths.failure ? (
+          <span data-testid="table-widths-failed" role="status" className="text-xs text-danger">
+            {t("table-widths.failed", { reason: describeApiError(tableWidths.failure, t) })}
+          </span>
+        ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* 끄면 오른쪽 칸을 숨기기만 한다 — 미리보기 계산 · 검사 · 표 자리는 계속 돌고, 쓰던 의견도 남는다 */}
           <Button data-testid="preview-toggle" aria-pressed={isSideShown} disabled={isComparing} className="aria-pressed:bg-accent-soft aria-pressed:text-accent-soft-ink" onClick={() => setIsSideShown((isShown) => !isShown)}>
@@ -820,6 +833,7 @@ export function SourceEditor({
           flush={autosave.flush}
           onSelectLine={moveCursorToLine}
           onOpenFlowchart={isLocked || !view ? null : (line) => opening.openFlowchartAt(view, line)}
+          onResizeTable={isLocked || !view || isComparing ? null : handleResizeTable}
           onEditRound={() => setRoundDialog({ round: review.round })}
           onRevisionChanged={onRevisionChanged}
         />
