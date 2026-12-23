@@ -11,7 +11,7 @@ export function PublishedBanner({ revision }: { revision: Pick<RevisionDetail, "
   return (
     <p data-testid="published-banner" role="note" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-line-2 bg-sunken px-3 py-2 text-sm text-ink-2">
       <span>{t("published.banner")}</span>
-      <RevisionDates revision={revision} testId="published-dates" />
+      <RevisionDates dates={revision} testId="published-dates" />
     </p>
   );
 }

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { PdfButton } from "@/components/editor/pdf-button";
+import { EquisOpenLink } from "@/components/revisions/equis-open-link";
 import { NextStepCard } from "@/components/revisions/next-step-card";
 import { RevisionActions } from "@/components/revisions/revision-actions";
 import { StepTrack } from "@/components/revisions/step-track";
@@ -48,6 +49,7 @@ export function DocumentProgress({ documentId, revision, onChanged }: DocumentPr
         {step === "confirm" ? null : open}
         {HAS_PDF.has(step) ? <PdfButton revisionId={revision.id} isDraft={false} /> : null}
         {step === "confirm" ? open : null}
+        <EquisOpenLink revision={revision} />
         <RevisionActions
           key={`${revision.state}-${revision.actions.join()}`} // 답이 끊긴 뒤 다시 읽어 상태가 바뀌었으면 그때의 까닭 · 창은 지난 일이다
           primaryVariant={MAIN_ACTION.has(step) ? "primary" : "secondary"}

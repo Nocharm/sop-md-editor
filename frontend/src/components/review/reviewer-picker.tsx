@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { describeApiError } from "@/lib/api";
 import { listDepartments, searchEmployees, type Employee } from "@/lib/api-documents";
 import type { ReviewPerson } from "@/lib/api-review";
-import { displayPersonNameForLang } from "@/lib/documents-model";
+import { displayPersonNameForLang, pickDepartmentName } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { displayDepartmentForLang } from "@/lib/review-model";
 import { useApiResource } from "@/lib/use-api-resource";
@@ -55,7 +55,7 @@ function DepartmentPeople({ pickedIds, onToggle }: DepartmentPeopleProps) {
         aria-label={t("review.dept")}
         value={deptCode}
         onChange={setDeptCode}
-        options={[{ value: "", label: t("review.dept-placeholder") }, ...(departments.data ?? []).map((dept) => ({ value: dept.dept_code, label: lang === "ko" && dept.name_ko ? dept.name_ko : dept.name }))]}
+        options={[{ value: "", label: t("review.dept-placeholder") }, ...(departments.data ?? []).map((dept) => ({ value: dept.dept_code, label: pickDepartmentName(dept, lang) ?? dept.dept_code }))]}
       />
       {people.isLoading ? <p className="text-xs text-ink-3">{t("common.loading")}</p> : null}
       {deptCode && people.data?.length === 0 ? <p className="text-xs text-ink-3">{t("review.dept-none")}</p> : null}

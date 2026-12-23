@@ -1,7 +1,8 @@
-// EQUIS가 아는 것(row.equis — 서버가 받아 둔 것) — 목록의 칸은 두 줄(지금 쓰는 버전과 상태, 그 아래 올라가는 중인 버전이나 시행일), 문서 화면 머리는 한 줄. 버전 · 상태 글자는 EQUIS가 적은 그대로다.
+// EQUIS가 아는 것(row.equis — 서버가 받아 둔 것) — 목록의 칸은 두 줄(지금 쓰는 버전과 상태, 그 아래 올라가는 중인 버전이나 시행일), 문서 화면 머리는 칩 하나. 버전 · 상태 글자는 EQUIS가 적은 그대로다.
 "use client";
 
-import { Icon } from "@/components/ui/icons";
+import { Icon, type IconName } from "@/components/ui/icons";
+import { tagClass, type TagTone } from "@/components/ui/tag";
 import type { EquisInfo } from "@/lib/api-documents";
 import { formatDateTime } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
@@ -45,14 +46,32 @@ export function EquisCell({ info }: { info: EquisInfo | null | undefined }) {
   );
 }
 
-/** 문서 화면 머리의 한 줄 — "EQUIS 4.0 Effective" */
-export function EquisLine({ info }: { info: EquisInfo }) {
+function pickEquisTone(info: EquisInfo): TagTone {
+  if (info.retired) return "bad";
+  if (info.current) return "ok";
+  return info.next ? "accent" : "off";
+}
+
+const TONE_ICONS: Partial<Record<TagTone, IconName>> = { ok: "check", accent: "clock", bad: "warning" };
+
+/** 문서 화면 머리의 칩 — "EQUIS 4.0 Effective". 누르면 EQUIS의 그 문서가 새 탭에 열린다 */
+export function EquisBadge({ info }: { info: EquisInfo }) {
   const t = useT();
   const shown = info.retired ?? info.current ?? info.next;
-  return (
-    <span data-testid="document-equis" className={`inline-flex items-center gap-1 whitespace-nowrap ${info.retired ? "text-danger" : ""}`}>
+  const tone = pickEquisTone(info);
+  const icon = TONE_ICONS[tone];
+  const checked = info.checked_at ? t("equis.checked-at", { at: formatDateTime(info.checked_at) }) : undefined;
+  const text = (
+    <>
+      {icon ? <Icon name={icon} className="size-3" /> : null}
       EQUIS {shown ? `${shown.version} ${shown.status}` : t(pickUnknownKey(info))}
-      <EquisLink url={info.url} />
-    </span>
+    </>
+  );
+  if (!info.url) return <span data-testid="document-equis" data-tone={tone} title={checked} className={tagClass(tone)}>{text}</span>;
+  return (
+    <a data-testid="document-equis" data-tone={tone} href={info.url} target="_blank" rel="noreferrer" title={[t("equis.open"), checked].filter(Boolean).join(" - ")} className={`${tagClass(tone)} hover:border-current`}>
+      {text}
+      <Icon name="external" className="size-3" />
+    </a>
   );
 }

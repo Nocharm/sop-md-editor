@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentDetail, RevisionDetail } from "@/lib/api-documents";
 import { REREAD_RETRY_MS } from "@/lib/use-kept-resource";
 import { makeAiState } from "@/test-utils/pair-fixtures";
-import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 
 import DocumentPage from "./page";
 
@@ -20,6 +20,12 @@ afterEach(() => {
 
 const DOCUMENT = "GET /api/documents/3";
 const ME = { login_id: "writer.one", name: "Writer One", korean_name: "", department: "", is_sysadmin: false, auth_mode: "dev" };
+
+const COMMON = {
+  "GET /api/me": () => json(200, ME),
+  "GET /api/directory/departments": () => json(200, [{ dept_code: "QA1", name: "QA Team 1", name_ko: "품질보증1팀" }]),
+  "GET /api/revisions/7/events": () => json(200, [{ kind: "created", actor: "writer.one", actor_name: "Writer One", at: "2025-12-21T10:00:00+09:00", payload: {} }]),
+};
 
 function makeDocument(state: RevisionDetail["state"]): DocumentDetail {
   const revision: RevisionDetail = {
@@ -58,7 +64,7 @@ describe("DocumentPage — when the list is behind the server", () => {
   ])("shows the frozen revision, without the reason of the try before: %s", async (_, answer) => {
     let state: RevisionDetail["state"] = "draft";
     stubApi({
-      "GET /api/me": () => json(200, ME),
+      ...COMMON,
       [DOCUMENT]: () => json(200, makeDocument(state)),
       "GET /api/ai/revisions/7": () => json(200, makeAiState()),
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
@@ -79,7 +85,7 @@ describe("DocumentPage — when the list is behind the server", () => {
     let isDown = false;
     let state: RevisionDetail["state"] = "frozen";
     stubApi({
-      "GET /api/me": () => json(200, ME),
+      ...COMMON,
       [DOCUMENT]: () => (isDown ? json(502, {}) : json(200, makeDocument(state))),
       "POST /api/revisions/7/unfreeze": () => {
         isDown = true;
@@ -107,7 +113,7 @@ describe("DocumentPage — when the list is behind the server", () => {
 describe("DocumentPage — a draft from Word", () => {
   it("opens the revision with what must be checked when freezing is refused for it", async () => {
     stubApi({
-      "GET /api/me": () => json(200, ME),
+      ...COMMON,
       [DOCUMENT]: () => json(200, makeDocument("draft")),
       "GET /api/ai/revisions/7": () => json(200, makeAiState()), // 얼리기 앞에 읽는 번역 확인의 수 — 알릴 것이 없다
       "GET /api/revisions/7/review/threads": () => json(200, { versions: { en: 1 }, threads: [] }),
@@ -117,5 +123,17 @@ describe("DocumentPage — a draft from Word", () => {
     await clickTestId("revision-action-freeze");
     await clickTestId("freeze-blocked-item-0");
     expect(push).toHaveBeenCalledWith("/documents/3/revisions/7?import=check");
+  });
+});
+
+describe("DocumentPage — what the document is and what happened to it", () => {
+  it("shows the department, the EQUIS version as a link there, and the activity of the last revision", async () => {
+    const equis = { number: "SOP-001", state: "found" as const, title: "Gloves", department: "", current: { version: "4.0", status: "Effective", approved_on: null, effective_on: null }, next: null, retired: null, url: "http://equis.test/doc/7", checked_at: null };
+    stubApi({ ...COMMON, [DOCUMENT]: () => json(200, { ...makeDocument("draft"), dept_code: "QA1", equis }) });
+    await renderUi(<DocumentPage />);
+    await settle();
+    expect(readTestId("document-department")).toBe("QA Team 1");
+    expect([readTestId("document-equis"), findTestId("document-equis").dataset.tone, findTestId("document-equis").getAttribute("href")]).toEqual(["EQUIS 4.0 Effective", "ok", "http://equis.test/doc/7"]);
+    expect(readTestId("document-activity")).toContain("CreatedWriter One2025-12-21");
   });
 });

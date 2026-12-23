@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 
-import { Icon } from "@/components/ui/icons";
+import { IconButton } from "@/components/ui/icon-button";
 import { lookUpEquis, type EquisInfo } from "@/lib/api-documents";
 import { describeListTime, formatDateTime } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
@@ -35,20 +35,11 @@ export function EquisRecheck({ info, onChecked }: EquisRecheckProps) {
   if (state === "checked") status = t("equis.checked-now");
   if (state === "failed") status = t("equis.recheck-failed");
   return (
-    <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
+    <span className="inline-flex items-center gap-0.5 text-xs text-ink-3">
       <span data-testid="equis-recheck-status" role="status" title={info.checked_at ? formatDateTime(info.checked_at) : undefined} className={state === "failed" ? "text-warn" : ""}>
         {status}
       </span>
-      <button
-        type="button"
-        data-testid="equis-recheck"
-        disabled={state === "busy"}
-        onClick={handleClick}
-        className="inline-flex items-center gap-1 rounded-md px-1 font-medium text-accent hover:underline disabled:opacity-50"
-      >
-        <Icon name="refresh" className="size-3" />
-        {t("equis.recheck")}
-      </button>
+      <IconButton icon="refresh" label={t("equis.recheck")} size="xs" tipSide="right" data-testid="equis-recheck" disabled={state === "busy"} aria-busy={state === "busy"} onClick={handleClick} />
     </span>
   );
 }

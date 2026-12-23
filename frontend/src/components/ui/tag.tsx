@@ -15,6 +15,11 @@ const TONE_CLASS: Record<TagTone, string> = {
   plain: "border-line-2 bg-surface text-ink-2",
 };
 
+/** 같은 꼴의 고리(문서의 언어 · EQUIS)가 쓴다 */
+export function tagClass(tone: TagTone = "plain"): string {
+  return `inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 text-xs font-medium whitespace-nowrap ${TONE_CLASS[tone]}`;
+}
+
 interface TagProps {
   tone?: TagTone;
   icon?: IconName;
@@ -26,7 +31,7 @@ interface TagProps {
 
 export function Tag({ tone = "plain", icon, testId, title, className = "", children }: TagProps) {
   return (
-    <span data-testid={testId} data-tone={tone} title={title} className={`inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 text-xs font-medium whitespace-nowrap ${TONE_CLASS[tone]} ${className}`}>
+    <span data-testid={testId} data-tone={tone} title={title} className={`${tagClass(tone)} ${className}`}>
       {icon ? <Icon name={icon} className="size-3" /> : null}
       {children}
     </span>

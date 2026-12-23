@@ -20,6 +20,7 @@ import {
   filterDocumentsByKind,
   filterMyDocuments,
   formatDateTime,
+  pickDepartmentName,
   sortDocuments,
   type DocumentSort,
   type StateFilter,
@@ -48,8 +49,7 @@ function Row({ row, departments, hasEquis }: RowProps) {
   const [lang] = useLang();
   const today = useKstToday();
   const { revision } = row;
-  const dept = departments.find((each) => each.dept_code === row.dept_code);
-  const deptName = dept ? (lang === "ko" ? dept.name_ko || dept.name : dept.name || dept.name_ko) : null;
+  const deptName = pickDepartmentName(departments.find((each) => each.dept_code === row.dept_code), lang);
   const authors = [...new Set(revision.authors.map((author) => author.name || author.login_id))];
   return (
     // 줄 전체가 고리 — 제목 고리의 ::after가 줄을 덮는다(표 안에 a로 tr을 감쌀 수 없어서)

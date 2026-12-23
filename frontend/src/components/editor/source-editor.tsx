@@ -65,6 +65,7 @@ import { useSideWork, type SideWork } from "@/lib/use-side-work";
 import { DeleteOriginalDialog } from "@/components/imports/delete-original-dialog";
 import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
 import { ReimportModal } from "@/components/imports/reimport-modal";
+import { EquisOpenLink } from "@/components/revisions/equis-open-link";
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
 import { NextStepCard } from "@/components/revisions/next-step-card";
 import { PublishedBanner } from "@/components/revisions/published-banner";
@@ -654,6 +655,7 @@ export function SourceEditor({
   const revisionButtons = (
     <>
       <PdfButton revisionId={revisionId} isDraft={revisionState === "draft"} flush={autosave.flush} />
+      <EquisOpenLink revision={revision} />
       <RevisionActions
         revision={revision}
         flush={autosave.flush}
