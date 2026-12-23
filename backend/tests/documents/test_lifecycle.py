@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from app.db import SessionLocal
 from app.dialect import parse_document
 from app.documents import lifecycle, service
-from app.documents.lifecycle import check_freeze_extras
+from app.documents.freeze_checks import check_freeze_extras
 from app.documents.models import Document, Revision
 from app.pdf import service as pdf_service
 from app.pdf.models import RevisionPdf

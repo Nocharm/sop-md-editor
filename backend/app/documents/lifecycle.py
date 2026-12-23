@@ -4,8 +4,6 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
@@ -14,32 +12,24 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.checks.collect import SourceContext, collect_checks, load_source_context
 from app.clock import now
-from app.dialect import DocTree, Issue, ParsedDocument, build_doc_tree, parse_document, set_front_matter_value
-from app.documents.models import Document, Revision, RevisionSource
+from app.dialect import set_front_matter_value
+from app.dialect.numbers import StepNumbers
+from app.documents.freeze_checks import gather_freeze_issues
+from app.documents.models import Revision, RevisionSource
 from app.documents.service import SourceMeta, add_snapshot, load_document, lock_revision, record_event
 from app.documents.service import list_addable_langs as list_addable_langs  # 판정은 service 한 곳(add_source가 쓴다) — 화면 쪽은 lifecycle로 부른다
 from app.errors import raise_rule
-from app.imports.current import delete_word_files, is_awaiting_check
-from app.pairs import PairSide, check_pairs
+from app.imports.current import delete_word_files
+from app.pairs import PairSide, build_pair_side
 from app.pdf.service import delete_stored_pdfs, store_revision_pdf, typeset_revision
 from app.review.freeze import settle_review_on_freeze
 from app.sysadmin import is_sysadmin
-from app.templates.service import get_active_rule_set
+from app.templates.service import get_active_rule_set, load_rules
 
 RevisionAction = Literal["freeze", "unfreeze", "publish", "open_next"]
 _REV_RE = re.compile(r"(\D*)(\d{1,6})((?:\.\d{1,6})*)")  # 앞 글자(Ver. · v) · 첫 마디 · 나머지 마디
 MAX_REV_CHARS = 50  # revisions.rev_label의 폭
-
-
-@dataclass(frozen=True)
-class _CheckedSource:
-    row: RevisionSource
-    version: int  # 검사한 글의 version — 상태를 바꾸기 전에 다시 대조한다
-    parsed: ParsedDocument
-    tree: DocTree
-    issues: list[Issue]
 
 
 def list_revision_actions(
@@ -54,31 +44,9 @@ def list_revision_actions(
     return ["freeze"] if revision.state == "draft" else ["unfreeze", "publish"]
 
 
-def check_freeze_extras(
-    parsed_by_lang: Mapping[str, ParsedDocument], *, document: Document, previous: Revision | None, taken_doc_nos: AbstractSet[str], is_awaiting_import_check: bool = False,
-) -> list[Issue]:  # fmt: skip
-    """얼릴 때만 보는 검사(설계 §6.1 "판을 얼릴 때 둘 다 필수") — 모두 막음 · 줄 0(문서 머리).
-    taken_doc_nos는 document 밖의 문서들이 쓰는 번호(부르는 쪽이 document를 빼고 읽는다), previous는 같은 문서의 바로 앞 판. is_awaiting_import_check면
-    들여온 초안의 대조를 끝내지 않았다(D66) — 어느 원문이 아니라 판 전체의 것이다."""
-    issues: list[Issue] = [Issue("import_not_confirmed", "block", 0)] if is_awaiting_import_check else []
-    previous_rev = (previous.rev_label or "").strip() if previous is not None else None
-    for parsed in parsed_by_lang.values():
-        doc_no = parsed.front_matter.get("doc_no", "").strip()
-        rev = parsed.front_matter.get("rev", "").strip()
-        if not doc_no:
-            issues.append(Issue("freeze_doc_no", "block", 0))
-        elif doc_no in taken_doc_nos:
-            issues.append(Issue("doc_no_taken", "block", 0, {"doc_no": doc_no}))
-        if not rev:
-            issues.append(Issue("freeze_rev", "block", 0))
-        elif rev == previous_rev:
-            issues.append(Issue("rev_not_changed", "block", 0, {"rev": rev}))
-    return issues
-
-
 async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str) -> Revision:
     """얼림 차례(이 차례가 판정이다): 판 잠금(저장과 같은 FOR UPDATE — 검사와 얼림 사이에 저장이 끼지 않게) → draft · 권한 →
-    언어마다 검사 모음 + 얼림 검사, 막는 것이 있으면 409 checks_blocking → 물자국 없이 한 번 조판(두 언어면 한 파일에 두 세트 — D28) →
+    언어마다 검사 모음 + 얼림 검사(freeze_checks.py — 점검 보고서가 보이는 것과 같다), 막는 것이 있으면 409 checks_blocking → 물자국 없이 한 번 조판(두 언어면 한 파일에 두 세트 — D28) →
     상태를 조건부로 바꾸고 원문 version 대조 → 보관본 하나 · 언어마다 freeze 기록 → 검토 정리(차수를 닫고, 열린 의견은 막지 않고 id만 사건에 — D38) ·
     사건 → commit 하나. 조판 · 보관이 실패하면 판은 draft 그대로."""
     revision = await lock_revision(session, revision_id)
@@ -86,34 +54,19 @@ async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str
         raise_rule(409, "revision_not_draft")
     sources = await _load_sources(session, revision.id, with_text=True)
     _ensure_allowed(revision, sources, actor, "freeze")
-    document = await load_document(session, revision.document_id)
-    checked: list[_CheckedSource] = []
-    for source in sources:
-        ctx = await load_source_context(session, revision, source.lang, with_partner=False)  # 얼림은 캐시 없이 — 짝 검사는 아래에서 잠근 채 읽은 두 글로
-        parsed, tree, issues = await run_in_threadpool(_check_source, source.source, ctx)  # 긴 원문의 해석 · 검사가 다른 요청을 막지 않게
-        checked.append(_CheckedSource(source, source.version, parsed, tree, issues))
-    pair_issues = await run_in_threadpool(_check_pair_sides, checked)
-    previous = await _load_previous_revision(session, revision)
-    taken = await _load_taken_doc_nos(session, document, {item.parsed.front_matter.get("doc_no", "").strip() for item in checked})
-    is_awaiting = await is_awaiting_check(session, revision.id)
+    versions = {source.id: source.version for source in sources}  # 검사한 글의 version — 상태를 바꾸기 전에 다시 대조한다
+    rules = await load_rules(session, revision.rule_set_id)
+    texts = {source.lang: source.source for source in sources}
+    sides = await run_in_threadpool(_parse_texts, texts, rules.numbering_steps)  # 캐시 없이 — 잠근 채 읽은 글로
     blocking = [
-        {"lang": item.row.lang, "code": issue.code, "line": issue.line, "args": dict(issue.args)}
-        for index, item in enumerate(checked)
-        for issue in sorted(
-            [
-                *item.issues,
-                *pair_issues.get(item.row.lang, []),
-                *check_freeze_extras(
-                    {item.row.lang: item.parsed}, document=document, previous=previous, taken_doc_nos=taken, is_awaiting_import_check=is_awaiting and index == 0
-                ),
-            ],
-            key=lambda issue: (issue.line, issue.code != "import_not_confirmed"),  # 대조를 끝내지 않은 것은 판 전체의 것이라 첫 원문에 한 번, 맨 앞에
-        )
+        {"lang": lang, "code": issue.code, "line": issue.line, "args": dict(issue.args)}
+        for lang, issues in (await gather_freeze_issues(session, revision, sides)).items()
+        for issue in issues
         if issue.severity == "block"
     ]
     if blocking:
         raise_rule(409, "checks_blocking", issues=blocking)
-    pdf = await typeset_revision(session, revision, {item.row.lang: item.tree for item in checked}, draft=False)
+    pdf = await typeset_revision(session, revision, {side.lang: side.tree for side in sides}, draft=False)
     at = now()
     changed = await session.execute(
         update(Revision)
@@ -124,10 +77,10 @@ async def freeze_revision(session: AsyncSession, *, revision_id: int, actor: str
     if changed.rowcount == 0:
         await session.rollback()
         raise_rule(409, "revision_not_draft")
-    await _ensure_versions_unchanged(session, revision.id, checked)
+    await _ensure_versions_unchanged(session, revision.id, versions)
     await store_revision_pdf(session, revision_id=revision.id, data=pdf, actor=actor)
-    for item in checked:
-        add_snapshot(session, item.row, reason="freeze", actor=actor, at=at)
+    for source in sources:
+        add_snapshot(session, source, reason="freeze", actor=actor, at=at)
     open_thread_ids = await settle_review_on_freeze(session, revision_id=revision.id, actor=actor, at=at)
     await record_event(session, revision.id, "freeze", actor, {"pdf_sha256": hashlib.sha256(pdf).hexdigest(), "open_thread_ids": open_thread_ids})
     await session.commit()
@@ -256,47 +209,16 @@ async def _load_sources(session: AsyncSession, revision_id: int, *, with_text: b
     return list((await session.execute(query.execution_options(populate_existing=True))).scalars())
 
 
-async def _load_previous_revision(session: AsyncSession, revision: Revision) -> Revision | None:
-    query = (
-        select(Revision)
-        .where(Revision.document_id == revision.document_id, Revision.seq < revision.seq)
-        .order_by(Revision.seq.desc())
-        .limit(1)
-    )
-    return (await session.execute(query)).scalar_one_or_none()
-
-
-async def _load_taken_doc_nos(session: AsyncSession, document: Document, doc_nos: AbstractSet[str]) -> set[str]:
-    """다른 문서의 목록 사본(마지막 판 머리의 문서 번호) 가운데 이 원문들이 쓰는 번호."""
-    wanted = doc_nos - {""}
-    if not wanted:
-        return set()
-    query = select(Document.doc_no).where(Document.id != document.id, Document.doc_no.in_(wanted))
-    return {doc_no for doc_no in (await session.execute(query)).scalars() if doc_no is not None}
-
-
-async def _ensure_versions_unchanged(session: AsyncSession, revision_id: int, checked: Sequence[_CheckedSource]) -> None:
+async def _ensure_versions_unchanged(session: AsyncSession, revision_id: int, versions: Mapping[int, int]) -> None:
     """검사 · 조판한 글이 지금 글인지 — PG는 판 잠금이 저장을 기다리게 해 늘 같고, FOR UPDATE가 없는 sqlite에서는
     상태 UPDATE로 쓰기 잠금을 쥔 뒤 다시 읽어 그 사이에 들어온 저장을 409로 막는다."""
     query = select(RevisionSource.id, RevisionSource.version).where(RevisionSource.revision_id == revision_id)
     current: dict[int, int] = dict((await session.execute(query)).tuples().all())
-    moved_on = next((current.get(item.row.id, 0) for item in checked if current.get(item.row.id) != item.version), None)
+    moved_on = next((current.get(source_id, 0) for source_id, version in versions.items() if current.get(source_id) != version), None)
     if moved_on is not None:
         await session.rollback()  # 바꾼 판 상태를 버린다 — 되돌린 뒤에는 ORM 행을 건드리지 않는다(만료되어 다시 읽으려 한다)
         raise_rule(409, "version_conflict", current_version=moved_on)
 
 
-def _check_pair_sides(checked: Sequence[_CheckedSource]) -> dict[str, list[Issue]]:
-    """원문이 둘이면 서로를 짝 검사 — 한 언어뿐이면 돌리지 않는다(D25)."""
-    if len(checked) != 2:
-        return {}
-    sides = [PairSide(item.row.lang, item.parsed, item.tree) for item in checked]
-    return {sides[0].lang: check_pairs(sides[0], sides[1]), sides[1].lang: check_pairs(sides[1], sides[0])}
-
-
-def _check_source(text: str, ctx: SourceContext) -> tuple[ParsedDocument, DocTree, list[Issue]]:
-    parsed = parse_document(text)
-    tree = build_doc_tree(parsed, steps=ctx.rules.numbering_steps)
-    issues = collect_checks(parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids)
-    return parsed, tree, issues
-
+def _parse_texts(texts: Mapping[str, str], steps: StepNumbers) -> list[PairSide]:
+    return [build_pair_side(lang, text, steps=steps) for lang, text in texts.items()]

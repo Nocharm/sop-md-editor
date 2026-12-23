@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.clock import as_kst
+from app.documents.models import Lang
 from app.pairs.rows import PairCell, PairRow
 from app.pairs.verdicts import PairVerdict
 from app.review.schemas import PersonOut
@@ -52,6 +53,13 @@ class PairRowOut(BaseModel):
 
 class PairsOut(BaseModel):
     rows: list[PairRowOut]
+
+
+class PlaceOut(BaseModel):
+    """문단이 든 조항 — 바로 위 제목(제목이면 제 자신)의 번호와 언어마다의 글. 첫 제목 앞이면 빈 것."""
+
+    number: str = ""
+    names: dict[Lang, str] = {}
 
 
 def build_row_outs(rows: Iterable[PairRow], people: Mapping[str, PersonOut] | None = None) -> list[PairRowOut]:

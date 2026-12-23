@@ -1,6 +1,6 @@
 """Pair line and pair rows tests (D26 · D27) — where a cursor line goes in the other language, and the side by side rows."""
 
-from app.pairs.rows import build_pair_rows, find_pair_line
+from app.pairs.rows import HeadingName, build_pair_rows, find_pair_line, name_heading, read_places
 from tests.pairs import make_side
 
 BODY_LINE = 9  # the front matter takes lines 0-8 (8 header lines and a blank line), the body starts on line 9
@@ -119,6 +119,24 @@ def test_pair_rows_tell_the_chapter_the_draft_mark_and_what_can_be_drafted() -> 
     assert rows["b-p009"].sides["en"] is None  # a block this language does not have has no cell to say it in
     assert rows["b-p002"].sides["en"].text_hash == rows["b-p002"].sides["ko"].text_hash != rows["b-p001"].sides["ko"].text_hash
     assert all(len(cell.text_hash) == 16 for row in rows.values() for cell in row.sides.values() if cell is not None)
+
+
+def test_a_row_stands_under_the_nearest_heading_above_it_in_either_language() -> None:
+    en = make_side("en", "Intro. {#b-p000}\n\n# Purpose {#b-h001}\n\nOne. {#b-p001}\n\n## Scope {#b-h012}\n\nTwo. {#b-p002}\n")
+    ko = make_side("ko", "머리말. {#b-p000}\n\n# 목적 {#b-h001}\n\n하나. {#b-p001}\n\n## 안전 {#b-h011}\n\n한국어만. {#b-p009}\n\n## 1.2 범위 {#b-h012}\n\n둘. {#b-p002}\n")
+    sides = {"en": en, "ko": ko}
+
+    places = read_places(sides)
+
+    assert [(block_id, place.chapter, place.heading) for block_id, place in places.items()] == [
+        ("b-p000", None, None), ("b-h001", "b-h001", "b-h001"), ("b-p001", "b-h001", "b-h001"), ("b-h011", "b-h001", "b-h011"), ("b-p009", "b-h001", "b-h011"),
+        ("b-h012", "b-h001", "b-h012"), ("b-p002", "b-h001", "b-h012"),
+    ]
+    assert {block_id: place.heading for block_id, place in read_places({"en": en}).items()} == {"b-p000": None, "b-h001": "b-h001", "b-p001": "b-h001", "b-h012": "b-h012", "b-p002": "b-h012"}
+    assert name_heading(sides, "b-h012", created_lang="ko") == HeadingName("1.2", {"en": "Scope", "ko": "범위"})  # a number a person typed is not part of the name
+    assert name_heading(sides, "b-h012", created_lang="en").number == "1.1"
+    assert name_heading(sides, "b-h011", created_lang="en") == HeadingName("1.1", {"ko": "안전"})
+    assert name_heading(sides, None, created_lang="ko") == HeadingName()
 
 
 def test_a_few_rows_are_the_same_as_in_the_whole_view() -> None:

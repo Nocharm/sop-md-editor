@@ -1,4 +1,4 @@
-"""미리보기 · 표 격자 API — 저장하지 않는다. 읽을 수 있는 누구나(로그인), 모든 글 위치는 요청 글 기준 UTF-16."""
+"""미리보기 · 점검 보고서 · 표 격자 API — 저장하지 않는다. 읽을 수 있는 누구나(로그인), 모든 글 위치는 요청 글(보고서는 실은 글) 기준 UTF-16."""
 
 from typing import Annotated, Literal
 
@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.checks.collect import SourceContext, load_source_context, preview_source
+from app.checks.report import load_report
+from app.checks.report_schemas import RevisionReportOut
 from app.db import get_session
 from app.dialect import (
     Align,
@@ -140,6 +142,12 @@ async def create_preview(
     revision = await documents.load_revision(session, revision_id)
     ctx = await load_source_context(session, revision, body.lang)
     return await run_in_threadpool(build_preview_out, body.source, ctx)  # 해석 · 검사 · 위치 변환 모두 스레드에서 — 긴 문서가 다른 요청을 막지 않게
+
+
+@router.get("/revisions/{revision_id}/report", response_model=RevisionReportOut)
+async def get_report(revision_id: PathId, _: str = Depends(get_current_user), session: AsyncSession = Depends(get_session)) -> RevisionReportOut:
+    """이 개정을 확정하려면 무엇이 남았나 — 저장된 글로, 판의 상태나 언어 수와 상관없이."""
+    return await load_report(session, revision_id)
 
 
 @router.post("/dialect/tables/parse", response_model=ParseTableOut)

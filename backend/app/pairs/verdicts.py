@@ -99,13 +99,19 @@ def pick_suspect(block: PairBlock | None, partner: PairBlock | None, verdicts: M
 
 def list_suspect_issues(mine: PairSide, other: PairSide, verdicts: Mapping[HashKey, PairVerdict]) -> list[Issue]:
     """이쪽 원문(친 글일 수 있다)의 의심 — 친 글의 해시로 보니 글을 고치면 열쇠가 달라져 사라진다. 닫은 의심은 내지 않는다. 무게 suspect는 얼림을 막지 않고 경고 수에도 들지 않는다."""
-    issues: list[Issue] = []
+    return [issue for issue, _ in list_open_suspects(mine, other, verdicts)]
+
+
+def list_open_suspects(mine: PairSide, other: PairSide, verdicts: Mapping[HashKey, PairVerdict]) -> list[tuple[Issue, PairVerdict]]:
+    """의심마다 그 결과까지 — 점검 보고서는 까닭 글과 id도 싣는다."""
+    suspects: list[tuple[Issue, PairVerdict]] = []
     for block_id, block in mine.blocks.items():
         found = pick_suspect(block, other.blocks.get(block_id), verdicts, lang=mine.lang)
         if found is not None and found.is_suspect:
             mine_word, other_word = (found.en, found.ko) if mine.lang == PRIMARY_LANG else (found.ko, found.en)
-            issues.append(Issue("ai_suspect", "suspect", block.ref.line_start, {"mine": mine_word or EMPTY_VALUE, "other": other_word or EMPTY_VALUE}, block_id))
-    return issues
+            args = {"mine": mine_word or EMPTY_VALUE, "other": other_word or EMPTY_VALUE}
+            suspects.append((Issue("ai_suspect", "suspect", block.ref.line_start, args, block_id), found))
+    return suspects
 
 
 @dataclass(frozen=True)
