@@ -85,7 +85,7 @@ function ShareCard({ rows, state, untranslated, onStart, isRunning }: ShareCardP
   const plan = state?.is_on && state.can_check ? buildCheckPlan(state) : null;
   const skipped = state?.is_on ? listSkipped(state) : [];
   return (
-    <section data-testid="pairs-share" data-kind={kind} className={`${CARD} col-span-2 flex items-center gap-5 px-5 py-3.5 lg:order-first xl:order-none xl:col-span-1`}>
+    <section data-testid="pairs-share" data-kind={kind} className={`${CARD} col-span-2 flex items-center gap-5 px-5 py-3.5 lg:order-first xl:order-none xl:col-span-1 xl:row-span-2`}>
       <Ring share={share} size={84} thickness={9}>
         <span className="text-lg">{Math.floor(share * 100)}%</span>
       </Ring>
@@ -135,12 +135,12 @@ interface LookTileProps {
   children?: ReactNode; // 그 까닭을 푸는 단추
 }
 
-/** 칸 전체가 "다음 그 행으로"이고, 안의 단추만 그 위에 선다 */
+/** 칸 전체가 "다음 그 행으로"이고, 안의 단추만 그 위에 선다. 넓은 창에서는 넷이 둘씩 두 줄로 — 고리 · 장의 막대와 높이가 맞아 빈 자리가 없다 */
 function LookTile({ kind, count, note, onGo, children }: LookTileProps) {
   const t = useT();
   const { icon, tone } = LOOKS[kind];
   return (
-    <section className={`${CARD} relative flex min-w-0 flex-col gap-1.5 px-4 py-3 ${count > 0 ? "hover:border-ink-4" : ""}`}>
+    <section className={`${CARD} relative flex min-w-0 flex-wrap content-start items-end justify-between gap-x-1.5 gap-y-1.5 px-3.5 py-3 ${count > 0 ? "hover:border-ink-4" : ""}`}>
       <button
         type="button"
         data-testid={`pairs-look-${kind}`}
@@ -148,7 +148,7 @@ function LookTile({ kind, count, note, onGo, children }: LookTileProps) {
         disabled={count === 0}
         title={count > 0 ? t("pairs.look.go") : undefined}
         onClick={() => onGo(kind)}
-        className="flex flex-col gap-1.5 text-left after:absolute after:inset-0 after:content-['']"
+        className="flex min-w-0 flex-col gap-1.5 text-left after:absolute after:inset-0 after:content-['']"
       >
         <span className="flex items-center gap-2 text-sm">
           <IconTile name={icon} tone={count > 0 ? tone : "ok"} size="sm" />
@@ -159,7 +159,7 @@ function LookTile({ kind, count, note, onGo, children }: LookTileProps) {
           <span className="truncate text-xs text-ink-2">{note}</span>
         </span>
       </button>
-      {children ? <span className="relative z-10 flex flex-wrap gap-1">{children}</span> : null}
+      {children ? <span className="relative z-10 flex flex-wrap justify-end gap-1 empty:hidden">{children}</span> : null}
     </section>
   );
 }
@@ -171,7 +171,7 @@ function ChaptersCard({ rows, isBeside, onGoTo }: { rows: readonly PairRow[]; is
   const chapters = useMemo(() => buildChapterProgress(rows, lang), [rows, lang]);
   if (chapters.length === 0) return null;
   return (
-    <section aria-label={t("pairs.chapters")} data-testid="pairs-chapters" className={`${CARD} col-span-2 max-h-46 min-w-0 overflow-y-auto py-1.5 ${isBeside ? "lg:order-first xl:order-none" : "lg:max-xl:col-span-4"} xl:col-span-1`}>
+    <section aria-label={t("pairs.chapters")} data-testid="pairs-chapters" className={`${CARD} col-span-2 max-h-46 min-w-0 overflow-y-auto py-1.5 ${isBeside ? "lg:order-first xl:order-none xl:col-start-4" : "lg:max-xl:col-span-4 xl:col-start-3"} xl:col-end-auto xl:row-span-2 xl:row-start-1`}>
       <ul>
         {chapters.map(({ blockId, number, name, total, drafts, looks }) => {
           const left = drafts + looks;
@@ -233,7 +233,7 @@ export function CheckDashboard({ rows, state, run, view, draftsHref, onStart, on
   return (
     <div className="flex flex-col gap-3">
       {isWide ? <RunCard run={run} state={state} view={view} onStop={onStop} /> : null}
-      <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 xl:auto-rows-[minmax(8.5rem,auto)] ${isWide ? "xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.9fr)]" : "xl:grid-cols-[minmax(0,1.7fr)_repeat(4,minmax(0,1fr))_minmax(0,1.9fr)]"}`}>
+      <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${isWide ? "xl:grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.5fr)]" : "xl:grid-cols-[minmax(0,1.15fr)_repeat(2,minmax(0,1fr))_minmax(0,1.35fr)]"}`}>
         {isWide ? null : <ShareCard rows={rows} state={state} untranslated={counts.untranslated} onStart={onStart} isRunning={isRunning} />}
         <LookTile kind="untranslated" count={counts.untranslated} note={describe(counts.untranslated, "pairs.look.untranslated.none")} onGo={onLook}>
           {plans.map((plan) =>
