@@ -265,7 +265,7 @@ def revert_suggestion(review: ReviewSource, applied: AppliedSuggestion) -> Sourc
     found = _find_applied(review, applied)
     if found is None:
         return None
-    block, (start, end), spot = found
+    block, (start, end), spot, applied = found
     skipped, before, after = _trim_common(applied.source_after, applied.source_before)
     at = spot[0] + skipped
     edits = [TextEdit(at, at + len(before), after)] if before or after else []
@@ -535,16 +535,31 @@ def _iter_occurrences(text: str, quote: str) -> Iterator[int]:
         at = text.find(quote, at + 1)
 
 
-def _find_applied(review: ReviewSource, applied: AppliedSuggestion) -> tuple[ReviewBlock, tuple[int, int], tuple[int, int]] | None:
-    """받은 글의 (블록, 블록 글 범위, 원문 범위) — 원문이 받을 때와 글자까지 같을 때만. 그리지 못한 흐름도에서 받았으면 그 뒤로 그림이 됐어도 울타리 글에서 찾는다."""
+def _find_applied(review: ReviewSource, applied: AppliedSuggestion) -> tuple[ReviewBlock, tuple[int, int], tuple[int, int], AppliedSuggestion] | None:
+    """받은 글의 (블록, 블록 글 범위, 원문 범위, 지금 원문에 맞춘 받은 제안) — 원문이 받을 때와 글자까지 같을 때만(표의 폭은 글이 아니다 — _follow_delimiter). 그리지 못한 흐름도에서
+    받았으면 그 뒤로 그림이 됐어도 울타리 글에서 찾는다."""
     block = review.get_block(applied.anchor.block_id) if applied.anchor.block_id is not None else None
     if block is not None and LABEL_NAME_END not in applied.anchor.prefix:
         block = block.undrawn
     found = _find_in_block(block, applied.anchor) if block is not None else None
     spot = block.find_enclosing_range(*found) if block is not None and found is not None else None
-    if block is None or found is None or spot is None or review.parsed.source[slice(*spot)] != applied.source_after:
+    if block is None or found is None or spot is None:
         return None
-    return block, found, spot
+    applied = _follow_delimiter(applied, block, spot)
+    return (block, found, spot, applied) if block.source[slice(*spot)] == applied.source_after else None
+
+
+def _follow_delimiter(applied: AppliedSuggestion, block: ReviewBlock, spot: tuple[int, int]) -> AppliedSuggestion:
+    """머리 줄과 몸 줄에 걸친 글을 받았으면 원문 조각에 그 사이의 구분 줄(폭 · 맞춤)도 들었다 — 그 뒤에 폭을 고친 것은 글이 바뀐 것이 아니니 지금의 구분 줄로 맞춘다."""
+    current = block.source[slice(*spot)].split("\n")
+    if block.kind != "table" or len(current) < 3 or block.source.count("\n", 0, spot[0]) != block.line:
+        return applied
+
+    def follow(piece: str) -> str:
+        lines = piece.split("\n")
+        return "\n".join([lines[0], current[1], *lines[2:]]) if len(lines) == len(current) else piece
+
+    return replace(applied, source_before=follow(applied.source_before), source_after=follow(applied.source_after))
 
 
 def _move_range(block: ReviewBlock, change: SourceChange, start: int, end: int) -> tuple[int, int] | None:

@@ -79,6 +79,8 @@ PLAIN_EDITS = {
     "confirmed and reworded at once": (AI, "Weigh the powder within ±0.5% twice. {#b-aaaa}\n"),
     "one of two drafts with the same text confirmed": (AI + "\n" + AI.replace("aaaa", "cccc"), AI.replace(DRAFT_MARK, "") + "\n" + AI.replace("aaaa", "cccc")),
     "a table confirmed": (TABLE, TABLE.replace(DRAFT_MARK, "")),
+    "a table confirmed and given other widths at once": (TABLE, TABLE.replace(DRAFT_MARK, "").replace("|---|---|", "|----|----------------|")),
+    "a draft table given other widths": (TABLE, TABLE.replace("|---|---|", "|----|----------------|")),
     "deleted with its marker": (AI + "\n" + HUMAN, HUMAN),
     "deleted and something else written": (AI + "\n" + HUMAN, "Clean the balance after use.\n\n" + HUMAN),
     "deleted and a paragraph written that starts alike": (

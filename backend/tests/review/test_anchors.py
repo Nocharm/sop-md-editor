@@ -671,6 +671,26 @@ def test_revert_waits_for_the_same_source() -> None:
     assert revert(accepted.replace("b-p001", "b-new1")) is None
 
 
+@pytest.mark.parametrize("wrap", ["{}", "- 글 {{#b-p009}}\n\n  {}", "> {}"], ids=["alone", "list", "quote"])
+def test_a_comment_on_a_table_outlives_new_widths(wrap: str) -> None:
+    """구분 줄은 글이 아니다(S28) — 열 사이를 끌어도 의견은 제 글에 있고, 머리와 몸에 걸친 글을 받은 것도 취소할 수 있다. 취소는 글만 되돌리고 새 폭은 둔다."""
+    lead = {"{}": "", "> {}": "> "}.get(wrap, "  ")
+    source = wrap.format(f"\n{lead}".join(["{#b-p001}", "| 단계 | 횟수 |", "|---|---|", "| 세척 | 3회 |", "| 건조 | 3회 |"])) + "\n"
+    typed = source.replace("|---|---|", "| :--------- | ---- |")
+    anchor = pick(build_review_source(source), "3회", nth=1)
+
+    found = resolve_anchor(build_review_source(typed), anchor)
+
+    assert found.state == "ok" and found.text_range == resolve_anchor(build_review_source(source), anchor).text_range
+    assert found.source_range is not None and typed[slice(*found.source_range)] == "3회" and typed[: found.source_range[0]].endswith("건조 | ")
+    change = accept(source, "횟수\n세척\t3회", "횟수\n세척\t5회")
+    assert change.applied is not None and "|---|---|" in change.applied.source_after
+    dragged = build_review_source(change.review.parsed.source.replace("|---|---|", "| :--------- | ---- |"))
+    back = revert_suggestion(dragged, change.applied)
+    assert can_revert(dragged, change.applied) and back is not None and back.review.parsed.source == typed
+    assert not can_revert(build_review_source(dragged.parsed.source.replace("세척", "헹굼")), change.applied)
+
+
 def test_revert_of_a_deletion_needs_the_context_on_both_sides() -> None:
     source = "정제수로 충분히 세척하고 건조한다. {#b-p001}\n"
     change = accept(source, "충분히", "")

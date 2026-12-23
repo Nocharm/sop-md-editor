@@ -367,6 +367,17 @@ def test_switching_the_number_leaves_the_hash_of_the_text_alone() -> None:
     assert hash_block(numbered.parsed, numbered.parsed.blocks[0]) == hash_block(plain.parsed, plain.parsed.blocks[0])
 
 
+def test_changing_the_widths_of_a_table_leaves_the_hash_of_the_text_alone() -> None:
+    """구분 줄은 표의 모양이다(S28) — 열 사이를 끌었다고 확인한 초안 · 번역 확인 결과 · 들여오기 확인 목록이 "글이 바뀌었다"가 되지 않고, 두 언어의 폭은 달라도 된다."""
+    table = "{#b-t001}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n"
+    fitted, typed = make_side("ko", table), make_side("ko", table.replace("|---|---|", "| :--------- | ---- |"))
+    edited = make_side("ko", table.replace("| 2 |", "| 3 |"))
+
+    assert fitted.blocks["b-t001"].text_hash == typed.blocks["b-t001"].text_hash != edited.blocks["b-t001"].text_hash
+    assert hash_block(fitted.parsed, fitted.parsed.blocks[0]) == hash_block(typed.parsed, typed.parsed.blocks[0]) != hash_block(edited.parsed, edited.parsed.blocks[0])
+    assert check_bodies(table, "{#b-t001}\n| A | B |\n| -------- | ---- |\n| 1 | 2 |\n") == []
+
+
 def test_pair_missing_fix_brings_the_heading_without_its_number() -> None:
     ko, en = make_side("ko", "# 준비 {#b-h002}\n"), make_side("en", "# Instruction {#b-h001 .no-number .ai-draft}\n\n# Preparation {#b-h002}\n")
 
