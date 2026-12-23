@@ -1,5 +1,5 @@
 // 흐름도 그림 칸 — 서버가 준 상자 자리 · 선 · 글 줄을 그대로 그린다. 끌기 · 변에서 끌어 잇기 · 확대만 React Flow에 맡기고, 자동 선 · 화살표 키 옮기기 · 지우기 글쇠는 끈다(글쇠는 여기서 받아 칸 단위로).
-// 고치는 일은 그림 위에서 다 된다(설계 S15): 변의 +는 누르면 새 상자, 끌면 잇기 · 빈 곳에 놓으면 거기 새 상자 · 두 번 누르면 그 자리에서 글 쓰기 · 고른 상자 위의 도구 · 고른 화살표의 답과 양 끝 끌기.
+// 고치는 일은 그림 위에서 다 된다(설계 S15): 변의 +는 누르면 새 상자, 끌면 잇기 · 빈 곳에 놓으면 거기 새 상자 · 두 번 누르면 그 자리에서 글 쓰기 · 고른 상자 곁의 도구 · 고른 화살표의 답과 양 끝 끌기.
 // React Flow를 들이는 파일은 여기 하나다 — 창을 열 때만 받고(flow-dialog의 next/dynamic), 막히면 이 파일만 바꾼다.
 "use client";
 
@@ -14,8 +14,10 @@ import {
   Position,
   ReactFlow,
   useConnection,
+  useNodes,
   useReactFlow,
   useViewport,
+  useViewportStore,
   ViewportPortal,
   type FinalConnectionState,
   type Node,
@@ -29,7 +31,7 @@ import { Icon } from "@/components/ui/icons";
 
 import type { FlowDrawing, FlowDrawnBox, FlowGraph, FlowKind, FlowPoint } from "@/lib/api-flowchart";
 import type { Issue } from "@/lib/api-preview";
-import { buildStraightArrow, computeStartView, findArrowMiddle, findCenter, findDropSpot, hasPoint, MAX_ZOOM, measureDropMark, MIN_ZOOM, START_ZOOM } from "@/lib/flow-geometry";
+import { buildStraightArrow, computeStartView, findArrowMiddle, findCenter, findDropSpot, findToolsSide, hasPoint, MAX_ZOOM, measureDropMark, MIN_ZOOM, START_ZOOM, TOOLS_OFFSET } from "@/lib/flow-geometry";
 import { FLOW_KINDS, matchDrawnArrow, MAX_FLOW_TEXT_LENGTH, type DrawnFlow, type DropSpot, type FlowSide, type StepDirection } from "@/lib/flow-model";
 import { useT } from "@/lib/i18n";
 import { useFlowReveal } from "@/lib/use-flow-reveal";
@@ -43,8 +45,6 @@ const HIT_WIDTH = 12; // pt — 가는 선을 누를 수 있는 폭
 const HANDLE_SIZE = 14; // pt — 변의 + 단추(size-3.5)
 const HANDLE_GAP = 13; // pt — 상자의 변에서 + 가운데까지. 줄이면 상자를 옮기려다 선을 끌고, 늘리면 옆 상자에 닿는다
 const END_RADIUS = 4; // pt — 고른 화살표 끝의 손잡이
-const TOOLS_OFFSET = 34; // px — 상자와 그 위 도구 사이(위쪽 +가 그 틈에 있다)
-const TOOLS_ROOM = 92; // px — 상자 위에 이만큼 없으면 도구를 아래에
 const DRAG_THRESHOLD = 4; // px — 이보다 덜 움직이면 누름이다
 const CONNECT_RADIUS = 14; // pt — 변의 점에 붙는 거리. 상자 안 어디에 놓아도 이어지므로 작게
 const NO_EDGES: never[] = []; // 선은 React Flow의 것이 아니라 서버가 준 꺾은선으로 그린다
@@ -56,6 +56,8 @@ const SIDES = [
   { side: "bottom", position: Position.Bottom, at: [0.5, 1], out: [0, 1] },
   { side: "left", position: Position.Left, at: [0, 0.5], out: [-1, 0] },
 ] as const;
+
+const SIDE_POSITION: Readonly<Record<FlowSide, Position>> = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
 
 const STEP_KEYS: Readonly<Record<string, StepDirection | undefined>> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 
@@ -299,13 +301,17 @@ function BoxWriter({ box, fontSize, text }: { box: FlowDrawnBox; fontSize: numbe
   );
 }
 
-/** 고른 상자 위의 도구 — 종류 셋 · 글 쓰기 · 지우기. 위에 자리가 없으면 아래에 뜬다 */
+/** 고른 상자 곁의 도구 — 종류 셋 · 글 쓰기 · 지우기. 다른 상자를 덮지 않는 쪽에 뜬다(findToolsSide) */
 function BoxTools({ box, actions }: { box: FlowDrawnBox; actions: NodeActions }) {
   const t = useT();
-  const { y, zoom } = useViewport();
-  const isAbove = box.y * zoom + y > TOOLS_ROOM;
+  const view = useViewport();
+  const [width, height] = [useViewportStore((pane) => pane.width), useViewportStore((pane) => pane.height)];
+  const rects = new Map(useNodes<BoxNode>().map(({ id, position, data }) => [id, { ...position, w: data.box.w, h: data.box.h }])); // 끄는 동안의 자리까지
+  const mine = rects.get(box.id) ?? box;
+  rects.delete(box.id);
+  const side = findToolsSide(mine, [...rects.values()], view, { width, height });
   return (
-    <NodeToolbar isVisible position={isAbove ? Position.Top : Position.Bottom} offset={TOOLS_OFFSET}>
+    <NodeToolbar isVisible position={SIDE_POSITION[side]} offset={TOOLS_OFFSET}>
       <div data-testid="flow-box-tools" role="group" aria-label={t("flow.box-tools")} className="nodrag nopan flex items-center gap-0.5 rounded-md border border-line-2 bg-surface p-1 shadow-md">
         {FLOW_KINDS.map((kind) => (
           <button key={kind} type="button" data-testid={`flow-tool-${kind}`} title={t(`flow.kind.${kind}`)} aria-label={t(`flow.kind.${kind}`)} aria-pressed={box.kind === kind} onClick={() => actions.onChangeKind(box.id, kind)} className={TOOL_CLASS}>
