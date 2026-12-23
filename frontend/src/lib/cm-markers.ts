@@ -43,6 +43,8 @@ const markerPlugin = ViewPlugin.fromClass(
 const markerTheme = EditorView.baseTheme({
   ".cm-block-marker": { color: "var(--ink-4)", fontSize: "0.85em" },
   ".cm-block-marker-draft": { color: "var(--warn-ink)" }, // 확인하지 않은 AI 초안 — 표시가 든 표지는 경고 색(D73)
+  // 글 끝에 커서를 두면 바로 뒤 표지의 { }가 짝 괄호로 칠해진다 — 사람이 친 괄호가 아니다
+  "&.cm-focused .cm-block-marker .cm-matchingBracket, &.cm-focused .cm-matchingBracket:has(.cm-block-marker)": { backgroundColor: "transparent" },
 });
 
 interface TypedPlace {

@@ -311,6 +311,7 @@ function FlowSurface({
       aria-label={t("flow.canvas")}
       ariaLabelConfig={ariaLabelConfig}
       forceColorMode="light"
+      proOptions={{ hideAttribution: true }} // 구석의 "React Flow" — 사내 도구에서는 숨긴다(MIT 라이선스가 막지 않는다. BPM과 같게, 사용자 요청 2026-12-23)
       // 고르기 · 옮기기 · 지우기의 글쇠는 이 창의 것 — React Flow의 것은 모두 끈다
       disableKeyboardA11y
       elementsSelectable={false}

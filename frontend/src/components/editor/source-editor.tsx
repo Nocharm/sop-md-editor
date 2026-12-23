@@ -17,6 +17,7 @@ import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { RoundChip } from "@/components/review/round-chip";
 import { RoundDialog } from "@/components/review/round-dialog";
 import { Button } from "@/components/ui/button";
+import { StateMark } from "@/components/ui/state-mark";
 import { ApiError, describeApiError } from "@/lib/api";
 import { addSource, type DocLang, type RevisionDetail, type SourceView } from "@/lib/api-documents";
 import { getPairLine } from "@/lib/api-pairs";
@@ -27,13 +28,14 @@ import type { RoundView, ThreadView } from "@/lib/api-review";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
+import { frontMatterExtension } from "@/lib/cm-front-matter";
 import { blockMarkerExtension } from "@/lib/cm-markers";
 import { pasteExtension, type PasteNote } from "@/lib/cm-paste";
 import { readMarkedThreads, reviewMarksExtension } from "@/lib/cm-review-marks";
 import { dispatchInsertion, INSERT_EVENT, slashMenuExtension } from "@/lib/cm-slash-menu";
 import { describeCheck } from "@/lib/check-model";
 import type { PickedFile } from "@/lib/picked-file";
-import { formatMessage, useT, type Translate } from "@/lib/i18n";
+import { formatMessage, useLang, useT, type Translate } from "@/lib/i18n";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
 import { fitTop, pickOtherLang } from "@/lib/lang-switch-model";
@@ -42,7 +44,7 @@ import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
 import { useAutosave } from "@/lib/use-autosave";
 import { useBlockOpening, type BlockTarget, type FlowTarget, type OpenNote } from "@/lib/use-block-opening";
-import { useCodeMirror } from "@/lib/use-codemirror";
+import { useCodeMirror, useFrontMatterLabels } from "@/lib/use-codemirror";
 import { useEditorReview } from "@/lib/use-editor-review";
 import { useKeptFlows } from "@/lib/use-kept-flows";
 import { useKeptText } from "@/lib/use-kept-text";
@@ -88,7 +90,7 @@ const RENUMBER_EVENT = "check.renumber";
 const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon"]); // 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
-  return [editorSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), EDITOR_THEME, ...extra];
+  return [editorSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -110,6 +112,8 @@ function CodeMirrorPane({ initial, initialSelection, initialTop, readOnly, viewR
   const { ref, view } = useCodeMirror({ initial, initialSelection, initialTop, readOnly, extensions, onDocChange: ignoreDocChange });
   // 만든 편집기를 부모의 자동 저장에 넘긴다 — 읽기 전용은 자동 저장의 답에 따라 부모가 정해 다시 내려 준다
   useImperativeHandle<EditorView | null, EditorView | null>(viewRef, () => view, [view]);
+  const [uiLang] = useLang();
+  useFrontMatterLabels(view, uiLang);
   return (
     <div
       ref={ref}
@@ -744,7 +748,7 @@ export function SourceEditor({
         />
       ) : null}
       <div
-        className={`mb-10 grid min-h-[16rem] flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isSideShown ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
+        className={`relative mb-10 grid min-h-[16rem] flex-1 auto-rows-[minmax(0,1fr)] gap-4 ${isSideShown ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
       >
         <div className="flex min-h-0 min-w-0 flex-col gap-2">
           {/* 오른쪽 칸 머리와 같은 높이 — 두 칸의 위 끝이 나란해야 굴림 맞춘 줄이 나란히 선다 */}
@@ -777,6 +781,7 @@ export function SourceEditor({
           onOpenFlowchart={isLocked || !view ? null : (line) => opening.openFlowchartAt(view, line)}
           onEditRound={() => setRoundDialog({ round: review.round })}
         />
+        {isReadOnly ? <StateMark state={revisionState} /> : null}
       </div>
       {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
       {isReimporting && revision.reimport ? <ReimportModal revisionId={revisionId} mode={revision.reimport} onClose={() => setIsReimporting(false)} /> : null}

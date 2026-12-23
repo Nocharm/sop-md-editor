@@ -4,6 +4,7 @@
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FilePicker } from "@/components/ui/file-picker";
 import { Modal } from "@/components/ui/modal";
 import { describeApiError } from "@/lib/api";
 import { createAsset } from "@/lib/api-media";
@@ -48,10 +49,7 @@ export function ImageDialog({ documentId, onInsert, onClose }: ImageDialogProps)
   return (
     <Modal title={t("image-dialog.title")} onClose={onClose} testId="image-dialog">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3 text-sm">
-        <label className="flex flex-col gap-1">
-          {t("image-dialog.file")}
-          <input data-testid="image-dialog-file" type="file" accept={IMAGE_FILE_TYPES} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-        </label>
+        <FilePicker label={t("image-dialog.file")} accept={IMAGE_FILE_TYPES} file={file} testId="image-dialog-file" onPick={setFile} />
         <label className="flex flex-col gap-1">
           {t("image-dialog.caption")}
           <input data-testid="image-dialog-caption" value={caption} onChange={(event) => setCaption(event.target.value)} className="h-8 rounded-md border border-line-2 px-2" />

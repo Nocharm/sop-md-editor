@@ -3,6 +3,9 @@ import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useRef, useState, type RefCallback } from "react";
 
+import { refreshFrontMatter } from "./cm-front-matter";
+import type { Lang } from "./i18n-messages";
+
 export interface UseCodeMirrorOptions {
   initial: string; // 만들 때 한 번만 읽는다 — 다른 글로 다시 열려면 부르는 쪽이 key로 새로 마운트한다
   readOnly: boolean;
@@ -64,4 +67,11 @@ export function useCodeMirror({ initial, readOnly, extensions, initialSelection,
   }, [view, readOnly, readOnlySlot]);
 
   return { ref, view };
+}
+
+/** 화면 언어가 바뀌면 문서 머리의 칸 이름을 다시 그리게 한다 — 편집기 확장은 만들 때 한 번 짜인다 */
+export function useFrontMatterLabels(view: EditorView | null, lang: Lang): void {
+  useEffect(() => {
+    view?.dispatch({ effects: refreshFrontMatter.of(null) });
+  }, [view, lang]);
 }

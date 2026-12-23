@@ -25,6 +25,7 @@ paths:
 
 - `src/lib/use-codemirror.ts` — `useCodeMirror`(ref 콜백이 편집기를 만들고 없앤다, `initial` · `extensions`는 만들 때 한 번 — 다른 글은 부르는 쪽이 key로 새로 마운트, `readOnly`는 Compartment로 바꾼다, `initialSelection`이 있으면 그 줄을 가운데에 · `initialTop`도 있으면 `scrollIntoView(head, { y: "start", yMargin: initialTop })`).
 - `cm-markers.ts` — `blockMarkerExtension`(표지 `{#b-…}` 흐리게 + 원자 범위 — 초안 표시가 든 표지 `{#b-… .ai-draft}`는 한 덩어리 · 경고 색(`cm-block-marker-draft`)).
+- `cm-front-matter.ts` — `frontMatterExtension`(문서 머리: 마크다운 강조가 이 덩이를 밑줄 제목으로 읽는 것을 걷고, 칸 이름 `doc_no:`를 화면 말로 그린다 — 글은 그대로이고 이름은 원자 범위라 그 앞에 치거나 통째로 지울 수 없다. 화면 언어가 바뀌면 `useFrontMatterLabels`가 다시 그리게 한다).
 - **사람의 고침(치기 · 지우기 · 붙이기 · 끌어 놓기)은 표지가 제 글 곁에 남게 transactionFilter가 자리를 옮긴다** — 표지가 떨어지면 두 언어의 짝 · 의견의 닻이 끊기고 초안 표시(D73)를 잃는다. 되돌리기 · 서버 고침 · 확인은 그대로 둔다. 글 끝의 Enter는 표지 뒤로, 표지 뒤의 Backspace는 글을, 표 · 울타리 위 표지 줄에 친 글은 그 위로. 초안 표지는 제 글이 남아 있으면 지워지지 않고(울타리 안의 표지 모양 글은 코드라 지워진다), 초안의 글만 잘라내면 클립보드에 표지를 함께 싣는다(저장을 지나 다른 곳에 붙여도 표시가 남게), 붙인 글의 표지가 이미 원문에 있으면 붙이는 그 자리에서 새 id를 준다(원래 블록이 짝을 지키고 되돌리면 남는 것이 없다). IME는 옮길 수 없어 조합 전 keydown에서 커서 · 고른 범위를 옮긴다. 어디로 옮기는지는 `marker-model.ts`(순수 — `placeChange` · `listKept` · `stepBackspace` · `stepDelete` · `planCut` · `renewCopiedIds`). 보기 · 입력 도움일 뿐 판정 아님 — 떨어진 표시를 다시 다는 마지막 문은 backend `draft_marks.py`이고, 글쇠가 만드는 글과 저장의 답은 두 쪽 시험이 `backend/tests/documents/draft_edits.json`을 같이 본다(`cm-markers-draft.test.ts`).
 
 ## 자동 저장
