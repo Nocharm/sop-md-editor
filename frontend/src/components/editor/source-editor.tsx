@@ -330,6 +330,12 @@ export function SourceEditor({
     onReload();
   }
 
+  // 되돌린 글이 앞 Word의 것이면 판의 들여오기(확인 목록 · 원래 Word · 확정)도 그것으로 돌아간다 — 판도 다시 읽는다
+  function handleRestored() {
+    reopenSource();
+    if (imported) onRevisionChanged();
+  }
+
   function handleSaved(savedText: string) {
     keptText.handleSaved(savedText);
     onSaved?.(savedText);
@@ -731,7 +737,7 @@ export function SourceEditor({
           lang={source.lang}
           canRestore={source.can_write}
           prepareRestore={prepareRestore}
-          onRestored={reopenSource}
+          onRestored={handleRestored}
           refreshKey={`${revisionState}-${source.version}`}
         />
       ) : null}

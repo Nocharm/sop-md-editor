@@ -23,7 +23,7 @@ from app.documents.service import SourceMeta, add_snapshot, load_document, load_
 from app.errors import raise_rule
 from app.imports.access import ReimportMode, ReimportRefusal, find_reimport_mode, find_reimport_refusal
 from app.imports.compose import REDRAWN_KINDS, Composed, Draft, Picture, ReportLine, rank_blocks, sort_report
-from app.imports.current import check_seen_versions, load_current_import, load_situation, supersede_imports
+from app.imports.current import check_seen_versions, load_current_import, load_situation, lock_imports, supersede_imports
 from app.imports.inherit import ASSET_NAME_RE, Inherited, inherit_ids, keep_head, rename_blocks, rename_marks
 from app.imports.models import WordImport, WordImportImage
 from app.imports.report import locate_report
@@ -197,6 +197,7 @@ async def apply_import(
     if row.revision_id is None:  # 새 문서를 만들 읽기다 — 만들기(document)만 한다
         raise_rule(409, "import_not_allowed_now")
     revision = await lock_revision(session, row.revision_id)
+    await lock_imports(session, revision.id)
     row = await lock_draft_row(session, import_id, actor)
     if row.layout != layout:
         raise_rule(409, "import_changed")
@@ -220,7 +221,7 @@ async def apply_import(
     if mode == "next":
         revision = await add_next_revision(session, document_id=target.document.id, actor=actor)
     at = now()
-    await _write_sources(session, revision, outcome, mode=mode, actor=actor, at=at)
+    written = await _write_sources(session, revision, outcome, mode=mode, actor=actor, at=at)
     used = {asset_id for final in outcome.finals.values() for asset_id in final.asset_ids}
     await add_assets(session, row, draft, names, icon_names, used, target.document.id, actor, existing=target.asset_files.keys())
     await add_icons(session, row, composed, {key for final in outcome.finals.values() for key in final.icon_keys}, actor)
@@ -230,30 +231,33 @@ async def apply_import(
     row.marks = rename_marks(row.marks, outcome.inherited)
     row.revision_id, row.applied_at, row.sources, row.images, row.icons, row.choices = revision.id, at, None, [], [], {}
     await session.execute(delete(WordImportImage).where(WordImportImage.import_id == row.id))
-    payload = {"import_id": row.id, "layout": row.layout, "langs": sorted(outcome.finals), "kept_langs": sorted(outcome.kept), "mode": mode}
+    # versions — 언어마다 이 Word의 글이 시작된 version. 저장 기록으로 되돌릴 때 그 글이 어느 Word의 것인지 이것으로 안다(current.find_text_import)
+    payload = {"import_id": row.id, "layout": row.layout, "langs": sorted(outcome.finals), "kept_langs": sorted(outcome.kept), "mode": mode, "versions": written}
     await record_event(session, revision.id, "import", actor, payload)
     await session.commit()
     return target.document.id, revision.id
 
 
-async def _write_sources(session: AsyncSession, revision: Revision, outcome: Outcome, *, mode: ReimportMode, actor: str, at: datetime) -> None:
-    """원문마다 저장과 같은 길(write_source — 표지 확인 · 초안 표시 · 조건부 UPDATE · 목록 사본)로 바꾸고, 앞 글은 먼저 기록 import로. 새 판이면 앞 글은 앞 판이 갖고 있다.
+async def _write_sources(session: AsyncSession, revision: Revision, outcome: Outcome, *, mode: ReimportMode, actor: str, at: datetime) -> dict[str, int]:
+    """원문마다 저장과 같은 길(write_source — 표지 확인 · 조건부 UPDATE · 목록 사본)로 바꾸고 언어마다 새 version을 돌려준다. 앞 글은 먼저 기록 import로 — 새 판이면 앞 판이 갖고 있다.
     처음 생기는 언어는 원문을 더한다 — 작성자는 더한 사람(둘째 언어 더하기와 같다)."""
     query = select(RevisionSource).where(RevisionSource.revision_id == revision.id).with_for_update().execution_options(populate_existing=True)
     rows = {source.lang: source for source in await session.scalars(query)}
-    for lang, final in outcome.finals.items():
+    versions: dict[str, int] = {}
+    for lang, final in sorted(outcome.finals.items()):
         source = rows.get(lang)
         if source is None:
             source = RevisionSource(revision_id=revision.id, lang=lang, source=final.text, version=1, author_login=actor, updated_by=actor, updated_at=at)
             session.add(source)
             await session.flush()
             add_snapshot(session, source, reason="created", actor=actor, at=at)
+            versions[lang] = source.version
             continue
         if mode == "replace":
             add_snapshot(session, source, reason="import", actor=actor, at=at)
-        await write_source(
-            session, revision=revision, source=source, actor=actor, text=final.text, base_version=source.version, at=at, keeps_autosave=True
-        )
+        saved = await write_source(session, revision=revision, source=source, actor=actor, text=final.text, base_version=source.version, at=at, is_other_text=True)
+        versions[lang] = saved.version
+    return versions
 
 
 async def _name_assets(session: AsyncSession, import_id: int, draft: Draft, target: Target) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:

@@ -144,8 +144,8 @@ async def unfreeze_revision(session: AsyncSession, *, revision_id: int, actor: s
 
 
 async def publish_revision(session: AsyncSession, *, revision_id: int, actor: str, approved_on: date, effective_on: date) -> Revision:
-    """발행 표시 — 앱은 승인 시스템과 이어지지 않아 작성자가 승인일 · 시행일을 적는다(설계 §6.1). 보관본은 그대로 발행본이 되고, 이 판이 Word에서 왔으면
-    원래 Word를 같은 트랜잭션에서 지운다(D67 — 현행본은 EQUIS에 있다)."""
+    """발행 표시 — 앱은 승인 시스템과 이어지지 않아 작성자가 승인일 · 시행일을 적는다(설계 §6.1). 보관본은 그대로 발행본이 되고, 이 문서에
+    넣은 원래 Word를 모두 같은 트랜잭션에서 지운다(D67 — 현행본은 EQUIS에 있다. 다시 들여와 갈음된 것도 여기까지만 둔다)."""
     revision = await lock_revision(session, revision_id)
     if revision.state != "frozen":
         raise_rule(409, "not_frozen")
@@ -156,7 +156,7 @@ async def publish_revision(session: AsyncSession, *, revision_id: int, actor: st
     revision.approved_on, revision.effective_on = approved_on, effective_on
     payload = {"approved_on": approved_on.isoformat(), "effective_on": effective_on.isoformat()}
     await record_event(session, revision.id, "publish", actor, payload)
-    await delete_word_files(session, revision.id)
+    await delete_word_files(session, revision.document_id)
     await session.commit()
     return revision
 

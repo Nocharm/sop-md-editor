@@ -1161,6 +1161,8 @@ const EN: Record<string, string> = {
   "freeze-blocked.open-check": "Open what to check",
   "history.event.import.replace": "replaced the text of this draft",
   "history.event.import.next": "into this new revision",
+  "history.event.restore.import": "to the text of an earlier Word file — compare it again",
+  "history.event.restore.before-import": "to the text before the Word file — compare it again",
   "imports.error.not-loaded": "The import could not be read: {reason}",
 };
 
@@ -2322,6 +2324,8 @@ const KO: Record<string, string> = {
   "freeze-blocked.open-check": "확인 목록 열기",
   "history.event.import.replace": "초안의 글을 바꿈",
   "history.event.import.next": "이 새 판으로",
+  "history.event.restore.import": "앞 Word의 글로 — 다시 대조해야 함",
+  "history.event.restore.before-import": "Word를 들여오기 전의 글로 — 다시 대조해야 함",
   "imports.error.not-loaded": "들여오기를 읽지 못했습니다: {reason}",
 };
 

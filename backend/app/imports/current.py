@@ -3,13 +3,14 @@
 documents.lifecycle이 부르므로 lifecycle을 들이지 않는다(순환 import).
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.documents.models import Revision, RevisionSource
+from app.documents.models import Revision, RevisionEvent, RevisionSource
 from app.errors import raise_rule
 from app.imports.access import ImportSituation
 from app.imports.models import IS_CURRENT, WordImport, WordImportImage
@@ -52,11 +53,57 @@ async def load_situation(session: AsyncSession, revision: Revision, current: Wor
     )
 
 
+async def lock_imports(session: AsyncSession, revision_id: int) -> None:
+    """그 판에 넣은 들여오기를 모두 잠근다 — 잠그는 차례는 늘 판 → 들여오기 → 원문이다. 판을 잠근 뒤에 부른다."""
+    query = select(WordImport.id).where(WordImport.revision_id == revision_id, WordImport.applied_at.is_not(None)).order_by(WordImport.id)
+    await session.execute(query.with_for_update())
+
+
 async def supersede_imports(session: AsyncSession, revision_id: int, at: datetime) -> None:
-    """그 판의 지금 들여오기를 갈음된 것으로 — 새 읽기를 넣기 바로 앞에 부른다(지금 것은 판마다 하나다). 앞 Word는 더 견줄 것이 아니라 바이트를 바로 지운다 —
-    대외비를 발행까지 두지 않는다. 이름 · 해시 · 보고는 남는다. commit은 부르는 쪽."""
-    query = update(WordImport).where(WordImport.revision_id == revision_id, IS_CURRENT).values(superseded_at=at, data=None)
+    """그 판의 지금 들여오기를 갈음된 것으로 — 다른 것을 지금 것으로 하기 바로 앞에 부른다(지금 것은 판마다 하나다). 원래 Word는 그대로 둔다: 저장 기록으로 되돌리면 다시 견줄 것이라
+    발행할 때 함께 지운다(D67). commit은 부르는 쪽."""
+    query = update(WordImport).where(WordImport.revision_id == revision_id, IS_CURRENT).values(superseded_at=at)
     await session.execute(query.execution_options(synchronize_session=False))
+
+
+def find_text_import(payloads: Iterable[Mapping[str, Any]], lang: str, version: int) -> int | None:
+    """그 언어의 그 version의 글이 온 들여오기 — 글을 통째로 바꾼 사건(import, 다른 Word의 글로 되돌린 restore)을 일어난 차례로 받는다. 사건마다 `versions`에 그때 쓴 언어의
+    version이 있고(새 문서로 들여온 것은 모두 1), 그 뒤 사람이 고친 글은 그 Word의 글로 친다. 들여오기 전의 글이나 사람이 더한 언어면 None.
+
+    시각이 아니라 version으로 찾는다: 들여오기 앞뒤의 글은 같은 시각에 적히고, 되돌리기로 다시 적용한 것은 넣은 때가 바뀌며, 이번 Word에 없어 그대로 둔 언어의 글은 그
+    전 Word의 것이다."""
+    found: int | None = None
+    for payload in payloads:
+        versions = payload.get("versions") or dict.fromkeys(payload.get("langs", ()), 1)
+        if lang in versions and versions[lang] <= version:
+            found = payload.get("import_id")
+    return found
+
+
+async def follow_restored_text(session: AsyncSession, revision_id: int, *, lang: str, replaced: int, restored: int, at: datetime) -> dict[str, Any]:
+    """저장 기록으로 되돌리면 지금 들여오기도 그 글의 것으로 — 되돌린 글이 지금 글과 다른 Word에서 왔으면 그 Word를 다시 적용한 것으로 하고(보고 · 원래 Word가 그것이 된다), 들여오기 전의
+    글이면 지금 것의 확정만 푼다. 어느 쪽이든 대조한 적 없는 글이라 확정 전이다(D66). 같은 Word의 글끼리면 사람이 고친 것과 같아 아무것도 바꾸지 않는다.
+
+    replaced · restored는 그 언어의 지금 글과 기록의 version. 판과 들여오기를 잠근 뒤, 원문을 쓰기 전에 부른다. 사건 restore에 함께 적을 것을 돌려준다 — 다음 되돌리기가 이것을 읽는다."""
+    current = await load_current_import(session, revision_id)
+    if current is None:
+        return {}
+    query = select(RevisionEvent.payload).where(RevisionEvent.revision_id == revision_id, RevisionEvent.kind.in_(("import", "restore"))).order_by(RevisionEvent.id)
+    payloads = (await session.scalars(query)).all()
+    source_id = find_text_import(payloads, lang, restored)
+    if source_id == find_text_import(payloads, lang, replaced):
+        return {}
+    unchecked = {"state": "created", "confirmed_by": None, "confirmed_at": None}
+    if source_id is None or source_id == current.id:
+        await _update_import(session, current.id, unchecked)
+    else:
+        await supersede_imports(session, revision_id, at)
+        await _update_import(session, source_id, {**unchecked, "applied_at": at, "superseded_at": None})
+    return {"import_id": source_id, "versions": {lang: replaced + 1}}
+
+
+async def _update_import(session: AsyncSession, import_id: int, values: Mapping[str, Any]) -> None:
+    await session.execute(update(WordImport).where(WordImport.id == import_id).values(**values).execution_options(synchronize_session=False))
 
 
 async def check_seen_versions(session: AsyncSession, revision_id: int, versions: Mapping[str, int]) -> None:
@@ -69,10 +116,10 @@ async def check_seen_versions(session: AsyncSession, revision_id: int, versions:
         raise_rule(409, "version_conflict", current_version=current.get(moved_on, 0), lang=moved_on)
 
 
-async def delete_word_files(session: AsyncSession, revision_id: int) -> None:
-    """그 판에 이어진 원래 Word의 바이트와 남은 그림 — 발행할 때(D67). 해시 · 이름 · 보고 · 표지 표는 남는다. 아직 적용하지 않은 읽기는 7일 규칙이
+async def delete_word_files(session: AsyncSession, document_id: int) -> None:
+    """그 문서에 넣은 원래 Word 모두의 바이트와 남은 그림 — 발행할 때(D67), 갈음된 것까지. 해시 · 이름 · 보고 · 표지 표는 남는다. 아직 적용하지 않은 읽기는 7일 규칙이
     지운다(cleanup). commit은 부르는 쪽(발행과 한 트랜잭션)."""
-    mine = (WordImport.revision_id == revision_id, WordImport.state != "read")
+    mine = (WordImport.revision_id.in_(select(Revision.id).where(Revision.document_id == document_id)), WordImport.applied_at.is_not(None))
     without_sync = {"synchronize_session": False}  # 이 세션이 쥔 행을 다시 맞출 것이 없다 — 바이트는 물을 때만 읽는 칸이라 파이썬에서 조건을 볼 수도 없다
     await session.execute(delete(WordImportImage).where(WordImportImage.import_id.in_(select(WordImport.id).where(*mine))).execution_options(**without_sync))
     await session.execute(update(WordImport).where(*mine, WordImport.data.is_not(None)).values(data=None).execution_options(**without_sync))

@@ -22,11 +22,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.dialect import ICON_KEY_PATTERN, ParsedDocument, apply_edits, build_doc_tree, ensure_block_ids, parse_document, set_front_matter_value
 from app.documents.models import Document, Lang, Revision
-from app.documents.service import add_document, load_new_document_refs, load_revision, lock_revision, record_event
+from app.documents.service import add_document, load_new_document_refs, lock_revision, record_event
 from app.errors import raise_rule
 from app.imports.access import list_import_actions
 from app.imports.compose import Composed, Draft, Picture, compose_import
-from app.imports.current import check_seen_versions, load_current_import, load_situation
+from app.imports.current import check_seen_versions, load_current_import, load_situation, lock_imports
 from app.imports.models import WordImport, WordImportImage
 from app.imports.reading import CheckedImage, check_images, read_word, take_turn
 from app.imports.report import locate_report
@@ -438,12 +438,15 @@ async def read_file(session: AsyncSession, *, import_id: int, login_id: str) -> 
 
 
 async def delete_file(session: AsyncSession, *, import_id: int, login_id: str) -> None:
-    """들여와 만든 판의 원래 Word를 먼저 지운다 — 해시 · 이름 · 보고는 남는다. 이미 지웠으면 할 일이 없다. 만들기 전의 것은 통째로 버린다(delete_import)."""
+    """그 판에 넣은 원래 Word를 발행 전에 지운다 — 다시 들여와 갈음된 것까지 모두(하나라도 남으면 되돌렸을 때 다시 보인다). 해시 · 이름 · 보고는 남아 대조는 끝낼 수 있다. 이미
+    지웠으면 할 일이 없다. 만들기 전의 것은 통째로 버린다(delete_import)."""
     row = await load_import(session, import_id, login_id)
     if row.state == "read" or row.revision_id is None:
         raise_rule(403, "not_allowed")
-    situation = replace(await load_situation(session, await load_revision(session, row.revision_id), row), has_file=True)
+    revision = await lock_revision(session, row.revision_id)
+    situation = replace(await load_situation(session, revision, row), has_file=True)
     if "delete_file" not in list_import_actions(situation, login_id=login_id, sysadmin=is_sysadmin(login_id)):
         raise_rule(403, "not_allowed")
-    await session.execute(update(WordImport).where(WordImport.id == import_id).values(data=None))
+    await lock_imports(session, revision.id)
+    await session.execute(update(WordImport).where(WordImport.revision_id == revision.id, WordImport.applied_at.is_not(None)).values(data=None))
     await session.commit()

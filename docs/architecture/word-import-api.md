@@ -107,7 +107,7 @@ interface HeadChange {
 
 // RevisionOut에 더하는 칸 — 들여온 판이 아니면 null
 interface RevisionImport {
-  import_id: number;                     // 이 판의 지금 들여오기 — 여럿을 다시 들여왔으면 올린 차례가 아니라 마지막에 넣은 것
+  import_id: number;                     // 이 판의 지금 들여오기 — 여럿을 다시 들여왔으면 올린 차례가 아니라 마지막에 넣은 것, 저장 기록으로 되돌렸으면 그 글이 온 것
   is_confirmed: boolean;
   confirmed_by: ReviewPerson | null;     // review-api.md의 그 꼴
   confirmed_at: string | null;
@@ -135,7 +135,7 @@ interface RevisionImport {
 | `GET /api/imports/{id}/view?plain=` | | 보기용 사본 docx(자동 번호를 글로 · 변경 추적 받아들임 · 문단마다 책갈피), `no-store`. `plain=true`면 덜 꾸민 사본(아래) | `import_file_gone` 404 + 읽기의 422 · 503(같은 줄에 선다) |
 | `GET /api/imports/{id}/marks?lang=` | | `{marks: {[block_id]: number}}` — 블록 표지 → 보기용 사본의 문단 번호(책갈피 `p<n>`). 들여온 때의 것이라 그 뒤 새로 생긴 블록은 없고(화면이 바로 앞 블록의 문단을 보인다), 들여오지 않은 언어면 비어 있다. 배치를 바꾸면 새로 읽은 것이고, 만든 뒤 · 파일을 지운 뒤에도 남는다 | |
 | `GET /api/imports/{id}/file` | | 원래 Word, `no-store` | `import_file_gone` 404 |
-| `DELETE /api/imports/{id}/file` | | 204 — 해시 · 이름 · 보고는 남는다 | `not_allowed` 403 |
+| `DELETE /api/imports/{id}/file` | | 204 — 그 판에 넣은 Word 모두(다시 들여와 갈음된 것까지). 해시 · 이름 · 보고 · 표지 표는 남아 대조는 끝낼 수 있다 | `not_allowed` 403 |
 | `POST /api/imports/{id}/confirm` | `{versions: Partial<Record<DocLang, number>>}` — 화면이 본 원문들의 version, 판의 모든 언어 | `RevisionOut` — 원문은 바뀌지 않는다. 남이 먼저 끝냈으면 그대로 | `revision_not_draft` 409 · `import_changed` 409(그 사이 다시 들여왔다) · `version_conflict {current_version, lang}` 409(그 사이 고쳤거나 언어를 더했다 — `lang`은 그 언어, 화면이 그 글을 열어 보게 한다) · `not_allowed` 403(작성자 · 관리자만, 적용하지 않은 읽기) |
 | `POST /api/imports/for-revision/{id}` | multipart `file` | 201 `ImportView` — 그 판에 이어진 읽기(`target`). 만들기 대신 아래 apply | `not_allowed` 403 · `import_not_allowed_now` 409(파일을 읽기 전에) · `revision_not_found` 404 + 읽기의 거절 |
 | `POST /api/imports/{id}/apply` | `{versions: Partial<Record<DocLang, number>>, layout: ImportLayout, mode: "replace" \| "next"}` — 화면이 본 지금 원문들의 version(`target.sources`) · 배치 · 갈래(`target.mode`) | `{document_id, revision_id}` — `replace`면 그 판, `next`면 새로 연 판 초안 | `import_not_allowed_now` 409(때가 지났거나, 새 문서를 만들 읽기) · `not_allowed` 403 · `import_changed` 409(배치를 바꿨거나, 그 사이 발행돼 갈래가 달라졌다) · `version_conflict {current_version, lang}` 409(그 사이 고쳤다) · `import_used` · `import_images_pending` 409 · `import_too_large` 422(`source`) |
@@ -151,13 +151,14 @@ interface RevisionImport {
 - **뺀 아이콘**은 알림 `icon_dropped`(count = 쓰인 수)로 남는다. 아이콘뿐이던 문단은 통째로 빠지고, 빼면 번호가 밀리거나 조항이 사라지는 자리(목록 항목 · 제목)에는 "—"가 남는다.
 - **읽기와 보기용 사본 만들기는 격리 자식 하나에서**(D70) — 동시에 하나, 30초까지 줄을 서고 그 뒤 503 `import_busy`(`detail.code`가 있다 — 답이 끊긴 것과 가른다). 60초를 넘으면 `import_timeout`. 어떤 파일도 backend를 멈추거나 메모리를 다 쓰지 못한다.
 - **`import_not_docx`의 까닭**: `doc`(옛 .doc) · `pdf` · `other`. **`import_protected`**: 암호나 DRM. **`import_unreadable`**: 깨진 파일 · 안전하지 않은 zip · 읽을 수 없는 XML. **`import_empty`**: 글이 없음. **`import_too_large`의 까닭**: `file`(MB) · `content`(풀린 크기 · 요소 수) · `source`(원문 글자 수) — `max`는 그 단위의 수.
-- **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**(바이트)는 그 판이 발행될 때 발행과 한 트랜잭션에서 지운다 — 이름 · 해시 · 보고 · 표지 표는 남는다. 작성자 · 관리자는 먼저 지울 수 있다(`DELETE …/file`).
+- **만들지 않은 들여오기**는 7일 뒤 지운다(파일째). **원래 Word**(바이트)는 그 판이 발행될 때 그 문서에 넣은 것 모두를 발행과 한 트랜잭션에서 지운다(D67) — 다시 들여와 갈음된 것도 그때까지는 둔다: 저장 기록으로 되돌리면 다시 견줄 것이다. 이름 · 해시 · 보고 · 표지 표는 남는다. 작성자 · 관리자는 먼저 지울 수 있다(`DELETE …/file`).
 - **확정 전에는 얼릴 수 없다** — 얼림 검사 `import_not_confirmed`(막음, 판 전체라 첫 원문에 한 번 · 줄 0). 확정은 원문을 바꾸지 않는다. 다음 판 열기로 연 판은 앞 판의 글을 베낀 것이라 확정이 없다.
+- **저장 기록으로 되돌리면 들여오기도 그 글의 것으로** — 되돌린 글이 지금 글과 다른 Word에서 왔으면 그 Word를 다시 적용한 것으로 한다: `imported`(보고 · 원래 Word · 표지 표)가 그것이 되고 확정 전이다. 들여오기 전의 글이면 지금 것의 확정만 풀린다. 같은 Word의 글끼리면 사람이 고친 것과 같아 아무것도 바뀌지 않는다. 사건 `restore`의 payload에 그 들여오기의 id(`payload.import_id`, 들여오기 전의 글이면 null)와 `versions`가 더 온다. 언어마다 따로 되돌리므로 한쪽만 되돌린 동안에도 확정은 풀린 채이고, 다른 언어의 블록 가운데 그 Word에 없던 것은 표지 표에 없다(화면이 바로 앞 블록의 자리를 보인다).
 - **다시 들여오기**(D66, 판정 `app/imports/access.py`) — 확정 전 초안이고 **열린 검토 차수가 없을 때**(원문이 통째로 바뀌면 의견의 닻이 한꺼번에 떨어진다) 그 판 원문의 작성자 · 관리자가, 발행된 마지막 판이면 다음 판 열기와 같이 로그인한 누구나. 그 밖의 때는 `import_not_allowed_now`. 새 문서를 만들 읽기는 apply하지 못하고, 이 읽기는 document를 만들지 못한다.
-  - **글이 같은 블록은 앞 표지를 물려받는다**(판 비교 · 의견의 닻 · 짝이 이어지게) — 글은 화면에 보이는 글에서 조항 번호를 뺀 것이고, 글 없는 그림은 같은 파일일 때만. **두 언어의 글이 모두 그대로인 짝이 먼저다** — "확인한다."처럼 되풀이되는 글은 다른 언어의 글이 가르고, 그래도 모르면 자리로. 앞에서 한 짝이던 두 글을 새로 읽은 것이 갈라 놓았거나 엇갈려 이었으면, 짝 없는 문단이 늘지 않는 한 앞의 짝을 지킨다(사람이 이어 둔 것이다). 확인하지 않은 AI 초안과 글이 같으면 초안 표시도 남는다. 새로 뽑은 표지가 우연히 앞 표지와 같으면 다시 뽑는다.
+  - **글이 같은 블록은 앞 표지를 물려받는다**(판 비교 · 의견의 닻 · 짝이 이어지게) — 글은 화면에 보이는 글에서 조항 번호를 뺀 것이고, 글 없는 그림은 같은 파일일 때만. **두 언어의 글이 모두 그대로인 짝이 먼저다** — "확인한다."처럼 되풀이되는 글은 다른 언어의 글이 가르고, 그래도 모르면 자리로. 앞에서 한 짝이던 두 글을 새로 읽은 것이 갈라 놓았거나 엇갈려 이었으면, 짝 없는 문단이 늘지 않는 한 앞의 짝을 지킨다(사람이 이어 둔 것이다). 확인하지 않은 AI 초안과 글이 같으면 초안 표시도 남고, 글이 비슷하기만 한 사람의 번역에는 달지 않는다. 새로 뽑은 표지가 우연히 앞 표지와 같으면 다시 뽑는다.
   - **문서 머리는 지금 판의 것을 글자 그대로**(사람이 더한 칸까지) — Word의 Rev.로 되돌아가지 않는다. 번호가 다르면 꼭 볼 것 `head_kept_doc_no`(다른 문서의 파일일 수 있다), 제목 · 부서는 알림 `head_kept_title` · `head_kept_dept`. 처음 생기는 언어는 번호 · Rev.를 지금 판에서, 제목 · 부서를 Word에서 가져온다.
   - **이번 Word에 없는 언어의 원문은 지우지 않는다** — 그대로 두고 꼭 볼 것 `lang_kept`를 남긴다. 처음 생기는 언어는 더한 사람이 작성자다.
-  - 문서에 이미 있는 그림(바이트와 폭이 같음)은 그것을 쓴다. 앞 글은 저장 기록 `import`(replace)나 앞 판(next)에 있고, replace면 앞 Word의 바이트는 바로 지운다. 확정은 새 Word로 다시 한다.
+  - 문서에 이미 있는 그림(바이트와 폭이 같음)은 그것을 쓴다. 앞 글은 저장 기록 `import`(replace)나 앞 판(next)에 있고, 들여온 글 그대로도 바로 뒤의 저장에 덮이지 않는 기록으로 남는다. 확정은 새 Word로 다시 한다.
 - **보기용 사본**(D67 — `app/word/view_copy.py`가 부를 때마다 만들고 저장하지 않는다, 화면 `src/lib/original-render.ts`가 docx-preview로 그린다). 두 쪽이 함께 아는 것:
   - 본문의 문단마다 책갈피 `p<n>` 하나(표 칸 · 글상자 · 도형 안까지, 머리말 · 꼬리말 · 각주에는 없다). 자동 번호는 문단 앞의 글이다.
   - 표 스타일 `smde-box`는 글상자, `smde-shape`는 그리지 못하는 도형 · 차트(안의 글과 사진만 — "Word에서 보기"라는 말은 화면이 얹는다). 도형마다 한 줄이고 알 수 있는 바탕색은 칸의 음영이다.

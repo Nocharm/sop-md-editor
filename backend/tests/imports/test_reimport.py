@@ -106,11 +106,12 @@ def test_before_the_check_is_finished_the_same_draft_takes_the_new_word(client: 
     assert list_pair_blocks(client, ids) == []
     event = list_events(client, ids)[0]
     assert (event["kind"], event["payload"]) == (
-        "import", {"import_id": reading["id"], "layout": "sets_ko_en", "langs": ["en", "ko"], "kept_langs": [], "mode": "replace"},
+        "import", {"import_id": reading["id"], "layout": "sets_ko_en", "langs": ["en", "ko"], "kept_langs": [], "mode": "replace", "versions": {"en": 2, "ko": 3}},
     )  # fmt: skip
 
 
-def test_the_new_word_must_be_compared_again_and_the_old_one_is_gone(client: TestClient) -> None:
+def test_the_new_word_must_be_compared_again_and_the_old_one_stays_until_publishing(client: TestClient) -> None:
+    """갈음된 Word도 저장 기록으로 되돌리면 다시 견줄 것이라 남기고, 발행할 때 그 문서의 것을 모두 지운다."""
     view, ids = make_imported(client)
     reading = read_reimport(client, ids, build_next_docx())
     assert apply(client, reading).status_code == 200
@@ -123,7 +124,24 @@ def test_the_new_word_must_be_compared_again_and_the_old_one_is_gone(client: Tes
     assert refuse_code(old_confirm) == (409, {"code": "import_changed"})  # 앞 Word를 보던 화면이 새 글을 대조한 것이 되지 않게
     assert [issue["code"] for issue in blocked.json()["detail"]["issues"]] == ["import_not_confirmed"]
     assert done.status_code == 200 and (imported["import_id"], imported["is_confirmed"], imported["has_file"]) == (reading["id"], True, True)
-    assert (read_file_state(client, view["id"])["size"], read_file_state(client, reading["id"])["size"]) == (None, reading["size"])
+    assert (read_file_state(client, view["id"])["size"], read_file_state(client, reading["id"])["size"]) == (view["size"], reading["size"])
+    assert post_freeze(client, ids.revision_id, "qa.member").status_code == 200
+    assert post_publish(client, ids.revision_id, "qa.member", "2026-12-20", "2026-12-24").status_code == 200
+    assert (read_file_state(client, view["id"])["size"], read_file_state(client, reading["id"])["size"]) == (None, None)
+
+
+def test_removing_the_original_removes_every_file_put_into_the_revision(client: TestClient) -> None:
+    """지금 것만 지우면 갈음된 대외비 파일이 남고, 되돌렸을 때 원래 Word 칸이 다시 나타난다."""
+    view, ids = make_imported(client)
+    reading = read_reimport(client, ids, build_next_docx())
+    assert apply(client, reading).status_code == 200
+
+    assert call(client, "DELETE", f"/{reading['id']}/file").status_code == 204
+
+    assert (read_file_state(client, view["id"])["size"], read_file_state(client, reading["id"])["size"]) == (None, None)
+    imported = get_revision(client, ids)["imported"]
+    assert (imported["has_file"], imported["actions"]) == (False, ["confirm", "reimport"])
+    assert call(client, "GET", f"/{reading['id']}").json()["report"] is not None and confirm(client, reading["id"], read_versions(client, ids)).status_code == 200
 
 
 def test_the_reading_that_was_put_in_last_is_the_one_to_compare(client: TestClient) -> None:
@@ -143,7 +161,6 @@ def test_the_reading_that_was_put_in_last_is_the_one_to_compare(client: TestClie
     assert (imported["import_id"], imported["must_count"], imported["has_file"]) == (first["id"], sum(item["level"] == "must" for item in first["report"]), True)
     kept = call(client, "GET", f"/{first['id']}/file")
     assert kept.status_code == 200 and len(kept.content) == first["size"]
-    assert refuse_code(call(client, "GET", f"/{second['id']}/file")) == (404, {"code": "import_file_gone"})  # 갈음된 Word의 바이트는 남기지 않는다
     assert refuse_code(confirm(client, second["id"], read_versions(client, ids))) == (409, {"code": "import_changed"})
     listed = {row["id"]: row["revision"]["is_imported_draft"] for row in client.get("/api/documents", headers=as_user("qa.member")).json()}
     assert listed[ids.document_id] is True
@@ -348,6 +365,36 @@ def test_an_unconfirmed_ai_draft_that_word_repeats_still_waits_for_a_person(clie
 
     assert f"{sentence} {{#{block_id} .ai-draft}}" in get_source(client, ids, "qa.member", "en")["source"]
     assert ".ai-draft" not in get_source(client, ids, "qa.member", "ko")["source"]
+
+
+def test_a_person_who_translated_what_the_ai_had_drafted_gets_no_draft_mark(client: TestClient) -> None:
+    """Word의 영문은 사람이 옮긴 것이다 — 앞 판의 AI 초안과 비슷하다고 초안 표시를 달면 얼리지 못하고, 사람의 글을 AI의 것이라고 말하게 된다."""
+    view, ids = make_imported(client)
+    en = get_source(client, ids, "qa.member", "en")
+    sentence = "Switch on the power and warm up for 30 minutes."
+    block_id = next(block.id for block in parse_document(en["source"]).blocks if sentence in en["source"].split("\n")[block.line_start])
+    assert put_source(client, ids, "qa.member", en["source"].replace(f"{{#{block_id}}}", f"{{#{block_id} .ai-draft}}"), base=1, lang="en").status_code == 200
+
+    reading = read_reimport(client, ids, build_next_docx(**{"Switch on the power and": "Turn the power on, then"}))
+    shown = call(client, "GET", f"/{reading['id']}/preview?lang=en").json()["html"]
+    assert apply(client, reading).status_code == 200
+
+    assert ".ai-draft" not in get_source(client, ids, "qa.member", "en")["source"] and "data-ai-draft" not in shown  # 본 것이 들어간다
+
+
+def test_what_came_from_word_can_be_gone_back_to_after_the_first_edit(client: TestClient) -> None:
+    """적용 바로 뒤의 저장이 그 기록을 덮지 않는다 — "들여온 그대로"가 남는다. 사람의 저장끼리는 지금처럼 10분 창에 모인다."""
+    view, ids = make_imported(client)
+    assert apply(client, read_reimport(client, ids, build_next_docx())).status_code == 200
+    imported = get_source(client, ids, "qa.member")["source"]
+
+    for text in ("시험실에 있는 모든", "시험실에 둔 모든"):
+        source = get_source(client, ids, "qa.member")
+        assert put_source(client, ids, "qa.member", source["source"].replace("시험실의 모든", text).replace("시험실에 있는 모든", text), base=source["version"]).status_code == 200
+
+    snapshots = list_snapshots(client, ids)
+    assert [(snapshot["reason"], snapshot["version"]) for snapshot in snapshots] == [("autosave", 4), ("autosave", 2), ("import", 1), ("created", 1)]
+    assert client.get(f"/api/snapshots/{snapshots[1]['id']}", headers=as_user("qa.member")).json()["source"] == imported
 
 
 def test_the_translators_text_is_replaced_too_but_stays_theirs(client: TestClient) -> None:

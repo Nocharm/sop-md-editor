@@ -1,4 +1,4 @@
-// 판 사건의 payload를 사람이 읽을 말로 — 차수 번호와 한 일, 어느 언어의 의견인지, 열린 채 남은 의견 수, Word를 다시 들여온 갈래. 모르는 꼴이면 비워 사건 이름만 보인다(서버가 먼저 올라간 때).
+// 판 사건의 payload를 사람이 읽을 말로 — 차수 번호와 한 일, 어느 언어의 의견인지, 열린 채 남은 의견 수, Word를 다시 들여온 갈래, 되돌린 글이 어느 Word의 것인지. 모르는 꼴이면 비워 사건 이름만 보인다(서버가 먼저 올라간 때).
 import type { DocLang } from "./api-documents";
 import type { RevisionEvent } from "./api-revisions";
 import { MESSAGES, type Translate } from "./i18n-messages";
@@ -27,5 +27,7 @@ export function describeEvent({ kind, payload }: RevisionEvent, t: Translate): E
     if (Array.isArray(ids) && ids.length > 0) return { ...NO_DETAIL, text: t("history.event.open-threads", { n: ids.length }) };
   }
   if (kind === "import" && (payload.mode === "replace" || payload.mode === "next")) return { ...NO_DETAIL, text: t(`history.event.import.${payload.mode}`) };
+  // 지금 글과 다른 Word의 글로 되돌렸을 때만 import_id가 있다 — 들여오기 전의 글이면 null
+  if (kind === "restore" && "import_id" in payload) return { ...NO_DETAIL, text: t(payload.import_id === null ? "history.event.restore.before-import" : "history.event.restore.import") };
   return NO_DETAIL;
 }

@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 from fastapi.testclient import TestClient
 
-from tests.documents import DocIds, as_user
+from tests.documents import DocIds, as_user, list_snapshots
 from tests.word import docx_factory as f
 from tests.word.shapes import MEDIA, STYLES, icon, lists, order_nums, para
 
@@ -160,3 +160,14 @@ def apply(client: TestClient, view: Mapping[str, Any], login_id: str = "qa.membe
 
 def confirm(client: TestClient, import_id: int, versions: Mapping[str, int], login_id: str = "qa.member") -> httpx2.Response:
     return call(client, "POST", f"/{import_id}/confirm", login_id, json={"versions": dict(versions)})
+
+
+def restore(client: TestClient, ids: DocIds, snapshot: Mapping[str, Any], lang: str = "ko", login_id: str = "qa.member") -> httpx2.Response:
+    """저장 기록 하나로 되돌린다 — 지금 version을 읽어 함께 보낸다."""
+    body = {"snapshot_id": snapshot["id"], "base_version": read_versions(client, ids)[lang]}
+    return client.post(f"/api/revisions/{ids.revision_id}/sources/{lang}/restore", headers=as_user(login_id), json=body)
+
+
+def find_snapshot(client: TestClient, ids: DocIds, reason: str, lang: str = "ko", *, index: int = 0) -> dict[str, Any]:
+    """그 까닭의 저장 기록 — index 0이 가장 새것."""
+    return [snapshot for snapshot in list_snapshots(client, ids, lang) if snapshot["reason"] == reason][index]

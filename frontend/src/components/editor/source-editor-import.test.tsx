@@ -228,4 +228,19 @@ describe("SourceEditor — a draft that came from Word", () => {
     expect(hasTestId("round-open-menu")).toBe(true);
     expect(hasTestId("reimport-menu")).toBe(false);
   });
+
+  it("reads the revision again after going back to a saved record — the Word file it belongs to may be another one", async () => {
+    const { handlers } = await mountEditor({
+      routes: {
+        "GET /api/revisions/7/sources/ko/snapshots": () => json(200, [{ id: 12, version: 1, reason: "import", saved_by: "qa.jung", saved_at: "2026-12-22T12:00:00+09:00" }]),
+        "GET /api/revisions/7/events": () => json(200, []),
+        "POST /api/revisions/7/sources/ko/restore": () => json(200, { version: 2, id_edits: [], saved_at: "2026-12-22T15:01:00+09:00" }),
+      },
+    });
+    await clickTestId("history-toggle");
+    await clickTestId("history-restore-12");
+    await clickTestId("history-restore-confirm");
+    expect(handlers.onReload).toHaveBeenCalledTimes(1);
+    expect(handlers.onRevisionChanged).toHaveBeenCalledTimes(1);
+  });
 });
