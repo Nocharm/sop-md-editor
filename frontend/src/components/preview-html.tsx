@@ -3,11 +3,13 @@
 
 import { useMemo } from "react";
 
-import { sanitizePreviewHtml } from "@/lib/preview-html";
+import { useT } from "@/lib/i18n";
+import { nameDocumentFields, sanitizePreviewHtml } from "@/lib/preview-html";
 
 export function PreviewHtml({ html }: { html: string }) {
+  const t = useT();
   // 객체째 고정한다 — React 19는 글이 같아도 새 객체면 innerHTML을 다시 써서, 부모가 다시 그릴 때마다 고른 글 · 칠한 글 · 채운 그림이 사라진다
-  const safeHtml = useMemo(() => ({ __html: sanitizePreviewHtml(html) }), [html]);
+  const safeHtml = useMemo(() => ({ __html: sanitizePreviewHtml(nameDocumentFields(html, t)) }), [html, t]);
   // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
   return <div className="md-doc" dangerouslySetInnerHTML={safeHtml} />;
 }

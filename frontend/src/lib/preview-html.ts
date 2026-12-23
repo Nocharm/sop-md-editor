@@ -2,6 +2,7 @@
 import DOMPurify, { type Config, type DOMPurify as Purifier } from "dompurify";
 
 import type { ChapterGuide } from "./api-preview";
+import { MESSAGES, type Translate } from "./i18n-messages";
 
 const ALLOWED_TAGS = [
   "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "strong", "em", "s", "code", "a", "img", "span", "div", "pre",
@@ -88,5 +89,16 @@ export function placeGuides(html: string, guides: readonly ChapterGuide[]): stri
     guide.textContent = text;
     (heading?.closest(".md-clause") ?? heading)?.after(guide);
   }
+  return page.body.innerHTML;
+}
+
+/** 문서 정보 표(md-meta — 비교 · 나란히 보기)의 칸 이름을 화면 말로. 서버는 원문의 이름(doc_no …) 그대로 보낸다 */
+export function nameDocumentFields(html: string, t: Translate): string {
+  if (!html.includes("md-meta") || typeof window === "undefined") return html;
+  const page = new DOMParser().parseFromString(html, "text/html");
+  page.querySelectorAll(".md-meta th").forEach((cell) => {
+    const key = `front-matter.${cell.textContent ?? ""}`;
+    if (key in MESSAGES.en) cell.textContent = t(key);
+  });
   return page.body.innerHTML;
 }
