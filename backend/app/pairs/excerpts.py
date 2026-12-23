@@ -30,12 +30,23 @@ class Excerpt:
 
 
 @dataclass(frozen=True)
-class _Part:
+class TextPart:
     """문단의 글 한 토막 — 표는 칸, 흐름도는 상자 · 화살표, 나머지는 문단 하나."""
 
     name: str  # 두 언어에서 짝을 짓는 이름 — 표는 보이는 칸의 차례, 흐름도는 상자 id · 화살표 이름
     row: int
     text: str
+
+
+def find_number_marks(text: str) -> list[Span]:
+    """글에 든 수마다, 붙은 단위까지 — 한 문단 보기는 읽는 사람 눈에 수가 먼저 띄게 칠한다."""
+    marks: list[Span] = []
+    for start, end in sorted([(number.start, number.end) for number in read_numbers(text)] + [(span.start, span.end) for span in read_unit_spans(text)]):
+        if marks and start <= marks[-1][1]:
+            marks[-1] = (marks[-1][0], max(end, marks[-1][1]))
+        else:
+            marks.append((start, end))
+    return marks
 
 
 def read_excerpts(
@@ -44,7 +55,7 @@ def read_excerpts(
     """그 문단이 있는 언어마다 보일 글. code는 항목의 검사 코드 — pair_numbers는 짝을 못 찾은 수, pair_units는 단위가 다른 값, typed_numbers는 lang 쪽의 적어 둔 번호를 칠하고, words(번역 점검)는
     모델이 말한 낱말을 언어마다 칠한다. 그 밖의 코드는 칠하지 않는다."""
     blocks = {name: side.blocks[block_id] for name, side in sides.items() if block_id in side.blocks}
-    parts = {name: _list_parts(sides[name], block) for name, block in blocks.items()}
+    parts = {name: list_parts(sides[name], block) for name, block in blocks.items()}
     marks: dict[str, Marks] = {name: {} for name in blocks}
     if words is not None:
         marks = {name: _find_word(parts[name], words.get(name, "")) for name in blocks}
@@ -53,35 +64,36 @@ def read_excerpts(
         marks[first], marks[second] = _find_gaps(blocks[first], blocks[second], parts[first], parts[second], _GAP_FINDERS[code])
     elif code == "typed_numbers" and lang in blocks and blocks[lang].typed:
         marks[lang] = {parts[lang][0].name: [(0, len(blocks[lang].typed))]}
-    is_paired = len(blocks) == 2 and _are_paired(*blocks.values())
+    is_paired = len(blocks) == 2 and are_paired(*blocks.values())
     every = {name for found in marks.values() for name in found}
     return {name: _build_excerpt(block.ref.line_start, parts[name], marks[name], every if is_paired else set(marks[name])) for name, block in blocks.items()}
 
 
-def _list_parts(side: PairSide, block: PairBlock) -> list[_Part]:
+def list_parts(side: PairSide, block: PairBlock) -> list[TextPart]:
+    """문단의 토막마다 보이는 글(한 줄로)."""
     node = side.nodes.get(block.ref.line_start)
     if block.table is not None and node is not None:
         cells = [(row, cell) for row, cells in enumerate(node["rows"]) for cell in cells["cells"]]
-        return [_Part(str(at), row, _join_words(read_visible_text({"t": "para", "c": cell["c"]}))) for at, (row, cell) in enumerate(cells)]
+        return [TextPart(str(at), row, _join_words(read_visible_text({"t": "para", "c": cell["c"]}))) for at, (row, cell) in enumerate(cells)]
     if block.chart is not None:
-        return [_Part(name, at, text.text) for at, (name, text) in enumerate(block.texts.items()) if text.is_written]
-    return [_Part("", 0, _join_words(f"{block.typed} {block.plain}"))]
+        return [TextPart(name, at, text.text) for at, (name, text) in enumerate(block.texts.items()) if text.is_written]
+    return [TextPart("", 0, _join_words(f"{block.typed} {block.plain}"))]
 
 
 def _join_words(text: str) -> str:
     return " ".join(text.split())
 
 
-def _are_paired(block: PairBlock, partner: PairBlock) -> bool:
+def are_paired(block: PairBlock, partner: PairBlock) -> bool:
     """토막이 이름으로 하나씩 맞는가 — 모양이 다른 표는 칸의 차례가 어긋난다."""
     return block.kind == partner.kind and block.table == partner.table
 
 
-def _find_gaps(block: PairBlock, partner: PairBlock, ours: Sequence[_Part], theirs: Sequence[_Part], find: FindGaps) -> tuple[Marks, Marks]:
+def _find_gaps(block: PairBlock, partner: PairBlock, ours: Sequence[TextPart], theirs: Sequence[TextPart], find: FindGaps) -> tuple[Marks, Marks]:
     """맞는 토막끼리 견줘 어긋난 곳을 — 표는 검사가 칸을 모아 견주지만, 값이 어긋난 칸은 칸끼리 봐야 안다. 칸끼리는 어긋나지 않으면(값이 다른 칸에 있거나, 단위가 옆 칸에 있음) 검사처럼 모아서 본다."""
     mine: Marks = {}
     other: Marks = {}
-    if _are_paired(block, partner):
+    if are_paired(block, partner):
         partners = {part.name: part for part in theirs}
         for part in ours:
             if part.name in partners and part.text != partners[part.name].text:
@@ -94,7 +106,7 @@ def _find_gaps(block: PairBlock, partner: PairBlock, ours: Sequence[_Part], thei
     return _split_spans(ours, left), _split_spans(theirs, right)
 
 
-def _split_spans(parts: Sequence[_Part], spans: Sequence[Span]) -> Marks:
+def _split_spans(parts: Sequence[TextPart], spans: Sequence[Span]) -> Marks:
     """빈칸 하나로 이은 글의 자리를 토막마다의 자리로 — 수와 단위가 두 칸에 나뉘어 있으면 두 칸을 모두 칠한다."""
     starts = [0, *accumulate(len(part.text) + 1 for part in parts)]
     marks: Marks = {}
@@ -124,7 +136,7 @@ def _find_values(text: str, values: Sequence[str]) -> list[Span]:
 _GAP_FINDERS: dict[str, FindGaps] = {"pair_numbers": _find_number_gaps, "pair_units": _find_unit_gaps}
 
 
-def _find_word(parts: Sequence[_Part], word: str) -> Marks:
+def _find_word(parts: Sequence[TextPart], word: str) -> Marks:
     """모델이 말한 낱말이 처음 서는 곳 — 칸을 건너는 낱말("30 | 분")이면 이어진 칸마다."""
     for pieces in ([word], _JOINT_RE.split(word)) if word else ():
         for at in range(len(parts) - len(pieces) + 1):
@@ -134,7 +146,7 @@ def _find_word(parts: Sequence[_Part], word: str) -> Marks:
     return {}
 
 
-def _build_excerpt(line: int, parts: Sequence[_Part], marks: Marks, shown: set[str]) -> Excerpt:
+def _build_excerpt(line: int, parts: Sequence[TextPart], marks: Marks, shown: set[str]) -> Excerpt:
     """shown은 어긋난 토막(두 언어 어느 쪽이든) — 있으면 그 토막이 든 줄을, 그것이 상한을 넘으면 그 토막만. 빈 칸은 보이지 않는다."""
     rows = {part.row for part in parts if part.name in shown}
     chosen = [part for part in parts if part.text and (part.row in rows or not rows)]
@@ -144,7 +156,7 @@ def _build_excerpt(line: int, parts: Sequence[_Part], marks: Marks, shown: set[s
     return Excerpt(line, *_cut_text(text, spans))
 
 
-def _join_parts(parts: Sequence[_Part], marks: Marks) -> tuple[str, list[Span]]:
+def _join_parts(parts: Sequence[TextPart], marks: Marks) -> tuple[str, list[Span]]:
     pieces: list[str] = []
     spans: list[Span] = []
     size = 0

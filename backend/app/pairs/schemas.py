@@ -2,15 +2,21 @@
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.ai.segments import SegmentKind
 from app.clock import as_kst
 from app.documents.models import Lang
+from app.pairs.facts import FactKind
 from app.pairs.rows import PairCell, PairRow
 from app.pairs.verdicts import PairVerdict
 from app.review.schemas import PersonOut
+from app.text_input import MAX_SOURCE_CHARS, StoredText
+
+MAX_PIECES = 20_000  # 한 문단의 글 조각 수 — 가장 큰 표의 칸보다 넉넉하다
+TextHash = Annotated[StoredText, Field(max_length=64)]
 
 
 class PairSideOut(BaseModel):
@@ -60,6 +66,37 @@ class PlaceOut(BaseModel):
 
     number: str = ""
     names: dict[Lang, str] = {}
+
+
+class PairPieceOut(BaseModel):
+    kind: SegmentKind
+    text: str
+    marks: list[tuple[int, int]]  # 수(붙은 단위까지)의 UTF-16 자리
+
+
+class PairFactOut(BaseModel):
+    kind: FactKind
+    en: str
+    ko: str
+    is_same: bool
+
+
+class PairDetailOut(BaseModel):
+    """한 문단 보기 — 화면의 타입 frontend/src/lib/api-report.ts와 같다."""
+
+    row: PairRowOut
+    place: PlaceOut
+    pieces: dict[Lang, list[PairPieceOut] | None]  # 그 문단이 없는 언어는 빠지고, 조각으로 뗄 수 없으면 null
+    facts: list[PairFactOut]
+
+
+class PiecesIn(BaseModel):
+    """한 문단에서 고친 글 — 조각마다 하나씩, 고치지 않은 것도 온 그대로."""
+
+    hash: TextHash  # 화면에서 본 두 글의 해시 — 그사이 바뀌었으면 쓰지 않는다
+    partner_hash: TextHash | None
+    texts: Annotated[list[Annotated[StoredText, Field(max_length=MAX_SOURCE_CHARS)]], Field(min_length=1, max_length=MAX_PIECES)]
+    confirm: bool  # 참이면 확인 안 한 AI 초안을 확인까지 한다
 
 
 def build_row_outs(rows: Iterable[PairRow], people: Mapping[str, PersonOut] | None = None) -> list[PairRowOut]:

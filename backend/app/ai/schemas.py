@@ -7,14 +7,13 @@ from pydantic import BaseModel, Field
 from app.ai.replies import DraftFailure
 from app.ai.targets import MAX_BATCH_PIECES, MAX_CHECK_PAIRS
 from app.documents.models import Lang
-from app.pairs.schemas import PairRowOut
+from app.pairs.schemas import PairRowOut, TextHash
 from app.text_input import StoredText
 
 MAX_RUN_CHARS = 40  # 화면이 만든 임의 글(한 번 돌리기의 이름)
 MAX_SETTLED_BLOCKS = 2_000  # 한 번에 확인 · 버릴 블록 수 — "이 장 확인"이 보내는 것(1,700행 문서의 한 장보다 넉넉하게)
 
 BlockId = Annotated[StoredText, Field(min_length=1, max_length=20)]
-TextHash = Annotated[StoredText, Field(max_length=64)]
 
 
 class DraftStateOut(BaseModel):
