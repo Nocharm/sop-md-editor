@@ -60,7 +60,7 @@
       if node.href == none { render-inlines(node.c, files) } else { link(node.href, render-inlines(node.c, files)) }
     } else if t == "icon" {
       let file = find-file(files, "icon", node.key)
-      if file == none { "[" + node.key + "]" } else { box(height: 1em, baseline: 15%, image(file.path)) }
+      if file == none { "[" + node.key + "]" } else { box(height: 0.7em, align(horizon, image(file.path, height: 1em))) } // 자리는 글자 높이만큼만 — 아이콘이 줄을 키우면 옆 칸의 번호와 글이 어긋난다
     } else if t == "img" {
       let file = find-file(files, "asset", node.asset)
       if file == none { "[" + node.alt + "]" } else { box(render-picture(file)) }

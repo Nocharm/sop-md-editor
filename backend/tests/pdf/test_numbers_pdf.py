@@ -7,6 +7,7 @@ from pypdf import PdfReader
 
 from app.dialect import build_doc_tree, parse_document
 from app.pdf.build import build_pdf
+from tests.images import make_png
 from tests.pdf import FRONT, read_bookmarks, read_line_starts, read_pdf_pages, read_pdf_text, tree_of
 
 SIX = "# 가\n\n## 나\n\n### 다\n\n#### 라\n\n##### 마\n\n###### 바\n\n"
@@ -76,6 +77,27 @@ def test_the_indent_stops_at_the_sixth_level() -> None:
     source = SIX + "1. 일곱째\n   1. 여덟째\n      1. 아홉째\n"
 
     assert find_starts(print_pdf(source), *(".".join("1" * depth) + end for depth, end in ((7, ""), (8, ""), (9, "")))) == pytest.approx([25, 25, 25], abs=0.2)
+
+
+def read_baselines(data: bytes) -> dict[str, float]:
+    """글줄 조각 → 첫 쪽에서의 밑줄 높이(pt)."""
+    found: dict[str, float] = {}
+
+    def visit(piece: str, cm: list[float], tm: list[float], _font: object, _size: float) -> None:
+        if piece.strip():
+            found[piece.strip()] = round(tm[4] * cm[1] + tm[5] * cm[3] + cm[5], 2)
+
+    PdfReader(io.BytesIO(data)).pages[0].extract_text(visitor_text=visit)
+    return found
+
+
+def test_an_icon_does_not_push_the_text_below_its_number() -> None:
+    source = FRONT + "# 절차\n\n1. :icon[mark] 표지를 건다\n2. 밸브를 연다\n3. 압력을 본다\n"
+
+    lines = read_baselines(build_pdf([tree_of(source)], kind="SOP", draft=False, files={"icon:mark": ("png", make_png())}))
+
+    assert lines["1.1"] == lines["표지를 건다"] and lines["1.2"] == lines["밸브를 연다"]
+    assert lines["1.1"] - lines["1.2"] == pytest.approx(lines["1.2"] - lines["1.3"], abs=0.05)  # 아이콘이 든 줄도 다른 줄과 같은 간격
 
 
 def test_plain_steps_print_as_one_two_three() -> None:
