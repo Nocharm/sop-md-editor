@@ -41,6 +41,11 @@ export function buildPairsHref(documentId: string, revisionId: number, blockId?:
   return blockId === undefined ? path : `${path}?${new URLSearchParams({ block: blockId }).toString()}`;
 }
 
+/** 점검 보고서 — 이 개정을 확정하려면 남은 것 */
+export function buildReportHref(documentId: number | string, revisionId: number): string {
+  return `/documents/${documentId}/revisions/${revisionId}/report`;
+}
+
 /** 판 편집 화면의 그 언어 · 그 의견 — 의견 칸을 열고 그 카드를 고른 채로 */
 export function buildThreadHref(documentId: number | string, revisionId: number, lang: DocLang, threadId: number): string {
   return `/documents/${documentId}/revisions/${revisionId}?${new URLSearchParams({ lang, thread: String(threadId) }).toString()}`;

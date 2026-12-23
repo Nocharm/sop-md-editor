@@ -106,6 +106,7 @@ async function mountEditor({ source, revision, routes = {}, props, ...given }: M
       onOpenedNext={() => {}}
       onOpenSource={() => {}}
       onOpenPairs={() => {}}
+      onOpenReport={() => {}}
       onLanguageAdded={async () => {}}
       {...handlers}
       {...props}

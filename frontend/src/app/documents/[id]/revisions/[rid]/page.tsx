@@ -15,7 +15,7 @@ import { getRevision, getSource, type DocLang, type RevisionDetail } from "@/lib
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { readFrontMatterText } from "@/lib/front-matter";
 import { useLang, useT } from "@/lib/i18n";
-import { buildPairsHref, buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
+import { buildPairsHref, buildReportHref, buildSourceHref, buildThreadHref, parseTop } from "@/lib/lang-switch-model";
 import { waitForLastSaves } from "@/lib/last-saves";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
@@ -34,6 +34,7 @@ interface RevisionSourceProps {
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void;
   onOpenPairs: (blockId?: string) => void;
+  onOpenReport: () => void;
   onOpenThread: (lang: DocLang, threadId: number) => void;
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>;
 }
@@ -211,6 +212,7 @@ export default function RevisionEditorPage() {
             onOpenedNext={(nextId) => router.push(`/documents/${params.id}/revisions/${nextId}`)}
             onOpenSource={openSource}
             onOpenPairs={(blockId) => router.push(buildPairsHref(params.id, revisionId, blockId))}
+            onOpenReport={() => router.push(buildReportHref(params.id, revisionId))}
             onOpenThread={openThread}
             onLanguageAdded={handleLanguageAdded}
           />

@@ -90,6 +90,7 @@ function makeEditor(text: string, source?: Partial<SourceView>) {
       onOpenedNext={() => {}}
       onOpenSource={() => {}}
       onOpenPairs={() => {}}
+      onOpenReport={() => {}}
       onOpenThread={() => {}}
       onLanguageAdded={async () => {}}
     />

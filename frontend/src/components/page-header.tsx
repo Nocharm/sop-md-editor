@@ -24,7 +24,7 @@ export function PageHeader({ crumbs, title, meta, actions, testId }: PageHeaderP
   return (
     <header data-testid={testId} className="flex flex-col gap-1.5">
       {crumbs && crumbs.length > 0 ? (
-        <nav aria-label={t("page-header.crumbs")}>
+        <nav aria-label={t("page-header.crumbs")} className="print:hidden">
           <ol className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
             {crumbs.map((crumb, index) => (
               <Fragment key={index}>

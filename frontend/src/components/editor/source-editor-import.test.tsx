@@ -89,6 +89,7 @@ async function mountEditor({ revision = makeRevision(), routes = {}, props = {} 
       source={{ lang: "ko", source: TEXT, version: 1, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", can_write: revision.state === "draft" }}
       onOpenedNext={() => {}}
       onOpenPairs={() => {}}
+      onOpenReport={() => {}}
       onOpenThread={() => {}}
       onLanguageAdded={async () => {}}
       {...handlers}

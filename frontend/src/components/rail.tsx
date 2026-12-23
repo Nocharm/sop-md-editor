@@ -78,7 +78,7 @@ export function Rail() {
   const isDocumentsPath = pathname === "/" || pathname.startsWith("/documents");
 
   return (
-    <nav data-testid="rail" aria-label={t("rail.label")} className="sticky top-0 z-30 flex h-screen w-14 shrink-0 flex-col items-center gap-1 border-r border-rail-line bg-rail py-3">
+    <nav data-testid="rail" aria-label={t("rail.label")} className="sticky top-0 z-30 flex h-screen w-14 shrink-0 flex-col items-center gap-1 border-r border-rail-line bg-rail py-3 print:hidden">
       <RailTip label={`${t("app.name")} ${version}`}>
         <span data-testid="rail-mark" className="mb-3 flex size-9 items-center justify-center rounded-md bg-primary text-sm font-bold text-on-primary select-none">
           S

@@ -138,6 +138,7 @@ async function mount(source: SourceView = SOURCE, onReload: () => void = () => {
           onOpenedNext={() => {}}
           onOpenSource={options.onOpenSource ?? (() => {})}
           onOpenPairs={options.onOpenPairs ?? (() => {})}
+          onOpenReport={() => {}}
           onOpenThread={() => {}}
           onLanguageAdded={options.onLanguageAdded ?? (async () => {})}
         />

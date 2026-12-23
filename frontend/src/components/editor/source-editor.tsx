@@ -219,6 +219,7 @@ interface SourceEditorProps {
   onOpenedNext: (revisionId: number) => void;
   onOpenSource: (lang: DocLang, line: number, top?: number) => void; // 다른 언어 원문의 그 줄로(top이 있으면 그 높이에)
   onOpenPairs: (blockId?: string) => void; // 짝 보기 화면으로 — blockId가 있으면 그 문단의 행으로
+  onOpenReport: () => void; // 점검 보고서로
   onOpenThread: (lang: DocLang, threadId: number) => void; // 다른 언어 원문의 그 의견으로
   onLanguageAdded: (lang: DocLang, line: number, top?: number) => Promise<void>; // 더한 언어로 — 판을 다시 읽은 뒤에 옮긴다(낡은 판에는 새 원문이 없다)
 }
@@ -239,6 +240,7 @@ export function SourceEditor({
   onOpenedNext,
   onOpenSource,
   onOpenPairs,
+  onOpenReport,
   onOpenThread,
   onLanguageAdded,
 }: SourceEditorProps) {
@@ -429,8 +431,8 @@ export function SourceEditor({
 
   // 언어 탭 · Alt+L — 짝 보기는 저장 뒤 그 화면으로, 언어는 커서 줄의 짝 줄(서버)을 같은 높이로
   function handleSelectTab(target: LangTabTarget) {
-    if (target === "pairs") {
-      void runSwitch(async () => onOpenPairs());
+    if (target === "pairs" || target === "report") {
+      void runSwitch(async () => (target === "pairs" ? onOpenPairs() : onOpenReport()));
       return;
     }
     void runSwitch(async () => {

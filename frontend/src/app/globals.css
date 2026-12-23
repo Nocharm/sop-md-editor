@@ -35,6 +35,7 @@
   --color-danger: var(--danger-ink);
   --color-doc-ink: var(--doc-ink);
   --color-doc-line: var(--doc-line);
+  --color-review-mark: var(--review-mark-strong);
   --color-diff-del-bg: var(--diff-del-bg);
   --color-diff-ins-bg: var(--diff-ins-bg);
   --color-status-draft-bg: var(--status-draft-bg);

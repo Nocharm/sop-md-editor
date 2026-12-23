@@ -18,7 +18,7 @@ import { getRevision, type DocLang } from "@/lib/api-documents";
 import { getPairLine, type PairRow } from "@/lib/api-pairs";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { useT } from "@/lib/i18n";
-import { buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
+import { buildReportHref, buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
 import {
   buildPairView,
   countChanged,
@@ -177,7 +177,8 @@ export default function PairsPage() {
   }
 
   function handleTab(target: LangTabTarget) {
-    if (target !== "pairs") void openSource(selected === null ? undefined : findRow(selected), target, 0);
+    if (target === "report") router.push(buildReportHref(params.id, revisionId));
+    else if (target !== "pairs") void openSource(selected === null ? undefined : findRow(selected), target, 0);
   }
 
   const handleRequest = useStableHandler((request: PairRequest) => {

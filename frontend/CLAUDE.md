@@ -25,6 +25,7 @@ Next 16은 학습한 것과 다르다 — 코드를 쓰기 전에 `node_modules/
 | 원문 편집기 · 표지 · 자동 저장 · 탭에 남기는 글 · 넣기 | `editor.md` |
 | 미리보기 · 검사 표시 · 굴림 맞춤 | `preview.md` |
 | 언어 바꾸기 · 짝 보기 · AI 초안 · 번역 확인 | `pairs.md` |
+| 점검 보고서 | `report.md` |
 | 흐름도 그리기 창 | `flowchart.md` |
 | 검토 화면 · 의견 칸 · 차수 창 | `review.md` |
 | 얼림 · 발행 · 기록 · 판 비교 | `revisions.md` |
