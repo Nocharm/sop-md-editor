@@ -40,12 +40,19 @@ export interface LinkTarget {
   line: number;
 }
 
+/** 아직 비어 있는 장의 제목 줄과 템플릿의 안내 글 — 편집기가 제목 아래에 흐리게 보인다(원문 · HTML에는 없다) */
+export interface ChapterGuide {
+  line: number;
+  text: string;
+}
+
 export interface PreviewOut {
   html: string;
   checks: Issue[];
   blocks: BlockInfo[];
   numbers: NumberedLine[];
   targets: LinkTarget[];
+  guides: ChapterGuide[];
 }
 
 export interface ParseTableOut {

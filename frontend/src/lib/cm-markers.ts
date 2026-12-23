@@ -1,8 +1,9 @@
-// 블록 표지 {#b-…} 보기 — 흐리게 칠하고 한 덩어리로(커서가 표지 안에 들어가지 않는다). 사람이 친 · 지운 · 붙인 고침은 표지가 제 글 곁에 남게 옮긴다(자리는 marker-model.ts).
+// 블록 표지 {#b-…} — 사람이 손댈 일이 없어 숨기고 한 덩어리로 둔다(커서가 표지 안에 들어가지 않는다. 설계 S11). 확인하지 않은 AI 초안만 "AI 초안" 꼬리표로 보인다. 사람이 친 · 지운 · 붙인 고침은 표지가 제 글 곁에 남게 옮긴다(자리는 marker-model.ts).
 // 보기 · 입력 도움일 뿐 판정이 아니다(표지 판정은 backend app/dialect/markers.py).
 import { EditorSelection, EditorState, Prec, Transaction, type ChangeSet, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, keymap, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { Decoration, EditorView, keymap, MatchDecorator, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 
+import { isLineInFence } from "./cm-document-look";
 import { serverEditAnnotation } from "./editor-sync";
 import { genId } from "./id";
 import { listKept, MARKER_RE, placeChange, planCut, readBlockMarker, readTextMarker, renewCopiedIds, stepBackspace, stepDelete, type PlacedChange } from "./marker-model";
@@ -13,38 +14,60 @@ function drawId(length: number): string {
   return genId().replaceAll("-", "").slice(0, length); // 16진 글자라 표지의 글자(소문자 · 숫자) 안이다
 }
 
-const plainMarker = Decoration.mark({ class: "cm-block-marker" });
-const draftMarker = Decoration.mark({ class: "cm-block-marker cm-block-marker-draft" });
+class DraftWidget extends WidgetType {
+  constructor(readonly label: string) {
+    super();
+  }
 
-const markerDecorator = new MatchDecorator({
-  regexp: MARKER_RE,
-  decoration: (match) => (match[0].includes(".ai-draft") ? draftMarker : plainMarker),
-});
+  eq(other: DraftWidget): boolean {
+    return other.label === this.label;
+  }
 
-const markerPlugin = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet;
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.className = "cm-draft-tag";
+    span.textContent = this.label;
+    return span;
+  }
+}
 
-    constructor(view: EditorView) {
-      this.decorations = markerDecorator.createDeco(view);
-    }
+const hidden = Decoration.replace({});
+const codeText = Decoration.mark({ class: "cm-block-marker" }); // 울타리 안의 표지 모양 글은 코드다 — 보이게 두되 흐리게
 
-    update(update: ViewUpdate) {
-      this.decorations = markerDecorator.updateDeco(update, this.decorations);
-    }
-  },
-  {
-    decorations: (plugin) => plugin.decorations,
-    // 같은 칠을 원자 범위로 — 화살표는 표지를 건너뛰고 지우기는 표지를 통째로 지운다
-    provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.decorations ?? Decoration.none),
-  },
-);
+function buildMarkerPlugin(readDraftLabel: () => string) {
+  const decorator = new MatchDecorator({
+    regexp: MARKER_RE,
+    decoration(match, view, pos) {
+      if (isLineInFence(view.state, pos)) return codeText;
+      return match[0].includes(".ai-draft") ? Decoration.replace({ widget: new DraftWidget(readDraftLabel()) }) : hidden;
+    },
+  });
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+
+      constructor(view: EditorView) {
+        this.decorations = decorator.createDeco(view);
+      }
+
+      update(update: ViewUpdate) {
+        this.decorations = decorator.updateDeco(update, this.decorations);
+      }
+    },
+    {
+      decorations: (plugin) => plugin.decorations,
+      // 같은 자리를 원자 범위로 — 화살표는 표지를 건너뛰고 지우기는 표지를 통째로 지운다
+      provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.decorations ?? Decoration.none),
+    },
+  );
+}
 
 const markerTheme = EditorView.baseTheme({
-  ".cm-block-marker": { color: "var(--ink-4)", fontSize: "0.85em" },
-  ".cm-block-marker-draft": { color: "var(--warn-ink)" }, // 확인하지 않은 AI 초안 — 표시가 든 표지는 경고 색(D73)
-  // 글 끝에 커서를 두면 바로 뒤 표지의 { }가 짝 괄호로 칠해진다 — 사람이 친 괄호가 아니다
-  "&.cm-focused .cm-block-marker .cm-matchingBracket, &.cm-focused .cm-matchingBracket:has(.cm-block-marker)": { backgroundColor: "transparent" },
+  ".cm-block-marker": { color: "var(--ink-4)" },
+  ".cm-draft-tag": {
+    marginLeft: "0.4em", padding: "1px 6px", borderRadius: "5px", border: "1px solid var(--status-draft-line)", backgroundColor: "var(--status-draft-bg)", color: "var(--status-draft-ink)",
+    fontFamily: "var(--font-ui)", fontSize: "11px", fontWeight: "600", verticalAlign: "0.12em", userSelect: "none",
+  },
 });
 
 interface TypedPlace {
@@ -140,7 +163,8 @@ const cutWithMarker = EditorView.domEventHandlers({
   },
 });
 
-export function blockMarkerExtension(): Extension {
+/** readDraftLabel은 지금 화면 언어의 "AI 초안" — 확장은 한 번 짜인다 */
+export function blockMarkerExtension(readDraftLabel: () => string = () => "AI draft"): Extension {
   // Prec.highest — markdown()의 Enter · Backspace(Prec.high)보다 먼저. 자동 완성의 글쇠도 highest지만 basicSetup이 앞이라 열린 / 메뉴가 먼저 받는다
-  return [markerPlugin, markerTheme, keepMarkersByText, Prec.highest(keymap.of([{ any: handleMarkerKey }])), prepareComposing, cutWithMarker];
+  return [buildMarkerPlugin(readDraftLabel), markerTheme, keepMarkersByText, Prec.highest(keymap.of([{ any: handleMarkerKey }])), prepareComposing, cutWithMarker];
 }

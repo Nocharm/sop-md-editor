@@ -113,8 +113,7 @@ async function putCursor(view: EditorView, pos: number) {
   await act(async () => view.dispatch({ selection: { anchor: pos } }));
 }
 
-async function insertFromMenu() {
-  await clickTestId("insert-more");
+async function insertFromToolbar() {
   await clickTestId("insert-flowchart");
 }
 
@@ -174,7 +173,7 @@ function defer() {
 describe("SourceEditor — a new flowchart", () => {
   it("is drawn from the insert menu and written under the cursor line, one undo away from the old text", async () => {
     const { view, fetchMock } = await mountEditor();
-    await insertFromMenu();
+    await insertFromToolbar();
     expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-new"]);
     expect(listCalls(fetchMock)).not.toContain(PARSE);
     await clickTestId("flow-apply");
@@ -192,7 +191,7 @@ describe("SourceEditor — a new flowchart", () => {
   it("belongs to the step it is put into", async () => {
     const { view } = await mountEditor({ text: "1. 칭량한다\n2. 닦는다\n", blocks: [] });
     await putCursor(view, 4);
-    await insertFromMenu();
+    await insertFromToolbar();
     await clickTestId("flow-apply");
     const inside = WRITTEN.split("\n").map((line) => `   ${line}`).join("\n");
     expect(view.state.doc.toString()).toBe(`1. 칭량한다\n\n${inside}\n\n2. 닦는다\n`);
@@ -212,7 +211,7 @@ describe("SourceEditor — a flowchart that is there", () => {
   it("opens from the insert menu when the cursor is in it, and only its lines change", async () => {
     const { view, fetchMock } = await mountEditor();
     await putCursor(view, TEXT.indexOf("n1"));
-    await insertFromMenu();
+    await insertFromToolbar();
     expect(readBody(fetchMock, PARSE)).toEqual({ markdown: FENCE.join("\n") }); // 위 표지 줄은 빼고
     expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-edit"]);
     await clickTestId("flow-box-n1");
@@ -291,10 +290,10 @@ describe("SourceEditor — opened before the first preview", () => {
     const first = defer();
     const { view, fetchMock } = await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
     await putCursor(view, TEXT.indexOf("n1"));
-    await insertFromMenu();
+    await insertFromToolbar();
     expect(hasTestId("flow-dialog")).toBe(false);
     expect(readTestId("flow-open-note")).toBe(MESSAGES.en["insert.waiting"]);
-    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], blocks: [BLOCK] }));
+    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], guides: [], blocks: [BLOCK] }));
     expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-edit"]);
     expect(readBody(fetchMock, PARSE)).toEqual({ markdown: FENCE.join("\n") });
     expect(hasTestId("flow-open-note")).toBe(false);
@@ -305,8 +304,8 @@ describe("SourceEditor — opened before the first preview", () => {
   it("opens a new flowchart after it when the cursor is in none", async () => {
     const first = defer();
     await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
-    await insertFromMenu();
-    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], blocks: [BLOCK] }));
+    await insertFromToolbar();
+    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], guides: [], blocks: [BLOCK] }));
     expect(findTestId("flow-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["flow.title-new"]);
   });
 
@@ -317,19 +316,19 @@ describe("SourceEditor — opened before the first preview", () => {
     await clickTestId("insert-table");
     expect(hasTestId("table-grid")).toBe(false);
     expect(readTestId("table-open-note")).toBe(MESSAGES.en["insert.waiting"]);
-    await first.answer(json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [{ id: null, kind: "table", line_start: 0, line_end: 3 }] }));
+    await first.answer(json(200, { html: "", checks: [], numbers: [], targets: [], guides: [], blocks: [{ id: null, kind: "table", line_start: 0, line_end: 3 }] }));
     expect(findTestId("table-grid").querySelector("h2")?.textContent).toBe(MESSAGES.en["table-grid.title-edit"]);
     expect(readBody(fetchMock, PARSE_TABLE)).toEqual({ markdown: TABLE });
   });
 
   it("says why when that preview does not come, and asks for it again the next time", async () => {
     let isUp = false;
-    await mountEditor({ routes: { [PREVIEW]: () => (isUp ? json(200, { html: FIGURE, checks: [], numbers: [], targets: [], blocks: [BLOCK] }) : json(503, {})) } });
-    await insertFromMenu();
+    await mountEditor({ routes: { [PREVIEW]: () => (isUp ? json(200, { html: FIGURE, checks: [], numbers: [], targets: [], guides: [], blocks: [BLOCK] }) : json(503, {})) } });
+    await insertFromToolbar();
     expect(hasTestId("flow-dialog")).toBe(false);
     expect(readTestId("flow-open-note")).toBe(`Could not open it, because the preview did not come — ${MESSAGES.en["status.503"]}`);
     isUp = true;
-    await insertFromMenu();
+    await insertFromToolbar();
     expect(hasTestId("flow-open-note")).toBe(false);
     expect(hasTestId("flow-dialog")).toBe(true);
   });
@@ -337,14 +336,14 @@ describe("SourceEditor — opened before the first preview", () => {
   it("opens nothing when the source was locked while it waited", async () => {
     const first = defer();
     const { view } = await mountEditor({ routes: { [PREVIEW]: () => first.promise, [SAVE]: () => json(403, { detail: { code: "not_author" } }) } });
-    await insertFromMenu();
+    await insertFromToolbar();
     await act(async () => view.dispatch({ changes: { from: 0, insert: "새 글" } }));
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true }));
     });
     await settle();
     expect(view.state.readOnly).toBe(true); // 저장을 거절당했다
-    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], blocks: [BLOCK] }));
+    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], guides: [], blocks: [BLOCK] }));
     expect(hasTestId("flow-dialog")).toBe(false);
     expect(hasTestId("flow-open-note")).toBe(false);
   });
@@ -352,10 +351,10 @@ describe("SourceEditor — opened before the first preview", () => {
   it("opens nothing when something else is inserted while it waits", async () => {
     const first = defer();
     await mountEditor({ routes: { [PREVIEW]: () => first.promise } });
-    await insertFromMenu();
+    await insertFromToolbar();
     await clickTestId("insert-numbered");
     expect(hasTestId("flow-open-note")).toBe(false);
-    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], blocks: [BLOCK] }));
+    await first.answer(json(200, { html: FIGURE, checks: [], numbers: [], targets: [], guides: [], blocks: [BLOCK] }));
     expect(hasTestId("flow-dialog")).toBe(false);
   });
 });
@@ -391,9 +390,9 @@ describe("SourceEditor — a flowchart under review", () => {
   });
 
   it("opens the flowchart whose box was picked when a new preview came between the two presses", async () => {
-    const moved = { html: FIGURE.replace('data-line="3"', 'data-line="5"'), checks: [], numbers: [], targets: [], blocks: [{ ...BLOCK, line_start: 5, line_end: 9 }] };
+    const moved = { html: FIGURE.replace('data-line="3"', 'data-line="5"'), checks: [], numbers: [], targets: [], guides: [], blocks: [{ ...BLOCK, line_start: 5, line_end: 9 }] };
     const { view, fetchMock } = await mountEditor({
-      routes: { ...routes, [PREVIEW]: (init) => json(200, String(init?.body).includes("새 줄") ? moved : { html: FIGURE, checks: [], numbers: [], targets: [], blocks: [BLOCK] }) },
+      routes: { ...routes, [PREVIEW]: (init) => json(200, String(init?.body).includes("새 줄") ? moved : { html: FIGURE, checks: [], numbers: [], targets: [], guides: [], blocks: [BLOCK] }) },
     });
     await act(async () => view.dispatch({ changes: { from: 0, insert: "새 줄\n\n" } }));
     await pressOn(findFigure()); // 아직 앞의 미리보기다
@@ -426,7 +425,7 @@ describe("SourceEditor — a flowchart that cannot be opened", () => {
   it("says so when the cursor is in a code block that is not a flowchart", async () => {
     const { view } = await mountEditor({ routes: { [PARSE]: () => json(422, { detail: { code: "not_a_flowchart" } }) } });
     await putCursor(view, TEXT.indexOf("n1"));
-    await insertFromMenu();
+    await insertFromToolbar();
     expect(hasTestId("flow-dialog")).toBe(false);
     expect(readTestId("flow-open-note")).toBe(`Could not open the flowchart — ${MESSAGES.en["rule.not_a_flowchart"]}`);
   });
@@ -453,7 +452,7 @@ describe("SourceEditor — a flowchart that cannot be opened", () => {
 
   it("stays shut on a source that is read only — the preview shows it", async () => {
     const { fetchMock } = await mountEditor({ source: { can_write: false } });
-    expect(findTestId<HTMLButtonElement>("insert-more").disabled).toBe(true);
+    expect(hasTestId("insert-toolbar")).toBe(false);
     expect(await doubleClick(findFigure())).toBe(false); // 낱말 고르기도 그대로
     expect(hasTestId("flow-dialog")).toBe(false);
     expect(listCalls(fetchMock)).not.toContain(PARSE);
@@ -467,9 +466,9 @@ describe("SourceEditor — signed out while drawing", () => {
   function answerPreview(init: RequestInit | undefined): Response {
     const lines = String(JSON.parse(String(init?.body)).source).split("\n");
     const start = lines.indexOf(FENCE[0]);
-    if (start === -1) return json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] });
+    if (start === -1) return json(200, { html: "", checks: [], numbers: [], targets: [], guides: [], blocks: [] });
     const block = { ...BLOCK, line_start: start, line_end: lines.indexOf("```", start) + 1 };
-    return json(200, { html: FIGURE.replace('data-line="3"', `data-line="${start}"`), checks: [], numbers: [], targets: [], blocks: [block] });
+    return json(200, { html: FIGURE.replace('data-line="3"', `data-line="${start}"`), checks: [], numbers: [], targets: [], guides: [], blocks: [block] });
   }
 
   /** 인증 층처럼 — 로그인하지 않은 동안은 화면이 없고, 로그인한 사람을 알면 다른 사람의 것을 지운다 */
@@ -523,14 +522,14 @@ describe("SourceEditor — signed out while drawing", () => {
   });
 
   it("keeps a flowchart that was not in the source yet", async () => {
-    await drawAndComeBack(insertFromMenu);
+    await drawAndComeBack(insertFromToolbar);
     expect(readTestId("editor-kept-flow")).toContain(MESSAGES.en["flow.kept.banner-new"]);
     await openFigure();
     expect(hasTestId("flow-kept")).toBe(false); // 이 흐름도의 것이 아니다
     await clickTestId("flow-cancel");
 
     await putCursor(findEditor(), TEXT.indexOf("뒤 문단"));
-    await insertFromMenu();
+    await insertFromToolbar();
     await clickTestId("flow-kept-resume");
     expect(readDrawnText()).toBe("오래 그린 것");
     await clickTestId("flow-apply");
@@ -560,7 +559,7 @@ describe("SourceEditor — signed out while drawing", () => {
   it("offers it as a new flowchart when it is gone from the source", async () => {
     const without = "앞 문단 {#b-aaaa}\n";
     await drawAndComeBack(openFigure, "writer.one", without);
-    await insertFromMenu();
+    await insertFromToolbar();
     expect(findTestId("flow-kept").dataset.kind).toBe("gone");
     await clickTestId("flow-kept-resume");
     await clickTestId("flow-apply");

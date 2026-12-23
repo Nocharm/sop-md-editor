@@ -5,7 +5,7 @@ import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
 
 import type { DocLang, TextEdit } from "./api-documents";
-import { createPreview, type BlockInfo, type Issue, type PreviewOut } from "./api-preview";
+import { createPreview, type BlockInfo, type ChapterGuide, type Issue, type NumberedLine, type PreviewOut } from "./api-preview";
 import { mapServerEdits } from "./editor-sync";
 
 export const PREVIEW_DELAY_MS = 400; // 마지막 타자 뒤 미리보기 요청 — 줄이면 서버 부하, 늘리면 늦게 보인다
@@ -195,6 +195,8 @@ export interface UsePreviewResult {
   html: string;
   checks: Issue[];
   blocks: BlockInfo[];
+  numbers: readonly NumberedLine[];
+  guides: readonly ChapterGuide[];
   pending: boolean;
   error: unknown;
   isLoaded: boolean; // 첫 미리보기가 왔다 — 그전에만 "불러오는 중"
@@ -204,6 +206,9 @@ export interface UsePreviewResult {
   trackEdits: () => EditTracker | null; // 편집기가 없으면 null
   waitForShown: PreviewController["waitForShown"]; // 편집기가 없으면 거짓
 }
+
+const NO_NUMBERS: readonly NumberedLine[] = []; // 답이 없는 동안에도 같은 것 — 번호를 놓는 효과가 그릴 때마다 돌지 않게
+export const NO_GUIDES: readonly ChapterGuide[] = [];
 
 export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePreviewResult {
   const [status, setStatus] = useState<PreviewStatus>(INITIAL_PREVIEW_STATUS);
@@ -227,6 +232,8 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
     html: status.result?.html ?? "",
     checks: status.result?.checks ?? [],
     blocks: status.result?.blocks ?? [],
+    numbers: status.result?.numbers ?? NO_NUMBERS,
+    guides: status.result?.guides ?? NO_GUIDES,
     pending: status.pending,
     error: status.error,
     isLoaded: status.result !== null,

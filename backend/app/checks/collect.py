@@ -33,7 +33,7 @@ from app.pairs.verdict_store import load_verdicts
 from app.pairs.verdicts import HashKey, PairVerdict, list_suspect_issues
 from app.pdf.flowchart_print import check_flowchart_print
 from app.pdf.glyphs import check_glyphs
-from app.templates.rules import RuleSet, check_template
+from app.templates.rules import RuleSet, check_template, list_guides
 from app.templates.service import load_rules
 
 _ICON_RE = re.compile(r":icon\[(" + ICON_KEY_PATTERN + r")\]")
@@ -141,6 +141,7 @@ class PreviewResult:
     blocks: tuple[BlockRef, ...]
     numbers: tuple[NumberedLine, ...]
     targets: list[LinkTarget]
+    guides: list[tuple[int, str]]  # 빈 장의 제목 줄과 안내 글
 
 
 def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
@@ -151,7 +152,7 @@ def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
         parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids, partner=ctx.partner, verdicts=ctx.verdicts
     )
     html = render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids)
-    return PreviewResult(parsed.source, html, issues, parsed.blocks, numbers, list_targets(tree, numbers))
+    return PreviewResult(parsed.source, html, issues, parsed.blocks, numbers, list_targets(tree, numbers), list_guides(parsed, ctx.rules, ctx.lang))
 
 
 def _replace_icon(source: str, key: str, into: str) -> tuple[TextEdit, ...]:

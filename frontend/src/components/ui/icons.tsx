@@ -41,6 +41,7 @@ export type IconName =
   | "list-numbered"
   | "list-bullet"
   | "why"
+  | "note"
   | "table"
   | "image"
   | "symbol"
@@ -91,6 +92,7 @@ const PATHS: Record<IconName, string> = {
   "list-numbered": "M6 4h8M6 8h8M6 12h8M2.5 3v2M2 8h1.25L2 10h1.25",
   "list-bullet": "M6 4h8M6 8h8M6 12h8M2.75 4h.01M2.75 8h.01M2.75 12h.01",
   why: "M8 11.5v.01M6 6a2 2 0 1 1 2.75 1.85c-.5.2-.75.6-.75 1.15v.5M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z",
+  note: "M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM8 7.5v3.75M8 5v.01",
   table: "M2 3.5h12v9H2zM2 6.5h12M6 6.5v6M10 6.5v6",
   image: "M2 3h12v10H2zM2.25 11l3.5-3.5 2.75 2.75 1.75-1.75 3.5 3.25M10.5 6h.01",
   symbol: "M8 1.75l5.5 3v6.5l-5.5 3-5.5-3v-6.5zM8 8l5.5-3.25M8 8v6.25M8 8L2.5 4.75",

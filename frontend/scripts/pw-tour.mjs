@@ -797,7 +797,6 @@ async function tourFlow() {
   await openEditor(page);
   await putCursor(page, "500 ppb 이하");
   await page.setViewportSize({ width: VIEWPORT.width, height: 780 }); // 창을 꽉 채우는 창이라 빈 바탕을 조금 줄인다
-  await byId(page, "insert-more").click();
   await byId(page, "insert-flowchart").click();
   await byId(page, "flow-dialog").waitFor();
   await byId(page, "flow-box-n3").waitFor();

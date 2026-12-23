@@ -17,6 +17,7 @@ import { PageHeader, type PageHeaderProps } from "@/components/page-header";
 import { RoundChip } from "@/components/review/round-chip";
 import { RoundDialog } from "@/components/review/round-dialog";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 import { StateMark } from "@/components/ui/state-mark";
 import { ApiError, describeApiError } from "@/lib/api";
 import { addSource, type DocLang, type RevisionDetail, type SourceView } from "@/lib/api-documents";
@@ -26,6 +27,7 @@ import { createAsset, type IconEntry } from "@/lib/api-media";
 import type { Issue } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
+import { documentLookExtension } from "@/lib/cm-document-look";
 import { editorSetup } from "@/lib/cm-history";
 import { iconPreviewExtension } from "@/lib/cm-icon-preview";
 import { frontMatterExtension } from "@/lib/cm-front-matter";
@@ -51,7 +53,8 @@ import { useKeptFlows } from "@/lib/use-kept-flows";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
-import { usePreview } from "@/lib/use-preview";
+import { useDocumentMarks } from "@/lib/use-document-marks";
+import { NO_GUIDES, usePreview } from "@/lib/use-preview";
 import { useSeenVersion } from "@/lib/use-import-checks";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
@@ -72,7 +75,7 @@ import { FlowDialog } from "./flow-dialog";
 import { IconPicker } from "./icon-picker";
 import { IconRegisterDialog } from "./icon-register-dialog";
 import { ImageDialog } from "./image-dialog";
-import { InsertToolbar } from "./insert-toolbar";
+import { InsertNote, InsertToolbar } from "./insert-toolbar";
 import { KeptFlowBanner } from "./kept-flow-banner";
 import { KeptTextBanner } from "./kept-text-banner";
 import { LangTabs, type LangTabTarget } from "./lang-tabs";
@@ -80,10 +83,7 @@ import { PdfButton } from "./pdf-button";
 import { SaveStatus } from "./save-status";
 import { TableGridDialog } from "./table-grid-dialog";
 
-const EDITOR_THEME = EditorView.theme({
-  "&": { height: "100%", fontSize: "14px" },
-  ".cm-scroller": { overflow: "auto", fontFamily: "var(--font-mono)" },
-});
+const EDITOR_THEME = EditorView.theme({ "&": { height: "100%" } });
 
 // 사람이 단추로 얹는 서버 고침 — input이 아니라 줄 끝 표지 옮기기(cm-markers)가 건드리지 않고, 타자와 한 되돌리기로 묶이지 않는다
 const CHECK_FIX_EVENT = "check.fix";
@@ -91,7 +91,7 @@ const CHECK_FIX_EVENT = "check.fix";
 const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon"]); // 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
-  return [editorSetup, markdown(), EditorView.lineWrapping, blockMarkerExtension(), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
+  return [editorSetup, markdown(), EditorView.lineWrapping, documentLookExtension(), blockMarkerExtension(() => formatMessage("editor.draft-tag")), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
 }
 
 // 자동 저장 · 미리보기는 편집기에 직접 붙어 글 바뀜을 듣는다 — 이 칸에서 따로 들을 곳은 없다
@@ -286,6 +286,8 @@ export function SourceEditor({
   const isThreadsShown = isSideShown && side.tab === "threads";
   const review = useEditorReview({ revisionId, lang: source.lang, view, autosave, requestedThreadId, isShown: isThreadsShown, onSourceMoved: reopenSource });
   const preview = usePreview({ revisionId, lang: source.lang, view });
+  const isWritable = source.can_write && revisionState === "draft"; // 쓸 수 있는 판 — 저장이 거절돼 잠긴 것(isReadOnly)과는 다르다
+  useDocumentMarks({ view, numbers: preview.numbers, guides: isWritable ? preview.guides : NO_GUIDES, findLinePos: preview.findLinePos });
   const mediaLoader = useMediaLoader();
   const opening = useBlockOpening({
     preview,
@@ -623,6 +625,17 @@ export function SourceEditor({
     </>
   );
 
+  // 쓸 수 없는 판(확정된 판 · 다른 작성자의 글)에는 넣기 막대를 두지 않고 그 자리에 까닭을 적는다. 쓰던 판이 잠겼으면 막대는 쉬는 채로 두고 까닭은 아래에
+  const shownNote = isReadOnly && insertNote?.kind === "uploading" ? ({ kind: "readonly" } as const) : insertNote; // 잠깐 잠긴 것이 아니면 다 올라가도 넣을 곳이 없다
+  const readOnlyNote = readOnlyReason ? (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+      <Icon name="lock" className="text-ink-3" />
+      <p data-testid="editor-readonly-reason">{readOnlyReason}</p>
+      {/* 서버가 편집기 밖에서 잠근 뒤에도(남이 얼림 · 403) 친 글이 사라지지 않게 — 거절된 저장이 있으면 그 글이 서버에 없다 */}
+      {autosave.failure !== null ? <CopyTextButton testId="editor-readonly-copy" readText={readEditorText} /> : null}
+    </div>
+  ) : null;
+
   return (
     // 창 높이에 맞춘 틀 — 머리 · 도구 줄 · 띠를 뺀 나머지가 두 칸이고, 두 칸 아래는 검사 알약 자리만큼 비운다(알약이 미리보기 끝 줄을 덮지 않게)
     <div className="flex h-[calc(100dvh-3rem)] min-h-[36rem] min-w-0 flex-col gap-3">
@@ -691,14 +704,18 @@ export function SourceEditor({
         />
       ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-2">
-        <InsertToolbar
-          disabled={isLocked || !view}
-          canInsertImages={source.can_write}
-          note={isReadOnly && insertNote?.kind === "uploading" ? { kind: "readonly" } : insertNote} // 잠깐 잠긴 것이 아니면 다 올라가도 넣을 곳이 없다
-          onInsert={(item) => {
-            if (view) runInsert(view, item);
-          }}
-        />
+        {isWritable ? (
+          <InsertToolbar
+            disabled={isLocked || !view}
+            canInsertImages={source.can_write}
+            onInsert={(item) => {
+              if (view) runInsert(view, item);
+            }}
+          />
+        ) : (
+          readOnlyNote
+        )}
+        {shownNote ? <InsertNote note={shownNote} /> : null}
         {opening.note ? <OpenNoteLine note={opening.note} /> : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* 끄면 오른쪽 칸을 숨기기만 한다 — 미리보기 계산 · 검사 · 표 자리는 계속 돌고, 쓰던 의견도 남는다 */}
@@ -711,13 +728,7 @@ export function SourceEditor({
       {keptFlow ? <KeptFlowBanner flow={keptFlow} isReadOnly={isReadOnly} onDiscard={() => keptFlows.drop(keptFlow.origin)} /> : null}
       {autosave.state === "auth" ? <AuthBanner readText={readEditorText} onSignIn={signInAgain ? handleSignInAgain : null} /> : null}
       {autosave.state === "conflict" ? <ConflictBanner currentVersion={autosave.currentVersion} onReload={reopenDiscarding} readText={readEditorText} /> : null}
-      {readOnlyReason ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
-          <p data-testid="editor-readonly-reason">{readOnlyReason}</p>
-          {/* 서버가 편집기 밖에서 잠근 뒤에도(남이 얼림 · 403) 친 글이 사라지지 않게 — 거절된 저장이 있으면 그 글이 서버에 없다 */}
-          {autosave.failure !== null ? <CopyTextButton testId="editor-readonly-copy" readText={readEditorText} /> : null}
-        </div>
-      ) : null}
+      {isWritable ? readOnlyNote : null}
       {/* 기록은 두 칸 위에 — 아래에 두면 창 높이에 맞춘 두 칸에 가려 누른 뒤 보이지 않는다 */}
       {isHistoryOpen ? (
         <HistoryPanel

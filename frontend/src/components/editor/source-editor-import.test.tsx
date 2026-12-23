@@ -75,7 +75,7 @@ function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
 async function mountEditor({ revision = makeRevision(), routes = {}, props = {} }: { revision?: RevisionDetail; routes?: Parameters<typeof stubApi>[0]; props?: Partial<Parameters<typeof SourceEditor>[0]> } = {}) {
   let version = 1;
   const fetchMock = stubApi({
-    [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: BLOCKS }),
+    [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], guides: [], blocks: BLOCKS }),
     [SAVE]: () => json(200, { version: (version += 1), id_edits: [], saved_at: "2026-12-22T15:01:00+09:00" }),
     [READ]: () => json(200, makeImportView({ id: 41, state: "created", report: REPORT })),
     ...makeQuietReview(7),

@@ -3,7 +3,9 @@
 import { ChangeSet, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-import { buildInsertion, filterInsertItems, readInsertContext, type InsertItem, type InsertKind } from "./insert-model";
+import { buildIconUrl } from "@/components/ui/icons";
+
+import { buildInsertion, filterInsertItems, INSERT_ITEMS, readInsertContext, type InsertItem, type InsertKind } from "./insert-model";
 
 /** 사람이 넣기 도우미로 넣은 글 — 저장할 글 · 되돌리기에 든다. "input"이라 줄 끝 표지 옮기기(cm-markers)가 한 줄 넣기를 표지 앞으로 옮긴다 */
 export const INSERT_EVENT = "input.insert";
@@ -37,6 +39,7 @@ interface SlashContext {
 interface SlashOption {
   label: string;
   detail: string;
+  type: string; // 그림의 이름 — cm-completionIcon-<이름>에 가면으로 그린다
   apply: (view: EditorView, completion: unknown, from: number, to: number) => void;
 }
 
@@ -74,9 +77,12 @@ export function dispatchInsertion(view: EditorView, kind: InsertKind, { level, p
 const menuTheme = EditorView.theme({
   ".cm-tooltip.cm-tooltip-autocomplete": { border: "1px solid var(--line-2)", borderRadius: "var(--radius)", backgroundColor: "var(--surface)", boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": { minWidth: "15rem", maxHeight: "24rem", padding: "4px", fontFamily: "var(--font-ui)", fontSize: "13px" },
-  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1.5rem", padding: "5px 8px", borderRadius: "3px", color: "var(--ink)", lineHeight: "1.4" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { display: "flex", alignItems: "center", gap: "10px", padding: "5px 8px", borderRadius: "3px", color: "var(--ink)", lineHeight: "1.4" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--accent-soft-ink)" },
-  ".cm-completionIcon": { display: "none" },
+  ".cm-completionIcon": { flex: "none", width: "16px", height: "16px", padding: "0", backgroundColor: "var(--ink-3)", opacity: "1" },
+  ".cm-completionIcon::after": { display: "none" }, // CodeMirror의 기본 글자 그림
+  ...Object.fromEntries(INSERT_ITEMS.map(({ icon }) => [`.cm-completionIcon-${icon}`, { maskImage: buildIconUrl(icon), WebkitMaskImage: buildIconUrl(icon) }])),
+  ".cm-completionLabel": { flex: "1" },
   ".cm-completionDetail": { marginLeft: "0", color: "var(--ink-3)", fontFamily: "var(--font-mono)", fontSize: "11px", fontStyle: "normal" },
 });
 
@@ -95,6 +101,7 @@ export function slashMenuExtension({ readItems, readLabel, onPick }: SlashMenuOp
       options: items.map((item) => ({
         label: readLabel(item),
         detail: `/${item.id}`,
+        type: item.icon,
         apply: (view, _completion, from, to) => onPick(view, item, { from, to }),
       })),
     };

@@ -209,20 +209,30 @@ def _has_korean_body(parsed: ParsedDocument) -> bool:
     return any(token.type == "inline" and _HANGUL_RE.search(token.content) for before, token in zip(tokens, tokens[1:], strict=False) if before.type != "heading_open")
 
 
-def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
+@dataclass(frozen=True)
+class _Chapter:
+    """문서의 장(1단계 제목) 하나와 그것이 템플릿의 어느 장인지."""
+
+    index: int  # 여는 토큰의 자리
+    line: int
+    content: str  # 제목 글 그대로
+    rest: str  # 사람이 적은 번호를 뗀 글
+    name: str
+    position: int | None  # rules.sections의 자리 — 템플릿에 없는 장이면 None
+    both: int | None  # 두 언어의 이름을 함께 쓴 꼴이면 그 장의 자리
+
+
+def _match_chapters(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[_Chapter]:
     order = {_fold_name(rule.names.get(lang, "")): index for index, rule in enumerate(rules.sections)}
     english = _list_english_names(parsed, rules) if lang == "ko" else {}
-    foreign = _list_foreign_names(rules, lang)  # 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
     two_names = _list_two_names(rules)  # 국문은 같은 장으로 받고, 영문은 영어 이름만 남기는 고침을 단다 — 받으면 국문을 베낀 영문이 막음 없이 얼린다
     takes_two_names = lang == "ko" and _has_korean_body(parsed)
-    issues: list[Issue] = []
+    chapters: list[_Chapter] = []
     found: set[int] = set()
-    furthest = -1
-    tokens = parsed.tokens
-    for index, token in enumerate(tokens):
+    for index, token in enumerate(parsed.tokens):
         if token.type != "heading_open" or token.tag != "h1" or not token.map:
             continue
-        content = tokens[index + 1].content
+        content = parsed.tokens[index + 1].content
         rest = split_typed_number(content, 1)[1]
         name = rest.strip()
         position = order.get(_fold_name(name))
@@ -231,15 +241,39 @@ def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[I
         both = two_names.get(_fold_two_names(name))
         if position is None and takes_two_names:
             position = both
-        if position is None:
-            renamed = (foreign.get(_fold_name(name)) or (None if both is None else rules.sections[both])) if lang in LANGS else None
-            fix = _build_rename_fix(parsed, token.map[0], content, rest, renamed.names[lang]) if renamed else ()
-            issues.append(Issue("section_extra", "warn", token.map[0], {"name": name}, None, fix))
+        if position is not None:
+            found.add(position)
+        chapters.append(_Chapter(index, token.map[0], content, rest, name, position, both))
+    return chapters
+
+
+def list_guides(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[tuple[int, str]]:
+    """아직 비어 있는 장의 제목 줄과 그 장의 안내 글 — 편집기가 제목 아래에 흐리게 보인다. 글이나 하위 제목이 하나라도 생기면 빠진다."""
+    tokens = parsed.tokens
+    guides: list[tuple[int, str]] = []
+    for chapter in _match_chapters(parsed, rules, lang):
+        guide = rules.sections[chapter.position].guide.get(lang) if chapter.position is not None else None
+        after = tokens[chapter.index + 3] if chapter.index + 3 < len(tokens) else None  # 제목은 여는 · 글 · 닫는 토큰 셋
+        if guide and (after is None or (after.type == "heading_open" and after.tag == "h1")):
+            guides.append((chapter.line, guide))
+    return guides
+
+
+def _check_sections(parsed: ParsedDocument, rules: RuleSet, lang: str) -> list[Issue]:
+    foreign = _list_foreign_names(rules, lang)  # 사본을 만든 직후 영어 세트에 남은 한국어 장 이름을 그 언어 이름으로 고친다(D78)
+    chapters = _match_chapters(parsed, rules, lang)
+    issues: list[Issue] = []
+    furthest = -1
+    for chapter in chapters:
+        if chapter.position is None:
+            renamed = (foreign.get(_fold_name(chapter.name)) or (None if chapter.both is None else rules.sections[chapter.both])) if lang in LANGS else None
+            fix = _build_rename_fix(parsed, chapter.line, chapter.content, chapter.rest, renamed.names[lang]) if renamed else ()
+            issues.append(Issue("section_extra", "warn", chapter.line, {"name": chapter.name}, None, fix))
             continue
-        found.add(position)
-        if position < furthest:
-            issues.append(Issue("section_order", rules.sections_severity, token.map[0], {"name": name}))
-        furthest = max(furthest, position)
+        if chapter.position < furthest:
+            issues.append(Issue("section_order", rules.sections_severity, chapter.line, {"name": chapter.name}))
+        furthest = max(furthest, chapter.position)
+    found = {chapter.position for chapter in chapters}
     issues.extend(
         Issue("section_missing", rules.sections_severity, 0, {"name": rule.names.get(lang, rule.key)})
         for position, rule in enumerate(rules.sections)
