@@ -292,16 +292,20 @@ export function ThreadCard({
             <>
               {thread.state === "rejected" || thread.state === "resolved" ? <p className="text-xs text-ink-3">{t("review.reply-reopens")}</p> : null}
               {note && noteActions.length > 0 ? <p className="text-xs text-ink-3">{t("review.reply-with-close", { actions: noteActions.join(" · ") })}</p> : null}
-              <Button type="submit" size="sm" data-testid={`review-reply-submit-${id}`} disabled={!note || isBusy}>
-                {t("review.action.reply")}
-              </Button>
+              {/* 답글 단추는 오른쪽 끝에, 이 의견을 처리하는 단추와 한 줄로 */}
+              <div className="flex w-full flex-wrap items-center gap-1.5">
+                {closing ? null : actionButtons}
+                <Button type="submit" size="sm" data-testid={`review-reply-submit-${id}`} disabled={!note || isBusy} className="ml-auto">
+                  {t("review.action.reply")}
+                </Button>
+              </div>
             </>
           ) : (
             <UnsentNote testId={`review-reply-locked-${id}`} reason={t("review.reply-locked")} text={reply} onDiscard={() => onWork({ reply: "" })} />
           )}
         </form>
       ) : null}
-      {!closing && actionButtons ? <div className="flex flex-wrap gap-1.5">{actionButtons}</div> : null}
+      {!closing && actionButtons && !(isReplyShown && canReply) ? <div className="flex flex-wrap gap-1.5">{actionButtons}</div> : null}
       {error ? (
         <p data-testid={`review-card-error-${id}`} role="alert" className="text-xs text-danger">
           {describeReviewError(error, t)}
