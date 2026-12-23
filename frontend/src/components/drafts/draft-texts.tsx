@@ -8,7 +8,7 @@ import type { DocLang } from "@/lib/api-documents";
 import type { PairDetail, PairPiece } from "@/lib/api-report";
 import type { DraftStatus } from "@/lib/draft-focus-model";
 import { useT } from "@/lib/i18n";
-import { splitMarks } from "@/lib/report-model";
+import { splitPiece } from "@/lib/piece-text";
 
 import { PieceField } from "./piece-field";
 
@@ -19,14 +19,13 @@ const STATUS_CLASS: Record<DraftStatus, string> = {
   empty: "border-line-2 bg-sunken text-ink-2",
 };
 
+/** 읽기만 하는 글 — 링크는 이름표만, 굵은 글은 굵게 */
 function SourceText({ piece }: { piece: PairPiece | undefined }) {
-  return splitMarks(piece ?? { text: "", marks: [] }).map((part, index) =>
-    part.isMarked ? (
-      <mark key={index} className="rounded-xs bg-review-mark text-ink">
+  return splitPiece(piece ?? { text: "", marks: [] }).map((part, index) =>
+    part.isSyntax ? null : (
+      <span key={index} className={`${part.isMarked ? "rounded-xs bg-review-mark" : ""} ${part.isLink ? "underline decoration-ink-3 decoration-1 underline-offset-4" : ""} ${part.isStrong ? "font-semibold" : ""}`}>
         {part.text}
-      </mark>
-    ) : (
-      part.text
+      </span>
     ),
   );
 }
