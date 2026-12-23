@@ -9,13 +9,13 @@ import { DiffText } from "@/components/diff-text";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { describeAiError } from "@/lib/ai-run-model";
-import { askReportHelp, type ReportFix, type ReportHelp } from "@/lib/api-ai";
+import { askReportHelp, type ReportFix } from "@/lib/api-ai";
 import type { DocLang } from "@/lib/api-documents";
-import { savePieces, type RevisionReport } from "@/lib/api-report";
+import { savePieces, type ReportItem, type RevisionReport } from "@/lib/api-report";
 import { useLang, useT } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n-messages";
 import { buildPairsHref } from "@/lib/lang-switch-model";
-import { keepHelp, readHelp } from "@/lib/report-help-store";
+import { keepHelp, readHelp, type KeptHelp } from "@/lib/report-help-store";
 import { describePlace, findPlace, isFixPending } from "@/lib/report-model";
 import { diffWords } from "@/lib/review-model";
 import { useAbortOnUnmount } from "@/lib/use-abort-on-unmount";
@@ -37,7 +37,8 @@ interface ReportHelpPanelProps {
 export function ReportHelpPanel({ documentId, revisionId, report, writable, onChanged }: ReportHelpPanelProps) {
   const t = useT();
   const [lang] = useLang();
-  const [help, setHelp] = useState<ReportHelp | null>(() => readHelp(revisionId));
+  const [kept, setKept] = useState<KeptHelp | null>(() => readHelp(revisionId));
+  const help = kept?.help ?? null;
   const [isAsking, setIsAsking] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [states, setStates] = useState<ReadonlyMap<string, FixState>>(new Map());
@@ -51,8 +52,13 @@ export function ReportHelpPanel({ documentId, revisionId, report, writable, onCh
     setFailure(null);
     try {
       const answer = await askReportHelp(revisionId, controller.signal);
-      keepHelp(revisionId, answer);
-      setHelp(answer);
+      const items = answer.fixes.flatMap(({ block_id: blockId }) => {
+        const item = findPlace(report, blockId);
+        return item ? [[blockId, item] as const] : [];
+      });
+      const next = { help: answer, items: new Map(items) };
+      keepHelp(revisionId, next);
+      setKept(next);
       setStates(new Map());
     } catch (error) {
       if (!controller.signal.aborted) setFailure({ error });
@@ -130,6 +136,7 @@ export function ReportHelpPanel({ documentId, revisionId, report, writable, onCh
                   key={fix.block_id}
                   fix={fix}
                   report={report}
+                  asked={kept?.items.get(fix.block_id) ?? null}
                   state={states.get(fix.block_id) ?? null}
                   pairsHref={buildPairsHref(documentId, revisionId, fix.block_id)}
                   canApply={writable.includes(fix.lang)}
@@ -169,16 +176,17 @@ export function ReportHelpPanel({ documentId, revisionId, report, writable, onCh
 interface FixCardProps {
   fix: ReportFix;
   report: RevisionReport;
+  asked: ReportItem | null; // 물을 때의 항목 — 지금 보고서에 없으면 이것으로 어느 조항인지 적는다
   state: FixState | null;
   pairsHref: string;
   canApply: boolean;
   onApply: () => void;
 }
 
-function FixCard({ fix, report, state, pairsHref, canApply, onApply }: FixCardProps) {
+function FixCard({ fix, report, asked, state, pairsHref, canApply, onApply }: FixCardProps) {
   const t = useT();
   const [lang] = useLang();
-  const item = findPlace(report, fix.block_id);
+  const item = findPlace(report, fix.block_id) ?? asked;
   const place = item ? describePlace("", item, lang, t) : null;
   const isSolved = state === "applied" || (state === null && !isFixPending(report, fix.block_id));
   const changes = fix.texts.flatMap((text, index) => (text === fix.before[index] ? [] : [{ before: fix.before[index] ?? "", after: text }]));
