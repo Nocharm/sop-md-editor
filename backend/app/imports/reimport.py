@@ -1,7 +1,8 @@
 """다시 들여오기(D66) — 이미 있는 판에 이어진 읽기를 그 판의 원문으로 넣는다. 확정 전 초안이면 그 원문을 바꾸고(앞 글은 저장 기록 import), 발행된 마지막 판이면 다음 판을
 열어 거기 넣는다.
 
-**겹치는 언어가 하나도 없는 Word는 넣지 않는다** — 더한 언어는 뺄 수 없어, 잘못 올린 파일 하나로 판에 남의 언어가 남는다.
+**언어는 사람이 더하겠다고 했을 때만 는다** — 더한 언어는 뺄 수 없다. 겹치는 언어가 하나도 없는 Word는 넣지 않고, 지금 판에 없는 언어도 든 Word는 그 언어를
+더할지 넣지 않을지(leave_out) 고른 것을 함께 받는다.
 
 적용하면 생길 원문은 `build_outcome` 하나가 셈한다 — 읽은 초안에 고른 것을 얹고(compose), 글이 같은 블록은 지금 판의 표지를, 문서 머리는 지금 판의 값을 지킨다(inherit).
 미리보기와 적용이 같은 함수를 써서 본 것과 들어가는 것이 갈리지 않는다. 이번 Word에 없는 언어의 원문은 지우지 않고 그대로 두고 알린다.
@@ -27,6 +28,7 @@ from app.imports.access import ReimportMode, ReimportRefusal, find_reimport_mode
 from app.imports.compose import REDRAWN_KINDS, Composed, Draft, Picture, ReportLine, rank_blocks, sort_report
 from app.imports.current import check_seen_versions, load_current_import, load_situation, lock_imports, supersede_imports
 from app.imports.inherit import ASSET_NAME_RE, Inherited, inherit_ids, keep_head, rename_blocks, rename_marks
+from app.imports.leave_out import NewLangChoice, leave_out_language
 from app.imports.models import WordImport, WordImportImage
 from app.imports.report import locate_report
 from app.imports.service import (
@@ -54,6 +56,7 @@ from app.word.audit import MUST, NOTE
 # 다시 들여오기가 만드는 보고 코드 → 무게(읽기 · 고름의 것은 audit · compose). 화면 문구는 import.<code>
 REIMPORT_REPORT_LEVELS: Mapping[str, str] = {
     "lang_kept": MUST,  # 이번 Word에 없어 그대로 둔 언어 — 바뀐 쪽과 뜻이 갈렸을 수 있다
+    "lang_left_out": NOTE,  # 이번 Word에 있지만 사람이 넣지 않기로 한 언어 — 조용히 사라지지 않게
     "head_kept_doc_no": MUST,  # Word의 문서 번호가 지금 판과 다르다 — 다른 문서의 파일일 수 있다(text = Word의 값)
     "head_kept_title": NOTE,
     "head_kept_dept": NOTE,
@@ -101,8 +104,8 @@ class Outcome:
 # --- 셈하기(순수) ---
 
 
-def build_outcome(composed: Composed, target: Target, heads: Mapping[str, Mapping[str, str]], files: Mapping[str, str]) -> Outcome:
-    """heads는 언어마다 Word에서 읽은 머리 칸, files는 composed의 그림 이름 → 파일 sha256."""
+def build_outcome(composed: Composed, target: Target, heads: Mapping[str, Mapping[str, str]], files: Mapping[str, str], *, left_out: str | None = None) -> Outcome:
+    """heads는 언어마다 Word에서 읽은 머리 칸, files는 composed의 그림 이름 → 파일 sha256, left_out은 composed에서 이미 뺀 언어(넣지 않았다고 알린다)."""
     new = {lang: build_pair_side(lang, text) for lang, text in composed.sources.items()}
     old = {lang: build_pair_side(lang, text) for lang, text in target.sources.items()}
     inherited = inherit_ids(new, old, new_files=files, old_files=target.asset_files)
@@ -119,6 +122,7 @@ def build_outcome(composed: Composed, target: Target, heads: Mapping[str, Mappin
     changes = tuple(change for lang in new if lang in old for change in _list_head_changes(lang, heads.get(lang, {}), old[lang].parsed))
     added = [
         *(_make_line("lang_kept", lang) for lang in kept),
+        *([_make_line("lang_left_out", left_out)] if left_out is not None else []),
         *(_make_line(f"head_kept_{change.name}", change.lang, change.word) for change in changes if f"head_kept_{change.name}" in REIMPORT_REPORT_LEVELS),
     ]
     report = [{**item, "block_id": inherited.get_name(item["lang"], item["block_id"])} for item in composed.report]
@@ -136,6 +140,11 @@ def _count_broken_pairs(old: Mapping[str, PairSide], kept: Mapping[str, PairSide
 def has_shared_lang(target: Target, langs: Collection[str]) -> bool:
     """이번 Word에 지금 판의 언어가 하나라도 있나 — 없으면 넣지 않는다(import_no_shared_lang)."""
     return any(lang in target.sources for lang in langs)
+
+
+def list_added_langs(target: Target, langs: Collection[str]) -> list[str]:
+    """지금 판에 없는데 이번 Word에 있는 언어 — 더할지 넣지 않을지 사람이 고른다(import_new_lang). 문서 언어는 둘이고 하나는 겹쳐야 하니 많아야 하나다."""
+    return [lang for lang in langs if lang not in target.sources]
 
 
 def _list_head_changes(lang: str, head: Mapping[str, str], old: ParsedDocument) -> Iterator[HeadChange]:
@@ -212,10 +221,11 @@ async def _list_edited_revs(session: AsyncSession, document_id: int) -> list[str
 
 
 async def apply_import(
-    session: AsyncSession, *, import_id: int, actor: str, versions: Mapping[str, int], layout: str, seen_mode: ReimportMode
+    session: AsyncSession, *, import_id: int, actor: str, versions: Mapping[str, int], layout: str, seen_mode: ReimportMode, new_lang: NewLangChoice | None
 ) -> tuple[int, int]:
     """읽기를 그 판에 넣고 (문서 id, 판 id) — 한 트랜잭션이라 어디서 틀리든 아무것도 바뀌지 않는다. versions는 화면이 본 지금 원문들의 version, layout · seen_mode는 화면이
-    본 배치와 갈래(그 사이 발행됐으면 "이 초안의 글을 바꾼다"고 본 사람에게 새 판이 생기지 않게).
+    본 배치와 갈래(그 사이 발행됐으면 "이 초안의 글을 바꾼다"고 본 사람에게 새 판이 생기지 않게). new_lang은 지금 판에 없는 언어가 이번 Word에 있을 때 고른 것 — 고르지 않았으면
+    거절한다(묻지 않고 더하는 길이 없게). 그런 언어가 없으면 뜻이 없다.
     두 언어의 원문을 함께 바꾸므로 원문마다의 작성자가 아니라 이 판의 판정(access)을 본다 — 작성자는 바꾸지 않는다."""
     row = await load_import(session, import_id, actor)
     if row.revision_id is None:  # 새 문서를 만들 읽기다 — 만들기(document)만 한다
@@ -236,12 +246,18 @@ async def apply_import(
     draft = await load_draft(session, row)
     if not has_shared_lang(target, draft.sources):
         raise_rule(409, "import_no_shared_lang")
+    added = list_added_langs(target, draft.sources)
+    if added and new_lang is None:
+        raise_rule(409, "import_new_lang")
+    left_out = added[0] if added and new_lang == "leave_out" else None
+    if left_out is not None:
+        draft = leave_out_language(draft, left_out, row.marks or {})
     names, icon_names, digests = await _name_assets(session, row.id, draft, target)
     composed = await compose_draft(session, draft, asset_names=names, icon_asset_names=icon_names)
     if composed.pending:
         raise_rule(409, "import_images_pending", count=len(composed.pending))
     heads = {lang: read_head(row, lang) for lang in composed.sources}
-    outcome = await run_in_threadpool(build_outcome, composed, target, heads, digests)
+    outcome = await run_in_threadpool(lambda: build_outcome(composed, target, heads, digests, left_out=left_out))
     if any(len(final.text) > MAX_SOURCE_CHARS for final in outcome.finals.values()):
         raise_rule(422, "import_too_large", reason="source", max=MAX_SOURCE_CHARS)
     if mode == "next":
@@ -254,7 +270,9 @@ async def apply_import(
     await supersede_imports(session, revision.id, at)  # 넣은 때를 적기 앞에 — 판의 지금 들여오기는 하나다. 새로 연 판이면 갈음할 것이 없다
     row.report = locate_report(outcome.report, {lang: final.parsed for lang, final in outcome.finals.items()})
     row.must_count = sum(item["level"] == MUST for item in row.report)
-    row.marks = rename_marks(row.marks, outcome.inherited)
+    # 넣지 않은 언어의 것은 표지 표에도 머리 칸에도 남기지 않는다 — 이 들여오기는 넣은 언어의 것이다
+    row.marks = rename_marks({lang: places for lang, places in (row.marks or {}).items() if lang in outcome.finals}, outcome.inherited)
+    row.meta = [field for field in row.meta if field["lang"] in outcome.finals]
     row.revision_id, row.applied_at, row.sources, row.images, row.icons, row.choices = revision.id, at, None, [], [], {}
     await session.execute(delete(WordImportImage).where(WordImportImage.import_id == row.id))
     # versions — 언어마다 이 Word의 글이 시작된 version. 저장 기록으로 되돌릴 때 그 글이 어느 Word의 것인지 이것으로 안다(current.find_text_import)

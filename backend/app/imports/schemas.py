@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, Field
 from app.documents.models import Lang
 from app.documents.schemas import SourceMetaOut
 from app.imports.access import ReimportMode, ReimportRefusal
+from app.imports.leave_out import NewLangChoice
 from app.imports.report import BlockState
 from app.text_input import StoredText
 
@@ -116,10 +117,10 @@ class ReimportTargetOut(BaseModel):
     title: str
     rev: str | None
     mode: ReimportMode
-    refusal: ReimportRefusal | None  # 지금 적용할 수 없는 까닭(rule.<까닭>) — 없으면 None. 겹치는 언어가 없는 것(import_no_shared_lang)은 배치를 바꾸면 풀린다
+    refusal: ReimportRefusal | None  # 지금 적용할 수 없는 까닭(rule.<까닭>) — 없으면 None. 겹치는 언어가 없는 것(import_no_shared_lang)은 배치를 잘못 읽은 것이면 바꿔 풀린다
     edited_revs: list[str]  # 마지막으로 Word에서 온 판 뒤에 앱에서 고쳐 발행한 판들의 Rev. — 거기서 고친 것은 이번 Word에 없다
     sources: list[SourceMetaOut]  # 지금 원문들 — 적용은 이 version들을 그대로 보낸다
-    added_langs: list[Lang]  # 이번 Word로 처음 생기는 언어 — 더한 언어는 뺄 수 없어 화면이 적용 전에 묻는다
+    added_langs: list[Lang]  # 지금 판에 없는데 이번 Word에 있는 언어 — 더할지 넣지 않을지 화면이 적용 전에 묻는다(apply의 new_lang)
     kept_langs: list[Lang]  # 이번 Word에 없어 그대로 두는 언어
     broken_pairs: int  # 그대로 두는 언어에서 짝을 잃는 문단 수
     head: list[HeadChangeOut]
@@ -175,6 +176,7 @@ class SeenVersionsIn(BaseModel):
 class ApplyImportIn(SeenVersionsIn):
     layout: ImportLayout  # 화면이 본 배치 — 만들기와 같은 까닭
     mode: ReimportMode  # 화면이 본 것 — 그 사이 발행됐으면 원문을 바꾸는 대신 새 판이 생긴다
+    new_lang: NewLangChoice | None = None  # 지금 판에 없는 언어를 더할지 넣지 않을지 — 그런 언어가 있는데 없으면 거절(import_new_lang), 없는데 있으면 뜻이 없다
 
 
 class CreateFromImportIn(BaseModel):

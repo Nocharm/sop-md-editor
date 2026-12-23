@@ -401,7 +401,7 @@ def test_a_language_only_the_new_word_has_is_added_with_the_numbers_of_this_revi
     old = read_blocks(client, ids)
 
     reading = read_reimport(client, ids, build_two_language_docx())
-    applied = apply(client, reading)
+    applied = apply(client, reading, new_lang="add")
 
     assert reading["target"]["added_langs"] == ["en"] and applied.status_code == 200, applied.text
     en = get_source(client, ids, "qa.member", "en")

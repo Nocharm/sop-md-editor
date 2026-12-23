@@ -22,6 +22,7 @@ import {
   type IconChoice,
   type ImportLayout,
   type ImportView,
+  type NewLangChoice,
   type ReimportTarget,
   type ReportItem,
 } from "@/lib/api-imports";
@@ -52,11 +53,11 @@ import { useImportDraft } from "@/lib/use-import-draft";
 import { useImportImages } from "@/lib/use-import-images";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 
-import { AddLanguageDialog } from "./add-language-dialog";
 import { IconChoices } from "./icon-choices";
 import { ImageList } from "./image-list";
 import { ImportPreview } from "./import-preview";
 import { MetaForm } from "./meta-form";
+import { NewLanguageDialog } from "./new-language-dialog";
 import { ReimportPanel } from "./reimport-panel";
 import { ReportList } from "./report-list";
 
@@ -67,7 +68,7 @@ const LANG_TAB_CLASS =
 type Busy = "layout" | "create" | "apply" | "discard" | null;
 
 // 화면이 본 것과 서버가 다르다고 거절했다 — 다시 읽어 지금 것을 보인다(다른 탭에서 바꿨거나, 이미 만들었거나, 그 사이 원문이 바뀌고 판이 확정 · 발행되고 작성자가 바뀌었다)
-const STALE_CODES: ReadonlySet<string> = new Set(["import_used", "import_not_found", "import_changed", "version_conflict", "import_not_allowed_now", "not_allowed"]);
+const STALE_CODES: ReadonlySet<string> = new Set(["import_used", "import_not_found", "import_changed", "import_new_lang", "version_conflict", "import_not_allowed_now", "not_allowed"]);
 
 export function ImportScreen({ importId }: { importId: number }) {
   const t = useT();
@@ -88,7 +89,7 @@ export function ImportScreen({ importId }: { importId: number }) {
   const [iconErrors, setIconErrors] = useState<Record<string, unknown>>({});
   const [fieldError, setFieldError] = useState<CreateError | null>(null);
   const [isDiscardAsked, setIsDiscardAsked] = useState(false);
-  const [isAddAsked, setIsAddAsked] = useState(false); // 언어가 새로 생기는 적용 — 되돌릴 수 없어 한 번 묻는다
+  const [isNewLangAsked, setIsNewLangAsked] = useState(false); // 지금 판에 없는 언어도 든 Word — 더하면 뺄 수 없어, 적용을 누르면 먼저 고른다
   const [copyState, setCopyState] = useState<{ text: string; ok: boolean } | null>(null);
 
   const showView = (next: ImportView) => kept.update(() => next);
@@ -220,11 +221,11 @@ export function ImportScreen({ importId }: { importId: number }) {
   }
 
   // 갈래 · version은 누른 화면이 보인 것을 보낸다(아이콘을 보낸 답이 새 화면이라도) — 그 사이 달라졌으면 서버가 거절하고 지금 것을 다시 보인다
-  async function handleApply(shown: ImportView, into: ReimportTarget) {
-    setIsAddAsked(false);
+  async function handleApply(shown: ImportView, into: ReimportTarget, newLang?: NewLangChoice) {
+    setIsNewLangAsked(false);
     startAction("apply");
     const versions = Object.fromEntries(into.sources.map(({ lang, version }) => [lang, version]));
-    await finish(() => applyImport(importId, { versions, layout: shown.layout, mode: into.mode }));
+    await finish(() => applyImport(importId, { versions, layout: shown.layout, mode: into.mode, new_lang: newLang }));
   }
 
   async function handleDiscard() {
@@ -415,7 +416,7 @@ export function ImportScreen({ importId }: { importId: number }) {
                   disabled={busy !== null || view.images_pending > 0 || target.refusal !== null}
                   aria-busy={busy === "apply"}
                   onClick={() => {
-                    if (target.added_langs.length > 0) setIsAddAsked(true);
+                    if (target.added_langs.length > 0) setIsNewLangAsked(true);
                     else void handleApply(view, target);
                   }}
                 >
@@ -426,8 +427,13 @@ export function ImportScreen({ importId }: { importId: number }) {
                   {busy === "create" ? t("imports.create.busy") : t("imports.create")}
                 </Button>
               )}
-              {target && isAddAsked && target.added_langs[0] && target.sources[0] ? (
-                <AddLanguageDialog added={target.added_langs[0]} current={target.sources[0].lang} onConfirm={() => void handleApply(view, target)} onClose={() => setIsAddAsked(false)} />
+              {target && isNewLangAsked && target.added_langs[0] && target.sources[0] ? (
+                <NewLanguageDialog
+                  added={target.added_langs[0]}
+                  current={target.sources[0].lang}
+                  onChoose={(choice) => void handleApply(view, target, choice)}
+                  onClose={() => setIsNewLangAsked(false)}
+                />
               ) : null}
               {isDiscardAsked ? (
                 <span data-testid="import-discard-ask" className="flex flex-wrap items-center gap-2 text-xs">

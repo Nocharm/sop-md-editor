@@ -123,7 +123,7 @@ async def apply_import(
 ) -> CreatedDocumentOut:
     """다시 들여온 읽기를 그 판에 — 확정 전 초안이면 그 원문을 바꾸고(앞 글은 저장 기록 import), 발행된 마지막 판이면 새 판 초안을 열어 넣는다."""
     document_id, revision_id = await reimport.apply_import(
-        session, import_id=import_id, actor=actor, versions=body.versions, layout=body.layout, seen_mode=body.mode
+        session, import_id=import_id, actor=actor, versions=body.versions, layout=body.layout, seen_mode=body.mode, new_lang=body.new_lang
     )
     return CreatedDocumentOut(document_id=document_id, revision_id=revision_id)
 

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ImportView, ReimportTarget } from "@/lib/api-imports";
+import { formatMessage } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { changeSelect, clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
 import { makeImportView, PREVIEW_HTML } from "@/test-utils/import-fixtures";
@@ -44,9 +45,9 @@ function makeTarget(extra: Partial<ReimportTarget> = {}): ReimportTarget {
 }
 
 // 서버의 지금 모습 — 시험이 바꾸면 다음 읽기가 그것을 준다
-function mountScreen(target: ReimportTarget, routes: Parameters<typeof stubApi>[0] = {}) {
+function mountScreen(target: ReimportTarget, routes: Parameters<typeof stubApi>[0] = {}, reading: Partial<ImportView> = {}) {
   const server: { view: ImportView } = {
-    view: makeImportView({ langs: ["ko"], layout: "ko_only", checks: { ko: { block: 0, warn: 0 }, en: { block: 1, warn: 0 } }, target }),
+    view: makeImportView({ langs: ["ko"], layout: "ko_only", checks: { ko: { block: 0, warn: 0 }, en: { block: 1, warn: 0 } }, target, ...reading }),
   };
   const fetchMock = stubApi({
     "GET /api/imports/1": () => json(200, server.view),
@@ -73,7 +74,7 @@ describe("ImportScreen — importing into a revision again", () => {
     expect(readTestId("reimport-source-ko")).toContain("Writer One");
     expect(findTestId("reimport-source-en").dataset.change).toBe("kept"); // 이번 Word에 없는 언어
     expect(readTestId("reimport-head-ko-rev")).toContain("3.0");
-    expect(readTestId("import-checks-en")).toContain("1 blocking"); // 그대로 두는 언어의 검사도
+    expect(readTestId("import-checks-en")).toBe(formatMessage("imports.checks.line", { lang: "English", block: 1, warn: 0 })); // 그대로 두는 언어의 검사도
     expect(hasTestId("import-meta")).toBe(false);
     expect(hasTestId("import-create")).toBe(false);
     expect(findTestId("import-back-revision").getAttribute("href")).toBe("/documents/9/revisions/7");
@@ -95,7 +96,7 @@ describe("ImportScreen — importing into a revision again", () => {
     expect(hasTestId("reimport-head")).toBe(false);
     expect(hasTestId("reimport-edited")).toBe(false);
     await clickTestId("import-apply");
-    expect(hasTestId("reimport-add-dialog")).toBe(false); // 새로 생기는 언어가 없다
+    expect(hasTestId("reimport-new-lang")).toBe(false); // 지금 판에 없는 언어가 없다
     expect(readSent(fetchMock)).toMatchObject({ mode: "next" });
     expect(router.push).toHaveBeenCalledWith("/documents/9/revisions/12");
   });
@@ -113,22 +114,52 @@ describe("ImportScreen — importing into a revision again", () => {
     expect(readTestId("reimport-edited")).toContain("Rev. 4, 5");
   });
 
-  it("asks once before a language is added — it cannot be taken out — and says how to leave it out", async () => {
-    const target = makeTarget({ sources: [makeTarget().sources[1]], added_langs: ["en"], kept_langs: [] });
-    const { fetchMock, view } = mountScreen(target);
+  // 두 언어가 든 Word를 한 언어만 있는 판에 — 국문 판에 영문이, 영문 판에 국문이
+  const oneLanguage = [
+    { current: "ko", added: "en", version: 5, leaveOut: "Replace Korean only", add: "Also add English" },
+    { current: "en", added: "ko", version: 3, leaveOut: "Replace English only", add: "Also add Korean" },
+  ] as const;
+
+  function mountOneLanguage({ current, added }: Pick<(typeof oneLanguage)[number], "current" | "added">) {
+    const sources = makeTarget().sources.filter(({ lang }) => lang === current);
+    return mountScreen(makeTarget({ sources, added_langs: [added], kept_langs: [], head: [] }), {}, { langs: ["ko", "en"], layout: "sets_ko_en" });
+  }
+
+  it.each(oneLanguage)("asks before a language ($added) is added, and replacing $current only is the default", async ({ current, added, version, leaveOut, add }) => {
+    const { fetchMock, view } = mountOneLanguage({ current, added });
     await view;
     await clickTestId("import-apply");
-    expect(readTestId("reimport-add-what")).toContain("English");
-    expect(findTestId("reimport-add-dialog").textContent).toContain(MESSAGES.en["imports.layout.ko_only"]);
-    await clickTestId("reimport-add-cancel");
+    expect(readTestId("reimport-new-lang-leave-out")).toBe(leaveOut);
+    expect(document.activeElement).toBe(findTestId("reimport-new-lang-leave-out")); // Enter가 뺄 수 없는 언어를 더하지 않게
+    expect(readTestId("reimport-new-lang-add")).toBe(add);
+    expect(readTestId("reimport-new-lang-text")).toContain(MESSAGES.en["imports.reimport.new-lang.for-good"]);
+    expect(readTestId("reimport-new-lang")).not.toMatch(/arrangement/i); // 배치 "한 언어"는 Word를 통째로 그 언어로 읽는다 — 권하면 두 언어가 한 원문에 섞인다
+    await clickTestId("reimport-new-lang-cancel");
+    expect(hasTestId("reimport-new-lang")).toBe(false);
     expect(listCalls(fetchMock)).not.toContain(APPLY);
     await clickTestId("import-apply");
-    await clickTestId("reimport-add-confirm");
-    expect(readSent(fetchMock)).toEqual({ versions: { ko: 5 }, layout: "ko_only", mode: "replace" });
+    await clickTestId("reimport-new-lang-leave-out");
+    expect(readSent(fetchMock)).toEqual({ versions: { [current]: version }, layout: "sets_ko_en", mode: "replace", new_lang: "leave_out" });
     expect(router.push).toHaveBeenCalledWith("/documents/9/revisions/7");
   });
 
-  it.each(["version_conflict", "import_changed", "import_not_allowed_now", "not_allowed"])("reads the page again when the server refuses with %s — someone changed it meanwhile", async (code) => {
+  it.each(oneLanguage)("adds the language ($added) when that is chosen", async ({ current, added, version }) => {
+    const { fetchMock, view } = mountOneLanguage({ current, added });
+    await view;
+    await clickTestId("import-apply");
+    await clickTestId("reimport-new-lang-add");
+    expect(readSent(fetchMock)).toEqual({ versions: { [current]: version }, layout: "sets_ko_en", mode: "replace", new_lang: "add" });
+  });
+
+  it("names the languages in Korean the way the arrangements do", async () => {
+    window.localStorage.setItem("smde.lang", "ko");
+    await mountOneLanguage(oneLanguage[0]).view;
+    await clickTestId("import-apply");
+    expect([readTestId("reimport-new-lang-leave-out"), readTestId("reimport-new-lang-add")]).toEqual(["국문만 바꾸기", "영문도 더하기"]);
+    expect(findTestId<HTMLSelectElement>("import-layout-select").options[0].text).toBe("한 언어: 국문");
+  });
+
+  it.each(["version_conflict", "import_changed", "import_new_lang", "import_not_allowed_now", "not_allowed"])("reads the page again when the server refuses with %s — someone changed it meanwhile", async (code) => {
     const { server, view, fetchMock } = mountScreen(makeTarget(), { [APPLY]: () => json(409, { detail: { code } }) });
     await view;
     server.view = { ...server.view, target: makeTarget({ mode: "next" }) };

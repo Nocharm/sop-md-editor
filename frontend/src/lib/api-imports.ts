@@ -44,10 +44,10 @@ export interface ReimportTarget {
   title: string;
   rev: string | null;
   mode: ReimportMode;
-  refusal: "not_allowed" | "import_not_allowed_now" | "import_no_shared_lang" | null; // 지금 적용할 수 없는 까닭 — 문구 rule.<까닭>. 겹치는 언어가 없는 것은 배치를 바꾸면 풀린다
+  refusal: "not_allowed" | "import_not_allowed_now" | "import_no_shared_lang" | null; // 지금 적용할 수 없는 까닭 — 문구 rule.<까닭>. 겹치는 언어가 없는 것은 배치를 잘못 읽은 것이면 바꿔 풀린다
   edited_revs: string[]; // 마지막으로 Word에서 온 판 뒤에 앱에서 고쳐 발행한 판들의 Rev. — 거기서 고친 것은 이번 Word에 없다
   sources: SourceMeta[];
-  added_langs: DocLang[]; // 이번 Word로 처음 생기는 언어 — 더한 언어는 뺄 수 없어 적용 전에 묻는다
+  added_langs: DocLang[]; // 지금 판에 없는데 이번 Word에 있는 언어 — 더할지 넣지 않을지 적용 전에 묻고 new_lang으로 보낸다
   kept_langs: DocLang[]; // 이번 Word에 없어 그대로 두는 언어 — checks에는 이것도 온다
   broken_pairs: number; // 그대로 두는 언어에서 짝을 잃는 문단 수
   head: HeadChange[]; // Word의 값이 지금 판과 다른 머리 칸 — 지금 값을 지킨다
@@ -100,10 +100,14 @@ export interface ImportView {
   target?: ReimportTarget | null; // 다시 들여올 읽기면 — 만들기 대신 적용한다
 }
 
+/** 지금 판에 없는 언어를 — 함께 더한다(뺄 수 없다) · 넣지 않는다 */
+export type NewLangChoice = "add" | "leave_out";
+
 export interface ApplyImportInput {
   versions: Partial<Record<DocLang, number>>; // 화면이 본 지금 원문들의 version — 판의 모든 언어
   layout: ImportLayout;
   mode: ReimportMode;
+  new_lang?: NewLangChoice; // added_langs가 있을 때만 — 없이 보내면 서버가 거절한다(import_new_lang)
 }
 
 export interface CreateImportDocumentInput {

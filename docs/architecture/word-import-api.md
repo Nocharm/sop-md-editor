@@ -23,7 +23,7 @@ interface HeadValue {
 }
 
 interface ReportItem {
-  code: string;                          // 문구는 import.<code>, 모르는 코드는 코드 글자 그대로
+  code: string;                          // 문구는 import.<code>(끼우는 값은 text · count와 lang의 이름), 모르는 코드는 코드 글자 그대로
   level: "must" | "note";                // 꼭 볼 것 · 알림
   lang: DocLang | null;                  // 그 블록이 있는 원문, 문서 전체면 null
   block_id: string | null;
@@ -90,10 +90,10 @@ interface ReimportTarget {               // 다시 들여올 판의 지금 모�
   title: string;
   rev: string | null;
   mode: "replace" | "next";              // replace = 확정 전 초안의 원문을 바꾼다(앞 글은 저장 기록에), next = 발행된 판 다음의 새 판 초안을 열어 넣는다
-  refusal: "not_allowed" | "import_not_allowed_now" | "import_no_shared_lang" | null;   // 지금 적용할 수 없는 까닭(문구 rule.<까닭>) — 그 사이 확정 · 검토 · 다음 판이 생겼거나, 이번 Word에 지금 판의 언어가 하나도 없다(배치를 바꾸면 풀린다)
+  refusal: "not_allowed" | "import_not_allowed_now" | "import_no_shared_lang" | null;   // 지금 적용할 수 없는 까닭(문구 rule.<까닭>) — 그 사이 확정 · 검토 · 다음 판이 생겼거나, 이번 Word에 지금 판의 언어가 하나도 없다(배치를 잘못 읽은 것이면 바꿔 풀린다)
   edited_revs: string[];                 // 마지막으로 Word에서 온 판 뒤에 앱에서 고쳐 발행한 판들의 Rev. — 거기서 고친 것은 이번 Word에 없어, 화면이 적용 전에 알린다
   sources: SourceMeta[];                 // 지금 원문들(문서 API의 그 꼴) — apply가 이 version들을 그대로 보낸다
-  added_langs: DocLang[];                // 이번 Word로 처음 생기는 언어 — 더한 언어는 뺄 수 없어, 화면이 적용 전에 한 번 묻는다
+  added_langs: DocLang[];                // 지금 판에 없는데 이번 Word에 있는 언어 — 더한 언어는 뺄 수 없어, 화면이 적용 전에 더할지 넣지 않을지 묻고 apply의 new_lang으로 보낸다. 미리보기 · checks는 더했을 때의 것이다
   kept_langs: DocLang[];                 // 이번 Word에 없어 그대로 두는 언어 — checks에는 이것의 검사 수도 온다
   broken_pairs: number;                  // 그대로 두는 언어에서 짝을 잃는 문단 수 — 두 언어를 함께 바꾸면 0(짝 검사가 센다)
   head: HeadChange[];                    // Word의 값이 지금 판과 다른 머리 칸 — 지금 값을 지킨다
@@ -141,7 +141,7 @@ interface RevisionImport {
 | `DELETE /api/imports/{id}/file` | | 204 — 그 판에 넣은 Word 모두(다시 들여와 갈음된 것까지). 해시 · 이름 · 보고 · 표지 표는 남아 대조는 끝낼 수 있다 | `not_allowed` 403 |
 | `POST /api/imports/{id}/confirm` | `{versions: Partial<Record<DocLang, number>>}` — 이 사람이 편집 화면에서 본 원문들의 version, 판의 모든 언어. **열어 보지 않은 언어는 0** | `RevisionOut` — 원문은 바뀌지 않는다. 남이 먼저 끝냈으면 그대로 | `revision_not_draft` 409 · `import_changed` 409(그 사이 다시 들여왔다) · `version_conflict {current_version, lang}` 409(열어 보지 않았거나, 본 뒤에 고쳤거나, 언어를 더했다 — `lang`은 그 언어, 화면이 그 글을 열어 보게 한다) · `not_allowed` 403(작성자 · 관리자만, 적용하지 않은 읽기) |
 | `POST /api/imports/for-revision/{id}` | multipart `file` | 201 `ImportView` — 그 판에 이어진 읽기(`target`). 만들기 대신 아래 apply | `not_allowed` 403 · `import_not_allowed_now` 409(파일을 읽기 전에) · `revision_not_found` 404 + 읽기의 거절 |
-| `POST /api/imports/{id}/apply` | `{versions: Partial<Record<DocLang, number>>, layout: ImportLayout, mode: "replace" \| "next"}` — 화면이 본 지금 원문들의 version(`target.sources`) · 배치 · 갈래(`target.mode`) | `{document_id, revision_id}` — `replace`면 그 판, `next`면 새로 연 판 초안 | `import_not_allowed_now` 409(때가 지났거나, 새 문서를 만들 읽기) · `import_no_shared_lang` 409(지금 판의 언어가 하나도 없는 Word) · `not_allowed` 403 · `import_changed` 409(배치를 바꿨거나, 그 사이 발행돼 갈래가 달라졌다) · `version_conflict {current_version, lang}` 409(그 사이 고쳤다) · `import_used` · `import_images_pending` 409 · `import_too_large` 422(`source`) |
+| `POST /api/imports/{id}/apply` | `{versions: Partial<Record<DocLang, number>>, layout: ImportLayout, mode: "replace" \| "next", new_lang: "add" \| "leave_out" \| null}` — 화면이 본 지금 원문들의 version(`target.sources`) · 배치 · 갈래(`target.mode`) · 지금 판에 없는 언어(`target.added_langs`)를 더할지 넣지 않을지. 그런 언어가 없으면 `new_lang`은 뜻이 없다 | `{document_id, revision_id}` — `replace`면 그 판, `next`면 새로 연 판 초안 | `import_not_allowed_now` 409(때가 지났거나, 새 문서를 만들 읽기) · `import_no_shared_lang` 409(지금 판의 언어가 하나도 없는 Word) · `import_new_lang` 409(지금 판에 없는 언어가 있는데 `new_lang`을 보내지 않았다 — 묻지 않고 더하지 않는다) · `not_allowed` 403 · `import_changed` 409(배치를 바꿨거나, 그 사이 발행돼 갈래가 달라졌다) · `version_conflict {current_version, lang}` 409(그 사이 고쳤다) · `import_used` · `import_images_pending` 409 · `import_too_large` 422(`source`) |
 
 ## 규칙
 
@@ -163,6 +163,7 @@ interface RevisionImport {
   - **이번 Word에 없는 언어의 원문은 지우지 않는다** — 그대로 두고 꼭 볼 것 `lang_kept`를 남긴다. 처음 생기는 언어는 더한 사람이 작성자다.
   - 문서에 이미 있는 그림(바이트와 폭이 같음)은 그것을 쓴다. 앞 글은 저장 기록 `import`(replace)나 앞 판(next)에 있고, 들여온 글 그대로도 바로 뒤의 저장에 덮이지 않는 기록으로 남는다. 확정은 새 Word로 다시 한다.
   - **겹치는 언어가 하나도 없으면 넣지 않는다**(`import_no_shared_lang`) — 국문 판에 영문만 든 Word를 넣으면 국문은 그대로인 채 영문만 늘고, 더한 언어는 뺄 수 없다.
+  - **지금 판에 없는 언어도 든 Word는 그 언어를 더할지 넣지 않을지 사람이 고른다**(`new_lang`) — `leave_out`이면 지금 판에 있는 언어만 바꾸고, 넣지 않은 언어는 글도 표지 표도 `head`도 없다. 보고에는 알림 `lang_left_out`(`lang` = 그 언어) 하나가 남고 그 언어에만 걸린 다른 항목은 빠진다 — 두 언어가 함께 쓰는 블록의 것은 남는 언어로 옮기고, 알림과 어느 언어의 것인지 모르는 잃은 글은 자리 없이 남긴다. 배치 "한 언어"(`ko_only` · `en_only`)와 다르다: 그것은 Word를 통째로 그 언어로 읽는 것이라 다른 언어의 글까지 그 원문에 들어간다.
 - **보기용 사본**(D67 — `app/word/view_copy.py`가 부를 때마다 만들고 저장하지 않는다, 화면 `src/lib/original-render.ts`가 docx-preview로 그린다). 두 쪽이 함께 아는 것:
   - 본문의 문단마다 책갈피 `p<n>` 하나(표 칸 · 글상자 · 도형 안까지, 머리말 · 꼬리말 · 각주에는 없다). 자동 번호는 문단 앞의 글이다.
   - 표 스타일 `smde-box`는 글상자, `smde-shape`는 그리지 못하는 도형 · 차트(안의 글과 사진만 — "Word에서 보기"라는 말은 화면이 얹는다). 도형마다 한 줄이고 알 수 있는 바탕색은 칸의 음영이다.

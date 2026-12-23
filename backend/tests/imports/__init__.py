@@ -3,7 +3,7 @@
 import itertools
 import struct
 import zlib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 import httpx2
@@ -45,9 +45,10 @@ def build_korean_docx(*paragraphs: str, media: Mapping[str, bytes] | None = None
 
 
 def build_two_language_docx(
-    extra_ko: str = "", extra_en: str = "", media: Mapping[str, bytes] | None = None, changes: Mapping[str, str] | None = None, doc_no: str = "SOP-QA-7101 Ver. 3.0"
+    extra_ko: str = "", extra_en: str = "", media: Mapping[str, bytes] | None = None, changes: Mapping[str, str] | None = None, doc_no: str = "SOP-QA-7101 Ver. 3.0",
+    langs: Collection[str] = ("ko", "en"),
 ) -> bytes:  # fmt: skip
-    """국문 한 벌 뒤에 영문 한 벌 — 장이 모두 있고 다 옮긴 문서. extra는 마지막 장에 더 넣을 XML, changes는 고친 Word를 만들 글 바꾸기, doc_no는 머리말."""
+    """국문 한 벌 뒤에 영문 한 벌 — 장이 모두 있고 다 옮긴 문서. extra는 마지막 장에 더 넣을 XML, changes는 고친 Word를 만들 글 바꾸기, doc_no는 머리말, langs는 한 벌만 넣을 때 그 언어."""
     texts = (
         ("이 절차는 합성 저울의 사용 방법을 정한다.", "This procedure defines how to use the synthetic balance."),
         ("시험실의 모든 저울에 적용한다.", "It applies to all balances in the laboratory."),
@@ -55,7 +56,9 @@ def build_two_language_docx(
         ("전원을 켜고 30분 동안 예열한다.", "Switch on the power and warm up for 30 minutes."),
     )
     sets = []
-    for index, extra in ((0, extra_ko), (1, extra_en)):
+    for index, lang, extra in ((0, "ko", extra_ko), (1, "en", extra_en)):
+        if lang not in langs:
+            continue
         parts = [f.p(f"{number}. {names[index]}", style="Heading1") + f.p(text[index]) for number, (names, text) in enumerate(zip(CHAPTERS, texts, strict=True), start=1)]
         sets.append("".join(parts) + extra)
     body = "".join(sets)
