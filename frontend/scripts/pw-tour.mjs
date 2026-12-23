@@ -34,7 +34,7 @@ const SCALE = 2;
 const TIMEOUT_MS = 15_000;
 const SAVE_TIMEOUT_MS = 25_000; // 자동 저장은 3초 조용하면 보낸다
 const START_TIMEOUT_MS = 90_000; // 서버가 뜰 때까지(처음 한 번은 Alembic과 Next 컴파일)
-const WEBP_QUALITY = 0.92; // 글자 가장자리가 번지지 않는 가장 낮은 값 근처
+const WEBP_QUALITY = 0.8; // 폰에서 느린 망으로 보니 가볍게 — 0.92보다 4분의 1 작고 글자는 그대로 읽힌다
 const AUTHOR = "qa.member"; // 품질담당 — 작성자
 const REVIEWER = "prod.member"; // 생산담당 — 검토자
 const ADMIN = "dev.admin"; // 개발관리자
@@ -360,6 +360,7 @@ async function shootPdf(path, prefix) {
 }
 
 const SHOTS_FILE = join(OUT, "page", "shots.js");
+const PAGE_FILE = join(OUT, "page", "index.html");
 
 // 앞서 만든 것 — 한 장면만 다시 찍어도 나머지 그림의 자리가 남는다
 function readMadeShots() {
@@ -410,7 +411,12 @@ async function writeImages() {
   }
   await context.close();
   const [madeShots, madeExtras] = readMadeShots();
-  writeFileSync(SHOTS_FILE, "window.SHOTS = " + JSON.stringify({ ...madeShots, ...shots }, null, 1) + ";\nwindow.EXTRAS = " + JSON.stringify({ ...madeExtras, ...extras }, null, 1) + ";\n");
+  const data = "window.SHOTS = " + JSON.stringify({ ...madeShots, ...shots }, null, 1) + ";\nwindow.EXTRAS = " + JSON.stringify({ ...madeExtras, ...extras }, null, 1) + ";\n";
+  writeFileSync(SHOTS_FILE, data);
+  if (!existsSync(PAGE_FILE)) return;
+  // 지어 둔 페이지 안의 자리 정보도 새것으로 — 따로 받는 파일로 두면 망이 끊길 때 글까지 안 보인다
+  const inline = "\n" + data.replaceAll("</", "<\\/"); // 자료의 글이 script를 닫지 않게
+  writeFileSync(PAGE_FILE, readFileSync(PAGE_FILE, "utf8").replace(/(<script id="shots">)[^]*?(<\/script>)/, (_, open, close) => open + inline + close));
 }
 
 // ---------- 화면을 모는 도우미 — pw-smoke.mjs의 것을 한국어 화면에 맞춰 옮겼다 ----------
