@@ -227,6 +227,21 @@ function answerAi(data) {
   };
 }
 
+// 번역 점검의 진행을 찍으려고 — 정한 만큼 답한 뒤에는 놓아 줄 때까지 붙든다
+let checksLeft = Infinity;
+let releaseChecks = () => undefined;
+let checksReleased = Promise.resolve();
+
+function holdChecksAfter(count) {
+  checksLeft = count;
+  checksReleased = new Promise((done) => (releaseChecks = done));
+}
+
+async function letCheckPass() {
+  if (checksLeft <= 0) await checksReleased;
+  checksLeft -= 1;
+}
+
 function startFakeAi() {
   fakeAi = http.createServer((request, response) => {
     let body = "";
@@ -234,6 +249,7 @@ function startFakeAi() {
     request.on("end", async () => {
       const messages = JSON.parse(body).messages;
       const data = JSON.parse(DATA_RE.exec(messages[messages.length - 1].content)[2]);
+      if (data.task === "check") await letCheckPass();
       const content = JSON.stringify(answerAi(data));
       await sleep(400); // 사내 모델처럼 잠깐 걸리게 — 진행 줄이 눈에 보인다
       response.setHeader("Content-Type", "application/json");
@@ -635,13 +651,13 @@ async function tourHome() {
   const equis = page.locator('[data-testid^="docs-equis-"]');
   const filters = joinBoxes([await measure(byId(page, "docs-state-filter-all")), await measure(byId(page, "docs-mine"))]);
   await shoot(page, "home", { marks: [byId(page, "todos"), filters, joinBoxes([await measure(equis.first()), await measure(equis.last())]), byId(page, "new-doc-open")], part: [byId(page, "docs-header"), byId(page, "docs-list")] });
-  await byId(page, "rail-me").click();
-  await byId(page, "rail-me-menu").waitFor();
-  await shoot(page, "home-me", { marks: [byId(page, "rail-me"), byId(page, "rail-me-menu")], part: [byId(page, "rail-me"), byId(page, "rail-me-menu")] });
-  // 화면 언어와 포인트 색은 설정에 있다
-  await byId(page, "rail-me-settings").click();
+  const row = byId(page, "docs-list").locator("tr", { hasText: "계측기 교정 관리" });
+  await row.hover();
+  const actions = row.locator('[data-testid^="docs-open-"], [data-testid^="pdf-download"]');
+  await shoot(page, "home-row", { marks: [joinBoxes([await measure(actions.first()), await measure(actions.last())])], part: [row], pad: { left: 0, top: 70, right: 0, bottom: 64 }, keepMouse: true });
+  await byId(page, "rail-settings").click();
   await byId(page, "settings-mail-due").waitFor(); // 서버의 설정이 온 뒤 — 그 앞에는 고르는 것이 없다
-  await shoot(page, "home-settings", { marks: [byId(page, "rail-settings"), byId(page, "settings-lang-ko"), byId(page, "settings-accent-indigo"), byId(page, "settings-look")], part: [byId(page, "settings-header"), byId(page, "settings-screen"), byId(page, "settings-look")] });
+  await shoot(page, "home-settings", { marks: [byId(page, "rail-settings"), byId(page, "settings-lang-ko"), byId(page, "settings-accent-indigo"), byId(page, "settings-look")], part: [byId(page, "settings-header"), byId(page, "settings-look"), byId(page, "settings-line-numbers"), byId(page, "settings-cursor-follow")] });
 }
 
 async function tourStart() {
@@ -655,11 +671,19 @@ async function tourStart() {
   // 빈 문서
   await openDialog();
   await byId(page, "new-doc-kind-SOP").click();
+  await byId(page, "new-doc-no").fill("SOP-QA-0012"); // 이 앱에 이미 있는 번호
+  await byId(page, "number-taken").waitFor();
+  await shoot(page, "start-taken", { marks: [byId(page, "number-taken")], part: [byId(page, "new-doc-no"), byId(page, "number-taken")], pad: { left: 14, top: 40, right: 14, bottom: 14 } });
+  await byId(page, "new-doc-no").fill("SOP-QA-0990"); // EQUIS에 없는 번호
+  await byId(page, "new-doc-look-up").click();
+  await byId(page, "new-doc-equis-none").waitFor();
+  await shoot(page, "start-unknown", { marks: [byId(page, "new-doc-look-up"), byId(page, "new-doc-equis-none")], part: [byId(page, "new-doc-no"), byId(page, "new-doc-look-up"), byId(page, "new-doc-equis-none")], pad: { left: 14, top: 40, right: 14, bottom: 14 } });
   await byId(page, "new-doc-no").fill("SOP-QA-0052"); // EQUIS에는 있고 이 앱에는 없는 번호
   await byId(page, "new-doc-look-up").click(); // 누를 때만 EQUIS에 묻는다
   await byId(page, "new-doc-equis-use").click(); // 제목 · 부서 · Rev.가 채워진다
   await byId(page, "new-doc-equis-rev").waitFor();
-  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-no"), byId(page, "new-doc-equis"), byId(page, "new-doc-preview")], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), byId(page, "new-doc-preview")] });
+  const pictures = byId(page, "new-doc-preview").locator("xpath=ancestor::section[1]/.."); // 만들면 보일 종이와 그다음 할 일
+  await shoot(page, "start-blank", { marks: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-look-up"), byId(page, "new-doc-equis"), pictures], part: [byId(page, "new-doc-mode-blank"), byId(page, "new-doc-submit"), pictures] });
   await byId(page, "new-doc-submit").click();
   await page.waitForURL(/\/documents\/\d+\/revisions\/\d+/);
   [story.blankDocId, story.blankRevId] = /documents\/(\d+)\/revisions\/(\d+)/.exec(page.url()).slice(1).map(Number);
@@ -676,7 +700,7 @@ async function tourStart() {
   await byId(page, "import-file").waitFor();
   await byId(page, "import-print-input").setInputFiles(join(ART, PRINT_NAME));
   await byId(page, "import-print-file").waitFor();
-  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-dropzone"), byId(page, "import-print"), byId(page, "import-read")], part: [byId(page, "new-doc-mode-word"), byId(page, "import-read")] });
+  await shoot(page, "start-word", { marks: [byId(page, "new-doc-mode-word"), byId(page, "import-file").locator("xpath=.."), byId(page, "import-print"), byId(page, "import-read")], part: [byId(page, "new-doc-mode-blank"), byId(page, "import-read"), byId(page, "new-doc-word-steps")] });
   await byId(page, "import-read").click();
   await page.waitForURL(/\/import\/\d+$/, { timeout: SAVE_TIMEOUT_MS });
   story.importId = Number(/import\/(\d+)$/.exec(page.url())[1]);
@@ -726,7 +750,9 @@ async function tourCompare() {
   await page.waitForTimeout(1200);
   await shoot(page, "compare-large", { marks: [byId(page, "original-compare"), onPaper, byId(page, "preview-pane").getByText("필터 설치").first()], part: [byId(page, "original-compare"), byId(page, "print-pane"), byId(page, "preview-pane")] });
   await byId(page, "original-compare").click();
-  // 출력물이 없을 때의 Word 보기
+  // 출력물이 없을 때 — 잠깐 떼었다가 찍고 나서 다시 올린다
+  await callApi(AUTHOR, "DELETE", "/api/imports/" + story.importId + "/print");
+  await openEditor(page);
   await byId(page, "editor-side-word").click();
   await byId(page, "original-frame").waitFor();
   await waitAttribute(page, "original-pane", "aria-busy", "false");
@@ -735,8 +761,11 @@ async function tourCompare() {
   const picked = page.frameLocator('[data-testid="original-frame"]').locator(".original-picked").first();
   await picked.waitFor();
   await page.waitForTimeout(1200);
-  await shoot(page, "compare-word", { marks: [byId(page, "editor-side-word"), picked], part: [byId(page, "editor-side-word"), byId(page, "original-frame")] });
+  await shoot(page, "compare-word", { marks: [byId(page, "editor-side-print"), byId(page, "print-choose"), picked], part: [byId(page, "editor-side-word"), byId(page, "original-frame")] });
+  await byId(page, "print-file-input").setInputFiles(join(ART, PRINT_NAME));
+  await page.waitForFunction(() => document.querySelector('[data-testid="editor-side-print"]')?.disabled === false, undefined, { timeout: SAVE_TIMEOUT_MS });
   await byId(page, "editor-side-print").click();
+  await waitAttribute(page, "print-pane", "data-traced", "true");
   await byId(page, "import-check-toggle").click();
   await byId(page, "import-check-list").waitFor();
   const items = page.locator('[data-testid^="import-check-mark-"]');
@@ -810,6 +839,20 @@ async function tourWrite() {
   await byId(page, "table-grid-merge").click();
   await byId(page, "table-grid-apply").click();
   await byId(page, "table-grid").waitFor({ state: "detached" });
+  await waitSaved(page);
+
+  // 표의 폭 — 미리보기의 열 경계를 끈다. 놓기 전에 찍고, 놓으면 원문의 구분 줄이 바뀐다
+  await showLine(page, "표 2. 헹굼수 기준", 60);
+  const border = page.locator('[data-testid^="table-border-"]').last(); // 이 표가 마지막이고, 그 둘째 경계
+  await border.scrollIntoViewIfNeeded();
+  const at = await border.boundingBox();
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 30, at.y + at.height / 2, { steps: 8 });
+  await byId(page, "table-border-shares").waitFor();
+  const widths = byId(page, "editor-source").locator(".cm-table-widths").last();
+  await shoot(page, "write-widths", { marks: [border, widths], part: [byId(page, "editor-source"), byId(page, "preview-pane")], pad: { bottom: -220 }, keepMouse: true });
+  await page.mouse.up();
   await waitSaved(page);
 
   // 줄 첫머리의 / 메뉴
@@ -957,6 +1000,22 @@ async function tourLinks() {
   await byId(page, "flow-dialog").waitFor({ state: "detached" });
   await page.setViewportSize(VIEWPORT);
   await waitSaved(page);
+
+  // 한쪽 언어에서 빠진 링크 — 영어의 5.1.2를 링크가 아닌 글로 바꿔 두고, 검사가 알리고 넣어 주는 것을 찍는다
+  const path = "/api/revisions/" + story.revId + "/sources/en";
+  const { source, version } = await callApi(AUTHOR, "GET", path);
+  const plain = source.replace(/\[(5\.1\.2)\]\(#b-[a-z0-9]+\)/, "$1");
+  assert(plain !== source, "the English text has no link to 5.1.2");
+  await callApi(AUTHOR, "PUT", path, { source: plain, base_version: version });
+  await openEditor(page, story.revId, "en");
+  await openChecks(page);
+  const lost = findCheck(page, "다른 언어에는 있는 링크");
+  const fix = byId(page, (await lost.getAttribute("data-testid")).replace("check-item-", "check-fix-"));
+  await lost.evaluate((element) => element.scrollIntoView({ block: "center" })); // 막는 것이 먼저라 목록의 아래쪽에 있다
+  await shoot(page, "links-missing", { marks: [lost, fix], part: [byId(page, "check-panel")] });
+  await fix.click();
+  await waitSaved(page);
+  assert(/\[5\.1\.2\]\(#b-/.test((await callApi(AUTHOR, "GET", path)).source), "the fix did not put the link back");
 }
 
 async function tourLangs() {
@@ -992,7 +1051,7 @@ async function tourLangs() {
   assert(await isNumberRow(), "no row with a different number");
   const numberRow = await findPairRow(page, "within 30 minutes");
   await showPairRow(page, numberRow, 330);
-  await shoot(page, "pairs", { marks: [byId(page, "pairs-cell-" + numberRow + "-en"), byId(page, "pairs-issues-" + numberRow)], part: [byId(page, "pairs-row-" + numberRow)], pad: { left: 0, top: 130, right: 0, bottom: 210 } });
+  await shoot(page, "pairs", { marks: [byId(page, "pairs-cell-" + numberRow + "-en"), page.locator('[data-testid^="pairs-chip-' + numberRow + '-"]').first()], part: [byId(page, "pairs-row-" + numberRow)], pad: { left: 0, top: 130, right: 0, bottom: 210 } });
   await byId(page, "pairs-cell-" + numberRow + "-en").dblclick();
   await page.waitForURL((url) => url.searchParams.get("lang") === "en" && /\/revisions\/\d+$/.test(url.pathname));
   await byId(page, "editor-source").waitFor();
@@ -1004,15 +1063,18 @@ async function tourLangs() {
 async function tourAi() {
   const page = await openAs(AUTHOR);
   await openPairs(page);
+  const looks = joinBoxes(await Promise.all(["untranslated", "differ"].map((kind) => measure(byId(page, "pairs-look-" + kind).locator("xpath=.."))))); // 누르는 칸 전체
+  await shoot(page, "ai-make", { marks: [byId(page, "pairs-ai-draft-en"), looks, byId(page, "pairs-chapters")], part: [byId(page, "pairs-share"), byId(page, "pairs-chapters")] });
   const first = await findPairRow(page, /5\.3\s*세척(?!액)/); // 번호는 앱이 센 것이라 제목과 따로 그린다
   await showPairRow(page, first, 240);
-  await shoot(page, "ai-make", { marks: [byId(page, "pairs-ai-draft-en"), byId(page, "pairs-missing-" + first + "-en"), byId(page, "pairs-make-" + first)], part: [byId(page, "pairs-row-" + first), byId(page, "pairs-row-" + (first + 2))] });
+  await byId(page, "pairs-row-" + first).hover();
+  await shoot(page, "ai-make-row", { marks: [byId(page, "pairs-make-" + first)], part: [byId(page, "pairs-row-" + first), byId(page, "pairs-row-" + (first + 2))], pad: { left: 0, top: 50, right: 0, bottom: 10 }, keepMouse: true });
   await byId(page, "pairs-ai-draft-en").click();
   await waitAiRun(page);
   await byId(page, "pairs-look-draft").click();
   await page.waitForTimeout(700); // 옮겨 온 지 0.4초 안의 Enter는 듣지 않는다
   await showPairRow(page, first, 240);
-  await shoot(page, "ai-drafts", { marks: [byId(page, "pairs-draft-" + first + "-en"), byId(page, "pairs-confirm-" + first + "-en"), byId(page, "pairs-open-drafts")], part: [byId(page, "pairs-row-" + first), byId(page, "pairs-row-" + (first + 3))] });
+  await shoot(page, "ai-drafts", { marks: [byId(page, "pairs-draft-" + (first + 1) + "-en"), byId(page, "pairs-confirm-" + first + "-en"), byId(page, "pairs-bar")], part: [byId(page, "pairs-row-" + first), byId(page, "pairs-row-" + (first + 3))] });
 
   // 초안 확인 화면 — 한 문단씩 크게
   await byId(page, "pairs-open-drafts").click();
@@ -1040,13 +1102,20 @@ async function tourAi() {
   await openPairs(page);
   assert((await byId(page, "pairs-look-draft").getAttribute("data-count")) === "0", "some drafts are still not confirmed");
 
-  // 번역 확인 → 의심 하나 → 영어를 고친다
+  // 번역 점검 → 다시 볼 곳 하나 → 영어를 고친다
+  holdChecksAfter(1);
   await byId(page, "pairs-ai-check").click();
+  await byId(page, "pairs-run").waitFor();
+  await page.waitForFunction(() => Number(document.querySelector('[data-testid="pairs-run"] [role="progressbar"]')?.getAttribute("aria-valuenow")) > 0);
+  await page.waitForTimeout(1200);
+  await shoot(page, "ai-run", { marks: [byId(page, "pairs-run"), byId(page, "pairs-chapters")], part: [byId(page, "pairs-run"), byId(page, "pairs-chapters"), byId(page, "pairs-look-untranslated")] });
+  releaseChecks();
+  checksLeft = Infinity;
   await waitAiRun(page);
   const suspect = await findPairRow(page, "유효 기한을 확인한다");
   await byId(page, "pairs-suspect-" + suspect).waitFor();
   await showPairRow(page, suspect, 330);
-  await shoot(page, "ai-check", { marks: [byId(page, "pairs-look-suspect"), byId(page, "pairs-suspect-" + suspect), byId(page, "pairs-suspect-dismiss-" + suspect)], part: [byId(page, "pairs-suspect-" + suspect)] });
+  await shoot(page, "ai-check", { marks: [byId(page, "pairs-bar"), byId(page, "pairs-suspect-" + suspect), byId(page, "pairs-suspect-dismiss-" + suspect)], part: [byId(page, "pairs-row-" + suspect)], pad: { left: 0, top: 210, right: 0, bottom: 60 } });
 
   // 보고서의 AI 도움 — 무엇을 먼저 할지, 어느 쪽을 어떻게 고칠지, 두 가지로 옮긴 말
   await byId(page, "lang-tab-report").click();
@@ -1267,7 +1336,7 @@ async function tourFreeze() {
   extras.pdfPages = await shootPdf(pdf, "pdf");
   await page.goto(BASE_URL + "/documents/" + story.docId);
   await byId(page, "next-step").waitFor();
-  await shoot(page, "progress", { marks: [byId(page, "step-track"), byId(page, "next-step"), byId(page, "pdf-download")], part: [byId(page, "step-track"), byId(page, "next-step")] });
+  await shoot(page, "progress", { marks: [byId(page, "step-track"), byId(page, "pdf-download"), byId(page, "equis-open-app"), byId(page, "equis-delay")], part: [byId(page, "step-track"), byId(page, "next-step")] });
 }
 
 async function setEquisMode(mode) {
@@ -1344,62 +1413,105 @@ async function tourPublish() {
   await shoot(page, "compare-preview", { marks: [flowRow.locator("g.md-flow-changed").last()], part: [flowRow] });
 }
 
-const DUMPS = [["20261219", 18_402_311], ["20261220", 18_455_902], ["20261221", 18_611_040], ["20261222", 18_790_517], ["20261223", 18_834_226]]; // 날짜 · 바이트
+const DUMP_BYTES = [18_402_311, 18_455_902, 18_611_040, 18_790_517, 18_834_226]; // 하루에 하나, 끝이 가장 새것
 
 function seedBackups() {
-  const alive = join(BACKUP_DIR, ".alive-sop-md-editor");
-  writeFileSync(alive, ""); // 사이드카가 살아 있다는 표지 — 120초 동안 유효하다
-  let last = "";
-  for (const [day, bytes] of DUMPS) {
-    const path = join(BACKUP_DIR, "sop-md-editor_" + day + "-060000.dump");
+  writeFileSync(join(BACKUP_DIR, ".alive-sop-md-editor"), ""); // 사이드카가 살아 있다는 표지 — 120초 동안 유효하다
+  const hour = Number(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul", hour: "numeric", hourCycle: "h23" }));
+  let day = "";
+  for (const [index, bytes] of DUMP_BYTES.entries()) {
+    day = formatDay(index - DUMP_BYTES.length + (hour >= 6 ? 1 : 0)); // 오늘 06:00이 지났으면 오늘 것까지
+    const path = join(BACKUP_DIR, "sop-md-editor_" + day.replaceAll("-", "") + "-060000.dump");
     writeFileSync(path, "");
     truncateSync(path, bytes);
-    last = day.slice(0, 4) + "-" + day.slice(4, 6) + "-" + day.slice(6);
-    utimesSync(path, new Date(last + "T06:00:12+09:00"), new Date(last + "T06:00:12+09:00"));
+    utimesSync(path, new Date(day + "T06:00:12+09:00"), new Date(day + "T06:00:12+09:00"));
   }
   const db = new DatabaseSync(DB);
-  db.prepare("INSERT OR REPLACE INTO batch_job_runs (job, outcome, ran_at, detail) VALUES ('db_backup', 'success', ?, ?)").run(last + " 06:00:12.000000", "sop-md-editor_" + DUMPS[DUMPS.length - 1][0] + "-060000.dump");
+  db.prepare("INSERT OR REPLACE INTO batch_job_runs (job, outcome, ran_at, detail) VALUES ('db_backup', 'success', ?, ?)").run(day + " 06:00:12.000000", "sop-md-editor_" + day.replaceAll("-", "") + "-060000.dump");
+  db.close();
+}
+
+const TEAMS = [["TEAM-QA1", "QA Team 1", "품질보증1팀", 8], ["TEAM-PROD1", "Production Team 1", "생산1팀", 6], ["TEAM-IT1", "IT Ops Team", "IT운영팀", 2]]; // 사용량 그림에 더할 사람 수
+const USES = [["write", 0.55, 7], ["comment", 0.3, 3], ["translate", 0.25, 2], ["check", 0.2, 2], ["suggest", 0.08, 1], ["pdf", 0.25, 2], ["flow", 0.1, 2], ["word", 0.05, 1]]; // 기능 · 그날 쓸 가망 · 많으면 몇 번
+
+// 사용량 — 여덟 주 동안 쓴 것처럼 채운다. 난수의 씨가 같아 늘 같은 그림이 나온다
+function seedUsage() {
+  let seed = 12;
+  const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+  const stamp = (day, hour) => day + " " + String(hour).padStart(2, "0") + ":10:00.000000";
+  const db = new DatabaseSync(DB);
+  const addPerson = db.prepare("INSERT OR IGNORE INTO employees (login_id, name, korean_name, department, korean_dept, dept_code, active, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'dev', ?, ?)");
+  const addUse = db.prepare("INSERT OR IGNORE INTO usage_days (day, login_id, feature, uses, last_at) VALUES (?, ?, ?, ?, ?)");
+  const logins = [AUTHOR, LEAD, REVIEWER];
+  db.exec("BEGIN IMMEDIATE");
+  for (const [code, name, koreanName, count] of TEAMS) {
+    for (let number = 1; number <= count; number += 1) {
+      const login = "tour." + code.toLowerCase() + "." + number;
+      const at = stamp(formatDay(-90), 9);
+      addPerson.run(login, name + " " + number, koreanName + " " + number + "번", name, koreanName, code, at, at);
+      logins.push(login);
+    }
+  }
+  for (let back = 1; back < 60; back += 1) {
+    const day = formatDay(-back);
+    const isWeekend = [0, 6].includes(new Date(day).getUTCDay());
+    for (const [order, login] of logins.entries()) {
+      if (random() > (isWeekend ? 0.06 : 0.75 - order * 0.02 - back * 0.004)) continue;
+      const at = stamp(day, 8 + Math.floor(random() * 10));
+      addUse.run(day, login, "open", 1 + Math.floor(random() * 2), at);
+      for (const [feature, chance, most] of USES) if (random() < chance) addUse.run(day, login, feature, 1 + Math.floor(random() * most), at);
+    }
+  }
+  db.exec("COMMIT");
   db.close();
 }
 
 async function tourAdmin() {
   const page = await openAs(ADMIN);
   const NARROW = { width: 920, height: 820 }; // 반 폭으로 나란히 놓아도 글자가 읽히게
-  await page.setViewportSize(NARROW);
   const openTab = async (name) => {
     await page.goto(BASE_URL + "/admin?area=" + name);
     await waitCalm(page);
   };
+  // 직원 동기화가 먼저 — 사람과 사용량이 채워진 뒤에 첫 화면을 찍는다
+  await page.setViewportSize(NARROW);
+  await openTab("directory");
+  await byId(page, "directory-preview-run").click();
+  await byId(page, "directory-preview-created").waitFor();
+  await waitCalm(page);
+  await shoot(page, "admin-directory", { marks: [byId(page, "directory-preview-run"), byId(page, "directory-sync-run"), byId(page, "directory-preview")], part: [byId(page, "admin-directory")] });
+  await byId(page, "directory-sync-run").click();
+  await byId(page, "directory-result").waitFor();
+  seedUsage();
+  seedBackups();
+
+  await page.setViewportSize(VIEWPORT);
   await page.goto(BASE_URL + "/admin");
   await byId(page, "admin-overview").waitFor();
   await waitCalm(page);
-  await shoot(page, "admin-home", { marks: [byId(page, "admin-attention"), byId(page, "admin-card-templates"), byId(page, "admin-card-equis")], part: [byId(page, "admin-attention"), byId(page, "admin-overview")] });
+  await shoot(page, "admin-home", { marks: [byId(page, "admin-attention"), byId(page, "admin-card-usage"), byId(page, "admin-card-equis")], part: [byId(page, "admin-attention"), byId(page, "admin-overview")] });
+  await openTab("usage");
+  await byId(page, "usage-content").waitFor();
+  await waitCalm(page);
+  await shoot(page, "admin-usage", { marks: [byId(page, "usage-tile-people"), byId(page, "usage-daily"), byId(page, "usage-features"), byId(page, "usage-departments"), byId(page, "usage-stuck")], part: [byId(page, "admin-usage")] });
+  await openTab("templates");
+  await byId(page, "admin-kind-SOP").waitFor();
+  await byId(page, "template-preview").getByText("목적").first().waitFor();
+  await shoot(page, "admin-templates", { marks: [byId(page, "template-mode-form"), page.locator('[data-testid^="template-chapter-guide-0"]').first(), byId(page, "template-preview"), joinBoxes([await measure(byId(page, "template-import")), await measure(byId(page, "template-export"))])], part: [byId(page, "admin-templates")] });
+  await byId(page, "template-mode-text").click();
+  await byId(page, "template-text").waitFor();
+  await shoot(page, "admin-templates-text", { marks: [byId(page, "template-mode-text"), byId(page, "template-text"), byId(page, "template-preview")], part: [byId(page, "admin-templates")] });
+
+  await page.setViewportSize(NARROW);
   await openTab("icons");
   await byId(page, "admin-icon-" + NEW_ICON).hover({ position: { x: 26, y: 20 } }); // 정하는 단추는 타일에 올렸을 때 키 자리에 선다 — 단추가 아니라 그림 위에 둔다
   await shoot(page, "admin-icons", { marks: [byId(page, "icon-promote-" + NEW_ICON), byId(page, "icon-merge-" + NEW_ICON)], part: [byId(page, "admin-icons-list")], keepMouse: true });
   await byId(page, "icon-promote-" + NEW_ICON).click();
   await byId(page, "icon-promote-" + NEW_ICON).waitFor({ state: "detached" });
-  await openTab("templates");
-  await byId(page, "admin-kind-SOP").waitFor();
-  await page.setViewportSize(VIEWPORT); // 미리보기가 옆에 선다
-  await byId(page, "template-preview").getByText("목적").first().waitFor();
-  await shoot(page, "admin-templates", { marks: [byId(page, "template-mode-form"), byId(page, "template-chapter-move-0"), byId(page, "template-preview"), joinBoxes([await measure(byId(page, "template-import")), await measure(byId(page, "template-export"))])], part: [byId(page, "admin-templates")] });
-  await byId(page, "template-mode-text").click();
-  await byId(page, "template-text").waitFor();
-  await shoot(page, "admin-templates-text", { marks: [byId(page, "template-mode-text"), byId(page, "template-text"), byId(page, "template-preview")], part: [byId(page, "admin-templates")] });
-  await page.setViewportSize(NARROW);
-  seedBackups();
   await openTab("backups");
   await waitAttribute(page, "backups-state", "data-state", "ready");
   await page.locator('[data-testid^="backups-row-"]').first().hover(); // 다운로드는 줄에 올렸을 때 보인다
   await shoot(page, "admin-backups", { marks: [byId(page, "backups-run"), page.locator('[data-testid^="backups-download-"]').first()], part: [byId(page, "admin-backups")], keepMouse: true });
-  await openTab("directory");
-  await byId(page, "directory-preview-run").click();
-  await byId(page, "directory-preview-created").waitFor();
-  await waitCalm(page);
-  await shoot(page, "admin-directory", { marks: [byId(page, "directory-preview-run"), byId(page, "directory-sync-run")], part: [byId(page, "admin-directory")] });
-  await byId(page, "directory-sync-run").click();
-  await byId(page, "directory-result").waitFor();
   await openTab("mail");
   await byId(page, "mail-table").waitFor();
   await shoot(page, "admin-mail", { marks: [byId(page, "mail-test-run"), page.locator('[data-testid^="mail-row-"]').first()], part: [byId(page, "admin-mail")] });
@@ -1459,10 +1571,11 @@ function findScene(name) {
 async function main() {
   const from = process.env.FROM ? findScene(process.env.FROM) : 0;
   const until = process.env.UNTIL ? findScene(process.env.UNTIL) : SCENES.length - 1;
+  const isFresh = !process.env.FROM;
+  if (isFresh) for (const folder of [MAIL_DIR, BACKUP_DIR]) rmSync(folder, { recursive: true, force: true }); // 같은 폴더로 다시 찍으면 앞의 메일이 먼저 잡힌다
   for (const folder of [RAW, PAGE_IMG, WORK, CHECKPOINTS, MAIL_DIR, BACKUP_DIR]) mkdirSync(folder, { recursive: true });
   await checkPorts();
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { stopServers(); process.exit(130); });
-  const isFresh = !process.env.FROM;
   if (isFresh) rmSync(DB, { force: true });
   else loadCheckpoint(from === 0 ? "seed" : SCENES[from - 1][0]);
   let failure = null;

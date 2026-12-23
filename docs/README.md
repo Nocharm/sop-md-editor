@@ -3,7 +3,7 @@
 | 폴더 | 무엇 |
 |---|---|
 | `specs/` | 설계 — [`2026-12-21-sop-md-editor-design.md`](specs/2026-12-21-sop-md-editor-design.md) (승인 2026-12-21, U1~U16) |
-| `plans/` | 구현 계획 — 새 단계를 시작하면 하나씩, 끝나면 결정을 설계로 옮기고 지운다. 지금은 [`2026-12-24-feedback-round-3.md`](plans/2026-12-24-feedback-round-3.md) |
+| `plans/` | 구현 계획 — 새 단계를 시작하면 하나씩, 끝나면 결정을 설계로 옮기고 지운다. 지금은 없다 |
 | `architecture/` | 두 쪽이 함께 보는 API 계약 — 검토 [`review-api.md`](architecture/review-api.md) · 흐름도 [`flowchart-api.md`](architecture/flowchart-api.md) · Word 들여오기 [`word-import-api.md`](architecture/word-import-api.md) · AI [`ai-api.md`](architecture/ai-api.md) · 점검 보고서와 한 문단 보기 [`report-api.md`](architecture/report-api.md) · EQUIS 조회 [`equis-api.md`](architecture/equis-api.md) · 표의 폭 [`table-api.md`](architecture/table-api.md) · 나와 설정 [`me-api.md`](architecture/me-api.md) · 사용량 [`usage-api.md`](architecture/usage-api.md) · 관리 첫 화면 [`admin-overview-api.md`](architecture/admin-overview-api.md) |
 | `deploy/` | 서버 배포 — [`setup-once.md`](deploy/setup-once.md) · 백업 [`backup.md`](deploy/backup.md) |
 | `qa/` | 검증 · 미룬 것 |

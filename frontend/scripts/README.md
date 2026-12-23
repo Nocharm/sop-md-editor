@@ -150,4 +150,5 @@ $env:TOUR_WORK = "$env:TEMP\tour"; $env:FROM = "review"; $env:UNTIL = "freeze"; 
 - **서버를 직접 띄운다** — 가짜 HR · SMTP · EQUIS · backend(새 sqlite) · frontend를 띄우고 끝나면 제가 띄운 것만 끈다. 포트(3787 · 8787 · 9787~9790)를 누가 쓰고 있으면 끄지 않고 멈춘다. 미리 할 것은 `backend/.venv` · `npm install` · playwright-core(위 스모크와 같음) · Chrome · Node 22.13 이상(`node:sqlite`).
 - **번역은 예시다** — AI는 이 스크립트 안의 작은 서버가 문장째 돌려준다(`TRANSLATIONS`). 이야기의 글을 바꾸면 그 표에도 — 없는 문장이 있으면 그 문장을 말하며 멈춘다.
 - 낼 것은 `.dev/tour/`(git이 무시): `page/img/<이름>.webp` 화면 전체 · `<이름>.part.webp` 크게 볼 부분 · `page/shots.js` 크기와 번호 자리(CSS 화소) · `raw/` 원본. 지어 둔 `page/index.html`이 있으면 그 안의 `<script id="shots">`도 새것으로 바꾼다. 멈추면 그때의 화면이 `raw/FAIL-<장면>-<사람>.png`에 남는다.
+- 사용량과 백업은 하루에 생기지 않아 관리 장면이 DB와 백업 폴더에 직접 심는다(`seedUsage` · `seedBackups`). 번역 점검의 진행은 가짜 답을 잠깐 붙들고 찍는다(`holdChecksAfter`).
 - 장면이 끝날 때마다 DB를 `TOUR_WORK`에 남겨 `FROM`이 거기서 잇는다(기본은 매번 새 임시 폴더). 장면: `home` · `start` · `compare` · `write` · `flow` · `links` · `langs` · `ai` · `review` · `freeze` · `publish` · `admin`. `KEEP=1`이면 끝나도 서버를 켜 둔다, `HEADED=1`이면 창이 보인다.
