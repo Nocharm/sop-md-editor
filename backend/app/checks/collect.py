@@ -19,6 +19,8 @@ from app.dialect import (
     TextEdit,
     build_doc_tree,
     check_dialect,
+    get_min_share,
+    iter_nodes,
     parse_document,
     render_html,
 )
@@ -134,6 +136,16 @@ async def load_source_context(session: AsyncSession, revision: Revision, lang: s
 
 
 @dataclass(frozen=True)
+class TableWidths:
+    """표 하나의 열 폭 — 나무가 그린 그 값이다."""
+
+    line: int  # 구분 줄
+    shares: tuple[int, ...]  # 열마다 %
+    is_auto: bool  # 폭을 적지 않아 내용에 맞춘 것
+    min_share: int | None  # 열 하나를 좁힐 수 있는 끝 — None이면 열이 너무 많아 늘 고르게 나눈다
+
+
+@dataclass(frozen=True)
 class PreviewResult:
     source: str  # 줄바꿈을 "\n"으로 바꾼 글 — 검사 · 고침의 모든 위치가 이 글 기준
     html: str
@@ -142,6 +154,7 @@ class PreviewResult:
     numbers: tuple[NumberedLine, ...]
     targets: list[LinkTarget]
     guides: list[tuple[int, str]]  # 빈 장의 제목 줄과 안내 글
+    tables: list[TableWidths]  # 문서 차례
 
 
 def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
@@ -152,7 +165,15 @@ def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
         parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids, partner=ctx.partner, verdicts=ctx.verdicts
     )
     html = render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids)
-    return PreviewResult(parsed.source, html, issues, parsed.blocks, numbers, list_targets(tree, numbers), list_guides(parsed, ctx.rules, ctx.lang))
+    return PreviewResult(
+        parsed.source, html, issues, parsed.blocks, numbers, list_targets(tree, numbers), list_guides(parsed, ctx.rules, ctx.lang), _list_table_widths(tree)
+    )
+
+
+def _list_table_widths(tree: DocTree) -> list[TableWidths]:
+    """목록 · 인용 · 상자 안의 표까지. 구분 줄은 늘 머리 줄(표의 첫 줄) 바로 다음이다."""
+    nodes = sorted(iter_nodes(tree, "table"), key=lambda node: node["line"])
+    return [TableWidths(node["line"] + 1, tuple(node["shares"]), node["is_auto"], get_min_share(len(node["shares"]))) for node in nodes]
 
 
 def _replace_icon(source: str, key: str, into: str) -> tuple[TextEdit, ...]:

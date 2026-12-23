@@ -29,7 +29,7 @@ const SOURCE: SourceView = {
   can_write: true,
 };
 
-const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], numbers: [], targets: [], guides: [], blocks: [] };
+const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], numbers: [], targets: [], guides: [], tables: [], blocks: [] };
 const HEADER = { crumbs: [], title: "Gloves", meta: null }; // 판 화면이 지어 넘기는 머리
 const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
@@ -215,11 +215,12 @@ function readJsonBody(fetchMock: ReturnType<typeof stubApi>, key: string): unkno
   return JSON.parse(String(findCall(fetchMock, key)?.body));
 }
 
-function makeGrid(rows: string[][]) {
+function makeGrid(rows: string[][], weights: number[] | null = null) {
   return {
     aligns: rows[0].map(() => ""),
     header_rows: 1,
     rows: rows.map((row) => row.map((text) => ({ text, colspan: 1, rowspan: 1, covered: false }))),
+    weights,
   };
 }
 
@@ -506,7 +507,7 @@ describe("SourceEditor — inserting", () => {
   it("edits the table under the cursor in the grid window and writes it back in one change", async () => {
     const fetchMock = stubApi({
       [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, blocks: [{ id: null, kind: "table", line_start: 0, line_end: 3 }] }),
-      [TABLE_PARSE]: () => json(200, { grid: makeGrid([["a", "b"], ["1", "2"]]), issues: [] }),
+      [TABLE_PARSE]: () => json(200, { grid: makeGrid([["a", "b"], ["1", "2"]], [3, 12]), issues: [] }),
       [TABLE_FORMAT]: () => json(200, { markdown: ["| a | b |\n| --- | --- |\n| 1 | 9 |"] }),
     });
     const view = await mount({ ...SOURCE, source: "| a | b |\n| --- | --- |\n| 1 | 2 |\ntail\n" });
@@ -515,7 +516,7 @@ describe("SourceEditor — inserting", () => {
 
     await changeValue("table-grid-cell-1-1", "9");
     await clickTestId("table-grid-apply");
-    expect(readJsonBody(fetchMock, TABLE_FORMAT)).toEqual({ grids: [makeGrid([["a", "b"], ["1", "9"]])] });
+    expect(readJsonBody(fetchMock, TABLE_FORMAT)).toEqual({ grids: [makeGrid([["a", "b"], ["1", "9"]], [3, 12])] }); // 폭도 그대로 돌려보낸다
     expect(view.state.doc.toString()).toBe("| a | b |\n| --- | --- |\n| 1 | 9 |\ntail\n");
     expect(host.querySelector('[data-testid="table-grid"]')).toBeNull();
   });

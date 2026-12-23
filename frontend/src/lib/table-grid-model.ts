@@ -17,6 +17,7 @@ export interface TableGrid {
   aligns: CellAlign[];
   header_rows: number;
   rows: GridCell[][];
+  weights: number[] | null; // 열마다 폭의 비율 — null이면 내용에 맞춘다. 열을 더하거나 지우면 어느 열의 것인지 알 수 없어 다시 자동이다
 }
 
 export interface Cell {
@@ -50,6 +51,7 @@ export function createGrid(rows: number, cols: number): TableGrid {
     aligns: Array.from({ length: cols }, (): CellAlign => ""),
     header_rows: HEADER_ROWS,
     rows: Array.from({ length: rows }, () => Array.from({ length: cols }, () => createCell())),
+    weights: null,
   };
 }
 
@@ -91,7 +93,7 @@ function splitAtHeader(span: Span): Span[] {
 }
 
 /** 병합들로 격자를 다시 짠다 — 병합이 덮지 않은 자리는 빈 칸 */
-function buildGrid(aligns: CellAlign[], rowCount: number, spans: readonly Span[]): TableGrid {
+function buildGrid({ aligns, weights }: Pick<TableGrid, "aligns" | "weights">, rowCount: number, spans: readonly Span[]): TableGrid {
   const cols = aligns.length;
   const rows: (GridCell | null)[][] = Array.from({ length: rowCount }, () => Array.from({ length: cols }, () => null));
   for (const span of spans.flatMap(splitAtHeader)) {
@@ -104,7 +106,7 @@ function buildGrid(aligns: CellAlign[], rowCount: number, spans: readonly Span[]
       }
     }
   }
-  return { aligns, header_rows: HEADER_ROWS, rows: rows.map((row) => row.map((cell) => cell ?? createCell())) };
+  return { aligns, header_rows: HEADER_ROWS, rows: rows.map((row) => row.map((cell) => cell ?? createCell())), weights };
 }
 
 function isInGrid(grid: TableGrid, cell: Cell): boolean {
@@ -134,7 +136,7 @@ export function mergeCells(grid: TableGrid, from: Cell, to: Cell): TableGrid | n
     .map((span) => span.text)
     .filter((piece) => piece !== "")
     .join("\n");
-  return buildGrid(grid.aligns, grid.rows.length, [...outside, { ...area, text }]);
+  return buildGrid(grid, grid.rows.length, [...outside, { ...area, text }]);
 }
 
 /** 병합을 풀어 칸마다 따로 — 글은 왼쪽 위 칸에 남는다 */
@@ -142,7 +144,7 @@ export function splitCell(grid: TableGrid, at: Cell): TableGrid {
   const spans = readSpans(grid);
   const target = spans.find((span) => containsCell(span, at.row, at.col));
   if (!target || (target.rowspan === 1 && target.colspan === 1)) return grid;
-  return buildGrid(grid.aligns, grid.rows.length, [...spans.filter((span) => span !== target), { ...target, rowspan: 1, colspan: 1 }]);
+  return buildGrid(grid, grid.rows.length, [...spans.filter((span) => span !== target), { ...target, rowspan: 1, colspan: 1 }]);
 }
 
 /** 병합을 가로지르면 그 병합이 한 줄 늘어난다 */
@@ -154,7 +156,7 @@ export function insertRow(grid: TableGrid, at: number, where: "before" | "after"
     if (span.row + span.rowspan > index) return { ...span, rowspan: span.rowspan + 1 };
     return span;
   });
-  return buildGrid(grid.aligns, grid.rows.length + 1, spans);
+  return buildGrid(grid, grid.rows.length + 1, spans);
 }
 
 /** 지운 줄을 덮던 병합은 한 줄 준다 — owner 줄이면 다음 줄이 owner를 이어받고 글도 따라간다. 마지막 한 줄은 지우지 않는다 */
@@ -165,10 +167,10 @@ export function deleteRow(grid: TableGrid, at: number): TableGrid {
     if (span.row + span.rowspan <= at) return [span];
     return span.rowspan > 1 ? [{ ...span, rowspan: span.rowspan - 1 }] : [];
   });
-  return buildGrid(grid.aligns, grid.rows.length - 1, spans);
+  return buildGrid(grid, grid.rows.length - 1, spans);
 }
 
-/** 열도 줄과 같은 규칙 — 새 열의 맞춤은 기본("") */
+/** 열도 줄과 같은 규칙 — 새 열의 맞춤은 기본(""), 표의 폭은 다시 자동 */
 export function insertColumn(grid: TableGrid, at: number, where: "before" | "after"): TableGrid {
   if (grid.aligns.length >= MAX_GRID_COLUMNS) return grid;
   const index = clampIndex(where === "before" ? at : at + 1, grid.aligns.length);
@@ -178,7 +180,7 @@ export function insertColumn(grid: TableGrid, at: number, where: "before" | "aft
     return span;
   });
   const aligns: CellAlign[] = [...grid.aligns.slice(0, index), "", ...grid.aligns.slice(index)];
-  return buildGrid(aligns, grid.rows.length, spans);
+  return buildGrid({ aligns, weights: null }, grid.rows.length, spans);
 }
 
 export function deleteColumn(grid: TableGrid, at: number): TableGrid {
@@ -188,11 +190,7 @@ export function deleteColumn(grid: TableGrid, at: number): TableGrid {
     if (span.col + span.colspan <= at) return [span];
     return span.colspan > 1 ? [{ ...span, colspan: span.colspan - 1 }] : [];
   });
-  return buildGrid(
-    grid.aligns.filter((_, col) => col !== at),
-    grid.rows.length,
-    spans,
-  );
+  return buildGrid({ aligns: grid.aligns.filter((_, col) => col !== at), weights: null }, grid.rows.length, spans);
 }
 
 /** 덮인 칸에 쓰면 덮은 칸(owner)의 글이 바뀐다 */

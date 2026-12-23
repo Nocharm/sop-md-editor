@@ -44,7 +44,23 @@ describe("createGrid", () => {
       aligns: ["", "", ""],
       header_rows: 1,
       rows: Array.from({ length: 2 }, () => Array.from({ length: 3 }, () => ({ text: "", colspan: 1, rowspan: 1, covered: false }))),
+      weights: null,
     });
+  });
+});
+
+describe("the widths of the columns", () => {
+  const typed: TableGrid = { ...createGrid(3, 2), weights: [3, 12] };
+
+  it("stay while cells and rows are edited", () => {
+    const merged = mergeCells(typed, c(1, 0), c(2, 0))!;
+    const edited = [setCellText(typed, c(1, 1), "x"), merged, splitCell(merged, c(1, 0)), insertRow(typed, 1, "after"), deleteRow(typed, 1)];
+    expect(edited.map(({ weights }) => weights)).toEqual(edited.map(() => [3, 12]));
+  });
+
+  it("are automatic again once a column is added or taken away", () => {
+    expect([insertColumn(typed, 0, "after"), deleteColumn(typed, 1), deleteColumn(insertColumn(typed, 0, "before"), 2)].map(({ weights }) => weights)).toEqual([null, null, null]);
+    expect(deleteColumn({ ...createGrid(2, 1), weights: [7] }, 0).weights).toEqual([7]); // 마지막 열은 지워지지 않는다
   });
 });
 

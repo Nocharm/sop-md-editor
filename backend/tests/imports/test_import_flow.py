@@ -122,7 +122,7 @@ def test_the_preview_is_what_gets_created_and_points_at_the_imports_own_pictures
 
     preview = get_preview(client, view["id"], "ko")
 
-    assert set(preview) == {"html", "checks", "blocks", "numbers", "targets", "guides"}
+    assert set(preview) == {"html", "checks", "blocks", "numbers", "targets", "guides", "tables"}
     asset_id = icon["url"].rsplit("/", 1)[1]
     assert f'<img class="md-icon" data-icon-key="w-{icon["sha256"][:12]}" data-asset-id="{asset_id}" data-icon-status="provisional"' in preview["html"]
     assert '<img class="md-img" data-asset-id="a-' in preview["html"] and "md-missing" not in preview["html"] and 'data-line="' in preview["html"]
