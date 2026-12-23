@@ -145,8 +145,29 @@ async function focusEditorEnd(page) {
   await page.keyboard.press("ControlOrMeta+End");
 }
 
+// the editor draws only the lines near its view — a tall window draws them all
 async function readEditorText(page) {
-  return byId(page, "editor-source").locator(".cm-content").innerText();
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size.width, height: 6000 });
+  await page.waitForTimeout(200);
+  const text = await byId(page, "editor-source").locator(".cm-content").innerText();
+  await page.setViewportSize(size);
+  return text;
+}
+
+// the line of the source with this text, scrolled into view
+async function findEditorLine(page, text) {
+  const source = byId(page, "editor-source");
+  const line = source.locator(".cm-line", { hasText: text }).first();
+  for (let top = 0; (await line.count()) === 0; top += 300) {
+    const isEnd = await source.locator(".cm-scroller").evaluate((box, y) => {
+      box.scrollTop = y;
+      return box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+    }, top);
+    await page.waitForTimeout(80);
+    if (isEnd && (await line.count()) === 0) throw new Error("the source has no line with " + text);
+  }
+  return line;
 }
 
 // the headings of the preview as a person reads them ("5.1 General rules") — the number is the one the server counted, the source has none
@@ -291,7 +312,7 @@ async function step3Numbers() {
   await selectHeading(page, 2, "Last clause");
   await waitClauses(page, ["5 Records", "5.1 General rules", "5.2 Last clause"]);
   // a clause in the middle: the numbers after it move by themselves
-  await byId(page, "editor-source").locator(".cm-line", { hasText: "General rules" }).first().click();
+  await (await findEditorLine(page, "General rules")).click();
   await page.keyboard.press("Home");
   await page.keyboard.type("## New clause");
   await page.keyboard.press("Enter");
@@ -343,7 +364,7 @@ async function step4Conflict() {
     await byId(pageA, "editor-conflict-confirm-ok").click();
     await byId(pageA, "editor-conflict").waitFor({ state: "detached" });
     await waitSaveState(pageA, ["idle"]);
-    await byId(pageA, "editor-source").locator(".cm-content").getByText(TEAM_MARK).waitFor();
+    await findEditorLine(pageA, TEAM_MARK);
     assert(!(await readEditorText(pageA)).includes(LOCAL_MARK), "the discarded local edit is still shown");
   } finally {
     await pageB.close();
@@ -358,8 +379,7 @@ async function step5ReadOnlyOtherUser() {
   await waitAttribute(page, "editor-save-status", "data-state", "readonly");
   const reason = await byId(page, "editor-readonly-reason").innerText();
   assert(/Only the author/.test(reason), "unexpected read-only reason: " + reason);
-  assert(await byId(page, "insert-why").isDisabled(), "the insert toolbar is still enabled");
-  assert(await byId(page, "insert-heading").isDisabled(), "the heading menu is still enabled");
+  assert((await byId(page, "insert-toolbar").count()) === 0, "a reader is offered the insert toolbar"); // the reason stands in its place
   assert((await byId(page, "revision-action-freeze").count()) === 0, "a non-author is offered Confirm revision");
   assert((await readEditorText(page)).includes(TEAM_MARK), "the read-only view does not show the saved source");
   await shoot(page, "5a-read-only-view");
@@ -424,7 +444,7 @@ async function step7FreezePublishNextCompare() {
   await waitAttribute(page, "editor-save-status", "data-state", "readonly");
   const frozenReason = await byId(page, "editor-readonly-reason").innerText();
   assert(/Confirmed/.test(frozenReason), "unexpected frozen reason: " + frozenReason);
-  assert(await byId(page, "insert-why").isDisabled(), "the insert toolbar is enabled on a frozen revision");
+  assert((await byId(page, "insert-toolbar").count()) === 0 && (await byId(page, "editor-readonly-reason").isVisible()), "a frozen revision still offers the insert toolbar, or does not say why it cannot be edited");
 
   await byId(page, "revision-action-publish").click();
   await byId(page, "publish-dialog").waitFor();
@@ -544,7 +564,7 @@ async function step9AddLanguage() {
   // the cursor on the first chapter heading, then Alt+L: the Korean editor opens at the partner line
   const enLine = en.split("\n").findIndex((line) => line.startsWith("# "));
   assert(enLine > 0, "no chapter heading in the English copy");
-  await byId(page, "editor-source").locator(".cm-line", { hasText: "목적" }).first().click();
+  await (await findEditorLine(page, "목적")).click();
   await page.keyboard.press("Alt+KeyL");
   await page.waitForURL((url) => url.searchParams.get("lang") === "ko");
   await waitAttribute(page, "lang-tab-ko", "aria-current", "page");
@@ -557,7 +577,7 @@ async function step10PairView() {
   const page = state.page;
   await openLangTab(page, "en");
   // a number only in English: click the line, stand right after TAB-B-EDIT (before the block marker) and type
-  await byId(page, "editor-source").locator(".cm-line", { hasText: TEAM_MARK }).first().click();
+  await (await findEditorLine(page, TEAM_MARK)).click();
   await page.keyboard.press("Home");
   for (let step = 0; step < TEAM_MARK.length; step += 1) await page.keyboard.press("ArrowRight");
   await page.keyboard.type(NUMBER_MARK);
@@ -1185,7 +1205,7 @@ async function step18FlowchartDraw() {
   await replaceEditorText(page, filled);
 
   // the cursor at the end of a heading line, then the + Insert menu: a new drawing starts as start -> process -> end
-  await byId(page, "editor-source").locator(".cm-line", { hasText: "목적" }).first().click();
+  await (await findEditorLine(page, "목적")).click();
   await page.keyboard.press("End");
   await byId(page, "insert-flowchart").click();
   await byId(page, "flow-dialog").waitFor();
@@ -1426,7 +1446,7 @@ async function step21FlowchartReview() {
   const changedBoxes = afterGraph.boxes.filter((after, index) => after.text !== beforeGraph.boxes[index].text).map(({ id, text }) => [id, text]);
   assert(JSON.stringify(changedBoxes) === JSON.stringify([["n2", FLOW_TEXT.suggested]]), "the changed box texts are " + JSON.stringify(changedBoxes));
   assert(readFence(afterSource).text.split("\n").filter((line, index) => line !== readFence(beforeSource).text.split("\n")[index]).length === 1, "more than one line of the fence changed");
-  await byId(page, "editor-source").locator(".cm-content").getByText(FLOW_TEXT.suggested).first().waitFor();
+  await findEditorLine(page, FLOW_TEXT.suggested);
   await shoot(page, "21b-flow-box-accepted");
 }
 
@@ -1949,9 +1969,22 @@ async function step30AiDown() {
     assert((await readAiRows())[refused].en === null, "a draft was put in although the model refused");
     await shoot(page, "30a-ai-down");
 
-    // the model is still down: the draft that is in is read and confirmed, the English text is saved, the PDF is made
-    await byId(page, "pairs-confirm-" + made + "-en").click();
-    await byId(page, "pairs-draft-" + made + "-en").waitFor({ state: "detached" });
+    // the model is still down: the report says what is left and leads to the draft, which is read large and confirmed with Enter
+    await byId(page, "lang-tab-report").click();
+    await byId(page, "report-summary").waitFor();
+    assert((await byId(page, "report-summary").getAttribute("data-headline")) === "blocked" && (await byId(page, "report-count-block").innerText()) === "2", "the report counts " + (await byId(page, "report-count-block").innerText()) + " blocking problems, expected the missing paragraph and the draft");
+    assert((await byId(page, "report-cell-pair_missing-0-ko").innerText()).includes(AI_EXTRA[1]), "the report does not show the paragraph without English");
+    await shoot(page, "30b-report");
+    await byId(page, "report-open-drafts").click();
+    await byId(page, "draft-panel").waitFor();
+    assert((await byId(page, "draft-source").innerText()).includes(AI_EXTRA[0]) && (await byId(page, "draft-piece-0").inputValue()).includes("power"), "the draft screen does not show the paragraph in both languages");
+    await shoot(page, "30c-draft");
+    await page.waitForTimeout(500); // a key pressed right after the draft came up is not heard: nobody has read it yet
+    await page.keyboard.press("Enter");
+    await byId(page, "drafts-done").waitFor();
+    await byId(page, "drafts-to-pairs").click();
+    await byId(page, "pairs-row-" + made).waitFor();
+    // what was confirmed is saved, the English text can be edited, the PDF is made
     assert(countAiDrafts(await readAiRows()) === 0 && (await readAiDraftBlocks("en")) === 1, "after the confirmation " + countAiDrafts(await readAiRows()) + " drafts are in and " + (await readAiDraftBlocks("en")) + " blocks wait for a draft (expected 0 and 1)");
     await openLangTab(page, "en");
     const english = await readAiSource("en");
@@ -1970,7 +2003,7 @@ async function step30AiDown() {
     // exactly the AI window: two pairs not seen, no unread numbers, no kept text, no open comments
     assert(notices.length === 1 && notices[0].ai !== null && /Pairs AI has not looked at: 2\b/.test(notices[0].ai) && !notices[0].isAiUnread && !notices[0].hasKeptText && !notices[0].hasThreads, "the window before the freeze is " + JSON.stringify(notices));
     await waitAttribute(page, "revision-state", "data-state", "frozen");
-    await shoot(page, "30b-frozen-while-down");
+    await shoot(page, "30d-frozen-while-down");
   } finally {
     await setFakeAiMode("normal").catch((error) => console.log("  could not put the fake AI back to normal: " + (error instanceof Error ? error.message : String(error))));
   }
@@ -2155,6 +2188,7 @@ async function step23WordImport() {
   assert(korean.includes(":icon[" + IMPORT_ICON_KEY + "]") && english.includes(":icon[" + IMPORT_ICON_KEY + "]"), "the linked icon is not in both sources");
   assert(/^### 장비 상태 확인$/m.test(readSourceBody(korean)) && /^### Check the equipment$/m.test(readSourceBody(english)), "clause 5.1.1 is not a heading in both sources");
   assert(![korean, english].some((text) => /^#+ \d/m.test(text)), "a source carries the clause numbers of the Word file");
+  await openLangTab(page, "ko");
   await waitClauses(page, ["5.1 준비", "5.1.1 장비 상태 확인", "5.2.2 기록"]); // counted by the app, the same as in the Word file
   const after = await readImportView(context, wordImport.importId);
   assert(after.state === "created" && after.document_id === wordImport.docId, "the import is " + after.state);
@@ -2326,7 +2360,7 @@ async function step25WordOriginal() {
   await waitAttribute(page, "original-pane", "aria-busy", "false");
 
   // the cursor on the line of clause 5.1.1 -> that paragraph of the original, inside the frame
-  await byId(page, "editor-source").locator(".cm-line", { hasText: "### 장비 상태 확인" }).first().click();
+  await (await findEditorLine(page, "### 장비 상태 확인")).click();
   await waitPickedInside(page, "5.1.1"); // the original keeps the number Word shows
   await shoot(page, "25a-original-picked");
 

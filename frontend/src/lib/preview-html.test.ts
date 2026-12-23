@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { placeGuides, sanitizePreviewHtml } from "./preview-html";
+import { nameDocumentFields, placeGuides, sanitizePreviewHtml } from "./preview-html";
 
 function parseHtml(html: string): DocumentFragment {
   const template = document.createElement("template");
@@ -186,5 +186,14 @@ describe("placeGuides", () => {
     expect(sanitizePreviewHtml(placed)).toBe(
       '<div class="md-clause" data-depth="1"><span class="md-number">1</span><h1 data-line="0">목적</h1></div><p class="md-guide" data-depth="1">&lt;b&gt;목적&lt;/b&gt;을 쓰세요.</p><h1 data-line="2">절차</h1><p class="md-guide" data-depth="1">순서대로.</p>',
     );
+  });
+});
+
+describe("nameDocumentFields", () => {
+  it("names the fields it knows in the language of the screen and leaves everything else", () => {
+    const t = (key: string) => ({ "front-matter.doc_no": "문서 번호", "front-matter.title": "제목" })[key] ?? key;
+    const html = '<table class="md-meta"><tbody><tr><th>doc_no</th><td>title</td></tr><tr><th>title</th><td>A &amp; B</td></tr><tr><th>owner</th><td>x</td></tr></tbody></table>';
+    expect(nameDocumentFields(html, t)).toBe('<table class="md-meta"><tbody><tr><th>문서 번호</th><td>title</td></tr><tr><th>제목</th><td>A &amp; B</td></tr><tr><th>owner</th><td>x</td></tr></tbody></table>');
+    expect(nameDocumentFields("<table><tbody><tr><th>title</th></tr></tbody></table>", t)).toContain("<th>title</th>"); // 본문의 표는 사람의 글이다
   });
 });
