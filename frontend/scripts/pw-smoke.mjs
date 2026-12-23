@@ -478,8 +478,8 @@ async function replaceEditorText(page, text) {
   await waitSavedAfterEdit(page);
 }
 
-function setRev(text, rev) {
-  return text.replace(/^rev: .*$/m, 'rev: "' + rev + '"');
+function hasRev(text, rev) {
+  return new RegExp('^rev: "' + rev + '"$', "m").test(text);
 }
 
 async function openLangTab(page, lang) {
@@ -557,17 +557,17 @@ async function step10PairView() {
 
 async function step11TwoSetPdf() {
   const page = state.page;
-  // English: translate the chapter names (a copied language keeps the Korean ones until translated), bump Rev., one paragraph only English has
+  // English: translate the chapter names (a copied language keeps the Korean ones until translated), one paragraph only English has. Rev. 2 is already there: step 7 gave it when it opened this revision
   const en = await readServerSource(state.qa, "qa.member", state.rev2, "en");
-  let translated = setRev(en, "2");
+  assert(hasRev(en, "2"), "the English text does not carry the new Rev.");
+  let translated = en;
   for (const [ko, enName] of Object.entries(EN_CHAPTERS)) translated = translated.replace(new RegExp("^(# \\d+ )" + ko + "( |$)", "m"), "$1" + enName + "$2");
   translated = translated.replace(/\s*$/, "\n\n" + EN_ONLY_TEXT + "\n");
   await replaceEditorText(page, translated);
   const savedEn = await readServerSource(state.qa, "qa.member", state.rev2, "en");
   assert(/^# 1 Purpose/m.test(savedEn) && new RegExp(EN_ONLY_TEXT.replace(".", "\\.") + " \\{#b-").test(savedEn), "the English text was not saved with its new block marker");
-  // Korean: the same Rev.
   await openLangTab(page, "ko");
-  await replaceEditorText(page, setRev(await readServerSource(state.qa, "qa.member", state.rev2, "ko"), "2"));
+  assert(hasRev(await readServerSource(state.qa, "qa.member", state.rev2, "ko"), "2"), "the Korean text does not carry the new Rev.");
 
   let outcome = await clickFreeze(page);
   assert(outcome === "blocked", "the freeze went through although Korean lacks a block");
