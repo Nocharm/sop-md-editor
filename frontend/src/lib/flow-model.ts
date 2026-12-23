@@ -272,11 +272,14 @@ export function findArrowIndex(graph: FlowGraph, source: string, target: string)
   return index === -1 ? null : index;
 }
 
-export function updateBox(graph: FlowGraph, id: string, patch: Partial<Pick<FlowBox, "kind" | "text">>): FlowGraph {
+/** 고칠 수 있는 상자의 것 — link는 가리킨 블록의 표지, null이면 링크를 뗀다 */
+export type BoxPatch = Partial<Pick<FlowBox, "kind" | "text" | "link">>;
+
+export function updateBox(graph: FlowGraph, id: string, patch: BoxPatch): FlowGraph {
   const before = graph.boxes.find((box) => box.id === id);
   if (!before) return graph;
   const after = { ...before, ...patch };
-  if (after.kind === before.kind && after.text === before.text) return graph;
+  if (after.kind === before.kind && after.text === before.text && after.link === before.link) return graph;
   return { ...graph, boxes: graph.boxes.map((box) => (box === before ? after : box)) };
 }
 

@@ -7,6 +7,7 @@ export interface PickedText {
   anchor: AnchorInput; // 고른 글이 비면 흐름도 전체 — 고칠 글이 없으니 의견만 단다
   place: Placement; // 굴림 칸 내용의 왼쪽 위에서 px — 글과 함께 굴러간다
   how: "text" | "flow" | "flow-keys"; // 문단 · 표의 글, 눌러서 고른 흐름도의 것, 글쇠로 고른 흐름도의 것(도구로 포커스를 옮긴다)
+  linkTo: string | null; // 고른 흐름도 상자가 링크면 가리킨 블록 — 누름이 고르기라 가는 것은 도구가 맡는다
 }
 
 /** 블록 밖을 골랐거나 남는 글이 없으면 null. toolbar는 도구가 가장 클 때의 크기, pressed는 마지막으로 누른 자리(use-text-selection.ts — 글쇠로 골랐으면 null) */
@@ -25,6 +26,7 @@ export function readPickedText(pane: HTMLElement, range: Range, toolbar: { width
     // 화면 자리 → 굴림 칸 내용 안의 자리(테두리 두께만큼 빼고 굴린 만큼 더한다)
     place: { center: center - box.left - pane.clientLeft + pane.scrollLeft, top: top - box.top - pane.clientTop + pane.scrollTop },
     how: flowPart ? (isByKeys ? "flow-keys" : "flow") : "text",
+    linkTo: flowPart?.getAttribute("data-ref") ?? null,
   };
 }
 

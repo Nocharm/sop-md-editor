@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
 import { buildImportImagePath, getImportPreview } from "@/lib/api-imports";
+import { followWithin, readPressedLink } from "@/lib/doc-links";
 import { useT } from "@/lib/i18n";
 import { sanitizePreviewHtml } from "@/lib/preview-html";
 import { useImportFocus, type ImportFocus } from "@/lib/use-import-focus";
@@ -54,6 +55,12 @@ export function ImportPreview({ importId, lang, previewKey, focus, reloadPaths }
         // 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다
         <div
           ref={setRoot}
+          onClick={(event) => {
+            const link = readPressedLink(event.target);
+            if (!link) return;
+            event.preventDefault();
+            followWithin(event.currentTarget, link.blockId);
+          }}
           className="md-doc [&_[data-import-focus]]:outline-2 [&_[data-import-focus]]:outline-offset-4 [&_[data-import-focus]]:outline-accent"
           dangerouslySetInnerHTML={safeHtml}
         />

@@ -12,6 +12,7 @@ import { getSource, type DocLang, type RevisionDetail } from "@/lib/api-document
 import { createPreview } from "@/lib/api-preview";
 import { createThread, getReviewOverview, listThreads, setRoundDone, type AnchorInput, type ThreadAction, type ThreadView } from "@/lib/api-review";
 import { findBlock, findBlockAt, findFlowText, findMarkRange, findMarkTarget, isPointInRange, MAX_QUOTE_LENGTH, readTopBlock } from "@/lib/block-text";
+import { followWithin } from "@/lib/doc-links";
 import { useT } from "@/lib/i18n";
 import { pickOtherLang } from "@/lib/lang-switch-model";
 import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type PickedText } from "@/lib/picked-text";
@@ -188,6 +189,13 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
     if (canPick) selectFlowPart(target); // 도구는 끌어 고른 것과 같은 길로 뜬다(useTextSelection)
   }
 
+  // 링크가 있는 흐름도 상자 — 누름은 고르기라 도구에서 간다
+  function handleFollow(blockId: string) {
+    document.getSelection()?.removeAllRanges();
+    setPicked(null);
+    if (pane) followWithin(pane, blockId);
+  }
+
   function startDraft(kind: ComposeDraft["kind"], anchor: AnchorInput | null) {
     compose.start(kind, anchor);
     setPicked(null);
@@ -308,7 +316,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
               {t("common.loading")}
             </p>
           ) : null}
-          {doc.data ? <PreviewHtml html={html} /> : null}
+          {doc.data ? <PreviewHtml html={html} picksBoxes={canPick} /> : null}
           {picked ? (
             <SelectionToolbar
               key={getPickKey(picked)}
@@ -319,6 +327,8 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
               isTooLong={Array.from(picked.anchor.quote).length > MAX_QUOTE_LENGTH}
               onComment={() => startDraft("comment", picked.anchor)}
               onSuggest={() => startDraft("suggestion", picked.anchor)}
+              linkTo={picked.linkTo}
+              onFollow={handleFollow}
               onClose={() => setPicked(null)}
             />
           ) : null}

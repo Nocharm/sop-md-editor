@@ -5,7 +5,7 @@ import type { FlowGraph } from "./api-flowchart";
 import { buildOwnedKey, keepInTab, listOwnKeys, readInTab, removeInTab, removeOthersInTab } from "./tab-storage";
 
 const KEY_ROOT = "smde.keptFlow.";
-const KEY_PREFIX = `${KEY_ROOT}1.`; // 남기는 꼴(KeptFlow)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
+const KEY_PREFIX = `${KEY_ROOT}2.`; // 남기는 꼴(KeptFlow)을 바꾸면 번호를 올린다 — 배포 뒤 새로 고친 탭에는 옛 꼴이 남아 있다
 
 /** 그리기를 시작한 흐름도 — 새 흐름도면 둘 다 null */
 export interface FlowOrigin {

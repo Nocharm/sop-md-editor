@@ -17,7 +17,7 @@ const SMALLEST_START_ZOOM = 0.9; // 큰 그림도 글이 읽히게 — 이보다
 const VIEW_MARGIN = 28; // px — 그림과 칸 가장자리 사이
 const VIEW_TOP = 72; // px — 처음 보기의 위쪽. 맨 위 상자를 골랐을 때 그 위의 도구가 칸 밖으로 나가지 않게
 export const TOOLS_OFFSET = 34; // px — 상자와 그 곁의 도구 사이(그 틈에 +가 있다)
-const TOOLS_WIDTH = 200; // px — 도구 줄(flow-box-tools)의 폭. 단추가 하나 더 늘어도 되게 넉넉히
+const TOOLS_WIDTH = 200; // px — 도구 줄(flow-box-tools)의 폭. 단추 여섯(28px)과 가름줄 · 여백
 const TOOLS_HEIGHT = 38;
 const TOOLS_SIDES: readonly FlowSide[] = ["top", "right", "left", "bottom"]; // 먼저 볼 쪽부터
 

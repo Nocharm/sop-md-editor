@@ -229,6 +229,10 @@ describe("connecting and editing", () => {
     expect(graph.boxes[1]).toMatchObject({ id: "b", kind: "decision", text: "맞나?" });
     expect(readArrows(graph)).toEqual(["a>b", "b>a 아니오"]);
     expect(updateBox(CHAIN, "b", { kind: "process" })).toBe(CHAIN);
+    const linked = updateBox(CHAIN, "b", { link: "b-wash" });
+    expect(linked.boxes.map(({ link }) => link)).toEqual([null, "b-wash", null]);
+    expect(updateBox(linked, "b", { link: "b-wash" })).toBe(linked);
+    expect(updateBox(linked, "b", { link: null })).toEqual(CHAIN);
     expect(updateArrow(CHAIN, 0, { text: "" })).toBe(CHAIN);
   });
 

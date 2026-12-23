@@ -32,6 +32,7 @@ const SVG_ATTR_RES: Record<string, RegExp> = {
   "data-ref": /^b-[a-z0-9]{4,12}$/, // 링크가 있는 상자 — 누르면 갈 블록의 표지(서버 types.py BLOCK_ID_PATTERN)
 };
 const SVG_NS = "http://www.w3.org/2000/svg";
+const DOC_LINK_ATTRS: ReadonlySet<string> = new Set(["href", "data-ref"]);
 const ALLOWED_ATTR = [...PLAIN_ATTR, ...Object.keys(SVG_ATTR_RES), "class", "style", "alt", "href"]; // src는 없다 — 그림은 useMediaBlobs가 인증 헤더로 받아 꽂는다
 const LINK_RE = /^(?:https?|mailto):/i; // href만 이 규칙을 탄다
 const TEXT_ALIGN_RE = /^\s*text-align\s*:\s*(?:left|center|right)\s*;?\s*$/i; // 서버는 표 칸 맞춤만 style로 쓴다
@@ -46,12 +47,22 @@ const CONFIG: Config = {
   ALLOWED_URI_REGEXP: LINK_RE,
 };
 
+/** 문서 안 링크인가 — <a href="#b-xxxx" data-ref="b-xxxx">, 둘이 같은 표지일 때만. 밖으로 나가지 않는 주소는 이 꼴 하나뿐이고, 누르면 화면이 그 블록을 보인다(doc-links.ts) */
+function isDocLink(node: Element): boolean {
+  const blockId = node.getAttribute("data-ref") ?? "";
+  return node.localName === "a" && node.namespaceURI !== SVG_NS && SVG_ATTR_RES["data-ref"].test(blockId) && node.getAttribute("href") === `#${blockId}`;
+}
+
 let purifier: Purifier | null = null;
 
 // 고리는 이 미리보기 전용 인스턴스에만 건다 — 기본 인스턴스에 걸면 다른 쓰임(붙여넣기 변환 등)에도 걸린다
 function createPurifier(win: Window & typeof globalThis): Purifier {
   const created = DOMPurify(win);
   created.addHook("uponSanitizeAttribute", (node, data) => {
+    if (DOC_LINK_ATTRS.has(data.attrName) && isDocLink(node)) {
+      data.forceKeepAttr = true; // 주소 규칙(LINK_RE)은 바깥 주소만 안다
+      return;
+    }
     const valueRe = SVG_ATTR_RES[data.attrName.toLowerCase()];
     if (valueRe && !(node.namespaceURI === SVG_NS && valueRe.test(data.attrValue))) data.keepAttr = false; // SVG 밖 · 정한 꼴 밖의 값은 버린다
     if (data.attrName === "style" && !TEXT_ALIGN_RE.test(data.attrValue)) data.keepAttr = false;

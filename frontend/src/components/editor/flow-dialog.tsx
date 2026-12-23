@@ -50,6 +50,7 @@ import { describeFlowchart } from "@/lib/flow-outline";
 import { useT } from "@/lib/i18n";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { compareKept, type FlowOrigin, type KeptFlow } from "@/lib/kept-flow";
+import type { LinkPlaces } from "@/lib/link-model";
 import { useFlowDrawing } from "@/lib/use-flow-drawing";
 import type { FlowKeeper } from "@/lib/use-kept-flows";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
@@ -60,6 +61,7 @@ import type { FlowCanvasHandle, FlowCanvasProps } from "./flow-canvas";
 import { FlowInspector, type FlowInspectorHandle } from "./flow-inspector";
 import { FlowProblem, KeptOffer, LostLines, type ApplyFailure } from "./flow-notices";
 import { FlowPalette } from "./flow-palette";
+import { LinkPicker } from "./link-picker";
 
 const WAITING_CLASS = "group-data-offered/kept:opacity-60"; // 그리던 것을 어떻게 할지 정하기 전에는 눌러도 먹지 않는다 — 그림은 견줄 수 있게 보인다
 const CANVAS_FRAME_CLASS = "flex h-full items-center justify-center rounded-md border border-line-2 px-8 text-sm";
@@ -103,6 +105,8 @@ interface FlowDialogProps {
   source: { id: string | null; markdown: string; parsed: ParseFlowchartOut } | null; // 고칠 흐름도, null = 새 흐름도
   kept: KeptFlow | null; // 이 흐름도에 그리던 것 — 이어서 그릴지 먼저 묻는다
   keeper: FlowKeeper;
+  places: LinkPlaces; // 상자의 링크가 갈 수 있는 곳
+  onListPlaces: () => void; // 링크를 고르러 간다 — 방금 쓴 문단에도 표지가 붙게 저장을 시킨다
   onSignIn: (() => boolean) | null; // 원문의 글을 남기고 로그인하러 간다, 떠나지 못하면 false. 로그인이 없는 dev 모드는 null
   onApply: (markdown: string) => boolean; // false = 창이 열린 동안 그 글이 바뀌었거나 읽기 전용이 되어 넣지 못했다
   onClose: () => void;
@@ -119,13 +123,14 @@ async function writeForCopy(graph: FlowGraph, error: unknown): Promise<string | 
   return formatFlowchart(graph, null).catch(() => null);
 }
 
-export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onClose }: FlowDialogProps) {
+export function FlowDialog({ lang, source, kept, keeper, places, onListPlaces, onSignIn, onApply, onClose }: FlowDialogProps) {
   const t = useT();
   const [initial] = useState(() => (source ? source.parsed.graph : buildStarter(lang)));
   const [history, setHistory] = useState(() => createHistory(initial));
   const [picked, setPicked] = useState<Picked>(source ? NOTHING : { boxId: STARTER_BOX_ID, arrow: null });
   const [askedId, setAskedId] = useState<string | null>(null); // 그림 위에서 글을 쓰기로 한 상자 — 방금 더했으면 새 그림이 온 뒤에 칸이 열린다
   const [steppedId, setSteppedId] = useState<string | null>(null); // 글쇠로 옮긴 상자 — 새 그림이 오면 어디에 놓였는지 소리로 알린다
+  const [linkingId, setLinkingId] = useState<string | null>(null); // 링크를 고르는 창이 열린 상자
   const [isBusy, setIsBusy] = useState(false);
   const [failure, setFailure] = useState<ApplyFailure | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -154,6 +159,7 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
   useLeaveWarning(isDirty);
   // 글 칸에 친 글은 그 칸의 되돌리기(브라우저)에 맡긴다. 친 것이 없으면 이 창의 것이다 — 상자를 더하면 포커스가 글 칸으로 가는데, 바로 누른 Ctrl+Z는 그 상자를 거두려는 것이다
   useUndoKeys((action, isInField) => {
+    if (linkingId !== null) return false; // 고르는 창의 찾기 칸에서 친 것이다
     if (isLocked) return true; // 브라우저도 되돌리지 않게 글쇠를 삼킨다
     const next = action === "undo" ? undoEdit(history) : redoEdit(history);
     if (isInField && (history.mergeKey !== null || next === history)) return false;
@@ -225,6 +231,20 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
 
   function typeArrow(index: number, text: string) {
     edit(updateArrow(graph, index, { text }), { boxId: graph.arrows[index].source, arrow: index }, `arrow:${index}`);
+  }
+
+  function openLinks(id: string) {
+    onListPlaces();
+    setLinkingId(id);
+  }
+
+  // 창을 먼저 거둔 뒤 포커스를 — 고르기 앞의 단추는 링크가 생기며 다른 모양으로 바뀐다
+  function linkBox(id: string, link: string) {
+    flushSync(() => {
+      edit(updateBox(graph, id, { link }), { boxId: id, arrow: arrowIndex });
+      setLinkingId(null);
+    });
+    inspector.current?.focusLink();
   }
 
   function removeArrow(index: number) {
@@ -394,6 +414,7 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
               }}
               onTypeBox={typeBox}
               onChangeKind={(id, kind) => edit(updateBox(graph, id, { kind }), { boxId: id, arrow: arrowIndex })}
+              onLink={openLinks}
               onTypeArrow={typeArrow}
               onInsertOnArrow={(index) => addAndWriteThere((id) => insertBoxOnArrow(graph, drawn, index, createBox(id, "process")))}
             />
@@ -401,12 +422,16 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
           <FlowInspector
             handleRef={inspector}
             graph={graph}
+            places={places}
             boxId={box?.id ?? null}
             arrowIndex={arrowIndex}
             onSelectBox={writeText}
             onSelectArrow={pickArrow}
             onUpdateBox={(patch) => {
               if (box) edit(updateBox(graph, box.id, patch), { boxId: box.id, arrow: arrowIndex }, patch.text === undefined ? null : `text:${box.id}`);
+            }}
+            onLink={() => {
+              if (box) openLinks(box.id);
             }}
             onUpdateArrow={(index, patch) => {
               if (patch.text === undefined) edit(updateArrow(graph, index, patch), { boxId: graph.arrows[index].source, arrow: index });
@@ -435,6 +460,7 @@ export function FlowDialog({ lang, source, kept, keeper, onSignIn, onApply, onCl
         <p role="status" className="sr-only">
           {stepped ? t("flow.moved", { row: stepped.row, col: stepped.col }) : null}
         </p>
+        {linkingId !== null ? <LinkPicker targets={places.targets} onPick={({ id }) => linkBox(linkingId, id)} onClose={() => setLinkingId(null)} /> : null}
       </div>
     </Modal>
   );

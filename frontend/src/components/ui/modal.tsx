@@ -44,6 +44,7 @@ export function Modal({ title, onClose, testId, children, footer, size = "md", a
       ref={openOnMount}
       data-testid={testId}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return; // React는 안쪽 창의 Esc와 파일 고르기를 그만둔 것(input의 cancel)도 여기로 올린다
         event.preventDefault(); // 닫기는 부모가 정한다(열림 상태는 부모가 든다)
         onClose();
       }}

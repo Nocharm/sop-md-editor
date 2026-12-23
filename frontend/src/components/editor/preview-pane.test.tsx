@@ -67,6 +67,76 @@ describe("PreviewPane — a counted number", () => {
   });
 });
 
+describe("PreviewPane — a link inside the document", () => {
+  const STEP = '<p data-line="7" data-block-id="b-step">켠다</p>';
+  const LINKS = '<p data-line="2" data-block-id="b-para"><a class="md-ref" href="#b-step" data-ref="b-step">1.1</a> <a class="md-ref" href="#b-gone" data-ref="b-gone">2</a></p>';
+  const CHART = '<figure class="md-flow-figure" data-line="4" data-block-id="b-flow"><svg class="md-flow" viewBox="0 0 92 26"><g class="md-flow-box" data-box-id="n1" data-ref="b-step"><text x="46" y="16">켠다</text></g></svg></figure>';
+  const flashed: Element[] = [];
+
+  beforeEach(() => {
+    installRangeBoxes();
+    flashed.length = 0;
+    Element.prototype.animate = vi.fn(function animate(this: Element) {
+      flashed.push(this);
+      return {} as Animation;
+    });
+  });
+
+  async function mountPane(onPick: (() => void) | null = null) {
+    const onSelectLine = vi.fn();
+    function LinkHost() {
+      return (
+        <PreviewPane
+          html={LINKS + CHART + STEP}
+          pending={false}
+          isLoaded
+          error={null}
+          view={null}
+          pick={onPick ? { canComment: true, canSuggest: true, isPaused: false, onPick } : null}
+          mediaLoader={useMediaLoader()}
+          onSelectLine={onSelectLine}
+          onOpenFlowchart={vi.fn()}
+        />
+      );
+    }
+    const pane = await renderUi(<LinkHost />);
+    const find = (selector: string) => pane.querySelector(selector) as Element;
+    return { onSelectLine, find };
+  }
+
+  it("moves the source to the line of the place, not to the line of the link, and shows it for a moment", async () => {
+    const { onSelectLine, find } = await mountPane();
+    await pressOn(find('a[data-ref="b-step"]'));
+    expect(onSelectLine.mock.calls).toEqual([[7]]);
+    expect(flashed).toEqual([find('[data-block-id="b-step"]')]);
+    await pressOn(find('a[data-ref="b-gone"]')); // 이 문서에 없다
+    expect(onSelectLine).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes from a linked box with a press or with Enter while there is nothing to comment on", async () => {
+    const { onSelectLine, find } = await mountPane();
+    await pressOn(find("g text"));
+    expect(onSelectLine.mock.calls).toEqual([[7]]);
+    const box = find("g");
+    expect([box.getAttribute("role"), box.getAttribute("tabindex")]).toEqual(["link", "0"]);
+    await pressKey(box, "Enter");
+    expect(onSelectLine.mock.calls).toEqual([[7], [7]]);
+  });
+
+  it("picks the linked box for a comment first, and goes from the tools beside it", async () => {
+    const { onSelectLine, find } = await mountPane(vi.fn());
+    expect(find("g").getAttribute("role")).toBe("button");
+    await pressOn(find("g text"));
+    expect(onSelectLine).not.toHaveBeenCalled();
+    expect(hasTestId("review-toolbar-comment")).toBe(true);
+    await clickTestId("review-toolbar-follow");
+    expect(onSelectLine.mock.calls).toEqual([[7]]);
+    expect(hasTestId("review-toolbar")).toBe(false);
+    await pressOn(find('a[data-ref="b-step"]')); // 글의 링크는 의견을 남길 수 있을 때도 링크다
+    expect(onSelectLine).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("PreviewPane — a flowchart", () => {
   const makeFigure = (line: number, text: string, attributes: string) =>
     `<figure class="md-flow-figure" data-line="${line}"${attributes}><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">${text}</text></g></svg></figure>`;

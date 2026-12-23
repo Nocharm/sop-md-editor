@@ -24,8 +24,9 @@ import { addSource, type DocLang, type RevisionDetail, type SourceView } from "@
 import { getPairLine } from "@/lib/api-pairs";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
-import type { Issue } from "@/lib/api-preview";
+import type { Issue, LinkTarget } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
+import { docLinkExtension, insertDocLink } from "@/lib/cm-doc-links";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { documentLookExtension } from "@/lib/cm-document-look";
 import { editorSetup } from "@/lib/cm-history";
@@ -39,9 +40,11 @@ import { describeCheck } from "@/lib/check-model";
 import { buildPreviousCompareHref } from "@/lib/compare-model";
 import type { PickedFile } from "@/lib/picked-file";
 import { formatMessage, useLang, useT, type Translate } from "@/lib/i18n";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem } from "@/lib/insert-model";
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
 import { fitTop, pickOtherLang, type RevisionView } from "@/lib/lang-switch-model";
+import { describePlace } from "@/lib/link-model";
 import { isAnswerLost } from "@/lib/review-errors";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
@@ -53,6 +56,7 @@ import { useKeptFlows } from "@/lib/use-kept-flows";
 import { useKeptText } from "@/lib/use-kept-text";
 import { useLangShortcut } from "@/lib/use-lang-shortcut";
 import { createIconUrlReader, useIconPreviewRefresh, useMediaLoader } from "@/lib/use-media-blobs";
+import { useDocLinks } from "@/lib/use-doc-links";
 import { useDocumentMarks } from "@/lib/use-document-marks";
 import { NO_GUIDES, usePreview } from "@/lib/use-preview";
 import { useSeenVersion } from "@/lib/use-import-checks";
@@ -79,6 +83,7 @@ import { InsertNote, InsertToolbar } from "./insert-toolbar";
 import { KeptFlowBanner } from "./kept-flow-banner";
 import { KeptTextBanner } from "./kept-text-banner";
 import { LangTabs, type LangTabTarget } from "./lang-tabs";
+import { LinkPicker } from "./link-picker";
 import { PdfButton } from "./pdf-button";
 import { SaveStatus } from "./save-status";
 import { TableGridDialog } from "./table-grid-dialog";
@@ -88,7 +93,7 @@ const EDITOR_THEME = EditorView.theme({ "&": { height: "100%" } });
 // 사람이 단추로 얹는 서버 고침 — input이 아니라 줄 끝 표지 옮기기(cm-markers)가 건드리지 않고, 타자와 한 되돌리기로 묶이지 않는다
 const CHECK_FIX_EVENT = "check.fix";
 
-const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon"]); // 창을 거쳐 넣는다
+const DIALOG_KINDS: ReadonlySet<InsertItem["kind"]> = new Set(["table", "flowchart", "image", "icon", "link"]); // 창을 거쳐 넣는다
 
 function buildExtensions(extra: readonly Extension[]): Extension[] {
   return [editorSetup, markdown(), EditorView.lineWrapping, documentLookExtension(), blockMarkerExtension((tag) => formatMessage(`editor.tag.${tag}`)), frontMatterExtension((name) => formatMessage(`front-matter.${name}`)), EDITOR_THEME, ...extra];
@@ -149,6 +154,7 @@ type InsertDialog =
   | { kind: "flowchart"; target: FlowTarget | null; kept: KeptFlow | null }
   | { kind: "image" }
   | { kind: "icon" }
+  | { kind: "link" }
   | { kind: "icon-register" };
 
 function describeOpenNote(note: OpenNote, t: Translate): string {
@@ -289,6 +295,8 @@ export function SourceEditor({
   const preview = usePreview({ revisionId, lang: source.lang, view });
   const isWritable = source.can_write && revisionState === "draft"; // 쓸 수 있는 판 — 저장이 거절돼 잠긴 것(isReadOnly)과는 다르다
   useDocumentMarks({ view, numbers: preview.numbers, guides: isWritable ? preview.guides : NO_GUIDES, findLinePos: preview.findLinePos });
+  const [uiLang] = useLang();
+  useDocLinks(view, preview.places, uiLang);
   const mediaLoader = useMediaLoader();
   const opening = useBlockOpening({
     preview,
@@ -309,6 +317,16 @@ export function SourceEditor({
     }),
     docxDropExtension(setDroppedWord),
     iconPreviewExtension(createIconUrlReader(mediaLoader)),
+    docLinkExtension({
+      describe: (places, blockId) => {
+        const { text, isMissing } = describePlace(places, blockId, formatMessage);
+        return { title: isMissing ? text : formatMessage("editor.link-hint", { place: text }), isMissing };
+      },
+      onFollow: (pressedView, blockId) => {
+        const block = preview.readBlocks().find(({ id }) => id === blockId);
+        if (block) moveCursorIn(pressedView, block.line_start);
+      },
+    }),
     reviewMarksExtension(),
   ]);
   useIconPreviewRefresh(view, mediaLoader);
@@ -510,11 +528,15 @@ export function SourceEditor({
   }
 
   // 미리보기 · 검사의 줄은 보인 미리보기 글 기준 — 그 뒤 친 글만큼 옮긴 자리로 간다
-  function moveCursorToLine(line: number) {
+  function moveCursorIn(targetView: EditorView, line: number) {
     const pos = preview.findLinePos(line);
-    if (!view || pos === null) return;
-    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
-    view.focus();
+    if (pos === null) return;
+    targetView.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    targetView.focus();
+  }
+
+  function moveCursorToLine(line: number) {
+    if (view) moveCursorIn(view, line);
   }
 
   // 읽기 전용은 사람의 입력만 막으므로(EditorState.readOnly) 서버 고침도 여기서 막는다 — 렌더 값이 아니라 편집기 상태로(답을 기다리는 사이 바뀐다). 한 번의 거래 = 한 번의 되돌리기
@@ -550,7 +572,14 @@ export function SourceEditor({
     if (slash) targetView.dispatch({ changes: slash, userEvent: "delete" });
     if (item.kind === "table") opening.openTable(targetView);
     else if (item.kind === "flowchart") opening.openFlowchart(targetView);
+    else if (item.kind === "link") openLinkPicker();
     else setDialog({ kind: item.kind === "image" ? "image" : "icon" });
+  }
+
+  // 새 문단은 저장이 표지를 달아야 가리킬 수 있다 — 저장을 시키고 창은 바로 연다. 목록은 새 미리보기를 따라 바뀌고, 저장하지 못했으면 이미 표지가 있는 곳만 보인다
+  function openLinkPicker() {
+    void autosave.flush();
+    setDialog({ kind: "link" });
   }
 
   // 창을 먼저 거둔다(flushSync) — 모달이 열린 동안은 바깥이 inert라 원문 focus()가 먹지 않고, 닫히며 창이 연 단추로 포커스를 돌려준다
@@ -590,6 +619,10 @@ export function SourceEditor({
     }
     closeDialog();
     return true;
+  }
+
+  function handleLinkPick(target: LinkTarget) {
+    if (view) finishInsert(insertDocLink(view, target, (key) => MESSAGES[source.lang][key] ?? key)); // 원문에 남는 글이라 원문의 언어로
   }
 
   function handleIconPick(key: string) {
@@ -824,6 +857,8 @@ export function SourceEditor({
           source={dialog.target}
           kept={dialog.kept}
           keeper={keptFlows}
+          places={preview.places}
+          onListPlaces={() => void autosave.flush()}
           onSignIn={signInAgain ? handleSignInAgain : null}
           onClose={closeDialog}
           onApply={handleFlowApply}
@@ -833,6 +868,7 @@ export function SourceEditor({
       {dialog?.kind === "icon" ? (
         <IconPicker loader={mediaLoader} onPick={handleIconPick} onRegister={() => setDialog({ kind: "icon-register" })} onClose={closeDialog} />
       ) : null}
+      {dialog?.kind === "link" ? <LinkPicker targets={preview.places.targets} onPick={handleLinkPick} onClose={closeDialog} /> : null}
       {dialog?.kind === "icon-register" ? <IconRegisterDialog onCreated={handleIconCreated} onClose={closeDialog} /> : null}
     </div>
   );

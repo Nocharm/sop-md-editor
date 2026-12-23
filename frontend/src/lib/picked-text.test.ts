@@ -61,7 +61,7 @@ describe("readPickedText", () => {
     selectFlowPart(drawing);
     const range = document.getSelection()?.getRangeAt(0) as Range;
     const pressed = readPickedText(pane, range, TOOLBAR, PRESSED);
-    expect(pressed).toEqual({ anchor: { block_id: "b-flow", quote: "", prefix: "", suffix: "", start: 0 }, place: { center: 330 - 200, top: 420 + 6 - 100 }, how: "flow" });
+    expect(pressed).toEqual({ anchor: { block_id: "b-flow", quote: "", prefix: "", suffix: "", start: 0 }, place: { center: 330 - 200, top: 420 + 6 - 100 }, how: "flow", linkTo: null });
     drawing.focus();
     const byKeys = readPickedText(pane, range, TOOLBAR, null);
     expect(byKeys).toMatchObject({ anchor: { quote: "" }, place: { center: 320 - 200, top: 600 - 30 - 6 - 100 }, how: "flow-keys" }); // 아래도 위도 모자라 칸 안쪽 끝에
@@ -77,7 +77,7 @@ describe("readPickedText", () => {
       { anchor: box, place, how: "flow-keys" as const },
       { anchor: { ...box, start: 3 }, place, how: "flow" as const },
       { anchor: { ...box, block_id: "b-more" }, place, how: "flow" as const },
-    ].map(getPickKey);
+    ].map((pick) => getPickKey({ ...pick, linkTo: null }));
     expect(new Set(keys).size).toBe(keys.length);
   });
 
