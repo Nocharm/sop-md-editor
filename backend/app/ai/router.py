@@ -8,14 +8,13 @@ from app.ai.drafts import create_drafts, settle_drafts
 from app.ai.llm import AiBusy, AiDisconnected, AiOff, AiUnavailable
 from app.ai.pair_checks import create_checks, set_dismissed
 from app.ai.schemas import AiRunOut, AiStateOut, CheckIn, DismissedOut, DismissIn, DraftFailureOut, DraftIn, SettledDraftsOut, SettleDraftsIn
-from app.ai.views import PairView, build_state, build_view_rows, load_icons, load_pair_view
+from app.ai.views import build_state, load_answer, load_pair_view
 from app.auth import get_current_user
-from app.db import SessionLocal, get_session
+from app.db import get_session
 from app.documents.models import Lang
 from app.documents.service import load_revision
 from app.errors import raise_rule
 from app.ids import PathId
-from app.pairs.schemas import PairRowOut
 
 router = APIRouter(prefix="/api", tags=["ai"])
 
@@ -46,7 +45,7 @@ async def create_ai_drafts(revision_id: PathId, body: DraftIn, request: Request,
         raise_rule(503, "ai_unavailable", reason=exc.reason)
     except AiDisconnected:
         return Response(status_code=CLIENT_CLOSED)
-    rows, state = await _build_answer(outcome.view, outcome.changed_rows)
+    rows, state = await load_answer(outcome.view, outcome.changed_rows)
     return AiRunOut(rows=rows, failed=[DraftFailureOut(block_id=block_id, reason=reason) for block_id, reason in outcome.failed.items()], state=state)
 
 
@@ -63,7 +62,7 @@ async def create_ai_checks(revision_id: PathId, body: CheckIn, request: Request,
         raise_rule(503, "ai_unavailable", reason=exc.reason)
     except AiDisconnected:
         return Response(status_code=CLIENT_CLOSED)
-    rows, state = await _build_answer(outcome.view, outcome.rows)
+    rows, state = await load_answer(outcome.view, outcome.rows)
     return AiRunOut(rows=rows, failed=[DraftFailureOut(block_id=block_id, reason=reason) for block_id, reason in outcome.failed.items()], state=state)
 
 
@@ -71,7 +70,7 @@ async def create_ai_checks(revision_id: PathId, body: CheckIn, request: Request,
 async def update_pair_check(check_id: PathId, body: DismissIn, login_id: str = Depends(get_current_user)) -> DismissedOut:
     """"문제없음"으로 닫기 · 되돌리기 — 모델을 부르지 않아 AI가 꺼져도 된다."""
     outcome = await set_dismissed(check_id=check_id, is_dismissed=body.dismissed, actor=login_id)
-    rows, state = await _build_answer(outcome.view, outcome.rows)
+    rows, state = await load_answer(outcome.view, outcome.rows)
     return DismissedOut(rows=rows, state=state)
 
 
@@ -82,12 +81,5 @@ async def settle_ai_drafts(revision_id: PathId, lang: Lang, body: SettleDraftsIn
         revision_id=revision_id, lang=lang, action=body.action, picks={block.block_id: (block.hash, block.partner_hash) for block in body.blocks},
         actor=login_id,
     )
-    rows, state = await _build_answer(outcome.view, outcome.rows)
+    rows, state = await load_answer(outcome.view, outcome.rows)
     return SettledDraftsOut(rows=rows, changed=list(outcome.changed), state=state)
-
-
-async def _build_answer(view: PairView, block_ids: frozenset[str]) -> tuple[list[PairRowOut], AiStateOut]:
-    """바뀐 행과 남은 수 — 쓴 뒤의 글로."""
-    async with SessionLocal() as session:
-        icons = await load_icons(session)
-    return await run_in_threadpool(lambda: (build_view_rows(view, icons, block_ids), build_state(view)))

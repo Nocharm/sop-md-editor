@@ -76,6 +76,15 @@ def strip_opaque(text: str) -> str:
     return read_shown(_OPAQUE_RE.sub(" ", text))
 
 
+def blank_opaque(text: str) -> str:
+    """strip_opaque가 빼는 부분과 글자 참조를 같은 길이의 빈칸으로 — 남은 글자의 자리가 원래 글과 같다(수를 칠할 때)."""
+    return _REFERENCE_RE.sub(_blank, _OPAQUE_RE.sub(_blank, text))
+
+
+def _blank(found: re.Match[str]) -> str:
+    return " " * len(found.group())
+
+
 def read_shown(text: str) -> str:
     """글자 참조(&deg; · &#x202E;)를 푼 글 — 원문에 적힌 글자가 아니라 화면에 보일 글자로 가리게."""
     return _REFERENCE_RE.sub(lambda found: html.unescape(found.group()), text)

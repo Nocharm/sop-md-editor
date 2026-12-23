@@ -230,20 +230,26 @@ def find_unit_mismatches(mine: str, other: str) -> tuple[list[str], list[str]]:
 
 
 def compare_unit_groups(mine_values: UnitGroups, other_values: UnitGroups) -> tuple[list[str], list[str]]:
-    """같은 수에 붙은 단위가 두 쪽에서 다른 것을 쪽마다 "수 단위"로(글 차례) — 없으면 둘 다 빈 목록.
-    같은 수가 여러 번 나오면(24시간 … 24시간) 꾸러미에서 서로 맞는 것을 뺀 나머지만 보고, **두 쪽 모두에 남을 때만** 다르다고 한다 —
-    한쪽에서 단위를 못 읽었으면("10 밀리리터", 단위 없음) 남는 것이 한쪽뿐이라 견주지 않는 것이 된다."""
+    """같은 수에 붙은 단위가 두 쪽에서 다른 것을 쪽마다 "수 단위"로(글 차례) — 없으면 둘 다 빈 목록."""
     shown_mine: list[str] = []
     shown_other: list[str] = []
     for value, units in mine_values.items():
         theirs = other_values.get(value)
         if theirs is None:
             continue
-        only_mine, only_other = units - theirs, theirs - units
-        if only_mine and only_other:
-            shown_mine.extend(f"{value} {label}" for label in _order_units(only_mine))
-            shown_other.extend(f"{value} {label}" for label in _order_units(only_other))
+        only_mine, only_other = find_unit_gap(units, theirs)
+        shown_mine.extend(f"{value} {label}" for label in only_mine)
+        shown_other.extend(f"{value} {label}" for label in only_other)
     return shown_mine, shown_other
+
+
+def find_unit_gap(units: Counter[str], theirs: Counter[str]) -> tuple[list[str], list[str]]:
+    """같은 수의 두 꾸러미에서 서로 다른 단위. 같은 수가 여러 번 나오면(24시간 … 24시간) 서로 맞는 것을 뺀 나머지만 보고, **두 쪽 모두에 남을 때만** 다르다고 한다 —
+    한쪽에서 단위를 못 읽었으면("10 밀리리터", 단위 없음) 남는 것이 한쪽뿐이라 견주지 않는 것이 된다."""
+    if units == theirs:
+        return [], []
+    only_mine, only_other = units - theirs, theirs - units
+    return (_order_units(only_mine), _order_units(only_other)) if only_mine and only_other else ([], [])
 
 
 def read_unit_groups(text: str) -> UnitGroups:

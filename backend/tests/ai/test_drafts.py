@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.ai import drafts, insert, llm, views
+from app.ai import drafts, insert, llm, views, writing
 from app.ai.client import AiCallError
 from app.ai.llm import AiDisconnected
 from app.db import SessionLocal, engine
@@ -518,7 +518,7 @@ def test_a_block_the_author_translated_meanwhile_keeps_their_text(client: TestCl
 
 def test_a_save_between_the_check_and_the_lock_is_seen(client: TestClient, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> None:
     ids = make_revision(client)
-    real, saved = drafts.lock_source, []
+    real, saved = writing.lock_source, []
 
     async def save_then_lock(*args: Any) -> Any:
         if not saved:
@@ -526,7 +526,7 @@ def test_a_save_between_the_check_and_the_lock_is_seen(client: TestClient, model
             await save_as(ids, "ko", lambda source: source.replace("저울을 켠다.", "저울을 켜고 기다린다."))
         return await real(*args)
 
-    monkeypatch.setattr(drafts, "lock_source", save_then_lock)
+    monkeypatch.setattr(writing, "lock_source", save_then_lock)
 
     assert list_failed(post_draft(client, ids, ["b-p001", "b-p003"])) == {"b-p001": "changed"}
     assert read_body(client, ids).startswith("저울을 켠다. {#b-p001}\n") and "word word. {#b-p003 .ai-draft}" in read_body(client, ids)
@@ -534,17 +534,17 @@ def test_a_save_between_the_check_and_the_lock_is_seen(client: TestClient, model
 
 def test_saves_that_never_stop_coming_win_over_the_drafts(client: TestClient, model: FakeModel, monkeypatch: pytest.MonkeyPatch) -> None:
     ids = make_revision(client)
-    real, tries = drafts.lock_source, []
+    real, tries = writing.lock_source, []
 
     async def save_then_lock(*args: Any) -> Any:
         tries.append(True)
         await save_as(ids, "en", lambda source: source + f"\nLine {len(tries)}.\n")
         return await real(*args)
 
-    monkeypatch.setattr(drafts, "lock_source", save_then_lock)
+    monkeypatch.setattr(writing, "lock_source", save_then_lock)
     response = post_draft(client, ids, ["b-p001", "b-p003"])
 
-    assert list_failed(response) == {"b-p001": "changed", "b-p003": "changed"} and len(tries) == drafts.MAX_WRITE_TRIES
+    assert list_failed(response) == {"b-p001": "changed", "b-p003": "changed"} and len(tries) == writing.MAX_WRITE_TRIES
     assert DRAFT_MARK not in read_body(client, ids) and f"Line {len(tries)}." in read_body(client, ids) and "ai_draft" not in list_reasons(client, ids)
 
 
@@ -562,8 +562,8 @@ def test_the_source_is_planned_before_it_is_locked(client: TestClient, model: Fa
         monkeypatch.setattr(owner, name, call)
 
     spy(check, "build_pair_side", "parse")  # tenths of a second each in a long document — everyone else's save would wait for them
-    spy(drafts, "lock_source", "lock")
-    spy(drafts, "write_source", "write")
+    spy(writing, "lock_source", "lock")
+    spy(writing, "write_source", "write")
 
     assert list_failed(post_draft(client, ids, ["b-p001", "b-p002", "b-p003"])) == {}
     rows = get_pair_rows(client, ids)
