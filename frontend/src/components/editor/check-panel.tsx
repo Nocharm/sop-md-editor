@@ -9,7 +9,7 @@ import type { Issue } from "@/lib/api-preview";
 import { describeCheck, groupChecks, readLostText } from "@/lib/check-model";
 import { useT } from "@/lib/i18n";
 
-import { DraftsInPairs } from "./drafts-in-pairs";
+import { DraftsNotice } from "./drafts-notice";
 
 const SEVERITY_CLASS: Record<Issue["severity"], string> = {
   block: "border-danger text-danger",
@@ -19,16 +19,16 @@ const SEVERITY_CLASS: Record<Issue["severity"], string> = {
 
 const FIX_LABELS: Partial<Record<string, string>> = { ai_draft: "check-panel.confirm", pair_missing: "check-panel.copy" }; // 고침이 하는 일이 "고치기"가 아닌 코드 — 단추가 무엇을 하는지 스스로 말하게
 
-interface CheckPanelProps {
+export interface CheckPanelProps {
   id?: string;
   checks: readonly Issue[];
   canFix: boolean; // 쓸 수 있는 원문일 때만 고치기 단추 — 서버 판정 can_write와 자동 저장의 읽기 전용을 따른다
   onSelect: (issue: Issue) => void;
   onFix: (issue: Issue) => void;
-  onOpenPairs: ((blockId: string) => void) | null; // 짝 보기의 그 문단으로 — 한 언어뿐이면 null
+  onOpenView: ((view: "pairs" | "drafts", blockId: string) => void) | null; // 짝 보기 · AI 초안 확인의 그 문단으로 — 한 언어뿐이면 null
 }
 
-export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }: CheckPanelProps) {
+export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenView }: CheckPanelProps) {
   const t = useT();
   const { block, warn, suspect } = groupChecks(checks);
   const ordered = [...block, ...warn, ...suspect];
@@ -44,7 +44,7 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }:
       className="max-h-[60vh] w-[min(36rem,calc(100vw-7rem))] overflow-auto rounded-md border border-line bg-surface shadow-lg"
     >
       <h2 className="sticky top-0 border-b border-line bg-surface px-3 py-2 text-sm font-semibold">{t("check-panel.title")}</h2>
-      <DraftsInPairs checks={checks} onOpen={onOpenPairs} />
+      <DraftsNotice checks={checks} onOpen={onOpenView ? (blockId) => onOpenView("drafts", blockId) : null} />
       {ordered.length === 0 ? (
         <p data-testid="check-empty" className="px-3 py-2 text-sm text-ink-3">
           {t("check-panel.empty")}
@@ -66,8 +66,8 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenPairs }:
                 <span className="shrink-0 font-mono text-xs text-ink-3">{t("check-panel.line", { line: issue.line + 1 })}</span>
                 <span className="min-w-0 break-words">{describeCheck(issue, t)}</span>
               </button>
-              {issue.severity === "suspect" && onOpenPairs && issue.block_id !== null ? (
-                <Button size="sm" data-testid={`check-open-pairs-${index}`} onClick={() => onOpenPairs(issue.block_id ?? "")} className="shrink-0">
+              {issue.severity === "suspect" && onOpenView && issue.block_id !== null ? (
+                <Button size="sm" data-testid={`check-open-pairs-${index}`} onClick={() => onOpenView("pairs", issue.block_id ?? "")} className="shrink-0">
                   {t("check-panel.open-pairs-one")}
                 </Button>
               ) : null}

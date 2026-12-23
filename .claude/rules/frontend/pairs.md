@@ -2,7 +2,7 @@
 paths:
   - "frontend/src/components/pairs/**"
   - "frontend/src/app/documents/*/revisions/*/pairs/**"
-  - "frontend/src/components/editor/{lang-tabs,drafts-in-pairs}*"
+  - "frontend/src/components/editor/{lang-tabs,drafts-notice}*"
   - "frontend/src/test-utils/pair-fixtures.ts"
   - "frontend/src/lib/{api-pairs,lang-switch-model,use-lang-shortcut,pairs-model,row-view,use-latest-turn,use-stable-handler}*"
   - "frontend/src/lib/{api-ai,ai-run-model,use-ai-run,use-pair-work}*"
@@ -40,8 +40,8 @@ paths:
 
 - `src/lib/use-pair-work.ts` `usePairWork` — 짝 행과 `AiState`를 읽고, 만들기 · 확인 · 버리기의 답에서 바뀐 행만 바꿔 끼운다. 모두 다시 읽는 때는 줄이 밀림(돌리기가 끝남 · 버림) · 답이 끊기거나 거절됨 · 손대려던 블록이 지워짐 · 탭으로 돌아옴 넷뿐. 확인 · 버리기는 화면에서 **나란히 본 두 글의 해시**(`hash` · 다른 언어 칸의 `partner_hash`, 그 칸이 없으면 null — 빠지면 422)와 함께 하나씩 차례로(한 요청에 `SETTLE_LIMIT` 2,000블록까지) 보내고, 서버가 건너뛴 `changed`는 답의 행과 견준 까닭(글이 바뀐 언어 · 이미 확인됨 · 할 수 없음)을 그 행에 알린다 — 원문이 바뀐 것을 언어로 말하지 않으면 그대로인 초안만 다시 보고 확인한다. 화면이 스스로 다시 읽었을 때 초안의 어느 쪽 글이든 바뀌었으면 같은 알림을 단다(행과 한 자료 `ShownPairs`라 글과 함께 바뀐다).
 - **여기서 보낸 쓰기는 `trackLastSave`로 적는다**(끊은 묶음은 `CUT_WRITE_MS` 1.5초) — 확인하자마자 편집 화면을 열어도 첫 저장이 제가 시킨 쓰기와 부딪치지 않는다.
-- `components/pairs/ai-bar.tsx`(AI 줄 — `pairs-ai-draft-<lang>` · `pairs-ai-next` 확인할 초안 수, 누르면 다음 초안 · `pairs-ai-progress`(`role="status"`) · `pairs-ai-stop` · `pairs-ai-failed`(목록 `pairs-ai-failed-<표지>` → 그 행) · 까닭 `pairs-ai-error | settle-error | state-error` · `pairs-ai-changed | changed-show` 알림이 달린 행의 수, 누르면 그 첫 행. 쓸 수 있는 언어 · 남은 수는 `AiState.drafts`만 본다)
-- `pair-row-ai.tsx`(행의 `pairs-confirm | discard-<i>-<lang>` · `pairs-make-<i>` · `pairs-making-<i>` · 장 제목의 `pairs-chapter-<i>`, 물음 `pairs-ask-<i>`(`pairs-ask-yes | no-<i>`, 처음 포커스는 취소, 취소하면 물은 단추(`data-asks`)로 — 행으로 돌리면 이어 친 Enter가 버리려던 초안을 확인한다. 물을 때 화면에 있던 초안만 그때의 해시로, 장이면 방금 글이 바뀐 것의 수도 적는다), 까닭 `pairs-failure-<i>` · `pairs-changed-<i>`). AI가 꺼져도 확인 · 버리기는 된다. 편집 화면에서 오는 길은 검사 판 맨 위의 `check-open-pairs`(`components/editor/drafts-in-pairs.tsx` — `ai_draft`가 있고 두 언어일 때, 저장한 뒤 첫 초안의 행으로).
+- `components/pairs/ai-bar.tsx`(AI 줄 — `pairs-ai-draft-<lang>` · `pairs-ai-next` 확인할 초안 수, 누르면 다음 초안 · `pairs-open-drafts` 한 문단씩 크게 확인하는 화면(`drafts.md`) · `pairs-ai-progress`(`role="status"`) · `pairs-ai-stop` · `pairs-ai-failed`(목록 `pairs-ai-failed-<표지>` → 그 행) · 까닭 `pairs-ai-error | settle-error | state-error` · `pairs-ai-changed | changed-show` 알림이 달린 행의 수, 누르면 그 첫 행. 쓸 수 있는 언어 · 남은 수는 `AiState.drafts`만 본다)
+- `pair-row-ai.tsx`(행의 `pairs-confirm | discard-<i>-<lang>` · `pairs-make-<i>` · `pairs-making-<i>` · 장 제목의 `pairs-chapter-<i>`, 물음 `pairs-ask-<i>`(`pairs-ask-yes | no-<i>`, 처음 포커스는 취소, 취소하면 물은 단추(`data-asks`)로 — 행으로 돌리면 이어 친 Enter가 버리려던 초안을 확인한다. 물을 때 화면에 있던 초안만 그때의 해시로, 장이면 방금 글이 바뀐 것의 수도 적는다), 까닭 `pairs-failure-<i>` · `pairs-changed-<i>`). AI가 꺼져도 확인 · 버리기는 된다. 편집 화면의 검사 판 맨 위 `check-open-drafts`(`components/editor/drafts-notice.tsx` — `ai_draft`가 있고 두 언어일 때)는 저장한 뒤 초안 확인 화면(`drafts.md`)의 첫 초안으로 간다.
 
 ## 번역 확인
 

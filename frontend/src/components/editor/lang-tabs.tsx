@@ -1,17 +1,17 @@
-// 언어 탭 — 화면 머리 메타 줄 오른쪽의 작은 분할 단추 [English | 한국어 | 짝 보기](D26 · U16)와 더할 수 있는 언어의 흐린 "+ 한국어". 검토 화면은 짝 보기를 뺀다(hasPairs).
+// 언어 탭 — 화면 머리 메타 줄 오른쪽의 작은 분할 단추 [English | 한국어 | 짝 보기 | 점검 보고서](D26 · U16 · S16)와 더할 수 있는 언어의 흐린 "+ 한국어". 검토 화면은 언어만 보인다(hasWork).
 // 있는 언어 · 더할 언어는 서버 값(sources · addable_langs)을 그리기만 한다. Alt+L은 부르는 쪽이 듣고(use-lang-shortcut), 여기는 탭 묶음의 툴팁 · aria-keyshortcuts로 알린다.
 import type { DocLang } from "@/lib/api-documents";
 import { useT } from "@/lib/i18n";
 import { orderLangs } from "@/lib/lang-switch-model";
 
-export type LangTabTarget = DocLang | "pairs";
+export type LangTabTarget = DocLang | "pairs" | "report";
 
 interface LangTabsProps {
   langs: DocLang[]; // 판에 있는 원문의 언어(서버 차례 그대로 받아 영어 먼저 놓는다)
   addable: DocLang[]; // 서버 판정(addable_langs) — 이 사람이 지금 더할 수 있는 언어
   current: LangTabTarget;
   busy: boolean; // 바꾸는 중(두 번 옮기지 않게)이거나 판을 얼리는 중 — 모든 단추를 막는다
-  hasPairs?: boolean; // 두 언어일 때 짝 보기 탭 — 검토 화면에는 없다
+  hasWork?: boolean; // 짝 보기(두 언어일 때) · 점검 보고서 — 검토 화면에는 없다
   openCounts?: Partial<Record<DocLang, number>>; // 언어마다 열린 의견 — 지금 보지 않는 언어의 탭에 적는다(한국어에서 받은 고침이 영어의 할 일로 남는데 한국어 화면에서는 보이지 않는다)
   onSelect: (target: LangTabTarget) => void; // 지금 탭은 부르지 않는다
   onAdd: (lang: DocLang) => void;
@@ -21,11 +21,11 @@ interface LangTabsProps {
 const TAB_CLASS =
   "inline-flex h-7 items-center px-2.5 text-xs whitespace-nowrap text-ink-2 hover:bg-hover disabled:opacity-50 aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-soft-ink";
 
-export function LangTabs({ langs, addable, current, busy, hasPairs = true, openCounts = {}, onSelect, onAdd }: LangTabsProps) {
+export function LangTabs({ langs, addable, current, busy, hasWork = true, openCounts = {}, onSelect, onAdd }: LangTabsProps) {
   const t = useT();
   const ordered = orderLangs(langs);
   const canSwitch = ordered.length > 1; // Alt+L · 짝 보기는 두 언어일 때만
-  const tabs: LangTabTarget[] = canSwitch && hasPairs ? [...ordered, "pairs"] : ordered;
+  const tabs: LangTabTarget[] = hasWork ? [...ordered, ...(canSwitch ? (["pairs"] as const) : []), "report"] : ordered;
   return (
     <div
       data-testid="lang-tabs"
@@ -48,8 +48,8 @@ export function LangTabs({ langs, addable, current, busy, hasPairs = true, openC
             }}
             className={TAB_CLASS}
           >
-            {tab === "pairs" ? t("lang-tabs.pairs") : t(`lang.${tab}`)}
-            {tab !== "pairs" && tab !== current && (openCounts[tab] ?? 0) > 0 ? (
+            {tab === "pairs" || tab === "report" ? t(`lang-tabs.${tab}`) : t(`lang.${tab}`)}
+            {tab !== "pairs" && tab !== "report" && tab !== current && (openCounts[tab] ?? 0) > 0 ? (
               <span data-testid={`lang-tab-open-${tab}`} title={t("lang-tabs.open-comments", { n: openCounts[tab] ?? 0 })} className="ml-1.5 rounded-full bg-accent-soft px-1.5 font-medium text-accent-soft-ink tabular-nums">
                 {openCounts[tab]}
                 <span className="sr-only"> {t("lang-tabs.open-comments", { n: openCounts[tab] ?? 0 })}</span>

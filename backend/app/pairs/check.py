@@ -148,12 +148,16 @@ class PairSide:
     @cached_property
     def blocks(self) -> dict[str, PairBlock]:
         """표지가 있는 블록을 원문 차례로 — 같은 표지가 둘이면 먼저 나온 것(D12 — 저장이 둘째를 새 표지로 바꾼다)."""
-        nodes = _collect_leaf_nodes(self.tree)
         blocks: dict[str, PairBlock] = {}
         for ref in self.parsed.blocks:
             if ref.id is not None and ref.id not in blocks:
-                blocks[ref.id] = _read_block(ref, nodes.get(ref.line_start))
+                blocks[ref.id] = _read_block(ref, self.nodes.get(ref.line_start))
         return blocks
+
+    @cached_property
+    def nodes(self) -> dict[int, Node]:
+        """표지 블록의 첫 줄 → 나무 노드 — 표의 칸마다 보이는 글을 물을 때."""
+        return _collect_leaf_nodes(self.tree)
 
     @cached_property
     def outline(self) -> dict[str, tuple[Any, ...]]:

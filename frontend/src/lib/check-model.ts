@@ -35,11 +35,16 @@ function nameValue(value: unknown, t: Translate): string {
     .join(", ");
 }
 
+/** 서버가 보낸 값 하나를 화면 말로 */
+export function readCheckArg({ code, args }: Pick<Issue, "code" | "args">, name: string, t: Translate): string {
+  return (NAMED_ARGS[code] ?? []).includes(name) ? nameValue(args[name], t) : String(args[name] ?? "");
+}
+
 /** check.<code>에 서버가 보낸 값을 끼운다. 이 화면이 모르는 코드(서버가 먼저 올라간 때)는 코드 이름으로 */
 export function describeCheck(issue: Pick<Issue, "code" | "args">, t: Translate): string {
   const key = `check.${issue.code}`;
   if (!(key in MESSAGES.en)) return t("check-panel.unknown", { code: issue.code });
   const args = { ...issue.args };
-  for (const name of NAMED_ARGS[issue.code] ?? []) if (name in args) args[name] = nameValue(args[name], t);
+  for (const name of NAMED_ARGS[issue.code] ?? []) if (name in args) args[name] = readCheckArg(issue, name, t);
   return t(key, args);
 }

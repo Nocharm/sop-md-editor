@@ -48,6 +48,11 @@ async def load_partner_side(session: AsyncSession, revision_id: int, mine_lang: 
 
 async def load_both_sides(session: AsyncSession, revision_id: int, *, steps: StepNumbers) -> dict[str, StoredSide]:
     """두 언어의 저장된 원문(D25 — 친 글이 아니다) — 짝 보기와 AI 초안이 함께 본다. 한 언어뿐이면 해석하지 않고 빈 것."""
+    return await load_sides(session, revision_id, steps=steps, min_count=2)
+
+
+async def load_sides(session: AsyncSession, revision_id: int, *, steps: StepNumbers, min_count: int = 1) -> dict[str, StoredSide]:
+    """판의 저장된 원문 모두, 언어 차례(영어 먼저) — 점검 보고서는 한 언어뿐인 판도 본다. min_count보다 적으면 해석하지 않고 빈 것."""
     query = (
         select(RevisionSource.id, RevisionSource.version, RevisionSource.lang, RevisionSource.author_login)
         .where(RevisionSource.revision_id == revision_id)
@@ -55,7 +60,7 @@ async def load_both_sides(session: AsyncSession, revision_id: int, *, steps: Ste
     )
     heads = (await session.execute(query)).all()
     stored: dict[str, StoredSide] = {}
-    for head in heads if len(heads) > 1 else ():
+    for head in heads if len(heads) >= min_count else ():
         version, side = await _load_side(session, head.id, head.version, head.lang, steps)
         stored[head.lang] = StoredSide(head.id, version, head.author_login, side)
     return stored

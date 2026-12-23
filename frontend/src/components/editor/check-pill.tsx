@@ -9,7 +9,7 @@ import { groupChecks } from "@/lib/check-model";
 import { useT } from "@/lib/i18n";
 import { isFocusInside, useDismiss } from "@/lib/use-dismiss";
 
-import { CheckPanel } from "./check-panel";
+import { CheckPanel, type CheckPanelProps } from "./check-panel";
 
 type PillSeverity = "block" | "warn" | "none";
 
@@ -24,10 +24,10 @@ interface CheckPillProps {
   canFix: boolean;
   onSelect: (issue: Issue) => void;
   onFix: (issue: Issue) => void;
-  onOpenPairs: ((blockId: string) => void) | null;
+  onOpenView: CheckPanelProps["onOpenView"];
 }
 
-export function CheckPill({ checks, canFix, onSelect, onFix, onOpenPairs }: CheckPillProps) {
+export function CheckPill({ checks, canFix, onSelect, onFix, onOpenView }: CheckPillProps) {
   const t = useT();
   const [isOpen, setIsOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -74,7 +74,7 @@ export function CheckPill({ checks, canFix, onSelect, onFix, onOpenPairs }: Chec
         ) : null}
         <Icon name={isOpen ? "chevron-down" : "chevron-up"} />
       </button>
-      {isOpen ? <CheckPanel id={panelId} checks={checks} canFix={canFix} onSelect={onSelect} onFix={onFix} onOpenPairs={onOpenPairs} /> : null}
+      {isOpen ? <CheckPanel id={panelId} checks={checks} canFix={canFix} onSelect={onSelect} onFix={onFix} onOpenView={onOpenView} /> : null}
     </div>
   );
 }

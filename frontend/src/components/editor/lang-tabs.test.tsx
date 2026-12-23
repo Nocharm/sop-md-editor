@@ -14,13 +14,13 @@ interface MountOptions {
   addable?: DocLang[];
   current: LangTabTarget;
   busy?: boolean;
-  hasPairs?: boolean;
+  hasWork?: boolean;
 }
 
-async function mountTabs({ langs, addable = [], current, busy = false, hasPairs }: MountOptions) {
+async function mountTabs({ langs, addable = [], current, busy = false, hasWork }: MountOptions) {
   const onSelect = vi.fn<(target: LangTabTarget) => void>();
   const onAdd = vi.fn<(lang: DocLang) => void>();
-  const host = await renderUi(<LangTabs langs={langs} addable={addable} current={current} busy={busy} hasPairs={hasPairs} onSelect={onSelect} onAdd={onAdd} />);
+  const host = await renderUi(<LangTabs langs={langs} addable={addable} current={current} busy={busy} hasWork={hasWork} onSelect={onSelect} onAdd={onAdd} />);
   return { host, onSelect, onAdd };
 }
 
@@ -29,17 +29,18 @@ function listButtons(host: HTMLElement): HTMLButtonElement[] {
 }
 
 describe("LangTabs", () => {
-  it("shows English first, then Korean and the side-by-side tab, and marks the current one", async () => {
+  it("shows English first, then Korean, the side-by-side tab and the report, and marks the current one", async () => {
     const { host } = await mountTabs({ langs: ["ko", "en"], current: "ko" });
-    expect(listButtons(host).map((button) => button.dataset.testid)).toEqual(["lang-tab-en", "lang-tab-ko", "lang-tab-pairs"]);
+    expect(listButtons(host).map((button) => button.dataset.testid)).toEqual(["lang-tab-en", "lang-tab-ko", "lang-tab-pairs", "lang-tab-report"]);
     expect(findTestId("lang-tab-ko").getAttribute("aria-current")).toBe("page");
     expect(findTestId("lang-tab-en").hasAttribute("aria-current")).toBe(false);
     expect(findTestId("lang-tab-en").textContent).toBe(MESSAGES.en["lang.en"]);
     expect(findTestId("lang-tab-pairs").textContent).toBe(MESSAGES.en["lang-tabs.pairs"]);
+    expect(findTestId("lang-tab-report").textContent).toBe(MESSAGES.en["lang-tabs.report"]);
   });
 
-  it("leaves the side-by-side tab out on the review screen but still tells about Alt+L", async () => {
-    const { host } = await mountTabs({ langs: ["ko", "en"], current: "ko", hasPairs: false });
+  it("shows only the languages on the review screen but still tells about Alt+L", async () => {
+    const { host } = await mountTabs({ langs: ["ko", "en"], current: "ko", hasWork: false });
     expect(listButtons(host).map((button) => button.dataset.testid)).toEqual(["lang-tab-en", "lang-tab-ko"]);
     expect(findTestId("lang-tabs").getAttribute("aria-keyshortcuts")).toBe("Alt+L");
   });
@@ -49,7 +50,8 @@ describe("LangTabs", () => {
     await clickTestId("lang-tab-ko");
     await clickTestId("lang-tab-en");
     await clickTestId("lang-tab-pairs");
-    expect(onSelect.mock.calls).toEqual([["en"], ["pairs"]]);
+    await clickTestId("lang-tab-report");
+    expect(onSelect.mock.calls).toEqual([["en"], ["pairs"], ["report"]]);
   });
 
   it("marks the side-by-side tab when that view is open", async () => {
@@ -58,10 +60,11 @@ describe("LangTabs", () => {
     expect(findTestId("lang-tab-en").hasAttribute("aria-current")).toBe(false);
   });
 
-  it("offers a missing language and no side-by-side tab when there is one language", async () => {
+  it("offers a missing language and the report but no side-by-side tab when there is one language", async () => {
     const { onAdd } = await mountTabs({ langs: ["ko"], addable: ["en"], current: "ko" });
     expect(hasTestId("lang-tab-ko")).toBe(true);
     expect(hasTestId("lang-tab-pairs")).toBe(false);
+    expect(hasTestId("lang-tab-report")).toBe(true);
     expect(findTestId("lang-add-en").textContent).toBe("+ English");
     await clickTestId("lang-add-en");
     expect(onAdd).toHaveBeenCalledWith("en");

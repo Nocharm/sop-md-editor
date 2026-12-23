@@ -79,7 +79,7 @@ async function mountEditor(imported: RevisionImport | null, routes: Parameters<t
       onRevisionChanged={() => {}}
       onOpenedNext={() => {}}
       onOpenSource={() => {}}
-      onOpenPairs={() => {}}
+      onOpenView={() => {}}
       onOpenThread={() => {}}
       onLanguageAdded={async () => {}}
     />,
