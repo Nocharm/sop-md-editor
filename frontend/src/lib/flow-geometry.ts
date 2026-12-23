@@ -1,7 +1,7 @@
 // 흐름도 그림 칸의 자리 셈(순수) — 끌어 놓은 자리 → 놓을 칸과 그 표시, 끄는 동안의 곧은 선, 창을 열 때와 고른 상자가 밖에 있을 때의 보기.
 // 상자 · 선의 자리는 서버가 준 그림 값(FlowDrawing) 그대로다 — 여기 셈은 손이 닿는 동안에만 쓴다. 길이는 그림 값의 단위(pt), 칸은 1부터.
 import type { FlowDrawing, FlowDrawnArrow, FlowKind, FlowPoint, FlowRect } from "./api-flowchart";
-import type { DropSpot } from "./flow-model";
+import type { DropSpot, FlowSide } from "./flow-model";
 
 const EDGE_SHARE = 0.25; // 두 행(열) 사이 틈에서 양 끝의 이만큼은 가까운 칸으로, 가운데만 새 행(열)로 — 늘리면 새 행을 끼우기 어렵고 줄이면 옆으로 끌다 새 행이 생긴다
 const OUTER_SLACK = 6; // pt — 맨 끝 행 · 열 밖으로 이만큼까지는 그 칸
@@ -16,6 +16,10 @@ export const START_ZOOM = 1.4; // 미리보기와 같은 배율(svg.py SCALE —
 const SMALLEST_START_ZOOM = 0.9; // 큰 그림도 글이 읽히게 — 이보다 작아야 다 들어오면 위 · 왼쪽부터 보인다
 const VIEW_MARGIN = 28; // px — 그림과 칸 가장자리 사이
 const VIEW_TOP = 72; // px — 처음 보기의 위쪽. 맨 위 상자를 골랐을 때 그 위의 도구가 칸 밖으로 나가지 않게
+export const TOOLS_OFFSET = 34; // px — 상자와 그 곁의 도구 사이(그 틈에 +가 있다)
+const TOOLS_WIDTH = 200; // px — 도구 줄(flow-box-tools)의 폭. 단추가 하나 더 늘어도 되게 넉넉히
+const TOOLS_HEIGHT = 38;
+const TOOLS_SIDES: readonly FlowSide[] = ["top", "right", "left", "bottom"]; // 먼저 볼 쪽부터
 
 export interface FlowViewport {
   x: number;
@@ -147,4 +151,24 @@ export function computeRevealView(view: FlowViewport, pane: PaneSize, box: FlowR
   const [width, height] = [box.w * view.zoom, box.h * view.zoom];
   if (hasPoint({ x: 0, y: 0, w: pane.width, h: pane.height }, [left + width / 2, top + height / 2])) return null;
   return { ...view, x: view.x + computeShift(left, left + width, pane.width), y: view.y + computeShift(top, top + height, pane.height) };
+}
+
+/** 고른 상자의 도구가 설 쪽 — 다른 상자를 덮지 않고 칸 안에 다 들어가는 첫 쪽(덮인 상자는 누를 수 없다). 그런 쪽이 없으면 위, 위에 자리가 없으면 아래. 도구는 확대되지 않으니 화면의 px로 잰다 */
+export function findToolsSide(box: FlowRect, others: readonly FlowRect[], view: FlowViewport, pane: PaneSize): FlowSide {
+  const toScreen = ({ x, y, w, h }: FlowRect): FlowRect => ({ x: x * view.zoom + view.x, y: y * view.zoom + view.y, w: w * view.zoom, h: h * view.zoom });
+  const { x, y, w, h } = toScreen(box);
+  const walls = others.map(toScreen);
+  const [middleX, middleY] = [x + w / 2 - TOOLS_WIDTH / 2, y + h / 2 - TOOLS_HEIGHT / 2];
+  const corners: Record<FlowSide, FlowPoint> = {
+    top: [middleX, y - TOOLS_OFFSET - TOOLS_HEIGHT],
+    right: [x + w + TOOLS_OFFSET, middleY],
+    bottom: [middleX, y + h + TOOLS_OFFSET],
+    left: [x - TOOLS_OFFSET - TOOLS_WIDTH, middleY],
+  };
+  const isFree = (side: FlowSide) => {
+    const [left, top] = corners[side];
+    if (left < 0 || top < 0 || left + TOOLS_WIDTH > pane.width || top + TOOLS_HEIGHT > pane.height) return false;
+    return !walls.some((wall) => left < wall.x + wall.w && wall.x < left + TOOLS_WIDTH && top < wall.y + wall.h && wall.y < top + TOOLS_HEIGHT);
+  };
+  return TOOLS_SIDES.find(isFree) ?? (corners.top[1] < 0 ? "bottom" : "top");
 }
