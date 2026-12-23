@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { describeApiError } from "@/lib/api";
 import type { DocLang } from "@/lib/api-documents";
 import { compareSources, type BlockDiff, type BlockStatus, type CompareSide, type FlowNote, type FlowNoteKind } from "@/lib/api-revisions";
-import { groupUnchanged, isFolded, locateGroups, pickWordsForSide } from "@/lib/compare-model";
+import { groupUnchanged, isFolded, isFrontMatter, locateGroups, nameFieldKeys, pickWordsForSide } from "@/lib/compare-model";
 import { formatDateTime } from "@/lib/documents-model";
 import { useT, type Translate } from "@/lib/i18n";
 import { waitForLastSaves } from "@/lib/last-saves";
@@ -76,6 +76,8 @@ function Cell({ block, side, mode, testId }: CellProps) {
   const source = side === "old" ? block.old_source : block.new_source;
   const html = side === "old" ? block.old_html : block.new_html;
   const notes = side === "old" ? block.old_marks : block.new_marks;
+  const t = useT();
+  const name = isFrontMatter(block) ? (text: string) => nameFieldKeys(text, t) : (text: string) => text;
   let content = null;
   if (mode === "preview") {
     content = html ? (
@@ -88,18 +90,18 @@ function Cell({ block, side, mode, testId }: CellProps) {
     content = pickWordsForSide(block.words, side).map(([op, text], index) =>
       op === "del" ? (
         <del key={index} className={WORD_CLASS.del}>
-          {text}
+          {name(text)}
         </del>
       ) : op === "add" ? (
         <ins key={index} className={WORD_CLASS.add}>
-          {text}
+          {name(text)}
         </ins>
       ) : (
-        <span key={index}>{text}</span>
+        <span key={index}>{name(text)}</span>
       ),
     );
   } else {
-    content = source;
+    content = source === null ? null : name(source);
   }
   return (
     <div

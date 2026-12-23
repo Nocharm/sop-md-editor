@@ -759,7 +759,7 @@ export function SourceEditor({
       >
         <div className={`flex min-h-0 min-w-0 flex-col gap-2 ${isComparing ? "invisible [grid-area:1/1]" : ""}`}>
           {/* 오른쪽 칸 머리와 같은 높이 — 두 칸의 위 끝이 나란해야 굴림 맞춘 줄이 나란히 선다 */}
-          {isSideShown ? <p className="flex h-7 items-center text-xs text-ink-3">{t("editor.source")}</p> : null}
+          {isSideShown ? <p className="flex h-7 items-center text-xs text-ink-3">{t(isWritable ? "editor.source" : "editor.source-read")}</p> : null}
           <div className="min-h-0 flex-1">
             <CodeMirrorPane
               initial={source.source}

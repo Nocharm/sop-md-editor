@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { BlockDiff } from "./api-revisions";
-import { buildCompareHref, groupUnchanged, locateGroups, pickWordsForSide, buildPreviousCompareHref } from "./compare-model";
+import { buildCompareHref, buildPreviousCompareHref, groupUnchanged, isFrontMatter, locateGroups, nameFieldKeys, pickWordsForSide } from "./compare-model";
+import { MESSAGES } from "./i18n-messages";
 
 function makeBlock(status: BlockDiff["status"], id: string): BlockDiff {
   return { status, block_id: id, old_source: id, new_source: id, old_html: null, new_html: null, words: null, layout_only: false, old_marks: null, new_marks: null };
@@ -71,6 +72,14 @@ describe("pickWordsForSide", () => {
       ["add", "blue"],
       ["same", " gloves"],
     ]);
+  });
+});
+
+describe("nameFieldKeys", () => {
+  it("names the fields of the document information in the language of the screen, and only those", () => {
+    const head = { old_source: null, new_source: '---\ndoc_no: "SOP-1"\nowner: x\nrev: "2.0"\n---' };
+    expect([isFrontMatter(head), isFrontMatter({ old_source: "rev: 1", new_source: null }), isFrontMatter({ old_source: "---", new_source: "---" })]).toEqual([true, false, false]);
+    expect(nameFieldKeys(head.new_source, (key) => MESSAGES.ko[key])).toBe('---\n문서 번호: "SOP-1"\nowner: x\nRev.: "2.0"\n---');
   });
 });
 
