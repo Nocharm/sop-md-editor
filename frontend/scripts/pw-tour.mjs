@@ -892,7 +892,7 @@ async function tourFlow() {
 async function openPairs(page) {
   await page.goto(getPairsUrl());
   await byId(page, "pairs-table").waitFor();
-  await byId(page, "pairs-ai").waitFor();
+  await byId(page, "pairs-share").waitFor();
   await waitCalm(page);
 }
 
@@ -925,7 +925,6 @@ async function tourLinks() {
     await page.locator('[data-testid^="doc-link-option-"]', { hasText: "표 2" }).first().waitFor();
   };
   await dragWord(page, await showLine(page, "기준에 들 때까지 헹군다"), "표 2");
-  await byId(page, "insert-more").click();
   await byId(page, "insert-link").click();
   await pick();
   const target = page.locator('[data-testid^="doc-link-option-"]', { hasText: "표 2" }).first();
@@ -976,7 +975,7 @@ async function tourLangs() {
   await byId(page, "report-chapters").waitFor();
   const missing = byId(page, "report-group-pair_missing");
   await missing.waitFor();
-  await shoot(page, "report", { marks: [byId(page, "lang-tab-report"), byId(page, "report-summary"), byId(page, "report-chapters"), byId(page, "report-make-drafts-pair_missing")], part: [byId(page, "report-header"), byId(page, "report-chapters"), missing], pad: { bottom: -40 } });
+  await shoot(page, "report", { marks: [byId(page, "lang-tab-report"), byId(page, "report-summary"), byId(page, "report-chapters"), byId(page, "report-make-drafts-pair_missing")], part: [byId(page, "report-header"), byId(page, "report-summary"), missing] });
   const numbers = byId(page, "report-group-pair_numbers");
   await numbers.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 70));
   await shoot(page, "report-numbers", { marks: [byId(page, "report-item-pair_numbers-0"), byId(page, "report-item-pair_numbers-1")], part: [numbers] });
@@ -1003,13 +1002,13 @@ async function tourAi() {
   await openPairs(page);
   const first = await findPairRow(page, /5\.3\s*세척(?!액)/); // 번호는 앱이 센 것이라 제목과 따로 그린다
   await showPairRow(page, first, 240);
-  await shoot(page, "ai-make", { marks: [byId(page, "pairs-ai-draft-en"), byId(page, "pairs-missing-" + first + "-en"), byId(page, "pairs-make-" + first)], part: [byId(page, "pairs-ai"), byId(page, "pairs-row-" + (first + 2))] });
+  await shoot(page, "ai-make", { marks: [byId(page, "pairs-ai-draft-en"), byId(page, "pairs-missing-" + first + "-en"), byId(page, "pairs-make-" + first)], part: [byId(page, "pairs-row-" + first), byId(page, "pairs-row-" + (first + 2))] });
   await byId(page, "pairs-ai-draft-en").click();
   await waitAiRun(page);
-  await byId(page, "pairs-ai-next").click();
+  await byId(page, "pairs-look-draft").click();
   await page.waitForTimeout(700); // 옮겨 온 지 0.4초 안의 Enter는 듣지 않는다
   await showPairRow(page, first, 240);
-  await shoot(page, "ai-drafts", { marks: [byId(page, "pairs-draft-" + first + "-en"), byId(page, "pairs-confirm-" + first + "-en"), byId(page, "pairs-open-drafts")], part: [byId(page, "pairs-ai"), byId(page, "pairs-row-" + (first + 3))] });
+  await shoot(page, "ai-drafts", { marks: [byId(page, "pairs-draft-" + first + "-en"), byId(page, "pairs-confirm-" + first + "-en"), byId(page, "pairs-open-drafts")], part: [byId(page, "pairs-row-" + first), byId(page, "pairs-row-" + (first + 3))] });
 
   // 초안 확인 화면 — 한 문단씩 크게
   await byId(page, "pairs-open-drafts").click();
@@ -1035,7 +1034,7 @@ async function tourAi() {
   await yes.click();
   await byId(page, "drafts-done").waitFor();
   await openPairs(page);
-  assert((await byId(page, "pairs-ai-next").count()) === 0, "some drafts are still not confirmed");
+  assert((await byId(page, "pairs-look-draft").getAttribute("data-count")) === "0", "some drafts are still not confirmed");
 
   // 번역 확인 → 의심 하나 → 영어를 고친다
   await byId(page, "pairs-ai-check").click();
@@ -1043,7 +1042,7 @@ async function tourAi() {
   const suspect = await findPairRow(page, "유효 기한을 확인한다");
   await byId(page, "pairs-suspect-" + suspect).waitFor();
   await showPairRow(page, suspect, 330);
-  await shoot(page, "ai-check", { marks: [byId(page, "pairs-ai-check-summary"), byId(page, "pairs-suspect-" + suspect), byId(page, "pairs-suspect-dismiss-" + suspect)], part: [byId(page, "pairs-ai"), byId(page, "pairs-suspect-" + suspect)] });
+  await shoot(page, "ai-check", { marks: [byId(page, "pairs-look-suspect"), byId(page, "pairs-suspect-" + suspect), byId(page, "pairs-suspect-dismiss-" + suspect)], part: [byId(page, "pairs-suspect-" + suspect)] });
 
   // 보고서의 AI 도움 — 무엇을 먼저 할지, 어느 쪽을 어떻게 고칠지, 두 가지로 옮긴 말
   await byId(page, "lang-tab-report").click();

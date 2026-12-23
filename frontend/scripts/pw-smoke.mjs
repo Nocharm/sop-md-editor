@@ -316,7 +316,6 @@ async function step3Numbers() {
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await page.keyboard.type("See ");
-  await byId(page, "insert-more").click();
   await byId(page, "insert-link").click();
   await byId(page, "doc-link-search").fill("General");
   await page.keyboard.press("Enter");
@@ -1707,8 +1706,7 @@ async function readSelectedRow(page) {
 }
 
 async function readDraftsToConfirm(page) {
-  const buttons = byId(page, "pairs-ai-next");
-  return (await buttons.count()) === 0 ? 0 : Number(/\d+/.exec(await buttons.innerText())?.[0] ?? "0");
+  return Number(await byId(page, "pairs-look-draft").getAttribute("data-count"));
 }
 
 // the page shows a confirmation at once and takes it back if the server refuses — so the server's own count is read until it says the same
@@ -1723,10 +1721,7 @@ async function waitServerDrafts(page, wanted) {
 
 async function waitDraftsToConfirm(page, wanted) {
   await page.waitForFunction(
-    (count) => {
-      const text = document.querySelector('[data-testid="pairs-ai-next"]')?.textContent ?? "";
-      return (text === "" ? 0 : Number(/\d+/.exec(text)?.[0] ?? "-1")) === count;
-    },
+    (count) => document.querySelector('[data-testid="pairs-look-draft"]')?.getAttribute("data-count") === String(count),
     wanted,
   );
 }
@@ -1786,7 +1781,7 @@ async function step27AiDraft() {
   const make = byId(page, "pairs-ai-draft-en");
   await make.waitFor();
   const wanted = await readAiDraftBlocks("en");
-  assert(wanted === AI_DRAFT_COUNT + 4 && new RegExp("Make drafts " + wanted + " ").test(await make.innerText()), "the button says " + (await make.innerText()) + ", the server counts " + wanted + " blocks to make");
+  assert(wanted === AI_DRAFT_COUNT + 4 && new RegExp("Suggest EN " + wanted + "\\b").test(await make.innerText()), "the button says " + (await make.innerText()) + ", the server counts " + wanted + " blocks to make");
   const koreanBefore = await readAiSource("ko"); // what people wrote: a draft goes into the English text only
   await make.click();
   const { done, total } = await waitAiRunEnd(page);
@@ -1817,13 +1812,13 @@ async function step27AiDraft() {
   await openLangTab(page, "en");
   const blockers = await waitCheckTexts(page, (texts) => texts.filter((text) => /^\s*Blocking/.test(text)).length === AI_DRAFT_COUNT, "the six draft marks as blocking checks");
   const blocking = blockers.filter((text) => /^\s*Blocking/.test(text));
-  assert(blocking.every((text) => /AI wrote this text and nobody has confirmed it yet/.test(text)), "a check other than the draft mark blocks: " + blocking.join(" | "));
+  assert(blocking.every((text) => /A machine translation that nobody has confirmed yet/.test(text)), "a check other than the draft mark blocks: " + blocking.join(" | "));
   assert(/Blocking\s*6/.test(await byId(page, "check-count-block").innerText()), "the pill does not count six blocking checks");
   const { outcome, notices } = await freezeThroughNotices(page);
   assert(notices.length === 0, "a window came before the freeze of a document nobody asked the AI about: " + JSON.stringify(notices));
   assert(outcome === "blocked", "the freeze did not stop at the draft marks: " + outcome);
   const stops = await byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]').allInnerTexts();
-  assert(stops.length === AI_DRAFT_COUNT && stops.every((text) => /AI wrote this text/.test(text)), "the freeze stops at: " + stops.join(" | "));
+  assert(stops.length === AI_DRAFT_COUNT && stops.every((text) => /A machine translation that nobody has confirmed yet/.test(text)), "the freeze stops at: " + stops.join(" | "));
   await shoot(page, "27b-freeze-blocked-drafts");
   await byId(page, "freeze-blocked-close").click();
   await byId(page, "freeze-blocked").waitFor({ state: "detached" });
@@ -1834,12 +1829,12 @@ async function step28AiConfirm() {
   const page = ai.page;
   state.page = page;
   await openAiPairs(page);
-  await byId(page, "pairs-ai-next").waitFor(); // the AI line is drawn once the state arrived: a count read before is 0
+  await waitDraftsToConfirm(page, AI_DRAFT_COUNT); // the tile counts once the state arrived: a count read before is 0
   const left = await readDraftsToConfirm(page);
   assert(left === AI_DRAFT_COUNT, "the pairs page offers " + left + " drafts to confirm, expected " + AI_DRAFT_COUNT);
 
-  // "Drafts to confirm" goes to the first draft and focuses its row; a single Enter confirms that row and moves on to the next draft row (a held key would run on)
-  await byId(page, "pairs-ai-next").click();
+  // the tile "Suggested" goes to the first draft and focuses its row; a single Enter confirms that row and moves on to the next draft row (a held key would run on)
+  await byId(page, "pairs-look-draft").click();
   await page.waitForFunction(() => {
     const row = document.querySelector('[data-testid^="pairs-row-"][data-selected="true"]');
     return row !== null && row.querySelector('[data-testid^="pairs-draft-"]') !== null && document.activeElement === row;
@@ -1859,7 +1854,7 @@ async function step28AiConfirm() {
 
   // the chapters: each chapter title row has "Confirm chapter (n)", the question names how many, one yes confirms those and no others
   for (let round = 0; round < 8; round += 1) {
-    const buttons = page.locator('[data-testid^="pairs-chapter-"]');
+    const buttons = page.locator('[data-testid="pairs-table"] [data-testid^="pairs-chapter-"]');
     if ((await buttons.count()) === 0) break;
     const button = buttons.first();
     const testId = await button.getAttribute("data-testid");
@@ -1876,8 +1871,8 @@ async function step28AiConfirm() {
     const left = (await readAiRows()).filter((row) => row.chapter === title && row.en?.is_draft).length;
     assert(left === 0, "the confirmed chapter " + title + " still holds " + left + " drafts");
   }
-  assert((await page.locator('[data-testid^="pairs-chapter-"]').count()) === 0, "a chapter still offers a confirmation after nine questions");
-  await byId(page, "pairs-ai-next").waitFor({ state: "detached" });
+  assert((await page.locator('[data-testid="pairs-table"] [data-testid^="pairs-chapter-"]').count()) === 0, "a chapter still offers a confirmation after nine questions");
+  await waitDraftsToConfirm(page, 0);
   await shoot(page, "28b-nothing-left");
 
   // the server's word: no draft left in the rows or in the text, one saved record of the run, and no mark on the PDF
@@ -1926,7 +1921,7 @@ async function step29AiCheck() {
   // the pill of the English editor counts the suspect on its own, next to blocking and warnings
   await openLangTab(page, "en");
   await byId(page, "check-count-suspect").waitFor();
-  assert(/Suspect\s*1/.test(await byId(page, "check-count-suspect").innerText()), "the pill says " + (await byId(page, "check-count-suspect").innerText()));
+  assert(/Look again\s*1/.test(await byId(page, "check-count-suspect").innerText()), "the pill says " + (await byId(page, "check-count-suspect").innerText()));
   await shoot(page, "29b-pill-suspect");
 
   // "No problem" on the pair closes the suspect: the line stays (to undo it), the pill and the server count none
@@ -1949,7 +1944,7 @@ async function step29AiCheck() {
   await goToPairs(page);
   await byId(page, "pairs-ai-check-summary").waitFor();
   const summary = await byId(page, "pairs-ai-check-summary").innerText();
-  assert(new RegExp("Not seen " + changed.unseen + "\\b").test(summary), "the summary says: " + summary);
+  assert(new RegExp("Not checked " + changed.unseen + "\\b").test(summary), "the summary says: " + summary);
 }
 
 // ai-down: with the model refusing, the reason shows and the run stops; saving, confirming a draft that is in, the PDF and the freeze work as before. The scene goes back to normal at the end
@@ -1980,7 +1975,7 @@ async function step30AiDown() {
     await byId(page, "pairs-make-" + refused).click();
     await byId(page, "pairs-ai-error").waitFor({ timeout: AI_RUN_TIMEOUT_MS });
     const reason = await byId(page, "pairs-ai-error").innerText();
-    assert(/The company AI model/.test(reason), "the reason of the refused draft reads: " + reason);
+    assert(/The in-house translator/.test(reason), "the reason of the refused draft reads: " + reason);
     assert((await byId(page, "pairs-ai-stop").count()) === 0, "a run still goes on after the model refused");
     assert((await readAiRows())[refused].en === null, "a draft was put in although the model refused");
     await shoot(page, "30a-ai-down");
@@ -2017,7 +2012,7 @@ async function step30AiDown() {
     const { outcome, notices } = await freezeThroughNotices(page);
     if (outcome === "blocked") throw new Error("the freeze is blocked although the model is down: " + (await byId(page, "freeze-blocked").innerText()).replace(/\s+/g, " ").slice(0, 400));
     // exactly the AI window: two pairs not seen, no unread numbers, no kept text, no open comments
-    assert(notices.length === 1 && notices[0].ai !== null && /Pairs AI has not looked at: 2\b/.test(notices[0].ai) && !notices[0].isAiUnread && !notices[0].hasKeptText && !notices[0].hasThreads, "the window before the freeze is " + JSON.stringify(notices));
+    assert(notices.length === 1 && notices[0].ai !== null && /Paragraphs not checked: 2\b/.test(notices[0].ai) && !notices[0].isAiUnread && !notices[0].hasKeptText && !notices[0].hasThreads, "the window before the freeze is " + JSON.stringify(notices));
     await waitAttribute(page, "revision-state", "data-state", "frozen");
     await shoot(page, "30d-frozen-while-down");
   } finally {
@@ -2392,7 +2387,7 @@ async function step25WordOriginal() {
   const outcome = await clickFreeze(page);
   assert(outcome === "blocked", "the freeze of an unchecked Word draft ended " + outcome);
   const stops = await byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]').allInnerTexts();
-  const waiting = stops.findIndex((text) => /has not been checked against the original/.test(text));
+  const waiting = stops.findIndex((text) => /has not been compared with the original/.test(text));
   assert(waiting >= 0, "the freeze does not stop at the unchecked import: " + stops.join(" | "));
   await shoot(page, "25b-freeze-blocked-import");
   await byId(page, "freeze-blocked-item-" + waiting).click();
