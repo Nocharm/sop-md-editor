@@ -116,10 +116,12 @@ class ReimportTargetOut(BaseModel):
     title: str
     rev: str | None
     mode: ReimportMode
-    refusal: ReimportRefusal | None  # 지금 적용할 수 없는 까닭(rule.<까닭>) — 없으면 None
+    refusal: ReimportRefusal | None  # 지금 적용할 수 없는 까닭(rule.<까닭>) — 없으면 None. 겹치는 언어가 없는 것(import_no_shared_lang)은 배치를 바꾸면 풀린다
+    edited_revs: list[str]  # 마지막으로 Word에서 온 판 뒤에 앱에서 고쳐 발행한 판들의 Rev. — 거기서 고친 것은 이번 Word에 없다
     sources: list[SourceMetaOut]  # 지금 원문들 — 적용은 이 version들을 그대로 보낸다
-    added_langs: list[Lang]  # 이번 Word로 처음 생기는 언어
+    added_langs: list[Lang]  # 이번 Word로 처음 생기는 언어 — 더한 언어는 뺄 수 없어 화면이 적용 전에 묻는다
     kept_langs: list[Lang]  # 이번 Word에 없어 그대로 두는 언어
+    broken_pairs: int  # 그대로 두는 언어에서 짝을 잃는 문단 수
     head: list[HeadChangeOut]
 
 

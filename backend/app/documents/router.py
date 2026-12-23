@@ -46,7 +46,7 @@ from app.documents.schemas import (
 from app.errors import raise_rule
 from app.ids import PathId
 from app.imports.current import find_unchecked_revisions
-from app.imports.summary import load_import_outs
+from app.imports.summary import load_import_summaries
 from app.media.icons import load_icon_views
 from app.review.context import ReviewSummary, load_review_summaries
 from app.sysadmin import is_sysadmin
@@ -284,7 +284,7 @@ async def _load_revision_outs(
     sysadmin = is_sysadmin(login_id)
     reviews = await load_review_summaries(session, views, login_id=login_id)
     open_round_ids = {revision_id for revision_id, summary in reviews.items() if summary.round is not None and summary.round.state == "open"}  # 열린 차수는 누구에게나 보인다
-    imports = await load_import_outs(session, views, login_id=login_id, latest_seq=latest_seq, open_round_ids=open_round_ids)
+    imports = await load_import_summaries(session, views, login_id=login_id, latest_seq=latest_seq, open_round_ids=open_round_ids)
     return [
         RevisionOut(
             id=view.revision.id,
@@ -303,7 +303,8 @@ async def _load_revision_outs(
             ),
             addable_langs=lifecycle.list_addable_langs(view.revision, view.sources, login_id=login_id, sysadmin=sysadmin),
             review=_build_review_out(reviews[view.revision.id]),
-            imported=imports.get(view.revision.id),
+            imported=imports[view.revision.id].imported,
+            reimport=imports[view.revision.id].reimport,
         )
         for view in views
     ]

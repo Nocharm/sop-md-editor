@@ -30,12 +30,14 @@ function makeTarget(extra: Partial<ReimportTarget> = {}): ReimportTarget {
     rev: "4",
     mode: "replace",
     refusal: null,
+    edited_revs: [],
     sources: [
       { lang: "en", version: 3, ...meta },
       { lang: "ko", version: 5, ...meta },
     ],
     added_langs: [],
     kept_langs: ["en"],
+    broken_pairs: 0,
     head: [{ lang: "ko", name: "rev", current: "4", word: "3.0" }],
     ...extra,
   };
@@ -91,15 +93,39 @@ describe("ImportScreen — importing into a revision again", () => {
     await view;
     expect(readTestId("reimport-target")).toContain(MESSAGES.en["imports.reimport.next"]);
     expect(hasTestId("reimport-head")).toBe(false);
+    expect(hasTestId("reimport-edited")).toBe(false);
     await clickTestId("import-apply");
+    expect(hasTestId("reimport-add-dialog")).toBe(false); // 새로 생기는 언어가 없다
     expect(readSent(fetchMock)).toMatchObject({ mode: "next" });
     expect(router.push).toHaveBeenCalledWith("/documents/9/revisions/12");
   });
 
-  it("does not offer to apply when it is not allowed now, and says why", async () => {
-    await mountScreen(makeTarget({ refusal: "import_not_allowed_now" })).view;
+  it.each(["import_not_allowed_now", "import_no_shared_lang"] as const)("does not offer to apply when it cannot be, and says why: %s", async (refusal) => {
+    await mountScreen(makeTarget({ refusal })).view;
     expect(findTestId<HTMLButtonElement>("import-apply").disabled).toBe(true);
-    expect(readTestId("reimport-refusal")).toBe(MESSAGES.en["rule.import_not_allowed_now"]);
+    expect(readTestId("reimport-refusal")).toBe(MESSAGES.en[`rule.${refusal}`]);
+    expect(findTestId<HTMLSelectElement>("import-layout-select").disabled).toBe(false); // 배치를 바꾸면 풀린다
+  });
+
+  it("says how many paragraphs lose their pair in the language that stays, and what was edited in the app since", async () => {
+    await mountScreen(makeTarget({ mode: "next", broken_pairs: 3, edited_revs: ["4", "5"] })).view;
+    expect(readTestId("reimport-source-en")).toContain("3 paragraph(s) lose their translation pair");
+    expect(readTestId("reimport-edited")).toContain("Rev. 4, 5");
+  });
+
+  it("asks once before a language is added — it cannot be taken out — and says how to leave it out", async () => {
+    const target = makeTarget({ sources: [makeTarget().sources[1]], added_langs: ["en"], kept_langs: [] });
+    const { fetchMock, view } = mountScreen(target);
+    await view;
+    await clickTestId("import-apply");
+    expect(readTestId("reimport-add-what")).toContain("English");
+    expect(findTestId("reimport-add-dialog").textContent).toContain(MESSAGES.en["imports.layout.ko_only"]);
+    await clickTestId("reimport-add-cancel");
+    expect(listCalls(fetchMock)).not.toContain(APPLY);
+    await clickTestId("import-apply");
+    await clickTestId("reimport-add-confirm");
+    expect(readSent(fetchMock)).toEqual({ versions: { ko: 5 }, layout: "ko_only", mode: "replace" });
+    expect(router.push).toHaveBeenCalledWith("/documents/9/revisions/7");
   });
 
   it.each(["version_conflict", "import_changed", "import_not_allowed_now", "not_allowed"])("reads the page again when the server refuses with %s — someone changed it meanwhile", async (code) => {

@@ -7,8 +7,9 @@ from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.documents.models import Revision, RevisionEvent, RevisionSource
 from app.errors import raise_rule
@@ -40,17 +41,29 @@ async def find_unchecked_revisions(session: AsyncSession, revision_ids: Collecti
 async def load_situation(session: AsyncSession, revision: Revision, current: WordImport | None) -> ImportSituation:
     """한 판의 판정 재료 — 쓰기는 판을 잠근 뒤 부른다."""
     latest_seq = await session.scalar(select(func.max(Revision.seq)).where(Revision.document_id == revision.document_id))
-    has_file = bool(await session.scalar(select(WordImport.data.is_not(None)).where(WordImport.id == current.id))) if current is not None else False
     open_round = select(ReviewRound.id).where(ReviewRound.revision_id == revision.id, ReviewRound.state == "open").limit(1)
     authors = await session.scalars(select(RevisionSource.author_login).where(RevisionSource.revision_id == revision.id))
     return ImportSituation(
         revision_state=revision.state,
         is_latest=revision.seq == latest_seq,
         import_state=current.state if current is not None else None,
-        has_file=has_file,
+        is_from_word=bool(await find_documents_from_word(session, [revision.document_id])),
+        has_file=bool(await session.scalar(select(has_any_file(revision.id)))),
         has_open_round=await session.scalar(open_round) is not None,
         authors=frozenset(authors),
     )
+
+
+async def find_documents_from_word(session: AsyncSession, document_ids: Collection[int]) -> set[int]:
+    """이 문서들 가운데 어느 판이든 Word에서 온 적이 있는 것."""
+    query = select(Revision.document_id).join(WordImport, WordImport.revision_id == Revision.id).where(Revision.document_id.in_(document_ids), WordImport.applied_at.is_not(None))
+    return set(await session.scalars(query.distinct()))
+
+
+def has_any_file(revision_id: Any) -> Any:  # noqa: ANN401 -- 판 id나 그 칸(바깥 질의와 잇는다)
+    """그 판에 넣은 Word 가운데 바이트가 남은 것이 있나(SQL 조건) — 갈음된 것도 되돌렸을 때 견줄 것이라 발행까지 남는다."""
+    row = aliased(WordImport)
+    return exists().where(row.revision_id == revision_id, row.applied_at.is_not(None), row.data.is_not(None))
 
 
 async def lock_imports(session: AsyncSession, revision_id: int) -> None:

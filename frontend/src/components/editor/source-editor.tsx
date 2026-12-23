@@ -2,8 +2,8 @@
 // 자동 저장 상태 · 충돌 막대 · 로그인 끝 막대 · 저장하지 못해 남긴 글 막대 · 그리던 흐름도 막대 · 읽기 전용 까닭 · 넣기 창(표 · 흐름도 · 그림 · 아이콘)도 여기서 그린다. 미리보기 · 검사 · 고침 · 번호 · 표와 흐름도 쓰기 · 짝 줄은 서버가 계산한 것을 얹기만 한다.
 // 의견 받기는 서버가 원문을 쓴다 — 그동안 원문을 잠그고 자동 저장의 길(applyServerWrite)로 얹는다(use-editor-review).
 // 언어 바꾸기(탭 · Alt+L, D26): 친 글을 flush → 커서 줄과 그 높이 → 서버가 준 짝 줄 → 부른 쪽이 새 언어를 그 줄 · 그 높이로 연다. 더하기는 flush → 더하기 → 짝 줄 → 부른 쪽이 판을 다시 읽고 연다.
-// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 서고, ⋯에서 Word를 다시 들여온다(reimport-modal) — D66. 이 편집기가 연 언어의 version은 본 것으로 적힌다
-// (use-import-checks) — 대조는 본 글로만 끝난다.
+// 들여온 초안이면 머리 아래에 확인 목록(components/imports/import-check-bar)이 서고, ⋯에서 Word를 다시 들여오거나(reimport-modal) 원래 Word를 지운다(delete-original-dialog) — D66 · D67. 이 편집기가 연 언어의 version은
+// 본 것으로 적힌다(use-import-checks) — 대조는 본 글로만 끝난다.
 "use client";
 
 import { markdown } from "@codemirror/lang-markdown";
@@ -23,7 +23,6 @@ import { getPairLine } from "@/lib/api-pairs";
 import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import { createRenumberEdits, type Issue } from "@/lib/api-preview";
-import type { ReimportMode } from "@/lib/api-imports";
 import type { RoundView, ThreadView } from "@/lib/api-review";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { editorSetup } from "@/lib/cm-history";
@@ -53,6 +52,7 @@ import { usePreview } from "@/lib/use-preview";
 import { useSeenVersion } from "@/lib/use-import-checks";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
+import { DeleteOriginalDialog } from "@/components/imports/delete-original-dialog";
 import { ImportCheckBar, type ConfirmPreparation } from "@/components/imports/import-check-bar";
 import { ReimportModal } from "@/components/imports/reimport-modal";
 import { HistoryPanel, type RestorePreparation } from "@/components/revisions/history-panel";
@@ -265,7 +265,8 @@ export function SourceEditor({
   const { imported } = revision;
   const isAwaitingCheck = imported !== null && !imported.is_confirmed && revisionState === "draft"; // 대조를 끝내야 얼린다(D66)
   const seenVersion = useSeenVersion(isAwaitingCheck ? imported.import_id : null, source.lang, source.version);
-  const [reimportMode, setReimportMode] = useState<ReimportMode | null>(null); // 다시 들여오기 창을 열었다
+  const [isReimporting, setIsReimporting] = useState(false); // 다시 들여오기 창을 열었다
+  const [isDeletingOriginal, setIsDeletingOriginal] = useState(false); // 원래 Word를 지울지 묻는 중
   const [reimportFailure, setReimportFailure] = useState<SwitchFailure | null>(null);
   const signInAgain = useSignInAgain();
   const keptText = useKeptText(revisionId, source.lang, source.source);
@@ -483,7 +484,7 @@ export function SourceEditor({
     setReimportFailure(null);
     const saved = await autosave.flush();
     if (!saved.ok) setReimportFailure({ error: saved.failure });
-    else setReimportMode(revisionState === "published" ? "next" : "replace"); // 창의 안내 글일 뿐 — 갈래는 읽은 뒤 서버가 정해 보인다(target.mode)
+    else setIsReimporting(true);
   }
 
   // 막힘 목록의 줄 — 이 언어면 지금 원문의 그 줄로, 다른 언어면 그 원문을 그 줄에서 열도록 부른 쪽에 맡긴다
@@ -614,7 +615,8 @@ export function SourceEditor({
 
   const menuItems: RevisionMenuItem[] = [
     ...(overview?.actions.includes("open_round") ? [{ testId: "round-open-menu", label: t("review.ask"), onSelect: () => setRoundDialog({ round: null }) }] : []),
-    ...(imported?.actions.includes("reimport") ? [{ testId: "reimport-menu", label: t("imports.reimport.menu"), onSelect: () => void handleReimport() }] : []),
+    ...(revision.reimport ? [{ testId: "reimport-menu", label: t("imports.reimport.menu"), onSelect: () => void handleReimport() }] : []),
+    ...(imported?.actions.includes("delete_file") ? [{ testId: "original-delete-menu", label: t("imports.original.delete"), onSelect: () => setIsDeletingOriginal(true) }] : []),
   ];
 
   return (
@@ -777,7 +779,10 @@ export function SourceEditor({
         />
       </div>
       {droppedWord ? <NewDocumentModal initialFile={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
-      {reimportMode ? <ReimportModal revisionId={revisionId} mode={reimportMode} onClose={() => setReimportMode(null)} /> : null}
+      {isReimporting && revision.reimport ? <ReimportModal revisionId={revisionId} mode={revision.reimport} onClose={() => setIsReimporting(false)} /> : null}
+      {isDeletingOriginal && imported?.actions.includes("delete_file") ? (
+        <DeleteOriginalDialog importId={imported.import_id} isAwaitingCheck={isAwaitingCheck} onChanged={onRevisionChanged} onClose={() => setIsDeletingOriginal(false)} />
+      ) : null}
       <CheckPill
         checks={preview.checks}
         canFix={!isLocked}

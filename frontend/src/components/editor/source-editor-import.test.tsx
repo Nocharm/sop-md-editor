@@ -24,6 +24,7 @@ const PREVIEW = "POST /api/revisions/7/preview";
 const READ = "GET /api/imports/41";
 const CONFIRM = "POST /api/imports/41/confirm";
 const FREEZE = "POST /api/revisions/7/freeze";
+const DELETE_FILE = "DELETE /api/imports/41/file";
 const BLOCKS = [
   { id: "b-aaaa", kind: "paragraph", line_start: 0, line_end: 1 },
   { id: "b-bbbb", kind: "paragraph", line_start: 2, line_end: 3 },
@@ -34,7 +35,7 @@ const REPORT = [
 ];
 
 function makeImported(extra: Partial<RevisionImport> = {}): RevisionImport {
-  return { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 2, has_file: true, actions: ["confirm", "reimport", "delete_file"], ...extra };
+  return { import_id: 41, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 2, has_file: true, actions: ["confirm", "delete_file"], ...extra };
 }
 
 /** 판 화면이 드는 목록의 상태 — 펼친 채 */
@@ -63,6 +64,7 @@ function makeRevision(extra: Partial<RevisionDetail> = {}): RevisionDetail {
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: makeImported(),
+    reimport: "replace",
     ...extra,
   };
 }
@@ -201,7 +203,6 @@ describe("SourceEditor — a draft that came from Word", () => {
 
   it("imports again from the revision menu — what happens, and the file goes to this revision", async () => {
     const { view, fetchMock } = await mountEditor({
-      revision: makeRevision({ actions: ["freeze"] }),
       routes: { "POST /api/imports/for-revision/7": () => json(201, makeImportView({ id: 52 })) },
     });
     await type(view, "고침 ");
@@ -222,8 +223,11 @@ describe("SourceEditor — a draft that came from Word", () => {
     expect(listCalls(fetchMock)).toContain("POST /api/imports/for-revision/7");
   });
 
-  it("opens a new revision from Word after publishing, and says so", async () => {
-    await mountEditor({ revision: makeRevision({ state: "published", actions: ["open_next"], imported: makeImported({ is_confirmed: true, actions: ["reimport"] }) }) });
+  it.each([
+    ["the published revision came from Word", makeImported({ is_confirmed: true, has_file: false, actions: [] })],
+    ["it was edited in the app since", null],
+  ])("opens a new revision from Word after publishing, and says so: %s", async (_, imported) => {
+    await mountEditor({ revision: makeRevision({ state: "published", actions: ["open_next"], imported, reimport: "next" }) });
     await clickTestId("revision-more");
     await clickTestId("reimport-menu");
     expect(findTestId("reimport-what").dataset.mode).toBe("next");
@@ -231,10 +235,35 @@ describe("SourceEditor — a draft that came from Word", () => {
   });
 
   it("does not offer it when the server does not", async () => {
-    await mountEditor({ revision: makeRevision({ imported: makeImported({ actions: ["confirm"] }) }), routes: { "GET /api/revisions/7/review": () => json(200, { rounds: [], actions: ["open_round"], open_counts: {}, is_mail_on: true, review_url: null }) } });
+    await mountEditor({ revision: makeRevision({ imported: makeImported({ actions: ["confirm"] }), reimport: null }), routes: { "GET /api/revisions/7/review": () => json(200, { rounds: [], actions: ["open_round"], open_counts: {}, is_mail_on: true, review_url: null }) } });
     await clickTestId("revision-more");
     expect(hasTestId("round-open-menu")).toBe(true);
     expect(hasTestId("reimport-menu")).toBe(false);
+    expect(hasTestId("original-delete-menu")).toBe(false);
+  });
+
+  it("deletes the original Word file after asking once, and reads the revision again", async () => {
+    const { fetchMock, handlers } = await mountEditor({ routes: { [DELETE_FILE]: () => new Response(null, { status: 204 }) } });
+    await clickTestId("revision-more");
+    await clickTestId("original-delete-menu");
+    expect(findTestId("original-delete-dialog").textContent).toContain(MESSAGES.en["imports.original.delete.check-stays"]);
+    await clickTestId("original-delete-cancel");
+    expect(listCalls(fetchMock)).not.toContain(DELETE_FILE);
+    await clickTestId("revision-more");
+    await clickTestId("original-delete-menu");
+    await clickTestId("original-delete-confirm");
+    expect(listCalls(fetchMock)).toContain(DELETE_FILE);
+    expect(hasTestId("original-delete-dialog")).toBe(false);
+    expect(handlers.onRevisionChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why the file was not deleted and keeps asking", async () => {
+    const { handlers } = await mountEditor({ routes: { [DELETE_FILE]: () => json(403, { detail: { code: "not_allowed" } }) } });
+    await clickTestId("revision-more");
+    await clickTestId("original-delete-menu");
+    await clickTestId("original-delete-confirm");
+    expect(readTestId("original-delete-error")).toBe(MESSAGES.en["rule.not_allowed"]);
+    expect(handlers.onRevisionChanged).toHaveBeenCalledTimes(1); // 작성자가 바뀌었을 수 있다
   });
 
   it("reads the revision again after going back to a saved record — the Word file it belongs to may be another one", async () => {

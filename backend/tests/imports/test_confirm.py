@@ -92,7 +92,7 @@ def test_only_an_author_or_an_admin_can_finish_the_check(client: TestClient, sys
     refused = confirm(client, view["id"], versions, "qa.lead")
     by_the_translator = confirm(client, view["id"], versions, "prod.member")  # 원문의 작성자 중 하나면 된다
 
-    assert actions == {login: ["confirm", "reimport", "delete_file"] if login != "qa.lead" else [] for login in actions}
+    assert actions == {login: ["confirm", "delete_file"] if login != "qa.lead" else [] for login in actions}
     assert refuse_code(refused) == (403, {"code": "not_allowed"})
     assert by_the_translator.status_code == 200 and by_the_translator.json()["imported"]["confirmed_by"]["login_id"] == "prod.member"
 
@@ -163,7 +163,7 @@ def test_publishing_removes_the_original_and_keeps_what_it_said(client: TestClie
     assert before["size"] == view["size"] and (after["size"], after["images"]) == (None, 0)
     assert {**before, "size": None} == after  # 해시 · 이름 · 보고 · 상태는 그대로
     imported = published.json()["imported"]
-    assert (imported["has_file"], imported["actions"]) == (False, ["reimport"])
+    assert (imported["has_file"], imported["actions"], published.json()["reimport"]) == (False, [], "next")
     assert refuse_code(call(client, "GET", f"/{view['id']}/file")) == (404, {"code": "import_file_gone"})
     shown = call(client, "GET", f"/{view['id']}").json()
     assert (shown["has_file"], shown["file_name"], [item["code"] for item in shown["report"]]) == (False, view["file_name"], [item["code"] for item in view["report"]])

@@ -52,6 +52,7 @@ import { useImportDraft } from "@/lib/use-import-draft";
 import { useImportImages } from "@/lib/use-import-images";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 
+import { AddLanguageDialog } from "./add-language-dialog";
 import { IconChoices } from "./icon-choices";
 import { ImageList } from "./image-list";
 import { ImportPreview } from "./import-preview";
@@ -87,6 +88,7 @@ export function ImportScreen({ importId }: { importId: number }) {
   const [iconErrors, setIconErrors] = useState<Record<string, unknown>>({});
   const [fieldError, setFieldError] = useState<CreateError | null>(null);
   const [isDiscardAsked, setIsDiscardAsked] = useState(false);
+  const [isAddAsked, setIsAddAsked] = useState(false); // 언어가 새로 생기는 적용 — 되돌릴 수 없어 한 번 묻는다
   const [copyState, setCopyState] = useState<{ text: string; ok: boolean } | null>(null);
 
   const showView = (next: ImportView) => kept.update(() => next);
@@ -219,6 +221,7 @@ export function ImportScreen({ importId }: { importId: number }) {
 
   // 갈래 · version은 누른 화면이 보인 것을 보낸다(아이콘을 보낸 답이 새 화면이라도) — 그 사이 달라졌으면 서버가 거절하고 지금 것을 다시 보인다
   async function handleApply(shown: ImportView, into: ReimportTarget) {
+    setIsAddAsked(false);
     startAction("apply");
     const versions = Object.fromEntries(into.sources.map(({ lang, version }) => [lang, version]));
     await finish(() => applyImport(importId, { versions, layout: shown.layout, mode: into.mode }));
@@ -411,7 +414,10 @@ export function ImportScreen({ importId }: { importId: number }) {
                   data-testid="import-apply"
                   disabled={busy !== null || view.images_pending > 0 || target.refusal !== null}
                   aria-busy={busy === "apply"}
-                  onClick={() => void handleApply(view, target)}
+                  onClick={() => {
+                    if (target.added_langs.length > 0) setIsAddAsked(true);
+                    else void handleApply(view, target);
+                  }}
                 >
                   {busy === "apply" ? t("imports.reimport.applying") : t("imports.reimport.apply")}
                 </Button>
@@ -420,6 +426,9 @@ export function ImportScreen({ importId }: { importId: number }) {
                   {busy === "create" ? t("imports.create.busy") : t("imports.create")}
                 </Button>
               )}
+              {target && isAddAsked && target.added_langs[0] && target.sources[0] ? (
+                <AddLanguageDialog added={target.added_langs[0]} current={target.sources[0].lang} onConfirm={() => void handleApply(view, target)} onClose={() => setIsAddAsked(false)} />
+              ) : null}
               {isDiscardAsked ? (
                 <span data-testid="import-discard-ask" className="flex flex-wrap items-center gap-2 text-xs">
                   {t("imports.discard.ask")}

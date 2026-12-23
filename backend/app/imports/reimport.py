@@ -1,18 +1,20 @@
 """다시 들여오기(D66) — 이미 있는 판에 이어진 읽기를 그 판의 원문으로 넣는다. 확정 전 초안이면 그 원문을 바꾸고(앞 글은 저장 기록 import), 발행된 마지막 판이면 다음 판을
 열어 거기 넣는다.
 
+**겹치는 언어가 하나도 없는 Word는 넣지 않는다** — 더한 언어는 뺄 수 없어, 잘못 올린 파일 하나로 판에 남의 언어가 남는다.
+
 적용하면 생길 원문은 `build_outcome` 하나가 셈한다 — 읽은 초안에 고른 것을 얹고(compose), 글이 같은 블록은 지금 판의 표지를, 문서 머리는 지금 판의 값을 지킨다(inherit).
 미리보기와 적용이 같은 함수를 써서 본 것과 들어가는 것이 갈리지 않는다. 이번 Word에 없는 언어의 원문은 지우지 않고 그대로 두고 알린다.
 """
 
 import hashlib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 from fastapi import UploadFile
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
@@ -66,7 +68,8 @@ class Target:
     revision: Revision
     document: Document
     mode: ReimportMode  # 적용하면 — 지금 할 수 없으면(refusal) 그 판의 상태로 짐작한 것
-    refusal: ReimportRefusal | None
+    refusal: ReimportRefusal | None  # 판의 때와 이 사람의 권한만 — 이번 Word의 언어는 has_shared_lang이 본다
+    edited_revs: Sequence[str]  # 마지막으로 Word에서 온 판 뒤에 앱에서 고쳐 발행한 판들의 Rev. — 거기서 고친 것은 이번 Word에 없다
     metas: Sequence[SourceMeta]  # 원문마다 version · 작성자 · 고친 때 — 화면이 본 것
     sources: Mapping[str, str]  # 언어 → 지금 저장된 원문
     rule_set: TemplateRuleSet  # 적용한 뒤의 판이 쓸 규칙 — 새 판이면 지금 활성 묶음
@@ -91,6 +94,7 @@ class Outcome:
     kept: Mapping[str, PairSide]  # 이번 Word에 없어 그대로 두는 언어의 원문(지금 글)
     report: list[ReportLine]
     head_changes: tuple[HeadChange, ...]
+    broken_pairs: int  # 그대로 두는 언어에서 짝을 잃는 문단 수 — 다른 언어의 글이 바뀌거나 빠졌다
     inherited: Inherited
 
 
@@ -118,7 +122,20 @@ def build_outcome(composed: Composed, target: Target, heads: Mapping[str, Mappin
         *(_make_line(f"head_kept_{change.name}", change.lang, change.word) for change in changes if f"head_kept_{change.name}" in REIMPORT_REPORT_LEVELS),
     ]
     report = [{**item, "block_id": inherited.get_name(item["lang"], item["block_id"])} for item in composed.report]
-    return Outcome(finals, kept, sort_report([*report, *added], rank_blocks([final.text for final in finals.values()])), changes, inherited)
+    broken = _count_broken_pairs(old, kept, {block.id for final in finals.values() for block in final.parsed.blocks})
+    return Outcome(finals, kept, sort_report([*report, *added], rank_blocks([final.text for final in finals.values()])), changes, broken, inherited)
+
+
+def _count_broken_pairs(old: Mapping[str, PairSide], kept: Mapping[str, PairSide], new_ids: Collection[str | None]) -> int:
+    if len(old) != 2 or not kept:  # 두 언어를 함께 바꾸면 짝은 새로 읽은 것이라 짝 검사가 센다
+        return 0
+    first, second = (side.blocks.keys() for side in old.values())
+    return sum(block_id not in new_ids for block_id in first & second)
+
+
+def has_shared_lang(target: Target, langs: Collection[str]) -> bool:
+    """이번 Word에 지금 판의 언어가 하나라도 있나 — 없으면 넣지 않는다(import_no_shared_lang)."""
+    return any(lang in target.sources for lang in langs)
 
 
 def _list_head_changes(lang: str, head: Mapping[str, str], old: ParsedDocument) -> Iterator[HeadChange]:
@@ -172,16 +189,23 @@ async def load_target(session: AsyncSession, row: WordImport) -> Target:
     situation = await load_situation(session, revision, await load_current_import(session, revision.id))
     mode = find_reimport_mode(situation) or ("next" if revision.state == "published" else "replace")
     [view] = await load_revision_views(session, document, [revision])
+    edited_revs = await _list_edited_revs(session, document.id) if mode == "next" else []
     query = select(RevisionSource.lang, RevisionSource.source).where(RevisionSource.revision_id == revision.id).order_by(RevisionSource.lang)
     rule_set = await get_active_rule_set(session, document.kind) if mode == "next" else await get_rule_set(session, revision.rule_set_id)
     if rule_set is None:
         raise_rule(422, "kind_unknown", kind=document.kind)
     return Target(
         revision=revision, document=document, mode=mode,
-        refusal=find_reimport_refusal(situation, login_id=row.created_by, sysadmin=is_sysadmin(row.created_by)),
+        refusal=find_reimport_refusal(situation, login_id=row.created_by, sysadmin=is_sysadmin(row.created_by)), edited_revs=edited_revs,
         metas=view.sources, sources=dict((await session.execute(query)).tuples().all()), rule_set=rule_set,
         asset_files=dict((await session.execute(select(Asset.id, Asset.sha256).where(Asset.document_id == document.id))).tuples().all()),
     )  # fmt: skip
+
+
+async def _list_edited_revs(session: AsyncSession, document_id: int) -> list[str]:
+    from_word = select(func.max(Revision.seq)).join(WordImport, WordImport.revision_id == Revision.id).where(Revision.document_id == document_id, WordImport.applied_at.is_not(None))
+    query = select(Revision.rev_label).where(Revision.document_id == document_id, Revision.state == "published", Revision.seq > from_word.scalar_subquery()).order_by(Revision.seq)
+    return [rev or "" for rev in await session.scalars(query)]
 
 
 # --- 적용 ---
@@ -210,6 +234,8 @@ async def apply_import(
         raise_rule(409, "import_used")
     target = await load_target(session, row)
     draft = await load_draft(session, row)
+    if not has_shared_lang(target, draft.sources):
+        raise_rule(409, "import_no_shared_lang")
     names, icon_names, digests = await _name_assets(session, row.id, draft, target)
     composed = await compose_draft(session, draft, asset_names=names, icon_asset_names=icon_names)
     if composed.pending:

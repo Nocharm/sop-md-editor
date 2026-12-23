@@ -28,6 +28,11 @@ export function ReimportPanel({ target, langs }: ReimportPanelProps) {
         {t("imports.reimport.title")}
       </h2>
       <p>{t(`imports.reimport.${target.mode}`)}</p>
+      {target.edited_revs.length > 0 ? (
+        <p data-testid="reimport-edited" className="text-warn">
+          {t("imports.reimport.edited", { revs: target.edited_revs.join(", ") })}
+        </p>
+      ) : null}
       {target.refusal ? (
         <p data-testid="reimport-refusal" role="alert" className="text-danger">
           {t(`rule.${target.refusal}`)}
@@ -45,6 +50,7 @@ export function ReimportPanel({ target, langs }: ReimportPanelProps) {
         {target.kept_langs.map((lang) => (
           <li key={lang} data-testid={`reimport-source-${lang}`} data-change="kept" className="text-warn">
             {t("imports.reimport.kept", { lang: t(`lang.${lang}`) })}
+            {target.broken_pairs > 0 ? ` — ${t("imports.reimport.broken-pairs", { count: target.broken_pairs })}` : null}
           </li>
         ))}
       </ul>

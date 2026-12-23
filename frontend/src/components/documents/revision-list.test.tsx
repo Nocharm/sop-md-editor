@@ -28,6 +28,7 @@ function makeRevision(id: number, state: RevisionDetail["state"], actions: Revis
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported: null,
+    reimport: null,
   };
 }
 

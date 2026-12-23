@@ -4,7 +4,7 @@
 import { UploadStep } from "@/components/imports/upload-step";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import type { ReimportMode } from "@/lib/api-imports";
+import type { ReimportMode } from "@/lib/api-documents";
 import { useT } from "@/lib/i18n";
 
 interface ReimportModalProps {

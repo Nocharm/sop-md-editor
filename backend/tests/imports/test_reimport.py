@@ -13,14 +13,16 @@ from app.imports.models import WordImport
 from app.media.models import Asset
 from app.pairs import build_pair_side, check_pairs
 from tests.documents import DocIds, as_user, get_source, list_events, list_snapshots, put_source, run_async
-from tests.documents.test_lifecycle import post_freeze, post_publish, read_code
+from tests.documents.test_lifecycle import post_freeze, post_next_revision, post_publish, read_code
 from tests.imports import (
     apply,
+    build_docx,
     build_korean_docx,
     build_two_language_docx,
     call,
     confirm,
     create_document,
+    find_snapshot,
     get_revision,
     icon_line,
     make_imported,
@@ -32,6 +34,7 @@ from tests.imports import (
     read_reimport,
     read_versions,
     refuse_code,
+    restore,
 )
 from tests.imports.test_confirm import freeze_checked, hand_over, read_file_state
 from tests.review import call_round, open_round
@@ -140,8 +143,23 @@ def test_removing_the_original_removes_every_file_put_into_the_revision(client: 
 
     assert (read_file_state(client, view["id"])["size"], read_file_state(client, reading["id"])["size"]) == (None, None)
     imported = get_revision(client, ids)["imported"]
-    assert (imported["has_file"], imported["actions"]) == (False, ["confirm", "reimport"])
+    assert (imported["has_file"], imported["actions"]) == (False, ["confirm"])
     assert call(client, "GET", f"/{reading['id']}").json()["report"] is not None and confirm(client, reading["id"], read_versions(client, ids)).status_code == 200
+
+
+def test_a_file_that_was_replaced_can_still_be_removed_when_the_current_one_is_gone(client: TestClient) -> None:
+    """A의 파일을 지운 뒤 B를 넣고 A의 글로 되돌렸다 — 원래 Word 칸은 비었지만 B의 파일은 남아 있어, 지우는 길도 남는다."""
+    view, ids = make_imported(client)
+    assert call(client, "DELETE", f"/{view['id']}/file").status_code == 204
+    reading = read_reimport(client, ids, build_next_docx())
+    assert apply(client, reading).status_code == 200
+    assert restore(client, ids, find_snapshot(client, ids, "import")).status_code == 200
+
+    before = get_revision(client, ids)["imported"]
+    assert call(client, "DELETE", f"/{view['id']}/file").status_code == 204
+
+    assert (before["import_id"], before["has_file"], before["actions"]) == (view["id"], False, ["confirm", "delete_file"])
+    assert read_file_state(client, reading["id"])["size"] is None and get_revision(client, ids)["imported"]["actions"] == ["confirm"]
 
 
 def test_the_reading_that_was_put_in_last_is_the_one_to_compare(client: TestClient) -> None:
@@ -184,7 +202,8 @@ def test_after_publishing_anyone_opens_the_next_draft_from_a_new_word(client: Te
     revision = get_revision(client, nxt, "prod.member")
     assert (nxt.revision_id != ids.revision_id, revision["seq"], revision["state"], revision["rev"]) == (True, 2, "draft", "3.0")
     assert {meta["lang"]: (meta["version"], meta["author_login"]) for meta in revision["sources"]} == {"en": (2, "prod.member"), "ko": (2, "prod.member")}
-    assert revision["imported"]["actions"] == ["confirm", "reimport", "delete_file"] and get_revision(client, ids)["imported"]["actions"] == []
+    assert (revision["imported"]["actions"], revision["reimport"]) == (["confirm", "delete_file"], "replace")
+    assert (get_revision(client, ids)["imported"]["actions"], get_revision(client, ids)["reimport"]) == ([], None)
     assert [event["kind"] for event in list_events(client, nxt)] == ["import", "created"]
     assert "import" not in {snapshot["reason"] for snapshot in list_snapshots(client, nxt)}  # 앞 글은 앞 판이 갖고 있다
     compared = client.get(f"/api/compare?lang=ko&old=rev-{ids.revision_id}&new=rev-{nxt.revision_id}", headers=as_user("qa.member")).json()["blocks"]
@@ -221,29 +240,28 @@ def test_a_word_with_another_number_or_title_says_so_and_changes_neither(client:
 
 
 def test_only_when_it_is_allowed(client: TestClient) -> None:
-    """열린 검토 · 확정 · 얼림 · 앞 판 · 들여오지 않은 판 · 남 — 저마다 파일을 읽기 전에 거절하고, 판의 목록(actions)이 같은 말을 한다."""
+    """열린 검토 · 확정 · 얼림 · 앞 판 · 들여오지 않은 판 · 남 — 저마다 파일을 읽기 전에 거절하고, 판의 칸(reimport)이 같은 말을 한다."""
     view, ids = make_imported(client)
     plain = client.post("/api/documents", headers=as_user("qa.member"), json={"kind": "SOP", "lang": "ko", "title": "빈 문서"}).json()
     data = build_next_docx()
 
-    def read_state(target: DocIds, login_id: str = "qa.member") -> tuple[int, str, bool]:
+    def read_state(target: DocIds, login_id: str = "qa.member") -> tuple[int, str, str | None]:
         response = post_reimport(client, target, data, login_id)
-        listed = get_revision(client, target, login_id)["imported"]
-        return response.status_code, response.json().get("detail", {}).get("code", ""), listed is not None and "reimport" in listed["actions"]
+        return response.status_code, response.json().get("detail", {}).get("code", ""), get_revision(client, target, login_id)["reimport"]
 
-    not_now = (409, "import_not_allowed_now", False)
+    not_now = (409, "import_not_allowed_now", None)
     assert read_state(DocIds(plain["document_id"], plain["revision_id"])) == not_now
-    assert read_state(ids, "qa.lead") == (403, "not_allowed", False)
+    assert read_state(ids, "qa.lead") == (403, "not_allowed", None)
     round_id = open_round(client, ids.revision_id)["id"]
     assert read_state(ids) == not_now  # 의견의 닻이 통째로 떨어진다
     assert call_round(client, round_id, "close").status_code == 200
-    assert read_state(ids)[::2] == (201, True)
+    assert read_state(ids)[::2] == (201, "replace")
     assert confirm(client, view["id"], read_versions(client, ids)).status_code == 200
     assert read_state(ids) == not_now
     assert post_freeze(client, ids.revision_id, "qa.member").status_code == 200
     assert read_state(ids) == not_now
     assert post_publish(client, ids.revision_id, "qa.member", "2026-12-20", "2026-12-24").status_code == 200
-    assert read_state(ids, "qa.lead")[::2] == (201, True)  # 다음 판 열기와 같이 누구나
+    assert read_state(ids, "qa.lead")[::2] == (201, "next")  # 다음 판 열기와 같이 누구나
     assert client.post(f"/api/documents/{ids.document_id}/revisions", headers=as_user("qa.member")).status_code == 201
     assert read_state(ids) == not_now  # 이제 마지막 판이 아니다
     assert refuse_code(client.post("/api/imports/for-revision/999999", headers=as_user("qa.member"), files={"file": ("a.docx", data)})) == (404, {"code": "revision_not_found"})
@@ -317,7 +335,64 @@ def test_a_language_word_does_not_have_stays_as_it_is_and_is_pointed_out(client:
     assert get_source(client, ids, "qa.member", "en") == en  # 글도 version도 그대로
     # 바뀌지 않은 국문은 영문과 그대로 짝이다 — 새로 더한 문단만 짝이 없다
     blocks = read_blocks(client, ids)
-    assert list_pair_blocks(client, ids) == [("pair_missing", blocks["새로 더한 문단이다."])]
+    assert list_pair_blocks(client, ids) == [("pair_missing", blocks["새로 더한 문단이다."])] and reading["target"]["broken_pairs"] == 0
+
+
+def test_the_paragraphs_that_lose_their_translation_are_counted_before_it_is_put_in(client: TestClient) -> None:
+    """한 언어만 든 Word가 고친 문단은 그대로 둔 언어의 번역과 짝이 끊긴다 — 몇 개인지 적용 전에 안다."""
+    view, ids = make_imported(client)
+    data = build_korean_docx("이 절차는 합성 저울의 사용 방법을 정한다.", f.p("2. 적용 범위", style="Heading1"), "시험실의 모든 저울에 적용한다.", f.p("3. 책임", style="Heading1"), "담당자는 이 절차를 따른다.", f.p("4. 절차", style="Heading1"), "전원을 켜고 60분 동안 예열한다.")
+
+    reading = read_reimport(client, ids, data)
+
+    assert (reading["target"]["kept_langs"], reading["target"]["broken_pairs"]) == (["en"], 2)
+    assert apply(client, reading).status_code == 200
+    assert len([code for code, _ in list_pair_blocks(client, ids) if code == "pair_missing"]) == 4  # 두 언어에 하나씩
+
+
+def test_a_word_without_any_language_of_the_revision_is_not_put_in(client: TestClient) -> None:
+    """국문 판에 영문만 든 Word — 국문은 그대로인 채 영문만 늘고, 더한 언어는 뺄 수 없다. 배치를 잘못 읽은 것이면 배치를 바꿔 풀린다."""
+    korean = build_korean_docx("시험실의 모든 저울에 적용한다.")
+    view, ids = make_imported(client, korean)
+    english = build_docx(f.p("1. Purpose", style="Heading1") + f.p("This procedure defines how to use the synthetic balance.") + f.p("2. Scope", style="Heading1") + f.p("It applies to all balances in the laboratory."))
+
+    reading = read_reimport(client, ids, english)
+    refused = apply(client, reading)
+    as_korean = call(client, "PUT", f"/{reading['id']}/layout", json={"layout": "ko_only"}).json()
+
+    assert (reading["langs"], reading["target"]["refusal"], reading["target"]["added_langs"]) == (["en"], "import_no_shared_lang", ["en"])
+    assert refuse_code(refused) == (409, {"code": "import_no_shared_lang"})
+    assert [meta["lang"] for meta in get_revision(client, ids)["sources"]] == ["ko"] and call(client, "GET", f"/{reading['id']}").json()["state"] == "read"
+    assert (as_korean["langs"], as_korean["target"]["refusal"], as_korean["target"]["added_langs"]) == (["ko"], None, [])
+
+
+def test_a_document_edited_in_the_app_since_can_still_take_a_word_file_and_says_what_was_edited(client: TestClient) -> None:
+    """D66 — 한 번이라도 Word에서 온 문서면 된다. 앱에서 고쳐 발행한 판(들여온 판이 아니다) 위에 얹는 일이라, 그 판들의 Rev.를 적용 전에 알린다."""
+    view, ids = make_imported(client)
+    publish(client, view, ids)
+    edited = DocIds(ids.document_id, post_next_revision(client, ids.document_id, "qa.member").json()["id"])
+    drafting = (get_revision(client, edited)["imported"], get_revision(client, edited)["reimport"])
+    set_rev(client, edited, "4", "qa.member")
+    source = get_source(client, edited, "qa.member")
+    assert put_source(client, edited, "qa.member", source["source"].replace("시험실의 모든", "시험실에 있는 모든"), base=source["version"]).status_code == 200
+    assert post_freeze(client, edited.revision_id, "qa.member").status_code == 200
+    assert post_publish(client, edited.revision_id, "qa.member", "2026-12-26", "2026-12-28").status_code == 200
+
+    published = get_revision(client, edited, "prod.member")
+    reading = read_reimport(client, edited, build_next_docx(), "prod.member")
+    applied = apply(client, reading, "prod.member")
+
+    assert drafting == (None, None)  # 앱에서 연 초안에는 넣지 않는다
+    assert (published["imported"], published["reimport"]) == (None, "next")
+    assert (reading["target"]["mode"], reading["target"]["refusal"], reading["target"]["edited_revs"]) == ("next", None, ["4"])
+    assert applied.status_code == 200, applied.text
+    third = DocIds(ids.document_id, applied.json()["revision_id"])
+    revision = get_revision(client, third)
+    assert (revision["seq"], revision["rev"], revision["imported"]["import_id"]) == (3, "4", reading["id"])
+    assert "시험실에 있는" not in get_source(client, third, "qa.member")["source"]  # 앱에서 고친 것은 판 비교로 본다
+    compared = client.get(f"/api/compare?lang=ko&old=rev-{edited.revision_id}&new=rev-{third.revision_id}", headers=as_user("qa.member")).json()["blocks"]
+    [back] = [block for block in compared if "시험실에 있는" in (block["old_source"] or "")]
+    assert back["status"] == "changed" and "시험실의 모든" in back["new_source"]  # 영문이 그대로라 같은 문단이다 — 무엇이 되돌아갔는지 나란히 보인다
 
 
 def test_a_language_only_the_new_word_has_is_added_with_the_numbers_of_this_revision(client: TestClient) -> None:

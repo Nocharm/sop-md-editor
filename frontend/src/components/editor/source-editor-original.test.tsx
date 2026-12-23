@@ -46,6 +46,7 @@ async function mountEditor(imported: RevisionImport | null, routes: Parameters<t
     addable_langs: [],
     review: { round: null, open_counts: {} },
     imported,
+    reimport: null,
   };
   const fetchMock = stubApi({
     "POST /api/revisions/7/preview": () =>

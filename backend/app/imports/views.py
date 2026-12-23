@@ -20,7 +20,7 @@ from app.documents.schemas import SourceMetaOut
 from app.errors import raise_rule
 from app.imports.compose import ASSET_REF_RE, Composed, Draft, IconPlan, ReportLine
 from app.imports.models import IS_CURRENT, WordImport
-from app.imports.reimport import Outcome, Target, build_outcome, list_picture_files, load_target
+from app.imports.reimport import Outcome, Target, build_outcome, has_shared_lang, list_picture_files, load_target
 from app.imports.report import locate_report, track_report
 from app.imports.schemas import (
     CheckCountOut,
@@ -156,10 +156,12 @@ def _build_target_out(target: Target, outcome: Outcome) -> ReimportTargetOut:
         title=target.document.title,
         rev=target.revision.rev_label,
         mode=target.mode,
-        refusal=target.refusal,
+        refusal=target.refusal or (None if has_shared_lang(target, outcome.finals) else "import_no_shared_lang"),
+        edited_revs=list(target.edited_revs),
         sources=[SourceMetaOut(**asdict(meta)) for meta in target.metas],
         added_langs=[lang for lang in outcome.finals if lang not in target.sources],
         kept_langs=list(outcome.kept),
+        broken_pairs=outcome.broken_pairs,
         head=[HeadChangeOut(lang=change.lang, name=change.name, current=change.current, word=change.word) for change in outcome.head_changes],
     )
 
