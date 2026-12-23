@@ -9,6 +9,7 @@ from app.dialect.flowchart.types import BoxKind
 from app.documents.compare import DiffStatus, FlowNoteKind, FlowNotePart, Word
 from app.documents.lifecycle import RevisionAction
 from app.documents.service import Lang
+from app.equis.schemas import EquisInfoOut, EquisMatchOut
 from app.ids import BodyId
 from app.imports.access import ImportAction, ReimportMode
 from app.text_input import MAX_SOURCE_CHARS, StoredText
@@ -58,6 +59,7 @@ class DocumentRowOut(BaseModel):
     kind: str
     dept_code: str | None
     revision: RevisionSummaryOut
+    equis: EquisInfoOut | None  # 받아 둔 EQUIS 정보(docs/architecture/equis-api.md) — 조회가 꺼졌거나 문서 번호가 없으면 null
 
 
 class DocumentRefOut(BaseModel):
@@ -139,6 +141,8 @@ class RevisionOut(BaseModel):
     previous: PreviousRevisionOut | None  # 바로 앞 판 — 첫 판이면 null
     next_rev: str | None  # 다음 판을 열 수 있을 때만, 서버가 제안하는 번호(제안할 수 없으면 빈 글)
     reimport: ReimportMode | None  # 서버 판정 — 이 사람이 지금 Word를 다시 들여올 수 있으면 무엇이 되나. 앱에서 고쳐 발행한 판에도 있다(imported는 None)
+    equis: EquisInfoOut | None  # 그 문서의 것 — 판마다 같다
+    equis_match: EquisMatchOut | None  # 서버 판정(app/equis/rules.py match_rev) — 이 판의 Rev.가 EQUIS의 현행 버전이거나 그리로 가는 중이면
 
 
 class DocumentOut(BaseModel):
@@ -149,6 +153,7 @@ class DocumentOut(BaseModel):
     dept_code: str | None
     created_by: str
     created_at: datetime
+    equis: EquisInfoOut | None
     revisions: list[RevisionOut]  # 새 판부터
 
 

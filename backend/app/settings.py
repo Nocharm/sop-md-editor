@@ -4,6 +4,7 @@
 import re
 from email.utils import getaddresses
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,6 +12,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 MAIL_SECURITY_VALUES = ("none", "starttls", "tls")
 _MAIL_ADDRESS_RE = re.compile(r"[^\s@<>,;:()\[\]\\\"]+@[^\s@<>,;:()\[\]\\\"]+")
 _CONTROL_CHAR_RE = re.compile("[\\x00-\\x1f\\x7f-\\x9f" + chr(0x2028) + chr(0x2029) + "]")
+_VISIBLE_ASCII_RE = re.compile(r"[!-~]+")  # 빈칸 · 한글 · 제어 글자가 없는 글 — 주소에 자리 표시를 그대로 둔 것을 거른다
+_EDW_TABLE_RE = re.compile(r"[\w$#@-]+\.[\w$#@-]+")  # <schema>.<table> — 웹훅이 SQL의 [ ] 안에 넣으므로 빈칸 · 따옴표 · 괄호는 받지 않는다
 
 
 def is_valid_mail_from(value: str) -> bool:
@@ -24,6 +27,21 @@ def is_valid_mail_from(value: str) -> bool:
     if "<" in text or ">" in text:
         return text.count("<") == 1 and text.endswith(">") and text.endswith(f"<{parsed[0][1]}>")
     return text == parsed[0][1]
+
+
+def is_http_url(value: str) -> bool:
+    """http · https 주소 꼴인지 — 못 읽는 주소(닫히지 않은 [ · 글자 포트)는 예외가 아니라 거짓. 사용자 정보(@)가 든 주소도 거짓."""
+    text = value.strip()
+    try:
+        parts = urlsplit(text)
+        parts.port  # noqa: B018 -- 글자 포트 · 범위 밖 포트는 여기서 ValueError
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc and _VISIBLE_ASCII_RE.fullmatch(text) is not None
+
+
+def is_edw_table(value: str) -> bool:
+    return _EDW_TABLE_RE.fullmatch(value.strip()) is not None
 
 
 def _can_read_file(path: str) -> bool:
@@ -64,6 +82,11 @@ class Settings(BaseSettings):
     # 한 번 맞추기가 바꾸는 관리 행(source=hr)의 상한(%) — 넘으면 아무것도 바꾸지 않고 멈춘다. 사람은 비활성으로 바뀌는 수 ÷ 재직 관리 행
     # (사람은 지우지 않는다 — 떠나면 비활성), 부서는 지워질 수 ÷ 관리 부서 행. 둘 중 하나라도 넘으면 멈춘다. 0 = 문 끔
     hr_sync_delete_cap_pct: int = 20
+    # EQUIS 문서 조회(설계 §15 S5) — 사내 n8n 질의 웹훅으로 EDW의 EQUIS 문서 표를 문서 번호 하나씩 읽는다(읽기만, 인증 헤더 없음). sop-archivist와 같은 이름 셋이라
+    # 서버 .env 줄을 그대로 옮긴다. 앞의 둘이 맞으면 켜지고, 셋째가 없으면 EQUIS 링크만 빠진다
+    n8n_query_url: str = ""  # 예: http://<n8n-host>:5678/webhook/<path> — http · https만
+    equis_edw_table: str = ""  # 스키마를 붙인 표 이름 — <schema>.EQUIS_DOCUMENT
+    equis_doc_url_base: str = ""  # EQUIS 문서 링크의 앞 — https://<equis-host>
     # 사내 SMTP 릴레이 — 검토 요청 · 의견 묶음 · 마감 전날 메일(설계 §6.5 · D39). host · from · domain · public url이 다 있어야 메일이 켜진다
     smtp_host: str = ""
     smtp_port: int = 25  # 사내 릴레이는 보통 25(평문) — STARTTLS는 587, 암묵 TLS는 465
@@ -104,6 +127,28 @@ class Settings(BaseSettings):
     def is_hr_configured(self) -> bool:
         """HR 웹훅 주소와 키가 다 있다 — 관리자 미리 보기 · 지금 맞추기의 조건."""
         return bool(self.n8n_hr_url.strip() and self.n8n_hr_token.strip())
+
+    def list_missing_equis_settings(self) -> list[str]:
+        """비어 있는 EQUIS env 이름(값은 싣지 않는다) — 앞의 둘이 비면 조회가 꺼지고, EQUIS_DOC_URL_BASE만 비면 링크만 빠진다."""
+        wanted = (("N8N_QUERY_URL", self.n8n_query_url), ("EQUIS_EDW_TABLE", self.equis_edw_table), ("EQUIS_DOC_URL_BASE", self.equis_doc_url_base))
+        return [name for name, value in wanted if not value.strip()]
+
+    def list_equis_problems(self) -> list[str]:
+        """채워져 있지만 쓸 수 없는 EQUIS 설정의 짧은 코드(값은 안 낸다) — bad_query_url · bad_table이면 조회가 꺼지고, bad_doc_url이면 링크만 빠진다."""
+        checks = (
+            ("bad_query_url", self.n8n_query_url, is_http_url(self.n8n_query_url)),
+            ("bad_table", self.equis_edw_table, is_edw_table(self.equis_edw_table)),
+            ("bad_doc_url", self.equis_doc_url_base, is_http_url(self.equis_doc_url_base)),
+        )
+        return [code for code, value, is_usable in checks if value.strip() and not is_usable]
+
+    def is_equis_configured(self) -> bool:
+        """EQUIS 조회가 켜졌나 — 웹훅 주소와 표 이름이 있고 둘 다 꼴이 맞을 때. 링크 앞부분은 보지 않는다."""
+        return is_http_url(self.n8n_query_url) and is_edw_table(self.equis_edw_table)
+
+    def read_equis_doc_url_base(self) -> str:
+        """EQUIS 문서 링크의 앞(끝의 / 없이) — 없거나 주소 꼴이 아니면 빈 글이고, 그때는 링크를 내지 않는다."""
+        return self.equis_doc_url_base.strip().rstrip("/") if is_http_url(self.equis_doc_url_base) else ""
 
     def read_mail_domain(self) -> str:
         """MAIL_DOMAIN — 앞 · 뒤 공백과 앞의 @를 뗀 값(sop-archivist .env의 '@도메인' 꼴을 그대로 써도 되게)."""

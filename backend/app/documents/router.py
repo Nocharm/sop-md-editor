@@ -47,6 +47,8 @@ from app.documents.schemas import (
     TextEditOut,
     UnfreezeIn,
 )
+from app.equis.service import load_lookups
+from app.equis.views import build_equis_info, build_equis_match
 from app.errors import raise_rule
 from app.ids import PathId
 from app.imports.current import find_unchecked_revisions
@@ -80,6 +82,7 @@ async def get_documents(
 ) -> list[DocumentRowOut]:
     rows = await service.list_documents(session, q=q, kind=kind)
     unchecked = await find_unchecked_revisions(session, [row.revision.id for row in rows if row.revision.state == "draft"])
+    lookups = await load_lookups(session, [row.document.doc_no for row in rows])  # 받아 둔 것만 — 목록은 EQUIS를 기다리지 않는다
     return [
         DocumentRowOut(
             id=row.document.id,
@@ -96,6 +99,7 @@ async def get_documents(
                 updated_at=row.updated_at,
                 is_imported_draft=row.revision.id in unchecked,
             ),
+            equis=build_equis_info(row.document.doc_no, lookups),
         )
         for row in rows
     ]
@@ -108,6 +112,7 @@ async def get_document(
     document = await service.load_document(session, document_id)
     views = await service.load_revision_views(session, document, await service.list_revisions(session, document.id))
     latest_seq = max(view.revision.seq for view in views)  # 문서에는 늘 판이 하나 이상 있다
+    revisions = await _load_revision_outs(session, views, login_id=login_id, latest_seq=latest_seq)
     return DocumentOut(
         id=document.id,
         doc_no=document.doc_no,
@@ -116,7 +121,8 @@ async def get_document(
         dept_code=document.dept_code,
         created_by=document.created_by,
         created_at=document.created_at,
-        revisions=await _load_revision_outs(session, views, login_id=login_id, latest_seq=latest_seq),
+        equis=revisions[0].equis,
+        revisions=revisions,
     )
 
 
@@ -303,6 +309,7 @@ async def _load_revision_outs(
     open_round_ids = {revision_id for revision_id, summary in reviews.items() if summary.round is not None and summary.round.state == "open"}  # 열린 차수는 누구에게나 보인다
     imports = await load_import_summaries(session, views, login_id=login_id, latest_seq=latest_seq, open_round_ids=open_round_ids)
     previous = await service.load_previous_revisions(session, [view.revision for view in views])
+    lookups = await load_lookups(session, {view.document.doc_no for view in views})
     return [
         RevisionOut(
             id=view.revision.id,
@@ -325,6 +332,8 @@ async def _load_revision_outs(
             previous=_build_previous_out(previous.get(view.revision.id)),
             next_rev=lifecycle.suggest_next_rev(view.revision.rev_label) if view.revision.state == "published" and view.revision.seq == latest_seq else None,
             reimport=imports[view.revision.id].reimport,
+            equis=build_equis_info(view.document.doc_no, lookups),
+            equis_match=build_equis_match(view.document.doc_no, view.revision.rev_label, lookups),
         )
         for view in views
     ]

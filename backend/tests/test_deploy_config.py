@@ -92,6 +92,14 @@ def test_hr_response_cap_leaves_room_in_the_backend_memory_limit() -> None:
     assert MAX_RESPONSE_BYTES * JSON_PARSE_FACTOR <= limit // 2, "lower MAX_RESPONSE_BYTES in app/hr/client.py or raise the backend memory limit"
 
 
+def test_equis_and_hr_answers_fit_together_in_half_the_backend_memory_limit() -> None:
+    # EQUIS 고리는 5분마다 돌아 밤 HR 맞추기와 겹칠 수 있다 — 두 답을 한꺼번에 풀어도 절반 안
+    from app.equis.client import MAX_RESPONSE_BYTES as EQUIS_RESPONSE_BYTES
+
+    limit = read_memory_bytes(load_compose()["services"]["backend"]["deploy"]["resources"]["limits"]["memory"])
+    assert (MAX_RESPONSE_BYTES + EQUIS_RESPONSE_BYTES) * JSON_PARSE_FACTOR <= limit // 2, "lower MAX_RESPONSE_BYTES in app/equis/client.py or raise the backend memory limit"
+
+
 def test_word_import_result_caps_leave_room_in_the_backend_memory_limit() -> None:
     # 격리 자식이 보낸 머리 JSON(풀면 바이트의 몇 배)과 그림 바이트가 부모(backend)에 함께 올라온다 — 상한 안의 문서 하나가 OOM으로 backend를 죽이지 않게 절반 안
     from app.word.types import MAX_IMAGE_BYTES

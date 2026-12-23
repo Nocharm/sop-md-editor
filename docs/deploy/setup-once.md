@@ -16,6 +16,7 @@
 | ⑧ | 메일 처음 켜기 — 시험 메일이 sent가 된 뒤에 검토 차수를 연다 | A8 |
 | ⑨ | AI 켜기 — 관리 화면 시험이 ok가 된 뒤에 쓴다 | A9 |
 | ⑩ | Word 들여오기 — 앞단 본문 크기 · 큰 문서의 메모리 | A10 |
+| ⑪ | EQUIS 조회 켜기 — 연결 시험이 ok가 되면 끝 | A11 |
 
 ## A1. 서버 전제
 
@@ -58,6 +59,8 @@ chmod 600 /data/home_<계정>/deployments/sop-md-editor/.env
 | `N8N_HR_TOKEN` | 웹훅의 X-API-Key 시크릿 — sop-archivist와 같은 값 |
 | `HR_SYNC_ENABLED` | 밤(06:30 KST) · 로그인 자동 맞추기. 처음에는 비움(false) — A7의 첫 맞추기를 본 뒤 `true` |
 | `HR_SYNC_DELETE_CAP_PCT` | 한 번 맞추기가 비활성으로 바꿀 사람 · 지울 부서의 상한(관리 행의 %), 비우면 20, 0 = 끔 |
+| `N8N_QUERY_URL` · `EQUIS_EDW_TABLE` | EQUIS 문서 조회 — 사내 n8n 질의 웹훅 `http://<n8n-host>:5678/webhook/<path>`과 표 이름 `<schema>.EQUIS_DOCUMENT`. sop-archivist 서버 `.env`의 같은 이름 줄을 그대로. 하나라도 비거나 꼴이 틀리면 조회가 꺼진다(A11) |
+| `EQUIS_DOC_URL_BASE` | EQUIS 문서 링크의 앞 `https://<equis-host>` — 비우면 조회는 되고 링크만 없다 |
 | `SMTP_HOST` · `SMTP_PORT` | 사내 SMTP 릴레이 주소와 포트(비우면 25). 주소가 없으면 메일이 꺼진다(A8) |
 | `SMTP_SECURITY` | `none`(평문, 비우면) · `starttls`(587 — 접속한 뒤 암호화로 올림) · `tls`(465 — 접속부터 TLS). 서버 인증서와 호스트 이름은 늘 검증한다 |
 | `SMTP_CA_FILE` | 릴레이 인증서가 사내 사설 CA 것이면 그 CA의 PEM 경로 `/certs/<파일>`(비우면 시스템 CA만, 있으면 시스템 CA에 더해 그 CA도 믿는다). 파일은 서버 배포 폴더 `certs/`에 손으로 둔다(A8) |
@@ -259,3 +262,29 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    ```
    볼 것: `VmPeak`가 1024 MiB(1048576 kB) 아래인지 — 닿으면 자식이 `MemoryError`로 죽고 화면에 `import_too_large`(content) · `import_unreadable`이 뜬다. 그때는 `WORKER_MEMORY_MIB`(`backend/app/word/worker.py`)와 compose `memory`를 함께 올린다. 실문서의 수는 `수만 복사`(글 · 파일 이름 없음)로 이 저장소에 가져온다.
 3. **합성 Word로 한 번** — 로컬 스모크 23~26이 쓰는 파일(`backend/scripts/make_import_samples.py`가 만든 `SYNTHETIC_*.docx`)을 개발 스택에 올려 보면 실문서 없이도 배선(올리기 · 그림 바꾸기 · 원본 Word 칸 · 거절 문구)을 본다. 이 파일들은 합성이라 어느 서버에 올려도 된다(DB에는 문서 하나가 남는다 — 개발 스택에서만).
+
+## A11. EQUIS 조회 켜기
+
+문서 번호로 EQUIS의 제목 · 부서 · 버전 · 상태 · 승인일 · 시행일을 읽는다(문서 내용은 읽지 않고, EQUIS에 쓰지도 않는다 — 설계 §15 S5). sop-archivist가 쓰던 n8n 질의 웹훅과 같은 env 이름이라 그 서버 `.env`의 세 줄을 그대로 옮긴다. 켜지 않아도 저장 · 확정 · 발행은 그대로 돈다.
+
+1. **줄 넣기** — 서버 `.env`에(값은 서버에서만):
+   ```
+   N8N_QUERY_URL=http://<n8n-host>:5678/webhook/<path>
+   EQUIS_EDW_TABLE=<schema>.EQUIS_DOCUMENT
+   EQUIS_DOC_URL_BASE=https://<equis-host>
+   ```
+2. **배포** — 파이프라인. 켜지면 5분마다 문서들의 번호를 한 번에 20개까지 하나씩 묻는다. 번호마다 하루에 한 번, 확정하고 승인을 기다리는 문서는 한 시간에 한 번, 실패한 것은 10분 뒤 다시.
+3. **시험** — 시스템 관리자 계정으로 연결 시험 `POST /api/admin/equis/test`(관리 화면의 단추는 화면 작업에서 생긴다. 본문 `{"number": "<문서 번호>"}`, 비우면 번호가 있는 가장 새 문서). `ok: true`면 끝이다 — `state`가 `not_found`여도 연결은 된 것이다(그 번호가 EQUIS에 없다). EQUIS에 있는 번호로 한 번은 `found`를 본다. `ok: false`면 `reason`이 까닭이다:
+
+   | reason | 뜻 |
+   |---|---|
+   | `HTTP 404` · `HTTP 5xx` | 웹훅 경로가 틀렸거나 n8n의 워크플로가 꺼져 있다 · 워크플로가 실패했다 |
+   | `ConnectionRefusedError` · `gaierror` · `TimeoutError` | 주소 · 포트 · 망 / 이름을 못 찾음 / 10초 안에 답이 없음 |
+   | `not_filtered` | 웹훅이 문서 번호 조건을 걸지 않고 답했다(옛 워크플로) — 그 답으로 "EQUIS에 없음"이라고 하지 않으려고 버린다 |
+   | `bad_payload` | 답이 행 목록이 아니거나(워크플로가 오류 글을 준 것 — 표 이름부터 본다), 칸 이름이 다르거나, 4 MiB를 넘었다 |
+
+   켜지지 않으면(503 `equis_not_configured`) `GET /api/admin/equis`의 `missing`(비어 있는 env 이름)과 `problems`를 본다: `bad_query_url`(http · https 주소가 아님) · `bad_table`(`<schema>.<table>` 꼴이 아님) · `bad_doc_url`(이것만이면 조회는 되고 링크만 없다).
+
+- **회사에서 볼 것** — 값은 EQUIS가 아니라 데이터 창고(EDW)의 사본에서 온다. EQUIS에서 막 승인된 문서로 몇 시간 뒤에 바뀌는지 한 번 재 둔다: 발행할 때 날짜가 채워지는 때가 그만큼 늦다. 검토 중인 문서도 하나 조회해 버전이 어떻게 적히는지(`5.0`인지 `4.1`인지) 본다 — 이 앱은 작성자가 적은 Rev.와 같은 번호만 "진행 중"으로 잇는다.
+- 앱이 남기는 로그에는 수와 까닭 코드만 있다 — 웹훅 주소 · 표 이름 · 문서 번호가 없고, 웹훅이 주는 사람 이름 칸은 받는 자리에서 버린다(DB에도 없다).
+- 로컬에서 미리 해 보려면 가짜 웹훅 `backend/scripts/fake_equis_server.py`(합성 문서 다섯, 돌리는 중에 장면 바꾸기 `POST /_mode` — 실행법은 파일 머리).
