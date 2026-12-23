@@ -6,7 +6,7 @@ import { MESSAGES, type Translate } from "./i18n-messages";
 
 const ALLOWED_TAGS = [
   "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "strong", "em", "s", "code", "a", "img", "span", "div", "pre",
-  "ul", "ol", "li", "blockquote", "figure", "figcaption", "table", "thead", "tbody", "tr", "th", "td",
+  "ul", "ol", "li", "blockquote", "figure", "figcaption", "table", "colgroup", "col", "thead", "tbody", "tr", "th", "td",
 ];
 // 주소가 아닌 속성 — DOMPurify는 허용한 속성 값도 주소 규칙(ALLOWED_URI_REGEXP)으로 보므로 따로 알린다. start는 서버가 번호 목록에 쓴다
 const PLAIN_ATTR = ["data-line", "data-depth", "data-block-id", "data-ai-draft", "data-icon-key", "data-icon-status", "data-asset-id", "colspan", "rowspan", "rel", "target", "start"];
@@ -35,7 +35,8 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const DOC_LINK_ATTRS: ReadonlySet<string> = new Set(["href", "data-ref"]);
 const ALLOWED_ATTR = [...PLAIN_ATTR, ...Object.keys(SVG_ATTR_RES), "class", "style", "alt", "href"]; // src는 없다 — 그림은 useMediaBlobs가 인증 헤더로 받아 꽂는다
 const LINK_RE = /^(?:https?|mailto):/i; // href만 이 규칙을 탄다
-const TEXT_ALIGN_RE = /^\s*text-align\s*:\s*(?:left|center|right)\s*;?\s*$/i; // 서버는 표 칸 맞춤만 style로 쓴다
+const TEXT_ALIGN_RE = /^\s*text-align\s*:\s*(?:left|center|right)\s*;?\s*$/i; // 서버가 쓰는 style은 둘뿐이다 — 표 칸의 맞춤과
+const COLUMN_WIDTH_RE = /^width:(?:[1-9]\d?|100)%$/; // 열의 폭(<col>에만, 설계 S28)
 const CLASS_RE = /^md-[a-z0-9-]+$/; // 서버 클래스는 md- 접두 — 앱의 Tailwind 클래스(fixed · inset-0 …)를 끌어 쓰지 못하게
 
 const CONFIG: Config = {
@@ -65,7 +66,7 @@ function createPurifier(win: Window & typeof globalThis): Purifier {
     }
     const valueRe = SVG_ATTR_RES[data.attrName.toLowerCase()];
     if (valueRe && !(node.namespaceURI === SVG_NS && valueRe.test(data.attrValue))) data.keepAttr = false; // SVG 밖 · 정한 꼴 밖의 값은 버린다
-    if (data.attrName === "style" && !TEXT_ALIGN_RE.test(data.attrValue)) data.keepAttr = false;
+    if (data.attrName === "style" && !(node.localName === "col" ? COLUMN_WIDTH_RE : TEXT_ALIGN_RE).test(data.attrValue)) data.keepAttr = false;
     if (data.attrName === "class") {
       data.attrValue = data.attrValue.split(/\s+/).filter((name) => CLASS_RE.test(name)).join(" ");
       if (data.attrValue === "") data.keepAttr = false;

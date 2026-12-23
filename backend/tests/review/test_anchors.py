@@ -40,7 +40,7 @@ class ScreenReader(HTMLParser):
     """화면이 미리보기에서 블록 글을 모으는 규칙(docs/architecture/review-api.md)을 서버 함수와 따로 적은 것 — 둘이 같은 글을 내는지 본다."""
 
     SKIPPED = frozenset({"md-icon-missing", "md-missing", "md-raw"})
-    VOID = frozenset({"br", "hr", "img"})
+    VOID = frozenset({"br", "hr", "img", "col"})
 
     def __init__(self) -> None:
         super().__init__()

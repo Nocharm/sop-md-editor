@@ -55,7 +55,7 @@ def drop(source: str) -> str:
         (f"![그림 1 {ICON} 밸브](asset:{PHOTO}) {{#b-0001}}\n", f"![그림 1 밸브](asset:{PHOTO}) {{#b-0001}}\n"),
         (
             f"{{#b-0001}}\n| 구분 | {ICON} |\n| --- | --- |\n| {ICON}<br>글 | 값 |\n| 둘 | {ICON} ^^ |\n",
-            "{#b-0001}\n| 구분 |     |\n| ---- | --- |\n| 글   | 값  |\n| 둘   | \\^^ |\n",  # 그대로 둔 ^^는 위 칸과 합치는 표시로 읽힌다
+            "{#b-0001}\n| 구분 |     |\n| ---  | --- |\n| 글   | 값  |\n| 둘   | \\^^ |\n",  # 그대로 둔 ^^는 위 칸과 합치는 표시로 읽힌다
         ),
     ],
 )
@@ -91,7 +91,7 @@ def test_an_icon_becomes_another_icon_or_a_picture_and_the_table_columns_stay_st
     linked = swap_media(source, "ko", {"icon:w-0123456789ab": Swap("icon", "goggles")}).source
     pictured = swap_media(source, "ko", {"icon:w-0123456789ab": Swap("image", "a-abcdefgh"), "asset:a-zzzzzzzz": Swap("missing")}).source
 
-    assert linked == "{#b-0001}\n| 표시           | 뜻   |\n| -------------- | ---- |\n| :icon[goggles] | 주의 |\n\n:icon[goggles] {#b-0002}\n"
+    assert linked == "{#b-0001}\n| 표시           | 뜻   |\n| ---            | ---  |\n| :icon[goggles] | 주의 |\n\n:icon[goggles] {#b-0002}\n"
     assert build_doc_tree(parse_document(pictured), steps="clause")["blocks"][-1] == {"t": "figure", "line": 5, "id": "b-0002", "asset": "a-abcdefgh", "c": [], "depth": 0}
 
 

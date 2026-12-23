@@ -11,13 +11,15 @@ from app.dialect.flowchart.view import read_flowchart_block
 from app.dialect.labels import get_container_label
 from app.dialect.link_labels import LinkTargets, index_labels, read_link_target
 from app.dialect.numbers import NumberedLine, StepNumbers, index_numbers
-from app.dialect.tables import BR_RE, is_headless
+from app.dialect.tables import BR_RE, CellText, calc_shares, is_headless
 from app.dialect.types import DocTree, ParsedDocument, TableGrid
 
 ASSET_REF_RE = re.compile(r"asset:(a-[a-z0-9]{8})")  # D19 — 그림 주소는 앱 자산 id("a-" + 8자)만
 SAFE_HREF_RE = re.compile(r"(?:https?|mailto):", re.IGNORECASE)  # 그 밖의 링크 주소는 null — 글만 그린다
 SPANS = {"strong_open": "strong", "em_open": "em", "s_open": "strike", "link_open": "link"}
 FLOWCHART_LANG = "mermaid"
+ICON_STAND_IN = "가"  # 표의 폭을 잴 때 아이콘 하나 — 글자 높이의 네모라 한글 한 글자쯤이다
+IMAGE_STAND_IN = "x" * 12  # 칸 안의 그림 — 폭은 자산만 알아 A4에서 3 cm쯤으로 본다. 세지 않으면 그림뿐인 열이 가장 좁은 폭이 되어 그림이 점처럼 찍힌다
 
 Node = dict[str, Any]
 
@@ -166,6 +168,7 @@ class _TreeReader:
         headless = is_headless(grid)  # 빈 머리 줄은 나무에 싣지 않는다 — 열 번호는 격자 기준이라 줄 번호만 센다
         rows: list[Node] = []
         cells: list[Node] = []
+        texts: list[CellText] = []
         r = c = -1
         self.pos += 1
         while self.tokens[self.pos].type != "table_close":
@@ -179,10 +182,15 @@ class _TreeReader:
                 if not cell.covered:
                     inlines = read_inlines(self.tokens[self.pos + 1].children, self.links, in_cell=True)
                     cells.append({"c": inlines, "cs": cell.colspan, "rs": cell.rowspan})
+                    texts.append((c, cell.colspan, _read_measured_text(inlines)))
                 c += 1
             self.pos += 1
         self.pos += 1
-        return {"t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "header_rows": 0 if headless else grid.header_rows, "rows": rows}
+        shares = calc_shares(grid.weights, len(grid.aligns), texts)
+        return {
+            "t": "table", "line": line, "id": block_id, "aligns": list(grid.aligns), "shares": list(shares), "is_auto": grid.weights is None,
+            "header_rows": 0 if headless else grid.header_rows, "rows": rows,
+        }  # fmt: skip
 
 
 SENTENCE_ENDS = (".", "。", "?", "？")
@@ -206,6 +214,12 @@ def _is_table_title(block: Node) -> bool:
 
 def _read_plain_text(nodes: Sequence[Node]) -> str:
     return "".join(node.get("v", "") + _read_plain_text(node.get("c", ())) for node in nodes)
+
+
+def _read_measured_text(nodes: Sequence[Node]) -> str:
+    """표의 폭을 재는 칸 글 — 보이는 글 그대로(링크는 이름표만, 칸 안 줄바꿈은 줄바꿈)이고 아이콘 · 그림은 그만한 글자로."""
+    stand_ins = {"icon": ICON_STAND_IN, "img": IMAGE_STAND_IN, "br": "\n", "soft": " "}
+    return "".join(stand_ins.get(node["t"]) or node.get("v", "") + _read_measured_text(node.get("c", ())) for node in nodes)
 
 
 def _mark_draft(node: Node, token: Token) -> Node:
@@ -299,11 +313,15 @@ def iter_text_nodes(tree: DocTree) -> Iterator[tuple[str, int]]:
 
 
 def iter_flowchart_nodes(tree: DocTree) -> Iterator[Node]:
-    """나무의 흐름도 노드 모두 — 목록 · 인용 · 상자 안까지. 문서 순서가 아니다: 같은 겹을 먼저 보고 안쪽 겹은 스택에서 나오는 차례(뒤에 쌓은 것부터)로 보므로, 차례가 필요하면 줄(line)로 정렬한다."""
+    return iter_nodes(tree, "flowchart")
+
+
+def iter_nodes(tree: DocTree, kind: str) -> Iterator[Node]:
+    """그 종류의 블록 노드 모두 — 목록 · 인용 · 상자 안까지. 문서 순서가 아니다: 같은 겹을 먼저 보고 안쪽 겹은 스택에서 나오는 차례(뒤에 쌓은 것부터)로 보므로, 차례가 필요하면 줄(line)로 정렬한다."""
     stack: list[Sequence[Node]] = [tree["blocks"]]
     while stack:
         for block in stack.pop():
-            if block["t"] == "flowchart":
+            if block["t"] == kind:
                 yield block
             if "blocks" in block:
                 stack.append(block["blocks"])

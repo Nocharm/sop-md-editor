@@ -79,7 +79,7 @@ def test_format_table_aligns_columns_by_display_width() -> None:
 
     assert format_table(grid, indent="> ").splitlines() == [
         "> | 구분   | 값     || 비고 |",
-        "> | :----- | :----: | --- | ---: |",
+        "> | :---   | :---:  | --- | ---: |",
         "> | a \\| b | x<br>y || c    |",
         "> | ^^     | 한글   | z   | d    |",
     ]
@@ -88,7 +88,7 @@ def test_format_table_aligns_columns_by_display_width() -> None:
 def test_format_table_can_stop_padding_at_a_width() -> None:
     grid = TableGrid(aligns=("", ""), rows=((GridCell("항목"), GridCell("값")), (GridCell("무게"), GridCell("아주 긴 설명이 든 칸"))))
 
-    assert format_table(grid, max_pad=6).splitlines() == ["| 항목 | 값     |", "| ---- | ------ |", "| 무게 | 아주 긴 설명이 든 칸 |"]
+    assert format_table(grid, max_pad=6).splitlines() == ["| 항목 | 값     |", "| ---  | ---    |", "| 무게 | 아주 긴 설명이 든 칸 |"]
     assert format_table(grid, max_pad=100) == format_table(grid)
 
 
@@ -101,7 +101,8 @@ def test_validate_grid() -> None:
     over = TableGrid(aligns=("", ""), rows=((GridCell("a", colspan=3), GridCell("", covered=True)),))
     header_down = TableGrid(aligns=("",), rows=((GridCell("a", rowspan=2),), (GridCell("", covered=True),)))
     caret = TableGrid(aligns=("",), rows=((GridCell("a"),), (GridCell("b"),), (GridCell("^^"),)))
-    for grid in (short, loose, over, header_down, caret):
+    widths = TableGrid(aligns=("", ""), rows=((GridCell("a"), GridCell("b")),), weights=(4, 9, 7))
+    for grid in (short, loose, over, header_down, caret, widths):
         assert validate_grid(grid), grid
 
 

@@ -45,7 +45,8 @@ def strip_draft(node: Any, *, with_cell_text: bool = False) -> Any:
     takes the mark out of that text too: with_cell_text leaves it out on both sides."""
     if isinstance(node, dict):
         is_cells = with_cell_text and node.get("t") == "table"
-        return {key: strip_mark_text(value) if is_cells else strip_draft(value, with_cell_text=with_cell_text) for key, value in node.items() if key != "draft"}
+        left_out = ("draft", "shares") if is_cells else ("draft",)  # the widths follow the text of the cells
+        return {key: strip_mark_text(value) if is_cells else strip_draft(value, with_cell_text=with_cell_text) for key, value in node.items() if key not in left_out}
     if isinstance(node, list):
         return [strip_draft(value, with_cell_text=with_cell_text) for value in node]
     return node

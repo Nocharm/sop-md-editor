@@ -150,7 +150,7 @@ def test_numbers_of_an_opened_table_become_a_numbered_list() -> None:
 
     body = read_body(convert(h1("7. 절차") + table(2, row("순서", "내용"), row(auto(51), "밸브를 연다."), row(auto(51), cell(f.p("아래 값") + nested))), numbering=NUMBERS))
 
-    assert body == "# 절차\n\n1. 밸브를 연다.\n2. 아래 값\n\n   | 탱크 | 용량 |\n   | ---- | ---- |\n   | A    | 3 L  |"
+    assert body == "# 절차\n\n1. 밸브를 연다.\n2. 아래 값\n\n   | 탱크 | 용량 |\n   | ---  | ---  |\n   | A    | 3 L  |"
 
 
 def test_letters_of_a_work_instruction_may_come_from_word() -> None:

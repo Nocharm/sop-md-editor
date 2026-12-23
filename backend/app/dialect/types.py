@@ -71,6 +71,7 @@ class TableGrid:
     aligns: tuple[Align, ...]
     rows: tuple[tuple[GridCell, ...], ...]
     header_rows: int = 1
+    weights: tuple[int, ...] | None = None  # 열마다 폭의 비율(구분 줄의 줄표 수) — None이면 내용에 맞춰 나눈다. %로 바꾸는 것은 tables.calc_shares
 
 
 @dataclass(frozen=True)

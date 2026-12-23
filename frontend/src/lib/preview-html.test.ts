@@ -42,6 +42,19 @@ describe("sanitizePreviewHtml", () => {
     expect(readAttrs(out, "span")).toEqual({ class: "md-icon-missing", "data-icon-key": "gone" });
   });
 
+  it("keeps the column widths the server writes, on a column and in whole percent only", () => {
+    const table = (cols: string) => `<table class="md-table"><colgroup>${cols}</colgroup><tbody><tr><td>a</td><td>b</td></tr></tbody></table>`;
+    const html = table('<col style="width:6%"><col style="width:94%">');
+    expect(sanitizePreviewHtml(html)).toBe(html);
+    expect(sanitizePreviewHtml(table('<col style="width:100%">'))).toContain('<col style="width:100%">');
+
+    const others = ["width:0%", "width:101%", "width:20px", "width:20%;position:fixed", "width:calc(100% + 9px)", "width: 20%", "min-width:20%", "background:url(//x)", "text-align:center"];
+    for (const style of others) expect(sanitizePreviewHtml(table(`<col style="${style}">`)), style).toBe(table("<col>"));
+    expect(sanitizePreviewHtml(table('<col span="2" width="50" class="fixed" onclick="x()">'))).toBe(table("<col>"));
+    for (const tag of ["p", "div", "span"]) expect(sanitizePreviewHtml(`<${tag} style="width:20%">a</${tag}>`)).toBe(`<${tag}>a</${tag}>`);
+    expect(sanitizePreviewHtml('<table style="width:20%"><tbody><tr><td style="width:20%">a</td></tr></tbody></table>')).toBe("<table><tbody><tr><td>a</td></tr></tbody></table>");
+  });
+
   it("keeps the counted numbers and the depth of a section", () => {
     const html =
       '<div class="md-clause" data-depth="3"><span class="md-number">5.3.1</span><h3 data-line="0" data-block-id="b-h001">순환</h3></div>' +

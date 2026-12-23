@@ -9,7 +9,7 @@ dept: ""
 
 {#b-0001}
 | Summary of Changes for only current version |||
-| ---------------------------------------- | --------------------- | ------------------ |
+| ---                                      | ---                   | ---                |
 | Document No.                             | Ver.                  | Title              |
 | SOP-QA-7002                              | 15.0                  | Synthetic Cleaning |
 | Record No.                               | Title                 ||
@@ -55,7 +55,7 @@ dept: ""
 
 {#b-0021}
 | 부위 | 세척제    | 시간   |
-| ---- | --------- | ------ |
+| ---  | ---       | ---    |
 | 로터 | 중성 세제 | 10 min |
 | 챔버 | 정제수    | 5 min  |
 

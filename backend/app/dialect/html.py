@@ -134,6 +134,8 @@ class _HtmlWriter:
         rows = block["rows"]
         out = self.out
         out.append(f'<table class="md-table"{attrs}>')
+        if sum(block["shares"]) == 100:  # 열이 너무 많아 %로 나눌 수 없는 표는 적지 않는다 — 폭이 없으면 브라우저가 고르게 나눈다(preview.css의 fixed)
+            out.append("<colgroup>" + "".join(f'<col style="width:{share}%">' for share in block["shares"]) + "</colgroup>")
         occupied: set[tuple[int, int]] = set()
         for r, row in enumerate(rows):
             if r == 0 and header_rows:  # 머리 없는 표(D57)는 <thead> 없이 바로 몸

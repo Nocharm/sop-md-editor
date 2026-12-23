@@ -9,7 +9,7 @@ dept: ""
 
 {#b-0001}
 | Summary of Changes for only current version |||
-| ---------------------------------------- | --------------------- | --------------------------- |
+| ---                                      | ---                   | ---                         |
 | Document No.                             | Ver.                  | Title                       |
 | SOP-QA-7001                              | 31.0                  | Operation of Synthetic Tank |
 | Record No.                               | Title                 ||
@@ -26,7 +26,7 @@ dept: ""
 
 {#b-0005}
 | Item    | Scope                | Area | Product |
-| ------- | -------------------- | ---- | ------- |
+| ---     | ---                  | ---  | ---     |
 | Content | Synthetic prep tank  | USP2 | Common  |
 | ^^      | Synthetic media tank | USP2 | Common  |
 
@@ -34,7 +34,7 @@ dept: ""
 
 {#b-0007}
 | Department               | Responsibility                           |
-| ------------------------ | ---------------------------------------- |
+| ---                      | ---                                      |
 | Production<br>(Operator) | • Follow the procedure.<br>• Be trained before the work. |
 | Quality                  | • Review the records.                    |
 
@@ -49,7 +49,7 @@ SOP-QA-0095 Operation of probe {#b-0010}
 
 {#b-0013}
 | Area    | Tank No.    | Working volume |
-| ------- | ----------- | -------------- |
+| ---     | ---         | ---            |
 | DS-0001 | 120-PV-0001 | 300 L          |
 | ^^      | 120-PV-0002 | 150 L          |
 | DS-0002 | 120-PV-0003 | 700 L          |
@@ -88,7 +88,7 @@ Table 1. Installation conditions {#b-0030}
 
 {#b-0031}
 | Item     | Value   |
-| -------- | ------- |
+| ---      | ---     |
 | Pressure | 0.5 bar |
 | Time     | 30 min  |
 
@@ -110,6 +110,6 @@ Table 1. Installation conditions {#b-0030}
 
 {#b-0040}
 | Specification | Value    |
-| ------------- | -------- |
+| ---           | ---      |
 | Weight        | 7.2 kg   |
 | Accuracy      | ± 0.2 nm |
