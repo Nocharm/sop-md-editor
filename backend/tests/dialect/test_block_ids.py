@@ -9,7 +9,7 @@ import pytest
 from app.dialect import TextEdit, apply_edits, compose_edits, ensure_block_ids, new_block_id, parse_document, split_glued_markers
 
 SRC = (
-    "# 1 목적\n"
+    "# 목적\n"
     "\n"
     "제목\n"
     "=====\n"
@@ -44,7 +44,7 @@ def test_ensure_adds_markers_once() -> None:
     assert all(b.id for b in parse_document(out).blocks) and ensure_block_ids(parse_document(out)) == []
     assert "제목 {#b-0002}\n=====" in out
     assert out == (
-        "# 1 목적 {#b-0001}\n\n제목 {#b-0002}\n=====\n\n문단 첫 줄\n둘째 줄 {#b-0003}\n\n"
+        "# 목적 {#b-0001}\n\n제목 {#b-0002}\n=====\n\n문단 첫 줄\n둘째 줄 {#b-0003}\n\n"
         "{#b-0004}\n| a | b |\n|---|---|\n| 1 | 2 |\n\n{#b-0005}\n```mermaid\nflowchart TD\n```\n\n1. 단계 {#b-0006}\n")
 
 

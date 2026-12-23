@@ -13,7 +13,7 @@ from app.documents import service
 
 # 표지가 없는 짧은 원문 — 저장이 제목 · 문단에 표지를 단다
 FRONT = '---\ndoc_no: ""\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: ""\ndept: ""\n---\n\n'
-SRC = FRONT + "# 1 목적\n\n칭량은 ±0.5% 이내로 한다.\n"
+SRC = FRONT + "# 목적\n\n칭량은 ±0.5% 이내로 한다.\n"
 
 
 Result = TypeVar("Result")

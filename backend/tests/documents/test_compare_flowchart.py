@@ -16,7 +16,7 @@ BASE = 'flowchart TD\n    a(["시작"])\n    b["칭량한다"]\n    c{"적합한
 
 
 def build_source(chart: str) -> str:
-    return f"# 1 목적 {{#b-h001}}\n\n{{#b-f001}}\n```mermaid\n{chart}\n```\n"
+    return f"# 목적 {{#b-h001}}\n\n{{#b-f001}}\n```mermaid\n{chart}\n```\n"
 
 
 def compare_charts(old: str, new: str) -> BlockDiff:

@@ -59,7 +59,7 @@ export function makeRevision(langs: DocLang[] = ["ko"], state: RevisionDetail["s
 }
 
 export function makeSource(version: number, extra: Partial<SourceView> = {}): SourceView {
-  return { lang: "ko", source: "## 6.2 원료 칭량 {#b-head}\n", version, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", can_write: false, ...extra };
+  return { lang: "ko", source: "## 원료 칭량 {#b-head}\n", version, author_login: "qa.jung", author_name: "Minseo Jung", updated_at: "2026-12-22T12:00:00+09:00", can_write: false, ...extra };
 }
 
 export function makeOverview(extra: Partial<ReviewOverview> = {}): ReviewOverview {

@@ -791,7 +791,7 @@ describe("RevisionEditorPage — comments", () => {
 });
 
 describe("RevisionEditorPage — the header after a save", () => {
-  const BODY = "\n\n# 1 목적\n";
+  const BODY = "\n\n# 목적\n";
   const makeText = (docNo: string, title = "칭량", rev = "") => `---\ndoc_no: ${docNo}\ntitle: ${title}\nrev: ${rev}\n---${BODY}`;
 
   /** 서버처럼 — 문서 번호 · 제목 · Rev.를 저장된 글의 머리 칸에서 읽는다. reread가 있으면 판을 다시 읽는 답은 시험이 정한다 */
@@ -853,7 +853,7 @@ describe("RevisionEditorPage — the header after a save", () => {
   it("does not read the revision for a save that left the front matter alone", async () => {
     const server = stubSaving();
     await renderUi(<RevisionEditorPage />);
-    await replaceAndSave("# 1 목적", "# 1 범위\n\n---\n\ndoc_no: 본문의 글");
+    await replaceAndSave("# 목적", "# 범위\n\n---\n\ndoc_no: 본문의 글");
     expect(server.version).toBe(2);
     expect(server.reads).toBe(1);
   });
@@ -870,7 +870,7 @@ describe("RevisionEditorPage — the header after a save", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("editor header"), { status: 503 });
 
     isDown = false;
-    await replaceAndSave("# 1 목적", "# 1 범위");
+    await replaceAndSave("# 목적", "# 범위");
     expect(readHeader()).toContain("SOP-QA-002");
     expect(findEditor()).toBe(before);
     expect(server.reads).toBe(4); // 처음 · 못 받은 것 · 받은 것 · 얹은 뒤 한 번 더

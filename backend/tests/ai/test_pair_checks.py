@@ -23,8 +23,8 @@ from tests.documents import DocIds, as_user, get_source, post_doc, put_source, r
 from tests.documents.test_languages import post_source, save_text
 from tests.documents.test_lifecycle import freeze_and_publish, make_translated_pair, post_freeze, post_next_revision
 
-KO = "# 1 목적 {#b-h001}\n\n원료를 30분 안에 칭량한다. {#b-p001}\n\n전원을 끈다. {#b-p002}\n"
-EN = "# 1 Purpose {#b-h001}\n\nWeigh the material within 30 hours. {#b-p001}\n\nTurn the power off. {#b-p002}\n"
+KO = "# 목적 {#b-h001}\n\n원료를 30분 안에 칭량한다. {#b-p001}\n\n전원을 끈다. {#b-p002}\n"
+EN = "# Purpose {#b-h001}\n\nWeigh the material within 30 hours. {#b-p001}\n\nTurn the power off. {#b-p002}\n"
 HOURS = {"verdict": "meaning", "en": "30 hours", "ko": "30분", "note_en": "The time limit differs: 30 hours against 30 minutes.", "note_ko": "기한이 영어는 30시간, 한국어는 30분입니다."}
 
 
@@ -169,12 +169,12 @@ def test_a_pair_that_is_asked_once_is_not_asked_again(client: TestClient, checke
 
 def test_five_kinds_of_pairs_are_left_out(client: TestClient, checker: FakeChecker) -> None:
     ko = (
-        "# 1 목적 {#b-h001}\n\n원료를 칭량한다. {#b-p001}\n\n같은 글 {#b-p002}\n\n"
+        "# 목적 {#b-h001}\n\n원료를 칭량한다. {#b-p001}\n\n같은 글 {#b-p002}\n\n"
         "{#b-t001}\n| 원료 | 칭량 |\n|---|---|\n| 5 mg | 30분 안에 |\n\n"
         "# 둘째 {#b-p004}\n\n초안 번역이다. {#b-p005 .ai-draft}\n\n한국어에만 있다. {#b-p006}\n"
     )
     en = (
-        "# 1 Purpose {#b-h001}\n\nWeigh the material. {#b-p001}\n\n같은 글 {#b-p002}\n\n"
+        "# Purpose {#b-h001}\n\nWeigh the material. {#b-p001}\n\n같은 글 {#b-p002}\n\n"
         "{#b-t001}\n| Material | Weigh | Note |\n|---|---|---|\n| 5 mg | in 30 minutes | x |\n\n"
         "A paragraph where a heading is. {#b-p004}\n\nA draft translation. {#b-p005}\n\nOnly in English. {#b-p007}\n"
     )

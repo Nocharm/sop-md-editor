@@ -7,7 +7,7 @@ const HEAD = '---\ndoc_no: "SOP-QA-001"\nrev: "1"';
 
 describe("readFrontMatterText", () => {
   it.each<[string, string, string]>([
-    ["up to the closing line", `${HEAD}\n---\n\n# 1 목적\n`, HEAD],
+    ["up to the closing line", `${HEAD}\n---\n\n# 목적\n`, HEAD],
     ["not a rule in the body", `${HEAD}\n---\n\n가\n\n---\n\n나\n`, HEAD],
     ["a closing line that is indented, longer or has spaces after it", `${HEAD}\n  -----  \n가`, HEAD],
     ["the end mark of YAML", `${HEAD}\n...\n가`, HEAD],
@@ -15,7 +15,7 @@ describe("readFrontMatterText", () => {
     ["nothing between", "---\n---\n가", "---"],
     ["a line shorter than the opening one does not close", "----\na: 1\n---\nb: 2\n----\n", "----\na: 1\n---\nb: 2"],
     ["dashes with more on the line do not close", `${HEAD}\n--- x\n\n---\n`, `${HEAD}\n--- x\n`],
-    ["never closed", `${HEAD}\n\n# 1 목적\n`, ""],
+    ["never closed", `${HEAD}\n\n# 목적\n`, ""],
     ["a rule that is not on the first line", "가\n---\nb: 1\n---\n", ""],
     ["too few dashes", "--\na: 1\n--\n", ""],
     ["empty", "", ""],

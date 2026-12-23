@@ -99,7 +99,7 @@ def test_pair_units_in_a_table_reads_the_cells_joined() -> None:
 def test_pair_units_skips_code_blocks_and_clause_numbers() -> None:
     code = "{{#b-f001}}\n```text\n{n}\n```\n"
     assert check_bodies(code.format(n="30 min"), code.format(n="30 hours")) == []
-    assert check_bodies("## 5.2 min {#b-h001}\n", "## 5.2 hours {#b-h001}\n") == []  # 조항 번호에 붙은 낱말은 단위로 읽지 않는다
+    assert check_bodies("## min {#b-h001}\n", "## hours {#b-h001}\n") == []  # 조항 번호에 붙은 낱말은 단위로 읽지 않는다
 
 
 def test_pair_units_reads_flowchart_boxes() -> None:

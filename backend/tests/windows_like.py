@@ -112,7 +112,7 @@ def main() -> None:
         return None
 
     picture = make_png(40, 40)
-    pdf = build_pdf([tree_of(FRONT + "# 1 목적\n\n원료를 칭량한다.\n\n![저울](asset:a-1)\n")], kind="SOP", draft=False, files={"asset:a-1": ("png", picture)})
+    pdf = build_pdf([tree_of(FRONT + "# 목적\n\n원료를 칭량한다.\n\n![저울](asset:a-1)\n")], kind="SOP", draft=False, files={"asset:a-1": ("png", picture)})
     word = build_shapes()["SHAPE_1_band_step_ko_then_en.docx"]
     read, view = run_word_worker_sync(word), run_view_worker_sync(word)
     with TestClient(app) as client:  # 기동 — Alembic · 설정 · 템플릿처럼 뜰 때 읽는 파일을 모두 지난다

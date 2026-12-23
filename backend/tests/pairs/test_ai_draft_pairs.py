@@ -14,8 +14,8 @@ def mark_every_marker(body: str) -> str:
 
 
 def test_the_pair_missing_fix_copies_a_draft_block_without_its_mark() -> None:
-    ko = make_side("ko", "# 1 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n")
-    en = make_side("en", "# 1 Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002 .ai-draft}\n\n{#b-t001 .ai-draft}\n| a |\n|---|\n| 1 |\n")
+    ko = make_side("ko", "# 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n")
+    en = make_side("en", "# Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002 .ai-draft}\n\n{#b-t001 .ai-draft}\n| a |\n|---|\n| 1 |\n")
 
     issues = [issue for issue in check_pairs(ko, en) if issue.code == "pair_missing"]
     inserts = [build_missing_insert(ko, en, str(issue.block_id)) for issue in issues]
@@ -33,12 +33,12 @@ def test_the_pair_missing_fix_copies_a_draft_block_without_its_mark() -> None:
 
 @pytest.mark.parametrize(
     "block_id, text, kind",
-    [("b-p002", "둘째 단계. {#b-p002}", "paragraph"), ("b-t001", "{#b-t001}\n| 가 |\n|---|\n| 1 |", "table"), ("b-h002", "## 1.1 안전 {#b-h002}", "heading")],
+    [("b-p002", "둘째 단계. {#b-p002}", "paragraph"), ("b-t001", "{#b-t001}\n| 가 |\n|---|\n| 1 |", "table"), ("b-h002", "## 안전 {#b-h002}", "heading")],
 )
 def test_a_translated_draft_block_goes_into_the_place_of_its_twin(block_id: str, text: str, kind: str) -> None:
-    ko = make_side("ko", "# 1 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\n# 2 범위 {#b-h009}\n")
+    ko = make_side("ko", "# 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\n# 범위 {#b-h009}\n")
     en = make_side(
-        "en", "# 1 Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002}\n\n{#b-t001}\n| a |\n|---|\n| 1 |\n\n## 1.1 Safety {#b-h002}\n\n# 2 Scope {#b-h009}\n"
+        "en", "# Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002}\n\n{#b-t001}\n| a |\n|---|\n| 1 |\n\n## Safety {#b-h002}\n\n# Scope {#b-h009}\n"
     )
     anchor = {"b-p002": "b-p001", "b-t001": "b-p001", "b-h002": "b-p001"}[block_id]
 
@@ -56,9 +56,9 @@ def test_a_translated_draft_block_goes_into_the_place_of_its_twin(block_id: str,
     assert out.startswith(FRONT_KO)
 
 
-@pytest.mark.parametrize("text", ["## 1.1 안전 {#b-h002} ##", "안전 {#b-h002}\n----", "여러 줄\n제목 {#b-h002}\n==="])
+@pytest.mark.parametrize("text", ["## 안전 {#b-h002} ##", "안전 {#b-h002}\n----", "여러 줄\n제목 {#b-h002}\n==="])
 def test_a_draft_heading_goes_in_however_its_twin_is_written(text: str) -> None:
-    ko, en = make_side("ko", "# 1 목적 {#b-h001}\n"), make_side("en", "# 1 Purpose {#b-h001}\n\n" + text + "\n")
+    ko, en = make_side("ko", "# 목적 {#b-h001}\n"), make_side("en", "# Purpose {#b-h001}\n\n" + text + "\n")
 
     insert = build_missing_insert(ko, en, "b-h002", text=text, is_draft=True)
     out = apply_edits(ko.parsed.source, [TextEdit(insert.pos, insert.pos, insert.text)])
@@ -78,7 +78,7 @@ def test_a_missing_insert_needs_a_block_of_the_other_side_and_starts_the_source_
 
 
 def test_a_mark_in_the_text_given_to_a_missing_insert_is_not_doubled_and_a_plain_one_stays_plain() -> None:
-    ko, en = make_side("ko", "# 1 목적 {#b-h001}\n"), make_side("en", "# 1 Purpose {#b-h001}\n\nStep. {#b-p001}\n")
+    ko, en = make_side("ko", "# 목적 {#b-h001}\n"), make_side("en", "# Purpose {#b-h001}\n\nStep. {#b-p001}\n")
 
     marked = build_missing_insert(ko, en, "b-p001", "b-h001", text="단계. {#b-p001 .ai-draft}", is_draft=True)
     plain = build_missing_insert(ko, en, "b-p001", "b-h001", text="단계. {#b-p001 .ai-draft}", is_draft=False)

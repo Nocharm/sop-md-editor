@@ -26,7 +26,7 @@ const sample = samples.find(({ name }) => name === "SHAPE_6_page_frame") as (typ
 const docx = Uint8Array.from(atob(sample.docx), (char) => char.charCodeAt(0));
 const findMark = (text: string) => sample.paragraphs.find((paragraph) => paragraph.text === text)?.mark ?? 0;
 
-const TEXT = "# 1 목적 {#b-aaaa}\n\n## 2.2 실행 {#b-bbbb}\n";
+const TEXT = "# 목적 {#b-aaaa}\n\n## 실행 {#b-bbbb}\n";
 const IMPORTED: RevisionImport = { import_id: 5, is_confirmed: false, confirmed_by: null, confirmed_at: null, must_count: 0, has_file: true, actions: [] };
 
 async function mountEditor(imported: RevisionImport | null, routes: Parameters<typeof stubApi>[0] = {}) {

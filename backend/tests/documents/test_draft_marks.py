@@ -64,7 +64,7 @@ LOSING_EDITS = {
         "Weigh the material within ±0.5%. {#b-new1 .ai-draft}\n\n{#b-new2}\n| x | y |\n| --- | --- |\n| 1 | 2 |\n\n",
     ),
     "the text alone cut into another paragraph": (HUMAN + "\n" + AI, "Human text. Weigh the material within ±0.5%. {#b-bbbb}\n\n {#b-aaaa .ai-draft}\n", "Human text. Weigh the material within ±0.5%. {#b-bbbb .ai-draft}\n\n"),
-    "the marker of a one-word heading": ("## 6.2 Safety {#b-aaaa .ai-draft}\n\n" + HUMAN, "## 6.2 Safety\n\n" + HUMAN, "## 6.2 Safety {#b-new1 .ai-draft}\n\n" + HUMAN),
+    "the marker of a one-word heading": ("## Safety {#b-aaaa .ai-draft}\n\n" + HUMAN, "## Safety\n\n" + HUMAN, "## Safety {#b-new1 .ai-draft}\n\n" + HUMAN),
     "the text reworded while it lost its marker": (AI, "Weigh the raw material to within ±0.5%.\n", "Weigh the raw material to within ±0.5%. {#b-new1 .ai-draft}\n"),
     "a sentence copied out of a draft that stays": (
         "Open the lid. Record the weight in the log. {#b-aaaa .ai-draft}\n",
@@ -85,7 +85,7 @@ PLAIN_EDITS = {
         "Weigh the raw material within ±0.5% of the target and record the weight in the batch log. {#b-aaaa .ai-draft}\n",
         "Weigh the raw material on the big scale.\n",
     ),
-    "a heading deleted and another written under its number": ("## 6.1 Safety {#b-aaaa .ai-draft}\n\n" + HUMAN, "## 6.1 Scope\n\n" + HUMAN),
+    "a heading deleted and another written under its number": ("## Safety {#b-aaaa .ai-draft}\n\n" + HUMAN, "## Scope\n\n" + HUMAN),
     "a person's paragraph written next to a draft": (AI, AI + "\nThe supervisor signs the material log.\n"),
     "four words of a draft used in a person's paragraph": (AI, AI + "\nWeigh the material within ten minutes of opening it.\n"),
     "a person's usual words in one more paragraph, a draft uses them too": (
@@ -99,8 +99,8 @@ PLAIN_EDITS = {
     ),
     "a person's paragraph stuck to a draft table": (TABLE + "\n" + HUMAN, TABLE + HUMAN),
     "headings numbered again": (
-        "## 6.1 Safety {#b-aaaa .ai-draft}\n\n## 6.2 Cleaning {#b-bbbb}\n\n## 6.3 Records {#b-cccc}\n",
-        "## 6.1 Safety {#b-aaaa .ai-draft}\n\n## 6.2 Records {#b-cccc}\n\n## 6.3 Cleaning\n",
+        "## Safety {#b-aaaa .ai-draft}\n\n## Cleaning {#b-bbbb}\n\n## Records {#b-cccc}\n",
+        "## Safety {#b-aaaa .ai-draft}\n\n## Records {#b-cccc}\n\n## Cleaning\n",
     ),
     "a flowchart drawn next to a draft one": ("{#b-ffff .ai-draft}\n" + FLOW, "{#b-ffff .ai-draft}\n" + FLOW + "\n" + FLOW.replace("Weigh", "Open").replace("Record", "Close")),
 }

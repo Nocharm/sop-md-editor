@@ -13,7 +13,7 @@ from tests.documents import SRC, as_user, get_source, list_docs, list_events, li
 
 TABLE_SRC = (
     '---\ndoc_no: "SOP-LG-1"\ntitle: "원료 칭량"\ntype: SOP\nlang: ko\nrev: "1"\ndept: ""\n---\n\n'
-    "# 1 목적\n\n칭량은 ±0.5% 이내로 한다.\n\n"
+    "# 목적\n\n칭량은 ±0.5% 이내로 한다.\n\n"
     "| 항목 | 값 |\n| --- | --- |\n| 온도 | 2–8 ℃ |\n\n"
     "마지막 문단 :icon[warning]\n"
 )

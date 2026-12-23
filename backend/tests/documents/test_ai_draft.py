@@ -108,13 +108,13 @@ def test_the_second_language_copies_the_text_without_the_mark(client: TestClient
 
 
 def test_a_block_that_differs_only_in_its_mark_compares_as_the_same() -> None:
-    plain = parse_document("# 1 A {#b-a001}\n\n칭량한다. {#b-p001}\n\n{#b-t001}\n| a |\n|---|\n| 1 |\n")
-    marked = parse_document("# 1 A {#b-a001 .ai-draft}\n\n칭량한다. {#b-p001 .ai-draft}\n\n{#b-t001 .ai-draft}\n| a |\n|---|\n| 1 |\n")
+    plain = parse_document("# A {#b-a001}\n\n칭량한다. {#b-p001}\n\n{#b-t001}\n| a |\n|---|\n| 1 |\n")
+    marked = parse_document("# A {#b-a001 .ai-draft}\n\n칭량한다. {#b-p001 .ai-draft}\n\n{#b-t001 .ai-draft}\n| a |\n|---|\n| 1 |\n")
 
     for old, new in ((plain, marked), (marked, plain)):
         diffs = compare_documents(old, new, icons={})
         assert [(diff.block_id, diff.status) for diff in diffs] == [("front-matter", "same"), ("b-a001", "same"), ("b-p001", "same"), ("b-t001", "same")]
         assert all(diff.words is None for diff in diffs)
         assert (diffs[2].old_source, diffs[2].new_source) == ("칭량한다.", "칭량한다.")
-    changed = compare_documents(plain, parse_document("# 1 A {#b-a001}\n\n칭량한다 정확히. {#b-p001 .ai-draft}\n"), icons={})
+    changed = compare_documents(plain, parse_document("# A {#b-a001}\n\n칭량한다 정확히. {#b-p001 .ai-draft}\n"), icons={})
     assert [(diff.block_id, diff.status) for diff in changed if diff.block_id == "b-p001"] == [("b-p001", "changed")]

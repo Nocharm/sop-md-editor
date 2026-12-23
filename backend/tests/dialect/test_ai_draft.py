@@ -27,7 +27,7 @@ from app.dialect.markers import MARKER_RE
 from tests.synthetic import build_random_markup, mark_blocks
 
 KINDS = {
-    "heading": ("# 1 목적 {#b-aaaa .ai-draft}\n", "heading"),
+    "heading": ("# 목적 {#b-aaaa .ai-draft}\n", "heading"),
     "paragraph": ("칭량한다. {#b-aaaa .ai-draft}\n", "paragraph"),
     "setext heading": ("목적 {#b-aaaa .ai-draft}\n====\n", "heading"),
     "multi-line paragraph": ("첫 줄\n둘째 줄 {#b-aaaa .ai-draft}\n", "paragraph"),
@@ -199,7 +199,7 @@ def test_add_and_remove_the_mark_on_block_text() -> None:
     assert remove_draft_marks("마크 없음 .ai-draft {#b-aaaa}") == "마크 없음 .ai-draft {#b-aaaa}"
 
 
-@pytest.mark.parametrize("source", ["목적\n====\n", "첫 줄\n둘째 줄\n---\n", "## 제목 ##\n", "# 1 목적 #\n", "> 목적\n> ===\n", "> ## 제목 ##\n", "- # 제목 #\n"])
+@pytest.mark.parametrize("source", ["목적\n====\n", "첫 줄\n둘째 줄\n---\n", "## 제목 ##\n", "# 목적 #\n", "> 목적\n> ===\n", "> ## 제목 ##\n", "- # 제목 #\n"])
 def test_add_the_mark_to_a_heading_whose_marker_is_not_at_the_end_of_its_text(source: str) -> None:
     saved = mark_blocks(source).removesuffix("\n")
     [block] = parse_document(saved).blocks
@@ -247,7 +247,7 @@ def test_a_confirmed_source_prints_the_same_pdf_text_as_a_draft_one() -> None:
     from tests.pdf import FRONT, read_pdf_text, tree_of  # noqa: PLC0415 -- the PDF engine is slow to load, only this test needs it
     from app.pdf.build import build_pdf  # noqa: PLC0415
 
-    body = "# 1 목적 {#b-h001%s}\n\n칭량한다. {#b-p001%s}\n\n{#b-t001%s}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n"
+    body = "# 목적 {#b-h001%s}\n\n칭량한다. {#b-p001%s}\n\n{#b-t001%s}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n"
     marked, plain = (FRONT + body % ((DRAFT_MARK,) * 3), FRONT + body % ("", "", ""))
 
     assert read_pdf_text(build_pdf([tree_of(marked)], kind="SOP", draft=False, files={})) == read_pdf_text(build_pdf([tree_of(plain)], kind="SOP", draft=False, files={}))

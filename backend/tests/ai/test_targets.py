@@ -37,7 +37,7 @@ def test_missing_copied_and_left_over_blocks_are_targets() -> None:
         ("SOP-QA-001 {#b-p001}\n", "SOP-QA-001 {#b-p001}\n"),
         (":icon[goggles] 5 mL {#b-p001}\n", ":icon[goggles] 5 mL {#b-p001}\n"),
         ("Purpose of the scale {#b-p001}\n", "Purpose of the scale {#b-p001}\n"),  # already English in both
-        ("## 1.1 저울 {#b-p001}\n", "저울 {#b-p001}\n"),  # not the same kind of block
+        ("## 저울 {#b-p001}\n", "저울 {#b-p001}\n"),  # not the same kind of block
         ("{#b-p001}\n| 가 |\n|---|\n| 나 |\n", "{#b-p001}\n| 가 | 다 |\n|---|---|\n| 나 | 라 |\n"),  # another table shape
         ("첫 줄\\\n둘째 줄 {#b-p001}\n", "첫 줄\\\n둘째 줄 {#b-p001}\n"),  # cannot be taken apart
         ("{#b-p001}\n```text\n코드\n```\n", ""),  # code is not text
@@ -109,7 +109,7 @@ def test_chapter_names_come_from_the_template_and_are_not_asked(name: str, to_la
 
 
 def test_only_first_level_titles_with_a_template_name_are_chapters() -> None:
-    ko = "# 1 목적 {#b-h001}\n\n## 1.1 목적 {#b-h002}\n\n# 2 부록 가 {#b-h003}\n"
+    ko = "# 목적 {#b-h001}\n\n## 목적 {#b-h002}\n\n# 부록 가 {#b-h003}\n"
 
     targets = list_targets(make_side("en", ko), make_side("ko", ko), created_lang="ko", rules=RULES)
 
@@ -117,7 +117,7 @@ def test_only_first_level_titles_with_a_template_name_are_chapters() -> None:
 
 
 def test_a_chapter_that_already_has_the_name_is_done() -> None:
-    assert find_targets("# 1 목적 {#b-h001}\n", "# 1 Purpose {#b-h001}\n") == {}
+    assert find_targets("# 목적 {#b-h001}\n", "# Purpose {#b-h001}\n") == {}
 
 
 def test_the_fingerprint_follows_the_text_not_the_place_or_the_number() -> None:
