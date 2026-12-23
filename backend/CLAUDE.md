@@ -8,6 +8,7 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 - 시각은 `app.clock.now()`(KST, tz-aware)만. DB에서 읽은 시각은 응답 · 비교 전에 `as_kst`로 — sqlite는 벽시계, PG는 UTC로 준다.
 - **원문 글자를 로그에 남기지 않는다** — id · 수 · 상태 코드 · 예외 클래스 이름만. 의견 글 · 고른 글 · 받은 제안의 원문 조각 · Word 파일 이름도 같다(판 사건 payload에도 싣지 않는다). DB 엔진은 `hide_parameters=True`.
 - 방언 해석 · 판정은 backend 한 곳. 화면은 서버가 보낸 값을 그린다. 아래 규칙 파일이 "한 곳"이라 적은 판정은 둘째 구현을 두지 않는다.
+- **조항 번호는 원문에 적지 않고 `app/dialect/numbers.py` 하나가 센다** — 번호를 그리거나 견주는 곳은 그 판의 규칙 묶음(`numbering_steps`)으로. 의견의 닻 · 짝의 해시 · 판 비교가 보는 글에는 번호가 들지 않는다.
 - API의 글 위치는 UTF-16 code unit, 줄은 0부터, 원문 줄바꿈은 `\n`만.
 - 업무 규칙 거절은 `raise_rule(status, code, **context)`만 — context는 글 · 수(얼림 막힘의 `issues` 목록만 예외). 화면 문구는 `rule.<code>`, 검사는 `check.<code>`(en · ko, `tests/test_invariants.py`가 보니 코드는 글자 그대로 쓴다).
 - API 경계의 id는 `app/ids.py`의 `PathId` · `BodyId`(32비트 밖이면 Postgres가 500을 낸다), DB까지 가는 글 칸은 `app/text_input.py`의 `StoredText`(NUL · 서로게이트를 422로).

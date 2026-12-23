@@ -1,4 +1,4 @@
-// 원문 편집 화면 이음 시험 — 진짜 React · CodeMirror(jsdom)에서 저장 · 읽기 전용 · 충돌, 미리보기 · 검사 칸 · 고침 · 번호 다시 매기기 · PDF 받기 · 언어 바꾸기 · 더하기를 fetch 스텁으로 본다.
+// 원문 편집 화면 이음 시험 — 진짜 React · CodeMirror(jsdom)에서 저장 · 읽기 전용 · 충돌, 미리보기 · 검사 칸 · 고침 · PDF 받기 · 언어 바꾸기 · 더하기를 fetch 스텁으로 본다.
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -27,11 +27,10 @@ const SOURCE: SourceView = {
   can_write: true,
 };
 
-const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], blocks: [] };
+const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], numbers: [], targets: [], blocks: [] };
 const HEADER = { crumbs: [], title: "Gloves", meta: null }; // 판 화면이 지어 넘기는 머리
 const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";
-const RENUMBER = "POST /api/revisions/7/renumber";
 const PDF = "GET /api/revisions/7/pdf"; // 판의 PDF 한 파일 — 언어 질의 없음
 const TABLE_PARSE = "POST /api/dialect/tables/parse";
 const TABLE_FORMAT = "POST /api/dialect/tables/format";
@@ -366,60 +365,26 @@ describe("SourceEditor — preview and checks", () => {
     expect(view.state.doc.toString()).toBe("ABx :icon[old] y\n");
   });
 
-  it("offers no fixes and no renumbering on a read-only source", async () => {
+  it("takes every typed clause number away with one fix and one undo", async () => {
+    const typed = makeIssue("typed_numbers", "block", 0, { args: { count: 2, first: "1.1" }, fix: [{ start: 3, end: 7, text: "" }, { start: 12, end: 16, text: "" }] });
+    stubApi({ [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, checks: [typed] }) });
+    const view = await mount({ ...SOURCE, source: "## 1.1 A\n## 1.2 B\n" });
+
+    await clickTestId("check-pill");
+    expect(readTestId("check-item-0")).toContain("Numbers are added for you. Remove the 2 you typed (for example 1.1).");
+    await clickTestId("check-fix-0");
+    expect(view.state.doc.toString()).toBe("## A\n## B\n");
+    await pressUndo(view);
+    expect(view.state.doc.toString()).toBe("## 1.1 A\n## 1.2 B\n");
+  });
+
+  it("offers no fixes on a read-only source", async () => {
     const merged = makeIssue("icon_merged", "warn", 0, { args: { key: "old", into: "new" }, fix: [{ start: 8, end: 11, text: "new" }] });
     stubApi({ [PREVIEW]: () => json(200, { ...EMPTY_PREVIEW, checks: [merged] }) });
     await mount({ ...SOURCE, source: "x :icon[old] y\n", can_write: false });
     await clickTestId("check-pill");
     expect(host.querySelector('[data-testid="check-item-0"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="check-fix-0"]')).toBeNull();
-    expect(host.querySelector<HTMLButtonElement>('[data-testid="renumber-run"]')?.disabled).toBe(true);
-  });
-});
-
-describe("SourceEditor — renumbering", () => {
-  it("sends the text, applies every renumbering edit at once and takes them all back with one undo", async () => {
-    const fetchMock = stubApi({
-      [RENUMBER]: () =>
-        json(200, {
-          edits: [
-            { start: 3, end: 4, text: "1" },
-            { start: 10, end: 11, text: "2" },
-          ],
-        }),
-    });
-    const view = await mount({ ...SOURCE, source: "## 4 A\n## 7 B\n" });
-    await clickTestId("renumber-run");
-    expect(JSON.parse(String(findCall(fetchMock, RENUMBER)?.body))).toEqual({ lang: "ko", source: "## 4 A\n## 7 B\n" });
-    expect(view.state.doc.toString()).toBe("## 1 A\n## 2 B\n");
-    await pressUndo(view);
-    expect(view.state.doc.toString()).toBe("## 4 A\n## 7 B\n");
-  });
-
-  it("says to press again when typing meanwhile touched lines it was going to renumber", async () => {
-    let answer: (response: Response) => void = () => {};
-    stubApi({ [RENUMBER]: () => new Promise<Response>((resolve) => (answer = resolve)) });
-    const view = await mount({ ...SOURCE, source: "## 4 A\n## 7 B\n" });
-    await clickTestId("renumber-run");
-    await typeAt(view, 3, "1"); // "## 14 A" — 고칠 "4" 바로 앞
-    await act(async () => {
-      answer(json(200, { edits: [{ start: 3, end: 4, text: "1" }, { start: 10, end: 11, text: "2" }] }));
-    });
-    await settle();
-    expect(readTestId("renumber-note")).toBe(MESSAGES.en["editor.renumber.stale"]);
-    expect(view.state.doc.toString()).toBe("## 14 A\n## 2 B\n");
-  });
-
-  it("says so when the numbers are already in order, and why renumbering failed", async () => {
-    let answer = json(200, { edits: [] });
-    stubApi({ [RENUMBER]: () => answer });
-    await mount({ ...SOURCE, source: "## 1 A\n" });
-    await clickTestId("renumber-run");
-    expect(readTestId("renumber-note")).toBe(MESSAGES.en["editor.renumber.none"]);
-
-    answer = json(404, { detail: { code: "revision_not_found" } });
-    await clickTestId("renumber-run");
-    expect(readTestId("renumber-note")).toBe(`Could not renumber — ${MESSAGES.en["rule.revision_not_found"]}`);
   });
 });
 
@@ -802,8 +767,7 @@ describe("SourceEditor — history", () => {
     await clickTestId("history-restore-12");
     await clickTestId("history-restore-confirm");
     expect(view.state.readOnly).toBe(true);
-    expect(findTestId<HTMLButtonElement>("renumber-run").disabled).toBe(true); // 고치는 단추도 같이 꺼진다 — 눌러도 아무 일이 없게 두지 않는다
-    expect(findTestId<HTMLButtonElement>("insert-heading").disabled).toBe(true);
+    expect(findTestId<HTMLButtonElement>("insert-heading").disabled).toBe(true); // 고치는 단추도 같이 꺼진다 — 눌러도 아무 일이 없게 두지 않는다
   });
 
   it("gives no restore button when the source is not writable", async () => {

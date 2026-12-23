@@ -101,7 +101,7 @@ export function PreviewPane({
     if (!(target instanceof Element) || target.closest("a")) return; // 링크는 링크대로 연다
     if (window.getSelection()?.isCollapsed === false) return; // 글을 골라 복사하는 중
     if (pick && selectFlowPart(target)) return; // 원문으로는 가지 않는다 — 편집기가 포커스를 가져가면 고른 것이 풀리고, 굴러서 둘째 누름이 빗나간다
-    const block = target.closest<HTMLElement>("[data-line]");
+    const block = target.closest<HTMLElement>("[data-line]") ?? target.closest(".md-clause")?.querySelector<HTMLElement>("[data-line]"); // 제목의 번호는 제목 요소 밖에 있다
     const line = Number(block?.dataset.line);
     if (Number.isInteger(line)) onSelectLine(line);
   }

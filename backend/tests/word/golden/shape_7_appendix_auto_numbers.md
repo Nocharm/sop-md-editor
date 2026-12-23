@@ -18,11 +18,11 @@ dept: ""
 | ENG                                      | KOR                   ||
 | Section 5: added.                        | 5장: 더함.            ||
 
-# 1 목적 (Purpose) {#b-0002}
+# 목적 (Purpose) {#b-0002}
 
 - 합성 광도계의 사용을 정한다. {#b-0003}
 
-# 2 부록 (Appendices) {#b-0004}
+# 부록 (Appendices) {#b-0004}
 
 # Appendix 1. 장비 사양 (Equipment Specification) {#b-0005}
 

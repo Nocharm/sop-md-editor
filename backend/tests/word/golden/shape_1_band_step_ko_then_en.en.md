@@ -18,11 +18,11 @@ dept: ""
 | ENG                                      | KOR                   ||
 | Section 5: added.                        | 5장: 더함.            ||
 
-# 1 Purpose {#b-0002}
+# Purpose {#b-0002}
 
 - This procedure defines the operation of the synthetic tank. {#b-0003}
 
-# 2 Scope {#b-0004}
+# Scope {#b-0004}
 
 {#b-0005}
 | Item    | Scope                | Area | Product |
@@ -30,7 +30,7 @@ dept: ""
 | Content | Synthetic prep tank  | USP2 | Common  |
 | ^^      | Synthetic media tank | USP2 | Common  |
 
-# 3 Responsibilities {#b-0006}
+# Responsibilities {#b-0006}
 
 {#b-0007}
 | Department               | Responsibility                           |
@@ -38,7 +38,7 @@ dept: ""
 | Production<br>(Operator) | • Follow the procedure.<br>• Be trained before the work. |
 | Quality                  | • Review the records.                    |
 
-# 4 General Requirements {#b-0008}
+# General Requirements {#b-0008}
 
 **Operation** {#b-0009}
 
@@ -60,11 +60,11 @@ SOP-QA-0095 Operation of probe {#b-0010}
 
 - Wear a face shield when handling acid. {#b-0016}
 
-# 5 Procedures {#b-0017}
+# Procedures {#b-0017}
 
-## 5.1 Preparation {#b-0018}
+## Preparation {#b-0018}
 
-### 5.1.1 Check the equipment {#b-0019}
+### Check the equipment {#b-0019}
 
 SOP-QA-0074 Inspection of equipment {#b-0020}
 
@@ -79,7 +79,7 @@ Check in the order below. {#b-0022}
 
 Wear protective equipment before bleeding steam. {#b-0026}
 
-### 5.1.2 Install the filter {#b-0027}
+### Install the filter {#b-0027}
 
 - Check the filter. {#b-0028}
   - Install it within 30 minutes. {#b-0029}
@@ -92,19 +92,19 @@ Table 1. Installation conditions {#b-0030}
 | Pressure | 0.5 bar |
 | Time     | 30 min  |
 
-## 5.2 Drain {#b-0032}
+## Drain {#b-0032}
 
-### 5.2.1 Open the drain valve {#b-0033}
+### Open the drain valve {#b-0033}
 
 - Open the valve slowly. {#b-0034}
 
 ![Figure 1. Drain valve](asset:@photo1.png) {#b-0035}
 
-### 5.2.2 Record {#b-0036}
+### Record {#b-0036}
 
 - Write the time and the name. {#b-0037}
 
-# 6 Appendices {#b-0038}
+# Appendices {#b-0038}
 
 # Appendix 1. Equipment specification {#b-0039}
 

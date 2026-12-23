@@ -51,13 +51,13 @@ def build_next_docx(**changes: Any) -> bytes:
 
 def read_blocks(client: TestClient, ids: DocIds, lang: str = "ko") -> dict[str, str]:
     """화면 글 → 표지."""
-    side = build_pair_side(lang, get_source(client, ids, "qa.member", lang)["source"])
+    side = build_pair_side(lang, get_source(client, ids, "qa.member", lang)["source"], steps="clause")
     return {block.plain: block_id for block_id, block in side.blocks.items()}
 
 
 def list_pair_blocks(client: TestClient, ids: DocIds) -> list[tuple[str, str | None]]:
     """저장된 두 원문의 짝 검사가 막는 것 — (코드, 표지)."""
-    sides = [build_pair_side(lang, get_source(client, ids, "qa.member", lang)["source"]) for lang in ("ko", "en")]
+    sides = [build_pair_side(lang, get_source(client, ids, "qa.member", lang)["source"], steps="clause") for lang in ("ko", "en")]
     return [(issue.code, issue.block_id) for mine, other in (sides, sides[::-1]) for issue in check_pairs(mine, other) if issue.severity == "block"]
 
 
@@ -513,7 +513,7 @@ def test_the_paragraph_numbers_of_the_original_follow_the_blocks(client: TestCli
     async def load_ids() -> dict[str, str]:
         async with SessionLocal() as session:
             sources = await session.scalar(select(WordImport.sources).where(WordImport.id == reading["id"]))
-        side = build_pair_side("ko", (sources or {})["ko"])
+        side = build_pair_side("ko", (sources or {})["ko"], steps="clause")
         return {block.plain: block_id for block_id, block in side.blocks.items()}
 
     fresh = run_async(client, load_ids)

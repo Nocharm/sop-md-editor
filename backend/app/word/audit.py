@@ -2,7 +2,7 @@
 
 "조용히 사라지지 않는다"를 지키는 마지막 문이다. 나무 읽기 · 블록 · 쓰기의 어느 걸음이 글을 떨어뜨려도 여기서 걸리도록, 블록이 아니라 다 쓴 원문을 되읽은 글과
 견준다. 같은 글이 두 번 나오면 두 번 다 있어야 한다. 일부러 버린 글은 까닭과 함께 받은 것(dropped)만 봐준다. 글뿐 아니라 Word가 찍던 자동 번호, 그림 · 아이콘의 수,
-각주도 여기서 견준다 — 이 셋은 raw_texts에 없어 나무에서 얻는다.
+각주도 여기서 견준다 — 이 셋은 raw_texts에 없어 나무에서 얻는다. 조항 번호는 원문에 없으니(앱이 센다) 쓰는 쪽이 적지 않았다고 넘긴 번호를 글 앞에 놓고 견준다.
 """
 
 import re
@@ -79,13 +79,15 @@ class Unit:
     text: str
     block_id: str
     label: str = ""  # 목록 표시("3." · "-") — 화면이 찍는 것이라 text에는 없다
-    is_heading: bool = False  # 제목 — "2.0"을 "2"로 적은 것은 여기서만 같은 번호다(목록의 "5."와 값 5.0은 다르다)
+    is_heading: bool = False  # 제목 — "2.0"과 "2"는 여기서만 같은 번호다(목록의 "5."와 값 5.0은 다르다)
     cell: int = 0  # 표에서 몇째 칸의 줄인가
 
 
-def list_units(tree: DocTree) -> list[Unit]:
-    """되읽은 원문의 글 — 문서 차례대로. 빈 칸 · 캡션 없는 그림은 뺀다(번호가 붙은 것은 그 번호 때문에 남긴다)."""
-    return [unit for unit in _iter_units(tree["blocks"], "") if unit.text.strip() or unit.label not in ("", "-")]
+def list_units(tree: DocTree, numbers: Mapping[str, str]) -> list[Unit]:
+    """되읽은 원문의 글 — 문서 차례대로. 빈 칸 · 캡션 없는 그림은 뺀다(번호가 붙은 것은 그 번호 때문에 남긴다). numbers는 표지 → 원문에 적지 않은 Word의 조항 번호로,
+    Word에 보이던 대로 글 앞에 놓는다."""
+    units = (unit if unit.block_id not in numbers else replace(unit, text=f"{numbers[unit.block_id]} {unit.text}") for unit in _iter_units(tree["blocks"], ""))
+    return [unit for unit in units if unit.text.strip() or unit.label not in ("", "-")]
 
 
 def _iter_units(blocks: Sequence[dict[str, Any]], label: str) -> Iterator[Unit]:

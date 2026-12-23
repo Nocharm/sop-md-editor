@@ -92,9 +92,9 @@ def build_long_source(chars: int = 200_000) -> str:
 
 
 def _build_chapter(chapter: int) -> str:
-    lines = [f"# {chapter} 합성 장 {chapter}", ""]
+    lines = [f"# 합성 장 {chapter}", ""]
     for clause in range(1, CLAUSES_PER_CHAPTER + 1):
-        lines += [f"## {chapter}.{clause} 조항 {chapter}-{clause}", ""]
+        lines += [f"## 조항 {chapter}-{clause}", ""]
         lines += [f"{chapter}.{clause} 에 관한 설명 문단이다. 칭량은 ±0.5% 이내로 하고 :icon[goggles] 보안경을 착용한다 ({line}).  " * 2 for line in range(3)]
         lines.append("")
     lines += [_build_table(chapter), ""]

@@ -49,6 +49,7 @@ from app.media.models import Asset
 from app.pairs import PairSide, build_pair_side
 from app.sysadmin import is_sysadmin
 from app.templates.models import TemplateRuleSet
+from app.templates.rules import parse_rules
 from app.templates.service import get_active_rule_set, get_rule_set
 from app.text_input import MAX_SOURCE_CHARS
 from app.word.audit import MUST, NOTE
@@ -106,8 +107,9 @@ class Outcome:
 
 def build_outcome(composed: Composed, target: Target, heads: Mapping[str, Mapping[str, str]], files: Mapping[str, str], *, left_out: str | None = None) -> Outcome:
     """heads는 언어마다 Word에서 읽은 머리 칸, files는 composed의 그림 이름 → 파일 sha256, left_out은 composed에서 이미 뺀 언어(넣지 않았다고 알린다)."""
-    new = {lang: build_pair_side(lang, text) for lang, text in composed.sources.items()}
-    old = {lang: build_pair_side(lang, text) for lang, text in target.sources.items()}
+    steps = parse_rules(target.rule_set.rules).numbering_steps
+    new = {lang: build_pair_side(lang, text, steps=steps) for lang, text in composed.sources.items()}
+    old = {lang: build_pair_side(lang, text, steps=steps) for lang, text in target.sources.items()}
     inherited = inherit_ids(new, old, new_files=files, old_files=target.asset_files)
     first = old.get(target.document.created_lang) or next(iter(old.values()))
     finals: dict[str, FinalSource] = {}

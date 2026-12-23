@@ -34,7 +34,7 @@ def test_doc_kinds_and_active_template(client: TestClient) -> None:
 
     assert kinds["SOP"] >= 1 and kinds["WI"] >= 1
     assert set(body) == {"id", "kind", "version", "rules", "skeleton", "created_by", "created_by_name", "created_at"}
-    assert body["rules"]["sections"]["items"] == [] and "# 1 Instruction" in body["skeleton"]["en"]
+    assert body["rules"]["sections"]["items"] == [] and "# Instruction" in body["skeleton"]["en"]
     assert client.get("/api/templates/NOPE", headers=MEMBER).json()["detail"]["code"] == "template_not_found"
 
 

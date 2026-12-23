@@ -342,7 +342,7 @@ def finish_source(source: str, head: Mapping[str, str]) -> FinalSource:
     parsed = parse_document(source)
     if edits := ensure_block_ids(parsed):
         parsed = parse_document(apply_edits(parsed.source, edits))
-    icon_keys, asset_ids = find_media(build_doc_tree(parsed))
+    icon_keys, asset_ids = find_media(build_doc_tree(parsed, steps=None))
     return FinalSource(parsed.source, parsed, icon_keys, asset_ids)
 
 

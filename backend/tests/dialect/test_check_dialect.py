@@ -36,7 +36,7 @@ def test_why_inside_numbered_step_is_fine() -> None:
 
 def test_clean_dialect_has_no_issues() -> None:
     src = (
-        "---\ndoc_no: SOP-001\n---\n## 1 목적 {#b-aaaa}\n\n:icon[goggles] 착용 ![그림](asset:a-abcd1234) {#b-bbbb}\n\n"
+        "---\ndoc_no: SOP-001\n---\n## 목적 {#b-aaaa}\n\n:icon[goggles] 착용 ![그림](asset:a-abcd1234) {#b-bbbb}\n\n"
         "::: note\n참고\n:::\n\n| a | b |\n|---|---|\n| x || \n"
     )
 

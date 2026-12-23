@@ -1,4 +1,4 @@
-"""검사 모음 — 방언 · 템플릿 · 아이콘 · 그림 · 글꼴 검사를 한 목록으로, 그리고 한 원문의 미리보기 결과(HTML + 검사 + 블록)."""
+"""검사 모음 — 방언 · 템플릿 · 아이콘 · 그림 · 글꼴 검사를 한 목록으로, 그리고 한 원문의 미리보기 결과(HTML + 검사 + 블록 + 번호)."""
 
 import re
 from collections.abc import Iterator, Mapping
@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.checks.targets import LinkTarget, list_targets
 from app.dialect import (
     ICON_KEY_PATTERN,
     BlockRef,
@@ -21,6 +22,7 @@ from app.dialect import (
     parse_document,
     render_html,
 )
+from app.dialect.numbers import NumberedLine, number_clauses
 from app.documents import service as documents
 from app.documents.models import Revision
 from app.media.assets import load_asset_ids
@@ -31,8 +33,8 @@ from app.pairs.verdict_store import load_verdicts
 from app.pairs.verdicts import HashKey, PairVerdict, list_suspect_issues
 from app.pdf.flowchart_print import check_flowchart_print
 from app.pdf.glyphs import check_glyphs
-from app.templates.rules import RuleSet, check_template, parse_rules
-from app.templates.service import get_rule_set
+from app.templates.rules import RuleSet, check_template
+from app.templates.service import load_rules
 
 _ICON_RE = re.compile(r":icon\[(" + ICON_KEY_PATTERN + r")\]")
 
@@ -119,14 +121,14 @@ class SourceContext:
 async def load_source_context(session: AsyncSession, revision: Revision, lang: str, *, with_partner: bool = True) -> SourceContext:
     """검사에 필요한 DB 쪽 값 — 규칙은 판이 쥔 묶음(옛 판은 옛 규칙). 얼림은 with_partner=False로 부르고 짝 검사를 잠근 채 읽은 글로 따로 돌린다."""
     document = await documents.load_document(session, revision.document_id)
-    rule_set = await get_rule_set(session, revision.rule_set_id)
+    rules = await load_rules(session, revision.rule_set_id)
     return SourceContext(
         lang=lang,
         kind=document.kind,
-        rules=parse_rules(rule_set.rules),
+        rules=rules,
         icons=await load_icon_views(session, lang),
         asset_ids=await load_asset_ids(session, document.id),
-        partner=await load_partner_side(session, revision.id, lang) if with_partner else None,
+        partner=await load_partner_side(session, revision.id, lang, steps=rules.numbering_steps) if with_partner else None,
         verdicts=await load_verdicts(session, document.id, only_open=True) if with_partner else None,
     )
 
@@ -137,15 +139,19 @@ class PreviewResult:
     html: str
     issues: list[Issue]
     blocks: tuple[BlockRef, ...]
+    numbers: tuple[NumberedLine, ...]
+    targets: list[LinkTarget]
 
 
 def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
     parsed = parse_document(source)
-    tree = build_doc_tree(parsed)
+    tree = build_doc_tree(parsed, steps=ctx.rules.numbering_steps)
+    numbers = number_clauses(parsed, steps=ctx.rules.numbering_steps)
     issues = collect_checks(
         parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids, partner=ctx.partner, verdicts=ctx.verdicts
     )
-    return PreviewResult(parsed.source, render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids), issues, parsed.blocks)
+    html = render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids)
+    return PreviewResult(parsed.source, html, issues, parsed.blocks, numbers, list_targets(tree, numbers))
 
 
 def _replace_icon(source: str, key: str, into: str) -> tuple[TextEdit, ...]:

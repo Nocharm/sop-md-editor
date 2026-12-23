@@ -68,7 +68,7 @@ def fix_shape(side: PairSide, other: PairSide) -> PairSide:
     """모양 이슈 하나의 고침을 얹고 다시 해석한 쪽."""
     [issue] = [issue for issue in check_pairs(side, other) if issue.code in SHAPE_CODES]
     assert len(issue.fix) == 1
-    return build_pair_side(side.lang, apply_edits(side.parsed.source, issue.fix))
+    return build_pair_side(side.lang, apply_edits(side.parsed.source, issue.fix), steps="clause")
 
 
 def read_chart(side: PairSide) -> Flowchart:
@@ -395,7 +395,7 @@ def test_the_fix_stays_inside_its_container(before: str, marker_head: str, openi
     fixed = fix_shape(theirs, ours)
 
     def read_shape(side: PairSide) -> list[tuple[Any, ...]]:
-        return [(node["t"], node.get("id"), node.get("c")) for node in _iter_nodes(build_doc_tree(parse_document(side.parsed.source))["blocks"])]
+        return [(node["t"], node.get("id"), node.get("c")) for node in _iter_nodes(build_doc_tree(parse_document(side.parsed.source), steps="clause")["blocks"])]
 
     assert read_shape(fixed) == read_shape(theirs)
     assert [(box.id, box.text) for box in read_chart(fixed).boxes][-2:] == [("n5", "End"), ("n6", "둘째 줄\n까지")]

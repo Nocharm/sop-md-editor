@@ -190,7 +190,7 @@ def _list_block_findings(output: _Output, found: Layout) -> Iterator[tuple[str, 
 
 def _find_lost_texts(tree: WordTree, reader: InlineReader, body: Body, output: _Output, notes: Sequence[str]) -> Iterator[tuple[str, Finding]]:
     """누락 대조 — 두 원문을 합친 글에 Word의 글이 모두 있는지. 한 번 더 넣은 사본의 글은 한 벌을 더 찾는다 — 한 원문에서만 사라져도 알게. notes는 본문의 각주 글."""
-    units = merge_units({lang: list_units(item.tree) for lang, item in output.written.items()}, {place: block.order for place, block in output.blocks.items()})
+    units = merge_units({lang: list_units(item.tree, item.numbers) for lang, item in output.written.items()}, {place: block.order for place, block in output.blocks.items()})
     copies = dict(_iter_copied_lines(output))
     texts = [*list_word_texts(tree, reader), *(item.number for item in body.dropped if item.number), *itertools.chain.from_iterable(copies.values())]
     rewrites = rewrite_split_lines(texts, dict(_iter_split_lines(body, output.rows))) if len(output.written) > 1 else {}

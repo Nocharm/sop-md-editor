@@ -18,5 +18,6 @@ paths:
 - `compare.py`
   - 블록 비교(설계 §6.1): 표지로 짝짓고 새 글 차례 + 지운 블록은 옛 글의 앞 짝 블록 뒤, 짝 차례는 가장 긴 증가 부분열 밖이면 moved, 원문이 다르면 changed + 낱말 비교(줄로 먼저 짝지어 바뀐 줄 안에서만 — 긴 표에서 제곱으로 느려지지 않게, 줄 수 곱 `LINE_DIFF_LIMIT` · 낱말 수 곱 `WORD_DIFF_LIMIT`을 넘는 덩이는 지움 하나 · 더함 하나).
   - 블록마다 원문 줄(표지 뺀)과 미리보기 HTML(목록 · 인용 · 상자 안이면 그 블록으로 가는 감싸개만 남겨), 문서 머리는 가짜 블록 `front-matter`(그 HTML은 공개 `render_front_matter_html`, 블록마다는 `render_blocks_html`이 나무를 한 번만 만들어 — 짝 보기가 쓴다, `only`면 그 표지만).
+  - **번호만 밀린 것은 바뀜이 아니다** — 센 번호는 견주는 글에 없고(그 판의 규칙으로 센 값을 미리보기에만 그린다 — `CompareText.steps`), 목록 표시의 수와 들여쓰기도 접어 견준다(`_fold_list_heads`).
   - `load_compare_text`: `rev-<id>`(판의 지금 원문) · `snap-<id>`(저장 기록, 다른 언어 원문의 기록이면 404, 32비트 밖 id도 404 — 패턴은 10자리까지). API `GET /api/compare`는 같은 문서끼리만(422 `compare_other_document`), 해석 · 비교는 스레드에서.
   - **흐름도 짝**: 원문이 다른 짝이 둘 다 그릴 수 있는 흐름도면 `diff_flowchart`로 두 그림에 `md-flow-added` · `-removed` · `-changed`를 달아(`render_svg(drawing, FlowMarks)`를 나무 노드의 `svg`에 갈아 끼워 같은 `render_html`로 — 표시가 없으면 미리보기와 같은 글) `old_html` · `new_html`로, 그림마다 바뀐 것을 말로 `old_marks` · `new_marks`(`FlowNote` — 스크린 리더용). 표시할 것이 없는데 그림이 다르면(자리 · 방향만) `layout_only`. 한쪽만 그릴 수 있거나 둘 다 못 그리면 글 비교만(`layout_only` false · marks null).

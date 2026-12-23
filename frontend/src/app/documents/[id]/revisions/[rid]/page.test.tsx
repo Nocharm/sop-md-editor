@@ -70,7 +70,7 @@ const QUIET_REVIEW = { ...makeQuietReview(7), ...makeQuietReview(7, "en") }; // 
 const BACKGROUND_READS: ReadonlySet<string> = new Set([PREVIEW, ...Object.keys(QUIET_REVIEW)]); // 편집 화면이 스스로 읽는 것
 
 function stubPage(routes: Parameters<typeof stubApi>[0]) {
-  return stubApi({ [SOURCE_KO]: () => json(200, SOURCE), [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }), ...QUIET_REVIEW, ...routes });
+  return stubApi({ [SOURCE_KO]: () => json(200, SOURCE), [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }), ...QUIET_REVIEW, ...routes });
 }
 
 beforeEach(() => {
@@ -1057,7 +1057,7 @@ describe("RevisionEditorPage — a draft from Word (D66)", () => {
     ];
     stubPage({
       [REVISION]: () => json(200, { ...makeRevision(["ko", "en"], []), imported: { ...IMPORTED, must_count: 2 } }),
-      [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [{ id: "b-aaaa", kind: "paragraph", line_start: 0, line_end: 1 }, { id: "b-bbbb", kind: "paragraph", line_start: 2, line_end: 3 }] }),
+      [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [{ id: "b-aaaa", kind: "paragraph", line_start: 0, line_end: 1 }, { id: "b-bbbb", kind: "paragraph", line_start: 2, line_end: 3 }] }),
       "GET /api/revisions/7/sources/en": () => json(200, { ...SOURCE, lang: "en" }),
       "GET /api/imports/41": () => json(200, { report }),
     });

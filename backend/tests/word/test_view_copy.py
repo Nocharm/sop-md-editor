@@ -4,7 +4,7 @@ import json
 import re
 import time
 import zipfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from io import BytesIO
 from typing import Any
 from xml.etree.ElementTree import Element
@@ -12,7 +12,6 @@ from xml.etree.ElementTree import Element
 import pytest
 
 from app.dialect import build_doc_tree, parse_document
-from app.dialect.positions import read_visible_text
 from app.word import ooxml as x
 from app.word.package import parse_xml
 from app.word.reader import read_word
@@ -20,7 +19,7 @@ from app.word.text import iter_paragraphs
 from app.word.types import WordLimits, WordRejected
 from app.word.view_copy import ALTERED_STYLE, BOX_STYLE, HOST_STYLE, IMAGE_TYPES, NO_IMAGE, NOTE_STYLE, SHAPE_STYLE, build_view_copy
 from tests.word import docx_factory as f
-from tests.word.converting import convert
+from tests.word.converting import read_word_numbers
 from tests.word.helpers import rewrite_zip
 from tests.word.random_docs import build_random_doc
 from tests.word.shapes import CLAUSE, EMF, MEDIA, PAREN, STYLES, build_shapes, cell, flow_shapes, hidden_cell, hidden_row, lists, order_nums, para, row, shape, sup, table
@@ -188,8 +187,8 @@ def test_the_check_above_sees_what_was_lost(monkeypatch: pytest.MonkeyPatch) -> 
 NUMBER_RE = re.compile(r"\d+(?:\.\d+)*")
 
 
-def iter_numbers(source: str) -> Iterator[tuple[str, str]]:
-    """원문이 적은 번호 — (표지, 번호): 번호 제목의 앞머리와 번호 목록의 차례."""
+def iter_numbers(source: str, numbers: Mapping[str, str]) -> Iterator[tuple[str, str]]:
+    """읽은 번호 — (표지, 번호): 원문에 적지 않은 조항 번호(numbers)와 번호 목록의 차례."""
 
     def walk(blocks: Sequence[dict[str, Any]], marker: str) -> Iterator[tuple[str, str]]:
         for index, block in enumerate(blocks):
@@ -198,23 +197,24 @@ def iter_numbers(source: str) -> Iterator[tuple[str, str]]:
                     yield from walk(item["blocks"], str(block["start"] + offset) if block["ordered"] else "")
             elif "blocks" in block:
                 yield from walk(block["blocks"], "")
-            elif block["t"] == "heading" and (found := NUMBER_RE.match(read_visible_text(block))):
-                yield block["id"], found.group()
+            elif block.get("id") in numbers:
+                yield block["id"], numbers[block["id"]]
             elif index == 0 and marker and "id" in block:
                 yield block["id"], marker
 
-    yield from walk(build_doc_tree(parse_document(source))["blocks"], "")
+    yield from walk(build_doc_tree(parse_document(source), steps="clause")["blocks"], "")
 
 
 def test_the_numbers_are_the_ones_the_source_was_given() -> None:
-    """원문의 제목 · 목록 번호와 사본의 번호 — 한쪽을 다시 세면 여기서 어긋난다."""
+    """읽은 조항 · 목록 번호와 사본의 번호 — 한쪽을 다시 세면 여기서 어긋난다."""
     compared = 0
     for name, data in [*build_shapes().items(), *((str(seed), build_random_doc(seed).data) for seed in range(100))]:
         drawn = {number: read_drawn(paragraph) for number, paragraph in list_marked(build_view_copy(data))}
         counted = {paragraph.index for paragraph in iter_paragraphs(read_word(data).body) if paragraph.number is not None and paragraph.number.fmt == "decimal" and paragraph.number.label}
-        for source in convert(data).sources:
+        draft, numbers = read_word_numbers(data)
+        for source in draft.sources:
             marks = dict(source.marks)
-            for block_id, number in iter_numbers(source.text):
+            for block_id, number in iter_numbers(source.text, numbers[source.lang]):
                 if marks[block_id] in counted:
                     shown = NUMBER_RE.search(drawn[marks[block_id]])
                     assert shown is not None and shown.group() == number, (name, block_id, number)

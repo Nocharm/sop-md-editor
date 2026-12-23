@@ -123,8 +123,9 @@ def test_the_hash_is_of_the_words(client: TestClient, change: tuple[str, str]) -
 
 
 def test_the_hash_does_not_follow_the_clause_number(client: TestClient) -> None:
-    body = "## %s 안전 {#b-h001}\n\n%s 일곱 마디 {#b-p001}\n\n%s 원료 {#b-p002}\n"
-    first, second = (make_revision(client, body % numbers) for numbers in (("1.1", "1.1.1.1.1.1.1", "5.1"), ("2.3", "2.3.1.1.1.1.4", "5.2")))
+    body = "## 안전 {#b-h001}\n\n1. 단계 {#b-p001}\n\n5.1 원료 {#b-p002}\n"
+    moved = "# 앞 장\n\n## 1.1 안전 {#b-h001}\n\n4. 단계 {#b-p001}\n\n5.2 원료 {#b-p002}\n"  # one chapter more above, a number still typed, another list marker
+    first, second = make_revision(client, body), make_revision(client, moved)
 
     ours, theirs = (read_hashes(client, ids, "b-h001", "b-p001", "b-p002", lang="ko") for ids in (first, second))
 

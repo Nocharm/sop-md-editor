@@ -26,13 +26,13 @@ from tests.pdf import (
 )
 from tests.synthetic import build_long_source
 
-ALL_BLOCKS = FRONT + """# 1 목적
+ALL_BLOCKS = FRONT + """# 목적
 
 **굵게** *기울임* ~~지움~~ `코드 글` [링크 글](https://example.com) [나쁜 링크](javascript:x) 끝에 공백 둘  
 다음 줄
 이어진 줄
 
-## 1.1 범위
+## 범위
 
 - 점 하나
 - 점 둘
@@ -110,7 +110,7 @@ def _read_font_of_line(data: bytes, text: str) -> set[str]:
 
 
 def test_pdf_prints_a_sentence_title_at_normal_weight() -> None:
-    source = FRONT + "# 1 Purpose\n\n## 1.1 Heading without a stop\n\n## 1.2 Weigh the sample carefully.\n"
+    source = FRONT + "# Purpose\n\n## Heading without a stop\n\n## Weigh the sample carefully.\n"
 
     data = build_pdf([tree_of(source)], kind="SOP", draft=False, files={})
 
@@ -278,7 +278,7 @@ def test_pdf_long_document() -> None:
     source = build_long_source(200_000)
     started = time.perf_counter()
 
-    data = build_pdf([build_doc_tree(parse_document(source))], kind="SOP", draft=True, files={})
+    data = build_pdf([build_doc_tree(parse_document(source), steps="clause")], kind="SOP", draft=True, files={})
 
     assert time.perf_counter() - started < 10.0
     assert count_pages(data) > 50

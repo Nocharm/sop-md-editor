@@ -19,7 +19,6 @@ export interface PreviewStatus {
 /** 서버에 보낸 글 하나와 그 뒤의 고침 — 서버가 그 글 기준으로 준 위치를 지금 글로 옮긴다 */
 export interface EditTracker {
   readonly source: string; // 따라가기를 시작한 때의 글 — 이것을 서버에 보낸다
-  mapEdits: (edits: readonly TextEdit[]) => ChangeSpec[];
   mapRange: (from: number, to: number) => { from: number; to: number } | null; // 범위 안쪽을 고쳤으면 null, 양 끝에 붙은 글(표 위 표지 줄 등)은 범위 밖
   findLinePos: (line: number) => number;
   stop: () => void;
@@ -162,7 +161,6 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
       const text = trackNow();
       return {
         source: text.doc.toString(),
-        mapEdits: (edits) => mapTrackedEdits(text, edits),
         mapRange: (from, to) => mapTrackedRange(text, from, to),
         findLinePos: (line) => findTrackedLinePos(text, line),
         stop: () => tracked.delete(text),

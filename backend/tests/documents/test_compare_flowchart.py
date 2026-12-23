@@ -7,9 +7,10 @@ from app.dialect.flowchart.draw import draw_flowchart
 from app.dialect.flowchart.mermaid import read_flowchart
 from app.dialect.flowchart.svg import FlowMarks, render_svg
 from app.dialect.flowchart.view import read_flowchart_block
-from app.documents.router import _build_block_diff_outs as build_block_diff_outs
-from app.documents.compare import BlockDiff, compare_documents
+from app.documents.compare import BlockDiff, CompareText, compare_documents
+from app.documents.models import Revision
 from app.documents.router import _build_block_diff_outs
+from app.documents.schemas import BlockDiffOut
 from tests.documents import as_user, get_source, list_snapshots, post_doc, save_and_read
 
 BASE = 'flowchart TD\n    a(["시작"])\n    b["칭량한다"]\n    c{"적합한가"}\n    d(["끝"])\n    a --> b\n    b --> c\n    c -->|"예"| d'
@@ -20,8 +21,14 @@ def build_source(chart: str) -> str:
 
 
 def compare_charts(old: str, new: str) -> BlockDiff:
-    diffs = compare_documents(parse_document(build_source(old)), parse_document(build_source(new)), icons={})
+    diffs = compare_documents(parse_document(build_source(old)), parse_document(build_source(new)), icons={}, old_steps="clause", new_steps="clause")
     return next(diff for diff in diffs if diff.block_id == "b-f001")
+
+
+def read_out(old: str, new: str) -> BlockDiffOut:
+    """원문 둘에서 그 흐름도의 응답 꼴 — 글과 번호 세는 법만 본다."""
+    sides = (CompareText(Revision(), None, source, "clause") for source in (old, new))
+    return next(block for block in _build_block_diff_outs(*sides, {}) if block.block_id == "b-f001")
 
 
 def read_classes(html: str | None) -> list[str]:
@@ -152,15 +159,15 @@ def test_a_flowchart_inside_a_list_item_is_marked_too() -> None:
         body = "\n".join(f"  {line}" for line in f"```mermaid\n{chart}\n```".split("\n"))
         return f"- 항목 {{#b-i001}}\n\n  {{#b-f001}}\n{body}\n"
 
-    diffs = compare_documents(parse_document(wrap(BASE)), parse_document(wrap(BASE.replace("칭량한다", "정확히 칭량한다"))), icons={})
+    diffs = compare_documents(parse_document(wrap(BASE)), parse_document(wrap(BASE.replace("칭량한다", "정확히 칭량한다"))), icons={}, old_steps="clause", new_steps="clause")
 
     flow = next(diff for diff in diffs if diff.block_id == "b-f001")
     assert "md-flow-changed" in (flow.new_html or "") and "<li" in (flow.new_html or "")
 
 
 def test_the_compare_api_shapes_marks_and_layout_only() -> None:
-    marked = next(block for block in _build_block_diff_outs(build_source(BASE), build_source(BASE.replace("칭량한다", "정확히 칭량한다")), {}) if block.block_id == "b-f001")
-    placed = next(block for block in _build_block_diff_outs(build_source(BASE), build_source(BASE.replace("flowchart TD", "flowchart LR")), {}) if block.block_id == "b-f001")
+    marked = read_out(build_source(BASE), build_source(BASE.replace("칭량한다", "정확히 칭량한다")))
+    placed = read_out(build_source(BASE), build_source(BASE.replace("flowchart TD", "flowchart LR")))
 
     assert marked.model_dump()["new_marks"] == [{"kind": "changed", "part": "box", "text": "정확히 칭량한다", "box_kind": "process"}]
     assert (marked.layout_only, placed.layout_only, placed.old_marks) == (False, True, None)
@@ -229,7 +236,7 @@ def test_the_notes_stay_short_for_a_big_flowchart() -> None:
         arrows = "\n".join(f'    a -->|"{label}{n}"| b' for n in range(120))
         return f'{{#b-f001}}\n```mermaid\nflowchart TD\n    a["{long_a}"]\n    b["{long_b}"]\n{arrows}\n```\n'
 
-    [diff] = [out for out in build_block_diff_outs(chart("x"), chart("y"), {}) if out.block_id == "b-f001"]
+    diff = read_out(chart("x"), chart("y"))
 
     notes = [*(diff.old_marks or []), *(diff.new_marks or [])]
     assert len(notes) == 240  # 옛 120 지움 + 새 120 더함

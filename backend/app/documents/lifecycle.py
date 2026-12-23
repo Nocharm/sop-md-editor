@@ -296,7 +296,7 @@ def _check_pair_sides(checked: Sequence[_CheckedSource]) -> dict[str, list[Issue
 
 def _check_source(text: str, ctx: SourceContext) -> tuple[ParsedDocument, DocTree, list[Issue]]:
     parsed = parse_document(text)
-    tree = build_doc_tree(parsed)
+    tree = build_doc_tree(parsed, steps=ctx.rules.numbering_steps)
     issues = collect_checks(parsed, tree, lang=ctx.lang, kind=ctx.kind, rules=ctx.rules, icons=ctx.icons, asset_ids=ctx.asset_ids)
     return parsed, tree, issues
 

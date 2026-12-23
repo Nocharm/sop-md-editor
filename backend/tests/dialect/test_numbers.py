@@ -1,8 +1,12 @@
 """Clause numbers (S9 · S10) — headings and step lists are counted from where they stand; nothing the author typed decides a number."""
 
+import random
+import re
 import time
 
-from app.dialect import parse_document
+import pytest
+
+from app.dialect import build_doc_tree, parse_document, render_html
 from app.dialect.numbers import StepNumbers, number_clauses
 
 
@@ -68,6 +72,56 @@ def test_each_number_knows_its_line_depth_and_block() -> None:
         (11, "1.5", 2, None),
         (12, "1.6", 2, "b-0006"),
     ]
+
+
+def test_the_tree_carries_the_same_numbers_and_the_depth_of_the_section() -> None:
+    source = "앞 글\n\n# A\n\n## B\n\n글\n\n1. a\n   1. b\n\n- 1. x\n\n---\n\n> # 인용\n"
+
+    blocks = build_doc_tree(parse_document(source), steps="clause")["blocks"]
+
+    assert [(block["t"], block["depth"], block.get("number"), block.get("steps")) for block in blocks] == [
+        ("para", 0, None, None), ("heading", 1, "1", None), ("heading", 2, "1.1", None), ("para", 2, None, None), ("list", 2, None, True), ("list", 2, None, None), ("hr", 2, None, None),
+        ("quote", 2, None, None),
+    ]  # fmt: skip
+    steps, bullets, quote = blocks[4], blocks[5], blocks[7]
+    assert (steps["items"][0]["number"], steps["items"][0]["blocks"][1]["items"][0]["number"]) == ("1.1.1", "1.1.1.1")
+    assert "number" not in bullets["items"][0]["blocks"][0]["items"][0] and "number" not in quote["blocks"][0]
+    assert not any("depth" in block for block in (*steps["items"][0]["blocks"], *quote["blocks"]))
+
+
+def test_the_same_numbers_with_the_list_and_without() -> None:
+    source = "# A\n\n1. a\n2. b\n"
+    clause, plain = (build_doc_tree(parse_document(source), steps=steps) for steps in ("clause", "plain"))
+
+    assert clause["blocks"][1]["steps"] is True and "steps" not in plain["blocks"][1]
+    assert plain["blocks"][0]["number"] == "1" and "number" not in plain["blocks"][1]["items"][0]
+
+
+def test_a_tree_without_numbers_cannot_be_drawn() -> None:
+    tree = build_doc_tree(parse_document("# A\n"), steps=None)
+
+    assert "number" not in tree["blocks"][0]
+    with pytest.raises(ValueError, match="without clause numbers"):
+        render_html(tree, icons={})
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_every_counted_number_is_drawn_once_and_in_order(seed: int) -> None:
+    rng = random.Random(seed)
+    lines: list[str] = []
+    for index in range(120):
+        kind = rng.choice(["heading", "step", "step", "nested", "text", "bullet", "box"])
+        lines += {
+            "heading": [f"{'#' * rng.randint(1, 6)} 제목 {index}", ""], "step": [f"{rng.randint(0, 99)}. 단계 {index}"], "nested": [f"1. 겉 {index}", f"   1. 속 {index}"],
+            "text": ["", f"글 {index}", ""], "bullet": ["", f"- 점 {index}", f"  1. 점 속 {index}", ""], "box": ["", "::: note", f"1. 상자 속 {index}", ":::", ""],
+        }[kind]  # fmt: skip
+    parsed = parse_document("\n".join(lines))
+
+    labels = [number.label for number in number_clauses(parsed)]
+    drawn = re.findall(r'<span class="md-number">([^<]+)</span>', render_html(build_doc_tree(parsed, steps="clause"), icons={}))
+
+    assert drawn == labels and len(set(labels)) == len(labels)
+    assert sorted(labels, key=lambda label: [int(part) for part in label.split(".")]) == labels
 
 
 def test_counting_a_long_document_is_linear() -> None:

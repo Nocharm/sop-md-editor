@@ -48,6 +48,26 @@ describe("preview.css stays greyscale", () => {
   });
 });
 
+describe("numbers and indentation", () => {
+  const readRule = (selector: string) => previewCss.match(new RegExp(`(?:^|\\})\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+
+  it("has a step of indentation for every depth the server writes", () => {
+    for (const depth of [3, 4, 5, 6]) expect(readRule(`.md-doc > [data-depth="${depth}"]`)).toContain(`--doc-depth: ${depth - 1};`);
+    expect(readRule('.md-doc > :is([data-depth="1"], [data-depth="2"])')).toContain("--doc-depth: 1;");
+    expect(readRule(".md-doc > .md-clause[data-depth]")).toContain("(var(--doc-depth) - 1)"); // 제목은 제 내용보다 한 걸음 앞
+  });
+
+  it("keeps the rules of the depth after every margin they have to beat", () => {
+    const depth = previewCss.indexOf(".md-doc > [data-depth] {");
+    expect(depth).toBeGreaterThan(previewCss.lastIndexOf("margin: "));
+  });
+
+  it("lays number and text in two columns, so a wrapped line starts under the text", () => {
+    for (const selector of [".md-doc .md-clause", ".md-doc .md-steps", ".md-doc .md-steps > li"]) expect(readRule(selector)).toContain("grid-template-columns: max-content minmax(0, 1fr);");
+    expect(readRule(".md-doc .md-step")).toContain("display: contents;");
+  });
+});
+
 describe("the mark of an unconfirmed AI draft", () => {
   const DRAFT_TAGS = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "table", "figure", "pre"]; // backend app/dialect/html.py가 data-ai-draft를 다는 요소
 

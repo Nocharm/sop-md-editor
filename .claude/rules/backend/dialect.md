@@ -16,10 +16,11 @@ paths:
 - `compose_edits`(고침 두 벌 → 처음 글 기준 한 벌)
 - 표지 정규식은 글자 그대로의 선택 묶음이라 선형 — `test_linear_time.py`
 - `ensure_block_ids` · `apply_edits` · `set_front_matter_value`(머리 한 칸 바꾸기 · 더하기, 못 읽는 머리는 그대로) · `build_doc_tree`(D6 JSON 나무 — 흐름도 노드는 `{t, line, id, v, svg, w, h, boxes, arrows}`: `v`는 원문 그대로(못 그릴 때 보이는 글), `svg` · `w` · `h`는 그린 것(못 읽었거나 한도를 넘으면 null), `boxes` `{id, kind, text, line}` · `arrows` `{source, target, text, line}`의 line은 원문 줄 · 나무를 읽는 `iter_flowchart_nodes`는 목록 · 인용 · 상자 안까지)
-- **번호 세기는 `numbers.py` `number_clauses` 한 곳**(S9 · S10). 제목은 맨 위의 것만 세고 번호 목록이 그 번호를 잇는다. 규칙 묶음의 `numbering.steps`가 `plain`이면 목록은 1, 2, 3이다.
+- **번호 세기는 `numbers.py` `number_clauses` 한 곳**(S9 · S10 — 원문에는 번호가 없다. 미리보기 · PDF · 검사 · 짝 보기 · 판 비교 · Word 들여오기가 모두 여기서 센 값을 쓴다). 제목은 맨 위의 것만 세고 번호 목록이 그 번호를 잇는다. 규칙 묶음의 `numbering.steps`가 `plain`이면 목록은 1, 2, 3이라, `build_doc_tree(parsed, *, steps)`는 그 값을 꼭 받는다 — 판의 것은 `templates.service.load_rules(…).numbering_steps`. 글과 모양만 읽는 곳은 `steps=None`(번호 없는 나무 — `render_html`이 거절한다).
+- **번호는 표지가 붙은 요소 밖에 그린다**(`md-clause` · `md-steps`의 `md-number`) — 의견의 닻이 `[data-block-id]` 안의 글자를 센다. 나무의 `depth`(HTML `data-depth`)는 맨 위 블록에만 있는 절의 깊이로, 화면과 PDF가 이것으로 들여쓴다.
 - `render_html`(그린 흐름도는 `<figure class="md-flow-figure" data-line data-block-id>` + 서버 SVG, 못 그린 것은 `<pre class="md-flowchart">`, 아이콘은 `IconView.asset_id`가 있으면 `data-asset-id`도 — 들여오기 미리보기에서 아직 사전에 없는 그림)
 - `check_dialect`(흐름도 이슈는 읽을 때 이미 나 있다) · 표 `split_table_row` · `read_table_grid` · `format_table`(`max_pad`면 열 맞춤을 그 칸까지만 — Word에서 들여온 긴 칸) · `validate_grid`
-- `is_headless`(머리 줄이 모두 빈 표 — 나무 · 미리보기 · PDF · 블록 글 `_trace_table`이 그 줄을 같이 빼고 `header_rows: 0`, 원문에는 빈 머리 줄이 남는다 — 이 판정을 바꾸면 넷을 함께) · 나무 제목의 `sentence`(번호 있는 문장 제목, 미리보기 `md-sentence` · `lib.typ` 보통 굵기) · UTF-16 `offsets`(글 하나에서 많은 자리를 바꾸면 `Utf16Index`)
+- `is_headless`(머리 줄이 모두 빈 표 — 나무 · 미리보기 · PDF · 블록 글 `_trace_table`이 그 줄을 같이 빼고 `header_rows: 0`, 원문에는 빈 머리 줄이 남는다 — 이 판정을 바꾸면 넷을 함께) · 나무 제목의 `sentence`(문장으로 쓴 제목, 미리보기 `md-sentence` · `lib.typ` 보통 굵기) · 문단의 `table_title`(바로 아래 표의 제목 — PDF가 표와 함께 놓는다) · UTF-16 `offsets`(글 하나에서 많은 자리를 바꾸면 `Utf16Index`)
 - `positions.py`(화면 글 `read_visible_text`(그린 흐름도는 상자 · 화살표 글)와 그 글 조각마다 온 원문 자리 `trace_block` — 토큰 차례로 인라인 원문을 다시 걷고, 링크 · 코드 · 이스케이프가 끝나는 곳은 파서의 그 규칙에 묻는다. 하나라도 어긋나면 None이라 그 블록은 제안을 못 받는다 — 인라인 문법을 더하면 여기도).
 - 검사 코드는 `Issue("<code>", …)` 첫 인자 글자 그대로.
 

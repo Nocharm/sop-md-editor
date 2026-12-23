@@ -29,7 +29,7 @@ def write(blocks: list[tuple[str, str]], head: str = HEAD) -> str:
 
 
 def inherit(new: dict[str, str], old: dict[str, str], **files: dict[str, str]):  # noqa: ANN202
-    sides = {name: {lang: build_pair_side(lang, text) for lang, text in texts.items()} for name, texts in (("new", new), ("old", old))}
+    sides = {name: {lang: build_pair_side(lang, text, steps="clause") for lang, text in texts.items()} for name, texts in (("new", new), ("old", old))}
     found = inherit_ids(sides["new"], sides["old"], new_files=files.get("new_files", {}), old_files=files.get("old_files", {}), make_id=make_id)
     return found, {lang: rename_blocks(side.parsed, lang, found) for lang, side in sides["new"].items()}
 
@@ -40,7 +40,7 @@ def list_ids(text: str) -> list[str | None]:
 
 def find_missing(ko: str, en: str) -> list[tuple[str, str | None]]:
     """짝 검사가 "번역 없음"으로 막는 블록 — (언어, 표지)."""
-    sides = [build_pair_side("ko", ko), build_pair_side("en", en)]
+    sides = [build_pair_side("ko", ko, steps="clause"), build_pair_side("en", en, steps="clause")]
     return [(mine.lang, issue.block_id) for mine, other in (sides, sides[::-1]) for issue in check_pairs(mine, other) if issue.code == "pair_missing"]
 
 
@@ -289,8 +289,8 @@ def test_random_reimports_leave_every_unchanged_pair_as_it_was(seed: int, is_mov
 
     found, renamed = inherit(new, old)
 
-    before = {lang: build_pair_side(lang, text) for lang, text in old.items()}
-    after = {lang: build_pair_side(lang, text) for lang, text in renamed.items()}
+    before = {lang: build_pair_side(lang, text, steps="clause") for lang, text in old.items()}
+    after = {lang: build_pair_side(lang, text, steps="clause") for lang, text in renamed.items()}
     old_pairs = Counter((before["ko"].blocks[block_id].plain, before["en"].blocks[block_id].plain) for block_id in before["ko"].blocks)
     for texts in {survivor.texts for survivor in survivors}:
         named = [(found.get_name("ko", survivor.ko_id), found.get_name("en", survivor.en_id), survivor.old_id) for survivor in survivors if survivor.texts == texts]
@@ -315,9 +315,9 @@ def test_without_a_moved_section_no_copy_of_a_repeated_pair_loses_its_marker(see
 
     found, renamed = inherit(new, old)
 
-    after = build_pair_side("ko", renamed["ko"]).blocks
-    before = {lang: build_pair_side(lang, text).blocks for lang, text in old.items()}
-    english = build_pair_side("en", renamed["en"]).blocks
+    after = build_pair_side("ko", renamed["ko"], steps="clause").blocks
+    before = {lang: build_pair_side(lang, text, steps="clause").blocks for lang, text in old.items()}
+    english = build_pair_side("en", renamed["en"], steps="clause").blocks
     for texts, needed in Counter(survivor.texts for survivor in survivors).items():
         holders = [block_id for block_id, block in after.items() if block_id in before["ko"] and block_id in english and (block.plain, english[block_id].plain) == texts]
         assert sum((before["ko"][block_id].plain, before["en"][block_id].plain) == texts for block_id in holders) >= needed
@@ -326,7 +326,7 @@ def test_without_a_moved_section_no_copy_of_a_repeated_pair_loses_its_marker(see
 def test_a_document_of_the_same_sentence_ten_thousand_times_ends_quickly() -> None:
     old = write([("확인한다.", f"b-o{index:05d}") for index in range(10_000)])
     new = write([("확인한다.", f"b-n{index:05d}") for index in range(10_000) if index % 7])
-    sides: dict[str, dict[str, PairSide]] = {"new": {"ko": build_pair_side("ko", new)}, "old": {"ko": build_pair_side("ko", old)}}
+    sides: dict[str, dict[str, PairSide]] = {"new": {"ko": build_pair_side("ko", new, steps="clause")}, "old": {"ko": build_pair_side("ko", old, steps="clause")}}
 
     started = time.perf_counter()
     found = inherit_ids(sides["new"], sides["old"], new_files={}, old_files={}, make_id=make_id)

@@ -26,7 +26,6 @@
 - Task 3: minor (deferred): two different _read_plain helpers (html.py:173 nodes, tree.py:164 tokens)
 - Task 3: minor (deferred): {#b-…} typed inside a table cell renders as text, no check flags it
 - Task 3: minor (deferred): constants without unit/effect comments (CELL_OPENS, SPAN_TAGS, SPANS, FLOWCHART_LANG, MERGE_UP)
-- Task 4: minor (deferred): heading level vs written depth mismatch — check counts written depth, renumber uses level (e.g. "# 1 A / ## 1 X": check says duplicate 1, fix writes 1.1)
 - Task 4: minor (deferred): section check counts # headings inside quotes/lists, numbering skips them — two "document headings" collections
 - Task 4: minor (deferred): create_rule_set_version race on (kind, version) unique -> IntegrityError 500 (admin only, single worker)
 - Task 4: minor (deferred): service mixes raise_rule (get_rule_set) and RuleError (create) styles; get_rule_set untested
@@ -67,7 +66,6 @@
 
 - Ruling: 그림 검사 메모리는 자식 프로세스 + RLIMIT_AS 대신 머리 크기(화소 한도)로 막았다 — 이 맥에서 RLIMIT_AS를 시험할 수 없고 머리 판정은 결정적이다. SVG 안 GIF · WebP 같은 그림은 크기를 읽지 않고 거절한다 — cost if wrong: 그런 SVG를 쓰던 사람은 안의 그림을 PNG · JPEG로 바꿔야 한다
 - Ruling: SVG는 defusedxml 없이 표준 ElementTree로 읽는다 — 파서 앞에서 UTF-8 · NUL 없음 · DTD 없음을 확인하니 엔티티 폭탄 · 외부 엔티티가 오지 않고, 새 의존성이 필요 없다 — cost if wrong: 이 검사를 빼면 엔티티 폭탄이 열린다(시험 test_image_size_limit_never_hands_a_dtd_to_the_xml_parser가 지킨다)
-- minor (deferred): 번호 다시 매기기 답이 오는 사이 원문이 읽기 전용이 되면 applyEdits가 false — 고침이 알림 없이 사라지거나 stale 알림이 꺼진 단추를 가리킨다(읽기 전용 띠는 뜬다)
 - minor (deferred): sniff_image는 이벤트 루프에서 돈다 — 10 MiB SVG면 루프가 0.3~0.7초 선다(전부터, 크기 훑기는 스레드로 옮겼다)
 
 ## 2단계(두 언어)에서 미룬 것 (2026-12-22)

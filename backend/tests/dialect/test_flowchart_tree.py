@@ -2,7 +2,7 @@
 and the places that read the tree (pairs, compare)."""
 
 from app.dialect import build_doc_tree, check_dialect, parse_document, render_html
-from app.documents.compare import compare_documents, render_block_html
+from app.documents.compare import compare_documents, render_blocks_html
 from tests.pairs import check_bodies
 
 CHART = '```mermaid\nflowchart TD\n    n1(["시작"])\n    n2["온도 25℃ 확인"]\n    n1 -->|"예"| n2\n```\n'
@@ -10,7 +10,7 @@ BAD = '```mermaid\nflowchart TD\n    n1["가"]\n    subgraph s\n    end\n```\n' 
 
 
 def make_tree(source: str) -> dict:
-    return build_doc_tree(parse_document(source))
+    return build_doc_tree(parse_document(source), steps="clause")
 
 
 def test_node_carries_the_drawing_the_boxes_and_the_arrows_with_source_lines() -> None:
@@ -53,9 +53,9 @@ def test_drawn_flowchart_is_a_figure_in_the_preview_and_an_unreadable_one_stays_
 
     html = render_html(tree, icons={})
 
-    assert html.count('<figure class="md-flow-figure" data-line="1" data-block-id="b-fc01"><svg class="md-flow"') == 1
+    assert html.count('<figure class="md-flow-figure" data-depth="0" data-line="1" data-block-id="b-fc01"><svg class="md-flow"') == 1
     assert tree["blocks"][0]["svg"] in html and "</svg></figure>" in html
-    assert '<pre class="md-flowchart" data-line="8">' in html  # 못 읽은 것은 원문 글 그대로
+    assert '<pre class="md-flowchart" data-depth="0" data-line="8">' in html  # 못 읽은 것은 원문 글 그대로
 
 
 def test_pair_check_reads_the_flowchart_of_the_node() -> None:
@@ -73,12 +73,13 @@ def test_compare_shows_the_drawn_figure_and_words_of_the_source() -> None:
     old = parse_document("{#b-fc01}\n" + CHART)
     new = parse_document("{#b-fc01}\n" + CHART.replace("확인", "점검"))
 
-    diff = next(d for d in compare_documents(old, new, icons={}) if d.block_id == "b-fc01")
+    diff = next(d for d in compare_documents(old, new, icons={}, old_steps="clause", new_steps="clause") if d.block_id == "b-fc01")
 
     assert diff.status == "changed" and any(kind == "add" and "점검" in text for kind, text in diff.words or [])
     assert diff.new_html.startswith('<figure class="md-flow-figure"') and "점검" in diff.new_html
     assert 'md-flow-box md-flow-changed" data-box-id="n2"' in diff.new_html  # 바뀐 상자는 판 비교가 표시한다(F7)
-    assert render_block_html(new, "b-fc01", icons={}) == diff.new_html.replace(" md-flow-changed", "")  # 표시를 빼면 미리보기와 같은 그림
+    drawn = render_blocks_html(new, build_doc_tree(new, steps="clause"), icons={})["b-fc01"]
+    assert drawn == diff.new_html.replace(" md-flow-changed", "")  # 표시를 빼면 미리보기와 같은 그림
 
 
 def test_flowchart_inside_a_list_item_is_drawn_from_the_stripped_text() -> None:

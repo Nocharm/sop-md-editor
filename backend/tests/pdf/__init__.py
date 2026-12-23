@@ -14,13 +14,14 @@ from app.pdf.service import store_revision_pdf
 from app.settings import settings
 
 MM_PER_POINT = 25.4 / 72
+PAGE_MARGIN_MM = 20  # sop.typ · wi.typ의 왼쪽 여백
 # 문서 머리 — 제목은 본문 글("원료 칭량")과 다르게 두어 본문이 찍혔는지 따로 본다
 FRONT = '---\ndoc_no: "SOP-QA-001"\ntitle: "칭량 SOP"\ntype: SOP\nlang: ko\nrev: "4"\n---\n\n'
 FRONT_EN = '---\ndoc_no: "SOP-QA-001"\ntitle: "Weighing SOP"\ntype: SOP\nlang: en\nrev: "4"\n---\n\n'  # 같은 판의 영어 세트 머리
 
 
 def tree_of(source: str) -> DocTree:
-    return build_doc_tree(parse_document(source))
+    return build_doc_tree(parse_document(source), steps="clause")
 
 
 def read_pdf_text(data: bytes) -> str:
@@ -43,6 +44,29 @@ def read_text_sizes(data: bytes, text: str) -> list[float]:
 
         page.extract_text(visitor_text=visit)
     return found
+
+
+def read_line_starts(data: bytes) -> list[tuple[str, float]]:
+    """글줄 조각마다 (글, 왼쪽 여백에서 떨어진 mm) — 쪽 차례. 번호와 글은 따로 놓여 조각도 따로다."""
+    found: list[tuple[str, float]] = []
+    for page in PdfReader(io.BytesIO(data)).pages:
+
+        def visit(piece: str, cm: list[float], tm: list[float], _font: object, _size: float) -> None:
+            if piece.strip():
+                x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+                found.append((piece.strip(), round(x * MM_PER_POINT - PAGE_MARGIN_MM, 1)))
+
+        page.extract_text(visitor_text=visit)
+    return found
+
+
+def read_bookmarks(data: bytes) -> list[str]:
+    """PDF 책갈피의 이름 — 겹까지 펴서 차례로."""
+
+    def walk(items: list[object]) -> list[str]:
+        return [name for item in items for name in (walk(item) if isinstance(item, list) else [str(item.title)])]  # type: ignore[attr-defined]
+
+    return walk(PdfReader(io.BytesIO(data)).outline)
 
 
 def read_image_widths(data: bytes) -> list[float]:

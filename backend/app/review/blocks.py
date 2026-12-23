@@ -254,7 +254,7 @@ class ReviewSource:
     @cached_property
     def outline(self) -> list[OutlineEntry]:
         """문서의 짜임 — 겹(목록 · 항목 · 인용 · 상자)과 블록을 차례대로. 블록 항목은 (종류, 표지, 모양, 글)이다."""
-        return list(_read_outline(build_doc_tree(self.parsed)["blocks"]))
+        return list(_read_outline(build_doc_tree(self.parsed, steps=None)["blocks"]))
 
     def get_block(self, block_id: str) -> ReviewBlock | None:
         if block_id not in self._blocks:

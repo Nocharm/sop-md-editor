@@ -99,7 +99,7 @@ def test_a_mark_changes_nothing_the_pair_check_says() -> None:
     assert check_bodies(ko_body, marked_en) == expected
     assert check_bodies(mark_every_marker(ko_body), en_body) == expected
     ko = make_side("ko", mark_every_marker(KO_BODY))
-    assert check_pairs(ko, make_side("en", EN_BODY)) == [] and build_doc_tree(ko.parsed)["blocks"][0].get("draft") is True
+    assert check_pairs(ko, make_side("en", EN_BODY)) == [] and build_doc_tree(ko.parsed, steps="clause")["blocks"][0].get("draft") is True
 
 
 def test_a_flowchart_shape_fix_leaves_the_marker_line_of_either_side_alone() -> None:
@@ -115,4 +115,4 @@ def test_a_flowchart_shape_fix_leaves_the_marker_line_of_either_side_alone() -> 
     assert fixes and out != ko.parsed.source
     assert ".ai-draft" not in out and out.count("{#b-flow}") == 1  # the other language's mark is not copied with its shape
     assert [block.is_draft for block in parse_document(out).blocks] == [False]
-    assert not [issue for issue in check_pairs(build_pair_side("ko", out), en) if issue.code in ("pair_flowchart_boxes", "pair_flowchart_arrows", "pair_flowchart_layout")]
+    assert not [issue for issue in check_pairs(build_pair_side("ko", out, steps="clause"), en) if issue.code in ("pair_flowchart_boxes", "pair_flowchart_arrows", "pair_flowchart_layout")]

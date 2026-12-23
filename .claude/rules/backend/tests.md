@@ -12,7 +12,7 @@ paths:
 
 - `tests/conftest.py` — env를 import 전에 고정, DB는 `test_smde_<작업자>.db`, 세션 범위 `client`, `sysadmin` 픽스처(`APP_SYSADMINS=dev.admin`), `child_way`(자식 시험을 서버의 길과 윈도우의 길로 두 번 — `app/child_process.py`의 갈림을 바꾼다).
 - `tests/documents/__init__.py` — 문서 API 시험 도우미(`post_doc` · `put_source` · `apply_utf16_edits` · `run_async` …).
-- `tests/pdf/__init__.py` — PDF 글(쪽마다 `read_pdf_pages`) · 쪽 그림 수(`count_page_images`) 읽기(pypdf, dev 의존성) · 두 세트 머리 `FRONT` · `FRONT_EN` · 판 얼리기 도우미(`freeze_revision(stored=)`).
+- `tests/pdf/__init__.py` — PDF 글(쪽마다 `read_pdf_pages`) · 쪽 그림 수(`count_page_images`) · 줄이 시작하는 자리(`read_line_starts`, 들여쓰기) · 책갈피(`read_bookmarks`) 읽기(pypdf, dev 의존성) · 두 세트 머리 `FRONT` · `FRONT_EN` · 판 얼리기 도우미(`freeze_revision(stored=)`).
 - `tests/pairs/__init__.py` — 짝 시험 도우미(`FRONT_EN` · `FRONT_KO` · `make_side` · `check_bodies`).
 - `tests/review/block_text_cases.json` — 원문 · 미리보기 HTML · 블록 글 사례, **frontend 시험도 읽는다**(미리보기 HTML이나 글 규칙을 바꾸면 `.venv/bin/python -m tests.review.block_text_cases`로 다시 뽑는다).
 - `tests/documents/draft_edits.json` — 초안을 고치는 사례(편집기가 보내는 글 · 저장의 고침 · 저장된 글), **frontend 시험도 읽는다**(표지 규칙을 바꾸면 `.venv/bin/python -m tests.documents.draft_edits`로 다시 뽑는다).

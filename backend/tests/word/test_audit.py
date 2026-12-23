@@ -21,6 +21,7 @@ from app.word.audit import (
     build_report,
     count_shown_objects,
     find_lost,
+    list_units,
     list_word_texts,
     merge_units,
     rewrite_split_lines,
@@ -124,7 +125,7 @@ def test_objects_are_counted_the_same_way_in_word_and_in_the_source() -> None:
     tree = read_word(data, WordLimits())
 
     objects, notes = InlineReader(tree, {}).count_objects(tree.body)
-    shown = count_shown_objects(build_doc_tree(parse_document(convert(data).sources[0].text)))
+    shown = count_shown_objects(build_doc_tree(parse_document(convert(data).sources[0].text), steps="clause"))
 
     assert (sorted(objects.values()), notes) == ([1, 1, 2, 3], [f"각주 {OBJECT_MARK}"])  # 바깥에 연결된 그림 · 그래픽 · 각주 안의 못 읽는 그림은 이름이 ""
     assert objects == shown
@@ -245,6 +246,17 @@ def test_every_line_taken_out_or_altered_is_noticed(name: str, monkeypatch: pyte
             if is_from_word and not is_repeated and not find_lost(raw, damaged, **options):  # type: ignore[arg-type]
                 missed.append(what)
     assert missed == []
+
+
+def test_a_clause_number_left_out_of_the_source_is_put_back_before_comparing() -> None:
+    """조항 번호는 앱이 센다 — 쓰는 쪽이 적지 않았다고 넘긴 번호는 잃은 글이 아니지만, 넘기지 않은 번호는 여전히 잃은 글이다."""
+    tree = build_doc_tree(parse_document("###### 세척 {#b-0001}\n\n1. 닦는다. {#b-0002}\n2. 말린다. {#b-0003}\n"), steps="clause")
+    raw = ["5.3.1.1.1.1", "세척", "5.3.1.1.1.1.4 닦는다.", "2) 말린다."]
+    numbers = {"b-0001": "5.3.1.1.1.1", "b-0002": "5.3.1.1.1.1.4"}
+
+    assert find_lost(raw, list_units(tree, numbers)) == []
+    assert [text for text, _ in find_lost([*raw, "5.3.1.1.1.1.5"], list_units(tree, numbers))] == ["5.3.1.1.1.1.5"]
+    assert [text for text, _ in find_lost(raw, list_units(tree, {}))] == ["5.3.1.1.1.1", "5.3.1.1.1.1.4 닦는다."]
 
 
 # --- 보고 ---

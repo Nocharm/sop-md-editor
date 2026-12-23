@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.dialect import DocTree, build_doc_tree, parse_document
+from app.dialect.numbers import StepNumbers
 from app.documents import service as documents
 from app.documents.models import Lang, Revision, RevisionSource
 from app.errors import raise_rule
@@ -22,6 +23,7 @@ from app.media.icons import load_icon_views, read_icon_image
 from app.pdf.build import FILE_EXTENSIONS, build_pdf, has_print_form, typst_slots
 from app.pdf.models import RevisionPdf
 from app.pdf.typst_process import TIMEOUT, TypstFailed
+from app.templates.service import load_rules
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +53,8 @@ async def render_revision_pdf(session: AsyncSession, *, revision_id: int) -> Ren
         if stored is not None:
             meta = await asyncio.to_thread(_read_front_matter, sources[0].source)  # 이름에 쓸 첫 세트 머리만 — 보관본을 줄 때 모든 언어를 해석하지 않게
             return RenderedPdf(stored, build_pdf_filename(meta, langs, False), draft=False)
-    trees = await asyncio.to_thread(_build_trees, [(source.lang, source.source) for source in sources])  # 긴 원문의 해석이 다른 요청을 막지 않게
+    rules = await load_rules(session, revision.rule_set_id)
+    trees = await asyncio.to_thread(_build_trees, [(source.lang, source.source) for source in sources], rules.numbering_steps)  # 긴 원문의 해석이 다른 요청을 막지 않게
     data = await typeset_revision(session, revision, trees, draft=is_draft)
     return RenderedPdf(data, build_pdf_filename(trees[langs[0]]["meta"], langs, is_draft), draft=is_draft)
 
@@ -118,8 +121,8 @@ def _sort_print_langs(langs: Iterable[str]) -> list[str]:
     return sorted(langs, key=PRINT_ORDER.index)
 
 
-def _build_trees(sources: Sequence[tuple[str, str]]) -> dict[str, DocTree]:
-    return {lang: build_doc_tree(parse_document(text)) for lang, text in sources}
+def _build_trees(sources: Sequence[tuple[str, str]], steps: StepNumbers) -> dict[str, DocTree]:
+    return {lang: build_doc_tree(parse_document(text), steps=steps) for lang, text in sources}
 
 
 def _read_front_matter(source: str) -> Mapping[str, str]:

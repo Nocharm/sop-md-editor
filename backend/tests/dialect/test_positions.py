@@ -46,7 +46,7 @@ def trace_pieces(source: str, block: int = 0) -> list[tuple[str, str]]:
         pytest.param("2\\*3 A&amp;B \\a & c\n", [("2", "2"), ("*", "\\*"), ("3 A", "3 A"), ("&", "&amp;"), ("B ", "B "), ("\\a", "\\a"), (" ", " "), ("&", "&"), (" c", " c")], id="escapes and entities are whole pieces"),
         pytest.param("> - 가 \n>   나  \n>   다\\\n>   라\n", [("가", "가"), (" ", " \n>   "), ("나", "나"), ("\n", "  \n>   "), ("다", "다"), ("\n", "\\\n>   "), ("라", "라")], id="line breaks take the head of the next line"),
         pytest.param("- 가\n\t나\n", [("가", "가"), (" ", "\n\t"), ("나", "나")], id="a tab across the list indent"),
-        pytest.param("## 6.2 *가* # {#b-aaaa} ##\n", [("6.2 ", "6.2 "), ("가", "가"), (" #", " #")], id="heading marker and closing sequence"),
+        pytest.param("## *가* # {#b-aaaa} ##\n", [("가", "가"), (" #", " #")], id="heading marker and closing sequence"),
         pytest.param("가\n나 {#b-aaaa}\n---\n", [("가", "가"), (" ", "\n"), ("나", "나")], id="setext heading"),
         pytest.param("![가 **나**](asset:a-abcd1234) {#b-aaaa}\n", [("가 ", "가 "), ("나", "나")], id="figure caption"),
         pytest.param("***~~a~~** b*\n", [("a", "a"), (" b", " b")], id="nested emphasis"),
@@ -154,10 +154,11 @@ def test_trace_covers_the_visible_text_of_random_flowcharts(seed: int) -> None:
 
 
 def check_document(source: str, rng: random.Random, *, step: int = 1) -> int:
-    """모든 블록: 노드 하나만 읽어도 나무의 그 노드와 같고, 조각을 이으면 화면 글이다. step마다 하나는 원문의 글자 하나를 바꿔 본다 — 화면 글의 바로 그 글자만 바뀐다."""
+    """모든 블록: 노드 하나만 읽어도 (번호 · 깊이만 빼고) 나무의 그 노드와 같고, 조각을 이으면 화면 글이다. step마다 하나는 원문의 글자 하나를 바꿔 본다 — 화면 글의 바로 그 글자만 바뀐다."""
     parsed = parse_document(source)
-    leaves, nodes = find_leaves(parsed), list(iter_marked_nodes(build_doc_tree(parsed)["blocks"]))
-    assert [read_block_node(parsed, index) for index in leaves] == nodes
+    leaves, nodes = find_leaves(parsed), list(iter_marked_nodes(build_doc_tree(parsed, steps="clause")["blocks"]))
+    placed = {"number", "depth", "table_title"}  # what only the whole document knows
+    assert [read_block_node(parsed, index) for index in leaves] == [{name: value for name, value in node.items() if name not in placed} for node in nodes]
     checked = 0
     for position, (index, node) in enumerate(zip(leaves, nodes, strict=True)):
         visible, traced = read_visible_text(node), trace_block(parsed, index)

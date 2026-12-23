@@ -12,17 +12,19 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dialect import BlockRef, IconView, ParsedDocument, build_doc_tree, render_html
+from app.dialect import BlockRef, DocTree, IconView, ParsedDocument, build_doc_tree, render_html
 from app.dialect.flowchart.change import diff_flowchart, list_arrow_keys
 from app.dialect.flowchart.check import name_box, shorten_label
 from app.dialect.flowchart.draw import FlowDrawing
 from app.dialect.flowchart.svg import FlowMarks, render_svg
 from app.dialect.flowchart.types import BoxKind, Flowchart
 from app.dialect.flowchart.view import FlowchartView, read_flowchart_block
+from app.dialect.numbers import StepNumbers
 from app.documents.models import Lang, Revision, RevisionSource, SourceSnapshot
 from app.documents.service import load_revision, load_snapshot, load_source
 from app.errors import raise_rule
 from app.ids import is_row_id
+from app.templates.service import load_rules
 
 DiffStatus = Literal["same", "changed", "added", "removed", "moved"]
 WordOp = Literal["same", "add", "del"]
@@ -35,6 +37,7 @@ LINE_DIFF_LIMIT = 4_000_000  # 한 블록 두 쪽 줄 수의 곱 한도 — 넘�
 WORD_DIFF_LIMIT = 1_000_000  # 바뀐 줄 덩이의 낱말 수 곱 한도 — 넘으면 낱말 비교 없이 그 덩이를 지움 하나 · 더함 하나로(SequenceMatcher는 제곱으로 느려진다, 300줄 표 낱말 비교 ≈ 2초 — 2026-12-21 측정). 올리면 느려지고 내리면 큰 덩이의 낱말 표시가 빠진다
 LEAF_KINDS = frozenset({"heading", "para", "figure", "table", "code", "flowchart"})  # 나무에서 표지 블록(BlockRef)이 되는 노드
 CONTAINER_KINDS = frozenset({"list", "quote", "box"})  # 안의 블록을 감싸는 노드 — 블록 미리보기에 그 블록으로 가는 길만 남긴다
+LIST_HEAD_RE = re.compile(r"(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))+")  # 첫 줄 앞의 들여쓰기 · 인용 · 목록 표시
 
 
 FlowNoteKind = Literal["added", "removed", "changed"]
@@ -70,6 +73,7 @@ class CompareText:
     revision: Revision
     snapshot: SourceSnapshot | None  # 저장 기록의 글이면
     source: str
+    steps: StepNumbers  # 그 판이 쥔 규칙의 번호 세는 법 — 두 판의 규칙이 다를 수 있다
 
     @property
     def label(self) -> str:
@@ -82,6 +86,7 @@ class CompareText:
 class _Side:
     block_id: str | None
     source: str
+    key: tuple[object, ...]  # 두 쪽이 같은 블록인지 — 원문에서 목록에 적힌 번호와 들여쓰기를 뺀 것
     html: str
     block: BlockRef
     flow: FlowchartView | None  # 그릴 수 있는 흐름도 블록이면 그 그림 한 벌 — 비교 표시를 새로 써 넣는 데 쓴다
@@ -97,7 +102,7 @@ async def load_compare_text(session: AsyncSession, ref: str, lang: Lang) -> Comp
             raise_rule(404, "revision_not_found")
         revision = await load_revision(session, ref_id)
         source = await load_source(session, revision.id, lang)
-        return CompareText(revision, None, source.source)
+        return CompareText(revision, None, source.source, (await load_rules(session, revision.rule_set_id)).numbering_steps)
     if not is_known_id:
         raise_rule(404, "snapshot_not_found")
     snapshot = await load_snapshot(session, ref_id)
@@ -105,13 +110,17 @@ async def load_compare_text(session: AsyncSession, ref: str, lang: Lang) -> Comp
     if owner.lang != lang:
         raise_rule(404, "snapshot_not_found")
     revision = await load_revision(session, owner.revision_id)
-    return CompareText(revision, snapshot, snapshot.source)
+    return CompareText(revision, snapshot, snapshot.source, (await load_rules(session, revision.rule_set_id)).numbering_steps)
 
 
-def compare_documents(old: ParsedDocument, new: ParsedDocument, *, icons: Mapping[str, IconView]) -> list[BlockDiff]:
+def compare_documents(
+    old: ParsedDocument, new: ParsedDocument, *, icons: Mapping[str, IconView], old_steps: StepNumbers, new_steps: StepNumbers
+) -> list[BlockDiff]:
     """표지로 짝짓고(표지 없는 블록은 added · removed), 새 글 차례로 늘어놓되 지운 블록은 옛 글에서 바로 앞 짝 블록(뒤에 붙은
-    더한 블록들) 뒤에. 원문이 다르면 changed + 낱말 비교, 같은데 짝 차례가 거꾸로면(가장 긴 차례 밖) moved. 맨 앞은 문서 머리."""
-    old_renderer, new_renderer = _BlockRenderer(old, icons), _BlockRenderer(new, icons)
+    더한 블록들) 뒤에. 원문이 다르면 changed + 낱말 비교, 같은데 짝 차례가 거꾸로면(가장 긴 차례 밖) moved. 맨 앞은 문서 머리. **위에 조항이 늘어 번호만 밀린 블록은 바뀐 것이
+    아니다** — 미리보기에는 쪽마다 그 판의 번호가 보인다."""
+    old_renderer = _BlockRenderer(build_doc_tree(old, steps=old_steps), icons)
+    new_renderer = _BlockRenderer(build_doc_tree(new, steps=new_steps), icons)
     old_sides = _read_sides(old_renderer, old)
     new_sides = _read_sides(new_renderer, new)
     old_index: dict[str, int] = {}
@@ -147,18 +156,10 @@ def compare_documents(old: ParsedDocument, new: ParsedDocument, *, icons: Mappin
     return diffs
 
 
-def render_block_html(parsed: ParsedDocument, block_id: str, *, icons: Mapping[str, IconView]) -> str:
-    """표지 블록 하나의 미리보기 — 목록 · 인용 · 상자 안이면 그 블록으로 가는 감싸개만 남겨(번호 단계는 제 번호로) 그린다."""
-    block = next((found for found in parsed.blocks if found.id == block_id), None)
-    if block is None:
-        raise ValueError(f"block {block_id} is not in the document")
-    return _BlockRenderer(parsed, icons).render(block)
-
-
-def render_blocks_html(parsed: ParsedDocument, *, icons: Mapping[str, IconView], only: AbstractSet[str] | None = None) -> dict[str, str]:
-    """표지가 있는 블록마다 render_block_html과 같은 미리보기 — 나무를 한 번만 만든다(짝 보기가 블록마다 부르면 제곱으로 느려진다). 표지가 겹치면 먼저 나온 것.
-    only가 있으면 그 표지만(AI 초안은 한 번에 몇 행만 바꾼다)."""
-    renderer = _BlockRenderer(parsed, icons)
+def render_blocks_html(parsed: ParsedDocument, tree: DocTree, *, icons: Mapping[str, IconView], only: AbstractSet[str] | None = None) -> dict[str, str]:
+    """표지가 있는 블록마다의 미리보기 — 목록 · 인용 · 상자 안이면 그 블록으로 가는 감싸개만 남기고, 번호는 항목의 첫 블록에만. 나무는 부르는 쪽이 이미 만든 것이다. 표지가
+    겹치면 먼저 나온 것. only가 있으면 그 표지만(AI 초안은 한 번에 몇 행만 바꾼다)."""
+    renderer = _BlockRenderer(tree, icons)
     html: dict[str, str] = {}
     for block in parsed.blocks:
         if block.id is not None and block.id not in html and (only is None or block.id in only):
@@ -167,16 +168,20 @@ def render_blocks_html(parsed: ParsedDocument, *, icons: Mapping[str, IconView],
 
 
 class _BlockRenderer:
-    """나무를 한 번 만들고, 표지 블록마다(나무 노드 줄 = 블록 첫 줄) 뿌리에서 그 노드까지의 길을 둔다."""
+    """표지 블록마다(나무 노드 줄 = 블록 첫 줄) 뿌리에서 그 노드까지의 길을 둔다."""
 
-    def __init__(self, parsed: ParsedDocument, icons: Mapping[str, IconView]) -> None:
+    def __init__(self, tree: DocTree, icons: Mapping[str, IconView]) -> None:
+        self.tree = tree
         self.icons = icons
-        self.paths: dict[int, tuple[Node, tuple[tuple[Node, int], ...]]] = {}
-        stack: list[tuple[Node, tuple[tuple[Node, int], ...]]] = [(node, ()) for node in reversed(build_doc_tree(parsed)["blocks"])]
+        self.paths: dict[int, tuple[Node, tuple[tuple[Node, int], ...], frozenset[int]]] = {}  # 줄 → (노드, 감싸개와 항목 번호, 그 가운데 이 블록이 항목의 첫 블록인 겹)
+        started: set[tuple[int, int]] = set()  # 첫 블록이 나온 항목 — (목록 노드의 id, 항목 번호)
+        stack: list[tuple[Node, tuple[tuple[Node, int], ...]]] = [(node, ()) for node in reversed(tree["blocks"])]
         while stack:
             node, ancestors = stack.pop()
             if node["t"] in LEAF_KINDS:
-                self.paths.setdefault(node["line"], (node, ancestors))
+                items = [(id(container), item_index) for container, item_index in ancestors]
+                self.paths.setdefault(node["line"], (node, ancestors, frozenset(depth for depth, item in enumerate(items) if item not in started)))
+                started.update(items)
             elif node["t"] == "list":
                 for item_index in reversed(range(len(node["items"]))):
                     path = (*ancestors, (node, item_index))
@@ -196,21 +201,41 @@ class _BlockRenderer:
         found = self.paths.get(block.line_start)
         if found is None:
             return ""
-        node, ancestors = found
+        node, ancestors, firsts = found
         if svg is not None:
             node = {**node, "svg": svg}
-        for container, item_index in reversed(ancestors):
+        for depth, (container, item_index) in reversed(list(enumerate(ancestors))):
             if container["t"] == "list":
-                item = container["items"][item_index]
+                item = {**container["items"][item_index], "blocks": [node], "continued": depth not in firsts}
                 start = container["start"] + item_index if container["ordered"] else container["start"]
-                node = {**container, "start": start, "items": [{**item, "blocks": [node]}]}
+                node = {**container, "start": start, "items": [item]}
             else:
                 node = {**container, "blocks": [node]}
-        return render_html({"blocks": [node]}, icons=self.icons)
+        node = {name: value for name, value in node.items() if name != "depth"}  # 칸 하나에 그리는 글이라 바깥 들여쓰기는 뺀다
+        return render_html({**self.tree, "blocks": [node]}, icons=self.icons)
+
+    def read_lists(self, block: BlockRef) -> tuple[bool, ...]:
+        """그 블록을 둘러싼 목록들(바깥부터) — 번호 목록이면 참."""
+        found = self.paths.get(block.line_start)
+        return tuple(container["ordered"] for container, _ in found[1] if container["t"] == "list") if found is not None else ()
 
 
 def _read_sides(renderer: _BlockRenderer, parsed: ParsedDocument) -> list[_Side]:
-    return [_Side(block.id, _read_block_source(parsed, block), renderer.render(block), block, renderer.read_flow(block)) for block in parsed.blocks]
+    sides: list[_Side] = []
+    for block in parsed.blocks:
+        source, lists = _read_block_source(parsed, block), renderer.read_lists(block)
+        key = (lists, _fold_list_heads(source)) if lists else (lists, source)
+        sides.append(_Side(block.id, source, key, renderer.render(block), block, renderer.read_flow(block)))
+    return sides
+
+
+def _fold_list_heads(source: str) -> str:
+    """목록 안 블록의 원문에서 적힌 번호와 들여쓰기를 뺀 것 — 앞에 단계가 하나 늘면 편집기가 뒤의 "2."를 "3."으로 고쳐 적고("9."가 "10."이 되면 안의 글이 한 칸 밀린다),
+    화면의 번호는 앱이 센다. 어느 목록 안인지는 read_lists가 따로 본다."""
+    first, *rest = source.split("\n")
+    head = LIST_HEAD_RE.match(first)
+    quotes = head.group().count(">") if head is not None else 0
+    return "\n".join([">" * quotes + first[head.end() if head is not None else 0 :], *(line.lstrip(" \t") for line in rest)])
 
 
 def _read_block_source(parsed: ParsedDocument, block: BlockRef) -> str:
@@ -249,13 +274,21 @@ def render_front_matter_html(meta: Mapping[str, str]) -> str:
 
 
 def _compare_pair(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, *, is_in_order: bool) -> BlockDiff:
-    if old.source != new.source:
-        words = _compare_words(old.source, new.source)
+    if old.key != new.key:
+        words = _compare_words(_align_list_head(old, new), new.source)
         if old.flow is None or new.flow is None:  # 한쪽만 그릴 수 있거나 둘 다 못 그리면 글 비교만
             return BlockDiff("changed", new.block_id, old.source, new.source, old.html, new.html, words)
         return _compare_flowcharts(old, new, old_renderer, new_renderer, words)
     status: DiffStatus = "same" if is_in_order else "moved"
     return BlockDiff(status, new.block_id, old.source, new.source, old.html, new.html, None)
+
+
+def _align_list_head(old: _Side, new: _Side) -> str:
+    """낱말 비교에 쓸 옛 글 — 같은 꼴의 목록 안이면 적힌 번호만 새 글의 것으로. 밀린 번호를 바뀐 낱말로 칠하지 않는다."""
+    if not old.key[0] or old.key[0] != new.key[0]:
+        return old.source
+    old_head, new_head = LIST_HEAD_RE.match(old.source), LIST_HEAD_RE.match(new.source)
+    return (new_head.group() if new_head else "") + old.source[old_head.end() if old_head else 0 :]
 
 
 def _compare_flowcharts(old: _Side, new: _Side, old_renderer: _BlockRenderer, new_renderer: _BlockRenderer, words: list[Word]) -> BlockDiff:

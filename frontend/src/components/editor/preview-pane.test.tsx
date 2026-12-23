@@ -50,6 +50,23 @@ describe("PreviewPane — drawing again", () => {
   });
 });
 
+describe("PreviewPane — a counted number", () => {
+  it("goes to the line of its heading or step when it is pressed", async () => {
+    const onSelectLine = vi.fn();
+    const html =
+      '<div class="md-clause" data-depth="1"><span class="md-number">1</span><h1 data-line="2" data-block-id="b-h001">절차</h1></div>' +
+      '<ol class="md-steps" data-depth="1" data-line="4"><li data-line="5"><span class="md-number">1.1</span><div class="md-step"><p data-line="5" data-block-id="b-p001">켠다</p></div></li></ol>';
+    function NumberHost() {
+      return <PreviewPane html={html} pending={false} isLoaded error={null} view={null} mediaLoader={useMediaLoader()} onSelectLine={onSelectLine} />;
+    }
+    const host = await renderUi(<NumberHost />);
+
+    for (const number of host.querySelectorAll(".md-number")) await pressOn(number);
+
+    expect(onSelectLine.mock.calls).toEqual([[2], [5]]);
+  });
+});
+
 describe("PreviewPane — a flowchart", () => {
   const makeFigure = (line: number, text: string, attributes: string) =>
     `<figure class="md-flow-figure" data-line="${line}"${attributes}><svg class="md-flow" viewBox="0 0 92 26" width="129" height="36"><g class="md-flow-box" data-box-id="n1"><text x="46" y="16">${text}</text></g></svg></figure>`;

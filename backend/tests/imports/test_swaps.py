@@ -46,7 +46,7 @@ def drop(source: str) -> str:
         # 글자 ~ 뒤의 취소선 — 줄 머리에 오면 울타리가 되어 뒤 글이 모두 코드로 읽힌다
         (f"{ICON}~~~지운 글~~ {{#b-0001}}\n\n뒤 {{#b-0002}}\n", "\\~~~지운 글~~ {#b-0001}\n\n뒤 {#b-0002}\n"),
         (f"{ICON}::: note {{#b-0001}}\n\n뒤 {{#b-0002}}\n", "\\::: note {#b-0001}\n\n뒤 {#b-0002}\n"),
-        (f"# 1 {ICON} {{#b-0001}}\n", "# 1 — {#b-0001}\n"),  # 번호만 남으면 방언이 조항으로 읽지 않는다
+        (f"# {ICON} {{#b-0001}}\n", "# — {#b-0001}\n"),  # 글이 없는 제목은 두지 않는다
         (f"1. {ICON} {{#b-0001}}\n2. 다음 {{#b-0002}}\n", "1. — {#b-0001}\n2. 다음 {#b-0002}\n"),  # 항목을 빼면 뒤 번호가 밀린다
         (f"앞 {{#b-0001}}\n\n{ICON} {{#b-0002}}\n\n뒤 {{#b-0003}}\n", "앞 {#b-0001}\n\n뒤 {#b-0003}\n"),
         # 두 목록 사이의 문단을 빼면 한 목록으로 이어져 둘째 목록의 1이 2가 된다
@@ -92,7 +92,7 @@ def test_an_icon_becomes_another_icon_or_a_picture_and_the_table_columns_stay_st
     pictured = swap_media(source, "ko", {"icon:w-0123456789ab": Swap("image", "a-abcdefgh"), "asset:a-zzzzzzzz": Swap("missing")}).source
 
     assert linked == "{#b-0001}\n| 표시           | 뜻   |\n| -------------- | ---- |\n| :icon[goggles] | 주의 |\n\n:icon[goggles] {#b-0002}\n"
-    assert build_doc_tree(parse_document(pictured))["blocks"][-1] == {"t": "figure", "line": 5, "id": "b-0002", "asset": "a-abcdefgh", "c": []}
+    assert build_doc_tree(parse_document(pictured), steps="clause")["blocks"][-1] == {"t": "figure", "line": 5, "id": "b-0002", "asset": "a-abcdefgh", "c": [], "depth": 0}
 
 
 def test_text_that_only_looks_like_a_mark_is_left_alone() -> None:
@@ -218,7 +218,7 @@ def list_boxed(source: str) -> list[str]:
             if is_boxed and "blocks" not in block:
                 out.append(block["id"])
 
-    walk(build_doc_tree(parse_document(source))["blocks"], is_boxed=False)
+    walk(build_doc_tree(parse_document(source), steps="clause")["blocks"], is_boxed=False)
     return out
 
 
@@ -304,7 +304,7 @@ def build_edged_doc(seed: int) -> ImportDraft:
 
 
 def read_source(source: str) -> dict[str, BlockReading]:
-    return read_blocks(build_doc_tree(parse_document(source)))
+    return read_blocks(build_doc_tree(parse_document(source), steps="clause"))
 
 
 def read_letters(reading: BlockReading) -> list[tuple[str, bool, str]]:

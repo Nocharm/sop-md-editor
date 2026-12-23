@@ -39,6 +39,7 @@ from app.review.blocks import ReviewSource, build_review_source
 from app.review.context import ReviewContext, find_followed_ids, load_context, load_messages
 from app.review.models import NoticeKind, ReviewMessage, ReviewThread, ThreadState
 from app.review.notices import record_notice
+from app.templates.service import load_rules
 from app.text_input import MAX_SOURCE_CHARS
 
 ANCHOR_FIELDS = tuple(field.name for field in fields(Anchor))  # 닻의 모든 칸 — review_threads에 같은 이름의 칸이 있다
@@ -348,7 +349,8 @@ async def _load_follow_ups(session: AsyncSession, thread: ReviewThread) -> Seque
 async def _add_follow_up(session: AsyncSession, context: ReviewContext, thread: ReviewThread, actor: str, *, is_undone: bool) -> None:
     """같은 표지의 블록 전체에, 그 블록이 없으면 문서 전체에. 글은 화면이 원래 의견으로 짓는다 — 되돌릴 일이면 취소한 제안 글을 함께 남긴다(다시 열린 제안은
     검토자가 고칠 수 있다)."""
-    partner = await load_partner_side(session, context.revision.id, thread.lang)  # 미리보기의 짝 검사가 이미 해석해 둔 것을 쓴다
+    rules = await load_rules(session, context.revision.rule_set_id)
+    partner = await load_partner_side(session, context.revision.id, thread.lang, steps=rules.numbering_steps)  # 미리보기의 짝 검사가 이미 해석해 둔 것을 쓴다
     if partner is None:
         return
     has_block = thread.block_id is not None and any(block.id == thread.block_id for block in partner.parsed.blocks)

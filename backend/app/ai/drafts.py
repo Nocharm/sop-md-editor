@@ -30,7 +30,7 @@ from app.dialect import apply_edits, build_confirm_edits
 from app.documents.models import Lang, Revision
 from app.documents.service import add_snapshot, check_writable, load_revision, lock_source, write_source
 from app.errors import raise_rule
-from app.pairs.check import PairSide, build_pair_side
+from app.pairs.check import PairSide
 from app.pairs.partner import keep_side, load_versions
 from app.text_input import MAX_SOURCE_CHARS
 
@@ -297,7 +297,7 @@ async def _write_side(
     if key is not None:
         _keep_run(key)
     if result.source != side.parsed.source:  # 표지가 없던 블록에 저장이 표지를 달았다(늘 저장을 거친 원문이면 없는 일)
-        side = await run_in_threadpool(build_pair_side, lang, result.source)
+        side = await run_in_threadpool(side.reparse, result.source)
     keep_side(source_id, result.version, side)
     return view.replace_side(lang, version=result.version, side=side)
 
@@ -336,7 +336,7 @@ def _plan_settle(view: PairView, lang: Lang, action: Literal["confirm", "discard
     if not ready:
         side = mine
     elif action == "confirm":
-        side = build_pair_side(lang, apply_edits(mine.parsed.source, build_confirm_edits(mine.parsed, set(ready))))
+        side = mine.reparse(apply_edits(mine.parsed.source, build_confirm_edits(mine.parsed, set(ready))))
     else:
         side, kept = discard_drafts(mine, other, ready)
         changed += kept

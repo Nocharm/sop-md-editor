@@ -93,7 +93,7 @@ def test_small_print_warns_below_seven_points() -> None:
 
 def test_collect_checks_lists_flowchart_issues_with_the_rest() -> None:
     parsed = parse_document(FRONT + chain(25) + "\n```mermaid\nflowchart TD\n    a[x]\n    subgraph s\n    end\n```\n")
-    tree = build_doc_tree(parsed)
+    tree = build_doc_tree(parsed, steps="clause")
 
     issues = collect_checks(parsed, tree, lang="ko", kind="SOP", rules=SOP_RULES, icons={}, asset_ids=set())
 
@@ -136,7 +136,7 @@ def test_control_characters_in_svg_do_not_break_the_pdf() -> None:
 def test_unreadable_flowchart_is_printed_as_text_and_blocks() -> None:
     source = FRONT + "```mermaid\nsequenceDiagram\n  A->>B: 안녕 글\n```\n"
     parsed = parse_document(source)
-    tree = build_doc_tree(parsed)
+    tree = build_doc_tree(parsed, steps="clause")
 
     text = read_pdf_text(build_pdf([tree], kind="SOP", draft=False, files={}))
     html = render_html(tree, icons={})
@@ -172,11 +172,18 @@ def test_headings_above_a_page_sized_figure_never_leave_a_page_with_only_heading
     assert all("가나다" in page or "단계 " in page for page in pages), [" ".join(page.split())[:60] for page in pages]
 
 
+DEEP = "# 가\n\n## 나\n\n### 다\n\n#### 라\n\n##### 마\n\n###### 바\n\n"
 NESTED = {
     "bullet": ("- 항목\n\n" + "{c}", "  "),
     "bullet-2": ("- 항목\n\n  - 안\n\n" + "{c}", "    "),
-    "ordered": ("1. 항목\n\n" + "{c}", "   "),
-    "ordered-10": ("10. 항목\n\n" + "{c}", "    "),
+    "step": ("1. 항목\n\n" + "{c}", "   "),
+    "step-deep": (DEEP + "1. 항목\n\n" + "{c}", "   "),
+    "step-in-step": (DEEP[: DEEP.index("####")] + "1. 항목\n\n   1. 안\n\n" + "{c}", "      "),
+    "step-in-step-deep": (DEEP + "1. 항목\n\n   1. 안\n\n" + "{c}", "      "),
+    "plain-ordered": ("- 항목\n\n  1. 안\n\n" + "{c}", "     "),
+    "plain-ordered-10": ("- 항목\n\n  10. 안\n\n" + "{c}", "      "),
+    "deep": (DEEP + "{c}", ""),  # as wide as the page — a figure that does not fit where its section starts goes back to the left edge
+    "bullet-deep": (DEEP + "- 항목\n\n" + "{c}", "  "),
     "box": ("::: note\n{c}:::\n", ""),
     "quote": ("{c}", "> "),
     "quote-2": ("{c}", "> > "),

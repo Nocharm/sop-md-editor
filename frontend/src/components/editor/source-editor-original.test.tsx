@@ -55,6 +55,8 @@ async function mountEditor(imported: RevisionImport | null, routes: Parameters<t
       json(200, {
         html: '<h1 data-line="0" data-block-id="b-aaaa">1 목적</h1><h2 data-line="2" data-block-id="b-bbbb">2.2 실행</h2>',
         checks: [],
+        numbers: [],
+        targets: [],
         blocks: [
           { id: "b-aaaa", kind: "heading", line_start: 0, line_end: 1 },
           { id: "b-bbbb", kind: "heading", line_start: 2, line_end: 3 },

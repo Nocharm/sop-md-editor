@@ -22,7 +22,7 @@ def load_cases() -> list[dict[str, Any]]:
 def build_case(name: str, source: str) -> dict[str, Any]:
     """블록은 원문 차례, 같은 표지가 둘이면 먼저 나온 것만."""
     review = build_review_source(source)
-    html = render_html(build_doc_tree(review.parsed), icons=ICONS, asset_ids=ASSET_IDS)
+    html = render_html(build_doc_tree(review.parsed, steps="clause"), icons=ICONS, asset_ids=ASSET_IDS)
     ids = dict.fromkeys(block.id for block in review.parsed.blocks if block.id is not None)
     blocks = [review.get_block(block_id) for block_id in ids]
     return {"name": name, "source": source, "html": html, "blocks": [_build_block(block) for block in blocks if block is not None]}

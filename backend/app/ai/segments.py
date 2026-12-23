@@ -13,7 +13,7 @@ from app.dialect.flowchart.labels import FlowLabel, list_labels
 from app.dialect.positions import TracedText, trace_block
 from app.pairs.check import PairBlock, PairSide
 from app.pairs.wrong_lang import has_letters, has_translatable_text
-from app.templates.numbering import PARAGRAPH_CLAUSE_MIN_DEPTH, read_clause_number
+from app.templates.numbering import split_typed_number
 
 SegmentKind = Literal["heading", "text", "cell", "caption", "label"]  # 프롬프트 translate.md의 kind와 같은 낱말
 _LINE_KINDS: dict[str, SegmentKind] = {"heading": "heading", "para": "text", "figure": "caption"}
@@ -32,7 +32,7 @@ class Segment:
     end: int
     name: str = ""  # 한 블록 안에서 짝을 짓는 이름 — 칸은 보이는 칸의 차례, 흐름도 글은 상자 id나 그 글을 쓰는 화살표 모두
     lead: str = ""  # 흐름도 글 — 같은 줄에서 앞에 적힌 상자 id(이스케이프가 이것에 달린다)
-    number: str = ""  # 떼어 둔 조항 번호 — 모델이 되붙인 것을 알아본다
+    number: str = ""  # 제목의 조항 번호(앱이 센 것) — 글에는 없고, 모델이 앞에 붙여 돌려주면 알아본다
     references: Mapping[str, str] = field(default_factory=dict, compare=False, repr=False)  # 그 문서의 참조식 링크 정의(ParsedDocument.references) — 답이 [std]를 지켰는지 본다
     is_line_start: bool = False  # 원문의 줄 머리(목록 · 인용 머리 바로 뒤)에 놓이는 글 — "- " · "1. " · ">"로 시작하면 문단이 아니게 된다
 
@@ -93,25 +93,23 @@ def match_segments(ours: Sequence[Segment], theirs: Sequence[Segment]) -> tuple[
 
 
 def _read_line(side: PairSide, index: int, block: PairBlock, traced: TracedText) -> Segment | None:
-    """제목 · 문단 · 캡션 하나 — 조항 번호(제목, 일곱 마디 넘는 번호 문단)를 뗀다."""
+    """제목 · 문단 · 캡션 하나 — 제목에 사람이 적어 둔 번호는 옮길 글이 아니라 그 자리에 남긴다(지우는 것은 검사 typed_numbers의 고침)."""
     kind = _LINE_KINDS[block.kind]
     source, start = side.parsed.source, traced.start
     raw = source[start : traced.end]
-    number = ""
-    found = read_clause_number(raw)
-    if found is not None and (kind == "heading" or len(found[0]) >= PARAGRAPH_CLAUSE_MIN_DEPTH):
-        rest = raw[found[2] :]
-        gap = len(rest) - len(rest.lstrip())
-        if "\n" in rest[:gap]:  # 번호만 있는 첫 줄 — 둘째 줄의 머리(들여쓰기 · ">")가 글에 섞인다
+    typed = 0
+    if block.level is not None:
+        rest = split_typed_number(raw, block.level)[1]
+        typed = len(raw) - len(rest)
+        if "\n" in raw[:typed]:  # 번호만 있는 첫 줄 — 둘째 줄의 머리(들여쓰기 · ">")가 글에 섞인다
             return None
-        number, start, raw = raw[: found[2]], start + found[2] + gap, rest[gap:]
+        start, raw = start + typed, rest
     if "\n" in raw:
         lines = _read_soft_lines(side, index) if kind != "caption" else None
         if lines is None:
             return None
-        raw = " ".join(lines)
-        raw = raw[len(number) :].lstrip() if number else raw
-    return Segment(kind, raw, raw, start, traced.end, number=number, is_line_start=kind == "text" and not number)
+        raw = " ".join(lines)[typed:]
+    return Segment(kind, raw, raw, start, traced.end, number=block.number, is_line_start=kind == "text")
 
 
 def _read_soft_lines(side: PairSide, index: int) -> list[str] | None:

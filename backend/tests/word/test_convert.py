@@ -100,7 +100,7 @@ def _fraction(over: str, under: str) -> str:
         (f.tracked_paragraph(f.run("노즐을 ") + f.inserted("매일") + f.deleted("매주") + f.run(" 닦는다.")), "노즐을 매일 닦는다.", ["tracked_accepted"]),
         (para("성명: ", f.run("            ", '<w:u w:val="single"/>'), " (서명)"), "성명: \\_\\_\\_\\_ (서명)", ["format_dropped"]),
         (para("온도 ", _fraction("1", "2"), " 배, ", _fraction("a+b", "c")), "온도 1/2 배, 〔a+b/c〕", ["equation_plain"] * 2),
-        (f.numbered("목적", CLAUSE) + f.numbered("준비", CLAUSE, 1) + f.numbered("장갑", PAREN), "# 1 목적\n\n## 1.1 준비\n\n1. 장갑", ["number_restyled"]),
+        (f.numbered("목적", CLAUSE) + f.numbered("준비", CLAUSE, 1) + f.numbered("장갑", PAREN), "# 목적\n\n## 준비\n\n1. 장갑", ["number_restyled"]),
     ],
     ids=["scripts", "script without a unicode form", "symbols", "checkboxes", "checkbox chars", "unknown symbol", "hidden", "hidden picture", "strike beside a double strike turned off", "tracked", "blank to fill in", "fractions", "auto numbers"],
 )

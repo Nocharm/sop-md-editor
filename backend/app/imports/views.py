@@ -173,7 +173,7 @@ def _build_preview(plan: _Plan, ctx: SourceContext) -> PreviewOut:
 
 def _iter_sides(plan: _Plan) -> Iterator[tuple[str, PairSide]]:
     """생길 판의 원문 모두 — 이번 Word의 것은 해석해서, 그대로 두는 것은 지금 해석 그대로."""
-    yield from ((lang, build_pair_side(lang, source)) for lang, source in plan.sources.items())
+    yield from ((lang, build_pair_side(lang, source, steps=plan.rules.numbering_steps)) for lang, source in plan.sources.items())
     yield from plan.others.items()
 
 

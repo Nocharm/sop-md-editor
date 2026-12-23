@@ -8,6 +8,7 @@ import pytest
 
 from app.dialect import build_doc_tree, check_dialect, parse_document
 from app.dialect.positions import iter_visible_runs
+from app.templates.numbering import check_numbering
 from app.word.blocks import Block, CellText, TableText
 from app.word.markdown import Written, write_inline, write_source
 from app.word.text import Piece, make_pieces, tidy_pieces
@@ -124,7 +125,7 @@ def test_text_the_dialect_cannot_hold_is_reported_not_hidden() -> None:
 def test_list_numbers_survive_reading_back(numbers: list[int]) -> None:
     written = write(*(Block("para", pieces=make_pieces(f"항목 {number}"), marker="1", value=number, depth=1) for number in numbers))
 
-    lists = [block for block in build_doc_tree(parse_document(written.source))["blocks"] if block["t"] == "list"]
+    lists = [block for block in build_doc_tree(parse_document(written.source), steps="clause")["blocks"] if block["t"] == "list"]
     assert [block["start"] + index for block in lists for index in range(len(block["items"]))] == numbers
     assert written.findings == ()
 
@@ -179,6 +180,26 @@ def test_the_front_matter_keeps_quotes_colons_and_dashes() -> None:
     assert written.findings == ()
 
 
+# --- 조항 번호 ---
+
+
+def test_a_clause_number_is_handed_back_not_written() -> None:
+    written = write(Block("heading", pieces=make_pieces("세척"), parts=(5, 3), level=2), Block("para", pieces=make_pieces("닦는다.")))
+
+    assert body_of(written) == "## 세척 {#b-0001}\n\n닦는다. {#b-0002}"
+    assert (written.numbers, written.findings) == ({"b-0001": "5.3"}, ())
+
+
+def test_a_title_that_starts_like_its_own_number_is_not_taken_for_a_typed_one() -> None:
+    """"2.1 | 2.5 배 농축"에서 뗀 번호는 2.1뿐이다 — 2.5를 사람이 적은 번호로 보면 고침 하나로 값이 사라진다."""
+    titles = {(2,): "농축", (2, 1): "2.5 배 농축", (2, 2): "3 way 밸브"}
+    written = write(*(Block("heading", pieces=make_pieces(text), parts=parts, level=len(parts)) for parts, text in titles.items()))
+
+    assert body_of(written) == "# 농축 {#b-0001}\n\n## 2\\.5 배 농축 {#b-0002}\n\n## 3 way 밸브 {#b-0003}"
+    assert list_shown(written.source) == ["1 농축", "1.1 2.5 배 농축", "1.2 3 way 밸브"]
+    assert check_numbering(parse_document(written.source), severity="block") == []
+
+
 # --- 취소선 · 링크 ---
 
 BITS = ("압력", "2 bar", "(주의)", "–8", "%", " ", "±2", "*", "~", "[", "을", "3 °C", "“값”", ".", "a_b", "")
@@ -204,8 +225,8 @@ def test_struck_text_stays_struck_or_is_reported_and_live_text_stays_live(group:
 
         shown = [
             (char, any(name == "strike" for name, _ in marks), next((value or char for name, value in marks if name == "link"), ""))
-            for node in build_doc_tree(parse_document(written.source))["blocks"] for text, marks in iter_visible_runs(node) for char in text if not char.isspace()
-        ][1 if block.kind == "heading" else 0 :]
+            for node in build_doc_tree(parse_document(written.source), steps="clause")["blocks"] for text, marks in iter_visible_runs(node) for char in text if not char.isspace()
+        ]
         wanted = [(char, piece.strike, piece.href) for piece in pieces for char in piece.text if not char.isspace()]
         lost = {code: "".join(finding.text for _, finding in written.findings if finding.code == code) for code in ("strike_lost", "link_lost")}
         assert [char for char, _, _ in shown] == [char for char, _, _ in wanted], seed

@@ -20,12 +20,12 @@ from tests.pdf import read_pdf_text
 
 __all__ = ["fake_ai"]  # 고정물을 들인다
 
-SKELETON = "# 1 목적\n\n# 2 적용 범위\n\n# 3 책임\n\n# 4 절차\n"
+SKELETON = "# 목적\n\n# 적용 범위\n\n# 책임\n\n# 절차\n"
 BODIES = {
-    "# 1 목적": "원료를 30분 동안 칭량한다.",
-    "# 2 적용 범위": "- :icon[goggles] 보안경을 착용한다.\n- 장갑을 착용한다.",
-    "# 3 책임": "| 목적 | 범위 | 책임 |\n|---|---|---|\n| 원료 || 장갑 |\n| 전원 | 설치 | 칭량 |",
-    "# 4 절차": '전원을 끈다.\n\n```mermaid\nflowchart TD\n    n1(["절차"])\n    n2["원료 칭량"]\n    n3(["기록한다"])\n    n1 --> n2\n    n2 --> n3\n```',
+    "# 목적": "원료를 30분 동안 칭량한다.",
+    "# 적용 범위": "- :icon[goggles] 보안경을 착용한다.\n- 장갑을 착용한다.",
+    "# 책임": "| 목적 | 범위 | 책임 |\n|---|---|---|\n| 원료 || 장갑 |\n| 전원 | 설치 | 칭량 |",
+    "# 절차": '전원을 끈다.\n\n```mermaid\nflowchart TD\n    n1(["절차"])\n    n2["원료 칭량"]\n    n3(["기록한다"])\n    n1 --> n2\n    n2 --> n3\n```',
 }
 FIRST = "원료를 30분 동안 칭량한다."
 EDITED = "원료를 20분 동안 칭량한다."  # 영어 사본을 만든 뒤 한국어 문단 하나를 고친다 — 영어 쪽에 옛 한국어가 남는 구멍
@@ -113,7 +113,7 @@ def test_every_block_of_the_smoke_document_gets_a_draft_that_keeps_its_shape(cli
     ko = get_source(client, ids, "qa.member", "ko")["source"]
     assert next(entry for entry in before["drafts"] if entry["lang"] == "en")["blocks"] == DRAFT_COUNT + len(HEADINGS)  # the button says "Make drafts 10 → English"
     assert len(list_drafts(client, ids)) == DRAFT_COUNT and en.count(".ai-draft}") == DRAFT_COUNT
-    assert re.findall(r"^# \d+ (.+?) \{#", en, re.M) == HEADINGS and not [line for line in en.split("\n") if line.startswith("# ") and ".ai-draft" in line]
+    assert re.findall(r"^# (.+?) \{#", en, re.M) == HEADINGS and not [line for line in en.split("\n") if line.startswith("# ") and ".ai-draft" in line]
     assert "raw material를 20 minutes for weighingDo." in en
     assert re.findall(r":icon\[[a-z-]+\]", en) == re.findall(r":icon\[[a-z-]+\]", ko) == [":icon[goggles]"]
     assert shape_of_tables(en) == shape_of_tables(ko) and "| raw material || gloves |" in en

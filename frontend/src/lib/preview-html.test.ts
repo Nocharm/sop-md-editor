@@ -42,6 +42,14 @@ describe("sanitizePreviewHtml", () => {
     expect(readAttrs(out, "span")).toEqual({ class: "md-icon-missing", "data-icon-key": "gone" });
   });
 
+  it("keeps the counted numbers and the depth of a section", () => {
+    const html =
+      '<div class="md-clause" data-depth="3"><span class="md-number">5.3.1</span><h3 data-line="0" data-block-id="b-h001">순환</h3></div>' +
+      '<ol class="md-steps" data-depth="3" data-line="2"><li data-line="2"><span class="md-number">5.3.1.1</span><div class="md-step"><p data-line="2">연다</p></div></li></ol>' +
+      '<ul data-depth="3" data-line="4"><li class="md-continued" data-line="4"><p data-line="5">뒤</p></li></ul>';
+    expect(sanitizePreviewHtml(html)).toBe(html);
+  });
+
   it("keeps http, https and mailto links and drops other addresses", () => {
     const out = parseHtml(
       sanitizePreviewHtml(

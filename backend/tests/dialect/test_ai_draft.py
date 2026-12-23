@@ -74,14 +74,14 @@ def test_a_draft_marker_is_read_on_every_block_kind(source: str, kind: str) -> N
     [block] = [block for block in parsed.blocks if block.id == "b-aaaa"]
     assert (block.kind, block.is_draft) == (kind, True)
     assert [other.is_draft for other in parsed.blocks if other.id != "b-aaaa"] in ([], [False])
-    tree = build_doc_tree(parsed)
+    tree = build_doc_tree(parsed, steps="clause")
     assert find_drafts(tree) == ["b-aaaa"]
     assert 'data-block-id="b-aaaa" data-ai-draft="true"' in render_html(tree, icons={})
-    assert strip_draft(tree) == strip_draft(build_doc_tree(parse_document(remove_draft_marks(source))))  # the mark is the only difference
+    assert strip_draft(tree) == strip_draft(build_doc_tree(parse_document(remove_draft_marks(source)), steps="clause"))  # the mark is the only difference
 
 
 def test_a_marker_without_the_mark_has_no_draft_flag() -> None:
-    tree = build_doc_tree(parse_document("칭량한다. {#b-aaaa}\n\n{#b-bbbb}\n| a |\n|---|\n"))
+    tree = build_doc_tree(parse_document("칭량한다. {#b-aaaa}\n\n{#b-bbbb}\n| a |\n|---|\n"), steps="clause")
 
     assert find_drafts(tree) == [] and "data-ai-draft" not in render_html(tree, icons={})
 
@@ -91,7 +91,7 @@ def test_another_class_in_a_marker_stays_text(marker: str) -> None:
     parsed = parse_document(f"칭량한다. {marker}\n")
 
     assert [(block.id, block.is_draft) for block in parsed.blocks] == [(None, False)]
-    assert marker in render_html(build_doc_tree(parsed), icons={}).replace("&amp;", "&")
+    assert marker in render_html(build_doc_tree(parsed, steps="clause"), icons={}).replace("&amp;", "&")
     assert check_dialect(parsed) == []
 
 
@@ -266,9 +266,9 @@ def test_random_sources_only_gain_or_lose_the_mark_with_their_marker(seed: int) 
         # confirming every draft leaves a source with no draft at all and nothing else changed — the mark is only its own flag
         after = parse_document(apply_edits(parsed.source, build_confirm_edits(parsed)))
         assert not any(block.is_draft for block in after.blocks), raw
-        assert strip_draft(build_doc_tree(after), with_cell_text=True) == strip_draft(build_doc_tree(parsed), with_cell_text=True), raw
+        assert strip_draft(build_doc_tree(after, steps="clause"), with_cell_text=True) == strip_draft(build_doc_tree(parsed, steps="clause"), with_cell_text=True), raw
         assert [(block.id, block.kind) for block in parsed.blocks] == [(block.id, block.kind) for block in after.blocks], raw
-        assert find_drafts(build_doc_tree(parsed)) == [str(block.id) for block in parsed.blocks if block.is_draft], raw
+        assert find_drafts(build_doc_tree(parsed, steps="clause")) == [str(block.id) for block in parsed.blocks if block.is_draft], raw
         # text that stood in a draft before the save stands in one after it — by the text, not the ids: a block that got a new id would pass unseen
         saved = parse_document(apply_edits(parsed.source, restore_draft_marks(parse_document(raw), parsed)))
         before, was_draft, _ = read_draft_letters(parse_document(raw))

@@ -1,5 +1,5 @@
 """짝 검사(D24) — 두 언어 원문을 같은 블록 표지로 짝지어 어긋남을 이쪽(mine) 원문의 줄 · 표지 · 고침으로 낸다(흐름도의 모양은 flowcharts.py).
-미리보기 · 얼림 · 짝 보기가 이 판정 하나를 쓴다. 순수 — stdlib · 방언 · 조항 번호 읽기만(tests/pairs/test_check_pairs.py가 import를 본다)."""
+미리보기 · 얼림 · 짝 보기가 이 판정 하나를 쓴다. 순수 — stdlib · 방언 · 적힌 번호 떼기만(tests/pairs/test_check_pairs.py가 import를 본다)."""
 
 import bisect
 import hashlib
@@ -15,12 +15,13 @@ from app.dialect.flowchart.change import get_written_text
 from app.dialect.flowchart.check import shorten_label, sketch_box
 from app.dialect.flowchart.labels import list_labels
 from app.dialect.flowchart.types import Flowchart
+from app.dialect.numbers import StepNumbers
 from app.dialect.positions import read_visible_text
 from app.pairs.flowcharts import check_flowchart_shape, format_flowchart_names, read_pair_chart
 from app.pairs.numbers import extract_numbers, find_unmatched_numbers
 from app.pairs.units import UnitGroups, compare_unit_groups, format_unit_values, read_unit_groups
 from app.pairs.wrong_lang import has_untranslated_row, is_mostly_wrong_lang, is_wrong_lang_text
-from app.templates.numbering import PARAGRAPH_CLAUSE_MIN_DEPTH, read_clause_number
+from app.templates.numbering import split_typed_number
 
 PAIRED_FRONT_MATTER = ("doc_no", "type", "rev")  # 두 언어가 같아야 하는 머리 칸 — title · dept · lang은 언어마다 다르다
 LANG_FRONT_MATTER = ("title", "dept")  # 그 언어로 써야 하는 머리 칸 — pair_wrong_lang이 본다
@@ -56,7 +57,7 @@ class _Text:
     바뀐 것을 놓친다."""
 
     text: str  # 공백을 모은 글(인라인 글 · 표는 모든 칸)
-    counted: str  # 수 · 단위를 읽는 글 — 제목 · 7마디 번호 문단의 조항 번호는 pair_heading이 보므로 빼고, 공백은 그대로
+    counted: str  # 수 · 단위를 읽는 글 — 공백은 그대로. 조항 번호는 앱이 세는 것이라 글에 없고, 제목에 적어 둔 것은 뺀다
     line: int
     rows: tuple[str, ...] = ()  # 표의 줄마다 글 — 번역 안 된 줄이 있는지(pair_wrong_lang)
     name: str = ""  # 흐름도 글의 이름 — 문구에 보인다([격리] · "아니오")
@@ -78,18 +79,19 @@ class PairBlock:
     ref: BlockRef
     kind: str  # 나무 노드 종류 — heading · para · figure · table · code · flowchart
     level: int | None = None  # 제목 단계
-    clause: tuple[int, ...] | None = None  # 제목 · 문단 맨 앞 조항 번호(마디)
+    number: str = ""  # 제목의 조항 번호("5.3") — 앱이 센 것. 두 언어의 짜임이 같으면 번호도 같아 견주지 않고, AI에 어느 조항인지 알릴 때 쓴다
+    typed: str = ""  # 사람이 제목에 적어 둔 번호 — 검사 typed_numbers가 지우라고 알린다
     texts: Mapping[str, _Text] = field(default_factory=dict)  # 짝 열쇠 → 글 — 열쇠는 흐름도만 상자 · 화살표 이름(list_labels), 그 밖은 빈 글 하나. 코드 · 읽지 못한 흐름도는 견줄 글이 없다
     icons: tuple[str, ...] = ()
     links: tuple[str, ...] = ()  # 링크로 읽힌 주소의 차례 — 정의가 없는 참조식 링크는 글자라 여기 없다
     table: _TableShape | None = None
     chart: Flowchart | None = None  # 읽은 흐름도 — 모양을 견준다
-    plain: str = ""  # 화면에 보이는 글에서 조항 번호를 뺀 것 — 표는 칸 사이 탭 · 줄 사이 줄바꿈, 흐름도는 글마다 한 줄, 코드와 못 그린 흐름도는 원문 글
+    plain: str = ""  # 화면에 보이는 글에서 적어 둔 조항 번호를 뺀 것 — 표는 칸 사이 탭 · 줄 사이 줄바꿈, 흐름도는 글마다 한 줄, 코드와 못 그린 흐름도는 원문 글
 
     @cached_property
     def text_hash(self) -> str:
-        """블록 글의 해시 — 초안 확인 · 버리기가 "화면에서 본 그 글인지"를, 번역 확인(A6)이 "그 뒤로 바뀌지 않았는지"를 이것으로 본다. 조항 번호를 빼 두어
-        번호를 다시 매겨도 그대로다."""
+        """블록 글의 해시 — 초안 확인 · 버리기가 "화면에서 본 그 글인지"를, 번역 확인(A6)이 "그 뒤로 바뀌지 않았는지"를 이것으로 본다. 조항 번호가 들지
+        않아 위에 조항이 늘거나 적어 둔 번호를 지워도 그대로다."""
         return hashlib.sha256(self.plain.encode()).hexdigest()[:TEXT_HASH_CHARS]
 
 
@@ -146,11 +148,15 @@ class PairSide:
         """표지 → 그 블록에서 보이는 것과 둘러싼 겹의 종류 — 원문 한 곳을 고친 뒤 다른 블록이 그대로인지 견준다. 줄 번호는 넣지 않는다(위에서 글이 늘면 밀린다)."""
         return {
             block_id: (
-                block.kind, block.level, block.clause, block.plain, block.icons, block.table, block.ref.is_draft, block.links,
+                block.kind, block.level, block.typed, block.plain, block.icons, block.table, block.ref.is_draft, block.links,
                 tuple(layer.kind for layer in self._layers.get(block.ref.line_start, ())),
             )
             for block_id, block in self.blocks.items()
         }
+
+    def reparse(self, source: str) -> "PairSide":
+        """고친 원문을 같은 언어 · 같은 번호 세는 법으로 다시 해석한다."""
+        return build_pair_side(self.lang, source, steps=self.tree["steps"])
 
     def list_boxes(self, block_id: str) -> tuple[str, ...]:
         """그 블록이 든 상자의 이름, 바깥부터 — 상자의 여닫는 줄은 블록 밖이라 블록 글에는 없다."""
@@ -174,9 +180,10 @@ class PairSide:
         return _read_layers(self.parsed)
 
 
-def build_pair_side(lang: str, source: str) -> PairSide:
+def build_pair_side(lang: str, source: str, *, steps: StepNumbers) -> PairSide:
+    """steps는 그 판의 규칙(RuleSet.numbering_steps) — 짝 보기의 행과 AI에 알리는 조항 번호가 이것으로 센 것이다."""
     parsed = parse_document(source)
-    return PairSide(lang, parsed, build_doc_tree(parsed))
+    return PairSide(lang, parsed, build_doc_tree(parsed, steps=steps))
 
 
 def check_pairs(mine: PairSide, other: PairSide) -> list[Issue]:
@@ -557,8 +564,8 @@ def _check_pair(block: PairBlock, partner: PairBlock, mine: PairSide, *, is_in_o
     issues: list[Issue] = []
     if block.kind != partner.kind:
         issues.append(Issue("pair_kind", "block", line, {"mine": block.kind, "other": partner.kind}, block_id))
-    elif _is_heading_different(block, partner):
-        issues.append(Issue("pair_heading", "block", line, {"mine": _format_heading(block), "other": _format_heading(partner)}, block_id))
+    elif block.level is not None and partner.level is not None and block.level != partner.level:  # 번호는 견주지 않는다 — 단계와 차례에서 나온다
+        issues.append(Issue("pair_heading", "block", line, {"mine": block.level, "other": partner.level}, block_id))
     elif block.table is not None and partner.table is not None:
         if block.table.size != partner.table.size:
             mine_size, other_size = _format_size(block.table, partner.table), _format_size(partner.table, block.table)
@@ -644,26 +651,6 @@ def _is_left_untranslated(text: _Text, lang: str) -> bool:
     return is_wrong_lang_text(text.text, lang)
 
 
-def _is_heading_different(block: PairBlock, partner: PairBlock) -> bool:
-    """제목은 단계 · 조항 번호를, 문단은 한쪽이라도 7마디 이상 번호(조항 문단)일 때 번호를 견준다. 번호 끝 점 꼴은 보지 않는다."""
-    if block.kind == "heading":
-        return (block.level, block.clause) != (partner.level, partner.clause)
-    if block.kind == "para" and (_is_clause_paragraph(block) or _is_clause_paragraph(partner)):
-        return block.clause != partner.clause
-    return False
-
-
-def _is_clause_paragraph(block: PairBlock) -> bool:
-    return block.clause is not None and len(block.clause) >= PARAGRAPH_CLAUSE_MIN_DEPTH
-
-
-def _format_heading(block: PairBlock) -> str:
-    number = ".".join(map(str, block.clause)) if block.clause else ""
-    if block.level is not None:
-        return ("#" * block.level + " " + number).rstrip()
-    return number or EMPTY_VALUE
-
-
 def _format_size(shape: _TableShape, against: _TableShape) -> str:
     rows, columns, header_rows = shape.size
     size = f"{rows}×{columns}"
@@ -702,7 +689,7 @@ def _collect_leaf_nodes(tree: DocTree) -> dict[int, Node]:
 
 
 def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
-    """견줄 값을 한 번에 — 종류 · 제목 단계와 번호 · 글 · 아이콘 · 표와 흐름도의 모양."""
+    """견줄 값을 한 번에 — 종류 · 제목 단계 · 글 · 아이콘 · 표와 흐름도의 모양."""
     if node is None:  # 나무가 표지 블록마다 노드를 두므로 오지 않는다 — 와도 짝은 짓고 견줄 글이 없을 뿐
         return PairBlock(ref, _FALLBACK_KINDS[ref.kind])
     kind = node["t"]
@@ -727,20 +714,18 @@ def _read_block(ref: BlockRef, node: Node | None) -> PairBlock:
     else:
         _read_inlines(node["c"], texts, icons, links)
     text = "".join(texts).strip()
-    clause = read_clause_number(text) if kind in ("heading", "para") else None
-    counted = text
-    if clause is not None and (kind == "heading" or len(clause[0]) >= PARAGRAPH_CLAUSE_MIN_DEPTH):
-        counted = text[clause[2] :]
+    typed, text = split_typed_number(text, node["level"]) if kind == "heading" else ("", text)
     return PairBlock(
         ref=ref,
         kind=kind,
         level=node.get("level"),
-        clause=clause[0] if clause is not None else None,
-        texts={"": _Text(" ".join(text.split()), counted, ref.line_start, tuple(rows))},
+        number=node.get("number", ""),
+        typed=typed,
+        texts={"": _Text(" ".join(text.split()), text, ref.line_start, tuple(rows))},
         icons=tuple(icons),
         links=tuple(links),
         table=table,
-        plain=_CELL_EDGE_RE.sub(r"\1", _SPACES_RE.sub(" ", read_visible_text(node))).strip(" ") if kind == "table" else " ".join(counted.split()),
+        plain=_CELL_EDGE_RE.sub(r"\1", _SPACES_RE.sub(" ", read_visible_text(node))).strip(" ") if kind == "table" else " ".join(text.split()),
     )
 
 

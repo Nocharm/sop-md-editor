@@ -27,7 +27,7 @@ def list_table_heads(source: str) -> str:
             for item in block.get("items", []):
                 walk(item["blocks"])
 
-    walk(build_doc_tree(parse_document(source))["blocks"])
+    walk(build_doc_tree(parse_document(source), steps="clause")["blocks"])
     return "\n".join(out)
 
 
@@ -38,7 +38,7 @@ def find_wrong_tokens(doc: RandomDoc, draft: ImportDraft) -> list[str]:
     places: dict[str, set[str]] = {token: set() for token in doc.tokens}
     for source in draft.sources:
         shown, heads = "\n".join(list_shown(source.text)), list_table_heads(source.text)
-        units = list_units(build_doc_tree(parse_document(source.text)))
+        units = list_units(build_doc_tree(parse_document(source.text), steps="clause"), {})
         for token, blocks in places.items():
             count = shown.count(token)
             blocks.update(unit.block_id for unit in units if token in unit.text)
@@ -61,7 +61,7 @@ def list_table_rows(source: str) -> list[list[str]]:
             for item in block.get("items", []):
                 walk(item["blocks"])
 
-    walk(build_doc_tree(parse_document(source))["blocks"])
+    walk(build_doc_tree(parse_document(source), steps="clause")["blocks"])
     return out
 
 
@@ -75,7 +75,7 @@ def test_every_text_is_there_exactly_once(group: int) -> None:
         assert find_wrong_tokens(doc, draft) == [], seed
         assert list_issues(draft) == [], seed
         assert not {"text_lost", "image_lost"} & set(list_codes(draft)), seed
-        shown = sum(number for source in draft.sources for name, number in count_shown_objects(build_doc_tree(parse_document(source.text))).items() if name)
+        shown = sum(number for source in draft.sources for name, number in count_shown_objects(build_doc_tree(parse_document(source.text), steps="clause")).items() if name)
         assert shown == doc.objects if len(draft.sources) == 1 else shown >= doc.objects, seed  # 두 언어면 함께 쓰는 그림과 물려받은 아이콘이 한 번 더 있다
         rows = "\n".join("\t".join(cells) for source in draft.sources for cells in list_table_rows(source.text))
         assert [line for line in doc.counted if not re.search(re.escape(line).replace(r"\#", r"\d+"), rows)] == [], seed

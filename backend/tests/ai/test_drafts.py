@@ -17,6 +17,7 @@ from app.ai.llm import AiDisconnected
 from app.db import SessionLocal, engine
 from app.dialect import DRAFT_MARK, parse_document
 from app.documents import service
+from app.pairs import check
 from app.settings import settings
 from tests.ai import FakeModel, pretend, read_calls
 from tests.ai.test_fake_server import fake_ai, set_mode
@@ -560,8 +561,7 @@ def test_the_source_is_planned_before_it_is_locked(client: TestClient, model: Fa
 
         monkeypatch.setattr(owner, name, call)
 
-    spy(insert, "build_pair_side", "parse")  # tenths of a second each in a long document — everyone else's save would wait for them
-    spy(drafts, "build_pair_side", "parse")
+    spy(check, "build_pair_side", "parse")  # tenths of a second each in a long document — everyone else's save would wait for them
     spy(drafts, "lock_source", "lock")
     spy(drafts, "write_source", "write")
 

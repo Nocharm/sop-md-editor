@@ -79,7 +79,7 @@ export function stubPage(routes: Routes = {}) {
     [OVERVIEW]: () => json(200, makeOverview()),
     [THREADS]: () => json(200, makeThreads([SUGGESTION, COMMENT])),
     [SOURCE]: () => json(200, makeSource(3)),
-    [PREVIEW]: () => json(200, { html: HTML, checks: [], blocks: [] }),
+    [PREVIEW]: () => json(200, { html: HTML, checks: [], numbers: [], targets: [], blocks: [] }),
     ...routes,
   });
 }
@@ -90,7 +90,7 @@ export function stubTwoLangs(routes: Routes = {}) {
     [REVISION]: () => json(200, makeRevision(["en", "ko"])),
     "GET /api/revisions/5/sources/en": () => json(200, makeSource(1, { lang: "en" })),
     "GET /api/revisions/5/review/threads?lang=en": () => json(200, { versions: { en: 1 }, threads: [] }),
-    [PREVIEW]: (init) => json(200, { html: String(init?.body).includes('"lang":"en"') ? EN_HTML : HTML, checks: [], blocks: [] }),
+    [PREVIEW]: (init) => json(200, { html: String(init?.body).includes('"lang":"en"') ? EN_HTML : HTML, checks: [], numbers: [], targets: [], blocks: [] }),
     ...routes,
   });
 }

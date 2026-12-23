@@ -13,7 +13,7 @@ FRONTS = {"en": FRONT_EN, "ko": FRONT_KO}
 
 def make_side(lang: str, body: str) -> PairSide:
     """그 언어 머리 + 표지를 직접 적은 블록 글."""
-    return build_pair_side(lang, FRONTS[lang] + body)
+    return build_pair_side(lang, FRONTS[lang] + body, steps="clause")
 
 
 def list_found(issues: list[Issue]) -> list[tuple[str, str, dict[str, Any]]]:

@@ -183,7 +183,7 @@ async def get_compare(
     if old_text.revision.document_id != new_text.revision.document_id:
         raise_rule(422, "compare_other_document")
     icons = await load_icon_views(session, lang)
-    blocks = await run_in_threadpool(_build_block_diff_outs, old_text.source, new_text.source, icons)  # 해석 · 비교 · 블록 HTML을 스레드에서 — 긴 문서가 다른 요청을 막지 않게
+    blocks = await run_in_threadpool(_build_block_diff_outs, old_text, new_text, icons)  # 해석 · 비교 · 블록 HTML을 스레드에서 — 긴 문서가 다른 요청을 막지 않게
     document = await service.load_document(session, new_text.revision.document_id)
     return CompareOut(document=_build_document_ref(document), old=_build_compare_side(old_text), new=_build_compare_side(new_text), blocks=blocks)
 
@@ -351,7 +351,8 @@ def _build_review_out(summary: ReviewSummary) -> RevisionReviewOut:
     )
 
 
-def _build_block_diff_outs(old: str, new: str, icons: Mapping[str, IconView]) -> list[BlockDiffOut]:
+def _build_block_diff_outs(old: compare.CompareText, new: compare.CompareText, icons: Mapping[str, IconView]) -> list[BlockDiffOut]:
+    diffs = compare.compare_documents(parse_document(old.source), parse_document(new.source), icons=icons, old_steps=old.steps, new_steps=new.steps)
     return [
         BlockDiffOut(
             status=diff.status,
@@ -365,7 +366,7 @@ def _build_block_diff_outs(old: str, new: str, icons: Mapping[str, IconView]) ->
             old_marks=_build_flow_note_outs(diff.old_marks),
             new_marks=_build_flow_note_outs(diff.new_marks),
         )
-        for diff in compare.compare_documents(parse_document(old), parse_document(new), icons=icons)
+        for diff in diffs
     ]
 
 

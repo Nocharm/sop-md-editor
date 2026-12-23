@@ -94,7 +94,7 @@ function stubClipboard(): string[] {
 
 describe("SourceEditor — sign-in ended", () => {
   it("shows the sign-in bar after a 401, keeps the typed text in this tab and signs in again", async () => {
-    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     const signInAgain = vi.fn<SignInAgain>(async () => {});
     const view = await mountEditor(signInAgain);
     await typeAndSave(view);
@@ -114,7 +114,7 @@ describe("SourceEditor — sign-in ended", () => {
 
   it("copies the typed text from the sign-in bar", async () => {
     const copied = stubClipboard();
-    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     const view = await mountEditor(vi.fn<SignInAgain>(async () => {}));
     await typeAndSave(view);
 
@@ -125,7 +125,7 @@ describe("SourceEditor — sign-in ended", () => {
 
   it("does not leave for the sign-in when the tab cannot keep the text", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     const signInAgain = vi.fn<SignInAgain>(async () => {});
     const view = await mountEditor(signInAgain);
     await typeAndSave(view);
@@ -142,7 +142,7 @@ describe("SourceEditor — sign-in ended", () => {
 
   it("goes on offering the same text left behind before, when the tab cannot keep it again", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     keepText(KEPT_KEY, "가!\n");
     const view = await mountEditor(vi.fn<SignInAgain>(async () => {}));
     await typeAndSave(view);
@@ -154,7 +154,7 @@ describe("SourceEditor — sign-in ended", () => {
   });
 
   it("offers only the copy without a sign-in (dev mode)", async () => {
-    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     const view = await mountEditor(null);
     await typeAndSave(view);
 
@@ -168,7 +168,7 @@ describe("SourceEditor — text kept before signing in again", () => {
   it("offers the kept text without putting it in the editor, and Discard forgets it", async () => {
     const copied = stubClipboard();
     keepText(KEPT_KEY, "가 kept\n");
-    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     const view = await mountEditor(null);
 
     expect(readTestId("editor-kept-text")).toContain(MESSAGES.en["editor.kept.message"]);
@@ -189,7 +189,7 @@ describe("SourceEditor — text kept before signing in again", () => {
 
   it("asks before it throws away a text that was not copied, and takes a double click for one", async () => {
     for (const text of ["앞의 글\n", "새 글\n"]) keepText(KEPT_KEY, text);
-    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     await mountEditor(null);
 
     await press("editor-kept-text-discard", 1);
@@ -210,7 +210,7 @@ describe("SourceEditor — text kept before signing in again", () => {
   it("no longer asks once the text was copied, but does when the copy failed", async () => {
     const copied = stubClipboard();
     keepText(KEPT_KEY, "가 kept\n");
-    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     await mountEditor(null);
     await clickTestId("editor-kept-text-discard");
     await clickTestId("editor-kept-text-copy");
@@ -227,7 +227,7 @@ describe("SourceEditor — text kept before signing in again", () => {
 
   it("forgets a kept text that is already the server text", async () => {
     keepText(KEPT_KEY, SOURCE.source);
-    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     await mountEditor(null);
 
     expect(hasTestId("editor-kept-text")).toBe(false);
@@ -236,7 +236,7 @@ describe("SourceEditor — text kept before signing in again", () => {
 
   it("forgets the kept text once a save of the same text lands", async () => {
     keepText(KEPT_KEY, "가!\n");
-    stubApi({ [SAVE]: SAVED, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SAVED, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     const view = await mountEditor(null);
     expect(hasTestId("editor-kept-text")).toBe(true);
 
@@ -247,7 +247,7 @@ describe("SourceEditor — text kept before signing in again", () => {
 
   it("keeps offering it after a save of other text", async () => {
     keepText(KEPT_KEY, "가 kept\n");
-    stubApi({ [SAVE]: SAVED, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SAVED, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     const view = await mountEditor(null);
 
     await typeAndSave(view);
@@ -270,7 +270,7 @@ describe("SourceEditor — leaving with text the server does not have", () => {
 
   async function mountApp(save: () => Response | Promise<Response>) {
     vi.spyOn(console, "warn").mockImplementation(() => {}); // 떠나며 한 번 더 보낸 저장이 안 되면 상태 코드를 남긴다
-    stubApi({ [SAVE]: save, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: save, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     await renderUi(<App />);
   }
 
@@ -366,7 +366,7 @@ describe("SourceEditor — signing in again in the same tab", () => {
   /** writer.one이 치다가 세션이 끝나 로그인 화면으로 */
   async function typeAndLeaveForSignIn() {
     vi.spyOn(console, "warn").mockImplementation(() => {}); // 떠나며 한 번 더 보내는 저장도 401이다
-    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], blocks: [] }) });
+    stubApi({ [SAVE]: SIGNED_OUT, [PREVIEW]: () => json(200, { html: "", checks: [], numbers: [], targets: [], blocks: [] }) });
     await renderUi(<App />);
     await typeAndSave(findEditor());
     await clickTestId("editor-auth-signin");

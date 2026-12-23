@@ -149,6 +149,22 @@ async function readEditorText(page) {
   return byId(page, "editor-source").locator(".cm-content").innerText();
 }
 
+// the headings of the preview as a person reads them ("5.1 General rules") — the number is the one the server counted, the source has none
+function readClauses(page) {
+  return byId(page, "preview-pane").locator(".md-clause").evaluateAll((rows) => rows.map((row) => Array.from(row.children, (part) => part.textContent.trim()).join(" ")));
+}
+
+async function waitClauses(page, expected) {
+  const deadline = Date.now() + TIMEOUT_MS;
+  let shown = [];
+  while (Date.now() < deadline) {
+    shown = await readClauses(page);
+    if (expected.every((text) => shown.includes(text))) return;
+    await page.waitForTimeout(150);
+  }
+  throw new Error("the preview shows " + shown.join(" | ") + ", expected " + expected.join(" | "));
+}
+
 async function openEditor(page, revisionId) {
   await page.goto(editorUrl(revisionId));
   await byId(page, "editor-source").waitFor();
@@ -194,9 +210,9 @@ async function step1NewDocument() {
 async function step2InsertBlocks() {
   const page = state.page;
   await focusEditorEnd(page);
-  await selectHeading(page, 1, "5 Records");
+  await selectHeading(page, 1, "Records");
   await focusEditorEnd(page);
-  await selectHeading(page, 2, "5.1 General rules");
+  await selectHeading(page, 2, "General rules");
   // Why box from the toolbar, then type inside it; the icon goes into the same line, inside the box
   await byId(page, "insert-why").click();
   await page.keyboard.type("Goggles protect the eyes. ");
@@ -241,7 +257,7 @@ async function step2InsertBlocks() {
 
   await waitSaveState(page, ["idle"]);
   const saved = await readServerSource(state.qa, "qa.member", state.rev1);
-  for (const needle of ["# 5 Records", "## 5.1 General rules", "::: why", "Goggles protect the eyes.", ":icon[goggles]", "(asset:", "Merged body"]) {
+  for (const needle of ["# Records", "## General rules", "::: why", "Goggles protect the eyes.", ":icon[goggles]", "(asset:", "Merged body"]) {
     assert(saved.includes(needle), "the saved source lacks: " + needle);
   }
   const preview = byId(page, "preview-pane");
@@ -261,23 +277,34 @@ async function step2InsertBlocks() {
   }
 }
 
-async function step3Renumber() {
+async function step3Numbers() {
   const page = state.page;
   await focusEditorEnd(page);
-  await selectHeading(page, 2, "9.9 Wrong number");
+  await selectHeading(page, 2, "Last clause");
+  await waitClauses(page, ["5 Records", "5.1 General rules", "5.2 Last clause"]);
+  // a clause in the middle: the numbers after it move by themselves
+  await byId(page, "editor-source").locator(".cm-line", { hasText: "General rules" }).first().click();
+  await page.keyboard.press("Home");
+  await page.keyboard.type("## New clause");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await waitClauses(page, ["5 Records", "5.1 New clause", "5.2 General rules", "5.3 Last clause"]);
+  await shoot(page, "3a-numbers-moved");
+
+  // a number typed by hand: one check for the document, and its fix takes the number away
+  await focusEditorEnd(page);
+  await selectHeading(page, 2, "9.9 Typed number");
   await byId(page, "check-pill").click();
-  const issue = byId(page, "check-panel").getByText(/Out of order/);
-  await issue.first().waitFor();
-  await byId(page, "renumber-run").click();
-  // pressing outside closes the checks panel: open it again so "hidden" means the check went away, not the panel
-  await byId(page, "check-panel").waitFor({ state: "detached" });
-  await byId(page, "check-pill").click();
-  await byId(page, "check-panel").waitFor();
-  await issue.first().waitFor({ state: "hidden" });
-  const text = await readEditorText(page);
-  assert(!text.includes("9.9"), "the wrong number is still in the source");
-  assert(text.includes("5.2 Wrong number"), "the heading was not renumbered to 5.2");
+  const typed = byId(page, "check-panel").locator('[data-testid^="check-item-"]', { hasText: /Numbers are added for you/ });
+  await typed.first().waitFor();
+  const index = ((await typed.first().getAttribute("data-testid")) ?? "").replace("check-item-", "");
+  await byId(page, "check-fix-" + index).click();
   await waitSavedAfterEdit(page);
+  await typed.first().waitFor({ state: "hidden" });
+  await waitClauses(page, ["5.4 Typed number"]);
+  assert(!(await readEditorText(page)).includes("9.9"), "the typed number is still in the source");
+  const saved = await readServerSource(state.qa, "qa.member", state.rev1);
+  assert(!/^#+ \d/m.test(saved), "the saved source carries a clause number");
 }
 
 async function step4Conflict() {
@@ -324,7 +351,7 @@ async function step5ReadOnlyOtherUser() {
   const reason = await byId(page, "editor-readonly-reason").innerText();
   assert(/Only the author/.test(reason), "unexpected read-only reason: " + reason);
   assert(await byId(page, "insert-why").isDisabled(), "the insert toolbar is still enabled");
-  assert(await byId(page, "renumber-run").isDisabled(), "Renumber is still enabled");
+  assert(await byId(page, "insert-heading").isDisabled(), "the heading menu is still enabled");
   assert((await byId(page, "revision-action-freeze").count()) === 0, "a non-author is offered Confirm revision");
   assert((await readEditorText(page)).includes(TEAM_MARK), "the read-only view does not show the saved source");
   await shoot(page, "5a-read-only-view");
@@ -507,7 +534,7 @@ async function step9AddLanguage() {
   const markers = readBlockMarkers(ko);
   assert(markers.length > 0 && JSON.stringify(readBlockMarkers(en)) === JSON.stringify(markers), "the English copy does not keep the Korean block markers in order");
   // the cursor on the first chapter heading, then Alt+L: the Korean editor opens at the partner line
-  const enLine = en.split("\n").findIndex((line) => line.startsWith("# 1 "));
+  const enLine = en.split("\n").findIndex((line) => line.startsWith("# "));
   assert(enLine > 0, "no chapter heading in the English copy");
   await byId(page, "editor-source").locator(".cm-line", { hasText: "목적" }).first().click();
   await page.keyboard.press("Alt+KeyL");
@@ -561,11 +588,11 @@ async function step11TwoSetPdf() {
   const en = await readServerSource(state.qa, "qa.member", state.rev2, "en");
   assert(hasRev(en, "2"), "the English text does not carry the new Rev.");
   let translated = en;
-  for (const [ko, enName] of Object.entries(EN_CHAPTERS)) translated = translated.replace(new RegExp("^(# \\d+ )" + ko + "( |$)", "m"), "$1" + enName + "$2");
+  for (const [ko, enName] of Object.entries(EN_CHAPTERS)) translated = translated.replace(new RegExp("^# " + ko + "( |$)", "m"), "# " + enName + "$1");
   translated = translated.replace(/\s*$/, "\n\n" + EN_ONLY_TEXT + "\n");
   await replaceEditorText(page, translated);
   const savedEn = await readServerSource(state.qa, "qa.member", state.rev2, "en");
-  assert(/^# 1 Purpose/m.test(savedEn) && new RegExp(EN_ONLY_TEXT.replace(".", "\\.") + " \\{#b-").test(savedEn), "the English text was not saved with its new block marker");
+  assert(/^# Purpose/m.test(savedEn) && new RegExp(EN_ONLY_TEXT.replace(".", "\\.") + " \\{#b-").test(savedEn), "the English text was not saved with its new block marker");
   await openLangTab(page, "ko");
   assert(hasRev(await readServerSource(state.qa, "qa.member", state.rev2, "ko"), "2"), "the Korean text does not carry the new Rev.");
 
@@ -822,7 +849,7 @@ async function step14ReviewRound() {
   const source = await readServerSource(context, "dev.admin", review.revId);
   const filled = source.replace(/^doc_no: ""/m, 'doc_no: "' + REVIEW_DOC_NO + '"').replace(/^rev: ""/m, 'rev: "1"');
   assert(filled.includes(REVIEW_DOC_NO) && /^rev: "1"/m.test(filled), "the skeleton has no empty doc_no / rev line to fill");
-  await replaceEditorText(page, filled.replace(/\s*$/, "") + "\n\n## 4.1 Gowning\n\n" + REVIEW_SENTENCE + "\n\n" + REVIEW_SECOND + "\n");
+  await replaceEditorText(page, filled.replace(/\s*$/, "") + "\n\n## Gowning\n\n" + REVIEW_SENTENCE + "\n\n" + REVIEW_SECOND + "\n");
   const saved = await readServerSource(context, "dev.admin", review.revId);
   assert(saved.includes("**warm** water before gowning.") && saved.includes(REVIEW_SECOND), "the review paragraphs were not saved");
 
@@ -1295,7 +1322,7 @@ async function step20FlowchartPair() {
     translated = translated.split('"' + box.text + '"').join('"' + english.boxes[box.id] + '"');
   }
   for (const answer of [FLOW_ANSWER_YES, FLOW_ANSWER_NO]) translated = translated.split('"' + answer + '"').join('"' + FLOW_EN_TEXT[answer] + '"');
-  for (const [ko, enName] of Object.entries(EN_CHAPTERS)) translated = translated.replace(new RegExp("^(# \\d+ )" + ko + "( |$)", "m"), "$1" + enName + "$2");
+  for (const [ko, enName] of Object.entries(EN_CHAPTERS)) translated = translated.replace(new RegExp("^# " + ko + "( |$)", "m"), "# " + enName + "$1");
   await replaceEditorText(page, translated);
   const englishGraph = await readFlowGraph(await readFlowSource("en"));
   assert(summarizeShape(englishGraph) === summarizeShape(korean) && englishGraph.boxes.every(({ id, text }) => text === english.boxes[id]), "the English drawing is " + JSON.stringify(englishGraph.boxes));
@@ -1511,10 +1538,10 @@ const AI_EDITED = "원료를 20분 동안 칭량한다."; // the Korean paragrap
 const AI_EXTRA = ["전원을 확인한다.", "원료를 보관한다."]; // step 30: two paragraphs only Korean has
 const AI_DRAFT_COUNT = 6; // paragraph, two list items, table, paragraph, flowchart — the four chapter names are renamed without AI and carry no mark
 const AI_BODIES = {
-  "# 1 목적": AI_FIRST,
-  "# 2 적용 범위": "- :icon[goggles] 보안경을 착용한다.\n- 장갑을 착용한다.",
-  "# 3 책임": "| 목적 | 범위 | 책임 |\n|---|---|---|\n| 원료 || 장갑 |\n| 전원 | 설치 | 칭량 |",
-  "# 4 절차": '전원을 끈다.\n\n```mermaid\nflowchart TD\n    n1(["절차"])\n    n2["원료 칭량"]\n    n3(["기록한다"])\n    n1 --> n2\n    n2 --> n3\n```',
+  "# 목적": AI_FIRST,
+  "# 적용 범위": "- :icon[goggles] 보안경을 착용한다.\n- 장갑을 착용한다.",
+  "# 책임": "| 목적 | 범위 | 책임 |\n|---|---|---|\n| 원료 || 장갑 |\n| 전원 | 설치 | 칭량 |",
+  "# 절차": '전원을 끈다.\n\n```mermaid\nflowchart TD\n    n1(["절차"])\n    n2["원료 칭량"]\n    n3(["기록한다"])\n    n1 --> n2\n    n2 --> n3\n```',
 };
 const ai = { admin: null, page: null, docId: 0, revId: 0 };
 
@@ -1747,8 +1774,8 @@ async function step27AiDraft() {
   const english = await readAiSource("en");
   const koreanNow = await readAiSource("ko");
   assert((english.match(/\.ai-draft\}/g) ?? []).length === AI_DRAFT_COUNT, "the English text carries " + (english.match(/\.ai-draft\}/g) ?? []).length + " draft marks, expected " + AI_DRAFT_COUNT);
-  const headings = english.split("\n").filter((line) => /^# \d+ /.test(line));
-  assert(headings.map((line) => line.replace(/^# \d+ /, "").replace(/ \{#.*$/, "")).join("|") === Object.values(EN_CHAPTERS).join("|"), "the chapter names are " + headings.join(" | "));
+  const headings = english.split("\n").filter((line) => line.startsWith("# "));
+  assert(headings.map((line) => line.replace(/^# /, "").replace(/ \{#.*$/, "")).join("|") === Object.values(EN_CHAPTERS).join("|"), "the chapter names are " + headings.join(" | "));
   assert(headings.every((line) => !line.includes(".ai-draft")), "a chapter name carries a draft mark: " + headings.join(" | "));
   assert(koreanNow === koreanBefore, "the drafts changed the Korean text, which people wrote");
   assert(JSON.stringify(readBlockMarkers(english)) === JSON.stringify(readBlockMarkers(koreanNow)), "the block markers of the two languages differ");
@@ -2137,7 +2164,9 @@ async function step23WordImport() {
   const korean = await readServerSource(context, "dev.admin", wordImport.revId, "ko");
   const english = await readServerSource(context, "dev.admin", wordImport.revId, "en");
   assert(korean.includes(":icon[" + IMPORT_ICON_KEY + "]") && english.includes(":icon[" + IMPORT_ICON_KEY + "]"), "the linked icon is not in both sources");
-  assert(/^### 5\.1\.1 /m.test(readSourceBody(korean)) && /^### 5\.1\.1 /m.test(readSourceBody(english)), "clause 5.1.1 is not a heading in both sources");
+  assert(/^### 장비 상태 확인$/m.test(readSourceBody(korean)) && /^### Check the equipment$/m.test(readSourceBody(english)), "clause 5.1.1 is not a heading in both sources");
+  assert(![korean, english].some((text) => /^#+ \d/m.test(text)), "a source carries the clause numbers of the Word file");
+  await waitClauses(page, ["5.1 준비", "5.1.1 장비 상태 확인", "5.2.2 기록"]); // counted by the app, the same as in the Word file
   const after = await readImportView(context, wordImport.importId);
   assert(after.state === "created" && after.document_id === wordImport.docId, "the import is " + after.state);
 }
@@ -2169,7 +2198,7 @@ async function step24WordImportAlias() {
   wordImport.rev2Id = Number(found[2]);
   await byId(page, "editor-source").waitFor();
   const body = readSourceBody(await readServerSource(context, "dev.admin", wordImport.rev2Id));
-  assert(/^# 1 /.test(body), "the work instruction does not start with '# 1': " + JSON.stringify(body.slice(0, 80)));
+  assert(/^# 준비/.test(body), "the work instruction does not start with its first chapter: " + JSON.stringify(body.slice(0, 80)));
   assert(/^1\. :icon\[goggles\] /m.test(body) && /^ {3}1\. 움직이지 않으면 관리자에게 알린다\./m.test(body) && /^2\. 문을 닫는다\./m.test(body), "the letters A, A-1, B are not a two-level list: " + JSON.stringify(body));
 }
 
@@ -2228,8 +2257,8 @@ async function step25WordOriginal() {
   await waitAttribute(page, "original-pane", "aria-busy", "false");
 
   // the cursor on the line of clause 5.1.1 -> that paragraph of the original, inside the frame
-  await byId(page, "editor-source").locator(".cm-line", { hasText: "5.1.1" }).first().click();
-  await waitPickedInside(page, "5.1.1");
+  await byId(page, "editor-source").locator(".cm-line", { hasText: "### 장비 상태 확인" }).first().click();
+  await waitPickedInside(page, "5.1.1"); // the original keeps the number Word shows
   await shoot(page, "25a-original-picked");
 
   // a real mouse press on another paragraph of the original -> the cursor goes to that line of the source
@@ -2337,7 +2366,7 @@ async function step26WordImportRefused() {
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
-  [3, "renumber", step3Renumber],
+  [3, "numbers", step3Numbers],
   [4, "conflict", step4Conflict],
   [5, "read-only-other-user", step5ReadOnlyOtherUser],
   [6, "pdf-draft", step6PdfDraft],

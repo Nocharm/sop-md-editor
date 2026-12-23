@@ -23,7 +23,7 @@ function defer<T>(): Deferred<T> {
 }
 
 function makePreview(html: string, checks: PreviewOut["checks"] = []): PreviewOut {
-  return { html, checks, blocks: [] };
+  return { html, checks, numbers: [], targets: [], blocks: [] };
 }
 
 function setUp(doc = "가\n") {
@@ -139,12 +139,12 @@ describe("startPreview", () => {
     expect(editor.controller.findLinePos(0)).toBeNull();
   });
 
-  it("tracks the text of another request (renumbering) until it is stopped", () => {
+  it("tracks the text of another request (a table or a flowchart window) until it is stopped", () => {
     const editor = setUp("1 a\n3 b\n");
     const tracker = editor.controller.trackEdits();
     expect(tracker.source).toBe("1 a\n3 b\n");
     editor.type(0, "> ");
-    expect(tracker.mapEdits([{ start: 4, end: 5, text: "2" }])).toEqual([{ from: 6, to: 7, insert: "2" }]);
+    expect(tracker.mapRange(4, 7)).toEqual({ from: 6, to: 9 });
     tracker.stop();
   });
 

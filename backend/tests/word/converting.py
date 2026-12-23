@@ -3,14 +3,17 @@
 import itertools
 import re
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
+from unittest import mock
 
 from app.dialect import build_doc_tree, check_dialect, parse_document
 from app.dialect.positions import read_visible_text
 from app.pairs import build_pair_side, check_pairs
+from app.word import convert as convert_module
 from app.word.convert import convert_word
 from app.word.draft import ImportDraft
+from app.word.markdown import Written
 from tests.word import docx_factory as f
 from tests.word.shapes import MEDIA, STYLES, lists, order_nums
 
@@ -21,9 +24,23 @@ def convert(data: bytes, **options: Any) -> ImportDraft:
     return convert_word(data, make_id=lambda: f"b-{next(numbers):04d}", **options)
 
 
+def read_word_numbers(data: bytes, **options: Any) -> tuple[ImportDraft, dict[str, Mapping[str, str]]]:
+    """convert와, 원문에 적지 않은 Word의 조항 번호(언어 → 표지 → "5.3.4") — 초안에는 앱이 센 번호와 다를 때의 보고만 남아, 번호를 맞게 읽었는지는 쓰는 자리에서 본다."""
+    numbers: dict[str, Mapping[str, str]] = {}
+    write_source = convert_module.write_source
+
+    def write(meta: Any, items: Any, lang: str, **rest: Any) -> Written:
+        written = write_source(meta, items, lang, **rest)
+        numbers[lang] = written.numbers
+        return written
+
+    with mock.patch.object(convert_module, "write_source", write):
+        return convert(data, **options), numbers
+
+
 def convert_body(body: str, **options: Any) -> ImportDraft:
     """본문 XML만 주고 바꾼다 — 스타일 · 목록 · 그림은 꼴 일곱의 것."""
-    names = ("file_name", "layout", "icons", "limits")
+    names = ("file_name", "layout", "icons", "steps", "limits")
     picked = {name: options.pop(name) for name in names if name in options}
     return convert(f.build_docx(body, **{"styles": STYLES, "numbering": order_nums(lists()), "media": MEDIA, **options}), **picked)
 
@@ -41,7 +58,7 @@ def read_body(draft: ImportDraft, lang: str = "") -> str:
 
 
 def read_pairs(draft: ImportDraft) -> list[tuple[str, str]]:
-    """두 원문의 블록을 표지로 나란히 — (국문, 영문), 없는 쪽은 "". 표지는 convert가 b-0001부터 행 차례로 뽑은 것이라 표지 차례가 행 차례다."""
+    """두 원문의 블록을 표지로 나란히 — (국문, 영문), 없는 쪽은 "". 제목은 앱이 센 번호까지. 표지는 convert가 b-0001부터 행 차례로 뽑은 것이라 표지 차례가 행 차례다."""
     ko, en = (_read_blocks(get_source(draft, lang)) for lang in ("ko", "en"))
     return [(ko.get(block_id, ""), en.get(block_id, "")) for block_id in sorted({**ko, **en})]
 
@@ -61,9 +78,9 @@ def _read_blocks(source: str) -> dict[str, str]:
                 texts = (read_visible_text({"t": "para", "c": cell["c"]}) for row in block["rows"] for cell in row["cells"])
                 out[block["id"]] = " | ".join(filter(None, texts))
             else:
-                out[block["id"]] = read_visible_text(block)
+                out[block["id"]] = _read_numbered(block)
 
-    walk(build_doc_tree(parse_document(source))["blocks"])
+    walk(build_doc_tree(parse_document(source), steps="clause")["blocks"])
     return out
 
 
@@ -82,7 +99,12 @@ def iter_blocks(source: str) -> Iterator[tuple[str, str, list[str], str]]:
             else:
                 yield block["id"], block["t"], read_visible_text(block).split("\n"), block.get("asset", "")
 
-    yield from walk(build_doc_tree(parse_document(source))["blocks"])
+    yield from walk(build_doc_tree(parse_document(source), steps="clause")["blocks"])
+
+
+def _read_numbered(block: dict[str, Any]) -> str:
+    text = read_visible_text(block)
+    return f"{block['number']} {text}" if "number" in block else text
 
 
 def list_words(text: str) -> set[str]:
@@ -92,7 +114,7 @@ def list_words(text: str) -> set[str]:
 
 def list_pair_issues(draft: ImportDraft) -> list[tuple[str, str]]:
     """앱의 짝 검사를 양쪽에서 — (코드, 무게)."""
-    en, ko = (build_pair_side(lang, get_source(draft, lang)) for lang in ("en", "ko"))
+    en, ko = (build_pair_side(lang, get_source(draft, lang), steps="clause") for lang in ("en", "ko"))
     return [(issue.code, issue.severity) for mine, other in ((en, ko), (ko, en)) for issue in check_pairs(mine, other)]
 
 
@@ -105,8 +127,8 @@ def list_issues(draft: ImportDraft) -> list[tuple[str, str]]:
 
 
 def list_shown(source: str) -> list[str]:
-    """화면에 보이는 글 — 문단 · 제목 · 캡션마다 하나, 표는 칸마다 하나."""
-    return list(_iter_shown(build_doc_tree(parse_document(source))["blocks"]))
+    """화면에 보이는 글 — 문단 · 제목(앱이 센 번호까지) · 캡션마다 하나, 표는 칸마다 하나."""
+    return list(_iter_shown(build_doc_tree(parse_document(source), steps="clause")["blocks"]))
 
 
 def _iter_shown(blocks: Sequence[dict[str, Any]]) -> Iterator[str]:
@@ -119,11 +141,11 @@ def _iter_shown(blocks: Sequence[dict[str, Any]]) -> Iterator[str]:
         elif "blocks" in block:
             yield from _iter_shown(block["blocks"])
         else:
-            yield read_visible_text(block)
+            yield _read_numbered(block)
 
 
-def read_outline(source: str) -> list[str]:
-    """제목 · 번호 목록 · 번호로 시작하는 문단의 차례 — 꼴은 number_cases.py 머리말."""
+def read_outline(source: str, numbers: Mapping[str, str]) -> list[str]:
+    """제목 · 번호 목록 · 번호로 시작하는 문단의 차례 — 꼴은 number_cases.py 머리말. 제목의 번호는 원문에 없어 읽은 것(numbers, read_word_numbers)을 붙인다."""
     out: list[str] = []
 
     def walk(blocks: Sequence[dict[str, Any]], depth: int, marker: str) -> None:
@@ -133,11 +155,11 @@ def read_outline(source: str) -> list[str]:
                 for number, item in enumerate(block["items"]):
                     walk(item["blocks"], depth + 1, f"{block['start'] + number}. " if block["ordered"] else "")
             elif block["t"] == "heading":
-                out.append(text if re.match(r"\d", text) else f"# {text}")
+                out.append(f"{numbers.get(block['id'], '#')} {text}")
             elif index == 0 and marker:
                 out.append(f"{'  ' * depth}{marker}{text}")
             elif re.match(r"\d+\.\d", text):
                 out.append(f"· {text}")
 
-    walk(build_doc_tree(parse_document(source))["blocks"], 0, "")
+    walk(build_doc_tree(parse_document(source), steps="clause")["blocks"], 0, "")
     return out

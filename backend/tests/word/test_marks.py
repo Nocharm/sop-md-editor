@@ -91,7 +91,7 @@ def read_marks(body: str, lang: str = "ko", **options: Any) -> list[tuple[str, s
 def test_a_number_cell_and_its_title_cell_become_one_heading_at_the_title() -> None:
     body = f.make_band_table("1", "목적") + f.make_band_table("2", "절차") + table(2, row("2.1", "준비한다."), row("2.2", cell(f.p("닫는다.") + f.p("적는다."))))
 
-    assert read_marks(body) == [("1 목적", "목적"), ("2 절차", "절차"), ("2.1 준비한다.", "준비한다."), ("2.2 닫는다.", "닫는다."), ("적는다.", "적는다.")]
+    assert read_marks(body) == [("목적", "목적"), ("절차", "절차"), ("준비한다.", "준비한다."), ("닫는다.", "닫는다."), ("적는다.", "적는다.")]
 
 
 def test_a_table_points_at_its_first_text_and_a_table_inside_it_at_its_own() -> None:
@@ -104,7 +104,7 @@ def test_a_table_points_at_its_first_text_and_a_table_inside_it_at_its_own() -> 
 def test_the_lines_of_one_paragraph_point_at_the_same_paragraph() -> None:
     body = para("첫 줄", "<w:r><w:br/></w:r>", "둘째 줄") + f.numbered("목적", CLAUSE)
 
-    assert read_marks(body) == [("첫 줄", "첫 줄 둘째 줄"), ("둘째 줄", "첫 줄 둘째 줄"), ("1 목적", "1. 목적")]
+    assert read_marks(body) == [("첫 줄", "첫 줄 둘째 줄"), ("둘째 줄", "첫 줄 둘째 줄"), ("목적", "1. 목적")]
 
 
 def test_a_text_box_and_a_flowchart_point_inside_the_box_not_at_the_text_around_it() -> None:

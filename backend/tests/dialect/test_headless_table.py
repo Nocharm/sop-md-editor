@@ -15,19 +15,19 @@ BODY_MERGE = "|     |     |     |\n| --- | --- | --- |\n| 구분 | 값 || \n| ^^
 
 
 def read_table(source: str) -> dict[str, Any]:
-    return build_doc_tree(parse_document(source))["blocks"][0]
+    return build_doc_tree(parse_document(source), steps="clause")["blocks"][0]
 
 
 def test_an_empty_header_row_is_left_out_of_the_tree_and_the_preview() -> None:
     table = read_table(HEADLESS)
 
     assert table["header_rows"] == 0 and [row["line"] for row in table["rows"]] == [2, 3]
-    html = render_html(build_doc_tree(parse_document(HEADLESS)), icons={})
+    html = render_html(build_doc_tree(parse_document(HEADLESS), steps="clause"), icons={})
     assert "<thead>" not in html and "<th" not in html and html.count("<tr ") == 2 and "<tbody>" in html
 
 
 def test_a_table_with_a_head_or_only_a_head_keeps_it() -> None:
-    headed = render_html(build_doc_tree(parse_document("| 가 | 나 |\n|---|---|\n| 1 | 2 |\n")), icons={})
+    headed = render_html(build_doc_tree(parse_document("| 가 | 나 |\n|---|---|\n| 1 | 2 |\n"), steps="clause"), icons={})
     only_head = read_table("|   |   |\n|---|---|\n")  # 몸이 없으면 머리 줄이 표의 전부다
     half_empty = read_table("| 가 |   |\n|---|---|\n| 1 | 2 |\n")
 
@@ -39,11 +39,11 @@ def test_a_table_with_a_head_or_only_a_head_keeps_it() -> None:
 
 def test_merges_that_start_at_the_first_body_row_hold() -> None:
     parsed = parse_document(BODY_MERGE)
-    table = build_doc_tree(parsed)["blocks"][0]
+    table = build_doc_tree(parsed, steps="clause")["blocks"][0]
 
     assert parsed.issues == () and table["header_rows"] == 0
     assert [[(cell["cs"], cell["rs"]) for cell in row["cells"]] for row in table["rows"]] == [[(1, 3), (2, 1)], [(1, 1), (1, 1)], [(1, 1), (1, 1)]]
-    html = render_html(build_doc_tree(parsed), icons={})
+    html = render_html(build_doc_tree(parsed, steps="clause"), icons={})
     assert 'rowspan="3"' in html and 'colspan="2"' in html and "<thead>" not in html
 
 
@@ -66,7 +66,7 @@ def test_the_grid_dialog_keeps_the_empty_header_row_in_the_source(client: TestCl
 def test_the_block_text_has_no_row_for_the_empty_head() -> None:
     source = "{#b-t001}\n" + BODY_MERGE
     parsed = parse_document(source)
-    node = build_doc_tree(parsed)["blocks"][0]
+    node = build_doc_tree(parsed, steps="clause")["blocks"][0]
 
     traced = trace_block(parsed, next(i for i, t in enumerate(parsed.tokens) if t.type == "table_open"))
 

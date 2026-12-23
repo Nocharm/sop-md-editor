@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import raise_rule
 from app.templates.models import TemplateRuleSet
-from app.templates.rules import RuleError, parse_rules, parse_skeleton
+from app.templates.rules import RuleError, RuleSet, parse_rules, parse_skeleton
 
 DEFAULTS_DIR = Path(__file__).resolve().parent / "defaults"
 
@@ -24,6 +24,11 @@ async def get_rule_set(session: AsyncSession, rule_set_id: int) -> TemplateRuleS
     if found is None:
         raise_rule(404, "template_not_found")
     return found
+
+
+async def load_rules(session: AsyncSession, rule_set_id: int) -> RuleSet:
+    """판이 쥔 규칙 묶음(revision.rule_set_id) — 옛 판은 옛 규칙이다. 그 판의 글을 그리거나 견주는 곳은 번호 세는 법(numbering_steps)을 여기서 얻는다."""
+    return parse_rules((await get_rule_set(session, rule_set_id)).rules)
 
 
 async def list_kinds(session: AsyncSession) -> list[tuple[str, int]]:

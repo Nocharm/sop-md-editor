@@ -85,7 +85,7 @@ PLAIN_EDITS = {
         "Weigh the raw material within ±0.5% of the target and record the weight in the batch log. {#b-aaaa .ai-draft}\n",
         "Weigh the raw material on the big scale.\n",
     ),
-    "a heading deleted and another written under its number": ("## Safety {#b-aaaa .ai-draft}\n\n" + HUMAN, "## Scope\n\n" + HUMAN),
+    "a heading deleted and another written in its place": ("## Safety {#b-aaaa .ai-draft}\n\n" + HUMAN, "## Scope\n\n" + HUMAN),
     "a person's paragraph written next to a draft": (AI, AI + "\nThe supervisor signs the material log.\n"),
     "four words of a draft used in a person's paragraph": (AI, AI + "\nWeigh the material within ten minutes of opening it.\n"),
     "a person's usual words in one more paragraph, a draft uses them too": (

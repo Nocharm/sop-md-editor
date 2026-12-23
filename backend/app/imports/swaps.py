@@ -24,7 +24,6 @@ from app.word.text import EMPTY_TITLE, escape_line_start
 _TOKEN_RE = re.compile(r":icon\[(" + ICON_KEY_PATTERN + r")\]|!\[\]\(asset:(a-[a-z0-9]{8})\)")
 _LEAD_RE = re.compile(r"[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*(?:#{1,6}[ \t]+)?")  # 들여쓰기 · 목록 표시 · 제목 표시
 _SIGN_RE = re.compile(r"[ \t]*\d{1,9}([.)])")  # 번호 항목의 표시 — 다르면 이어 붙어 있어도 다른 목록이다
-_NUMBER_RE = re.compile(r"(?:\d+(?:\.\d+)*\.?)?")  # 글 없이 번호만 남은 제목
 _DROP = "\x00"  # 뺀 표시의 자리 — NUL은 원문에 올 수 없다
 _STAND_IN = "·"  # 빈칸으로 닫으면 달리 읽히는 드문 자리에 두는 글자 — 아이콘 표시와 같은 문장부호라 앞뒤가 그대로 읽힌다
 _PLACED_RE = re.compile("|".join([EMPTY_TITLE, _STAND_IN, *(f"〔{''.join(word.split())}〕" for _, word in PLACE_WORDS.values())]))  # 우리가 두는 글(빈칸을 뺀 꼴)
@@ -48,14 +47,14 @@ def swap_media(source: str, lang: str, swaps: Mapping[str, Swap]) -> Swapped:
     if not swaps:  # 바꿀 것이 없는 문서가 흔하다 — 긴 원문을 한 번 덜 해석한다
         return Swapped(source, {}, {})
     parsed = parse_document(source)
-    tree = build_doc_tree(parsed)
+    tree = build_doc_tree(parsed, steps=None)  # 글과 모양만 견준다 — 목록의 번호는 원문에 적힌 표시로 본다
     before = read_blocks(tree)
     careful: AbstractSet[str] = frozenset()
     while True:
         swapper = _Swapper(parsed, lang, swaps, careful)
         swapper.visit(tree["blocks"])
         swapped = apply_edits(source, swapper.list_edits())
-        changed = _find_changed(before, read_blocks(build_doc_tree(parse_document(swapped))), swapper)
+        changed = _find_changed(before, read_blocks(build_doc_tree(parse_document(swapped), steps=None)), swapper)
         if not changed or careful == before.keys():
             return Swapped(swapped, swapper.uses, {block_id: before[block_id].text for block_id in changed})
         careful = changed if not careful else before.keys()  # 까닭이 다른 블록에 있을 수 있다(열린 울타리가 뒤를 삼킨다) — 두 번째에도 다르면 모두 조심한다
@@ -159,9 +158,7 @@ class _Swapper:
         new = _close_gaps(self._swap_tokens(text, block_id))
         if new == text:
             return text
-        if is_heading:
-            return f"{new} {EMPTY_TITLE}".strip() if _NUMBER_RE.fullmatch(new) else new  # 번호만 남으면 방언이 조항으로 읽지 않는다
-        return escape_line_start(new)
+        return new if is_heading else escape_line_start(new)
 
     def _write_figure(self, text: str, asset_id: str | None, block_id: str) -> str:
         tail = f"](asset:{asset_id})"
@@ -306,5 +303,5 @@ def _close_gaps(text: str) -> str:
 
 def _read_inline(text: str) -> str:
     """줄 안 글이 화면에 보일 글(빈칸 빼고) — 제목으로 해석해 줄 머리의 목록 · 인용 표시에 걸리지 않게 한다. 끝 표지는 닫는 #으로 읽히는 것을 막는다."""
-    [block] = build_doc_tree(parse_document(f"# {text} {{#b-0000}}"))["blocks"]
+    [block] = build_doc_tree(parse_document(f"# {text} {{#b-0000}}"), steps=None)["blocks"]
     return "".join(read_visible_text(block).split())

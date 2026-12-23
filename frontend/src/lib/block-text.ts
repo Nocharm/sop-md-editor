@@ -125,6 +125,13 @@ function isWholeDrawing({ startContainer, endContainer }: Range, block: Element)
   return startContainer === block && endContainer === block && listFlowDrawings(block).length > 0;
 }
 
+/** 이 마디가 든 블록 — 번호(md-number)는 제목 · 단계의 글 밖에 따로 있어, 거기를 누르거나 거기서 끌기 시작하면 그 번호가 붙은 블록이다 */
+export function findBlockAt(node: Node | null): HTMLElement | null {
+  const element = node instanceof Element ? node : (node?.parentElement ?? null);
+  const numbered = element?.closest(".md-number")?.parentElement?.querySelector<HTMLElement>(BLOCK_SELECTOR);
+  return numbered ?? element?.closest<HTMLElement>(BLOCK_SELECTOR) ?? null;
+}
+
 /** 표지로 블록 찾기 — 같은 표지가 둘이면 먼저 나온 것(서버와 같게) */
 export function findBlock(root: Element, blockId: string): HTMLElement | null {
   return BLOCK_ID_RE.test(blockId) ? root.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`) : null;
@@ -166,9 +173,7 @@ function trimSpaces(text: string, start: number, end: number): TextPart {
 /** 고른 범위 → 닻. 고르기의 시작이 든 블록이 기준이고(블록 밖이면 null), 블록 둘을 가로지르면 첫 블록의 끝까지. 앞뒤 공백은 뺀다(윈도우는 낱말을 두 번 누르면 뒤 빈칸까지 골라진다).
  * 앞 문단의 맨 끝에서 끌기 시작하면 그 문단에는 고른 글이 없다 — 화면에 골라져 보이는 다음 블록으로 */
 export function buildAnchorFromRange(root: Element, range: Range): AnchorInput | null {
-  const { startContainer } = range;
-  const origin = startContainer instanceof Element ? startContainer : startContainer.parentElement;
-  const first = origin?.closest<HTMLElement>(BLOCK_SELECTOR);
+  const first = findBlockAt(range.startContainer);
   if (!first || !root.contains(first)) return null;
   const blocks = Array.from(root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
   for (const block of blocks.slice(blocks.indexOf(first))) {

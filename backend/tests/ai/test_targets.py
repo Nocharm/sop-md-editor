@@ -100,7 +100,7 @@ def test_a_table_with_nothing_left_but_what_a_person_wrote_is_not_a_target() -> 
 
 @pytest.mark.parametrize(("name", "to_lang", "expected"), [("목적", "en", "Purpose"), ("적용  범위", "en", "Scope"), ("목적 (Purpose)", "en", "Purpose"), ("Procedures", "ko", "절차"), ("PURPOSE", "ko", "목적")])
 def test_chapter_names_come_from_the_template_and_are_not_asked(name: str, to_lang: str, expected: str) -> None:
-    body = f"# 1 {name} {{#b-h001}}\n"
+    body = f"# {name} {{#b-h001}}\n"
     sides = make_side(to_lang, body), make_side("ko" if to_lang == "en" else "en", body)
 
     [target] = list_targets(*sides, created_lang=sides[1].lang, rules=RULES).values()

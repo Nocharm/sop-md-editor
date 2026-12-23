@@ -6,11 +6,11 @@ from app.ai.segments import Segment, can_replace, is_same_shape, match_segments,
 from app.pairs import build_pair_side
 from tests.pairs import make_side
 
-RICH_KO = r"""# 1 목적 {#b-0001}
+RICH_KO = r"""# 목적 {#b-0001}
 
 원료를 30분 동안 ±0.5% 이내로 칭량한다. **반드시** :icon[goggles] 보안경을 쓰고 [기준서](https://example.com/a)를 본다. {#b-0002}
 
-## 1.1 안전 {#b-0003}
+## 안전 {#b-0003}
 
 1. 저울을 켠다.
    둘째 줄은 이어진 글이다. {#b-0004}
@@ -37,7 +37,7 @@ RICH_KO = r"""# 1 목적 {#b-0001}
 | 세척 | 3회 | mg | N/A |
 :::
 
-6.1.1.1.1.1.1 일곱 마디 조항의 글이다. {#b-0013}
+7. 단계의 글이다. {#b-0013}
 
 ![칭량실 배치도](asset:a-abcd1234) {#b-0014}
 
@@ -70,7 +70,7 @@ def test_every_kind_of_block_gives_its_words_and_nothing_else() -> None:
     assert texts["b-0004"] == [("text", "저울을 켠다. 둘째 줄은 이어진 글이다.")]  # one line, without the list head or the indent
     assert texts["b-0009"] == [("text", "인용한 글이 여기 있다. 두 줄째")]  # nor the quote marks
     assert texts["b-0012"] == [("cell", text) for text in ("단계", "시간", "비고", "혼합", "10분", "5분", "가|나", "20분", "두 줄<br>글", "세척", "3회", "mg", "N/A")]
-    assert texts["b-0013"] == [("text", "일곱 마디 조항의 글이다.")]
+    assert texts["b-0013"] == [("text", "단계의 글이다.")]
     assert texts["b-0014"] == [("caption", "칭량실 배치도")]
     assert texts["b-0015"] == [("label", text) for text in ("시작", "온도 25℃ (±2℃) 확인<br>기록", "기준에 적합한가?", "아니오")]
     sent = " ".join(text for found in texts.values() for _, text in found or [])
@@ -88,8 +88,17 @@ def test_each_piece_sits_where_its_words_are_in_the_source() -> None:
                 assert placed == segment.raw, block_id
     assert [segment.name for segment in read_segments(side, "b-0015") or ()] == ["n1", "n2", "n3", "n3>n2"]
     assert [segment.lead for segment in read_segments(side, "b-0015") or ()] == ["n1", "n2", "n3", "n3"]
-    [clause] = read_segments(side, "b-0013") or ()
-    assert (clause.number, clause.is_line_start) == ("6.1.1.1.1.1.1", False)
+    [step], [heading] = read_segments(side, "b-0013") or (), read_segments(side, "b-0003") or ()
+    assert (step.number, step.is_line_start) == ("", True) and (heading.number, heading.is_line_start) == ("1.1", False)  # the counted number goes along to know it again
+
+
+def test_a_number_still_typed_into_a_heading_is_not_sent() -> None:
+    side = make_side("ko", "# 목적 {#b-h001}\n\n## 3.2 안전 {#b-h002}\n\n## 3 way valve {#b-h003}\n")
+
+    [typed], [title] = read_segments(side, "b-h002") or (), read_segments(side, "b-h003") or ()
+
+    assert (typed.text, typed.number, side.parsed.source[typed.start : typed.end]) == ("안전", "1.1", "안전")
+    assert title.text == "3 way valve"
 
 
 @pytest.mark.parametrize(
@@ -97,7 +106,7 @@ def test_each_piece_sits_where_its_words_are_in_the_source() -> None:
     [
         "첫 줄\\\n굳은 줄바꿈 {#b-p001}\n",
         "첫 줄  \n굳은 줄바꿈 {#b-p001}\n",
-        "6.1.1.1.1.1.1\n번호만 있는 첫 줄 {#b-p001}\n",
+        "1.1\n번호만 있는 첫 줄 {#b-p001}\n---\n",
         "{#b-p001}\n```text\n코드\n```\n",
         "{#b-p001}\n```mermaid\nflowchart TD\n    n1[\"가\"] -.-> n2[\"나\"]\n```\n",
         "{#b-p001}\n```mermaid\n그림이 아니다\n```\n",
@@ -144,8 +153,8 @@ def test_arrows_that_share_one_text_give_one_piece(line: str, name: str, lead: s
 def test_pieces_are_matched_by_name_whatever_the_order() -> None:
     chart = "{#b-f001}\n```mermaid\nflowchart TD\n%s```\n"
     ko = read_segments(make_side("ko", chart % "    n1[\"가\"]\n    n2[\"나\"]\n    n1 --> n2\n"), "b-f001") or ()
-    en = read_segments(build_pair_side("en", chart % "    n2[\"B\"]\n    n1[\"A\"]\n    n1 --> n2\n"), "b-f001") or ()
-    more = read_segments(build_pair_side("en", chart % "    n2[\"B\"]\n    n1[\"A\"]\n    n3[\"C\"]\n    n1 --> n2\n    n2 --> n3\n"), "b-f001") or ()
+    en = read_segments(build_pair_side("en", chart % "    n2[\"B\"]\n    n1[\"A\"]\n    n1 --> n2\n", steps="clause"), "b-f001") or ()
+    more = read_segments(build_pair_side("en", chart % "    n2[\"B\"]\n    n1[\"A\"]\n    n3[\"C\"]\n    n1 --> n2\n    n2 --> n3\n", steps="clause"), "b-f001") or ()
 
     assert is_same_shape(en, ko) and [segment.text for segment in match_segments(en, ko)] == ["A", "B"]
     assert not is_same_shape(more, ko)

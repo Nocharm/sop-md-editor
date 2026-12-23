@@ -7,6 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.dialect.numbers import StepNumbers
 from app.documents.models import RevisionSource
 from app.pairs.check import PairSide, build_pair_side
 
@@ -29,8 +30,9 @@ def clear_partner_cache() -> None:
     _cache.clear()
 
 
-async def load_partner_side(session: AsyncSession, revision_id: int, mine_lang: str) -> PairSide | None:
-    """mine_lang이 아닌 언어의 저장된 원문 — 없으면(한 언어뿐인 판) None. 먼저 id · version만 읽고, 캐시에 없을 때만 글을 읽어 스레드에서 해석한다."""
+async def load_partner_side(session: AsyncSession, revision_id: int, mine_lang: str, *, steps: StepNumbers) -> PairSide | None:
+    """mine_lang이 아닌 언어의 저장된 원문 — 없으면(한 언어뿐인 판) None. 먼저 id · version만 읽고, 캐시에 없을 때만 글을 읽어 스레드에서 해석한다. steps는 그 판의 규칙 —
+    판이 쥔 규칙은 바뀌지 않으니 캐시의 열쇠에는 넣지 않는다."""
     head = (
         await session.execute(
             select(RevisionSource.id, RevisionSource.version, RevisionSource.lang)
@@ -41,10 +43,10 @@ async def load_partner_side(session: AsyncSession, revision_id: int, mine_lang: 
     ).first()
     if head is None:
         return None
-    return (await _load_side(session, head.id, head.version, head.lang))[1]
+    return (await _load_side(session, head.id, head.version, head.lang, steps))[1]
 
 
-async def load_both_sides(session: AsyncSession, revision_id: int) -> dict[str, StoredSide]:
+async def load_both_sides(session: AsyncSession, revision_id: int, *, steps: StepNumbers) -> dict[str, StoredSide]:
     """두 언어의 저장된 원문(D25 — 친 글이 아니다) — 짝 보기와 AI 초안이 함께 본다. 한 언어뿐이면 해석하지 않고 빈 것."""
     query = (
         select(RevisionSource.id, RevisionSource.version, RevisionSource.lang, RevisionSource.author_login)
@@ -54,7 +56,7 @@ async def load_both_sides(session: AsyncSession, revision_id: int) -> dict[str, 
     heads = (await session.execute(query)).all()
     stored: dict[str, StoredSide] = {}
     for head in heads if len(heads) > 1 else ():
-        version, side = await _load_side(session, head.id, head.version, head.lang)
+        version, side = await _load_side(session, head.id, head.version, head.lang, steps)
         stored[head.lang] = StoredSide(head.id, version, head.author_login, side)
     return stored
 
@@ -75,13 +77,13 @@ def keep_side(source_id: int, version: int, side: PairSide) -> None:
         _cache.popitem(last=False)
 
 
-async def _load_side(session: AsyncSession, source_id: int, version: int, lang: str) -> tuple[int, PairSide]:
+async def _load_side(session: AsyncSession, source_id: int, version: int, lang: str, steps: StepNumbers) -> tuple[int, PairSide]:
     """(해석한 글의 version, 해석) — version을 읽은 뒤 저장이 끼었으면 새 글과 새 version이다."""
     cached = _cache.get((source_id, version))
     if cached is not None:
         _cache.move_to_end((source_id, version))
         return version, cached
     row = (await session.execute(select(RevisionSource.source, RevisionSource.version).where(RevisionSource.id == source_id))).one()
-    side = await run_in_threadpool(build_pair_side, lang, row.source)
+    side = await run_in_threadpool(build_pair_side, lang, row.source, steps=steps)
     keep_side(source_id, row.version, side)
     return row.version, side

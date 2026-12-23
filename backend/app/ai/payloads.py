@@ -54,7 +54,7 @@ def build_context(mine: PairSide, other: PairSide, *, doc_type: str, rules: Rule
 
 
 def read_sections(side: PairSide) -> dict[str, str]:
-    """표지 → 그 블록이 든 조항의 제목(번호까지). 제목은 저보다 위 단계의 제목, 첫 제목 앞은 빈 글."""
+    """표지 → 그 블록이 든 조항의 제목(앱이 센 번호까지 — 모델이 어느 조항인지 안다). 제목은 저보다 위 단계의 제목, 첫 제목 앞은 빈 글."""
     above: list[tuple[int, str]] = []
     sections: dict[str, str] = {}
     for block_id, block in side.blocks.items():
@@ -63,8 +63,7 @@ def read_sections(side: PairSide) -> dict[str, str]:
                 above.pop()
         sections[block_id] = above[-1][1] if above else ""
         if block.kind == "heading" and block.level is not None:
-            number = ".".join(map(str, block.clause)) if block.clause else ""
-            above.append((block.level, f"{number} {block.plain}".strip()))
+            above.append((block.level, f"{block.number} {block.plain}".strip()))
     return sections
 
 

@@ -13,18 +13,18 @@ from tests.documents import apply_utf16_edits
 from tests.pairs import FRONT_EN, FRONT_KO, check_bodies, list_found, make_side
 
 EN_BODY = (
-    "# 1 Purpose {#b-h001}\n\n"
+    "# Purpose {#b-h001}\n\n"
     "Weigh the material within ±0.5% for 30 minutes. {#b-p001}\n\n"
-    "## 1.1 Safety {#b-h002}\n\n"
+    "## Safety {#b-h002}\n\n"
     "Wear :icon[goggles] and :icon[gloves]. {#b-p002}\n\n"
     "{#b-t001}\n| Step | Time |\n|---|---|\n| Mix | 10 min |\n| ^^ | 5 min |\n\n"
     "- Check the scale. {#b-l001}\n- Record the result. {#b-l002}\n\n"
     "::: note\nKeep the room dry. {#b-n001}\n:::\n"
 )
 KO_BODY = (
-    "# 1 목적 {#b-h001}\n\n"
+    "# 목적 {#b-h001}\n\n"
     "원료를 30분 동안 ±0.5% 이내로 칭량한다. {#b-p001}\n\n"
-    "## 1.1 안전 {#b-h002}\n\n"
+    "## 안전 {#b-h002}\n\n"
     ":icon[goggles] 보안경과 :icon[gloves] 장갑을 착용한다. {#b-p002}\n\n"
     "{#b-t001}\n| 단계 | 시간 |\n|---|---|\n| 혼합 | 10분 |\n| ^^ | 5분 |\n\n"
     "- 저울을 확인한다. {#b-l001}\n- 결과를 적는다. {#b-l002}\n\n"
@@ -49,33 +49,33 @@ def test_pair_missing_only_on_the_side_without_the_block() -> None:
 
 
 def test_pair_missing_fix_inserts_after_the_previous_pair() -> None:
-    ko = make_side("ko", "# 1 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\n# 2 범위 {#b-h002}\n")
-    en = make_side("en", "# 1 Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002}\n\n# 2 Scope {#b-h002}\n")
+    ko = make_side("ko", "# 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\n# 범위 {#b-h002}\n")
+    en = make_side("en", "# Purpose {#b-h001}\n\nFirst step. {#b-p001}\n\nSecond step. {#b-p002}\n\n# Scope {#b-h002}\n")
 
     [issue] = check_pairs(ko, en)
     fixed = apply_edits(ko.parsed.source, issue.fix)
     blocks = parse_document(fixed).blocks
 
-    assert fixed == FRONT_KO + "# 1 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\nSecond step. {#b-p002}\n\n# 2 범위 {#b-h002}\n"
+    assert fixed == FRONT_KO + "# 목적 {#b-h001}\n\n첫 단계. {#b-p001}\n\nSecond step. {#b-p002}\n\n# 범위 {#b-h002}\n"
     assert [block.id for block in blocks] == ["b-h001", "b-p001", "b-p002", "b-h002"]
     assert issue.line == next(block.line_start for block in blocks if block.id == "b-p002")
     assert find_insert_spot(ko, en, "b-p002") == (issue.fix[0].start, issue.line)
-    assert [found.code for found in check_pairs(build_pair_side("ko", fixed), en)] == ["pair_same_text"]  # 들어간 사본은 번역할 글
+    assert [found.code for found in check_pairs(build_pair_side("ko", fixed, steps="clause"), en)] == ["pair_same_text"]  # 들어간 사본은 번역할 글
 
 
 def test_pair_missing_fix_at_the_top_and_into_an_empty_source() -> None:
-    en = make_side("en", "Intro. {#b-p000}\n\n# 1 Purpose {#b-h001}\n")
-    top = make_side("ko", "# 1 목적 {#b-h001}\n")
+    en = make_side("en", "Intro. {#b-p000}\n\n# Purpose {#b-h001}\n")
+    top = make_side("ko", "# 목적 {#b-h001}\n")
 
     [issue] = check_pairs(top, en)
     fixed = apply_edits(top.parsed.source, issue.fix)
 
-    assert fixed == FRONT_KO + "Intro. {#b-p000}\n\n# 1 목적 {#b-h001}\n"  # 짝 블록이 앞에 없으면 머리 바로 뒤
+    assert fixed == FRONT_KO + "Intro. {#b-p000}\n\n# 목적 {#b-h001}\n"  # 짝 블록이 앞에 없으면 머리 바로 뒤
     assert issue.line == parse_document(fixed).blocks[0].line_start
-    for empty in (make_side("ko", ""), build_pair_side("ko", "")):  # 블록이 없으면 끝에 — 머리만 있는 글과 빈 글
+    for empty in (make_side("ko", ""), build_pair_side("ko", "", steps="clause")):  # 블록이 없으면 끝에 — 머리만 있는 글과 빈 글
         fixes = [edit for found in check_pairs(empty, en) if found.code == "pair_missing" for edit in found.fix]
         fixed = apply_edits(empty.parsed.source, fixes)
-        assert fixed == empty.parsed.source + "Intro. {#b-p000}\n\n# 1 Purpose {#b-h001}\n\n"  # 고침을 한 번에 얹어도 빈 줄로 갈린다
+        assert fixed == empty.parsed.source + "Intro. {#b-p000}\n\n# Purpose {#b-h001}\n\n"  # 고침을 한 번에 얹어도 빈 줄로 갈린다
         assert [block.id for block in parse_document(fixed).blocks] == ["b-p000", "b-h001"]
 
 
@@ -85,13 +85,13 @@ def test_pair_missing_fix_inside_a_list() -> None:
 
     [issue] = check_pairs(ko, en)
     fixed = apply_edits(ko.parsed.source, issue.fix)
-    [listed] = build_doc_tree(parse_document(fixed))["blocks"]
+    [listed] = build_doc_tree(parse_document(fixed), steps="clause")["blocks"]
 
     assert fixed == FRONT_KO + "- 가 {#b-li01}\n\n- b {#b-li02}\n"  # 목록 머리 "- "까지 들어간다
     assert listed["t"] == "list" and [item["blocks"][0]["id"] for item in listed["items"]] == ["b-li01", "b-li02"]
     tight = make_side("ko", "- 가 {#b-li01}\n- 다 {#b-li03}\n")  # 빈 줄 없이 이어지는 다음 항목 앞에도
     fixed = apply_edits(tight.parsed.source, check_pairs(tight, make_side("en", "- a {#b-li01}\n- b {#b-li02}\n- c {#b-li03}\n"))[0].fix)
-    [listed] = build_doc_tree(parse_document(fixed))["blocks"]
+    [listed] = build_doc_tree(parse_document(fixed), steps="clause")["blocks"]
     assert [item["blocks"][0]["id"] for item in listed["items"]] == ["b-li01", "b-li02", "b-li03"]
 
 
@@ -101,7 +101,7 @@ def test_pair_missing_fix_inside_a_box_and_a_quote() -> None:
 
     issues = check_pairs(ko, en)
     fixed = apply_edits(ko.parsed.source, [edit for issue in issues for edit in issue.fix])
-    box, quote = build_doc_tree(parse_document(fixed))["blocks"]
+    box, quote = build_doc_tree(parse_document(fixed), steps="clause")["blocks"]
 
     assert [(issue.code, issue.block_id) for issue in issues] == [("pair_missing", "b-n002"), ("pair_missing", "b-q002")]
     assert (box["t"], [block["id"] for block in box["blocks"]]) == ("box", ["b-n001", "b-n002"])
@@ -179,13 +179,13 @@ def read_shape(nodes: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
 
 @pytest.mark.parametrize(("en_source", "ko_source"), BOUNDARY_PAIRS)
 def test_pair_missing_fix_keeps_box_boundaries(en_source: str, ko_source: str) -> None:
-    en, ko = build_pair_side("en", en_source), build_pair_side("ko", ko_source)
+    en, ko = build_pair_side("en", en_source, steps="clause"), build_pair_side("ko", ko_source, steps="clause")
     new_ids = iter(f"b-new{n}" for n in range(1, 100))
 
     missing = [issue for issue in check_pairs(ko, en) if issue.code == "pair_missing"]
     edits = [edit for issue in missing for edit in issue.fix]
     fixed = apply_edits(ko.parsed.source, edits)
-    saved = build_pair_side("ko", apply_edits(fixed, ensure_block_ids(parse_document(fixed), make_id=lambda: next(new_ids))))
+    saved = build_pair_side("ko", apply_edits(fixed, ensure_block_ids(parse_document(fixed), make_id=lambda: next(new_ids))), steps="clause")
 
     assert missing
     assert read_shape(saved.tree["blocks"]) == read_shape(en.tree["blocks"])  # 다른 언어와 같은 상자 · 목록 항목 · 인용에 — 저장이 단 새 표지도 없다
@@ -230,7 +230,7 @@ def test_pair_missing_fix_brings_the_box_the_block_is_in(en_source: str, ko_sour
     en, ko = make_side("en", en_source), make_side("ko", ko_source)
 
     missing = [issue for issue in check_pairs(ko, en) if issue.code == "pair_missing"]
-    fixed = build_pair_side("ko", apply_edits(ko.parsed.source, [edit for issue in missing for edit in issue.fix]))
+    fixed = build_pair_side("ko", apply_edits(ko.parsed.source, [edit for issue in missing for edit in issue.fix]), steps="clause")
 
     assert [issue.block_id for issue in missing if issue.fix] == with_fix  # 한 상자는 고침 하나가 통째로 넣는다
     assert read_shape(fixed.tree["blocks"]) == read_shape(en.tree["blocks"])
@@ -248,7 +248,7 @@ def test_a_block_joins_the_box_its_neighbour_already_has() -> None:
     fixed = apply_edits(ko.parsed.source, issue.fix)
 
     assert issue.block_id == "b-wy02" and fixed.count("::: why") == 1
-    assert read_shape(build_pair_side("ko", fixed).tree["blocks"]) == read_shape(en.tree["blocks"])
+    assert read_shape(build_pair_side("ko", fixed, steps="clause").tree["blocks"]) == read_shape(en.tree["blocks"])
 
 
 # (있는 쪽, 없는 쪽) — 같은 블록들인데 한쪽에만 상자가 있다
@@ -276,7 +276,7 @@ def test_pair_box_blocks_a_box_only_one_language_has_and_puts_it_around_the_same
     en, ko = make_side("en", boxed), make_side("ko", plain)
 
     found = [issue for issue in check_pairs(ko, en) if issue.code == "pair_box"]
-    fixed = build_pair_side("ko", apply_edits(ko.parsed.source, [edit for issue in found for edit in issue.fix]))
+    fixed = build_pair_side("ko", apply_edits(ko.parsed.source, [edit for issue in found for edit in issue.fix]), steps="clause")
 
     assert {issue.severity for issue in found} == {"block"} and [bool(issue.fix) for issue in found] == [True] + [False] * (len(found) - 1)
     assert found[0].args["mine"] == "—" and found[0].args["other"] in {"why", "note", "warning"}
@@ -301,29 +301,24 @@ def test_pair_box_only_tells_when_it_cannot_put_the_box_back(boxed: str, plain: 
 
 
 def test_pair_missing_fix_copies_a_table_with_its_marker_line() -> None:
-    en = make_side("en", "# 1 Purpose {#b-h001}\n\n{#b-t001}\n| a | b |\n|---|---|\n| 1 | 2 |\n\nNext. {#b-p001}\n")
-    ko = make_side("ko", "# 1 목적 {#b-h001}\n다음. {#b-p001}\n")
+    en = make_side("en", "# Purpose {#b-h001}\n\n{#b-t001}\n| a | b |\n|---|---|\n| 1 | 2 |\n\nNext. {#b-p001}\n")
+    ko = make_side("ko", "# 목적 {#b-h001}\n다음. {#b-p001}\n")
 
     [issue] = check_pairs(ko, en)
     fixed = apply_edits(ko.parsed.source, issue.fix)
 
     assert read_block_text(en.parsed, en.parsed.blocks[1]) == "{#b-t001}\n| a | b |\n|---|---|\n| 1 | 2 |"
-    assert read_block_text(en.parsed, en.parsed.blocks[0]) == "# 1 Purpose {#b-h001}"
+    assert read_block_text(en.parsed, en.parsed.blocks[0]) == "# Purpose {#b-h001}"
     # 아래 글과도 빈 줄로 갈라야 표의 행이 되지 않는다
     assert [(block.kind, block.id) for block in parse_document(fixed).blocks] == [("heading", "b-h001"), ("table", "b-t001"), ("paragraph", "b-p001")]
 
 
 def test_pair_kind_heading_and_table_checks() -> None:
     assert check_bodies("목적 {#b-h001}\n", "# Purpose {#b-h001}\n") == [("pair_kind", "block", {"mine": "para", "other": "heading"})]
-    assert check_bodies("## 6.2 칭량 {#b-h001}\n", "## 6.3 Weighing {#b-h001}\n") == [
-        ("pair_heading", "block", {"mine": "## 6.2", "other": "## 6.3"})
-    ]
-    assert check_bodies("## 6.2 칭량 {#b-h001}\n", "### 6.2 Weighing {#b-h001}\n") == [
-        ("pair_heading", "block", {"mine": "## 6.2", "other": "### 6.2"})
-    ]
-    assert check_bodies("1.1.1.1.1.1.1 가 {#b-p001}\n", "1.1.1.1.1.1.2 a {#b-p001}\n") == [  # 7마디 번호 문단도 번호를 본다
-        ("pair_heading", "block", {"mine": "1.1.1.1.1.1.1", "other": "1.1.1.1.1.1.2"})
-    ]
+    assert check_bodies("## 칭량 {#b-h001}\n", "### Weighing {#b-h001}\n") == [("pair_heading", "block", {"mine": 2, "other": 3})]
+    assert check_bodies("## 6.2 칭량 {#b-h001}\n", "## 6.3 Weighing {#b-h001}\n") == []  # 적어 둔 번호는 견주지 않는다 — 지우라는 검사가 따로 있고, 수로 읽지도 않는다
+    assert check_bodies("## 6.2 칭량 {#b-h001}\n", "## Weighing {#b-h001}\n") == []
+    assert check_bodies("1. 켠다. {#b-p001}\n2. 끈다. {#b-p002}\n", "3. Turn on. {#b-p001}\n4. Turn off. {#b-p002}\n") == []  # 목록에 적은 번호도
     assert check_bodies("1.5 g을 넣는다. {#b-p001}\n", "Add 1.5 g. {#b-p001}\n") == []  # 짧은 번호로 시작하는 문단은 글의 수
     table_3x2 = "{#b-t001}\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n"
     table_3x3 = "{#b-t001}\n| a | b | c |\n|---|---|---|\n| 1 | 2 | x |\n| 3 | 4 | y |\n"
@@ -343,7 +338,7 @@ def test_pair_icons_numbers_same_text() -> None:
     assert check_bodies("값 1, 2, 3, 4, 5, 6 {#b-p001}\n", "Values {#b-p001}\n") == [  # 쪽마다 다섯까지
         ("pair_numbers", "warn", {"mine": "1, 2, 3, 4, 5, …", "other": "—"})
     ]
-    assert check_bodies("## 6.2 Weighing {#b-h001}\n", "## 6.2 Weighing {#b-h001}\n") == [("pair_same_text", "warn", {})]
+    assert check_bodies("## Weighing {#b-h001}\n", "## Weighing {#b-h001}\n") == [("pair_same_text", "warn", {})]
     assert check_bodies("N/A {#b-p001}\n", "N/A {#b-p001}\n") == []
     assert check_bodies("끝. {#b-p001}\n", "끝. {#b-p001}\n") == [("pair_same_text", "warn", {})]  # 한글은 한 글자도 낱말이다
     code = "{{#b-f001}}\n```text\nwait {n} min\n```\n"
@@ -364,10 +359,10 @@ def test_pair_order_uses_english_order_on_both_sides() -> None:
 
 
 def test_pair_front_matter_fields() -> None:
-    ko = build_pair_side("ko", FRONT_KO + "# 1 목적 {#b-h001}\n")
-    en = build_pair_side("en", FRONT_EN.replace('rev: "4"', 'rev: "5"') + "# 1 Purpose {#b-h001}\n")
-    no_doc_no = build_pair_side("en", FRONT_EN.replace('doc_no: "SOP-QA-001"\n', "") + "# 1 Purpose {#b-h001}\n")
-    broken = build_pair_side("en", "---\nrev: [5\n---\n\n# 1 Purpose {#b-h001}\n")
+    ko = build_pair_side("ko", FRONT_KO + "# 목적 {#b-h001}\n", steps="clause")
+    en = build_pair_side("en", FRONT_EN.replace('rev: "4"', 'rev: "5"') + "# Purpose {#b-h001}\n", steps="clause")
+    no_doc_no = build_pair_side("en", FRONT_EN.replace('doc_no: "SOP-QA-001"\n', "") + "# Purpose {#b-h001}\n", steps="clause")
+    broken = build_pair_side("en", "---\nrev: [5\n---\n\n# Purpose {#b-h001}\n", steps="clause")
 
     assert [(issue.code, issue.line, dict(issue.args)) for issue in check_pairs(ko, en)] == [
         ("pair_front_matter", 0, {"field": "rev", "mine": "4", "other": "5"})
@@ -380,8 +375,8 @@ def test_pair_front_matter_fields() -> None:
 
 
 def test_blocks_without_ids_are_not_paired() -> None:
-    en = make_side("en", "# 1 Purpose {#b-h001}\n\nNew text without a marker yet.\n")
-    ko = make_side("ko", "# 1 목적 {#b-h001}\n\n표지가 아직 없는 새 글\n")
+    en = make_side("en", "# Purpose {#b-h001}\n\nNew text without a marker yet.\n")
+    ko = make_side("ko", "# 목적 {#b-h001}\n\n표지가 아직 없는 새 글\n")
 
     assert check_pairs(ko, en) == [] and check_pairs(en, ko) == []
 
