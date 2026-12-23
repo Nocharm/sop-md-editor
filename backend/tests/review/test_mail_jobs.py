@@ -12,7 +12,7 @@ from sqlalchemy import delete, select, update
 from app import clock
 from app.db import SessionLocal
 from app.mail.models import MailOutbox
-from app.models import Employee
+from app.models import Employee, UserPreference
 from app.review import mail_jobs
 from app.review.models import ReviewNotice, ReviewRoundReviewer
 from app.settings import settings
@@ -53,6 +53,7 @@ def clean_tables(client: TestClient) -> Iterator[None]:
         async with SessionLocal() as session:
             await session.execute(delete(ReviewNotice))
             await session.execute(delete(MailOutbox))
+            await session.execute(delete(UserPreference))
             await session.commit()
 
     run_async(client, clear)
@@ -86,6 +87,12 @@ def list_mails(client: TestClient, ids: DocIds | None = None, *, kind: str | Non
         and (kind is None or row.kind == kind)
         and (to is None or row.to_login == to)
     ]
+
+
+def switch_mail(client: TestClient, login_id: str, **switches: bool) -> None:
+    """그 사람이 설정에서 끄거나 켠다 — 멈춘 시계의 지금에."""
+    response = client.patch("/api/me/preferences", headers=as_user(login_id), json=switches)
+    assert response.status_code == 200, response.text
 
 
 def list_notices(client: TestClient) -> list[ReviewNotice]:
@@ -615,3 +622,118 @@ def test_an_undo_task_is_mailed_apart_from_a_follow_up(client: TestClient, mail_
     assert "함께 수정할 항목 1 · 되돌릴 항목 1 (1 follow-up, 1 to undo)" in mail.subject
     assert "품질담당 - 함께 수정할 항목:" in mail.body and '품질담당 - 되돌릴 항목(이미 수정했다면 되돌리세요): "±0.5%" → "±0.3%"' in mail.body
     assert "1 follow-up and 1 to undo" in mail.body
+
+
+# ---- 사람마다 끈 메일(설정, S30)
+
+
+def test_someone_who_turned_comment_mail_off_gets_no_digest_and_the_lines_are_closed(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client)
+    comment(client, ids, "끈 사람에게 온 의견")
+    switch_mail(client, AUTHOR, is_comment_mail_on=False)
+    base = clock.now()
+    freeze_now(monkeypatch, base + timedelta(minutes=31))
+    run_job(client, mail_jobs.send_review_digests)
+    assert list_mails(client, ids, kind="review_digest") == []
+    assert all(notice.sent_at is not None for notice in list_notices(client))
+
+    switch_mail(client, AUTHOR, is_comment_mail_on=True)
+    freeze_now(monkeypatch, base + timedelta(minutes=90))
+    run_job(client, mail_jobs.send_review_digests)
+
+    assert list_mails(client, ids, kind="review_digest") == []  # 다시 켜도 그동안의 것은 오지 않는다
+
+
+def test_only_what_came_while_comment_mail_was_off_is_left_out(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client)
+    base = clock.now()
+    for minute, step in enumerate(("끄기 전 의견", False, "꺼 둔 동안의 의견", True, "켠 뒤의 의견")):
+        freeze_now(monkeypatch, base + timedelta(minutes=minute))
+        if isinstance(step, bool):
+            switch_mail(client, AUTHOR, is_comment_mail_on=step)
+        else:
+            comment(client, ids, step)
+    ages = {notice.id: base + timedelta(minutes=minute) for notice, minute in zip(list_notices(client), (0, 2, 4), strict=True)}
+
+    async def age() -> None:  # 알림 줄의 때는 진짜 시각으로 적힌다 — 멈춘 시계의 때로 맞춘다
+        async with SessionLocal() as session:
+            for notice_id, created_at in ages.items():
+                await session.execute(update(ReviewNotice).where(ReviewNotice.id == notice_id).values(created_at=created_at))
+            await session.commit()
+
+    run_async(client, age)
+    freeze_now(monkeypatch, base + timedelta(minutes=31))
+
+    run_job(client, mail_jobs.send_review_digests)
+
+    (mail,) = list_mails(client, ids, kind="review_digest")
+    assert "끄기 전 의견" in mail.body and "켠 뒤의 의견" in mail.body and "꺼 둔 동안의 의견" not in mail.body
+    assert all(notice.sent_at is not None for notice in list_notices(client))
+
+
+def test_the_new_author_gets_what_waited_for_an_author_who_had_turned_it_off(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client)
+    switch_mail(client, AUTHOR, is_comment_mail_on=False)
+    comment(client, ids, "넘기기 전의 의견")
+    assert client.put(f"/api/revisions/{ids.revision_id}/sources/ko/author", headers=as_user(AUTHOR), json={"login_id": SECOND}).status_code == 200
+    freeze_now(monkeypatch, clock.now() + timedelta(minutes=31))
+
+    run_job(client, mail_jobs.send_review_digests)
+
+    assert [mail.to_login for mail in list_mails(client, ids, kind="review_digest")] == [SECOND]
+
+
+def test_someone_who_turned_due_mail_off_is_not_reminded_and_not_late_after_turning_it_on(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids, _round_id, before, after = build_due_scene(client, reviewers=(REVIEWER, SECOND))
+    freeze_now(monkeypatch, before)
+    switch_mail(client, REVIEWER, is_due_mail_on=False)
+    freeze_now(monkeypatch, after)
+    run_job(client, mail_jobs.send_review_due_mails)
+    assert [mail.to_login for mail in list_mails(client, ids, kind="review_due")] == [SECOND]
+
+    freeze_now(monkeypatch, after + timedelta(hours=5))
+    switch_mail(client, REVIEWER, is_due_mail_on=True)
+    for hours in (6, 20):
+        freeze_now(monkeypatch, after + timedelta(hours=hours))
+        run_job(client, mail_jobs.send_review_due_mails)
+
+    assert [mail.to_login for mail in list_mails(client, ids, kind="review_due")] == [SECOND]  # 서버는 못 보낸 것을 마감일까지 따라잡지만, 그가 꺼 둔 동안의 것은 아니다
+
+
+def test_due_mail_turned_on_again_before_its_time_comes_as_ever(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids, _round_id, before, after = build_due_scene(client)
+    freeze_now(monkeypatch, before - timedelta(hours=2))
+    switch_mail(client, REVIEWER, is_due_mail_on=False)
+    freeze_now(monkeypatch, before)
+    switch_mail(client, REVIEWER, is_due_mail_on=True)
+    freeze_now(monkeypatch, after)
+
+    run_job(client, mail_jobs.send_review_due_mails)
+
+    assert [mail.to_login for mail in list_mails(client, ids, kind="review_due")] == [REVIEWER]
+
+
+def test_a_due_date_pulled_in_is_not_told_to_someone_who_turned_due_mail_off(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = make_review(client, reviewers=(REVIEWER, SECOND))
+    round_id = get_overview(client, ids.revision_id)["rounds"][0]["id"]
+    ten = datetime.combine(clock.now().date(), time(10), tzinfo=clock.KST)
+    freeze_now(monkeypatch, ten)
+    switch_mail(client, REVIEWER, is_due_mail_on=False)
+
+    assert patch_round(client, round_id, due_on=days_from_today(1)).status_code == 200  # 알림 때(오늘 09:00)는 끄기도 전이다
+    freeze_now(monkeypatch, ten + timedelta(hours=1))
+    switch_mail(client, REVIEWER, is_due_mail_on=True)
+    freeze_now(monkeypatch, ten + timedelta(hours=2))
+    run_job(client, mail_jobs.send_review_due_mails)
+    assert [mail.to_login for mail in list_mails(client, ids, kind="review_due")] == [SECOND]
+
+    assert patch_round(client, round_id, due_on=days_from_today(0)).status_code == 200  # 켠 뒤에 또 바뀐 마감은 그 자리에서
+    assert sorted(mail.to_login for mail in list_mails(client, ids, kind="review_due")) == sorted([SECOND, SECOND, REVIEWER])
+
+
+def test_a_review_request_goes_out_whatever_was_turned_off(client: TestClient, mail_on: None) -> None:
+    switch_mail(client, REVIEWER, is_comment_mail_on=False, is_due_mail_on=False)
+
+    ids = make_review(client)
+
+    assert [(mail.kind, mail.to_login, mail.state) for mail in list_mails(client, ids)] == [("review_request", REVIEWER, "queued")]
