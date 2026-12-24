@@ -54,7 +54,7 @@ npm start                                   # 서버 주소는 env SMDE_SERVER_U
 - **새 env — 3곳:** backend `app/settings.py` · `.env.example` · `docker-compose.yml` backend `environment:`(`rules/backend/config.md`).
 - **방언 문법을 바꾸면** 서버 파서 · 원문 자리(`app/dialect/positions.py`) · 검사 · Typst 변환 · 편집기 넣기 도움 · 설계 §6.2 표를 같은 커밋에서.
 - **API 꼴 · 거절 코드를 바꾸면** `docs/architecture/`의 그 계약과 화면을 같은 커밋에서.
-- **화면 · 동작 · 라벨을 바꾸면** 사용 설명서(생기면)도 같은 커밋에서.
+- **화면 · 동작 · 라벨을 바꾸면** 매뉴얼 글(`frontend/public/manual/user-manual.md`)의 그 절도 같은 커밋에서 — 라벨은 시험이 대조하지만 동작은 사람이 다시 읽는다.
 
 ## 서버에서만 깨지는 것
 

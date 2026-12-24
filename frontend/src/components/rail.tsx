@@ -1,4 +1,4 @@
-// 왼쪽 막대(56px, 모든 화면) — 앱 표시(버전은 툴팁) · 문서 목록 · 관리(관리자만), 아래에 설정과 "나" 메뉴(이름 · 버전 · 설정 · dev 사용자 고르기). 언어와 색을 고르는 것은 설정 화면이다(설계 §15 S30).
+// 왼쪽 막대(56px, 모든 화면) — 앱 표시(버전은 툴팁) · 문서 목록 · 관리(관리자만), 아래에 매뉴얼(그 화면의 절로) · 설정과 "나" 메뉴(이름 · 버전 · 설정 · dev 사용자 고르기). 언어와 색을 고르는 것은 설정 화면이다(설계 §15 S30).
 "use client";
 
 import Link from "next/link";
@@ -11,6 +11,8 @@ import { Icon, type IconName } from "@/components/ui/icons";
 import { Menu } from "@/components/ui/menu";
 import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
+import { getManualHref, MANUAL_PATH } from "@/lib/manual";
+import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useMe } from "@/lib/use-me";
 
 const ITEM_CLASS = "flex size-10 items-center justify-center rounded-md text-ink-2 hover:bg-hover hover:text-ink";
@@ -44,12 +46,13 @@ interface RailLinkProps {
   label: string;
   testId: string;
   isCurrent: boolean;
+  isNewTab?: boolean; // 하던 화면을 두고 곁에 연다
 }
 
-function RailLink({ href, icon, label, testId, isCurrent }: RailLinkProps) {
+function RailLink({ href, icon, label, testId, isCurrent, isNewTab = false }: RailLinkProps) {
   return (
     <RailTip label={label}>
-      <Link href={href} data-testid={testId} aria-label={label} aria-current={isCurrent ? "page" : undefined} className={`${ITEM_CLASS} ${isCurrent ? CURRENT_CLASS : ""}`}>
+      <Link href={href} target={isNewTab ? "_blank" : undefined} data-testid={testId} aria-label={label} aria-current={isCurrent ? "page" : undefined} className={`${ITEM_CLASS} ${isCurrent ? CURRENT_CLASS : ""}`}>
         <Icon name={icon} className="size-[18px]" />
       </Link>
     </RailTip>
@@ -64,6 +67,8 @@ export function Rail() {
 
   const myName = me ? displayPersonNameForLang(me, lang) : null; // 직원 행이 아직 없으면 name이 ""라 로그인 id까지 내려간다
   const version = t("app.version", { version: process.env.APP_VERSION ?? "" });
+  const isDesktop = useIsDesktop();
+  const isManualPath = pathname === MANUAL_PATH;
   const isAdminPath = pathname.startsWith("/admin");
   const isDocumentsPath = pathname === "/" || pathname.startsWith("/documents");
 
@@ -77,6 +82,8 @@ export function Rail() {
       <RailLink href="/" icon="document" label={t("rail.documents")} testId="rail-documents" isCurrent={isDocumentsPath} />
       {me?.is_sysadmin ? <RailLink href="/admin" icon="admin" label={t("rail.admin")} testId="rail-admin" isCurrent={isAdminPath} /> : null}
       <span className="flex-1" />
+      {/* 앱은 창이 하나라 새 탭이 없다 — 그 창에서 열고 뒤로 돌아온다 */}
+      <RailLink href={getManualHref(pathname)} icon="help" label={t("rail.manual")} testId="rail-manual" isCurrent={isManualPath} isNewTab={!isDesktop && !isManualPath} />
       <RailLink href="/settings" icon="settings" label={t("settings.title")} testId="rail-settings" isCurrent={pathname.startsWith("/settings")} />
       <Menu
         testId="rail-me-menu"
