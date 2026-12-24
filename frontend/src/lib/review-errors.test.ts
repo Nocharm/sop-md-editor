@@ -32,6 +32,6 @@ describe("describeReviewError", () => {
   it("says the typing was not saved when nothing was sent for that reason", () => {
     const error = new UnsavedTypingError(new ApiError(0, null, {}, "x"));
     expect(isAnswerLost(error)).toBe(false);
-    expect(describeReviewError(error, t)).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["error.network"]}`);
+    expect(describeReviewError(error, t)).toBe(`Latest changes not saved: ${MESSAGES.en["error.network"]}`);
   });
 });

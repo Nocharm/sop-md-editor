@@ -97,7 +97,7 @@ describe("NewDocumentScreen", () => {
     expect(listCalls(fetchMock).filter((call) => call.includes("/api/equis"))).toEqual([]);
 
     await clickTestId("new-doc-look-up");
-    expect(readTestId("new-doc-equis")).toContain("4.0 In Review is on its way");
+    expect(readTestId("new-doc-equis")).toContain("4.0 In Review in progress");
     expect(findTestId<HTMLInputElement>("new-doc-title").value).toBe(""); // 채우기를 눌러야 들어간다
     await clickTestId("new-doc-equis-use");
     expect(findTestId<HTMLInputElement>("new-doc-title").value).toBe("Calibration");
@@ -120,7 +120,7 @@ describe("NewDocumentScreen", () => {
     await renderUi(<NewDocumentScreen />);
     await typeNumber("SOP-QA-0061");
     await clickTestId("new-doc-look-up");
-    expect(readTestId("new-doc-equis-none")).toContain("Not in EQUIS");
+    expect(readTestId("new-doc-equis-none")).toContain("Not registered in EQUIS");
     await changeValue("new-doc-title", "Weighing");
     await clickTestId("new-doc-submit");
     expect(readBody(fetchMock)).toMatchObject({ doc_no: "SOP-QA-0061", rev: "1.0" });
@@ -156,7 +156,7 @@ describe("NewDocumentScreen", () => {
     await renderUi(<NewDocumentScreen />);
     await typeNumber("SOP-QA-0044");
     await clickTestId("new-doc-look-up");
-    expect(readTestId("new-doc-equis-failed")).toContain("did not answer");
+    expect(readTestId("new-doc-equis-failed")).toContain("No answer from EQUIS");
     expect(isEnabled("new-doc-submit")).toBe(true); // 조회는 있으면 좋은 것이다
   });
 
@@ -170,7 +170,7 @@ describe("NewDocumentScreen", () => {
     const fetchMock = stubApi({ ...ROUTES, "POST /api/documents": () => json(422, { detail: { code: "kind_unknown", kind: "SOP" } }) });
     await renderUi(<NewDocumentScreen />);
     await clickTestId("new-doc-submit");
-    expect(readTestId("new-doc-field-error")).toContain("Enter a title");
+    expect(readTestId("new-doc-field-error")).toContain("Title required");
     expect(readBody(fetchMock)).toBeNull();
 
     await changeValue("new-doc-title", "Weighing");

@@ -1095,7 +1095,7 @@ describe("SourceEditor — language switch", () => {
 
     expect(listCallKeys(fetchMock)).toEqual([SAVE]);
     expect(onOpenSource).not.toHaveBeenCalled();
-    expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["status.422"]}`);
+    expect(readTestId("lang-switch-error")).toBe(`Language not switched: ${MESSAGES.en["status.422"]}`);
     expect(findTestId<HTMLButtonElement>("lang-tab-en").disabled).toBe(false); // 고친 뒤 다시 누를 수 있다
   });
 
@@ -1169,7 +1169,7 @@ describe("SourceEditor — language switch", () => {
     await clickTestId("lang-add-en");
 
     expect(onLanguageAdded).not.toHaveBeenCalled();
-    expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["rule.lang_exists"]}`);
+    expect(readTestId("lang-switch-error")).toBe(`Language not switched: ${MESSAGES.en["rule.lang_exists"]}`);
     expect(onRevisionChanged).toHaveBeenCalledTimes(1); // 남이 먼저 더했거나 판이 얼었다 — 탭이 서버와 맞게
     expect(findTestId<HTMLButtonElement>("lang-add-en").disabled).toBe(false);
   });
@@ -1185,7 +1185,7 @@ describe("SourceEditor — language switch", () => {
 
     await clickTestId("lang-add-en");
 
-    expect(readTestId("lang-switch-error")).toBe(`Could not switch the language: ${MESSAGES.en["error.network"]}`);
+    expect(readTestId("lang-switch-error")).toBe(`Language not switched: ${MESSAGES.en["error.network"]}`);
     expect(onRevisionChanged).toHaveBeenCalledTimes(1);
   });
 
