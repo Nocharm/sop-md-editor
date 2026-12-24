@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
 import { StatusChip } from "@/components/ui/status-chip";
 import type { RevisionState } from "@/lib/api-documents";
-import type { ManualBlock } from "@/lib/manual";
+import type { ManualBlock, ManualImageSizes } from "@/lib/manual";
+
+import { ManualImage } from "./manual-image";
 
 const INLINE_RE = /\*\*([^*]+)\*\*|\[([^\]]+)\]\((#[a-z0-9-]+)\)/g;
 
@@ -35,8 +37,15 @@ function formatInline(text: string): ReactNode[] {
   return [...parts, text.slice(end)];
 }
 
-function Block({ block }: { block: ManualBlock }) {
+interface BlockProps {
+  block: ManualBlock;
+  imageSizes: ManualImageSizes;
+}
+
+function Block({ block, imageSizes }: BlockProps) {
   switch (block.kind) {
+    case "image":
+      return <ManualImage name={block.name} alt={block.alt} size={imageSizes[block.name]} />;
     case "heading":
       return <h2 className="mt-5 text-lg font-semibold tracking-tight text-ink">{block.text}</h2>;
     case "note":
@@ -95,11 +104,16 @@ function Block({ block }: { block: ManualBlock }) {
   }
 }
 
-export function ManualText({ blocks }: { blocks: readonly ManualBlock[] }) {
+interface ManualTextProps {
+  blocks: readonly ManualBlock[];
+  imageSizes: ManualImageSizes;
+}
+
+export function ManualText({ blocks, imageSizes }: ManualTextProps) {
   return (
     <div className="flex flex-col gap-3.5 text-[15px] leading-7 text-ink-2">
       {blocks.map((block, index) => (
-        <Block key={index} block={block} />
+        <Block key={index} block={block} imageSizes={imageSizes} />
       ))}
     </div>
   );

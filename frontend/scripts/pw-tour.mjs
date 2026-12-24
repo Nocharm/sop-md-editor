@@ -2,7 +2,7 @@
 // 사용 흐름을 설명하는 페이지가 쓸 그림이다(시험이 아니다 — 시험은 pw-smoke.mjs). 서버 여섯을 새 DB로 직접 띄우고, 끝나면 제가 띄운 것만 끈다. 포트를 누가 쓰고 있으면 끄지 않고 멈춘다.
 // 낼 것(.dev/tour/, git이 무시): page/img/<이름>.webp 화면 전체 · <이름>.part.webp 크게 볼 부분, page/shots.js 크기 · 부분 · 번호 자리 · 받은 메일, raw/ 원본 PNG · PDF
 // 번역은 이 안의 작은 가짜 AI가 문장째 돌려준다(TRANSLATIONS) — 화면의 번역은 예시이고 사내 모델의 품질과 상관없다.
-// 실행: node frontend/scripts/pw-tour.mjs   (FROM=<장면> 그 장면부터 · UNTIL=<장면> 그 장면까지 · KEEP=1 서버를 켠 채 둠 · TOUR_WORK=<폴더> DB · 메일을 둘 곳) — scripts/README.md
+// 실행: node frontend/scripts/pw-tour.mjs   (FROM=<장면> 그 장면부터 · UNTIL=<장면> 그 장면까지 · MANUAL=1 매뉴얼 그림도 새것으로 · KEEP=1 서버를 켠 채 둠 · TOUR_WORK=<폴더> DB · 메일을 둘 곳) — scripts/README.md
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -459,6 +459,21 @@ async function writeImages() {
   // 지어 둔 페이지 안의 자리 정보도 새것으로 — 따로 받는 파일로 두면 망이 끊길 때 글까지 안 보인다
   const inline = "\n" + data.replaceAll("</", "<\\/"); // 자료의 글이 script를 닫지 않게
   writeFileSync(PAGE_FILE, readFileSync(PAGE_FILE, "utf8").replace(/(<script id="shots">)[^]*?(<\/script>)/, (_, open, close) => open + inline + close));
+}
+
+// 매뉴얼의 그림(MANUAL=1) — 어느 그림을 쓰는지는 매뉴얼 글이 정한다. 크게 볼 부분만 옮기고, 글이 쓰지 않게 된 그림은 지운다
+function copyManualImages() {
+  const folder = join(FRONTEND, "public", "manual", "img");
+  const text = readFileSync(join(FRONTEND, "public", "manual", "user-manual.md"), "utf8");
+  const names = Array.from(text.matchAll(/\]\(img\/([a-z0-9-]+)\.webp\)/g), ([, name]) => name);
+  mkdirSync(folder, { recursive: true });
+  for (const file of readdirSync(folder)) if (!names.includes(file.replace(/\.webp$/, ""))) rmSync(join(folder, file));
+  for (const name of names) {
+    const part = join(PAGE_IMG, name + ".part.webp");
+    assert(existsSync(part), "the manual shows a picture that no scene takes: " + name);
+    copyFileSync(part, join(folder, name + ".webp"));
+  }
+  console.log("copied " + names.length + " pictures to " + folder);
 }
 
 // ---------- 화면을 모는 도우미 — pw-smoke.mjs의 것을 한국어 화면에 맞춰 옮겼다 ----------
@@ -1599,6 +1614,7 @@ async function main() {
     }
     await writeImages();
     console.log("made " + Object.keys(shots).length + " pictures in " + PAGE_IMG);
+    if (process.env.MANUAL === "1") copyManualImages();
   } catch (error) {
     failure = error;
     console.log("FAIL " + error.message);
