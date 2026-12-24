@@ -15,12 +15,12 @@ backend(`app/usage/`)와 관리 화면이 함께 보는 계약. 결정은 설계
 | `write` | 글 쓰기 · Writing | 원문이 저장된 것 — 편집기의 저장 · 되돌리기 · 한 문단 고치기 · 제안된 번역의 확인과 버리기 |
 | `comment` | 검토 의견 · Review comments | 의견 · 답글 · 수정 제안을 남기거나 고치거나 처리한 것(반영 · 거절 · 닫기 …) |
 | `translate` | 번역 제안 · Suggested translations | 자동 번역을 시킨 것 |
-| `check` | 번역 점검 · Translation check | 점검을 시키거나 "문제없음"으로 닫은 것 |
+| `check` | 번역 점검 · Translation check | 점검을 시키거나 "이상 없음"으로 닫은 것 |
 | `suggest` | 수정 추천 · Suggested fixes | 점검 보고서에서 추천을 받은 것 |
 | `pdf` | PDF | PDF를 받은 것 |
 | `flow` | 흐름도 · Flowcharts | 흐름도 그리기 창을 연 것 |
 | `word` | Word 가져오기 · Import from Word | Word 파일을 올린 것 |
-| `open` | (보이지 않는다) | 앱을 연 것(`GET /api/me`) — "쓴 사람"에만 들고 기능 목록에는 오지 않는다 |
+| `open` | (보이지 않는다) | 앱을 연 것(`GET /api/me`) — "사용자"에만 들고 기능 목록에는 오지 않는다 |
 
 어떤 요청이 어떤 기능인지는 `app/usage/features.py`의 표 하나가 정한다.
 

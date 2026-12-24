@@ -48,7 +48,7 @@ interface PairSuspect {
   ko: string;
   note_en: string;                                    // 까닭 한 문장 — 화면 언어의 것을 보인다. 글로만 그린다(HTML 아님)
   note_ko: string;
-  dismissed_by: Person | null;                        // "문제없음"을 누른 사람 — 닫은 의심도 행에 남아 되돌릴 수 있다
+  dismissed_by: Person | null;                        // "이상 없음"을 누른 사람 — 닫은 의심도 행에 남아 되돌릴 수 있다
   dismissed_at: string | null;                        // 닫은 때(ISO, KST)
 }
 

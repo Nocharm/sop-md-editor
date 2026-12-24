@@ -47,7 +47,7 @@ interface ReportItem {
   place: { number: string; names: Partial<Record<DocLang, string>> };   // 든 조항 — 바로 위 제목(제목이면 제 자신). 첫 제목 앞이면 "" 와 {}
   en: ReportText | null;                            // 그 문단의 두 언어 글 — 그 언어에 없으면 null
   ko: ReportText | null;
-  suspect: { id: number; note_en: string; note_ko: string } | null;     // AI 의심만 — id는 "문제없음"(PATCH /api/ai/pair-checks/{id})에 보낸다
+  suspect: { id: number; note_en: string; note_ko: string } | null;     // AI 의심만 — id는 "이상 없음"(PATCH /api/ai/pair-checks/{id})에 보낸다
 }
 
 interface ReportText {
