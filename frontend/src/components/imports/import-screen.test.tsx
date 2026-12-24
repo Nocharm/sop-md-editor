@@ -61,7 +61,7 @@ describe("ImportScreen — reading", () => {
     await renderUi(<ImportScreen importId={1} />);
     expect(readTestId("import-file-name")).toContain("SECRET-customer-name.docx");
     expect((findTestId("import-layout-select") as HTMLSelectElement).value).toBe("sets_ko_en");
-    expect(readTestId("import-layout-origin")).toContain("guessed");
+    expect(readTestId("import-layout-origin")).toContain("Guessed automatically");
     expect(readTestId("import-checks-ko")).toContain("Blocking 0 · Warnings 2");
     expect(readTestId("import-checks-en")).toContain("Blocking 1");
     expect(findTestId("import-report-item-0").dataset.code).toBe("text_lost");
@@ -114,7 +114,7 @@ describe("ImportScreen — layout and language tabs", () => {
     const put = fetchMock.mock.calls.find(([input]) => String(input) === "/api/imports/1/layout")?.[1];
     expect(put?.body).toBe(JSON.stringify({ layout: "ko_only" }));
     expect(hasTestId("import-lang-en")).toBe(false);
-    expect(readTestId("import-layout-origin")).toContain("You chose");
+    expect(readTestId("import-layout-origin")).toContain("Chosen by you");
     expect(readTestId("import-preview")).toContain("First paragraph");
   });
 
@@ -281,7 +281,7 @@ describe("ImportScreen — pictures the browser converts", () => {
     convert.mockReturnValue(new Promise(() => undefined)); // 끝나지 않는 바꾸기
     await renderUi(<ImportScreen importId={1} />);
     expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(true);
-    expect(readTestId("import-create-waiting")).toContain("Wait until the pictures are converted");
+    expect(readTestId("import-create-waiting")).toContain("Pictures must be converted or left out first");
     expect(findTestId("import-image-0").dataset.status).toBe("converting");
   });
 
@@ -337,7 +337,7 @@ describe("ImportScreen — create and discard", () => {
     const fetchMock = stubApi({ ...routes, "POST /api/imports/1/document": () => json(201, { document_id: 5, revision_id: 6 }) });
     await renderUi(<ImportScreen importId={1} />);
     await clickTestId("import-create");
-    expect(readTestId("import-meta-error")).toContain("Choose a document type");
+    expect(readTestId("import-meta-error")).toContain("Document type required");
     await changeSelect("import-meta-kind", "sop");
     await changeValue("import-meta-ko-title", "고친 제목");
     await changeSelect("import-meta-dept-code", "QA");
@@ -408,7 +408,7 @@ describe("ImportScreen — create and discard", () => {
     stubApi({ ...routes, "POST /api/imports/1/document": () => json(502, { detail: "bad gateway" }) });
     await renderUi(<ImportScreen importId={1} />);
     await clickTestId("import-create");
-    expect(readTestId("import-answer-lost")).toContain("No answer came");
+    expect(readTestId("import-answer-lost")).toContain("No answer from the server");
     expect(router.push).not.toHaveBeenCalled();
     expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(false);
   });
@@ -520,11 +520,11 @@ describe("ImportScreen — icons chosen but not applied", () => {
       "GET /api/icons/goggles/image": () => new Response(new Blob(["x"], { type: "image/png" })),
     });
     await renderUi(<ImportScreen importId={1} />);
-    expect(readTestId("import-icons")).toContain("Unknown icons (1)");
+    expect(readTestId("import-icons")).toContain("Unregistered icons (1)");
     expect(findTestId("import-icons-linked").textContent).toContain("Icons linked before (1)");
     const order = findTestId("import-icons").compareDocumentPosition(findTestId("import-icons-linked"));
     expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(readTestId("import-icon-1-alias-note")).toContain("check that the picture is right");
+    expect(readTestId("import-icon-1-alias-note")).toContain("check the picture");
     expect(readTestId("import-icon-1-linked-key")).toBe("goggles");
     expect((findTestId("import-icon-1-link") as HTMLInputElement).checked).toBe(true);
     expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(false);
@@ -585,7 +585,7 @@ describe("ImportScreen — smaller things", () => {
     const { routes } = makeServer(makeImportView());
     stubApi({ ...routes, "GET /api/doc-kinds": () => json(500, {}), "GET /api/directory/departments": () => json(500, {}) });
     await renderUi(<ImportScreen importId={1} />);
-    expect(readTestId("import-meta-list-error")).toContain("could not be read");
+    expect(readTestId("import-meta-list-error")).toContain("Types or departments not loaded");
     expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -617,7 +617,7 @@ describe("ImportScreen — smaller things", () => {
     await renderUi(<ImportScreen importId={1} />);
     await clickTestId("import-discard");
     await clickTestId("import-discard-confirm");
-    expect(readTestId("import-answer-lost")).toContain("No answer came");
+    expect(readTestId("import-answer-lost")).toContain("No answer from the server");
     expect(listCalls(fetchMock).filter((call) => call === "GET /api/imports/1").length).toBeGreaterThan(1);
     expect(router.push).not.toHaveBeenCalled();
   });

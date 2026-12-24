@@ -110,7 +110,7 @@ describe("ImportScreen — importing into a revision again", () => {
 
   it("says how many paragraphs lose their pair in the language that stays, and what was edited in the app since", async () => {
     await mountScreen(makeTarget({ mode: "next", broken_pairs: 3, edited_revs: ["4", "5"] })).view;
-    expect(readTestId("reimport-source-en")).toContain("3 paragraph(s) lose their translation pair");
+    expect(readTestId("reimport-source-en")).toContain("Paragraphs that lose their translation pair: 3");
     expect(readTestId("reimport-edited")).toContain("Rev. 4, 5");
   });
 
@@ -155,7 +155,7 @@ describe("ImportScreen — importing into a revision again", () => {
     window.localStorage.setItem("smde.lang", "ko");
     await mountOneLanguage(oneLanguage[0]).view;
     await clickTestId("import-apply");
-    expect([readTestId("reimport-new-lang-leave-out"), readTestId("reimport-new-lang-add")]).toEqual(["국문만 바꾸기", "영문도 추가"]);
+    expect([readTestId("reimport-new-lang-leave-out"), readTestId("reimport-new-lang-add")]).toEqual(["국문만 교체", "영문도 추가"]);
     expect(findTestId<HTMLSelectElement>("import-layout-select").options[0].text).toBe("한 언어: 국문");
   });
 

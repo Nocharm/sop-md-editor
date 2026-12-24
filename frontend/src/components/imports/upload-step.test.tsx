@@ -94,7 +94,7 @@ describe("UploadStep", () => {
     await chooseFile(new File(["x"], "sop.docx"));
     expect(readTestId("import-file")).toContain("sop.docx");
     await clickTestId("import-read");
-    expect(readTestId("import-reading")).toContain("up to 90 seconds");
+    expect(readTestId("import-reading")).toContain("Up to 90 seconds");
     expect(hasTestId("import-read-stop")).toBe(true);
     const form = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body as FormData;
     expect((form.get("file") as File).name).toBe("sop.docx");
@@ -119,7 +119,7 @@ describe("UploadStep", () => {
     await renderUi(<UploadStep />);
     await chooseFile(new File(["x"], "sop.docx"));
     await clickTestId("import-read");
-    expect(readTestId("import-read-error")).toContain("No answer came from the server");
+    expect(readTestId("import-read-error")).toContain("No answer from the server");
   });
 
   it("stops waiting on request, and nothing opens even if the server answers later", async () => {

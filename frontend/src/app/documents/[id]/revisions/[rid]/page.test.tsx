@@ -1001,7 +1001,7 @@ describe("RevisionEditorPage — a draft from Word (D66)", () => {
     await clickTestId("import-check-toggle");
     await clickTestId("import-check-finish");
     await clickTestId("import-check-finish"); // 판을 다시 읽은 것은 본 것이 아니다
-    expect(readTestId("import-check-failure")).toContain("You have not opened the English text yet");
+    expect(readTestId("import-check-failure")).toContain("The English text has not been opened - check it, then finish again");
     await clickTestId("import-check-open-unseen");
     expect(findTestId("lang-tab-en").getAttribute("aria-current")).toBe("page");
     expect(hasTestId("import-check")).toBe(true);
