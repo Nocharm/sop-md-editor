@@ -3693,7 +3693,7 @@ const KO: Record<string, string> = {
   "new-doc.word-step.check.hint": "미등록 아이콘 지정",
   "new-doc.word-step.compare": "원본 대조",
   "new-doc.word-step.compare.hint": "누락 여부 확인",
-  "imports.title": "Word에서 가져오기",
+  "imports.title": "Word 가져오기",
   "imports.upload.hint": "여기에 파일 끌어 놓기",
   "imports.upload.word": "Word 파일(.docx)",
   "imports.upload.kept": "원본 파일은 변경되지 않음",
