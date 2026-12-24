@@ -166,7 +166,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    그리고 `.env`에 `SMTP_CA_FILE=/certs/ca.pem`.
 3. **줄 넣기** — 서버 `.env`에 A2 표의 SMTP 줄 · `MAIL_FROM` · `MAIL_DOMAIN` · `APP_PUBLIC_URL`(값은 서버에서만).
 4. **배포** — 파이프라인. 배포 로그는 `.env` 값을 찍지 않는다.
-5. **시험 메일** — 시스템 관리자 계정으로 관리 → **메일** → `나에게 시험 메일`(`Send me a test mail`, `POST /api/admin/mail/test`). 부른 관리자 자신의 주소로 한 통이 쌓이고, 15초 안에 `sent`가 되어야 한다. 메일이 꺼져 있으면 409 `mail_not_configured`이니 `missing` · `problems`부터 본다.
+5. **시험 메일** — 시스템 관리자 계정으로 관리 → **메일** → `테스트 메일 발송`(`Send a test mail`, `POST /api/admin/mail/test`). 부른 관리자 자신의 주소로 한 통이 쌓이고, 15초 안에 `sent`가 되어야 한다. 메일이 꺼져 있으면 409 `mail_not_configured`이니 `missing` · `problems`부터 본다.
 6. **sent 확인** — 받은 편지함에서 메일을 열고 본문 맨 아래 링크가 이 앱을 여는지 본다. 한글 제목이 깨지지 않았는지도 본다. `failed`나 다시 시도 중이면 `last_error`(클래스 이름 + SMTP 코드)가 까닭이다:
 
    | last_error | 뜻 |
@@ -214,7 +214,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    ```
    모델이 둘 이상이거나 서버가 둘이면 `AI_BASE_URL` · `AI_API_TOKEN` · `AI_MODEL` 대신 `AI_ENDPOINTS`(JSON 배열 — `name`은 관리 화면에 모델 이름으로 보이고 통계만 복사에도 들어가니 주소 · 호스트 이름을 쓰지 않는다. `[{"name": "main", "base_url": "http://<ai-gateway>/v1", "token": "", "model": "<model-name>", "models": ["<fallback-model>"]}]`, 저쪽에서 쓰는 줄 그대로). 앞의 모델이 먼저 불리고, 답하지 않으면(접속 실패 · 5xx는 1초 뒤 한 번 더, 시간 초과) 다음 모델로 넘어가며 답하지 않은 모델은 5분 동안 맨 뒤로 간다. `AI_MAX_TOKENS`는 생각 토큰이 들어가니 8000 밑으로 내리지 않는다.
 3. **배포** — 파이프라인. 요청 하나는 모델 차례와 다시 하기를 다 써도 240초까지(앱 nginx는 `/api/ai/` · `/api/admin/ai/`만 270초 기다린다 — 앞단 프록시를 두면 그 기한도).
-4. **시험** — 시스템 관리자 계정으로 관리 → 자동 번역의 **연결 시험**(`POST /api/admin/ai/test`) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
+4. **시험** — 시스템 관리자 계정으로 관리 → 자동 번역의 **연결 테스트**(`POST /api/admin/ai/test`) — 고정 글 한 번이 모델에 갔다 와 `ok`와 걸린 시간이 보이면 된다. 같은 정보는 `GET /api/admin/ai`에서도 읽는다. 시험이 `ok=false`면 `code`가 까닭이다:
 
    | code | 뜻 |
    |---|---|
@@ -251,7 +251,7 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    ```powershell
    fsutil file createnew edge-check.docx 25000000
    ```
-   엣지를 거친 주소의 새 문서 창 → `Word에서`로 이 파일을 읽는다. **"Word 파일(.docx)이 아닙니다."면 통과**(파일이 backend까지 갔다), "파일이 너무 큽니다."나 답이 오지 않았다는 말이면 엣지가 자르는 것이다. 다 본 뒤 파일을 지운다.
+   엣지를 거친 주소의 새 문서 창 → `Word에서`로 이 파일을 읽는다. **"Word 파일(.docx)이 아님"이면 통과**(파일이 backend까지 갔다), "파일 크기 초과"나 답이 오지 않았다는 말이면 엣지가 자르는 것이다. 다 본 뒤 파일을 지운다.
 2. **메모리** — backend 컨테이너는 1G(`docker-compose.yml`)이고 자식은 가상 메모리 1024 MiB까지다. 리눅스 컨테이너에서 잰 자식의 최대 가상 메모리(2026-12-23, arm64 · 합성 문서): 보통 문서 39 MiB · 문단 2,480개 64 MiB · `document.xml` 9.5 MB(한도 24 MiB) 169 MiB, 원본 Word 칸의 사본은 226 MiB. 실문서로는 아직 못 쟀다. **배포 뒤 큰 문서 하나를 올리며** 서버에서(배포 폴더가 아니어도 된다 — 읽기만 한다):
    ```bash
    P=sop-md-editor-dev     # 개발 스택. 운영은 sop-md-editor
@@ -274,13 +274,13 @@ curl -s http://localhost:<APP_PORT>/api/auth/mode; echo   # mode keycloak, keycl
    EQUIS_DOC_URL_BASE=https://<equis-host>
    ```
 2. **배포** — 파이프라인. 켜지면 5분마다 문서들의 번호를 한 번에 20개까지 하나씩 묻는다. 번호마다 하루에 한 번, 확정하고 승인을 기다리는 문서는 한 시간에 한 번, 실패한 것은 10분 뒤 다시.
-3. **시험** — 시스템 관리자 계정으로 관리 → EQUIS 조회의 **연결 시험**(`POST /api/admin/equis/test`, 본문 `{"number": "<문서 번호>"}` — 번호 칸을 비우면 번호가 있는 가장 새 문서). `ok: true`면 끝이다 — `state`가 `not_found`여도 연결은 된 것이다(그 번호가 EQUIS에 없다). EQUIS에 있는 번호로 한 번은 `found`를 본다. `ok: false`면 `reason`이 까닭이다:
+3. **시험** — 시스템 관리자 계정으로 관리 → EQUIS 조회의 **연결 테스트**(`POST /api/admin/equis/test`, 본문 `{"number": "<문서 번호>"}` — 번호 칸을 비우면 번호가 있는 가장 새 문서). `ok: true`면 끝이다 — `state`가 `not_found`여도 연결은 된 것이다(그 번호가 EQUIS에 없다). EQUIS에 있는 번호로 한 번은 `found`를 본다. `ok: false`면 `reason`이 까닭이다:
 
    | reason | 뜻 |
    |---|---|
    | `HTTP 404` · `HTTP 5xx` | 웹훅 경로가 틀렸거나 n8n의 워크플로가 꺼져 있다 · 워크플로가 실패했다 |
    | `ConnectionRefusedError` · `gaierror` · `TimeoutError` | 주소 · 포트 · 망 / 이름을 못 찾음 / 10초 안에 답이 없음 |
-   | `not_filtered` | 웹훅이 문서 번호 조건을 걸지 않고 답했다(옛 워크플로) — 그 답으로 "EQUIS에 없음"이라고 하지 않으려고 버린다 |
+   | `not_filtered` | 웹훅이 문서 번호 조건을 걸지 않고 답했다(옛 워크플로) — 그 답으로 "EQUIS 미등록"이라고 하지 않으려고 버린다 |
    | `bad_payload` | 답이 행 목록이 아니거나(워크플로가 오류 글을 준 것 — 표 이름부터 본다), 칸 이름이 다르거나, 4 MiB를 넘었다 |
 
    켜지지 않으면(503 `equis_not_configured`) `GET /api/admin/equis`의 `missing`(비어 있는 env 이름)과 `problems`를 본다: `bad_query_url`(http · https 주소가 아님) · `bad_table`(`<schema>.<table>` 꼴이 아님) · `bad_doc_url`(이것만이면 조회는 되고 링크만 없다).

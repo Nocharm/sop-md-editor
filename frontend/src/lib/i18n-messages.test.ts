@@ -30,6 +30,23 @@ describe("MESSAGES", () => {
     expect(MESSAGES.ko["pairs.ai.progress.check"]).not.toContain("확인");
   });
 
+  // 설계 S34 — 화면 글은 정식 업무 시스템의 명사형이다: "사실 - 조치" 한 줄, 문장 · 물음 · 권유 없음
+  const list = (isWrong: (text: string, lang: "en" | "ko", key: string) => boolean) =>
+    (["en", "ko"] as const).flatMap((lang) => Object.entries(MESSAGES[lang]).filter(([key, text]) => isWrong(text, lang, key)).map(([key]) => `${lang}:${key}`));
+
+  it("does not end like a sentence spoken to the reader (S34)", () => {
+    const quoted = /“[^”]*”|"[^"]*"/g; // 문서에 남는 자리 글("그림을 넣으세요")을 따온 것은 화면의 말이 아니다
+    expect(list((text, lang) => lang === "ko" && /(니다|세요|십시오|까요|나요|네요|어요|아요|해요|예요)(?![가-힣])/.test(text.replace(quoted, "")))).toEqual([]);
+    expect(list((text) => /[?!]/.test(text))).toEqual([]);
+    expect(list((text, lang) => lang === "ko" && /[가-힣}] 님/.test(text))).toEqual([]);
+  });
+
+  it("puts no full stop at the end, and a short hyphen between the fact and what to do (S34)", () => {
+    const sentences = new Set(["settings.look.first", "settings.look.second", "review.mail-message-default", "report.help.intro"]); // 견본 문서의 글 · 사람이 보내는 메일 글 · 두 문장짜리 소개
+    expect(list((text, _, key) => /\.$/.test(text) && !/\b(Rev|[Nn]o)\.$/.test(text) && !sentences.has(key))).toEqual([]);
+    expect(list((text) => text.includes("—"))).toEqual([]);
+  });
+
   it("has no empty text", () => {
     for (const lang of ["en", "ko"] as const) {
       for (const [key, text] of Object.entries(MESSAGES[lang])) {
