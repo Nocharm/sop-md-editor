@@ -85,13 +85,13 @@ describe("TemplateEditor — form", () => {
   it("says which version is open, whether it is the one in use, and that something is not saved yet", async () => {
     await mount();
     const readMeta = () => findTestId("admin-template-made-SOP").parentElement?.textContent;
-    expect(readMeta()).toMatch(/^v2In useCame with the app · /);
+    expect(readMeta()).toMatch(/^v2In useBuilt in · /);
     await clickTestId("template-chapter-required-1");
     expect(readMeta()).toMatch(/^v2In useNot saved/);
     await changeSelect("template-version", "1");
     expect(readMeta()).toMatch(/^v1Older versionNot saved/); // 옛 버전을 저장하면 그것이 새 버전이 된다
     await clickTestId("template-reset");
-    expect(readMeta()).toMatch(/^v2In useCame/);
+    expect(readMeta()).toMatch(/^v2In useBuilt in/);
   });
 
   it("starts from the version in use with nothing to save, though the old skeleton has typed numbers", async () => {
@@ -154,7 +154,7 @@ describe("TemplateEditor — text, files and versions", () => {
     expect(text).toContain('"Aim"');
     await changeValue("template-text", "{");
     await clickTestId("template-mode-form");
-    expect(readTestId("admin-template-error")).toContain("not a valid JSON object");
+    expect(readTestId("admin-template-error")).toContain("Invalid JSON");
     expect(hasTestId("template-text")).toBe(true);
     await changeValue("template-text", text.replace('"Aim"', '"Goal"'));
     await clickTestId("template-mode-form");
@@ -180,7 +180,7 @@ describe("TemplateEditor — text, files and versions", () => {
     await importFile(JSON.stringify({ rules: { ...RULES, kind: "WI" }, skeleton: SKELETON }));
     expect(readTestId("admin-template-error")).toContain("WI template");
     await importFile("[]");
-    expect(readTestId("admin-template-error")).toContain("not a template file");
+    expect(readTestId("admin-template-error")).toContain("Not a template file");
     expect(findTestId<HTMLInputElement>("template-chapter-name-0-ko").value).toBe("목적");
   });
 

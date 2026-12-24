@@ -200,7 +200,7 @@ function EmptyNote({ isNew }: { isNew: boolean }) {
     <div data-testid="usage-empty" data-new={String(isNew)} className="flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-line-2 px-6 py-14 text-center">
       <Icon name="chart" className="mb-2 size-7 text-ink-4" />
       <p className="font-semibold">{t(key)}</p>
-      <p className="text-sm text-ink-2">{t(`${key}.hint`)}</p>
+      {isNew ? <p className="text-sm text-ink-2">{t("usage.empty.new.hint")}</p> : null}
     </div>
   );
 }

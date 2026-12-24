@@ -140,7 +140,7 @@ describe("describeBackupDays / splitDayTime", () => {
     const days = [{ day: "2026-12-21", state: "none" as const }, { day: "2026-12-22", state: "missing" as const }, { day: "2026-12-23", state: "made" as const }];
     expect(describeBackupDays(days, "ko", speak("ko"))).toEqual({
       days: [{ state: "none", title: "12-21 월 · 해당 없음" }, { state: "bad", title: "12-22 화 · 백업 없음" }, { state: "ok", title: "12-23 수 · 백업됨" }],
-      label: "최근 3일 가운데 1일 백업 · 빠진 날 12-22",
+      label: "최근 3일 중 1일 백업 · 누락 12-22",
     });
     expect(describeBackupDays(days.slice(2), "en", speak("en")).label).toBe("Backed up on 1 of the last 1 days");
   });

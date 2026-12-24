@@ -64,17 +64,17 @@ describe("AdminPage — overview", () => {
       ai: { ...OVERVIEW.ai, model: "in-house", median_ms: 420, daily: [1, 0, 0, 0, 0, 0, 3] },
     });
     expect(readTestId("admin-card-usage")).toContain("12 people");
-    expect(readPicture("usage")).toBe("People each day for 14 days: 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9 · 10 · 11 · 12 · 13");
+    expect(readPicture("usage")).toBe("Daily users, last 14 days: 0 · 1 · 2 · 3 · 4 · 5 · 6 · 7 · 8 · 9 · 10 · 11 · 12 · 13");
     expect(readPicture("backups")).toBe("Backed up on 2 of the last 4 days · Missed: 12-22");
     expect([...findTestId("admin-card-backups").querySelectorAll("[data-state][title]")].map((day) => (day as HTMLElement).title)).toEqual(["12-20 Sun · not counted", "12-21 Mon · backed up", "12-22 Tue · no backup", "12-23 Wed · backed up"]);
     expect(readTestId("admin-card-backups")).toContain("2025-12-2018.0 MB");
     expect(readTestId("admin-card-directory")).toContain("248 people37 departments");
-    expect(readTestId("admin-card-directory")).toContain("+2New or back: 2Updated 5"); // 떠난 사람이 없으면 그 칩도 없다
+    expect(readTestId("admin-card-directory")).toContain("+2New or reactivated: 2Updated 5"); // 떠난 사람이 없으면 그 칩도 없다
     expect(readTestId("admin-card-mail")).toContain("12 mails");
-    expect(readPicture("mail")).toBe("Mails sent each day for 7 days: 1 · 2 · 0 · 3 · 2 · 0 · 4");
-    expect(readTestId("admin-card-ai")).toContain("0.4 s to answer");
+    expect(readPicture("mail")).toBe("Mails sent daily, last 7 days: 1 · 2 · 0 · 3 · 2 · 0 · 4");
+    expect(readTestId("admin-card-ai")).toContain("0.4 s response");
     expect(readTestId("admin-card-ai")).toContain("in-house");
-    expect(readTestId("admin-card-equis")).toContain("In use 4On its way 1Not there 2");
+    expect(readTestId("admin-card-equis")).toContain("In use 4In progress 1Not found 2");
   });
 
   it("shows no picture of what is not set up, but still the people of a server without the sync", async () => {
@@ -85,9 +85,9 @@ describe("AdminPage — overview", () => {
   });
 
   it.each([
-    [3, "+3", "ok", "+3 against the 7 days before"],
-    [0, "±0", "off", "Same as the 7 days before"],
-    [-2, "-2", "plain", "-2 against the 7 days before"],
+    [3, "+3", "ok", "+3 compared with the previous 7 days"],
+    [0, "±0", "off", "Same as the previous 7 days"],
+    [-2, "-2", "plain", "-2 compared with the previous 7 days"],
   ])("shows a change of %s as a chip and says what it is compared with", async (change, chip, tone, line) => {
     await mount({ usage: { ...OVERVIEW.usage, change } });
     expect(readTestId("admin-usage-change")).toBe(`${chip} (${line})`);
@@ -105,14 +105,14 @@ describe("AdminPage — overview", () => {
       { icons: { state: "attention", provisional: 3, official: 9, samples: [icon] }, equis: { ...OVERVIEW.equis, state: "attention", reason: "failed" } },
       { "GET /api/icons/lockout/image": () => new Response(new Blob(["x"], { type: "image/png" })) },
     );
-    expect(readTestId("admin-attention")).toContain("To check: 2");
+    expect(readTestId("admin-attention")).toContain("Needs attention: 2");
     expect([readTestId("admin-attention-icons"), findTestId("admin-attention-icons").getAttribute("href")]).toEqual(["Provisional icons: 3", "/admin?area=icons"]);
-    expect(readTestId("admin-attention-equis")).toBe("EQUIS did not answer");
+    expect(readTestId("admin-attention-equis")).toBe("No answer from EQUIS");
     const readChip = (area: string) => {
       const chip = findTestId(`admin-card-${area}`).querySelector<HTMLElement>("header [data-tone]");
       return [chip?.textContent, chip?.dataset.tone];
     };
-    expect([readChip("icons"), readChip("equis"), readChip("mail")]).toEqual([["Provisional 3", "warn"], ["No answer", "bad"], ["All right", "ok"]]);
+    expect([readChip("icons"), readChip("equis"), readChip("mail")]).toEqual([["Provisional 3", "warn"], ["No answer", "bad"], ["Normal", "ok"]]);
     expect(readPicture("icons")).toBe("Lockout");
     expect(readTestId("admin-card-icons")).toContain("+11"); // 보이는 하나를 뺀 나머지
   });

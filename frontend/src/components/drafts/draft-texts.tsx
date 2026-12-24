@@ -71,7 +71,7 @@ export function DraftTexts({ detail, lang, partner, status, texts, editorHref, o
         </div>
         {status === "draft" ? (
           <p data-testid="draft-not-editable" className="text-sm text-ink-2">
-            {t("drafts.not-editable")}{" "}
+            {t("drafts.not-editable")} -{" "}
             <Link href={editorHref} className="text-accent-soft-ink hover:underline">
               {t("drafts.open-editor")}
             </Link>

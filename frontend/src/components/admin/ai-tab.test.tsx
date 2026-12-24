@@ -61,7 +61,7 @@ describe("AiTab status", () => {
     expect(readTestId("ai-off")).toContain("AI_BASE_URL and AI_MODEL in the server .env");
     expect(hasTestId("ai-test-all")).toBe(false); // 시험할 모델이 없다
     expect(readTestId("ai-models-empty")).toContain("not read");
-    expect(readTestId("ai-models-empty")).not.toContain("No model name");
+    expect(readTestId("ai-models-empty")).not.toContain("No model is set");
     expect(hasTestId("ai-uses-empty")).toBe(true);
     expect(hasTestId("ai-uses")).toBe(false);
   });
@@ -76,21 +76,21 @@ describe("AiTab status", () => {
   it("says no model name is set only for no_model, and that the settings could not be read for a bad AI_ENDPOINTS", async () => {
     stubApi({ [LIST]: () => json(200, makeData({ is_on: false, problems: ["no_model"], models: [] })) });
     await renderUi(<AiTab />);
-    expect(readTestId("ai-models-empty")).toContain("No model name");
+    expect(readTestId("ai-models-empty")).toContain("No model is set");
     expect(readTestId("ai-problem-no_model")).toContain("AI_BASE_URL");
   });
 
   it("names the env to fix for each setting problem and shows a code it does not know as sent", async () => {
     stubApi({ [LIST]: () => json(200, makeData({ is_on: false, problems: ["bad_endpoints", "bad_url", "bad_token", "no_model", "public_address", "brand_new_code"], models: [] })) });
     await renderUi(<AiTab />);
-    expect(readTestId("ai-off")).toContain("setting problem");
+    expect(readTestId("ai-off")).toContain("settings error");
     expect(readTestId("ai-problem-bad_endpoints")).toContain("AI_ENDPOINTS");
     expect(readTestId("ai-problem-bad_url")).toContain("AI_BASE_URL");
     expect(readTestId("ai-problem-bad_token")).toContain("AI_API_TOKEN");
     expect(readTestId("ai-problem-no_model")).toContain("AI_MODEL");
     expect(readTestId("ai-problem-public_address")).toContain("AI_ALLOW_PUBLIC_ADDRESS");
     expect(readTestId("ai-problem-brand_new_code")).toBe("brand_new_code");
-    expect(readTestId("ai-models-empty")).toContain("No model name"); // no_model is among these
+    expect(readTestId("ai-models-empty")).toContain("No model is set"); // no_model is among these
   });
 
   it("says the model settings could not be read for a bad AI_ENDPOINTS alone", async () => {
@@ -120,16 +120,16 @@ describe("AiTab models", () => {
     const failed = { ...makeData().models[0], name: "model-b", state: "failed" as const, median_ms: null, last_failed_at: "2026-12-22T10:00:00+09:00" };
     stubApi({ [LIST]: () => json(200, makeData({ models: [...makeData().models, failed, makeUnused("model-c")] })) });
     await renderUi(<AiTab />);
-    expect([0, 1, 2].map((index) => [readTestId(`ai-model-state-${index}`), readTestId(`ai-model-time-${index}`)])).toEqual([["응답함", "1.2초"], ["실패", "-"], ["사용 전", "-"]]);
-    expect(readTestId("ai-model-failed-1")).toContain("timeout - 제한 시간(AI_TIMEOUT_SECONDS) 안에 응답이 없었습니다.");
-    expect(readTestId("ai-model-0")).toContain("사내에서만");
-    expect(readTestId("ai-state")).toBe("켜짐사람이 버튼을 누를 때만 부릅니다.");
+    expect([0, 1, 2].map((index) => [readTestId(`ai-model-state-${index}`), readTestId(`ai-model-time-${index}`)])).toEqual([["정상", "1.2초"], ["실패", "-"], ["사용 전", "-"]]);
+    expect(readTestId("ai-model-failed-1")).toContain("timeout - 제한 시간(AI_TIMEOUT_SECONDS) 안에 응답 없음");
+    expect(readTestId("ai-model-0")).toContain("사내 전용");
+    expect(readTestId("ai-state")).toBe("켜짐사용자가 버튼을 누를 때만 호출");
   });
 
   it("does not claim that texts stay inside where a public address is allowed", async () => {
     stubApi({ [LIST]: () => json(200, makeData({ is_private_only: false })) });
     await renderUi(<AiTab />);
-    expect(readTestId("ai-model-0")).not.toContain("Inside the company");
+    expect(readTestId("ai-model-0")).not.toContain("In-house only");
   });
 
   it("puts the most used feature first and draws the others against it", async () => {
@@ -275,7 +275,7 @@ describe("AiTab copy", () => {
     await renderUi(<AiTab />);
     await clickTestId("ai-copy");
     expect(exec).toHaveBeenCalledWith("copy");
-    expect(readTestId("ai-copy-failed")).toContain("Could not copy");
+    expect(readTestId("ai-copy-failed")).toContain("Not copied");
     expect(findTestId<HTMLTextAreaElement>("ai-copy-text").readOnly).toBe(true);
     expect(findTestId<HTMLTextAreaElement>("ai-copy-text").value).toContain("main/model-a"); // the person can select it by hand
     Reflect.deleteProperty(document, "execCommand");
