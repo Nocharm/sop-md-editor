@@ -326,7 +326,7 @@ describe("SourceEditor — opened before the first preview", () => {
     await mountEditor({ routes: { [PREVIEW]: () => (isUp ? json(200, { html: FIGURE, checks: [], numbers: [], targets: [], guides: [], blocks: [BLOCK] }) : json(503, {})) } });
     await insertFromToolbar();
     expect(hasTestId("flow-dialog")).toBe(false);
-    expect(readTestId("flow-open-note")).toBe(`Could not open it, because the preview did not come — ${MESSAGES.en["status.503"]}`);
+    expect(readTestId("flow-open-note")).toBe(`Not opened, the preview failed: ${MESSAGES.en["status.503"]}`);
     isUp = true;
     await insertFromToolbar();
     expect(hasTestId("flow-open-note")).toBe(false);
@@ -427,7 +427,7 @@ describe("SourceEditor — a flowchart that cannot be opened", () => {
     await putCursor(view, TEXT.indexOf("n1"));
     await insertFromToolbar();
     expect(hasTestId("flow-dialog")).toBe(false);
-    expect(readTestId("flow-open-note")).toBe(`Could not open the flowchart — ${MESSAGES.en["rule.not_a_flowchart"]}`);
+    expect(readTestId("flow-open-note")).toBe(`Flowchart not opened: ${MESSAGES.en["rule.not_a_flowchart"]}`);
   });
 
   it("does not open a drawing older than the text it came from", async () => {
