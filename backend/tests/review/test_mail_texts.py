@@ -33,12 +33,12 @@ def test_the_request_mail_golden() -> None:
 
     assert mail.subject == "[SOP] 검토 요청 · Review request: 칭량 SOP (SOP-QA-001 Rev. 4) · 12-30"
     assert mail.body == (
-        "정민서 님이 검토를 요청했습니다.\n\n"
+        "검토 요청 - 요청자: 정민서\n\n"
         "6.2절 위주로 봐 주세요.\n\n"
         "마감: 2026-12-30 (수)\n"
         f"열기: {LINK}\n\n"
         "--\n"
-        "Minseo Jung asked you to review this document.\n"
+        "Review requested by Minseo Jung\n"
         "Due: Wed 30 Dec 2026\n"
         f"Open: {LINK}\n"
     )
@@ -47,7 +47,7 @@ def test_the_request_mail_golden() -> None:
 def test_the_request_mail_has_no_message_block_when_the_author_wrote_nothing() -> None:
     mail = build_request_mail(doc=DOC, asker=ASKER, due_on=date(2026, 12, 30), message="  \n ", link=LINK)
 
-    assert mail.body.startswith("정민서 님이 검토를 요청했습니다.\n\n마감: ")
+    assert mail.body.startswith("검토 요청 - 요청자: 정민서\n\n마감: ")
 
 
 def test_the_authors_message_keeps_its_lines_but_loses_control_characters() -> None:
@@ -65,7 +65,7 @@ def test_names_fall_back_in_each_language() -> None:
     assert (english_only.get_ko(), english_only.get_en()) == ("Bee Lee", "Bee Lee")
     assert (neither.get_ko(), neither.get_en()) == ("c.park", "c.park")
     mail = build_request_mail(doc=DOC, asker=neither, due_on=date(2026, 1, 5), message="", link=None)
-    assert mail.body == "c.park 님이 검토를 요청했습니다.\n\n마감: 2026-01-05 (월)\n\n--\nc.park asked you to review this document.\nDue: Mon 5 Jan 2026\n"
+    assert mail.body == "검토 요청 - 요청자: c.park\n\n마감: 2026-01-05 (월)\n\n--\nReview requested by c.park\nDue: Mon 5 Jan 2026\n"
 
 
 def test_the_doc_label_drops_what_is_empty() -> None:
@@ -108,22 +108,22 @@ def test_the_due_mail_golden_and_its_same_day_wording() -> None:
 
     assert tomorrow.subject == "[SOP] 내일까지 검토 · Review due tomorrow: 칭량 SOP (SOP-QA-001 Rev. 4)"
     assert tomorrow.body == (
-        "검토 마감이 내일입니다. 아직 '검토 완료'를 누르지 않았습니다.\n\n"
+        "검토 마감: 내일 - 검토 완료 처리 필요\n\n"
         "마감: 2026-12-30 (수)\n"
         f"열기: {LINK}\n\n"
         "--\n"
-        "The review is due tomorrow. You have not marked it as done yet.\n"
+        "Review due tomorrow - not yet marked as finished\n"
         "Due: Wed 30 Dec 2026\n"
         f"Open: {LINK}\n"
     )
-    assert today.subject.startswith("[SOP] 오늘까지 검토 · Review due today: ") and "due today." in today.body  # 서버가 꺼져 있다 마감일에 따라잡은 메일
+    assert today.subject.startswith("[SOP] 오늘까지 검토 · Review due today: ") and "Review due today - " in today.body  # 서버가 꺼져 있다 마감일에 따라잡은 메일
 
 
 def test_the_changed_due_mail_says_so_in_both_languages() -> None:
     mail = build_due_mail(doc=DOC, due_on=date(2026, 12, 30), is_due_today=True, link=LINK, is_changed=True)
 
     assert mail.subject == "[SOP] 마감 변경, 오늘까지 검토 · Due date changed, review due today: 칭량 SOP (SOP-QA-001 Rev. 4)"
-    assert mail.body.startswith("검토 마감이 변경되었습니다. 새 마감은 오늘이며") and "The review due date has changed. It is now due today" in mail.body
+    assert mail.body.startswith("검토 마감 변경: 오늘까지") and "Review due date changed: now due today" in mail.body
 
 
 def test_the_digest_mail_golden_for_one_document() -> None:
@@ -183,11 +183,11 @@ def test_an_undo_task_is_counted_and_worded_apart_from_a_follow_up() -> None:
     mixed = build_digest_mail([DigestDoc(DOC, None, [undo, make_line("follow_up", "박지우", "suggestion", quote="가", suggestion="나"), make_line("new", "김하늘", wide=True, body="좋음")])])
 
     assert only_undo.subject == "[SOP] 되돌릴 항목 1 (1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
-    assert only_undo.body.splitlines()[0] == '정민서 - 되돌릴 항목(이미 수정했다면 되돌리세요): "±0.5%" → "±0.3%"'
+    assert only_undo.body.splitlines()[0] == '정민서 - 되돌릴 항목(이미 수정했다면 되돌리기 필요): "±0.5%" → "±0.3%"'
     assert only_undo.body.endswith("--\n1 to undo\n")
     assert mixed.subject == "[SOP] 새 의견 1 · 함께 수정할 항목 1 · 되돌릴 항목 1 (1 new, 1 follow-up, 1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
     assert mixed.body.splitlines()[:3] == [
-        '정민서 - 되돌릴 항목(이미 수정했다면 되돌리세요): "±0.5%" → "±0.3%"',
+        '정민서 - 되돌릴 항목(이미 수정했다면 되돌리기 필요): "±0.5%" → "±0.3%"',
         '박지우 - 함께 수정할 항목: "가" → "나"',
         "김하늘 - 문서 전체: 좋음",
     ]

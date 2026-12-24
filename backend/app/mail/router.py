@@ -144,10 +144,10 @@ async def send_test_mail(login_id: str = Depends(require_sysadmin), session: Asy
         to_login=login_id,
         subject="[SOP MD Editor] 메일 테스트 / Mail test",
         body=(
-            "SOP 마크다운 편집기에서 보낸 테스트 메일입니다. 이 메일이 보이면 메일 발송이 정상입니다.\n"
-            "이 메일에 회신하지 마세요.\n\n"
-            "This is a test mail from the SOP Markdown Editor. If you can read it, outgoing mail works.\n"
-            "Please do not reply.\n\n"
+            "SOP 마크다운 편집기 테스트 메일 - 메일 발송 정상\n"
+            "발신 전용\n\n"
+            "Test mail from the SOP Markdown Editor - outgoing mail works\n"
+            "Send-only address\n\n"
             f"{link}\n"
         ),
     )

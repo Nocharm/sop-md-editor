@@ -144,9 +144,9 @@ def test_a_request_goes_to_each_reviewer_and_marks_requested_at(client: TestClie
     assert (first.state, first.to_address) == ("queued", f"{first.to_login}@mail.test")
     assert first.dedupe_key is None
     assert first.subject.startswith("[SOP] 검토 요청 · Review request: 원료 칭량")
-    assert "품질담당 님이 검토를 요청했습니다." in first.body and "6.2절 위주로 봐 주세요." in first.body
+    assert "검토 요청 - 요청자: 품질담당" in first.body and "6.2절 위주로 봐 주세요." in first.body
     assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}/review\n" in first.body  # lang 없이
-    assert "QA Member asked you to review this document." in first.body
+    assert "Review requested by QA Member" in first.body
     assert all(requested is not None for requested in read_requested(client, opened["id"]).values())
 
 
@@ -381,7 +381,7 @@ def test_the_day_before_reminder_comes_at_nine_and_only_once(client: TestClient,
     (mail,) = list_mails(client, ids, kind="review_due")
     assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 내일까지 검토 · Review due tomorrow: 원료 칭량")
     assert mail.dedupe_key is not None and mail.dedupe_key.startswith("review_due:") and mail.dedupe_key.endswith(f":{days_from_today(1)}")
-    assert "The review is due tomorrow." in mail.body and f"/revisions/{ids.revision_id}/review\n" in mail.body
+    assert "Review due tomorrow - " in mail.body and f"/revisions/{ids.revision_id}/review\n" in mail.body
     end_of_due_day = datetime.combine(clock.now().date() + timedelta(days=2), time(0), tzinfo=clock.KST)
     assert abs((clock.as_kst(mail.expires_at) - end_of_due_day).total_seconds()) < 1  # 마감일이 끝나면 쓸모없다
 
@@ -432,7 +432,7 @@ def test_a_server_that_was_down_at_nine_catches_up_until_the_end_of_the_due_day(
     run_job(client, mail_jobs.send_review_due_mails)
 
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.subject.startswith("[SOP] 오늘까지 검토 · Review due today: ") and "due today." in mail.body  # 내일이라고 쓰면 틀린다
+    assert mail.subject.startswith("[SOP] 오늘까지 검토 · Review due today: ") and "Review due today - " in mail.body  # 내일이라고 쓰면 틀린다
 
     ids_late, _round_late, _b, _a = build_due_scene(client)
     freeze_now(monkeypatch, datetime.combine(due_day + timedelta(days=1), time(0, 1), tzinfo=clock.KST))  # 마감일이 끝난 뒤
@@ -559,7 +559,7 @@ def test_a_due_date_pulled_in_after_its_time_is_told_at_once_and_only_once(clien
         run_job(client, mail_jobs.send_review_due_mails)
 
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 마감 변경, ") and "마감이 변경되었습니다" in mail.body
+    assert mail.to_login == REVIEWER and mail.subject.startswith("[SOP] 마감 변경, ") and "검토 마감 변경: " in mail.body
 
 
 def test_a_due_date_changed_before_its_time_waits_for_the_loop(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -620,7 +620,7 @@ def test_an_undo_task_is_mailed_apart_from_a_follow_up(client: TestClient, mail_
 
     (mail,) = list_mails(client, ids, kind="review_digest", to=OTHER)
     assert "함께 수정할 항목 1 · 되돌릴 항목 1 (1 follow-up, 1 to undo)" in mail.subject
-    assert "품질담당 - 함께 수정할 항목:" in mail.body and '품질담당 - 되돌릴 항목(이미 수정했다면 되돌리세요): "±0.5%" → "±0.3%"' in mail.body
+    assert "품질담당 - 함께 수정할 항목:" in mail.body and '품질담당 - 되돌릴 항목(이미 수정했다면 되돌리기 필요): "±0.5%" → "±0.3%"' in mail.body
     assert "1 follow-up and 1 to undo" in mail.body
 
 
