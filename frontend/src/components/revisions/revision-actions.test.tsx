@@ -187,7 +187,7 @@ describe("RevisionActions — freeze", () => {
     await view;
     await clickTestId("revision-action-freeze");
     expect(steps).toEqual(["save", "read comments", "lock", "save", "unlock"]);
-    expect(readTestId("revision-action-note")).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["error.network"]}`);
+    expect(readTestId("revision-action-note")).toBe(`Latest changes not saved: ${MESSAGES.en["error.network"]}`);
     expect(handlers.onChanged).not.toHaveBeenCalled();
     expect(findTestId<HTMLButtonElement>("revision-action-freeze").disabled).toBe(false);
   });

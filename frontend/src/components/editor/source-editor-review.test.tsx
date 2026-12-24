@@ -462,7 +462,7 @@ describe("SourceEditor — accepting a suggestion", () => {
     await type(view, 0, "먼저 ");
     await clickTestId("review-action-accept-1");
     expect(listWrites(fetchMock)).toEqual([SAVE]);
-    expect(readTestId("review-card-error-1")).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["status.422"]}`); // 제안이 거절된 것이 아니다
+    expect(readTestId("review-card-error-1")).toBe(`Latest changes not saved: ${MESSAGES.en["status.422"]}`); // 제안이 거절된 것이 아니다
     expect(view.state.readOnly).toBe(false);
     expect(view.state.doc.toString()).toBe(`먼저 ${TEXT}`);
   });
@@ -795,7 +795,7 @@ describe("SourceEditor — leaving a comment", () => {
     await type(view, 0, "먼저 ");
     await clickTestId("review-compose-submit");
     expect(countCalls(fetchMock, NEW_THREAD)).toBe(1); // 저장이 안 되면 보내지 않는다
-    expect(readTestId("review-compose-error")).toBe(`Your latest typing could not be saved first — ${MESSAGES.en["status.422"]}`);
+    expect(readTestId("review-compose-error")).toBe(`Latest changes not saved: ${MESSAGES.en["status.422"]}`);
   });
 
   it("reads the comments again when only the answer was lost, so that it is not left twice", async () => {

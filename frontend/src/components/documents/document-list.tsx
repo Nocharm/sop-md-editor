@@ -205,7 +205,6 @@ export function DocumentList() {
         <div data-testid="docs-empty" className="flex flex-col items-center gap-1 rounded-md border border-dashed border-line-2 px-6 py-14 text-center">
           <Icon name="document" className="mb-2 size-7 text-ink-4" />
           <p className="font-semibold">{t("docs.empty")}</p>
-          <p className="text-sm text-ink-2">{t("docs.empty-hint")}</p>
         </div>
       ) : null}
       {data && data.length > 0 ? (

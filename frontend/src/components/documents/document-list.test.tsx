@@ -110,7 +110,7 @@ describe("DocumentList", () => {
     window.localStorage.setItem("smde.devUser", "qa.member");
     const both = { authors: [{ lang: "ko" as const, login_id: "qa.member", name: "QA Member" }, { lang: "en" as const, login_id: "prod.member", name: "Prod Member" }] };
     await renderList({ rows: [makeRow(1, { equis: makeEquis({ url: "https://equis.test/1" }) }, both), makeRow(2, {}, { state: "published" })] });
-    expect([readTestId("docs-open-text-1"), readTestId("docs-open-text-2")]).toEqual(["Continue writing", "Read the text"]); // 내가 쓰는 초안만 이어 쓴다
+    expect([readTestId("docs-open-text-1"), readTestId("docs-open-text-2")]).toEqual(["Continue", "Read the text"]); // 내가 쓰는 초안만 이어 쓴다
     expect(["docs-open-text-1", "docs-open-pairs-1", "docs-open-equis-1"].map((id) => findTestId(id).getAttribute("href"))).toEqual(["/documents/1/revisions/1", "/documents/1/revisions/1/pairs", "https://equis.test/1"]);
     expect([hasTestId("docs-open-pairs-2"), hasTestId("docs-open-equis-2"), hasTestId("pdf-download-2")]).toEqual([false, false, true]);
   });

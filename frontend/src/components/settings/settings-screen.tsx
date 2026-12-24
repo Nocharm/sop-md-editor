@@ -91,7 +91,7 @@ function DesktopApp() {
   if (!href) return null;
   return (
     <SettingSection id="settings-app" title={t("settings.app")}>
-      <SettingRow icon="download" name={t("settings.app.name")} hint={t("settings.app.hint")}>
+      <SettingRow icon="download" name={t("settings.app.name")}>
         <a href={href} download data-testid="settings-app-download" className={buttonClass("secondary", "sm")}>
           {t("settings.app.download")}
         </a>

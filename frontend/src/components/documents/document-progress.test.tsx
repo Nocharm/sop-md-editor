@@ -63,7 +63,7 @@ describe("DocumentProgress — what to do now", () => {
     expect(findTestId("next-step").dataset.step).toBe(step);
     expect(findTestId("next-step-open").getAttribute("href")).toBe(href);
     expect([isPrimary("next-step-open"), isPrimary("revision-action-freeze"), hasTestId("pdf-download")]).toEqual([true, false, false]);
-    if (step === "review") expect([readTestId("next-step-open"), readTestId("next-step")]).toEqual(["Read the comments", expect.stringContaining("Open comments: 3")]);
+    if (step === "review") expect([readTestId("next-step-open"), readTestId("next-step")]).toEqual(["See comments", expect.stringContaining("Open comments: 3")]);
   });
 
   it("puts confirming first after the review is closed", async () => {
@@ -76,7 +76,7 @@ describe("DocumentProgress — what to do now", () => {
     await mount(makeRevision("frozen", "done skipped done now todo", { equis: EQUIS }));
     expect(readTestId("next-step")).toContain("Upload the PDF to EQUIS");
     expect(hasTestId("pdf-download") && isPrimary("revision-action-publish")).toBe(true);
-    expect(readTestId("equis-delay")).toBe("EQUIS results can be up to two days late");
+    expect(readTestId("equis-delay")).toBe("EQUIS changes can take up to two days to appear");
     expect(findTestId("equis-open-app").getAttribute("href")).toBe("http://equis.test/ui/"); // 아직 등록되지 않았으면 첫 화면
   });
 
@@ -95,13 +95,13 @@ describe("DocumentProgress — what to do now", () => {
 
   it("tells a person who cannot act only what is going on", async () => {
     await mount(makeRevision("draft", "now todo todo todo todo", { actions: [] }));
-    expect(readTestId("next-step")).toContain("This revision is being written");
+    expect(readTestId("next-step")).toContain("Being written");
     expect([hasTestId("revision-action-freeze"), isPrimary("next-step-open")]).toEqual([false, false]);
   });
 
   it("offers the next revision when everything is done", async () => {
     await mount(makeRevision("published", "done done done done done"));
-    expect(readTestId("next-step")).toContain("This revision is published");
+    expect(readTestId("next-step")).toContain("Published");
     expect(hasTestId("revision-action-open_next") && !isPrimary("revision-action-open_next")).toBe(true);
   });
 });
@@ -121,7 +121,7 @@ describe("DocumentProgress — asking EQUIS again", () => {
     stubApi({ "GET /api/equis/lookup?number=SOP-001&fresh=true": () => json(503, { detail: { code: "equis_not_configured" } }) });
     await mount(makeRevision("frozen", "done skipped done now todo", { equis: EQUIS }));
     await clickTestId("equis-recheck");
-    expect(readTestId("equis-recheck-status")).toContain("did not answer");
+    expect(readTestId("equis-recheck-status")).toContain("No answer from EQUIS");
   });
 });
 
