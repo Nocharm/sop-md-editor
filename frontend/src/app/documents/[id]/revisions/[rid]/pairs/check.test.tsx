@@ -145,7 +145,7 @@ describe("asking for the translation check", () => {
 
     await answer(() => server.pending[0].answer({ "b-2": { en: "Do not", ko: "한다", note_en: "The meaning is reversed.", note_ko: "뜻이 반대입니다." } }));
     await answer(() => server.pending[0].answer());
-    expect(readTestId("pairs-ai-progress")).toBe("Checked 4 / 4 · Finished.");
+    expect(readTestId("pairs-ai-progress")).toBe("Checked 4 / 4 · Finished");
     expect(readTestId("pairs-ai-check-summary")).toBe("Look again 1 · Checked 4 · Not checked 0");
     expect(hasTestId("pairs-ai-check")).toBe(false);
 
@@ -154,9 +154,9 @@ describe("asking for the translation check", () => {
     expect([0, 2, 3].some((index) => hasTestId(`pairs-suspect-${index}`))).toBe(false);
     expect(readTestId("pairs-suspect-words-1")).toBe("“Do not” ≠ “한다”");
     expect(readTestId("pairs-suspect-note-1")).toBe("The meaning is reversed.");
-    expect(findTestId("pairs-suspect-1").textContent).toContain("The meaning may differ");
+    expect(findTestId("pairs-suspect-1").textContent).toContain("Possible difference in meaning");
     expect(findTestId("pairs-row-1").className).toContain("border-l-warn-mark");
-    expect(readTestId("pairs-ai-check-note")).toBe("A pair without a mark is not confirmed correct."); // 표시가 없는 짝이 맞다는 뜻이 아니다 — 요약 곁에 늘
+    expect(readTestId("pairs-ai-check-note")).toBe("No mark does not mean the translation is correct"); // 표시가 없는 짝이 맞다는 뜻이 아니다 — 요약 곁에 늘
     expect(findTestId("pairs-ai-check-summary").getAttribute("role")).toBe("status"); // 화면 낭독기가 수를 듣는다
   });
 
@@ -166,7 +166,7 @@ describe("asking for the translation check", () => {
     server.seen = 1;
     await openPage(server);
     expect(readTestId("pairs-suspect-note-0")).toBe("뜻이 반대입니다.");
-    expect(readTestId("pairs-suspect-dismiss-0")).toBe("문제없음");
+    expect(readTestId("pairs-suspect-dismiss-0")).toBe("이상 없음");
     expect(readTestId("pairs-ai-check-summary")).toBe("다시 볼 곳 1 · 점검 완료 1 · 미점검 0");
   });
 
@@ -197,10 +197,10 @@ describe("asking for the translation check", () => {
     server.seen = 2;
     server.skipped = { same_text: 3, draft: 1 };
     await openPage(server);
-    expect(readTestId("pairs-ai-skipped")).toBe("Left out 4");
+    expect(readTestId("pairs-ai-skipped")).toBe("Excluded 4");
     await clickTestId("pairs-ai-skipped");
-    expect(readTestId("pairs-ai-skipped-same_text")).toBe("Both languages have the same text3");
-    expect(readTestId("pairs-ai-skipped-draft")).toBe("A suggested translation nobody has confirmed1");
+    expect(readTestId("pairs-ai-skipped-same_text")).toBe("Same text in both languages3");
+    expect(readTestId("pairs-ai-skipped-draft")).toBe("Suggested translation not confirmed1");
   });
 });
 
@@ -222,7 +222,7 @@ describe("what the head says", () => {
     expect(readTestId("pairs-ai-check-summary")).toBe("Look again 0 · Checked 2 · Not checked 2");
     await clickTestId("pairs-ai-check");
     await clickTestId("pairs-ai-stop");
-    expect(readTestId("pairs-ai-progress")).toBe("Stopped. The pairs already checked stay.");
+    expect(readTestId("pairs-ai-progress")).toBe("Stopped - results so far are kept");
   });
 });
 
@@ -236,20 +236,20 @@ describe("closing a suspicion", () => {
   it("closes it with one press, shows who and when on that row, and undoes it there", async () => {
     const server = withSuspect();
     await openPage(server);
-    expect(readTestId("pairs-count")).toBe("1 to look at");
+    expect(readTestId("pairs-count")).toBe("To review 1");
 
     await clickTestId("pairs-suspect-dismiss-1");
     expect(findTestId("pairs-row-1").dataset.suspect).toBe("dismissed");
-    expect(findTestId("pairs-suspect-1").textContent).toContain("Closed as no problem by Kim QA");
+    expect(findTestId("pairs-suspect-1").textContent).toContain("No issue · Kim QA");
     expect(findTestId("pairs-suspect-1").textContent).toContain("2026");
     expect(hasTestId("pairs-suspect-words-1")).toBe(false);
-    expect(readTestId("pairs-count")).toBe("0 to look at");
+    expect(readTestId("pairs-count")).toBe("To review 0");
     expect(readTestId("pairs-ai-check-summary")).toBe("Look again 0 · Checked 2 · Not checked 0");
     expect(document.activeElement).toBe(findTestId("pairs-row-1")); // 누른 단추가 바뀌어도 글쇠가 그 행에서 이어진다
 
     await clickTestId("pairs-suspect-undo-1");
     expect(findTestId("pairs-row-1").dataset.suspect).toBe("open");
-    expect(readTestId("pairs-count")).toBe("1 to look at");
+    expect(readTestId("pairs-count")).toBe("To review 1");
   });
 
   it("sends two closings one after the other, so that an old count never lands on a new one", async () => {

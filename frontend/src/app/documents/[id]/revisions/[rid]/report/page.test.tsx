@@ -48,13 +48,13 @@ describe("ReportPage", () => {
   it("says what is left and shows both texts with the difference marked", async () => {
     await mount();
     expect(findTestId("report-summary").dataset.headline).toBe("blocked");
-    expect(findTestId("report-summary").textContent).toContain("Resolve 7 errors to confirm this revision");
-    expect(findTestId("report-summary").textContent).toContain("13 of 20 paragraphs are in both languages");
+    expect(findTestId("report-summary").textContent).toContain("Cannot be confirmed - 7 errors");
+    expect(findTestId("report-summary").textContent).toContain("Paragraphs in both languages 13 / 20");
     expect([readTestId("report-count-block"), readTestId("report-count-warn"), readTestId("report-count-suspect")]).toEqual(["7", "1", "1"]);
     const cell = findTestId<HTMLAnchorElement>("report-cell-pair_numbers-0-en");
     expect([cell.querySelector("mark")?.textContent, cell.getAttribute("href")]).toEqual(["30", "/documents/3/revisions/7?lang=en&line=4"]);
     const missing = findTestId<HTMLAnchorElement>("report-cell-pair_missing-0-en");
-    expect([missing.textContent?.startsWith("No translation"), missing.getAttribute("href")]).toEqual([true, "/documents/3/revisions/7/pairs?block=b-mis0"]);
+    expect([missing.textContent?.startsWith("Missing translation"), missing.getAttribute("href")]).toEqual([true, "/documents/3/revisions/7/pairs?block=b-mis0"]);
   });
 
   it("shows five of a group until asked for the rest", async () => {

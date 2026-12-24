@@ -77,7 +77,7 @@ describe("PairsPage", () => {
     expect(findTestId("pairs-cell-1-ko").textContent).toContain("Same text"); // 무엇을 볼지는 칩이 말한다
     expect(findTestId("pairs-cell-1-en").parentElement).toBe(findTestId("pairs-cell-1-ko").parentElement);
     expect(hasTestId("pairs-cell-2-ko")).toBe(false);
-    expect(findTestId("pairs-missing-2-ko").textContent).toBe("No translation");
+    expect(findTestId("pairs-missing-2-ko").textContent).toBe("Missing translation");
     expect(findTestId("pairs-row-2").dataset.hasIssues).toBe("true");
     expect(findTestId("pairs-row-3").dataset.hasIssues).toBe("false");
   });

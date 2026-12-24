@@ -146,7 +146,7 @@ describe("CheckPill", () => {
     const drafts = [4, 9].map((line) => ({ ...makeIssue("ai_draft", "block", line), block_id: `b-line${line}` }));
     const { onOpenView } = await mountPill([...CHECKS, ...drafts]);
     await clickTestId("check-pill");
-    expect(readTestId("check-open-drafts")).toBe("Confirm 2 suggested translations");
+    expect(readTestId("check-open-drafts")).toBe("Review suggested translations (2)");
     await clickTestId("check-open-drafts");
     expect(onOpenView).toHaveBeenCalledExactlyOnceWith("drafts", "b-line4");
   });
