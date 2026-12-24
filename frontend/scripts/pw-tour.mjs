@@ -769,7 +769,7 @@ async function tourCompare() {
   await byId(page, "import-check-toggle").click();
   await byId(page, "import-check-list").waitFor();
   const items = page.locator('[data-testid^="import-check-mark-"]');
-  const must = Number(/(\d+)개 중/.exec(await byId(page, "import-check-progress").innerText())[1]);
+  const must = Number(/\/ (\d+) 확인/.exec(await byId(page, "import-check-progress").innerText())[1]);
   await byId(page, "import-check-go-3").click();
   for (let index = 0; index < must - 2; index += 1) await items.nth(index).check();
   await page.waitForTimeout(900);
