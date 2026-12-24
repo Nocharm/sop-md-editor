@@ -384,7 +384,7 @@ describe("ImportScreen — create and discard", () => {
     stubApi({ ...routes, "POST /api/imports/1/document": () => json(409, { detail: { code: "import_images_pending", count: 2 } }) });
     await renderUi(<ImportScreen importId={1} />);
     await clickTestId("import-create");
-    expect(readTestId("import-action-error")).toContain("2 picture(s) still have to be converted");
+    expect(readTestId("import-action-error")).toContain("Pictures still being converted: 2");
     expect(router.push).not.toHaveBeenCalled();
     expect((findTestId("import-create") as HTMLButtonElement).disabled).toBe(false);
   });

@@ -186,7 +186,7 @@ describe("asking for the translation check", () => {
     await openPage(server);
     await clickTestId("pairs-ai-check");
     await answer(() => server.pending[0].refuse(409, "revision_not_draft"));
-    expect(readTestId("pairs-ai-error")).toBe("Only a draft can be changed.");
+    expect(readTestId("pairs-ai-error")).toBe("Only a Draft can be changed");
     expect(readTestId("pairs-ai-progress") ?? "").not.toContain("Finished");
     await answer(() => server.pending[0].answer());
     expect(readTestId("pairs-ai-check-summary")).toBe("Look again 0 · Checked 2 · Not checked 2");

@@ -235,7 +235,7 @@ describe("apiFetchBlob", () => {
 describe("describeApiError", () => {
   it("prefers the rule.<code> text and fills context", () => {
     const error = new ApiError(409, "version_conflict", { current_version: 2 }, "x");
-    expect(describeApiError(error, translate)).toBe("Someone saved a newer version (2). Reload and try again.");
+    expect(describeApiError(error, translate)).toBe("Another user saved a newer version (2) - reload and retry");
   });
 
   it("falls back to the status text, then the network text", () => {
@@ -246,7 +246,7 @@ describe("describeApiError", () => {
 
   it("prefers the rule.<code>.<reason> text when the server sends a reason that has one", () => {
     const unsafe = new ApiError(422, "image_invalid", { reason: "svg_unsafe" }, "x");
-    expect(describeApiError(unsafe, translate)).toBe("This SVG has a script, an event attribute or a link to another file. Save it as a plain drawing and upload it again.");
+    expect(describeApiError(unsafe, translate)).toBe("The SVG has a script, an event attribute or a link to another file - save it as a plain drawing and upload it again");
     const other = new ApiError(422, "image_invalid", { reason: "no_such_reason" }, "x");
     expect(describeApiError(other, translate)).toBe(MESSAGES.en["rule.image_invalid"]);
   });

@@ -1984,7 +1984,7 @@ async function step30AiDown() {
     await byId(page, "pairs-make-" + refused).click();
     await byId(page, "pairs-ai-error").waitFor({ timeout: AI_RUN_TIMEOUT_MS });
     const reason = await byId(page, "pairs-ai-error").innerText();
-    assert(/The in-house translator/.test(reason), "the reason of the refused draft reads: " + reason);
+    assert(/in-house translator/.test(reason), "the reason of the refused draft reads: " + reason);
     assert((await byId(page, "pairs-ai-stop").count()) === 0, "a run still goes on after the model refused");
     assert((await readAiRows())[refused].en === null, "a draft was put in although the model refused");
     await shoot(page, "30a-ai-down");
@@ -2446,7 +2446,7 @@ async function step26WordImportRefused() {
   await byId(page, "import-read").click();
   await byId(page, "import-read-error").waitFor();
   const oldText = (await byId(page, "import-read-error").innerText()).trim();
-  assert(/old Word file \(\.doc\)/.test(oldText), "the old .doc is answered with " + JSON.stringify(oldText));
+  assert(/Old Word file \(\.doc\)/.test(oldText), "the old .doc is answered with " + JSON.stringify(oldText));
   const oldApi = await postSampleFile(context, "dev.admin", IMPORT_FILES.oldDoc);
   assert(oldApi.status === 422 && oldApi.detail?.code === "import_not_docx" && oldApi.detail?.reason === "doc", "the API answers " + JSON.stringify(oldApi));
   words.push(oldText);
@@ -2457,7 +2457,7 @@ async function step26WordImportRefused() {
   await byId(page, "import-read").click();
   await page.waitForFunction((before) => (document.querySelector('[data-testid="import-read-error"]')?.textContent ?? "").trim() !== before, oldText, { timeout: SAVE_TIMEOUT_MS });
   const emptyText = (await byId(page, "import-read-error").innerText()).trim();
-  assert(/no text in this file/.test(emptyText), "the empty docx is answered with " + JSON.stringify(emptyText));
+  assert(/No text in the file/.test(emptyText), "the empty docx is answered with " + JSON.stringify(emptyText));
   const emptyApi = await postSampleFile(context, "dev.admin", IMPORT_FILES.empty);
   assert(emptyApi.status === 422 && emptyApi.detail?.code === "import_empty", "the API answers " + JSON.stringify(emptyApi));
   words.push(emptyText);

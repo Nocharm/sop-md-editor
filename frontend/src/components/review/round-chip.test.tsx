@@ -23,7 +23,7 @@ describe("RoundChip", () => {
     ["an open round", { no: 1, state: "open", due_on: "2026-12-30" }, "검토 R1 · 12-30까지", "8일 남음", "false"],
     ["a late round", { no: 2, state: "open", due_on: "2026-12-21" }, "검토 R2 · 12-21까지", "1일 지남", "true"],
     ["a round due next year", { no: 1, state: "open", due_on: "2027-01-05" }, "검토 R1 · 2027-01-05까지", "14일 남음", "false"],
-    ["a round not sent yet", { no: 3, state: "draft", due_on: "2026-12-01" }, "검토 R3 보내기 전", "", "false"],
+    ["a round not sent yet", { no: 3, state: "draft", due_on: "2026-12-01" }, "검토 R3 발송 전", "", "false"],
   ])("names %s", async (_, round, label, title, isOverdue) => {
     await renderUi(<RoundChip round={round} />);
     const chip = findTestId("review-round-chip");

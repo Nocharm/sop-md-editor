@@ -222,7 +222,6 @@ export function EditorSide({
             revealKey={review.revealKey}
             focusKey={postedId === null ? null : String(postedId)}
             focusBlockId={cursorBlockId}
-            canWrite={canComment || canSuggest}
             work={cards}
             top={
               <RoundSummary

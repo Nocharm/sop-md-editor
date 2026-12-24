@@ -186,7 +186,7 @@ describe("PairsPage", () => {
     });
     await renderUi(<PairsPage />);
 
-    expect(readTestId("pairs-error")).toBe("This revision has only one language.");
+    expect(readTestId("pairs-error")).toBe("This revision has only one language");
     expect(hasTestId("pairs-table")).toBe(false);
     expect(hasTestId("pairs-ai")).toBe(false); // 견줄 짝이 없으니 AI가 할 일도 없다
   });
