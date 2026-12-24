@@ -113,7 +113,7 @@ async function type(view: EditorView, insert: string) {
 describe("SourceEditor — a draft that came from Word", () => {
   it("shows what to check under the header only while the draft waits for it", async () => {
     const { fetchMock } = await mountEditor();
-    expect(readTestId("import-check-progress")).toContain("0 of 2 seen");
+    expect(readTestId("import-check-progress")).toContain("0 / 2 checked");
     expect(hasTestId("import-check-list")).toBe(false); // 접힌 채 한 줄
     expect(listCalls(fetchMock)).not.toContain(READ); // 보고는 펼칠 때 읽는다
   });

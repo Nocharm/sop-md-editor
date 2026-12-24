@@ -2150,7 +2150,7 @@ async function step23WordImport() {
 
   // the arrangement the app guessed, and what it asks you to check
   assert((await byId(page, "import-layout-select").inputValue()) === "sets_ko_en", "the arrangement is " + (await byId(page, "import-layout-select").inputValue()) + ", expected sets_ko_en");
-  assert((await byId(page, "import-layout-origin").innerText()).includes("guessed"), "the arrangement is not shown as guessed");
+  assert((await byId(page, "import-layout-origin").innerText()).includes("Guessed automatically"), "the arrangement is not shown as guessed");
   await byId(page, "import-lang-ko").waitFor();
   await byId(page, "import-lang-en").waitFor();
   assert(/Blocking 0/.test(await byId(page, "import-checks-ko").innerText()) && /Blocking 0/.test(await byId(page, "import-checks-en").innerText()), "the languages are not paired without blocking: " + (await byId(page, "import-checks").innerText()).replace(/\s+/g, " "));
@@ -2169,7 +2169,7 @@ async function step23WordImport() {
   await byId(page, "import-layout-select").selectOption("ko_only");
   await byId(page, "import-lang-en").waitFor({ state: "detached" });
   await byId(page, "import-lang-ko").waitFor();
-  assert((await byId(page, "import-layout-origin").innerText()).includes("You chose"), "the arrangement is not shown as chosen");
+  assert((await byId(page, "import-layout-origin").innerText()).includes("Chosen by you"), "the arrangement is not shown as chosen");
   await byId(page, "import-layout-select").selectOption("sets_ko_en");
   await byId(page, "import-lang-en").waitFor();
   await byId(page, "import-lang-ko").waitFor();
@@ -2405,10 +2405,10 @@ async function step25WordOriginal() {
   assert((await byId(page, "import-check-toggle").getAttribute("aria-expanded")) === "true", "pressing the blocking entry did not open the check list"); // the folded line is there anyway — the list is what the entry promises
   await byId(page, "import-check-list").waitFor();
 
-  // finishing without having marked the items asks once; "Keep looking" goes back
+  // finishing without having marked the items asks once; "Keep checking" goes back
   await byId(page, "import-check-finish").click();
   await byId(page, "import-check-ask").waitFor();
-  assert((await byId(page, "import-check-ask").innerText()).includes("You have not marked " + IMPORT_MUST_AFTER_PNG + " item"), "the question is " + (await byId(page, "import-check-ask").innerText()));
+  assert((await byId(page, "import-check-ask").innerText()).includes("Must-check items not checked: " + IMPORT_MUST_AFTER_PNG), "the question is " + (await byId(page, "import-check-ask").innerText()));
   await byId(page, "import-check-cancel").click();
   await byId(page, "import-check-ask").waitFor({ state: "detached" });
 

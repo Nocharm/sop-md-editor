@@ -45,7 +45,7 @@ async function mountBar({ imported = IMPORTED, currentId, routes = {}, prepared 
 describe("ImportCheckBar — the list", () => {
   it("counts what must be seen and lists it first, with what happened to each paragraph since", async () => {
     await mountBar();
-    expect(readTestId("import-check-progress")).toContain("0 of 3 seen");
+    expect(readTestId("import-check-progress")).toContain("0 / 3 checked");
     const codes = [0, 1, 2, 3].map((index) => findTestId(`import-check-item-${index}`).dataset.code);
     expect(codes).toEqual(["text_lost", "symbol_unknown", "image_redrawn", "toc_dropped"]);
     expect(readTestId("import-check-item-0")).toContain("synthetic lost sentence");
@@ -68,7 +68,7 @@ describe("ImportCheckBar — the list", () => {
   it("keeps the marks in this browser, without any text of the document", async () => {
     await mountBar();
     await clickTestId("import-check-mark-0");
-    expect(readTestId("import-check-progress")).toContain("1 of 3 seen");
+    expect(readTestId("import-check-progress")).toContain("1 / 3 checked");
     expect(findTestId("import-check-item-0").dataset.seen).toBe("true");
     const stored = Object.entries(window.localStorage).filter(([key]) => key.startsWith("smde.importChecks."));
     expect(stored).toHaveLength(1);
@@ -88,7 +88,7 @@ describe("ImportCheckBar — the list", () => {
     const onToggle = vi.fn();
     await renderUi(<ImportCheckBar imported={IMPORTED} lang="ko" blocks={null} isOpen={false} currentId={null} onToggle={onToggle} onGo={vi.fn()} onOpenUnseen={vi.fn()} prepareConfirm={vi.fn()} onChanged={vi.fn()} />);
     expect(hasTestId("import-check-list")).toBe(false);
-    expect(readTestId("import-check-progress")).toContain("1 of 3 seen");
+    expect(readTestId("import-check-progress")).toContain("1 / 3 checked");
     expect(listCalls(fetchMock)).toEqual([]);
     expect(findTestId("import-check-toggle").getAttribute("aria-expanded")).toBe("false");
     await clickTestId("import-check-toggle");
@@ -121,7 +121,7 @@ describe("ImportCheckBar — finishing", () => {
     const { fetchMock, handlers } = await mountBar();
     await clickTestId("import-check-mark-1");
     await clickTestId("import-check-finish");
-    expect(readTestId("import-check-ask")).toContain("2 item(s)");
+    expect(readTestId("import-check-ask")).toContain("Must-check items not checked: 2");
     expect(document.activeElement).toBe(findTestId("import-check-cancel")); // 그냥 Enter를 치면 거둔다
     await clickTestId("import-check-cancel");
     expect(document.activeElement).toBe(findTestId("import-check-finish"));
@@ -154,7 +154,7 @@ describe("ImportCheckBar — finishing", () => {
   });
 
   it.each([
-    ["was never opened", "{}", "You have not opened the English text yet"],
+    ["was never opened", "{}", "The English text has not been opened - check it, then finish again"],
     ["changed since it was looked at", '{"en":3}', "The English text changed"],
   ])("says which language %s, with the way to look at it, and reads the revision again", async (_, versions, said) => {
     window.localStorage.setItem("smde.importChecks.1.dev.admin.41", `{"marks":[],"versions":${versions}}`);
