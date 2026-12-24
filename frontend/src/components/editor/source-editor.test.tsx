@@ -376,7 +376,7 @@ describe("SourceEditor — preview and checks", () => {
     const view = await mount({ ...SOURCE, source: "## 1.1 A\n## 1.2 B\n" });
 
     await clickTestId("check-pill");
-    expect(readTestId("check-item-0")).toContain("Numbers are added for you. Remove the 2 you typed (for example 1.1).");
+    expect(readTestId("check-item-0")).toContain("2 typed numbers (for example 1.1) - remove, numbers are automatic");
     await clickTestId("check-fix-0");
     expect(view.state.doc.toString()).toBe("## A\n## B\n");
     await pressUndo(view);

@@ -876,7 +876,7 @@ async function tourWrite() {
   await waitSaved(page);
   await showLine(page, NEW_SECTION, 6);
   await openChecks(page);
-  const typed = findCheck(page, "직접 쓴 번호");
+  const typed = findCheck(page, "직접 입력한 번호");
   const fix = byId(page, (await typed.getAttribute("data-testid")).replace("check-item-", "check-fix-"));
   await shoot(page, "write-check", { marks: [byId(page, "check-pill"), typed, fix], part: [byId(page, "check-panel"), byId(page, "check-pill")] });
   await fix.click();
@@ -1009,7 +1009,7 @@ async function tourLinks() {
   await callApi(AUTHOR, "PUT", path, { source: plain, base_version: version });
   await openEditor(page, story.revId, "en");
   await openChecks(page);
-  const lost = findCheck(page, "다른 언어에는 있는 링크");
+  const lost = findCheck(page, "다른 언어에만 있는 링크");
   const fix = byId(page, (await lost.getAttribute("data-testid")).replace("check-item-", "check-fix-"));
   await lost.evaluate((element) => element.scrollIntoView({ block: "center" })); // 막는 것이 먼저라 목록의 아래쪽에 있다
   await shoot(page, "links-missing", { marks: [lost, fix], part: [byId(page, "check-panel")] });
@@ -1043,7 +1043,7 @@ async function tourLangs() {
   await numbers.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 70));
   await shoot(page, "report-numbers", { marks: [byId(page, "report-item-pair_numbers-0"), byId(page, "report-item-pair_numbers-1")], part: [numbers] });
   await openPairs(page);
-  const isNumberRow = async () => /맞지 않는 숫자/.test((await page.locator('[data-testid^="pairs-row-"][data-selected="true"]').allInnerTexts()).join(" "));
+  const isNumberRow = async () => /숫자 불일치/.test((await page.locator('[data-testid^="pairs-row-"][data-selected="true"]').allInnerTexts()).join(" "));
   for (let step = 0; step < 40 && !(await isNumberRow()); step += 1) {
     await byId(page, "pairs-next").click();
     await page.waitForTimeout(120);

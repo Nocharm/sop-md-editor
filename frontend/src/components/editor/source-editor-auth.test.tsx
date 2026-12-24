@@ -341,7 +341,7 @@ describe("SourceEditor — leaving with text the server does not have", () => {
     expect(readTestId("editor-kept-text")).toContain("Older texts: 1");
     await clickTestId("editor-kept-text-copy");
     await clickTestId("editor-kept-text-discard");
-    expect(readTestId("editor-kept-text")).not.toContain("More from before");
+    expect(readTestId("editor-kept-text")).not.toContain("Older texts");
     expect(hasTestId("editor-kept-text-copy-result")).toBe(false); // 복사한 것은 버린 글이다
     await clickTestId("editor-kept-text-copy");
     await clickTestId("editor-kept-text-discard");

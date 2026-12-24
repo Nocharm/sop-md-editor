@@ -105,7 +105,7 @@ describe("making drafts", () => {
     expect(listSent(server)).toEqual(["b-1+b-2", "b-3+b-4"]);
     expect(readTestId("pairs-ai-progress")).toBe("Suggested 0 / 5");
     expect(findTestId("pairs-ai-progress").getAttribute("role")).toBe("status");
-    expect(readTestId("pairs-making-1")).toBe("Making…");
+    expect(readTestId("pairs-making-1")).toBe("In progress…");
     expect(findTestId<HTMLButtonElement>("pairs-make-5").disabled).toBe(true); // 아직 차례가 아닌 행
     const other = findTestId("pairs-cell-0-en").firstChild?.firstChild;
 
@@ -121,7 +121,7 @@ describe("making drafts", () => {
 
     await answer(() => server.pending[0].answer());
     await answer(() => server.pending[0].answer());
-    expect(readTestId("pairs-ai-progress")).toBe("Suggested 5 / 5 · Finished.");
+    expect(readTestId("pairs-ai-progress")).toBe("Suggested 5 / 5 · Finished");
     expect(hasTestId("pairs-ai-draft-en")).toBe(false);
     expect(hasTestId("pairs-ai-stop")).toBe(false);
     expect(findTestId("pairs-look-draft").dataset.count).toBe("5");
@@ -153,7 +153,7 @@ describe("making drafts", () => {
     await act(async () => findTestId("pairs-ai-stop").click());
     expect(signal.aborted).toBe(true);
     expect(server.pending).toEqual([]);
-    expect(readTestId("pairs-ai-progress")).toBe("Stopped. What is already put in stays."); // 수는 다시 읽은 뒤의 단추에
+    expect(readTestId("pairs-ai-progress")).toBe("Stopped - suggestions already made are kept"); // 수는 다시 읽은 뒤의 단추에
     expect(isDraft(0)).toBe(true);
     expect(hasTestId("pairs-ai-error")).toBe(false);
 
@@ -228,7 +228,7 @@ describe("making drafts", () => {
     await clickTestId("pairs-ai-draft-en");
     vi.useFakeTimers();
     await act(async () => server.pending[0].drop());
-    expect(readTestId("pairs-ai-error")).toContain("No answer came from the server");
+    expect(readTestId("pairs-ai-error")).toContain("No answer from the server");
     server.setRow(makeDraftRow("b-1"));
     await act(async () => vi.advanceTimersByTimeAsync(CUT_WRITE_MS));
     expect(countReads()).toBe(2);
@@ -240,13 +240,13 @@ describe("making drafts", () => {
     await openPage(server);
     await clickTestId("pairs-ai-draft-en");
     await answer(() => server.pending[0].answer({ "b-2": "language" }));
-    expect(readTestId("pairs-ai-progress")).toBe("Suggested 1 / 2 · Finished.");
-    expect(readTestId("pairs-failure-1")).toBe("No translation was suggested. The answer is not in this language.");
+    expect(readTestId("pairs-ai-progress")).toBe("Suggested 1 / 2 · Finished");
+    expect(readTestId("pairs-failure-1")).toBe("No suggestion: The answer is not in this language");
 
     await clickTestId("pairs-ai-failed");
     const item = findTestId("pairs-ai-failed-b-2");
     expect(item.textContent).toContain("b-2 한국어"); // 옮길 글로 알아본다
-    expect(item.textContent).toContain("The answer is not in this language.");
+    expect(item.textContent).toContain("The answer is not in this language");
     await clickTestId("pairs-ai-failed-b-2");
     expect(document.activeElement).toBe(findTestId("pairs-row-1"));
     expect(findTestId("pairs-row-1").dataset.selected).toBe("true");
@@ -256,7 +256,7 @@ describe("making drafts", () => {
     expect(readTestId("pairs-ai-progress")).toBe("Suggested 0 / 1");
     expect(hasTestId("pairs-failure-1")).toBe(false);
     await answer(() => server.pending[0].answer());
-    expect(readTestId("pairs-ai-progress")).toBe("Suggested 1 / 1 · Finished.");
+    expect(readTestId("pairs-ai-progress")).toBe("Suggested 1 / 1 · Finished");
     expect(document.activeElement).toBe(findTestId("pairs-row-1")); // 단추가 사라져도 그 행에서 Enter로 확인한다
   });
 
@@ -319,7 +319,7 @@ describe("confirming and discarding", () => {
     const server = threeDrafts();
     const { countReads } = await openPage(server);
     await clickTestId("pairs-discard-0-en");
-    expect(readTestId("pairs-ask-0")).toContain("Discard this suggestion?");
+    expect(readTestId("pairs-ask-0")).toContain("Discard the suggestion");
     expect(document.activeElement).toBe(findTestId("pairs-ask-no-0"));
     await pressKey(findTestId("pairs-ask-no-0"), "Escape");
     expect(hasTestId("pairs-ask-0")).toBe(false);
@@ -363,7 +363,7 @@ describe("confirming and discarding", () => {
     expect(readTestId("pairs-chapter-4")).toBe("Confirm chapter (1)");
     await clickTestId("pairs-make-3");
     await clickTestId("pairs-chapter-0");
-    expect(readTestId("pairs-ask-0")).toContain("Have you read all 2 suggestions");
+    expect(readTestId("pairs-ask-0")).toContain("Confirm all 2 suggestions");
     expect(server.settled).toEqual([]);
 
     await answer(() => server.pending[0].answer()); // 묻는 사이 하나가 더 들어온다
@@ -373,7 +373,7 @@ describe("confirming and discarding", () => {
     await pressEnter();
     expect(server.settled).toEqual([]);
     await clickTestId("pairs-chapter-0");
-    expect(readTestId("pairs-ask-0")).toContain("Have you read all 3 suggestions"); // 다시 물으면 지금 있는 것으로
+    expect(readTestId("pairs-ask-0")).toContain("Confirm all 3 suggestions"); // 다시 물으면 지금 있는 것으로
     await clickTestId("pairs-ask-yes-0");
     expect(server.settled.map(({ blocks }) => blocks.map((block) => block.block_id))).toEqual([["b-1", "b-2", "b-3"]]);
     expect([1, 2, 3, 5].map(isDraft)).toEqual([false, false, false, true]);
@@ -398,7 +398,7 @@ describe("confirming and discarding", () => {
     expect([1, 2, 3, 4].map(isDraft)).toEqual([false, true, true, true]);
     expect(readTestId("pairs-changed-2")).toContain("The English text changed");
     expect(readTestId("pairs-changed-3")).toContain("The Korean text changed");
-    expect(readTestId("pairs-ai-changed")).toBe("Look again 2");
+    expect(readTestId("pairs-ai-changed")).toBe("Confirm again 2");
 
     await clickTestId("pairs-confirm-4-en"); // 다른 행을 확인해도 다시 읽을 두 행의 알림은 남는다
     expect([2, 3, 4].map((index) => hasTestId(`pairs-changed-${index}`))).toEqual([true, true, false]);
@@ -445,8 +445,8 @@ describe("confirming and discarding", () => {
     expect(countReads()).toBe(1); // 그 행의 지금 글은 답에 있다
     expect(findTestId("pairs-cell-0-en").textContent).toContain("fixed in another tab");
     expect(isDraft(0)).toBe(true);
-    expect(readTestId("pairs-changed-0")).toBe("The English text changed in the meantime. Read both texts again, then confirm.");
-    expect(readTestId("pairs-ai-changed")).toBe("Look again 1");
+    expect(readTestId("pairs-changed-0")).toBe("The English text changed - read both texts again, then confirm");
+    expect(readTestId("pairs-ai-changed")).toBe("Confirm again 1");
     expect(findTestId("pairs-ai-changed").getAttribute("role")).toBe("status");
     expect(findTestId("pairs-cell-2-en").firstChild?.firstChild).toBe(other);
 
@@ -468,7 +468,7 @@ describe("confirming and discarding", () => {
     await pressEnter(findTestId("pairs-row-0"));
     expect(isDraft(0)).toBe(true);
     expect(findTestId("pairs-cell-0-ko").textContent).toBe("끄지 않는다"); // 초안은 그대로라, 바뀐 쪽을 말하지 않으면 다시 봐도 모른다
-    expect(readTestId("pairs-changed-0")).toBe("The Korean text changed in the meantime. Read both texts again, then confirm.");
+    expect(readTestId("pairs-changed-0")).toBe("The Korean text changed - read both texts again, then confirm");
 
     await clickLater("pairs-confirm-0-en", 1000);
     await clickLater("pairs-confirm-0-en", 2000);
@@ -483,7 +483,7 @@ describe("confirming and discarding", () => {
     await clickTestId("pairs-discard-0-en");
     await clickTestId("pairs-ask-yes-0");
     expect(isDraft(0)).toBe(true);
-    expect(readTestId("pairs-changed-0")).toContain("could not be done here");
+    expect(readTestId("pairs-changed-0")).toContain("Not processed, the suggestion is kept");
     await clickLater("pairs-confirm-0-en", 1000); // 읽은 글 그대로라 한 번에
     expect(isDraft(0)).toBe(false);
     expect(server.settled.map(({ action, blocks }) => [action, blocks[0].partner_hash])).toEqual([["discard", null], ["confirm", null]]);
@@ -496,7 +496,7 @@ describe("confirming and discarding", () => {
     await clickTestId("pairs-discard-0-en");
     await clickTestId("pairs-ask-yes-0");
     expect(findTestId("pairs-cell-0-en").textContent).toBe("b-1 by AI");
-    expect(readTestId("pairs-changed-0")).toBe("This text was confirmed in the meantime, so it was not discarded.");
+    expect(readTestId("pairs-changed-0")).toBe("Already confirmed - not discarded");
     await clickTestId("pairs-confirm-2-en");
     expect(hasTestId("pairs-changed-0")).toBe(false);
   });
@@ -516,7 +516,7 @@ describe("confirming and discarding", () => {
     await openPage(server, { "POST /api/revisions/5/sources/en/drafts": refused });
     server.writable = []; // 다른 탭에서 얼렸다
     await clickTestId("pairs-confirm-0-en");
-    expect(readTestId("pairs-ai-settle-error")).toBe("Not confirmed. Only a draft can be changed.");
+    expect(readTestId("pairs-ai-settle-error")).toBe("Not confirmed: Only a draft can be changed.");
     expect(isDraft(0)).toBe(true);
     expect(hasTestId("pairs-confirm-0-en")).toBe(false);
   });
@@ -530,7 +530,7 @@ describe("confirming and discarding", () => {
     });
     vi.useFakeTimers();
     await act(async () => findTestId("pairs-confirm-0-en").click());
-    expect(readTestId("pairs-ai-settle-error")).toContain("It may be done already");
+    expect(readTestId("pairs-ai-settle-error")).toContain("it may be done already");
     server.setRow(makePairRow("b-1"));
     await act(async () => vi.advanceTimersByTimeAsync(CUT_WRITE_MS));
     expect(isDraft(0)).toBe(false); // 다시 읽어 보인다
@@ -635,8 +635,8 @@ describe("a draft whose text changed while the page was open", () => {
     changeKorean(server, "b-1");
     await returnToTab();
     expect(findTestId("pairs-cell-0-ko").textContent).toBe("끄지 않는다");
-    expect(readTestId("pairs-changed-0")).toBe("The Korean text changed in the meantime. Read both texts again, then confirm.");
-    expect(readTestId("pairs-ai-changed")).toBe("Look again 1"); // 보던 자리가 아니어도, 화면을 읽어 주는 프로그램에도
+    expect(readTestId("pairs-changed-0")).toBe("The Korean text changed - read both texts again, then confirm");
+    expect(readTestId("pairs-ai-changed")).toBe("Confirm again 1"); // 보던 자리가 아니어도, 화면을 읽어 주는 프로그램에도
 
     await pressEnter(document.activeElement, 1000);
     expect(server.settled).toEqual([]);
@@ -745,7 +745,7 @@ describe("a draft whose text changed while the page was open", () => {
     await returnToTab();
     server.setRow({ ...findRow(server, "b-1"), en: makeSide("fixed in another tab", { is_draft: true }) });
     await returnToTab();
-    expect(readTestId("pairs-changed-0")).toBe("Both texts changed in the meantime. Read them again, then confirm.");
+    expect(readTestId("pairs-changed-0")).toBe("Both texts changed - read them again, then confirm");
     await clickLater("pairs-confirm-0-en", 1000);
     changeKorean(server, "b-1", "켜지 않는다");
     await returnToTab();
@@ -780,13 +780,13 @@ describe("a draft whose text changed while the page was open", () => {
     const server = createPairServer([makePairRow("b-h1", inChapter), makeDraftRow("b-1", inChapter), makeDraftRow("b-2", inChapter)]);
     await openPage(server);
     await clickTestId("pairs-chapter-0");
-    expect(readTestId("pairs-ask-0")).not.toContain("Just changed");
+    expect(readTestId("pairs-ask-0")).not.toContain("just changed");
     await clickTestId("pairs-ask-no-0");
 
     changeKorean(server, "b-2");
     await returnToTab();
     await clickTestId("pairs-chapter-0");
-    expect(readTestId("pairs-ask-0")).toContain("Have you read all 2 suggestions of this chapter next to the other language? Just changed: 1");
+    expect(readTestId("pairs-ask-0")).toContain("Confirm all 2 suggestions of this chapter - only if each was compared with the other language (including 1 just changed)");
     await clickTestId("pairs-ask-yes-0");
     expect(server.settled).toEqual([{ lang: "en", action: "confirm", blocks: [seen("b-1"), { ...seen("b-2"), partner_hash: "hash of 끄지 않는다" }] }]);
     expect([1, 2].map(isDraft)).toEqual([false, false]);
@@ -845,7 +845,7 @@ describe("who can do what", () => {
   it("shows the rows even if what is left to translate and check cannot be read", async () => {
     await openPage(createPairServer(copies(1)), { "GET /api/ai/revisions/5": () => json(500, {}) });
     expect(hasTestId("pairs-row-0")).toBe(true);
-    expect(readTestId("pairs-ai-state-error")).toContain("Could not read what is left to translate and check");
+    expect(readTestId("pairs-ai-state-error")).toContain("Translation status not loaded");
   });
 });
 
@@ -863,7 +863,7 @@ describe("going to a row", () => {
   it("says so when that block is not there any more", async () => {
     navigation.search = 'block=b-"]gone';
     await openPage(createPairServer(copies(2)));
-    expect(readTestId("pairs-block-gone")).toContain("not in this revision any more");
+    expect(readTestId("pairs-block-gone")).toContain("no longer in this revision");
     expect(hasTestId("pairs-row-1")).toBe(true);
   });
 

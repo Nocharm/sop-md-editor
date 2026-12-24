@@ -95,7 +95,7 @@ describe("ReportHelpPanel", () => {
   it("says what is missing when one of the two answers did not come, and why when none did", async () => {
     await mount({ [ASK]: () => json(200, { ...HELP, terms: [], failed: "timeout" }) });
     await ask();
-    expect(readTestId("report-help-partial")).toContain("Part of the answer is missing.");
+    expect(readTestId("report-help-partial")).toContain("Part of the answer is missing: ");
   });
 
   it("gives the reason and the button back when AI cannot be reached", async () => {

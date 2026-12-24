@@ -338,7 +338,7 @@ async function step3Numbers() {
   await focusEditorEnd(page);
   await selectHeading(page, 2, "9.9 Typed number");
   await byId(page, "check-pill").click();
-  const typed = byId(page, "check-panel").locator('[data-testid^="check-item-"]', { hasText: /Numbers are added for you/ });
+  const typed = byId(page, "check-panel").locator('[data-testid^="check-item-"]', { hasText: /numbers are automatic/ });
   await typed.first().waitFor();
   const index = ((await typed.first().getAttribute("data-testid")) ?? "").replace("check-item-", "");
   await byId(page, "check-fix-" + index).click();
@@ -614,7 +614,7 @@ async function step10PairView() {
     await row.waitFor();
     const index = Number((await row.getAttribute("data-testid")).replace("pairs-row-", ""));
     const issues = await byId(page, "pairs-issues-" + index).innerText();
-    if (/Some numbers do not match/.test(issues)) selected = index;
+    if (/Number mismatch/.test(issues)) selected = index;
   }
   assert(selected >= 0, "pairs-next never reached the row with the number difference");
   await shoot(page, "10a-pair-view-number");
@@ -1374,8 +1374,8 @@ async function step20FlowchartPair() {
 
   // English: the pair check blocks, the fix takes the Korean shape and keeps every English text
   await openLangTab(page, "en");
-  const blocked = await waitCheckTexts(page, (texts) => texts.some((text) => /flowchart boxes differ/.test(text)), "the differing boxes");
-  const fixIndex = blocked.findIndex((text) => /flowchart boxes differ/.test(text));
+  const blocked = await waitCheckTexts(page, (texts) => texts.some((text) => /Flowchart box mismatch/.test(text)), "the differing boxes");
+  const fixIndex = blocked.findIndex((text) => /Flowchart box mismatch/.test(text));
   await shoot(page, "20a-pair-flowchart-boxes");
   await byId(page, "check-fix-" + fixIndex).click(); // the English side loses no text of its own, so there is nothing to ask
   await waitSavedAfterEdit(page);
@@ -1388,8 +1388,8 @@ async function step20FlowchartPair() {
   assert(JSON.stringify(answers) === JSON.stringify([["n3", FLOW_EN_TEXT["예"]], ["n2", FLOW_EN_TEXT["아니오"]]]), "the English answers changed or moved to another arrow: " + JSON.stringify(fixed.arrows));
 
   // the checks now say the one untranslated box, and no longer the shape
-  const after = await waitCheckTexts(page, (texts) => !texts.some((text) => /flowchart boxes differ/.test(text)) && texts.some((text) => /flowchart texts are the same/.test(text)), "the untranslated box only");
-  const same = after.find((text) => /flowchart texts are the same/.test(text));
+  const after = await waitCheckTexts(page, (texts) => !texts.some((text) => /Flowchart box mismatch/.test(text)) && texts.some((text) => /Same flowchart text in both languages/.test(text)), "the untranslated box only");
+  const same = after.find((text) => /Same flowchart text in both languages/.test(text));
   assert(same.includes(FLOW_TEXT.added), "the same-text check does not name the new box: " + same);
   assert(!same.includes(FLOW_EN_TEXT.n2) && !same.includes(FLOW_EN_TEXT.n4), "the same-text check names a translated box: " + same);
   await shoot(page, "20b-pair-flowchart-text");
@@ -1626,20 +1626,20 @@ async function goToPairs(page) {
   await byId(page, "pairs-table").waitFor();
 }
 
-// a run ends with "Finished." / "Stopped." in the progress line, or with the reason in the error line — the error comes back as "error: <reason>"
+// a run ends with "Finished" / "Stopped - ..." in the progress line, or with the reason in the error line — the error comes back as "error: <reason>"
 async function waitAiRunEnd(page) {
   const handle = await page.waitForFunction(
     () => {
       const error = document.querySelector('[data-testid="pairs-ai-error"]')?.textContent;
       if (error) return "error: " + error;
       const progress = document.querySelector('[data-testid="pairs-ai-progress"]')?.textContent ?? "";
-      return /Finished\.|Stopped\./.test(progress) ? progress : false;
+      return /Finished\s*$|Stopped - /.test(progress) ? progress : false;
     },
     undefined,
     { timeout: AI_RUN_TIMEOUT_MS },
   );
   const outcome = await handle.jsonValue();
-  assert(!outcome.startsWith("error: ") && /Finished\./.test(outcome), "the AI run did not finish: " + outcome);
+  assert(!outcome.startsWith("error: ") && /Finished\s*$/.test(outcome), "the AI run did not finish: " + outcome);
   const [, done, total] = /(\d+) \/ (\d+)/.exec(outcome) ?? [];
   assert(done !== undefined && done === total, "the run says " + outcome + ", not all of it is done");
   return { done: Number(done), total: Number(total) };
@@ -1774,7 +1774,7 @@ async function step27AiDraft() {
 
   // without any AI the check already says the English side holds Korean words that are not the Korean text any more
   await openLangTab(page, "en");
-  await waitCheckTexts(page, (texts) => texts.some((text) => /does not look like it is written in/.test(text)), "the wrong-language warning");
+  await waitCheckTexts(page, (texts) => texts.some((text) => /does not appear to be in this document's language/.test(text)), "the wrong-language warning");
   const idle = await readAiState();
   assert(idle.check.suspects === 0 && idle.check.seen === 0, "the AI has been asked something before anyone pressed a button: " + JSON.stringify(idle.check));
 
@@ -1814,13 +1814,13 @@ async function step27AiDraft() {
   await openLangTab(page, "en");
   const blockers = await waitCheckTexts(page, (texts) => texts.filter((text) => /^\s*Blocking/.test(text)).length === AI_DRAFT_COUNT, "the six draft marks as blocking checks");
   const blocking = blockers.filter((text) => /^\s*Blocking/.test(text));
-  assert(blocking.every((text) => /A machine translation that nobody has confirmed yet/.test(text)), "a check other than the draft mark blocks: " + blocking.join(" | "));
+  assert(blocking.every((text) => /Machine translation not confirmed/.test(text)), "a check other than the draft mark blocks: " + blocking.join(" | "));
   assert(/Blocking\s*6/.test(await byId(page, "check-count-block").innerText()), "the pill does not count six blocking checks");
   const { outcome, notices } = await freezeThroughNotices(page);
   assert(notices.length === 0, "a window came before the freeze of a document nobody asked the AI about: " + JSON.stringify(notices));
   assert(outcome === "blocked", "the freeze did not stop at the draft marks: " + outcome);
   const stops = await byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]').allInnerTexts();
-  assert(stops.length === AI_DRAFT_COUNT && stops.every((text) => /A machine translation that nobody has confirmed yet/.test(text)), "the freeze stops at: " + stops.join(" | "));
+  assert(stops.length === AI_DRAFT_COUNT && stops.every((text) => /Machine translation not confirmed/.test(text)), "the freeze stops at: " + stops.join(" | "));
   await shoot(page, "27b-freeze-blocked-drafts");
   await byId(page, "freeze-blocked-close").click();
   await byId(page, "freeze-blocked").waitFor({ state: "detached" });
@@ -1896,7 +1896,7 @@ async function step28AiConfirm() {
   assert(/weighing/.test(text), "the PDF has no English drafted word (does pypdf read this PDF?): " + text.slice(0, 200));
 }
 
-// ai-check: a unit that differs is a rule warning without any AI; "Check translations" marks the pair; the pill counts it apart; "No problem" closes it; a changed Korean text is a pair AI has not seen
+// ai-check: a unit that differs is a rule warning without any AI; "Check translations" marks the pair; the pill counts it apart; "No issue" closes it; a changed Korean text is a pair AI has not seen
 async function step29AiCheck() {
   const page = ai.page;
   state.page = page;
@@ -1906,7 +1906,7 @@ async function step29AiCheck() {
   const english = await readAiSource("en");
   assert(english.includes("20 minutes"), "the English text has no 20 minutes: the draft of step 27 is missing");
   await replaceEditorText(page, english.replace("20 minutes", "20 hours"));
-  await waitCheckTexts(page, (texts) => texts.some((text) => /carry different units/.test(text)), "the unit warning");
+  await waitCheckTexts(page, (texts) => texts.some((text) => /Unit mismatch/.test(text)), "the unit warning");
   const before = await readAiState();
   assert(before.check.suspects === 0 && before.check.seen === 0 && (await byId(page, "check-count-suspect").count()) === 0, "the AI marked something before it was asked: " + JSON.stringify(before.check));
 
@@ -1933,14 +1933,14 @@ async function step29AiCheck() {
   assert(/Look again\s*1/.test(await byId(page, "check-count-suspect").innerText()), "the pill says " + (await byId(page, "check-count-suspect").innerText()));
   await shoot(page, "29b-pill-suspect");
 
-  // "No problem" on the pair closes the suspect: the line stays (to undo it), the pill and the server count none
+  // "No issue" on the pair closes the suspect: the line stays (to undo it), the pill and the server count none
   await goToPairs(page);
   await byId(page, "pairs-suspect-dismiss-" + index).click();
   await page.waitForFunction((row) => document.querySelector('[data-testid="pairs-row-' + row + '"]')?.getAttribute("data-suspect") === "dismissed", index);
   const closed = (await readAiState()).check;
   assert(closed.suspects === 0 && closed.seen === seen.seen, "after No problem the server counts " + JSON.stringify(closed));
   await openLangTab(page, "en");
-  await waitCheckTexts(page, (texts) => texts.some((text) => /carry different units/.test(text)), "the unit warning (the checks are read)");
+  await waitCheckTexts(page, (texts) => texts.some((text) => /Unit mismatch/.test(text)), "the unit warning (the checks are read)");
   assert((await byId(page, "check-count-suspect").count()) === 0, "the pill still counts a suspect after No problem");
 
   // a change to the Korean text makes the pair one AI has not seen: the closed suspect does not hold for the new words
@@ -2396,7 +2396,7 @@ async function step25WordOriginal() {
   const outcome = await clickFreeze(page);
   assert(outcome === "blocked", "the freeze of an unchecked Word draft ended " + outcome);
   const stops = await byId(page, "freeze-blocked").locator('[data-testid^="freeze-blocked-item-"]').allInnerTexts();
-  const waiting = stops.findIndex((text) => /has not been compared with the original/.test(text));
+  const waiting = stops.findIndex((text) => /not compared with the original/.test(text));
   assert(waiting >= 0, "the freeze does not stop at the unchecked import: " + stops.join(" | "));
   await shoot(page, "25b-freeze-blocked-import");
   await byId(page, "freeze-blocked-item-" + waiting).click();

@@ -33,18 +33,18 @@ describe("groupChecks", () => {
 describe("describeCheck", () => {
   it("fills the check message with its args", () => {
     expect(describeCheck(makeIssue("icon_merged", "warn", 0, { key: "old-key", into: "new-key" }), t)).toBe(
-      "The icon old-key was merged into new-key. Use new-key instead.",
+      "Merged icon (old-key → new-key) - use new-key",
     );
-    expect(describeCheck(makeIssue("heading_skip_level", "block", 0, { level: 4, expected: 3 }), t)).toBe("This heading skips a level (level 4). Raise it to level 3.");
+    expect(describeCheck(makeIssue("heading_skip_level", "block", 0, { level: 4, expected: 3 }), t)).toBe("Heading skips a level (level 4) - change it to level 3");
   });
 
   it("says names the server sends as codes in the language of the screen, and leaves texts alone", () => {
     const ko: Translate = (key, args) => interpolateMessage(MESSAGES.ko[key] ?? key, args);
     expect(describeCheck(makeIssue("pair_missing", "block", 0, { lang: "ko", text: "title" }), ko)).toBe("한국어에만 있는 문단: “title”");
     expect(describeCheck(makeIssue("pair_box", "block", 0, { mine: "—", other: "note, why" }), ko)).toContain("이 언어: 없음, 다른 언어: 참고 상자, Why 상자");
-    expect(describeCheck(makeIssue("pair_front_matter", "block", 0, { field: "rev", mine: "why", other: "5" }), ko)).toContain("Rev. 값이 다릅니다(이 언어: why, 다른 언어: 5)");
+    expect(describeCheck(makeIssue("pair_front_matter", "block", 0, { field: "rev", mine: "why", other: "5" }), ko)).toContain("Rev. 불일치(이 언어: why, 다른 언어: 5)");
     expect(describeCheck(makeIssue("pair_heading_number", "block", 0, { mine: "unnumbered", other: "numbered" }), ko)).toContain("이 언어: 번호 없음, 다른 언어: 번호 있음");
-    expect(describeCheck(makeIssue("code_fence", "block", 0, { lang: "en" }), t)).toContain("en"); // 코드 울타리의 언어 이름은 그대로
+    expect(describeCheck(makeIssue("code_fence", "block", 0, { lang: "en" }), t)).toBe("Code block not allowed - only mermaid flowcharts"); // 울타리의 언어 이름은 글에 없다
   });
 
   it("keeps a box text that looks like a {variable}", () => {

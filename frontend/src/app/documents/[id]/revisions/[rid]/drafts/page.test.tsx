@@ -160,7 +160,7 @@ describe("DraftsPage", () => {
     const sent = await mount();
     await changeValue("draft-piece-0", "Edited");
     await clickTestId("draft-chapter-all-b-ch01");
-    expect(findTestId("draft-chapter-b-ch01").textContent).toContain("Confirm all 2?");
+    expect(findTestId("draft-chapter-b-ch01").textContent).toContain("Confirm all 2 suggestions of this chapter");
     await clickTestId("draft-item-en:b-bbbb"); // 묻는 사이 하나를 따로 확인한다
     await pressConfirm();
     await clickTestId("draft-chapter-yes-b-ch01");
