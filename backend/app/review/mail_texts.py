@@ -67,7 +67,7 @@ class DigestLine:
     suggestion_text: str | None
     body: str | None  # 그 알림의 글(새 의견 · 답글의 글, 거절 · 닫음의 까닭) — 없으면 None
     is_applied: bool = False
-    is_undone: bool = False  # 따라 고칠 것 가운데 "이미 수정했다면 되돌리세요"(원래 의견의 받기가 취소됨)
+    is_undone: bool = False  # 따라 고칠 것 가운데 "이미 수정했다면 되돌리기 필요"(원래 의견의 받기가 취소됨)
 
 
 @dataclass(frozen=True)
@@ -123,11 +123,11 @@ def build_request_mail(*, doc: DocInfo, asker: PersonNames, due_on: date, messag
     """검토 부탁 — 작성자가 쓴 글은 있을 때만, 그대로 한 번."""
     subject = f"[SOP] 검토 요청 · Review request: {build_doc_label(doc)} · {due_on:%m-%d}"
     note = _MESSAGE_CONTROL_RE.sub(" ", message.replace("\r\n", "\n").replace("\r", "\n")).strip()
-    korean = [f"{asker.get_ko()} 님이 검토를 요청했습니다.", ""]
+    korean = [f"검토 요청 - 요청자: {asker.get_ko()}", ""]
     if note:
         korean += [note, ""]
     korean.append(f"마감: {format_date_ko(due_on)}")
-    english = [f"{asker.get_en()} asked you to review this document.", f"Due: {format_date_en(due_on)}"]
+    english = [f"Review requested by {asker.get_en()}", f"Due: {format_date_en(due_on)}"]
     if link:
         korean.append(f"열기: {link}")
         english.append(f"Open: {link}")
@@ -140,12 +140,12 @@ def build_due_mail(*, doc: DocInfo, due_on: date, is_due_today: bool, link: str 
     label = build_doc_label(doc)
     if is_changed:
         subject = f"[SOP] 마감 변경, {when_ko}까지 검토 · Due date changed, review due {when_en}: {label}"
-        first_ko = f"검토 마감이 변경되었습니다. 새 마감은 {when_ko}이며, 아직 '검토 완료'를 누르지 않았습니다."
-        first_en = f"The review due date has changed. It is now due {when_en}, and you have not marked it as done yet."
+        first_ko = f"검토 마감 변경: {when_ko}까지 - 검토 완료 처리 필요"
+        first_en = f"Review due date changed: now due {when_en} - not yet marked as finished"
     else:
         subject = f"[SOP] {when_ko}까지 검토 · Review due {when_en}: {label}"
-        first_ko = f"검토 마감이 {when_ko}입니다. 아직 '검토 완료'를 누르지 않았습니다."
-        first_en = f"The review is due {when_en}. You have not marked it as done yet."
+        first_ko = f"검토 마감: {when_ko} - 검토 완료 처리 필요"
+        first_en = f"Review due {when_en} - not yet marked as finished"
     korean = [first_ko, "", f"마감: {format_date_ko(due_on)}"]
     english = [first_en, f"Due: {format_date_en(due_on)}"]
     if link:
@@ -201,7 +201,7 @@ def describe_digest_line(line: DigestLine) -> str:
     if kind == "reopened":
         return f"{who} - 다시 열림: {target}"
     if line.is_undone:
-        return f"{who} - 되돌릴 항목(이미 수정했다면 되돌리세요): {target}"
+        return f"{who} - 되돌릴 항목(이미 수정했다면 되돌리기 필요): {target}"
     return f"{who} - 함께 수정할 항목: {target}"
 
 

@@ -20,8 +20,8 @@
           },
           "required": true,
           "guide": {
-            "en": "Say in one or two sentences what this procedure defines.",
-            "ko": "이 절차로 무엇을 정하는지 한두 문장으로 쓰세요."
+            "en": "What this procedure defines (1-2 sentences)",
+            "ko": "이 절차에서 정하는 사항 (1~2문장)"
           }
         },
         {
@@ -32,8 +32,8 @@
           },
           "required": true,
           "guide": {
-            "en": "Say which departments, equipment and products this applies to.",
-            "ko": "어느 부서, 장비, 제품에 적용되는지 쓰세요."
+            "en": "Departments, equipment and products covered",
+            "ko": "적용 부서 · 장비 · 제품"
           }
         },
         {
@@ -44,8 +44,8 @@
           },
           "required": false,
           "guide": {
-            "en": "Explain the terms and abbreviations that only this document uses.",
-            "ko": "이 문서에서만 쓰는 용어와 약어를 풀어 쓰세요."
+            "en": "Terms and abbreviations used only in this document",
+            "ko": "이 문서에서만 사용하는 용어 · 약어"
           }
         },
         {
@@ -56,8 +56,8 @@
           },
           "required": true,
           "guide": {
-            "en": "Say who does what. A table reads well here.",
-            "ko": "누가 무엇을 맡는지 쓰세요. 표로 쓰면 읽기 좋습니다."
+            "en": "Responsibilities by role (table recommended)",
+            "ko": "담당자별 책임 (표 권장)"
           }
         },
         {
@@ -68,8 +68,8 @@
           },
           "required": false,
           "guide": {
-            "en": "List what always applies before the work: safety, environment, training.",
-            "ko": "작업 전에 늘 지킬 것(안전, 환경, 자격)을 쓰세요."
+            "en": "Requirements before the work (safety, environment, training)",
+            "ko": "작업 전 공통 준수 사항 (안전 · 환경 · 자격)"
           }
         },
         {
@@ -80,8 +80,8 @@
           },
           "required": true,
           "guide": {
-            "en": "Write the steps in the order they are done. Numbers are added for you.",
-            "ko": "실제로 하는 순서대로 쓰세요. 번호는 자동으로 붙습니다."
+            "en": "Steps in order of work (numbered automatically)",
+            "ko": "작업 순서별 단계 (번호 자동 부여)"
           }
         },
         {
@@ -92,8 +92,8 @@
           },
           "required": false,
           "guide": {
-            "en": "List the numbers and titles of related SOPs, WIs and forms.",
-            "ko": "함께 보는 SOP, WI, 양식의 번호와 제목을 쓰세요."
+            "en": "Numbers and titles of related SOPs, WIs and forms",
+            "ko": "관련 SOP · WI · 양식의 번호와 제목"
           }
         },
         {
@@ -104,8 +104,8 @@
           },
           "required": false,
           "guide": {
-            "en": "List the forms and drawings that come with this document.",
-            "ko": "함께 붙이는 양식이나 도면을 쓰세요."
+            "en": "Attached forms and drawings",
+            "ko": "첨부 양식 · 도면"
           }
         },
         {
@@ -116,8 +116,8 @@
           },
           "required": false,
           "guide": {
-            "en": "Put long tables or pictures here.",
-            "ko": "본문에 넣기 긴 표나 그림을 여기에 두세요."
+            "en": "Long tables and pictures",
+            "ko": "본문에 싣기 긴 표 · 그림"
           }
         }
       ]
