@@ -79,7 +79,7 @@ function AuthGate({ children }: { children: ReactNode }) {
 
   let redirectTo: string | null = null;
   if (isSettled && !auth.isAuthenticated && !isLoginPage) {
-    redirectTo = `${LOGIN_PATH}?next=${encodeURIComponent(pathname + window.location.search)}`;
+    redirectTo = `${LOGIN_PATH}?next=${encodeURIComponent(pathname + window.location.search + window.location.hash)}`; // #자리까지 — 새 탭으로 연 매뉴얼이 로그인 뒤 그 절에서 열리게
   } else if (isSettled && auth.isAuthenticated && isLoginPage && !isInFrame) {
     redirectTo = returnPathAfterLogin;
   }

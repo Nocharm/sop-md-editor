@@ -77,6 +77,13 @@ describe("AuthProvider gate", () => {
     expect(hasTestId("page")).toBe(false);
   });
 
+  it("keeps the place in the page too, so a manual opened in a new tab comes back to its section", async () => {
+    window.location.hash = "#pairs";
+    await renderGate(createAuthDriver(makeStoredUser({ isExpired: true })));
+    window.location.hash = "";
+    expect(mocks.router.replace).toHaveBeenCalledWith("/login?next=%2Fdocuments%2F3%23pairs");
+  });
+
   it("sends to /login right away when the stored user has no refresh token, as before", async () => {
     const driver = createAuthDriver(makeStoredUser({ isExpired: true }));
     await renderGate(driver);
