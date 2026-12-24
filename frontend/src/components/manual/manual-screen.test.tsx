@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseManual } from "@/lib/manual";
 import { langChoice } from "@/lib/screen-lang";
 import type { Me } from "@/lib/use-me";
-import { changeValue, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
+import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, stubApi } from "@/test-utils/dom-harness";
 
 import { ManualScreen } from "./manual-screen";
 
@@ -18,6 +18,8 @@ const SECTIONS = parseManual(`# 시작
 # 작성
 ## 표 {#tables}
 1. 행을 정합니다.
+
+![표 편집 창](img/grid.webp)
 ## 관리 {#admin}
 백업을 봅니다.
 `);
@@ -25,7 +27,7 @@ const SECTIONS = parseManual(`# 시작
 async function mountManual(hash: string, me: Me = ME) {
   window.location.hash = hash;
   stubApi({ "GET /api/me": () => json(200, me) });
-  await renderUi(<ManualScreen sections={SECTIONS} />);
+  await renderUi(<ManualScreen sections={SECTIONS} imageSizes={{ grid: { width: 640, height: 320 } }} />);
 }
 
 const readShown = () => findTestId("manual-section").dataset.section;
@@ -55,6 +57,16 @@ describe("ManualScreen", () => {
     expect(article.querySelector('a[href="#tables"]')?.textContent).toBe("표");
     expect(article.querySelector("b")).toBeNull();
     expect(article.textContent).toContain("<b>글자</b>");
+  });
+
+  it("keeps room for a picture and opens it larger in a dialog", async () => {
+    await mountManual("#tables");
+    const picture = findTestId("manual-image-grid").querySelector("img");
+    expect([picture?.getAttribute("src"), picture?.getAttribute("width"), picture?.alt]).toEqual(["/manual/img/grid.webp", "640", "표 편집 창"]);
+    await clickTestId("manual-image-grid");
+    expect(findTestId("manual-image-dialog").textContent).toContain("표 편집 창");
+    await clickTestId("manual-image-dialog-close");
+    expect(hasTestId("manual-image-dialog")).toBe(false);
   });
 
   it("narrows the contents to what was searched and says when nothing matches", async () => {

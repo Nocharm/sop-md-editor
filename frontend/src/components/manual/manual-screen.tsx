@@ -6,7 +6,7 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Icon } from "@/components/ui/icons";
 import { useLang, useT } from "@/lib/i18n";
-import { findSections, listVisibleSections, MANUAL_LANG, type ManualSection } from "@/lib/manual";
+import { findSections, listVisibleSections, MANUAL_LANG, type ManualImageSizes, type ManualSection } from "@/lib/manual";
 import { useHash, useRevealCurrent, useScrollTopOnChange } from "@/lib/use-hash";
 import { useMe } from "@/lib/use-me";
 
@@ -85,9 +85,10 @@ function StepLink({ section, direction }: StepLinkProps) {
 
 interface ManualScreenProps {
   sections: readonly ManualSection[];
+  imageSizes: ManualImageSizes;
 }
 
-export function ManualScreen({ sections }: ManualScreenProps) {
+export function ManualScreen({ sections, imageSizes }: ManualScreenProps) {
   const t = useT();
   const [lang] = useLang();
   const { me } = useMe();
@@ -107,7 +108,7 @@ export function ManualScreen({ sections }: ManualScreenProps) {
         )}
         <div lang={MANUAL_LANG} className="flex flex-col gap-5">
           <PageHeader crumbs={[{ label: t("manual.title") }, { label: current.group }]} title={current.title} />
-          <ManualText blocks={current.blocks} />
+          <ManualText key={current.id} blocks={current.blocks} imageSizes={imageSizes} />
         </div>
         <nav aria-label={t("manual.steps")} className="mt-6 grid grid-cols-2 gap-3 border-t border-line pt-5 print:hidden">
           <StepLink section={visible[at - 1]} direction="previous" />

@@ -10,7 +10,11 @@ export type ManualBlock =
   | { kind: "text"; text: string }
   | { kind: "note"; text: string }
   | { kind: "list"; isOrdered: boolean; items: string[] }
-  | { kind: "table"; head: string[]; rows: string[][] };
+  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "image"; name: string; alt: string };
+
+/** 그림 이름 → CSS 화소 크기 — 그림이 늦게 와도 글이 밀리지 않게 */
+export type ManualImageSizes = Readonly<Record<string, { width: number; height: number }>>;
 
 export interface ManualSection {
   id: string;
@@ -22,11 +26,12 @@ export interface ManualSection {
 
 const SECTION_RE = /^## (.+?) \{#([a-z][a-z0-9-]*)\}$/;
 const ORDERED_RE = /^\d+\. (.+)$/;
+const IMAGE_RE = /^!\[([^\]]+)\]\(img\/([a-z0-9-]+)\.webp\)$/;
 const DIVIDER_RE = /^\|(?:-{3,}\|)+$/;
 
 const splitCells = (line: string) => line.slice(1, -1).split("|").map((cell) => cell.trim());
 
-/** 이 매뉴얼이 쓰는 꼴만 읽는다 — 작은 제목 · 문단 · 알림(>) · 목록 · 표. 모르는 꼴은 문단으로 남아 내용 시험이 잡는다 */
+/** 이 매뉴얼이 쓰는 꼴만 읽는다 — 작은 제목 · 문단 · 알림(>) · 목록 · 표 · 그림. 모르는 꼴은 문단으로 남아 내용 시험이 잡는다 */
 export function parseBlocks(lines: readonly string[]): ManualBlock[] {
   const blocks: ManualBlock[] = [];
   let previous = "";
@@ -34,11 +39,13 @@ export function parseBlocks(lines: readonly string[]): ManualBlock[] {
     const last = blocks.at(-1);
     const isJoined = previous !== ""; // 빈 줄 없이 이어진 줄은 앞 덩이의 것이다
     const ordered = ORDERED_RE.exec(line);
+    const image = IMAGE_RE.exec(line);
     if (line === "") {
       previous = line;
       continue;
     }
-    if (line.startsWith("### ")) blocks.push({ kind: "heading", text: line.slice(4) });
+    if (image) blocks.push({ kind: "image", alt: image[1], name: image[2] });
+    else if (line.startsWith("### ")) blocks.push({ kind: "heading", text: line.slice(4) });
     else if (line.startsWith("> ")) blocks.push({ kind: "note", text: line.slice(2) });
     else if (ordered || line.startsWith("- ")) {
       const text = ordered ? ordered[1] : line.slice(2);
@@ -65,7 +72,15 @@ export function parseManual(source: string): ManualSection[] {
     else if (line.startsWith("# ")) group = line.slice(2);
     else drafts.at(-1)?.lines.push(line);
   }
-  return drafts.map(({ lines, ...rest }) => ({ ...rest, blocks: parseBlocks(lines), searchText: `${rest.title}\n${lines.join("\n")}`.replace(/\*\*|\]\([^)]*\)|\[/g, "").toLowerCase() }));
+  return drafts.map(({ lines, ...rest }) => ({ ...rest, blocks: parseBlocks(lines), searchText: `${rest.title}\n${lines.join("\n")}`.replace(/\*\*|\]\([^)]*\)|!?\[/g, "").toLowerCase() }));
+}
+
+export function getImageUrl(name: string): string {
+  return `${MANUAL_PATH}/img/${name}.webp`;
+}
+
+export function listImageNames(sections: readonly ManualSection[]): string[] {
+  return sections.flatMap(({ blocks }) => blocks.flatMap((block) => (block.kind === "image" ? [block.name] : [])));
 }
 
 /** 이 사람이 볼 절 — 관리 절은 관리자에게만 */

@@ -2,8 +2,8 @@
 import type { Metadata } from "next";
 
 import { ManualScreen } from "@/components/manual/manual-screen";
-import { parseManual } from "@/lib/manual";
-import { readManualSource } from "@/lib/manual-files";
+import { listImageNames, parseManual } from "@/lib/manual";
+import { readImageSizes, readManualSource } from "@/lib/manual-files";
 
 export const metadata: Metadata = { title: "Manual · SOP Editor" };
 
@@ -11,5 +11,6 @@ export const metadata: Metadata = { title: "Manual · SOP Editor" };
 export const dynamic = "force-static";
 
 export default async function ManualPage() {
-  return <ManualScreen sections={parseManual(await readManualSource())} />;
+  const sections = parseManual(await readManualSource());
+  return <ManualScreen sections={sections} imageSizes={await readImageSizes(listImageNames(sections))} />;
 }

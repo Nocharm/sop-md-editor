@@ -139,11 +139,13 @@ $env:HEADED = "1"; $env:BASE_URL = "http://localhost:3787"; node frontend/script
 
 ```bash
 node frontend/scripts/pw-tour.mjs                                          # 처음부터, 약 4분
+MANUAL=1 node frontend/scripts/pw-tour.mjs                                 # 앱 안 매뉴얼의 그림(frontend/public/manual/img)도 새것으로
 TOUR_WORK=/tmp/tour FROM=review UNTIL=freeze node frontend/scripts/pw-tour.mjs   # 그 장면만 — 같은 TOUR_WORK로 처음부터 한 번 돌린 뒤에
 ```
 
 ```powershell
 node frontend/scripts/pw-tour.mjs
+$env:MANUAL = "1"; node frontend/scripts/pw-tour.mjs; Remove-Item Env:MANUAL
 $env:TOUR_WORK = "$env:TEMP\tour"; $env:FROM = "review"; $env:UNTIL = "freeze"; node frontend/scripts/pw-tour.mjs
 ```
 
