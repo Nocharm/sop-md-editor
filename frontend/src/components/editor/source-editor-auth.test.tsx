@@ -102,7 +102,7 @@ describe("SourceEditor — sign-in ended", () => {
 
     expect(readTestId("editor-auth")).toContain(MESSAGES.en["editor.auth.message"]);
     expect(document.querySelector('[data-testid="editor-save-status"]')?.getAttribute("data-state")).toBe("auth");
-    expect(readTestId("editor-save-status")).toBe(`Not saved — ${MESSAGES.en["status.401"]}`);
+    expect(readTestId("editor-save-status")).toBe(`Not saved - ${MESSAGES.en["status.401"]}`);
     expect(view.state.readOnly).toBe(false);
 
     await act(async () => {
@@ -338,7 +338,7 @@ describe("SourceEditor — leaving with text the server does not have", () => {
     await type("!");
     await clickTestId("go");
     await clickTestId("go");
-    expect(readTestId("editor-kept-text")).toContain("More from before: 1.");
+    expect(readTestId("editor-kept-text")).toContain("Older texts: 1");
     await clickTestId("editor-kept-text-copy");
     await clickTestId("editor-kept-text-discard");
     expect(readTestId("editor-kept-text")).not.toContain("More from before");

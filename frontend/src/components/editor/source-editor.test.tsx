@@ -271,7 +271,7 @@ describe("SourceEditor — saving", () => {
     stubApi({});
     const view = await mount({ ...SOURCE, can_write: false });
     expect(view.state.readOnly).toBe(true);
-    expect(readTestId("editor-readonly-reason")).toBe("Only the author (Writer One) can edit this source.");
+    expect(readTestId("editor-readonly-reason")).toBe("Only the author (Writer One) can edit");
     expect(readTestId("editor-save-status")).toBe(MESSAGES.en["editor.status.readonly"]);
   });
 
@@ -288,7 +288,7 @@ describe("SourceEditor — saving", () => {
     stubApi({ [SAVE]: () => json(422, { detail: [{ type: "string_too_long", loc: ["body", "source"], msg: "too long" }] }) });
     const view = await mount();
     await typeAndSave(view);
-    expect(readTestId("editor-save-status")).toBe(`Not saved — ${MESSAGES.en["status.422"]}`);
+    expect(readTestId("editor-save-status")).toBe(`Not saved - ${MESSAGES.en["status.422"]}`);
     expect(view.state.readOnly).toBe(false);
   });
 
@@ -435,7 +435,7 @@ describe("SourceEditor — PDF", () => {
     stubApi({ [PDF]: () => json(422, { detail: { code: "pdf_failed", reason: "no_print_form", kind: "SOP" } }) });
     await mount();
     await clickTestId("pdf-download");
-    expect(readTestId("pdf-error")).toBe(`Could not download the PDF — ${MESSAGES.en["rule.pdf_failed"]}`);
+    expect(readTestId("pdf-error")).toBe(`PDF not downloaded: ${MESSAGES.en["rule.pdf_failed"]}`);
   });
 });
 
@@ -486,7 +486,7 @@ describe("SourceEditor — inserting", () => {
     const view = await mount({ ...SOURCE, source: "" });
     await paste(view, { "text/html": '<h2>Scope</h2><p>a<img src="data:x">b</p>', "text/plain": "Scope ab" });
     expect(view.state.doc.toString()).toBe("## Scope\n\nab");
-    expect(readTestId("paste-dropped-images")).toBe("Pictures left out of the pasted text: 1. Add them with Picture.");
+    expect(readTestId("paste-dropped-images")).toBe("Pictures left out of the pasted text: 1 - add them with Picture");
   });
 
   it("leaves a plain-text paste to the editor as it is", async () => {
@@ -647,7 +647,7 @@ describe("SourceEditor — inserting", () => {
       stubTable(() => json(status, status === 200 ? { line: WRITTEN } : {}));
       const view = await mount({ ...SOURCE, source: STEP });
       await dragBorder(10);
-      expect(readTestId("table-widths-failed")).toContain("Could not change the column widths");
+      expect(readTestId("table-widths-failed")).toContain("Column widths not changed");
       expect(view.state.doc.toString()).toBe(STEP);
       status = 200;
       await dragBorder(10);

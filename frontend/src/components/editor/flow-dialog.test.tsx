@@ -463,7 +463,7 @@ describe("FlowDialog — applying", () => {
       { [FORMAT]: (init) => (JSON.parse(String(init?.body)).markdown === null ? json(200, { markdown: WRITTEN }) : json(422, { detail: { code: "not_a_flowchart" } })) },
     );
     await clickTestId("flow-apply");
-    expect(readTestId("flow-error")).toBe(`Could not write the flowchart — ${MESSAGES.en["rule.not_a_flowchart"]}`);
+    expect(readTestId("flow-error")).toBe(`Flowchart not applied: ${MESSAGES.en["rule.not_a_flowchart"]}`);
     expect(readBodies(fetchMock, FORMAT).map(({ markdown }) => markdown)).toEqual([BLOCK, null]);
     await clickTestId("flow-copy");
     expect(copied.map(({ text }) => text)).toEqual([WRITTEN]);
@@ -505,7 +505,7 @@ describe("FlowDialog — applying", () => {
   it("draws again when asked — also when the very first drawing did not come", async () => {
     let isUp = false;
     await mountDialog({}, { [DRAW]: (init) => (isUp ? json(200, { drawing: drawGraph(JSON.parse(String(init?.body)).graph), issues: [] }) : json(503, {})) });
-    expect(readTestId("flow-error")).toBe(`The drawing did not come — ${MESSAGES.en["status.503"]}`);
+    expect(readTestId("flow-error")).toBe(`Drawing not loaded: ${MESSAGES.en["status.503"]}`);
     expect(hasTestId("flow-box-n1")).toBe(false);
     isUp = true;
     await clickTestId("flow-draw-again");
@@ -530,7 +530,7 @@ describe("FlowDialog — applying", () => {
     await changeValue("flow-box-text", "20분 동안 그린 것");
     await waitForDrawing();
     await clickTestId("flow-apply");
-    expect(readTestId("flow-error")).toBe(`Could not write the flowchart — ${reason}`);
+    expect(readTestId("flow-error")).toBe(`Flowchart not applied: ${reason}`);
     expect(readTestId("flow-copy")).toBe(MESSAGES.en["flow.copy-outline"]); // 원문에 붙여도 흐름도가 되지 않는 글이다
     await clickTestId("flow-copy");
     expect(copied).toEqual([

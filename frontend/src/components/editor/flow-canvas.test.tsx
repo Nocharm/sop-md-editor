@@ -160,7 +160,7 @@ describe("FlowCanvas — what the server drew", () => {
 
   it("says so when there is no box, and while the first drawing is on its way", async () => {
     await mountCanvas({ graph: { ...GRAPH, boxes: [], arrows: [] }, drawn: { graph: GRAPH, drawing: null } });
-    expect(findTestId("flow-canvas-note").textContent).toBe("There are no boxes. Drag one here from the left.");
+    expect(findTestId("flow-canvas-note").textContent).toBe("No boxes");
     await act(async () => update({ graph: GRAPH, drawn: null, isPending: true }));
     expect(findTestId("flow-canvas-note").textContent).toBe("Drawing…");
     await act(async () => update({ drawn: DRAWN, isPending: false }));
