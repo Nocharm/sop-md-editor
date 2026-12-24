@@ -67,7 +67,7 @@ function DirectoryFacts({ status }: { status: HrSyncStatus }) {
       )}
       {status.last_failure ? (
         <Notice tone="bad" testId="directory-last-failure">
-          {t("admin.directory.last-failure", { at: formatDateTime(status.last_failure.at) })} <ReasonText text={status.last_failure.detail} />
+          {t("admin.directory.last-failure", { at: formatDateTime(status.last_failure.at) })}: <ReasonText text={status.last_failure.detail} />
         </Notice>
       ) : null}
     </>
@@ -81,7 +81,7 @@ function PreviewCard({ preview, at }: { preview: HrSyncPreview; at: string }) {
       <ChangesCard prefix="directory-preview" icon="eye" tone="accent" title={t("admin.directory.preview-title")} tag={<Tag tone="accent">{t("admin.directory.preview-tag")}</Tag>} at={at} changes={preview}>
         {preview.would_abort ? (
           <Notice tone="warn" testId="directory-preview-abort">
-            {t("admin.directory.abort-preview")} <ReasonText text={preview.would_abort} />
+            {t("admin.directory.abort-preview")}: <ReasonText text={preview.would_abort} />
           </Notice>
         ) : null}
         {preview.orphan_documents_after > 0 ? (
@@ -110,7 +110,7 @@ function ResultCard({ result }: { result: HrSyncResult }) {
       >
         {isStopped ? (
           <Notice tone="warn" testId="directory-result-abort">
-            {t("admin.directory.abort-result")} <ReasonText text={result.aborted_reason} />
+            {t("admin.directory.abort-result")}: <ReasonText text={result.aborted_reason} />
           </Notice>
         ) : null}
       </ChangesCard>

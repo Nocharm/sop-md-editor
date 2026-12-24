@@ -46,9 +46,9 @@ describe("BackupsTab facts", () => {
   });
 
   it.each([
-    ["stale", "No answer", "alert", "stopped answering"],
+    ["stale", "No answer", "alert", "No answer from the backup service"],
     ["no_sidecar", "Not set up", null, "not set up on this server"],
-    ["off", "Not set up", null, "no backup folder"],
+    ["off", "Not set up", null, "No backup folder is set"],
   ] as const)("says in full what is wrong while the service is %s, and cannot back up", async (state, chip, role, why) => {
     await mount({ state, next_at: null, files: [], days: [] });
     expect([readTestId("backups-state"), findTestId("backups-why").getAttribute("role"), canRun()]).toEqual([chip, role, false]);
@@ -62,10 +62,10 @@ describe("BackupsTab rows", () => {
     await mount({ failed: { at: FAILURE.ran_at, detail: FAILURE.detail } }, [FAILURE]);
     const rows = [...findTestId("backups-list").querySelectorAll("tbody tr")].map((row) => (row as HTMLElement).dataset.testid);
     expect(rows).toEqual([`backups-row-${NAME}`, "backups-row-failed", `backups-row-${OLDER}`]);
-    expect(readTestId("backups-row-failed")).toContain("FailedThe backup could not be made. (pg_dump or verify failed)");
+    expect(readTestId("backups-row-failed")).toContain("FailedBackup not created (pg_dump or verify failed)");
     expect([readTestId(`backups-size-${NAME}`), findTestId(`backups-time-${NAME}`).title]).toEqual(["20.0 MB", "2025-12-22 06:00"]);
     expect(findTestId(`backups-row-${OLDER}`).querySelector<HTMLElement>("[style]")?.style.width).toBe("50%");
-    expect(readTestId("backups-failed")).toContain("failed at 2025-12-21 06:00"); // 가장 최근 결과가 실패일 때만 따로 알린다
+    expect(readTestId("backups-failed")).toContain("Latest backup failed (2025-12-21 06:00)"); // 가장 최근 결과가 실패일 때만 따로 알린다
   });
 
   it("downloads the file of the row under the name of the server", async () => {
@@ -93,5 +93,5 @@ it("asks for a backup once and says that it waits", async () => {
   });
   await clickTestId("backups-run");
   expect(listCalls(fetchMock).filter((call) => call.startsWith("POST"))).toEqual(["POST /api/admin/backups/run"]);
-  expect([findTestId("backups-pending").dataset.stage, readTestId("backups-pending"), canRun()]).toEqual(["waiting", "Backup requested 20 s ago. Waiting for the backup service.", false]);
+  expect([findTestId("backups-pending").dataset.stage, readTestId("backups-pending"), canRun()]).toEqual(["waiting", "Backup requested 20 s ago - waiting for the backup service", false]);
 });

@@ -69,7 +69,7 @@ describe("MailTab", () => {
     stubApi({ [LIST]: () => json(200, answers.shift()), "POST /api/admin/mail/test": () => json(202, { id: 1, state: "queued" }) });
     await renderUi(<MailTab />);
     expect([readTestId("mail-week"), readTestId("mail-failed"), findTestId("mail-last").title]).toEqual(["12 mails", "0", "2025-12-22 22:53"]);
-    expect(findTestId("admin-mail").querySelector("[role=img]")?.getAttribute("aria-label")).toBe("Mails sent each day for 7 days: 1 · 2 · 0 · 3 · 2 · 0 · 4");
+    expect(findTestId("admin-mail").querySelector("[role=img]")?.getAttribute("aria-label")).toBe("Mails sent daily, last 7 days: 1 · 2 · 0 · 3 · 2 · 0 · 4");
     expect(findTestId("mail-failed").className).not.toContain("text-danger");
     await clickTestId("mail-test-run"); // 다시 읽는다
     expect([readTestId("mail-failed"), findTestId("mail-failed").className]).toEqual(["2", "text-danger"]);
@@ -100,9 +100,9 @@ describe("MailTab", () => {
     await renderUi(<MailTab />);
     const readResult = (id: number) => [...findTestId(`mail-row-${id}`).children][3];
     expect([5, 4, 3, 2].map((id) => [readResult(id).textContent, readResult(id).querySelector<HTMLElement>("[data-tone]")?.dataset.tone])).toEqual([
-      ["Trying again 2/5SMTPConnectError", "warn"],
+      ["Retrying 2/5SMTPConnectError", "warn"],
       ["FailedSMTPRecipientsRefused 550", "bad"],
-      ["Not sentMail was off.", "off"],
+      ["Not sentMail was off", "off"],
       ["Sent", "ok"],
     ]);
   });

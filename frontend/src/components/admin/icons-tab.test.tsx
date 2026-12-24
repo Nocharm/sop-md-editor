@@ -41,9 +41,9 @@ describe("IconsTab tiles", () => {
   it("tells who added an icon and in how many documents it is used, to the eye and to a screen reader", async () => {
     await mount();
     expect(readTip("gloves")).toBe("gloves 이름 · added by gone.person · used in 3 documents"); // 직원 표에 없는 사람은 로그인 id로
-    expect(readTip("lockout")).toBe("lockout 이름 · added by 품질담당 · not used in any document");
+    expect(readTip("lockout")).toBe("lockout 이름 · added by 품질담당 · not used");
     const group = findTestId("admin-icon-old-gloves").querySelector<HTMLElement>("[role=group]");
-    expect([group?.tabIndex, group?.getAttribute("aria-label")]).toEqual([0, "old-gloves name · old-gloves · merged into gloves · old-gloves 이름 · added by 품질담당 · not used in any document"]);
+    expect([group?.tabIndex, group?.getAttribute("aria-label")]).toEqual([0, "old-gloves name · old-gloves · merged into gloves · old-gloves 이름 · added by 품질담당 · not used"]);
   });
 
   it("shows the tiles without the number of documents when that cannot be read", async () => {

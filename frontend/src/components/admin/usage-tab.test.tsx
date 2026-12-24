@@ -68,7 +68,7 @@ describe("UsageTab numbers", () => {
     expect(["people", "documents", "confirmed"].map((name) => [readTestId(`usage-change-${name}`)?.split(" ")[0], findTestId(`usage-change-${name}`).dataset.tone])).toEqual([["+5", "ok"], ["±0", "off"], ["-2", "plain"]]);
     expect(readTestId("usage-change-people")).toContain("Previous 30 days: 18");
     expect(hasTestId("usage-change-pdfs")).toBe(false);
-    expect(findTestId("usage-tile-people").querySelector("svg[role=img]")?.getAttribute("aria-label")).toBe("Over 7 days, every 3 days: 4 · 9 · 12");
+    expect(findTestId("usage-tile-people").querySelector("svg[role=img]")?.getAttribute("aria-label")).toBe("Every 3 days, last 7 days: 4 · 9 · 12");
   });
 
   it("counts people in the words of the screen's language", async () => {
@@ -79,7 +79,7 @@ describe("UsageTab numbers", () => {
     expect(readTestId("usage-department-TEAM-QA1")).toBe("품질보증1팀11명");
     expect(readTestId("usage-department-none")).toBe("부서 없음2명");
     expect(findTestId("usage-day-2026-12-22").getAttribute("aria-label")).toBe("12-22 화 · 6명");
-    expect(readTestId("usage-features")).toContain("10분 안에 이어 쓴 것은 한 번으로 셉니다.");
+    expect(readTestId("usage-features")).toContain("10분 이내 연속 사용은 1회로 집계");
     expect(readTestId("usage-person-qa.member")).toContain("이름 qa.member품질보증1팀");
   });
 
@@ -92,7 +92,7 @@ describe("UsageTab numbers", () => {
     const rows = [...findTestId("usage-daily-table").querySelectorAll("tbody tr")].map((row) => row.textContent);
     expect([rows.length, rows[0], rows[29]]).toEqual([30, "12-24 Thu1", "11-25 Wed0"]); // 최근 날부터, 아무도 안 쓴 날도
     await clickTestId("usage-features-as-table");
-    expect([...findTestId("usage-features-table").querySelectorAll("tbody tr")].map((row) => row.textContent)).toEqual(["Writing41212", "Suggested translations1865", "Import from Word00"]);
+    expect([...findTestId("usage-features-table").querySelectorAll("tbody tr")].map((row) => row.textContent)).toEqual(["Editing41212", "Suggested translations1865", "Import from Word00"]);
     await clickTestId("usage-daily-as-table");
     expect(hasTestId("usage-day-2026-12-24")).toBe(true);
   });
@@ -100,7 +100,7 @@ describe("UsageTab numbers", () => {
   it("says since when it counts if the period began earlier", async () => {
     stub({ [READ]: () => json(200, makeUsage({ since: "2026-12-20" })) });
     await renderUi(<UsageTab />);
-    expect(readTestId("usage-daily")).toContain("Counted since 12-20 · Weekends are lighter");
+    expect(readTestId("usage-daily")).toContain("Counted since 12-20 · Light: weekend");
   });
 
   it("names the documents that stopped, with the way to them and how many more there are", async () => {
@@ -109,7 +109,7 @@ describe("UsageTab numbers", () => {
     expect(readTestId("usage-stuck-count")).toBe("12");
     expect(findTestId("usage-stuck-7").getAttribute("href")).toBe("/documents/7");
     expect(readTestId("usage-stuck")).toContain("SOP-PR-005834 days");
-    expect(readTestId("usage-stuck")).toContain("And 11 more");
+    expect(readTestId("usage-stuck")).toContain("and 11 more");
   });
 });
 
@@ -122,7 +122,7 @@ describe("UsageTab people", () => {
     const strip = row.querySelector("[role=img]");
     expect(strip?.getAttribute("aria-label")).toBe("Used on 3 of the last 14 days");
     expect([...(strip?.children ?? [])].map((cell) => (cell as HTMLElement).dataset.step).join("")).toBe("00000000001230");
-    expect((strip?.children[12] as HTMLElement).title).toBe("12-23 Wed · a lot");
+    expect((strip?.children[12] as HTMLElement).title).toBe("12-23 Wed · high");
   });
 
   it("folds a long list, finds a name in it, and says when nobody has that name", async () => {
@@ -158,7 +158,7 @@ describe("UsageTab period and department", () => {
     await renderUi(<UsageTab />);
     await changeSelect("usage-dept", "TEAM-QA1");
     expect(listCalls(fetchMock).at(-1)).toBe(`${READ}&dept=TEAM-QA1`);
-    expect(readTestId("usage-empty")).toContain("Nobody used the app in this period");
+    expect(readTestId("usage-empty")).toContain("No use in this period");
     expect([hasTestId("usage-daily"), hasTestId("usage-tile-people"), hasTestId("usage-stuck")]).toEqual([false, true, true]);
   });
 
@@ -177,7 +177,7 @@ it("greets a server that has just begun to count with one friendly line and no e
   stub({ [READ]: () => json(200, makeUsage({ since: null, persons: [], departments: [], tiles: { people: zero, documents: { count: 3, before: null, series: [1, 1, 1] }, confirmed: zero, pdfs: zero }, stuck: { count: 0, documents: [] } })) });
   await renderUi(<UsageTab />);
   expect(findTestId("usage-empty").dataset.new).toBe("true");
-  expect(readTestId("usage-empty")).toContain("Counting has just begun");
+  expect(readTestId("usage-empty")).toContain("No use recorded");
   expect(["usage-daily", "usage-features", "usage-persons", "usage-departments"].filter(hasTestId)).toEqual([]);
   expect(readTestId("usage-tile-documents")).toContain("3"); // 문서는 세기 전부터 있다
   expect(hasTestId("usage-stuck-none")).toBe(true);

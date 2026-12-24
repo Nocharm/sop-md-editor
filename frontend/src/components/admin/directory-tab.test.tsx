@@ -58,7 +58,7 @@ describe("DirectoryTab", () => {
   it("says in full why the latest sync failed, and when the next one is", async () => {
     stubApi(routes({ ...STATUS_OK, enabled: true, next_run_at: "2099-01-02T06:30:00+09:00", last_failure: { at: "2026-12-23T06:30:00+09:00", detail: "source_failed: HTTP 502" } }, []));
     await renderUi(<DirectoryTab />);
-    expect(readTestId("directory-last-failure")).toBe("The latest sync failed at 2026-12-23 06:30. The HR source could not be read. (HTTP 502)");
+    expect(readTestId("directory-last-failure")).toBe("Latest sync failed (2026-12-23 06:30): The HR source could not be read (HTTP 502)");
     expect([readTestId("directory-enabled"), readTestId("directory-next-run")]).toEqual(["On", "01-02 06:30"]);
   });
 
@@ -78,8 +78,8 @@ describe("DirectoryTab", () => {
     stubApi(routes(STATUS_OK, []));
     await renderUi(<DirectoryTab />);
     expect(readTestId("directory-orphans-empty")).toBe("None");
-    expect(readTestId("directory-runs-empty")).toBe("No syncs yet");
-    expect(findTestId("directory-enabled").querySelector<HTMLElement>("[title]")?.title).toContain("change only when someone presses Sync now");
+    expect(readTestId("directory-runs-empty")).toBe("No syncs");
+    expect(findTestId("directory-enabled").querySelector<HTMLElement>("[title]")?.title).toContain("Manual sync only");
     expect(findTestId("directory-enabled").getAttribute("data-enabled")).toBe("false");
   });
 
@@ -89,7 +89,7 @@ describe("DirectoryTab", () => {
     const row = findTestId("directory-run-0");
     expect(row.getAttribute("data-trigger")).toBe("manual");
     expect(row.getAttribute("data-outcome")).toBe("failure");
-    expect(row.textContent).toContain("The HR source could not be read.");
+    expect(row.textContent).toContain("The HR source could not be read");
     expect(row.textContent).toContain("(HTTP 502)");
     expect(row.textContent).toContain("+3"); // 칩
     expect(row.textContent).toContain("3 new"); // 칩을 못 보는 사람에게
@@ -132,7 +132,7 @@ describe("DirectoryTab", () => {
     const fetchMock = stubApi(routes(STATUS_OK, []));
     await renderUi(<DirectoryTab />);
     await clickTestId("directory-sync-run");
-    expect(readTestId("directory-confirm-text")).toContain("No preview has been run yet");
+    expect(readTestId("directory-confirm-text")).toContain("No preview has been run");
     await clickTestId("directory-confirm-cancel");
     expect(hasTestId("directory-confirm")).toBe(false);
     expect(listCalls(fetchMock).some((call) => call.startsWith("POST"))).toBe(false);
@@ -145,11 +145,11 @@ describe("DirectoryTab", () => {
     });
     await renderUi(<DirectoryTab />);
     await clickTestId("directory-preview-run");
-    expect(readTestId("directory-preview-abort")).toContain("Too many people would be deactivated");
+    expect(readTestId("directory-preview-abort")).toContain("People to deactivate over the safety limit");
     expect(readTestId("directory-preview-abort")).toContain("(3 of 10)");
     expect([readTestId("directory-preview-deactivated"), readTestId("directory-preview-departments_deleted")]).toEqual(["−3", "−1"]);
     await clickTestId("directory-sync-run");
-    expect(readTestId("directory-confirm-text")).toContain("3 people to deactivate and 1 departments to delete");
+    expect(readTestId("directory-confirm-text")).toContain("3 people to deactivate, 1 departments to delete");
   });
 
   it("shows the rule message when the sync is refused as too soon", async () => {
@@ -178,7 +178,7 @@ describe("DirectoryTab", () => {
     expect(hasTestId("directory-action-error")).toBe(true);
     expect(hasTestId("directory-preview")).toBe(false);
     await clickTestId("directory-sync-run");
-    expect(readTestId("directory-confirm-text")).toContain("No preview has been run yet");
+    expect(readTestId("directory-confirm-text")).toContain("No preview has been run");
     expect(listCalls(fetchMock).some((call) => call.startsWith("POST"))).toBe(false);
   });
 
@@ -194,7 +194,7 @@ describe("DirectoryTab", () => {
     expect(hasTestId("directory-action-error")).toBe(true);
     expect(hasTestId("directory-preview")).toBe(false);
     await clickTestId("directory-sync-run");
-    expect(readTestId("directory-confirm-text")).toContain("No preview has been run yet");
+    expect(readTestId("directory-confirm-text")).toContain("No preview has been run");
   });
 
   it("treats a preview older than the newest run as no preview", async () => {
@@ -207,7 +207,7 @@ describe("DirectoryTab", () => {
     await clickTestId("directory-preview-run");
     expect(findTestId("directory-preview-at").title).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     await clickTestId("directory-sync-run");
-    expect(readTestId("directory-confirm-text")).toContain("No preview has been run yet");
+    expect(readTestId("directory-confirm-text")).toContain("No preview has been run");
   });
 
   it("clears the first result when a second sync starts and fails, and shows when a result ran", async () => {
@@ -239,12 +239,12 @@ describe("DirectoryTab", () => {
     stubApi({ ...routes(STATUS_OK, []), "GET /api/admin/hr-sync/preview": () => json(200, previews[next++]) });
     await renderUi(<DirectoryTab />);
     await clickTestId("directory-preview-run");
-    expect(readTestId("directory-preview-names-create")).not.toContain("Only the first 50");
+    expect(readTestId("directory-preview-names-create")).not.toContain("First 50 only");
     expect(readTestId("directory-preview-names-create-more")).toBe("Show 38 more");
     await clickTestId("directory-preview-names-create-more");
     expect(readTestId("directory-preview-names-create")).toContain("hr.p49");
     await clickTestId("directory-preview-run");
-    expect(readTestId("directory-preview-names-create")).toContain("Only the first 50");
+    expect(readTestId("directory-preview-names-create")).toContain("First 50 only");
   });
 
   it("announces working text in a status region", async () => {
