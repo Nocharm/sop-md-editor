@@ -38,7 +38,6 @@ interface ThreadPanelProps {
   revealKey: string | null; // 고를 때마다 새 값 — 이 값이 바뀌면 고른 카드로 굴린다
   focusKey?: string | null; // 이 값이 바뀌면 고른 카드로 포커스를 — 방금 남긴 의견(쓰기 칸이 사라진 자리)
   focusBlockId: string | null; // "이 문단만"의 문단 — 고른 의견 · 누른 문단(편집 화면이면 커서의 블록), 없으면 단추가 꺼진다
-  canWrite: boolean; // 새 의견을 남길 수 있는가 — 빈 목록의 안내 글만 가른다
   work: CardWorkStore; // 카드마다 하던 일(use-unsent-work) — 칸이 내려가도 남는다
   hiddenActions?: readonly ThreadAction[];
   buildOpenHref?: (thread: ThreadView) => string;
@@ -55,7 +54,6 @@ export function ThreadPanel({
   revealKey,
   focusKey = null,
   focusBlockId,
-  canWrite,
   work,
   hiddenActions,
   buildOpenHref,
@@ -96,7 +94,7 @@ export function ThreadPanel({
 
   let emptyText: string | null = null;
   if (threads !== null && visible.length === 0) {
-    if (threads.length === 0) emptyText = t(canWrite ? "review.empty-hint" : "review.empty");
+    if (threads.length === 0) emptyText = t("review.empty");
     else emptyText = t(shownPerson === null && !isBlockFiltered ? "review.empty-open" : "review.empty-filter");
   }
 

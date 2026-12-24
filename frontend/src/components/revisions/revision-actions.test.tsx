@@ -262,7 +262,7 @@ describe("RevisionActions — comments still open when freezing", () => {
     const { handlers, view } = mountActions(["freeze"]);
     await view;
     await clickTestId("revision-action-freeze");
-    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe("4 comments are still open");
+    expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe("4 open comments");
     expect(readTestId("freeze-open-threads-count")).toBe("4");
     expect([1, 2, 3, 5].map((id) => readTestId(`freeze-open-threads-item-${id}`))).toEqual([
       `${MESSAGES.en["lang.en"]}Seojun Lee: “0.5%”${MESSAGES.en["review.suggestion"]}`,
@@ -610,7 +610,7 @@ describe("RevisionActions — what the AI translation check found when freezing"
   it("says it could not read the numbers, as it does for the comments, and still lets the person freeze", async () => {
     const { fetchMock, handlers } = await askToFreeze(null);
     expect(findTestId("freeze-open-threads-dialog").querySelector("h2")?.textContent).toBe(MESSAGES.en["review.freeze.ai-unread-title"]);
-    expect(readTestId("freeze-ai-unread")).toBe("Could not read the numbers of the translation check. You can still confirm the revision.");
+    expect(readTestId("freeze-ai-unread")).toBe("The number of remaining items is unknown; does not prevent confirmation");
     expect(listCalls(fetchMock)).not.toContain(FREEZE);
     await clickTestId("freeze-open-threads-confirm");
     expect(listCalls(fetchMock)).toContain(FREEZE);

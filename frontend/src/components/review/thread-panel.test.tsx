@@ -36,7 +36,6 @@ async function mountPanel(threads: ThreadView[] | null, extra: Partial<PanelProp
       selectedId={null}
       revealKey={null}
       focusBlockId={null}
-      canWrite
       onSelect={() => undefined}
       onRequest={async () => undefined}
       {...extra}
@@ -78,8 +77,7 @@ describe("ThreadPanel", () => {
   });
 
   it.each<[string, ThreadView[], Partial<PanelProps>, string]>([
-    ["nothing yet, and I may write", [], {}, "review.empty-hint"],
-    ["nothing yet, and I may only read", [], { canWrite: false }, "review.empty"],
+    ["nothing yet", [], {}, "review.empty"],
     ["everything is closed", [makeThread(4, { state: "resolved" })], {}, "review.empty-open"],
   ])("says why it is empty: %s", async (_, threads, extra, key) => {
     await mountPanel(threads, extra);
@@ -138,8 +136,7 @@ describe("ThreadPanel", () => {
               selectedId={2}
               revealKey={null}
               focusBlockId={null}
-              canWrite
-              onSelect={() => undefined}
+                      onSelect={() => undefined}
               onRequest={async () => undefined}
             />
           ) : null}

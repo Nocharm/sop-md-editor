@@ -196,7 +196,7 @@ describe("making drafts", () => {
     vi.useFakeTimers();
     await act(async () => findTestId("pairs-ai-draft-en").click());
     await act(async () => server.pending[0].refuse(503, "ai_busy"));
-    expect(readTestId("pairs-ai-progress")).toContain("The translator is busy with other requests");
+    expect(readTestId("pairs-ai-progress")).toContain("The translator is busy");
     expect(hasTestId("pairs-ai-error")).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(9_999));
     expect(server.pending).toEqual([]);
@@ -211,7 +211,7 @@ describe("making drafts", () => {
     await openPage(server);
     await clickTestId("pairs-ai-draft-en");
     await answer(() => server.pending[0].refuse(503, "ai_unavailable", { reason: "timeout" }));
-    expect(readTestId("pairs-ai-error")).toBe("The in-house translator took too long to answer. Try again later.");
+    expect(readTestId("pairs-ai-error")).toBe("The in-house translator took too long - retry later");
     expect(listSent(server)).toEqual(["b-2"]); // 셋째는 보내지 않는다
     await answer(() => server.pending[0].answer());
     expect(isDraft(1)).toBe(true);
@@ -516,7 +516,7 @@ describe("confirming and discarding", () => {
     await openPage(server, { "POST /api/revisions/5/sources/en/drafts": refused });
     server.writable = []; // 다른 탭에서 얼렸다
     await clickTestId("pairs-confirm-0-en");
-    expect(readTestId("pairs-ai-settle-error")).toBe("Not confirmed: Only a draft can be changed.");
+    expect(readTestId("pairs-ai-settle-error")).toBe("Not confirmed: Only a Draft can be changed");
     expect(isDraft(0)).toBe(true);
     expect(hasTestId("pairs-confirm-0-en")).toBe(false);
   });
@@ -827,7 +827,7 @@ describe("who can do what", () => {
     server.writable = [];
     await answer(() => server.pending[0].refuse(409, "revision_not_draft"));
     await answer(() => server.pending[0].refuse(409, "revision_not_draft"));
-    expect(readTestId("pairs-ai-error")).toBe("Only a draft can be changed.");
+    expect(readTestId("pairs-ai-error")).toBe("Only a Draft can be changed");
     expect(server.pending).toEqual([]);
     expect(hasTestId("pairs-ai-draft-en")).toBe(false);
     expect(isDraft(2)).toBe(true);

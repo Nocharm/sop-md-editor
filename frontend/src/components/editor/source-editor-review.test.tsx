@@ -816,13 +816,13 @@ describe("SourceEditor — leaving a comment", () => {
     expect(findTestId<HTMLTextAreaElement>("review-compose-body").value).toBe("약어 목록"); // 정말 안 갔을 수도 있다 — 버릴지는 사람이
   });
 
-  it("tells only those who may comment how to leave one", async () => {
+  it("says only that there is none to those who may comment", async () => {
     await mountEditor();
     await clickTestId("editor-side-threads");
-    expect(readTestId("review-empty")).toBe(MESSAGES.en["review.empty-hint"]);
+    expect(readTestId("review-empty")).toBe(MESSAGES.en["review.empty"]);
   });
 
-  it("does not tell the others", async () => {
+  it("says the same to the others", async () => {
     await mountEditor({ overview: makeOverview({ rounds: [makeRound()] }) });
     await clickTestId("editor-side-threads");
     expect(readTestId("review-empty")).toBe(MESSAGES.en["review.empty"]);
@@ -870,7 +870,7 @@ describe("SourceEditor — review rounds", () => {
     expect(hasTestId("editor-round-chip")).toBe(false);
     await clickTestId("revision-more");
     await clickTestId("round-open-menu");
-    expect(findTestId("round-dialog").querySelector("h2")?.textContent).toBe("Ask for a review · R2");
+    expect(findTestId("round-dialog").querySelector("h2")?.textContent).toBe("Request a review · R2");
     await clickTestId("round-save-draft");
     expect(listWrites(fetchMock)).toEqual(["POST /api/revisions/7/review/rounds"]);
     expect(hasTestId("round-dialog")).toBe(false);

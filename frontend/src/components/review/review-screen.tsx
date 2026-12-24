@@ -253,7 +253,7 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
 
   const readonlyReason = t(round?.state === "open" ? "review.readonly.not-participant" : "review.readonly.no-round");
   let guide: string | null = null;
-  if (canPick) guide = t(canSuggest ? "review.guide" : "review.guide-comment") + (html.includes('class="md-flow-figure"') ? ` ${t("review.guide-flow")}` : "");
+  if (canPick) guide = t(canSuggest ? "review.guide" : "review.guide-comment");
   else if (overview.data) guide = readonlyReason;
   // 쓰는 사이 차수가 닫혔거나 검토자에서 빠졌다 — 보낼 수 없는 글은 읽기 전용으로 남긴다. 새 차수가 열리면 다시 보낼 수 있다
   const isDraftLocked = draft !== null && overview.data !== null && !(draft.kind === "suggestion" ? canSuggest : canComment);
@@ -286,7 +286,9 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
       {guide ? (
         <div className="flex items-start gap-1.5 text-sm text-ink-3">
           <Icon name={canPick ? "hint" : "lock"} className="mt-0.5" />
-          <p data-testid={canPick ? "review-guide" : "review-readonly-reason"}>{guide}</p>
+          <p data-testid={canPick ? "review-guide" : "review-readonly-reason"} title={canPick && html.includes('class="md-flow-figure"') ? t("review.guide-flow") : undefined}>
+            {guide}
+          </p>
         </div>
       ) : null}
       {isChanged ? (
@@ -342,7 +344,6 @@ export function ReviewScreen({ revision, lang, requestedThreadId, onReloadRevisi
           revealKey={revealKey}
           focusKey={postedId === null ? null : String(postedId)}
           focusBlockId={focusBlockId}
-          canWrite={canPick}
           work={cards}
           hiddenActions={EDITOR_ACTIONS}
           buildOpenHref={(thread) => `${editorHref}&thread=${thread.id}`}

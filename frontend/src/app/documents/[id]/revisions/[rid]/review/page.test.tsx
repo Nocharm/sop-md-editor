@@ -402,7 +402,7 @@ describe("ReviewPage — a flowchart", () => {
   it("suggests a change on the box that was pressed, not on the other one with the same text", async () => {
     const fetchMock = stubPage({ [PREVIEW]: preview, [CREATE]: () => json(201, ON_BOX) });
     await renderUi(<ReviewPage />);
-    expect(readTestId("review-guide")).toContain(MESSAGES.en["review.guide-flow"]);
+    expect(findTestId("review-guide").getAttribute("title")).toBe(MESSAGES.en["review.guide-flow"]);
     await pressOn(boxOf(2).querySelector("rect") as Element); // 글 밖을 눌러도 상자다
     expect(boxOf(2).hasAttribute("data-review-picked")).toBe(true);
     await clickTestId("review-toolbar-suggest");

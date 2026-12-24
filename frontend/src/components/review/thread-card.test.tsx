@@ -118,12 +118,12 @@ describe("ThreadCard — what it shows", () => {
 
   it("says only where a follow-up came from when a comment was marked applied — nobody knows to what", async () => {
     await mountCard(makeThread(1, { kind: "follow_up", quote: "", origin: makeOrigin({ quote: "wipe", suggestion_text: null }), messages: [], actions: [] }));
-    expect(readTestId("review-card-origin-1")).toBe("From a comment on “wipe” in English. Check whether this needs a change too.");
+    expect(readTestId("review-card-origin-1")).toBe("From a comment on “wipe” in English - check whether this needs a change too");
   });
 
   it.each([
-    ["±0.3%", "The accepted change in English was taken back: “±0.5%” → “±0.3%”. If you followed it here, change it back."],
-    ["", "Deleted text was put back in English: “±0.5%”. If you deleted it here too, put it back."],
+    ["±0.3%", "Accepted change undone in English: “±0.5%” → “±0.3%” - if it was followed here, change it back"],
+    ["", "Deleted text restored in English: “±0.5%” - if it was deleted here too, put it back"],
   ])("asks to change it back, under another name, once the accept in the other language was undone (%j)", async (suggestion_text, text) => {
     await mountCard(makeThread(1, { kind: "follow_up", quote: "", origin: makeOrigin({ suggestion_text, is_undone: true }), messages: [], actions: ["resolve"] }));
     expect(findTestId("review-card-1").querySelector("header")?.textContent).toContain(MESSAGES.en["review.undo-task"]);
@@ -217,9 +217,9 @@ describe("ThreadCard — what it asks for", () => {
 
   it("sends the text in the reply box along when it rejects, marks applied or closes, and says so", async () => {
     const { requests } = await mountCard(makeThread(1, { kind: "suggestion", suggestion_text: "0.3%", actions: ["reject", "resolve", "reply"] }), { isSelected: true });
-    expect(findTestId("review-card-1").textContent).not.toContain("leaves this text too");
+    expect(findTestId("review-card-1").textContent).not.toContain("also posts this reply");
     await changeValue("review-reply-input-1", "이미 고쳤습니다.");
-    expect(findTestId("review-card-1").textContent).toContain("Pressing Reject · Mark applied · Close leaves this text too.");
+    expect(findTestId("review-card-1").textContent).toContain("Reject · Mark applied · Close also posts this reply");
     for (const name of ["reject", "apply", "resolve"]) await clickTestId(`review-action-${name}-1`);
     expect(requests()).toEqual([
       { type: "reject", body: "이미 고쳤습니다." },
