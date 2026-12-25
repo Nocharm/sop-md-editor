@@ -5,7 +5,7 @@
 **SOP 마크다운 편집기(가칭 sop-md-editor)** — 회사의 SOP · WI를 Word 대신 마크다운으로 쓰는 브라우저 편집기(FastAPI + Next.js, 사내 서버에 docker compose로 배포 예정). 원문은 언어마다 마크다운 한 벌, 화면은 원문 + 미리보기, 낼 것은 PDF 하나(영어 세트 → 한국어 세트, EQUIS에 올림).
 
 - **설계 [`docs/specs/2026-12-21-sop-md-editor-design.md`](docs/specs/2026-12-21-sop-md-editor-design.md)** — 결정 U1~U16, 단계마다의 결정 D1~D85는 §9~§14. 윈도우 앱은 `docs/specs/2026-12-22-desktop-app-design.md`(W), 시범 준비(HR 동기화 · 백업)는 `docs/specs/2026-12-22-pilot-prep-design.md`(S), 화면 모양은 `docs/specs/2026-12-21-visual-redesign-design.md`(V). 두 쪽이 함께 보는 API 계약은 `docs/architecture/`, 지금까지 한 일과 까닭은 `PROGRESS.md`.
-- **상태(2026-12-24)**: 설계의 여섯 단계 · 시범 준비 · 윈도우 앱이 모두 로컬 `main`에 있다. 원격은 없고 서버 배포 전이다. 화면 피드백 세 묶음과 화면 말투 정리(설계 §15, S34) · 앱 안 매뉴얼(S35)도 끝났다. 다음에 만들 것은 튜토리얼(S36). 남은 것은 회사에서 할 확인 — 서버 `.env`와 첫 배포(`docs/deploy/setup-once.md`), EQUIS 조회 켜기(같은 문서 A11), 첫 HR 동기화, 실문서 열 개 들여오기(설계 §13.1), AI 켜기(설계 §14.1), 윈도우 PC(`desktop/README.md`).
+- **상태(2026-12-25)**: 설계의 여섯 단계 · 시범 준비 · 윈도우 앱이 모두 로컬 `main`에 있다. 원격은 없고 서버 배포 전이다. 화면 피드백 세 묶음과 화면 말투 정리(설계 §15, S34) · 앱 안 매뉴얼(S35) · 튜토리얼(S36)도 끝났다. 남은 것은 회사에서 할 확인 — 서버 `.env`와 첫 배포(`docs/deploy/setup-once.md`), EQUIS 조회 켜기(같은 문서 A11), 첫 HR 동기화, 실문서 열 개 들여오기(설계 §13.1), AI 켜기(설계 §14.1), 윈도우 PC(`desktop/README.md`).
 - **참고 저장소 `~/Documents/sop-archivist`는 읽기만 — 고치지 않는다 (사용자 결정 2026-12-21).** 서버 제약 · 인증 · 배포 틀을 거기서 가져왔다. 코드를 옮겨 올 때는 복사해 이 저장소에서 고치고, 파일 머리 주석에 출처(경로 · 날짜)를 적는다.
 
 ## 원칙 (설계에서)
@@ -32,7 +32,7 @@
 npm install && npm run dev                  # :3787, /api는 BACKEND_URL(기본 :8787)로 프록시
 npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run
 npm run build                               # 경고 0
-node frontend/scripts/pw-smoke.mjs          # 서른 단계 스모크 — 새 DB의 backend와 가짜 서버 셋이 떠 있어야 한다(frontend/scripts/README.md)
+node frontend/scripts/pw-smoke.mjs          # 서른두 단계 스모크 — 새 DB의 backend와 가짜 서버 셋이 떠 있어야 한다(frontend/scripts/README.md)
 # desktop/ — 윈도우 앱(Electron 45). 창을 띄우는 start는 메인 세션만
 npm install && npx vitest run && npm run typecheck && npm run build
 npm start                                   # 서버 주소는 env SMDE_SERVER_URL, 없으면 처음 화면이 묻는다

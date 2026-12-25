@@ -2,13 +2,13 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { TutorialPlace } from "./api-me";
 import { settlePractice } from "./api-practice";
 import { changePreferences } from "./me-store";
 import { placeCard, type Box } from "./tutorial-place";
-import { buildStepHref, getStepLang, isAt, isInPractice, listScenes, readStepScreen, type TutorialScene, type TutorialStep } from "./tutorial-scenes";
+import { buildStepHref, getStepLang, isAt, isInPractice, listScenes, readStepScreen, type StepStart, type TutorialScene, type TutorialStep } from "./tutorial-scenes";
 import { findEditor, findHost, findTarget, readFacts, revealTargets, showBlock } from "./tutorial-screen";
 import { useIntervalWhile } from "./use-interval";
 import { useMe } from "./use-me";
@@ -53,7 +53,7 @@ export function useTutorial(): Tutorial | null {
   const [spot, setSpot] = useState<TutorialSpot | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const run = useRef({ key: "", startSource: "" }); // 연 단계와 그때의 글
+  const run = useRef<{ key: string; start: StepStart }>({ key: "", start: { source: "", cards: 0 } }); // 연 단계와 그때의 화면
   const clicked = useRef(new Set<Element>());
 
   const scenes = place ? listScenes(place.role) : [];
@@ -102,17 +102,17 @@ export function useTutorial(): Tutorial | null {
     const isHere = isAt(facts, { screen: step.screen, lang: getStepLang(step, place.lang) });
     const isAway = !isHere && (facts.screen !== step.screen || facts.lang !== null); // 언어 탭이 아직 없으면 그 화면을 읽는 중이다
     const runKey = `${sceneKey}-${index}`;
-    const isLoading = isHere && step.screen === "source" && facts.source === null;
+    const isLoading = isHere && !facts.isReady;
     if (isHere && !isLoading && run.current.key !== runKey) {
       const view = findEditor();
       const shown = step.cursor ?? step.show;
       if (view && shown) showBlock(view, shown, { hasCursor: step.cursor !== undefined, hasSpace: step.hasSpace === true });
       else revealTargets(step.targets);
-      run.current = { key: runKey, startSource: facts.source ?? "" };
+      run.current = { key: runKey, start: facts };
       clicked.current.clear();
     } else if (run.current.key === runKey) {
       const to = step.leadsTo;
-      const isDone = to ? isAt(facts, { screen: to.screen, lang: getStepLang({ ...step, isOther: to.isOther }, place.lang) }) : isHere && !isLoading && step.isDone?.(facts, run.current.startSource) === true;
+      const isDone = to ? isAt(facts, { screen: to.screen, lang: getStepLang({ ...step, isOther: to.isOther }, place.lang) }) : isHere && !isLoading && step.isDone?.(facts, run.current.start) === true;
       if (isDone) {
         next();
         return;
@@ -136,6 +136,11 @@ export function useTutorial(): Tutorial | null {
     setSpot((shown) => (isSameSpot(shown, read) ? shown : read));
   }
   useIntervalWhile(isOn, TICK_MS, tick);
+  // 새 단계의 카드가 보이기 전에 커서와 자리를 놓는다 — 다음 간격까지 기다리면 그 사이 누른 것이 앞 단계의 커서에 들어가고, 이미 늘어난 글을 "연 때의 것"으로 센다
+  const openNow = useEffectEvent(tick);
+  useLayoutEffect(() => {
+    if (isOn) openNow();
+  }, [isOn, sceneKey, index]);
 
   if (!isOn || !scene || !step || !spot) return null;
 

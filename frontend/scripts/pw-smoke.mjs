@@ -1,4 +1,4 @@
-// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13), the review round (phase 3, steps 14-17), the flowchart (phase 4, steps 18-22), the Word import (phase 5, steps 23-26) and the AI (phase 6, steps 27-30) on one shared state, system Chrome, data-testid locators.
+// End-to-end smoke — the one-language loop (phase 1, steps 1-8), the two languages (phase 2, steps 9-11), the Backups tab (step 12), the Directory sync tab (step 13), the review round (phase 3, steps 14-17), the flowchart (phase 4, steps 18-22), the Word import (phase 5, steps 23-26), the AI (phase 6, steps 27-30) and the tutorial (steps 31-32) on one shared state, system Chrome, data-testid locators.
 // Needs: backend on :8787 (fresh sqlite, AUTH_MODE=dev, APP_SYSADMINS=dev.admin) and frontend on :3787. See scripts/README.md.
 // Step 12 also needs the backend started with APP_BACKUP_DIR=./smoke-backups (relative to backend/).
 // Step 13 also needs the fake HR server (backend/scripts/fake_hr_server.py, port 9787) and the backend started with N8N_HR_URL=http://127.0.0.1:9787/webhook/hr N8N_HR_TOKEN=fake-hr-token (HR_SYNC_ENABLED stays off).
@@ -6,6 +6,7 @@
 // Steps 18-22 follow one new document (dev.admin writes, qa.member reviews) and need no extra setup: 18 draws, 19 moves boxes and prints, 20 pairs two languages, 21 reviews a box, 22 freezes, publishes and compares (the open round's follow-up makes 22 confirm the freeze warning).
 // Steps 23-26 need no extra setup: before step 23 (or 26) the script runs backend/scripts/make_import_samples.py with the python of backend/.venv (SMOKE_PYTHON overrides) into .dev/smoke/import-samples — five synthetic Word files and the PDF of the SOP, the same bytes every run. 23 imports the SOP and links its unknown icon to the goggles of steps 2 and 8, 24 imports a WI with the same icon, 25 follows 23's document (original Word pane, its PDF, the two compared large, the freeze that waits for "Check finished"), 26 refuses three files. The numbers 6 and 7 (IMPORT_MUST_*) are pinned by backend/tests/imports/test_samples.py.
 // Steps 27-30 follow one new document (dev.admin writes both languages) and need the fake company AI (backend/scripts/fake_ai_server.py, port 9789, FAKE_AI_URL overrides) and the backend started with AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9789/v1 AI_MODEL=fake — without them step 27 fails and says so. 28 and 29 continue 27; 30 turns the fake AI to 503 and back. 28 reads PDF text through backend/.venv (pypdf; SMOKE_PYTHON overrides). The icon goggles of steps 2 and 8 is used.
+// Steps 31-32 need no extra setup: qa.lead does the author tutorial and prod.member the reviewer one, each on their own practice document.
 // Run: node frontend/scripts/pw-smoke.mjs   (BASE_URL, HEADED=1, SHOTS=1 keeps one picture per step and the flowchart PDFs in .dev/smoke/shots)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,6 +21,7 @@ const BASE_URL = (process.env.BASE_URL ?? "http://localhost:3787").replace(/\/$/
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SHOT_DIR = join(REPO_ROOT, ".dev", "smoke");
 const SHOTS = process.env.SHOTS === "1"; // SHOTS=1: also keep a screenshot of each step's screen in .dev/smoke/shots (for reports)
+const ONLY = (process.env.ONLY ?? "").split(",").filter(Boolean).map(Number); // ONLY=31,32: just these steps — only the ones that follow no earlier step
 const TIMEOUT_MS = 15_000;
 const SAVE_TIMEOUT_MS = 25_000; // autosave waits 3 s of quiet, then the request
 const RUN_TAG = String(Date.now() % 1_000_000);
@@ -2481,7 +2483,7 @@ async function step26WordImportRefused() {
   await byId(page, "editor-source").waitFor();
 }
 
-// ---------- the tutorial (phase 7) ----------
+// ---------- the tutorial ----------
 
 async function waitTutorial(page, step, timeout = SAVE_TIMEOUT_MS) {
   await page.waitForFunction((wanted) => document.querySelector('[data-testid="tutorial-card"]')?.getAttribute("data-step") === wanted, step, { timeout }).catch(async () => {
@@ -2500,6 +2502,7 @@ async function step31TutorialAuthor() {
   const context = await openUser("qa.lead");
   const page = await context.newPage();
   state.page = page;
+  await context.request.patch(BASE_URL + "/api/me/preferences", { headers: { "X-Dev-User": "qa.lead" }, data: { is_tutorial_card_on: true } }); // so the step can run again on the same DB
   await page.goto(BASE_URL + "/");
   await byId(page, "tutorial-start-author").click();
   await waitTutorial(page, "look-source");
@@ -2528,6 +2531,7 @@ async function step31TutorialAuthor() {
   await byId(page, "table-grid-cell-0-1").fill("Value");
   await byId(page, "table-grid-apply").click();
   await waitTutorial(page, "table-width");
+  await page.waitForFunction(() => document.querySelectorAll("[data-delimiter-line]").length === 2, undefined, { timeout: TIMEOUT_MS }); // the preview with the new table
   const border = page.locator('[data-delimiter-line]:last-of-type [role="separator"]').first();
   await border.scrollIntoViewIfNeeded();
   const at = await border.boundingBox();
@@ -2602,6 +2606,54 @@ async function step31TutorialAuthor() {
   assert(rows.every((row) => row.doc_no !== "SOP-PRACTICE"), "the practice document is in the document list");
 }
 
+async function dragOver(page, target) {
+  const box = await target.boundingBox();
+  await page.mouse.move(box.x + 3, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+}
+
+async function postReview(page, tool, body, suggestion = null) {
+  await byId(page, "review-toolbar-" + tool).click();
+  if (suggestion !== null) await byId(page, "review-compose-suggestion").fill(suggestion);
+  await byId(page, "review-compose-body").fill(body);
+  await byId(page, "review-compose-submit").click();
+}
+
+// the three scenes of the reviewer on the review screen, started from the help menu — nobody else gets a task or a mail
+async function step32TutorialReviewer() {
+  const context = await openUser("prod.member");
+  const page = await context.newPage();
+  state.page = page;
+  await page.goto(BASE_URL + "/");
+  await byId(page, "rail-help").click();
+  await byId(page, "rail-tutorial-reviewer").click();
+  await waitTutorial(page, "comment-pick");
+  const doc = byId(page, "review-doc");
+  await dragOver(page, doc.locator('[data-block-id="b-wgt2"]'));
+  await waitTutorial(page, "comment-write");
+  await postReview(page, "comment", "Do we record all three readings?");
+
+  await waitTutorial(page, "suggest-pick");
+  await dragOver(page, doc.locator('[data-block-id="b-rdy3"]'));
+  await waitTutorial(page, "suggest-write");
+  await postReview(page, "suggest", "", "Wipe the pan with a soft brush");
+
+  await waitTutorial(page, "finish-pick");
+  await doc.locator('[data-block-id="b-out2"] .md-flow-box').nth(1).click();
+  await waitTutorial(page, "finish-write");
+  await postReview(page, "comment", "How many times?");
+  await waitTutorial(page, "finish-done");
+  await byId(page, "review-done").click();
+  await waitTutorial(page, "finish-end");
+  const mine = await readApi(context, "prod.member", "/api/me/todos");
+  assert(mine.every((todo) => todo.document.doc_no !== "SOP-PRACTICE"), "the practice review is in the person's tasks");
+  assert(readMails().every((mail) => !/SOP-PRACTICE|practice:partner/.test(JSON.stringify(mail))), "a mail about a practice document went out");
+  await byId(page, "tutorial-finish").click();
+  await byId(page, "docs-header").waitFor();
+}
+
 const STEPS = [
   [1, "new-document", step1NewDocument],
   [2, "insert-blocks", step2InsertBlocks],
@@ -2634,13 +2686,14 @@ const STEPS = [
   [29, "ai-check", step29AiCheck],
   [30, "ai-down", step30AiDown],
   [31, "tutorial-author", step31TutorialAuthor],
+  [32, "tutorial-reviewer", step32TutorialReviewer],
 ];
 
 async function main() {
   state.browser = await chromium.launch({ channel: "chrome", headless: process.env.HEADED !== "1" });
   let failed = false;
   try {
-    for (const [number, name, run] of STEPS) {
+    for (const [number, name, run] of STEPS.filter(([number]) => ONLY.length === 0 || ONLY.includes(number))) {
       try {
         await run();
         console.log("ok " + number + " " + name);

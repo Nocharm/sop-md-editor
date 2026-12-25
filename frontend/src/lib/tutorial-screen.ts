@@ -18,10 +18,13 @@ function readShownLang(): DocLang | null {
 }
 
 export function readFacts(screen: StepScreen | null, clicked: ReadonlySet<Element>): ScreenFacts {
+  const editor = screen === "source" ? findEditor() : null;
   return {
     screen,
     lang: readShownLang(),
-    source: screen === "source" ? (findEditor()?.state.doc.toString() ?? null) : null,
+    isReady: screen === "source" ? editor !== null : screen === "review" ? document.querySelector('[data-testid="review-doc"] [data-block-id]') !== null : screen !== null,
+    source: editor?.state.doc.toString() ?? "",
+    cards: document.querySelectorAll("[data-thread-id]").length,
     isSaved: document.querySelector('[data-testid="editor-save-status"][data-state="idle"]') !== null,
     has: (selector) => document.querySelector(selector) !== null,
     wasClicked: (selector) => [...clicked].some((element) => element.closest(selector) !== null),

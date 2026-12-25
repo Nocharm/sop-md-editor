@@ -2,7 +2,7 @@
 
 ## pw-smoke.mjs — 한 언어 한 바퀴 + 두 언어 + 관리의 백업 · 직원 동기화 + 검토 + 흐름도 + Word 들여오기 + AI 스모크
 
-브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11), 관리의 백업(12) · 직원 동기화(13), 3단계 검토(14~17), 4단계 흐름도(18~22), 5단계 Word 들여오기(23~26), 6단계 AI(27~30)를 서른 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
+브라우저(시스템 Chrome + playwright-core)로 1단계 한 바퀴(1~8)와 2단계 두 언어(9~11), 관리의 백업(12) · 직원 동기화(13), 3단계 검토(14~17), 4단계 흐름도(18~22), 5단계 Word 들여오기(23~26), 6단계 AI(27~30), 튜토리얼(31 · 32)을 서른두 단계로 돈다. 단계마다 `ok <번호> <이름>` 또는 `FAIL <번호> <이름>: <까닭>`을 찍고, 실패하면 그 화면을 `.dev/smoke/<번호>-<이름>.png`(저장소 루트 기준, git이 무시)에 남기고 멈춘다(종료 코드 1).
 
 1. new-document — qa.member로 새 SOP 문서(ko) 만들기 → 편집 화면
 2. insert-blocks — 장 `# Records` · 조항 `## General rules` · Why 상자(안에 글과 아이콘 `:icon[goggles]`, 임시 등록) · 병합 표 · 그림 삽입 → Saved · 미리보기에 `colspan` · 아이콘 · 그림, 표와 그림은 상자 밖
@@ -34,6 +34,8 @@
 28. ai-confirm — 나란히 보기를 새로 열어 `pairs-ai-next`("Drafts to confirm 6")를 누름 → 첫 초안 행이 고르고 포커스됨(이때 표시가 든 채로 PDF를 읽어 `ai-draft`가 없고 `weighing`이 있음) → 0.5초 뒤(포커스가 온 0.4초 안의 Enter는 일부러 안 듣는다) Enter **한 번** → `pairs-draft-<i>-en`이 그 행에서만 사라지고(API 초안 5) 고른 행이 다음 초안 행(포커스째) → 장 제목 행의 `pairs-chapter-<i>`("Confirm chapter (n)")를 누르고 `pairs-ask-yes-<i>`로 그 장의 n개만(API 수로 대조) 확인, 남은 장이 없을 때까지 → `pairs-ai-next`가 없고 API 초안 0 · 영어 원문에 `ai-draft` 없음 → 영어 원문의 저장 기록(`/sources/en/snapshots`)에 `ai_draft` **하나**(한 번 돌린 만들기) → PDF(`/pdf`)를 backend 가상환경의 pypdf로 읽어 `ai-draft` 글자가 없고 영어 초안 낱말(`weighing`)이 있음
 29. ai-check — 영어 문단의 `20 minutes`를 `20 hours`로 → 영어 검사에 `pair_units`("Unit mismatch") 경고(AI 없이 — `check.seen` 0 · `check-count-suspect` 없음) → 나란히 보기의 `pairs-ai-check`("Check translations n", n은 서버의 안 본 짝 수) → "Checked n / n · Finished" → `data-suspect="open"` 행이 **하나**(`pairs-suspect-<i>` `data-verdict="meaning"` · 까닭 줄이 있음 · `pairs-ai-check-summary`의 `data-suspects` 1 · `pairs-ai-check-note`) → 영어 편집 화면의 알약에 `check-count-suspect`("Suspect 1") → 나란히 보기의 `pairs-suspect-dismiss-<i>`("No issue") → 행이 `dismissed` · API 의심 0 · 본 짝 수는 그대로 · 편집 화면 알약에서 의심이 사라짐 → 한국어 문단을 고치면(`동안` → `안에`) API 안 본 짝 +1 · 본 짝 −1, 나란히 보기 요약이 "Not checked n"
 30. ai-down — 한국어 끝에 문단 둘을 더함(영어에 없음) → 첫 문단의 `pairs-make-<i>`로 초안 하나(가짜 AI 정상) → 가짜 AI를 `503`으로 → 둘째 문단의 `pairs-make-<i>` → `pairs-ai-error`가 "The company AI model …"이고 `pairs-ai-stop`이 없음(멈춤), 영어에 아무것도 안 들어감 → 모델이 꺼진 채로 점검 보고서(`lang-tab-report` — 막음 2: 영어에 없는 문단과 확인 안 한 초안)에서 `report-open-drafts`로 초안 확인 화면에 가, 두 언어의 글을 크게 보고 0.5초 뒤 Enter로 첫 초안 확인 → `drafts-done`(API 초안 0 · 만들 블록 1) → 영어 편집 화면에서 그 글을 고쳐 저장(서버 원문에 반영) · PDF 다운로드(`ai-draft` 없음) → 영어 검사의 "Missing here" 자동 수정으로 둘째 문단의 사본을 넣고 → 얼림(창은 AI 안내 하나뿐이고 "Pairs AI has not looked at: 2" — 수를 못 읽었다는 창 · 저장하지 못한 글 · 열린 의견이 뜨면 실패) → frozen. **끝에서 가짜 AI의 장면을 `normal`로 되돌린다**(실패해도 되돌린다)
+31. tutorial-author — qa.lead가 첫 화면의 카드로 작성자 연습을 시작해 열 장면을 진짜 편집기에서 끝까지 한다: 안내 줄에 문장 · 조항 추가(뒤 번호가 밀림) · 표와 열 경계 끌기(카드가 열린 창 안에 있음) · 5.1로 링크 · 직접 입력한 번호의 자동 수정 · `Alt+L`로 건너가 숫자 고치기와 "Copy here" · 제안된 번역 셋을 Enter로 · 수정 제안 반영과 답글 후 닫기 · 확정 · PDF(`_en-ko.pdf`). 할 일이 되면 카드가 저절로 넘어가야 하고, 끝나면 카드가 다시 나오지 않으며 연습 문서가 문서 목록 API에 없다
+32. tutorial-reviewer — prod.member가 물음표 메뉴로 검토자 연습을 시작해 검토 화면에서 의견 · 수정 제안(진짜 마우스 끌기) · 흐름도 상자의 의견 · 검토 완료 → 내 할 일 API와 가짜 SMTP의 메일 어디에도 연습 문서가 없다
 
 ### 돌리기 (처음 한 번 + 매번)
 
@@ -111,6 +113,7 @@ node frontend/scripts/pw-smoke.mjs
 |---|---|
 | `BASE_URL` | 프런트 주소(기본 `http://localhost:3787`) — `/api`도 이 주소로 간다(Next 프록시) |
 | `HEADED=1` | 창을 띄워 본다(기본은 headless) |
+| `ONLY=31,32` | 그 단계만 — 앞 단계에 기대지 않는 것(1 · 26 · 31 · 32)에만 쓴다 |
 | `FAKE_AI_URL` | 가짜 AI 서버 주소(기본 `http://127.0.0.1:9789`) — 단계가 장면을 바꾸러 `/_mode`만 부른다. backend의 `AI_BASE_URL`은 그쪽 `/v1`이어야 한다 |
 | `SMOKE_PYTHON` | 28단계가 PDF 글을 읽고 23 · 26단계가 합성 Word를 만들 파이썬(기본 `backend/.venv`의 것 — pypdf가 든다) |
 | `SHOTS=1` | 통과한 단계의 화면도 `.dev/smoke/shots/`에 남긴다(보고용 — 4a 충돌 막대 · 5a 다른 사람 읽기 전용 · 7a 얼림 막힘 · 7b 발행 화면 · 10a 나란히 보기 숫자 다름 행 · 11a 두 언어 얼림 막힘 · 14a 차수 초안 · 15a 카드 셋 · 16a 받은 뒤 · 17a 얼림 확인 창 포함, 11단계의 PDF는 `11-two-set.pdf`, 18a 그리기 창 · 18b 미리보기 그림 · 19a 놓일 자리 표시 · 19b 초안 PDF `19b-flowchart-draft.pdf` · 20a 상자 짝 막음 · 20b 같은 글 경고 · 21a 상자를 골라 제안 · 21b 받은 뒤 · 22a 두 세트 PDF `22a-flowchart-two-set.pdf` · 22b 비교 화면의 표시 · 23a 들여오기 미리보기 · 23b 아이콘을 이은 뒤 · 24a 전에 이어 둔 아이콘 · 25a 원본 Word에서 표시된 문단 · 25b 대조 전 얼림 막힘 · 25c 열지 않은 언어 때문에 거절된 대조 완료 · 25d 출력물에서 표시된 문단 · 25e 크게 대조 · 26a 거절된 옛 .doc · 26b 너무 큰 파일 · 27a 초안이 든 나란히 보기 · 27b 초안 때문에 얼림이 막힘 · 28a Enter 한 번 · 28b 초안이 다 확인됨 · 29a 의심 행 · 29b 알약의 의심 · 30a 모델이 거절한 까닭 · 30b 모델이 꺼진 채 얼림) |
