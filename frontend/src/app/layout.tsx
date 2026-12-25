@@ -10,6 +10,7 @@ import "./original.css";
 import { fontMono, fontUi } from "@/app/fonts";
 import { Providers } from "@/components/providers";
 import { Rail } from "@/components/rail";
+import { TutorialLayer } from "@/components/tutorial/tutorial-layer";
 import { LOOK_BOOT_SCRIPT } from "@/lib/look-boot";
 
 export const metadata: Metadata = {
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
             <Rail />
             <main className="min-w-0 flex-1 px-8 py-6">{children}</main>
           </div>
+          <TutorialLayer />
         </Providers>
       </body>
     </html>

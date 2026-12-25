@@ -44,7 +44,6 @@ def turn_on_mail(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_author_practice_is_ready_to_work_on(client: TestClient) -> None:
     ids = start_practice(client)
     revision = read_revision(client, ids)
-    assert revision["practice"] == {"role": "author", "lang": "ko"}
     assert (revision["document"]["title"], revision["document"]["doc_no"], revision["rev"]) == ("저울 점검 (연습)", NUMBER, "1.0")
     assert [source["author_login"] for source in revision["sources"]] == [LEARNER, LEARNER]
     assert "freeze" in revision["actions"]
@@ -62,7 +61,6 @@ def test_the_author_practice_is_ready_to_work_on(client: TestClient) -> None:
 def test_the_reviewer_practice_can_only_be_commented_on(client: TestClient) -> None:
     ids = start_practice(client, OTHER, role="reviewer", lang="en")
     revision = read_revision(client, ids, OTHER)
-    assert revision["practice"] == {"role": "reviewer", "lang": "en"}
     assert [source["author_name"] for source in revision["sources"]] == ["연습 동료", "연습 동료"]
     assert not get_source(client, ids, OTHER, "en")["can_write"]
     overview = get_overview(client, ids.revision_id, OTHER)
@@ -88,9 +86,8 @@ def test_starting_again_brings_back_the_first_text_under_new_ids(client: TestCli
         select(func.count()).select_from(ReviewRound).where(ReviewRound.revision_id == first.revision_id),
     ) == [1, 0, 0, 0, 0]
 
-    other = start_practice(client, OTHER)  # 다른 사람의 것은 그대로다
-    assert read_revision(client, second)["practice"] is not None
-    assert read_revision(client, other)["practice"] is None  # 남의 연습 문서에는 카드가 서지 않는다
+    start_practice(client, OTHER)
+    assert read_revision(client, second)["id"] == second.revision_id  # 다른 사람이 시작해도 그대로다
 
 
 def test_a_practice_document_is_in_no_list_of_the_company(client: TestClient) -> None:
@@ -164,17 +161,37 @@ def test_the_usage_screen_does_not_see_practice_documents(client: TestClient, sy
 
 
 def freeze_practice(client: TestClient, ids: DocIds) -> None:
-    ko, en = (get_source(client, ids, LEARNER, lang) for lang in ("ko", "en"))
-    assert put_source(client, ids, LEARNER, ko["source"].replace("## 5.4 ", "## "), base=ko["version"]).status_code == 200
-    blocks = []
-    pairs = client.get(f"/api/revisions/{ids.revision_id}/pairs", headers=as_user(LEARNER)).json()["rows"]
-    for row in pairs:
-        if row["en"] and row["en"]["is_draft"]:
-            blocks.append({"block_id": row["block_id"], "hash": row["en"]["hash"], "partner_hash": row["ko"]["hash"]})
-    settled = client.post(f"/api/revisions/{ids.revision_id}/sources/en/drafts", headers=as_user(LEARNER), json={"action": "confirm", "blocks": blocks})
-    assert settled.status_code == 200, settled.text
+    assert client.post("/api/practice/settle", headers=as_user(LEARNER)).status_code == 204
     frozen = client.post(f"/api/revisions/{ids.revision_id}/freeze", headers=as_user(LEARNER))
     assert frozen.status_code == 200, frozen.text
+
+
+def test_settling_clears_what_blocks_the_confirmation_and_keeps_what_was_written(client: TestClient) -> None:
+    ids = start_practice(client)
+    source = get_source(client, ids, LEARNER)["source"]
+    written = source.replace("# 일반 요구사항 {#b-gen1}\n", "# 일반 요구사항 {#b-gen1}\n\n저울의 수평을 확인한다.\n").replace("## 영점 확인", "## 수평 조정\n\n## 영점 확인")
+    assert put_source(client, ids, LEARNER, written, base=1).status_code == 200  # 한국어에만 있는 문단과 조항
+
+    freeze_practice(client, ids)
+
+    ko, en = (get_source(client, ids, LEARNER, lang)["source"] for lang in ("ko", "en"))
+    assert "저울의 수평을 확인한다." in ko and "## 기준을 벗어난 저울" in ko
+    assert "저울의 수평을 확인한다." in en and "## 수평 조정" in en and ".ai-draft" not in en
+    assert client.post("/api/practice/settle", headers=as_user(LEARNER)).status_code == 204  # 확정한 뒤에는 할 일이 없다
+    assert get_source(client, ids, LEARNER)["source"] == ko
+
+
+def test_settling_falls_back_to_the_whole_text_when_there_is_no_fix(client: TestClient) -> None:
+    ids = start_practice(client, lang="en")
+    assert put_source(client, ids, LEARNER, "지운 글\n", base=1, lang="ko").status_code == 200  # 머리까지 지웠다 — 고침이 없는 오류다
+    freeze_practice(client, ids)
+    assert "# 목적" in get_source(client, ids, LEARNER)["source"]
+
+
+def test_there_is_nothing_to_settle_in_the_reviewer_practice(client: TestClient) -> None:
+    start_practice(client, role="reviewer")
+    refused = client.post("/api/practice/settle", headers=as_user(LEARNER))
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (404, "practice_not_found")
 
 
 def test_no_mail_and_no_colleague_is_reached(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

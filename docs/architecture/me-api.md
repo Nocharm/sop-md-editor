@@ -33,6 +33,17 @@ interface Preferences {
   new_doc_dept: string | null;   // 부서 코드
   is_comment_mail_on: boolean;   // 의견과 답글을 모은 메일. 기본 켬
   is_due_mail_on: boolean;       // 검토 기한 메일. 기본 켬
+  is_tutorial_card_on: boolean;  // 첫 화면의 튜토리얼 카드. 기본 켬 — 한 번 시작하거나 닫으면 꺼진다
+  tutorial: TutorialPlace | null;   // 하던 튜토리얼. 없거나 끝냈으면 null
+}
+
+interface TutorialPlace {
+  role: "author" | "reviewer";
+  lang: "ko" | "en";             // 주로 쓰는 언어
+  document_id: number;           // 연습 문서(practice-api.md)
+  revision_id: number;
+  scene: number;                 // 이어 할 장면, 1부터 — 장면이 무엇인지는 화면만 안다
+  is_paused: boolean;            // 그만두었다 — 연습 문서를 열어도 카드가 서지 않는다
 }
 ```
 

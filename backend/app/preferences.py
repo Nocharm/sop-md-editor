@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import clock
 from app.documents.models import Lang
 from app.errors import raise_rule
+from app.ids import MAX_ROW_ID
 from app.models import Department, UserPreference
+from app.practice.content import PracticeRole
 from app.templates.service import get_active_rule_set
 from app.text_input import StoredText
 
@@ -28,6 +30,19 @@ _MAIL_FIELDS: tuple[MailField, ...] = ("is_comment_mail_on", "is_due_mail_on")
 _MAIL_OFF = "mail_off"  # chosen 안의 안쪽 칸 — {메일 칸: [끈 때, 켠 때]}, 아직 꺼져 있으면 켠 때가 null. API에는 내지 않는다
 
 ShortText = Annotated[StoredText, Field(min_length=1, max_length=100)]
+
+
+class TutorialPlace(BaseModel):
+    """하던 튜토리얼 — 어느 연습의 몇째 장면인지와 그 연습 문서. 장면이 무엇인지는 화면(frontend/src/lib/tutorial-scenes.ts)만 안다."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    role: PracticeRole
+    lang: Lang  # 주로 쓰는 언어
+    document_id: Annotated[int, Field(ge=1, le=MAX_ROW_ID)]
+    revision_id: Annotated[int, Field(ge=1, le=MAX_ROW_ID)]
+    scene: Annotated[int, Field(ge=1, le=99)]
+    is_paused: bool  # 그만두었다 — 연습 문서를 열어도 카드가 서지 않는다
 
 
 class Preferences(BaseModel):
@@ -45,6 +60,8 @@ class Preferences(BaseModel):
     new_doc_dept: ShortText | None = None
     is_comment_mail_on: bool = True  # 의견과 답글을 모은 메일
     is_due_mail_on: bool = True  # 검토 기한 메일. 검토 요청 메일은 끌 수 없어 칸이 없다
+    is_tutorial_card_on: bool = True  # 첫 화면의 튜토리얼 카드 — 한 번 시작하거나 닫으면 꺼진다(설계 §15 S36)
+    tutorial: TutorialPlace | None = None  # 하던 튜토리얼 — 없거나 끝냈으면 None
 
 
 @dataclass(frozen=True)

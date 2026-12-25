@@ -13,7 +13,7 @@ installDomHarness();
 
 const DEFAULTS: Preferences = {
   lang: null, accent: "indigo", text_size: "normal", has_line_numbers: true, is_cursor_followed: true,
-  new_doc_kind: null, new_doc_lang: null, new_doc_dept: null, is_comment_mail_on: true, is_due_mail_on: true,
+  new_doc_kind: null, new_doc_lang: null, new_doc_dept: null, is_comment_mail_on: true, is_due_mail_on: true, is_tutorial_card_on: false, tutorial: null,
 };
 const ME: Me = {
   login_id: "qa.member", name: "QA Member", korean_name: "품질담당", department: "QA Team 1", korean_dept: "품질보증1팀", is_sysadmin: false, auth_mode: "dev", preferences: DEFAULTS,

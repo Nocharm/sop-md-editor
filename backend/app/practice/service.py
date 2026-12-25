@@ -7,19 +7,23 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
-from app.dialect import parse_document
+from app.dialect import apply_edits, parse_document
 from app.directory import PRACTICE_PARTNER
-from app.documents.models import Document, Lang, Revision
-from app.documents.service import add_document
+from app.documents.freeze_checks import gather_freeze_issues
+from app.documents.models import Document, Lang, Revision, RevisionSource
+from app.documents.service import add_document, add_snapshot, lock_revision, write_source
 from app.errors import raise_rule
+from app.pairs import build_pair_side
 from app.practice.content import PracticeRole, build_texts, get_round_message, list_seeded_threads
 from app.review import build_anchor, build_review_source
 from app.review.models import ReviewMessage, ReviewRound, ReviewRoundReviewer, ReviewThread
 from app.review.stored_anchors import write_anchor
 from app.templates.models import TemplateRuleSet
+from app.templates.service import load_rules
 
 KIND = "SOP"
 DUE_IN = timedelta(days=7)  # 연습 차수의 검토 기한 — 메일이 가지 않아 화면에 보이는 날짜일 뿐이다
+MAX_FIXES = 60  # 한 번에 얹을 고침 — 연습 글의 문단보다 넉넉하다. 넘으면 온전한 글로 되돌린다
 
 
 async def start_practice(session: AsyncSession, *, login_id: str, role: PracticeRole, lang: Lang) -> Revision:
@@ -31,9 +35,42 @@ async def start_practice(session: AsyncSession, *, login_id: str, role: Practice
         return await _replace(session, login_id=login_id, role=role, lang=lang)
 
 
-def read_role(document: Document) -> PracticeRole:
-    """만든 사람이 곧 작성자다 — 검토자 연습은 연습 동료가 만든 것으로 넣는다."""
-    return "reviewer" if document.created_by == PRACTICE_PARTNER else "author"
+async def settle_practice(session: AsyncSession, *, login_id: str) -> None:
+    """확정을 막는 것을 모두 정리한다 — 건너뛴 장면이 있어도 확정 장면까지 가게. 검사마다의 고침(번호 지우기 · 번역 확인 · 빠진 문단 복사)을 얹어 그 사람이 쓴 글을 남기고,
+    고침이 없는 오류가 있으면 온전한 연습 글로 갈아 끼운다. 바꾸기 전 글은 저장 기록에 남는다. commit까지 한다."""
+    query = select(Revision.id).join(Document, Document.id == Revision.document_id).where(Document.practice_of == login_id, Document.created_by == login_id)
+    revision_id = await session.scalar(query.order_by(Revision.seq.desc()).limit(1))
+    if revision_id is None:
+        raise_rule(404, "practice_not_found")
+    revision = await lock_revision(session, revision_id)
+    if revision.state != "draft":
+        return  # 이미 확정했다 — 정리할 것이 없다
+    sources = {row.lang: row for row in await session.scalars(select(RevisionSource).where(RevisionSource.revision_id == revision_id).with_for_update())}
+    texts = await _fix_blocking(session, revision, {lang: row.source for lang, row in sources.items()}) or build_texts("reviewer", "ko")
+    at = now()
+    for lang, row in sources.items():
+        if texts[lang] == row.source:
+            continue
+        add_snapshot(session, row, reason="restore", actor=login_id, at=at)
+        await write_source(session, revision=revision, source=row, actor=login_id, text=texts[lang], base_version=row.version, at=at, is_other_text=True)
+    await session.commit()
+
+
+async def _fix_blocking(session: AsyncSession, revision: Revision, texts: dict[str, str]) -> dict[str, str] | None:
+    """막는 검사가 없어질 때까지 고침을 하나씩 얹은 두 글 — 고침이 없는 오류가 있으면 None."""
+    steps = (await load_rules(session, revision.rule_set_id)).numbering_steps
+    for _ in range(MAX_FIXES):
+        sides = [build_pair_side(lang, text, steps=steps) for lang, text in sorted(texts.items())]
+        found = await gather_freeze_issues(session, revision, sides)
+        blocking = [(lang, issue) for lang, issues in found.items() for issue in issues if issue.severity == "block"]
+        if not blocking:
+            return texts
+        fixable = next(((lang, issue.fix) for lang, issue in blocking if issue.fix), None)
+        if fixable is None:
+            return None
+        lang, fix = fixable
+        texts = {**texts, lang: apply_edits(parse_document(texts[lang]).source, list(fix))}
+    return None
 
 
 async def _replace(session: AsyncSession, *, login_id: str, role: PracticeRole, lang: Lang) -> Revision:

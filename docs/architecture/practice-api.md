@@ -11,19 +11,16 @@ backend(`app/practice/`)와 화면(튜토리얼)이 함께 보는 계약. 결정
 ```ts
 type PracticeRole = "author" | "reviewer";
 
-// RevisionOut에 더하는 칸 — 부른 사람의 연습 문서일 때만, 남의 것이거나 회사의 문서면 null
-// RevisionOut.practice: Practice | null
-interface Practice {
-  role: PracticeRole;
-  lang: "ko" | "en";             // 주로 쓰는 언어 — 의견과 직접 입력한 번호는 이 언어에, 제안된 번역과 다른 수는 다른 언어에 있다
-}
 ```
+
+어느 연습의 몇째 장면까지 했는지는 `Preferences.tutorial`([`me-api.md`](me-api.md))이 든다.
 
 ## 길
 
 | 길 | 본문 | 답 | 거절 |
 |---|---|---|---|
 | `POST /api/practice` | `{role: PracticeRole, lang: "ko" \| "en"}` | 201 `{document_id: number, revision_id: number}` | 422(맞지 않는 값) |
+| `POST /api/practice/settle` | | 204 — 작성자 연습에서 확정을 막는 것을 모두 정리한다: 검사마다의 고침을 얹고, 고칠 수 없는 것이 있으면 온전한 연습 글로 바꾼다. 두 언어의 원문이 바뀌니 화면은 판을 다시 연다. 이미 확정했으면 그대로 | `practice_not_found` 404(작성자 연습 문서가 없음) |
 
 ## 빠지는 곳
 

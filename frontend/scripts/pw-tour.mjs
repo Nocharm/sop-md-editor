@@ -486,6 +486,7 @@ async function openAs(loginId) {
       window.localStorage.setItem("smde.lang", "ko");
     }, loginId);
     context.setDefaultTimeout(TIMEOUT_MS);
+    await callApi(loginId, "PATCH", "/api/me/preferences", { is_tutorial_card_on: false }); // 첫 화면의 튜토리얼 카드는 처음 온 사람의 것이라 흐름의 그림에는 없다
     people.set(loginId, { context, page: await context.newPage() });
   }
   return people.get(loginId).page;

@@ -54,7 +54,7 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenView }: 
       ) : (
         <ul data-testid="check-list">
           {ordered.map((issue, index) => (
-            <li key={`${index}-${issue.code}-${issue.line}`} className="reveal-row flex flex-wrap items-center gap-2 border-b border-line px-3 py-1 last:border-b-0 hover:bg-hover/60">
+            <li key={`${index}-${issue.code}-${issue.line}`} data-code={issue.code} className="reveal-row flex flex-wrap items-center gap-2 border-b border-line px-3 py-1 last:border-b-0 hover:bg-hover/60">
               <button
                 type="button"
                 data-testid={`check-item-${index}`}

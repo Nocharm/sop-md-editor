@@ -2,9 +2,20 @@
 import type { AccentId } from "./accent";
 import { apiFetch } from "./api";
 import type { DocLang } from "./api-documents";
+import type { PracticeRole } from "./api-practice";
 import type { AuthMode } from "./auth-mode";
 import type { Lang } from "./i18n-messages";
 import type { TextSize } from "./text-size";
+
+/** 하던 튜토리얼 — 장면이 무엇인지는 tutorial-scenes.ts */
+export interface TutorialPlace {
+  role: PracticeRole;
+  lang: DocLang; // 주로 쓰는 언어
+  document_id: number;
+  revision_id: number;
+  scene: number; // 1부터
+  is_paused: boolean; // 그만두었다 — 연습 문서를 열어도 카드가 서지 않는다
+}
 
 export interface Preferences {
   lang: Lang | null; // 화면 언어 — null이면 아직 고르지 않았다
@@ -17,6 +28,8 @@ export interface Preferences {
   new_doc_dept: string | null;
   is_comment_mail_on: boolean;
   is_due_mail_on: boolean;
+  is_tutorial_card_on: boolean; // 첫 화면의 튜토리얼 카드
+  tutorial: TutorialPlace | null;
 }
 
 export type PreferenceChange = Partial<Preferences>;
