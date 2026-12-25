@@ -13,7 +13,7 @@ from sqlalchemy import delete
 
 from app.db import SessionLocal
 from app.models import UserPreference
-from app.preferences import Accent, Preferences, TextSize, update_preferences
+from app.preferences import Accent, Preferences, TextSize, TutorialPlace, update_preferences
 from app.routers.me import MeOut
 from app.settings import settings
 from tests.documents import as_user, run_async
@@ -23,7 +23,9 @@ CONTRACT = (ROOT / "docs" / "architecture" / "me-api.md").read_text(encoding="ut
 DEFAULTS = {
     "lang": None, "accent": "indigo", "text_size": "normal", "has_line_numbers": True, "is_cursor_followed": True,
     "new_doc_kind": None, "new_doc_lang": None, "new_doc_dept": None, "is_comment_mail_on": True, "is_due_mail_on": True,
+    "is_tutorial_card_on": True, "tutorial": None,
 }  # fmt: skip
+PLACE = {"role": "author", "lang": "ko", "document_id": 3, "revision_id": 5, "scene": 4, "is_paused": False}
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +98,10 @@ def test_a_change_touches_only_what_was_sent_and_only_that_person(client: TestCl
         {"new_doc_kind": ""},
         {"new_doc_dept": "X" * 101},
         {"new_doc_dept": "A\x00"},
+        {"tutorial": {**PLACE, "scene": 0}},
+        {"tutorial": {**PLACE, "role": "admin"}},
+        {"tutorial": {**PLACE, "note": "x"}},
+        {"tutorial": {"role": "author"}},
         ["accent"],
     ],
 )
@@ -104,6 +110,12 @@ def test_an_unknown_field_or_a_wrong_value_is_refused(client: TestClient, body: 
 
     assert response.status_code == 422, response.text
     assert read(client) == DEFAULTS
+
+
+def test_the_place_in_the_tutorial_is_kept_whole_and_cleared(client: TestClient) -> None:
+    assert patch(client, is_tutorial_card_on=False, tutorial=PLACE) == {**DEFAULTS, "is_tutorial_card_on": False, "tutorial": PLACE}
+    assert patch(client, tutorial={**PLACE, "scene": 5})["tutorial"]["scene"] == 5
+    assert patch(client, tutorial=None)["tutorial"] is None
 
 
 def test_a_kind_or_a_department_that_does_not_exist_is_refused_and_nothing_is_kept(client: TestClient) -> None:
@@ -153,7 +165,7 @@ def read_contract() -> dict[str, dict[str, str]]:
     return {name: dict(re.findall(r"(\w+): ([^;]+);", body)) for name, body in re.findall(r"interface (\w+) \{(.*?)\n\}", code, re.S)}
 
 
-@pytest.mark.parametrize(("name", "shape"), [("Me", MeOut), ("Preferences", Preferences)])
+@pytest.mark.parametrize(("name", "shape"), [("Me", MeOut), ("Preferences", Preferences), ("TutorialPlace", TutorialPlace)])
 def test_the_answers_have_the_fields_of_the_contract(name: str, shape: type[BaseModel]) -> None:
     assert set(read_contract()[name]) == set(shape.model_fields)
 

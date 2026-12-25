@@ -2481,6 +2481,126 @@ async function step26WordImportRefused() {
   await byId(page, "editor-source").waitFor();
 }
 
+// ---------- the tutorial (phase 7) ----------
+
+async function waitTutorial(page, step, timeout = SAVE_TIMEOUT_MS) {
+  await page.waitForFunction((wanted) => document.querySelector('[data-testid="tutorial-card"]')?.getAttribute("data-step") === wanted, step, { timeout }).catch(async () => {
+    const shown = await page.evaluate(() => document.querySelector('[data-testid="tutorial-card"]')?.getAttribute("data-step") ?? "no card");
+    throw new Error("the tutorial shows " + shown + ", expected " + step + " at " + page.url());
+  });
+}
+
+async function nextTutorial(page, step) {
+  await byId(page, "tutorial-next").click();
+  await waitTutorial(page, step);
+}
+
+// the ten scenes of the author on the real editor: every step moves on by the work itself, and the document stays out of the list
+async function step31TutorialAuthor() {
+  const context = await openUser("qa.lead");
+  const page = await context.newPage();
+  state.page = page;
+  await page.goto(BASE_URL + "/");
+  await byId(page, "tutorial-start-author").click();
+  await waitTutorial(page, "look-source");
+  await nextTutorial(page, "look-preview");
+  await nextTutorial(page, "look-threads");
+  await nextTutorial(page, "look-checks");
+
+  await nextTutorial(page, "write-type");
+  await byId(page, "editor-source").locator(".cm-guide").first().click();
+  await page.keyboard.type("Level the balance first.");
+  await waitTutorial(page, "write-look");
+
+  await nextTutorial(page, "number-insert");
+  await byId(page, "insert-heading").selectOption("2");
+  await waitTutorial(page, "number-name");
+  await page.keyboard.type("Leveling");
+  await waitTutorial(page, "number-look");
+  await waitClauses(page, ["5.2 Leveling", "5.3 Zero check"]);
+
+  await nextTutorial(page, "table-open");
+  await byId(page, "insert-table").click();
+  await waitTutorial(page, "table-fill"); // the card stands inside the window, where it can be pressed
+  assert(await byId(page, "table-grid").locator('[data-testid="tutorial-card"]').isVisible(), "the card is not inside the open window");
+  await byId(page, "table-grid-create").click();
+  await byId(page, "table-grid-cell-0-0").fill("Reading");
+  await byId(page, "table-grid-cell-0-1").fill("Value");
+  await byId(page, "table-grid-apply").click();
+  await waitTutorial(page, "table-width");
+  const border = page.locator('[data-delimiter-line]:last-of-type [role="separator"]').first();
+  await border.scrollIntoViewIfNeeded();
+  const at = await border.boundingBox();
+  await page.mouse.move(at.x + at.width / 2, at.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 70, at.y + 12, { steps: 6 });
+  await page.mouse.up();
+
+  await waitTutorial(page, "link-open");
+  await byId(page, "insert-link").click();
+  await waitTutorial(page, "link-pick");
+  await byId(page, "doc-link-option-b-rdy1").click();
+  await waitTutorial(page, "link-look");
+
+  await nextTutorial(page, "check-open");
+  await byId(page, "check-pill").click();
+  await waitTutorial(page, "check-fix");
+  const typed = byId(page, "check-panel").locator('[data-code="typed_numbers"]');
+  await typed.hover();
+  await typed.locator('[data-testid^="check-fix-"]').click();
+  await waitTutorial(page, "check-look");
+
+  await nextTutorial(page, "langs-switch");
+  await page.keyboard.press("Alt+KeyL");
+  await waitTutorial(page, "langs-number");
+  await byId(page, "editor-source").locator(".cm-line", { hasText: "분석용 저울 5대" }).dblclick({ position: { x: 5, y: 5 } }); // the cursor to the line, then the number by keys
+  await page.keyboard.press("Home");
+  for (let step = 0; step < "품질관리팀의 분석용 저울 ".length; step += 1) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Delete");
+  await page.keyboard.type("4");
+  await waitTutorial(page, "langs-copy");
+  await byId(page, "check-pill").click();
+  const missing = byId(page, "check-panel").locator('[data-code="pair_missing"]');
+  for (let left = await missing.count(); left > 0; left = await missing.count()) {
+    await missing.first().hover();
+    await missing.first().locator('[data-testid^="check-fix-"]').click();
+    await page.waitForFunction((before) => document.querySelectorAll('[data-testid="check-panel"] [data-code="pair_missing"]').length < before, left, { timeout: TIMEOUT_MS });
+  }
+
+  await waitTutorial(page, "drafts-open");
+  await byId(page, "check-open-drafts").click();
+  await waitTutorial(page, "drafts-confirm");
+  while ((await byId(page, "drafts-done").count()) === 0) {
+    await page.waitForTimeout(600); // the screen does not hear an Enter within 0.4 s of the focus
+    await page.keyboard.press("Enter");
+  }
+  await waitTutorial(page, "drafts-look");
+
+  await nextTutorial(page, "threads-open");
+  await byId(page, "editor-side-threads").click();
+  await waitTutorial(page, "threads-accept");
+  await page.locator('[data-kind="suggestion"] [data-testid^="review-action-accept-"]').click();
+  await waitTutorial(page, "threads-reply");
+  const comment = page.locator('[data-kind="comment"][data-state="open"]');
+  await comment.click();
+  await comment.locator('[data-testid^="review-reply-input-"]').fill("Yes, all three.");
+  await comment.locator('[data-testid^="review-action-resolve-"]').click();
+
+  await waitTutorial(page, "confirm-confirm");
+  await byId(page, "revision-action-freeze").click();
+  await byId(page, "freeze-open-threads-confirm").click(); // the follow-up in the other language is still open
+  await waitTutorial(page, "confirm-pdf", 45_000); // the freeze typesets the PDF
+  const [download] = await Promise.all([page.waitForEvent("download"), byId(page, "pdf-download").click()]);
+  assert(/^SOP-PRACTICE_.*_en-ko\.pdf$/.test(download.suggestedFilename()), "the PDF is called " + download.suggestedFilename());
+  await waitTutorial(page, "confirm-publish");
+  await nextTutorial(page, "confirm-end");
+  await shoot(page, "31a-tutorial-end");
+  await byId(page, "tutorial-finish").click();
+  await byId(page, "docs-header").waitFor();
+  assert((await byId(page, "tutorial-start").count()) === 0, "the card came back after the tutorial");
+  const rows = await readApi(context, "qa.lead", "/api/documents");
+  assert(rows.every((row) => row.doc_no !== "SOP-PRACTICE"), "the practice document is in the document list");
+}
 
 const STEPS = [
   [1, "new-document", step1NewDocument],
@@ -2513,6 +2633,7 @@ const STEPS = [
   [28, "ai-confirm", step28AiConfirm],
   [29, "ai-check", step29AiCheck],
   [30, "ai-down", step30AiDown],
+  [31, "tutorial-author", step31TutorialAuthor],
 ];
 
 async function main() {

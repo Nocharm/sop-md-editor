@@ -31,7 +31,6 @@ from app.documents.schemas import (
     EventOut,
     FlowNoteOut,
     NextRevisionIn,
-    PracticeOut,
     PreviousRevisionOut,
     PublishIn,
     RestoreSnapshotIn,
@@ -58,7 +57,6 @@ from app.ids import PathId
 from app.imports.current import find_unchecked_revisions
 from app.imports.summary import load_import_summaries
 from app.media.icons import load_icon_views
-from app.practice.service import read_role
 from app.review.context import ReviewSummary, load_review_summaries
 from app.sysadmin import is_sysadmin
 from app.text_input import StoredText
@@ -355,7 +353,6 @@ async def _load_revision_outs(
             next_rev=lifecycle.suggest_next_rev(view.revision.rev_label) if view.revision.state == "published" and view.revision.seq == latest_seq else None,
             reimport=imports[view.revision.id].reimport,
             equis=build_equis_info(numbers[view.document.id], lookups),
-            practice=PracticeOut(role=read_role(view.document), lang=view.document.created_lang) if view.document.practice_of == login_id else None,
             equis_match=matches[view.revision.id],
         )
         for view in views

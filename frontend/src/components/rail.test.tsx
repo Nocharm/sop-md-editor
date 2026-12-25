@@ -9,7 +9,7 @@ import { clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId
 import { Rail } from "./rail";
 
 const navigation = vi.hoisted(() => ({ pathname: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
+vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname, useRouter: () => ({ push: vi.fn() }) }));
 
 installDomHarness();
 
@@ -51,6 +51,7 @@ describe("Rail", () => {
   it("opens the manual at the section for this screen, in a new tab so the work stays", async () => {
     navigation.pathname = "/documents/3/revisions/5/pairs";
     await mountRail(MEMBER);
+    await clickTestId("rail-help");
     const link = findTestId("rail-manual");
     expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual(["/manual#pairs", "_blank"]);
   });
@@ -59,12 +60,14 @@ describe("Rail", () => {
     const authStore = { get: vi.fn(), set: vi.fn(), remove: vi.fn(), getAllKeys: vi.fn() };
     vi.stubGlobal("smdeDesktop", { version: 1, authStore });
     await mountRail(MEMBER);
+    await clickTestId("rail-help");
     expect(findTestId("rail-manual").getAttribute("target")).toBeNull();
   });
 
   it("marks the manual as the current page and does not open another tab from it", async () => {
     navigation.pathname = "/manual";
     await mountRail(MEMBER);
+    await clickTestId("rail-help");
     const link = findTestId("rail-manual");
     expect([link.getAttribute("aria-current"), link.getAttribute("target")]).toEqual(["page", null]);
   });

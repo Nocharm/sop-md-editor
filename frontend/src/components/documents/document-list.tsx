@@ -7,6 +7,7 @@ import { useState } from "react";
 import { PdfButton } from "@/components/editor/pdf-button";
 import { ImportedChip } from "@/components/imports/imported-chip";
 import { PageHeader } from "@/components/page-header";
+import { StartCards } from "@/components/tutorial/start-cards";
 import { Button, buttonClass } from "@/components/ui/button";
 import { IconLink } from "@/components/ui/icon-button";
 import { Icon } from "@/components/ui/icons";
@@ -198,6 +199,7 @@ export function DocumentList() {
           </>
         }
       />
+      <StartCards />
       <TodoCards />
       {error ? <p data-testid="docs-error" className="text-danger">{describeApiError(error, t)}</p> : null}
       {isLoading ? <p data-testid="docs-loading" className="text-ink-3">{t("common.loading")}</p> : null}

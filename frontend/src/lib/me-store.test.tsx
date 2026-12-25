@@ -15,7 +15,7 @@ installDomHarness();
 
 const DEFAULTS: Preferences = {
   lang: "en", accent: "indigo", text_size: "normal", has_line_numbers: true, is_cursor_followed: true,
-  new_doc_kind: null, new_doc_lang: null, new_doc_dept: null, is_comment_mail_on: true, is_due_mail_on: true,
+  new_doc_kind: null, new_doc_lang: null, new_doc_dept: null, is_comment_mail_on: true, is_due_mail_on: true, is_tutorial_card_on: false, tutorial: null,
 };
 const ME: Me = { login_id: "dev.admin", name: "Dev Admin", korean_name: "", department: "", korean_dept: "", is_sysadmin: true, auth_mode: "dev", preferences: DEFAULTS };
 const SAVE = "PATCH /api/me/preferences";
