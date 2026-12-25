@@ -5,6 +5,7 @@ from collections.abc import Collection, Mapping, Sequence
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.documents.practice import is_practice_revision
 from app.review.mail_jobs import queue_changed_due_mails, queue_review_requests
 from app.review.models import NoticeKind, ReviewMessage, ReviewNotice, ReviewRound, ReviewRoundReviewer, ReviewThread
 from app.settings import settings
@@ -14,8 +15,8 @@ async def record_notice(
     session: AsyncSession, thread: ReviewThread, *, actor: str, kinds: Mapping[str, NoticeKind], message: ReviewMessage | None = None
 ) -> None:
     """한 일에 받는 사람마다 한 줄 — kinds는 받는 사람(로그인 id) → 종류라, 답글과 함께 거절해도 같은 사람에게 두 줄이 되지 않는다. 한 사람 자신은 뺀다.
-    메일이 꺼져 있으면 쌓지 않는다 — 켜는 날 묵은 알림이 한꺼번에 나가지 않게. commit은 부르는 쪽이 한다."""
-    if not settings.is_mail_configured():
+    메일이 꺼져 있으면 쌓지 않는다 — 켜는 날 묵은 알림이 한꺼번에 나가지 않게. 연습 문서의 일도 쌓지 않는다. commit은 부르는 쪽이 한다."""
+    if not settings.is_mail_configured() or await is_practice_revision(session, thread.revision_id):
         return
     session.add_all(
         ReviewNotice(

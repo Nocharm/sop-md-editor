@@ -8,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import as_kst
-from app.directory import load_employees
+from app.directory import PRACTICE_PARTNER, PRACTICE_PARTNER_KOREAN_NAME, PRACTICE_PARTNER_NAME, load_employees
 from app.documents.models import Document, Revision, RevisionSource
+from app.documents.practice import IS_REAL
 from app.documents.schemas import DocumentRefOut
 from app.documents.service import load_revision
 from app.errors import raise_rule
@@ -49,13 +50,13 @@ async def load_round_out(session: AsyncSession, round_id: int, login_id: str) ->
 
 
 async def load_assigned_outs(session: AsyncSession, login_id: str) -> list[AssignedOut]:
-    """나에게 열린 차수(홈 "검토 요청") — 안 끝낸 것 먼저, 마감이 가까운 차례."""
+    """나에게 열린 차수(홈 "검토 요청") — 안 끝낸 것 먼저, 마감이 가까운 차례. 검토자 연습의 차수는 뺀다."""
     query = (
         select(ReviewRoundReviewer.done_at, ReviewRound, Revision, Document)
         .join(ReviewRound, ReviewRound.id == ReviewRoundReviewer.round_id)
         .join(Revision, Revision.id == ReviewRound.revision_id)
         .join(Document, Document.id == Revision.document_id)
-        .where(ReviewRoundReviewer.login_id == login_id, ReviewRound.state == "open")
+        .where(IS_REAL, ReviewRoundReviewer.login_id == login_id, ReviewRound.state == "open")
         .order_by(ReviewRoundReviewer.done_at.is_not(None), ReviewRound.due_on, ReviewRound.id)
     )
     rows = (await session.execute(query)).tuples().all()
@@ -115,10 +116,10 @@ def _list_round_logins(rounds: Iterable[RoundMembers]) -> list[str | None]:
 
 
 async def load_people(session: AsyncSession, login_ids: Iterable[str | None]) -> People:
-    """물은 사람 모두 — 직원 행이 없으면(HR 동기화 전에 들어온 사람) 로그인 id만."""
+    """물은 사람 모두 — 직원 행이 없으면(HR 동기화 전에 들어온 사람) 로그인 id만. 연습 문서의 상대에게는 정해 둔 이름을 준다."""
     wanted = {login_id for login_id in login_ids if login_id}
     employees = await load_employees(session, wanted)
-    return {
+    people = {
         login_id: PersonOut(
             login_id=login_id, name=row.name, korean_name=row.korean_name, department=row.department, korean_dept=row.korean_dept
         )
@@ -126,6 +127,9 @@ async def load_people(session: AsyncSession, login_ids: Iterable[str | None]) ->
         else PersonOut(login_id=login_id)
         for login_id in wanted
     }
+    if PRACTICE_PARTNER in wanted:
+        people[PRACTICE_PARTNER] = PersonOut(login_id=PRACTICE_PARTNER, name=PRACTICE_PARTNER_NAME, korean_name=PRACTICE_PARTNER_KOREAN_NAME)
+    return people
 
 
 def read_time(value: datetime | None) -> datetime | None:

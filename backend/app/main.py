@@ -31,6 +31,7 @@ from app.mail.sender import run_mail_loop
 from app.media import router as media_router
 from app.pairs import router as pairs_router
 from app.pdf import router as pdf_router
+from app.practice import router as practice_router
 from app.review import router as review_router
 from app.review.mail_jobs import run_review_mail_loop
 from app.routers import admin_jobs, admin_overview, auth, directory, me, todos
@@ -107,6 +108,7 @@ app.include_router(review_router.router)
 app.include_router(ai_router.router)
 app.include_router(ai_admin_router.router)
 app.include_router(equis_router.router)
+app.include_router(practice_router.router)
 app.include_router(equis_admin_router.router)
 app.include_router(imports_router.router)
 app.include_router(usage_router.router)

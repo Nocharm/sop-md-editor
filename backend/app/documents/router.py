@@ -31,6 +31,7 @@ from app.documents.schemas import (
     EventOut,
     FlowNoteOut,
     NextRevisionIn,
+    PracticeOut,
     PreviousRevisionOut,
     PublishIn,
     RestoreSnapshotIn,
@@ -57,6 +58,7 @@ from app.ids import PathId
 from app.imports.current import find_unchecked_revisions
 from app.imports.summary import load_import_summaries
 from app.media.icons import load_icon_views
+from app.practice.service import read_role
 from app.review.context import ReviewSummary, load_review_summaries
 from app.sysadmin import is_sysadmin
 from app.text_input import StoredText
@@ -326,8 +328,9 @@ async def _load_revision_outs(
     open_round_ids = {revision_id for revision_id, summary in reviews.items() if summary.is_open}
     imports = await load_import_summaries(session, views, login_id=login_id, latest_seq=latest_seq, open_round_ids=open_round_ids)
     previous = await service.load_previous_revisions(session, [view.revision for view in views])
-    lookups = await load_lookups(session, {view.document.doc_no for view in views})
-    matches = {view.revision.id: build_equis_match(view.document.doc_no, view.revision.rev_label, lookups) for view in views}
+    numbers = {view.document.id: None if view.document.practice_of is not None else view.document.doc_no for view in views}  # 연습 문서의 번호는 EQUIS와 견주지 않는다
+    lookups = await load_lookups(session, numbers.values())
+    matches = {view.revision.id: build_equis_match(numbers[view.document.id], view.revision.rev_label, lookups) for view in views}
     return [
         RevisionOut(
             id=view.revision.id,
@@ -351,7 +354,8 @@ async def _load_revision_outs(
             previous=_build_previous_out(previous.get(view.revision.id)),
             next_rev=lifecycle.suggest_next_rev(view.revision.rev_label) if view.revision.state == "published" and view.revision.seq == latest_seq else None,
             reimport=imports[view.revision.id].reimport,
-            equis=build_equis_info(view.document.doc_no, lookups),
+            equis=build_equis_info(numbers[view.document.id], lookups),
+            practice=PracticeOut(role=read_role(view.document), lang=view.document.created_lang) if view.document.practice_of == login_id else None,
             equis_match=matches[view.revision.id],
         )
         for view in views

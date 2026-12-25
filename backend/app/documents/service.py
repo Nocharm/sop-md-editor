@@ -29,7 +29,7 @@ from app.dialect import (
 )
 from app.dialect.links import follow_own_labels
 from app.dialect.numbers import StepNumbers
-from app.directory import format_person_name, get_active_employee
+from app.directory import format_author_name, get_active_employee
 from app.documents.models import (
     Document,
     EventKind,
@@ -40,6 +40,7 @@ from app.documents.models import (
     SnapshotReason,
     SourceSnapshot,
 )
+from app.documents.practice import IS_REAL, is_practice_revision
 from app.errors import raise_rule
 from app.imports.current import follow_restored_text, lock_imports
 from app.models import Department, Employee
@@ -145,15 +146,17 @@ async def load_new_document_refs(session: AsyncSession, *, kind: str, dept_code:
 
 async def add_document(
     session: AsyncSession, *, actor: str, rule_set: TemplateRuleSet, dept_code: str | None, title: str, created_lang: Lang,
-    sources: Mapping[Lang, str], front_matter: Mapping[str, str], event: EventKind, payload: Mapping[str, Any],
+    sources: Mapping[Lang, str], front_matter: Mapping[str, str], event: EventKind, payload: Mapping[str, Any], practice_of: str | None = None,
 ) -> tuple[Document, Revision]:  # fmt: skip
     """문서 · 판 1 · 언어마다 원문과 첫 기록 · 사건을 넣는다 — 표지까지 단 원문을 받고, 작성자는 모두 만든 사람. front_matter는 created_lang 원문의 머리.
-    이미 있는 문서 번호면 409 doc_no_taken(설계 S20). commit은 부르는 쪽이 한다(들여오기는 그림 · 아이콘까지 한 트랜잭션)."""
+    이미 있는 문서 번호면 409 doc_no_taken(설계 S20). practice_of가 있으면 그 사람의 연습 문서라 번호를 견주지 않는다(모두 같은 번호를 쓴다). commit은 부르는 쪽이 한다(들여오기는 그림 · 아이콘까지 한 트랜잭션)."""
     doc_no = front_matter.get("doc_no", "").strip()
-    if (owner := await find_number_owner(session, doc_no)) is not None:
+    if practice_of is None and (owner := await find_number_owner(session, doc_no)) is not None:
         raise_rule(409, "doc_no_taken", doc_no=doc_no, document_id=owner.id, title=owner.title)
     at = now()
-    document = Document(kind=rule_set.kind, dept_code=dept_code, title=title, created_lang=created_lang, created_by=actor, created_at=at)
+    document = Document(
+        kind=rule_set.kind, dept_code=dept_code, title=title, created_lang=created_lang, created_by=actor, created_at=at, practice_of=practice_of
+    )
     session.add(document)
     await session.flush()
     revision = Revision(document_id=document.id, seq=1, state="draft", rule_set_id=rule_set.id, created_by=actor, created_at=at)
@@ -171,18 +174,19 @@ async def add_document(
 
 async def find_number_owner(session: AsyncSession, doc_no: str, *, except_id: int | None = None) -> Document | None:
     """이 번호를 이미 쓰는 문서(마지막 판 머리의 사본) — 앞뒤 빈칸과 대소문자를 접어 본다. 번호가 겹치는지는 여기 한 곳이 정한다: 만들기 · Word 가져오기 · 새 문서 화면 · 쓰는 중의 검사 · 확정.
-    표에 유일 제약을 두지 않는 것은 번호가 원문 머리에 있어 사람이 언제든 고치기 때문이다 — 저장을 거절해 글을 잃느니 검사가 알리고 확정이 막는다."""
+    표에 유일 제약을 두지 않는 것은 번호가 원문 머리에 있어 사람이 언제든 고치기 때문이다 — 저장을 거절해 글을 잃느니 검사가 알리고 확정이 막는다.
+    연습 문서는 번호의 주인이 되지 않는다."""
     wanted = doc_no.strip().lower()
     if not wanted:
         return None
-    query = select(Document).where(func.lower(func.trim(Document.doc_no)) == wanted).order_by(Document.id).limit(1)
+    query = select(Document).where(IS_REAL, func.lower(func.trim(Document.doc_no)) == wanted).order_by(Document.id).limit(1)
     if except_id is not None:
         query = query.where(Document.id != except_id)
     return (await session.execute(query)).scalar_one_or_none()
 
 
 async def list_documents(session: AsyncSession, *, q: str | None, kind: str | None, document_id: int | None = None) -> list[DocumentRow]:
-    """문서마다 마지막 판 하나 — 그 판 원문을 가장 늦게 고친 차례(내림차순). q는 문서 번호 · 제목에 대소문자 없이 포함, document_id면 그 문서 하나만."""
+    """문서마다 마지막 판 하나 — 그 판 원문을 가장 늦게 고친 차례(내림차순), 연습 문서는 뺀다. q는 문서 번호 · 제목에 대소문자 없이 포함, document_id면 그 문서 하나만."""
     latest = select(Revision.document_id, func.max(Revision.seq).label("seq")).group_by(Revision.document_id).subquery()
     touched = (
         select(RevisionSource.revision_id, func.max(RevisionSource.updated_at).label("updated_at"))
@@ -194,6 +198,7 @@ async def list_documents(session: AsyncSession, *, q: str | None, kind: str | No
         .join(latest, latest.c.document_id == Document.id)
         .join(Revision, and_(Revision.document_id == Document.id, Revision.seq == latest.c.seq))
         .join(touched, touched.c.revision_id == Revision.id)
+        .where(IS_REAL)
         .order_by(touched.c.updated_at.desc(), Document.id.desc())
     )
     needle = (q or "").strip()
@@ -248,12 +253,12 @@ async def load_revision_views(session: AsyncSession, document: Document, revisio
 async def load_source_meta(session: AsyncSession, source: RevisionSource) -> SourceMeta:
     employee = await session.get(Employee, source.author_login)
     return SourceMeta(
-        source.lang, source.version, source.author_login, format_person_name(employee), source.updated_at, source.updated_by
+        source.lang, source.version, source.author_login, format_author_name(source.author_login, employee), source.updated_at, source.updated_by
     )
 
 
 async def load_author_name(session: AsyncSession, login_id: str) -> str:
-    return format_person_name(await session.get(Employee, login_id))
+    return format_author_name(login_id, await session.get(Employee, login_id))
 
 
 @dataclass(frozen=True)
@@ -319,6 +324,8 @@ async def change_author(session: AsyncSession, *, revision_id: int, lang: Lang, 
         raise_rule(409, "revision_not_draft")
     if not can_write_source(revision, row, actor) and not is_sysadmin(actor):
         raise_rule(403, "not_author")
+    if await is_practice_revision(session, revision_id):  # 연습이 다른 사람의 할 일이 되지 않게
+        raise_rule(409, "practice_only")
     if await get_active_employee(session, new_author) is None:
         raise_rule(422, "unknown_employee", login_id=new_author)
     if new_author == row.author_login:
@@ -552,7 +559,7 @@ async def _load_source_metas(session: AsyncSession, revision_ids: Sequence[int])
     )
     metas: dict[int, list[SourceMeta]] = {}
     for revision_id, lang, version, author_login, updated_at, updated_by, employee in await session.execute(query):
-        metas.setdefault(revision_id, []).append(SourceMeta(lang, version, author_login, format_person_name(employee), updated_at, updated_by))
+        metas.setdefault(revision_id, []).append(SourceMeta(lang, version, author_login, format_author_name(author_login, employee), updated_at, updated_by))
     return {revision_id: tuple(found) for revision_id, found in metas.items()}
 
 

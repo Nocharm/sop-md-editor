@@ -18,6 +18,7 @@ from app import clock
 from app.db import SessionLocal
 from app.directory import load_employees
 from app.documents.models import Document, Revision, RevisionSource
+from app.documents.practice import IS_REAL, is_practice_revision
 from app.mail.addresses import build_app_link
 from app.mail.models import DEFAULT_EXPIRY, MailOutbox
 from app.mail.outbox import queue_mail
@@ -103,7 +104,7 @@ async def send_review_due_mails(session: AsyncSession) -> int:
 async def queue_changed_due_mails(session: AsyncSession, review_round: ReviewRound, *, skip: Collection[str]) -> int:
     """열린 차수의 마감이 바뀌었고 새 마감의 알림 때(전날 09:00)가 이미 지났으면, 안 끝낸 검토자에게 같은 dedupe_key로 그 자리에서 쌓는다 —
     아니면 아무도 새 마감을 메일로 듣지 못한다. 때가 아직이면 고리가 때에 보낸다. 방금 부탁받은 사람(skip)은 요청 메일이 새 마감을 말했다. commit은 부르는 쪽."""
-    if review_round.due_on is None or not settings.is_mail_configured():
+    if review_round.due_on is None or not settings.is_mail_configured() or await is_practice_revision(session, review_round.revision_id):
         return 0
     moment = clock.now()
     trigger, end = build_due_window(review_round.due_on)
@@ -259,12 +260,13 @@ def _wants_due_mail(switch: MailSwitch, trigger: datetime) -> bool:
 
 
 async def _list_due_targets(session: AsyncSession, moment: datetime, today: date) -> list[DueTarget]:
-    """알림 때가 됐고 아직 줄이 없는 (차수, 검토자) — 이미 쌓은 줄은 한 번에 걸러 매 바퀴 질의가 늘지 않게."""
+    """알림 때가 됐고 아직 줄이 없는 (차수, 검토자) — 이미 쌓은 줄은 한 번에 걸러 매 바퀴 질의가 늘지 않게. 연습 문서의 차수는 뺀다."""
     rounds = (
         await session.execute(
-            select(ReviewRound.id, ReviewRound.revision_id, ReviewRound.due_on).where(
-                ReviewRound.state == "open", ReviewRound.due_on.in_([today, today + timedelta(days=1)])
-            )
+            select(ReviewRound.id, ReviewRound.revision_id, ReviewRound.due_on)
+            .join(Revision, Revision.id == ReviewRound.revision_id)
+            .join(Document, Document.id == Revision.document_id)
+            .where(IS_REAL, ReviewRound.state == "open", ReviewRound.due_on.in_([today, today + timedelta(days=1)]))
         )
     ).tuples().all()
     targets: list[DueTarget] = []

@@ -16,7 +16,8 @@ from app.clock import now
 from app.dialect import ICON_KEY_PATTERN
 from app.dialect.inline_icons import ICON_RE
 from app.dialect.types import IconView
-from app.documents.models import Revision, RevisionSource
+from app.documents.models import Document, Revision, RevisionSource
+from app.documents.practice import IS_REAL
 from app.errors import raise_rule
 from app.media.images import ICON_TYPES, MAX_ICON_BYTES, ensure_printable_image, sniff_image
 from app.media.models import Icon, IconAlias
@@ -58,7 +59,8 @@ async def count_icon_documents(session: AsyncSession) -> dict[str, int]:
         select(Revision.document_id, RevisionSource.source)
         .join(latest, and_(latest.c.document_id == Revision.document_id, latest.c.seq == Revision.seq))
         .join(RevisionSource, RevisionSource.revision_id == Revision.id)
-        .where(RevisionSource.source.contains(":icon["))
+        .join(Document, Document.id == Revision.document_id)
+        .where(IS_REAL, RevisionSource.source.contains(":icon["))
     )
     users: dict[str, set[int]] = defaultdict(set)
     async for rows in (await session.stream(query)).partitions(SCANNED_AT_ONCE):

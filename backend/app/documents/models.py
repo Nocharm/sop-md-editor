@@ -28,7 +28,10 @@ class Document(Base):
     """문서 하나 — doc_no · title은 마지막 판 원문의 머리(front matter)를 저장 때 다시 읽은 목록용 사본(D3)."""
 
     __tablename__ = "documents"
-    __table_args__ = (CheckConstraint(build_in_check("created_lang", Lang), name="created_lang"),)
+    __table_args__ = (
+        CheckConstraint(build_in_check("created_lang", Lang), name="created_lang"),
+        UniqueConstraint("practice_of"),  # 연습 문서는 사람마다 하나 — null(회사의 문서)은 몇이든 된다
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(20))
@@ -40,6 +43,7 @@ class Document(Base):
     created_lang: Mapped[str] = mapped_column(String(2))
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    practice_of: Mapped[str | None] = mapped_column(String(100), default=None)  # 튜토리얼의 연습 문서면 그 사람의 로그인 id — 회사의 문서를 세는 곳은 documents/practice.py IS_REAL로 뺀다
 
 
 class Revision(Base):

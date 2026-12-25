@@ -18,6 +18,7 @@ from app import clock
 from app.clock import as_kst
 from app.db import SessionLocal
 from app.documents.models import Document, Revision
+from app.documents.practice import IS_REAL
 from app.equis.client import EquisUnavailable, fetch_rows
 from app.equis.models import EquisLookup
 from app.equis.rules import DocFacts, build_facts, dump_facts, load_facts, read_number
@@ -129,13 +130,13 @@ async def stop_lookups() -> None:
 
 
 async def load_document_numbers(session: AsyncSession) -> dict[str, bool]:
-    """문서들이 쓰는 번호 → 그 번호의 문서가 승인을 기다리는 중인가(마지막 판이 frozen). 물을 수 없는 번호는 들지 않는다."""
+    """문서들이 쓰는 번호 → 그 번호의 문서가 승인을 기다리는 중인가(마지막 판이 frozen). 물을 수 없는 번호와 연습 문서는 들지 않는다."""
     latest = select(Revision.document_id, func.max(Revision.seq).label("seq")).group_by(Revision.document_id).subquery()
     query = (
         select(Document.doc_no, Revision.state)
         .join(latest, latest.c.document_id == Document.id)
         .join(Revision, and_(Revision.document_id == Document.id, Revision.seq == latest.c.seq))
-        .where(Document.doc_no.is_not(None))
+        .where(IS_REAL, Document.doc_no.is_not(None))
     )
     numbers: dict[str, bool] = {}
     for doc_no, state in (await session.execute(query)).tuples():
@@ -146,7 +147,7 @@ async def load_document_numbers(session: AsyncSession) -> dict[str, bool]:
 
 async def find_newest_number(session: AsyncSession) -> str | None:
     """번호가 있는 가장 새 문서의 번호 — 관리자가 번호 없이 시험할 때."""
-    doc_nos = await session.scalars(select(Document.doc_no).where(Document.doc_no.is_not(None)).order_by(Document.id.desc()))
+    doc_nos = await session.scalars(select(Document.doc_no).where(IS_REAL, Document.doc_no.is_not(None)).order_by(Document.id.desc()))
     return next((number for doc_no in doc_nos if (number := read_number(doc_no))), None)
 
 

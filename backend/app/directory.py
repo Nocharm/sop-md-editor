@@ -8,6 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Department, Employee
 
+# 연습 문서에서 상대(작성자 연습의 검토자 · 검토자 연습의 작성자)를 맡는 이름 — 직원이 아니다. ":"은 사내 계정과 메일 주소에 쓸 수 없는 글자라 진짜 사람과 겹치지 않고 메일도 가지 않는다
+PRACTICE_PARTNER = "practice:partner"
+PRACTICE_PARTNER_NAME = "Practice colleague"
+PRACTICE_PARTNER_KOREAN_NAME = "연습 동료"
+
 
 async def find_employees(session: AsyncSession, q: str, limit: int, dept_code: str | None = None) -> list[Employee]:
     """재직자 검색 — login_id · name · korean_name에 대소문자 없이 포함(비우면 전체). dept_code가 있으면 그 부서와 아래 부서 사람만."""
@@ -68,10 +73,16 @@ def format_person_name(employee: Employee | None) -> str:
     return employee.korean_name or employee.name
 
 
+def format_author_name(login_id: str, employee: Employee | None) -> str:
+    """로그인 id를 아는 자리의 이름 한 칸 — 연습 문서의 상대는 직원 표에 없어 여기서 이름을 준다."""
+    return PRACTICE_PARTNER_KOREAN_NAME if login_id == PRACTICE_PARTNER else format_person_name(employee)
+
+
 async def load_person_names(session: AsyncSession, login_ids: Iterable[str]) -> dict[str, str]:
     """로그인 id → 이름 — 기록 · 아이콘 · 템플릿처럼 id가 여러 줄에 되풀이되는 목록. 직원 표에 없는 사람(HR 동기화 전 · 시드)은 들지 않는다."""
     wanted = set(login_ids)
     if not wanted:
         return {}
     employees = await session.scalars(select(Employee).where(Employee.login_id.in_(wanted)))
-    return {employee.login_id: name for employee in employees if (name := format_person_name(employee))}
+    names = {employee.login_id: name for employee in employees if (name := format_person_name(employee))}
+    return {**names, PRACTICE_PARTNER: PRACTICE_PARTNER_KOREAN_NAME} if PRACTICE_PARTNER in wanted else names
