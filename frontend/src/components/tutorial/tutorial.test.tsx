@@ -54,7 +54,8 @@ function showEditor() {
 }
 
 beforeEach(() => {
-  Element.prototype.scrollIntoView = () => undefined; // jsdom에는 굴림이 없다
+  Element.prototype.scrollIntoView = () => undefined; // jsdom에는 굴림도 글의 크기도 없다
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   navigation.pathname = "/";
   navigation.push.mockReset();
 });
@@ -106,6 +107,15 @@ describe("HelpMenu", () => {
     expect(kept.tutorial).toEqual(PLACE);
   });
 
+  it("warns that the other practice clears the progress, and starts it on the review screen", async () => {
+    stub({ tutorial: { ...PLACE, scene: 8 } });
+    await renderMenu();
+    expect(findTestId("rail-tutorial-reviewer").title).toBe("Starting this clears the progress of: Author practice");
+    await clickTestId("rail-tutorial-reviewer");
+    expect(navigation.push).toHaveBeenLastCalledWith(`${EDITOR_PATH}/review?lang=en`);
+    expect(kept.tutorial).toEqual({ ...PLACE, role: "reviewer" });
+  });
+
   it("opens the manual of the screen beside the work", async () => {
     stub({});
     await renderMenu();
@@ -150,6 +160,25 @@ describe("TutorialLayer", () => {
     await clickTestId("tutorial-quit");
     await wait();
     expect([hasTestId("tutorial-card"), kept.tutorial?.is_paused]).toEqual([false, true]);
+    view.destroy();
+  });
+
+  it("puts the cursor in place together with the card, so that a quick press lands where the card says", async () => {
+    navigation.pathname = EDITOR_PATH;
+    stub({ tutorial: { ...PLACE, scene: listScenes("author").findIndex(({ id }) => id === "write") + 1 } });
+    const screen = showEditor();
+    const { EditorView } = await import("@codemirror/view");
+    const source = document.createElement("div");
+    source.dataset.testid = "editor-source";
+    screen.append(source);
+    const doc = "# Requirements {#b-gen1}\n\n## Preparation {#b-rdy1}\n\nClean the pan. {#b-rdy3}\n";
+    const view = new EditorView({ doc, parent: source });
+    await renderUi(<TutorialLayer />);
+    await wait();
+    await act(async () => {
+      findTestId("tutorial-skip").click();
+    });
+    expect([findTestId("tutorial-card").dataset.step, view.state.selection.main.head]).toEqual(["number-insert", doc.indexOf(" {#b-rdy3}")]);
     view.destroy();
   });
 

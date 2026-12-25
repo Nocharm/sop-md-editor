@@ -5,17 +5,22 @@ import type { DocLang } from "./api-documents";
 import type { PracticeRole } from "./api-practice";
 import type { IconName } from "@/components/ui/icons";
 
-export type StepScreen = "source" | "drafts";
+export type StepScreen = "source" | "drafts" | "review";
 
 /** 지금 화면에서 읽은 것 */
 export interface ScreenFacts {
   screen: StepScreen | null; // 연습 문서의 다른 화면이면 null
   lang: DocLang | null;
-  source: string | null; // 편집기의 글 — 편집 화면이 아니면 null
+  isReady: boolean; // 그 화면의 글이 떴나
+  source: string; // 편집기의 글 — 편집 화면이 아니면 빈 글
+  cards: number; // 보이는 의견 카드의 수
   isSaved: boolean;
   has: (selector: string) => boolean;
   wasClicked: (selector: string) => boolean; // 이 단계에서 눌렀나
 }
+
+/** 단계를 열 때의 것 — 늘었나, 바뀌었나를 본다 */
+export type StepStart = Pick<ScreenFacts, "source" | "cards">;
 
 export type StepTarget = { css: string } | { block: string } | { caret: true }; // 화면의 요소 · 원문의 그 표지 줄 · 커서가 있는 줄
 
@@ -33,7 +38,7 @@ export interface TutorialStep {
   cursor?: string; // 단계가 열릴 때 커서를 이 표지의 글 끝에 — 넣는 자리가 늘 맞게
   hasSpace?: boolean; // 커서 앞에 빈칸을 하나 — 문장 끝에 넣은 링크가 마침표에 붙지 않게
   show?: string; // 단계가 열릴 때 이 표지를 보이는 곳으로만
-  isDone?: (facts: ScreenFacts, startSource: string) => boolean; // 되면 저절로 넘어간다. 없으면 "다음"
+  isDone?: (facts: ScreenFacts, start: StepStart) => boolean; // 되면 저절로 넘어간다. 없으면 "다음"
   leadsTo?: { screen: StepScreen; isOther: boolean }; // 이 화면에 닿으면 된 것이다
   detour?: { id: string; css: string; lines: readonly StepLine[]; action: "settle" }; // css가 화면에 있는 동안 대신 서는 카드
   isEnd?: boolean; // 마지막 카드
@@ -102,7 +107,7 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
         targets: [css(`${seen("editor-source")} .cm-guide`), { block: "b-gen1" }],
         lines: [{ icon: "edit" }, { icon: "note" }, { icon: "clock" }],
         show: "b-gen1",
-        isDone: ({ source, isSaved }) => isSaved && readChapterText(source ?? "", "b-gen1").length >= MIN_SENTENCE,
+        isDone: ({ source, isSaved }) => isSaved && readChapterText(source, "b-gen1").length >= MIN_SENTENCE,
       },
       { id: "look", screen: "source", targets: [previewClause("b-gen1"), PREVIEW], lines: [{ icon: "check", tone: "ok" }, { icon: "clock" }] },
     ],
@@ -116,14 +121,14 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
         targets: [testId("insert-heading")],
         lines: [{ icon: "plus" }, { icon: "heading" }],
         cursor: "b-rdy3",
-        isDone: ({ source }, start) => countClauses(source ?? "") > countClauses(start),
+        isDone: ({ source }, start) => countClauses(source) > countClauses(start.source),
       },
       {
         id: "name",
         screen: "source",
         targets: [{ caret: true }],
         lines: [{ icon: "edit" }, { icon: "list-numbered" }],
-        isDone: ({ source, isSaved }) => isSaved && isNamed(source ?? ""),
+        isDone: ({ source, isSaved }) => isSaved && isNamed(source),
       },
       { id: "look", screen: "source", targets: [previewClause("b-zer1"), PREVIEW], lines: [{ icon: "check", tone: "ok" }, { icon: "link" }] },
     ],
@@ -137,7 +142,7 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
         screen: "source",
         targets: [testId("table-grid"), testId("insert-table")],
         lines: [{ icon: "edit" }, { icon: "check" }, { icon: "table" }],
-        isDone: ({ source }, start) => count(source ?? "", DELIMITER_RE) > count(start, DELIMITER_RE),
+        isDone: ({ source }, start) => count(source, DELIMITER_RE) > count(start.source, DELIMITER_RE),
       },
       {
         id: "width",
@@ -145,7 +150,7 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
         targets: [css(`${seen("preview-pane")} [data-delimiter-line]:last-of-type`), PREVIEW],
         lines: [{ icon: "eye" }, { icon: "undo" }],
         show: "b-wgt2",
-        isDone: ({ source }, start) => readDelimiters(source ?? "") !== readDelimiters(start),
+        isDone: ({ source }, start) => readDelimiters(source) !== readDelimiters(start.source),
       },
     ],
   },
@@ -158,7 +163,7 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
         screen: "source",
         targets: [testId("doc-link-option-b-rdy1"), testId("insert-link")],
         lines: [{ icon: "search" }],
-        isDone: ({ source }, start) => count(source ?? "", /\]\(#b-rdy1\)/g) > count(start, /\]\(#b-rdy1\)/g),
+        isDone: ({ source }, start) => count(source, /\]\(#b-rdy1\)/g) > count(start.source, /\]\(#b-rdy1\)/g),
       },
       { id: "look", screen: "source", targets: [previewBlock("b-zer2"), PREVIEW], lines: [{ icon: "check", tone: "ok" }, { icon: "arrow-right" }] },
     ],
@@ -172,7 +177,7 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
         screen: "source",
         targets: [css(checkRow("typed_numbers")), PILL],
         lines: [{ icon: "eye" }, { icon: "arrow-right" }],
-        isDone: ({ source }) => !/^## *\d/.test(readBlockLine(source ?? "", "b-out1") ?? ""),
+        isDone: ({ source }) => !/^## *\d/.test(readBlockLine(source, "b-out1") ?? ""),
       },
       { id: "look", screen: "source", targets: [PILL], lines: [{ icon: "check", tone: "ok" }, { icon: "warning", tone: "warn" }] },
     ],
@@ -188,7 +193,7 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
         targets: [{ block: "b-scp2" }],
         lines: [{ icon: "warning", tone: "warn" }, { icon: "compare" }],
         cursor: "b-scp2",
-        isDone: ({ source }) => /(?<!\d)4(?!\d)/.test((readBlockLine(source ?? "", "b-scp2") ?? "").replace(MARKER_RE, "")) && !/5/.test((readBlockLine(source ?? "", "b-scp2") ?? "").replace(MARKER_RE, "")),
+        isDone: ({ source }) => /(?<!\d)4(?!\d)/.test((readBlockLine(source, "b-scp2") ?? "").replace(MARKER_RE, "")) && !/5/.test((readBlockLine(source, "b-scp2") ?? "").replace(MARKER_RE, "")),
       },
       {
         id: "copy",
@@ -234,11 +239,47 @@ const AUTHOR_SCENES: readonly TutorialScene[] = [
   },
 ];
 
-export const TUTORIAL_SCENES: Partial<Record<PracticeRole, readonly TutorialScene[]>> = { author: AUTHOR_SCENES };
-export const TUTORIAL_ROLES = Object.keys(TUTORIAL_SCENES) as PracticeRole[];
+const reviewBlock = (id: string): StepTarget => css(`[data-testid="review-doc"] [data-block-id="${id}"]`);
+const TOOLBAR = seen("review-toolbar");
+const COMPOSER = testId("review-compose");
+
+const REVIEWER_SCENES: readonly TutorialScene[] = [
+  {
+    id: "comment",
+    steps: [
+      { id: "pick", screen: "review", targets: [reviewBlock("b-wgt2")], lines: [{ icon: "lock" }, { icon: "eye" }], isDone: ({ has }) => has(TOOLBAR) },
+      { id: "write", screen: "review", targets: [COMPOSER, css(TOOLBAR), reviewBlock("b-wgt2")], lines: [{ icon: "chat" }, { icon: "clock" }], isDone: ({ cards }, start) => cards > start.cards },
+    ],
+  },
+  {
+    id: "suggest",
+    steps: [
+      { id: "pick", screen: "review", targets: [reviewBlock("b-rdy3")], lines: [{ icon: "edit" }], isDone: ({ has }) => has(TOOLBAR) },
+      {
+        id: "write",
+        screen: "review",
+        targets: [COMPOSER, css(TOOLBAR), reviewBlock("b-rdy3")],
+        lines: [{ icon: "edit" }, { icon: "chat" }, { icon: "check", tone: "ok" }],
+        isDone: ({ has, cards }, start) => cards > start.cards && has(openCard("suggestion")),
+      },
+    ],
+  },
+  {
+    id: "finish",
+    steps: [
+      { id: "pick", screen: "review", targets: [reviewBlock("b-out2")], lines: [{ icon: "flowchart" }], isDone: ({ has }) => has(TOOLBAR) },
+      { id: "write", screen: "review", targets: [COMPOSER, css(TOOLBAR), reviewBlock("b-out2")], lines: [{ icon: "chat" }], isDone: ({ cards }, start) => cards > start.cards },
+      { id: "done", screen: "review", targets: [testId("review-done")], lines: [{ icon: "people" }, { icon: "undo" }], isDone: ({ has }) => has(seen("review-undo-done")) },
+      { id: "end", screen: "review", targets: [], lines: [{ icon: "mail" }, { icon: "help" }], isEnd: true },
+    ],
+  },
+];
+
+const TUTORIAL_SCENES: Record<PracticeRole, readonly TutorialScene[]> = { author: AUTHOR_SCENES, reviewer: REVIEWER_SCENES };
+export const TUTORIAL_ROLES: readonly PracticeRole[] = ["author", "reviewer"];
 
 export function listScenes(role: PracticeRole): readonly TutorialScene[] {
-  return TUTORIAL_SCENES[role] ?? [];
+  return TUTORIAL_SCENES[role];
 }
 
 type PracticeDocument = Pick<TutorialPlace, "document_id" | "revision_id">;
@@ -250,13 +291,15 @@ export function getStepLang(step: TutorialStep, lang: DocLang): DocLang {
 /** 이 단계를 하는 화면의 주소 */
 export function buildStepHref(step: TutorialStep, place: PracticeDocument & Pick<TutorialPlace, "lang">): string {
   const base = `/documents/${place.document_id}/revisions/${place.revision_id}`;
-  return step.screen === "drafts" ? `${base}/drafts` : `${base}?lang=${getStepLang(step, place.lang)}`;
+  if (step.screen === "drafts") return `${base}/drafts`;
+  return `${base}${step.screen === "review" ? "/review" : ""}?lang=${getStepLang(step, place.lang)}`;
 }
 
 /** 주소가 연습 문서의 어느 화면인가 */
 export function readStepScreen(pathname: string, place: PracticeDocument): StepScreen | null {
   const base = `/documents/${place.document_id}/revisions/${place.revision_id}`;
-  return pathname === base ? "source" : pathname === `${base}/drafts` ? "drafts" : null;
+  if (pathname === base) return "source";
+  return (["drafts", "review"] as const).find((screen) => pathname === `${base}/${screen}`) ?? null;
 }
 
 export function isInPractice(pathname: string, place: PracticeDocument): boolean {

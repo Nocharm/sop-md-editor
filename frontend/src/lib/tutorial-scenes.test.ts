@@ -29,8 +29,10 @@ function findStep(role: "author" | "reviewer", scene: string, id: string): Tutor
 
 function makeFacts(changes: Partial<ScreenFacts> & { shown?: string[] } = {}): ScreenFacts {
   const { shown = [], ...rest } = changes;
-  return { screen: "source", lang: "ko", source: "", isSaved: true, has: (selector) => shown.includes(selector), wasClicked: () => false, ...rest };
+  return { screen: "source", lang: "ko", isReady: true, source: "", cards: 0, isSaved: true, has: (selector) => shown.includes(selector), wasClicked: () => false, ...rest };
 }
+
+const startAt = (source: string, cards = 0) => ({ source, cards });
 
 describe("tutorial scenes", () => {
   it("have the text of every card in both languages, and no text without a card", () => {
@@ -71,7 +73,9 @@ describe("tutorial scenes", () => {
       ["author.number.insert.do", "insert.heading"], ["author.check.open.do", "check-panel.title"], ["author.check.fix.do", "check-panel.fix"], ["author.langs.copy.do", "check-panel.copy"],
       ["author.threads.open.do", "review.panel"], ["author.threads.accept.do", "review.action.accept"], ["author.threads.reply.do", "review.action.resolve"],
       ["author.confirm.confirm.do", "revision.action.freeze"], ["author.look.source.do", "editor.source"], ["author.look.preview.do", "editor.preview"],
-    ]; // fmt: skip
+      ["reviewer.comment.write.do", "review.comment"], ["reviewer.comment.write.do", "review.compose.submit"], ["reviewer.suggest.write.do", "review.suggest"], ["reviewer.suggest.write.3", "review.action.accept"],
+      ["reviewer.finish.done.do", "review.done"], ["reviewer.finish.end.1", "home.todos"],
+    ];
     for (const lang of LANGS) for (const [card, label] of named) expect(MESSAGES[lang][`tutorial.${card}`].toLowerCase(), `${lang}:${card}`).toContain(MESSAGES[lang][label].toLowerCase());
   });
 
@@ -80,15 +84,15 @@ describe("tutorial scenes", () => {
     const empty = TEXTS.ko.replace(/저울 사용 교육[^\n]*\n\n/, "");
     const write = (text: string) => empty.replace("# 절차 {#b-pro1}", `${text}\n\n# 절차 {#b-pro1}`);
     expect(readChapterText(empty, "b-gen1")).toBe("");
-    expect([empty, write("저울"), write("저울의 수평을 확인한다. {#b-ab12}")].map((source) => isDone?.(makeFacts({ source }), empty))).toEqual([false, false, true]);
-    expect(isDone?.(makeFacts({ source: write("저울의 수평을 확인한다."), isSaved: false }), empty)).toBe(false);
+    expect([empty, write("저울"), write("저울의 수평을 확인한다. {#b-ab12}")].map((source) => isDone?.(makeFacts({ source }), startAt(empty)))).toEqual([false, false, true]);
+    expect(isDone?.(makeFacts({ source: write("저울의 수평을 확인한다."), isSaved: false }), startAt(empty))).toBe(false);
   });
 
   it("move on when the new clause is there and has a name", () => {
     const added = TEXTS.ko.replace("## 영점 확인", "## \n\n## 영점 확인");
-    expect(findStep("author", "number", "insert").isDone?.(makeFacts({ source: added }), TEXTS.ko)).toBe(true);
+    expect(findStep("author", "number", "insert").isDone?.(makeFacts({ source: added }), startAt(TEXTS.ko))).toBe(true);
     const { isDone } = findStep("author", "number", "name");
-    expect([added, added.replace("## \n", "## 수평 조정 {#b-zz99}\n")].map((source) => isDone?.(makeFacts({ source }), added))).toEqual([false, true]);
+    expect([added, added.replace("## \n", "## 수평 조정 {#b-zz99}\n")].map((source) => isDone?.(makeFacts({ source }), startAt(added)))).toEqual([false, true]);
   });
 
   it("move on when the table, its width, the link, the typed number and the other number have changed", () => {
@@ -103,14 +107,23 @@ describe("tutorial scenes", () => {
     ];
     for (const [scene, id, before, after] of cases) {
       const { isDone } = findStep("author", scene, id);
-      expect([before, after].map((source) => isDone?.(makeFacts({ source }), before)), `${scene}.${id}`).toEqual([false, true]);
+      expect([before, after].map((source) => isDone?.(makeFacts({ source }), startAt(before))), `${scene}.${id}`).toEqual([false, true]);
     }
   });
 
+  it("move on when the comment is posted, and only for a suggestion when that is the task", () => {
+    const comment = findStep("reviewer", "comment", "write");
+    expect([1, 2].map((cards) => comment.isDone?.(makeFacts({ screen: "review", cards }), startAt("", 1)))).toEqual([false, true]);
+    const suggest = findStep("reviewer", "suggest", "write");
+    const suggestion = '[data-thread-id][data-kind="suggestion"][data-state="open"]';
+    expect([[], [suggestion]].map((shown) => suggest.isDone?.(makeFacts({ screen: "review", cards: 2, shown }), startAt("", 1)))).toEqual([false, true]);
+  });
+
   it("know the screens of the practice document and their addresses", () => {
-    expect(["/documents/3/revisions/5", "/documents/3/revisions/5/drafts", "/documents/3/revisions/5/pairs", "/documents/3"].map((path) => readStepScreen(path, PLACE))).toEqual(["source", "drafts", null, null]);
+    expect(["/documents/3/revisions/5", "/documents/3/revisions/5/drafts", "/documents/3/revisions/5/review", "/documents/3/revisions/5/pairs", "/documents/3"].map((path) => readStepScreen(path, PLACE))).toEqual(["source", "drafts", "review", null, null]);
     expect(["/documents/3", "/documents/3/revisions/5/pairs", "/documents/31", "/"].map((path) => isInPractice(path, PLACE))).toEqual([true, true, false, false]);
     expect(buildStepHref(findStep("author", "langs", "number"), PLACE)).toBe("/documents/3/revisions/5?lang=en");
     expect(buildStepHref(findStep("author", "drafts", "confirm"), PLACE)).toBe("/documents/3/revisions/5/drafts");
+    expect(buildStepHref(findStep("reviewer", "comment", "pick"), PLACE)).toBe("/documents/3/revisions/5/review?lang=ko");
   });
 });
