@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.directory import load_employees
+from app.documents.practice import is_practice_revision
 from app.documents.service import lock_revision, record_event
 from app.errors import raise_rule
 from app.review.access import RoundAction, RoundMembers
@@ -176,7 +177,9 @@ def _check_ready(reviewers: Sequence[str], due_on: date | None, *, previous_due_
 
 
 async def _check_reviewers(session: AsyncSession, context: ReviewContext, login_ids: Sequence[str]) -> None:
-    """재직자이고 이 판의 작성자가 아니다."""
+    """재직자이고 이 판의 작성자가 아니다. 연습 문서에는 아무도 더할 수 없다 — 연습이 동료의 할 일과 메일이 되지 않게."""
+    if login_ids and await is_practice_revision(session, context.revision.id):
+        raise_rule(409, "practice_only")
     employees = await load_employees(session, login_ids)
     for login_id in login_ids:
         employee = employees.get(login_id)

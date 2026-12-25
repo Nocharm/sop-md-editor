@@ -16,6 +16,7 @@ from app import clock
 from app.clock import KST, as_kst
 from app.directory import select_department_people
 from app.documents.models import Document, Revision, RevisionSource, SourceSnapshot
+from app.documents.practice import IS_REAL
 from app.models import Department, Employee
 from app.review.views import load_people
 from app.usage.features import SHOWN_FEATURES, Feature
@@ -125,8 +126,10 @@ async def _load_pdf_days(session: AsyncSession, period: Period, people: People |
 async def _load_event_days(
     session: AsyncSession, at: InstrumentedAttribute[Any], by: InstrumentedAttribute[Any], period: Period, people: People | None
 ) -> Counter[date]:
-    """문서 표에 남은 일(만든 때 · 확정한 때)을 KST 날마다 — 누가 했는지로 거른다."""
-    query = select(at).where(at >= _get_midnight(period.before_start))
+    """문서 표에 남은 일(만든 때 · 확정한 때)을 KST 날마다 — 누가 했는지로 거르고 연습 문서는 뺀다."""
+    query = select(at).where(IS_REAL, at >= _get_midnight(period.before_start))
+    if at.class_ is Revision:
+        query = query.join(Document, Document.id == Revision.document_id)
     return Counter(as_kst(moment).date() for moment in await session.scalars(_keep_people(query, by, people)))
 
 
@@ -185,7 +188,8 @@ async def _count_written_documents(session: AsyncSession, period: Period) -> dic
         select(SourceSnapshot.saved_by, func.count(Revision.document_id.distinct()))
         .join(RevisionSource, RevisionSource.id == SourceSnapshot.source_id)
         .join(Revision, Revision.id == RevisionSource.revision_id)
-        .where(SourceSnapshot.reason == "autosave", SourceSnapshot.saved_at >= _get_midnight(period.start))
+        .join(Document, Document.id == Revision.document_id)
+        .where(IS_REAL, SourceSnapshot.reason == "autosave", SourceSnapshot.saved_at >= _get_midnight(period.start))
         .group_by(SourceSnapshot.saved_by)
     )
     return dict((await session.execute(query)).tuples().all())
@@ -207,7 +211,7 @@ def _get_midnight(day: date) -> datetime:
 
 
 async def _build_tiles(session: AsyncSession, period: Period, people: People | None, person_days: PersonDays, since: date | None) -> TilesOut:
-    first_document = await session.scalar(select(func.min(Document.created_at)))
+    first_document = await session.scalar(select(func.min(Document.created_at)).where(IS_REAL))
     first_day = None if first_document is None else as_kst(first_document).date()  # 문서와 확정은 사용량을 세기 전부터 표에 남아 있다
     created = await _load_event_days(session, Document.created_at, Document.created_by, period, people)
     confirmed = await _load_event_days(session, Revision.frozen_at, Revision.frozen_by, period, people)

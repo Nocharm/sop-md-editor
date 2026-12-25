@@ -139,6 +139,13 @@ class NextRevisionIn(BaseModel):
     rev: Annotated[StoredText, Field(max_length=50)] | None = None  # 비우면 서버의 제안(RevisionOut.next_rev)으로
 
 
+class PracticeOut(BaseModel):
+    """부른 사람의 연습 문서 — 어느 연습이고 주로 쓰는 언어가 무엇인지(docs/architecture/practice-api.md)."""
+
+    role: Literal["author", "reviewer"]
+    lang: Lang
+
+
 class RevisionOut(BaseModel):
     id: int
     document: DocumentRefOut
@@ -160,6 +167,7 @@ class RevisionOut(BaseModel):
     next_rev: str | None  # 다음 판을 열 수 있을 때만, 서버가 제안하는 번호(제안할 수 없으면 빈 글)
     reimport: ReimportMode | None  # 서버 판정 — 이 사람이 지금 Word를 다시 들여올 수 있으면 무엇이 되나. 앱에서 고쳐 발행한 판에도 있다(imported는 None)
     equis: EquisInfoOut | None  # 그 문서의 것 — 판마다 같다
+    practice: PracticeOut | None  # 이 사람의 연습 문서일 때만 — 튜토리얼의 카드가 이것을 보고 선다
     equis_match: EquisMatchOut | None  # 서버 판정(app/equis/rules.py match_rev) — 이 판의 Rev.가 EQUIS의 현행 버전이거나 그리로 가는 중이면
 
 

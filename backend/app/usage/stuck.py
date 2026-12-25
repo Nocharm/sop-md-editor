@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import KST, as_kst
 from app.directory import select_department_tree
 from app.documents.models import Document, Revision, RevisionEvent, RevisionSource
+from app.documents.practice import IS_REAL
 from app.documents.schemas import DocumentRefOut
 from app.review.models import ReviewMessage, ReviewThread
 from app.usage.schemas import StuckDocumentOut, StuckOut
@@ -33,7 +34,7 @@ async def find_stuck_documents(session: AsyncSession, *, today: date, dept_code:
         .join(latest, latest.c.document_id == Document.id)
         .join(Revision, and_(Revision.document_id == Document.id, Revision.seq == latest.c.seq))
         .join(touched, touched.c.revision_id == Revision.id)
-        .where(Revision.state == "draft", touched.c.at < untouched_from)
+        .where(IS_REAL, Revision.state == "draft", touched.c.at < untouched_from)
         .order_by(touched.c.at, Document.id)
     )
     if dept_code is not None:

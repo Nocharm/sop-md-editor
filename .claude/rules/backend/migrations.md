@@ -32,3 +32,4 @@ paths:
 - `0019` 원본의 출력물 PDF(`word_imports.print_data` · `print_name` · `print_size` — 내리면 **올린 PDF를 잃는다**, 원래 Word는 남는다).
 - `0020` 사용량(`usage_days` — 내리면 **센 수를 모두 잃는다**, 지난 날을 다시 셀 길은 없다).
 - `0021` 사람마다의 설정(`user_preferences` — 내리면 모두 기본값으로 돌아가, **메일을 꺼 둔 사람에게 다시 메일이 간다**). 설정의 칸은 JSON 하나라 칸을 더하는 데는 리비전이 없다(`app/preferences.py`).
+- `0022` 연습 문서(`documents.practice_of` — 사람마다 하나인 유일 제약. 내리면 **연습 문서를 문서째 지운다** — 칸만 빼면 옛 앱의 목록에 회사의 문서로 나타난다).

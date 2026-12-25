@@ -13,6 +13,7 @@ from app.auth import get_current_user
 from app.clock import as_kst
 from app.db import get_session
 from app.documents.models import Document, Lang, Revision, RevisionSource
+from app.documents.practice import IS_REAL
 from app.documents.schemas import DocumentRefOut, PersonOut
 from app.documents.steps import find_current_step
 from app.equis.service import load_lookups
@@ -60,14 +61,14 @@ async def _list_reviews(session: AsyncSession, login_id: str) -> list[TodoOut]:
 
 
 async def _list_mine(session: AsyncSession, login_id: str) -> list[TodoOut]:
-    """내가 작성자인 글이 든 마지막 판들 — 초안이면 의견과 대조, 확정이면 EQUIS."""
+    """내가 작성자인 글이 든 마지막 판들 — 초안이면 의견과 대조, 확정이면 EQUIS. 연습 문서는 할 일이 아니다."""
     latest = select(Revision.document_id, func.max(Revision.seq).label("seq")).group_by(Revision.document_id).subquery()
     query = (
         select(Document, Revision, RevisionSource.lang)
         .join(latest, latest.c.document_id == Document.id)
         .join(Revision, and_(Revision.document_id == Document.id, Revision.seq == latest.c.seq))
         .join(RevisionSource, RevisionSource.revision_id == Revision.id)
-        .where(RevisionSource.author_login == login_id, Revision.state.in_(("draft", "frozen")))
+        .where(IS_REAL, RevisionSource.author_login == login_id, Revision.state.in_(("draft", "frozen")))
         .order_by(Revision.id)
     )
     mine: dict[int, tuple[Document, Revision]] = {}

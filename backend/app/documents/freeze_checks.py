@@ -76,5 +76,7 @@ async def _load_previous_revision(session: AsyncSession, revision: Revision) -> 
 
 
 async def _load_taken_doc_nos(session: AsyncSession, document: Document, doc_nos: AbstractSet[str]) -> set[str]:
-    """이 원문들이 쓰는 번호 가운데 다른 문서의 것."""
+    """이 원문들이 쓰는 번호 가운데 다른 문서의 것 — 연습 문서는 회사의 번호와 견주지 않는다."""
+    if document.practice_of is not None:
+        return set()
     return {doc_no for doc_no in doc_nos if await find_number_owner(session, doc_no, except_id=document.id) is not None}

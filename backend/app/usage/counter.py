@@ -1,4 +1,4 @@
-"""사용 세기 — 성공한 요청을 메모리에 모아 1분마다 usage_days에 더한다. 답이 나간 뒤에 세므로 요청은 기다리지 않고, 세기가 실패해도 답은 그대로다.
+"""사용 세기 — 성공한 요청을 메모리에 모아 1분마다 usage_days에 더한다. 답이 나간 뒤에 세므로 요청은 기다리지 않고, 세기가 실패해도 답은 그대로다. 연습 문서에 한 일은 세지 않는다.
 
 프로세스 안의 기억이다(backend는 워커 하나). 갑자기 죽으면 마지막 1분을 잃고, 다시 뜬 뒤 이어 쓰던 사람은 한 번 더 센다 — 얼마나 쓰는지를 보는 수라 그만큼은 괜찮다.
 """
@@ -15,6 +15,7 @@ from app import clock
 from app.db import SessionLocal, engine
 from app.usage.features import FEATURE_BY_ROUTE, Feature
 from app.usage.models import UsageDay
+from app.usage.practice import is_about_practice
 
 logger = logging.getLogger(__name__)
 
@@ -85,14 +86,15 @@ class UsageMiddleware:
 
         await self.app(scope, receive, watch_status)
         if 200 <= status < 300:
-            count_request(scope)
+            await count_request(scope)
 
 
-def count_request(scope: Scope) -> None:
+async def count_request(scope: Scope) -> None:
     feature = FEATURE_BY_ROUTE.get((scope["method"], getattr(scope.get("route"), "path", "")))
     login_id = scope.get("state", {}).get("login_id")
-    if feature is not None and login_id and len(login_id) <= MAX_LOGIN_CHARS:
-        counter.add(login_id, feature, clock.now())
+    if feature is None or not login_id or len(login_id) > MAX_LOGIN_CHARS or await is_about_practice(scope.get("path_params", {})):
+        return
+    counter.add(login_id, feature, clock.now())
 
 
 def build_upsert(dialect: str) -> postgresql.Insert | sqlite.Insert:

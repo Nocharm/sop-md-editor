@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import as_kst
 from app.db import get_session
 from app.documents.models import Document
+from app.documents.practice import IS_REAL
 from app.documents.schemas import PersonOut
 from app.errors import raise_rule
 from app.ids import PathId
@@ -110,7 +111,7 @@ async def _load_row_outs(session: AsyncSession, rows: Sequence[MailOutbox]) -> l
     people = await load_people(session, (row.to_login for row in rows))
     numbers = {row.id: read_label_number(read_subject_label(row.subject)) for row in rows}
     wanted = {number for number in numbers.values() if number is not None}
-    found = await session.execute(select(Document.id, Document.doc_no, Document.title).where(Document.doc_no.in_(wanted)))
+    found = await session.execute(select(Document.id, Document.doc_no, Document.title).where(IS_REAL, Document.doc_no.in_(wanted)))
     documents = {doc_no: MailDocumentOut(id=doc_id, doc_no=doc_no, title=title) for doc_id, doc_no, title in found.tuples() if doc_no is not None}
     return [_as_row_out(row, people[row.to_login], documents.get(numbers[row.id] or "")) for row in rows]
 
