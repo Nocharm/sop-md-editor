@@ -4,6 +4,8 @@
 
 > 서버 명령은 bash(리눅스) 기준이다. 실서버 IP · 사내 호스트명 · 계정은 이 문서에 쓰지 않는다 — `<server-ip>` · `<keycloak-host>` · `<계정>`을 실제 값으로 바꿔 읽는다. 실값과 시크릿은 서버의 `.env`에만 둔다.
 
+> 차례대로 따라 할 명령은 [`first-deploy.html`](first-deploy.html)(브라우저로 연다)에 있고, 이 문서는 칸과 기능마다의 자세한 설명이다. env를 더하거나 바꾸면 두 곳을 함께 고친다.
+
 | 순서 | 할 일 | 절 |
 |---|---|---|
 | ① | 서버 전제 — Docker · Compose, 베이스 이미지 4개, 빈 포트 | A1 |
@@ -101,7 +103,7 @@ realm `ai-portal`(다른 사내 앱과 공유)에 이 앱 전용 **public 클라
 
 ## A4. GitLab 러너와 CI/CD 변수
 
-러너 두 개를 서버에서 등록한다(sop-archivist 러너와 같은 방식 — 그 절차는 sop-archivist `docs/deploy/gitlab-runner.md`):
+러너 두 개를 서버에서 등록한다(sop-archivist 러너와 같은 방식 — 명령은 [`first-deploy.html`](first-deploy.html) 5번). 러너는 서버에 있는 이미지만 쓰므로 `docker:27-cli`와 러너 버전에 맞는 `gitlab-runner-helper`도 A1의 넷과 함께 있어야 한다:
 
 - 태그 `sop-md-editor-test` — 시험 작업용(docker executor, 소켓 없음).
 - 태그 `sop-md-editor-deploy` — 배포 작업용. **Protected** 러너, 호스트 Docker 소켓과 **배포 폴더를 호스트와 같은 경로로** 마운트(`<경로>:<경로>`). 이 폴더 마운트가 틀리면 nginx 설정이 마운트되지 않아 proxy가 뜨지 않는다.
