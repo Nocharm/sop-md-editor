@@ -1,0 +1,188 @@
+<!doctype html>
+<!-- 첫 배포 절차 한 장: 서버 준비부터 GitLab CI/CD와 확인까지. 칸마다의 자세한 설명은 setup-once.md가 기준이다. 실제 주소 · 계정 · 시크릿을 이 파일에 쓰지 않는다. -->
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SOP 편집기 첫 배포</title><style>
+:root{--bg:#fafafa;--panel:#fff;--ink:#18181b;--sub:#5b5b64;--line:#e4e4e7;--code:#f4f4f5;--accent:#1d4ed8;--warn:#fff7e6;--warnline:#d98a00}
+@media (prefers-color-scheme:dark){:root{--bg:#111113;--panel:#18181b;--ink:#ededf0;--sub:#a5a5b0;--line:#2e2e33;--code:#222226;--accent:#8db4ff;--warn:#2a2212;--warnline:#d99a2b}}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Pretendard,-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Segoe UI",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:860px;margin:0 auto;padding:40px 20px 96px}
+h1{font-size:28px;line-height:1.3;margin:0 0 8px}h2{font-size:21px;line-height:1.4;margin:0}h3{font-size:16px;margin:24px 0 8px}
+p{margin:12px 0}.lead{color:var(--sub);margin:0 0 24px}a{color:var(--accent)}
+.flow{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:0 0 24px}.flow li{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;font-size:14px}.flow small{display:block;color:var(--sub)}
+.fill{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 20px;margin:0 0 24px}.fill h2,.toc h2{font-size:17px}
+.fill p{font-size:14px;color:var(--sub);margin:4px 0 12px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+label.f{font-size:13px;color:var(--sub)}label.f input{display:block;width:100%;margin-top:4px;padding:8px 10px;font:14px ui-monospace,Menlo,Consolas,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.toc ol{padding-left:22px;margin:8px 0 32px}.toc li{padding:2px 0}
+section{border-top:1px solid var(--line);padding:32px 0 16px}
+.head{display:flex;gap:12px;align-items:flex-start}.head input{width:20px;height:20px;margin:5px 0 0;flex:none;accent-color:var(--accent)}.where{color:var(--sub);font-size:14px}
+figure{margin:12px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--code)}
+figcaption{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;color:var(--sub);padding:6px 8px 6px 14px;border-bottom:1px solid var(--line)}
+button.copy{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:3px 10px;cursor:pointer;flex:none}
+pre{margin:0;padding:12px 14px;overflow-x:auto}code{font-family:ui-monospace,Menlo,Consolas,"D2Coding",monospace;font-size:.875em}pre code{font-size:13px;line-height:1.65;white-space:pre;overflow-wrap:normal}
+:not(pre)>code{background:var(--code);border-radius:4px;padding:1px 5px}
+.note{background:var(--warn);border-left:3px solid var(--warnline);padding:10px 14px}
+.scroll{overflow-x:auto;margin:12px 0}table{width:100%;border-collapse:collapse;font-size:14.5px}th,td{text-align:left;vertical-align:top;padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}th{color:var(--sub);font-weight:600;font-size:13px}td:first-child{min-width:130px}
+.env td:first-child{width:270px}li{margin:4px 0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:600px){main{padding-top:24px}h1{font-size:24px}.env td:first-child{width:150px}}
+@media print{.fill,button.copy{display:none}pre code{white-space:pre-wrap}}
+</style></head><body><main>
+<h1>SOP 편집기 첫 배포</h1>
+<p class="lead">사내 서버에 처음 올릴 때 한 번 하는 일입니다. 위에서부터 차례로 하면 됩니다.</p>
+<ol class="flow"><li>GitHub<small>개발 원본</small></li><li>사내 PC<small>받아서 GitLab에 푸시</small></li><li>GitLab<small>시험 자동, 배포 ▶</small></li><li>서버 러너<small>ci/deploy.sh</small></li><li>앱<small>docker compose</small></li></ol>
+<div class="fill"><h2>내 환경 값 채우기</h2><p>채우면 아래 명령이 모두 그 값으로 바뀝니다. 이 브라우저에만 저장되고 어디로도 보내지 않습니다. 비밀번호와 토큰은 넣지 마세요.</p><div class="fields"><label class="f">서버 계정<input data-token="&lt;계정&gt;" placeholder="&lt;계정&gt;" autocomplete="off" spellcheck="false"></label><label class="f">서버 주소<input data-token="&lt;server-ip&gt;" placeholder="&lt;server-ip&gt;" autocomplete="off" spellcheck="false"></label><label class="f">앱 포트<input data-token="&lt;APP_PORT&gt;" placeholder="&lt;APP_PORT&gt;" autocomplete="off" spellcheck="false"></label><label class="f">Keycloak 호스트<input data-token="&lt;keycloak-host&gt;" placeholder="&lt;keycloak-host&gt;" autocomplete="off" spellcheck="false"></label><label class="f">GitLab 주소 (http부터, 끝 / 없이)<input data-token="&lt;gitlab-url&gt;" placeholder="&lt;gitlab-url&gt;" autocomplete="off" spellcheck="false"></label><label class="f">GitLab 그룹 또는 사용자<input data-token="&lt;group&gt;" placeholder="&lt;group&gt;" autocomplete="off" spellcheck="false"></label></div></div>
+<nav class="toc"><h2>순서</h2><ol><li><a href="#server">서버 확인과 폴더</a></li><li><a href="#keycloak">Keycloak 클라이언트</a></li><li><a href="#env">서버에 .env 만들기</a></li><li><a href="#gitlab">GitLab 프로젝트 설정</a></li><li><a href="#runner">러너 띄우고 등록하기</a></li><li><a href="#push">GitHub에서 받아 GitLab에 푸시</a></li><li><a href="#deploy">파이프라인 확인하고 배포 누르기</a></li><li><a href="#verify">앱이 떴는지 확인</a></li><li><a href="#features">나머지 기능 켜기</a></li></ol><p><a href="#env-all">환경변수 전체</a> · <a href="#next">다음 배포와 되돌리기</a> · <a href="#trouble">막혔을 때</a></p></nav>
+<section id="server"><div class="head"><input type="checkbox" data-step="server" aria-label="1번 끝냄"><div><h2>1. 서버 확인과 폴더</h2><span class="where">서버</span></div></div><p>이 앱이 쓸 포트를 정하고, 베이스 이미지가 있는지 본 뒤 폴더를 만듭니다. 서버는 Docker Hub에 닿지 못해서 없는 이미지는 직접 넣어야 합니다.</p>
+<figure><figcaption><span>서버 (bash)</span><button type="button" class="copy">복사</button></figcaption><pre><code>docker --version &amp;&amp; docker compose version
+ss -ltn                       # 지금 쓰이는 포트. 여기 없는 번호를 APP_PORT로 정한다
+docker image inspect python:3.11-slim node:24.22.1-alpine nginx:1.27-alpine postgres:16-alpine docker:27-cli --format '{{.RepoTags}} {{.Architecture}}'
+docker images | grep gitlab-runner   # 러너와 helper 이미지의 버전</code></pre></figure>
+<p class="note"><code>7777</code> <code>4444</code> <code>9900</code> <code>9901</code> <code>9910</code>은 다른 앱이 쓰므로 배포 스크립트가 거절합니다.</p>
+<p><code>No such image</code>가 나온 것만 인터넷이 되는 PC에서 받아 넣습니다.</p>
+<figure><figcaption><span>PC (bash · PowerShell 같음)</span><button type="button" class="copy">복사</button></figcaption><pre><code>docker pull --platform linux/amd64 docker:27-cli
+docker save -o docker-27-cli.tar docker:27-cli
+scp docker-27-cli.tar &lt;계정&gt;@&lt;server-ip&gt;:/tmp/</code></pre></figure>
+<figure><figcaption><span>서버 (bash)</span><button type="button" class="copy">복사</button></figcaption><pre><code>docker load -i /tmp/docker-27-cli.tar</code></pre></figure>
+<p>배포 폴더와 러너 설정 폴더를 만듭니다. 개발 스택을 쓰지 않더라도 폴더는 함께 만들어 두면 러너를 다시 고칠 일이 없습니다.</p>
+<figure><figcaption><span>서버 (bash)</span><button type="button" class="copy">복사</button></figcaption><pre><code>mkdir -p /data/home_&lt;계정&gt;/deployments/sop-md-editor/certs
+mkdir -p /data/home_&lt;계정&gt;/deployments/sop-md-editor-dev/certs
+mkdir -p /data/home_&lt;계정&gt;/gitlab-runner/sop-md-editor
+chmod 750 /data/home_&lt;계정&gt;/deployments/sop-md-editor /data/home_&lt;계정&gt;/deployments/sop-md-editor-dev</code></pre></figure></section>
+<section id="keycloak"><div class="head"><input type="checkbox" data-step="keycloak" aria-label="2번 끝냄"><div><h2>2. Keycloak 클라이언트</h2><span class="where">Keycloak 관리 화면</span></div></div><p>realm <code>ai-portal</code>에 이 앱 전용 클라이언트를 하나 만듭니다. 권한이 없으면 아래 표를 관리자에게 그대로 보내면 됩니다.</p>
+<div class="scroll"><table><thead><tr><th>항목</th><th>값</th></tr></thead><tbody><tr><td>Client ID</td><td><code>sop-md-editor-frontend</code></td></tr><tr><td>Client authentication</td><td>Off (public)</td></tr><tr><td>Standard flow</td><td>On</td></tr><tr><td>PKCE</td><td>필수로 걸지 않음. 평문 HTTP에서는 앱이 PKCE를 쓸 수 없습니다</td></tr><tr><td>Valid redirect URIs</td><td><code>http://&lt;server-ip&gt;:&lt;APP_PORT&gt;/*</code></td></tr><tr><td>Valid post logout redirect URIs</td><td><code>http://&lt;server-ip&gt;:&lt;APP_PORT&gt;/*</code></td></tr><tr><td>Web origins</td><td><code>http://&lt;server-ip&gt;:&lt;APP_PORT&gt;</code> (끝에 <code>/</code> 없음)</td></tr><tr><td>토큰의 <code>preferred_username</code></td><td>로그인 아이디</td></tr></tbody></table></div></section>
+<section id="env"><div class="head"><input type="checkbox" data-step="env" aria-label="3번 끝냄"><div><h2>3. 서버에 .env 만들기</h2><span class="where">서버</span></div></div><p>첫 배포에 필요한 것은 여섯 줄입니다. 메일, AI, HR 같은 나머지는 앱이 뜬 뒤에 하나씩 더합니다.</p>
+<figure><figcaption><span>서버 (bash) - DB 비밀번호 만들기</span><button type="button" class="copy">복사</button></figcaption><pre><code>openssl rand -hex 24     # 영문과 숫자만 나온다. 나온 값을 아래 POSTGRES_PASSWORD에 넣는다</code></pre></figure>
+<figure><figcaption><span>서버 (bash) - .env 쓰기</span><button type="button" class="copy">복사</button></figcaption><pre><code>cd /data/home_&lt;계정&gt;/deployments/sop-md-editor
+touch .env &amp;&amp; chmod 600 .env      # 처음 한 번만. 이미 채운 .env가 있으면 덮어쓰니 건너뛴다
+cat &gt; .env &lt;&lt;'EOF'
+APP_PORT=&lt;APP_PORT&gt;
+POSTGRES_PASSWORD=
+AUTH_MODE=keycloak
+KEYCLOAK_ISSUER=http://&lt;keycloak-host&gt;:8080/realms/ai-portal
+KEYCLOAK_CLIENT_ID=sop-md-editor-frontend
+APP_SYSADMINS=&lt;관리자 로그인 ID&gt;
+EOF
+vi .env                  # POSTGRES_PASSWORD를 채우고 &lt; &gt;가 남지 않았는지 본다</code></pre></figure>
+<figure><figcaption><span>서버 (bash) - 빠진 줄 확인 (값은 찍지 않음)</span><button type="button" class="copy">복사</button></figcaption><pre><code>for k in APP_PORT POSTGRES_PASSWORD AUTH_MODE KEYCLOAK_ISSUER KEYCLOAK_CLIENT_ID APP_SYSADMINS; do
+  if grep -qE "^$k=[^&lt;]+$" .env; then echo "ok       $k"; else echo "MISSING  $k"; fi
+done</code></pre></figure>
+<p class="note"><code>POSTGRES_PASSWORD</code>는 DB를 처음 만들 때만 적용됩니다. 첫 배포 뒤에 <code>.env</code>만 바꾸면 앱이 DB에 접속하지 못합니다.</p>
+<p class="note"><code>.env</code>는 서버에만 둡니다. git과 GitLab 변수에는 넣지 않습니다. 서버를 다시 세울 때 필요하니 사본은 접근이 제한된 곳에 따로 보관하세요.</p></section>
+<section id="gitlab"><div class="head"><input type="checkbox" data-step="gitlab" aria-label="4번 끝냄"><div><h2>4. GitLab 프로젝트 설정</h2><span class="where">GitLab 화면</span></div></div><ol><li><strong>New project → Create blank project</strong> - 이름 <code>sop-md-editor</code>, Visibility <strong>Private</strong>, <strong>Initialize repository with a README는 끕니다.</strong> 켜면 첫 푸시가 거절됩니다.</li><li><strong>Settings → CI/CD → Auto DevOps</strong> - 끕니다.</li><li><strong>Settings → CI/CD → General pipelines</strong> - Public pipelines를 끄고, Prevent outdated deployment jobs와 Allow job retries for rollback deployments를 켭니다.</li><li><strong>Settings → Repository → Protected branches</strong> - <code>main</code>과 <code>dev</code>를 넣습니다. Allowed to merge와 Allowed to push는 Maintainers, 강제 푸시는 끕니다. 아직 없는 브랜치도 이름을 직접 적어 넣을 수 있습니다.</li><li><strong>Settings → CI/CD → Variables</strong> - 아래 두 개를 넣습니다. Protect는 켜고 Mask와 Expand는 끕니다.</li></ol>
+<div class="scroll"><table><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody><tr><td><code>SOP_MD_DEPLOY_DIR</code></td><td><code>/data/home_&lt;계정&gt;/deployments/sop-md-editor</code></td></tr><tr><td><code>SOP_MD_DEV_DEPLOY_DIR</code></td><td><code>/data/home_&lt;계정&gt;/deployments/sop-md-editor-dev</code></td></tr></tbody></table></div>
+<p>이어서 <strong>Settings → CI/CD → Runners → New project runner</strong>를 두 번 만듭니다. <code>glrt-</code>로 시작하는 토큰은 한 번만 보이니 5번까지 이어서 하세요.</p>
+<div class="scroll"><table><thead><tr><th></th><th>시험 러너</th><th>배포 러너</th></tr></thead><tbody><tr><td>Tags</td><td><code>sop-md-editor-test</code></td><td><code>sop-md-editor-deploy</code></td></tr><tr><td>Run untagged jobs</td><td>끔</td><td>끔</td></tr><tr><td>Protected</td><td>끔</td><td><strong>켬</strong></td></tr></tbody></table></div>
+<p class="note">배포 러너는 서버의 Docker를 직접 다루므로 서버 관리자 권한과 같습니다. <code>main</code>에 합칠 수 있는 사람이 곧 배포할 수 있는 사람입니다.</p></section>
+<section id="runner"><div class="head"><input type="checkbox" data-step="runner" aria-label="5번 끝냄"><div><h2>5. 러너 띄우고 등록하기</h2><span class="where">서버</span></div></div><p>GitLab 주소와 인증서 설정은 이미 돌고 있는 sop-archivist 러너와 맞춥니다. 먼저 그 값을 읽습니다. <code>config.toml</code>에는 토큰이 있으니 통째로 출력하지 마세요.</p>
+<figure><figcaption><span>서버 (bash) - 기존 러너 설정 읽기</span><button type="button" class="copy">복사</button></figcaption><pre><code>docker ps --format '{{.Names}}\t{{.Image}}' | grep -i runner
+OLD=gitlab-runner-sop-archivist      # 위에서 나온 이름
+docker exec $OLD grep -E '^\s*(clone_url|network_mode|extra_hosts|dns|tls-ca-file|helper_image|pull_policy)\s*=' /etc/gitlab-runner/config.toml
+docker inspect $OLD --format 'net={{.HostConfig.NetworkMode}} hosts={{.HostConfig.ExtraHosts}} dns={{.HostConfig.Dns}}'
+docker inspect $OLD --format '{{range .Mounts}}{{.Source}} -&gt; {{.Destination}}{{println}}{{end}}'
+docker exec $OLD gitlab-runner --version | head -1      # helper 이미지 버전과 같아야 한다</code></pre></figure>
+<figure><figcaption><span>서버 (bash) - 러너 컨테이너</span><button type="button" class="copy">복사</button></figcaption><pre><code>docker run -d --name gitlab-runner-sop-md-editor --restart unless-stopped \
+  -v /data/home_&lt;계정&gt;/gitlab-runner/sop-md-editor:/etc/gitlab-runner \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  gitlab/gitlab-runner:alpine-v19.0.0
+# 기존 러너에 net · hosts · dns · CA 마운트가 있었다면 같은 옵션을 더한다</code></pre></figure>
+<figure><figcaption><span>서버 (bash) - 공통 값</span><button type="button" class="copy">복사</button></figcaption><pre><code>GITLAB_URL='&lt;gitlab-url&gt;'
+PROD_DIR=/data/home_&lt;계정&gt;/deployments/sop-md-editor
+DEV_DIR=/data/home_&lt;계정&gt;/deployments/sop-md-editor-dev
+COMMON="--non-interactive --url $GITLAB_URL --executor docker \
+  --docker-pull-policy never \
+  --docker-helper-image gitlab/gitlab-runner-helper:x86_64-v19.0.0 \
+  --limit 1"
+# 기존 러너에 값이 있던 것만 더한다:
+# COMMON="$COMMON --clone-url &lt;값&gt; --docker-network-mode &lt;값&gt; --docker-extra-hosts &lt;host:ip&gt; --docker-dns &lt;값&gt; --tls-ca-file &lt;값&gt;"</code></pre></figure>
+<figure><figcaption><span>서버 (bash) - 시험 러너 등록</span><button type="button" class="copy">복사</button></figcaption><pre><code>read -rs CI_SERVER_TOKEN &amp;&amp; export CI_SERVER_TOKEN      # 시험 러너 토큰을 붙이고 Enter
+docker exec -e CI_SERVER_TOKEN gitlab-runner-sop-md-editor gitlab-runner register $COMMON \
+  --name sop-md-editor-test --docker-image python:3.11-slim
+unset CI_SERVER_TOKEN</code></pre></figure>
+<figure><figcaption><span>서버 (bash) - 배포 러너 등록</span><button type="button" class="copy">복사</button></figcaption><pre><code>read -rs CI_SERVER_TOKEN &amp;&amp; export CI_SERVER_TOKEN      # 배포 러너 토큰을 붙이고 Enter
+docker exec -e CI_SERVER_TOKEN gitlab-runner-sop-md-editor gitlab-runner register $COMMON \
+  --name sop-md-editor-deploy --docker-image docker:27-cli \
+  --docker-volumes /var/run/docker.sock:/var/run/docker.sock \
+  --docker-volumes "$PROD_DIR:$PROD_DIR:rw" \
+  --docker-volumes "$DEV_DIR:$DEV_DIR:rw"
+unset CI_SERVER_TOKEN</code></pre></figure>
+<figure><figcaption><span>서버 (bash) - 동시 실행 수와 확인</span><button type="button" class="copy">복사</button></figcaption><pre><code>docker exec gitlab-runner-sop-md-editor sed -i 's/^concurrent = .*/concurrent = 2/' /etc/gitlab-runner/config.toml
+docker exec gitlab-runner-sop-md-editor gitlab-runner verify</code></pre></figure>
+<ul><li>배포 폴더 마운트는 <strong>양쪽 경로가 글자까지 같아야</strong> 합니다. 다르면 nginx 설정을 찾지 못해 앱이 뜨지 않습니다.</li><li>위 명령은 러너 버전 <code>19.0.0</code> 기준입니다. 서버의 버전이 다르면 러너와 helper 태그를 둘 다 그 버전으로 바꿉니다.</li><li>등록이 토큰을 찾지 못하면 그때만 <code>--token "$CI_SERVER_TOKEN"</code>을 더합니다.</li><li>GitLab의 Runners 화면에서 두 러너가 <strong>Online</strong>이면 끝입니다.</li></ul></section>
+<section id="push"><div class="head"><input type="checkbox" data-step="push" aria-label="6번 끝냄"><div><h2>6. GitHub에서 받아 GitLab에 푸시</h2><span class="where">사내 PC</span></div></div><p>GitHub가 개발 원본(<code>origin</code>)이고, 사내 GitLab은 배포용 원격(<code>gitlab</code>)입니다.</p>
+<figure><figcaption><span>PC (bash · PowerShell 같음)</span><button type="button" class="copy">복사</button></figcaption><pre><code>git clone https://github.com/Nocharm/sop-md-editor.git
+cd sop-md-editor
+git remote add gitlab &lt;gitlab-url&gt;/&lt;group&gt;/sop-md-editor.git
+git remote -v
+git push gitlab main</code></pre></figure>
+<p>푸시하면 GitLab의 <strong>Build → Pipelines</strong>에 파이프라인이 생깁니다.</p>
+<p class="note">PC에서 채운 <code>.env</code>나 실제 서버 주소를 적은 파일은 커밋하지 마세요. GitHub 저장소는 누구나 볼 수 있습니다.</p></section>
+<section id="deploy"><div class="head"><input type="checkbox" data-step="deploy" aria-label="7번 끝냄"><div><h2>7. 파이프라인 확인하고 배포 누르기</h2><span class="where">GitLab 화면</span></div></div><div class="scroll"><table><thead><tr><th>작업</th><th>언제</th><th>하는 일</th></tr></thead><tbody><tr><td><code>backend-test</code></td><td>자동</td><td>ruff, pytest</td></tr><tr><td><code>frontend-test</code></td><td>자동</td><td>lint, 타입 검사, vitest, build</td></tr><tr><td><code>deploy-script-test</code></td><td>자동</td><td>배포 스크립트의 거절 조건 시험</td></tr><tr><td><code>deploy-production</code></td><td><strong>▶ 직접</strong> (<code>main</code>)</td><td>운영 배포. 시험 셋이 모두 통과해야 누를 수 있습니다</td></tr><tr><td><code>deploy-dev</code></td><td><strong>▶ 직접</strong> (<code>dev</code>)</td><td>개발 스택 배포</td></tr></tbody></table></div>
+<ol><li>시험 셋이 초록이 될 때까지 기다립니다. 그 뒤 파이프라인이 <strong>blocked</strong>로 보이는 것은 ▶를 기다린다는 뜻이라 정상입니다.</li><li><code>deploy-production</code>의 ▶를 <strong>한 번만</strong> 누릅니다.</li><li>로그가 아래처럼 끝나면 컨테이너를 띄운 것입니다. 이 스크립트는 앱의 응답까지는 확인하지 않으니 8번을 꼭 하세요.</li></ol>
+<figure><figcaption><span>배포 로그에서 볼 줄</span><button type="button" class="copy">복사</button></figcaption><pre><code>[deploy] .env checked: APP_PORT ok, AUTH_MODE keycloak
+[deploy] pre-deploy dump: skipped (first deploy, no database volume yet)
+[deploy] copying sources into the deploy folder
+[deploy] compose up (sop-md-editor)
+[deploy] done: sop-md-editor. Check http://&lt;server-ip&gt;:&lt;APP_PORT&gt;/api/health</code></pre></figure></section>
+<section id="verify"><div class="head"><input type="checkbox" data-step="verify" aria-label="8번 끝냄"><div><h2>8. 앱이 떴는지 확인</h2><span class="where">서버 · 브라우저</span></div></div><figure><figcaption><span>서버 (bash)</span><button type="button" class="copy">복사</button></figcaption><pre><code>cd /data/home_&lt;계정&gt;/deployments/sop-md-editor
+docker compose --project-name sop-md-editor ps        # 다섯 개가 Up, db는 healthy
+curl -s http://localhost:&lt;APP_PORT&gt;/api/health; echo      # {"status":"ok"}
+curl -s http://localhost:&lt;APP_PORT&gt;/api/auth/mode; echo   # mode가 keycloak
+docker compose --project-name sop-md-editor logs --tail 5 db-backup</code></pre></figure>
+<ol><li>브라우저에서 <code>http://&lt;server-ip&gt;:&lt;APP_PORT&gt;/</code>를 엽니다.</li><li>로그인을 누르고 Keycloak을 거쳐 문서 목록으로 돌아오는지 봅니다.</li><li><code>APP_SYSADMINS</code>에 넣은 계정에 왼쪽 막대의 관리 아이콘이 보이는지 봅니다.</li><li>관리 → 백업에서 <strong>지금 백업</strong>을 눌러 덤프가 생기는지 봅니다. 첫 기동 때 뜬 덤프는 비어 있을 수 있습니다.</li></ol>
+<p class="note">백업은 매일 06:00에 뜨고 14일 보관하지만 같은 서버 디스크에 있습니다. 서버 밖 사본은 따로 챙겨야 합니다. <a href="https://github.com/Nocharm/sop-md-editor/blob/main/docs/deploy/backup.md">백업과 복구</a></p></section>
+<section id="features"><div class="head"><input type="checkbox" data-step="features" aria-label="9번 끝냄"><div><h2>9. 나머지 기능 켜기</h2><span class="where">서버 · 관리 화면</span></div></div><p>하나씩 켜고 확인합니다. <code>.env</code>에 줄을 더한 뒤 GitLab에서 <strong>Build → Pipelines → Run pipeline</strong>(<code>main</code>) → <code>deploy-production</code> ▶ 순서로 반영합니다. 켜지 않은 기능이 있어도 작성과 PDF는 그대로 됩니다.</p>
+<div class="scroll"><table><thead><tr><th>순서</th><th>기능</th><th>확인하는 곳</th><th>자세한 절차</th></tr></thead><tbody><tr><td>1</td><td>HR 동기화</td><td>관리 → 직원 동기화에서 미리보기, 지금 동기화. 결과를 본 뒤 <code>HR_SYNC_ENABLED=true</code>로 다시 배포</td><td>setup-once A7</td></tr><tr><td>2</td><td>메일</td><td>관리 → 메일에서 테스트 메일이 <code>sent</code></td><td>setup-once A8</td></tr><tr><td>3</td><td>EQUIS 조회</td><td>관리 → EQUIS 조회에서 연결 테스트</td><td>setup-once A11</td></tr><tr><td>4</td><td>AI</td><td>관리 → 자동 번역에서 연결 테스트가 <code>ok</code></td><td>setup-once A9</td></tr><tr><td>5</td><td>Word 가져오기</td><td>환경변수 없음. 큰 문서 하나로 메모리를 확인</td><td>setup-once A10</td></tr></tbody></table></div>
+<p>각 절은 <a href="https://github.com/Nocharm/sop-md-editor/blob/main/docs/deploy/setup-once.md">처음 한 번 - 서버 배포 준비</a>에 있습니다.</p></section>
+<section id="env-all"><h2>환경변수 전체</h2><p>모두 서버 배포 폴더의 <code>.env</code>에 씁니다. 적지 않은 줄은 기본값으로 돕니다.</p>
+<div class="env"><h3>첫 배포에 필요</h3><div class="scroll"><table><thead><tr><th>이름</th><th>값</th></tr></thead><tbody><tr><td><code>APP_PORT</code></td><td>필수. 앱을 여는 포트. 숫자만, 다른 앱의 다섯 포트는 안 됩니다</td></tr><tr><td><code>POSTGRES_PASSWORD</code></td><td>필수. 영문과 숫자만. 첫 배포 뒤에는 <code>.env</code>만 바꿔서는 적용되지 않습니다</td></tr><tr><td><code>AUTH_MODE</code></td><td>필수. 운영은 <code>keycloak</code>만 됩니다. <code>dev</code>는 비밀번호 없는 로그인이라 개발 스택에서만</td></tr><tr><td><code>KEYCLOAK_ISSUER</code></td><td>필수. <code>http://&lt;keycloak-host&gt;:8080/realms/ai-portal</code></td></tr><tr><td><code>KEYCLOAK_CLIENT_ID</code></td><td>필수. <code>sop-md-editor-frontend</code></td></tr><tr><td><code>APP_SYSADMINS</code></td><td>사실상 필수. 관리자 로그인 ID, 쉼표로 구분. 비우면 관리자가 없습니다</td></tr></tbody></table></div>
+<h3>바꿀 때만</h3><div class="scroll"><table><thead><tr><th>이름</th><th>값</th></tr></thead><tbody><tr><td><code>POSTGRES_USER</code></td><td>기본 <code>sop_md_editor</code></td></tr><tr><td><code>POSTGRES_DB</code></td><td>기본 <code>sop_md_editor</code></td></tr><tr><td><code>KEYCLOAK_AUDIENCE</code></td><td>비워 둡니다</td></tr><tr><td><code>DEV_USER</code></td><td>개발 스택의 <code>dev</code> 모드에서만</td></tr><tr><td><code>BACKUP_DIR</code></td><td>기본 <code>./backups</code>. 바꾸려면 배포 폴더 밖의 절대 경로</td></tr><tr><td><code>BACKUP_RETENTION_DAYS</code></td><td>덤프 보관 일수. 기본 14</td></tr></tbody></table></div>
+<h3>HR 동기화</h3><div class="scroll"><table><thead><tr><th>이름</th><th>값</th></tr></thead><tbody><tr><td><code>N8N_HR_URL</code></td><td>sop-archivist 서버 <code>.env</code>의 같은 줄. <code>http://&lt;n8n-host&gt;:5678/webhook/&lt;path&gt;</code></td></tr><tr><td><code>N8N_HR_TOKEN</code></td><td>시크릿. sop-archivist와 같은 값</td></tr><tr><td><code>HR_SYNC_ENABLED</code></td><td>처음에는 비움. 첫 동기화 결과를 본 뒤 <code>true</code></td></tr><tr><td><code>HR_SYNC_DELETE_CAP_PCT</code></td><td>한 번에 비활성으로 바꿀 상한(%). 기본 20, 0은 상한 없음</td></tr></tbody></table></div>
+<h3>메일</h3><div class="scroll"><table><thead><tr><th>이름</th><th>값</th></tr></thead><tbody><tr><td><code>SMTP_HOST</code></td><td>사내 SMTP 주소. 메일을 켜려면 필요</td></tr><tr><td><code>SMTP_PORT</code></td><td>기본 25. STARTTLS는 보통 587, TLS는 465</td></tr><tr><td><code>SMTP_SECURITY</code></td><td><code>none</code>(기본), <code>starttls</code>, <code>tls</code></td></tr><tr><td><code>SMTP_CA_FILE</code></td><td>사설 인증서일 때만 <code>/certs/ca.pem</code>. 파일은 배포 폴더의 <code>certs/</code>에 둡니다</td></tr><tr><td><code>SMTP_USERNAME</code></td><td>로그인이 필요한 서버일 때만</td></tr><tr><td><code>SMTP_PASSWORD</code></td><td>시크릿. 위와 함께</td></tr><tr><td><code>SMTP_ALLOW_PLAINTEXT_AUTH</code></td><td>암호화 없이 로그인할 때만 <code>true</code>. 비밀번호가 그대로 전송됩니다</td></tr><tr><td><code>MAIL_FROM</code></td><td>보내는 주소. 메일을 켜려면 필요</td></tr><tr><td><code>MAIL_DOMAIN</code></td><td>받는 주소의 도메인(<code>로그인ID@도메인</code>). 메일을 켜려면 필요</td></tr><tr><td><code>APP_PUBLIC_URL</code></td><td>메일 속 링크의 앞부분. <code>http://&lt;server-ip&gt;:&lt;APP_PORT&gt;</code>. 메일을 켜려면 필요</td></tr><tr><td><code>REVIEW_DIGEST_MINUTES</code></td><td>새 의견을 묶어 보내는 간격(분). 기본 30</td></tr></tbody></table></div>
+<h3>EQUIS 조회</h3><div class="scroll"><table><thead><tr><th>이름</th><th>값</th></tr></thead><tbody><tr><td><code>N8N_QUERY_URL</code></td><td>sop-archivist 서버 <code>.env</code>의 같은 줄</td></tr><tr><td><code>EQUIS_EDW_TABLE</code></td><td><code>&lt;schema&gt;.EQUIS_DOCUMENT</code></td></tr><tr><td><code>EQUIS_DOC_URL_BASE</code></td><td><code>https://&lt;equis-host&gt;</code>. 비우면 링크만 없습니다</td></tr></tbody></table></div>
+<h3>AI</h3><div class="scroll"><table><thead><tr><th>이름</th><th>값</th></tr></thead><tbody><tr><td><code>AI_ENABLED</code></td><td>켤 때 <code>true</code>. 기본 <code>false</code></td></tr><tr><td><code>AI_BASE_URL</code></td><td><code>http://&lt;ai-gateway&gt;/v1</code></td></tr><tr><td><code>AI_API_TOKEN</code></td><td>시크릿. 게이트웨이가 요구할 때만</td></tr><tr><td><code>AI_MODEL</code></td><td>모델 이름</td></tr><tr><td><code>AI_ENDPOINTS</code></td><td>모델이나 서버가 둘 이상일 때 위 셋 대신 쓰는 JSON 배열</td></tr><tr><td><code>AI_TIMEOUT_SECONDS</code></td><td>기본 120, 그보다 크게 적어도 120</td></tr><tr><td><code>AI_MAX_TOKENS</code></td><td>기본 8000. 낮추면 빈 답이 올 수 있습니다</td></tr><tr><td><code>AI_MAX_CONCURRENCY</code></td><td>동시에 묻는 수. 기본 2</td></tr><tr><td><code>AI_ALLOW_PUBLIC_ADDRESS</code></td><td>비워 둡니다. 사내 모델이 공인 IP 대역에 있을 때만 <code>true</code></td></tr></tbody></table></div></div>
+<ul><li><code>DATABASE_URL</code>과 <code>APP_BACKUP_DIR</code>은 로컬 실행용입니다. 서버에서는 compose가 넣으니 <code>.env</code>에 적지 않습니다.</li><li>값에 <code>$</code>가 있으면 <code>$$</code>로 적습니다.</li><li>GitLab에 두는 변수는 <code>SOP_MD_DEPLOY_DIR</code>과 <code>SOP_MD_DEV_DEPLOY_DIR</code> 둘뿐입니다.</li></ul></section>
+<section id="next"><h2>다음 배포와 되돌리기</h2><h3>새 버전 올리기</h3><figure><figcaption><span>PC (bash · PowerShell 같음)</span><button type="button" class="copy">복사</button></figcaption><pre><code>git pull origin main
+git push gitlab main</code></pre></figure><p>시험이 끝나면 <code>deploy-production</code> ▶. 두 번째 배포부터는 새 코드를 올리기 전에 DB 덤프를 자동으로 하나 뜹니다.</p>
+<h3>개발 스택</h3><p>운영 <code>.env</code>를 복사하지 말고 <code>sop-md-editor-dev</code> 폴더에 새로 만듭니다. <code>APP_PORT</code>와 <code>POSTGRES_PASSWORD</code>는 운영과 다르게 두고 <code>BACKUP_DIR</code>은 비웁니다. <code>AUTH_MODE=keycloak</code>이면 그 포트의 주소도 Keycloak에 더합니다.</p><figure><figcaption><span>PC (bash · PowerShell 같음)</span><button type="button" class="copy">복사</button></figcaption><pre><code>git push gitlab main:dev</code></pre></figure>
+<h3>되돌리기</h3><p>GitLab에서 이전 <code>main</code> 파이프라인의 <code>deploy-production</code>을 Retry합니다. 그 사이에 DB 구조가 바뀌었다면 코드만 되돌려서는 앱이 뜨지 않으니, 배포 직전 덤프로 DB를 먼저 복구합니다. <a href="https://github.com/Nocharm/sop-md-editor/blob/main/docs/deploy/backup.md">복구 절차 3절</a></p>
+<p class="note">서버에서 <code>docker compose up</code>, <code>down</code>, <code>docker prune</code>을 직접 치지 않습니다. <code>prune</code>은 다시 받을 수 없는 베이스 이미지까지 지웁니다.</p></section>
+<section id="trouble"><h2>막혔을 때</h2><div class="scroll"><table><thead><tr><th>보이는 것</th><th>볼 곳</th></tr></thead><tbody><tr><td>작업이 <code>pending</code>에서 멈춤</td><td>러너가 Online인지, 태그 철자가 맞는지 봅니다. <code>deploy-production</code>만 멈추면 <code>main</code>이 Protected branch인지 확인합니다</td></tr><tr><td><code>Could not resolve host</code> · 인증서 오류</td><td>5번의 기존 러너 설정(<code>clone_url</code>, <code>extra_hosts</code>, <code>dns</code>, CA)을 빠뜨린 것입니다</td></tr><tr><td><code>not present locally</code></td><td>서버에 그 이미지가 없습니다. 1번처럼 tar로 넣습니다</td></tr><tr><td>시험에서 pip · npm 접속 실패</td><td>시험 컨테이너가 PyPI, npm에 닿지 못합니다. 5번의 <code>network_mode</code>와 <code>dns</code>를 봅니다</td></tr><tr><td><code>set the CI/CD variable SOP_MD_DEPLOY_DIR</code></td><td>GitLab 변수가 없거나, Protect 변수인데 브랜치가 보호되지 않았습니다</td></tr><tr><td><code>deploy folder does not exist</code></td><td>변수 경로와 배포 러너의 마운트 경로가 다릅니다</td></tr><tr><td><code>no .env in the deploy folder</code></td><td>3번의 <code>.env</code>가 그 폴더에 없습니다</td></tr><tr><td><code>APP_PORT</code> · <code>AUTH_MODE</code> · <code>KEYCLOAK_CLIENT_ID</code>로 거절</td><td>메시지에 나온 줄을 <code>.env</code>에서 고칩니다</td></tr><tr><td><code>pre-deploy dump</code>로 멈춤</td><td>두 번째 배포부터 나올 수 있습니다. <code>db-backup</code>이 떠 있는지, 디스크가 찼는지 봅니다. 이때 앱은 바뀌지 않은 상태입니다</td></tr><tr><td>로그인 단추가 눌리지 않음</td><td><code>KEYCLOAK_ISSUER</code>나 <code>KEYCLOAK_CLIENT_ID</code>가 비었습니다</td></tr><tr><td>로그인 뒤 CORS · <code>No matching state found</code></td><td>Keycloak의 Web origins나 Redirect URIs가 실제 주소와 다릅니다</td></tr><tr><td><code>/api</code>만 502</td><td>backend 로그를 봅니다: <code>docker compose --project-name sop-md-editor logs --tail 100 backend</code></td></tr></tbody></table></div></section>
+</main><script>
+// 빈칸을 채우면 문서 안의 <자리 표시>를 모두 바꾼다. 값과 체크는 이 브라우저에만 남는다(localStorage).
+(function () {
+  var KEY = "smde-first-deploy";
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { saved = {}; } // 저장소가 막힌 브라우저 - 저장 없이 쓴다
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { return; } }
+  var codes = Array.prototype.map.call(document.querySelectorAll("main code"), function (el) { return { el: el, text: el.textContent }; });
+  var inputs = document.querySelectorAll("input[data-token]");
+  function fill() {
+    codes.forEach(function (c) {
+      var text = c.text;
+      inputs.forEach(function (i) { var v = i.value.trim(); if (v) text = text.split(i.dataset.token).join(v); });
+      if (c.el.textContent !== text) c.el.textContent = text;
+    });
+  }
+  inputs.forEach(function (i) {
+    i.value = saved[i.dataset.token] || "";
+    i.addEventListener("input", function () { saved[i.dataset.token] = i.value; save(); fill(); });
+  });
+  document.querySelectorAll("input[data-step]").forEach(function (box) {
+    box.checked = !!saved["step:" + box.dataset.step];
+    box.addEventListener("change", function () { saved["step:" + box.dataset.step] = box.checked; save(); });
+  });
+  document.querySelectorAll("button.copy").forEach(function (b) {
+    b.addEventListener("click", function () {
+      // Clipboard API는 평문 HTTP에서 없어서 execCommand를 쓴다
+      var area = document.createElement("textarea");
+      area.value = b.closest("figure").querySelector("pre code").textContent;
+      area.style.position = "fixed"; area.style.opacity = "0";
+      document.body.appendChild(area); area.select();
+      var ok = document.execCommand("copy"); area.remove();
+      b.textContent = ok ? "복사됨" : "복사 실패";
+      setTimeout(function () { b.textContent = "복사"; }, 1500);
+    });
+  });
+  fill();
+})();
+</script></body></html>

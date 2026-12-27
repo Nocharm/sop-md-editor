@@ -79,7 +79,7 @@ npm run lint; npx tsc --noEmit -p tsconfig.json; npx vitest run; npm run build
 
 ## 배포
 
-사내 서버에 docker compose(프로젝트 `sop-md-editor`: proxy · frontend · backend · db)로 올린다. 배포는 사내 GitLab 파이프라인이 `ci/deploy.sh <prod|dev> <배포 폴더>`로 한다 — 서버에서 직접 compose를 치지 않는다. 처음 한 번의 준비(`.env`, Keycloak 클라이언트 `sop-md-editor-frontend`, 러너)는 [`docs/deploy/setup-once.md`](docs/deploy/setup-once.md).
+사내 서버에 docker compose(프로젝트 `sop-md-editor`: proxy · frontend · backend · db)로 올린다. 배포는 사내 GitLab 파이프라인이 `ci/deploy.sh <prod|dev> <배포 폴더>`로 한다 — 서버에서 직접 compose를 치지 않는다. 처음 한 번의 준비(`.env`, Keycloak 클라이언트 `sop-md-editor-frontend`, 러너)는 [`docs/deploy/first-deploy.html`](docs/deploy/first-deploy.html)을 받아 브라우저로 열고 차례대로 한다 — 칸마다의 자세한 설명은 [`docs/deploy/setup-once.md`](docs/deploy/setup-once.md).
 
 ```bash
 bash ci/test-deploy.sh   # 배포 스크립트 가드 시험(docker 없이 DRY_RUN)
