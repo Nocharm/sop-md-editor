@@ -53,17 +53,33 @@ export function rollInto(scroller: Element, jump: () => void, onArrive: (isWhole
     );
   }
   // 다른 것을 누르거나 치면 기다리게 하지 않고 바로 선다 — 도중에 그치면 갈 곳이 화면 밖에 남는다
-  for (const type of ["pointerdown", "keydown"]) {
-    window.addEventListener(
-      type,
-      () => {
-        stop();
-        scroller.scrollTop = end;
-        onArrive(true);
-      },
-      options,
-    );
+  function land() {
+    stop();
+    scroller.scrollTop = end;
+    onArrive(true);
   }
+  window.addEventListener("keydown", land, options);
+  // 누르는 동안은 멈춰 있다가 뗀 뒤에 선다 — 누른 채로 옮기면 단추가 포인터 밑에서 빠져나가 누름이 사라진다
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      cancelAnimationFrame(frame);
+      const held = scroller.scrollTop;
+      const release = () => {
+        cancelAnimationFrame(frame);
+        // click은 pointerup 바로 뒤에 온다. 그 누름이 새로 굴리면 앞의 것은 그치고, 그 사이 스스로 옮겨 갔으면(굴림 막대) 그대로 둔다
+        frame = requestAnimationFrame(() => {
+          if (Math.abs(scroller.scrollTop - held) < 2) land();
+          else {
+            stop();
+            onArrive(false);
+          }
+        });
+      };
+      for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, release, options);
+    },
+    options,
+  );
   stopCurrent = stop;
   frame = requestAnimationFrame(step);
 }

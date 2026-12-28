@@ -13,6 +13,7 @@ import { Menu } from "@/components/ui/menu";
 import { displayPersonNameForLang } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
 import { getManualHref, MANUAL_PATH } from "@/lib/manual";
+import { askReturn } from "@/lib/screen-fold";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useMe } from "@/lib/use-me";
 
@@ -47,12 +48,13 @@ interface RailLinkProps {
   label: string;
   testId: string;
   isCurrent: boolean;
+  isReturn?: boolean; // 문서에서 목록으로 — 경로의 "문서"와 같게 보던 데서 잇는다
 }
 
-function RailLink({ href, icon, label, testId, isCurrent }: RailLinkProps) {
+function RailLink({ href, icon, label, testId, isCurrent, isReturn = false }: RailLinkProps) {
   return (
     <RailTip label={label}>
-      <Link href={href} data-testid={testId} aria-label={label} aria-current={isCurrent ? "page" : undefined} className={`${ITEM_CLASS} ${isCurrent ? CURRENT_CLASS : ""}`}>
+      <Link href={href} scroll={!isReturn} onClick={isReturn ? askReturn : undefined} data-testid={testId} aria-label={label} aria-current={isCurrent ? "page" : undefined} className={`${ITEM_CLASS} ${isCurrent ? CURRENT_CLASS : ""}`}>
         <Icon name={icon} className="size-[18px]" />
       </Link>
     </RailTip>
@@ -79,7 +81,7 @@ export function Rail() {
           S
         </span>
       </RailTip>
-      <RailLink href="/" icon="document" label={t("rail.documents")} testId="rail-documents" isCurrent={isDocumentsPath} />
+      <RailLink href="/" icon="document" label={t("rail.documents")} testId="rail-documents" isCurrent={isDocumentsPath} isReturn={pathname !== "/"} />
       {me?.is_sysadmin ? <RailLink href="/admin" icon="admin" label={t("rail.admin")} testId="rail-admin" isCurrent={isAdminPath} /> : null}
       <span className="flex-1" />
       <Menu

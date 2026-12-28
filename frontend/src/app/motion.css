@@ -140,6 +140,47 @@ dialog.enter-pop::backdrop {
   }
 }
 
+/* 목록 ↔ 문서(lib/screen-fold.ts) — 펼쳐지는 동안만 바탕을 갖고 떠난 화면의 모습 위에 선다 */
+[data-folding] {
+  position: relative;
+  z-index: 1;
+}
+
+[data-folding]::before,
+.fold-sheet[data-layer="over"] > *::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--fold-side, 0px));
+  z-index: -1;
+  background: var(--bg);
+}
+
+main:has([data-folding]) {
+  overflow: clip; /* 아래로 내려선 만큼 화면이 길어져 굴림 막대가 생겼다 사라지지 않게 */
+}
+
+.fold-sheet {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fold-sheet * {
+  animation: none !important; /* 베낀 것은 새 요소라 들어오는 움직임이 처음부터 다시 돈다 — 접히는 문서가 깜빡인다 */
+}
+
+.fold-sheet[data-layer="over"] {
+  z-index: 1;
+}
+
+/* 기다리는 자리(ui/placeholder.tsx) — 금방 오면 보이지 않는다 */
+.placeholder {
+  border-radius: var(--radius);
+  background: var(--sunken);
+  animation: enter-fade var(--dur-base) ease-out var(--dur-fast) both;
+}
+
 /* 기기에서 움직임을 줄였으면 표시는 남기고 움직임만 뺀다 — 시간 토큰도 함께 줄어든다(tokens.css) */
 @media (prefers-reduced-motion: reduce) {
   *,

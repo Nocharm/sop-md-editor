@@ -54,6 +54,13 @@ paths:
 - 움직임 줄이기에서 전환은 `transition: none`으로 끈다. `transition-duration`만 줄이면 전환이 없던 요소까지 그동안 옛 크기에 머물러 CodeMirror가 줄 높이를 틀리게 재고 엉뚱한 곳에 선다(2026-12-28에 겪음).
 - 닫히는 창 · 메뉴는 `leaveGhost`가 베낀 것이 옅어진다 — testid · id를 떼고 `inert`라 시험과 포커스에는 없다.
 
+### 목록 ↔ 문서
+
+- `lib/screen-fold.ts` — 두 화면의 바깥 `section`이 `watchList` · `watchDocument(id)`를 ref로 단다. **ref 함수는 고정이어야 한다**(`useState(() => …)`나 모듈 함수) — 그릴 때마다 새 함수면 React가 떼었다 붙여 다시 펼친다. 떠나는 쪽의 ref 정리가 DOM에서 빠지기 전에 불려 그 모습을 베낄 수 있고, 같은 커밋이 끝나면 놓는다.
+- 목록으로 가는 고리(경로의 "문서" · 왼쪽 막대)는 `scroll={false}` + `askReturn` — 굴리는 것은 목록이 한다(보고 온 줄이 있으면 보던 데, 없으면 맨 위). 목록으로 가는 고리를 더하면 같게.
+- 목록이 떠날 때 그대로 서는 것은 `lib/kept-answers.ts`(`useApiResource`의 `keepFor` — 지난 답으로 먼저 그리고 다시 읽는다)와 `lib/list-view.ts` 덕이다. 둘 다 로그인 id마다이고 모듈 메모리뿐이다. 목록 위에 늦게 뜨는 것을 더하면 그 읽기에도 `keepFor`를 — 없으면 돌아왔을 때 줄이 밀린다.
+- 기다리는 자리는 `ui/placeholder.tsx`(`Placeholder` · `Waiting`) — 올 것과 같은 크기로. 문서 · 편집 화면의 제목은 목록이 읽어 둔 줄(`use-known-document.ts`)로 먼저 선다.
+
 ## 설정 — `src/components/settings/` (설계 §15 S30)
 
 - 원본은 서버의 `me.preferences`(계약 `docs/architecture/me-api.md`)이고, 첫 그림에 쓰는 다섯(언어 · 색 · 글자 크기 · 줄 번호 · 커서 따라가기)만 이 브라우저에도 둔다. **그 다섯을 읽는 화면은 브라우저의 것**(`use-kept-choice.ts` · `useLang`), 나머지는 `me.preferences`. 바꾸는 길은 `me-store.ts` `changePreferences` 하나 — 브라우저의 것만 쓰면(`choice.write`) 다음에 서버의 답이 덮는다.

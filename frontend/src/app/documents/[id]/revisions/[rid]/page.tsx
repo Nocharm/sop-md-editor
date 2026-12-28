@@ -5,9 +5,11 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { EditorWaiting } from "@/components/editor/editor-waiting";
 import { SourceEditor, type EditorHeader, type ImportCheckState } from "@/components/editor/source-editor";
 import { ImportedChip } from "@/components/imports/imported-chip";
 import { PageHeader } from "@/components/page-header";
+import { Placeholder } from "@/components/ui/placeholder";
 import { StatusChip } from "@/components/ui/status-chip";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { ApiError, describeApiError } from "@/lib/api";
@@ -19,7 +21,10 @@ import { buildSourceHref, buildThreadHref, buildViewHref, parseTop, type Revisio
 import { waitForLastSaves } from "@/lib/last-saves";
 import { releaseBarOnLeave, releaseBarOnShow } from "@/lib/motion";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
+import { useKnownDocument } from "@/lib/use-known-document";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
+
+const WAITING_FRAME = "flex h-[calc(100dvh-3rem)] min-h-[36rem] flex-col gap-3"; // SourceEditor의 틀과 같은 높이
 
 interface RevisionSourceProps {
   revision: RevisionDetail;
@@ -64,15 +69,11 @@ function RevisionSource({ revision, header, lang, onServerText, ...editorProps }
   ) : null;
   if (!data) {
     return (
-      <>
+      <div className={WAITING_FRAME}>
         <PageHeader testId="editor-header" {...header} />
         {revision.state === "published" ? <PublishedBanner revision={revision} /> : null}
-        {errorLine ?? (
-          <p data-testid="editor-loading" className="text-ink-3">
-            {t("common.loading")}
-          </p>
-        )}
-      </>
+        {errorLine ?? <EditorWaiting />}
+      </div>
     );
   }
   return (
@@ -107,6 +108,7 @@ export default function RevisionEditorPage() {
   useRereadUntilReached(kept);
   const { data, error, isLoading, reload } = kept;
   const revision = data?.revision ?? null;
+  const known = useKnownDocument(Number(params.id));
   const shownHeads = useRef<Partial<Record<DocLang, string | null>>>({}); // 언어마다 지금 머리가 따르는 원문의 머리 칸 — 따라가지 못했으면 null
   const [firstLang, setFirstLang] = useState<DocLang | null>(null); // 주소가 언어를 정하지 않으면 처음 연 언어에 머문다 — 그 사이 화면 언어를 바꾸거나 남이 언어를 더해도 쓰던 글이 바뀌지 않게
   const requested = searchParams.get("lang");
@@ -200,7 +202,13 @@ export default function RevisionEditorPage() {
   return (
     <section ref={releaseBarOnLeave} className="flex flex-col gap-3">
       {error ? <p data-testid="editor-error" className="text-danger">{describeApiError(error, t)}</p> : null}
-      {isLoading ? <p data-testid="editor-loading" className="text-ink-3">{t("common.loading")}</p> : null}
+      {isLoading ? (
+        <div className={WAITING_FRAME}>
+          {/* 목록에서 본 문서면 제목이 먼저 선다 */}
+          <PageHeader crumbs={[{ label: t("rail.documents"), href: "/" }, { label: known?.doc_no ?? "" }]} title={known?.title ?? <Placeholder className="h-8 w-72" />} meta={<Placeholder className="h-[1.875rem] w-96" />} />
+          <EditorWaiting />
+        </div>
+      ) : null}
       {revision && header ? (
         lang ? (
           <RevisionSource

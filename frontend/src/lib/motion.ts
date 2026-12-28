@@ -68,23 +68,30 @@ export function releaseBarOnShow(element: Element | null): void {
   if (element) releaseBar();
 }
 
-/** 거둬지는 창 · 메뉴의 잔상을 잠깐 남긴다 — React는 곧바로 DOM에서 빼므로 베낀 것이 대신 옅어진다. 누름 · 포커스 · 시험에는 없는 것이다 */
-export function leaveGhost(element: HTMLElement, { hasBackdrop = false }: { hasBackdrop?: boolean } = {}): void {
-  if (typeof element.animate !== "function" || isCalm()) return; // jsdom에는 없다
-  const { left, top, width, height } = element.getBoundingClientRect();
-  if (width === 0) return;
-  const ghost = document.createElement("div");
+/** 보이던 모습 그대로의 사본 — 누름 · 포커스 · 읽어 주기 · 시험에는 없는 것이라 testid와 id를 뗀다. 담는 상자는 부르는 쪽이 꾸미고 거둔다 */
+export function copyLook(element: HTMLElement, { left, top, width, height }: DOMRect): { sheet: HTMLElement; copy: HTMLElement } {
+  const sheet = document.createElement("div");
   const copy = element.cloneNode(true) as HTMLElement;
   for (const node of [copy, ...copy.querySelectorAll<HTMLElement>("[data-testid], [id]")]) {
     node.removeAttribute("data-testid");
     node.removeAttribute("id");
   }
-  copy.classList.remove("enter-pop");
+  for (const bar of copy.querySelectorAll(".margin-bar")) bar.remove(); // 사본에서 다시 그어진다
   Object.assign(copy.style, { position: "fixed", inset: "auto", left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, maxWidth: "none", margin: "0" });
-  ghost.inert = true;
-  ghost.setAttribute("aria-hidden", "true");
+  sheet.inert = true;
+  sheet.setAttribute("aria-hidden", "true");
+  sheet.append(copy);
+  return { sheet, copy };
+}
+
+/** 거둬지는 창 · 메뉴의 잔상을 잠깐 남긴다 — React는 곧바로 DOM에서 빼므로 베낀 것이 대신 옅어진다. 누름 · 포커스 · 시험에는 없는 것이다 */
+export function leaveGhost(element: HTMLElement, { hasBackdrop = false }: { hasBackdrop?: boolean } = {}): void {
+  if (typeof element.animate !== "function" || isCalm()) return; // jsdom에는 없다
+  const box = element.getBoundingClientRect();
+  if (box.width === 0) return;
+  const { sheet: ghost, copy } = copyLook(element, box);
+  copy.classList.remove("enter-pop");
   ghost.className = `pointer-events-none fixed inset-0 z-50 ${hasBackdrop ? "bg-scrim/45" : ""}`;
-  ghost.append(copy);
   document.body.append(ghost);
   ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE_MS, fill: "forwards" }).finished.then(
     () => ghost.remove(),

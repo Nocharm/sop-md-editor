@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { PdfButton } from "@/components/editor/pdf-button";
 import { ImportedChip } from "@/components/imports/imported-chip";
@@ -29,8 +29,11 @@ import {
   type StateFilter,
 } from "@/lib/documents-model";
 import { useLang, useT } from "@/lib/i18n";
+import { FIRST_VIEW, keepListView, keepSeenRow, readListView, readSeenRow, type ListView } from "@/lib/list-view";
+import { isPlainClick, watchList } from "@/lib/screen-fold";
 import { useLoginId } from "@/lib/signed-in-user";
 import { useApiResource } from "@/lib/use-api-resource";
+import { DOCUMENTS_KEY } from "@/lib/use-known-document";
 import { useKstToday } from "@/lib/use-kst-today";
 
 import { EquisCell } from "./equis-cell";
@@ -64,9 +67,17 @@ interface RowProps {
   row: DocumentRow;
   departments: readonly Department[];
   hasEquis: boolean;
+  isSeen: boolean; // 방금 보고 온 문서
 }
 
-function Row({ row, departments, hasEquis }: RowProps) {
+/** 줄 안의 어느 고리로든 떠난다 — 돌아올 자리와, 펼쳐질 자리 */
+function rememberRow(id: number, event: MouseEvent<HTMLElement>): void {
+  if (!isPlainClick(event) || !(event.target instanceof Element && event.target.closest("a:not([target])"))) return; // EQUIS는 새 탭이다
+  const { top, height } = event.currentTarget.getBoundingClientRect();
+  keepSeenRow({ id, box: { top, height } });
+}
+
+function Row({ row, departments, hasEquis, isSeen }: RowProps) {
   const t = useT();
   const [lang] = useLang();
   const today = useKstToday();
@@ -76,7 +87,7 @@ function Row({ row, departments, hasEquis }: RowProps) {
   const authors = [...new Set(revision.authors.map((author) => author.name || author.login_id))];
   return (
     // 줄 전체가 고리 — 제목 고리의 ::after가 줄을 덮는다(표 안에 a로 tr을 감쌀 수 없어서)
-    <tr className="reveal-row relative border-t border-line hover:bg-hover focus-within:bg-hover">
+    <tr data-seen={isSeen} onClickCapture={(event) => rememberRow(row.id, event)} className="reveal-row relative border-t border-line hover:bg-hover focus-within:bg-hover">
       <td className={`${CELL} min-w-72`}>
         <span className="flex items-center gap-3">
           <span title={row.kind === "SOP" || row.kind === "WI" ? t(`docs.kind-hint.${row.kind}`) : undefined} className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-sunken text-xs font-semibold text-ink-2 uppercase">
@@ -151,14 +162,12 @@ function StateLabel({ state }: { state: RevisionState }) {
 export function DocumentList() {
   const t = useT();
   const loginId = useLoginId();
-  const [query, setQuery] = useState("");
-  const [state, setState] = useState<StateFilter>("all");
-  const [kind, setKind] = useState(""); // "" = 모든 종류
-  const [isMine, setIsMine] = useState(false);
-  const [sort, setSort] = useState<DocumentSort>("updated");
-  const { data, error, isLoading } = useApiResource("documents", () => listDocuments());
-  const kinds = useApiResource("doc-kinds", listDocKinds); // 종류를 못 읽으면 거르기에는 "모든 종류"만 — 목록은 그대로 보이고 까닭을 한 줄로
-  const departments = useApiResource("departments", listDepartments); // 못 읽으면 부서 이름만 빠진다
+  const [view, setView] = useState(() => readListView(loginId)); // 문서에 다녀와도 그대로
+  const { query, state, kind, isMine, sort } = view;
+  const [seenId] = useState(() => readSeenRow()?.id ?? null); // 보고 온 줄
+  const { data, error, isLoading } = useApiResource(DOCUMENTS_KEY, () => listDocuments(), { keepFor: loginId });
+  const kinds = useApiResource("doc-kinds", listDocKinds, { keepFor: loginId }); // 종류를 못 읽으면 거르기에는 "모든 종류"만 — 목록은 그대로 보이고 까닭을 한 줄로
+  const departments = useApiResource("departments", listDepartments, { keepFor: loginId }); // 못 읽으면 부서 이름만 빠진다
 
   const found = filterMyDocuments(filterDocumentsByKind(filterDocuments(data ?? [], query), kind || null), isMine ? loginId : null);
   const counts = countByState(found);
@@ -166,15 +175,18 @@ export function DocumentList() {
   const hasEquis = (data ?? []).some((row) => row.equis); // 조회가 꺼진 서버면 칸째 없다
   const isFiltered = query.trim() !== "" || state !== "all" || kind !== "" || isMine;
 
+  function changeView(change: Partial<ListView>) {
+    const next = { ...view, ...change };
+    keepListView(loginId, next);
+    setView(next);
+  }
+
   function clearFilters() {
-    setQuery("");
-    setState("all");
-    setKind("");
-    setIsMine(false);
+    changeView({ ...FIRST_VIEW, sort });
   }
 
   return (
-    <section className="mx-auto flex max-w-7xl flex-col gap-5">
+    <section ref={watchList} className="mx-auto flex max-w-7xl flex-col gap-5">
       <PageHeader
         testId="docs-header"
         title={t("docs.title")}
@@ -186,7 +198,7 @@ export function DocumentList() {
                 data-testid="docs-search"
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => changeView({ query: event.target.value })}
                 placeholder={t("docs.search")}
                 aria-label={t("docs.search")}
                 className="h-8.5 w-80 rounded-md border border-line-2 bg-surface pr-2 pl-8.5 text-sm"
@@ -215,7 +227,7 @@ export function DocumentList() {
             <Segmented
               label={t("docs.state-filter")}
               value={state}
-              onChange={setState}
+              onChange={(value) => changeView({ state: value })}
               items={STATES.map((each) => ({ value: each, label: each === "all" ? t("docs.state-all") : <StateLabel state={each} />, count: counts[each], testId: `docs-state-filter-${each}` }))}
             />
             <Select
@@ -223,7 +235,7 @@ export function DocumentList() {
               aria-label={t("docs.kind-filter")}
               icon="document"
               value={kind}
-              onChange={setKind}
+              onChange={(value) => changeView({ kind: value })}
               options={[
                 { value: "", label: t("docs.kind-all") },
                 ...(kinds.data ?? []).map((entry) => ({ value: entry.kind, label: entry.kind, hint: entry.kind === "SOP" || entry.kind === "WI" ? t(`docs.kind-hint.${entry.kind}`) : undefined })),
@@ -233,7 +245,7 @@ export function DocumentList() {
               type="button"
               data-testid="docs-mine"
               aria-pressed={isMine}
-              onClick={() => setIsMine((on) => !on)}
+              onClick={() => changeView({ isMine: !isMine })}
               className={`${buttonClass()} aria-pressed:border-accent-soft-ink/30 aria-pressed:bg-accent-soft aria-pressed:font-semibold aria-pressed:text-accent-soft-ink`}
             >
               <Icon name="person" className="size-3.5" />
@@ -249,7 +261,7 @@ export function DocumentList() {
               data-testid="docs-sort"
               aria-label={t("docs.sort")}
               value={sort}
-              onChange={(value) => setSort(SORTS.find((each) => each === value) ?? "updated")}
+              onChange={(value) => changeView({ sort: SORTS.find((each) => each === value) ?? "updated" })}
               options={SORTS.map((each) => ({ value: each, label: t(`docs.sort.${each}`) }))}
             />
           </div>
@@ -274,7 +286,7 @@ export function DocumentList() {
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <Row key={row.id} row={row} departments={departments.data ?? []} hasEquis={hasEquis} />
+                    <Row key={row.id} row={row} isSeen={row.id === seenId} departments={departments.data ?? []} hasEquis={hasEquis} />
                   ))}
                 </tbody>
               </table>

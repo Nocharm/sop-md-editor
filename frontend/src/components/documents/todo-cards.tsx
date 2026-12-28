@@ -14,6 +14,7 @@ import { describeListTime, displayPersonNameForLang, formatDateTime, formatRevis
 import { useLang, useT, type Lang, type Translate } from "@/lib/i18n";
 import { buildImportCheckHref, buildThreadHref } from "@/lib/lang-switch-model";
 import { buildReviewHref, countDaysLeft, describeDaysLeft, formatShortDate, pickReviewLang } from "@/lib/review-model";
+import { useLoginId } from "@/lib/signed-in-user";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useKstToday } from "@/lib/use-kst-today";
 
@@ -117,17 +118,15 @@ function TodoCard({ todo }: { todo: Todo }) {
 
 export function TodoCards() {
   const t = useT();
-  const { data, error } = useApiResource("todos", listTodos);
+  const { data, error } = useApiResource("todos", listTodos, { keepFor: useLoginId() });
   const [isOpen, setIsOpen] = useState(false);
 
-  if (error) {
-    return (
-      <p data-testid="todos-error" role="status" className="text-xs text-warn">
-        {t("home.todos-error", { reason: describeApiError(error, t) })}
-      </p>
-    );
-  }
-  if (!data || data.length === 0) return null; // 읽는 동안에도 자리를 잡지 않는다 — 할 일이 없는 사람이 대부분이다
+  const errorLine = error ? (
+    <p data-testid="todos-error" role="status" className="text-xs text-warn">
+      {t("home.todos-error", { reason: describeApiError(error, t) })}
+    </p>
+  ) : null;
+  if (!data || data.length === 0) return errorLine; // 읽는 동안에도 자리를 잡지 않는다 — 할 일이 없는 사람이 대부분이다
   const hidden = data.length - SHOWN;
   return (
     <section data-testid="todos" aria-label={t("home.todos")} className="flex flex-col gap-2">
@@ -143,6 +142,7 @@ export function TodoCards() {
             {isOpen ? t("home.todos.less") : t("home.todos.more", { n: hidden })}
           </Button>
         ) : null}
+        {errorLine}
       </div>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {(isOpen ? data : data.slice(0, SHOWN)).map((todo) => (
