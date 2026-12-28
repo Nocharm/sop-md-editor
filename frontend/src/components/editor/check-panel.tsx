@@ -43,7 +43,7 @@ export function CheckPanel({ id, checks, canFix, onSelect, onFix, onOpenView }: 
       id={id}
       data-testid="check-panel"
       aria-label={t("check-panel.title")}
-      className="max-h-[60vh] w-[min(36rem,calc(100vw-7rem))] overflow-auto rounded-md border border-line bg-surface shadow-lg"
+      className="enter-pop max-h-[60vh] w-[min(36rem,calc(100vw-7rem))] overflow-auto rounded-md border border-line bg-surface shadow-lg"
     >
       <h2 className="sticky top-0 border-b border-line bg-surface px-3 py-2 text-sm font-semibold">{t("check-panel.title")}</h2>
       <DraftsNotice checks={checks} onOpen={onOpenView ? (blockId) => onOpenView("drafts", blockId) : null} />

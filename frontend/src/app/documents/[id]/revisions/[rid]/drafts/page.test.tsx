@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { PairRow } from "@/lib/api-pairs";
 import type { PairDetail } from "@/lib/api-report";
+import { HELD_STEP_MS } from "@/lib/use-held-step";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 
 import DraftsPage from "./page";
@@ -87,6 +88,14 @@ async function pressConfirm() {
   await settle();
 }
 
+/** 확인된 것이 잠깐 보인 뒤 다음으로 넘어간다 */
+async function waitForStep() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, HELD_STEP_MS + 20));
+  });
+  await settle();
+}
+
 const readStatus = (id: string) => findTestId(`draft-item-en:${id}`).dataset.status;
 const readCurrent = () => (hasTestId("draft-panel") ? findTestId("draft-panel").dataset.key : null);
 
@@ -98,7 +107,26 @@ describe("DraftsPage", () => {
     expect(document.activeElement).toBe(findTestId("draft-confirm"));
     await pressConfirm();
     expect(sent).toEqual([{ url: "settle", body: { action: "confirm", blocks: [{ block_id: "b-aaaa", hash: "en-b-aaaa", partner_hash: "ko-b-aaaa" }] } }]);
-    expect([readTestId("drafts-progress"), readStatus("b-aaaa"), readCurrent()]).toEqual(["1 / 3 confirmed", "confirmed", "en:b-bbbb"]);
+    expect([readTestId("drafts-progress"), readStatus("b-aaaa"), readCurrent()]).toEqual(["1 / 3 confirmed", "confirmed", "en:b-aaaa"]); // 확인된 것을 잠깐 보인다
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-bbbb");
+  });
+
+  it("goes on at once when pressed again meanwhile, without confirming the next one", async () => {
+    const sent = await mount();
+    await pressConfirm();
+    await pressConfirm();
+    expect([readCurrent(), readStatus("b-bbbb"), sent.length]).toEqual(["en:b-bbbb", "draft", 1]);
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-bbbb"); // 앞의 기다림이 한 번 더 넘기지 않는다
+  });
+
+  it("stays where the person went while the confirmed one was shown", async () => {
+    await mount();
+    await pressConfirm();
+    await clickTestId("draft-item-en:b-cccc");
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-cccc");
   });
 
   it("starts at the paragraph of the address", async () => {

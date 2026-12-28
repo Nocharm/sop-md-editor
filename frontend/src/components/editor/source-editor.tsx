@@ -26,6 +26,7 @@ import type { FreezeBlocker } from "@/lib/api-revisions";
 import { createAsset, type IconEntry } from "@/lib/api-media";
 import type { Issue, LinkTarget, TableWidths } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
+import { arrivalExtension, goToPosition } from "@/lib/cm-arrival";
 import { docLinkExtension, insertDocLink } from "@/lib/cm-doc-links";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { documentLookExtension } from "@/lib/cm-document-look";
@@ -45,6 +46,7 @@ import { describeInsertItem, formatIconMarkdown, INSERT_ITEMS, type InsertItem }
 import { findKeptFlow, findLooseFlow, type KeptFlow } from "@/lib/kept-flow";
 import { fitTop, pickOtherLang, type RevisionView } from "@/lib/lang-switch-model";
 import { describePlace } from "@/lib/link-model";
+import { holdBar, releaseBar } from "@/lib/motion";
 import { isAnswerLost } from "@/lib/review-errors";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
@@ -146,12 +148,22 @@ interface CursorSpot {
   top: number; // px — 그 줄 머리가 굴림 칸 위에서 떨어진 높이
 }
 
-/** 커서 줄과 그 줄 머리의 화면 높이 — 새 언어 편집기가 짝 줄을 같은 높이에 세운다(D26). 높이 지도(lineBlockAt)로 재서 그려지지 않은 줄도 잰다 */
+/** 커서 줄과 그 줄 머리의 화면 높이 — 새 언어 편집기가 짝 줄을 같은 높이에 세운다(D26). 그려지지 않은 줄은 높이 지도(lineBlockAt)로 잰다 */
 function readCursorSpot(view: EditorView): CursorSpot {
   const head = view.state.selection.main.head;
-  // coordsAtPos는 그려진 범위 밖이면 null이고, 감싼 줄이면 커서가 있는 아랫줄을 준다 — 짝 줄은 그 블록 첫 줄 머리로 서니 줄 머리끼리 맞춘다
-  const lineTop = view.lineBlockAt(head).top + view.documentTop - view.scrollDOM.getBoundingClientRect().top;
+  // 감싼 줄이면 커서가 아랫줄에 있을 수 있다 — 짝 줄은 그 블록 첫 줄 머리로 서니 줄 머리끼리 맞춘다
+  const textTop = view.coordsAtPos(view.state.doc.lineAt(head).from)?.top ?? view.lineBlockAt(head).top + view.documentTop; // 새 편집기(scrollIntoView)는 줄이 아니라 글자의 머리를 세운다 — 같은 것으로 재야 그 줄이 움직이지 않는다
+  const lineTop = textTop - view.scrollDOM.getBoundingClientRect().top;
   return { line: view.state.doc.lineAt(head).number - 1, top: fitTop(lineTop, view.scrollDOM.clientHeight, view.defaultLineHeight) };
+}
+
+/** 보던 줄의 자리에 막대를 세워 둔다 — 편집기가 내려갔다 새 언어로 다시 서도 눈이 그 문단에 머문다. 굴려 지나가 보이지 않으면 세우지 않는다 */
+function holdCursorBar(view: EditorView): void {
+  const block = view.lineBlockAt(view.state.selection.main.head);
+  const pane = view.scrollDOM.getBoundingClientRect();
+  const top = block.top + view.documentTop;
+  const height = Math.min(block.height, pane.bottom - top);
+  if (top >= pane.top && height > 0) holdBar({ left: view.contentDOM.getBoundingClientRect().left, top, height });
 }
 
 type InsertDialog =
@@ -220,6 +232,7 @@ interface SourceEditorProps {
   header: EditorHeader; // 판 화면이 지은 경로 · 제목 · 메타 — 단추는 자동 저장(flush)을 가진 이 칸이 얹는다
   source: SourceView;
   initialLine?: number; // 열 때 커서를 둘 줄(0부터) — 얼림 막힘 목록 · 언어 탭에서 다른 언어로 올 때
+  isStateNew?: boolean; // 이 화면을 연 뒤에 상태가 바뀌었다 — 큰 글자와 막대가 움직이며 선다
   initialTop?: number; // px — 열 때 그 줄을 편집기 위에서 이만큼 아래에(언어를 바꿔 같은 높이로 올 때), 없으면 가운데
   requestedThreadId?: number | null; // 주소의 ?thread — 의견 칸을 열고 이 의견을 고른 채로
   sideWork?: SideWork; // 오른쪽 칸에서 하던 일(보던 칸 · 쓰던 의견과 답글) — 이 편집기는 언어 · version마다 새로 뜨므로 판 화면이 들고 넘긴다. 없으면 스스로 든다
@@ -241,6 +254,7 @@ export function SourceEditor({
   source,
   initialLine,
   initialTop,
+  isStateNew = false,
   requestedThreadId = null,
   sideWork,
   importCheck,
@@ -334,6 +348,7 @@ export function SourceEditor({
       },
     }),
     reviewMarksExtension(),
+    arrivalExtension({ insertEvent: INSERT_EVENT, fixEvent: CHECK_FIX_EVENT }),
   ]);
   useIconPreviewRefresh(view, mediaLoader);
   const langs = revision.sources.map((meta) => meta.lang);
@@ -443,6 +458,7 @@ export function SourceEditor({
   }
 
   function stopSwitch(error: unknown) {
+    releaseBar();
     setSwitchFailure({ error });
     setIsSwitching(false);
   }
@@ -457,6 +473,7 @@ export function SourceEditor({
       void runSwitch(async () => onOpenView(target));
       return;
     }
+    if (view && !isMoveBlocked) holdCursorBar(view);
     void runSwitch(async () => {
       const spot = readSpot();
       const pair = await getPairLine(revisionId, source.lang, target, spot.line);
@@ -487,8 +504,7 @@ export function SourceEditor({
       return;
     }
     if (!view) return;
-    const pos = preview.findLinePos(place.line) ?? view.state.doc.line(Math.min(place.line + 1, view.state.doc.lines)).from;
-    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    goToPosition(view, preview.findLinePos(place.line) ?? view.state.doc.line(Math.min(place.line + 1, view.state.doc.lines)).from);
     view.focus();
   }
 
@@ -528,8 +544,7 @@ export function SourceEditor({
       return;
     }
     if (!view) return;
-    const pos = view.state.doc.line(Math.min(blocker.line + 1, view.state.doc.lines)).from;
-    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    goToPosition(view, view.state.doc.line(Math.min(blocker.line + 1, view.state.doc.lines)).from);
     view.focus();
   }
 
@@ -537,7 +552,8 @@ export function SourceEditor({
   function moveCursorIn(targetView: EditorView, line: number) {
     const pos = preview.findLinePos(line);
     if (pos === null) return;
-    targetView.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    const whole = preview.readBlocks().find(({ kind, line_start: start, line_end: end }) => (kind === "table" || kind === "fence") && start <= line && line < end); // 표와 흐름도는 여러 줄이 한 덩이다
+    goToPosition(targetView, pos, (whole && preview.findLinePos(whole.line_end - 1)) ?? pos);
     targetView.focus();
   }
 
@@ -838,7 +854,7 @@ export function SourceEditor({
           onEditRound={() => setRoundDialog({ round: review.round })}
           onRevisionChanged={onRevisionChanged}
         />
-        {isReadOnly && !isComparing ? <StateMark state={revisionState} /> : null}
+        {isReadOnly && !isComparing ? <StateMark state={revisionState} isNew={isStateNew} /> : null}
       </div>
       {droppedWord ? <WordDropModal file={droppedWord} onClose={() => setDroppedWord(null)} /> : null}
       {isReimporting && revision.reimport ? <ReimportModal revisionId={revisionId} mode={revision.reimport} onClose={() => setIsReimporting(false)} /> : null}

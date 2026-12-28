@@ -4,7 +4,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, type FormEvent, type MouseEvent, type RefObject } from "react";
+import { useMemo, useRef, useState, type FormEvent, type MouseEvent, type RefObject } from "react";
 
 import { DiffText } from "@/components/diff-text";
 import { Button, buttonClass } from "@/components/ui/button";
@@ -106,6 +106,7 @@ export function ThreadCard({
   const today = useKstToday();
   const cardRef = useRef<HTMLElement | null>(null);
   const replyRef = useRef<HTMLTextAreaElement | null>(null);
+  const [firstState] = useState(thread.state); // 이 화면에서 닫혔는지 — 닫힌 채 열린 카드에는 긋지 않는다
   const { reply, edit, isBusy, error } = work;
   const { id, kind, quote, suggestion_text: suggestionText } = thread;
   // 제안 칸은 한 줄이라 칸 경계 · 줄바꿈이 빈칸으로 온다(넣을 때 서버가 되살린다) — 그 차이는 바뀜으로 보이지 않게 두 글을 한 줄로 놓고 견준다
@@ -212,8 +213,9 @@ export function ThreadCard({
       data-selected={isSelected ? "true" : "false"}
       data-picked={isSelected ? "true" : "false"} // 고른 카드의 단추는 올리지 않아도 보인다(controls.css .reveal)
       onClick={handleCardClick}
-      className={`reveal-row flex min-w-0 flex-col gap-1.5 rounded-md border px-3 py-2.5 text-sm ${thread.state === "open" ? "bg-surface" : "bg-sunken"} ${isSelected ? "border-accent ring-1 ring-accent" : "border-line-2"}`}
+      className={`reveal-row relative flex min-w-0 flex-col gap-1.5 rounded-md border px-3 py-2.5 text-sm ${thread.state === "open" ? "bg-surface" : "bg-sunken"} ${isSelected ? "border-accent ring-1 ring-accent" : "border-line-2"}`}
     >
+      {firstState === "open" && thread.state !== "open" ? <span aria-hidden="true" data-tone="done" className="margin-bar inset-y-0 left-0" /> : null}
       <header className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-3">
         <IconTile {...pickLook(thread, taskKey)} size="sm" />
         <span className="ml-0.5 text-sm font-semibold text-ink [overflow-wrap:anywhere]">

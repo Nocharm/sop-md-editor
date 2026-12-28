@@ -8,9 +8,17 @@ const scrollIntoView = vi.fn();
 beforeEach(() => {
   scrollIntoView.mockReset();
   Element.prototype.scrollIntoView = scrollIntoView;
+  let now = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback((now += 1000)); // 굴러가는 동안은 use-roll 시험의 몫 — 여기서는 도착한 자리만 본다
+    return 0;
+  });
 });
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
 
 function mountPane(isScrolling: boolean, blockTop: number): { pane: HTMLElement; block: HTMLElement } {
   document.body.innerHTML = '<section><div class="md-doc"><p data-block-id="b-aaaa">가</p></div></section>';

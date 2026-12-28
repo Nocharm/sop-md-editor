@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 
 import { useT } from "@/lib/i18n";
+import { leaveGhost } from "@/lib/motion";
 
 import { Button } from "./button";
 
@@ -33,6 +34,7 @@ function openOnMount(element: HTMLDialogElement | null): (() => void) | undefine
   if (!element.open) element.showModal(); // 함수가 모듈에 하나라 다시 그릴 때는 불리지 않지만, 혹시 불려도 열린 창은 건드리지 않는다
   // React 19 ref 정리 — 창이 DOM에서 빠지기 전에 닫아야 브라우저가 열었던 단추로 포커스를 돌린다(열린 채 빠지면 body로 간다)
   return () => {
+    if (element.open && element.dataset.size !== "full") leaveGhost(element, { hasBackdrop: true }); // 흐름도 창은 베끼기에 크다
     if (element.open) element.close();
   };
 }
@@ -43,12 +45,13 @@ export function Modal({ title, onClose, testId, children, footer, size = "md", a
     <dialog
       ref={openOnMount}
       data-testid={testId}
+      data-size={size}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return; // React는 안쪽 창의 Esc와 파일 고르기를 그만둔 것(input의 cancel)도 여기로 올린다
         event.preventDefault(); // 닫기는 부모가 정한다(열림 상태는 부모가 든다)
         onClose();
       }}
-      className={`m-auto w-full ${SIZE_CLASS[size]} rounded-md border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-scrim/45`}
+      className={`enter-pop m-auto w-full ${SIZE_CLASS[size]} rounded-md border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-scrim/45`}
     >
       <header className="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
         <h2 className="text-base font-semibold">{title}</h2>

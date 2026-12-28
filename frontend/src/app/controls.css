@@ -59,7 +59,7 @@
     margin-inline-start: auto;
     background: var(--ink-3);
     mask: var(--chevron) center / contain no-repeat;
-    transition: rotate 0.12s;
+    transition: rotate var(--dur-fast);
   }
   .ui-select:open::picker-icon {
     rotate: 180deg;
@@ -140,7 +140,7 @@
 /* 줄에 마우스를 올리거나 글쇠로 왔을 때만 보이는 단추(설계 S25) — 줄에 reveal-row, 단추에 reveal. 자리는 늘 잡아 둬 글이 밀리지 않는다.
    마우스가 없는 화면(터치)과 고른 줄(data-picked)에서는 늘 보인다. 급한 일의 단추에는 쓰지 않는다 */
 .reveal {
-  transition: opacity 0.12s;
+  transition: opacity var(--dur-fast);
 }
 
 @media (hover: hover) {
@@ -153,7 +153,7 @@
    흐려진 표지는 단추보다 위의 층이 되어(opacity) 누름을 가로챈다 — 누름은 늘 아래로 보낸다 */
 .reveal-rest {
   pointer-events: none;
-  transition: opacity 0.12s;
+  transition: opacity var(--dur-fast);
 }
 
 @media (hover: hover) {
@@ -201,7 +201,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
   pointer-events: none;
-  animation: tip-in 0.12s 0.25s both;
+  animation: tip-in var(--dur-fast) 0.25s both;
 }
 
 [data-tip][data-tip-side="below"]::after {

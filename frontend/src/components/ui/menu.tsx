@@ -3,6 +3,7 @@
 
 import { useId, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from "react";
 
+import { leaveGhost } from "@/lib/motion";
 import { isFocusInside, useDismiss, useRefocusingClose } from "@/lib/use-dismiss";
 
 export type MenuPlacement = "below" | "above" | "right";
@@ -31,6 +32,11 @@ const PLACEMENT_CLASS: Record<MenuPlacement, Record<MenuAlign, string>> = {
   above: { start: "bottom-full left-0 mb-1", end: "bottom-full right-0 mb-1" },
   right: { start: "left-full top-0 ml-2", end: "left-full bottom-0 ml-2" },
 };
+
+// 거둬질 때(ref 정리는 DOM에서 빠지기 전이다) 잔상을 남긴다 — 함수가 모듈에 하나라 다시 그릴 때는 불리지 않는다
+function watchPanel(element: HTMLDivElement | null): (() => void) | undefined {
+  return element ? () => leaveGhost(element) : undefined;
+}
 
 export function Menu({ trigger, children, label, testId, align = "start", placement = "below", panelClassName = "" }: MenuProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -64,11 +70,12 @@ export function Menu({ trigger, children, label, testId, align = "start", placem
       })}
       {isOpen ? (
         <div
+          ref={watchPanel}
           id={panelId}
           role="dialog"
           aria-label={label}
           data-testid={testId}
-          className={`absolute z-40 min-w-48 rounded-md border border-line bg-surface p-1 text-sm text-ink shadow-lg ${PLACEMENT_CLASS[placement][align]} ${panelClassName}`}
+          className={`enter-pop absolute z-40 min-w-48 rounded-md border border-line bg-surface p-1 text-sm text-ink shadow-lg ${PLACEMENT_CLASS[placement][align]} ${panelClassName}`}
         >
           {typeof children === "function" ? children(close) : children}
         </div>

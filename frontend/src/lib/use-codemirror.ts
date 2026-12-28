@@ -3,8 +3,10 @@ import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, lineNumbers, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useRef, useState, type RefCallback } from "react";
 
+import { showArrival } from "./cm-arrival";
 import { refreshFrontMatter } from "./cm-front-matter";
 import type { Lang } from "./i18n-messages";
+import { isCalm, MOTION, releaseBar } from "./motion";
 import type { TextSize } from "./text-size";
 
 export interface UseCodeMirrorOptions {
@@ -57,7 +59,15 @@ export function useCodeMirror({ initial, readOnly, hasLineNumbers, extensions, i
     if (initialSelection !== undefined) {
       const head = created.state.selection.main.head;
       // y "start" + yMargin = 그 줄 머리를 굴림 칸 위에서 yMargin px 아래에 세운다
-      created.dispatch({ effects: EditorView.scrollIntoView(head, initialTop === undefined ? { y: "center" } : { y: "start", yMargin: initialTop }) });
+      const isSwitched = initialTop !== undefined;
+      created.dispatch({
+        effects: [EditorView.scrollIntoView(head, isSwitched ? { y: "start", yMargin: initialTop } : { y: "center" }), showArrival.of([{ from: head, isStill: isSwitched }])],
+      });
+      // 언어를 바꿔 왔다 — 막대는 제자리에 있고 글만 바뀐다(설계 §15 S37)
+      if (isSwitched) {
+        releaseBar();
+        if (!isCalm()) created.contentDOM.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.base, easing: "ease-out" }); // jsdom에는 없다
+      }
     }
     setView(created);
     return () => {

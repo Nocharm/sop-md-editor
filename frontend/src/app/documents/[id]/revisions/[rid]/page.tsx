@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { StatusChip } from "@/components/ui/status-chip";
 import { PublishedBanner } from "@/components/revisions/published-banner";
 import { ApiError, describeApiError } from "@/lib/api";
-import { getRevision, getSource, type DocLang, type RevisionDetail } from "@/lib/api-documents";
+import { getRevision, getSource, type DocLang, type RevisionDetail, type RevisionState } from "@/lib/api-documents";
 import { formatRevisionLabel } from "@/lib/documents-model";
 import { readFrontMatterText } from "@/lib/front-matter";
 import { useLang, useT } from "@/lib/i18n";
@@ -26,6 +26,7 @@ interface RevisionSourceProps {
   lang: DocLang;
   initialLine?: number;
   initialTop?: number;
+  isStateNew: boolean;
   requestedThreadId: number | null;
   sideWork: SideWork;
   importCheck: ImportCheckState;
@@ -127,6 +128,11 @@ export default function RevisionEditorPage() {
     setCurrentId: setImportCheckId,
   };
 
+  // 이 화면에서 확정 · 발행 · 확정 해제가 일어났다 — 새로 뜬 편집기의 표시가 그때만 움직인다. 언어를 바꾸면 지난 일이다
+  const [shownState, setShownState] = useState<{ state: RevisionState | null; lang: DocLang | undefined; isNew: boolean }>({ state: null, lang: undefined, isNew: false });
+  const state = revision?.state ?? null;
+  if (state !== null && (state !== shownState.state || lang !== shownState.lang)) setShownState({ state, lang, isNew: shownState.state !== null && state !== shownState.state });
+
   function openSource(nextLang: DocLang, line: number, top?: number) {
     router.push(buildSourceHref(params.id, revisionId, nextLang, line, top));
   }
@@ -183,7 +189,7 @@ export default function RevisionEditorPage() {
                 {t(`lang.${lang}`)}
               </span>
             ) : null}
-            <StatusChip state={revision.state} testId="revision-state" />
+            <StatusChip state={revision.state} testId="revision-state" isNew={shownState.isNew} />
             {revision.imported && !revision.imported.is_confirmed && revision.state === "draft" ? <ImportedChip /> : null}
           </>
         ),
@@ -202,6 +208,7 @@ export default function RevisionEditorPage() {
             lang={lang}
             initialLine={initialLine}
             initialTop={initialTop}
+            isStateNew={shownState.isNew}
             requestedThreadId={requestedThreadId}
             sideWork={sideWork}
             importCheck={importCheck}

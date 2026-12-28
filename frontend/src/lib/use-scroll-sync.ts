@@ -8,11 +8,12 @@ import { useEffect } from "react";
 
 import { findPreviewTop, findRevealTop, findSourceLine, normalizeAnchors, type LineAnchor } from "./scroll-sync-model";
 import type { TextSize } from "./text-size";
+import { ROLL_MS } from "./use-roll";
 
 type Side = "source" | "preview";
 
 const END_SLACK_PX = 1; // 끝까지 굴렸는지 볼 때 반올림 여유
-const CURSOR_SCROLL_MS = 300; // 커서를 옮긴 뒤 이 안에 온 원문 굴림은 커서를 보이려고 편집기가 굴린 것이다
+const CURSOR_SCROLL_MS = 300 + ROLL_MS; // 누른 곳까지 굴러가는 동안을 더한다 — 커서를 옮긴 뒤 이 안에 온 원문 굴림은 커서를 보이려고 편집기가 굴린 것이다
 
 function isAtEnd(element: HTMLElement): boolean {
   return element.scrollTop > 0 && element.scrollTop + element.clientHeight >= element.scrollHeight - END_SLACK_PX;

@@ -29,6 +29,7 @@ interface DraftPanelProps {
   failure: string | null; // 확인하거나 버리지 못한 까닭
   makeFailure: DraftFailure | null; // AI가 다시 쓰지 못한 까닭
   canRemake: boolean;
+  isHeld: boolean; // 방금 확인했다 — 곧 다음 것으로 넘어간다
   hasPrevious: boolean;
   onEdit: (texts: string[]) => void;
   onConfirm: (pressedAt: number) => void;
@@ -38,7 +39,7 @@ interface DraftPanelProps {
   onNext: () => void;
 }
 
-export function DraftPanel({ documentId, revisionId, item, texts, changed, failure, makeFailure, canRemake, hasPrevious, onEdit, onConfirm, onDiscard, onRemake, onPrevious, onNext }: DraftPanelProps) {
+export function DraftPanel({ documentId, revisionId, item, texts, changed, failure, makeFailure, canRemake, isHeld, hasPrevious, onEdit, onConfirm, onDiscard, onRemake, onPrevious, onNext }: DraftPanelProps) {
   const t = useT();
   const [uiLang] = useLang();
   const { row, lang, status } = item;
@@ -59,7 +60,8 @@ export function DraftPanel({ documentId, revisionId, item, texts, changed, failu
   }
 
   return (
-    <section data-testid="draft-panel" data-key={item.key} data-status={status} aria-label={t("drafts.title")} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
+    <section data-testid="draft-panel" data-key={item.key} data-status={status} aria-label={t("drafts.title")} className="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
+      <span key={isHeld ? "done" : "now"} aria-hidden="true" data-tone={isHeld ? "done" : "accent"} data-stay="true" className="margin-bar inset-y-0 left-0" />
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-auto px-9 py-7">
         <p data-testid="draft-place" className="min-h-5 text-sm text-ink-3">
           {data ? `${data.place.number} ${pickName(data.place.names, uiLang)}`.trim() : ""}
@@ -75,13 +77,13 @@ export function DraftPanel({ documentId, revisionId, item, texts, changed, failu
           </p>
         ) : null}
         {data ? (
-          <>
+          <div className="enter-fade flex flex-col gap-6">
             <DraftTexts detail={data} lang={lang} partner={partner} status={status} texts={texts} editorHref={buildSourceHref(documentId, revisionId, lang, row[lang]?.line ?? 0)} onEdit={onEdit} onEnter={onConfirm} />
             <div className="flex flex-col gap-3">
               {isDraft && data.pieces[lang] ? <p className="text-sm text-ink-3">{t(texts ? "drafts.edited" : "drafts.edit-hint")}</p> : null}
               {status === "making" || status === "empty" ? null : <DraftFacts facts={data.facts} isStale={texts !== null} />}
             </div>
-          </>
+          </div>
         ) : null}
         {status === "making" ? (
           <p role="status" className="flex items-center gap-2 text-sm text-ink-2">

@@ -228,8 +228,10 @@ describe("SourceEditor — comments on the source", () => {
     expect(findTestId("review-card-2").dataset.selected).toBe("true");
     expect(scrollIntoView).not.toHaveBeenCalled();
     await clickTestId("review-card-1");
+    expect(scrollIntoView).toHaveBeenCalled();
+    scrollIntoView.mockClear();
     await clickTestId("review-card-1"); // 그 사이 원문을 굴렸을 수 있다
-    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrollIntoView).toHaveBeenCalled();
   });
 
   it("goes through the comments that overlap, the shortest first, as the same text is pressed again", async () => {

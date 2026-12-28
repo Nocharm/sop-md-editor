@@ -45,6 +45,15 @@ paths:
 - **줄의 단추는 올렸을 때만**(설계 S25) — 줄에 `reveal-row`, 단추에 `reveal`(`app/controls.css`: 자리는 늘 잡혀 있고, 글쇠로 왔을 때 · 고른 줄 `data-picked="true"` · 마우스가 없는 화면에서는 보인다. 같은 자리에 선 표지는 `reveal-rest` — 단추가 뜨는 동안 비켜난다). 급한 일의 단추와 그 줄의 뜻인 단추에는 쓰지 않는다. 표준 정보(상태 · 종류 · 날짜 · 사람 · EQUIS)는 글로 늘어놓지 않고 `Tag` · `StatusChip` · `IconTile`로(S33).
 - `src/lib/use-dismiss.ts` — `useDismiss`(열린 동안 바깥 `pointerdown` · Escape면 까닭과 함께 닫기, 다른 부품이 먼저 쓴 Escape는 둔다) · `isFocusInside` · `useRefocusingClose`(항목이 닫을 때 연 단추로 포커스 — ref를 부를 때만 읽어 `children(close)`로 넘길 수 있다).
 
+## 움직임 (설계 §15 S37)
+
+- 꼴은 `app/motion.css` 한 곳, 시간은 `tokens.css`의 `--dur-*`와 `lib/motion.ts` `MOTION`(시험이 같은지 본다). 새 움직임을 짓기 전에 있는 것을 쓴다: 그린 글 · 줄 · 카드는 `drawBar`(제 상자가 `relative`여야 한다), 원문은 `cm-arrival.ts`, 굴리기는 `use-roll.ts` `rollInto`, 창 · 펼친 칸은 `enter-pop` · `enter-fade`.
+- **막대는 React가 그리지 않는다** — `.md-doc`은 서버 HTML이라 덧붙인 요소가 안전하고, 다시 그릴 일이 없다. React가 그리는 칸(카드 · 확인하는 문단)에는 같은 클래스의 span을 직접 둔다.
+- 원문의 커서를 옮기는 곳을 더하면 `goToPosition`으로 — 굴리기 · 표시가 함께 온다. 굴러간 뒤 한 번 더 `scrollIntoView`하는 것은 지나온 줄의 높이가 그때야 재어지기 때문이다.
+- **언어를 바꿀 때 그 줄이 1px도 움직이지 않아야 한다** — 높이는 줄이 아니라 글자의 머리로 잰다(`readCursorSpot`): 새 편집기의 `scrollIntoView`가 글자의 머리를 세운다.
+- 움직임 줄이기에서 전환은 `transition: none`으로 끈다. `transition-duration`만 줄이면 전환이 없던 요소까지 그동안 옛 크기에 머물러 CodeMirror가 줄 높이를 틀리게 재고 엉뚱한 곳에 선다(2026-12-28에 겪음).
+- 닫히는 창 · 메뉴는 `leaveGhost`가 베낀 것이 옅어진다 — testid · id를 떼고 `inert`라 시험과 포커스에는 없다.
+
 ## 설정 — `src/components/settings/` (설계 §15 S30)
 
 - 원본은 서버의 `me.preferences`(계약 `docs/architecture/me-api.md`)이고, 첫 그림에 쓰는 다섯(언어 · 색 · 글자 크기 · 줄 번호 · 커서 따라가기)만 이 브라우저에도 둔다. **그 다섯을 읽는 화면은 브라우저의 것**(`use-kept-choice.ts` · `useLang`), 나머지는 `me.preferences`. 바꾸는 길은 `me-store.ts` `changePreferences` 하나 — 브라우저의 것만 쓰면(`choice.write`) 다음에 서버의 답이 덮는다.

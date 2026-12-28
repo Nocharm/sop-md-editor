@@ -20,6 +20,7 @@ import { useT } from "@/lib/i18n";
 import { buildPairsHref, buildReportHref } from "@/lib/lang-switch-model";
 import { buildPairView, countChanged, judgeConfirm, NO_NOTICES } from "@/lib/pairs-model";
 import { useApiResource } from "@/lib/use-api-resource";
+import { useHeldStep } from "@/lib/use-held-step";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { usePairWork } from "@/lib/use-pair-work";
 
@@ -39,6 +40,8 @@ export default function DraftsPage() {
   const [dropped, setDropped] = useState(NO_KEYS); // 버린 초안 — 답이 오기 전에는 행이 아직 초안이라 다시 세지 않게
   const [edits, setEdits] = useState(NO_TEXTS);
   const [picked, setPicked] = useState<string | null>(null);
+  const [held, setHeld] = useState<string | null>(null); // 방금 확인한 초안 — 확인된 것을 잠깐 보인 뒤 넘어간다
+  const heldStep = useHeldStep();
   useLeaveWarning(edits.size > 0);
 
   const rows = pairs.data?.rows ?? NO_ROWS;
@@ -65,8 +68,24 @@ export default function DraftsPage() {
     });
   }
 
+  function pick(key: string | null) {
+    heldStep.cancel();
+    setHeld(null);
+    setPicked(key);
+  }
+
   function moveOn(item: DraftItem) {
-    setPicked(findNextItem(items, item.key)?.key ?? null);
+    pick(findNextItem(items, item.key)?.key ?? null);
+  }
+
+  /** 확인한 것을 잠깐 둔 채 막대를 초록으로 — 그 사이 또 누르면 기다리지 않고 넘어간다(다음 것을 확인하지는 않는다) */
+  function holdConfirmed(item: DraftItem) {
+    const next = findNextItem(items, item.key)?.key ?? null;
+    setHeld(item.key);
+    heldStep.hold(() => {
+      setHeld(null);
+      setPicked((now) => (now === item.key ? next : now)); // 그 사이 다른 것을 골랐으면 그대로
+    });
   }
 
   /** 다시 만든 것을 확인했다 — 이제 비어 있는 것이 아니다 */
@@ -83,7 +102,7 @@ export default function DraftsPage() {
   function confirmAll(targets: readonly DraftItem[]) {
     markFilled(targets);
     settle("confirm", targets.flatMap((item) => (item.target ? [item.target] : [])));
-    if (targets.some((item) => item.key === picked)) setPicked(null); // 보던 것도 확인됐다 — 남은 초안으로, 없으면 다 끝났다는 말로
+    if (targets.some((item) => item.key === picked)) pick(null); // 보던 것도 확인됐다 — 남은 초안으로, 없으면 다 끝났다는 말로
   }
 
   async function confirmItem(item: DraftItem, pressedAt: number) {
@@ -95,13 +114,15 @@ export default function DraftsPage() {
     const texts = edits.get(key);
     markFilled([item]);
     if (!texts) {
+      setPicked(key); // 확인된 것으로 바뀌어도 잠깐 이 문단에 머문다
       settle("confirm", [target]);
-      moveOn(item);
+      holdConfirmed(item);
       return;
     }
+    setPicked(key); // 답이 와 확인된 것으로 바뀌어도 이 문단에 머문다
     if (!(await rewrite(target, texts))) return; // 쓰지 못했다 — 고친 글과 까닭을 둔 채 머문다
     editTexts(key, null);
-    setPicked((now) => (now === null || now === key ? (findNextItem(items, key)?.key ?? null) : now)); // 기다리는 사이 다른 것을 골랐으면 그대로
+    holdConfirmed(item);
   }
 
   function discardItem(item: DraftItem) {
@@ -116,7 +137,7 @@ export default function DraftsPage() {
   function remakeItem(item: DraftItem) {
     editTexts(item.key, null);
     setEmptied(new Set([...emptied, item.key]));
-    setPicked(item.key);
+    pick(item.key);
     if (item.target) {
       remake(item.target);
       return;
@@ -161,7 +182,7 @@ export default function DraftsPage() {
       ) : null}
       {items.length > 0 ? (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(15rem,21rem)_minmax(0,1fr)] gap-5">
-          <DraftList chapters={chapters} current={current?.key ?? null} onPick={setPicked} listConfirmable={listConfirmable} onConfirmAll={confirmAll} />
+          <DraftList chapters={chapters} current={current?.key ?? null} onPick={pick} listConfirmable={listConfirmable} onConfirmAll={confirmAll} />
           {current ? (
             <DraftPanel
               key={current.key}
@@ -173,12 +194,13 @@ export default function DraftsPage() {
               failure={settleFailure ? describeAiError(settleFailure.error, t, `pairs.ai.${settleFailure.action}-failed`) : null}
               makeFailure={current.status === "empty" ? (view.failures.find((failed) => failed.row.block_id === current.row.block_id)?.reason ?? null) : null}
               canRemake={ai.data?.is_on === true && run?.status !== "running"}
+              isHeld={held === current.key}
               hasPrevious={findPreviousItem(items, current.key) !== null}
               onEdit={(texts) => editTexts(current.key, texts)}
               onConfirm={(pressedAt) => void confirmItem(current, pressedAt)}
               onDiscard={() => discardItem(current)}
               onRemake={() => remakeItem(current)}
-              onPrevious={() => setPicked(findPreviousItem(items, current.key)?.key ?? current.key)}
+              onPrevious={() => pick(findPreviousItem(items, current.key)?.key ?? current.key)}
               onNext={() => moveOn(current)}
             />
           ) : (

@@ -2,6 +2,7 @@
 import { act, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as motion from "@/lib/motion";
 import { installDomHarness, renderUi } from "@/test-utils/dom-harness";
 
 import { PreviewHtml } from "./preview-html";
@@ -43,10 +44,7 @@ describe("PreviewHtml — a link inside the document", () => {
     Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
       scrolled.push(this);
     };
-    Element.prototype.animate = vi.fn(function animate(this: Element) {
-      flashed.push(this);
-      return {} as Animation;
-    });
+    vi.spyOn(motion, "drawBar").mockImplementation((target) => void flashed.push(target));
   });
 
   /** 누름이 막혔으면(브라우저가 주소를 따라가지 않으면) 참 */

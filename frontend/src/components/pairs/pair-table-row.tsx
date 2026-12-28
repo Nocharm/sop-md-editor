@@ -14,6 +14,7 @@ import { useT } from "@/lib/i18n";
 import { LANG_ORDER } from "@/lib/lang-switch-model";
 import { listIssueChips, listLookKinds } from "@/lib/pair-progress";
 import { type PairRequest, type RowWork } from "@/lib/pairs-model";
+import { drawBar } from "@/lib/motion";
 import { revealRow } from "@/lib/row-view";
 import { isFocusFree } from "@/lib/use-focus-move";
 
@@ -48,6 +49,7 @@ function pickBand(row: PairRow): string {
 function arriveAtRow(element: HTMLDivElement | null): void {
   if (!element) return;
   revealRow(element);
+  drawBar(element);
   if (isFocusFree()) element.focus({ preventScroll: true });
 }
 
@@ -68,7 +70,7 @@ export const PairTableRow = memo(function PairTableRow({ row, index, isSelected,
       data-has-issues={issues.length > 0 ? "true" : "false"}
       data-suspect={row.suspect === null ? "none" : row.suspect.dismissed_by === null ? "open" : "dismissed"}
       onClick={() => onRequest({ type: "select", blockId })}
-      className={`reveal-row scroll-mt-28 scroll-mb-4 border-b border-l-4 border-b-line last:border-b-0 focus-visible:-outline-offset-2! ${pickBand(row)} ${isSelected ? "bg-accent-soft/60" : "hover:bg-hover/60"}`}
+      className={`reveal-row relative scroll-mt-28 scroll-mb-4 border-b border-l-4 border-b-line last:border-b-0 focus-visible:-outline-offset-2! ${pickBand(row)} ${isSelected ? "bg-accent-soft/60" : "hover:bg-hover/60"}`}
     >
       {blockId === "front-matter" ? <p className="px-3 pt-1 text-xs text-ink-3">{t("pairs.front-matter")}</p> : null}
       <div className={PAIR_GRID}>
