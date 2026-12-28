@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { PairRow } from "@/lib/api-pairs";
 import type { PairDetail } from "@/lib/api-report";
+import { HELD_STEP_MS } from "@/lib/use-held-step";
 import { changeValue, clickTestId, findTestId, hasTestId, installDomHarness, json, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 
 import DraftsPage from "./page";
@@ -41,7 +42,7 @@ interface Sent {
   body: Record<string, unknown>;
 }
 
-async function mount({ query = "", refuse = false, detail = {} }: { query?: string; refuse?: boolean; detail?: Partial<PairDetail> } = {}) {
+async function mount({ query = "", refuse = false, detail = {}, saved }: { query?: string; refuse?: boolean; detail?: Partial<PairDetail>; saved?: Promise<void> } = {}) {
   navigation.query = query;
   const rows = new Map(["b-aaaa", "b-bbbb", "b-cccc"].map((id) => [id, makeRow(id, "b-ch01", true)]));
   const sent: Sent[] = [];
@@ -68,8 +69,9 @@ async function mount({ query = "", refuse = false, detail = {} }: { query?: stri
   };
   for (const id of rows.keys()) {
     routes[`GET /api/revisions/7/pairs/${id}`] = () => json(200, makeDetail(id, detail));
-    routes[`PUT /api/revisions/7/sources/en/blocks/${id}/pieces`] = (init) => {
+    routes[`PUT /api/revisions/7/sources/en/blocks/${id}/pieces`] = async (init) => {
       sent.push({ url: "pieces", body: readBody(init) });
+      await saved; // 느린 저장
       return refuse ? json(422, { detail: { code: "piece_text_invalid", reason: "empty" } }) : answer([id]);
     };
   }
@@ -87,6 +89,14 @@ async function pressConfirm() {
   await settle();
 }
 
+/** 확인된 것이 잠깐 보인 뒤 다음으로 넘어간다 */
+async function waitForStep() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, HELD_STEP_MS + 20));
+  });
+  await settle();
+}
+
 const readStatus = (id: string) => findTestId(`draft-item-en:${id}`).dataset.status;
 const readCurrent = () => (hasTestId("draft-panel") ? findTestId("draft-panel").dataset.key : null);
 
@@ -98,7 +108,26 @@ describe("DraftsPage", () => {
     expect(document.activeElement).toBe(findTestId("draft-confirm"));
     await pressConfirm();
     expect(sent).toEqual([{ url: "settle", body: { action: "confirm", blocks: [{ block_id: "b-aaaa", hash: "en-b-aaaa", partner_hash: "ko-b-aaaa" }] } }]);
-    expect([readTestId("drafts-progress"), readStatus("b-aaaa"), readCurrent()]).toEqual(["1 / 3 confirmed", "confirmed", "en:b-bbbb"]);
+    expect([readTestId("drafts-progress"), readStatus("b-aaaa"), readCurrent()]).toEqual(["1 / 3 confirmed", "confirmed", "en:b-aaaa"]); // 확인된 것을 잠깐 보인다
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-bbbb");
+  });
+
+  it("goes on at once when pressed again meanwhile, without confirming the next one", async () => {
+    const sent = await mount();
+    await pressConfirm();
+    await pressConfirm();
+    expect([readCurrent(), readStatus("b-bbbb"), sent.length]).toEqual(["en:b-bbbb", "draft", 1]);
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-bbbb"); // 앞의 기다림이 한 번 더 넘기지 않는다
+  });
+
+  it("stays where the person went while the confirmed one was shown", async () => {
+    await mount();
+    await pressConfirm();
+    await clickTestId("draft-item-en:b-cccc");
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-cccc");
   });
 
   it("starts at the paragraph of the address", async () => {
@@ -113,6 +142,20 @@ describe("DraftsPage", () => {
     await pressConfirm();
     expect(sent).toEqual([{ url: "pieces", body: { hash: "en-b-aaaa", partner_hash: "ko-b-aaaa", texts: ["Rinse for 20 minutes"], confirm: true } }]);
     expect([readCurrent(), findTestId<HTMLTextAreaElement>("draft-piece-0").value, hasTestId("draft-failure")]).toEqual(["en:b-aaaa", "Rinse for 20 minutes", true]);
+  });
+
+  it("moves on after an edited one too, and a late save does not hold up the one looked at by then", async () => {
+    let answer: () => void = () => undefined;
+    await mount({ saved: new Promise((resolve) => (answer = resolve)) });
+    await changeValue("draft-piece-0", "Edited");
+    await pressConfirm();
+    await clickTestId("draft-item-en:b-bbbb");
+    await pressConfirm();
+    await act(async () => answer()); // 앞의 저장이 뒤의 것이 머무는 동안 답한다
+    await settle();
+    expect([readCurrent(), readStatus("b-aaaa")]).toEqual(["en:b-bbbb", "confirmed"]);
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-cccc");
   });
 
   it("keeps an edit while another draft is looked at", async () => {

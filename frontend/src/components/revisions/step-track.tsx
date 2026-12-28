@@ -35,7 +35,7 @@ export function StepTrack({ revision }: { revision: RevisionDetail }) {
           aria-current={step.state === "now" ? "step" : undefined}
           className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-2.5"
         >
-          <span className={`inline-flex size-7 items-center justify-center rounded-full text-sm font-semibold ${MARK_CLASS[step.state]}`}>
+          <span className={`inline-flex size-7 items-center justify-center rounded-full text-sm font-semibold transition-colors duration-(--dur-slow) ${MARK_CLASS[step.state]}`}>
             {step.state === "done" ? <Icon name="check" className="size-3.5" /> : step.state === "skipped" ? <span aria-hidden="true">-</span> : index + 1}
           </span>
           <span className="min-w-0 leading-snug">

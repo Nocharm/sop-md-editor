@@ -1,0 +1,150 @@
+/* 움직임(설계 §15 S37) — 표시는 여백 막대 하나, 시간은 tokens.css의 --dur-*. 원문의 쓰는 칸과 미리보기 종이의 모양은 움직이지 않는다.
+   막대는 lib/motion.ts(그린 글 · 줄 · 카드)와 lib/cm-arrival.ts(원문)가 놓고, 옅어지면 거둔다 */
+
+.md-doc {
+  position: relative; /* 여백 막대가 글과 함께 굴러가게 */
+}
+
+.margin-bar,
+.cm-line.cm-arrival::before {
+  position: absolute;
+  z-index: 1;
+  width: 3px;
+  background: var(--accent);
+  pointer-events: none;
+  animation:
+    bar-draw var(--dur-base) var(--ease-out) both,
+    bar-fade var(--dur-fade) ease-in calc(var(--dur-base) + var(--dur-hold)) forwards;
+}
+
+.cm-line.cm-arrival {
+  position: relative;
+}
+
+.cm-line.cm-arrival::before {
+  content: "";
+  inset: 0 auto 0 0;
+}
+
+/* 같은 줄로 거듭 갔을 때도 다시 그어지게 — 이름이 같은 애니메이션은 다시 돌지 않는다 */
+.cm-line.cm-arrival-again::before {
+  animation-name: bar-draw-again, bar-fade-again;
+}
+
+/* 언어를 바꿔 왔다 — 막대는 이미 그 자리에 있었다(lib/motion.ts holdBar) */
+.cm-line.cm-arrival-still::before {
+  animation-name: none, bar-fade;
+}
+
+.margin-bar[data-tone="done"] {
+  background: var(--status-published-ink);
+}
+
+/* 머무는 막대 — 확인하는 문단의 칸. 옅어지지 않는다 */
+.margin-bar[data-stay="true"] {
+  animation: bar-draw var(--dur-base) var(--ease-out) both;
+}
+
+/* 언어를 바꾸는 동안 화면에 붙어 있는 막대 — 새 원문이 서면 놓는다. 그 화면이 오지 않아도 남지 않게 끝을 둔다 */
+.margin-bar[data-held="true"] {
+  position: fixed;
+  z-index: 20;
+  animation:
+    bar-draw var(--dur-base) var(--ease-out) both,
+    bar-fade var(--dur-fade) ease-in 8s forwards;
+}
+
+.margin-bar[data-held="leaving"] {
+  position: fixed;
+  z-index: 20;
+  animation: bar-fade-again var(--dur-fade) ease-in forwards;
+}
+
+@keyframes bar-draw {
+  from {
+    clip-path: inset(0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes bar-draw-again {
+  from {
+    clip-path: inset(0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes bar-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes bar-fade-again {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 확정 · 발행된 글의 왼쪽 막대와 큰 글자(ui/state-mark.tsx) — 방금 바뀌었을 때만 막대가 내려오고 글자가 뒤따른다 */
+.state-enter .state-bar {
+  animation: bar-draw var(--dur-slow) var(--ease-out) both;
+}
+
+.state-enter .state-word {
+  animation: enter-fade var(--dur-slow) ease-out var(--dur-slow) both;
+}
+
+/* 앞에 글이 들어가 밀린 조항 번호(cm-document-look) — 번호는 이미 포인트 색이라 바탕으로 */
+.cm-clause-moved {
+  border-radius: var(--radius);
+  animation: number-moved 1.4s ease-in both;
+}
+
+@keyframes number-moved {
+  0%,
+  60% {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+}
+
+/* 창 · 메뉴 · 펼친 칸 — 어디서 열렸는지만 */
+.enter-fade {
+  animation: enter-fade var(--dur-fast) ease-out;
+}
+
+.enter-pop {
+  animation:
+    enter-fade var(--dur-fast) ease-out,
+    enter-rise var(--dur-fast) var(--ease-out);
+}
+
+dialog.enter-pop::backdrop {
+  animation: enter-fade var(--dur-fast, 120ms) ease-out;
+}
+
+@keyframes enter-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes enter-rise {
+  from {
+    translate: 0 4px;
+  }
+}
+
+/* 기기에서 움직임을 줄였으면 표시는 남기고 움직임만 뺀다 — 시간 토큰도 함께 줄어든다(tokens.css) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important; /* 시간만 1ms로 줄이면 전환이 없던 것까지 1ms씩 옛 크기에 머물러, 편집기가 줄 높이를 틀리게 잰다 */
+  }
+}

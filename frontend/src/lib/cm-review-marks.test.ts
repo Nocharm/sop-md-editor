@@ -141,8 +141,9 @@ describe("review marks — finding them", () => {
     expect(scrollIntoView.mock.lastCall?.[1]).toMatchObject({ y: "nearest" }); // 이미 보이면 움직이지 않는다
     revealReviewThread(view, makePlaced(9, WIPE, "닦는다"));
     expect(readRange()).toEqual([DOC.indexOf("칭량은"), DOC.indexOf("칭량은"), DOC.indexOf("칭량은")]);
+    scrollIntoView.mockClear();
     revealReviewThread(view, makeThread(10, { anchor: GENERAL_ANCHOR }));
-    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(scrollIntoView).not.toHaveBeenCalled();
     revealReviewThread(view, makeThread(11, { anchor: { ...STALE_ANCHOR, block_line: 99 } })); // 그 사이 줄을 많이 지웠다
     expect(readRange()).toEqual([DOC.length, DOC.length, DOC.length]);
   });

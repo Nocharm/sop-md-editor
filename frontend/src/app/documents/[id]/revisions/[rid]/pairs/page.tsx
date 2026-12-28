@@ -36,7 +36,9 @@ import {
   type PairAsk,
   type PairRequest,
 } from "@/lib/pairs-model";
+import { drawBar } from "@/lib/motion";
 import { scrollToRow } from "@/lib/row-view";
+import { rollInto } from "@/lib/use-roll";
 import { useApiResource } from "@/lib/use-api-resource";
 import { useDiffHighlights } from "@/lib/use-diff-highlights";
 import { useInView } from "@/lib/use-in-view";
@@ -114,26 +116,41 @@ export default function PairsPage() {
     showRow(blockId, align);
   }
 
+  /** 멀리 있는 행을 찾아간다 — 짧게 굴러가 그 행에 막대를 긋는다. 글쇠로 이어서 훑을 때는 쓰지 않는다 */
+  function rollToRow(blockId: string) {
+    const element = findRowElement(blockId);
+    if (element) rollInto(document.documentElement, () => scrollToRow(element, "center"), () => drawBar(element));
+  }
+
   // 마우스로 눌렀으면 포커스도 그 행으로 — 이어 친 Enter가 그 초안을 확인한다. 글쇠로 눌렀으면(detail 0) 단추에 둔다: 거듭 쳐서 훑는 사람의 둘째 Enter가 지나가는 초안을 확인하지 않게
   function handleStep(direction: 1 | -1, isByMouse: boolean) {
     const next = stepMismatch(rows, current, direction);
     if (next === null) return;
     const { block_id: blockId } = rows[next];
-    if (isByMouse) stayOn(blockId);
-    else select(blockId);
+    if (isByMouse) {
+      stayOn(blockId);
+      rollToRow(blockId);
+      return;
+    }
+    select(blockId);
     showRow(blockId, "center");
+  }
+
+  function lookAt(blockId: string) {
+    stayOn(blockId);
+    rollToRow(blockId);
   }
 
   function handleNextDraft() {
     const next = findNextDraft(rows, selected, view.writable, settling) ?? findNextDraft(rows, null, view.writable, settling);
-    if (next !== null) goTo(next, "center");
+    if (next !== null) lookAt(next);
   }
 
   /** 볼 까닭 하나를 거듭 누르며 돈다 — 확인할 번역은 내가 확인할 것만 */
   function handleLook(kind: LookKind) {
     if (kind === "draft" && view.writable.length > 0) return handleNextDraft();
     const next = findNextLook(rows, current, kind);
-    if (next !== null) goTo(next, "center");
+    if (next !== null) lookAt(next);
   }
 
   function makeDraft(blockId: string, lang: DocLang) {
@@ -155,6 +172,8 @@ export default function PairsPage() {
     if (turn !== "confirm") return;
     setAsk(null); // 버릴지 묻던 행을 확인했다 — 남은 물음에 답하면 확인한 글이 버려진다
     settle("confirm", targets);
+    const confirmed = findRowElement(blockId);
+    if (confirmed) drawBar(confirmed, "done");
     const next = isMovingOn && targets.length === drafts.length ? findNextDraft(rows, blockId, view.writable, settling) : null;
     if (next === null) stayOn(blockId);
     else goTo(next, "nearest");
@@ -207,7 +226,7 @@ export default function PairsPage() {
         goTo(request.blockId, "nearest");
         break;
       case "follow":
-        if (findRow(request.blockId)) goTo(request.blockId, "center");
+        if (findRow(request.blockId)) lookAt(request.blockId);
         break;
       case "open":
         select(request.blockId);
@@ -302,7 +321,7 @@ export default function PairsPage() {
               onGoTo={(blockId) => goTo(blockId, "start")}
             />
           </div>
-          <CheckNotes state={state} stateError={ai.error} run={run} view={view} settleFailure={settleFailure} dismissFailure={dismissFailure} onGoTo={(blockId) => goTo(blockId, "center")} />
+          <CheckNotes state={state} stateError={ai.error} run={run} view={view} settleFailure={settleFailure} dismissFailure={dismissFailure} onGoTo={lookAt} />
           <div ref={setRoot}>
             <PairTable
               rows={rows}

@@ -6,6 +6,7 @@ import "./preview.css";
 import "./review.css";
 import "./compare.css";
 import "./original.css";
+import "./motion.css";
 
 import { fontMono, fontUi } from "@/app/fonts";
 import { Providers } from "@/components/providers";

@@ -205,7 +205,7 @@ export function ImportCheckBar({ imported, lang, blocks, isOpen, onToggle, curre
       {isOpen ? (
         <CheckReport importId={importId}>
           {(kept) => (
-            <div id={listId} className="flex flex-col border-t border-line">
+            <div id={listId} className="enter-fade flex flex-col border-t border-line">
               {renderList(kept)}
               {renderFinish(kept)}
             </div>

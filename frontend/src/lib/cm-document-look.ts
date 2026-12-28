@@ -16,6 +16,7 @@ const FENCE_RE = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/;
 const BOX_EDGE_RE = /^[ \t>]*:::/; // 상자(::: why · note · warning)를 여닫는 줄
 const LIST_HEAD_RE = /^[ \t>]*/; // 번호를 놓을 자리 — 들여쓴 목록이면 그 표시 앞
 const DELIMITER_ROW_RE = /^[ \t>|:]*-[ \t|:-]*$/; // 표의 구분 줄로 보이는 줄 — 폭의 꼬리표가 아직 제 줄에 있는지만 본다(구분 줄인지는 서버가 정했다)
+const MOVED_MS = 1400; // 밀린 번호를 칠하는 동안 — app/motion.css number-moved와 같게
 const MAX_DEPTH = 5; // 들여쓰기 걸음 — 6단계 절의 내용(preview.css와 같은 규칙)
 
 type LineKind = "text" | "heading" | "mono" | "hidden";
@@ -152,17 +153,19 @@ class NumberWidget extends WidgetType {
   constructor(
     readonly label: string,
     readonly kind: NumberMark["kind"],
+    readonly movedAt: number | null, // 앞에 조항이 들어가 번호가 밀린 때(ms) — 그 줄이 나중에 다시 그려져도 또 칠하지 않게 때로 적는다
   ) {
     super();
   }
 
   eq(other: NumberWidget): boolean {
-    return other.label === this.label && other.kind === this.kind;
+    return other.label === this.label && other.kind === this.kind; // 밀린 때는 보지 않는다 — 곧이어 온 같은 번호의 답이 칠을 끊지 않게
   }
 
   toDOM(): HTMLElement {
     const span = document.createElement("span");
-    span.className = `cm-clause-number cm-clause-${this.kind}`;
+    const isJustMoved = this.movedAt !== null && performance.now() - this.movedAt < MOVED_MS;
+    span.className = `cm-clause-number cm-clause-${this.kind}${isJustMoved ? " cm-clause-moved" : ""}`;
     span.textContent = this.label;
     return span;
   }
@@ -224,11 +227,23 @@ class WidthsWidget extends WidgetType {
 
 const typedWidths = Decoration.line({ class: "cm-typed-widths" }); // 줄표가 폭을 뜻하는 줄 — 셋뿐인 줄과 갈린다
 
-function buildMarks(doc: Text, { numbers, guides, tables }: DocumentMarks): DecorationSet {
+/** 지금 보이는 번호 — 줄 머리의 자리마다 */
+function readLabels(marks: DecorationSet): Map<number, string> {
+  const labels = new Map<number, string>();
+  for (const cursor = marks.iter(); cursor.value; cursor.next()) {
+    const { widget } = cursor.value.spec;
+    if (widget instanceof NumberWidget) labels.set(cursor.from, widget.label);
+  }
+  return labels;
+}
+
+function buildMarks(doc: Text, { numbers, guides, tables }: DocumentMarks, shown: DecorationSet): DecorationSet {
+  const labels = readLabels(shown);
+  const now = performance.now();
   const marks = numbers.map(({ pos, label, kind }) => {
     const line = doc.lineAt(Math.min(pos, doc.length));
     const at = kind === "heading" ? line.from : line.from + (LIST_HEAD_RE.exec(line.text)?.[0].length ?? 0);
-    return Decoration.widget({ widget: new NumberWidget(label, kind), side: -1 }).range(at);
+    return Decoration.widget({ widget: new NumberWidget(label, kind, (labels.get(at) ?? label) === label ? null : now), side: -1 }).range(at);
   });
   const notes = guides.map(({ pos, text }) => placeGuide(doc, doc.lineAt(Math.min(pos, doc.length)), text));
   const widths = tables.flatMap(({ pos, label, hint, isAuto }) => {
@@ -260,7 +275,7 @@ const marksField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(marks, tr) {
     const mapped = tr.docChanged ? dropMisplaced(marks.map(tr.changes), tr.newDoc) : marks;
-    return tr.effects.reduce((shown, effect) => (effect.is(setDocumentMarks) ? buildMarks(tr.newDoc, effect.value) : shown), mapped);
+    return tr.effects.reduce((shown, effect) => (effect.is(setDocumentMarks) ? buildMarks(tr.newDoc, effect.value, shown) : shown), mapped);
   },
   provide: (field) => EditorView.decorations.from(field),
 });

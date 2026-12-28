@@ -10,6 +10,14 @@
 
   --radius: 4px; /* 단추 · 입력 · 칩 · 상자 · 창 모두(설계 V9) — rounded-full만 예외 */
 
+  /* 움직임의 시간(설계 §15 S37) — lib/motion.ts의 MOTION과 같아야 한다(motion.test.ts) */
+  --dur-fast: 120ms; /* 창 · 메뉴 · 단추 */
+  --dur-base: 200ms; /* 막대가 그어지는 동안 */
+  --dur-slow: 380ms; /* 확정 · 발행 — 가끔 하는 일만 */
+  --dur-hold: 900ms; /* 막대가 머무는 동안 — 줄이면 눈이 찾기 전에 사라진다 */
+  --dur-fade: 420ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
   --text-scale: 1; /* 글자 크기(설계 §15 S30) — 쓰는 칸과 미리보기의 글자 · 들여쓰기에만 곱한다 */
 
   --bg: #ffffff;
@@ -66,6 +74,15 @@
   --status-published-bg: #e8f5ee;
   --status-published-ink: #166534;
   --status-published-line: #b9e1c8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 1ms; /* 0이면 끝남(animationend)이 오지 않는 브라우저가 있다 */
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+    --dur-fade: 1ms;
+  }
 }
 
 /* 글자 크기 — <html data-text-size="…">로 고른다. 쓰는 칸의 글자가 13px · 15px · 17px이 된다 */

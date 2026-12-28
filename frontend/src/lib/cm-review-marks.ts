@@ -4,6 +4,7 @@ import { EditorSelection, StateEffect, StateField, type ChangeDesc, type Extensi
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 
 import type { ThreadView } from "./api-review";
+import { revealRange } from "./cm-arrival";
 
 const THREAD_ATTRIBUTE = "data-review-thread"; // 칠한 글에 의견 id — 누른 글이 어느 의견인지 읽는다
 const REVEAL_MARGIN = 72; // px — 고른 의견을 보이게 굴릴 때 칸 끝에서 띄울 거리(세 줄 남짓 앞뒤 글이 함께 보인다)
@@ -115,5 +116,5 @@ export function revealReviewThread(view: EditorView, { id, anchor }: ThreadView)
   if (from === null) return;
   // 고르기의 머리를 앞 끝에 둔다 — 칸보다 긴 글이면 첫 줄부터 보인다
   const range = EditorSelection.range(placed?.to ?? from, from);
-  view.dispatch({ effects: EditorView.scrollIntoView(range, { y: "nearest", yMargin: REVEAL_MARGIN }) });
+  revealRange(view, () => EditorView.scrollIntoView(range, { y: "nearest", yMargin: REVEAL_MARGIN }), { from, to: placed?.to });
 }

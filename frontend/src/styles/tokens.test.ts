@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ACCENT_IDS } from "@/lib/accent";
 import { TEXT_SIZES } from "@/lib/text-size";
 
-const NON_COLOUR = /^--(font|radius|text-scale)/; // 글꼴 · 모서리 · 글자 크기 토큰은 색이 아니다
+const NON_COLOUR = /^--(font|radius|text-scale|dur|ease)/; // 글꼴 · 모서리 · 글자 크기 · 시간 토큰은 색이 아니다
 
 type Tokens = Record<string, string>;
 

@@ -3,6 +3,7 @@ import { act, StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useMediaLoader } from "@/lib/use-media-blobs";
+import * as motion from "@/lib/motion";
 import { clickTestId, findTestId, hasTestId, installDomHarness, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { installRangeBoxes, pressKey, pressOn } from "@/test-utils/review-page";
 
@@ -76,10 +77,7 @@ describe("PreviewPane — a link inside the document", () => {
   beforeEach(() => {
     installRangeBoxes();
     flashed.length = 0;
-    Element.prototype.animate = vi.fn(function animate(this: Element) {
-      flashed.push(this);
-      return {} as Animation;
-    });
+    vi.spyOn(motion, "drawBar").mockImplementation((target) => void flashed.push(target));
   });
 
   async function mountPane(onPick: (() => void) | null = null) {
