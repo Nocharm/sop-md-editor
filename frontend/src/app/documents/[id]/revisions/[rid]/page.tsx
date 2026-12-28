@@ -17,6 +17,7 @@ import { readFrontMatterText } from "@/lib/front-matter";
 import { useLang, useT } from "@/lib/i18n";
 import { buildSourceHref, buildThreadHref, buildViewHref, parseTop, type RevisionView } from "@/lib/lang-switch-model";
 import { waitForLastSaves } from "@/lib/last-saves";
+import { releaseBarOnLeave, releaseBarOnShow } from "@/lib/motion";
 import { useKeptResource, useRereadUntilReached } from "@/lib/use-kept-resource";
 import { useSideWork, type SideWork } from "@/lib/use-side-work";
 
@@ -57,7 +58,7 @@ function RevisionSource({ revision, header, lang, onServerText, ...editorProps }
   useRereadUntilReached(kept, { withFirst: true });
   const { data, error, reload } = kept;
   const errorLine = error ? (
-    <p data-testid="editor-error" className="text-danger">
+    <p ref={releaseBarOnShow} data-testid="editor-error" className="text-danger">
       {describeApiError(error, t)}
     </p>
   ) : null;
@@ -197,7 +198,7 @@ export default function RevisionEditorPage() {
     : null;
 
   return (
-    <section className="flex flex-col gap-3">
+    <section ref={releaseBarOnLeave} className="flex flex-col gap-3">
       {error ? <p data-testid="editor-error" className="text-danger">{describeApiError(error, t)}</p> : null}
       {isLoading ? <p data-testid="editor-loading" className="text-ink-3">{t("common.loading")}</p> : null}
       {revision && header ? (

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { describeApiError } from "@/lib/api";
 import type { DraftFailure } from "@/lib/api-ai";
-import { getPairDetail } from "@/lib/api-report";
+import { getPairDetail, type PairDetail } from "@/lib/api-report";
 import type { DraftItem } from "@/lib/draft-focus-model";
 import { useLang, useT } from "@/lib/i18n";
 import { buildSourceHref, LANG_ORDER, pickOtherLang } from "@/lib/lang-switch-model";
@@ -49,13 +49,21 @@ export function DraftPanel({ documentId, revisionId, item, texts, changed, failu
   const mainRef = useRef<HTMLButtonElement>(null);
   const focusedAt = useRef(0);
   useMountFocus(() => mainRef.current?.focus({ preventScroll: true }));
-  const { data } = detail;
+  const [sent, setSent] = useState<{ detail: PairDetail; texts: readonly string[] | null } | null>(null); // 확인하며 보낸 그대로 — 저장이 글의 해시를 바꿔 새로 읽는 동안에도 확인한 글이 보이게
+  const kept = detail.data === null && status === "confirmed" ? sent : null;
+  const data = detail.data ?? kept?.detail ?? null;
+  const shownTexts = kept ? kept.texts : texts;
   const isDraft = status === "draft";
   const isReady = !isDraft || data !== null; // 글이 보이기 전의 확인은 듣지 않는다 — 단추를 끄지는 않는다(꺼진 단추는 포커스를 받지 못한다)
 
+  function confirm(pressedAt: number) {
+    if (data) setSent({ detail: data, texts });
+    onConfirm(pressedAt);
+  }
+
   function handleMain(pressedAt: number, isByKey: boolean) {
     if (!isReady || (isByKey && pressedAt - focusedAt.current < CONFIRM_HOLD_MS)) return;
-    if (isDraft) onConfirm(pressedAt);
+    if (isDraft) confirm(pressedAt);
     else onNext();
   }
 
@@ -78,10 +86,10 @@ export function DraftPanel({ documentId, revisionId, item, texts, changed, failu
         ) : null}
         {data ? (
           <div className="enter-fade flex flex-col gap-6">
-            <DraftTexts detail={data} lang={lang} partner={partner} status={status} texts={texts} editorHref={buildSourceHref(documentId, revisionId, lang, row[lang]?.line ?? 0)} onEdit={onEdit} onEnter={onConfirm} />
+            <DraftTexts detail={data} lang={lang} partner={partner} status={status} texts={shownTexts} editorHref={buildSourceHref(documentId, revisionId, lang, row[lang]?.line ?? 0)} onEdit={onEdit} onEnter={confirm} />
             <div className="flex flex-col gap-3">
               {isDraft && data.pieces[lang] ? <p className="text-sm text-ink-3">{t(texts ? "drafts.edited" : "drafts.edit-hint")}</p> : null}
-              {status === "making" || status === "empty" ? null : <DraftFacts facts={data.facts} isStale={texts !== null} />}
+              {status === "making" || status === "empty" ? null : <DraftFacts facts={data.facts} isStale={shownTexts !== null} />}
             </div>
           </div>
         ) : null}

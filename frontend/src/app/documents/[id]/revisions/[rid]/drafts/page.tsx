@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { DraftList, type ConfirmAsk } from "@/components/drafts/draft-list";
 import { DraftPanel } from "@/components/drafts/draft-panel";
@@ -40,6 +40,7 @@ export default function DraftsPage() {
   const [dropped, setDropped] = useState(NO_KEYS); // 버린 초안 — 답이 오기 전에는 행이 아직 초안이라 다시 세지 않게
   const [edits, setEdits] = useState(NO_TEXTS);
   const [picked, setPicked] = useState<string | null>(null);
+  const shown = useRef<string | null>(null); // 지금 고른 초안 — 저장의 답을 기다리는 동안 다른 것으로 옮겨 갔는지 본다(답은 그때의 화면을 모른다)
   const [held, setHeld] = useState<string | null>(null); // 방금 확인한 초안 — 확인된 것을 잠깐 보인 뒤 넘어간다
   const heldStep = useHeldStep();
   useLeaveWarning(edits.size > 0);
@@ -68,10 +69,15 @@ export default function DraftsPage() {
     });
   }
 
+  function show(key: string | null) {
+    shown.current = key;
+    setPicked(key);
+  }
+
   function pick(key: string | null) {
     heldStep.cancel();
     setHeld(null);
-    setPicked(key);
+    show(key);
   }
 
   function moveOn(item: DraftItem) {
@@ -84,7 +90,7 @@ export default function DraftsPage() {
     setHeld(item.key);
     heldStep.hold(() => {
       setHeld(null);
-      setPicked((now) => (now === item.key ? next : now)); // 그 사이 다른 것을 골랐으면 그대로
+      show(next);
     });
   }
 
@@ -114,15 +120,15 @@ export default function DraftsPage() {
     const texts = edits.get(key);
     markFilled([item]);
     if (!texts) {
-      setPicked(key); // 확인된 것으로 바뀌어도 잠깐 이 문단에 머문다
+      show(key); // 확인된 것으로 바뀌어도 잠깐 이 문단에 머문다
       settle("confirm", [target]);
       holdConfirmed(item);
       return;
     }
-    setPicked(key); // 답이 와 확인된 것으로 바뀌어도 이 문단에 머문다
+    show(key); // 답이 와 확인된 것으로 바뀌어도 이 문단에 머문다
     if (!(await rewrite(target, texts))) return; // 쓰지 못했다 — 고친 글과 까닭을 둔 채 머문다
     editTexts(key, null);
-    holdConfirmed(item);
+    if (shown.current === key) holdConfirmed(item); // 기다리는 사이 다른 것을 골랐으면 그대로 — 그쪽의 머무름도 건드리지 않는다
   }
 
   function discardItem(item: DraftItem) {

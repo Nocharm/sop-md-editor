@@ -42,7 +42,7 @@ interface Sent {
   body: Record<string, unknown>;
 }
 
-async function mount({ query = "", refuse = false, detail = {} }: { query?: string; refuse?: boolean; detail?: Partial<PairDetail> } = {}) {
+async function mount({ query = "", refuse = false, detail = {}, saved }: { query?: string; refuse?: boolean; detail?: Partial<PairDetail>; saved?: Promise<void> } = {}) {
   navigation.query = query;
   const rows = new Map(["b-aaaa", "b-bbbb", "b-cccc"].map((id) => [id, makeRow(id, "b-ch01", true)]));
   const sent: Sent[] = [];
@@ -69,8 +69,9 @@ async function mount({ query = "", refuse = false, detail = {} }: { query?: stri
   };
   for (const id of rows.keys()) {
     routes[`GET /api/revisions/7/pairs/${id}`] = () => json(200, makeDetail(id, detail));
-    routes[`PUT /api/revisions/7/sources/en/blocks/${id}/pieces`] = (init) => {
+    routes[`PUT /api/revisions/7/sources/en/blocks/${id}/pieces`] = async (init) => {
       sent.push({ url: "pieces", body: readBody(init) });
+      await saved; // 느린 저장
       return refuse ? json(422, { detail: { code: "piece_text_invalid", reason: "empty" } }) : answer([id]);
     };
   }
@@ -141,6 +142,20 @@ describe("DraftsPage", () => {
     await pressConfirm();
     expect(sent).toEqual([{ url: "pieces", body: { hash: "en-b-aaaa", partner_hash: "ko-b-aaaa", texts: ["Rinse for 20 minutes"], confirm: true } }]);
     expect([readCurrent(), findTestId<HTMLTextAreaElement>("draft-piece-0").value, hasTestId("draft-failure")]).toEqual(["en:b-aaaa", "Rinse for 20 minutes", true]);
+  });
+
+  it("moves on after an edited one too, and a late save does not hold up the one looked at by then", async () => {
+    let answer: () => void = () => undefined;
+    await mount({ saved: new Promise((resolve) => (answer = resolve)) });
+    await changeValue("draft-piece-0", "Edited");
+    await pressConfirm();
+    await clickTestId("draft-item-en:b-bbbb");
+    await pressConfirm();
+    await act(async () => answer()); // 앞의 저장이 뒤의 것이 머무는 동안 답한다
+    await settle();
+    expect([readCurrent(), readStatus("b-aaaa")]).toEqual(["en:b-bbbb", "confirmed"]);
+    await waitForStep();
+    expect(readCurrent()).toBe("en:b-cccc");
   });
 
   it("keeps an edit while another draft is looked at", async () => {

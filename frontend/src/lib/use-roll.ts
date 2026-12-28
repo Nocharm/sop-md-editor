@@ -7,7 +7,7 @@ const NEAR = 0.9; // 굴릴 거리의 한도 — 칸 높이의 몇 배
 
 let stopCurrent: (() => void) | null = null; // 굴림은 한 번에 하나 — 새로 누르면 앞의 것은 그친다
 
-/** jump가 칸을 그 자리로 옮긴다(재는 일은 부르는 쪽의 것). 그 자리까지 굴러가 보이고 onArrive(true), 사람이 손대 그쳤으면 그 자리에서 onArrive(false) */
+/** jump가 칸을 그 자리로 옮긴다(재는 일은 부르는 쪽의 것). 그 자리까지 굴러가 보이고 onArrive(true), 그 사이 사람이 굴렸으면 그 자리에서 onArrive(false) */
 export function rollInto(scroller: Element, jump: () => void, onArrive: (isWhole: boolean) => void): void {
   stopCurrent?.();
   const start = scroller.scrollTop;
@@ -40,14 +40,28 @@ export function rollInto(scroller: Element, jump: () => void, onArrive: (isWhole
     stop();
     onArrive(true);
   }
-  for (const type of ["wheel", "pointerdown", "keydown", "touchmove"]) {
+  const options = { capture: true, passive: true, signal };
+  // 사람이 굴리면 그 자리에서 놓는다
+  for (const type of ["wheel", "touchmove"]) {
     window.addEventListener(
       type,
       () => {
         stop();
         onArrive(false);
       },
-      { capture: true, passive: true, signal },
+      options,
+    );
+  }
+  // 다른 것을 누르거나 치면 기다리게 하지 않고 바로 선다 — 도중에 그치면 갈 곳이 화면 밖에 남는다
+  for (const type of ["pointerdown", "keydown"]) {
+    window.addEventListener(
+      type,
+      () => {
+        stop();
+        scroller.scrollTop = end;
+        onArrive(true);
+      },
+      options,
     );
   }
   stopCurrent = stop;

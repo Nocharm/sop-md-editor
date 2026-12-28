@@ -3,8 +3,10 @@
 import { EditorState, StateEffect, StateField, type Extension, type Text, type Transaction, type TransactionSpec } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 
+import { MOTION } from "./motion";
 import { rollInto } from "./use-roll";
 
+const LIFE_MS = MOTION.base + MOTION.hold + MOTION.fade + 200; // 그어지고 머물고 옅어지기까지에 여유
 const MAX_LINES = 200; // 큰 표를 통째로 바꿔도 줄마다 꾸밈을 달지 않게
 
 export interface Arrival {
@@ -19,9 +21,10 @@ const clearArrival = StateEffect.define<null>();
 interface Shown {
   marks: DecorationSet;
   turn: number; // 같은 줄에 거듭 와도 다시 그어지게
+  endsAt: number; // performance.now() — 줄이 화면 밖으로 굴러 나가면 끝났다는 사건이 오지 않는다. 나중에 그 줄로 돌아와도 다시 그어지지 않게
 }
 
-const NOTHING: Shown = { marks: Decoration.none, turn: 0 };
+const NOTHING: Shown = { marks: Decoration.none, turn: 0, endsAt: 0 };
 
 const isBlank = (doc: Text, number: number) => doc.line(number).text.trim() === "";
 
@@ -45,13 +48,17 @@ const arrivalField = StateField.define<Shown>({
   create: () => NOTHING,
   update(shown, tr) {
     for (const effect of tr.effects) {
-      if (effect.is(showArrival)) return { marks: buildMarks(tr.newDoc, effect.value, shown.turn + 1), turn: shown.turn + 1 };
+      if (effect.is(showArrival)) return { marks: buildMarks(tr.newDoc, effect.value, shown.turn + 1), turn: shown.turn + 1, endsAt: performance.now() + LIFE_MS };
       if (effect.is(clearArrival)) return { ...shown, marks: Decoration.none };
     }
     if (!tr.docChanged || shown.marks.size === 0) return shown;
     return { ...shown, marks: tr.isUserEvent("input") || tr.isUserEvent("delete") ? Decoration.none : shown.marks.map(tr.changes) };
   },
-  provide: (field) => EditorView.decorations.from(field, ({ marks }) => marks),
+  provide: (field) =>
+    EditorView.decorations.of((view) => {
+      const { marks, endsAt } = view.state.field(field);
+      return performance.now() < endsAt ? marks : Decoration.none;
+    }),
 });
 
 export interface ArrivalOptions {

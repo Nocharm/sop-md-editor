@@ -59,6 +59,15 @@ export function releaseBar(): void {
   heldBar = null;
 }
 
+/** 화면이 내려가거나(ref의 정리) 새 원문을 읽지 못했을 때 — 놓을 편집기가 오지 않으니 여기서 놓는다 */
+export function releaseBarOnLeave(element: Element | null): (() => void) | undefined {
+  return element ? releaseBar : undefined;
+}
+
+export function releaseBarOnShow(element: Element | null): void {
+  if (element) releaseBar();
+}
+
 /** 거둬지는 창 · 메뉴의 잔상을 잠깐 남긴다 — React는 곧바로 DOM에서 빼므로 베낀 것이 대신 옅어진다. 누름 · 포커스 · 시험에는 없는 것이다 */
 export function leaveGhost(element: HTMLElement, { hasBackdrop = false }: { hasBackdrop?: boolean } = {}): void {
   if (typeof element.animate !== "function" || isCalm()) return; // jsdom에는 없다

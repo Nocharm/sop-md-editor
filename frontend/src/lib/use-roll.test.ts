@@ -51,6 +51,15 @@ describe("rollInto", () => {
     expect([pane.scrollTop, arrived.mock.calls]).toEqual([4910, [[false]]]);
   });
 
+  it("lands at once when something is pressed on the way", () => {
+    const pane = makePane();
+    const arrived = vi.fn();
+    rollInto(pane, () => (pane.scrollTop = 5000), arrived);
+    window.dispatchEvent(new Event("keydown"));
+    runFrame(ROLL_MS);
+    expect([pane.scrollTop, arrived.mock.calls]).toEqual([5000, [[true]]]);
+  });
+
   it("arrives at once when it is already there", () => {
     const pane = makePane();
     const arrived = vi.fn();

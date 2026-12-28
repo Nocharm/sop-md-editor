@@ -1,6 +1,6 @@
 // 원문의 왼쪽 막대 시험 — 온 줄 · 넣은 줄에만 서고, 치기 시작하면 사라지는지.
 import { EditorView } from "@codemirror/view";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { arrivalExtension, goToPosition, showArrival } from "./cm-arrival";
 
@@ -59,6 +59,17 @@ describe("arrivalExtension", () => {
     expect(readMarked()).toEqual(["새 조항"]); // 그 위의 글은 바뀌지 않았다
     editor.dispatch({ changes: { from: 0, to: 1, insert: "나" }, userEvent: "check.fix" });
     expect(readMarked()).toEqual(["나:icon: 20분"]);
+  });
+
+  it("does not draw an old mark again when its line comes back into sight", () => {
+    const editor = createView("가\n나");
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    goToPosition(editor, 0);
+    expect(readMarked()).toEqual(["가"]);
+    now.mockReturnValue(60_000);
+    editor.dispatch({ selection: { anchor: 2 } }); // 굴려 돌아온 때처럼 줄을 다시 그린다
+    expect(readMarked()).toEqual([]);
+    now.mockRestore();
   });
 
   it("clears the mark once it has faded", () => {
