@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 
 import { useT } from "@/lib/i18n";
+import { askReturn } from "@/lib/screen-fold";
 
 export interface PageCrumb {
   label: string;
@@ -30,8 +31,9 @@ export function PageHeader({ crumbs, title, meta, actions, testId }: PageHeaderP
               <Fragment key={index}>
                 {index > 0 ? <li aria-hidden="true" className="text-ink-4">/</li> : null}
                 <li className="min-w-0 [overflow-wrap:anywhere]">
+                  {/* 목록으로 돌아가면 보던 데서 잇는다 — 굴리는 것은 목록의 일이다(screen-fold watchList) */}
                   {crumb.href ? (
-                    <Link href={crumb.href} data-testid={crumb.testId} className="hover:text-ink hover:underline">
+                    <Link href={crumb.href} scroll={crumb.href !== "/"} onClick={crumb.href === "/" ? askReturn : undefined} data-testid={crumb.testId} className="hover:text-ink hover:underline">
                       {crumb.label}
                     </Link>
                   ) : (

@@ -5,8 +5,10 @@ import { afterEach, beforeEach, vi } from "vitest";
 
 import { I18nProvider } from "@/lib/i18n";
 import { forgetImportDrafts } from "@/lib/import-draft";
+import { forgetKeptAnswers } from "@/lib/kept-answers";
 import { forgetKeptTexts } from "@/lib/kept-text";
 import { forgetLastSaves } from "@/lib/last-saves";
+import { forgetListView } from "@/lib/list-view";
 import { forgetMe } from "@/lib/me-store";
 import { useLoginId } from "@/lib/signed-in-user";
 import { forgetUnsentWork } from "@/lib/unsent-work";
@@ -151,6 +153,8 @@ export function installDomHarness(): void {
     forgetImportDrafts();
     forgetLastSaves();
     forgetMe();
+    forgetKeptAnswers();
+    forgetListView();
     installDialogPolyfill();
   });
   afterEach(async () => {

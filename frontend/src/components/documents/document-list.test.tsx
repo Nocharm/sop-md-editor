@@ -1,5 +1,5 @@
-// 문서 목록 시험 — 거르기와 수, 내 할 일 카드의 말과 갈 곳, EQUIS 칸의 갈래, 종류를 못 읽어도 목록은 보이는 것.
-import { act } from "react";
+// 문서 목록 시험 — 다녀와도 거른 그대로이고 보고 온 줄을 짚는 것, 거르기와 수, 내 할 일 카드의 말과 갈 곳, EQUIS 칸의 갈래, 종류를 못 읽어도 목록은 보이는 것.
+import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DocumentRow, EquisInfo, Todo } from "@/lib/api-documents";
@@ -46,6 +46,74 @@ async function renderList({ rows = [], todos = [], routes = {} }: { rows?: Docum
 function listShown(): string[] {
   return [...document.querySelectorAll('[data-testid^="docs-row-"]')].map((link) => link.textContent ?? "");
 }
+
+/** 목록을 떠났다가 돌아온다 */
+function Visits() {
+  const [isShown, setIsShown] = useState(true);
+  return (
+    <>
+      <button type="button" data-testid="leave-or-return" onClick={() => setIsShown((shown) => !shown)} />
+      {isShown ? <DocumentList /> : null}
+    </>
+  );
+}
+
+describe("DocumentList — coming back", () => {
+  const ROUTES = {
+    "GET /api/doc-kinds": () => json(200, [{ kind: "SOP", version: 1 }, { kind: "WI", version: 1 }]),
+    "GET /api/me/todos": () => json(200, []),
+    "GET /api/directory/departments": () => json(200, []),
+  };
+  const pressRow = (id: number, init: MouseEventInit = {}) =>
+    act(async () => {
+      window.addEventListener("click", (event) => event.preventDefault(), { once: true }); // jsdom은 고리를 따라가지 못한다
+      findTestId(`docs-row-${id}`).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+    });
+  const readSeen = () => [...document.querySelectorAll('[data-seen="true"]')].map((row) => row.querySelector('[data-testid^="docs-row-"]')?.textContent);
+
+  it("keeps the filters and the rows while it reads again, and marks the row that was opened", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    let reads = 0;
+    stubApi({ ...ROUTES, "GET /api/documents": () => (++reads === 1 ? json(200, [makeRow(1), makeRow(2), makeRow(3, { kind: "WI" })]) : new Promise((resolve) => (answer = resolve))) });
+    await renderUi(<Visits />);
+    await changeSelect("docs-kind-filter", "SOP");
+    await changeValue("docs-search", "document");
+    await pressRow(2);
+    await clickTestId("leave-or-return");
+    await clickTestId("leave-or-return");
+    expect([listShown(), findTestId<HTMLInputElement>("docs-search").value, readSeen(), hasTestId("docs-loading")]).toEqual([["Document 1", "Document 2"], "document", ["Document 2"], false]);
+
+    await act(async () => answer(json(200, [makeRow(2, { title: "Renamed document" })])));
+    expect(listShown()).toEqual(["Renamed document"]);
+  });
+
+  it("keeps the rows with the reason when it cannot read again", async () => {
+    let reads = 0;
+    stubApi({ ...ROUTES, "GET /api/documents": () => (++reads === 1 ? json(200, [makeRow(1)]) : json(500, { detail: "boom" })) });
+    await renderUi(<Visits />);
+    await clickTestId("leave-or-return");
+    await clickTestId("leave-or-return");
+    expect([listShown(), hasTestId("docs-error")]).toEqual([["Document 1"], true]);
+  });
+
+  it("keeps the to-do cards too, with the reason beside them", async () => {
+    let reads = 0;
+    stubApi({ ...ROUTES, "GET /api/documents": () => json(200, [makeRow(1)]), "GET /api/me/todos": () => (++reads === 1 ? json(200, [makeTodo({})]) : json(500, { detail: "boom" })) });
+    await renderUi(<Visits />);
+    await clickTestId("leave-or-return");
+    await clickTestId("leave-or-return");
+    expect([hasTestId("todos"), hasTestId("todos-error")]).toEqual([true, true]);
+  });
+
+  it("does not take a row opened in a new tab for the one that was seen", async () => {
+    stubApi({ ...ROUTES, "GET /api/documents": () => json(200, [makeRow(1)]) });
+    await renderUi(<Visits />);
+    await pressRow(1, { metaKey: true });
+    await clickTestId("leave-or-return");
+    await clickTestId("leave-or-return");
+    expect(readSeen()).toEqual([]);
+  });
+});
 
 describe("DocumentList", () => {
   it("says so when the document kinds cannot be read, and still lists documents", async () => {
