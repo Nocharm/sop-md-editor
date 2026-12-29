@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RevisionDetail, RevisionImport } from "@/lib/api-documents";
 import { MESSAGES } from "@/lib/i18n-messages";
 import { forgetOriginal } from "@/lib/use-original-view";
+import { PREVIEW_DELAY_MS } from "@/lib/use-preview";
 import { clickTestId, findTestId, hasTestId, installDomHarness, json, listCalls, readTestId, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
 import { makeOverview } from "@/test-utils/review-fixtures";
 import { installRangeBoxes } from "@/test-utils/review-page";
@@ -115,6 +116,23 @@ describe("SourceEditor — the original Word document", () => {
     expect(findTestId("preview-pane").className).toContain("invisible");
     expect(hasTestId("original-download")).toBe(true);
     expect(getFrameDoc().body.textContent).toContain("밸브를 연다.");
+  });
+
+  it("says what was edited while the original is in front, and opens the preview from there", async () => {
+    let title = "목적";
+    const { view } = await mountEditor(IMPORTED, {
+      "POST /api/revisions/7/preview": () => json(200, { html: `<h1 data-line="0" data-block-id="b-aaaa">${title}</h1>`, checks: [], numbers: [], guides: [], tables: [], texts: [], targets: [], blocks: [] }),
+    });
+    await openOriginal();
+    expect([hasTestId("editor-side-changes"), hasTestId("change-peek")]).toEqual([false, false]);
+    title = "목적과 범위";
+    await act(async () => {
+      view.dispatch({ changes: { from: 4, insert: "과 범위" } });
+      await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 50));
+    });
+    expect([readTestId("editor-side-changes"), readTestId("change-peek")]).toEqual(["1", `${MESSAGES.en["editor.changes.peek"]}목적목적과 범위`]);
+    await clickTestId("change-peek");
+    expect([findTestId("editor-side-preview").getAttribute("aria-pressed"), hasTestId("editor-side-changes"), hasTestId("change-peek")]).toEqual(["true", false, false]);
   });
 
   it("follows the cursor of the source text, and moves it to a pressed paragraph", async () => {

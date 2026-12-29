@@ -12,6 +12,7 @@ import { describeApiError } from "@/lib/api";
 import type { TableWidths } from "@/lib/api-preview";
 import type { AnchorInput } from "@/lib/api-review";
 import { findBlock, MAX_QUOTE_LENGTH, readTextSpot } from "@/lib/block-text";
+import { CHANGE_LAYER } from "@/lib/change-marks";
 import { flashBlock, readPressedLink } from "@/lib/doc-links";
 import { useT } from "@/lib/i18n";
 import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type PickedText } from "@/lib/picked-text";
@@ -177,6 +178,7 @@ export function PreviewPane({
         <div className="relative">
           {/* 서버가 이스케이프하고 sanitizePreviewHtml이 허용한 태그 · 속성만 남긴 HTML이다 */}
           <div className="peer/doc md-doc" onMouseDown={handleMouseDown} onClick={handleClick} onDoubleClick={handleDoubleClick} dangerouslySetInnerHTML={safeHtml} />
+          <div className={CHANGE_LAYER} aria-hidden="true" /> {/* 바뀐 곳의 표시 — lib/use-preview-changes.ts가 채우고 비운다 */}
           {onResizeTable ? <TableBorders pane={root} tables={tables} isStale={pending} onResize={onResizeTable} /> : null}
         </div>
       )}
