@@ -27,6 +27,7 @@ import { createAsset, type IconEntry } from "@/lib/api-media";
 import type { Issue, LinkTarget, TableWidths } from "@/lib/api-preview";
 import type { RoundView, ThreadView } from "@/lib/api-review";
 import { arrivalExtension, goToPosition } from "@/lib/cm-arrival";
+import { cursorWordExtension } from "@/lib/cm-cursor-word";
 import { docLinkExtension, insertDocLink } from "@/lib/cm-doc-links";
 import { docxDropExtension } from "@/lib/cm-docx-drop";
 import { documentLookExtension } from "@/lib/cm-document-look";
@@ -50,6 +51,7 @@ import { holdBar, releaseBar } from "@/lib/motion";
 import { isAnswerLost } from "@/lib/review-errors";
 import { countOpen } from "@/lib/review-model";
 import { useSignInAgain } from "@/lib/sign-in-again";
+import type { TextSpot } from "@/lib/text-places";
 import { useAutosave } from "@/lib/use-autosave";
 import { useBlockOpening, type BlockTarget, type FlowTarget, type OpenNote } from "@/lib/use-block-opening";
 import { useCodeMirror, useFrontMatterLabels, useTextSizeMeasure } from "@/lib/use-codemirror";
@@ -349,6 +351,7 @@ export function SourceEditor({
     }),
     reviewMarksExtension(),
     arrivalExtension({ insertEvent: INSERT_EVENT, fixEvent: CHECK_FIX_EVENT }),
+    cursorWordExtension(),
   ]);
   useIconPreviewRefresh(view, mediaLoader);
   const langs = revision.sources.map((meta) => meta.lang);
@@ -559,6 +562,14 @@ export function SourceEditor({
 
   function moveCursorToLine(line: number) {
     if (view) moveCursorIn(view, line);
+  }
+
+  function moveCursorToText(spot: TextSpot): boolean {
+    const pos = view && preview.findTextPos(spot);
+    if (!view || pos === null) return false;
+    goToPosition(view, pos);
+    view.focus();
+    return true;
   }
 
   // 읽기 전용은 사람의 입력만 막으므로(EditorState.readOnly) 서버 고침도 여기서 막는다 — 렌더 값이 아니라 편집기 상태로(답을 기다리는 사이 바뀐다). 한 번의 거래 = 한 번의 되돌리기
@@ -849,6 +860,7 @@ export function SourceEditor({
           lang={source.lang}
           flush={autosave.flush}
           onSelectLine={moveCursorToLine}
+          onSelectText={moveCursorToText}
           onOpenFlowchart={isLocked || !view ? null : (line) => opening.openFlowchartAt(view, line)}
           onResizeTable={isLocked || !view || isComparing ? null : handleResizeTable}
           onEditRound={() => setRoundDialog({ round: review.round })}

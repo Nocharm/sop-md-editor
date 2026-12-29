@@ -2,6 +2,7 @@
 import { act, StrictMode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { TextSpot } from "@/lib/text-places";
 import { useMediaLoader } from "@/lib/use-media-blobs";
 import * as motion from "@/lib/motion";
 import { clickTestId, findTestId, hasTestId, installDomHarness, renderUi, settle, stubApi } from "@/test-utils/dom-harness";
@@ -48,6 +49,34 @@ describe("PreviewPane — drawing again", () => {
 
     expect(readSrc()).toBe(filled);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PreviewPane — a pressed character", () => {
+  const HTML = '<ul data-line="2"><li data-line="2"><p data-line="2">배출 <strong>밸브</strong>를 연다</p></li></ul>';
+
+  async function pressAt(onSelectText: (spot: TextSpot) => boolean) {
+    const onSelectLine = vi.fn();
+    function TextHost() {
+      return <PreviewPane html={HTML} pending={false} isLoaded error={null} view={null} mediaLoader={useMediaLoader()} onSelectLine={onSelectLine} onSelectText={onSelectText} />;
+    }
+    const host = await renderUi(<TextHost />);
+    const word = host.querySelector("strong") as HTMLElement;
+    document.getSelection()?.collapse(word.firstChild, 1); // 브라우저가 누른 글자에 세우는 자리
+    await pressOn(word);
+    return onSelectLine;
+  }
+
+  it("goes to that character", async () => {
+    const onSelectText = vi.fn(() => true);
+    const onSelectLine = await pressAt(onSelectText);
+    expect(onSelectText.mock.calls).toEqual([[{ line: 2, offset: 4, length: 9 }]]);
+    expect(onSelectLine).not.toHaveBeenCalled();
+  });
+
+  it("goes to the line when the place of the character is not known", async () => {
+    const onSelectLine = await pressAt(() => false);
+    expect(onSelectLine.mock.calls).toEqual([[2]]);
   });
 });
 

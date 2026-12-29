@@ -5,9 +5,10 @@ import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { DocLang, TextEdit } from "./api-documents";
-import { createPreview, type BlockInfo, type ChapterGuide, type Issue, type NumberedLine, type PreviewOut, type TableWidths } from "./api-preview";
+import { createPreview, type BlockInfo, type ChapterGuide, type Issue, type NumberedLine, type PreviewOut, type TableWidths, type TextPlace } from "./api-preview";
 import { mapServerEdits } from "./editor-sync";
 import { buildLinkPlaces, type LinkPlaces } from "./link-model";
+import { findSourcePos, findTextSpot, type TextSpot } from "./text-places";
 
 export const PREVIEW_DELAY_MS = 400; // 마지막 타자 뒤 미리보기 요청 — 줄이면 서버 부하, 늘리면 늦게 보인다
 
@@ -46,6 +47,8 @@ export interface PreviewController {
   findLinePos: (line: number) => number | null; // 보인 미리보기 글의 줄 → 지금 글의 그 줄 머리, 보인 것이 없으면 null
   readLine: (line: number) => LineNow | null; // 보인 미리보기 글의 줄이 지금은 어떤 글인지, 보인 것이 없으면 null
   readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — 렌더 밖(편집기 확장 · 창)에서 최신을 읽는다
+  findTextPos: (spot: TextSpot) => number | null; // 보인 미리보기의 글자 → 지금 글의 자리, 모르면 null
+  findSpotAt: (pos: number) => TextSpot | null; // 지금 글의 자리 → 보인 미리보기의 글자, 그 뒤 친 줄이거나 글이 없는 줄이면 null
   trackEdits: () => EditTracker;
   /** 보인 것이 있으면 참 — 첫 미리보기 전이면 그것이 올 때까지. 받지 못하면 까닭을 던지고(다시 부르면 다시 청한다), 편집기가 내려가면 거짓 */
   waitForShown: () => Promise<boolean>;
@@ -163,6 +166,10 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
     );
   }
 
+  function readTexts(): readonly TextPlace[] {
+    return status.result?.texts ?? [];
+  }
+
   function handleUpdate(update: ViewUpdate): void {
     if (!update.docChanged || isStopped) return;
     for (const text of tracked) text.changes = text.changes.compose(update.changes);
@@ -179,6 +186,11 @@ export function startPreview({ view, request, onStatus }: PreviewOptions): Previ
     findLinePos: (line) => (shown === null ? null : findTrackedLinePos(shown, line)),
     readLine: (line) => (shown === null ? null : readTrackedLine(shown, view.state.doc, line)),
     readBlocks: () => status.result?.blocks ?? [],
+    findTextPos(spot) {
+      const pos = shown === null ? null : findSourcePos(readTexts(), spot);
+      return shown === null || pos === null ? null : shown.changes.mapPos(pos, -1);
+    },
+    findSpotAt: (pos) => (shown === null ? null : findTextSpot(readTexts(), shown.doc, shown.changes.invertedDesc.mapPos(pos, -1))),
     trackEdits() {
       const text = trackNow();
       return {
@@ -229,6 +241,8 @@ export interface UsePreviewResult {
   findLinePos: (line: number) => number | null;
   readLine: PreviewController["readLine"];
   readBlocks: () => BlockInfo[]; // 보인 미리보기의 블록 — blocks와 같되 낡은 렌더의 함수에서도 최신
+  findTextPos: PreviewController["findTextPos"];
+  findSpotAt: PreviewController["findSpotAt"];
   trackEdits: () => EditTracker | null; // 편집기가 없으면 null
   waitForShown: PreviewController["waitForShown"]; // 편집기가 없으면 거짓
 }
@@ -271,6 +285,8 @@ export function usePreview({ revisionId, lang, view }: UsePreviewOptions): UsePr
     findLinePos: (line) => controllerRef.current?.findLinePos(line) ?? null,
     readLine: (line) => controllerRef.current?.readLine(line) ?? null,
     readBlocks: () => controllerRef.current?.readBlocks() ?? [],
+    findTextPos: (spot) => controllerRef.current?.findTextPos(spot) ?? null,
+    findSpotAt: (pos) => controllerRef.current?.findSpotAt(pos) ?? null,
     trackEdits: () => controllerRef.current?.trackEdits() ?? null,
     waitForShown: () => controllerRef.current?.waitForShown() ?? Promise.resolve(false),
   };

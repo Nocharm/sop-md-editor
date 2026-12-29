@@ -243,3 +243,4 @@
 ## 2026-12-29
 
 - 첫 GitLab 파이프라인이 `test_nothing_listening_is_a_connection_error` 하나에서 멈춘 것(`fix/ai-test-listener-close`): 앱이 아니라 시험 도우미 `serve_raw`의 잘못이다. 리눅스의 `close()`는 `accept()`에서 기다리는 스레드를 깨우지 않아 닫은 포트가 한 번 더 답했다(맥은 깨워서 늘 초록). `shutdown`으로 깨우고 스레드가 끝난 것까지 본다. 러너와 같은 방식(`python:3.11-slim`에 `bash`로 스크립트를 넣음)으로 backend 작업 전체를 돌려 확인했다.
+- 미리보기의 글자를 누르면 원문의 그 글자로(`feat/preview-cursor`, 설계 §15 S38): 글자의 자리는 검토의 제안 받기가 쓰던 `trace_block`을 다시 써서 미리보기 답의 `texts`로 준다 — 화면이 마크다운을 읽으면 판정이 둘이 된다. 20만 자 문서에서 0.04초 늘었다. 커서의 낱말은 두 칸에 함께 표시하고 글을 고치면 거둔다.

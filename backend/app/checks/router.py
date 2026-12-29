@@ -111,6 +111,14 @@ class TableOut(BaseModel):
     min_share: int | None  # 열 하나를 좁힐 수 있는 끝 — null이면 열이 너무 많아 고르게만 나눈다(끌 수 없다)
 
 
+class TextPlaceOut(BaseModel):
+    """블록 하나의 보이는 글이 원문 어디에서 왔는지 — 미리보기에서 누른 글자로 커서를 옮기고 커서의 낱말을 미리보기에 표시한다. 자리를 모르는 블록은 없다."""
+
+    line: int  # 블록의 첫 줄(data-line)
+    length: int  # 보이는 글의 길이 — 화면이 그린 글과 다르면 쓰지 않는다
+    spans: list[tuple[int, int, int, int]]  # (글의 자리, 길이, 원문의 처음, 끝) — 두 길이가 같으면 글자마다, 다르면 양 끝만 맞는다
+
+
 class PreviewOut(BaseModel):
     html: str
     checks: list[IssueOut]
@@ -119,6 +127,7 @@ class PreviewOut(BaseModel):
     targets: list[TargetOut]
     guides: list[GuideOut]
     tables: list[TableOut]
+    texts: list[TextPlaceOut]
 
 
 class TemplatePreviewIn(BaseModel):
@@ -306,6 +315,7 @@ def build_preview_out(source: str, ctx: SourceContext, head_issues: Sequence[Iss
         targets=[TargetOut(id=t.id, kind=t.kind, label=t.label, text=t.text, line=t.line) for t in result.targets],
         guides=[GuideOut(line=line, text=text) for line, text in result.guides],
         tables=[TableOut(line=t.line, shares=list(t.shares), is_auto=t.is_auto, min_share=t.min_share) for t in result.tables],
+        texts=[TextPlaceOut(line=p.line, length=p.length, spans=list(p.spans)) for p in result.texts],
     )
 
 

@@ -23,7 +23,7 @@ function defer<T>(): Deferred<T> {
 }
 
 function makePreview(html: string, checks: PreviewOut["checks"] = []): PreviewOut {
-  return { html, checks, numbers: [], targets: [], guides: [], tables: [], blocks: [] };
+  return { html, checks, numbers: [], targets: [], guides: [], tables: [], texts: [], blocks: [] };
 }
 
 function setUp(doc = "가\n") {
@@ -122,6 +122,15 @@ describe("startPreview", () => {
     expect(editor.controller.mapEdits([{ start: 1, end: 2, text: "B" }])).toEqual([{ from: 3, to: 4, insert: "B" }]);
     expect(editor.controller.mapEdits([{ start: 0, end: 2, text: "AB" }])).toEqual([]);
     expect(editor.controller.mapEdits([{ start: 6, end: 6, text: "!" }])).toEqual([]);
+  });
+
+  it("finds a character of the shown preview in the text as it is now, and back", async () => {
+    const editor = setUp("# 가나\n");
+    editor.requests[0].answer.resolve({ ...makePreview("<h1>가나</h1>"), texts: [{ line: 0, length: 2, spans: [[0, 2, 2, 4]] }] });
+    await vi.advanceTimersByTimeAsync(0);
+    editor.type(0, "앞 줄\n");
+    expect(editor.controller.findTextPos({ line: 0, offset: 1, length: 2 })).toBe(7);
+    expect(editor.controller.findSpotAt(7)).toEqual({ line: 0, offset: 1, length: 2 });
   });
 
   it("finds a line of the shown preview in the text as it is now", async () => {

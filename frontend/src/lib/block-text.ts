@@ -2,6 +2,7 @@
 // 규칙: 글 노드 그대로(<pre> 밖의 \n은 빈칸 하나) · <br>은 \n · 표는 칸 사이 \t, 줄 사이 \n · 그린 흐름도는 상자 · 화살표 글(<g>) 사이 \n이고 그 안의 \n은 그대로 · 사전에 없는 아이콘 · 빠진 그림 · 방언 밖 글은 건너뜀. 자리는 UTF-16. 규칙을 바꾸면 서버와 docs/architecture/review-api.md를 같은 커밋에서.
 import type { AnchorInput } from "./api-review";
 import { toSingleLine, type SelectedMark } from "./review-model";
+import type { TextSpot } from "./text-places";
 
 const BLOCK_SELECTOR = "[data-block-id]";
 const SKIPPED_SELECTOR = ".md-icon-missing, .md-missing, .md-raw"; // 아이콘 등록 · 그림 올림에 따라 글이 달라지지 않게
@@ -202,6 +203,26 @@ function buildRange({ pieces }: BlockReading, start: number, end: number): Range
   range.setStart(first.node, Math.max(0, start - first.start));
   range.setEnd(last.node, Math.min(last.node.length, end - last.start));
   return range;
+}
+
+const LEAF_SELECTOR = ":is(p, h1, h2, h3, h4, h5, h6, table, pre, figure)[data-line]"; // 제 글이 있는 블록 — 품는 것(목록 · 인용 · 상자)과 표의 줄은 아니다
+
+/** 글이 있는 블록 모두, 문서 차례 */
+export function listTextBlocks(root: Element): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(LEAF_SELECTOR));
+}
+
+/** 그린 글 위의 한 점 → 블록의 줄과 블록 글 자리. 글이 있는 블록 밖이면 null */
+export function readTextSpot(node: Node, offset: number): TextSpot | null {
+  const block = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(LEAF_SELECTOR);
+  if (!block) return null;
+  const reading = readBlock(block);
+  return { line: Number(block.dataset.line), offset: findTextOffset(reading, node, offset), length: reading.text.length };
+}
+
+/** 블록 하나의 글 자리 → 범위 */
+export function findTextRange(block: Element, start: number, end: number): Range | null {
+  return buildRange(readBlock(block), start, end);
 }
 
 /** 블록 글 자리 → 미리보기의 범위 */

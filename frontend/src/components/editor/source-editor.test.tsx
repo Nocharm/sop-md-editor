@@ -29,7 +29,7 @@ const SOURCE: SourceView = {
   can_write: true,
 };
 
-const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], numbers: [], targets: [], guides: [], tables: [], blocks: [] };
+const EMPTY_PREVIEW: PreviewOut = { html: "", checks: [], numbers: [], targets: [], guides: [], tables: [], texts: [], blocks: [] };
 const HEADER = { crumbs: [], title: "Gloves", meta: null }; // 판 화면이 지어 넘기는 머리
 const SAVE = "PUT /api/revisions/7/sources/ko";
 const PREVIEW = "POST /api/revisions/7/preview";

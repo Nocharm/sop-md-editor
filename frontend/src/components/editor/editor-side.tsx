@@ -19,8 +19,10 @@ import { UnsavedTypingError } from "@/lib/autosave-model";
 import { useT, type Translate } from "@/lib/i18n";
 import { describeReviewError } from "@/lib/review-errors";
 import { buildThreadInput, type ComposeDraft } from "@/lib/review-model";
+import type { TextSpot } from "@/lib/text-places";
 import type { FlushResult } from "@/lib/use-autosave";
 import { useCursorBlock } from "@/lib/use-cursor-block";
+import { useCursorWord } from "@/lib/use-cursor-word";
 import type { EditorReview } from "@/lib/use-editor-review";
 import { useCompareMark } from "@/lib/use-compare-follow";
 import type { MediaLoader } from "@/lib/use-media-blobs";
@@ -57,6 +59,7 @@ interface EditorSideProps {
   lang: DocLang;
   flush: () => Promise<FlushResult>;
   onSelectLine: (line: number) => void; // 미리보기의 블록 → 원문 그 줄
+  onSelectText: (spot: TextSpot) => boolean; // 미리보기의 글자 → 원문 그 글자, 자리를 모르면 거짓
   onOpenFlowchart: ((line: number) => void) | null; // 두 번 누른 흐름도 → 그리기 창, null이면 고칠 수 없다
   onResizeTable: ResizeTable | null; // 미리보기에서 옮긴 열 경계 → 원문의 구분 줄, null이면 고칠 수 없다
   onEditRound: () => void; // 차수 창을 연다
@@ -77,6 +80,7 @@ export function EditorSide({
   lang,
   flush,
   onSelectLine,
+  onSelectText,
   onOpenFlowchart,
   onResizeTable,
   onEditRound,
@@ -94,6 +98,7 @@ export function EditorSide({
   useOnEarlierAnswer(`${revisionId}-${lang}`, side.isSending, review.reload);
   const cursorBlockId = useCursorBlock(isShown && tab !== "preview" ? view : null, preview);
   useCompareMark(isComparing ? previewRoot : null, preview.html, cursorBlockId);
+  useCursorWord(view, isShown && (tab === "preview" || isComparing) ? previewRoot : null, preview.html, preview);
   const actions = review.overview?.actions ?? [];
   const canComment = actions.includes("comment");
   const canSuggest = actions.includes("suggest");
@@ -209,6 +214,7 @@ export function EditorSide({
             error={preview.error}
             view={view}
             onSelectLine={onSelectLine}
+            onSelectText={onSelectText}
             onOpenFlowchart={onOpenFlowchart}
             tables={preview.tables}
             onResizeTable={onResizeTable}
