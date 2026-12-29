@@ -19,6 +19,10 @@ paths:
 - `tests/word/view_samples.json` · `tests/imports/print_sample.json` — 보기용 사본 표본과, 합성 SOP의 사본 + 출력물 PDF. **frontend 시험이 진짜 그리개 · pdf.js로 읽는다**(사본의 꼴이나 합성 SOP를 바꾸면 `.venv/bin/python -m tests.word.view_samples` · `-m tests.imports.print_sample`로 다시 뽑는다).
 - `tests/synthetic.py` — 긴 문서 `build_long_source` · 깨진 마크다운 `build_random_source` · 무작위 흐름도 `build_flowchart_source`(속성 시험) · 표지 달기 `mark_blocks`.
 
+## 리눅스에서만 깨지는 시험
+
+GitLab의 `backend-test`가 맥과 다르게 실패하면 러너와 같은 방식으로 돌려 본다 — 저장소 사본을 `docker run --rm -i -v <사본>:/repo python:3.11-slim bash < <작업 스크립트>`로. 1번 프로세스가 `sleep`인 컨테이너에 `docker exec`로 돌리면 고아 프로세스를 거두는 이가 없어 손자 프로세스 시험 넷이 거짓으로 실패한다.
+
 ## 저장소를 보는 시험
 
 - `tests/test_invariants.py` — `app/` 아래 `raise_rule` 둘째 인자 · `Issue` 첫 인자를 AST로 모아 frontend `src/lib/i18n-messages.ts` en · ko에 `rule.<code>` · `check.<code>`가 있는지, 문구의 {변수}가 그 코드를 내는 모든 자리가 보내는 값인지 본다(코드는 글자 그대로 쓴다). Word 보고 코드(`audit.REPORT_LEVELS` · `compose.CHOICE_REPORT_LEVELS` · `reimport.REIMPORT_REPORT_LEVELS`)는 `import.<code>`, 끼울 수 있는 값은 text · count와 그 항목의 언어 이름 lang뿐. Word의 "수만 복사"가 싣는 수의 머리(`import-model.ts` `COUNT_NAME_PATTERN`)도 서버가 세는 이름과 맞댄다.

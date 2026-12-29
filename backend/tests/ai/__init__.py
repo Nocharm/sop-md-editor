@@ -80,11 +80,19 @@ def serve_raw(behaviour: Behaviour) -> Iterator[RawServer]:
     listener.bind(("127.0.0.1", 0))
     listener.listen()
     server = RawServer(behaviour, port=listener.getsockname()[1])
-    threading.Thread(target=server.serve, args=(listener,), daemon=True).start()
+    accepting = threading.Thread(target=server.serve, args=(listener,), daemon=True)
+    accepting.start()
     try:
         yield server
     finally:
+        # 리눅스의 close()는 accept()에서 기다리는 스레드를 깨우지 않아 닫은 포트가 연결을 하나 더 받는다 — shutdown으로 먼저 깨운다
+        try:
+            listener.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # 맥 · 윈도우는 듣는 소켓의 shutdown을 거절한다(ENOTCONN) — 거기서는 close()가 깨운다
         listener.close()
+        accepting.join(5)
+        assert not accepting.is_alive()  # 여기를 지나면 그 포트는 정말 닫혔다
 
 
 def reply_json(status: int, body: object) -> Behaviour:
