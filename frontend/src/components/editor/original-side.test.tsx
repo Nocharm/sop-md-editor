@@ -88,6 +88,11 @@ describe("OriginalSide — choosing how to look", () => {
     expect(listCalls(fetchMock).filter((call) => call === PRINT)).toHaveLength(1);
   });
 
+  it("says that edits are not shown here", async () => {
+    await mountSide();
+    expect([readTestId("original-strip"), findTestId("original-tabs").getAttribute("aria-label")]).toEqual([MESSAGES.en["original.fixed"], MESSAGES.en["original.fixed"]]);
+  });
+
   it("opens on the Word view without a PDF", async () => {
     await mountSide();
     expect([findTestId("editor-side-word").getAttribute("aria-pressed"), isShown("original-frame")]).toEqual(["true", true]);
