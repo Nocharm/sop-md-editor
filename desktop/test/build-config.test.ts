@@ -17,7 +17,7 @@ describe("electron-builder config", () => {
     expect(pkg.build.nsis).toMatchObject({ oneClick: true, perMachine: false, allowElevation: false, deleteAppDataOnUninstall: true });
     expect(pkg.build.win).toMatchObject({ target: [{ target: "nsis", arch: ["x64"] }], icon: "assets/icon.ico" });
     expect(pkg.build.publish).toMatchObject({ provider: "generic" });
-    expect(pkg.build.artifactName).toBe("sop-md-editor-setup-${version}.${ext}");
+    expect(pkg.build.artifactName).toBe("documd-setup-${version}.${ext}");
   });
 
   it("packs the compiled app, pages and icon, and copies the build config next to the app", () => {

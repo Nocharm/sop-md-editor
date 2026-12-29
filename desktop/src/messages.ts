@@ -3,7 +3,7 @@
 export type AppLang = "en" | "ko";
 
 const EN = {
-  "app.name": "SOP Markdown Editor",
+  "app.name": "DocuMD",
   "menu.file": "File",
   "menu.server-address": "Server address…",
   "menu.sign-out": "Sign out",
@@ -41,7 +41,7 @@ const EN = {
   "unload.leave": "Leave",
   "unload.stay": "Stay",
   "setup.title": "Server address",
-  "setup.intro": "Address of the SOP Markdown Editor server (ask your administrator)",
+  "setup.intro": "Address of the DocuMD server (ask your administrator)",
   "setup.label": "Address",
   "setup.placeholder": "http://host:port",
   "setup.hint": "http or https with the host and, if needed, the port - no path",
@@ -58,7 +58,7 @@ const EN = {
 export type MessageKey = keyof typeof EN;
 
 const KO: Record<MessageKey, string> = {
-  "app.name": "SOP Markdown Editor",
+  "app.name": "DocuMD",
   "menu.file": "파일",
   "menu.server-address": "서버 주소…",
   "menu.sign-out": "로그아웃",
@@ -96,7 +96,7 @@ const KO: Record<MessageKey, string> = {
   "unload.leave": "나가기",
   "unload.stay": "머무르기",
   "setup.title": "서버 주소",
-  "setup.intro": "SOP Markdown Editor 서버 주소 입력 (관리자 문의)",
+  "setup.intro": "DocuMD 서버 주소 입력 (관리자 문의)",
   "setup.label": "주소",
   "setup.placeholder": "http://호스트:포트",
   "setup.hint": "http 또는 https, 호스트, 포트(필요 시) - 경로 제외",

@@ -20,7 +20,7 @@ const ED25519 = generateKeyPairSync("ed25519");
 const ED25519_PUBLIC_PEM = ED25519.publicKey.export({ type: "spki", format: "pem" }).toString();
 
 const INSTALLER = Buffer.from("installer bytes");
-const INSTALLER_NAME = "sop-md-editor-setup-0.2.0.exe";
+const INSTALLER_NAME = "documd-setup-0.2.0.exe";
 
 function hashBase64(data: Buffer): string {
   return createHash("sha512").update(data).digest("base64");
@@ -50,7 +50,7 @@ describe("verifyUpdateSignature", () => {
     const changed = Buffer.from(INSTALLER);
     changed[0] = (changed[0] ?? 0) ^ 1;
     expect(verifyUpdateSignature(signature, { ...installer, data: changed }, keys.publicPem)).toEqual({ isValid: false, reason: "hash" });
-    expect(verifyUpdateSignature(signature, { ...installer, fileName: "sop-md-editor-setup-0.3.0.exe" }, keys.publicPem)).toEqual({ isValid: false, reason: "name" });
+    expect(verifyUpdateSignature(signature, { ...installer, fileName: "documd-setup-0.3.0.exe" }, keys.publicPem)).toEqual({ isValid: false, reason: "name" });
     expect(verifyUpdateSignature(signature, { ...installer, version: "0.3.0" }, keys.publicPem)).toEqual({ isValid: false, reason: "version" });
   });
 
@@ -692,7 +692,7 @@ describe("startUpdater with releases signed by release-sign.mjs", () => {
   // W10: on plain HTTP an attacker can serve any installer we ever signed, with its own .sig, and write latest.yml as they like
   const OLD = Buffer.from("installer bytes of 0.1.5");
   const NEW = Buffer.from("installer bytes of 0.2.0");
-  const OLD_NAME = "sop-md-editor-setup-0.1.5.exe";
+  const OLD_NAME = "documd-setup-0.1.5.exe";
   let folder = "";
   let publicPem = "";
   let oldSignature = "";

@@ -31,7 +31,7 @@ def make_line(kind: str, who: str, thread_kind: str = "comment", *, wide: bool =
 def test_the_request_mail_golden() -> None:
     mail = build_request_mail(doc=DOC, asker=ASKER, due_on=date(2026, 12, 30), message="6.2절 위주로 봐 주세요.", link=LINK)
 
-    assert mail.subject == "[SOP] 검토 요청 · Review request: 칭량 SOP (SOP-QA-001 Rev. 4) · 12-30"
+    assert mail.subject == "[DocuMD] 검토 요청 · Review request: 칭량 SOP (SOP-QA-001 Rev. 4) · 12-30"
     assert mail.body == (
         "검토 요청 - 요청자: 정민서\n\n"
         "6.2절 위주로 봐 주세요.\n\n"
@@ -73,7 +73,7 @@ def test_the_doc_label_drops_what_is_empty() -> None:
     assert build_doc_label(DocInfo("칭량 SOP", "SOP-QA-001", None)) == "칭량 SOP (SOP-QA-001)"
     assert build_doc_label(DocInfo("칭량 SOP", None, "Rev. 4")) == "칭량 SOP (Rev. 4)"  # 이미 Rev.로 시작하면 다시 붙이지 않는다
     assert build_doc_label(DocInfo("", "SOP-1", "2")) == "(제목 없음) (SOP-1 Rev. 2)"
-    assert build_request_mail(doc=DocInfo("칭량 SOP"), asker=ASKER, due_on=date(2026, 12, 30), message="", link=None).subject == "[SOP] 검토 요청 · Review request: 칭량 SOP · 12-30"
+    assert build_request_mail(doc=DocInfo("칭량 SOP"), asker=ASKER, due_on=date(2026, 12, 30), message="", link=None).subject == "[DocuMD] 검토 요청 · Review request: 칭량 SOP · 12-30"
 
 
 def test_every_subject_can_be_read_back_to_its_document() -> None:
@@ -92,13 +92,13 @@ def test_every_subject_can_be_read_back_to_its_document() -> None:
         assert {read_label_number(label) for label in labels} == {number}
     several = build_digest_mail([DigestDoc(DOC, LINK, [make_line("new", "이서준")]), DigestDoc(DocInfo("다른 문서"), LINK, [make_line("reply", "이서준")])])
     assert read_subject_label(several.subject) == "문서 2개 · 2 documents" and read_label_number("문서 2개 · 2 documents") is None
-    assert read_subject_label("[SOP MD Editor] 메일 테스트 / Mail test") == "[SOP MD Editor] 메일 테스트 / Mail test"  # 문서 이야기가 아닌 제목은 그대로
+    assert read_subject_label("[DocuMD] 메일 테스트 / Mail test") == "[DocuMD] 메일 테스트 / Mail test"  # 문서 이야기가 아닌 제목은 그대로
 
 
 def test_a_subject_loses_line_breaks_and_control_characters() -> None:
     mail = build_request_mail(doc=DocInfo("칭량\r\nSOP\x00\t끝"), asker=ASKER, due_on=date(2026, 12, 30), message="", link=None)
 
-    assert mail.subject == "[SOP] 검토 요청 · Review request: 칭량 SOP 끝 · 12-30"
+    assert mail.subject == "[DocuMD] 검토 요청 · Review request: 칭량 SOP 끝 · 12-30"
     assert flatten("a\n\n b\x1b c") == "a b c"
 
 
@@ -106,7 +106,7 @@ def test_the_due_mail_golden_and_its_same_day_wording() -> None:
     tomorrow = build_due_mail(doc=DOC, due_on=date(2026, 12, 30), is_due_today=False, link=LINK)
     today = build_due_mail(doc=DOC, due_on=date(2026, 12, 30), is_due_today=True, link=LINK)
 
-    assert tomorrow.subject == "[SOP] 내일까지 검토 · Review due tomorrow: 칭량 SOP (SOP-QA-001 Rev. 4)"
+    assert tomorrow.subject == "[DocuMD] 내일까지 검토 · Review due tomorrow: 칭량 SOP (SOP-QA-001 Rev. 4)"
     assert tomorrow.body == (
         "검토 마감: 내일 - 검토 완료 처리 필요\n\n"
         "마감: 2026-12-30 (수)\n"
@@ -116,13 +116,13 @@ def test_the_due_mail_golden_and_its_same_day_wording() -> None:
         "Due: Wed 30 Dec 2026\n"
         f"Open: {LINK}\n"
     )
-    assert today.subject.startswith("[SOP] 오늘까지 검토 · Review due today: ") and "Review due today - " in today.body  # 서버가 꺼져 있다 마감일에 따라잡은 메일
+    assert today.subject.startswith("[DocuMD] 오늘까지 검토 · Review due today: ") and "Review due today - " in today.body  # 서버가 꺼져 있다 마감일에 따라잡은 메일
 
 
 def test_the_changed_due_mail_says_so_in_both_languages() -> None:
     mail = build_due_mail(doc=DOC, due_on=date(2026, 12, 30), is_due_today=True, link=LINK, is_changed=True)
 
-    assert mail.subject == "[SOP] 마감 변경, 오늘까지 검토 · Due date changed, review due today: 칭량 SOP (SOP-QA-001 Rev. 4)"
+    assert mail.subject == "[DocuMD] 마감 변경, 오늘까지 검토 · Due date changed, review due today: 칭량 SOP (SOP-QA-001 Rev. 4)"
     assert mail.body.startswith("검토 마감 변경: 오늘까지") and "Review due date changed: now due today" in mail.body
 
 
@@ -140,7 +140,7 @@ def test_the_digest_mail_golden_for_one_document() -> None:
 
     mail = build_digest_mail([DigestDoc(DOC, EDIT_LINK, lines)])
 
-    assert mail.subject == "[SOP] 새 의견 3 · 답글 1 · 처리 4 (3 new, 1 reply, 4 updates): 칭량 SOP (SOP-QA-001 Rev. 4)"
+    assert mail.subject == "[DocuMD] 새 의견 3 · 답글 1 · 처리 4 (3 new, 1 reply, 4 updates): 칭량 SOP (SOP-QA-001 Rev. 4)"
     assert mail.body == (
         '이서준 - 수정 제안: "±0.5%" → "±0.3%"\n'
         '박지우 - "닦는다": 무엇으로 닦는지 적으면 좋겠습니다.\n'
@@ -167,7 +167,7 @@ def test_more_kinds_and_a_deleting_suggestion() -> None:
 
     mail = build_digest_mail([DigestDoc(DocInfo("SOP"), None, lines)])
 
-    assert mail.subject == "[SOP] 새 의견 1 · 처리 2 · 함께 수정할 항목 1 (1 new, 2 updates, 1 follow-up): SOP"
+    assert mail.subject == "[DocuMD] 새 의견 1 · 처리 2 · 함께 수정할 항목 1 (1 new, 2 updates, 1 follow-up): SOP"
     assert mail.body.splitlines()[:4] == [
         '정민서 - 닫음: "닦는다"',
         '정민서 - 거절: "가나다" → (삭제)',
@@ -182,10 +182,10 @@ def test_an_undo_task_is_counted_and_worded_apart_from_a_follow_up() -> None:
     only_undo = build_digest_mail([DigestDoc(DOC, None, [undo])])
     mixed = build_digest_mail([DigestDoc(DOC, None, [undo, make_line("follow_up", "박지우", "suggestion", quote="가", suggestion="나"), make_line("new", "김하늘", wide=True, body="좋음")])])
 
-    assert only_undo.subject == "[SOP] 되돌릴 항목 1 (1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
+    assert only_undo.subject == "[DocuMD] 되돌릴 항목 1 (1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
     assert only_undo.body.splitlines()[0] == '정민서 - 되돌릴 항목(이미 수정했다면 되돌리기 필요): "±0.5%" → "±0.3%"'
     assert only_undo.body.endswith("--\n1 to undo\n")
-    assert mixed.subject == "[SOP] 새 의견 1 · 함께 수정할 항목 1 · 되돌릴 항목 1 (1 new, 1 follow-up, 1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
+    assert mixed.subject == "[DocuMD] 새 의견 1 · 함께 수정할 항목 1 · 되돌릴 항목 1 (1 new, 1 follow-up, 1 to undo): 칭량 SOP (SOP-QA-001 Rev. 4)"
     assert mixed.body.splitlines()[:3] == [
         '정민서 - 되돌릴 항목(이미 수정했다면 되돌리기 필요): "±0.5%" → "±0.3%"',
         '박지우 - 함께 수정할 항목: "가" → "나"',
@@ -212,7 +212,7 @@ def test_a_digest_over_thirty_lines_says_how_many_more() -> None:
     body_lines = mail.body.splitlines()
     assert body_lines[DIGEST_MAX_LINES - 1] == f"박지우 - 답글: 답 {DIGEST_MAX_LINES - 1}"
     assert body_lines[DIGEST_MAX_LINES] == "외 5개"
-    assert mail.subject == f"[SOP] 답글 {DIGEST_MAX_LINES + 5} ({DIGEST_MAX_LINES + 5} replies): 칭량 SOP (SOP-QA-001 Rev. 4)"  # 제목의 수는 모두
+    assert mail.subject == f"[DocuMD] 답글 {DIGEST_MAX_LINES + 5} ({DIGEST_MAX_LINES + 5} replies): 칭량 SOP (SOP-QA-001 Rev. 4)"  # 제목의 수는 모두
 
 
 def test_two_documents_share_one_mail_with_a_link_each() -> None:
@@ -224,7 +224,7 @@ def test_two_documents_share_one_mail_with_a_link_each() -> None:
         ]
     )
 
-    assert mail.subject == "[SOP] 새 의견 2 · 답글 1 (2 new, 1 reply): 문서 2개 · 2 documents"
+    assert mail.subject == "[DocuMD] 새 의견 2 · 답글 1 (2 new, 1 reply): 문서 2개 · 2 documents"
     assert mail.body == (
         "칭량 SOP (SOP-QA-001 Rev. 4)\n"
         '  이서준 - "닦는다": 구체적으로\n'

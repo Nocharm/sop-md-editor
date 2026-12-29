@@ -10,7 +10,7 @@ import { MailTab } from "./mail-tab";
 installDomHarness();
 
 function makeRow(id: number, over: Partial<MailRow> = {}): MailRow {
-  return { id, kind: "review_request", to_login: "qa.member", to: { login_id: "qa.member", name: "", korean_name: "", department: "", korean_dept: "" }, subject: "[SOP] Review request", about: "Weighing SOP", document: null, state: "sent", attempts: 1, last_error: null, created_at: "2026-12-22T09:00:00+09:00", sent_at: "2026-12-22T09:00:05+09:00", next_attempt_at: null, can_retry: false, ...over };
+  return { id, kind: "review_request", to_login: "qa.member", to: { login_id: "qa.member", name: "", korean_name: "", department: "", korean_dept: "" }, subject: "[DocuMD] Review request", about: "Weighing SOP", document: null, state: "sent", attempts: 1, last_error: null, created_at: "2026-12-22T09:00:00+09:00", sent_at: "2026-12-22T09:00:05+09:00", next_attempt_at: null, can_retry: false, ...over };
 }
 
 function makeList(over: Partial<MailList> = {}): MailList {
@@ -79,7 +79,7 @@ describe("MailTab", () => {
     const to = { login_id: "qa.member", name: "QA Member", korean_name: "품질담당", department: "QA Team 1", korean_dept: "품질보증1팀" };
     stubApi({
       [LIST]: () =>
-        json(200, makeList({ mails: [makeRow(4, { to, document: { id: 41, doc_no: "SOP-IMP-0101", title: "합성 탱크 운전" } }), makeRow(3, { about: "번호 없는 문서" }), makeRow(2, { kind: "test", about: "[SOP MD Editor] Mail test" }), makeRow(1, { kind: "brand_new" })] })),
+        json(200, makeList({ mails: [makeRow(4, { to, document: { id: 41, doc_no: "SOP-IMP-0101", title: "합성 탱크 운전" } }), makeRow(3, { about: "번호 없는 문서" }), makeRow(2, { kind: "test", about: "[DocuMD] Mail test" }), makeRow(1, { kind: "brand_new" })] })),
     });
     await renderUi(<MailTab />);
     expect(readTestId("mail-row-4")).toContain("Review requestQA MemberQA Team 1합성 탱크 운전SOP-IMP-0101Sent");

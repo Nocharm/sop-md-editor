@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { BrandMark } from "@/components/brand";
 import { DevUserSelect } from "@/components/dev-user-select";
 import { HelpMenu } from "@/components/tutorial/help-menu";
 import { buttonClass } from "@/components/ui/button";
@@ -77,9 +78,7 @@ export function Rail() {
   return (
     <nav data-testid="rail" aria-label={t("rail.label")} className="sticky top-0 z-30 flex h-screen w-14 shrink-0 flex-col items-center gap-1 border-r border-rail-line bg-rail py-3 print:hidden">
       <RailTip label={`${t("app.name")} ${version}`}>
-        <span data-testid="rail-mark" className="mb-3 flex size-9 items-center justify-center rounded-md bg-primary text-sm font-bold text-on-primary select-none">
-          S
-        </span>
+        <BrandMark testId="rail-mark" label={t("app.name")} className="mb-3 size-9" />
       </RailTip>
       <RailLink href="/" icon="document" label={t("rail.documents")} testId="rail-documents" isCurrent={isDocumentsPath} isReturn={pathname !== "/"} />
       {me?.is_sysadmin ? <RailLink href="/admin" icon="admin" label={t("rail.admin")} testId="rail-admin" isCurrent={isAdminPath} /> : null}

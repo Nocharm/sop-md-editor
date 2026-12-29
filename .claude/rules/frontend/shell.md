@@ -31,6 +31,7 @@ paths:
 - `src/app/` — `layout.tsx`(글꼴 변수 둘 · `Providers` · 왼쪽 막대 `Rail` + `main`) · `page.tsx`(홈 = 문서 목록) · `documents/[id]/page.tsx`(문서 머리 + 단계 줄 · 지금 할 일 + 개정 · 활동(마지막 판의 `revisions/activity-card`) — 다시 읽다 끊겨도 그대로 둔다)
 - `src/components/` — `providers.tsx`
 - `rail.tsx`(왼쪽 막대 56px — 앱 표시 · 문서 · 관리(관리자만), 아래에 물음표(메뉴 — 그 화면의 매뉴얼 절 `manual.md` · 튜토리얼 `tutorial.md`) · 설정(톱니)과 "나" 메뉴(이름 · 버전 · 설정 · dev 사용자 `dev-user-select.tsx` — 화면이 정말 떠날 때 바뀐다: 쓰던 글이 있어 머물면 그대로), 아이콘 항목은 보이는 툴팁 + aria-label, 지금 화면은 `aria-current` + accent-soft, `rail-*` testid)
+- `brand.tsx`(로고 `BrandMark` · 이름 `BrandName`, 설계 §15 S42 — 같은 도형이 `app/icon.svg`(시험이 대조)와 `desktop/scripts/make-icons.mjs`(대조하는 시험이 없다)에도 있다. 바꾸면 셋을 함께 고치고 `desktop/`에서 `npm run icons`. 색은 `--brand-*`로, 포인트 색을 따라가지 않는다)
 - `page-header.tsx`(`PageHeader` — 경로 · 큰 제목 · 메타 줄 · 단추 자리, 긴 제목은 감싸고 단추 줄은 자리가 모자라면 내려간다)
 - `ui/button.tsx`(primary = 검정 `primary` 토큰, `size` md · sm(카드 안), `ref`를 넘겨 `Menu` 연 단추로도 쓴다. 같은 모양의 고리는 `buttonClass`)
 - `ui/modal.tsx`(네이티브 `<dialog>`, `size` md · wide · full(창을 꽉 채움 — 흐름도), 거두기 전에 ref 정리에서 `close()` — 열린 채 빠지면 브라우저가 연 단추로 포커스를 돌리지 않는다. 창을 닫고 다른 곳(원문)에 포커스를 주려면 `flushSync`로 창을 먼저 거둔다 — 열린 동안 바깥은 inert. 창 안에서 창을 열 수 있다(흐름도 창의 링크 고르기) — React가 안쪽 창의 `cancel`을 바깥으로 올려, `onCancel`은 제 것인지 먼저 본다)

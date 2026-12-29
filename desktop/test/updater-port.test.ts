@@ -67,13 +67,13 @@ describe("createElectronUpdaterPort", () => {
     port.onDownloaded((update) => received.push(update));
     fake.emit("update-downloaded", {
       version: "0.2.0",
-      files: [{ url: "sop-md-editor-setup-0.2.0.exe", sha512: "abc", size: 3 }],
-      path: "sop-md-editor-setup-0.2.0.exe",
+      files: [{ url: "documd-setup-0.2.0.exe", sha512: "abc", size: 3 }],
+      path: "documd-setup-0.2.0.exe",
       sha512: "abc",
       releaseDate: "2026-12-22T00:00:00.000Z",
-      downloadedFile: "C:\\cache\\pending\\sop-md-editor-setup-0.2.0.exe",
+      downloadedFile: "C:\\cache\\pending\\documd-setup-0.2.0.exe",
     });
-    expect(received).toEqual([{ file: "C:\\cache\\pending\\sop-md-editor-setup-0.2.0.exe", version: "0.2.0", files: [{ url: "sop-md-editor-setup-0.2.0.exe", sha512: "abc", size: 3 }], path: "sop-md-editor-setup-0.2.0.exe" }]);
+    expect(received).toEqual([{ file: "C:\\cache\\pending\\documd-setup-0.2.0.exe", version: "0.2.0", files: [{ url: "documd-setup-0.2.0.exe", sha512: "abc", size: 3 }], path: "documd-setup-0.2.0.exe" }]);
   });
 
   it("installs silently, and runs the app again only when asked — not for an install on quit", () => {

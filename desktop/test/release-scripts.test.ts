@@ -27,16 +27,16 @@ describe("release scripts", () => {
     const out = join(makeTempFolder(), "keys");
     const keys = createReleaseKeys(out);
     if (process.platform !== "win32") expect(statSync(keys.privateKeyFile).mode & 0o777).toBe(0o600);
-    const installer = join(makeTempFolder(), "sop-md-editor-setup-0.2.0.exe");
+    const installer = join(makeTempFolder(), "documd-setup-0.2.0.exe");
     writeFileSync(installer, Buffer.from("installer bytes"));
     const signatureFile = signInstaller(keys.privateKeyFile, installer);
     expect(signatureFile).toBe(`${installer}.sig`);
     const signature = readFileSync(signatureFile, "utf8");
-    const facts = { fileName: "sop-md-editor-setup-0.2.0.exe", version: "0.2.0", data: readFileSync(installer) };
+    const facts = { fileName: "documd-setup-0.2.0.exe", version: "0.2.0", data: readFileSync(installer) };
     expect(verifyUpdateSignature(signature, facts, keys.publicKeyPem)).toMatchObject({ isValid: true, manifest: { format: 1, file: facts.fileName, version: "0.2.0" } });
     expect(verifyUpdateSignature(signature, { ...facts, data: Buffer.from("other") }, keys.publicKeyPem)).toEqual({ isValid: false, reason: "hash" });
     expect(verifyUpdateSignature(signature, { ...facts, version: "0.1.0" }, keys.publicKeyPem)).toEqual({ isValid: false, reason: "version" });
-    expect(verifyUpdateSignature(signature, { ...facts, fileName: "sop-md-editor-setup-0.1.0.exe" }, keys.publicKeyPem)).toEqual({ isValid: false, reason: "name" });
+    expect(verifyUpdateSignature(signature, { ...facts, fileName: "documd-setup-0.1.0.exe" }, keys.publicKeyPem)).toEqual({ isValid: false, reason: "name" });
   });
 
   it("makes an ML-DSA-87 key pair and will not sign with an Ed25519 key (W10, 2026-12-22)", () => {
@@ -44,7 +44,7 @@ describe("release scripts", () => {
     expect(createPublicKey(keys.publicKeyPem).asymmetricKeyType).toBe("ml-dsa-87");
     const edKey = join(makeTempFolder(), "ed25519.pem");
     writeFileSync(edKey, generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }));
-    const installer = join(makeTempFolder(), "sop-md-editor-setup-0.2.0.exe");
+    const installer = join(makeTempFolder(), "documd-setup-0.2.0.exe");
     writeFileSync(installer, "x");
     expect(() => signInstaller(edKey, installer)).toThrow(/ML-DSA-87/);
     expect(existsSync(`${installer}.sig`)).toBe(false);
@@ -59,10 +59,10 @@ describe("release scripts", () => {
     expect(existsSync(`${renamed}.sig`)).toBe(false);
     const signed = signInstaller(keys.privateKeyFile, renamed, { version: "1.2.3" });
     expect(verifyUpdateSignature(readFileSync(signed, "utf8"), { fileName: "setup.exe", version: "1.2.3", data: Buffer.from("x") }, keys.publicKeyPem).isValid).toBe(true);
-    const named = join(folder, "sop-md-editor-setup-1.2.4.exe");
+    const named = join(folder, "documd-setup-1.2.4.exe");
     writeFileSync(named, "y");
     expect(() => signInstaller(keys.privateKeyFile, named, { version: "1.2.3" })).toThrow(/does not match/);
-    const badName = join(folder, "sop-md-editor-setup-1.2.exe");
+    const badName = join(folder, "documd-setup-1.2.exe");
     writeFileSync(badName, "z");
     for (const [installer, options] of [[renamed, { version: "1.2" }], [renamed, { version: "v1.2.3" }], [renamed, { version: "1.2.3-beta.1" }], [badName, {}]] as const) {
       expect(() => signInstaller(keys.privateKeyFile, installer, options)).toThrow(/x\.y\.z/);

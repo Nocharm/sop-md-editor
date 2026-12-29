@@ -1,4 +1,4 @@
-// Draws the placeholder app icon (a black and white document) with no dependencies: assets/icon.png (512) and assets/icon.ico (16, 32, 48, 256 as PNG entries). Replace once the product has its name.
+// Draws the app icon (the DocuMD logo) with no dependencies: assets/icon.png (512) and assets/icon.ico (16, 32, 48, 256 as PNG entries).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -6,42 +6,69 @@ import { deflateSync } from "node:zlib";
 
 export const PNG_SIZE = 512;
 export const ICO_SIZES = [16, 32, 48, 256];
-const SAMPLES = 3; // per axis — smooth edges without a graphics library
+const SMALL_SIZE = 48; // up to here an edge is a large part of the letters, so it gets more samples
 
-const BLACK = [17, 17, 17, 255];
-const WHITE = [250, 250, 250, 255];
+const BLACK = [9, 9, 11, 255];
+const WHITE = [255, 255, 255, 255];
+const GREY = [142, 142, 152, 255];
 const CLEAR = [0, 0, 0, 0];
 
-/** @param {number} x @param {number} y colour at a point of the unit square */
-function colorAt(x, y) {
-  const radius = 0.18;
-  const dx = Math.max(Math.abs(x - 0.5) - (0.5 - radius), 0);
-  const dy = Math.max(Math.abs(y - 0.5) - (0.5 - radius), 0);
-  if (dx * dx + dy * dy > radius * radius) return CLEAR; // outside the rounded square
-  const inPage = x >= 0.25 && x <= 0.75 && y >= 0.14 && y <= 0.86;
-  const foldSize = 0.16;
-  const inCutCorner = x > 0.75 - foldSize && y < 0.14 + foldSize && x - (0.75 - foldSize) > y - 0.14; // the folded top-right corner
-  if (!inPage || inCutCorner) return BLACK;
-  const isTextLine = [0.42, 0.54, 0.66].some((line) => Math.abs(y - line) <= 0.02) && x >= 0.33 && x <= 0.67;
-  return isTextLine ? BLACK : WHITE;
+// The logo on a 48-unit board, the same shapes as BRAND_PATHS in frontend/src/components/brand.tsx: a page with a folded corner, and the letters MD.
+const BOARD = 48;
+const CORNER = 5.3;
+const FOLD_X = 33; // the fold runs from (33, 0) to (48, 15)
+const FOLD_Y = 15;
+const FOLD_CORNER = 3.5;
+const LETTER_M = [[5.4, 39], [5.4, 21], [10, 21], [14.4, 28.6], [18.8, 21], [23.4, 21], [23.4, 39], [19.2, 39], [19.2, 28], [15.9, 33.6], [12.9, 33.6], [9.6, 28], [9.6, 39]];
+
+/** @param {number} x @param {number} y @param {number[][]} points */
+function isInPolygon(x, y, points) {
+  let isInside = false;
+  points.forEach(([ax, ay], index) => {
+    const [bx, by] = points[(index + 1) % points.length];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) isInside = !isInside;
+  });
+  return isInside;
+}
+
+/** A bowl of the D: a bar from `left` to `turn`, then half a circle around (turn, 30). @param {number} x @param {number} y @param {number} left @param {number} turn @param {number} radius */
+function isInBowl(x, y, left, turn, radius) {
+  return x <= turn ? x >= left && Math.abs(y - 30) <= radius : Math.hypot(x - turn, y - 30) <= radius;
+}
+
+/** @param {number} px @param {number} py colour at a point of the unit square */
+function colorAt(px, py) {
+  const x = px * BOARD;
+  const y = py * BOARD;
+  const dx = Math.max(Math.abs(x - BOARD / 2) - (BOARD / 2 - CORNER), 0);
+  const dy = Math.max(Math.abs(y - BOARD / 2) - (BOARD / 2 - CORNER), 0);
+  if (dx * dx + dy * dy > CORNER * CORNER || x - FOLD_X > y) return CLEAR; // outside the page, or cut off by the fold
+  if (x >= FOLD_X && y <= FOLD_Y) {
+    const isPastCorner = x < FOLD_X + FOLD_CORNER && y > FOLD_Y - FOLD_CORNER && Math.hypot(x - FOLD_X - FOLD_CORNER, y - FOLD_Y + FOLD_CORNER) > FOLD_CORNER;
+    return isPastCorner ? BLACK : GREY;
+  }
+  if (y < 21 || y > 39) return BLACK; // above and below the letters
+  const isLetter = isInPolygon(x, y, LETTER_M) || (isInBowl(x, y, 26.4, 32.8, 9) && !isInBowl(x, y, 30.6, 32.6, 5));
+  return isLetter ? WHITE : BLACK;
 }
 
 /** @param {number} size @returns {Uint8Array} RGBA, row by row */
 export function renderIconRgba(size) {
+  const samples = size <= SMALL_SIZE ? 6 : 3; // per axis — smooth edges without a graphics library
   const pixels = new Uint8Array(size * size * 4);
   for (let py = 0; py < size; py += 1) {
     for (let px = 0; px < size; px += 1) {
       const sum = [0, 0, 0, 0];
-      for (let sy = 0; sy < SAMPLES; sy += 1) {
-        for (let sx = 0; sx < SAMPLES; sx += 1) {
-          const [r, g, b, a] = colorAt((px + (sx + 0.5) / SAMPLES) / size, (py + (sy + 0.5) / SAMPLES) / size);
+      for (let sy = 0; sy < samples; sy += 1) {
+        for (let sx = 0; sx < samples; sx += 1) {
+          const [r, g, b, a] = colorAt((px + (sx + 0.5) / samples) / size, (py + (sy + 0.5) / samples) / size);
           sum[0] += r * a; // premultiplied, so a transparent sample does not darken the edge
           sum[1] += g * a;
           sum[2] += b * a;
           sum[3] += a;
         }
       }
-      const total = SAMPLES * SAMPLES;
+      const total = samples * samples;
       const offset = (py * size + px) * 4;
       const alpha = sum[3] / total;
       pixels[offset] = sum[3] === 0 ? 0 : Math.round(sum[0] / sum[3]);
