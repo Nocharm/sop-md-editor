@@ -1,4 +1,4 @@
-// 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n | Word | PDF]로 번갈아 보인다(D40 · D67 · S23 — 원본 둘은 들여온 판에만). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
+// 편집 화면 오른쪽 칸 — 머리의 [미리보기 | 의견 n] [Word | PDF]로 번갈아 보인다(D40 · D67 · S23 — 원본 둘은 들여온 판에만). 의견 칸은 차수 요약 · 카드 · 새 의견 쓰기.
 // 어느 쪽도 내리지 않는다: 미리보기는 가려진 채 계산 · 굴림 맞춤 · 표 자리가 돌고, 의견 칸은 숨기기만 하며, 원래 Word는 처음 열 때 그린 뒤 보이지만 않게 한다(다시 그리면 몇 초다). 쓰던 답글 · 고치던 글 · 새 의견은 이 칸보다 위에서 받는다(side — 편집기가 언어 · version마다 새로 떠도 남게).
 // 크게 대조(isComparing, S14)면 두 칸 폭을 다 써서 원본을 왼쪽에, 미리보기를 오른쪽에 나란히 — 둘이 서로의 굴림을 따라가고 한쪽을 누르면 다른 쪽도 그 문단을 표시한다.
 // 새 의견은 세 길 — 미리보기에서 글을 골라, 커서가 든 문단 전체에, 문서 전체에.
@@ -32,7 +32,7 @@ import type { UsePreviewResult } from "@/lib/use-preview";
 import type { SideWork } from "@/lib/use-side-work";
 
 import { OriginalSide } from "./original-side";
-import { OriginalActions, OriginalTabs, SIDE_TAB_CLASS } from "./original-tabs";
+import { OriginalActions, OriginalTabs, SIDE_TAB_CLASS, SIDE_TABS_CLASS } from "./original-tabs";
 import { PreviewPane } from "./preview-pane";
 import type { ResizeTable } from "./table-borders";
 
@@ -148,7 +148,7 @@ export function EditorSide({
   return (
     <div className={isShown ? `flex min-h-0 min-w-0 flex-col gap-2 ${isComparing ? "[grid-area:1/1/2/-1]" : ""}` : "hidden"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div role="group" aria-label={t("review.side-toggle")} className="inline-flex divide-x divide-line-2 overflow-hidden rounded-md border border-line-2 bg-surface">
+        <div role="group" aria-label={t("review.side-toggle")} className={SIDE_TABS_CLASS}>
           <button type="button" data-testid="editor-side-preview" aria-pressed={tab === "preview"} onClick={() => showTab("preview")} className={SIDE_TAB_CLASS}>
             <Icon name="eye" className="size-3.5" />
             {t("editor.preview")}
@@ -157,18 +157,18 @@ export function EditorSide({
             <Icon name="chat" className="size-3.5" />
             {t("review.panel")} <span data-testid="editor-thread-count">{openCount}</span>
           </button>
-          {imported ? (
-            <OriginalTabs
-              hasFile={imported.has_file}
-              original={original}
-              isActive={isOriginal}
-              onPick={(kind) => {
-                side.showOriginal(kind);
-                showTab("original");
-              }}
-            />
-          ) : null}
         </div>
+        {imported ? (
+          <OriginalTabs
+            hasFile={imported.has_file}
+            original={original}
+            isActive={isOriginal}
+            onPick={(kind) => {
+              side.showOriginal(kind);
+              showTab("original");
+            }}
+          />
+        ) : null}
         {isThreads && canComment ? (
           // 보내는 동안은 새로 시작하지 못한다 — 앞 의견의 답과 뒤섞이지 않게
           <div className="ml-auto flex flex-wrap gap-1.5">
