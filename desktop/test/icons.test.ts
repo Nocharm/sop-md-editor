@@ -46,7 +46,7 @@ describe("make-icons", () => {
     checkIco(readFileSync(join(folder, "icon.ico")));
   });
 
-  it("draws a page (white) on a dark rounded square with transparent corners", () => {
+  it("draws the logo: a dark page with a grey fold, white letters and transparent corners", () => {
     const folder = mkdtempSync(join(tmpdir(), "smde-icons-"));
     folders.push(folder);
     writeIcons(folder);
@@ -58,10 +58,14 @@ describe("make-icons", () => {
       const offset = y * (PNG_SIZE * 4 + 1) + 1 + x * 4;
       return [rows[offset] ?? -1, rows[offset + 1] ?? -1, rows[offset + 2] ?? -1, rows[offset + 3] ?? -1];
     };
+    const board = (x: number, y: number): number[] => at(Math.round((x * PNG_SIZE) / 48), Math.round((y * PNG_SIZE) / 48)); // the 48-unit board of the logo
     expect(at(0, 0)[3]).toBe(0);
-    expect(at(256, 20)[3]).toBe(255);
-    expect(at(256, 20)[0]).toBeLessThan(40);
-    expect(at(200, 130)).toEqual([250, 250, 250, 255]);
+    expect(board(45, 3)[3]).toBe(0); // cut off by the fold
+    expect(board(16, 8)).toEqual([9, 9, 11, 255]);
+    expect(board(38, 10)).toEqual([142, 142, 152, 255]);
+    expect(board(7.5, 30)).toEqual([255, 255, 255, 255]); // M
+    expect(board(28.5, 30)).toEqual([255, 255, 255, 255]); // D
+    expect(board(33, 30)).toEqual([9, 9, 11, 255]); // inside the D
   });
 
   it("keeps the committed assets in the same shape", () => {

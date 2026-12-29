@@ -6,6 +6,7 @@ import { useAuth } from "react-oidc-context";
 import { useState } from "react";
 
 import { useAuthModeInfo } from "@/components/auth-provider";
+import { BrandMark, BrandName } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import type { AuthModeInfo } from "@/lib/auth-mode";
 import { useT } from "@/lib/i18n";
@@ -47,7 +48,10 @@ function KeycloakLogin({ info }: { info: AuthModeInfo }) {
   return (
     <div className="flex flex-1 items-center justify-center">
       <div data-testid="login-card" className="w-full max-w-sm space-y-4 rounded-md border border-line bg-surface p-6">
-        <h1 className="text-lg font-semibold">{t("login.title")}</h1>
+        <h1 className="flex items-center gap-2.5">
+          <BrandMark className="size-8" />
+          <BrandName className="text-2xl" />
+        </h1>
         <p className="text-sm text-ink-2">{t("login.subtitle")}</p>
         <Button data-testid="login-keycloak" variant="primary" className="w-full" disabled={!isReady} onClick={() => void handleSignin()}>
           {t("login.keycloak")}

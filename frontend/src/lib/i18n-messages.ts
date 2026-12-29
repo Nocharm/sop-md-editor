@@ -4,7 +4,7 @@ export type Lang = "en" | "ko";
 export type Translate = (key: string, args?: Record<string, string | number>) => string;
 
 const EN: Record<string, string> = {
-  "app.name": "SOP Editor",
+  "app.name": "DocuMD",
   "app.version": "v{version}",
   "rail.label": "Main",
   "rail.documents": "Documents",
@@ -218,7 +218,6 @@ const EN: Record<string, string> = {
   "settings.app.download": "Download",
   "page-header.crumbs": "Breadcrumb",
   "auth.loading": "Loading…",
-  "login.title": "Sign in",
   "login.subtitle": "Company account required",
   "login.keycloak": "Sign in with company account",
   "login.unavailable": "Sign-in not available - ask an administrator to check the server settings",
@@ -2125,7 +2124,7 @@ const EN: Record<string, string> = {
 };
 
 const KO: Record<string, string> = {
-  "app.name": "SOP 편집기",
+  "app.name": "DocuMD",
   "app.version": "v{version}",
   "rail.label": "주 메뉴",
   "rail.documents": "문서",
@@ -2339,7 +2338,6 @@ const KO: Record<string, string> = {
   "settings.app.download": "다운로드",
   "page-header.crumbs": "경로",
   "auth.loading": "불러오는 중…",
-  "login.title": "로그인",
   "login.subtitle": "회사 계정 필요",
   "login.keycloak": "회사 계정으로 로그인",
   "login.unavailable": "로그인 불가 - 관리자에게 서버 설정 확인 요청",

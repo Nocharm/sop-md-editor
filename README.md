@@ -1,4 +1,6 @@
-# sop-md-editor (가칭)
+# DocuMD
+
+저장소와 서버의 이름은 `sop-md-editor`다.
 
 회사의 SOP · WI를 **Word 대신 마크다운으로** 쓰는 브라우저 편집기.
 

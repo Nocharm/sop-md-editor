@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- 첫 배포 절차 한 장: 서버 준비부터 GitLab CI/CD와 확인까지. 칸마다의 자세한 설명은 setup-once.md가 기준이다. 실제 주소 · 계정 · 시크릿을 이 파일에 쓰지 않는다. -->
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SOP 편집기 첫 배포</title><style>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DocuMD 첫 배포</title><style>
 :root{--bg:#fafafa;--panel:#fff;--ink:#18181b;--sub:#5b5b64;--line:#e4e4e7;--code:#f4f4f5;--accent:#1d4ed8;--warn:#fff7e6;--warnline:#d98a00}
 @media (prefers-color-scheme:dark){:root{--bg:#111113;--panel:#18181b;--ink:#ededf0;--sub:#a5a5b0;--line:#2e2e33;--code:#222226;--accent:#8db4ff;--warn:#2a2212;--warnline:#d99a2b}}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:16px}
@@ -27,7 +27,7 @@ pre{margin:0;padding:12px 14px;overflow-x:auto}code{font-family:ui-monospace,Men
 @media (max-width:600px){main{padding-top:24px}h1{font-size:24px}.env td:first-child{width:150px}}
 @media print{.fill,button.copy{display:none}pre code{white-space:pre-wrap}}
 </style></head><body><main>
-<h1>SOP 편집기 첫 배포</h1>
+<h1>DocuMD 첫 배포</h1>
 <p class="lead">사내 서버에 처음 올릴 때 한 번 하는 일입니다. 위에서부터 차례로 하면 됩니다.</p>
 <ol class="flow"><li>GitHub<small>개발 원본</small></li><li>사내 PC<small>받아서 GitLab에 푸시</small></li><li>GitLab<small>시험 자동, 배포 ▶</small></li><li>서버 러너<small>ci/deploy.sh</small></li><li>앱<small>docker compose</small></li></ol>
 <div class="fill"><h2>내 환경 값 채우기</h2><p>채우면 아래 명령이 모두 그 값으로 바뀝니다. 이 브라우저에만 저장되고 어디로도 보내지 않습니다. 비밀번호와 토큰은 넣지 마세요.</p><div class="fields"><label class="f">서버 계정<input data-token="&lt;계정&gt;" placeholder="&lt;계정&gt;" autocomplete="off" spellcheck="false"></label><label class="f">서버 주소<input data-token="&lt;server-ip&gt;" placeholder="&lt;server-ip&gt;" autocomplete="off" spellcheck="false"></label><label class="f">앱 포트<input data-token="&lt;APP_PORT&gt;" placeholder="&lt;APP_PORT&gt;" autocomplete="off" spellcheck="false"></label><label class="f">Keycloak 호스트<input data-token="&lt;keycloak-host&gt;" placeholder="&lt;keycloak-host&gt;" autocomplete="off" spellcheck="false"></label><label class="f">GitLab 주소 (http부터, 끝 / 없이)<input data-token="&lt;gitlab-url&gt;" placeholder="&lt;gitlab-url&gt;" autocomplete="off" spellcheck="false"></label><label class="f">GitLab 그룹 또는 사용자<input data-token="&lt;group&gt;" placeholder="&lt;group&gt;" autocomplete="off" spellcheck="false"></label></div></div>

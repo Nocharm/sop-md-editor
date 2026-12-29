@@ -42,6 +42,10 @@
   --primary-hover: #27272a;
   --on-primary: #ffffff;
 
+  /* 로고(설계 §15 S42) — 사람이 고른 포인트 색을 따라가지 않는다. 종이와 글자는 primary · on-primary */
+  --brand-fold: #8e8e98; /* 접힌 모서리 — 글자에 쓰지 않는다 */
+  --brand-md: #4f46e5; /* 이름의 MD */
+
   --warn-ink: #a24200;
   --warn-mark: #d97706; /* 띠 · 막대 — 글자에 쓰지 않는다 */
   --danger-ink: #ae2322;

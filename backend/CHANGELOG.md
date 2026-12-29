@@ -3,6 +3,11 @@
 <!-- 관리 화면의 버전 기록이 읽는 파일(app/versions.py). 맨 위가 지금 버전이고 frontend/package.json "version"과 같아야 한다(tests/test_versions.py).
 꼴: "## 번호 - 날짜", 다음 줄 "제목(영어) | 제목(한국어)", 그 아래 "- new·better·fixed | 영어 | 한국어". 화면 글이라 말투는 설계 §15 S34. 공개 저장소다 - 서버 주소 · 사내 이름을 적지 않는다. -->
 
+## 0.11.1 - 2026-12-29
+DocuMD name and logo | DocuMD 이름과 로고
+- new | Name DocuMD on every screen, in mail and in the Windows app | 화면 · 메일 · 윈도우 앱의 이름을 DocuMD로 통일
+- new | Logo on the sign-in screen and the browser tab | 로그인 화면과 브라우저 탭에 로고 표시
+
 ## 0.11.0 - 2026-12-29
 Preview effects and word cursor | 미리보기 효과와 단어 커서
 - new | Effect on what changed in the preview | 미리보기에서 바뀐 곳에 효과 표시

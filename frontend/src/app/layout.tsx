@@ -12,11 +12,12 @@ import { fontMono, fontUi } from "@/app/fonts";
 import { Providers } from "@/components/providers";
 import { Rail } from "@/components/rail";
 import { TutorialLayer } from "@/components/tutorial/tutorial-layer";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { LOOK_BOOT_SCRIPT } from "@/lib/look-boot";
 
 export const metadata: Metadata = {
-  title: "SOP Editor",
-  description: "SOP Editor",
+  title: MESSAGES.en["app.name"], // 두 언어가 같은 이름이다(설계 §15 S42)
+  description: MESSAGES.en["app.name"],
 };
 
 interface RootLayoutProps {

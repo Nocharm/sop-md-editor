@@ -48,7 +48,7 @@ FULL = {"smtp_host": "relay.test", "mail_from": "a@b.test", "mail_domain": "b.te
         ({"smtp_username": "u", "smtp_password": "p"}, "plaintext_auth_not_allowed"),
         ({"smtp_username": "u", "smtp_security": "starttls"}, "password_missing"),
         ({"smtp_ca_file": "/no/such/ca.pem"}, "ca_file_unreadable"),
-        ({"mail_from": "SOP Editor"}, "mail_from_invalid"),
+        ({"mail_from": "DocuMD"}, "mail_from_invalid"),
         ({"mail_from": "a@b.test, c@d.test"}, "mail_from_invalid"),
         ({"mail_from": "SOP <a@b.test"}, "mail_from_invalid"),
     ],
@@ -70,7 +70,7 @@ def test_a_complete_valid_setting_has_no_problem(tmp_path: pytest.TempPathFactor
         {"smtp_security": "TLS"},
         {"smtp_security": "starttls", "smtp_username": "u", "smtp_password": "p", "smtp_ca_file": str(ca)},
         {"smtp_security": "none", "smtp_username": "u", "smtp_password": "p", "smtp_allow_plaintext_auth": "true"},
-        {"mail_from": "SOP 편집기 <noreply@b.test>"},
+        {"mail_from": "DocuMD <noreply@b.test>"},
     ):
         settings = make_settings(**{**FULL, **overrides})
         assert (settings.list_mail_problems(), settings.is_mail_configured()) == ([], True), overrides

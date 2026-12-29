@@ -6,7 +6,7 @@ import { readInstallerName } from "./desktop-installer";
 describe("readInstallerName", () => {
   it.each([
     ["version: 0.2.0\nfiles:\n  - url: setup-0.2.0.exe\n    size: 1\npath: setup-0.2.0.exe\n", "setup-0.2.0.exe"],
-    ["files:\r\n  - url: setup.exe.blockmap\r\n  - url: 'SOP Editor Setup (x64) 1.0.0.exe'\r\n", "SOP Editor Setup (x64) 1.0.0.exe"],
+    ["files:\r\n  - url: setup.exe.blockmap\r\n  - url: 'DocuMD Setup (x64) 1.0.0.exe'\r\n", "DocuMD Setup (x64) 1.0.0.exe"],
     ['version: 0.1.0\npath: "setup.exe"\n', "setup.exe"],
   ])("reads %j", (feed, name) => {
     expect(readInstallerName(feed)).toBe(name);
