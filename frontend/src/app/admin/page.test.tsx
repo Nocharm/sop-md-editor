@@ -51,6 +51,7 @@ describe("AdminPage — overview", () => {
     await mount();
     expect(findTestId("admin-overview").firstElementChild).toBe(findTestId("admin-card-usage"));
     for (const area of ["usage", "icons", "templates", "backups", "directory", "mail", "ai", "equis"]) expect(findTestId(`admin-open-${area}`).getAttribute("href")).toBe(`/admin?area=${area}`);
+    expect(findTestId("admin-open-versions").getAttribute("href")).toBe("/admin?area=versions");
     expect(findTestId("admin-open-templates-1").getAttribute("href")).toBe("/admin?area=templates&kind=WI");
     expect(readTestId("admin-card-templates")).toContain("v2v1");
     expect(hasTestId("admin-attention")).toBe(false);

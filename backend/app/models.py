@@ -125,3 +125,12 @@ class HrSyncRun(Base):
     departments_skipped: Mapped[int] = mapped_column(Integer, default=0)
     # 바뀐 사람 표본 [{login_id, change: created | deactivated | reactivated | duplicate}] — 처음 500개까지(수는 위 칸이 참)
     changes: Mapped[list[dict[str, str]] | None] = mapped_column(JSON, default=None)
+
+
+class AppVersion(Base):
+    """이 서버에서 켜진 적 있는 버전과 처음 켜진 때 — 배포한 날을 사람이 적지 않게(app/versions.py)."""
+
+    __tablename__ = "app_versions"
+
+    version: Mapped[str] = mapped_column(String(20), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

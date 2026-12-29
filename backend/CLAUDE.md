@@ -49,6 +49,7 @@ backend(FastAPI)에만 걸리는 규칙. 이 폴더의 파일을 읽을 때 실�
 - `app/auth.py` — dev는 `X-Dev-User`(없으면 `DEV_USER`), keycloak은 RS256 · issuer · `azp == KEYCLOAK_CLIENT_ID`(다른 앱 토큰 거절). 관리자 판정은 `app/sysadmin.py` 한 곳(403 `not_admin`). 정한 사람을 `request.state.login_id`에도 적어 둔다(사용량 세기가 답이 나간 뒤 읽는다).
 - `app/directory.py` — `dept_code`로 찾으면 그 부서와 아래 부서 사람까지(재귀 CTE의 UNION이 상위 부서 고리에서도 멈춘다). `app/dev_users.py`의 시드는 dev 모드만, 모두 `source="dev"`.
 - `app/preferences.py` — 사람마다의 설정(설계 §15 S30, 계약 `docs/architecture/me-api.md`): **칸 · 기본값 · 맞는 값은 `Preferences` 한 곳**이고 응답과 바꾸는 요청이 같은 꼴을 쓴다. 표(`user_preferences`)에는 고른 칸만 JSON으로 남아 칸을 더하는 데 리비전이 없다 — 대신 화면 `lib/api-me.ts` · 계약 · 설정 화면을 같은 커밋에서. 없앤 칸이나 값은 읽을 때 기본값이 되니 옛 자료를 고칠 것도 없다. 설정을 보고 무엇을 할지는 그 일을 하는 모듈이 정한다(메일은 `app/review/mail_jobs.py`).
+- `app/versions.py` — 버전 기록(설계 §15 S41, 계약 `docs/architecture/versions-api.md`): `CHANGELOG.md`를 읽고, 기동 때 그 버전이 처음 켜진 때를 `app_versions`에 남긴다. 버전을 올리는 법은 `rules/common/git.md`.
 - `app/routers/` — `me`(`/api/me` — keycloak + 자동 HR 맞추기면 먼저 `sync_one`, HR이 무엇으로 실패해도 응답은 그대로 — `HrSourceError`는 까닭, 그 밖 예외는 롤백 뒤 클래스 이름만 남긴다). `admin_jobs`는 `backups.md`. `todos`(내 할 일 — 무엇이 할 일인지)와 `admin_overview`(관리 첫 화면 — 칸마다 볼 것이 있는지와 까닭)는 여러 모듈의 사실을 모아 정하는 곳이다: 사실은 그 모듈의 함수에서 읽고 다시 세지 않는다.
 
 @../rules/languages/python.md

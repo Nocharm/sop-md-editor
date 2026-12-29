@@ -8,6 +8,7 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
+import { tagClass } from "@/components/ui/tag";
 import { ADMIN_AREAS, AREA_ICONS, buildAdminHref, type AdminArea } from "@/lib/admin-areas";
 import { readAreaFlags, type AreaFlag } from "@/lib/admin-model";
 import { describeApiError } from "@/lib/api";
@@ -54,6 +55,7 @@ export function AdminOverviewPanel() {
   const [busy, setBusy] = useState<AdminArea | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const flags = data ? readAreaFlags(data, t) : {};
+  const version = t("app.version", { version: process.env.APP_VERSION ?? "" });
 
   /** 카드에서 바로 하는 일 — 시키고 나면 그 칸으로 간다. 어떻게 됐는지는 거기서 보인다 */
   async function handleAction(area: AdminArea, run: () => Promise<unknown>) {
@@ -73,7 +75,16 @@ export function AdminOverviewPanel() {
     <div className="flex flex-col gap-4">
       <PageHeader
         testId="admin-header"
-        title={t("admin.title")}
+        title={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {t("admin.title")}
+            {/* 카드 여덟이 두 줄을 꽉 채워 아홉째 카드를 두지 않는다(설계 S41) */}
+            <Link href={buildAdminHref("versions")} data-testid="admin-open-versions" aria-label={`${t("admin.tab.versions")} ${version}`} title={t("admin.tab.versions")} className={`${tagClass("plain")} tracking-normal hover:bg-hover`}>
+              {version}
+              <Icon name="chevron-right" className="size-3 text-ink-3" />
+            </Link>
+          </span>
+        }
         actions={
           data ? (
             <Button variant="ghost" size="sm" data-testid="admin-overview-reload" title={`${t("admin.overview.reload")} - ${formatDateTime(data.at)}`} aria-busy={isFetching} disabled={isFetching} onClick={reload}>

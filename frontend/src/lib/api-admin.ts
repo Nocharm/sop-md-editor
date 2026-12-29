@@ -353,6 +353,26 @@ export function testEquis(number: string): Promise<EquisTest> {
   return apiFetch<EquisTest>("/api/admin/equis/test", { method: "POST", body: JSON.stringify({ number: number.trim() || null }) });
 }
 
+export interface AppVersionEntry {
+  version: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  title_ko: string;
+  changes: { kind: "new" | "better" | "fixed"; text: string; text_ko: string }[];
+  started_at: string | null; // 이 서버에서 처음 켜진 때
+  shipped_with: string | null; // 따로 올린 적 없이 함께 올라온 버전
+}
+
+/** 계약 docs/architecture/versions-api.md — 새 버전부터 */
+export interface AppVersions {
+  current: string;
+  versions: AppVersionEntry[];
+}
+
+export function getAppVersions(): Promise<AppVersions> {
+  return apiFetch<AppVersions>("/api/admin/versions");
+}
+
 export function getAiAdmin(): Promise<AiAdmin> {
   return apiFetch<AiAdmin>("/api/admin/ai");
 }

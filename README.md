@@ -14,7 +14,7 @@
 
 - 설계: [`docs/specs/2026-12-21-sop-md-editor-design.md`](docs/specs/2026-12-21-sop-md-editor-design.md) — 결정 U1~U16, 방언, 화면, 두 언어, 검토, PDF, 만드는 차례
 - 계획: 새 단계를 시작하면 `docs/plans/`에 하나씩 — 끝나면 결정을 설계로 옮기고 지운다
-- 진행: [`PROGRESS.md`](PROGRESS.md)
+- 진행: [`PROGRESS.md`](PROGRESS.md) · 버전마다 바뀐 것: [`backend/CHANGELOG.md`](backend/CHANGELOG.md)(관리 화면의 버전 기록이 읽는다)
 - 작업 규칙: [`CLAUDE.md`](CLAUDE.md) · `rules/`(공통) · `.claude/rules/`(모듈 · 화면마다 — 그 파일을 읽을 때 실린다)
 
 ## 폴더

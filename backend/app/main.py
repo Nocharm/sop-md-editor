@@ -34,12 +34,13 @@ from app.pdf import router as pdf_router
 from app.practice import router as practice_router
 from app.review import router as review_router
 from app.review.mail_jobs import run_review_mail_loop
-from app.routers import admin_jobs, admin_overview, auth, directory, me, todos
+from app.routers import admin_jobs, admin_overview, admin_versions, auth, directory, me, todos
 from app.settings import settings
 from app.templates import router as templates_router
 from app.templates.service import seed_default_rule_sets
 from app.usage import router as usage_router
 from app.usage.counter import UsageMiddleware, run_usage_loop, run_usage_round
+from app.versions import record_started_version
 from app.word.process_guard import make_process_undumpable
 
 
@@ -58,6 +59,12 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
             await seed_dev_directory(session)
     async with SessionLocal() as session:
         await seed_default_rule_sets(session)
+    # 이 버전이 처음 켜진 때 — 관리 화면의 "서버 반영". 못 남겨도 기동은 계속(다음 기동에 다시)
+    try:
+        async with SessionLocal() as session:
+            await record_started_version(session)
+    except Exception as exc:  # noqa: BLE001 -- 버전 기록이 기동을 막지 않게
+        logger.warning("version record failed: %s", type(exc).__name__, extra={"error": type(exc).__name__})
     # AI 호출 기록 30일 지나면 지우기 — 줄을 쓸 때도 6시간마다 지운다(usage.py). 못 지워도 기동은 계속
     try:
         await purge_old_calls()
@@ -95,6 +102,7 @@ app.include_router(todos.router)
 app.include_router(directory.router)
 app.include_router(admin_jobs.router)
 app.include_router(admin_overview.router)
+app.include_router(admin_versions.router)
 app.include_router(hr_router.router)
 app.include_router(mail_router.router)
 app.include_router(templates_router.router)

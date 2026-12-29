@@ -19,6 +19,7 @@ paths:
 - **템플릿** — `templates-tab`(종류마다 편집 화면을 숨겨 둔다) → `template-editor`(양식 · 글 두 모드, 가져오기 · 내보내기, 옛 버전 불러오기, 확정에 필요한 정보와 번호 목록의 번호 `numbering.steps`) · `template-chapters`(장 표) · `template-preview`(이대로 저장하면 새 문서가 어떻게 시작하는지 서버가 그린 모습 — 안내 글은 `lib/preview-html.ts` `placeGuides`가 넣고, 그릴 수 없으면 앞의 모습과 까닭). 규칙 · 뼈대 ↔ 양식은 `lib/template-form-model.ts` 한 곳: 양식이 모르는 칸은 읽은 그대로 돌려주고, 뼈대의 장 글은 장을 옮기거나 이름을 바꿔도 따라가며, 규칙에 없는 제목(WI의 부분 제목)은 양식에 보이지 않아도 버리지 않는다. 꼭 있어야 하는 장만 새 문서에 들어간다(미리 넣어 둔 글이 있으면 남는다). 연 버전이 지금 쓰는 것인지는 버전 번호로 견준다 — 칸에 돌아오면 목록을 다시 읽어 객체가 새것이다. 규칙이 맞는지는 서버가 본다(422 `rules_invalid`).
 - **EQUIS** — `equis-tab`(켜짐 · 마지막 조회 · 번호마다 어디에 있는지의 칩, 머리에서 번호 하나로 연결 시험). 현행이 있으면서 다음 버전이 올라가는 번호는 현행과 진행 중 둘 다에 든다 — 칩의 수를 더하면 문서 수가 되지 않는다.
 - **아이콘** — `icons-tab` · `icon-entry`(타일) · `icon-merge-modal`. 정식이 보통이라 칩은 임시에만 둔다. 올렸을 때의 것(누가 · 몇 문서 · 정하는 단추)은 **타일 안에서만** 바뀐다 — 아래로 펼치면 다음 줄의 타일을 덮어 마우스로 내려갈 수 없다. 숨은 단추는 `opacity`로 숨긴다(`visibility`로 숨기면 병합 창을 닫을 때 포커스가 돌아올 곳이 없다). 문서 수(`GET /api/admin/icons/uses`)는 서버가 원문을 모두 훑어 따로 읽는다 — 목록은 기다리지 않는다.
+- **버전 기록** — `versions-tab`(설계 S41, 계약 `docs/architecture/versions-api.md`). 첫 화면에 카드가 없고 제목 옆의 버전으로 연다. 첫 화면의 번호는 빌드 때 넣은 것(`APP_VERSION`), 칸의 번호는 서버의 것이라, 둘이 다르면 frontend와 backend가 다른 버전으로 떠 있는 것이다.
 - 관리자가 아니면 한 줄만 보이고, 왼쪽 막대의 `rail-admin`은 `me.is_sysadmin`일 때만. 검정은 주 단추에만. 사람 이름은 `displayPersonNameForLang`.
 - 다시 읽다 끊겨도 표를 지우지 않는다(`useKeptResource`, Backups는 `useBackups`가 `error`만 따로 둔다).
 - 아이콘 합치기의 대상은 official만(`listMergeTargets`).
