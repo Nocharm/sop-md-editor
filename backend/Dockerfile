@@ -16,6 +16,8 @@ COPY app/ app/
 # 기동 시 lifespan이 alembic.ini 기준으로 마이그레이션을 head까지 적용한다(app/db.py run_migrations).
 COPY alembic/ alembic/
 COPY alembic.ini .
+# 관리 화면의 버전 기록(app/versions.py) — 버전을 올리면 이 층이 바뀌어 backend도 새로 뜨고 올라온 때를 남긴다
+COPY CHANGELOG.md .
 
 # 비루트 사용자로 실행
 RUN useradd --create-home appuser

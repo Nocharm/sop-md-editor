@@ -13,12 +13,13 @@ import { MailTab } from "@/components/admin/mail-tab";
 import { AdminOverviewPanel } from "@/components/admin/overview";
 import { TemplatesTab } from "@/components/admin/templates-tab";
 import { UsageTab } from "@/components/admin/usage-tab";
+import { VersionsTab } from "@/components/admin/versions-tab";
 import { ADMIN_AREAS, buildAdminHref, parseAdminArea, type AdminArea } from "@/lib/admin-areas";
 import { useT } from "@/lib/i18n";
 import { useMe } from "@/lib/use-me";
 
 // 칸마다 제 머리를 그린다 — 할 일의 단추와 거르기가 머리에 선다. 템플릿만 주소의 종류를 받는다
-const PANELS: Record<Exclude<AdminArea, "templates">, ComponentType> = { usage: UsageTab, icons: IconsTab, backups: BackupsTab, directory: DirectoryTab, mail: MailTab, ai: AiTab, equis: EquisTab };
+const PANELS: Record<Exclude<AdminArea, "templates">, ComponentType> = { usage: UsageTab, icons: IconsTab, backups: BackupsTab, directory: DirectoryTab, mail: MailTab, ai: AiTab, equis: EquisTab, versions: VersionsTab };
 
 export default function AdminPage() {
   const t = useT();

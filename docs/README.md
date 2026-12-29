@@ -4,7 +4,7 @@
 |---|---|
 | `specs/` | 설계 — [`2026-12-21-sop-md-editor-design.md`](specs/2026-12-21-sop-md-editor-design.md) (승인 2026-12-21, U1~U16) |
 | `plans/` | 구현 계획 — 새 단계를 시작하면 하나씩, 끝나면 결정을 설계로 옮기고 지운다. 지금은 없다 |
-| `architecture/` | 두 쪽이 함께 보는 API 계약 — 검토 [`review-api.md`](architecture/review-api.md) · 흐름도 [`flowchart-api.md`](architecture/flowchart-api.md) · Word 들여오기 [`word-import-api.md`](architecture/word-import-api.md) · AI [`ai-api.md`](architecture/ai-api.md) · 점검 보고서와 한 문단 보기 [`report-api.md`](architecture/report-api.md) · EQUIS 조회 [`equis-api.md`](architecture/equis-api.md) · 표의 폭 [`table-api.md`](architecture/table-api.md) · 미리보기의 글자 자리 [`preview-api.md`](architecture/preview-api.md) · 나와 설정 [`me-api.md`](architecture/me-api.md) · 사용량 [`usage-api.md`](architecture/usage-api.md) · 관리 첫 화면 [`admin-overview-api.md`](architecture/admin-overview-api.md) · 연습 문서 [`practice-api.md`](architecture/practice-api.md) |
+| `architecture/` | 두 쪽이 함께 보는 API 계약 — 검토 [`review-api.md`](architecture/review-api.md) · 흐름도 [`flowchart-api.md`](architecture/flowchart-api.md) · Word 들여오기 [`word-import-api.md`](architecture/word-import-api.md) · AI [`ai-api.md`](architecture/ai-api.md) · 점검 보고서와 한 문단 보기 [`report-api.md`](architecture/report-api.md) · EQUIS 조회 [`equis-api.md`](architecture/equis-api.md) · 표의 폭 [`table-api.md`](architecture/table-api.md) · 미리보기의 글자 자리 [`preview-api.md`](architecture/preview-api.md) · 나와 설정 [`me-api.md`](architecture/me-api.md) · 사용량 [`usage-api.md`](architecture/usage-api.md) · 관리 첫 화면 [`admin-overview-api.md`](architecture/admin-overview-api.md) · 연습 문서 [`practice-api.md`](architecture/practice-api.md) · 버전 기록 [`versions-api.md`](architecture/versions-api.md) |
 | `deploy/` | 서버 배포 — 첫 배포 차례 [`first-deploy.html`](deploy/first-deploy.html) · 칸마다의 설명 [`setup-once.md`](deploy/setup-once.md) · 백업 [`backup.md`](deploy/backup.md) |
 | `qa/` | 검증 · 미룬 것 |
 
@@ -31,6 +31,7 @@
 - [architecture/usage-api.md](architecture/usage-api.md) — 사용량(설계 §15 S29) API 계약: 무엇을 세는지, 기간마다의 수 · 사람 · 기능
 - [architecture/admin-overview-api.md](architecture/admin-overview-api.md) — 관리 첫 화면(설계 §15 S33) API 계약: 칸마다의 수와 확인할 것
 - [architecture/practice-api.md](architecture/practice-api.md) — 튜토리얼의 연습 문서(설계 §15 S36) API 계약: 시작과 처음부터 다시, 어디에서 빠지는지
+- [architecture/versions-api.md](architecture/versions-api.md) — 관리 화면의 버전 기록(설계 §15 S41) API 계약: 버전마다 바뀐 것과 이 서버에 올라온 때
 - [architecture/word-import-api.md](architecture/word-import-api.md) — Word 들여오기(5단계) API 계약: 미리보기 · 배치 · 아이콘 · 만들기 · 원래 Word · 확정
 - [architecture/flowchart-api.md](architecture/flowchart-api.md) — 흐름도(4단계) API 계약: 그래프 · 그림 값, parse · draw · format
 - [specs/2026-12-21-visual-redesign-design.md](specs/2026-12-21-visual-redesign-design.md) — 화면 모양 개편 설계(배치 C · 모노 아연 · 사람마다 포인트 색 · 흑백 미리보기 · PDF 글꼴 Pretendard, V1~V10)

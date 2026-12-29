@@ -27,5 +27,5 @@ type(scope): English summary — 한국어 요약
 
 ## 서비스 버전
 
-- 단일 소스는 `frontend/package.json` `version`. `0.x`로 시작하고 한 부서 시범 배포 때 `1.0.0`.
-- `CHANGELOG.md`는 첫 배포 때 만든다. 그 뒤 번호 규칙은 sop-archivist와 같게 — 앱 동작이 바뀌는 푸시 한 번에 번호 하나, 운영에 올린 뒤 첫 푸시는 MINOR.
+- 단일 소스는 `frontend/package.json` `version` — `frontend/`에서 `npm version <x.y.z> --no-git-tag-version`. `0.x`로 시작하고 한 부서 시범 배포 때 `1.0.0`.
+- **앱 동작이 바뀌는 푸시 한 번에 번호 하나** — 운영에 올린 뒤 첫 푸시는 MINOR, 그다음은 PATCH. 문서 · 시험만의 푸시는 그대로. 같은 커밋에서 `backend/CHANGELOG.md` 맨 위에 그 버전의 절을 쓴다(꼴은 그 파일 머리, 관리 화면이 그대로 보인다 — 설계 §15 S41). `backend/tests/test_versions.py`가 번호와 꼴을 대조한다. 서버에 올라온 날은 적지 않는다 — 서버가 남긴다.
