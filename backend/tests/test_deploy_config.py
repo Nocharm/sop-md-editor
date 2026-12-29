@@ -193,3 +193,13 @@ def test_compose_gives_the_ai_ints_and_bools_the_settings_default_as_a_blank_fal
     assert environment["AI_MAX_CONCURRENCY"] == f"${{AI_MAX_CONCURRENCY:-{settings.ai_max_concurrency}}}"
     for name in ("AI_BASE_URL", "AI_API_TOKEN", "AI_MODEL", "AI_ENDPOINTS"):
         assert environment[name] == f"${{{name}:-}}"
+
+
+def test_dev_deploys_on_push_and_production_waits_for_the_tests_and_a_person() -> None:
+    jobs = yaml.safe_load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"))
+    dev, production = jobs["deploy-dev"], jobs["deploy-production"]
+    assert dev["needs"] == []
+    assert dev["rules"] == [{"if": '$CI_COMMIT_BRANCH == "dev"'}]  # when이 없으면 자동
+    assert {name for name, job in jobs.items() if isinstance(job, dict) and job.get("stage") == "test"} == set(production["needs"])
+    assert production["rules"] == [{"if": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH", "when": "manual", "allow_failure": False}]
+    assert dev["resource_group"] != production["resource_group"]

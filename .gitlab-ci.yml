@@ -1,10 +1,14 @@
 # GitLab CI (사내 GitLab, 배포 러너가 서버 Docker 소켓을 쓴다). 러너 연결 · 변수: docs/deploy/setup-once.md.
-# test 셋은 자동, 배포 둘은 수동 ▶ — dev 브랜치는 개발 스택, main은 운영 스택(compose 프로젝트가 다르다).
+# dev에 푸시하면 개발 스택에 바로 배포되고(시험을 기다리지 않는다 — 시험은 옆에서 돌아 결과만 알린다), main은 시험 셋이 통과한 뒤 ▶로 운영에 배포한다.
+# 출처: sop-archivist .gitlab-ci.yml의 두 배포 작업 (2026-12-29 같은 방식으로 맞춤)
 # 백엔드 시험이 frontend/src/lib/i18n-messages.ts를 읽으므로 test 작업은 저장소 전체 체크아웃이어야 한다(sparse checkout 금지).
 # 이 파일에 호스트 이름 · IP · 시크릿을 쓰지 않는다(러너 태그와 폴더 변수는 GitLab 설정에).
 
 workflow:
   rules:
+    # dev → main MR은 같은 커밋의 dev 파이프라인을 되풀이할 뿐이다
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "dev"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH == "dev")
     - if: $CI_PIPELINE_SOURCE == "web"
@@ -50,7 +54,7 @@ frontend-test:
     - npm run lint
     - npx tsc --noEmit -p tsconfig.json
     - npx vitest run
-    - npm run build
+    # npm run build는 없다 — 배포의 이미지 빌드가 한다(실패하면 돌던 컨테이너는 그대로다)
 
 deploy-script-test:
   stage: test
@@ -71,11 +75,10 @@ deploy-script-test:
 
 deploy-dev:
   extends: .deploy
-  needs: [backend-test, frontend-test, deploy-script-test]
+  needs: [] # 시험을 기다리지 않는다 — 깨진 코드가 올라갈 수 있는 것은 개발 스택뿐이다
   rules:
     - if: $CI_COMMIT_BRANCH == "dev"
-      when: manual
-      allow_failure: true
+  resource_group: sop-md-editor-dev # 잇단 푸시의 배포가 같은 폴더에서 겹치지 않게 하나씩
   script:
     - sh ci/deploy.sh dev "${SOP_MD_DEV_DEPLOY_DIR:?set the CI/CD variable SOP_MD_DEV_DEPLOY_DIR}"
   environment:
@@ -90,6 +93,7 @@ deploy-production:
       when: manual
       # 파이프라인은 ▶를 누를 때까지 "blocked"로 기다리고, 배포가 실패하면 파이프라인도 실패한다
       allow_failure: false
+  resource_group: sop-md-editor-production
   script:
     - sh ci/deploy.sh prod "${SOP_MD_DEPLOY_DIR:?set the CI/CD variable SOP_MD_DEPLOY_DIR}"
   environment:

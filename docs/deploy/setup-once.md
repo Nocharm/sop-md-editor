@@ -115,7 +115,7 @@ GitLab 프로젝트 `Settings → CI/CD → Variables`에 폴더 경로를 둔�
 | `SOP_MD_DEPLOY_DIR` | 운영 배포 폴더 절대 경로 |
 | `SOP_MD_DEV_DEPLOY_DIR` | 개발 스택 배포 폴더 절대 경로 |
 
-`main`과 `dev`를 Protected branch로 둔다. 파이프라인은 시험 셋(백엔드 · 프런트 · 배포 스크립트)이 자동으로 돌고, `deploy-dev`(dev 브랜치) · `deploy-production`(main)은 ▶를 눌러야 한다. 시험 작업은 저장소 **전체 체크아웃**이어야 한다(`tests/test_invariants.py`가 frontend 문구 표를 읽는다).
+`main`과 `dev`를 Protected branch로 둔다. `dev`에 푸시하면 `deploy-dev`가 시험을 기다리지 않고 바로 개발 스택에 배포한다(시험 셋 — 백엔드 · 프런트 · 배포 스크립트 — 은 옆에서 돌아 결과만 알린다). 그래서 `dev`를 처음 푸시하기 전에 개발 배포 폴더의 `.env`와 `SOP_MD_DEV_DEPLOY_DIR`이 있어야 한다. `main`은 시험 셋이 통과한 뒤 `deploy-production`의 ▶를 눌러야 한다. 시험 작업은 저장소 **전체 체크아웃**이어야 한다(`tests/test_invariants.py`가 frontend 문구 표를 읽는다).
 
 ## A5. 첫 배포와 확인
 
