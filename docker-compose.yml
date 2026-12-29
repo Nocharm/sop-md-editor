@@ -1,4 +1,4 @@
-# 서버(사내 71번) 배포용 — 로컬 PC는 Docker 없이 네이티브 실행(CLAUDE.md Operations 참고)
+# 사내 서버 배포용 — 로컬 PC는 Docker 없이 네이티브 실행(CLAUDE.md Operations 참고)
 # 같은 서버의 다른 스택(sop-archivist · bpm)과 프로젝트 이름 · 호스트 포트가 겹치면 안 된다 — ci/deploy.sh가 .env의 APP_PORT를 거른다.
 # 메모리 상한: 공용 서버라 과예약 방지. docker compose v2는 swarm 없이도 deploy.resources.limits(memory)를 적용한다.
 # 출처: sop-archivist docker-compose.yml (2026-12-21 복사 후 줄임 — AI · db-viewer 없음. 2026-12-22 일간 백업 사이드카 db-backup을 옮겨 옴, docs/deploy/backup.md)

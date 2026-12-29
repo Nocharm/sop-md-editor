@@ -1,4 +1,4 @@
-# 파서 지시어(syntax 선언) 금지 — 서버(사내 71번)는 Docker Hub 차단이라 프룬 뒤 docker/dockerfile 이미지 조회로 빌드가 죽는다.
+# 파서 지시어(syntax 선언) 금지 — 사내 서버는 Docker Hub 차단이라 프룬 뒤 docker/dockerfile 이미지 조회로 빌드가 죽는다.
 # 베이스 이미지는 amd64 tar로 반입(docker load)한다 — 태그를 바꾸면 서버에 새 tar가 필요하다.
 # 출처: sop-archivist backend/Dockerfile (2026-12-21 복사 후 수정 — scripts/ 제외)
 FROM python:3.11-slim

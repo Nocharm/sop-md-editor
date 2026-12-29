@@ -1,4 +1,4 @@
-# 서버(사내 71번)는 Docker Hub 차단 — 베이스 이미지는 amd64 tar로 반입(docker load)한다.
+# 사내 서버는 Docker Hub 차단 — 베이스 이미지는 amd64 tar로 반입(docker load)한다.
 # 파서 지시어(syntax 선언) 금지: 빌드마다 docker/dockerfile 프런트엔드 이미지를 레지스트리에서 찾아 프룬 뒤 빌드가 죽는다.
 # 정확한 패치 버전으로 고정한다: 서버는 반입한 tar가 곧 버전이라 유동 태그는 옛 tar로 조용히 빌드된다. 올릴 때는 FROM 세 줄과 tar 반입을 같이 바꾼다.
 # 출처: sop-archivist frontend/Dockerfile (2026-12-21 복사)

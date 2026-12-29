@@ -1,6 +1,6 @@
 # DB 자동 백업 · 복구 런북
 
-운영 서버(사내 71번) Postgres의 자동 백업 정책과 복구 절차. 백업 주체는 compose의 `db-backup` 사이드카(`scripts/db-backup.sh`, `postgres:16-alpine` — db와 같은 이미지, 서버에 이미 있어 반입할 것이 없다). 서버 명령은 bash 기준이고 `docker compose` 명령은 **배포 폴더**에서 실행한다. 복구는 파이프라인이 아니라 사람이 손으로 하는 절차다. sop-archivist에서 돌고 있는 방식을 옮겼다(설계 `docs/specs/2026-12-22-pilot-prep-design.md` S10).
+운영 서버 Postgres의 자동 백업 정책과 복구 절차. 백업 주체는 compose의 `db-backup` 사이드카(`scripts/db-backup.sh`, `postgres:16-alpine` — db와 같은 이미지, 서버에 이미 있어 반입할 것이 없다). 서버 명령은 bash 기준이고 `docker compose` 명령은 **배포 폴더**에서 실행한다. 복구는 파이프라인이 아니라 사람이 손으로 하는 절차다. sop-archivist에서 돌고 있는 방식을 옮겼다(설계 `docs/specs/2026-12-22-pilot-prep-design.md` S10).
 
 > 최초 셋업(`BACKUP_DIR` · `BACKUP_RETENTION_DAYS`)은 [`setup-once.md`](setup-once.md) A2 · A6. 관리 화면 Admin → Backups(상태 · 목록 · 받기 · 지금 백업)이 이 API를 그린다.
 
