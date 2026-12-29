@@ -46,7 +46,7 @@ function KeycloakLogin({ info }: { info: AuthModeInfo }) {
   }
 
   return (
-    <div className="flex flex-1 items-center justify-center">
+    <div className="flex min-h-[calc(100vh-3rem)] items-center justify-center">{/* 3rem = main의 위아래 여백(app/layout.tsx) */}
       <div data-testid="login-card" className="w-full max-w-sm space-y-4 rounded-md border border-line bg-surface p-6">
         <h1 className="flex items-center gap-2.5">
           <BrandMark className="size-8" />
