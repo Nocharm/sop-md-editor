@@ -29,8 +29,10 @@ import type { MediaLoader } from "@/lib/use-media-blobs";
 import { useOnEarlierAnswer } from "@/lib/use-on-earlier-answer";
 import { useOriginalPrint } from "@/lib/use-original-print";
 import type { UsePreviewResult } from "@/lib/use-preview";
+import { usePreviewChanges } from "@/lib/use-preview-changes";
 import type { SideWork } from "@/lib/use-side-work";
 
+import { ChangePeek } from "./change-peek";
 import { OriginalSide } from "./original-side";
 import { OriginalActions, OriginalTabs, SIDE_TAB_CLASS, SIDE_TABS_CLASS } from "./original-tabs";
 import { PreviewPane } from "./preview-pane";
@@ -98,7 +100,9 @@ export function EditorSide({
   useOnEarlierAnswer(`${revisionId}-${lang}`, side.isSending, review.reload);
   const cursorBlockId = useCursorBlock(isShown && tab !== "preview" ? view : null, preview);
   useCompareMark(isComparing ? previewRoot : null, preview.html, cursorBlockId);
-  useCursorWord(view, isShown && (tab === "preview" || isComparing) ? previewRoot : null, preview.html, preview);
+  const isPreviewSeen = isShown && (tab === "preview" || isComparing);
+  useCursorWord(view, isPreviewSeen ? previewRoot : null, preview.html, preview);
+  const changes = usePreviewChanges(previewRoot, preview.html, isPreviewSeen);
   const actions = review.overview?.actions ?? [];
   const canComment = actions.includes("comment");
   const canSuggest = actions.includes("suggest");
@@ -152,6 +156,16 @@ export function EditorSide({
           <button type="button" data-testid="editor-side-preview" aria-pressed={tab === "preview"} onClick={() => showTab("preview")} className={SIDE_TAB_CLASS}>
             <Icon name="eye" className="size-3.5" />
             {t("editor.preview")}
+            {changes.count > 0 ? (
+              <span
+                key={changes.count} // 늘 때마다 다시 떠오른다
+                data-testid="editor-side-changes"
+                title={t("editor.changes.count", { n: changes.count })}
+                className="enter-pop min-w-4.5 rounded-full bg-accent px-1.5 text-center text-xs leading-4.5 text-on-accent tabular-nums"
+              >
+                {changes.count}
+              </span>
+            ) : null}
           </button>
           <button type="button" data-testid="editor-side-threads" aria-pressed={isThreads} onClick={() => showTab("threads")} className={SIDE_TAB_CLASS}>
             <Icon name="chat" className="size-3.5" />
@@ -246,7 +260,7 @@ export function EditorSide({
           />
         </div>
         {imported?.has_file ? (
-          <div className={`min-h-0 min-w-0 ${isOriginal ? "" : "invisible"} ${isComparing ? "order-first" : ""}`}>
+          <div className={`relative min-h-0 min-w-0 ${isOriginal ? "" : "invisible"} ${isComparing ? "order-first" : ""}`}>
             <OriginalSide
               key={imported.import_id}
               importId={imported.import_id}
@@ -258,6 +272,12 @@ export function EditorSide({
               onSelectLine={onSelectLine}
               beside={isComparing ? previewRoot : null}
             />
+            {isOriginal && changes.latest ? (
+              // PDF에는 오른쪽 아래에 배율 막대가 있다 — 그 위에 뜬다
+              <div className={`enter-pop absolute right-4 left-4 z-10 ${original.shown === "print" ? "bottom-14" : "bottom-4"}`}>
+                <ChangePeek change={changes.latest} turn={changes.turn} onOpen={() => showTab("preview")} onDone={changes.dismiss} />
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
