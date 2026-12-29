@@ -36,6 +36,7 @@ from app.dialect.tables import (
     split_table_row,
     validate_grid,
 )
+from app.dialect.text_places import TextPlace, list_text_places
 from app.dialect.tree import build_doc_tree, iter_nodes, iter_text_nodes
 from app.dialect.types import (
     Align,
@@ -72,6 +73,7 @@ __all__ = [
     "StrayMarker",
     "TableGrid",
     "TextEdit",
+    "TextPlace",
     "Utf16Index",
     "add_draft_mark",
     "apply_edits",
@@ -90,6 +92,7 @@ __all__ = [
     "get_min_share",
     "iter_nodes",
     "iter_text_nodes",
+    "list_text_places",
     "measure_table",
     "new_block_id",
     "normalize_source",

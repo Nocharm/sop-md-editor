@@ -54,6 +54,13 @@ export interface TableWidths {
   min_share: number | null; // 열 하나를 좁힐 수 있는 끝(%) — null이면 열이 너무 많아 늘 고르게 나눈다(끌 수 없다)
 }
 
+/** 블록 하나의 보이는 글이 원문 어디에서 왔는지 — 자리를 모르는 블록(흐름도 등)은 답에 없다 */
+export interface TextPlace {
+  line: number; // 블록의 첫 줄 — 그린 요소의 data-line
+  length: number; // 보이는 글(readBlockText)의 길이 — 다르면 쓰지 않는다
+  spans: [at: number, size: number, from: number, to: number][]; // 글의 자리 · 길이 → 원문의 처음 · 끝. 두 길이가 같으면 글자마다, 다르면 양 끝만 맞는다
+}
+
 export interface PreviewOut {
   html: string;
   checks: Issue[];
@@ -62,6 +69,7 @@ export interface PreviewOut {
   targets: LinkTarget[];
   guides: ChapterGuide[];
   tables: TableWidths[]; // 문서 차례
+  texts: TextPlace[]; // 문서 차례
 }
 
 export interface ParseTableOut {

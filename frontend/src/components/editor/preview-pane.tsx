@@ -1,4 +1,4 @@
-// 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 블록을 누르면 원문 그 줄로. 글을 고르면 그 옆에 의견 도구(할 수 있을 때만), 흐름도를 두 번 누르면 그리기 창(고칠 수 있을 때만).
+// 미리보기 칸 — 서버가 그린 HTML을 걸러 넣고, 그림을 인증 헤더로 채우고, 원문과 굴림을 맞추며, 글자를 누르면 원문의 그 글자로(자리를 모르면 그 줄로). 글을 고르면 그 옆에 의견 도구(할 수 있을 때만), 흐름도를 두 번 누르면 그리기 창(고칠 수 있을 때만).
 // 흐름도는 한 번 누르면 상자 · 화살표 글이나(그림의 빈 곳이면) 흐름도 전체가 골라진다(의견을 남길 수 있을 때) — 두 번 누르면 고르기를 거두고 창을 연다.
 // 문서 안 링크를 누르면 가리킨 문단으로 — 그 문단을 누른 것처럼 원문의 커서가 가고 미리보기가 따라온다. 링크가 있는 상자는 의견을 남길 수 있는 동안에는 고르기가 먼저라, 고른 뒤 도구에서 간다.
 // 고칠 수 있으면 표의 열 경계를 끌어 폭을 정한다(table-borders).
@@ -11,12 +11,13 @@ import { SelectionToolbar, TOOLBAR_SIZE } from "@/components/review/selection-to
 import { describeApiError } from "@/lib/api";
 import type { TableWidths } from "@/lib/api-preview";
 import type { AnchorInput } from "@/lib/api-review";
-import { findBlock, MAX_QUOTE_LENGTH } from "@/lib/block-text";
+import { findBlock, MAX_QUOTE_LENGTH, readTextSpot } from "@/lib/block-text";
 import { flashBlock, readPressedLink } from "@/lib/doc-links";
 import { useT } from "@/lib/i18n";
 import { getPickKey, readPickedText, releaseFlowPart, selectFlowPart, type PickedText } from "@/lib/picked-text";
 import { sanitizePreviewHtml } from "@/lib/preview-html";
 import type { ComposeDraft } from "@/lib/review-model";
+import type { TextSpot } from "@/lib/text-places";
 import { useFlowTexts } from "@/lib/use-flow-texts";
 import { useIsCursorFollowed, useTextSize } from "@/lib/use-kept-choice";
 import { useMediaBlobs, type MediaLoader } from "@/lib/use-media-blobs";
@@ -46,6 +47,7 @@ interface PreviewPaneProps {
   pick?: PreviewPick | null; // null이면 고른 글에 도구가 뜨지 않는다(복사는 늘 된다)
   mediaLoader: MediaLoader; // 편집 화면의 그림 저장소 — 원문 아이콘 그림 · 아이콘 고르기 창과 함께 쓴다
   onSelectLine: (line: number) => void; // 보인 미리보기 글의 줄(0부터)
+  onSelectText?: (spot: TextSpot) => boolean; // 누른 글자 — 그 글자의 원문 자리를 몰라 가지 못했으면 거짓(그 줄로 간다)
   onOpenFlowchart?: ((line: number) => void) | null; // 두 번 누른 흐름도의 줄 — 없으면(읽기 전용) 두 번 누름은 여느 글처럼 낱말을 고른다
   tables?: readonly TableWidths[]; // html과 같은 답의 것
   onResizeTable?: ResizeTable | null; // 없으면(읽기 전용) 열 경계에 손잡이가 없다
@@ -63,6 +65,7 @@ export function PreviewPane({
   pick = null,
   mediaLoader,
   onSelectLine,
+  onSelectText,
   onOpenFlowchart = null,
   tables = [],
   onResizeTable = null,
@@ -132,7 +135,10 @@ export function PreviewPane({
     if (pick && selectFlowPart(target)) return; // 원문으로는 가지 않는다 — 편집기가 포커스를 가져가면 고른 것이 풀리고, 굴러서 둘째 누름이 빗나간다
     const block = target.closest<HTMLElement>("[data-line]") ?? target.closest(".md-clause")?.querySelector<HTMLElement>("[data-line]"); // 제목의 번호는 제목 요소 밖에 있다
     const line = Number(block?.dataset.line);
-    if (Number.isInteger(line)) onSelectLine(line);
+    if (!Number.isInteger(line)) return;
+    const caret = window.getSelection(); // 누르면 브라우저가 가장 가까운 글자에 세운 자리 — 줄 끝의 빈 곳을 눌러도 그 줄의 끝이다
+    const spot = caret?.anchorNode && block?.contains(caret.anchorNode) && !target.closest(".md-number") ? readTextSpot(caret.anchorNode, caret.anchorOffset) : null;
+    if (!spot || !onSelectText?.(spot)) onSelectLine(line);
   }
 
   function handleFollow(blockId: string) {

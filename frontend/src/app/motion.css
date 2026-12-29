@@ -21,6 +21,11 @@
   position: relative;
 }
 
+/* 커서가 선 낱말(lib/use-cursor-word.ts) — 원문의 같은 낱말은 cm-cursor-word.ts가 같은 색으로 */
+::highlight(cursor-word) {
+  background-color: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
 .cm-line.cm-arrival::before {
   content: "";
   inset: 0 auto 0 0;

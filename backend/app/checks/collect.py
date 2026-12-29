@@ -17,10 +17,12 @@ from app.dialect import (
     Issue,
     ParsedDocument,
     TextEdit,
+    TextPlace,
     build_doc_tree,
     check_dialect,
     get_min_share,
     iter_nodes,
+    list_text_places,
     parse_document,
     render_html,
 )
@@ -155,6 +157,7 @@ class PreviewResult:
     targets: list[LinkTarget]
     guides: list[tuple[int, str]]  # 빈 장의 제목 줄과 안내 글
     tables: list[TableWidths]  # 문서 차례
+    texts: list[TextPlace]  # 그린 글자마다의 원문 자리 — 문서 차례
 
 
 def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
@@ -166,7 +169,15 @@ def preview_source(source: str, ctx: SourceContext) -> PreviewResult:
     )
     html = render_html(tree, icons=ctx.icons, asset_ids=ctx.asset_ids)
     return PreviewResult(
-        parsed.source, html, issues, parsed.blocks, numbers, list_targets(tree, numbers), list_guides(parsed, ctx.rules, ctx.lang), _list_table_widths(tree)
+        parsed.source,
+        html,
+        issues,
+        parsed.blocks,
+        numbers,
+        list_targets(tree, numbers),
+        list_guides(parsed, ctx.rules, ctx.lang),
+        _list_table_widths(tree),
+        list_text_places(parsed),
     )
 
 
