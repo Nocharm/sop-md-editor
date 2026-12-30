@@ -291,7 +291,7 @@ def test_korean_subjects_with_spaces_survive_folding(client: TestClient) -> None
     words = ["검토", "요청", "원료", "칭량", "세척", "밸리데이션", "표준작업지침서", "공정", "기록", "관리", "Rev.", "SOP-QA-001", "(마감", "12-30)", "/", "·", "-"]
     generator = random.Random(3)
     subjects = [" ".join(generator.choice(words) for _ in range(generator.randint(2, 30)))[:290].strip() for _ in range(300)]
-    subjects.append("[DocuMD] 검토 요청 - SOP-QA-001 원료 칭량 및 혼합 공정 표준작업지침서 Rev. 12 (마감 12-30)")
+    subjects.append("[Markdown] 검토 요청 - SOP-QA-001 원료 칭량 및 혼합 공정 표준작업지침서 Rev. 12 (마감 12-30)")
 
     for subject in subjects:
         row = MailOutbox(id=7, kind="test", to_login="a", to_address="a@mail.test", subject=subject, body="본문", created_at=clock.now())

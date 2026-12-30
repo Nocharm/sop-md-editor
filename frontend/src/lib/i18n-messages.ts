@@ -4,7 +4,7 @@ export type Lang = "en" | "ko";
 export type Translate = (key: string, args?: Record<string, string | number>) => string;
 
 const EN: Record<string, string> = {
-  "app.name": "DocuMD",
+  "app.name": "Markdown",
   "app.version": "v{version}",
   "rail.label": "Main",
   "rail.documents": "Documents",
@@ -2124,7 +2124,7 @@ const EN: Record<string, string> = {
 };
 
 const KO: Record<string, string> = {
-  "app.name": "DocuMD",
+  "app.name": "Markdown",
   "app.version": "v{version}",
   "rail.label": "주 메뉴",
   "rail.documents": "문서",

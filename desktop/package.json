@@ -1,9 +1,9 @@
 {
   "name": "sop-md-editor-desktop",
-  "productName": "DocuMD",
+  "productName": "Markdown",
   "version": "0.1.0",
   "private": true,
-  "description": "Windows app that opens the company DocuMD server",
+  "description": "Windows app that opens the company Markdown server",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -28,7 +28,7 @@
   },
   "build": {
     "appId": "com.sop-md-editor.desktop",
-    "productName": "DocuMD",
+    "productName": "Markdown",
     "directories": {
       "output": "release"
     },
@@ -55,7 +55,7 @@
       ],
       "icon": "assets/icon.ico"
     },
-    "artifactName": "documd-setup-${version}.${ext}",
+    "artifactName": "markdown-setup-${version}.${ext}",
     "nsis": {
       "oneClick": true,
       "perMachine": false,

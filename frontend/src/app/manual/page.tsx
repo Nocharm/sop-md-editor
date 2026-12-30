@@ -5,7 +5,7 @@ import { ManualScreen } from "@/components/manual/manual-screen";
 import { listImageNames, parseManual } from "@/lib/manual";
 import { readImageSizes, readManualSource } from "@/lib/manual-files";
 
-export const metadata: Metadata = { title: "Manual · DocuMD" };
+export const metadata: Metadata = { title: "Manual · Markdown" };
 
 // 요청마다 디스크를 읽지 않는다 — standalone 이미지에는 빌드 때 그린 것만 있으면 된다
 export const dynamic = "force-static";

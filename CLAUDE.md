@@ -2,7 +2,7 @@
 
 ## Project
 
-**DocuMD**(저장소 · compose 이름은 `sop-md-editor`, 화면에 보이는 이름만 DocuMD — 설계 §15 S42) — 회사의 SOP · WI를 Word 대신 마크다운으로 쓰는 브라우저 편집기(FastAPI + Next.js, 사내 서버에 docker compose로 배포 예정). 원문은 언어마다 마크다운 한 벌, 화면은 원문 + 미리보기, 낼 것은 PDF 하나(영어 세트 → 한국어 세트, EQUIS에 올림).
+**Markdown**(저장소 · compose 이름은 `sop-md-editor`, 화면에 보이는 이름만 Markdown — 설계 §15 S42) — 회사의 SOP · WI를 Word 대신 마크다운으로 쓰는 브라우저 편집기(FastAPI + Next.js, 사내 서버에 docker compose로 배포 예정). 원문은 언어마다 마크다운 한 벌, 화면은 원문 + 미리보기, 낼 것은 PDF 하나(영어 세트 → 한국어 세트, EQUIS에 올림).
 
 - **설계 [`docs/specs/2026-12-21-sop-md-editor-design.md`](docs/specs/2026-12-21-sop-md-editor-design.md)** — 결정 U1~U16, 단계마다의 결정 D1~D85는 §9~§14. 윈도우 앱은 `docs/specs/2026-12-22-desktop-app-design.md`(W), 시범 준비(HR 동기화 · 백업)는 `docs/specs/2026-12-22-pilot-prep-design.md`(S), 화면 모양은 `docs/specs/2026-12-21-visual-redesign-design.md`(V). 두 쪽이 함께 보는 API 계약은 `docs/architecture/`, 지금까지 한 일과 까닭은 `PROGRESS.md`.
 - **상태(2026-12-27)**: 설계의 여섯 단계 · 시범 준비 · 윈도우 앱이 모두 `main`에 있다. 원격은 GitHub 공개 저장소(`origin`)이고 서버 배포 전이다. 화면 피드백 세 묶음과 화면 말투 정리(설계 §15, S34) · 앱 안 매뉴얼(S35) · 튜토리얼(S36)도 끝났다. 남은 것은 회사에서 할 확인 — 서버 `.env`와 첫 배포(차례는 `docs/deploy/first-deploy.html`, 칸 설명은 `docs/deploy/setup-once.md`), EQUIS 조회 켜기(같은 문서 A11), 첫 HR 동기화, 실문서 열 개 들여오기(설계 §13.1), AI 켜기(설계 §14.1), 윈도우 PC(`desktop/README.md`).

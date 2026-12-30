@@ -143,7 +143,7 @@ def test_a_request_goes_to_each_reviewer_and_marks_requested_at(client: TestClie
     first = mails[0]
     assert (first.state, first.to_address) == ("queued", f"{first.to_login}@mail.test")
     assert first.dedupe_key is None
-    assert first.subject.startswith("[DocuMD] 검토 요청 · Review request: 원료 칭량")
+    assert first.subject.startswith("[Markdown] 검토 요청 · Review request: 원료 칭량")
     assert "검토 요청 - 요청자: 품질담당" in first.body and "6.2절 위주로 봐 주세요." in first.body
     assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}/review\n" in first.body  # lang 없이
     assert "Review requested by QA Member" in first.body
@@ -223,7 +223,7 @@ def test_the_digest_waits_for_the_window_and_goes_once(client: TestClient, mail_
     assert (early, late, again) == (0, 1, 0)
     (mail,) = list_mails(client, ids, kind="review_digest")
     assert mail.to_login == AUTHOR
-    assert mail.subject.startswith("[DocuMD] 새 의견 1 (1 new): 원료 칭량")
+    assert mail.subject.startswith("[Markdown] 새 의견 1 (1 new): 원료 칭량")
     assert '생산담당 - "섞는다": 닦는 방법을 적어 주세요' in mail.body
     assert f"열기: http://app.test/documents/{ids.document_id}/revisions/{ids.revision_id}?lang=ko" in mail.body  # 작성자는 편집 화면
     assert "1 new comment" in mail.body
@@ -259,7 +259,7 @@ def test_several_documents_make_one_mail_with_a_link_for_each(client: TestClient
     run_job(client, mail_jobs.send_review_digests)
 
     (mail,) = list_mails(client, kind="review_digest", to=AUTHOR)[-1:]
-    assert mail.subject == "[DocuMD] 새 의견 2 (2 new): 문서 2개 · 2 documents"
+    assert mail.subject == "[Markdown] 새 의견 2 (2 new): 문서 2개 · 2 documents"
     for ids in (first, second):
         assert f"/documents/{ids.document_id}/revisions/{ids.revision_id}?lang=ko" in mail.body
 
@@ -273,7 +273,7 @@ def test_a_reviewer_is_linked_to_the_review_screen(client: TestClient, mail_on: 
     run_job(client, mail_jobs.send_review_digests)
 
     (mail,) = list_mails(client, ids, kind="review_digest", to=REVIEWER)
-    assert mail.subject.startswith("[DocuMD] 답글 1 (1 reply): ")
+    assert mail.subject.startswith("[Markdown] 답글 1 (1 reply): ")
     assert "품질담당 - 답글: 적겠습니다" in mail.body
     assert f"/documents/{ids.document_id}/revisions/{ids.revision_id}/review?lang=ko" in mail.body
 
@@ -379,7 +379,7 @@ def test_the_day_before_reminder_comes_at_nine_and_only_once(client: TestClient,
 
     assert (early, first, second) == (0, 1, 1)  # 다시 돌려도 한 통 — 다른 시험의 열린 차수가 같은 표에 있어 글 수 대신 이 판의 줄만 센다
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.to_login == REVIEWER and mail.subject.startswith("[DocuMD] 내일까지 검토 · Review due tomorrow: 원료 칭량")
+    assert mail.to_login == REVIEWER and mail.subject.startswith("[Markdown] 내일까지 검토 · Review due tomorrow: 원료 칭량")
     assert mail.dedupe_key is not None and mail.dedupe_key.startswith("review_due:") and mail.dedupe_key.endswith(f":{days_from_today(1)}")
     assert "Review due tomorrow - " in mail.body and f"/revisions/{ids.revision_id}/review\n" in mail.body
     end_of_due_day = datetime.combine(clock.now().date() + timedelta(days=2), time(0), tzinfo=clock.KST)
@@ -432,7 +432,7 @@ def test_a_server_that_was_down_at_nine_catches_up_until_the_end_of_the_due_day(
     run_job(client, mail_jobs.send_review_due_mails)
 
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.subject.startswith("[DocuMD] 오늘까지 검토 · Review due today: ") and "Review due today - " in mail.body  # 내일이라고 쓰면 틀린다
+    assert mail.subject.startswith("[Markdown] 오늘까지 검토 · Review due today: ") and "Review due today - " in mail.body  # 내일이라고 쓰면 틀린다
 
     ids_late, _round_late, _b, _a = build_due_scene(client)
     freeze_now(monkeypatch, datetime.combine(due_day + timedelta(days=1), time(0, 1), tzinfo=clock.KST))  # 마감일이 끝난 뒤
@@ -559,7 +559,7 @@ def test_a_due_date_pulled_in_after_its_time_is_told_at_once_and_only_once(clien
         run_job(client, mail_jobs.send_review_due_mails)
 
     (mail,) = list_mails(client, ids, kind="review_due")
-    assert mail.to_login == REVIEWER and mail.subject.startswith("[DocuMD] 마감 변경, ") and "검토 마감 변경: " in mail.body
+    assert mail.to_login == REVIEWER and mail.subject.startswith("[Markdown] 마감 변경, ") and "검토 마감 변경: " in mail.body
 
 
 def test_a_due_date_changed_before_its_time_waits_for_the_loop(client: TestClient, mail_on: None, monkeypatch: pytest.MonkeyPatch) -> None:

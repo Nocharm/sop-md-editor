@@ -183,11 +183,11 @@ describe("about me", () => {
 });
 
 describe("the Windows app", () => {
-  const FEED = "version: 0.2.0\nfiles:\n  - url: documd-setup-0.2.0.exe\n    sha512: abc==\n    size: 125829120\npath: documd-setup-0.2.0.exe\nsha512: abc==\nreleaseDate: '2026-12-22T00:00:00.000Z'\n";
+  const FEED = "version: 0.2.0\nfiles:\n  - url: markdown-setup-0.2.0.exe\n    sha512: abc==\n    size: 125829120\npath: markdown-setup-0.2.0.exe\nsha512: abc==\nreleaseDate: '2026-12-22T00:00:00.000Z'\n";
 
   it("is offered when the server has the installer", async () => {
     const { fetchMock } = await openSettings({ routes: { "GET /desktop/latest.yml": () => new Response(FEED) } });
-    expect(findTestId("settings-app-download").getAttribute("href")).toBe("/desktop/documd-setup-0.2.0.exe");
+    expect(findTestId("settings-app-download").getAttribute("href")).toBe("/desktop/markdown-setup-0.2.0.exe");
     expect(new Headers(fetchMock.mock.calls.find(([input]) => String(input).startsWith("/desktop/"))?.[1]?.headers).has("X-Dev-User")).toBe(false);
   });
 

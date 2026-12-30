@@ -1,4 +1,4 @@
-# desktop — 윈도우 앱 (DocuMD)
+# desktop — 윈도우 앱 (Markdown)
 
 회사 서버의 웹 앱을 그대로 여는 Electron 설치 프로그램이다. 처음 한 번 로그인하면 다음부터는 켜자마자 문서 목록이 뜨고, 토큰은 윈도우 계정으로 잠근 파일(DPAPI)에만 둔다. 브라우저로 쓰는 길은 그대로다. 설계 [`docs/specs/2026-12-22-desktop-app-design.md`](../docs/specs/2026-12-22-desktop-app-design.md)(W1~W13), 구조 · 규칙 [`CLAUDE.md`](CLAUDE.md).
 
@@ -33,7 +33,7 @@ $env:SMDE_SERVER_URL = "http://localhost:3787"; npm start
 ```bash
 npm run icons      # assets/icon.png · icon.ico (로고 — 도형은 frontend/src/components/brand.tsx와 같게)
 SMDE_SERVER_URL=http://<server-ip>:<port> SMDE_UPDATE_PUBLIC_KEY=/path/to/smde-update-public.pem npm run dist:win
-# → release/documd-setup-<version>.exe · .exe.blockmap · latest.yml
+# → release/markdown-setup-<version>.exe · .exe.blockmap · latest.yml
 ```
 
 ```powershell
@@ -49,8 +49,8 @@ $env:SMDE_SERVER_URL = "http://<server-ip>:<port>"; $env:SMDE_UPDATE_PUBLIC_KEY 
 
 1. **키 만들기(한 번)** — 저장소 밖 폴더에. 비밀 키 파일은 `0600`, 저장소 안 경로는 거절한다. 비밀 키는 잃으면 업데이트를 못 내고 새면 누구나 업데이트를 낼 수 있다 — 사용자가 보관한다.
    `npm run release:keygen -- --out ~/smde-keys` → 먼저 빌드(tsc)하고 ML-DSA-87 키 쌍을 만들어 공개 키 PEM(약 3.6 KB)을 찍는다(`SMDE_UPDATE_PUBLIC_KEY`에). 앱은 ML-DSA-87 키만 받는다 — 2026-12-22 전의 Ed25519 키는 빌드 설정이 거절한다.
-2. **빌드** — `package.json` `version`을 올린 뒤 위 `dist:win` → `release/documd-setup-<x.y.z>.exe` · `.exe.blockmap` · `latest.yml`. 판은 `x.y.z`만 쓴다 — 앱은 지금보다 큰 판만 깔고, `-beta` 같은 꼬리가 붙은 판의 앱은 업데이트를 켜지 않는다.
-3. **서명** — `npm run release:sign -- --key ~/smde-keys/smde-update-private.pem --version <x.y.z> release/documd-setup-<x.y.z>.exe` → `<설치 파일>.sig`(JSON `{ payload, signature }` — `payload`는 매니페스트 `{ format: 1, file, version, sha512 }`의 base64, `signature`는 그 바이트의 ML-DSA-87 서명 — 4,627바이트라 `.sig`는 약 6.4 KB). `--version`을 빼면 파일 이름의 판을 쓰고, 판을 못 읽거나 둘이 다르면 쓰지 않는다. 쓰기 전에 앱이 쓰는 확인 함수로 한 번 더 본다.
+2. **빌드** — `package.json` `version`을 올린 뒤 위 `dist:win` → `release/markdown-setup-<x.y.z>.exe` · `.exe.blockmap` · `latest.yml`. 판은 `x.y.z`만 쓴다 — 앱은 지금보다 큰 판만 깔고, `-beta` 같은 꼬리가 붙은 판의 앱은 업데이트를 켜지 않는다.
+3. **서명** — `npm run release:sign -- --key ~/smde-keys/smde-update-private.pem --version <x.y.z> release/markdown-setup-<x.y.z>.exe` → `<설치 파일>.sig`(JSON `{ payload, signature }` — `payload`는 매니페스트 `{ format: 1, file, version, sha512 }`의 base64, `signature`는 그 바이트의 ML-DSA-87 서명 — 4,627바이트라 `.sig`는 약 6.4 KB). `--version`을 빼면 파일 이름의 판을 쓰고, 판을 못 읽거나 둘이 다르면 쓰지 않는다. 쓰기 전에 앱이 쓰는 확인 함수로 한 번 더 본다.
 4. **올리기** — 서버 `/desktop/` 자리에 같은 빌드의 넷을 같이: `.exe` · `.exe.blockmap` · `latest.yml` · `.exe.sig`. (서버 자리 — nginx `location` · 폴더 마운트 — 는 배포 단계에서 사용자가 정한다.)
 5. 앱이 켠 지 30초 뒤와 6시간마다 확인해 받아 두고(내려받기 · 확인 중에는 새 확인을 하지 않는다), 매니페스트가 맞으면 도움말에 "다시 시작해 업데이트"가 나타난다. 깔기는 그 메뉴나 앱을 끝낼 때뿐이고(메뉴면 깐 뒤 앱이 다시 뜨고, 끝낼 때면 뜨지 않는다), 둘 다 먼저 페이지를 보내고(저장하지 않은 변경이 있으면 나가기/머무르기 — 머무르면 깔지 않는다) 받은 파일을 다시 읽어 해시가 같을 때만 설치 프로그램을 띄운다 — 그 사이 바뀌었으면 깔지 않고 지우며, 끝낼 때는 그냥 끝낸다(다시 확인이 15초를 넘겨도 그냥 끝낸다). 서명이 없거나 틀리거나 이름 · 판 · 해시 하나라도 어긋나거나 지금보다 새 판이 아니면 깔지 않고 파일을 지운다.
 
