@@ -143,11 +143,11 @@ async def send_test_mail(login_id: str = Depends(require_sysadmin), session: Asy
         session,
         kind="test",
         to_login=login_id,
-        subject="[DocuMD] 메일 테스트 / Mail test",
+        subject="[Markdown] 메일 테스트 / Mail test",
         body=(
-            "DocuMD 테스트 메일 - 메일 발송 정상\n"
+            "Markdown 테스트 메일 - 메일 발송 정상\n"
             "발신 전용\n\n"
-            "Test mail from DocuMD - outgoing mail works\n"
+            "Test mail from Markdown - outgoing mail works\n"
             "Send-only address\n\n"
             f"{link}\n"
         ),

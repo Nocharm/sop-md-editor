@@ -69,7 +69,7 @@ describe("tokens.css text size", () => {
 });
 
 describe("tokens.css contrast (WCAG 4.5:1 for text)", () => {
-  it.each(["--ink", "--ink-2", "--ink-3", "--warn-ink", "--danger-ink", "--brand-md"])("%s on --bg is at least 4.5:1", (name) => {
+  it.each(["--ink", "--ink-2", "--ink-3", "--warn-ink", "--danger-ink", "--brand-pen"])("%s on --bg is at least 4.5:1", (name) => {
     expect(measureContrast(root[name], root["--bg"])).toBeGreaterThanOrEqual(4.5);
   });
 

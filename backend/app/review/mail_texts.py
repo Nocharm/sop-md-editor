@@ -121,7 +121,7 @@ def read_label_number(label: str) -> str | None:
 
 def build_request_mail(*, doc: DocInfo, asker: PersonNames, due_on: date, message: str, link: str | None) -> MailText:
     """검토 부탁 — 작성자가 쓴 글은 있을 때만, 그대로 한 번."""
-    subject = f"[DocuMD] 검토 요청 · Review request: {build_doc_label(doc)} · {due_on:%m-%d}"
+    subject = f"[Markdown] 검토 요청 · Review request: {build_doc_label(doc)} · {due_on:%m-%d}"
     note = _MESSAGE_CONTROL_RE.sub(" ", message.replace("\r\n", "\n").replace("\r", "\n")).strip()
     korean = [f"검토 요청 - 요청자: {asker.get_ko()}", ""]
     if note:
@@ -139,11 +139,11 @@ def build_due_mail(*, doc: DocInfo, due_on: date, is_due_today: bool, link: str 
     when_ko, when_en = ("오늘", "today") if is_due_today else ("내일", "tomorrow")
     label = build_doc_label(doc)
     if is_changed:
-        subject = f"[DocuMD] 마감 변경, {when_ko}까지 검토 · Due date changed, review due {when_en}: {label}"
+        subject = f"[Markdown] 마감 변경, {when_ko}까지 검토 · Due date changed, review due {when_en}: {label}"
         first_ko = f"검토 마감 변경: {when_ko}까지 - 검토 완료 처리 필요"
         first_en = f"Review due date changed: now due {when_en} - not yet marked as finished"
     else:
-        subject = f"[DocuMD] {when_ko}까지 검토 · Review due {when_en}: {label}"
+        subject = f"[Markdown] {when_ko}까지 검토 · Review due {when_en}: {label}"
         first_ko = f"검토 마감: {when_ko} - 검토 완료 처리 필요"
         first_en = f"Review due {when_en} - not yet marked as finished"
     korean = [first_ko, "", f"마감: {format_date_ko(due_on)}"]
@@ -237,8 +237,8 @@ def _build_digest_subject(docs: Sequence[DigestDoc], counts: Counter[str]) -> st
         if phrase
     )
     if len(docs) == 1:
-        return f"[DocuMD] {summary} ({short_en}): {build_doc_label(docs[0].doc)}"
-    return f"[DocuMD] {summary} ({short_en}): 문서 {len(docs)}개 · {len(docs)} documents"
+        return f"[Markdown] {summary} ({short_en}): {build_doc_label(docs[0].doc)}"
+    return f"[Markdown] {summary} ({short_en}): 문서 {len(docs)}개 · {len(docs)} documents"
 
 
 def _build_digest_summary_en(counts: Counter[str]) -> str:

@@ -6,7 +6,7 @@ import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
-const INSTALLER_NAME_PATTERN = /^documd-setup-(.+)\.exe$/; // package.json build.artifactName
+const INSTALLER_NAME_PATTERN = /^markdown-setup-(.+)\.exe$/; // package.json build.artifactName
 const USAGE = "usage: node scripts/release-sign.mjs --key <private key file> [--version <x.y.z>] <installer.exe>";
 
 /**
@@ -38,7 +38,7 @@ export function parseSignArguments(argv) {
 /**
  * @param {string} privateKeyFile
  * @param {string} installerFile
- * @param {{ version?: string }} [options] the version, else the one in the file name (documd-setup-<x.y.z>.exe)
+ * @param {{ version?: string }} [options] the version, else the one in the file name (markdown-setup-<x.y.z>.exe)
  * @returns {string} the signature file written
  */
 export function signInstaller(privateKeyFile, installerFile, options = {}) {
@@ -54,7 +54,7 @@ export function signInstaller(privateKeyFile, installerFile, options = {}) {
   const fileName = basename(installerFile);
   const nameVersion = INSTALLER_NAME_PATTERN.exec(fileName)?.[1];
   const version = options.version ?? nameVersion;
-  if (version === undefined) throw new Error("no version: pass --version <x.y.z> (the file name is not documd-setup-<x.y.z>.exe)");
+  if (version === undefined) throw new Error("no version: pass --version <x.y.z> (the file name is not markdown-setup-<x.y.z>.exe)");
   if (parseReleaseVersion(version) === null) throw new Error(`the version must be x.y.z (no pre-release), not "${version}"`);
   if (nameVersion !== undefined && nameVersion !== version) throw new Error(`--version ${version} does not match the file name's ${nameVersion}`);
   const data = readFileSync(installerFile);

@@ -1,4 +1,4 @@
-# DocuMD
+# Markdown
 
 저장소와 서버의 이름은 `sop-md-editor`다.
 

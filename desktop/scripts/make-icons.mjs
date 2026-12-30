@@ -1,55 +1,91 @@
-// Draws the app icon (the DocuMD logo) with no dependencies: assets/icon.png (512) and assets/icon.ico (16, 32, 48, 256 as PNG entries).
-import { mkdirSync, writeFileSync } from "node:fs";
+// Draws the app icon (the logo in frontend/src/app/icon.svg) with no dependencies: assets/icon.png (512) and assets/icon.ico (16, 32, 48, 256 as PNG entries).
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
 
 export const PNG_SIZE = 512;
 export const ICO_SIZES = [16, 32, 48, 256];
-const SMALL_SIZE = 48; // up to here an edge is a large part of the letters, so it gets more samples
+const SMALL_SIZE = 48; // up to here an edge is a large part of the drawing, so it gets more samples
 
-const BLACK = [9, 9, 11, 255];
-const WHITE = [255, 255, 255, 255];
-const GREY = [142, 142, 152, 255];
 const CLEAR = [0, 0, 0, 0];
+const CURVE_STEPS = 24; // straight pieces per curve — at 256 px each is about a pixel long
 
-// The logo on a 48-unit board, the same shapes as BRAND_PATHS in frontend/src/components/brand.tsx: a page with a folded corner, and the letters MD.
-const BOARD = 48;
-const CORNER = 5.3;
-const FOLD_X = 33; // the fold runs from (33, 0) to (48, 15)
-const FOLD_Y = 15;
-const FOLD_CORNER = 3.5;
-const LETTER_M = [[5.4, 39], [5.4, 21], [10, 21], [14.4, 28.6], [18.8, 21], [23.4, 21], [23.4, 39], [19.2, 39], [19.2, 28], [15.9, 33.6], [12.9, 33.6], [9.6, 28], [9.6, 39]];
+// The browser tab icon is the one drawing of the logo; frontend/src/components/brand.test.tsx holds it against the logo on screen.
+const LOGO_FILE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "frontend", "src", "app", "icon.svg");
 
-/** @param {number} x @param {number} y @param {number[][]} points */
-function isInPolygon(x, y, points) {
-  let isInside = false;
-  points.forEach(([ax, ay], index) => {
-    const [bx, by] = points[(index + 1) % points.length];
-    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) isInside = !isInside;
-  });
-  return isInside;
-}
-
-/** A bowl of the D: a bar from `left` to `turn`, then half a circle around (turn, 30). @param {number} x @param {number} y @param {number} left @param {number} turn @param {number} radius */
-function isInBowl(x, y, left, turn, radius) {
-  return x <= turn ? x >= left && Math.abs(y - 30) <= radius : Math.hypot(x - turn, y - 30) <= radius;
-}
-
-/** @param {number} px @param {number} py colour at a point of the unit square */
-function colorAt(px, py) {
-  const x = px * BOARD;
-  const y = py * BOARD;
-  const dx = Math.max(Math.abs(x - BOARD / 2) - (BOARD / 2 - CORNER), 0);
-  const dy = Math.max(Math.abs(y - BOARD / 2) - (BOARD / 2 - CORNER), 0);
-  if (dx * dx + dy * dy > CORNER * CORNER || x - FOLD_X > y) return CLEAR; // outside the page, or cut off by the fold
-  if (x >= FOLD_X && y <= FOLD_Y) {
-    const isPastCorner = x < FOLD_X + FOLD_CORNER && y > FOLD_Y - FOLD_CORNER && Math.hypot(x - FOLD_X - FOLD_CORNER, y - FOLD_Y + FOLD_CORNER) > FOLD_CORNER;
-    return isPastCorner ? BLACK : GREY;
+/** One closed outline per M…z. Only the absolute commands the logo uses. @param {string} d @returns {number[][][]} */
+function parseOutlines(d) {
+  const outlines = [];
+  let points = [];
+  let x = 0;
+  let y = 0;
+  for (const [, command, rest] of d.matchAll(/([a-zA-Z])([^a-zA-Z]*)/g)) {
+    const values = (rest.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+    if (command === "M") {
+      points = [];
+      outlines.push(points);
+    }
+    if (command === "M" || command === "L") {
+      for (let i = 0; i < values.length; i += 2) points.push(([x, y] = [values[i], values[i + 1]]));
+    } else if (command === "H") {
+      points.push(([x, y] = [values[0], y]));
+    } else if (command === "V") {
+      points.push(([x, y] = [x, values[0]]));
+    } else if (command === "C") {
+      for (let i = 0; i < values.length; i += 6) {
+        const [x1, y1, x2, y2, x3, y3] = values.slice(i, i + 6);
+        for (let step = 1; step <= CURVE_STEPS; step += 1) {
+          const t = step / CURVE_STEPS;
+          const u = 1 - t;
+          points.push([u ** 3 * x + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3, u ** 3 * y + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3]);
+        }
+        [x, y] = [x3, y3];
+      }
+    } else if (command !== "z") {
+      throw new Error(`icon.svg uses the path command ${command}, which this script does not draw`);
+    }
   }
-  if (y < 21 || y > 39) return BLACK; // above and below the letters
-  const isLetter = isInPolygon(x, y, LETTER_M) || (isInBowl(x, y, 26.4, 32.8, 9) && !isInBowl(x, y, 30.6, 32.6, 5));
-  return isLetter ? WHITE : BLACK;
+  return outlines;
+}
+
+/** @param {string} svg the drawing, back to front @returns {{ board: number, shapes: Array<{ color: number[], outlines: number[][][] }> }} */
+function readLogo(svg) {
+  const board = Number(/viewBox="0 0 (\d+) \1"/.exec(svg)?.[1]);
+  const shapes = [...svg.matchAll(/<path fill="#([0-9a-f]{6})"[^>]* d="([^"]+)"/g)].map(([, hex, d]) => ({
+    color: [...[0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)), 255],
+    outlines: parseOutlines(d),
+  }));
+  if (!(board > 0) || shapes.length === 0) throw new Error("icon.svg has no square viewBox or no filled paths");
+  return { board, shapes };
+}
+
+const LOGO = readLogo(readFileSync(LOGO_FILE, "utf8"));
+
+/** Where a level line crosses the outlines, left to right — a point is inside after an odd number of them, so an outline inside another is a hole. @param {number} y @param {number[][][]} outlines */
+function findCrossings(y, outlines) {
+  const crossings = [];
+  for (const points of outlines) {
+    points.forEach(([ax, ay], index) => {
+      const [bx, by] = points[(index + 1) % points.length];
+      if (ay > y !== by > y) crossings.push(((bx - ax) * (y - ay)) / (by - ay) + ax);
+    });
+  }
+  return crossings.sort((a, b) => a - b);
+}
+
+/** Colours along one level line of the unit square. @param {number} py @param {number} count samples from left to right @returns {number[][]} */
+function readRowColors(py, count) {
+  const colors = new Array(count).fill(CLEAR);
+  for (const { color, outlines } of LOGO.shapes) {
+    const crossings = findCrossings(py * LOGO.board, outlines);
+    for (let i = 0; i + 1 < crossings.length; i += 2) {
+      const from = Math.ceil((crossings[i] / LOGO.board) * count - 0.5); // sample k sits at (k + 0.5) / count
+      const to = Math.ceil((crossings[i + 1] / LOGO.board) * count - 0.5);
+      colors.fill(color, Math.max(from, 0), Math.min(to, count));
+    }
+  }
+  return colors;
 }
 
 /** @param {number} size @returns {Uint8Array} RGBA, row by row */
@@ -57,11 +93,12 @@ export function renderIconRgba(size) {
   const samples = size <= SMALL_SIZE ? 6 : 3; // per axis — smooth edges without a graphics library
   const pixels = new Uint8Array(size * size * 4);
   for (let py = 0; py < size; py += 1) {
+    const rows = Array.from({ length: samples }, (_, sy) => readRowColors((py + (sy + 0.5) / samples) / size, size * samples));
     for (let px = 0; px < size; px += 1) {
       const sum = [0, 0, 0, 0];
-      for (let sy = 0; sy < samples; sy += 1) {
+      for (const row of rows) {
         for (let sx = 0; sx < samples; sx += 1) {
-          const [r, g, b, a] = colorAt((px + (sx + 0.5) / samples) / size, (py + (sy + 0.5) / samples) / size);
+          const [r, g, b, a] = row[px * samples + sx];
           sum[0] += r * a; // premultiplied, so a transparent sample does not darken the edge
           sum[1] += g * a;
           sum[2] += b * a;

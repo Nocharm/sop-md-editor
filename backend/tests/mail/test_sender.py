@@ -29,7 +29,7 @@ def test_a_queued_mail_arrives_with_the_text_intact(client: TestClient, fake_smt
     assert mail.get_content().replace("\r\n", "\n").rstrip("\n") == body  # 전송 줄바꿈은 CRLF
     assert mail["Subject"] == "[검토 요청] 원료 칭량 Rev. 2"
     assert mail["To"] == "qa.member@mail.test"
-    assert mail["From"] == "DocuMD <noreply@mail.test>"
+    assert mail["From"] == "Markdown <noreply@mail.test>"
     assert mail.get_content_type() == "text/plain" and mail.get_content_charset() == "utf-8"
     assert (row.state, row.attempts, row.last_error, row.next_attempt_at) == ("sent", 1, None, None)
     assert row.sent_at is not None

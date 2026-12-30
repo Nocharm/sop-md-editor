@@ -6,7 +6,7 @@ import { useAuth } from "react-oidc-context";
 import { useState } from "react";
 
 import { useAuthModeInfo } from "@/components/auth-provider";
-import { BrandMark, BrandName } from "@/components/brand";
+import { BrandWord } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import type { AuthModeInfo } from "@/lib/auth-mode";
 import { useT } from "@/lib/i18n";
@@ -48,9 +48,8 @@ function KeycloakLogin({ info }: { info: AuthModeInfo }) {
   return (
     <div className="flex min-h-[calc(100vh-3rem)] items-center justify-center">{/* 3rem = main의 위아래 여백(app/layout.tsx) */}
       <div data-testid="login-card" className="w-full max-w-sm space-y-4 rounded-md border border-line bg-surface p-6">
-        <h1 className="flex items-center gap-2.5">
-          <BrandMark className="size-8" />
-          <BrandName className="text-2xl" />
+        <h1>
+          <BrandWord testId="login-brand" label={t("app.name")} className="h-9" />
         </h1>
         <p className="text-sm text-ink-2">{t("login.subtitle")}</p>
         <Button data-testid="login-keycloak" variant="primary" className="w-full" disabled={!isReady} onClick={() => void handleSignin()}>

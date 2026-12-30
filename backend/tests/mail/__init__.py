@@ -16,7 +16,7 @@ from app.mail.sender import RoundSummary, send_due_mails
 from scripts.fake_smtp_server import FakeSmtpState
 
 MAIL_DOMAIN = "mail.test"
-MAIL_FROM = "DocuMD <noreply@mail.test>"
+MAIL_FROM = "Markdown <noreply@mail.test>"
 PUBLIC_URL = "http://app.test:4000"
 
 
